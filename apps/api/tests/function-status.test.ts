@@ -224,7 +224,9 @@ describe("реестр функций и расчёт состояния", () =>
   it("пауза Telegram по порталам и справочный поиск: честные причины", () => {
     expect(item("telegram-portal-pause").state).toBe("off");
     expect(item("telegram-portal-pause", input({}, { telegramPortalAlertsPaused: false })).state).toBe("working");
-    expect(item("assistant-grounded-search", input({}, { groundedSearchEnabled: true })).attention).toBe(true);
+    // Код справочного поиска подключён — решает тумблер (29.11.2026, прежний текст «не подключён» был ложным).
+    expect(item("assistant-grounded-search", input({}, { groundedSearchEnabled: true })).state).toBe("working");
+    expect(item("assistant-grounded-search", input({}, { groundedSearchEnabled: false })).state).toBe("off");
   });
 
   it("значения переменных в ответ не попадают", () => {

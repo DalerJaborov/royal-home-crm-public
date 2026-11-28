@@ -13,6 +13,7 @@ import { canonicalJson, toPlainJson } from "./canonicalJson.js";
 import { logAgentAudit } from "./audit.js";
 import { logSystemError } from "./systemError.js";
 import { isElevated } from "./stepUp.js";
+import { assertAdminActionAllowed, sourceTextForAudit } from "./assistantAdminGuard.js";
 import { STAFF_WAIVER_HINT, staffStepUpWaived, staffStepUpWaiverEligible } from "./assistantStaffStepUpWaiver.js";
 
 /**
@@ -83,6 +84,8 @@ export interface AssistantActionActor {
    * где актор собран из настоящей роли сотрудника.
    */
   stepUpExempt?: boolean;
+  /** Собственные слова сотрудника этого хода — в AssistantAction.sourceText и журнал исполнения (29.11.2026). */
+  sourceText?: string;
   can: (permission: PermissionId) => boolean;
 }
 
@@ -398,6 +401,8 @@ export async function createPendingAssistantAction(
   const executor = requireExecutor(tool);
   assertActorAllowed(executor, actor);
   await assertRoleMayWrite(executor, actor);
+  // Рубильник «Шабнам управляет сотрудниками и настройками» и предел опасных действий в час.
+  await assertAdminActionAllowed(tool, actor, now);
   const args = parseArgs(executor, rawArgs);
   await assertStepUpPossible(executor, actor, args);
   const snapshot = await readSnapshot(executor, args, actor);
@@ -429,6 +434,7 @@ export async function createPendingAssistantAction(
           argsHash,
           preview: asJson(preview),
           snapshotBefore: asJson(snapshot),
+          sourceText: sourceTextForAudit(actor.sourceText) ?? null,
           idempotencyKey,
           expiresAt: new Date(now.getTime() + (executor.ttlMs ?? ASSISTANT_ACTION_TTL_MS)),
         },
@@ -470,6 +476,7 @@ const confirmAuditMeta = (row: AssistantAction, actor: AssistantActionActor, ste
   source: "assistant",
   actionId: row.id,
   channel: actor.channel,
+  ...(row.sourceText ? { sourceText: row.sourceText } : {}),
   ...(stepUpWaived ? { stepUpWaived: true } : {}),
 });
 
@@ -571,6 +578,8 @@ export async function confirmAssistantAction(
     await expireIfDue(row, now);
     throw expiredError();
   }
+  // Рубильник могли выключить, а предел — набрать, пока карточка ждала нажатия.
+  await assertAdminActionAllowed(row.tool, actor, now);
   // До захвата: без подтверждения строка остаётся PENDING и ждёт кода.
   const stepUpWaived = await assertStepUp(executor, actor, row.args);
   if (executor.transactional) return confirmTransactionalAction(row, executor, actor, now, stepUpWaived);

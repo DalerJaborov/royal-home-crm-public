@@ -1,0 +1,98 @@
+import { prisma } from "../db.js";
+import { STAFF_TOOL_NAMES } from "../ai/assistant/tools/staffToolNames.js";
+import { AssistantActionError } from "./assistantActions.js";
+
+/**
+ * ДИРЕКТОР УПРАВЛЯЕТ ЧЕРЕЗ ШАБНАМ — ОБЩИЕ СТЕНЫ (29.11.2026, решения владельца).
+ *
+ * Класс «админ-действий» — всё, чем директор/админ меняет команду и Настройки через Шабнам.
+ * Здесь одна дверь на три правила, которые зовёт брокер (lib/assistantActions.ts) и сборка хода:
+ *  1. Общий рубильник `directorShabnamAdminEnabled` (вкл по умолчанию). Выключен — карточка не
+ *     создаётся и не исполняется. Сама Шабнам его не переключает (FORBIDDEN_SWITCH_PATTERNS).
+ *  2. Не больше ADMIN_DANGEROUS_PER_HOUR опасных действий в час на человека (владелец: «10», было 5
+ *     в плане). Счёт — по базе (AssistantAction EXECUTED за час), не в памяти: рестарт не обнуляет.
+ *  3. На ходах с чужим текстом (файл, его подпись/расшифровка, пересылка) класс скрыт целиком —
+ *     команда управления только собственными словами (attachedFileHiddenTools, readOnly пересылки).
+ */
+
+/** Записи раздела «Команда» (чтение — list/get/staff_now — сюда не входит). */
+const STAFF_READ = new Set(["list_staff", "get_staff_card", "staff_now"]);
+
+/** Новые инструменты директора дописываются сюда; сверку держит tests/assistant-admin-guard.test.ts. */
+export const EXTRA_ADMIN_TOOL_NAMES = [
+  "set_switch",
+  "decide_request",
+  "resolve_error",
+  "reset_staff_login_block",
+  "issue_staff_telegram_link",
+  "unlink_staff_telegram",
+  "logout_staff_everywhere",
+  "set_switch_by_meaning",
+  "offboard_staff",
+  "invite_to_group",
+  "remove_from_group",
+  "pin_group_message",
+] as const;
+
+export const ADMIN_TOOL_NAMES: readonly string[] = [
+  ...STAFF_TOOL_NAMES.filter((name) => !STAFF_READ.has(name)),
+  ...EXTRA_ADMIN_TOOL_NAMES,
+];
+const ADMIN_SET = new Set(ADMIN_TOOL_NAMES);
+
+/** Опасное = необратимое или бьющее по людям: идёт в часовой лимит. */
+export const ADMIN_DANGEROUS_TOOL_NAMES: readonly string[] = [
+  "delete_staff",
+  "update_staff",
+  "set_staff_permissions",
+  "freeze_staff",
+  "handover_staff_work",
+  "reset_staff_2fa",
+  "unlink_staff_telegram",
+  "logout_staff_everywhere",
+  "offboard_staff",
+  "remove_from_group",
+  "set_switch",
+  "set_switch_by_meaning",
+];
+const DANGEROUS_SET = new Set(ADMIN_DANGEROUS_TOOL_NAMES);
+
+export const ADMIN_DANGEROUS_PER_HOUR = 10;
+const HOUR_MS = 60 * 60 * 1000;
+
+export const isAdminTool = (tool: string): boolean => ADMIN_SET.has(tool);
+export const isDangerousAdminTool = (tool: string): boolean => DANGEROUS_SET.has(tool);
+
+/** Рубильник компании; нет строки Настроек — включён (как @default в схеме). Без кэша: со следующего нажатия. */
+export async function directorShabnamAdminEnabled(): Promise<boolean> {
+  const row = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { directorShabnamAdminEnabled: true } });
+  return row?.directorShabnamAdminEnabled !== false;
+}
+
+/**
+ * Проверка брокера перед карточкой и перед исполнением. CRM-кнопки (REST) сюда не ходят: рубильник
+ * и лимит — про управление через Шабнам; экран CRM остаётся запасной дверью («сделайте в CRM»).
+ */
+export async function assertAdminActionAllowed(
+  tool: string,
+  actor: { agentId: string; channel: string },
+  now: Date = new Date(),
+): Promise<void> {
+  if (!isAdminTool(tool) || actor.channel !== "telegram") return;
+  if (!(await directorShabnamAdminEnabled())) {
+    throw new AssistantActionError(403, "ADMIN_DISABLED", "Управление сотрудниками и настройками через Шабнам выключено в Настройках. Сделайте это в CRM");
+  }
+  if (!isDangerousAdminTool(tool)) return;
+  const done = await prisma.assistantAction.count({
+    where: { agentId: actor.agentId, tool: { in: [...ADMIN_DANGEROUS_TOOL_NAMES] }, status: "EXECUTED", executedAt: { gt: new Date(now.getTime() - HOUR_MS) } },
+  });
+  if (done >= ADMIN_DANGEROUS_PER_HOUR) {
+    throw new AssistantActionError(429, "ADMIN_RATE_LIMIT", `За последний час уже ${done} опасных действий через Шабнам (предел ${ADMIN_DANGEROUS_PER_HOUR}). Подождите или сделайте в CRM`);
+  }
+}
+
+/** Исходная фраза для журнала: собственные слова, первые 300 знаков. */
+export function sourceTextForAudit(text: string | undefined | null): string | undefined {
+  const clean = (text ?? "").replace(/\s+/g, " ").trim();
+  return clean ? clean.slice(0, 300) : undefined;
+}

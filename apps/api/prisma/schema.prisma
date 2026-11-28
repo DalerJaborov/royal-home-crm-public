@@ -7527,6 +7527,10 @@ model Settings {
   /// одной кнопкой, без кода (apps/api/src/lib/assistantStaffStepUpWaiver.ts). Подписи —
   /// packages/shared/src/assistantStaffTotpSwitch.ts. @default(false) — решение владельца.
   assistantStaffTotpEnabled             Boolean @default(false)
+  /// Шабнам управляет сотрудниками и настройками (29.11.2026). Выключено — админ-инструменты
+  /// пропадают у модели и брокер их не пускает (lib/assistantAdminGuard.ts). Сама Шабнам
+  /// этот рубильник не переключает: FORBIDDEN_SWITCH_PATTERNS (/shabnamAdmin/).
+  directorShabnamAdminEnabled           Boolean @default(true)
   /// ВЫКЛЮЧАТЕЛИ «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти
   /// функции, просто сделать переключатели»). Список, подписи и группы —
   /// packages/shared/src/automationSwitches.ts, проверка — apps/api/src/lib/automationSwitches.ts.
@@ -11701,6 +11705,9 @@ model AssistantAction {
   /// Telegram (П5): несколько действий одного ответа помощника подтверждаются ОДНОЙ
   /// карточкой и одной кнопкой; общий id связывает их. В CRM не используется.
   bundleId       String?
+  /// Собственные слова сотрудника, из которых родилась карточка (первые 300 знаков, 29.11.2026):
+  /// уходят в AuditLog исполнения, чтобы было видно, какой фразой директор это попросил.
+  sourceText     String?
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
 

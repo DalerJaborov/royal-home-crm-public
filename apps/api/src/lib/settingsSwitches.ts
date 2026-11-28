@@ -142,6 +142,8 @@ export const FORBIDDEN_SWITCH_PATTERNS: readonly RegExp[] = [
   /videoHandoff|clip|rawReview|staffClip|handover|leadReassign|salesScenario/i,
   // Вход и подтверждение личности (23.11.2026: assistantStaffTotpEnabled) — только экраном CRM.
   /totp|stepUp|twoFactor|2fa|elevation/i,
+  // Общий рубильник «Шабнам управляет сотрудниками и настройками» (29.11.2026) — сама себя не включает.
+  /shabnamAdmin/i,
 ];
 
 /** Приватные поля расследований — их правит только директор с правом СБ, не помощница. */

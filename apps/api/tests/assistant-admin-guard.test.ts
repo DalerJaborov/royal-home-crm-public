@@ -1,0 +1,90 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomInt } from "node:crypto";
+
+/**
+ * Директор через Шабнам — общие стены (29.11.2026): рубильник directorShabnamAdminEnabled, предел 10 опасных
+ * действий в час, админ-класс скрыт на ходах с файлом, Шабнам не переключает свой рубильник, исходная фраза в журнале.
+ */
+
+const { prisma } = await import("../src/db.js");
+await import("../src/ai/assistant/tools/index.js");
+const guard = await import("../src/lib/assistantAdminGuard.js");
+const broker = await import("../src/lib/assistantActions.js");
+const { attachedFileHiddenTools } = await import("../src/telegram/assistantAttachedRequest.js");
+const { isForbiddenSwitchKey } = await import("../src/lib/settingsSwitches.js");
+const { STAFF_TOOL_NAMES } = await import("../src/ai/assistant/tools/staffToolNames.js");
+const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
+
+const phone = () => `+99293${randomInt(1_000_000, 9_999_999)}`;
+const ids: string[] = [];
+let directorId = "";
+let targetId = "";
+const allCan = () => true;
+
+beforeAll(async () => {
+  const dir = await prisma.agent.create({ data: { fullName: "Директор Стены", phone: phone(), role: "DIRECTOR" } });
+  const ag = await prisma.agent.create({ data: { fullName: "Агент Стены", phone: phone(), role: "AGENT" } });
+  directorId = dir.id;
+  targetId = ag.id;
+  ids.push(dir.id, ag.id);
+});
+
+afterAll(async () => {
+  await prisma.settings.updateMany({ where: { id: "singleton" }, data: { directorShabnamAdminEnabled: true } });
+  await prisma.assistantAction.deleteMany({ where: { agentId: { in: ids } } });
+  await deleteAgentsWithTraces(ids);
+});
+
+const actor = () => ({ agentId: directorId, channel: "telegram" as const, telegramPrivate: true, stepUpExempt: true, can: allCan });
+
+describe("чистые правила", () => {
+  it("админ-класс скрыт на ходе с файлом целиком, чтение сотрудников — нет", () => {
+    const hidden = attachedFileHiddenTools();
+    for (const name of ["delete_staff", "update_staff", "set_staff_permissions", "set_switch", "offboard_staff"]) expect(hidden).toContain(name);
+    expect(hidden).not.toContain("list_staff");
+  });
+
+  it("каждая запись раздела «Команда» — в админ-классе", () => {
+    const writes = STAFF_TOOL_NAMES.filter((n) => !["list_staff", "get_staff_card", "staff_now"].includes(n));
+    for (const name of writes) expect(guard.isAdminTool(name)).toBe(true);
+  });
+
+  it("Шабнам не переключает собственный рубильник", () => {
+    expect(isForbiddenSwitchKey("directorShabnamAdminEnabled")).toBe(true);
+  });
+
+  it("исходная фраза — до 300 знаков, без лишних пробелов", () => {
+    expect(guard.sourceTextForAudit("  отключи   Карима ")).toBe("отключи Карима");
+    expect(guard.sourceTextForAudit("х".repeat(500))?.length).toBe(300);
+    expect(guard.sourceTextForAudit("  ")).toBeUndefined();
+  });
+});
+
+describe("брокер", () => {
+  it("рубильник выключен — карточка админ-действия не создаётся; CRM не затронута", async () => {
+    await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton", directorShabnamAdminEnabled: false }, update: { directorShabnamAdminEnabled: false } });
+    await expect(broker.createPendingAssistantAction(actor(), "pause_staff_leads", { agentId: targetId, hours: 2 })).rejects.toMatchObject({ code: "ADMIN_DISABLED" });
+    await prisma.settings.update({ where: { id: "singleton" }, data: { directorShabnamAdminEnabled: true } });
+  });
+
+  it("одиннадцатое опасное действие за час — отказ ADMIN_RATE_LIMIT", async () => {
+    const now = new Date();
+    await prisma.assistantAction.createMany({
+      data: Array.from({ length: guard.ADMIN_DANGEROUS_PER_HOUR }, (_, i) => ({
+        agentId: directorId, channel: "telegram", tool: "update_staff", args: {}, argsHash: `h${i}`, preview: {}, snapshotBefore: {},
+        status: "EXECUTED" as const, executedAt: new Date(now.getTime() - 60_000), expiresAt: now,
+      })),
+    });
+    await expect(guard.assertAdminActionAllowed("delete_staff", actor(), now)).rejects.toMatchObject({ code: "ADMIN_RATE_LIMIT" });
+    // Обратимое, не опасное — не упирается в предел; CRM-канал предел не считает.
+    await expect(guard.assertAdminActionAllowed("pause_staff_leads", actor(), now)).resolves.toBeUndefined();
+    await expect(guard.assertAdminActionAllowed("delete_staff", { agentId: directorId, channel: "crm" }, now)).resolves.toBeUndefined();
+    await prisma.assistantAction.deleteMany({ where: { agentId: directorId } });
+  });
+
+  it("исходная фраза сохраняется в карточке", async () => {
+    const view = await broker.createPendingAssistantAction({ ...actor(), sourceText: "поставь паузу заявок агенту" }, "pause_staff_leads", { agentId: targetId, hours: 2 });
+    const row = await prisma.assistantAction.findUniqueOrThrow({ where: { id: view.id } });
+    expect(row.sourceText).toBe("поставь паузу заявок агенту");
+  });
+});
