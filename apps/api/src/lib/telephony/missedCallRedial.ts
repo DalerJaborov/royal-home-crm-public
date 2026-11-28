@@ -355,7 +355,7 @@ async function closeReasonBeforeDial(row: Row): Promise<{ status: "done" | "skip
   }
   if (row.clientId) {
     const talked = await prisma.interaction.count({
-      where: { clientId: row.clientId, type: "CALL", callAttempt: "TALKED", createdAt: { gte: row.createdAt } },
+      where: { clientId: row.clientId, type: "CALL", callAttempt: "TALKED", archiveReview: false, createdAt: { gte: row.createdAt } },
     });
     if (talked > 0) return { status: "done", reason: "called_by_agent" };
   }
