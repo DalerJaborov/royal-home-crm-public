@@ -164,6 +164,8 @@ export function assistantGroupFixture() {
       assistantTelegramContext: { deleteMany: contextPurge } } },
     "./assistantGroupNewcomer.js": { offerTelegramLinkToNewcomer: offer, claimNewMemberWelcome: welcomeClaim, releaseNewMemberWelcome: welcomeRelease, sendColleagueWelcome: welcome },
     "./assistantName.js": assistantName,
+    // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
+    "./assistantGroupLink.js": { handleGroupLinkCallback: async () => false },
     "./assistantGroupPrivacy.js": groupPrivacy,
     "./assistantGroupQuiet.js": groupQuiet,
     "./assistantNameModel.js": { ...nameModelModule, classifyAssistantNameByModel: nameModel },

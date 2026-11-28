@@ -590,7 +590,7 @@ describe("группа: когда бот отвечает", () => {
     expect(addressedToBot({ chat: { id: 1 }, text: `@${BOT}x привет` }, BOT).addressed).toBe(false);
     expect(addressedToBot({ chat: { id: 1 }, text: "@other_bot привет" }, BOT).addressed).toBe(false);
     expect(addressedToBot({ chat: { id: 1 }, text: `/ai@other_bot привет` }, BOT).addressed).toBe(false);
-    expect(addressedToBot({ chat: { id: 1 }, text: `привет @${BOT.toUpperCase()}, найди` }, BOT)).toEqual({ addressed: true, text: "привет , найди" });
+    expect(addressedToBot({ chat: { id: 1 }, text: `привет @${BOT.toUpperCase()}, найди` }, BOT)).toEqual({ addressed: true, text: "привет , найди", fast: true });
   });
 
   it("ответ на сообщение бота и команда /ai — это обращение", async () => {

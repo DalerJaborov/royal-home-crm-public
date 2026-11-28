@@ -7574,6 +7574,9 @@ model Settings {
   /// «Шабнам слышит и видит всё в группе» (28.11.2026, этап 2): голос, фото, подписи и кадр видео без обращения — в живое
   /// решение; видео по имени — облегчённой моделью; ответ видит беседу. ВКЛ. telegram/assistantGroupSenses.ts.
   shabnamGroupHearSeeEnabled            Boolean @default(true)
+  /// «Шабнам сама подключает новых людей в группе» (28.11.2026, этап 3): кнопка «Подключиться» с личным одноразовым кодом,
+  /// подсказка удаляется. ВКЛ (работает при telegramPhoneLinkEnabled). telegram/assistantGroupLink.ts.
+  shabnamGroupSmartLinkEnabled          Boolean @default(true)
   /// «Привязка Telegram по номеру телефона» (ревью 25.11.2026). ВЫКЛ по умолчанию: контакт Telegram доказывает
   /// только, что на номер когда-то завели аккаунт. Включена — номер ещё подтверждается кодом по СМС, директора и
   /// администратора по номеру не привязываем никогда. lib/telegramAgentLink.ts.
@@ -11808,6 +11811,9 @@ model AssistantTelegramLinkOffer {
   /// Учётка, на номер которой ушёл код подтверждения, и когда (привязка по номеру, шаг 2). Без кода не привязываем.
   pendingAgentId     String?
   codeSentAt         DateTime?
+  /// Личный одноразовый код с кнопки «Подключиться» в группе (этап 3, 28.11.2026): ?start=g_<код>, 15 минут.
+  groupCode          String?   @unique
+  groupCodeExpiresAt DateTime?
 
   @@index([offeredAt])
 }
@@ -11823,6 +11829,9 @@ model AssistantGroupPerson {
   welcomedAt     DateTime?
   linkHintAt     DateTime?
   linkHintCount  Int       @default(0)
+  /// Подсказка «Подключиться» в группе (этап 3): удалить после привязки или в hintDeleteAt (10 минут).
+  hintMessageId  Int?
+  hintDeleteAt   DateTime?
 
   @@id([chatId, telegramUserId])
   @@index([linkHintAt])

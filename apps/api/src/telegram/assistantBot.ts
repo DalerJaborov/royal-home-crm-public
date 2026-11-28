@@ -9,6 +9,7 @@ import { findPropertiesByRef } from "../lib/propertyRefLookup.js";
 import { trashedPropertyNoteFor } from "../ai/assistant/tools/propertyPresenter.js";
 import { claimNewMemberWelcome, offerTelegramLinkToNewcomer, releaseNewMemberWelcome, sendColleagueWelcome } from "./assistantGroupNewcomer.js";
 import { ASSISTANT_NAME_SOURCE, addressesAssistantByName, assistantNameAddress, assistantNameAtStart, looksLikeFollowUpToAssistant } from "./assistantName.js";
+import { handleGroupLinkCallback } from "./assistantGroupLink.js";
 import { describeGroupVideo, groupConversationBlock, groupVideoOf, liveMediaLabel, livePictureOf } from "./assistantGroupSenses.js";
 import { assistantNameFastOther, assistantNameNeedsModel, classifyAssistantNameByModel, stripAssistantName } from "./assistantNameModel.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
@@ -2567,6 +2568,8 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
   if (await handleShowingQuestionCallback(query)) return true;
   // «✅ Оплатил» / «⏰ Напомнить завтра» под напоминанием об оплате подписки.
   if (await handlePaymentReminderCallback(query)) return true;
+  // «Подключиться» под подсказкой непривязанному в группе (этап 3, 28.11.2026, assistantGroupLink.ts).
+  if (await handleGroupLinkCallback(query)) return true;
   if (query.data?.startsWith("ef:")) return handleTelegramExpenseReceiptCallback(query);
   if (query.data?.startsWith("ay:")) {
     if (!(await claimCallback(query.id))) { await answerCallbackQuery(query.id); return true; }

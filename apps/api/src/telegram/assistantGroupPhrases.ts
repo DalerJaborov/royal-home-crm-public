@@ -47,7 +47,18 @@ export const ASSISTANT_GROUP_START_PRESSED = {
  * Таджикские фразы — для проверки носителем.
  */
 type HintLanguage = "ru" | "tg";
-const HINT_TEXTS: Record<"dm" | "profile" | "howTo", Record<HintLanguage, readonly ((name: string) => string)[]>> = {
+const HINT_TEXTS: Record<"dm" | "smart" | "profile" | "howTo", Record<HintLanguage, readonly ((name: string) => string)[]>> = {
+  // Шабнам сама подключает (этап 3, 28.11.2026, assistantGroupLink.ts): кнопка «Подключиться» только для этого человека.
+  smart: {
+    ru: [
+      (n) => `${n}нажмите «Подключиться», и в личке я привяжу вас к CRM.`,
+      (n) => `${n}кнопка «Подключиться» ниже только для вас, дальше всё в личке.`,
+    ],
+    tg: [
+      (n) => `${n}«Пайваст шудан»-ро пахш кунед, дар чати шахсӣ шуморо ба CRM пайваст мекунам.`,
+      (n) => `${n}тугмаи «Пайваст шудан» танҳо барои шумост, боқӣ дар чати шахсӣ.`,
+    ],
+  },
   // Включена «Привязка Telegram по номеру»: кнопка ведёт в личку, там номер и код из СМС.
   dm: {
     ru: [
@@ -94,8 +105,8 @@ export function asksToBeLinked(text: string): boolean {
  * Текст подсказки. attempt — какой это ответ человеку в этой группе (1, 2, …): каждый следующий другой фразой.
  * name — имя из Telegram (может быть пустым): «Бехруз, напишите…».
  */
-export function newcomerLinkHint(opts: { language: HintLanguage; name: string; byPhone: boolean; asksToLink: boolean; attempt: number }): string {
-  const kind = opts.byPhone ? "dm" : opts.asksToLink ? "howTo" : "profile";
+export function newcomerLinkHint(opts: { language: HintLanguage; name: string; byPhone: boolean; asksToLink: boolean; attempt: number; smart?: boolean }): string {
+  const kind = opts.byPhone ? (opts.smart ? "smart" : "dm") : opts.asksToLink ? "howTo" : "profile";
   const variants = HINT_TEXTS[kind][opts.language];
   const pick = variants[(Math.max(1, Math.floor(opts.attempt)) - 1) % variants.length]!;
   const name = opts.name.trim();
@@ -106,7 +117,18 @@ export function newcomerLinkHint(opts: { language: HintLanguage; name: string; b
 /** Кнопка под подсказкой, тем же языком. */
 export const NEWCOMER_HINT_BUTTON = {
   dm: { ru: "Написать Шабнам в личку", tg: "Ба Шабнам дар чати шахсӣ" },
+  smart: { ru: "Подключиться", tg: "Пайваст шудан" },
   profile: { ru: "Открыть профиль CRM", tg: "Профили CRM-ро кушодан" },
+} as const;
+
+/** Кнопка «Подключиться» (этап 3, assistantGroupLink.ts): короткие ответы на нажатие и на /start g_<код>. */
+export const GROUP_LINK_TEXTS = {
+  notYours: { ru: "Эта кнопка для другого коллеги. Позовите меня по имени, дам свою.", tg: "Ин тугма барои ҳамкори дигар аст. Маро бо ном ҷеғ занед, ба шумо алоҳида медиҳам." },
+  alreadyLinked: { ru: "Вы уже подключены, пишите мне здесь.", tg: "Шумо аллакай пайваст ҳастед, ба ман дар ин ҷо нависед." },
+  tryLater: { ru: "Не получилось открыть личку, нажмите ещё раз через минуту.", tg: "Чати шахсӣ кушода нашуд, баъд аз як дақиқа боз пахш кунед." },
+  openDm: (username: string) => ({ ru: `Откройте личку со мной: @${username}`, tg: `Чати шахсиро бо ман кушоед: @${username}` }),
+  expired: { ru: "Ссылка устарела. Нажмите «Подключиться» в группе ещё раз.", tg: "Пайванд кӯҳна шуд. «Пайваст шудан»-ро дар гурӯҳ боз пахш кунед." },
+  notYoursDm: { ru: "Эта ссылка для другого человека. Нажмите свою кнопку «Подключиться» в группе.", tg: "Ин пайванд барои шахси дигар аст. Тугмаи худатонро дар гурӯҳ пахш кунед." },
 } as const;
 
 /** Личка после кнопки из группы: просим номер нативной кнопкой Telegram. */
