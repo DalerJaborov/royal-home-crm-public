@@ -217,7 +217,7 @@ self.addEventListener("push", (event) => {
         icon: payload.avatarUrl ?? "/icon-192.png",
         // badge (монохромный значок в трее) остаётся иконкой приложения намеренно: это
         // другая роль, фото клиента ей не подходит. Тоже PNG — ограничение то же.
-        badge: "/icon-192.png",
+        badge: "/icon-badge-96.png",
         // Safari (iPhone, включая установленную PWA) поле actions игнорирует —
         // уведомление там остаётся обычным, и нажатие открывает карточку. Отдельной
         // ветки под iPhone это не требует: ниже маркера действия просто не будет.
@@ -278,7 +278,7 @@ async function runLeadAction(action: string, token: string, fallbackUrl: string)
     // PNG, а не SVG: см. пояснение у уведомления выше — SVG декодер уведомлений
     // Chromium не читает, значок просто не появлялся бы.
     icon: "/icon-192.png",
-    badge: "/icon-192.png",
+    badge: "/icon-badge-96.png",
     tag: `lead-action-${token.slice(-8)}`,
     data: { url: result.url ?? fallbackUrl },
   });
