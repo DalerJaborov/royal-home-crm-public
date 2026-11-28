@@ -1,4 +1,4 @@
-import type { PermissionId, Role, UiPreferences } from "@royal-home/shared";
+import type { BirthDateView, BirthdayPromptKind, PermissionId, Role, UiPreferences } from "@royal-home/shared";
 
 export interface MyProfile {
   id: string;
@@ -40,6 +40,10 @@ export interface MyProfile {
    *  как у telegramModeration, только про клипы: properties.moderate или
    *  ADMIN/DIRECTOR — сервер проверяет право/роль сам. */
   clipReviewTelegram: boolean;
+  /** День рождения (28.11.2026): день и месяц; year: null, если год не указан. */
+  birthDate?: BirthDateView | null;
+  /** Что спросить сейчас: анкета новичка, напоминание или ничего (считает сервер). */
+  birthdayPrompt?: BirthdayPromptKind | null;
   /* Признаки оператора входящих (incomingOperator, telephonyButton) убраны
    * 18.08.2026: роль оператора отменена целиком, звонки идут прямо агентам.
    * Сервер их пока отдаёт — лишнее поле в ответе ничего не ломает. */

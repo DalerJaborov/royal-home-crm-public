@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **806**. Развилок в самих путях: **2545**; вместе с задачами по расписанию и фоновыми заданиями — **4443**. Модулей: **90**.
+Путей: **807**. Развилок в самих путях: **2549**; вместе с задачами по расписанию и фоновыми заданиями — **4447**. Модулей: **90**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1135,6 +1135,9 @@
     · читает в базе: agent
   - const wasInactive = rest.isActive === true ? (await prisma.agent.findUnique({ where: { id: targetId }, select…
     · читает в базе: agent
+  - если birthDate !== undefined
+    - data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
+      · дословно из кода
   - если rest.role !== undefined
     - const before = await prisma.agent.findUnique({ where: { id: targetId }, select: { role: true, permissions: tr…
       · читает в базе: agent
@@ -9442,6 +9445,20 @@
 - res.json(toPublicAgent(agent));
   · ответ 200
 
+### POST /api/v1/me/birthday-prompt
+
+`apps/api/src/routes/me.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const parsed = birthdayPromptActionSchema.safeParse(req.body);
+  · проверяет данные схемой birthdayPromptActionSchema
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
+    · ответ 400 — «Неверные данные»
+- await answerBirthdayPrompt(req.agent!.id, parsed.data.action);
+  · зовёт answerBirthdayPrompt()
+- res.json({ ok: true });
+  · ответ 200
+
 ### POST /api/v1/me/callback-requests/:id/done
 
 `apps/api/src/routes/me.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: messages.view
@@ -9977,6 +9994,8 @@
 - если !agent
   - return res.status(404).json({ error: "Профиль не найден" });
     · ответ 404 — «Профиль не найден»
+- const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(()
+  · зовёт currentBirthdayPrompt()
 - const montajerSettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { videoMontaj…
   · читает в базе: settings
 - res.json({ ...toPublicAgent(publicFields), preferences: sanitizeThemeInPreferences(publicFields.preferences),…
@@ -9999,6 +10018,10 @@
 - если email !== undefined
   - data.email = email || null;
     · дословно из кода
+- если birthDate !== undefined
+  - если birthDate !== null
+    - data.birthdayOnboardedAt = new Date();
+      · дословно из кода
 - если rest.phone && rest.phone !== existing.phone
   - если !isElevated(req.agent!.id)
     - return res.status(428).json({ error: "Подтвердите личность кодом, чтобы сменить номер", stepUpRequired: true …
@@ -10013,7 +10036,7 @@
 - если rest.phone && rest.phone !== existing.phone
   - logAudit(req, "PHONE_CHANGED", "Agent", req.agent!.id, { from: existing.phone, to: rest.phone });
     · зовёт logAudit()
-- res.json(toPublicAgent(agent));
+- res.json({ ...toPublicAgent(publicAgent), birthDate: birthDateFromDb(savedBirthDate) });
   · ответ 200
 
 ## /api/v1/me/notifications

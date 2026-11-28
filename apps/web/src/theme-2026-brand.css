@@ -710,3 +710,13 @@ html[data-theme="royal-home-2026-night"] {
   .rh2 .quiet.notif-banner { flex-wrap: wrap; row-gap: 10px; }
   .rh2 .quiet.notif-banner > .txt { flex: 1 1 100%; }
 }
+
+/* ── ПОЛЕ «ДЕНЬ РОЖДЕНИЯ» (28.11.2026, components/BirthdayFields.tsx) ─────────────
+ * День, месяц, год в один ряд; на 320 px месяц уходит на всю строку, поля не сжимаются
+ * до нечитаемых. Размер текста не мельче 13 px. */
+.rh2 .bd-row { display: grid; grid-template-columns: 84px 1fr 120px; gap: 10px; align-items: end; }
+.rh2 .bd-row .inp { width: 100%; max-width: none; font-size: 15px; }
+@media (max-width: 420px) {
+  .rh2 .bd-row { grid-template-columns: 1fr 1fr; }
+  .rh2 .bd-row .bd-month { grid-column: 1 / -1; order: -1; }
+}

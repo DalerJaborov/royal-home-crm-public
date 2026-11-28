@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 806,
-  "forks": 4443,
+  "endpoints": 807,
+  "forks": 4447,
   "mounts": 90,
   "cron": 152,
   "jobs": 37,
@@ -4744,6 +4744,21 @@
         "читает в базе: agent"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "birthDate !== undefined",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "if",
@@ -42457,6 +42472,64 @@
   },
   {
    "method": "POST",
+   "path": "/birthday-prompt",
+   "mount": "/api/v1/me",
+   "full": "/api/v1/me/birthday-prompt",
+   "file": "apps/api/src/routes/me.ts",
+   "router": "meRouter",
+   "top": "apps/api/src/routes/me.ts::meRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = birthdayPromptActionSchema.safeParse(req.body);",
+     "a": [
+      "проверяет данные схемой birthdayPromptActionSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
+       "a": [
+        "ответ 400 — «Неверные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await answerBirthdayPrompt(req.agent!.id, parsed.data.action);",
+     "a": [
+      "зовёт answerBirthdayPrompt()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
    "path": "/callback-requests/:id/done",
    "mount": "/api/v1/me",
    "full": "/api/v1/me/callback-requests/:id/done",
@@ -45174,6 +45247,14 @@
     },
     {
      "k": "do",
+     "t": "const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(()",
+     "a": [
+      "зовёт currentBirthdayPrompt()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "const montajerSettings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { videoMontaj…",
      "a": [
       "читает в базе: settings"
@@ -45270,6 +45351,28 @@
     },
     {
      "k": "if",
+     "t": "birthDate !== undefined",
+     "a": [],
+     "c": [
+      {
+       "k": "if",
+       "t": "birthDate !== null",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "data.birthdayOnboardedAt = new Date();",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "if",
      "t": "rest.phone && rest.phone !== existing.phone",
      "a": [],
      "c": [
@@ -45338,7 +45441,7 @@
     },
     {
      "k": "do",
-     "t": "res.json(toPublicAgent(agent));",
+     "t": "res.json({ ...toPublicAgent(publicAgent), birthDate: birthDateFromDb(savedBirthDate) });",
      "a": [
       "ответ 200"
      ],
