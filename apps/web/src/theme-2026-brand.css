@@ -720,3 +720,5 @@ html[data-theme="royal-home-2026-night"] {
   .rh2 .bd-row { grid-template-columns: 1fr 1fr; }
   .rh2 .bd-row .bd-month { grid-column: 1 / -1; order: -1; }
 }
+/* Главная кнопка окна про день рождения: первой и на всю ширину, серые ниже (кадры ревью 390 px). */
+.rh2 .sheet-f .bd-save { flex: 1 1 100%; order: -1; }

@@ -9994,8 +9994,10 @@
 - если !agent
   - return res.status(404).json({ error: "Профиль не найден" });
     · ответ 404 — «Профиль не найден»
-- const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(()
-  · зовёт currentBirthdayPrompt()
+- const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(async (err: unknown)
+  · запись в журнал ошибок
+  - await logSystemError("api", `Вопрос про день рождения не посчитан: ${err instanceof Error ? err.message : Str…
+    · запись в журнал ошибок
 - const montajerSettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { videoMontaj…
   · читает в базе: settings
 - res.json({ ...toPublicAgent(publicFields), preferences: sanitizeThemeInPreferences(publicFields.preferences),…

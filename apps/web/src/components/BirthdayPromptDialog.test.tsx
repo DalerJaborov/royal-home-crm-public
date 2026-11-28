@@ -22,14 +22,14 @@ import { birthDraftProblem, birthDraftToInput, birthDraftFrom } from "./Birthday
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
-const view = (kind: "onboarding" | "reminder") => {
+const view = (kind: "onboarding" | "reminder", initialBirth: { day: number; month: number; year: number | null } | null = null) => {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
   act(() => {
     root!.render(
       <QueryClientProvider client={new QueryClient()}>
-        <BirthdayPromptDialog kind={kind} initialName="Сорбон Тестов" />
+        <BirthdayPromptDialog kind={kind} initialName="Сорбон Тестов" initialBirth={initialBirth} />
       </QueryClientProvider>,
     );
   });
@@ -129,5 +129,30 @@ describe("окно про день рождения", () => {
     pick("День рождения, месяц", "2");
     expect((screen.getByRole("button", { name: "Сохранить" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("alert", undefined).textContent).toMatch(/нет такого числа/);
+  });
+
+  it("анкета подставляет дату, уже вписанную директором", () => {
+    view("onboarding", { day: 12, month: 7, year: 1995 });
+    expect((screen.getByLabelText("День рождения, число") as HTMLSelectElement).value).toBe("12");
+    expect((screen.getByLabelText("День рождения, месяц") as HTMLSelectElement).value).toBe("7");
+    expect((screen.getByLabelText("Год, по желанию, день рождения") as HTMLInputElement).value).toBe("1995");
+  });
+
+  it("Esc и тап мимо не тратят попытку: закрывается только кнопками, главная кнопка первая", () => {
+    view("reminder");
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    act(() => { document.querySelector<HTMLElement>(".sheet-back")?.click(); });
+    expect(calls.api).not.toHaveBeenCalled();
+    expect(button("Закрыть")).toBeNull();
+    const footer = [...document.querySelectorAll<HTMLButtonElement>(".sheet-f button")].map((b) => b.textContent?.trim());
+    expect(footer[0]).toBe("Сохранить");
+    expect(document.querySelector("select option")?.textContent).toBe("Число");
+  });
+
+  it("ошибка даты красная (state err)", () => {
+    view("reminder");
+    pick("День рождения, число", "31");
+    pick("День рождения, месяц", "2");
+    expect(screen.getByRole("alert", undefined).className).toContain("err");
   });
 });

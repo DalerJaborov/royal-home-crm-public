@@ -122,7 +122,11 @@ meRouter.get("/", requireAuth, async (req, res) => {
    * а профиль не должен возить в браузер поля, по которым нечего показывать. */
   const { telegramChatId, montageCopiesTelegram, birthDate, ...publicFields } = agent;
   // День рождения (28.11.2026): сам день и месяц; «что спросить сейчас» считает сервер.
-  const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(() => null);
+  const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(async (err: unknown) => {
+    // Вопрос необязательный: профиль отдаём в любом случае, но сбой не прячем (журнал, один ключ на всех).
+    await logSystemError("api", `Вопрос про день рождения не посчитан: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "birthday-prompt-decide" }).catch(() => undefined);
+    return null;
+  });
   // 14.09.2026: кнопка привязки Telegram нужна только назначенному монтажёру —
   // сверяем с Settings.videoMontajerAgentId, чтобы фронт мог спрятать её у всех
   // остальных (см. Profile.tsx::TelegramLinkSection).

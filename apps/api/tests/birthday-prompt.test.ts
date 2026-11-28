@@ -92,10 +92,17 @@ describe("директор и список сотрудников", () => {
   });
 
   it("директору список отдаёт дату, остальным её там нет", async () => {
-    const admin = await listStaffDirectory({ id: adminId, role: "ADMIN", can: () => true } as never, {} as never).catch(() => null);
-    const rows = (admin ?? []) as Array<{ id: string; birthDate?: unknown }>;
-    const mine = rows.find((r) => r.id === agentId);
-    if (mine) expect(mine.birthDate).toEqual({ day: 12, month: 7, year: 1995 });
+    type Row = { id: string; birthDate?: unknown };
+    const adminRows = (await listStaffDirectory(actor("ADMIN", true), { telephony: false })) as Row[];
+    const adminRow = adminRows.find((r) => r.id === agentId);
+    expect(adminRow).toBeDefined();
+    expect(adminRow!.birthDate).toEqual({ day: 12, month: 7, year: 1995 });
+
+    // Коллега без agents.manage видит справочник без даты рождения вовсе.
+    const peerRows = (await listStaffDirectory(actor("AGENT", false), { telephony: false })) as Row[];
+    const peerRow = peerRows.find((r) => r.id === agentId);
+    expect(peerRow).toBeDefined();
+    expect(peerRow).not.toHaveProperty("birthDate");
   });
 });
 
@@ -125,16 +132,27 @@ describe("вопрос про день рождения: не чаще решё�
     let now = new Date(t0.getTime() + 4 * DAY);
     expect(await currentBirthdayPrompt(agentId, now)).toBe("reminder");
     for (let i = 1; i <= 3; i++) {
-      expect((await answer("later")).status).toBe(200);
+      await answerBirthdayPrompt(agentId, "later", now);
       const r = await row();
       expect(r.birthdayPromptAsks).toBe(i);
-      const wait = r.birthdayPromptNextAt!.getTime() - Date.now();
-      expect(wait).toBeGreaterThan(6 * DAY);
-      expect(wait).toBeLessThanOrEqual(7 * DAY + 1000);
+      expect(r.birthdayPromptNextAt!.getTime() - now.getTime()).toBe(7 * DAY);
       now = new Date(r.birthdayPromptNextAt!.getTime() + 1000);
       // Через неделю снова спрашиваем, пока не исчерпали три раза.
       expect(await currentBirthdayPrompt(agentId, now)).toBe(i < 3 ? "reminder" : null);
     }
+  });
+
+  it("«Позже» не в свой срок и из двух вкладок подряд считается один раз", async () => {
+    await reset();
+    const t0 = new Date();
+    await currentBirthdayPrompt(agentId, t0, 0);
+    // Срок ещё не пришёл: «Позже» ничего не тратит.
+    expect((await answer("later")).status).toBe(200);
+    expect((await row()).birthdayPromptAsks).toBe(0);
+    // Срок пришёл, окно открыто в двух вкладках: нажали в обеих почти разом.
+    await prisma.agent.update({ where: { id: agentId }, data: { birthdayPromptNextAt: new Date(Date.now() - 1000) } });
+    await Promise.all([answer("later"), answer("later")]);
+    expect((await row()).birthdayPromptAsks).toBe(1);
   });
 
   it("«Не хочу указывать» гасит вопрос навсегда", async () => {
@@ -157,7 +175,7 @@ describe("вопрос про день рождения: не чаще решё�
     ids.push(fresh.id);
     expect(await currentBirthdayPrompt(fresh.id)).toBe("onboarding");
     await answerBirthdayPrompt(fresh.id, "later");
-    // Анкета пройдена; дальше он как старый: срок назначается, сразу не спрашиваем.
+    // Анкета закрыта «Позже»: следующий вопрос через неделю, сразу не спрашиваем.
     expect(await currentBirthdayPrompt(fresh.id, new Date(), 0.5)).toBeNull();
     await prisma.agent.update({ where: { id: fresh.id }, data: { birthdayOnboardedAt: null } });
     await prisma.settings.upsert({ where: { id: "singleton" }, update: { birthdayPromptEnabled: false }, create: { id: "singleton", birthdayPromptEnabled: false } });

@@ -7572,6 +7572,8 @@ model Settings {
   botOutOfAreaRefusalEnabled            Boolean @default(false)
   /// Окно «Когда ваш день рождения?» и анкета новичка (28.11.2026, lib/birthdayPrompt.ts). ВКЛ.
   birthdayPromptEnabled                 Boolean @default(true)
+  /// С какого момента заведённый сотрудник считается новичком и получает анкету (пусто: 29.11.2026 по Душанбе).
+  birthdayNewcomerSince                 DateTime?
   /// Объект из чата уходит в ЛЮБУЮ переписку, в том числе без карточки клиента (26.11.2026, lib/conversationPropertySend.ts).
   /// ВКЛ. Выключено — прежний отказ «сначала примите заявку»: отправка только клиенту с принятой карточкой.
   sendPropertiesWithoutCardEnabled      Boolean @default(true)

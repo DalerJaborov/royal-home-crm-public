@@ -54,7 +54,7 @@ export function BirthdayFields({ value, onChange, disabled }: { value: BirthDraf
         <label className="field">
           <span className="lab">День</span>
           <select className="inp" value={value.day} disabled={disabled} onChange={(e) => set({ day: e.target.value })} aria-label="День рождения, число">
-            <option value="">—</option>
+            <option value="">Число</option>
             {Array.from({ length: 31 }, (_, i) => (
               <option key={i + 1} value={String(i + 1)}>
                 {i + 1}
@@ -85,12 +85,12 @@ export function BirthdayFields({ value, onChange, disabled }: { value: BirthDraf
             value={value.year}
             disabled={disabled}
             onChange={(e) => set({ year: e.target.value.replace(/\D/g, "") })}
-            aria-label="День рождения, год (необязательно)"
+            aria-label="Год, по желанию, день рождения"
             aria-describedby={`${id}-hint`}
           />
         </label>
       </div>
-      <p id={`${id}-hint`} className="state" role={problem ? "alert" : undefined}>
+      <p id={`${id}-hint`} className={problem ? "state err" : "state"} role={problem ? "alert" : undefined}>
         {problem ?? "Коллегам виден только день и месяц, год никому не показывается."}
       </p>
     </div>

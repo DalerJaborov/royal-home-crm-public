@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { BirthdayPromptKind } from "@royal-home/shared";
+import type { BirthDateView, BirthdayPromptKind } from "@royal-home/shared";
 import { api } from "../lib/api";
 import { useMyProfile, useUpdateMyProfile } from "../hooks/useMe";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
-import { BirthdayFields, birthDraftProblem, birthDraftToInput, EMPTY_BIRTH_DRAFT, type BirthDraft } from "./BirthdayFields";
+import { BirthdayFields, birthDraftFrom, birthDraftProblem, birthDraftToInput, EMPTY_BIRTH_DRAFT, type BirthDraft } from "./BirthdayFields";
 
 /**
  * Окно про день рождения (28.11.2026): Шабнам поздравляет команду, ей нужна дата.
@@ -15,14 +15,14 @@ import { BirthdayFields, birthDraftProblem, birthDraftToInput, EMPTY_BIRTH_DRAFT
 export function BirthdayPromptHost() {
   const { data: me } = useMyProfile();
   if (!me?.birthdayPrompt) return null;
-  return <BirthdayPromptDialog kind={me.birthdayPrompt} initialName={me.fullName} />;
+  return <BirthdayPromptDialog kind={me.birthdayPrompt} initialName={me.fullName} initialBirth={me.birthDate} />;
 }
 
-export function BirthdayPromptDialog({ kind, initialName }: { kind: BirthdayPromptKind; initialName: string }) {
+export function BirthdayPromptDialog({ kind, initialName, initialBirth }: { kind: BirthdayPromptKind; initialName: string; initialBirth?: BirthDateView | null }) {
   const qc = useQueryClient();
   const update = useUpdateMyProfile();
   const [name, setName] = useState(initialName);
-  const [draft, setDraft] = useState<BirthDraft>(EMPTY_BIRTH_DRAFT);
+  const [draft, setDraft] = useState<BirthDraft>(() => (initialBirth ? birthDraftFrom(initialBirth) : EMPTY_BIRTH_DRAFT));
   const [error, setError] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
 
@@ -58,19 +58,21 @@ export function BirthdayPromptDialog({ kind, initialName }: { kind: BirthdayProm
   return (
     <Rh2Sheet
       open
-      onClose={() => answer.mutate("later")}
+      // Закрывается только кнопками: Esc, тап мимо и смахивание не должны тратить попытку и терять анкету.
+      dismissible={false}
+      onClose={() => undefined}
       title={onboarding ? "Давайте познакомимся" : "Когда ваш день рождения?"}
       onSubmit={() => void save()}
       footer={
         <>
-          <button type="button" className="pill ghost" disabled={busy} onClick={() => answer.mutate("decline")}>
-            Не хочу указывать
+          <button type="submit" className="pill bd-save" disabled={busy || !input || !!problem}>
+            {update.isPending ? "Сохраняем" : "Сохранить"}
           </button>
           <button type="button" className="pill ghost" disabled={busy} onClick={() => answer.mutate("later")}>
             Позже
           </button>
-          <button type="submit" className="pill" disabled={busy || !input || !!problem}>
-            {update.isPending ? "Сохраняем" : "Сохранить"}
+          <button type="button" className="pill ghost" disabled={busy} onClick={() => answer.mutate("decline")}>
+            Не хочу указывать
           </button>
         </>
       }

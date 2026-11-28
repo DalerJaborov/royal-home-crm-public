@@ -45247,11 +45247,20 @@
     },
     {
      "k": "do",
-     "t": "const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(()",
+     "t": "const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(async (err: unknown)",
      "a": [
-      "зовёт currentBirthdayPrompt()"
+      "запись в журнал ошибок"
      ],
-     "c": []
+     "c": [
+      {
+       "k": "do",
+       "t": "await logSystemError(\"api\", `Вопрос про день рождения не посчитан: ${err instanceof Error ? err.message : Str…",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      }
+     ]
     },
     {
      "k": "do",

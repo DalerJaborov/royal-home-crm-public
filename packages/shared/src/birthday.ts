@@ -28,7 +28,7 @@ export const BIRTHDAY_PROMPT_LATER_DAYS = 7;
 /** Окно случайного срока первого вопроса старым сотрудникам, в днях. */
 export const BIRTHDAY_PROMPT_FIRST_MIN_DAYS = 1;
 export const BIRTHDAY_PROMPT_FIRST_MAX_DAYS = 3;
-/** Кто заведён с этого момента (29.11.2026 00:00 по Душанбе), тот «новичок» и получает анкету. */
+/** Кто заведён с этого момента, тот «новичок» и получает анкету. По умолчанию 29.11.2026 00:00 по Душанбе; у компании своё значение в `Settings.birthdayNewcomerSince`. */
 export const BIRTHDAY_ONBOARDING_SINCE = new Date("2026-11-28T19:00:00.000Z");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -120,6 +120,8 @@ export interface BirthdayPromptState {
   declined: boolean;
   asks: number;
   nextAt: Date | null;
+  /** С какого момента считать сотрудника новичком; пусто: `BIRTHDAY_ONBOARDING_SINCE`. */
+  newcomerSince?: Date | null;
 }
 
 export interface BirthdayPromptDecision {
@@ -147,7 +149,7 @@ export function birthdayNextAskAfterLater(now: Date): Date {
  */
 export function birthdayPromptDecision(state: BirthdayPromptState, now: Date, rand: number): BirthdayPromptDecision {
   if (!state.switchOn || state.declined) return { kind: null };
-  const isNewcomer = state.createdAt.getTime() >= BIRTHDAY_ONBOARDING_SINCE.getTime();
+  const isNewcomer = state.createdAt.getTime() >= (state.newcomerSince ?? BIRTHDAY_ONBOARDING_SINCE).getTime();
   if (isNewcomer && !state.onboardedAt) return { kind: "onboarding" };
   if (state.birthDate) return { kind: null };
   if (state.asks >= BIRTHDAY_PROMPT_MAX_ASKS) return { kind: null };
