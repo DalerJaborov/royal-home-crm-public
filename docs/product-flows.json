@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 802,
-  "forks": 4461,
+  "forks": 4481,
   "mounts": 89,
-  "cron": 159,
+  "cron": 160,
   "jobs": 37,
   "hidden": 0
  },
@@ -106279,7 +106279,7 @@
              "c": [
               {
                "k": "do",
-               "t": "const verdict = scoreOwnMatch(mp, { propertyType: l.propertyType, districtName: l.districtName, rooms: l.room…",
+               "t": "const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));",
                "a": [
                 "зовёт scoreOwnMatch()"
                ],
@@ -106295,6 +106295,21 @@
                  "t": "continue;",
                  "a": [
                   "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "verdict.confidence === \"maybe\"",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });",
+                 "a": [
+                  "дословно из кода"
                  ],
                  "c": []
                 }
@@ -106336,6 +106351,21 @@
           },
           {
            "k": "if",
+           "t": "options.photos",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
            "t": "toCreate.length",
            "a": [],
            "c": [
@@ -106348,6 +106378,21 @@
              "c": []
             }
            ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "options.photos",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const ai = await runPhotoAiChecks((r)",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
           }
          ]
         }
@@ -106364,6 +106409,281 @@
       {
        "k": "do",
        "t": "markCronTickFailed(\"Ошибка сверки объектов с площадками\", err);",
+       "a": [
+        "зовёт markCronTickFailed()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.error(`[cron] ${label}:`, reason);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "tick",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "market-own-match-photos",
+   "when": "40 */6 * * *",
+   "tree": [
+    {
+     "k": "if",
+     "t": "process.env.MARKET_CRAWL_ENABLED !== \"1\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runOwnMatching({ photos: true });",
+       "a": [
+        "зовёт runOwnMatching()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const [properties, money] = await Promise.all([ prisma.property.findMany({ where: { status: \"AVAILABLE\", dele…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "properties.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return stats;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: let i = 0; i < prepared.length; i += PROPERTY_CHUNK",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "chunk.length === 0",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const [listings, existing] = await Promise.all([ idWheres.length === 0 ? Promise.resolve([]) : prisma.marketL…",
+           "a": [
+            "читает в базе: marketListing",
+            "читает в базе: propertyMarketMatch"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "listings.length >= LISTING_TAKE",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "console.warn(`[own-match] выборка упёрлась в потолок ${LISTING_TAKE} объявлений — часть кандидатов могла не п…",
+             "a": [
+              "пишет строку в журнал сервера"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const { row, mp } of chunk",
+           "a": [],
+           "c": [
+            {
+             "k": "loop",
+             "t": "для каждого: const l of listings",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));",
+               "a": [
+                "зовёт scoreOwnMatch()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "!verdict.candidate",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "continue;",
+                 "a": [
+                  "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "verdict.confidence === \"maybe\"",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "!prev",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "toCreate.push({ propertyId: row.id, listingId: l.id, score: verdict.score, reasons: verdict.reasons as unknow…",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "elseif",
+               "t": "prev.status !== \"DISMISSED\" && prev.score !== verdict.score",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "await prisma.propertyMarketMatch.update({ where: { id: prev.id }, data: { score: verdict.score, reasons: verd…",
+                 "a": [
+                  "меняет в базе: propertyMarketMatch"
+                 ],
+                 "c": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "options.photos",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "toCreate.length",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const res = await prisma.propertyMarketMatch.createMany({ data: toCreate, skipDuplicates: true });",
+             "a": [
+              "создаёт в базе: propertyMarketMatch"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "options.photos",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const ai = await runPhotoAiChecks((r)",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runOwnMatching() — apps/api/src/lib/market/ownMatch.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "markCronTickFailed(\"Ошибка сверки объектов с площадками по фото\", err);",
        "a": [
         "зовёт markCronTickFailed()"
        ],
@@ -115011,7 +115331,7 @@
           },
           {
            "k": "do",
-           "t": "const claimed = await claimNoticeKeys(agentId, \"score\", calls.map((c)",
+           "t": "const claimed = await claimNoticeKeys(agentId, \"shabnam_call_coach\", calls.map((c)",
            "a": [
             "зовёт claimNoticeKeys()"
            ],
@@ -115042,7 +115362,7 @@
           },
           {
            "k": "do",
-           "t": "const status = await sendStaffNotice({ agentId, kind: \"score\", html, attachKeys: claimed, subject: \"Разбор зв…",
+           "t": "const status = await sendStaffNotice({ agentId, kind: \"shabnam_call_coach\", html, attachKeys: claimed, subjec…",
            "a": [
             "зовёт sendStaffNotice()"
            ],
@@ -115167,6 +115487,21 @@
          "a": [],
          "c": [
           {
+           "k": "if",
+           "t": "!groupKnown || (await groupPostExists(`deal:${d.id}`))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
            "k": "do",
            "t": "const total = await prisma.deal.count({ where: { agentId: d.agentId, stage: \"COMPLETED\" } });",
            "a": [
@@ -115242,6 +115577,21 @@
            "a": [],
            "c": [
             {
+             "k": "if",
+             "t": "!groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
              "k": "do",
              "t": "const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, aw…",
              "a": [
@@ -115273,6 +115623,21 @@
              ]
             }
            ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "wanted && !groupKnown",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await remindTeamGroupMissing();",
+           "a": [
+            "зовёт remindTeamGroupMissing()"
+           ],
+           "c": []
           }
          ]
         }
@@ -115319,7 +115684,7 @@
   },
   {
    "id": "shabnam-daily-recap",
-   "when": "0 22 * * *",
+   "when": "0,15,30,45 22-23 * * *",
    "tree": [
     {
      "k": "try",
@@ -115350,9 +115715,25 @@
         },
         {
          "k": "do",
-         "t": "const recipients = await subscribersOf(\"daily_recap\");",
+         "t": "const day = dushanbeDateString(now);",
+         "a": [
+          "зовёт dushanbeDateString()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const all = await subscribersOf(\"daily_recap\");",
          "a": [
           "зовёт subscribersOf()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const done = new Set((await prisma.staffNotice.findMany({ where: { dedupKey: { in: all.map((r)",
+         "a": [
+          "читает в базе: staffNotice"
          ],
          "c": []
         },
@@ -115424,7 +115805,7 @@
          "c": [
           {
            "k": "do",
-           "t": "const status = await sendStaffNotice({ agentId: r.id, kind: \"oversight\", dedupKey: `shabnam-daily-recap:${n.d…",
+           "t": "const status = await sendStaffNotice({ agentId: r.id, kind: \"shabnam_daily_recap\", dedupKey: `shabnam-daily-r…",
            "a": [
             "зовёт sendStaffNotice()"
            ],
@@ -115580,7 +115961,7 @@
          "c": [
           {
            "k": "if",
-           "t": "(await sendStaffNotice({ agentId: r.id, kind: \"oversight\", html, dedupKey: `shabnam-lost:${summary.to}:${r.id…",
+           "t": "(await sendStaffNotice({ agentId: r.id, kind: \"shabnam_lost_clients\", html, dedupKey: `shabnam-lost:${summary…",
            "a": [],
            "c": [
             {
@@ -115721,10 +116102,33 @@
          ]
         },
         {
+         "k": "do",
+         "t": "const recentKeys = await prisma.staffNotice.findMany({ where: { dedupKey: { startsWith: \"shabnam-price:\" }, c…",
+         "a": [
+          "читает в базе: staffNotice"
+         ],
+         "c": []
+        },
+        {
          "k": "loop",
          "t": "для каждого: const a of alerts",
          "a": [],
          "c": [
+          {
+           "k": "if",
+           "t": "recentlyTold.has(a.candidate.id)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
           {
            "k": "do",
            "t": "const agent = await prisma.agent.findUnique({ where: { id: a.agentId }, select: { role: true } });",
@@ -115766,7 +116170,7 @@
           },
           {
            "k": "do",
-           "t": "const status = await sendStaffNotice({ agentId: a.agentId, kind: \"market\", dedupKey: `shabnam-price:${a.candi…",
+           "t": "const status = await sendStaffNotice({ agentId: a.agentId, kind: \"shabnam_price_watch\", dedupKey: `shabnam-pr…",
            "a": [
             "зовёт sendStaffNotice()"
            ],
@@ -115812,7 +116216,15 @@
           },
           {
            "k": "do",
-           "t": "const leaders = (await subscribersOf(\"daily_recap\")).filter((r)",
+           "t": "const listKey = summaryListKey(alerts);",
+           "a": [
+            "зовёт summaryListKey()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const leaders = (await subscribersOf(\"price_watch\")).filter((r)",
            "a": [
             "зовёт subscribersOf()"
            ],
@@ -115825,7 +116237,30 @@
            "c": [
             {
              "k": "do",
-             "t": "await sendStaffNotice({ agentId: r.id, kind: \"oversight\", html: text, dedupKey: `shabnam-price-summary:${day}…",
+             "t": "const last = await prisma.staffNotice.findFirst({ where: { agentId: r.id, dedupKey: { startsWith: \"shabnam-pr…",
+             "a": [
+              "читает в базе: staffNotice"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "last?.dedupKey?.split(\":\")[1] === listKey",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "await sendStaffNotice({ agentId: r.id, kind: \"shabnam_price_watch\", html: text, dedupKey: `shabnam-price-summ…",
              "a": [
               "зовёт sendStaffNotice()"
              ],
@@ -115983,7 +116418,7 @@
           },
           {
            "k": "if",
-           "t": "(await sendStaffNotice({ agentId: p.agentId, kind: \"task\", html, dedupKey: `shabnam-promise:${p.id}`, subject…",
+           "t": "(await sendStaffNotice({ agentId: p.agentId, kind: \"shabnam_promises\", html, dedupKey: `shabnam-promise:${p.i…",
            "a": [],
            "c": [
             {
@@ -116249,7 +116684,7 @@
           },
           {
            "k": "if",
-           "t": "(await sendStaffNotice({ agentId: s.agentId, kind: \"showing\", html, dedupKey: `shabnam-showing-brief:${s.id}`…",
+           "t": "(await sendStaffNotice({ agentId: s.agentId, kind: \"shabnam_showing_brief\", html, dedupKey: `shabnam-showing-…",
            "a": [],
            "c": [
             {

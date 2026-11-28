@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **802**. Развилок в самих путях: **2541**; вместе с задачами по расписанию и фоновыми заданиями — **4461**. Модулей: **89**.
+Путей: **802**. Развилок в самих путях: **2541**; вместе с задачами по расписанию и фоновыми заданиями — **4481**. Модулей: **89**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -23641,22 +23641,88 @@
           · пишет строку в журнал сервера
       - для каждого: const { row, mp } of chunk
         - для каждого: const l of listings
-          - const verdict = scoreOwnMatch(mp, { propertyType: l.propertyType, districtName: l.districtName, rooms: l.room…
+          - const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));
             · зовёт scoreOwnMatch()
           - если !verdict.candidate
             - continue;
               · переходит к следующему
+          - если verdict.confidence === "maybe"
+            - recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });
+              · дословно из кода
           - если !prev
             - toCreate.push({ propertyId: row.id, listingId: l.id, score: verdict.score, reasons: verdict.reasons as unknow…
               · дословно из кода
           - иначе если prev.status !== "DISMISSED" && prev.score !== verdict.score
             - await prisma.propertyMarketMatch.update({ where: { id: prev.id }, data: { score: verdict.score, reasons: verd…
               · меняет в базе: propertyMarketMatch
+      - если options.photos
+        - stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);
+          · дословно из кода
       - если toCreate.length
         - const res = await prisma.propertyMarketMatch.createMany({ data: toCreate, skipDuplicates: true });
           · создаёт в базе: propertyMarketMatch
+    - если options.photos
+      - const ai = await runPhotoAiChecks((r)
+        · запись в журнал ошибок
 - если сорвалось
   - markCronTickFailed("Ошибка сверки объектов с площадками", err);
+    · зовёт markCronTickFailed()
+    - console.error(`[cron] ${label}:`, reason);
+      · пишет строку в журнал сервера
+    - если tick
+      - tick.failure = `${label}: ${reason}`.slice(0, 500);
+        · дословно из кода
+
+### market-own-match-photos — 40 */6 * * *
+
+- если process.env.MARKET_CRAWL_ENABLED !== "1"
+  - return;
+    · дальше не идёт, ничего не меняя
+- пробует
+  - await runOwnMatching({ photos: true });
+    · зовёт runOwnMatching()
+    - const [properties, money] = await Promise.all([ prisma.property.findMany({ where: { status: "AVAILABLE", dele…
+      · читает в базе: property
+    - если properties.length === 0
+      - return stats;
+        · дословно из кода
+    - для каждого: let i = 0; i < prepared.length; i += PROPERTY_CHUNK
+      - если chunk.length === 0
+        - continue;
+          · переходит к следующему
+      - const [listings, existing] = await Promise.all([ idWheres.length === 0 ? Promise.resolve([]) : prisma.marketL…
+        · читает в базе: marketListing
+        · читает в базе: propertyMarketMatch
+      - если listings.length >= LISTING_TAKE
+        - console.warn(`[own-match] выборка упёрлась в потолок ${LISTING_TAKE} объявлений — часть кандидатов могла не п…
+          · пишет строку в журнал сервера
+      - для каждого: const { row, mp } of chunk
+        - для каждого: const l of listings
+          - const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));
+            · зовёт scoreOwnMatch()
+          - если !verdict.candidate
+            - continue;
+              · переходит к следующему
+          - если verdict.confidence === "maybe"
+            - recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });
+              · дословно из кода
+          - если !prev
+            - toCreate.push({ propertyId: row.id, listingId: l.id, score: verdict.score, reasons: verdict.reasons as unknow…
+              · дословно из кода
+          - иначе если prev.status !== "DISMISSED" && prev.score !== verdict.score
+            - await prisma.propertyMarketMatch.update({ where: { id: prev.id }, data: { score: verdict.score, reasons: verd…
+              · меняет в базе: propertyMarketMatch
+      - если options.photos
+        - stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);
+          · дословно из кода
+      - если toCreate.length
+        - const res = await prisma.propertyMarketMatch.createMany({ data: toCreate, skipDuplicates: true });
+          · создаёт в базе: propertyMarketMatch
+    - если options.photos
+      - const ai = await runPhotoAiChecks((r)
+        · запись в журнал ошибок
+- если сорвалось
+  - markCronTickFailed("Ошибка сверки объектов с площадками по фото", err);
     · зовёт markCronTickFailed()
     - console.error(`[cron] ${label}:`, reason);
       · пишет строку в журнал сервера
@@ -25493,14 +25559,14 @@
       - если !(await isSubscribed(agentId, calls[0]!.agent.role, "call_coach"))
         - continue;
           · переходит к следующему
-      - const claimed = await claimNoticeKeys(agentId, "score", calls.map((c)
+      - const claimed = await claimNoticeKeys(agentId, "shabnam_call_coach", calls.map((c)
         · зовёт claimNoticeKeys()
       - если fresh.length === 0
         - continue;
           · переходит к следующему
       - const html = coachText(fresh.map((c)
         · зовёт coachText()
-      - const status = await sendStaffNotice({ agentId, kind: "score", html, attachKeys: claimed, subject: "Разбор зв…
+      - const status = await sendStaffNotice({ agentId, kind: "shabnam_call_coach", html, attachKeys: claimed, subjec…
         · зовёт sendStaffNotice()
       - если status === "sent"
         - sent++;
@@ -25528,6 +25594,9 @@
     - const deals = await prisma.deal.findMany({ where: { stage: "COMPLETED", closedAt: { gte: new Date(now.getTime…
       · читает в базе: deal
     - для каждого: const d of deals
+      - если !groupKnown || (await groupPostExists(`deal:${d.id}`))
+        - continue;
+          · переходит к следующему
       - const total = await prisma.deal.count({ where: { agentId: d.agentId, stage: "COMPLETED" } });
         · считает в базе: deal
       - const vars = { who: mention(d.agent.fullName, d.agent.telegramUserId), obj: formatPropertyCode(d.property.sho…
@@ -25545,6 +25614,9 @@
       - const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null }>>…
         · обращается к базе своим SQL
       - для каждого: const p of people
+        - если !groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))
+          - continue;
+            · переходит к следующему
         - const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, aw…
           · зовёт freshText()
         - const image = await renderCard({ kicker: "День рождения", title: `${p.fullName}, с днём рождения`, lines: ["В…
@@ -25552,6 +25624,9 @@
         - если (await postToTeamGroup({ kind: "birthday", dedupKey: `bday:${p.id}:${wall.getUTCFullYear()}`, html, image, st…
           - sent++;
             · дословно из кода
+    - если wanted && !groupKnown
+      - await remindTeamGroupMissing();
+        · зовёт remindTeamGroupMissing()
 - если сорвалось
   - reportCronTickError("Поздравления Шабнам в группе не отправлены", err);
     · зовёт reportCronTickError()
@@ -25560,7 +25635,7 @@
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
 
-### shabnam-daily-recap — 0 22 * * *
+### shabnam-daily-recap — 0,15,30,45 22-23 * * *
 
 - пробует
   - const r = await sendDailyRecap();
@@ -25568,8 +25643,12 @@
     - если !(await automationSwitchOn("shabnamDailyRecapEnabled"))
       - return { sent: 0, recipients: 0 };
         · дословно из кода
-    - const recipients = await subscribersOf("daily_recap");
+    - const day = dushanbeDateString(now);
+      · зовёт dushanbeDateString()
+    - const all = await subscribersOf("daily_recap");
       · зовёт subscribersOf()
+    - const done = new Set((await prisma.staffNotice.findMany({ where: { dedupKey: { in: all.map((r)
+      · читает в базе: staffNotice
     - если recipients.length === 0
       - return { sent: 0, recipients: 0 };
         · дословно из кода
@@ -25584,7 +25663,7 @@
       - void logSystemError("telegram", `Картинка итога дня не нарисовалась: ${String(err)}`, { dedupKey: "shabnam-re…
         · запись в журнал ошибок
     - для каждого: const r of recipients
-      - const status = await sendStaffNotice({ agentId: r.id, kind: "oversight", dedupKey: `shabnam-daily-recap:${n.d…
+      - const status = await sendStaffNotice({ agentId: r.id, kind: "shabnam_daily_recap", dedupKey: `shabnam-daily-r…
         · зовёт sendStaffNotice()
       - если status === "sent"
         - sent++;
@@ -25618,7 +25697,7 @@
     - const html = lostClientsText(summary);
       · зовёт lostClientsText()
     - для каждого: const r of recipients
-      - если (await sendStaffNotice({ agentId: r.id, kind: "oversight", html, dedupKey: `shabnam-lost:${summary.to}:${r.id…
+      - если (await sendStaffNotice({ agentId: r.id, kind: "shabnam_lost_clients", html, dedupKey: `shabnam-lost:${summary…
         - sent++;
           · дословно из кода
 - если сорвалось
@@ -25648,7 +25727,12 @@
     - для каждого: const [city, list] of byCity
       - alerts.push(...pickPriceAlerts(list, (await loadSegmentRows({ city })).rows));
         · дословно из кода
+    - const recentKeys = await prisma.staffNotice.findMany({ where: { dedupKey: { startsWith: "shabnam-price:" }, c…
+      · читает в базе: staffNotice
     - для каждого: const a of alerts
+      - если recentlyTold.has(a.candidate.id)
+        - continue;
+          · переходит к следующему
       - const agent = await prisma.agent.findUnique({ where: { id: a.agentId }, select: { role: true } });
         · читает в базе: agent
       - если !agent || !(await isSubscribed(a.agentId, agent.role, "price_watch"))
@@ -25658,7 +25742,7 @@
         · зовёт priceAlertText()
       - image = await priceCard(a, now).catch(()
         · зовёт priceCard()
-      - const status = await sendStaffNotice({ agentId: a.agentId, kind: "market", dedupKey: `shabnam-price:${a.candi…
+      - const status = await sendStaffNotice({ agentId: a.agentId, kind: "shabnam_price_watch", dedupKey: `shabnam-pr…
         · зовёт sendStaffNotice()
       - если status === "sent"
         - sent++;
@@ -25668,10 +25752,17 @@
         · зовёт dushanbeDateString()
       - const text = plainHumanText([ `<b>Цена не по рынку, ${day}</b>`, above.length ? `Дороже рынка на ${PRICE_ALER…
         · зовёт plainHumanText()
-      - const leaders = (await subscribersOf("daily_recap")).filter((r)
+      - const listKey = summaryListKey(alerts);
+        · зовёт summaryListKey()
+      - const leaders = (await subscribersOf("price_watch")).filter((r)
         · зовёт subscribersOf()
       - для каждого: const r of leaders
-        - await sendStaffNotice({ agentId: r.id, kind: "oversight", html: text, dedupKey: `shabnam-price-summary:${day}…
+        - const last = await prisma.staffNotice.findFirst({ where: { agentId: r.id, dedupKey: { startsWith: "shabnam-pr…
+          · читает в базе: staffNotice
+        - если last?.dedupKey?.split(":")[1] === listKey
+          - continue;
+            · переходит к следующему
+        - await sendStaffNotice({ agentId: r.id, kind: "shabnam_price_watch", html: text, dedupKey: `shabnam-price-summ…
           · зовёт sendStaffNotice()
   - если r.sent
     - console.log(`[cron] Цена не по рынку: предупреждений ${r.sent} из ${r.alerts}`);
@@ -25705,7 +25796,7 @@
           · переходит к следующему
       - const html = plainHumanText(`Мягко напоминаю: в группе вы писали «${escapeHtml(p.quote)}». Если уже сделали, …
         · зовёт plainHumanText()
-      - если (await sendStaffNotice({ agentId: p.agentId, kind: "task", html, dedupKey: `shabnam-promise:${p.id}`, subject…
+      - если (await sendStaffNotice({ agentId: p.agentId, kind: "shabnam_promises", html, dedupKey: `shabnam-promise:${p.i…
         - sent++;
           · дословно из кода
 - если сорвалось
@@ -25765,7 +25856,7 @@
           · дословно из кода
       - const html = plainHumanText(lines.join("\n"));
         · зовёт plainHumanText()
-      - если (await sendStaffNotice({ agentId: s.agentId, kind: "showing", html, dedupKey: `shabnam-showing-brief:${s.id}`…
+      - если (await sendStaffNotice({ agentId: s.agentId, kind: "shabnam_showing_brief", html, dedupKey: `shabnam-showing-…
         - sent++;
           · дословно из кода
 - если сорвалось
