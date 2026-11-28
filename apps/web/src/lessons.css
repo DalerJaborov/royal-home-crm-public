@@ -49,8 +49,4 @@ html[data-theme="royal-home-2026-night"] .lesson-done { color: #4ade80; }
 .lp-state { margin: 16px 0; text-align: center; font-size: 15px; color: var(--rh-ui-hint, #667085); }
 .lp-state p { margin: 0 0 12px; }
 
-/* Строка новичка на «Главной». */
-.lesson-start { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; padding: 4px 4px 4px 14px; border-radius: 14px; background: var(--rh-ui-raised, rgba(120,130,150,.14)); font-size: 14px; }
-.lesson-start button:not(.lesson-start-x) { padding: 0; border: 0; background: none; color: var(--rh-ui-primary, #2563eb); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; min-height: 40px; }
-.lesson-start-x { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--rh-ui-hint, #667085); cursor: pointer; }
-@media (max-width: 380px) { .lesson-start { font-size: 13px; } }
+/* Карточка новичка на «Главной» — в theme-2026-clean-lesson-start.css. */

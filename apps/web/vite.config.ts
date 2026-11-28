@@ -98,8 +98,8 @@ export default defineConfig({
          * говорит, а видит он её ровно в тот момент, когда решает ставить или нет.
          */
         description: "Рабочее место агентства недвижимости Royal Home: объекты, клиенты, сделки, переписка",
-        theme_color: "#F4F6F9",
-        background_color: "#F4F6F9",
+        theme_color: "#f4f5f8",
+        background_color: "#f4f5f8",
         display: "standalone",
         // Без этого standalone-PWA на iOS изредка «залипает» в альбомной
         // раскладке после поворота телефона (или после шторки шаринга/камеры) —

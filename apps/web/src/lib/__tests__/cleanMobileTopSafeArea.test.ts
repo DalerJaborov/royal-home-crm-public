@@ -128,3 +128,64 @@ describe("«Команда»: раскрытый блок достижений �
     expect(css).toMatch(/\.sec-h > \.note \{ flex: 1 1 100%/);
   });
 });
+
+/**
+ * 29.11.2026, владелец: «над шапкой, в зоне под часами, размазанная полупрозрачная серая полоса; у части
+ * экранов нормально, у остальных нет». Корень: у верха экрана на телефоне было НЕСКОЛЬКО заливок —
+ * `--rh-ui-bg` («Новый вид», #f4f5f8 / #0e1014) у рамки и полосы под часами, но `--page` старой темы
+ * (#eef1f6 / #141619) у шапки `.rh2 .mh > .top` и у фона `.rh2` на экранах, где раздел не
+ * переопределял `--page` (Сегодня, Команда, Звонки…), а цвет зоны под часами (`theme-color`, манифест)
+ * был третьим оттенком. Класс: один материал верха, одна переменная.
+ */
+describe("верх экрана: одна заливка, без шва и просвета", () => {
+  const shell = read("theme-2026-clean-mobile-shell.css");
+  const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+  it("`--clean-top-fill` определён один раз и равен фону «Нового вида»", () => {
+    const defs: string[] = [];
+    for (const name of fs.readdirSync(SRC).filter((f) => f.endsWith(".css"))) {
+      for (const m of strip(read(name)).matchAll(/--clean-top-fill\s*:\s*([^;]+);/g)) defs.push(`${name}: ${m[1].trim()}`);
+    }
+    expect(defs).toEqual(["theme-2026-clean-mobile-shell.css: var(--rh-ui-bg, var(--c-page))"]);
+  });
+
+  it("токен страницы экранов-артефактов на телефоне равен заливке верха", () => {
+    expect(blockOf(strip(shell), '[data-mobile-ux] .rh2 {')).toMatch(/--page:\s*var\(--clean-top-fill\)/);
+  });
+
+  it("шапка `.mh > .top`, полоса под часами и `<html>` красятся этой заливкой, шапка без стекла и тени", () => {
+    const top = blockOf(strip(shell), ".rh2 .mh > .top {");
+    expect(top).toMatch(/background:\s*var\(--clean-top-fill\)/);
+    expect(top).toMatch(/backdrop-filter:\s*none/);
+    expect(top).toMatch(/box-shadow:\s*none/);
+    expect(blockOf(strip(shell), ".clean-frame:has(> .clean-header-own)::before")).toMatch(/background:\s*var\(--clean-top-fill\)/);
+    expect(blockOf(strip(shell), 'html[data-shell="clean"][data-mobile-ux] {')).toMatch(/background-color:\s*var\(--clean-top-fill\)/);
+  });
+
+  it("верх экранов на телефоне не красится полупрозрачным цветом и не размывается", () => {
+    const offenders: string[] = [];
+    for (const m of strip(shell).matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      const sel = m[1].trim();
+      if (!/clean-header|\.mh > \.top|::before/.test(sel)) continue;
+      if (/backdrop-filter:[ \t]*(?![ \t]|none)/.test(m[2]) || /background(?:-color)?:\s*(?:rgba?\(|color-mix)/.test(m[2])) offenders.push(sel.slice(0, 80));
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("цвет зоны под часами (theme-color, манифест) равен фону страницы «Нового вида» в обеих темах", () => {
+    const royal = read("theme-look-royal.css");
+    const light = /:root\[data-ui-look="royal"\] \{\s*--rh-ui-bg:\s*(#[0-9a-f]{6})/i.exec(royal)?.[1].toLowerCase();
+    const night = /\[data-theme="royal-home-2026-night"\] \{[^}]*?--rh-ui-bg:\s*(#[0-9a-f]{6})/i.exec(royal)?.[1].toLowerCase();
+    expect(light).toBeDefined();
+    expect(night).toBeDefined();
+    const themes = fs.readFileSync(path.join(SRC, "lib/themes.ts"), "utf8");
+    expect(/royal-home-2026-light":\s*\{[^}]*metaColor:\s*"(#[0-9a-f]{6})"/is.exec(themes)?.[1].toLowerCase()).toBe(light);
+    expect(/royal-home-2026-night":\s*\{[^}]*metaColor:\s*"(#[0-9a-f]{6})"/is.exec(themes)?.[1].toLowerCase()).toBe(night);
+    const html = fs.readFileSync(path.join(SRC, "../index.html"), "utf8");
+    expect(/<meta name="theme-color" content="(#[0-9a-f]{6})"/i.exec(html)?.[1].toLowerCase()).toBe(light);
+    expect(html).toContain(`"${night}"`);
+    const vite = fs.readFileSync(path.join(SRC, "../vite.config.ts"), "utf8");
+    expect(/theme_color:\s*"(#[0-9a-f]{6})"/i.exec(vite)?.[1].toLowerCase()).toBe(light);
+    expect(/background_color:\s*"(#[0-9a-f]{6})"/i.exec(vite)?.[1].toLowerCase()).toBe(light);
+  });
+});

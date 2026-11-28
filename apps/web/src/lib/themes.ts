@@ -4,7 +4,9 @@ export interface ThemeMeta {
   id: ThemeId;
   label: string;
   hint: string;
-  /** Цвет для <meta name="theme-color"> — строка браузера/PWA в тон темы. */
+  /** Цвет для <meta name="theme-color"> — строка браузера/PWA в тон темы. РАВЕН фону страницы
+   * «Нового вида» (`--rh-ui-bg`, theme-look-royal.css): iOS красит зону под часами этим цветом, и
+   * любое расхождение с фоном шапки видно полосой (29.11.2026). Сторож — cleanMobileTopSafeArea.test.ts. */
   metaColor: string;
   /** Цвета мини-превью в переключателе (Профиль → Оформление). Держать в тон
    * переменным темы в index.css — компилятор эту связь не проверяет. */
@@ -35,7 +37,7 @@ const THEME_META: Record<ThemeId, Omit<ThemeMeta, "id">> = {
   "royal-home-2026-light": {
     label: "Royal Home 2026 · светлая",
     hint: "Светлая · золото",
-    metaColor: "#f4f6f9",
+    metaColor: "#f4f5f8",
     preview: { page: "#f4f6f9", card: "#ffffff", accent: "#8a6a22", text: "#14161a" },
     isDark: false,
     pairId: "royal-home-2026-night",
@@ -43,7 +45,7 @@ const THEME_META: Record<ThemeId, Omit<ThemeMeta, "id">> = {
   "royal-home-2026-night": {
     label: "Royal Home 2026 · тёмная",
     hint: "Тёмная · золото",
-    metaColor: "#141619",
+    metaColor: "#0e1014",
     preview: { page: "#141619", card: "#1c1f24", accent: "#d8b45c", text: "#eef0f3" },
     isDark: true,
     pairId: "royal-home-2026-light",

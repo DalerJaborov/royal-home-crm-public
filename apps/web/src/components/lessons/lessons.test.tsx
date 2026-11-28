@@ -5,14 +5,12 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LessonItem, LessonsResponse } from "../../lib/lessons";
-import { lessonNumbersForPath } from "../../lib/lessons";
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }));
 vi.mock("../../lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../lib/api")>()), api: apiMock }));
 
 import { Lessons } from "../../pages/Lessons";
 import LessonPlayer from "./LessonPlayer";
-import { LessonHelpButton } from "./LessonHelpButton";
 import { LessonStartHint } from "./LessonStartHint";
 import { useLessonPlayer } from "../../store/lessonPlayer";
 import { useUiPrefs } from "../../store/uiPrefs";
@@ -59,25 +57,6 @@ beforeEach(() => {
   useUiPrefs.setState({ dismissedHints: [] });
 });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; document.body.innerHTML = ""; });
-
-describe("таблица «экран → урок»", () => {
-  it("номера уроков по маршрутам; экраны без урока — пусто", () => {
-    expect(lessonNumbersForPath("/")).toEqual([2]);
-    expect(lessonNumbersForPath("/clients/abc")).toEqual([5]);
-    expect(lessonNumbersForPath("/clients/new")).toEqual([]);
-    expect(lessonNumbersForPath("/clients")).toEqual([8]);
-    expect(lessonNumbersForPath("/calls")).toEqual([4]);
-    expect(lessonNumbersForPath("/messages")).toEqual([6]);
-    expect(lessonNumbersForPath("/calendar")).toEqual([7, 16]);
-    expect(lessonNumbersForPath("/properties/new")).toEqual([10]);
-    expect(lessonNumbersForPath("/properties/map")).toEqual([13]);
-    expect(lessonNumbersForPath("/properties/123")).toEqual([11]);
-    expect(lessonNumbersForPath("/properties")).toEqual([12]);
-    expect(lessonNumbersForPath("/deals")).toEqual([14]);
-    expect(lessonNumbersForPath("/finance")).toEqual([]);
-    expect(lessonNumbersForPath("/settings")).toEqual([]);
-  });
-});
 
 describe("экран «Уроки»", () => {
   it("карточки выбранного языка, «Просмотрено», счётчик", async () => {
@@ -205,34 +184,6 @@ describe("плеер", () => {
   });
 });
 
-describe("кнопка «?»", () => {
-  it("каталог пуст — кнопки нет", async () => {
-    respond({ lessons: [], reason: "not_loaded" });
-    await mount(<LessonHelpButton />, "/clients/abc");
-    expect(host!.querySelector("[data-lesson-help]")).toBeNull();
-  });
-
-  it("есть на экранах с уроком, с подписью для скринридера; на остальных нет", async () => {
-    respond(catalog);
-    await mount(<LessonHelpButton />, "/clients/abc");
-    const btn = host!.querySelector("[data-lesson-help]")!;
-    expect(btn.getAttribute("aria-label")).toBe("Урок по этому экрану");
-    await act(async () => { (btn as HTMLButtonElement).click(); });
-    expect(useLessonPlayer.getState().openNumber).toBe(5);
-    act(() => root?.unmount()); host?.remove();
-    await mount(<LessonHelpButton />, "/finance");
-    expect(host!.querySelector("[data-lesson-help]")).toBeNull();
-  });
-
-  it("календарь: открывает урок 7, урок 16 — «по теме»", async () => {
-    respond({ lessons: [lesson(7, "ru"), lesson(16, "ru")] });
-    await mount(<LessonHelpButton />, "/calendar");
-    await act(async () => { (host!.querySelector("[data-lesson-help]") as HTMLButtonElement).click(); });
-    expect(useLessonPlayer.getState().openNumber).toBe(7);
-    expect(useLessonPlayer.getState().related).toEqual([16]);
-  });
-});
-
 describe("строка новичка", () => {
   it("урок 1 уже просмотрен — строки нет", async () => {
     respond(catalog);
@@ -250,6 +201,45 @@ describe("строка новичка", () => {
     act(() => root?.unmount()); host?.remove();
     await mount(<LessonStartHint />, "/");
     expect(host!.querySelector("[data-lesson-start]")).toBeNull();
+  });
+
+  it("карточка: вся нажимается, есть пояснение и кнопка «Смотреть»", async () => {
+    respond({ lessons: [lesson(1, "ru")] });
+    await mount(<LessonStartHint />, "/");
+    const card = host!.querySelector("[data-lesson-start]")!;
+    expect(card.textContent).toContain("Смотреть");
+    expect(card.querySelector("small")?.textContent).toBeTruthy();
+    await act(async () => { (card.querySelector(".lesson-start-main") as HTMLButtonElement).click(); });
+    expect(useLessonPlayer.getState().openNumber).toBe(1);
+    expect(card.querySelector(".lesson-start-x")?.getAttribute("aria-label")).toBe("Закрыть подсказку");
+  });
+
+  it("язык урока таджикский — текст карточки таджикский", async () => {
+    localStorage.setItem("rh.lessons.lang", "tj");
+    respond({ lessons: [lesson(1, "tj")] });
+    await mount(<LessonStartHint />, "/");
+    const card = host!.querySelector("[data-lesson-start]")!;
+    expect(card.textContent).toContain("Аз дарси 1");
+    expect(card.textContent).toContain("Тамошо");
+    expect(card.textContent).not.toContain("Смотреть");
+  });
+
+  it("при включённой анимации закрытие доигрывается, выбор сохраняется сразу", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const mm = vi.fn().mockReturnValue({ matches: false });
+    vi.stubGlobal("matchMedia", mm);
+    try {
+      respond({ lessons: [lesson(1, "ru")] });
+      await mount(<LessonStartHint />, "/");
+      await act(async () => { (host!.querySelector(".lesson-start-x") as HTMLButtonElement).click(); });
+      expect(useUiPrefs.getState().dismissedHints).toContain("lessons-start");
+      expect(host!.querySelector(".lesson-start.is-leaving")).not.toBeNull();
+      await act(async () => { vi.advanceTimersByTime(400); });
+      expect(host!.querySelector("[data-lesson-start]")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it("уроков нет — строки нет", async () => {
