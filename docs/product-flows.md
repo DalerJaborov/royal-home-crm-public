@@ -21482,10 +21482,12 @@
           - если !(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
             - throw error;
               · пробрасывает ошибку дальше
-      - const forHuman = await prisma.$queryRaw<Candidate[]>` SELECT t."eventKey", t."errorCode" ${unansweredLatestHe…
+      - const forHuman = await prisma.$queryRaw<ReportCandidate[]>` SELECT t."eventKey", t."errorCode", GREATEST(c."p…
         · обращается к базе своим SQL
+      - const pauseEndedSignal = forHuman.length > 0 && await automationSwitchOn("clientWaitingLongWatchEnabled");
+        · зовёт automationSwitchOn()
       - для каждого: const row of forHuman
-        - await reportUnansweredCustomerTurn(row.eventKey, row.errorCode);
+        - await reportUnansweredCustomerTurn(row.eventKey, row.errorCode, pauseEndedSignal ? { why: PAUSE_ENDED_UNANSWE…
           · зовёт reportUnansweredCustomerTurn()
         - await prisma.$executeRaw`INSERT INTO "ProcessedMessage" ("id","channel","messageId","createdAt","completedAt"…
           · обращается к базе своим SQL
@@ -29116,8 +29118,10 @@
         · обращается к базе своим SQL
       - void reportUnansweredCustomerTurn(eventKey, CUSTOMER_CHANNEL_OFF_REASON);
         · зовёт reportUnansweredCustomerTurn()
-    - const result = await runCustomerDmAgentTurn(eventKey);
+    - const turn = await runCustomerDmAgentTurn(eventKey);
       · зовёт runCustomerDmAgentTurn()
+    - const heldDetail = turn.status === "held" ? customerHeldDetail(turn.detail) : null;
+      · зовёт customerHeldDetail()
     - если result.status === "held"
       - const changed = await prisma.$executeRaw`UPDATE "CustomerPropertyIngressTicket" SET "processingState"='HELD',…
         · обращается к базе своим SQL
@@ -29201,10 +29205,12 @@
     · обращается к базе своим SQL
   - void reportUnansweredCustomerTurn(payload.eventKey, "consume_job_gave_up", { gaveUp: true });
     · зовёт reportUnansweredCustomerTurn()
-    - если customerTurnSilenceIsIntended(reason)
+    - если customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)
       - return;
         · дальше не идёт, ничего не меняя
     - пробует
+      - const pauseNeedsRecentReply = await automationSwitchOn("clientWaitingLongWatchEnabled").catch(()
+        · зовёт automationSwitchOn()
       - const [row] = await prisma.$queryRaw<Array<{ conversationId: string | null; channel: string | null; peer: str…
         · обращается к базе своим SQL
       - если !row || row.answered

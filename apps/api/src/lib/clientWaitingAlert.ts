@@ -17,6 +17,7 @@ import { leadOnlyQuietBeforeLead } from "./leadOnlyConfig.js";
 import { loadBotAnswersItself, staffSignalAllowed, type StaffSignalKind } from "./botAnswersItself.js";
 import type { OperatorStaffReason } from "../ai/operator/types.js";
 import { OPERATOR_PHRASES } from "../ai/operator/phrases.js";
+import { CLIENT_WAITING_LONG_LOOKBACK_HOURS, CLIENT_WAITING_REARM_MS } from "./clientWaitingPolicy.js";
 
 /**
  * «КЛИЕНТ НАПИСАЛ — ЕМУ НИКТО НЕ ОТВЕТИЛ» (14.11.2026, аудит скрытых механизмов №4).
@@ -52,8 +53,10 @@ import { OPERATOR_PHRASES } from "../ai/operator/phrases.js";
 
 /** Сколько клиент ждёт ответа, прежде чем сторож скажет человеку. */
 export const CLIENT_WAITING_MINUTES = 30;
-/** Глубже суток не смотрим: старое молчание — дело утреннего отчёта и сторожа пауз, а не пуша. */
+/** Глубже суток не смотрим: старое молчание — дело утреннего отчёта и сторожа пауз, а не пуша. С рубильником
+ *  `clientWaitingLongWatchEnabled` (28.11.2026, Б1) — трое суток: ночь и выходные длиннее суток, и такие клиенты терялись. */
 const LOOKBACK_MS = 24 * 60 * 60 * 1000;
+const LONG_LOOKBACK_MS = CLIENT_WAITING_LONG_LOOKBACK_HOURS * 60 * 60 * 1000;
 /** Предел выборки за тик (правило «у любой выборки есть предел»). */
 const SWEEP_LIMIT = 300;
 
@@ -117,6 +120,45 @@ export function waitingEpisodeOf(messages: unknown): WaitingEpisode | null {
  * Все неотвеченные реплики эпизода ядро удержало НАМЕРЕННО (по тикетам ядра; реплика без тикета намеренность не доказывает).
  * Одно правило на обе выборки сторожа молчания (первый сигнал и повтор). Чистая функция.
  */
+/**
+ * ЭПИЗОД УЖЕ СИГНАЛИЛИ, А КЛИЕНТ ПИШЕТ СНОВА (28.11.2026, Б1; прод 4d0fb76f: клиент писал 24.11, 26.11 и 28.11 без ответа,
+ * сигнал был один — 24.11). Новый эпизод начинается с первой реплики клиента не раньше `rearmMs` после прошлого сигнала
+ * (`signalledFor`, отметка эпизода). Реплика того же хвоста раньше этого срока — тот же эпизод, второго сигнала нет.
+ * Чистая функция; null — повода сигналить ещё раз нет.
+ */
+export function rearmedEpisodeOf(messages: unknown, signalledFor: Date, rearmMs: number): (WaitingEpisode & { last: Date }) | null {
+  const episode = waitingEpisodeOf(messages);
+  if (!episode || !Array.isArray(messages)) return null;
+  const from = signalledFor.getTime() + rearmMs;
+  let since: Date | null = null, last: Date | null = null;
+  const eventKeys: string[] = [];
+  let untracked = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as StoredMessage | null;
+    if (!m || typeof m !== "object") continue;
+    if (m.role === "assistant") {
+      if (m.deliveryStatus === "failed") continue;
+      break;
+    }
+    if (m.role !== "user" || m.silentCapture === true || typeof m.at !== "string") continue;
+    const at = new Date(m.at);
+    if (Number.isNaN(at.getTime()) || at.getTime() < from) continue;
+    since = at;
+    last ??= at;
+    const key = m.customerPropertyAdmission?.eventKey;
+    if (typeof key === "string") eventKeys.push(key);
+    else untracked++;
+  }
+  // `last` — ключ отметки нового сигнала: последняя реплика клиента на момент сигнала. Следующий повтор — только на реплику
+  // ещё через срок после неё, а не после начала ожидания (иначе каждый тик находил бы «новую» реплику).
+  return since && last ? { since, eventKeys, untracked, last } : null;
+}
+
+/** Сколько ждёт клиент — словами для сотрудника: до двух часов минутами, дальше часами. */
+export function waitedText(minutes: number): string {
+  return minutes < 120 ? `${minutes} мин` : `${Math.round(minutes / 60)} ч`;
+}
+
 export function episodeAllIntentional(episode: WaitingEpisode, intentionalKeys: ReadonlySet<string>): boolean {
   return episode.untracked === 0 && episode.eventKeys.every((k) => intentionalKeys.has(k));
 }
@@ -356,6 +398,9 @@ export async function alertClientWaiting(input: {
   staffReason?: OperatorStaffReason;
   /** Номер клиента известен, а заявки нет: при «бот отвечает сам» человек всё равно узнаёт (lib/botAnswersItself.ts). */
   phoneKnown?: boolean;
+  /** Повторный сигнал по долгому ожиданию (28.11.2026): с какого момента клиент ждёт на самом деле — для слов «ждёт N ч»,
+   *  ключ эпизода при этом — `since` (новая реплика клиента). */
+  waitingSince?: Date;
   now?: Date;
 }): Promise<ClientWaitingOutcome> {
   const now = input.now ?? new Date();
@@ -399,7 +444,7 @@ export async function alertClientWaiting(input: {
   if (!(await chat.claim(since))) return "already";
 
   const name = chat.name;
-  const waitedMin = Math.max(0, Math.round((now.getTime() - since.getTime()) / 60_000));
+  const waitedMin = Math.max(0, Math.round((now.getTime() - (input.waitingSince ?? since).getTime()) / 60_000));
   const answerHint = chat.replyHint === "Ответьте клиенту." ? "Ответьте клиенту или позвоните." : chat.replyHint;
   const body =
     // Фраза клиенту — из того же набора, откуда её берёт оператор (ai/operator/phrases.ts): разговор закрыт после неё,
@@ -436,7 +481,8 @@ export async function alertClientWaiting(input: {
       : input.trigger === "failed"
         // Правда о причине (ревью 193-3, 15.11): бот сломался, а не «решил».
         ? `${name}: ${input.why ?? "бот не смог подготовить ответ"} — клиент без ответа. ${chat.replyHint}`
-        : `${name}: ждёт ответа в переписке ${waitedMin} мин. Ни бот, ни сотрудник не ответили.` +
+        : `${name}: ждёт ответа в переписке ${waitedText(waitedMin)}.` +
+          (input.waitingSince ? " Клиент написал снова, а ответа так и нет." : " Ни бот, ни сотрудник не ответили.") +
           (chat.replyHint === "Ответьте клиенту." ? "" : ` ${chat.replyHint}`);
   const url = `/messages?open=${chat.openId}`;
   const tag = `client-waiting-${chat.openId}`;
@@ -625,6 +671,9 @@ export function telegramSilenceIntended(messages: unknown, since: Date): boolean
 }
 
 async function sweepBotConversations(now: Date): Promise<{ checked: number; alerted: number }> {
+  // Рубильник «Клиент без ответа: следить трое суток» (28.11.2026, Б1): окно трое суток и повторный сигнал, когда клиент
+  // снова пишет через CLIENT_WAITING_REARM_HOURS после прошлого сигнала. Выключен — как раньше.
+  const longWatch = await automationSwitchOn("clientWaitingLongWatchEnabled");
 
   // Предвыборка в базе: последняя реплика — клиента (или недоставленный ответ бота),
   // переписка свежая, не отписан. Хвост и эпизод считает waitingEpisodeOf.
@@ -634,7 +683,7 @@ async function sweepBotConversations(now: Date): Promise<{ checked: number; aler
     SELECT bc.id, bc.messages, bc."leadDraft", bc."silenceAlertFor", bc."clientId", bc."pausedUntil"
     FROM "BotConversation" bc
     LEFT JOIN "Client" c ON c.id = bc."clientId"
-    WHERE bc."lastMessageAt" >= ${new Date(now.getTime() - LOOKBACK_MS)}
+    WHERE bc."lastMessageAt" >= ${new Date(now.getTime() - (longWatch ? LONG_LOOKBACK_MS : LOOKBACK_MS))}
       AND bc."optedOutAt" IS NULL
       AND c."deletedAt" IS NULL
       AND jsonb_typeof(bc.messages) = 'array'
@@ -650,7 +699,9 @@ async function sweepBotConversations(now: Date): Promise<{ checked: number; aler
   `;
 
   const threshold = now.getTime() - CLIENT_WAITING_MINUTES * 60_000;
-  const due: Array<{ id: string; clientId: string | null; episode: WaitingEpisode }> = [];
+  /** Повторный сигнал по долгому ожиданию: эпизод — новые реплики, `waitingSince` — с какого момента клиент ждёт на самом
+   *  деле, `mark` — ключ отметки (последняя реплика клиента сейчас). */
+  const due: Array<{ id: string; clientId: string | null; episode: WaitingEpisode; waitingSince?: Date; mark?: Date }> = [];
   const repeat: Array<{ id: string; clientId: string | null; episode: WaitingEpisode }> = [];
   for (const row of rows) {
     const episode = waitingEpisodeOf(row.messages);
@@ -659,6 +710,12 @@ async function sweepBotConversations(now: Date): Promise<{ checked: number; aler
     const spam = draft && typeof draft === "object" && !Array.isArray(draft) ? (draft as Record<string, unknown>).spamMute : undefined;
     if (customerSpamMuteActive(customerSpamMuteFrom(spam), now)) continue;
     if (row.silenceAlertFor && row.silenceAlertFor.getTime() >= episode.since.getTime()) {
+      // Сигнал по этому ожиданию уже был, а клиент написал снова через 6+ часов и ждёт 30+ минут: ещё один сигнал (Б1).
+      const again = longWatch ? rearmedEpisodeOf(row.messages, row.silenceAlertFor, CLIENT_WAITING_REARM_MS) : null;
+      if (again && again.since.getTime() <= threshold) {
+        due.push({ id: row.id, clientId: row.clientId, episode: again, waitingSince: episode.since, mark: again.last });
+        continue;
+      }
       // Already signalled once. A person TOOK this chat (the bot is paused) and the customer is still unanswered:
       // the second, last signal (repeatClientWaiting). The bot stays paused (owner decision on the pause unchanged).
       if (row.pausedUntil && row.pausedUntil.getTime() > now.getTime() && personTookChat(row.messages) &&
@@ -688,7 +745,8 @@ async function sweepBotConversations(now: Date): Promise<{ checked: number; aler
       if (allIntentional) continue;
       const called = d.clientId ? lastCall.get(d.clientId) : undefined;
       if (called && called.getTime() > d.episode.since.getTime()) continue;
-      const outcome = await alertClientWaiting({ conversationId: d.id, trigger: "silence", now });
+      const outcome = await alertClientWaiting({ conversationId: d.id, trigger: "silence", now,
+        ...(d.waitingSince && d.mark ? { since: d.mark, waitingSince: d.waitingSince } : {}) });
       if (outcome === "agent" || outcome === "director") alerted++;
     } catch (err) {
       reportCronRowError("Сторож «клиент ждёт ответа»", d.id, err);

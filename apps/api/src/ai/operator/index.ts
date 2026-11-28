@@ -9,7 +9,7 @@
  * К живому пути НЕ подключено (этап 1.2): ни базы, ни отправки, ни заявок здесь нет. Действия (`accept_lead`,
  * `append_note`, `call_staff`) исполняет вызывающий в той же транзакции, что и ответ (приём `customer-lead-only-intake`).
  */
-import { decide, initialOperatorState } from "./decide.js";
+import { decide, initialOperatorState, markOperatorContentSilence } from "./decide.js";
 import { OPERATOR_PHRASES, renderOperatorReply, renderOperatorStep } from "./phrases.js";
 import { readOperatorState, seedStateFromBotWelcome, serializeOperatorState, type StoredOperatorState } from "./state.js";
 import { logSystemError } from "../../lib/systemError.js";
@@ -61,6 +61,8 @@ export interface OperatorTurnResult {
   degraded?: true;
   /** Бот молчит, потому что переписку ведёт сотрудник (не намеренная тишина для сторожа молчания). */
   yielded?: true;
+  /** После заявки клиент написал по делу, а бот промолчал: агенту пометка, сторож «клиент ждёт» эту тишину видит (Б2, 28.11.2026). */
+  contentSilence?: true;
 }
 
 /**
@@ -191,6 +193,8 @@ export async function runOperatorTurn(request: OperatorTurnRequest): Promise<Ope
   try {
     const decision = decide(previous, understanding, request.ctx);
     withoutOwnRepeats(decision, request.input.recent, request.input.sentBotTexts, { priceAsked: understanding.priceAsked === true });
+    // После правки повторов: ход мог стать тишиной только сейчас (Б2, 28.11.2026).
+    markOperatorContentSilence(decision, understanding, request.ctx);
     let parts = decision.steps.map(step => renderOperatorStep(step, decision.language));
     let text = renderOperatorReply(decision.steps, decision.language) || null;
     if (text && request.ownWords?.enabled) {
@@ -202,7 +206,7 @@ export async function runOperatorTurn(request: OperatorTurnRequest): Promise<Ope
     const facts = Object.assign({}, ...decision.steps.map(step => step.vars)) as OperatorTurnResult["facts"];
     return { text, parts, language: decision.language, steps: decision.steps, facts, actions: decision.actions, state: decision.state,
       stored: serializeOperatorState(decision.state, now), understanding, ...(decision.handoff ? { handoff: decision.handoff } : {}),
-      ...(decision.yielded ? { yielded: true as const } : {}) };
+      ...(decision.yielded ? { yielded: true as const } : {}), ...(decision.contentSilence ? { contentSilence: true as const } : {}) };
   } catch (error) {
     // Ход не собрался (фраза, память): не молчим — запасной шаг «контакт», ошибка в журнал.
     void logSystemError("ai", `[alarm] Оператор заявок: ход не собран (диалог ${request.input.conversationId ?? "?"}): ` +

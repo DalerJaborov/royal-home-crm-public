@@ -18,7 +18,8 @@ export interface ScopedCustomerQualifierLane {
   readonly context: ScopedCustomerQualifierContext;
   readonly publicState: CustomerStateSnapshot["publicState"];
 }
-export type CustomerQualifierLane = { mode: "legacy" } | { mode: "held"; reason: string } | ScopedCustomerQualifierLane;
+/** `detail` — какая именно проверка не прошла (только диагностика, 28.11.2026, Б4): пишется в билет `heldDetail`, в права не входит. */
+export type CustomerQualifierLane = { mode: "legacy" } | { mode: "held"; reason: string; detail?: string } | ScopedCustomerQualifierLane;
 export interface CustomerQualifierLaneInput {
   channel: string; subscriberId: string; fromStaff?: boolean; accountExternalId?: string; customerTransport?: CustomerTransportReference;
   customerAuthenticatedInput?: AuthenticatedCustomerInput;
@@ -64,7 +65,7 @@ export async function loadCustomerDmCoreQualifierLane(input: {
     const ticket = input.ticket, fence = evidence.acceptedFence;
     if (fence.nativeId !== ticket.conversationId || fence.endpoint.endpointScopeId !== ticket.endpointScopeId ||
         fence.endpoint.channel !== evidence.channel || fence.endpoint.peerId !== evidence.peer ||
-        fence.endpoint.accountId !== ticket.accountId) return { mode: "held", reason: "original_context_changed" };
+        fence.endpoint.accountId !== ticket.accountId) return { mode: "held", reason: "original_context_changed", detail: "qualifier.fence_endpoint_mismatch" };
     const transport = await loadCustomerTransportForConversation(ticket.conversationId);
     if (!transport || transport.endpointScopeId !== ticket.endpointScopeId || transport.accountId !== ticket.accountId ||
         transport.channel !== evidence.channel || transport.scopeRevision !== fence.scopeRevision) {
@@ -82,13 +83,15 @@ export async function loadCustomerDmCoreQualifierLane(input: {
     // check. Copied ticket/JSON and another event's opaque frame cannot pass.
     const verified = await prisma.$transaction(async tx => {
       const witness = await assertCustomerInboxPlannableTx(tx, lane.principal);
-      if (!witness || witness.eventKey !== ticket.eventKey || witness.order !== ticket.order) return false;
+      if (!witness || witness.eventKey !== ticket.eventKey || witness.order !== ticket.order) return "plannable_witness_missing" as const;
       const source = await tx.customerPropertyIngressTicket.findUnique({ where: { eventKey: ticket.eventKey },
         select: { intakeAgentRevisionId: true } });
-      return source?.intakeAgentRevisionId === elected.revisionId;
+      return source?.intakeAgentRevisionId === elected.revisionId ? "ok" as const : "intake_revision_mismatch" as const;
     });
-    if (!verified || (await revalidateCustomerPrincipal(lane.principal)).status !== "current") {
-      return { mode: "held", reason: "original_context_changed" };
+    if (verified !== "ok") return { mode: "held", reason: "original_context_changed", detail: `qualifier.${verified}` };
+    const after = await revalidateCustomerPrincipal(lane.principal);
+    if (after.status !== "current") {
+      return { mode: "held", reason: "original_context_changed", detail: `qualifier.${after.status === "denied" ? after.why : "principal_unavailable"}` };
     }
     return lane;
   } catch { return { mode: "held", reason: "projection_unavailable" }; }
@@ -106,17 +109,22 @@ async function constructAcceptedCustomerQualifierLane(input: CustomerQualifierLa
     }
     const loaded = await loadPublicCustomerPrincipal({ admission: admission.ticket, authenticatedInput: frame,
       visibility: input.channel === "WEBSITE" ? "website_chat" : "private_dm" });
-    if (loaded.status !== "public_only") return { mode: "held", reason: "principal_unavailable" };
+    if (loaded.status !== "public_only") {
+      return { mode: "held", reason: "principal_unavailable",
+        detail: `principal.${loaded.status === "denied" && loaded.reason === "scope_blocked" ? loaded.why : loaded.reason}` };
+    }
     const current = await revalidateCustomerPrincipal(loaded.principal);
     if (current.status !== "current" || current.snapshot.state.contractVersion !== "scoped" || current.snapshot.state.rolloutMode !== "ACTIVE") {
-      return { mode: "held", reason: "accepted_input_changed" };
+      return { mode: "held", reason: "accepted_input_changed",
+        detail: `principal.${current.status === "denied" ? current.why : current.status === "current" ? "policy_not_active" : "unavailable"}` };
     }
     const lane: ScopedCustomerQualifierLane = { mode: "scoped", principal: loaded.principal,
       authenticatedInput: frame, ticket: admission.ticket,
       context: { mode: "scoped_customer", history: [{ role: "user", content: evidence.inputText }],
         draft: { stage: "chatting" }, knownPhoneSource: "none" }, publicState: structuredClone(current.snapshot.state.publicState) };
     const projection = await refreshCustomerQualifierProjection(lane);
-    return projection.status === "current" ? { ...lane, context: projection.context } : { mode: "held", reason: projection.reason };
+    return projection.status === "current" ? { ...lane, context: projection.context }
+      : { mode: "held", reason: projection.reason, ...(projection.detail ? { detail: projection.detail } : {}) };
   } catch { return { mode: "held", reason: "projection_unavailable" }; }
 }
 
@@ -125,16 +133,16 @@ async function constructAcceptedCustomerQualifierLane(input: CustomerQualifierLa
  * strong WA envelope availability is a UX fact, not literal text/private proof,
  * call consent, or a mutation grant; P06 owns that exact validator. */
 export async function refreshCustomerQualifierProjection(lane: ScopedCustomerQualifierLane): Promise<
-  { status: "current"; context: ScopedCustomerQualifierContext } | { status: "held"; reason: string }
+  { status: "current"; context: ScopedCustomerQualifierContext } | { status: "held"; reason: string; detail?: string }
 > {
   const before = await revalidateCustomerPrincipal(lane.principal);
-  if (before.status !== "current") return { status: "held", reason: "accepted_input_changed" };
+  if (before.status !== "current") return { status: "held", reason: "accepted_input_changed", detail: `projection.${before.status === "denied" ? before.why : "unavailable"}` };
   const evidence = inspectAuthenticatedCustomerInput(lane.authenticatedInput);
   if (!evidence) return { status: "held", reason: "accepted_input_expired" };
   const phone = await observeProtectedInquiryPhone(lane.authenticatedInput, lane.ticket);
   if (phone.status !== "current") return { status: "held", reason: phone.reason };
   const after = await revalidateCustomerPrincipal(lane.principal);
-  if (after.status !== "current") return { status: "held", reason: "accepted_input_changed" };
+  if (after.status !== "current") return { status: "held", reason: "accepted_input_changed", detail: `projection.${after.status === "denied" ? after.why : "unavailable"}` };
   const literalPhone = extractVolunteeredPhone(evidence.inputText);
   const literalDigits = literalPhone?.replace(/\D/g, "");
   const literalKnown = !!literalDigits && !isPublicAgencyPhone(literalDigits) && !isRetiredPublicAgencyPhone(literalDigits);

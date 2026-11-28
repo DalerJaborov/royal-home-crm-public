@@ -290,7 +290,7 @@
   "currentHour !== settings.dailyStoriesHourDushanbe",
   "customerPropertyContextEnabled() && message.fromAd && message.accountExternalId && await verifyMetaCustomerRe…",
   "customerPropertyTurnTerminal(history)",
-  "customerTurnSilenceIsIntended(reason)",
+  "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
   "d.media.some((m) => m.status === \"UPLOADING\" && m.updatedAt >= activeSince)",
   "data.assignedAgentId !== undefined && data.assignedAgentId !== existing.assignedAgentId",
   "data.intakeAgentId !== undefined && data.intakeAgentId !== existing.intakeAgentId",
@@ -84587,11 +84587,11 @@
        "a": [],
        "c": [
         {
-         "t": "если customerTurnSilenceIsIntended(reason)",
+         "t": "если customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
          "k": "if",
          "a": [],
          "c": [],
-         "raw": "customerTurnSilenceIsIntended(reason)"
+         "raw": "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)"
         },
         {
          "t": "пробует сделать",
