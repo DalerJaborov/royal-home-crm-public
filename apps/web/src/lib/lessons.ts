@@ -24,6 +24,12 @@ export interface LessonsResponse {
 
 export const LESSON_LANG_LABELS: Record<LessonLang, string> = { ru: "Русский", tj: "Тоҷикӣ" };
 
+/** Тексты карточки новичка на «Главной» на языке уроков (язык видео = язык подсказки). */
+export const LESSON_START_TEXT: Record<LessonLang, { region: string; title: string; sub: string; watch: string; close: string }> = {
+  ru: { region: "Подсказка для новичка", title: "Новичок? Начните с урока 1", sub: "Покажем главное, коротко и по делу", watch: "Смотреть", close: "Закрыть подсказку" },
+  tj: { region: "Маслиҳат барои навкор", title: "Нав омадед? Аз дарси 1 сар кунед", sub: "Чизи асосиро кӯтоҳ ва фаҳмо нишон медиҳем", watch: "Тамошо", close: "Пӯшидани маслиҳат" },
+};
+
 /** Часть просмотра, после которой урок считается просмотренным. */
 export const LESSON_WATCHED_FRACTION = 0.8;
 
