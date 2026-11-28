@@ -17,6 +17,8 @@ import {
   isReadOnlyRole,
   staffPhoneLookupForms,
 } from "@royal-home/shared";
+import { birthDateFromDb, birthDateToDb, birthdayPromptActionSchema } from "@royal-home/shared";
+import { currentBirthdayPrompt, answerBirthdayPrompt } from "../lib/birthdayPrompt.js";
 import { prisma } from "../db.js";
 import { createTelegramLinkCode } from "../lib/telegramAgentLink.js";
 import { can, requireAuth, requirePermission } from "../auth/middleware.js";
@@ -111,13 +113,20 @@ meRouter.get("/", requireAuth, async (req, res) => {
       montageCopiesTelegram: true,
       telegramModeration: true,
       clipReviewTelegram: true,
+      birthDate: true,
     },
   });
   if (!agent) return res.status(404).json({ error: "Профиль не найден" });
   /* Признаки «оператор входящих» и «показывать значок телефонии» убраны 18.08.2026
    * вместе с самой ролью: рабочего места оператора и браузерной трубки больше нет,
    * а профиль не должен возить в браузер поля, по которым нечего показывать. */
-  const { telegramChatId, montageCopiesTelegram, ...publicFields } = agent;
+  const { telegramChatId, montageCopiesTelegram, birthDate, ...publicFields } = agent;
+  // День рождения (28.11.2026): сам день и месяц; «что спросить сейчас» считает сервер.
+  const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(async (err: unknown) => {
+    // Вопрос необязательный: профиль отдаём в любом случае, но сбой не прячем (журнал, один ключ на всех).
+    await logSystemError("api", `Вопрос про день рождения не посчитан: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "birthday-prompt-decide" }).catch(() => undefined);
+    return null;
+  });
   // 14.09.2026: кнопка привязки Telegram нужна только назначенному монтажёру —
   // сверяем с Settings.videoMontajerAgentId, чтобы фронт мог спрятать её у всех
   // остальных (см. Profile.tsx::TelegramLinkSection).
@@ -133,6 +142,8 @@ meRouter.get("/", requireAuth, async (req, res) => {
     // не полагаясь только на клиентскую страховку (store/uiPrefs.ts).
     preferences: sanitizeThemeInPreferences(publicFields.preferences),
     telegramLinked: !!telegramChatId,
+    birthDate: birthDateFromDb(birthDate),
+    birthdayPrompt,
     isVideoMontajer: montajerSettings?.videoMontajerAgentId === req.agent!.id,
     montageCopiesTelegram,
     permissions: [...req.agent!.permissions],
@@ -577,13 +588,18 @@ meRouter.patch("/", requireAuth, async (req, res) => {
   if (!parsed.success) {
     return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
   }
-  const { email, ...rest } = parsed.data;
+  const { email, birthDate, ...rest } = parsed.data;
 
   const existing = await prisma.agent.findUnique({ where: { id: req.agent!.id } });
   if (!existing) return res.status(404).json({ error: "Профиль не найден" });
 
   const data: Record<string, unknown> = { ...rest };
   if (email !== undefined) data.email = email || null;
+  if (birthDate !== undefined) {
+    data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
+    // Дату назвали сами: анкета новичка закрыта, вопрос больше не нужен.
+    if (birthDate !== null) data.birthdayOnboardedAt = new Date();
+  }
 
   if (rest.phone && rest.phone !== existing.phone) {
     /**
@@ -602,14 +618,23 @@ meRouter.patch("/", requireAuth, async (req, res) => {
   const agent = await prisma.agent.update({
     where: { id: req.agent!.id },
     data,
-    select: { id: true, fullName: true, phone: true, email: true, role: true, avatarUrl: true },
+    select: { id: true, fullName: true, phone: true, email: true, role: true, avatarUrl: true, birthDate: true },
   });
 
   // Телефон — это логин: его смена — событие безопасности (G13, 02.10.2026).
   if (rest.phone && rest.phone !== existing.phone) {
     logAudit(req, "PHONE_CHANGED", "Agent", req.agent!.id, { from: existing.phone, to: rest.phone });
   }
-  res.json(toPublicAgent(agent));
+  const { birthDate: savedBirthDate, ...publicAgent } = agent;
+  res.json({ ...toPublicAgent(publicAgent), birthDate: birthDateFromDb(savedBirthDate) });
+});
+
+/** «Позже» или «Не хочу указывать» в окне про день рождения (28.11.2026, lib/birthdayPrompt.ts). */
+meRouter.post("/birthday-prompt", requireAuth, async (req, res) => {
+  const parsed = birthdayPromptActionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
+  await answerBirthdayPrompt(req.agent!.id, parsed.data.action);
+  res.json({ ok: true });
 });
 
 meRouter.post("/avatar", requireAuth, upload.single("avatar"), async (req, res) => {

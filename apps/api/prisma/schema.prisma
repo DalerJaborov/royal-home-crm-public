@@ -354,6 +354,13 @@ model Agent {
   /// мастер CRM, карточка и Шабнам ставят его заранее; убранный из настроек — сбрасывается на
   /// общий по умолчанию (lib/narrationLastChoice.ts).
   narrationLastChoice Json?
+  /// День рождения (28.11.2026): полночь UTC дня; год 1904 = «год не указан» (packages/shared/src/birthday.ts).
+  birthDate DateTime?
+  /// Вопрос про день рождения (28.11.2026): анкета новичка пройдена, отказ, сколько раз откладывали и когда спросить снова.
+  birthdayOnboardedAt DateTime?
+  birthdayPromptDeclined Boolean @default(false)
+  birthdayPromptAsks Int @default(0)
+  birthdayPromptNextAt DateTime?
   /// Ожидания кода Google Authenticator у помощницы (10.11.2026) — уходят вместе с учёткой.
   assistantStepUpChallenges AssistantStepUpChallenge[]
   staffNotices              StaffNotice[]
@@ -7569,6 +7576,10 @@ model Settings {
   /// Оператор приёма заявок отказывает «работаем по Душанбе», если объект в другом городе (ai/operator/decide.ts, 28.11.2026).
   /// ВЫКЛ (решение владельца 19.11): не отказывает, заявка с пометкой «не в Душанбе». Номер в словах клиента — заявка всегда.
   botOutOfAreaRefusalEnabled            Boolean @default(false)
+  /// Окно «Когда ваш день рождения?» и анкета новичка (28.11.2026, lib/birthdayPrompt.ts). ВКЛ.
+  birthdayPromptEnabled                 Boolean @default(true)
+  /// С какого момента заведённый сотрудник считается новичком и получает анкету (пусто: 29.11.2026 по Душанбе).
+  birthdayNewcomerSince                 DateTime?
   /// Объект из чата уходит в ЛЮБУЮ переписку, в том числе без карточки клиента (26.11.2026, lib/conversationPropertySend.ts).
   /// ВКЛ. Выключено — прежний отказ «сначала примите заявку»: отправка только клиенту с принятой карточкой.
   sendPropertiesWithoutCardEnabled      Boolean @default(true)

@@ -925,9 +925,9 @@
       "mount": "/api/v1/me",
       "router": "meRouter",
       "file": "apps/api/src/routes/me.ts",
-      "endpoints": 36,
+      "endpoints": 37,
       "label": "Свой профиль, настройки, устройства",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/me/notifications",
@@ -935,7 +935,7 @@
       "file": "apps/api/src/routes/notifications.ts",
       "endpoints": 7,
       "label": "Лента уведомлений сотрудника",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/showing-questions",
