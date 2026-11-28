@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
 import sharp from "sharp";
 
 /**
@@ -35,9 +36,6 @@ const sourceLight = join(brandDir, "icon-light.png");
 const sourceDark = join(brandDir, "icon-dark.png");
 const sourceMono = join(brandDir, "icon-mono.svg");
 
-/** Фон экрана запуска: цвета страницы тем «Royal Home 2026» (lib/themes.ts, metaColor). */
-const BACKGROUND_LIGHT = "#F4F6F9";
-const BACKGROUND_DARK = "#141619";
 /** Синий логотипа: им заливается экран запуска, чтобы старт не мигал белым. */
 const BRAND = "#2B59FF";
 
@@ -167,29 +165,51 @@ async function renderShortcutIcons() {
   }
 }
 
+/**
+ * Экраны запуска iPhone рисуются из того же блока `boot-splash` в index.html, который
+ * показывается внутри приложения (кадр без анимации), поэтому системная картинка и
+ * анимация совпадают до пикселя. Рендер идёт в настоящем Chromium: шрифт и вёрстка те же.
+ */
 async function renderSplashScreens() {
-  for (const screen of SPLASH_SCREENS) {
-    // Знак — четверть ширины экрана: крупнее выглядит навязчиво, мельче теряется.
-    const logoSize = Math.round(screen.width * 0.25);
-    for (const [prefix, source, background] of [
-      ["splash", sourceLight, BACKGROUND_LIGHT],
-      ["splash-dark", sourceDark, BACKGROUND_DARK],
-    ]) {
-      const name = screen.name.replace("splash-", `${prefix}-`);
-      await sharp({
-        create: { width: screen.width, height: screen.height, channels: 4, background },
-      })
-        .composite([
-          {
-            input: await rounded(source, logoSize),
-            top: Math.round((screen.height - logoSize) / 2),
-            left: Math.round((screen.width - logoSize) / 2),
-          },
-        ])
-        .png(PNG_OPTS)
-        .toFile(join(publicDir, name));
-      console.log(name);
+  const html = await readFile(join(here, "..", "index.html"), "utf8");
+  const block = html.match(/<!-- boot-splash:start -->([\s\S]*?)<!-- boot-splash:end -->/);
+  if (!block) throw new Error("В index.html нет блока boot-splash");
+  const style = block[1].match(/<style>[\s\S]*?<\/style>/)[0];
+  const inline = async (file) => `data:image/png;base64,${(await readFile(join(publicDir, file))).toString("base64")}`;
+  const markup = block[1]
+    .match(/<div id="boot"[\s\S]*?(?=\s*<script>)/)[0]
+    .replace('id="boot"', 'id="boot" class="still"')
+    .replace('src="/icon-192.png"', `src="${await inline("icon-192.png")}"`)
+    .replace('src="/icon-dark-192.png"', `src="${await inline("icon-dark-192.png")}"`);
+  const font = (await readFile(join(publicDir, "fonts", "onest-latin.woff2"))).toString("base64");
+  const page = (theme) =>
+    `<!doctype html><html data-boot="1" data-theme="${theme}"><head><meta charset="utf-8"><style>` +
+    `@font-face{font-family:Onest;font-weight:100 900;src:url(data:font/woff2;base64,${font}) format("woff2")}` +
+    `html,body{margin:0}</style>${style}</head><body>${markup}</body></html>`;
+
+  const browser = await chromium.launch();
+  try {
+    for (const screen of SPLASH_SCREENS) {
+      const ratio = screen.width <= 828 ? 2 : 3;
+      const tab = await browser.newPage({
+        viewport: { width: screen.width / ratio, height: screen.height / ratio },
+        deviceScaleFactor: ratio,
+      });
+      for (const [prefix, theme] of [
+        ["splash", "royal-home-2026-light"],
+        ["splash-dark", "royal-home-2026-night"],
+      ]) {
+        await tab.setContent(page(theme));
+        await tab.evaluate(() => document.fonts.ready);
+        const shot = await tab.screenshot({ type: "png" });
+        const name = screen.name.replace("splash-", `${prefix}-`);
+        await sharp(shot).png(PNG_OPTS).toFile(join(publicDir, name));
+        console.log(name);
+      }
+      await tab.close();
     }
+  } finally {
+    await browser.close();
   }
 }
 

@@ -82,9 +82,9 @@ export default defineConfig({
       filename: "sw.ts",
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png}", "version.json"],
-        // Экраны запуска iOS и тёмные иконки запрашивает сама система по сети: в кэш
-        // приложения они не нужны и раздули бы его на мегабайты (28.11.2026).
-        globIgnores: ["**/splash-*.png", "**/icon-dark-*.png"],
+        // Экраны запуска iOS и тёмная иконка 512 запрашиваются по сети: в кэш приложения они
+        // не нужны и раздули бы его (28.11.2026). Тёмная 192 нужна экрану запуска и остаётся.
+        globIgnores: ["**/splash-*.png", "**/icon-dark-512.png"],
       },
       manifest: {
         name: "Royal Home CRM",

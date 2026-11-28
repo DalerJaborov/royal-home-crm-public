@@ -67,6 +67,21 @@ startPostLoginPrefetch();
 // perf/web-instant-11-09). restoreQueryCache сама решает, есть ли что восстанавливать
 // (нет пользователя/снимка/устарел — просто резолвится), поэтому первый рендер не
 // задерживается дольше чтения IndexedDB.
+/**
+ * Экран запуска установленного приложения (блок #boot в index.html) держится не меньше
+ * 0,75 с, чтобы анимация доиграла, и плавно гаснет; в обычной вкладке его нет вовсе.
+ */
+function dismissBootSplash(): void {
+  const el = document.getElementById("boot");
+  if (!el) return;
+  const startedAt = (window as unknown as { __bootAt?: number }).__bootAt ?? 0;
+  const wait = startedAt ? Math.max(0, 750 - (Date.now() - startedAt)) : 0;
+  window.setTimeout(() => {
+    el.classList.add("out");
+    window.setTimeout(() => el.remove(), 260);
+  }, wait);
+}
+
 void restoreQueryCache().finally(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
@@ -79,4 +94,5 @@ void restoreQueryCache().finally(() => {
       </ErrorBoundary>
     </React.StrictMode>
   );
+  dismissBootSplash();
 });
