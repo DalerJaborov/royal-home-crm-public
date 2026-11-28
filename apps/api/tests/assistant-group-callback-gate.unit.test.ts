@@ -1,5 +1,6 @@
 import * as participation from "../src/telegram/assistantGroupParticipation.js";
 import * as assistantName from "../src/telegram/assistantName.js";
+import * as assistantLimits from "../src/telegram/assistantLimits.js";
 import { STAFF_TOOL_NAMES } from "../src/ai/assistant/tools/staffToolNames.js";
 import * as publicListings from "../src/telegram/assistantGroupPublicListing.js";
 import { readFileSync } from "node:fs";
@@ -81,6 +82,7 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "./assistantName.js": assistantName,
     // Рубильник «отзывается на имя в любом месте фразы» (28.11.2026) читается на каждом сообщении группы.
     "../lib/automationSwitches.js": { automationSwitchOn: async () => true },
+    "./assistantLimits.js": assistantLimits,
     "./assistantGroupPublicListing.js": publicListings,
     "./assistantPropertyPages.js": { propertyPageRequest: () => null },
     "./assistantGroupPhrases.js": { ASSISTANT_GROUP_GREETING: { ru: "Fixture greeting" } },

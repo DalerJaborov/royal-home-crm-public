@@ -6,9 +6,10 @@ import { neutralizeFence } from "../ai/untrustedContent.js";
 import { maskAssistantContacts } from "../lib/assistantContacts.js";
 import { logAssistantToolCall } from "../lib/aiAssistantAudit.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
-import { dushanbeWallClock } from "../lib/dushanbeTime.js";
 import { describeError } from "../lib/describeError.js";
 import { logSystemError } from "../lib/systemError.js";
+// Потолки живой беседы — только от сбоя и зацикливания, одно место: telegram/assistantLimits.ts (владелец 28.11).
+import { LIVE_COOLDOWN_MS, LIVE_MAX_DECISIONS_PER_HOUR, LIVE_MAX_IN_A_ROW, LIVE_MAX_PER_DAY, LIVE_RECENT_REPLIES } from "./assistantLimits.js";
 
 /**
  * «ЖИВАЯ» ШАБНАМ В ГРУППАХ (владелец 23–25.11.2026).
@@ -44,20 +45,11 @@ export function parseGroupModeWord(word: string): GroupMode | null {
   return null;
 }
 
-/** Не больше трёх самостоятельных реплик в час и шести в сутки по Душанбе на группу, не чаще раза в 8 минут. */
-export const LIVE_MAX_PER_HOUR = 3;
-export const LIVE_MAX_PER_DAY = 6;
-export const LIVE_COOLDOWN_MS = 8 * 60 * 1000;
-/** Не больше 20 вопросов к модели в час на группу: это и потолок расхода. */
-const LIVE_MAX_DECISIONS_PER_HOUR = 20;
+export { LIVE_COOLDOWN_MS, LIVE_MAX_IN_A_ROW, LIVE_MAX_PER_DAY };
 const LIVE_WINDOW_MESSAGES = 12;
 const LIVE_REPLY_MAX_CHARS = 220;
 
-/** Тихие часы по Душанбе: с 22:00 до 08:00 сама не пишет (отвечает только когда позвали). */
-export function liveQuietHours(at: Date = new Date()): boolean {
-  const hour = dushanbeWallClock(at).getUTCHours();
-  return hour >= 22 || hour < 8;
-}
+// Ночной тишины нет (владелец 28.11.2026: «Ночью не ставь лимиты — она работает: кто-то написал, она пишет»).
 
 const rx = (words: string) => new RegExp(`${BW}(?:${words})${TAIL}${EW}`, "iu");
 /**
@@ -149,15 +141,11 @@ function decisionBudgetLeft(chatId: string, now: number): boolean {
 }
 
 /**
- * Занять место под реплику: не чаще раза в LIVE_COOLDOWN_MS и не больше LIVE_MAX_PER_HOUR в час, одной атомарной
- * записью (два сообщения подряд не дадут две реплики). Возвращает false, если нельзя.
+ * Занять место под реплику: не чаще раза в LIVE_COOLDOWN_MS (чтобы не продублировать саму себя) и не больше
+ * аварийного LIVE_MAX_PER_DAY в сутки по Душанбе, одной атомарной записью (два сообщения подряд не дадут две
+ * реплики). Почасового потолка и ночной тишины нет (владелец 28.11.2026). Возвращает false, если нельзя.
  */
 export async function claimLiveSlot(chatId: string, now: Date): Promise<boolean> {
-  const hourAgo = new Date(now.getTime() - 3_600_000);
-  await prisma.assistantTelegramGroup.updateMany({
-    where: { chatId, OR: [{ liveWindowStartAt: null }, { liveWindowStartAt: { lte: hourAgo } }] },
-    data: { liveWindowStartAt: now, liveWindowCount: 0 },
-  });
   const day = dushanbeDayKey(now);
   await prisma.assistantTelegramGroup.updateMany({
     where: { chatId, OR: [{ liveDayKey: null }, { liveDayKey: { not: day } }] },
@@ -168,16 +156,44 @@ export async function claimLiveSlot(chatId: string, now: Date): Promise<boolean>
     where: {
       chatId,
       liveDayKey: day,
-      liveWindowCount: { lt: LIVE_MAX_PER_HOUR },
       liveDayCount: { lt: LIVE_MAX_PER_DAY },
       AND: [
         { OR: [{ lastLiveReplyAt: null }, { lastLiveReplyAt: { lte: cooldown } }] },
         { OR: [{ proactiveMutedUntil: null }, { proactiveMutedUntil: { lte: now } }] },
       ],
     },
-    data: { lastLiveReplyAt: now, liveWindowCount: { increment: 1 }, liveDayCount: { increment: 1 } },
+    data: { lastLiveReplyAt: now, liveDayCount: { increment: 1 } },
   });
-  return claim.count === 1;
+  if (claim.count === 1) return true;
+  // Аварийный потолок: упёрлись — это сбой или зацикливание, тревога в журнал раз в сутки на группу.
+  const counts = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { liveDayCount: true } });
+  if (counts && counts.liveDayCount >= LIVE_MAX_PER_DAY) {
+    await logSystemError("telegram", `Шабнам: живая беседа в группе ${chatId} упёрлась в аварийный потолок ${LIVE_MAX_PER_DAY} реплик в сутки: проверить, нет ли зацикливания`, {
+      dedupKey: `assistant-group-live-cap:${chatId}:${day}`,
+    });
+  }
+  return false;
+}
+
+/**
+ * ЗАЩИТА ОТ ЗАЦИКЛИВАНИЯ (владелец 28.11.2026, вместо лимитов в час и в сутки): не больше LIVE_MAX_IN_A_ROW реплик
+ * подряд — следующее сообщение без её ответа сбрасывает счёт; один и тот же текст не повторяется. Память процесса:
+ * после перезапуска счёт начинается заново, это не страшно.
+ */
+const liveStreaks = new Map<string, { inARow: number; recent: string[] }>();
+const normalizeReply = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function streakOf(chatId: string) {
+  let entry = liveStreaks.get(chatId);
+  if (!entry) {
+    entry = { inARow: 0, recent: [] };
+    liveStreaks.set(chatId, entry);
+    if (liveStreaks.size > 512) liveStreaks.delete(liveStreaks.keys().next().value as string);
+  }
+  return entry;
+}
+/** Для тестов: забыть счёт подряд и последние реплики. */
+export function resetLiveStreaksForTests(): void {
+  liveStreaks.clear();
 }
 
 export interface LiveMessageInput {
@@ -229,11 +245,30 @@ export async function considerLiveChime(
   deliver: (reply: string) => Promise<boolean>,
   now: Date = new Date(),
 ): Promise<LiveOutcome> {
+  const outcome = await decideLiveChime(input, deliver, now);
+  const human = !(input.isBot || input.isForwarded || input.senderIsChat || !input.fromTelegramId);
+  const streak = streakOf(input.chatId);
+  if (outcome.kind === "send") {
+    streak.inARow += 1;
+    streak.recent = [...streak.recent, normalizeReply(outcome.reply)].slice(-LIVE_RECENT_REPLIES);
+  } else if (human && outcome.kind === "skip") {
+    // Человек написал, а она не ответила: «подряд» прервалось.
+    streak.inARow = 0;
+  }
+  return outcome;
+}
+
+async function decideLiveChime(
+  input: LiveMessageInput,
+  deliver: (reply: string) => Promise<boolean>,
+  now: Date,
+): Promise<LiveOutcome> {
   const text = input.text.trim();
   if (input.isBot || input.isForwarded || input.senderIsChat || !input.fromTelegramId) return { kind: "skip", reason: "not-human" };
   if (input.replyToOtherHuman) return { kind: "skip", reason: "reply-to-human" };
+  // Не больше LIVE_MAX_IN_A_ROW реплик подряд: это сообщение пропускаем, счёт начинается заново.
+  if (streakOf(input.chatId).inARow >= LIVE_MAX_IN_A_ROW) return { kind: "skip", reason: "in-a-row" };
   if (text.length < 2 || text.length > 400 || text.startsWith("/")) return { kind: "skip", reason: "text-shape" };
-  if (liveQuietHours(now)) return { kind: "skip", reason: "quiet-hours" };
   if (liveTopicBlocked(text)) return { kind: "skip", reason: "topic" };
 
   const group = await prisma.assistantTelegramGroup.findUnique({
@@ -265,6 +300,8 @@ export async function considerLiveChime(
     simple: true,
   }));
   if (!verdict?.join) return { kind: "skip", reason: "model-silent" };
+  // Тот же текст второй раз не пишем: это первый признак зацикливания.
+  if (streakOf(input.chatId).recent.includes(normalizeReply(verdict.reply))) return { kind: "skip", reason: "repeat" };
 
   const shadow = await automationSwitchOn("shabnamGroupLiveShadowEnabled");
   if (shadow) return { kind: "shadow", reply: verdict.reply };
@@ -275,7 +312,7 @@ export async function considerLiveChime(
 
 /** Журнал помощника: что решила (без текста человека). Ошибки не пробрасываем: беседа важнее записи. */
 export async function logLiveOutcome(chatId: string, registeredByAgentId: string, outcome: LiveOutcome): Promise<void> {
-  if (outcome.kind === "skip" && !["model-silent", "limit"].includes(outcome.reason)) return;
+  if (outcome.kind === "skip" && !["model-silent", "limit", "in-a-row", "repeat"].includes(outcome.reason)) return;
   await logAssistantToolCall({
     agentId: registeredByAgentId,
     tool: "telegram.live.chime",

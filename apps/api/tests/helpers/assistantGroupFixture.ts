@@ -8,6 +8,7 @@ import * as shared from "@royal-home/shared";
 import * as replies from "../../src/telegram/assistantReply.js";
 import { maskAssistantContacts } from "../../src/lib/assistantContacts.js";
 import * as participation from "../../src/telegram/assistantGroupParticipation.js";
+import * as assistantLimits from "../../src/telegram/assistantLimits.js";
 import * as assistantName from "../../src/telegram/assistantName.js";
 import { matchPublicShellRequest } from "../../src/telegram/assistantPublicShellSearch.js";
 import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
@@ -30,7 +31,8 @@ export function assistantGroupFixture() {
   let registered = true, enabled = true, active = true, role = "DIRECTOR", now = 1000, registeredAt = 0;
   let mutedUntil: Date | null = null, lastProactive: Date | null = null, lastWelcome: Date | null = null, contextEnabledAt: Date | null = null, groupLinked = true, discussionGroupId: string | null = null;
   // Рубильник «Шабнам отвечает в группах без обращения» и память, выключенная командой (24.11.2026).
-  let unaddressedOn = true, contextOptOutAt: Date | null = null;
+  let unaddressedOn = true, contextOptOutAt: Date | null = null, byNameOn = true;
+  let groupMode = "HELP";
   const offer = vi.fn(async (_msg: unknown, _mode: string) => false);
   // Приветствие нового участника (26.11.2026): один раз на человека в группе — та же форма, что у AssistantGroupPerson.
   const welcomed = new Set<string>();
@@ -116,7 +118,7 @@ export function assistantGroupFixture() {
     "./assistantStepUp.js": { bundleNeedsStepUp: async () => false, bundleNeedsStepUpByIds: async () => false, cancelStepUpForBundle: async () => {} },
     "./api.js": { getBotUsername: async () => "fixture_bot", sendMessage: plain, sendHtmlMessage: html,
       sendMessageWithButtons: buttons, sendChatAction: indicator, setMessageReaction: reaction },
-    "../db.js": { prisma: { settings: { findUnique: async () => ({ telegramDiscussionGroupId: discussionGroupId }) },
+    "../db.js": { prisma: { settings: { findUnique: async () => ({ telegramDiscussionGroupId: discussionGroupId, shabnamGroupByNameEnabled: byNameOn }) },
       assistantGroupStartPress: startPress,
       assistantTelegramGroup: { createMany: create, upsert: async () => { registered = true; },
         findUnique: async ({ where }: { where: { chatId: string } }) => registered && where.chatId === "-100" ? { chatId: "-100", createdAt: new Date(registeredAt), proactiveMutedUntil: mutedUntil, lastProactiveReplyAt: lastProactive, lastJoinWelcomeAt: lastWelcome, contextEnabledAt, contextOptOutAt } : null,
@@ -168,7 +170,8 @@ export function assistantGroupFixture() {
     "../lib/systemError.js": { logSystemError: async () => {} },
     "../lib/describeError.js": { describeError: (err: unknown) => String(err) },
     // «Живая» беседа (25.11.2026) выключена: старые проверки группы её не касаются, свои тесты у assistant-group-live.
-    "./assistantGroupLive.js": { resolveGroupMode: () => "HELP", parseGroupModeWord: () => null, GROUP_MODE_CONFIRMATION: {}, runLiveChime: liveChime },
+    "./assistantGroupLive.js": { resolveGroupMode: () => groupMode, parseGroupModeWord: () => null, GROUP_MODE_CONFIRMATION: {}, runLiveChime: liveChime },
+    "./assistantLimits.js": assistantLimits,
     "../lib/shutdownState.js": { trackBackgroundTask: <T>(promise: Promise<T>) => promise },
   };
   // This module is absent from the older comparison revision.
@@ -195,6 +198,8 @@ export function assistantGroupFixture() {
   });
   return { adapter, presses, offer, welcome, welcomeClaim, contextPurge,
     setUnaddressed: (value: boolean) => { unaddressedOn = value; },
+    setByName: (value: boolean) => { byNameOn = value; },
+    setGroupMode: (value: "LISTEN" | "HELP" | "LIVE") => { groupMode = value; },
     memory: () => ({ contextEnabledAt, contextOptOutAt }), plain, html, voice, reaction, indicator, buttons, confirm, run, liveChime, media, fast, workQueue, card, trashNote, create, findProperty, context, retainTranscript, publicCatalog, publicShellReply,
     setContext: (value: boolean) => { contextEnabledAt = value ? new Date(now) : null; },
     setLinked: (value: boolean) => { groupLinked = value; },

@@ -13,7 +13,7 @@ import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { GROUP_QUIET_MS, GROUP_REMAKE_REASON_QUESTION, unaddressedHelpQuestion, unaddressedLessonRequest, GROUP_WELCOME_INTERVAL_MS, PROACTIVE_GROUP_INTERVAL_MS, groupAcknowledgment, groupHistoryQuestion, groupInstagramLinkRequest, groupMembershipEvent, groupMigrationEvent, groupMontageCommand, groupPropertyRefs, groupStatusFollowUp, isGroupPropertyFollowUp, isGroupRemakeReasonQuestion, isShortPropertyFollowUp, proactivePropertyReply, requestedGroupParticipation, unaddressedConfirmationRequest, unaddressedPropertyQuestion, unaddressedReadRequest, type GroupConfirmationTool } from "./assistantGroupParticipation.js";
 export { renderAssistantForTelegram } from "./assistantReply.js";
 import { randomUUID } from "node:crypto";
-import { ASSISTANT_DEADLINE_SEC, formatPropertyCode, isReadOnlyRole, trimAssistantHistory, type AssistantPropertyCard, type PermissionId } from "@royal-home/shared";
+import { ASSISTANT_DEADLINE_SEC, formatPropertyCode, isAutomationSwitchOn, isReadOnlyRole, trimAssistantHistory, type AssistantPropertyCard, type PermissionId } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { stepUpExemptRole } from "../lib/stepUp.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -59,6 +59,7 @@ import {
 } from "../lib/assistantActions.js";
 import { claimAgentAiAction } from "../lib/agentAiActionCap.js";
 import { maskAssistantContacts } from "../lib/assistantContacts.js";
+import { ASSISTANT_AUDIO_MAX_SECONDS, ASSISTANT_TG_DAILY_LIMIT, ASSISTANT_TG_STANDALONE_VOICE_DAILY_LIMIT, ASSISTANT_TG_VOICE_DAILY_LIMIT } from "./assistantLimits.js";
 import { GROUP_MODE_CONFIRMATION, parseGroupModeWord, resolveGroupMode, runLiveChime } from "./assistantGroupLive.js";
 import { findAgentByTelegramChatId, findAgentByTelegramUserId } from "../lib/telegramAgentLink.js";
 import { claimCallback } from "../lib/telegramModeration.js";
@@ -128,13 +129,13 @@ import {
  *    урезаны, плюс маска в тексте ответа).
  */
 
-/** Суточный потолок ходов помощника в Telegram на сотрудника (общий счётчик claimAgentAiAction). */
-export const ASSISTANT_TG_DAILY_LIMIT = 150;
-/** Голосовые — отдельный, более дорогой счётчик. */
-export const ASSISTANT_TG_VOICE_DAILY_LIMIT = 40;
-const ASSISTANT_TG_STANDALONE_VOICE_DAILY_LIMIT = 20;
+// Суточные потолки и длина голосового — одно место, telegram/assistantLimits.ts (решение владельца 28.11: лимиты не экономим).
+export { ASSISTANT_TG_DAILY_LIMIT, ASSISTANT_TG_VOICE_DAILY_LIMIT } from "./assistantLimits.js";
 const GROUP_SHORT_VOICE_SECONDS = 60;
-const GROUP_AUDIO_MAX_SECONDS = 120;
+const GROUP_AUDIO_MAX_SECONDS = ASSISTANT_AUDIO_MAX_SECONDS;
+/** Голосовое до двух минут распознаётся прямо в очереди группы; длиннее — в очереди человека (не держит группу). */
+const GROUP_INLINE_VOICE_SECONDS = 120;
+const voiceInLane = new WeakSet<TelegramIncomingMessage>();
 const DIALOG_KIND = "assistant";
 const DIALOG_TTL_MS = 15 * 60_000;
 
@@ -364,6 +365,8 @@ interface TurnParams {
   moneyWallet?: AssistantMoneyWallet;
   forwardedEvidence?: boolean;
   readOnlyGroup?: boolean;
+  /** Суточный потолок уже засчитан вызывающим до платного разбора файла (28.11.2026): второй раз не считаем. */
+  capClaimed?: boolean;
   /** Группа в режиме «живая»: лёгкая беседа разрешена (ai/assistant.ts, LIVE_GROUP_CHAT_RULE). */
   liveGroupChat?: boolean;
   onlyGroupConfirmation?: GroupConfirmationTool;
@@ -534,7 +537,7 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
     await params.deny("Ваша учётка отключена.");
     return null;
   }
-  const cap = await claimAgentAiAction(params.agentId, "assistant-telegram", ASSISTANT_TG_DAILY_LIMIT);
+  const cap = params.capClaimed ? { allowed: true } : await claimAgentAiAction(params.agentId, "assistant-telegram", ASSISTANT_TG_DAILY_LIMIT);
   if (!cap.allowed) {
     await params.deny("На сегодня лимит запросов к помощнику исчерпан, продолжим завтра.");
     return null;
@@ -1028,6 +1031,7 @@ export async function handleAssistantPrivate(
     const fromVoice = Boolean(msg.voice || msg.audio);
     let forwardedEvidence = forwardedPlain;
     let attachedFileText = "";
+    let privateCapClaimed = false;
     if (!forwardedPlain && (text === "/new" || text === "/reset")) {
       await clearHistory(chatId);
       clearStaffPropertyPage(cardScope);
@@ -1048,6 +1052,12 @@ export async function handleAssistantPrivate(
       if (!(await isAiAssistantEnabled())) { await send(DISABLED_TEXT); return; }
       const access = await loadAgentAccess(agent.id);
       if (!access?.isActive) { await send("Ваша учётка отключена."); return; }
+      // Суточный потолок — ДО платного разбора файла и один раз на ход (ревью 28.11.2026; ход ниже его не повторяет).
+      if (!(await claimAgentAiAction(agent.id, "assistant-telegram", ASSISTANT_TG_DAILY_LIMIT)).allowed) {
+        await send("На сегодня лимит запросов к помощнику исчерпан, продолжим завтра.");
+        return;
+      }
+      privateCapClaimed = true;
       void sendChatAction(chatId).catch(() => {});
       const media = await handleAssistantMedia(msg, agent.id, { wallet: moneyWallet, language: () => stepUpLanguageOf(chatId, agent.id) });
       const extracted = access.permissions.has("clients.viewPhone") ? media.text : maskAssistantContacts(media.text);
@@ -1186,7 +1196,7 @@ export async function handleAssistantPrivate(
       return;
     }
     const result = await runTurn({ agentId: agent.id, scope: "private", privateChatId: chatId, history, deny: send, moneyWallet, forwardedEvidence, allowPropertyCards: true,
-      attachedFile: Boolean(attachedFileText.trim()), modelContext: showingContext || undefined,
+      attachedFile: Boolean(attachedFileText.trim()), modelContext: showingContext || undefined, capClaimed: privateCapClaimed,
       showWorking: showTyping, turnKey: privateTurnKey,
       validateQueueAudience: async () => (await findAgentByTelegramChatId(chatId))?.id === agent.id,
     });
@@ -1229,9 +1239,10 @@ const GREETED_BOT = new RegExp(String.raw`^(?:салом|ассалому\s+ал
  * Позвали бота: прямое имя, @упоминание, /ai или ответ на его сообщение.
  * `byName` (рубильник shabnamGroupByNameEnabled, ВКЛ): имя в любом месте фразы по правилам assistantNameAddress
  * (telegram/assistantName.ts), а не только «Шабнам,» в начале. `mentioned` — имя прозвучало, но о ней, а не к ней:
- * это слышит живая беседа (28.11.2026).
+ * это слышит живая беседа; `notAboutHer` — имя есть, но не о ней (клиентка Шабнам, «скажи Шабнам», цитата):
+ * тишина и никаких трат (28.11.2026).
  */
-export function addressedToBot(msg: TelegramIncomingMessage, botUsername: string, options: { byName?: boolean } = {}): { addressed: boolean; text: string; mentioned?: true } {
+export function addressedToBot(msg: TelegramIncomingMessage, botUsername: string, options: { byName?: boolean } = {}): { addressed: boolean; text: string; mentioned?: true; notAboutHer?: true } {
   const raw = (msg.text ?? msg.caption ?? "").trim();
   const mentionSource = `(^|[^\\w])@${escapeRe(botUsername)}(?![\\w])`;
   const replyToBot =
@@ -1266,7 +1277,8 @@ export function addressedToBot(msg: TelegramIncomingMessage, botUsername: string
   if (commandForUs) text = text.replace(/^\/(?:ai|помощник)(?:@\w+)?/i, "");
   if (addressEnd) text = text.replace(/^[\s,:;.!?—–-]*/u, "");
   const result = { addressed, text: text.replace(/\s+/g, " ").trim() };
-  return !addressed && anywhere ? { ...result, mentioned: true } : result;
+  if (addressed || !anywhere) return result;
+  return anywhere.kind === "mention" ? { ...result, mentioned: true } : { ...result, notAboutHer: true };
 }
 
 /** Сколько после обращения бот читает следующие сообщения ТОГО ЖЕ человека без повторного упоминания. */
@@ -1619,11 +1631,25 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
   }
   const chatId = String(msg.chat.id);
   const key = groupWindowKey(msg);
-  // Имя в любом месте фразы (рубильник, ВКЛ, 28.11.2026). Пересланное — чужие слова: там прежнее правило.
-  const byNameOn = !(msg.forward_origin || msg.forward_from_message_id) && await automationSwitchOn("shabnamGroupByNameEnabled");
+  // Настройки читаются один раз на сообщение: группа комментариев канала и рубильник «имя в любом месте фразы»
+  // (28.11.2026, ВКЛ). Сбой чтения не теряет обращение: рубильник считаем включённым, а ниже, в общем перехвате
+  // ошибок, настройки читаются ещё раз и сбой идёт прежним путём (журнал и «Не получилось ответить»).
+  let groupSettings: { telegramDiscussionGroupId: string | null; shabnamGroupByNameEnabled?: boolean } | null = null;
+  try {
+    groupSettings = await prisma.settings.findUnique({
+      where: { id: "singleton" }, select: { telegramDiscussionGroupId: true, shabnamGroupByNameEnabled: true },
+    });
+  } catch (err) {
+    await logSystemError("telegram", `Шабнам: настройки группы не прочитались: ${describeError(err)}`, { dedupKey: "assistant-group-settings-read", silent: true });
+  }
+  // Пересланное — чужие слова: там прежнее правило.
+  const byNameOn = !(msg.forward_origin || msg.forward_from_message_id)
+    && isAutomationSwitchOn(groupSettings, "shabnamGroupByNameEnabled");
   const named = addressedToBot(msg, botUsername, { byName: byNameOn });
   let { addressed, text } = named;
   const nameMentioned = Boolean(named.mentioned);
+  // Имя есть, но не о ней (клиентка Шабнам, «скажи Шабнам», цитата): даже живую реплику не рассматриваем.
+  const nameNotAboutHer = Boolean(named.notAboutHer);
   let raw = (msg.text ?? "").trim();
   const isForwarded = Boolean(msg.forward_origin || msg.forward_from_message_id);
   const forwardedText = isForwarded ? (msg.text ?? msg.caption ?? "").trim() : "";
@@ -1666,18 +1692,19 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
     && Boolean(msg.from?.id && !msg.from.is_bot && !msg.sender_chat);
   if (!addressed && !groupCommand && !membership) {
     if (!continuationRef && !isForwarded) windowText = windowRequest(msg, key, byNameOn);
-    if (!continuationRef && windowText === null && key && !isForwarded) {
+    // Имя есть, но не о ней (клиентка Шабнам, «покажите Шабнам объект»): самостоятельных ответов нет (28.11.2026).
+    if (!continuationRef && windowText === null && key && !isForwarded && !nameNotAboutHer) {
       automatic = unaddressedPropertyQuestion(raw);
       // Ясный вопрос без обращения (24.11.2026): подбор вариантов и «как сделать в CRM» — тем же путём
       // «только чтение», что и вопросы по объектам. Ответ на сообщение человека — разговор людей, мимо.
       automaticRead = !automatic && (statusFollowUp
-        || (!msg.reply_to_message && (unaddressedReadRequest(raw) || unaddressedHelpQuestion(raw) || unaddressedLessonRequest(raw))));
+        || (!msg.reply_to_message && (unaddressedReadRequest(raw) || unaddressedHelpQuestion(raw) || (byNameOn && unaddressedLessonRequest(raw)))));
       if (!automatic && !automaticRead && !msg.reply_to_message) automaticAction = unaddressedConfirmationRequest(raw);
     }
     if (!historySelector && !continuationRef && windowText === null && !automatic && !automaticRead && !automaticAction && !standaloneVoice && !publicShell && !moreProperties && !typedAcknowledgment && !typedInstagram) {
       // Никто Шабнам не звал и ясного рабочего вопроса нет: в режиме «живая» она сама решает, вступать ли в беседу.
       // Рамки те же, что у реакции без обращения: ИИ-помощник включён и пишет привязанный активный сотрудник.
-      if (raw && !isForwarded && msg.from && !msg.sender_chat && msg.message_id
+      if (raw && !isForwarded && !nameNotAboutHer && msg.from && !msg.sender_chat && msg.message_id
         && await isAiAssistantEnabled() && await senderOf(msg)) {
         void runLiveChime({
           chatId, messageId: msg.message_id, threadId: msg.message_thread_id, text: raw,
@@ -1699,17 +1726,23 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
   /** Долгая часть хода — вне очереди группы, в очереди этого человека (см. runInAssistantLane). */
   const detach = (work: () => Promise<unknown>): true => {
     const person = msg.from?.id ?? msg.sender_chat?.id ?? "unknown";
-    deferAssistantReply(msg, runInAssistantLane(`group:${chatId}:${person}`, work, async (err) => {
+    const onError = async (err: unknown) => {
       await logSystemError("telegram", `Помощник в группе Telegram: ${describeError(err)}`);
       if (!automatic && !automaticRead && !automaticAction && !membership && (!historySelector || addressed)
           && (!standaloneVoice || addressed)) await reply("Не получилось ответить, попробуйте ещё раз.").catch(() => {});
-    }));
+    };
+    // Уже в очереди этого человека (длинное голосовое, moveVoiceToLane): ход выполняется здесь же, без второй очереди.
+    if (voiceInLane.has(msg)) {
+      deferAssistantReply(msg, work().then(() => undefined, onError));
+      return true;
+    }
+    deferAssistantReply(msg, runInAssistantLane(`group:${chatId}:${person}`, work, onError));
     return true;
   };
 
   try {
     // Группа-обсуждение канала — клиентские комментарии, помощнику там не место.
-    const settings = await prisma.settings.findUnique({
+    const settings = groupSettings ?? await prisma.settings.findUnique({
       where: { id: "singleton" },
       select: { telegramDiscussionGroupId: true },
     });
@@ -1871,11 +1904,15 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
     // Без обращения она молчит, когда группа попросила тишины, рубильник «без обращения» выключен или режим
     // «слушает». Голосовое без подписи — исключение (28.11.2026): имя звучит ВНУТРИ записи, поэтому его сначала
     // расшифровываем (запись идёт и в память группы), а тишину применяем уже к расшифровке, если имени там нет.
-    const unaddressedClosed = !addressed && (
-      Boolean(registered.proactiveMutedUntil && registered.proactiveMutedUntil > now)
-      || (windowText === null && !continuationRef && !(await automationSwitchOn("shabnamGroupUnaddressedEnabled")))
-      || (!groupCommand && resolveGroupMode(registered.chatMode) === "LISTEN"));
-    if (unaddressedClosed && !(standaloneVoice && byNameOn)) return false;
+    const mutedForUnaddressed = Boolean(registered.proactiveMutedUntil && registered.proactiveMutedUntil > now);
+    const unaddressedSwitchOn = addressed || windowText !== null || Boolean(continuationRef)
+      || await automationSwitchOn("shabnamGroupUnaddressedEnabled");
+    const listenMode = !groupCommand && resolveGroupMode(registered.chatMode) === "LISTEN";
+    const unaddressedClosed = !addressed && (mutedForUnaddressed || !unaddressedSwitchOn || listenMode);
+    // Слушать голосовое и в тишине, и в «слушает» (если у группы включена память) — при включённом «без
+    // обращения». Выключен «без обращения» или «слушает» без памяти — прежняя гарантия: неадресованное не расшифровываем.
+    const listenToVoice = standaloneVoice && byNameOn && unaddressedSwitchOn && (!listenMode || Boolean(registered.contextEnabledAt));
+    if (unaddressedClosed && !listenToVoice) return false;
     const showWorking = () => void (msg.message_thread_id === undefined
       ? sendChatAction(chatId)
       : sendChatAction(chatId, undefined, "typing", msg.message_thread_id));
@@ -1982,6 +2019,18 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       return result;
     };
     let fromVoice = false;
+    // Длинное голосовое (без потолка длины с 28.11.2026) распознаётся минутами: не в очереди группы, а в очереди
+    // этого человека — тот же разбор целиком заново, но уже там (voiceInLane). Короткие — как раньше, сразу.
+    const moveVoiceToLane = (): true => {
+      const lane = detach(async () => {
+        await handleAssistantGroupMessageCore(msg, updateId);
+        await takeDeferredAssistantReply(msg);
+      });
+      voiceInLane.add(msg);
+      return lane;
+    };
+    const longAudio = typeof audioDuration === "number" && audioDuration > GROUP_INLINE_VOICE_SECONDS && !voiceInLane.has(msg);
+    if (standaloneVoice && longAudio) return moveVoiceToLane();
     if (standaloneVoice) {
       if (!sender) return false;
       const voice = await transcribeGroupVoice(sender.id, true);
@@ -2018,7 +2067,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       } else {
         automatic = unaddressedPropertyQuestion(raw);
         automaticRead = !automatic && (statusFollowUp || unaddressedReadRequest(raw)
-          || (!msg.reply_to_message && (unaddressedHelpQuestion(raw) || unaddressedLessonRequest(raw))));
+          || (!msg.reply_to_message && (unaddressedHelpQuestion(raw) || (byNameOn && unaddressedLessonRequest(raw)))));
         if (!automatic && !automaticRead && !isForwarded && !msg.reply_to_message) automaticAction = unaddressedConfirmationRequest(raw);
         if (!automatic && !automaticRead && !automaticAction) return false;
       }
@@ -2175,6 +2224,8 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       request = `${request}\n${wrapUntrusted("document", quoted, 600)}`;
     }
     let audioWords: string | undefined;
+    if (hasAudio && !fromVoice && (!request || isForwarded) && typeof audioDuration === "number"
+      && audioDuration > GROUP_INLINE_VOICE_SECONDS && !voiceInLane.has(msg)) return moveVoiceToLane();
     if (hasAudio && !fromVoice && (!request || isForwarded)) {
       if (addressed && !isForwarded) showWorking();
       const voice = await transcribeGroupVoice(sender.id);
@@ -2193,22 +2244,14 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
     // «Шабнам» под фото без слов давало «Слушаю…», будто фото нет. Разбор той же дверью, что в личке
     // (assistantMedia.ts, общий денежный бюджет); текст файла — недоверенный документ, записи без карточки на таком
     // ходе закрыты (attachedFile). Контакты в группе маскируются всегда.
+    // Сам разбор — в очереди этого человека (detach ниже), а не в очереди группы; суточный потолок — до него.
     let attachedFileText = "";
-    if (byNameOn && addressed && !isForwarded && !hasAudio && (msg.photo?.length || msg.document)) {
-      showWorking();
-      const media = await handleAssistantMedia(msg, sender.id, { allowGroup: true, wallet: moneyWallet });
-      const tg = assistantLanguage([{ role: "user", content: request || msg.caption || "" }]) === "tg";
-      if (media.error === "media_unsupported" && request) {
-        request += tg ? "\n(Файли замимашударо кушода натавонистам.)" : "\n(Приложенный файл открыть не удалось, отвечай по словам.)";
-      } else if (media.error || !media.extraction) {
-        await reply(media.text);
-        return true;
-      } else {
-        attachedFileText = maskAssistantContacts(media.text ?? "");
-        request = attachedRequest(request || (tg
-          ? "Ба ин акс ё файл нигоҳ кун ва кӯтоҳ бигӯ, ки дар он чӣ аст ва ба кор чӣ даркор."
-          : "Посмотри это фото или файл и коротко скажи по делу, что на нём."), attachedFileText);
-      }
+    const seeAttachment = byNameOn && addressed && !isForwarded && !hasAudio && Boolean(msg.photo?.length || msg.document);
+    const attachmentTg = seeAttachment && assistantLanguage([{ role: "user", content: request || msg.caption || "" }]) === "tg";
+    const attachmentWords = Boolean(request);
+    if (seeAttachment && !request) {
+      request = attachmentTg ? "Ба ин акс ё файл нигоҳ кун ва кӯтоҳ бигӯ, ки дар он чӣ аст ва ба кор чӣ даркор."
+        : "Посмотри это фото или файл и коротко скажи по делу, что на нём.";
     }
     // Видео и кружки модель пока не смотрит (общая дверь разбора видео не принимает): по имени — честный ответ, а не тишина.
     const unseenVideo = byNameOn && addressed && !isForwarded && Boolean(msg.video || msg.video_note || msg.animation);
@@ -2273,6 +2316,22 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
     return detach(async () => {
       const keepWorking = !fromVoice || !audioWords ? showWorking : undefined;
       keepWorking?.();
+      if (seeAttachment) {
+        if (!(await claimAgentAiAction(sender.id, "assistant-telegram", ASSISTANT_TG_DAILY_LIMIT)).allowed) {
+          await reply("На сегодня лимит запросов к помощнику исчерпан, продолжим завтра.");
+          return true;
+        }
+        const media = await handleAssistantMedia(msg, sender.id, { allowGroup: true, wallet: moneyWallet });
+        if (media.error === "media_unsupported" && attachmentWords) {
+          request += attachmentTg ? "\n(Файли замимашударо кушода натавонистам.)" : "\n(Приложенный файл открыть не удалось, отвечай по словам.)";
+        } else if (media.error || !media.extraction) {
+          await reply(media.text);
+          return true;
+        } else {
+          attachedFileText = maskAssistantContacts(media.text ?? "");
+          request = attachedRequest(request, attachedFileText);
+        }
+      }
       // Окно диалога открывается (и продлевается) на обработанном обращении.
       const result = await runTurn({
         showWorking: keepWorking,
@@ -2280,12 +2339,12 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         moneyWallet,
         scope: "group",
         // Продолжение разговора в окне — тот же разговор с ней: уроки «сюда» и «помолчи» работают и без имени.
-        groupChat: addressed || windowText !== null ? { chatId, registeredAt } : undefined,
+        groupChat: addressed || (byNameOn && windowText !== null) ? { chatId, registeredAt } : undefined,
         liveGroupChat: addressed && resolveGroupMode(registered.chatMode) === "LIVE" && await automationSwitchOn("shabnamGroupLiveEnabled"),
         allowPropertyCards: Boolean(cardScope && !continuationRef && !statusFollowUp),
         readOnlyGroup: Boolean(continuationRef),
         validateQueueAudience, forwardedEvidence,
-        attachedFile: Boolean(attachedFileText.trim()),
+        attachedFile: Boolean(attachedFileText.trim()), capClaimed: seeAttachment,
         turnKey: `tg:${chatId}:${msg.message_id}`,
         history: [{ role: "user", content: request.slice(0, 4000) }],
         deny: reply,
