@@ -14,6 +14,8 @@ import { recordHeldCustomerMessage, type CustomerHeldMessage } from "./customerH
 import type { CustomerNormalizedIngressInput } from "./customerIngressPayload.js";
 import { CUSTOMER_CHANNEL_OFF_REASON, isCustomerIngressTicketChannelOff } from "./customerAgentChannelOff.js";
 import { CUSTOMER_TICKET_ORPHAN_REASONS } from "./customerTicketOrphanReasons.js";
+import { customerHeldDetail } from "./customerHeldDetail.js";
+import type { CustomerDmAgentTurnResult } from "./customerDmAgentTurn.js";
 
 type Request = object & { rawBody?: Buffer; get(name: string): string | undefined };
 type Stored = { eventKey: string; order: bigint; scopeKey: string; endpointScopeId: string | null; payloadVersion: number | null;
@@ -204,10 +206,13 @@ export async function consumeCustomerInboxTicket(eventKey: string): Promise<
       return { status: "held", reason: CUSTOMER_CHANNEL_OFF_REASON };
     }
     const { runCustomerDmAgentTurn } = await import("./customerDmAgentTurn.js");
-    const result = await runCustomerDmAgentTurn(eventKey);
+    const turn = await runCustomerDmAgentTurn(eventKey);
+    // Что именно не прошло (Б4, 28.11.2026) — только в билет; потребителю хода — прежняя пара {status, reason}.
+    const heldDetail = turn.status === "held" ? customerHeldDetail(turn.detail) : null;
+    const result: CustomerDmAgentTurnResult = turn.status === "held" ? { status: "held", reason: turn.reason } : turn;
     if (result.status === "held") {
       const changed = await prisma.$executeRaw`UPDATE "CustomerPropertyIngressTicket"
-        SET "processingState"='HELD',"errorCode"=${result.reason} WHERE "eventKey"=${eventKey}
+        SET "processingState"='HELD',"errorCode"=${result.reason},"heldDetail"=${heldDetail} WHERE "eventKey"=${eventKey}
         AND "processingState" IN ('RECEIVED','HELD') AND "leaseOwner" IS NULL
         AND ("errorCode" IS NULL OR NOT ("errorCode"=ANY(${[...CUSTOMER_TICKET_ORPHAN_REASONS]}::text[])))`;
       // The sweep released this very ticket while the turn ran (race with the check above): already final and reported.
