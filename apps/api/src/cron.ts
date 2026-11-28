@@ -29,6 +29,7 @@ import { runChannelVolumeWatchTick } from "./lib/channelVolumeWatch.js";
 import { runClientSilenceSweep } from "./lib/clientWaitingAlert.js";
 import { runBotSilenceWatchTick } from "./lib/botSilenceWatch.js";
 import { runCustomerTurnCatchUpTick } from "./lib/customerTurnCatchUp.js";
+import { runCustomerCoreFailureBurstTick } from "./lib/customerCoreFailureBurst.js";
 import { runMetaInboxReconcile } from "./lib/metaInboxReconcile.js";
 import { runWhatsappWebhookWatch } from "./lib/whatsappWebhookWatch.js";
 import { runWhatsappCallingHealthCheck } from "./lib/whatsappCallingHealth.js";
@@ -2792,6 +2793,20 @@ export function startCronJobs() {
       await runCustomerTurnCatchUpTick();
     } catch (err) {
       reportCronTickError("Ошибка сторожа «бот догоняет»", err);
+    }
+  });
+
+  /**
+   * «БОТ СБОИТ» (Б5, 29.11.2026, lib/customerCoreFailureBurst.ts). Раз в две минуты: три и больше сообщений клиентов за
+   * 10 минут удержаны ядром по технической причине — одна тревога директору и администратору (не чаще раза в час).
+   * Клиенту ничего не пишет. Рубильник botSilenceWatchEnabled (тот же, что у «бот замолчал»).
+   */
+  scheduleTracked("customer-core-failure-burst", "0-58/2 * * * *", async () => {
+    try {
+      const outcome = await runCustomerCoreFailureBurstTick();
+      if (outcome === "alerted") console.log("[cron] Бот сбоит — тревога руководству поставлена");
+    } catch (err) {
+      reportCronTickError("Ошибка сторожа «бот сбоит»", err);
     }
   });
 

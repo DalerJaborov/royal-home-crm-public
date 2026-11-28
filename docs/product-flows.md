@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **809**. Развилок в самих путях: **2557**; вместе с задачами по расписанию и фоновыми заданиями — **4455**. Модулей: **91**.
+Путей: **809**. Развилок в самих путях: **2557**; вместе с задачами по расписанию и фоновыми заданиями — **4460**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -21517,6 +21517,38 @@
 
 - await autoRefreshCustomerAgentRevision();
   · зовёт autoRefreshCustomerAgentRevision()
+
+### customer-core-failure-burst — 0-58/2 * * * *
+
+- пробует
+  - const outcome = await runCustomerCoreFailureBurstTick();
+    · зовёт runCustomerCoreFailureBurstTick()
+    - пробует
+      - если !(await d.switchOn())
+        - return "off";
+          · дословно из кода
+      - если snapshot.count < CORE_FAILURE_THRESHOLD
+        - return "quiet";
+          · дословно из кода
+      - если await d.silenceIncidentOpen()
+        - return "logged";
+          · дословно из кода
+      - если !(await d.claimAlertSlot(now))
+        - return "already";
+          · дословно из кода
+    - если сорвалось
+      - void logSystemError("ai", `Сторож «бот сбоит» не отработал: ${error instanceof Error ? error.message : String…
+        · запись в журнал ошибок
+  - если outcome === "alerted"
+    - console.log("[cron] Бот сбоит — тревога руководству поставлена");
+      · пишет строку в журнал сервера
+- если сорвалось
+  - reportCronTickError("Ошибка сторожа «бот сбоит»", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
 
 ### customer-inbox-jobs — */5 * * * * *
 

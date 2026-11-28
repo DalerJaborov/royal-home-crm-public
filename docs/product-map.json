@@ -1772,6 +1772,11 @@
       "label": null
     },
     {
+      "id": "customer-core-failure-burst",
+      "expr": "0-58/2 * * * *",
+      "label": null
+    },
+    {
       "id": "customer-inbox-jobs",
       "expr": "*/5 * * * * *",
       "label": null
