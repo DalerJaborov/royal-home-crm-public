@@ -32,6 +32,7 @@ import { logSystemError } from "../lib/systemError.js";
 import { trackBackgroundTask } from "../lib/shutdownState.js";
 import { answerCallbackQuery, deletePrivateMessage, editMessageText, sendChatAction, sendDocumentFile, sendMessage, sendMessageWithButtons, type TelegramCallbackQuery, type TelegramIncomingMessage, type TelegramInlineButton } from "./api.js";
 import { chatLang, sendVoiceSamples } from "./assistantNarration.js";
+import { maybeOfferVoiceClone } from "./voiceCloneBot.js";
 import { closeVoiceCard, dropVoiceCard, presentVoiceCard, type PickerEdit } from "./voicePickerCard.js";
 import { localVideoFilePath } from "../lib/localVideoStorage.js";
 
@@ -306,14 +307,16 @@ async function showVoiceStep(chatId: string, row: FreeNarrationRow, lang: Lang, 
 }
 
 async function showChoices(chatId: string, row: FreeNarrationRow, lang: Lang, edit?: PickerEdit): Promise<void> {
-  const { config } = await loadNarrationConfiguration();
+  const { config } = await loadNarrationConfiguration({ clones: { agentId: row.agentId } });
   const last = await narrationLastChoiceFor(row.agentId, config);
   const stepLang = row.lang === "tg" ? "tg" : "ru";
   const hasSamples = freeNarrationVoiceStepperEnabled(config) && config.voices.length > 0 && (await readyVoiceSamples(config).catch(() => [])).some((x) => x.lang === stepLang);
-  if (hasSamples) { await showVoiceStep(chatId, row, lang, config, last.voiceId, { filter: "a" }, edit); return; }
+  if (hasSamples) { await showVoiceStep(chatId, row, lang, config, last.voiceId, { filter: "a" }, edit); void maybeOfferVoiceClone(chatId, row.agentId, lang); return; }
   const text = copy[lang].head(row.script.length, langLabel(lang, row.lang));
   const buttons = voiceButtons(row, config, lang, last.voiceId);
   await presentVoiceCard({ chatId, edit, sample: null, filename: "", title: "", performer: "", text, buttons });
+  // Предложение «озвучивать вашим голосом» (28.11.2026): не чаще раза в сутки, только при включённом клоне.
+  void maybeOfferVoiceClone(chatId, row.agentId, lang);
 }
 
 function failureText(outcome: FreeNarrationRunOutcome, lang: Lang): string | null {
@@ -496,7 +499,8 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
   const trigger = !forwarded && text ? parseFreeNarrationTrigger(text) : null;
   const waitMode = await pendingFreeNarrationTextWaitMode(agent.id, chatId);
   const waiting = waitMode !== null;
-  const lang = await chatLang(chatId);
+  // Язык — слов этого сообщения (озвучь текст: сам текст может быть на другом языке, поэтому только слова-просьба, если они есть).
+  const lang = await chatLang(chatId, trigger ? undefined : waiting ? undefined : text);
   const c = copy[lang];
   try {
     if (waiting && !trigger) {
@@ -564,7 +568,7 @@ export async function handleFreeNarrationCallback(query: TelegramCallbackQuery):
       const want = voiceFilterOf(arg);
       if (!want || row.status !== "AWAITING_VOICE") { await answer(c.stale); return true; }
       await answer();
-      const { config } = await loadNarrationConfiguration();
+      const { config } = await loadNarrationConfiguration({ clones: { agentId: row.agentId } });
       const last = await narrationLastChoiceFor(row.agentId, config);
       await showVoiceStep(chatId, row, lang, config, last.voiceId, want, edit);
       return true;
@@ -591,7 +595,7 @@ export async function handleFreeNarrationCallback(query: TelegramCallbackQuery):
       return true;
     }
     // action === "p": выбор голоса — платный шаг.
-    const { config } = await loadNarrationConfiguration();
+    const { config } = await loadNarrationConfiguration({ clones: { agentId: agent.id } });
     const voice = config.voices[Number(arg)];
     if (!voice || voiceHash(voice.id) !== hash) { await answer(c.voiceChanged); return true; }
     const retryData = query.data ?? "";

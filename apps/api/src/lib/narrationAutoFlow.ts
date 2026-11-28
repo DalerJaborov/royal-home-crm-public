@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { narrationCurrencyError, narrationFitsType, narrationLengthCheck, narrationLengthLine, narrationTextOverlay,
-  chooseNarration, hasVideoHistory, narrationDraftText, narrationLimits, narrationMixByCrm, narrationModelSupportsTajik, narrationWizardChoiceSchema, pickNarrationVoice,
+  chooseNarration, hasVideoHistory, narrationDraftText, narrationLimits, narrationMixByCrm, narrationModelSupportsTajik, narrationWizardChoiceSchema, pickNarrationVoice, scopeCloneVoices,
   type NarrationConfig, type NarrationFacts, type NarrationWizardChoice,
 } from "@royal-home/shared";
 import { prisma, type TxClient } from "../db.js";
@@ -109,7 +109,8 @@ export async function requestAutoNarration(input: {
   askVia?: NarrationAskVia;
   config?: NarrationConfig; now?: Date;
 }): Promise<AutoNarrationOutcome> {
-  const config = input.config ?? (await loadNarrationConfiguration()).config;
+  // Клон голоса виден только хозяину (28.11.2026): чужие клоны из набора убираются до любых проверок и выбора.
+  const config = scopeCloneVoices(input.config ?? (await loadNarrationConfiguration({ clones: "all" })).config, input.actorId);
   if (!narrationAutoEnabled(config)) return { status: "OFF" };
   if (input.voiceId && !config.voices.some((v) => v.id === input.voiceId)) return { status: "INVALID", error: "Выберите голос из настроек" };
   const now = input.now ?? new Date();
@@ -163,7 +164,8 @@ export async function requestAutoNarration(input: {
       && latest.voiceId === pickNarrationVoice(config, input.voiceId ?? latest.voiceId) && latest.script === script) return { status: "UNCHANGED" };
     // Подстраховка к проверке настроек: таджикский текст не уходит в модель без таджикского.
     if (drafted.lang === "tg" && !narrationModelSupportsTajik(config.modelId)) return { status: "INVALID", error: "Модель озвучки не знает таджикского. Руководству: выберите eleven_v4 или eleven_v4_turbo в настройках." };
-    const voiceId = pickNarrationVoice(config, input.voiceId ?? latest?.voiceId);
+    // Свой клон голоса — голос по умолчанию для нового объекта человека (28.11.2026); прежний выбор и явный выбор главнее.
+    const voiceId = pickNarrationVoice(config, input.voiceId ?? latest?.voiceId ?? config.voices.find((v) => v.ownerAgentId)?.id);
     if (!voiceId) return { status: "INVALID", error: "Голоса озвучки не настроены" };
     // Курс хранится в снимке (сверка текста версии с шаблоном), в хэш фактов не входит.
     const data = { script, factsSnapshot: priced, factsHash, voiceId, modelId: config.modelId, templateId: drafted.templateId, endingId: drafted.endingId, language: drafted.lang, generateAfter };
@@ -214,7 +216,7 @@ export async function startNarrationForNewProperty(propertyId: string, actorId: 
     // Не выбрал голос — его последний голос. Не выбрал шаблон — случайный подходящий типу объекта, не равный
     // прошлому выбору этого сотрудника (16.11.2026, владелец: «в случайном порядке»); мастер CRM предвыбирает
     // случайный сам и присылает его кодом, Шабнам отдаёт выбор серверу.
-    const { config } = await loadNarrationConfiguration();
+    const { config } = await loadNarrationConfiguration({ clones: "all" });
     const last = await narrationLastChoiceFor(actorId, config);
     const filled = { ...choice, voiceId: choice.voiceId ?? last.voiceId };
     const avoid = { templateId: last.usedTemplateId ?? last.templateId, endingId: last.usedEndingId ?? last.endingId };
@@ -293,7 +295,7 @@ export async function adoptListenedNarration(input: { propertyId: string; versio
     const version = await prisma.propertyNarrationVersion.findUnique({ where: { id: input.versionId } });
     if (!listen || !version || listen.agentId !== input.actorId || listen.source !== NARRATION_LISTEN_SOURCE || listen.status !== "READY" || !listen.storageKey
       || !listen.requestKey || version.propertyId !== input.propertyId || version.status !== "DRAFT" || !version.voiceId) { await release(); return "NOT_ADOPTED"; }
-    const { config } = await loadNarrationConfiguration();
+    const { config } = await loadNarrationConfiguration({ clones: "all" });
     const versionSound = narrationListenKey(input.actorId, narrationSoundKey({ script: version.script, language: version.language, voiceId: version.voiceId, config }));
     const file = localVideoFilePath(listen.storageKey);
     if (versionSound !== listen.requestKey || !file) { await release(); return "NOT_ADOPTED"; }
@@ -589,7 +591,7 @@ export async function requestNarrationSoundRemake(propertyId: string, versionId:
   if (!oldSent) return "NO_OLD_NARRATION";
   // С 11.11.2026 голос накладывает CRM: монтажёр присылает тот же ролик без голоса — дальше смена
   // цены обходится без него (remixFromMaster). Рубильник выключен — по-старому, звук меняет он.
-  const { config } = await loadNarrationConfiguration();
+  const { config } = await loadNarrationConfiguration({ clones: "all" });
   const mixByCrm = narrationMixByCrm(config);
   const longer = opts.voiceLonger ? " Новая озвучка длиннее ролика: удлините ролик под голос." : "";
   const sent = await sendBackToMontajer(propertyId, version.approvedById, "NARRATION_CHANGED", mixByCrm
@@ -841,7 +843,7 @@ async function remixWanted(propertyId: string) {
   let musicSince: string | undefined;
   if (!editorMaster(p)) {
     if (!p.videoHandoffFinalPath || !(await clipCountsAsPublished(p.id, p))) return null;
-    const { config } = await loadNarrationConfiguration();
+    const { config } = await loadNarrationConfiguration({ clones: "all" });
     if (!(await ownMusicReady(config))) return null;
     musicSince = config.ownMusicRemixSince;
     // Без момента включения сама CRM не перемонтирует ничего (ревью 18.11: без волны старых роликов).
@@ -932,7 +934,7 @@ async function remixFromMasterClaimed(propertyId: string): Promise<NarrationRemi
   }
   // ЦЕНА И СУБТИТРЫ НА РОЛИКЕ (18.11.2026, рубильник textOverlay): цена — из карточки сейчас, в сомони (как монтажёру),
   // субтитры — текст этой версии озвучки. Сменилась цена — новый ролик несёт новую плашку.
-  const textOverlay = narrationTextOverlay((await loadNarrationConfiguration()).config)
+  const textOverlay = narrationTextOverlay((await loadNarrationConfiguration({ clones: "all" })).config)
     // Число — то же, что сказал голос этой версии (`propertyPriceTjs`, курс из её снимка), курс — только из
     // Настроек: нет курса — плашки с ценой нет (ревью #348, без запасного курса).
     ? { price: propertyPriceTjsText(p.price, p.currency, p.currency === "USD" ? snapshotNarrationRate(latest.factsSnapshot) ?? await narrationRate() : null), script: latest.script } : undefined;
@@ -1028,7 +1030,7 @@ export function narrationMixNoteFor(
  */
 const FIT_RANK = { PLAIN: 0, SPEED: 1, FREEZE: 2, TOO_LONG: 3 } as const;
 export async function requestShorterNarration(propertyId: string, versionId: string, voiceSec: number, masterSec: number): Promise<{ versionId: string; revision: number } | null> {
-  const { config } = await loadNarrationConfiguration();
+  const { config } = await loadNarrationConfiguration({ clones: "all" });
   if (!narrationAutoEnabled(config)) return null;
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${propertyId} FOR UPDATE`;
@@ -1079,7 +1081,7 @@ export function setNarrationSweepBatchForTests(size: { remix?: number; facts?: n
 export async function remixFromMasters(): Promise<number> {
   if (mediaExecutionMode("NARRATION") !== "LIVE") return 0;
   // Своя музыка (18.11.2026): в обход попадают и вышедшие ролики без ролика без голоса; остальное решает remixWanted.
-  const { config } = await loadNarrationConfiguration();
+  const { config } = await loadNarrationConfiguration({ clones: "all" });
   const music = await ownMusicReady(config);
   // Своя музыка или текст на ролике — это перекодирование картинки, минуты на объект: ОДИН такой объект за тик,
   // иначе задача narration-auto-flow выходит за свой предел 170 с (ревью 18.11).
@@ -1140,7 +1142,7 @@ export type NarrationApprovalReminder = (now: Date) => Promise<number>;
 /** Задача `narration-auto-flow`: факты → черновик → генерация → одно сообщение агенту → монтажёру. */
 export async function runNarrationAutoFlow(options: { notifyAgent?: NarrationApprovalNotifier; remindApprovals?: NarrationApprovalReminder; now?: Date } = {}) {
   const now = options.now ?? new Date();
-  const { config, key } = await loadNarrationConfiguration();
+  const { config, key } = await loadNarrationConfiguration({ clones: "all" });
   const report = { retired: 0, backfilled: 0, drafted: 0, generated: 0, notified: 0, reminded: 0, delivered: 0, remixed: 0, editorDelay: 0 };
   // Проданный, снятый или удалённый объект: ждущая озвучка и передача гаснут (спутник не сиротеет).
   report.retired = await retireNarrationsOfClosedProperties();
@@ -1220,7 +1222,7 @@ export const NARRATION_AFTER_EDIT_DEBOUNCE_MS = 30_000;
 /** Правка карточки (lib/propertyUpdateEffects.ts): факты озвучки разошлись — новый черновик сейчас. Те же условия,
  *  что у обхода refreshNarrationDrafts (платить — только при включённой автоозвучке и отправке LIVE). */
 export async function requestNarrationAfterEdit(propertyId: string, now: Date = new Date(), editorId?: string): Promise<AutoNarrationOutcome | null> {
-  const { config, key } = await loadNarrationConfiguration();
+  const { config, key } = await loadNarrationConfiguration({ clones: "all" });
   if (!narrationPlannerOpen(config, key)) return null;
   const p = await prisma.property.findUnique({ where: { id: propertyId }, include: { district: true, narrationVersions: { orderBy: { revision: "desc" }, take: 1 } } });
   const latest = p?.narrationVersions[0];
