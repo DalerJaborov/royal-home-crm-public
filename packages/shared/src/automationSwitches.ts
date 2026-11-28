@@ -60,6 +60,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botCatchUpEnabled",
   "botSilenceTelegramEnabled",
   "botDirectorRulesEnabled",
+  "botDirectorRuleBrokenAlertEnabled",
   "chatObjectToOwnerEnabled",
   "callAdObjectToOwnerEnabled",
   "objectInterestPullsQueueLeadEnabled",
@@ -215,6 +216,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Поправки директора к словам бота",
     on: "Действуют поправки, которые директор или администратор включил через Шабнам или в Настройках: бот говорит их словами вместо вшитой фразы того же шага. Какой шаг сказать, по-прежнему решает бот.",
     off: "Все поправки разом не действуют, бот говорит своими вшитыми фразами. Сами поправки не удаляются: включите обратно, и они снова заработают.",
+  },
+  // Ревью #525, п.6 (29.11.2026): после обновления бота поправка молча переставала действовать.
+  botDirectorRuleBrokenAlertEnabled: {
+    title: "Поправка директора перестала действовать: сообщить",
+    on: "Если после обновления бота поправка директора больше не подходит к своей фразе (и бот говорит там своей обычной фразой) или звучит иначе, чем при включении, директор и администратор получают одно уведомление: какая поправка, почему и что сделать. На каждую такую поломку одно уведомление, без повторов. Клиентам ничего не отправляется.",
+    off: "Уведомления нет. Пометка «не действует» видна только в списке поправок в Настройках и у Шабнам.",
   },
   // Владелец 27.11.2026: «в Telegram дублировать, РОП не добавлять, ночью не звонить».
   botSilenceTelegramEnabled: {
@@ -465,7 +472,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botDirectorRuleBrokenAlertEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
 ];
 
 /** Подпись строки по ключу — для уже существовавшего выключателя берётся его родная. */

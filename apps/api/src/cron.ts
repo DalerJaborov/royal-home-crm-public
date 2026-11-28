@@ -28,6 +28,7 @@ import { runBotPauseWatchTick } from "./lib/botPauseWatch.js";
 import { runChannelVolumeWatchTick } from "./lib/channelVolumeWatch.js";
 import { runClientSilenceSweep } from "./lib/clientWaitingAlert.js";
 import { runBotSilenceWatchTick } from "./lib/botSilenceWatch.js";
+import { runDirectorRuleHealthTick } from "./lib/botDirectorRuleHealth.js";
 import { runCustomerTurnCatchUpTick } from "./lib/customerTurnCatchUp.js";
 import { runMetaInboxReconcile } from "./lib/metaInboxReconcile.js";
 import { runWhatsappWebhookWatch } from "./lib/whatsappWebhookWatch.js";
@@ -2779,6 +2780,19 @@ export function startCronJobs() {
       if (alerted) console.log(`[cron] Бот замолчал — сторож: ${action}, уведомление руководству поставлено`);
     } catch (err) {
       reportCronTickError("Ошибка сторожа «бот замолчал»", err);
+    }
+  });
+
+  /**
+   * «ПОПРАВКА ДИРЕКТОРА ПЕРЕСТАЛА ДЕЙСТВОВАТЬ» (ревью #525, п.6; lib/botDirectorRuleHealth.ts). Раз в полчаса: после
+   * обновления бота поправка, разошедшаяся с новой фразой шага, — одно уведомление директору и администратору на поломку.
+   */
+  scheduleTracked("director-rules-health", "17,47 * * * *", async () => {
+    try {
+      const r = await runDirectorRuleHealthTick();
+      if (r.signaled + r.cleared > 0) console.log(`[cron] Поправки директора: ${JSON.stringify(r)}`);
+    } catch (err) {
+      reportCronTickError("Ошибка проверки поправок директора", err);
     }
   });
 

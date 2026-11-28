@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 809,
-  "forks": 4455,
+  "forks": 4458,
   "mounts": 91,
-  "cron": 152,
+  "cron": 153,
   "jobs": 37,
   "hidden": 0
  },
@@ -70902,7 +70902,7 @@
       },
       {
        "k": "do",
-       "t": "res.json({ rule: directorRuleView(done.rule), restored: done.restored?.number ?? null, displaced: done.displa…",
+       "t": "res.json({ rule: directorRuleView(done.rule, null, await automationSwitchOn(\"botDirectorRulesEnabled\")), rest…",
        "a": [
         "ответ 200"
        ],
@@ -71111,7 +71111,7 @@
       },
       {
        "k": "do",
-       "t": "res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null) });",
+       "t": "res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null, await automatio…",
        "a": [
         "ответ 201"
        ],
@@ -98077,6 +98077,124 @@
       {
        "k": "do",
        "t": "reportCronTickError(\"Ошибка очереди алармов руководству\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "director-rules-health",
+   "when": "17,47 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const r = await runDirectorRuleHealthTick();",
+       "a": [
+        "зовёт runDirectorRuleHealthTick()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"botDirectorRuleBrokenAlertEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { action: \"off\", checked: 0, signaled: 0, cleared: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"botDirectorRulesEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { action: \"rules-off\", checked: 0, signaled: 0, cleared: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const rows = await prisma.botDirectorRule.findMany({ where: { status: \"ACTIVE\" }, orderBy: { number: \"asc\" },…",
+         "a": [
+          "читает в базе: botDirectorRule"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "return { action: \"checked\", checked: rows.length, ...(await processDirectorRuleHealthRows(rows)) };",
+         "a": [
+          "зовёт processDirectorRuleHealthRows()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "runDirectorRuleHealthTick() — apps/api/src/lib/botDirectorRuleHealth.ts"
+      },
+      {
+       "k": "if",
+       "t": "r.signaled + r.cleared > 0",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Поправки директора: ${JSON.stringify(r)}`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Ошибка проверки поправок директора\", err);",
        "a": [
         "зовёт reportCronTickError()"
        ],

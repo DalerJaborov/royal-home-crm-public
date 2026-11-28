@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
 import { requireElevation } from "../lib/stepUp.js";
+import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { logAudit } from "../lib/audit.js";
 import {
   checkDirectorRuleText,
@@ -88,7 +89,7 @@ settingsBotRulesRouter.post("/", requireElevation, async (req, res, next) => {
     const created = await createDirectorRule(parsed.data, await actorOf(req));
     logAudit(req, "CREATE", "BotDirectorRule", created.rule.id, { number: created.rule.number, stepKey: created.rule.stepKey,
       replaced: created.replaced?.number ?? null, source: "settings" });
-    res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null) });
+    res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null, await automationSwitchOn("botDirectorRulesEnabled")) });
   } catch (error) { sendError(res, error, next); }
 });
 
@@ -102,6 +103,6 @@ settingsBotRulesRouter.post("/:id/state", requireElevation, async (req, res, nex
     const done = await switchDirectorRule(id.data, body.data.action, await actorOf(req));
     logAudit(req, "UPDATE", "BotDirectorRule", id.data, { number: done.rule.number, action: body.data.action, status: done.rule.status,
       restored: done.restored?.number ?? null, displaced: done.displaced?.number ?? null, source: "settings" });
-    res.json({ rule: directorRuleView(done.rule), restored: done.restored?.number ?? null, displaced: done.displaced?.number ?? null });
+    res.json({ rule: directorRuleView(done.rule, null, await automationSwitchOn("botDirectorRulesEnabled")), restored: done.restored?.number ?? null, displaced: done.displaced?.number ?? null });
   } catch (error) { sendError(res, error, next); }
 });

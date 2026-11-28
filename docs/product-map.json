@@ -1827,6 +1827,11 @@
       "label": "Доставляет руководству накопленные тревоги в разрешённые часы"
     },
     {
+      "id": "director-rules-health",
+      "expr": "17,47 * * * *",
+      "label": null
+    },
+    {
       "id": "disk-cleanup",
       "expr": "5 4 * * *",
       "label": null

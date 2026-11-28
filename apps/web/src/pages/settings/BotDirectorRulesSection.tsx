@@ -62,7 +62,7 @@ function errorText(error: unknown): string {
 
 function RuleRow({ rule }: { rule: BotDirectorRuleView }) {
   const switchRule = useSwitchBotDirectorRule();
-  const chip = rule.status === "ACTIVE" ? "chip ok" : "chip mute";
+  const chip = rule.notActing ? "chip crit" : rule.status === "ACTIVE" ? "chip ok" : "chip mute";
   return (
     <div className="row" style={{ display: "block" }}>
       <div className="wrap">
@@ -80,7 +80,10 @@ function RuleRow({ rule }: { rule: BotDirectorRuleView }) {
         {rule.createdBy}, {exactDateTime(rule.createdAt)}. Зачем: {rule.reason}
         {rule.replacesNumber ? `. Заменила №${rule.replacesNumber}` : ""}
       </p>
-      {rule.controls.diverged.length > 0 && (
+      {rule.notActing && (
+        <div className="quiet crit" role="status"><span className="dot crit" /><span className="txt">{rule.notActing[0]!.toUpperCase() + rule.notActing.slice(1)}</span></div>
+      )}
+      {rule.controls.diverged.length > 0 && !rule.notActing && (
         <div className="quiet warn"><span className="dot warn" /><span className="txt">Примеры разошлись: {rule.controls.diverged.join("; ")}</span></div>
       )}
       <div className="wrap" style={{ marginTop: "var(--s2)" }}>

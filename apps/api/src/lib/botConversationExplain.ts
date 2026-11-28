@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { Prisma } from "../generated/prisma/client.js";
 import { readOperatorState, type OperatorRole } from "../ai/operator/index.js";
 import { loadBotAnswerSwitches } from "../messengers/botChannels.js";
 import { humanRepliedSince } from "./clientWaitingAlert.js";
@@ -7,7 +8,7 @@ import { maskPhonesInFreeText } from "./clientPhone.js";
 import { dushanbeDateTimeString } from "./dushanbeTime.js";
 import { NEWER_INPUT_PENDING, NEWER_INPUT_RESUMED } from "./customerNewerInboxInput.js";
 import { CUSTOMER_NON_INPUT_TICKET_CODES } from "./customerIngressNonInput.js";
-import { DIRECTOR_STEP_LABELS, recognizeBotLine, type ActiveDirectorRule } from "./botDirectorRules.js";
+import { DIRECTOR_STEP_LABELS, isDirectorRuleStepKey, recognizeBotLine } from "./botDirectorRules.js";
 
 /**
  * РАЗБОР ПЕРЕПИСКИ БОТА ДЛЯ ДИРЕКТОРА (28.11.2026, docs/bot-director-control.md).
@@ -35,6 +36,26 @@ export function quoteForSearch(raw: string): string | null {
   return text.slice(0, 200).replace(/[%_\\]/gu, ch => `\\${ch}`);
 }
 
+/**
+ * ТЕКСТ СООБЩЕНИЙ ПЕРЕПИСКИ ДЛЯ ПОИСКА (ревью #525, п.7; 29.11.2026). Раньше искали `"messages"::text ILIKE` — полным
+ * перебором всех переписок за 30 дней, до четырёх раз за вызов (замер прода 29.11: 884 переписки, 3,6 МБ JSON, 148 мс на
+ * фразу; рост в десять раз — секунды). Теперь ищем только в словах сообщений (`content`, на проде 0,7 МБ из 3,6), и под
+ * ровно ЭТО выражение построен триграммный индекс "BotConversation_message_content_trgm_idx" (миграция
+ * 20261129120000_director_rules_tail): ILIKE '%…%' идёт по индексу, а не перебором.
+ *
+ * Выражение менять только вместе с индексом: планировщик берёт индекс, лишь когда выражение в запросе совпадает с
+ * выражением индекса буква в букву (путь jsonpath — литералом, не параметром). Совпадение сторожит
+ * tests/bot-director-rules-tail.test.ts (EXPLAIN запроса этой функции обязан назвать индекс).
+ */
+export const MESSAGE_CONTENT_SEARCH_EXPR = Prisma.sql`jsonb_path_query_array("messages", '$[*].content')::text`;
+
+/** Запрос поиска одной фразы — отдельно, чтобы тест проверял планом ровно его. */
+export function conversationQuoteSearchSql(quote: string, since: Date): Prisma.Sql {
+  return Prisma.sql`SELECT "id", "channel", "name", "lastMessageAt" FROM "BotConversation"
+      WHERE "lastMessageAt" >= ${since} AND ${MESSAGE_CONTENT_SEARCH_EXPR} ILIKE ${`%${quote}%`}
+      ORDER BY "lastMessageAt" DESC LIMIT ${MAX_FOUND}`;
+}
+
 /** Переписки по словам из скриншота, имени собеседника или прямому номеру. Только последние 30 дней, не больше пяти. */
 export async function findBotConversations(input: { quotes?: readonly string[]; name?: string | null; conversationId?: string | null }): Promise<FoundConversation[]> {
   const since = new Date(Date.now() - LOOKBACK_DAYS * 24 * 60 * 60_000);
@@ -48,10 +69,7 @@ export async function findBotConversations(input: { quotes?: readonly string[]; 
   for (const raw of (input.quotes ?? []).slice(0, 4)) {
     const quote = quoteForSearch(raw);
     if (!quote) continue;
-    push(await prisma.$queryRaw<Array<{ id: string; channel: string; name: string | null; lastMessageAt: Date | null }>>`
-      SELECT "id", "channel", "name", "lastMessageAt" FROM "BotConversation"
-      WHERE "lastMessageAt" >= ${since} AND "messages"::text ILIKE ${`%${quote}%`}
-      ORDER BY "lastMessageAt" DESC LIMIT ${MAX_FOUND}`);
+    push(await prisma.$queryRaw<Array<{ id: string; channel: string; name: string | null; lastMessageAt: Date | null }>>(conversationQuoteSearchSql(quote, since)));
     if (found.size >= MAX_FOUND) break;
   }
   const name = input.name?.trim();
@@ -119,7 +137,12 @@ export interface BotLineExplained {
   step: string | null;
   stepLabel: string | null;
   ruleNumber?: number;
+  /** false — строку сказала поправка, которая с тех пор выключена или заменена (ревью #525, п.9). */
+  ruleActive?: boolean;
 }
+
+/** Поправка для узнавания строк: действующая или выключенная/заменённая за 30 дней (lib/botDirectorRules.ts::loadSpokenDirectorRules). */
+export interface ExplainDirectorRule { number: number; stepKey: string; status?: string; textRu: string | null; textTg: string | null }
 
 export interface ConversationExplanation {
   conversationId: string;
@@ -137,7 +160,7 @@ export interface ConversationExplanation {
 
 /** Разбор одной переписки. `canViewPhone` — право спросившего видеть номер целиком. */
 export async function explainBotConversation(conversationId: string, opts: { canViewPhone: boolean; quotes?: readonly string[];
-  rules?: ReadonlyArray<Pick<ActiveDirectorRule, "number" | "stepKey" | "textRu" | "textTg">>; now?: Date }): Promise<ConversationExplanation | null> {
+  rules?: ReadonlyArray<ExplainDirectorRule>; now?: Date }): Promise<ConversationExplanation | null> {
   const now = opts.now ?? new Date();
   const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: {
     id: true, channel: true, name: true, messages: true, leadOnlyPending: true, optedOutAt: true, pausedUntil: true, botPausedAt: true,
@@ -146,6 +169,10 @@ export async function explainBotConversation(conversationId: string, opts: { can
   if (!row) return null;
   const safe = (text: string) => (opts.canViewPhone ? text : maskPhonesInFreeText(text));
   const all = (Array.isArray(row.messages) ? row.messages : []) as Stored[];
+  // Шаг, которого больше нет в коде, узнать нельзя; действующие — первыми (одинаковый текст называет действующую).
+  const rules = (opts.rules ?? []).flatMap(rule => (isDirectorRuleStepKey(rule.stepKey) ? [{ ...rule, stepKey: rule.stepKey }] : []))
+    .sort((a, b) => ((a.status ?? "ACTIVE") === "ACTIVE" ? 0 : 1) - ((b.status ?? "ACTIVE") === "ACTIVE" ? 0 : 1));
+  const statusOf = new Map(rules.map(rule => [rule.number, rule.status ?? "ACTIVE"]));
   const quotes = (opts.quotes ?? []).map(q => q.normalize("NFC").replace(/\s+/gu, " ").trim().toLowerCase()).filter(q => q.length >= 5);
   const tail = all.slice(-TAIL).map(message => {
     const text = typeof message.content === "string" ? message.content : "";
@@ -154,10 +181,11 @@ export async function explainBotConversation(conversationId: string, opts: { can
     };
     if (quotes.some(q => text.normalize("NFC").replace(/\s+/gu, " ").toLowerCase().includes(q))) entry.matchesQuote = true;
     if (entry.who === "бот" && text.trim()) {
-      const recognized = recognizeBotLine(text, opts.rules ?? []);
+      const recognized = recognizeBotLine(text, rules);
       entry.fromOperatorPhrases = recognized.covered;
       entry.botSteps = recognized.lines.map(line => ({ sentence: safe(line.sentence).slice(0, 300), step: line.key,
-        stepLabel: line.key ? DIRECTOR_STEP_LABELS[line.key] : null, ...(line.ruleNumber ? { ruleNumber: line.ruleNumber } : {}) }));
+        stepLabel: line.key ? DIRECTOR_STEP_LABELS[line.key] : null,
+        ...(line.ruleNumber ? { ruleNumber: line.ruleNumber, ruleActive: statusOf.get(line.ruleNumber) === "ACTIVE" } : {}) }));
     }
     return entry;
   });

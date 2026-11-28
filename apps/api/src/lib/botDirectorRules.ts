@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { prisma } from "../db.js";
 import {
   OPERATOR_PHRASE_KEYS,
@@ -444,30 +445,52 @@ export function invalidateDirectorRulesCache(): void {
 
 /** Сколько дней строка выключенной или заменённой поправки ещё может лежать в памяти разговора как «сказанная сервером». */
 const SPOKEN_MEMORY_DAYS = 30;
-let spokenCache: { at: number; texts: string[] } | null = null;
+
+/** Поправка, чьи слова бот говорил или говорит: действующая или выключенная/заменённая за 30 дней. */
+export interface SpokenDirectorRule {
+  number: number;
+  /** Ключ шага как в базе: шаг мог исчезнуть из кода (разбор такие пропускает, память бота — нет). */
+  stepKey: string;
+  status: string;
+  textRu: string | null;
+  textTg: string | null;
+}
+let spokenCache: { at: number; rules: SpokenDirectorRule[] } | null = null;
+
+/**
+ * ПОПРАВКИ, ЧЬИ СЛОВА ЕСТЬ В ПЕРЕПИСКАХ — одна выборка на два потребителя: память бота (`loadDirectorRuleSpokenTexts`,
+ * ревью #525, п.2) и разбор переписки для директора (`explain_bot_conversation`, п.9). Действующие и выключенные/заменённые
+ * за 30 дней — сказанное до выключения остаётся в переписке; рубильник и проверку текста не смотрим по той же причине
+ * (поправка, переставшая проходить проверку после обновления фраз, своё уже сказала). Действующие первыми: при одинаковом
+ * тексте разбор называет ту, что действует. Сбой — пусто и одна запись в журнал.
+ */
+export async function loadSpokenDirectorRules(now: number = Date.now()): Promise<SpokenDirectorRule[]> {
+  if (spokenCache && now - spokenCache.at < CACHE_MS) return spokenCache.rules;
+  let rules: SpokenDirectorRule[] = [];
+  try {
+    const rows = await prisma.botDirectorRule.findMany({
+      where: { mode: "replace", OR: [{ status: "ACTIVE" }, { disabledAt: { gte: new Date(now - SPOKEN_MEMORY_DAYS * 24 * 60 * 60_000) } }] },
+      orderBy: { number: "desc" }, take: 200, select: { number: true, stepKey: true, status: true, textRu: true, textTg: true } });
+    rules = rows
+      .map(row => ({ ...row, textRu: normalizeText(row.textRu) || null, textTg: normalizeText(row.textTg) || null }))
+      .sort((a, b) => (a.status === "ACTIVE" ? 0 : 1) - (b.status === "ACTIVE" ? 0 : 1) || b.number - a.number);
+  } catch (error) {
+    rules = [];
+    void logSystemError("ai", `Тексты поправок директора для памяти бота не прочитаны: ${error instanceof Error ? error.message : String(error)}`.slice(0, 500),
+      { dedupKey: "director-rules-spoken-load" });
+  }
+  spokenCache = { at: now, rules };
+  return rules;
+}
 
 /**
  * ТЕКСТЫ ПОПРАВОК, КОТОРЫЕ БОТ ГОВОРИЛ ИЛИ ГОВОРИТ (ревью #525, п.2). Память ядра пропускает строку бота, только если
  * сервер мог сказать её сам (ai/operator/phrases.ts::operatorServerLine); без этих текстов строка поправки выпадала из
- * памяти, и голый ответ клиента («3», «Сино», «да») читался без вопроса бота. Действующие и выключенные/заменённые за 30
- * дней — сказанное до выключения остаётся в переписке; рубильник не смотрим по той же причине. Сбой — пусто (прежнее
- * поведение) и одна запись в журнал.
+ * памяти, и голый ответ клиента («3», «Сино», «да») читался без вопроса бота.
  */
 export async function loadDirectorRuleSpokenTexts(now: number = Date.now()): Promise<string[]> {
-  if (spokenCache && now - spokenCache.at < CACHE_MS) return spokenCache.texts;
-  let texts: string[] = [];
-  try {
-    const rows = await prisma.botDirectorRule.findMany({
-      where: { mode: "replace", OR: [{ status: "ACTIVE" }, { disabledAt: { gte: new Date(now - SPOKEN_MEMORY_DAYS * 24 * 60 * 60_000) } }] },
-      orderBy: { number: "desc" }, take: 200, select: { textRu: true, textTg: true } });
-    texts = [...new Set(rows.flatMap(row => [normalizeText(row.textRu), normalizeText(row.textTg)]).filter(Boolean))];
-  } catch (error) {
-    texts = [];
-    void logSystemError("ai", `Тексты поправок директора для памяти бота не прочитаны: ${error instanceof Error ? error.message : String(error)}`.slice(0, 500),
-      { dedupKey: "director-rules-spoken-load" });
-  }
-  spokenCache = { at: now, texts };
-  return texts;
+  const rules = await loadSpokenDirectorRules(now);
+  return [...new Set(rules.flatMap(rule => [rule.textRu ?? "", rule.textTg ?? ""]).filter(Boolean))];
 }
 
 /**
@@ -590,6 +613,36 @@ export function checkDirectorRuleControls(rule: ActiveDirectorRule, controls: un
     else diverged.push(`${control.language === "tg" ? "таджикский" : "русский"}: было «${control.expected}», сейчас «${now}»`);
   }
   return { total: list.length, ok, diverged };
+}
+
+/**
+ * ЗДОРОВА ЛИ ПОПРАВКА ПРИ ТЕКУЩЕМ КОДЕ (ревью #525, п.6). Вшитую фразу шага меняют в коде (ai/operator/phrases.ts), а
+ * поправка лежит в базе:
+ *  - «broken» — текст больше не проходит проверку (подстановки, «?», обещание звонка разошлись с новой фразой; шаг исчез):
+ *    `loadActiveDirectorRules` её не применяет, бот говорит вшитой фразой;
+ *  - «diverged» — действует, но контрольные примеры звучат не так, как директор видел при включении.
+ * `signalKey` — отпечаток состояния: поправка + фразы шага в этой версии кода + суть поломки. Сигнал директору уходит один
+ * раз на отпечаток (lib/botDirectorRuleHealth.ts); новая версия фраз или другая поломка — новый отпечаток.
+ */
+export interface DirectorRuleHealth {
+  state: "ok" | "broken" | "diverged";
+  /** Почему не действует (broken) или чем разошлись примеры (diverged); пусто, когда здорова. */
+  problems: string[];
+  signalKey: string | null;
+}
+
+export function directorRuleHealth(row: { id?: string; number?: number; stepKey: string; mode: string; textRu: string | null; textTg: string | null;
+  controls?: unknown }): DirectorRuleHealth {
+  const fingerprint = (state: string, problems: string[]) => createHash("sha256")
+    .update(JSON.stringify([state, row.stepKey, isDirectorRuleStepKey(row.stepKey) ? OPERATOR_PHRASES[row.stepKey] : null, problems]))
+    .digest("hex").slice(0, 32);
+  const checked = checkDirectorRuleText(row);
+  if (!checked.ok) return { state: "broken", problems: checked.problems, signalKey: fingerprint("broken", checked.problems) };
+  if (row.controls === undefined) return { state: "ok", problems: [], signalKey: null };
+  const controls = checkDirectorRuleControls({ id: row.id ?? "", number: row.number ?? 0, stepKey: checked.stepKey, mode: checked.mode,
+    textRu: checked.textRu, textTg: checked.textTg }, row.controls);
+  if (controls.diverged.length) return { state: "diverged", problems: controls.diverged, signalKey: fingerprint("diverged", controls.diverged) };
+  return { state: "ok", problems: [], signalKey: null };
 }
 
 // ─────────────────────────────── узнать шаг по тексту бота ───────────────────────────────

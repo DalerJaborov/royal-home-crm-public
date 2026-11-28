@@ -14,11 +14,11 @@
  "totals": {
   "screens": 51,
   "paths": 809,
-  "cron": 152,
+  "cron": 153,
   "jobs": 37,
-  "conditions": 4416,
-  "untranslatedUnique": 506,
-  "untranslatedTotal": 648,
+  "conditions": 4419,
+  "untranslatedUnique": 509,
+  "untranslatedTotal": 651,
   "partialUnique": 1181,
   "translatedShare": 85
  },
@@ -28,6 +28,8 @@
   "!(SALES_AGENT_ROLES as readonly string[]).includes(agent.role)",
   "!(SOCIAL_VIDEO_COVER_MIME_TYPES as readonly string[]).includes(req.file.mimetype)",
   "!(await automationSwitchOn(\"botCatchUpEnabled\"))",
+  "!(await automationSwitchOn(\"botDirectorRuleBrokenAlertEnabled\"))",
+  "!(await automationSwitchOn(\"botDirectorRulesEnabled\"))",
   "!(await automationSwitchOn(\"botSilenceWatchEnabled\"))",
   "!(await automationSwitchOn(\"notifyClientWaitingEnabled\"))",
   "!(await claimRun(id))",
@@ -447,6 +449,7 @@
   "propertyOwnerAgentId(property) !== req.agent!.id && !can(req, \"properties.editForeign\")",
   "propertyOwnerAgentId(property) === toAgentId",
   "r.expired + r.dropped + r.restored + r.released + r.files > 0",
+  "r.signaled + r.cleared > 0",
   "r.storageKey && !await localVideoDelete(r.storageKey)",
   "raced.storageKey !== session.storageKey",
   "rawId.startsWith(TG_PREFIX)",
@@ -70891,6 +70894,68 @@
        "k": "if",
        "a": [],
        "c": []
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "director-rules-health",
+   "when": "17,47 * * * *",
+   "label": "director-rules-health",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если !(await automationSwitchOn(\"botDirectorRuleBrokenAlertEnabled\"))",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "!(await automationSwitchOn(\"botDirectorRuleBrokenAlertEnabled\"))"
+        },
+        {
+         "t": "если !(await automationSwitchOn(\"botDirectorRulesEnabled\"))",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "!(await automationSwitchOn(\"botDirectorRulesEnabled\"))"
+        }
+       ]
+      },
+      {
+       "t": "если r.signaled + r.cleared > 0",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "r.signaled + r.cleared > 0"
       }
      ]
     },

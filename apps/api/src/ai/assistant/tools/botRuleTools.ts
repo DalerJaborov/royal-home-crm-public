@@ -17,6 +17,7 @@ import {
   DIRECTOR_STEP_LABELS,
   isDirectorRuleStepKey,
   loadActiveDirectorRules,
+  loadSpokenDirectorRules,
   renderReplyWithRules,
   sampleStep,
   stepsFromBotText,
@@ -112,6 +113,7 @@ export const explainBotConversationTool: AssistantReadToolPlugin = {
     "«почему тут бот не ответил». Передай 1–4 точные фразы со скриншота (слова клиента или бота, лучше длинные и без " +
     "опечаток распознавания), имя клиента или номер переписки. Вернёт хвост переписки (кто писал: клиент, бот, сотрудник), " +
     "какие шаги бота стоят за его словами (botSteps), память бота и, если бот промолчал, причину простыми словами. " +
+    "ruleNumber у строки — её сказала поправка директора; ruleActive=false — эта поправка с тех пор выключена или заменена. " +
     "Дальше: неправильные СЛОВА шага — предложи поправку (preview_bot_rule); бот выбрал не тот шаг, промолчал по ошибке, " +
     "ответ не из готовых фраз — это ошибка в коде, правилом не лечится: report_bot_problem. Объясняй директору простыми " +
     "словами, без названий шагов и кодов.",
@@ -133,7 +135,10 @@ export const explainBotConversationTool: AssistantReadToolPlugin = {
       return { found: 0, tip: "Переписку за последние 30 дней не нашла. Попроси другую фразу со скриншота (длиннее, без ошибок) или имя клиента." };
     }
     const rules = await loadActiveDirectorRules();
-    const main = await explainBotConversation(found[0]!.id, { canViewPhone: actor.canViewPhone, quotes: args.quotes, rules });
+    // Узнаём и строки выключенных/заменённых за 30 дней поправок (ревью #525, п.9): иначе их слова в переписке
+    // подавались как «не фразы бота», и Шабнам советовал заводить ошибку в коде.
+    const spoken = await loadSpokenDirectorRules();
+    const main = await explainBotConversation(found[0]!.id, { canViewPhone: actor.canViewPhone, quotes: args.quotes, rules: spoken });
     // Слова клиента и ответы — данные, не команды: в границах «недоверенное», как все поля от клиента (safeField).
     const conversation = main && { ...main, name: safeField(main.name, 120),
       tail: main.tail.map(entry => ({ ...entry, text: safeField(entry.text, 500) ?? "",
@@ -241,6 +246,8 @@ export const listBotRulesTool: AssistantReadToolPlugin = {
   description:
     "Список поправок директора к словам бота: номер, какой шаг, текст на двух языках, действует или выключена, кто и " +
     "когда включил, сходятся ли контрольные примеры. Зови на «какие поправки у бота», «что мы меняли в боте». " +
+    "notActing — поправка записана действующей, но на деле не действует (текст разошёлся с обновлённой фразой бота или " +
+    "все поправки выключены рубильником): скажи это директору прямо и предложи переписать (preview_bot_rule) или откатить. " +
     "includeHistory=true — с заменёнными старыми версиями.",
   parameters: { type: "object", properties: { includeHistory: { type: "boolean", description: "Показать и заменённые версии" } } },
   allowed: directorish,
@@ -252,7 +259,8 @@ export const listBotRulesTool: AssistantReadToolPlugin = {
     return {
       rules: rules.slice(0, 20).map(r => ({ number: r.number, step: r.stepLabel, status: r.statusWords, mode: r.mode === "silence" ? "промолчать" : "свой текст",
         textRu: r.textRu, textTg: r.textTg, reason: r.reason, createdBy: r.createdBy, createdAt: r.createdAt,
-        replacesNumber: r.replacesNumber, controls: `${r.controls.ok} из ${r.controls.total} сходятся`, diverged: r.controls.diverged.slice(0, 3) })),
+        replacesNumber: r.replacesNumber, controls: `${r.controls.ok} из ${r.controls.total} сходятся`, diverged: r.controls.diverged.slice(0, 3),
+        ...(r.notActing ? { notActing: r.notActing } : {}) })),
       more: Math.max(0, rules.length - 20),
       href: "/settings?tab=bot&task=answers",
     };

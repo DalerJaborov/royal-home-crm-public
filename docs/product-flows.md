@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **809**. Развилок в самих путях: **2557**; вместе с задачами по расписанию и фоновыми заданиями — **4455**. Модулей: **91**.
+Путей: **809**. Развилок в самих путях: **2557**; вместе с задачами по расписанию и фоновыми заданиями — **4458**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -16576,7 +16576,7 @@
     · зовёт switchDirectorRule()
   - logAudit(req, "UPDATE", "BotDirectorRule", id.data, { number: done.rule.number, action: body.data.action, sta…
     · зовёт logAudit()
-  - res.json({ rule: directorRuleView(done.rule), restored: done.restored?.number ?? null, displaced: done.displa…
+  - res.json({ rule: directorRuleView(done.rule, null, await automationSwitchOn("botDirectorRulesEnabled")), rest…
     · ответ 200
 - если сорвалось
   - sendError(res, error, next);
@@ -16622,7 +16622,7 @@
     · зовёт createDirectorRule()
   - logAudit(req, "CREATE", "BotDirectorRule", created.rule.id, { number: created.rule.number, stepKey: created.r…
     · зовёт logAudit()
-  - res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null) });
+  - res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null, await automatio…
     · ответ 201
 - если сорвалось
   - sendError(res, error, next);
@@ -21902,6 +21902,32 @@
       · пишет строку в журнал сервера
 - если сорвалось
   - reportCronTickError("Ошибка очереди алармов руководству", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### director-rules-health — 17,47 * * * *
+
+- пробует
+  - const r = await runDirectorRuleHealthTick();
+    · зовёт runDirectorRuleHealthTick()
+    - если !(await automationSwitchOn("botDirectorRuleBrokenAlertEnabled"))
+      - return { action: "off", checked: 0, signaled: 0, cleared: 0 };
+        · дословно из кода
+    - если !(await automationSwitchOn("botDirectorRulesEnabled"))
+      - return { action: "rules-off", checked: 0, signaled: 0, cleared: 0 };
+        · дословно из кода
+    - const rows = await prisma.botDirectorRule.findMany({ where: { status: "ACTIVE" }, orderBy: { number: "asc" },…
+      · читает в базе: botDirectorRule
+    - return { action: "checked", checked: rows.length, ...(await processDirectorRuleHealthRows(rows)) };
+      · зовёт processDirectorRuleHealthRows()
+  - если r.signaled + r.cleared > 0
+    - console.log(`[cron] Поправки директора: ${JSON.stringify(r)}`);
+      · пишет строку в журнал сервера
+- если сорвалось
+  - reportCronTickError("Ошибка проверки поправок директора", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()

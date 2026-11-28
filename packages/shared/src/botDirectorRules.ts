@@ -24,6 +24,12 @@ export interface BotDirectorRuleView {
   disabledAt: string | null;
   /** Контрольные примеры, пересобранные текущим кодом. */
   controls: { total: number; ok: number; diverged: string[] };
+  /**
+   * Почему ДЕЙСТВУЮЩАЯ по записи поправка на деле не действует (29.11.2026, ревью #525, п.6): «не действует: …» простыми
+   * словами — текст разошёлся с обновлённой фразой бота или все поправки выключены рубильником. null — действует как записано
+   * (или поправка и так выключена).
+   */
+  notActing: string | null;
 }
 
 export interface BotDirectorStep {

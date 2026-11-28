@@ -7,10 +7,12 @@ import {
   checkDirectorRuleControls,
   checkDirectorRuleText,
   DIRECTOR_STEP_LABELS,
+  directorRuleHealth,
   invalidateDirectorRulesCache,
   isDirectorRuleStepKey,
   type ActiveDirectorRule,
 } from "./botDirectorRules.js";
+import { automationSwitchOn } from "./automationSwitches.js";
 
 /**
  * ЗАПИСЬ ПОПРАВОК ДИРЕКТОРА — ОДНА ДВЕРЬ ДЛЯ ШАБНАМ И REST (28.11.2026, docs/bot-director-control.md).
@@ -41,8 +43,20 @@ function toActive(row: Pick<BotDirectorRule, "id" | "number" | "stepKey" | "mode
   return checked.ok ? { id: row.id, number: row.number, stepKey: checked.stepKey, mode: checked.mode, textRu: checked.textRu, textTg: checked.textTg } : null;
 }
 
-export function directorRuleView(row: BotDirectorRule, replacesNumber: number | null = null): DirectorRuleView {
+/**
+ * Вид поправки. `rulesSwitchOn` — рубильник «Поправки директора к словам бота» (выключен — ни одна не действует).
+ * Действующая по записи поправка, текст которой разошёлся с обновлённой фразой бота, помечается «не действует: …»
+ * (ревью #525, п.6) — той же функцией здоровья, что и сигнал директору (lib/botDirectorRuleHealth.ts).
+ */
+export function directorRuleView(row: BotDirectorRule, replacesNumber: number | null = null, rulesSwitchOn = true): DirectorRuleView {
   const active = toActive(row);
+  const health = directorRuleHealth(row);
+  const isActive = row.status === "ACTIVE";
+  const notActing = !isActive ? null
+    : health.state === "broken"
+      ? `не действует: ${health.problems.join(" ")} Бот говорит здесь своей обычной фразой. Перепишите поправку или откатите её.`
+      : !rulesSwitchOn ? "не действует: все поправки выключены рубильником «Поправки директора к словам бота» в Настройках."
+        : null;
   return {
     id: row.id,
     number: row.number,
@@ -52,7 +66,7 @@ export function directorRuleView(row: BotDirectorRule, replacesNumber: number | 
     textRu: row.textRu,
     textTg: row.textTg,
     status: row.status,
-    statusWords: STATUS_WORDS[row.status] ?? row.status,
+    statusWords: isActive && notActing ? "не действует" : STATUS_WORDS[row.status] ?? row.status,
     reason: row.reason,
     sourceConversationId: row.sourceConversationId,
     replacesNumber,
@@ -61,6 +75,7 @@ export function directorRuleView(row: BotDirectorRule, replacesNumber: number | 
     disabledBy: row.disabledByName,
     disabledAt: row.disabledAt?.toISOString() ?? null,
     controls: active ? checkDirectorRuleControls(active, row.controls) : { total: 0, ok: 0, diverged: ["текст поправки больше не проходит проверку"] },
+    notActing,
   };
 }
 
@@ -183,6 +198,7 @@ export async function listDirectorRules(opts: { includeHistory?: boolean } = {})
   const rows = [...active, ...rest];
   const numbers = new Map((await prisma.botDirectorRule.findMany({ where: { id: { in: rows.map(r => r.replacesId).filter((id): id is string => !!id) } },
     select: { id: true, number: true } })).map(r => [r.id, r.number]));
-  const views = rows.map(row => directorRuleView(row, row.replacesId ? numbers.get(row.replacesId) ?? null : null));
+  const rulesSwitchOn = await automationSwitchOn("botDirectorRulesEnabled");
+  const views = rows.map(row => directorRuleView(row, row.replacesId ? numbers.get(row.replacesId) ?? null : null, rulesSwitchOn));
   return views.sort((a, b) => (a.status === "ACTIVE" ? 0 : 1) - (b.status === "ACTIVE" ? 0 : 1) || b.number - a.number);
 }
