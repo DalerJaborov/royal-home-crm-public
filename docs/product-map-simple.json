@@ -14,12 +14,12 @@
  "totals": {
   "screens": 50,
   "paths": 802,
-  "cron": 151,
+  "cron": 152,
   "jobs": 37,
-  "conditions": 4386,
-  "untranslatedUnique": 503,
-  "untranslatedTotal": 645,
-  "partialUnique": 1172,
+  "conditions": 4400,
+  "untranslatedUnique": 504,
+  "untranslatedTotal": 646,
+  "partialUnique": 1177,
   "translatedShare": 85
  },
  "untranslated": [
@@ -187,6 +187,7 @@
   "(expenseDay(p.data.to!).getTime() - expenseDay(p.data.from!).getTime()) / 86400000 > 366",
   "(latest?.revision ?? 0) !== parsed.data.expectedRevision",
   "(onlyResult || orphan) && (await abortLocalUploadSession(d.id))",
+  "(operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…",
   "(property.publishedChannels ?? []).includes(\"TIKTOK\")",
   "(property.publishedChannels ?? []).includes(channel)",
   "(req.agent!.role === \"MARKETING\" || req.agent!.role === \"EDITOR\") && !ownsProperty(req.agent!.id, existing) &…",
@@ -74650,6 +74651,232 @@
        "k": "if",
        "a": [],
        "c": []
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "missed-call-redial",
+   "when": "* * * * *",
+   "label": "Перезванивает пропущенным клиентам через дежурного, по одному в минуту",
+   "tree": [
+    {
+     "t": "если есть is redial идёт сейчас",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если нет: включено (настройки)",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "меняет: missed звонок redial",
+         "k": "do",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "пробует сделать",
+           "k": "try",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если не получилось",
+           "k": "catch",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если есть junk включено",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "пробует сделать",
+           "k": "try",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если не получилось",
+           "k": "catch",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если нет: строка",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если есть закрыт по",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если это не внутри dushanbe окно",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: missed звонок redial",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
+         "t": "если нет: operator",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: missed звонок redial",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
+         "t": "если (operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: missed звонок redial",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ],
+         "raw": "(operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…"
+        },
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть карточка и нет: клиент",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если ответ — «not_dialable»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если ответ — «failed»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если нет: клиент",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "иначе",
+           "k": "else",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если есть dial placed",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "иначе",
+           "k": "else",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
       }
      ]
     },

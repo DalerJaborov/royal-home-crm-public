@@ -144,6 +144,8 @@ export async function mergeClients(
     await tx.propertyExposure.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
     await tx.propertyShareLink.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
     await tx.callbackRequest.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
+    // Очередь автоперезвона пропущенным: запись остаётся при живой карточке (иначе итог попытки не найдёт клиента).
+    await tx.missedCallRedial.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
     await tx.cardSuggestion.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
     await moveRemainingClientLinks(tx, duplicateId, primaryId);
     if (duplicate.telegramConversation) {
@@ -420,6 +422,7 @@ export const MERGE_LINKS_MOVED = [
   "PropertyExposure.clientId",
   "PropertyShareLink.clientId",
   "CallbackRequest.clientId",
+  "MissedCallRedial.clientId",
   "CardSuggestion.clientId",
   "TelegramConversation.clientId",
   "BotConversation.clientId",
