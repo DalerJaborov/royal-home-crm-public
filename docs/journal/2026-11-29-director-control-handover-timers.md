@@ -14,3 +14,17 @@
 - Объекты: `handoverPendingSince` — это и есть «принять/отклонить», допустимо; после «принял» проверить, что не ставится задача обзвона собственника.
 
 **Тест, который нужен:** передача дел → у получателя нет FirstCall-окна, нет тревоги ownershipPolicy/unanswered по переданным клиентам в течение суток.
+
+## Сделано (продолжение того же дня)
+
+Одно правило `lib/handoverQuiet.ts`: по клиенту с `assignReason = "handover"` часы тревог не идут, пока после передачи не случилось ничего нового (написал клиент, получатель позвонил/написал). Новое событие — обычные правила. Повторная обычная передача меняет причину, и правило выключается само.
+
+Подключено:
+- `agentUnansweredAlarm.isUnanswered` — сообщение до передачи не будит получателя;
+- `agentOffCrmAlarm` — «спросил номер и пропал» по отметке прежнего агента не винит получателя;
+- `clientWorkStalled.isWorkStalled`, `sellerWorkStalledAlarm.findStalledSellers` — «работа стоит» не пачкой по всему портфелю через 3 дня;
+- `ownershipPolicy.canAutoTransfer` — принятого передачей дел клиента автоматика «нет контакта — отдать другому» не переносит (эскалация, как П-3); `ownershipLoad` отдаёт `assignReason`.
+
+Проверено и оставлено: `callbackRequests` (`since: assignedAt`) — просьба клиента после передачи, это новое событие; `sellerControlEpisodes`/`sellerIntakeAppointments` — запускаются звонком/РОПом, не передачей; `firstCall` и карусель «не принял» — уже исключали `handover`.
+
+Проверка: `npx vitest run tests/handover-quiet.test.ts` — 4/4 (своя временная база 15543); `npm run build:api` 0; `npm run map:check` 0.
