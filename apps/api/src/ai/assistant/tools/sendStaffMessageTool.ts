@@ -9,6 +9,7 @@ import { isKindMuted } from "../../../lib/notificationPrefs.js";
 import { escapeHtml } from "../../../telegram/assistantReply.js";
 import { sendStaffNotice } from "../../../telegram/staffNotice.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { STAFF_MESSAGE_DAILY_LIMIT } from "../../../telegram/assistantLimits.js";
 
 /**
  * send_staff_message — «ПЕРЕДАЙ КОЛЛЕГЕ» (17.11.2026, живая просьба из журнала:
@@ -39,7 +40,7 @@ import type { AssistantWriteToolPlugin } from "./types.js";
  */
 
 export const STAFF_MESSAGE_TOOL = "send_staff_message";
-export const STAFF_MESSAGE_DAILY_LIMIT = 20;
+export { STAFF_MESSAGE_DAILY_LIMIT };
 export const STAFF_MESSAGE_MAX_CHARS = 1000;
 
 /** Номер, @ник, ссылка или почта вместо имени — это не сотрудник по имени. */

@@ -49,6 +49,7 @@ import {
   TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES,
   type TelegramCallbackQuery, type TelegramIncomingMessage, type TelegramInlineButton,
 } from "./api.js";
+import { SOCIAL_CAPTION_DAILY_LIMIT } from "./assistantLimits.js";
 
 /**
  * ПОСТ БЕЗ ОБЪЕКТА ОТ ШАБНАМ (21.11.2026, владелец на вопрос «Учить Шабнам публиковать ролики
@@ -78,7 +79,7 @@ import {
 
 export const STAFF_SOCIAL_POST_TTL_MS = 24 * 3_600_000;
 const EDIT_CAPTION_WINDOW_MS = 10 * 60_000;
-const CAPTION_DAILY_LIMIT = 40;
+const CAPTION_DAILY_LIMIT = SOCIAL_CAPTION_DAILY_LIMIT;
 export const STAFF_SOCIAL_ALBUM_QUIET_MS = 2_500;
 
 type Lang = "ru" | "tg";
