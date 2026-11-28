@@ -147,6 +147,47 @@ describe("применение из базы: рубильник и кэш", () 
   });
 });
 
+describe("ревью #525: список, память бота, честная карточка", () => {
+  it("список не теряет старую действующую поправку, когда новых выключенных больше ста (п.8)", async () => {
+    const base = { mode: "replace", ...TEXT, reason: `список ${runId}`, createdById: directorId, createdByName: "Директор" };
+    const old = await prisma.botDirectorRule.create({ data: { ...base, stepKey: "jobs_none", textRu: "Сейчас вакансий нет.", textTg: "Ҳоло ҷои холӣ нест.", status: "ACTIVE" } });
+    try {
+      await prisma.botDirectorRule.createMany({ data: Array.from({ length: 101 }, () => ({ ...base, stepKey: KEY, status: "OFF" })) });
+      const listed = await store.listDirectorRules({ includeHistory: true });
+      expect(listed.length).toBeLessThanOrEqual(100);
+      expect(listed.find(r => r.id === old.id)?.status).toBe("ACTIVE");
+      expect(listed[0]!.status).toBe("ACTIVE");
+    } finally {
+      await prisma.botDirectorRule.update({ where: { id: old.id }, data: { status: "OFF" } });
+    }
+  });
+
+  it("память бота знает тексты действующих и недавно выключенных поправок, но не давно выключенных (п.2)", async () => {
+    const base = { stepKey: KEY, mode: "replace", reason: `память ${runId}`, createdById: directorId, createdByName: "Директор", status: "OFF" };
+    const recent = await prisma.botDirectorRule.create({ data: { ...base, textRu: `Свежая поправка ${runId}.`, textTg: `Ислоҳи нав ${runId}.`, disabledAt: new Date() } });
+    const old = await prisma.botDirectorRule.create({ data: { ...base, textRu: `Старая поправка ${runId}.`, textTg: `Ислоҳи кӯҳна ${runId}.`,
+      disabledAt: new Date(Date.now() - 40 * 24 * 60 * 60_000) } });
+    rules.invalidateDirectorRulesCache();
+    const texts = await rules.loadDirectorRuleSpokenTexts();
+    expect(texts).toContain(recent.textRu);
+    expect(texts).toContain(recent.textTg);
+    expect(texts).not.toContain(old.textRu);
+  });
+
+  it("карточка не обещает «20 секунд», когда поправки выключены рубильником (п.5)", async () => {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { botDirectorRulesEnabled: false } });
+    try {
+      const card = await broker.createPendingAssistantAction(await crmActor(directorId), "enable_bot_rule", { stepKey: KEY, ...TEXT, reason: "рубильник выключен" });
+      expect(card.preview.risk).toContain("выключены");
+      expect(card.preview.risk).not.toContain("20 секунд");
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { botDirectorRulesEnabled: switchBefore ?? true } });
+    }
+    const on = await broker.createPendingAssistantAction(await crmActor(directorId), "enable_bot_rule", { stepKey: KEY, ...TEXT, reason: "рубильник включён" });
+    expect(on.preview.risk).toContain("20 секунд");
+  });
+});
+
 describe("Шабнам: права, группа, карточка с подтверждением", () => {
   it("все инструменты зарегистрированы и скрыты в общей группе", () => {
     const names = listAssistantToolPlugins().map(p => p.name);
