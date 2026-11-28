@@ -14,6 +14,7 @@ import {
 } from "./assistantExpenseBatchIntake.js";
 import { sendMessage } from "./api.js";
 import { withListMonth } from "./assistantExpenseTextList.js";
+import { EXPENSE_ALBUM_PHOTOS_DAILY_LIMIT } from "./assistantLimits.js";
 
 /**
  * АЛЬБОМ ФОТО → ОДНА ПАЧКА РАСХОДОВ (10.11.2026). Telegram присылает альбом отдельными
@@ -24,7 +25,7 @@ import { withListMonth } from "./assistantExpenseTextList.js";
 
 export const ALBUM_QUIET_MS = 2_500;
 const MAX_ALBUM_PHOTOS = 10;
-const DAILY_EXPENSE_PHOTOS = 40;
+const DAILY_EXPENSE_PHOTOS = EXPENSE_ALBUM_PHOTOS_DAILY_LIMIT;
 
 const NL = String.fromCharCode(10);
 const ALBUM_TEXT = {
