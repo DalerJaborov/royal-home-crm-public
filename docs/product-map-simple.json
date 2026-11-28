@@ -16,9 +16,9 @@
   "paths": 809,
   "cron": 152,
   "jobs": 37,
-  "conditions": 4416,
-  "untranslatedUnique": 506,
-  "untranslatedTotal": 648,
+  "conditions": 4417,
+  "untranslatedUnique": 507,
+  "untranslatedTotal": 649,
   "partialUnique": 1181,
   "translatedShare": 85
  },
@@ -362,6 +362,7 @@
   "from.id === actor.id",
   "hasLiveCall(req.agent!.id) || !beginOrigination(req.agent!.id)",
   "held.answered + held.expired > 0",
+  "heldThroughPauseTooLong(history, conversation.pausedUntil)",
   "history[history.length - 1]?.role === \"user\"",
   "id === BUILTIN_COVER_TEMPLATE_ID",
   "id === otherId",
@@ -83043,6 +83044,13 @@
      "a": [],
      "c": [],
      "raw": "customerPropertyTurnTerminal(history)"
+    },
+    {
+     "t": "если heldThroughPauseTooLong(history, conversation.pausedUntil)",
+     "k": "if",
+     "a": [],
+     "c": [],
+     "raw": "heldThroughPauseTooLong(history, conversation.pausedUntil)"
     },
     {
      "t": "и так по каждому",

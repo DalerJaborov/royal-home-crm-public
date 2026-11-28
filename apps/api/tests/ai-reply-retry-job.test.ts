@@ -70,6 +70,30 @@ describe("задание ai-reply-retry", () => {
     expect(retryMock.mock.calls[0][0]).toMatchObject({ id, lastText: "нархаш чанд?" });
   });
 
+  /** Прод 29.11.2026 (1a59f7b1, «Арван»): клиент ответил СОТРУДНИКУ на паузе в 17:13, повтор ответил ботом в 03:01. */
+  it("клиент написал сотруднику на паузе, прошло больше трёх часов → бот не врывается, хода нет", async () => {
+    const hour = 3_600_000, now = Date.now();
+    const agent = { kind: "agent", agentId: "a-1", agentName: "Сотрудник" };
+    const id = await makeConversation([
+      { role: "assistant", content: "Напомнил агенту о вас, он с вами свяжется.", by: { kind: "bot" }, at: new Date(now - 30 * hour).toISOString() },
+      { role: "assistant", content: "ком Далериман Махди", by: agent, at: new Date(now - 10 * hour).toISOString() },
+      { role: "user", content: "Ма Далери программист.", at: new Date(now - 10 * hour + 20_000).toISOString() },
+    ], { pausedUntil: new Date(now - 9 * hour), botPausedAt: new Date(now - 10 * hour) });
+    await expect(aiReplyRetryJob.run({ conversationId: id })).resolves.toBeUndefined();
+    expect(retryMock).not.toHaveBeenCalled();
+  });
+
+  it("сообщение на паузе младше трёх часов → бот догоняет, как ядро (решение #503 в силе)", async () => {
+    const hour = 3_600_000, now = Date.now();
+    const id = await makeConversation([
+      { role: "assistant", content: "салом", by: { kind: "agent", agentId: "a-1" }, at: new Date(now - 2 * hour).toISOString() },
+      { role: "user", content: "нархаш чанд?", at: new Date(now - 2 * hour + 30_000).toISOString() },
+    ], { pausedUntil: new Date(now - hour) });
+    retryMock.mockResolvedValue("sent");
+    await aiReplyRetryJob.run({ conversationId: id });
+    expect(retryMock).toHaveBeenCalledOnce();
+  });
+
   it("уже отвечено (последняя реплика — бот) → повтора нет", async () => {
     const id = await makeConversation([
       { role: "user", content: "вопрос" },

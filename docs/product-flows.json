@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 809,
-  "forks": 4455,
+  "forks": 4456,
   "mounts": 91,
   "cron": 152,
   "jobs": 37,
@@ -127897,6 +127897,21 @@
     {
      "k": "if",
      "t": "customerPropertyTurnTerminal(history)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "heldThroughPauseTooLong(history, conversation.pausedUntil)",
      "a": [],
      "c": [
       {

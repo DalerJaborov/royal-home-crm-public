@@ -4,6 +4,7 @@ import { customerPropertyTurnTerminal } from "../lib/customerPropertyHistory.js"
 import { currentTurnHasCustomerOutbox } from "../lib/customerOutbox.js";
 import { logSystemError } from "../lib/systemError.js";
 import { retryStuckConversation } from "../lib/stuckConversations.js";
+import { heldThroughPauseTooLong } from "../lib/pauseCatchUpWindow.js";
 import { findAgentsWithPermission } from "../lib/recipients.js";
 import { sendPushToAgents } from "../push.js";
 import { OPERATOR_REPLY_PAUSE_MS } from "../lib/conversationDelivery.js";
@@ -98,6 +99,9 @@ export const aiReplyRetryJob: JobHandler<z.infer<typeof schema>> = {
 
     const history = (conversation.messages as unknown as ChatMessage[]) ?? [];
     if (customerPropertyTurnTerminal(history)) return;
+    // Клиент написал, пока переписку вёл сотрудник (пауза), и с тех пор прошло больше трёх часов: бот не врывается в чужой
+    // разговор ночью (прод 29.11, 1a59f7b1). Та же проверка — в выборке зависших (stuckConversations.ts).
+    if (heldThroughPauseTooLong(history, conversation.pausedUntil)) return;
     /**
      * РЕПЛИКА БОТА С ОТМЕТКОЙ «НЕ ДОШЛО» — ЭТО НЕ ОТВЕТ (24.09.2026, ночная проверка).
      *
