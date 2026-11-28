@@ -21,6 +21,7 @@ import { logSystemError } from "./systemError.js";
 import { describeError } from "./describeError.js";
 import { isInstagramAccessLostError, lostInstagramAccount, noteInstagramWorkHeld } from "./instagramAccountAccess.js";
 import { stillLostAfterProbe } from "./instagramAccessProbe.js";
+import { PAUSE_CATCH_UP_MAX_AGE_HOURS } from "./pauseCatchUpWindow.js";
 
 /**
  * Вердикт «ключ канала мёртв» выносит ОДИН раз транспорт (messengers/meta.ts::callGraph → MetaGraphCallError.channelKeyDead,
@@ -179,6 +180,17 @@ function stuckWhere(): Prisma.Sql {
         )
       )
       AND (bc."pausedUntil" IS NULL OR bc."pausedUntil" < now())
+      -- СООБЩЕНИЕ, ПРИШЕДШЕЕ НА ПАУЗЕ, БОТ ДОГОНЯЕТ ТОЛЬКО ТРИ ЧАСА (29.11.2026, прод 1a59f7b1: клиент ответил сотруднику
+      -- в 17:13, бот «Передал агенту.» в 03:01 ночью). Та же проверка в коде — lib/pauseCatchUpWindow.ts, и в задании.
+      AND NOT COALESCE((
+        -- pausedUntil — время UTC без пояса (так пишет Prisma): AT TIME ZONE 'UTC', чтобы сравнение не зависело от пояса сеанса.
+        SELECT (m.elem ->> 'at')::timestamptz < (bc."pausedUntil" AT TIME ZONE 'UTC')
+          AND (m.elem ->> 'at')::timestamptz < now() - ${PAUSE_CATCH_UP_MAX_AGE_HOURS}::int * interval '1 hour'
+        FROM jsonb_array_elements(bc.messages) WITH ORDINALITY AS m(elem, ord)
+        WHERE m.elem ->> 'role' = 'user'
+        ORDER BY m.ord DESC
+        LIMIT 1
+      ), false)
       AND bc."optedOutAt" IS NULL
       -- КЛИЕНТ С АГЕНТОМ — НЕ ПОВОД МОЛЧАТЬ (27.11.2026). Исключение 14.09.2026 держалось на правиле «бот молчит,
       -- если клиент у агента», а его отменили 18.09.2026 (conversationState.ts): бот молчит только на паузе. Повтор

@@ -187,6 +187,49 @@ describe("findStuckConversations — кто считается зависшим"
     expect((await findOurStuck()).map((r) => r.id)).toContain(conv.id);
   });
 
+  /**
+   * Прод 29.11.2026 (1a59f7b1, второй номер WhatsApp «Арван»): сотрудник писал из приложения, бот встал на паузу на
+   * час, клиент ответил сотруднику в 17:13 по Душанбе — повтор подхватил это в 03:01 и бот написал «Передал агенту.».
+   */
+  it("клиент ответил сотруднику на паузе, прошло больше трёх часов — не зависший, бот не догоняет", async () => {
+    const hour = 3_600_000, now = Date.now();
+    const conv = await makeConversation("staff-pause-old", {
+      messages: [
+        { role: "assistant", content: "ком Далериман Махди", by: { kind: "agent", agentId: "a-1" }, at: new Date(now - 10 * hour).toISOString() },
+        { role: "user", content: "Ма Далери программист.", at: new Date(now - 10 * hour + 17_000).toISOString() },
+      ],
+      lastMessageAt: new Date(now - 10 * hour + 17_000),
+      pausedUntil: new Date(now - 9 * hour),
+    });
+
+    expect((await findOurStuck()).map((r) => r.id)).not.toContain(conv.id);
+  });
+
+  it("клиент ответил на паузе меньше трёх часов назад — бот догоняет (как сторож ядра)", async () => {
+    const hour = 3_600_000, now = Date.now();
+    const conv = await makeConversation("staff-pause-fresh", {
+      messages: [
+        { role: "assistant", content: "салом", by: { kind: "agent", agentId: "a-1" }, at: new Date(now - 2 * hour).toISOString() },
+        { role: "user", content: "нархаш чанд?", at: new Date(now - 2 * hour + 17_000).toISOString() },
+      ],
+      lastMessageAt: new Date(now - 2 * hour + 17_000),
+      pausedUntil: new Date(now - hour),
+    });
+
+    expect((await findOurStuck()).map((r) => r.id)).toContain(conv.id);
+  });
+
+  it("сообщение пришло ПОСЛЕ паузы и висит дольше трёх часов (сбой ИИ) — повтор по-прежнему его догоняет", async () => {
+    const hour = 3_600_000, now = Date.now();
+    const conv = await makeConversation("after-pause-old", {
+      messages: [{ role: "user", content: "хона доред?", at: new Date(now - 8 * hour).toISOString() }],
+      lastMessageAt: new Date(now - 8 * hour),
+      pausedUntil: new Date(now - 9 * hour),
+    });
+
+    expect((await findOurStuck()).map((r) => r.id)).toContain(conv.id);
+  });
+
   it("«не пишите мне» (optedOutAt) исключает диалог безусловно", async () => {
     const conv = await makeConversation("optout", { optedOutAt: new Date() });
 
