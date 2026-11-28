@@ -210,6 +210,8 @@ export async function planCustomerLeadOnlyTurn(input: CustomerLeadOnlyTurnInput)
   const ruled = await applyDirectorRulesToTurn(operator,
     [...input.turns.filter(turn => turn.role === "assistant").map(turn => turn.text), ...sentBotTexts], input.conversationId);
   const spoken = ruled.changed ? ruled.text : operator.text;
+  // Всё значимое уже звучало (ревью #525, п.1): тишина не остаётся без сигнала — как у оператора, «повтор» человеку.
+  if (ruled.staffSignal) signal = { kind: "follow_up", reason: signal?.reason ?? ruled.staffSignal };
   // Последняя дверь текста режима (ai/leadOnlyMode.ts::leadOnlyOutgoing): начало-согласие не уходит никогда.
   const text = spoken ? leadOnlyOutgoing(spoken, operator.language) : null;
   return { text, intakes, operator, baseUpdatedAt: operatorStoredUpdatedAt(setup.stored), directorRules: ruled.rules,
