@@ -97,6 +97,13 @@ const RU_THIRD = /^(?:\p{L}{2,}(?:ает|яет|ует|еет|ется|ётся|
 const TG_THIRD = /^(?:(?:ме|наме)\p{L}{1,}(?:ад|яд|анд|янд)|\p{L}{2,}(?:ааст|аанд)|\p{L}{2,}(?:ид|од|ард|уфт|ифт|афт|ёфт|ишт)|гуфт|омад|наомад|рафт|нарафт|кард|накард|дид|дод|монд|буд|набуд|шуд|нашуд|нест|ҳаст|хаст)$/iu;
 /** Состояние или оценка о ней без глагола: «Шабнам в отпуске», «Шабнам дура», «Шабнам молодец» (B). */
 const ABOUT_HER = /(?:^|[^\p{L}])(?:в\s+отпуске|на\s+больничном|в\s+декрете|на\s+выходном|не\s+на\s+месте|дома|занята|болеет|дар\s+рухсатӣ|рухсатӣ|рухсати|бемор|касал|молодец|умница|умничка|дура|дурочка|тупая|тупица|глупая|красавица|лучшая|золото|офарин|беақл|аҳмақ|ахмак|нодон)(?=$|[^\p{L}])/iu;
+/** Рабочий предмет в части фразы после имени: это вопрос к ней, а не рассказ о ней. */
+const WORK_SUBJECT = /(?:^|[^\p{L}])(?:(?:об|ob)[-\s№#]*\d|объект\p{L}*|заявк\p{L}*|клиент\p{L}*|показ\p{L}*|урок\p{L}*|ролик\p{L}*|видео\p{L}*|обложк\p{L}*|сделк\p{L}*|цен[аыуеой]\p{L}*|нарх\p{L}*|crm|црм|срм|карточк\p{L}*|монтаж\p{L}*|навор\p{L}*|муштар\p{L}*|мизоҷ\p{L}*)(?=$|[^\p{L}])/iu;
+/** Вопрос, где подлежащее не она: «кто ведёт», «сколько стоит», «чӣ шуд». «Когда/где/кай» — о ней, сюда не входят. */
+const SUBJECT_QUESTION = /(?:^|[^\p{L}])(?:кто|что|сколько|какой|какая|какое|какие|чей|чья|ки|чӣ|чи|чанд|кадом)(?=$|[^\p{L}])/iu;
+/** Заметка о клиентке: телефон (от семи цифр) или «2 комн», «400к» в начале после имени. */
+const ASK_WORD = /(?:^|[^\p{L}])(?:есть|найд\p{L}*|подбер\p{L}*|покаж\p{L}*|нужн\p{L}*|ёб\p{L}*|ҳаст|хаст|дорем)(?=$|[^\p{L}])/iu;
+const CLIENT_NOTE_AFTER = /^\s+(?:\+?\d[\d\s()-]{6,}|(?:\p{L}+\s+){0,2}\d\s*-?\s*комн|(?:\p{L}+\s+){0,2}\d{2,4}\s*к(?![\p{L}]))/iu;
 /** Обращение к группе в начале: «Коллеги, …», «Ребята, …», «Всем …» — не к ней. */
 const GROUP_ADDRESS = /^(?:коллеги|ребята|друзья|девочки|всем|все|народ|команда|ҳамкорон|хамкорон|дӯстон|дустон|бачаҳо|бачахо)(?=$|[^\p{L}])/iu;
 
@@ -183,6 +190,10 @@ function judgeNameOccurrence(text: string, start: number, end: number, name: { r
   // Глагол с именем-дополнением без запятой между ними: «Мадина, скажи Шабнам…», «передай спасибо Шабнам».
   const sinceComma = sentenceBefore.split(/[,;:—–]/u).at(-1) ?? "";
   if (!commaBefore && words(sinceComma).some((word) => OBJECT_VERB.test(word))) return "C";
+  // Заметка о клиентке с этим именем: сразу после имени телефон или «2 комн», «400к» («Шабнам 93 123 45 67 ищет двушку»).
+  // Просьба к ней с теми же цифрами («Шабнам 2 комн в Сино есть?», «Шабнам, найди 2 комн») — не заметка.
+  if (!name.vocative && CLIENT_NOTE_AFTER.test(after) && !/[?]/u.test(after.split(/[.!\n]/u)[0] ?? "")
+    && !secondPerson(after) && !ASK_WORD.test(after)) return "C";
   if (name.role) return name.vocative || /^\s*[,:;!?—–…]/u.test(after) ? "A" : "C";
   if (name.cased) return "B";
   if (prevWord && !commaBefore && BEFORE_MENTION.test(prevWord)) return "B";
@@ -190,8 +201,15 @@ function judgeNameOccurrence(text: string, start: number, end: number, name: { r
   // Просьба на «ты/вы» там же — это к ней («Шабнам уроки отправишь где сказано…»).
   const clauseAfter = /^\s*[,:;—–]/u.test(after) ? "" : (sentenceAfter.split(/[,;:—–]/u)[0] ?? "");
   if (clauseAfter.trim() && !name.vocative && !secondPerson(`${sinceComma} ${clauseAfter}`)) {
-    if (words(clauseAfter).filter((word) => !SKIP_WORD.test(word)).some(narrativeVerb)
-      || (ABOUT_HER.test(clauseAfter) && !secondPerson(sentenceAfter))) return "B";
+    const significant = words(clauseAfter).filter((word) => !SKIP_WORD.test(word));
+    // Глагол сразу после имени — рассказ о ней: «Шабнам тупит», «Шабнам завтра придёт», «Шабнам гуфт».
+    if (significant[0] && narrativeVerb(significant[0])) return "B";
+    // Рабочий предмет или вопрос «кто/что/сколько» — вопрос к ней, даже с глаголом 3-го лица дальше (повторное ревью
+    // 28.11.2026): «Шабнам сколько стоит ОБ-55», «Шабнам кто ведёт ОБ-12?», «Шабнам заявка пришла?».
+    if (!WORK_SUBJECT.test(clauseAfter) && !SUBJECT_QUESTION.test(clauseAfter)) {
+      // Иначе глагол 3-го лица дальше в той же части фразы — тоже о ней: «Шабнам кай меояд?», «Шабнам правильно ответила?».
+      if (significant.some(narrativeVerb) || (ABOUT_HER.test(clauseAfter) && !secondPerson(sentenceAfter))) return "B";
+    }
   }
   if (name.vocative) return "A";
   if (START_BEFORE_NAME.test(sentenceBefore)) return "A";
