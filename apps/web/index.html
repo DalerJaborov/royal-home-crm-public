@@ -30,7 +30,9 @@
          логотипа ставит на домашний экран скриншот страницы. Файл собирается из
          того же icon.svg — `npm run icons`, см. scripts/generate-icons.mjs -->
     <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png" />
-    <meta name="theme-color" content="#2B59FF" />
+    <!-- Цвет зоны под часами (iOS/Android) = фон страницы «Нового вида» (--rh-ui-bg): светлая #f4f5f8, тёмная #0e1014.
+         Скрипт ниже ставит нужный до первой отрисовки, store/uiPrefs.ts меняет при смене темы (themes.ts). -->
+    <meta name="theme-color" content="#f4f5f8" />
 
     <!-- Запуск с домашнего экрана без адресной строки и с системным статус-баром
          поверх интерфейса. black-translucent вместе с viewport-fit=cover выше даёт
@@ -127,6 +129,8 @@
         document.documentElement.dataset.theme =
           T === "royal-home-2026-light" || T === "royal-home-2026-night" ? T :
             window.matchMedia("(prefers-color-scheme: dark)").matches ? "royal-home-2026-night" : "royal-home-2026-light";
+        var tc = document.querySelector('meta[name="theme-color"]');
+        if (tc) tc.setAttribute("content", document.documentElement.dataset.theme === "royal-home-2026-night" ? "#0e1014" : "#f4f5f8");
         if (s.look) document.documentElement.dataset.look = s.look;
         // Размер текста нового вида — до первой отрисовки, без прыжка строк (store/uiPrefs.ts).
         if (s.textSize === "large" || s.textSize === "xlarge") document.documentElement.dataset.textSize = s.textSize;
