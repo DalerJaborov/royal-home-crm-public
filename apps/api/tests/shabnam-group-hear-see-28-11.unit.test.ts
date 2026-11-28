@@ -104,4 +104,12 @@ describe("адаптер группы", () => {
     await f.send("Шабнам, что скажешь?");
     expect(f.conversationBlock).not.toHaveBeenCalled();
   });
+
+  it("видео больше 14 МБ по имени без слов — честная фраза, ролик не качаем", async () => {
+    const f = fixture();
+    expect(await f.send("", { text: undefined, caption: "Шабнам", video: { file_id: "v", duration: 200, file_size: 30 * 1024 * 1024 } } as never)).toBe(true);
+    expect(f.describeVideo).not.toHaveBeenCalled();
+    expect(f.run).not.toHaveBeenCalled();
+    expect(JSON.stringify([...f.plain.mock.calls, ...f.html.mock.calls])).toContain("Видео большое");
+  });
 });

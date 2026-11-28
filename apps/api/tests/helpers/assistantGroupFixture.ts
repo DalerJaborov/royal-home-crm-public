@@ -13,7 +13,7 @@ import * as assistantName from "../../src/telegram/assistantName.js";
 import * as groupPrivacy from "../../src/telegram/assistantGroupPrivacy.js";
 import * as groupQuiet from "../../src/telegram/assistantGroupQuiet.js";
 import * as nameModelModule from "../../src/telegram/assistantNameModel.js";
-import { groupVideoOf, liveMediaLabel } from "../../src/telegram/assistantGroupSenses.js";
+import { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel } from "../../src/telegram/assistantGroupSenses.js";
 import { humanizeAssistantText } from "../../src/telegram/assistantHumanText.js";
 import { matchPublicShellRequest } from "../../src/telegram/assistantPublicShellSearch.js";
 import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
@@ -169,7 +169,7 @@ export function assistantGroupFixture() {
     "./assistantGroupPrivacy.js": groupPrivacy,
     "./assistantGroupQuiet.js": groupQuiet,
     "./assistantNameModel.js": { ...nameModelModule, classifyAssistantNameByModel: nameModel },
-    "./assistantGroupSenses.js": { groupVideoOf, liveMediaLabel, livePictureOf: livePicture, describeGroupVideo: describeVideo, groupConversationBlock: conversationBlock },
+    "./assistantGroupSenses.js": { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel, livePictureOf: livePicture, describeGroupVideo: describeVideo, groupConversationBlock: conversationBlock },
     // Текст без признаков ИИ (28.11.2026): рубильник по умолчанию ВКЛ, как в базе.
     "./assistantHumanText.js": { humanizeAssistantText, humanizeAssistantTextIfOn: async (text: string) => switchesOff.has("shabnamHumanTextEnabled") ? text : humanizeAssistantText(text) },
     "../lib/automationSwitches.js": { automationSwitchOn: async (key: string) => switchesOff.has(key) ? false : key === "shabnamGroupLiveEnabled" ? false : key !== "shabnamGroupUnaddressedEnabled" || unaddressedOn },

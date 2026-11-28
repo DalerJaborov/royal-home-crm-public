@@ -10,7 +10,7 @@ import { trashedPropertyNoteFor } from "../ai/assistant/tools/propertyPresenter.
 import { claimNewMemberWelcome, offerTelegramLinkToNewcomer, releaseNewMemberWelcome, sendColleagueWelcome } from "./assistantGroupNewcomer.js";
 import { ASSISTANT_NAME_SOURCE, addressesAssistantByName, assistantNameAddress, assistantNameAtStart, looksLikeFollowUpToAssistant } from "./assistantName.js";
 import { handleGroupLinkCallback } from "./assistantGroupLink.js";
-import { describeGroupVideo, groupConversationBlock, groupVideoOf, liveMediaLabel, livePictureOf } from "./assistantGroupSenses.js";
+import { GROUP_VIDEO_TOO_BIG, groupVideoTooBig, describeGroupVideo, groupConversationBlock, groupVideoOf, liveMediaLabel, livePictureOf } from "./assistantGroupSenses.js";
 import { assistantNameFastOther, assistantNameNeedsModel, classifyAssistantNameByModel, stripAssistantName } from "./assistantNameModel.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { GROUP_QUIET_MS, GROUP_REMAKE_REASON_QUESTION, unaddressedHelpQuestion, unaddressedLessonRequest, GROUP_WELCOME_INTERVAL_MS, PROACTIVE_GROUP_INTERVAL_MS, groupAcknowledgment, groupHistoryQuestion, groupInstagramLinkRequest, groupMembershipEvent, groupMigrationEvent, groupMontageCommand, groupPropertyRefs, groupStatusFollowUp, isGroupPropertyFollowUp, isGroupRemakeReasonQuestion, isShortPropertyFollowUp, proactivePropertyReply, requestedGroupParticipation, unaddressedConfirmationRequest, unaddressedPropertyQuestion, unaddressedReadRequest, type GroupConfirmationTool } from "./assistantGroupParticipation.js";
@@ -399,6 +399,11 @@ interface TurnParams {
   turnKey?: string;
   /** Прямое обращение в группе: даёт модели инструмент set_group_quiet (ai/assistant/tools/groupQuietTool.ts). */
   groupChat?: { chatId: string; registeredAt: number };
+  /**
+   * Группа: собственные слова человека, без беседы и текста файла (ревью 28.11.2026). Только по ним решается «спросили
+   * номер?»: «позвоню по телефону» в беседе выше не должно открывать номера. Нет — номер в личку не уходит.
+   */
+  ownRequest?: string;
   /** Личка: id чата из апдейта — для двери «директор без кода» (lib/assistantStaffStepUpWaiver.ts). */
   privateChatId?: string;
   /** К запросу приложен текст файла: записи без карточки подтверждения закрыты (attachedFileHiddenTools). */
@@ -560,9 +565,8 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   const actor = assistantActorFor(params.agentId, access, params.scope);
   // Номер из группы — в личку (28.11.2026, assistantGroupPrivacy.ts): спросили номер сами и право есть — на этот ход
   // право возвращается; в группу ответ уйдёт под маской, без маски — только в личку спросившего.
-  const lastAsk = last?.role === "user" ? last.content : "";
   const phoneToDm = params.scope === "group" && !params.forwardedEvidence && !params.readOnlyGroup && !params.onlyGroupConfirmation
-    && access.permissions.has("clients.viewPhone") && asksForPhone(lastAsk)
+    && access.permissions.has("clients.viewPhone") && asksForPhone(params.ownRequest ?? "")
     && await automationSwitchOn("shabnamGroupPrivacyStrictEnabled");
   if (phoneToDm) {
     actor.permissions = new Set([...(actor.permissions ?? []), "clients.viewPhone"]);
@@ -1355,13 +1359,25 @@ async function addressedByMeaning(
     if (byNameOn && assistantNameFastOther(raw) && !named.fast) return { addressed: false, text: named.text, notAboutHer: true };
     return named;
   }
+  // Дешёвые отсечки раньше модели (ревью 28.11.2026): группа подключена, ИИ-помощник включён, пишет привязанный
+  // сотрудник. Иначе — прежние регулярки и никаких трат на модель.
+  const cheapGate = await Promise.all([
+    prisma.assistantTelegramGroup.findUnique({ where: { chatId: String(msg.chat.id) }, select: { chatId: true } }),
+    isAiAssistantEnabled(),
+    findAgentByTelegramUserId(String(msg.from.id)),
+  ]).catch(() => null);
+  if (!cheapGate || !cheapGate[0] || !cheapGate[1] || !cheapGate[2]) return named;
   const replied = msg.reply_to_message;
   const replyToAuthor = !replied?.from ? null
     : replied.from.is_bot && replied.from.username?.toLowerCase() === botUsername.toLowerCase() ? "Шабнам"
       : replied.from.first_name ?? "участник";
+  // Кончилась квота Gemini — не полный ход на каждое упоминание, а прежний класс по регуляркам (обращение в начале
+  // по-прежнему обращение, «о ней» — тишина живой беседы).
+  const regexVerdict = named.addressed ? "address" : named.mentioned ? "mention" : named.notAboutHer ? "other" : "address";
   const verdict = await classifyAssistantNameByModel({
     chatId: String(msg.chat.id), threadId: msg.message_thread_id, text: raw,
     replyToAuthor, replyToText: replied ? (replied.text ?? replied.caption ?? "") : null, now: new Date(groupClock()),
+    onBudgetExhausted: regexVerdict,
   });
   if (verdict === "address") return { addressed: true, text: named.addressed ? named.text : stripAssistantName(raw) };
   return verdict === "mention"
@@ -2461,7 +2477,15 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           request = attachedRequest(request, attachedFileText);
         }
       }
-      if (seeVideo) {
+      if (seeVideo && groupVideoTooBig(msg)) {
+        // Больше 14 МБ модель не возьмёт (ревью 28.11.2026): без слов — честная фраза; со словами — ход по словам и пометка.
+        const tg = assistantLanguage([{ role: "user", content: words || msg.caption || "" }]) === "tg";
+        if (!stripAssistantName(words).trim()) {
+          await reply(tg ? GROUP_VIDEO_TOO_BIG.tg : GROUP_VIDEO_TOO_BIG.ru);
+          return true;
+        }
+        request += `\n(Видео слишком большое, его ты не видела. Ответь по словам и одной фразой скажи: «${tg ? GROUP_VIDEO_TOO_BIG.tg : GROUP_VIDEO_TOO_BIG.ru}»)`;
+      } else if (seeVideo) {
         const summary = await describeGroupVideo(msg);
         if (summary) {
           attachedFileText = summary;
@@ -2485,6 +2509,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         validateQueueAudience, forwardedEvidence,
         attachedFile: Boolean(attachedFileText.trim()), capClaimed: seeAttachment,
         turnKey: `tg:${chatId}:${msg.message_id}`,
+        ownRequest: words,
         history: [{ role: "user", content: `${request.slice(0, 4000)}${conversation}` }],
         deny: reply,
       });

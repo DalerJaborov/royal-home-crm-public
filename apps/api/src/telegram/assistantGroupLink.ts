@@ -27,7 +27,10 @@ import { GROUP_LINK_TEXTS } from "./assistantGroupPhrases.js";
 export const GROUP_LINK_CALLBACK_PREFIX = "gl:";
 export const GROUP_LINK_START_PREFIX = "g_";
 export const GROUP_LINK_CODE_TTL_MS = 15 * 60_000;
-export const GROUP_LINK_HINT_TTL_MS = 10 * 60_000;
+/** Подсказка живёт столько же, сколько код (ревью 28.11.2026): кнопка не должна висеть, когда ссылка уже не откроется. */
+export const GROUP_LINK_HINT_TTL_MS = GROUP_LINK_CODE_TTL_MS;
+/** Свои сообщения бот удаляет не старше 48 часов: старше 47 — не пробуем, только снимаем отметку. */
+export const GROUP_LINK_HINT_MAX_AGE_MS = 47 * 3_600_000;
 
 export function groupLinkCallbackData(telegramUserId: string): string {
   return `${GROUP_LINK_CALLBACK_PREFIX}${telegramUserId}`;
@@ -46,14 +49,16 @@ export async function rememberLinkHint(chatId: string, telegramUserId: string, m
   timer.unref?.();
 }
 
-async function deleteHintRow(row: { chatId: string; telegramUserId: string; hintMessageId: number | null }): Promise<void> {
+async function deleteHintRow(row: { chatId: string; telegramUserId: string; hintMessageId: number | null; hintDeleteAt?: Date | null }, now = new Date()): Promise<void> {
   // Сначала снимаем отметку (условно), потом удаляем: двойной таймер и уборка не удалят дважды.
   const claimed = await prisma.assistantGroupPerson.updateMany({
     where: { chatId: row.chatId, telegramUserId: row.telegramUserId, hintMessageId: row.hintMessageId },
     data: { hintMessageId: null, hintDeleteAt: null },
   });
   if (claimed.count !== 1 || row.hintMessageId == null) return;
-  // Старше 48 часов Telegram удалить не даст; сбой — не беда, отметка уже снята, второй раз не пробуем.
+  // Старше 48 часов Telegram удалить не даст: после долгого простоя не пробуем; сбой — не беда, отметка уже снята.
+  const sentAt = row.hintDeleteAt ? row.hintDeleteAt.getTime() - GROUP_LINK_HINT_TTL_MS : now.getTime();
+  if (now.getTime() - sentAt > GROUP_LINK_HINT_MAX_AGE_MS) return;
   await deleteBotMessage(row.chatId, row.hintMessageId);
 }
 
@@ -61,10 +66,10 @@ async function deleteHintRow(row: { chatId: string; telegramUserId: string; hint
 export async function sweepLinkHints(now = new Date()): Promise<number> {
   const rows = await prisma.assistantGroupPerson.findMany({
     where: { hintDeleteAt: { lte: now }, hintMessageId: { not: null } },
-    select: { chatId: true, telegramUserId: true, hintMessageId: true },
-    take: 20,
+    select: { chatId: true, telegramUserId: true, hintMessageId: true, hintDeleteAt: true },
+    take: 50,
   });
-  for (const row of rows) await deleteHintRow(row).catch(() => {});
+  for (const row of rows) await deleteHintRow(row, now).catch(() => {});
   return rows.length;
 }
 
@@ -100,14 +105,19 @@ export async function handleGroupLinkCallback(query: TelegramCallbackQuery): Pro
     await answerCallbackQuery(query.id, GROUP_LINK_TEXTS.tryLater[lang]).catch(() => {});
     return true;
   }
-  const code = newGroupLinkCode();
   const now = new Date();
-  const groupChatId = query.message?.chat.id != null ? String(query.message.chat.id) : "";
-  await prisma.assistantTelegramLinkOffer.upsert({
-    where: { telegramUserId: presser },
-    create: { telegramUserId: presser, chatId: groupChatId, offeredAt: now, groupCode: code, groupCodeExpiresAt: new Date(now.getTime() + GROUP_LINK_CODE_TTL_MS) },
-    update: { groupCode: code, groupCodeExpiresAt: new Date(now.getTime() + GROUP_LINK_CODE_TTL_MS) },
-  });
+  // Повторное нажатие отдаёт ДЕЙСТВУЮЩИЙ код (ревью 28.11.2026): ссылка из первого нажатия не должна внезапно устареть.
+  const current = await prisma.assistantTelegramLinkOffer.findUnique({ where: { telegramUserId: presser }, select: { groupCode: true, groupCodeExpiresAt: true } });
+  let code = current?.groupCode && current.groupCodeExpiresAt && current.groupCodeExpiresAt > now ? current.groupCode : null;
+  if (!code) {
+    code = newGroupLinkCode();
+    const groupChatId = query.message?.chat.id != null ? String(query.message.chat.id) : "";
+    await prisma.assistantTelegramLinkOffer.upsert({
+      where: { telegramUserId: presser },
+      create: { telegramUserId: presser, chatId: groupChatId, offeredAt: now, groupCode: code, groupCodeExpiresAt: new Date(now.getTime() + GROUP_LINK_CODE_TTL_MS) },
+      update: { groupCode: code, groupCodeExpiresAt: new Date(now.getTime() + GROUP_LINK_CODE_TTL_MS) },
+    });
+  }
   try {
     await answerCallbackQueryWithUrl(query.id, `https://t.me/${username}?start=${GROUP_LINK_START_PREFIX}${code}`);
   } catch (err) {
@@ -126,13 +136,18 @@ export async function startGroupLink(msg: TelegramIncomingMessage, payload: stri
   const telegramUserId = String(msg.from.id);
   const offer = await prisma.assistantTelegramLinkOffer.findUnique({ where: { groupCode: code } });
   const say = (lines: { ru: string; tg: string }) => sendMessage(chatId, `${lines.ru}\n${lines.tg}`).catch(() => {});
-  if (!offer || !offer.groupCodeExpiresAt || offer.groupCodeExpiresAt.getTime() < Date.now()) { await say(GROUP_LINK_TEXTS.expired); return true; }
+  // «Нажмите ещё раз» — только если кнопка в группе ещё висит; иначе — позвать по имени (ревью 28.11.2026).
+  const expired = async () => {
+    const hint = await prisma.assistantGroupPerson.findFirst({ where: { telegramUserId, hintMessageId: { not: null } }, select: { chatId: true } }).catch(() => null);
+    await say(hint ? GROUP_LINK_TEXTS.expired : GROUP_LINK_TEXTS.expiredNoButton);
+  };
+  if (!offer || !offer.groupCodeExpiresAt || offer.groupCodeExpiresAt.getTime() < Date.now()) { await expired(); return true; }
   if (offer.telegramUserId !== telegramUserId) { await say(GROUP_LINK_TEXTS.notYoursDm); return true; }
   // Одноразово: второй переход по той же ссылке (или дубль апдейта) код уже не застанет.
   const used = await prisma.assistantTelegramLinkOffer.updateMany({
     where: { telegramUserId, groupCode: code },
     data: { groupCode: null, groupCodeExpiresAt: null, chatId },
   });
-  if (used.count !== 1) { await say(GROUP_LINK_TEXTS.expired); return true; }
+  if (used.count !== 1) { await expired(); return true; }
   return askStaffContactForLink(msg);
 }

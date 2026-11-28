@@ -19,8 +19,22 @@ import { recentGroupWindow } from "./assistantGroupLive.js";
  * Лимитов на голос, фото и видео нет (владелец), только защита от зацикливания живой беседы и потолок размера файла.
  */
 
-/** Telegram отдаёт ботам файлы до 20 МБ (getFile). */
-export const GROUP_VIDEO_MAX_BYTES = 20 * 1024 * 1024;
+/**
+ * Потолок ролика для модели (ревью 28.11.2026): видео уходит одной inline-частью в base64 (+33%), а запрос к Gemini с
+ * inline-данными ограничен ~20 МБ. 14 МБ файла ≈ 19 МБ в запросе. Больше — честное «пришлите короче», а не тихий сбой.
+ */
+export const GROUP_VIDEO_MAX_BYTES = 14 * 1024 * 1024;
+
+/** Ролик больше потолка (по размеру из Telegram). */
+export function groupVideoTooBig(msg: TelegramIncomingMessage): boolean {
+  const video = groupVideoOf(msg);
+  return Boolean(video && (video.file_size ?? 0) > GROUP_VIDEO_MAX_BYTES);
+}
+
+export const GROUP_VIDEO_TOO_BIG = {
+  ru: "Видео большое, я его не открою. Посмотрю, если пришлёте короче или сожмёте.",
+  tg: "Навор калон аст, кушода наметавонам. Агар кӯтоҳтар фиристед, мебинам.",
+} as const;
 const LIVE_PHOTO_MAX_BYTES = 1_500_000;
 
 /** Средний по размеру вариант фото: модели хватает ~1280 px, а платим за пиксели. */
