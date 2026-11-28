@@ -235,6 +235,15 @@ describe("голосовое и фото с именем", () => {
     const f = fixture();
     f.media.mockResolvedValue({ extraction: { transcript: "Шабнам, помолчи" } });
     expect(await f.send("", { voice: { file_id: "v", duration: 5 } })).toBe(true);
+    // «Помолчи по смыслу» (28.11.2026, shabnamGroupQuietSmartEnabled): 15 минут и время в подтверждении.
+    expect(f.plain).toHaveBeenCalledWith("-100", expect.stringContaining("Хорошо, поняла. До "), 10);
+  });
+
+  it("голосом «Шабнам, помолчи» при ВЫКЛ «помолчи по смыслу» — прежние полчаса", async () => {
+    const f = fixture();
+    f.setSwitch("shabnamGroupQuietSmartEnabled", false);
+    f.media.mockResolvedValue({ extraction: { transcript: "Шабнам, помолчи" } });
+    expect(await f.send("", { voice: { file_id: "v", duration: 5 } })).toBe(true);
     expect(f.plain).toHaveBeenCalledWith("-100", "Хорошо. Полчаса отвечаю только на прямые обращения.", 10);
   });
 
