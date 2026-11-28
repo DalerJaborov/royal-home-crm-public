@@ -58,6 +58,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botSilenceWatchEnabled",
   "botCatchUpEnabled",
   "botSilenceTelegramEnabled",
+  "botDirectorRulesEnabled",
   "chatObjectToOwnerEnabled",
   "callAdObjectToOwnerEnabled",
   "objectInterestPullsQueueLeadEnabled",
@@ -71,6 +72,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "shareholderReportsEnabled",
   "telegramStaffOnlyEnabled",
   "botPauseOnStaffReplyEnabled",
+  "botOutOfAreaRefusalEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -107,6 +109,9 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   "clientCardRobotRowsEnabled",
   // Владелец 28.11.2026: автоочистка удаляет безвозвратно, включает он сам. Колонка `DEFAULT false`.
   "autoCleanupEnabled",
+  // 28.11.2026: отказ «работаем по Душанбе» — за рубильником; умолчание — решение владельца 19.11 «вне Душанбе клиенту не
+  // отказываем» (заявка с пометкой, решает директор). Колонка `DEFAULT false`.
+  "botOutOfAreaRefusalEnabled",
 ]);
 
 /** Как поля лежат в ответе GET /settings (и в строке Settings базы). */
@@ -195,6 +200,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Бот сам догоняет после паузы",
     on: "Клиент написал, пока бот стоял на паузе после ответа сотрудника или пока бот сломался: когда пауза кончилась, бот один раз отвечает на последнее сообщение клиента (в пределах суток, пока Meta разрешает ответить). Если сотрудник уже ответил, клиент просил не писать или пауза ещё идёт, бот молчит.",
     off: "Как до 27.11.2026: сообщение, пришедшее во время паузы или сбоя, остаётся без ответа бота, пока клиент не напишет снова.",
+  },
+  // Владелец 28.11.2026: директор через Шабнам правит слова бота (docs/bot-director-control.md).
+  botDirectorRulesEnabled: {
+    title: "Поправки директора к словам бота",
+    on: "Действуют поправки, которые директор или администратор включил через Шабнам или в Настройках: бот говорит их словами вместо вшитой фразы того же шага. Какой шаг сказать, по-прежнему решает бот.",
+    off: "Все поправки разом не действуют, бот говорит своими вшитыми фразами. Сами поправки не удаляются: включите обратно, и они снова заработают.",
   },
   // Владелец 27.11.2026: «в Telegram дублировать, РОП не добавлять, ночью не звонить».
   botSilenceTelegramEnabled: {
@@ -387,6 +398,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Когда сотрудник отвечает клиенту из CRM, бот замолкает в этой переписке: на срок из запроса, а без него на умолчание сервера (своему агенту надолго, остальным на 10 минут); в WhatsApp, Instagram и Facebook бот молчит ещё и пока сотрудник писал недавно. Первое сообщение клиенту в WhatsApp из карточки тоже ставит паузу.",
     off: "Ответ сотрудника бота не останавливает, выбора срока в чате нет. Остановить бота можно кнопкой паузы в переписке. Сообщения сотрудника бот видит в истории и не повторяет их.",
   },
+  // 28.11.2026 (жалоба директора, Messenger: «у нас дом в Худжанде»): вежливый отказ вне Душанбе — выбор руководства.
+  botOutOfAreaRefusalEnabled: {
+    title: "Бот отказывает, если объект не в Душанбе",
+    on: "Клиенту, который пишет об объекте в другом городе, бот один раз отвечает «Работаем по Душанбе» и номер не просит. Если клиент сам написал номер, заявка всё равно заводится с пометкой «не в Душанбе».",
+    off: "Бот не отказывает: заявка заводится с пометкой «не в Душанбе», решает директор.",
+  },
   // Владелец 22.11.2026: «показы делать уведомлением с кнопками в Шабнам… можно своими словами отвечать».
   showingAgreementAskEnabled: {
     title: "Шабнам переспрашивает о показе",
@@ -433,7 +450,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botCatchUpEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
 ];
 
 /** Подпись строки по ключу — для уже существовавшего выключателя берётся его родная. */
