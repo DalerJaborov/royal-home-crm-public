@@ -39,6 +39,7 @@ const { promiseDueAt, isDoneMessage } = await import("../src/lib/shabnamRoles/pr
 
 const runId = Date.now();
 const chatId = `-100${String(runId).slice(-10)}`;
+const otherGroup = `-100${String(runId + 7).slice(-10)}`;
 let director = "";
 let agent = "";
 let savedGroup: string | null = null;
@@ -54,6 +55,8 @@ beforeAll(async () => {
   director = await createTestAgent(`Директор ревью ${runId}`, "DIRECTOR");
   agent = await createTestAgent(`Агент ревью ${runId}`);
   agentIds.push(director, agent);
+  // Подключённая группа есть, но группой команды не названа: угадывать её нельзя (ревью 28.11.2026).
+  await prisma.assistantTelegramGroup.create({ data: { chatId: otherGroup, registeredByAgentId: director, createdAt: new Date("2000-01-01T00:00:00Z") } });
   const s = await prisma.settings.upsert({ where: { id: "singleton" }, update: {}, create: { id: "singleton" }, select: { shabnamTeamGroupChatId: true } });
   savedGroup = s.shabnamTeamGroupChatId;
 });
@@ -67,6 +70,7 @@ beforeEach(() => {
 afterAll(async () => {
   await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamTeamGroupChatId: savedGroup } });
   await prisma.shabnamGroupPost.deleteMany({ where: { dedupKey: { startsWith: `review-${runId}` } } });
+  await prisma.assistantTelegramGroup.deleteMany({ where: { chatId: otherGroup } });
   await deleteAgentsWithTraces(agentIds);
   await prisma.$disconnect();
 });
@@ -74,6 +78,7 @@ afterAll(async () => {
 describe("группа команды: только заданная", () => {
   it("не задана — в группу ничего, даже если подключённые группы есть", async () => {
     await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamTeamGroupChatId: null } });
+    expect(await prisma.assistantTelegramGroup.count({ where: { chatId: otherGroup } })).toBe(1);
     expect(await resolveTeamGroupChatId()).toBeNull();
     expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-none`, html: "Ура" })).toBe("no-group");
     expect(sent.html).toHaveLength(0);

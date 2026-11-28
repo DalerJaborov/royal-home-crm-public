@@ -28,6 +28,9 @@ export const AI_SAME_MIN_CONFIDENCE = 90;
 export const AI_MAYBE_MIN_CONFIDENCE = 70;
 export const AI_PAIRS_PER_DAY = 50;
 export const AI_RECHECK_DAYS = 7;
+/** Сбой сверки (нет фото, пустой или испорченный ответ модели): повтор не раньше чем через столько часов. */
+export const AI_ERROR_RETRY_HOURS = 24;
+export const AI_ERROR = "error";
 const MAX_PHOTOS = 6;
 const AI_TIMEOUT_MS = 90_000;
 const FLASH_MODEL = process.env.PHOTO_AI_FLASH_MODEL || "gemini-3.7-flash";
@@ -124,7 +127,11 @@ export async function runPhotoAiChecks(
       status: { in: ["CANDIDATE", "CONFIRMED"] },
       listing: { isActive: true, photoCount: { gt: 0 } },
       property: { status: "AVAILABLE", deletedAt: null, photos: { some: {} } },
-      OR: [{ aiCheckedAt: null }, { aiCheckedAt: { lt: new Date(now.getTime() - AI_RECHECK_DAYS * 86_400_000) } }],
+      OR: [
+        { aiCheckedAt: null },
+        { aiVerdict: { not: AI_ERROR }, aiCheckedAt: { lt: new Date(now.getTime() - AI_RECHECK_DAYS * 86_400_000) } },
+        { aiVerdict: AI_ERROR, aiCheckedAt: { lt: new Date(now.getTime() - AI_ERROR_RETRY_HOURS * 3_600_000) } },
+      ],
     },
     select: {
       id: true, reasons: true,
@@ -147,7 +154,12 @@ export async function runPhotoAiChecks(
     } catch (err) {
       void logSystemError("ai", `Сверка фото пары с площадкой не удалась: ${describeError(err)}`, { dedupKey: "market-photo-ai" });
     }
-    if (!verdict) continue; // не ответила — не помечаем сверенной, попробуем в следующий прогон
+    if (!verdict) {
+      // Пустой или испорченный ответ, нет фото с одной из сторон — «сбой», повтор через сутки: иначе пара каждые
+      // 6 часов съедала бы место в суточном бюджете.
+      await prisma.propertyMarketMatch.update({ where: { id: r.id }, data: { aiCheckedAt: now, aiVerdict: AI_ERROR, aiConfidence: null } });
+      continue;
+    }
     const reasons = (Array.isArray(r.reasons) ? r.reasons : []) as Array<{ code: string; label: string }>;
     const extra = aiReason(verdict);
     const keep = reasons.filter((x) => x.code !== "photoAi" && x.code !== "photoAiMaybe");
