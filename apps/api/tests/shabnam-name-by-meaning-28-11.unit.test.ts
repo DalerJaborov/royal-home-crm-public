@@ -129,4 +129,21 @@ describe("адаптер группы: одна и та же фраза со з�
     await f.send("Бедная Шабнам старается");
     expect(f.nameModel).not.toHaveBeenCalled();
   });
+
+  it("дешёвые отсечки раньше модели: непривязанный — модель не зовётся", async () => {
+    const f = assistantGroupFixture();
+    f.setLinked(false);
+    await f.send("Бедная Шабнам старается");
+    expect(f.nameModel).not.toHaveBeenCalled();
+  });
+});
+
+describe("квота Gemini кончилась (ревью 28.11.2026)", () => {
+  beforeEach(() => gemini.call.mockReset());
+  it("отказ 429 — класс по регуляркам, а не полный ход; прочий сбой — обращение", async () => {
+    gemini.call.mockImplementationOnce(() => Promise.reject(new Error("Gemini 429 RESOURCE_EXHAUSTED: quota exceeded")));
+    expect(await classifyAssistantNameByModel({ chatId: "-1", text: "Бедная Шабнам старается", onBudgetExhausted: "mention" })).toBe("mention");
+    gemini.call.mockImplementationOnce(() => Promise.reject(new Error("socket hang up")));
+    expect(await classifyAssistantNameByModel({ chatId: "-1", text: "Бедная Шабнам старается", onBudgetExhausted: "mention" })).toBe("address");
+  });
 });

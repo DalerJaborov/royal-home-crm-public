@@ -43,6 +43,14 @@ export interface AssistantNameModelInput {
   /** Текст сообщения, на которое отвечают (коротко). */
   replyToText?: string | null;
   now?: Date;
+  /** Что вернуть, если кончилась квота или денежный предел Gemini (429, RESOURCE_EXHAUSTED): обычно класс по регуляркам. */
+  onBudgetExhausted?: AssistantNameVerdict;
+}
+
+/** Отказ модели из-за квоты или денежного предела, а не случайный сбой. */
+export function isBudgetFailure(err: unknown): boolean {
+  const text = err instanceof Error ? `${err.name} ${err.message}` : String(err);
+  return /\b429\b|RESOURCE_EXHAUSTED|quota|quota exceeded|credits depleted|budget|бюджет|квот|лимит/iu.test(text);
 }
 
 /** Нужна ли модель: имя есть, быстрый путь не решил. */
@@ -79,6 +87,7 @@ export async function classifyAssistantNameByModel(input: AssistantNameModelInpu
     });
     return parseAssistantNameVerdict(verdict);
   } catch (err) {
+    if (input.onBudgetExhausted && isBudgetFailure(err)) return input.onBudgetExhausted;
     // Сбой модели — считаем обращением (владелец: лучше ответить лишний раз, чем промолчать).
     console.warn("[telegram:assistant] имя по смыслу: модель не ответила, считаю обращением:", err instanceof Error ? err.message : String(err));
     return "address";

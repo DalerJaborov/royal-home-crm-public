@@ -132,3 +132,19 @@ describe("распознавание просьбы о номере", () => {
     expect(replyHasPhone("Цена 950 000 сомони, 12 817 за метр")).toBe(false);
   });
 });
+
+describe("«спросили номер?» — только по словам самого человека (ревью 28.11.2026)", () => {
+  it("слово «телефон» в беседе выше не открывает номера: права нет, в личку ничего", async () => {
+    const f = fixture();
+    f.setPermissions(["clients.viewPhone", "clients.viewAll"]);
+    f.setContext(true);
+    f.conversationBlock.mockResolvedValue("\n<беседа>Умед: я ей позвоню по телефону вечером</беседа>");
+    phoneTurn(f, "Мадину ведёт Умед.");
+    await f.send("Шабнам, кто ведёт Мадину?");
+    expect(JSON.stringify(f.run.mock.calls[0]?.[0])).toContain("позвоню по телефону");
+    const actor = f.run.mock.calls[0]?.[1] as { groupPhoneToDm?: boolean; permissions?: ReadonlySet<string> };
+    expect(actor.groupPhoneToDm).toBeFalsy();
+    expect(actor.permissions?.has("clients.viewPhone")).toBeFalsy();
+    expect(sentMessages(f).some((m) => m.chatId === "dm-1")).toBe(false);
+  });
+});

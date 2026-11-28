@@ -174,4 +174,42 @@ describe("удаление подсказки", () => {
     await link.deleteLinkHintsIfLinked(id);
     expect(tg.deleted).toEqual([[chatId, 778]]);
   });
+
+  it("старше 47 часов — не удаляем (Telegram не даст), только снимаем отметку", async () => {
+    const id = newTelegramId();
+    await prisma.assistantGroupPerson.create({ data: { chatId, telegramUserId: id, hintMessageId: 779, hintDeleteAt: new Date(Date.now() - 48 * 3_600_000) } });
+    await link.sweepLinkHints();
+    expect(tg.deleted).toHaveLength(0);
+    const row = await prisma.assistantGroupPerson.findUnique({ where: { chatId_telegramUserId: { chatId, telegramUserId: id } } });
+    expect(row?.hintMessageId).toBeNull();
+  });
+});
+
+describe("повтор и устаревшая ссылка (ревью 28.11.2026)", () => {
+  it("повторное нажатие отдаёт тот же действующий код", async () => {
+    const id = newTelegramId();
+    await link.handleGroupLinkCallback(press(id, id) as never);
+    await link.handleGroupLinkCallback(press(id, id) as never);
+    expect(tg.urls).toHaveLength(2);
+    expect(tg.urls[0]?.[1]).toBe(tg.urls[1]?.[1]);
+  });
+
+  it("ссылка устарела, кнопки в группе уже нет — «напишите в группе „Шабнам, подключи меня“»", async () => {
+    const id = newTelegramId();
+    await link.handleGroupLinkCallback(press(id, id) as never);
+    await prisma.assistantTelegramLinkOffer.update({ where: { telegramUserId: id }, data: { groupCodeExpiresAt: new Date(Date.now() - 1000) } });
+    const code = (await prisma.assistantTelegramLinkOffer.findUnique({ where: { telegramUserId: id } }))!.groupCode!;
+    await link.startGroupLink(startMsg(id, `g_${code}`), `g_${code}`);
+    expect(JSON.stringify(tg.texts)).toContain("Шабнам, подключи меня");
+  });
+
+  it("ссылка устарела, кнопка ещё висит — «нажмите ещё раз»", async () => {
+    const id = newTelegramId();
+    await prisma.assistantGroupPerson.create({ data: { chatId, telegramUserId: id, hintMessageId: 780, hintDeleteAt: new Date(Date.now() + 600_000) } });
+    await link.handleGroupLinkCallback(press(id, id) as never);
+    await prisma.assistantTelegramLinkOffer.update({ where: { telegramUserId: id }, data: { groupCodeExpiresAt: new Date(Date.now() - 1000) } });
+    const code = (await prisma.assistantTelegramLinkOffer.findUnique({ where: { telegramUserId: id } }))!.groupCode!;
+    await link.startGroupLink(startMsg(id, `g_${code}`), `g_${code}`);
+    expect(JSON.stringify(tg.texts)).toContain("Нажмите «Подключиться» в группе ещё раз");
+  });
 });

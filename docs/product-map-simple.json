@@ -14,7 +14,7 @@
  "totals": {
   "screens": 50,
   "paths": 802,
-  "cron": 151,
+  "cron": 152,
   "jobs": 37,
   "conditions": 4386,
   "untranslatedUnique": 503,
@@ -67159,6 +67159,26 @@
          "c": []
         }
        ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "assistant-group-link-hints",
+   "when": "*/5 * * * *",
+   "label": "assistant-group-link-hints",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "и так по каждому",
+       "k": "loop",
+       "a": [],
+       "c": []
       }
      ]
     }

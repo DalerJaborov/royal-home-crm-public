@@ -4,7 +4,7 @@
   "endpoints": 802,
   "forks": 4425,
   "mounts": 89,
-  "cron": 151,
+  "cron": 152,
   "jobs": 37,
   "hidden": 0
  },
@@ -90117,6 +90117,46 @@
        "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
       }
      ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "assistant-group-link-hints",
+   "when": "*/5 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await sweepLinkHints();",
+     "a": [
+      "зовёт sweepLinkHints()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const rows = await prisma.assistantGroupPerson.findMany({ where: { hintDeleteAt: { lte: now }, hintMessageId:…",
+       "a": [
+        "читает в базе: assistantGroupPerson"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of rows",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await deleteHintRow(row, now).catch(() => {});",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "sweepLinkHints() — apps/api/src/telegram/assistantGroupLink.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"
