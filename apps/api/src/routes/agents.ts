@@ -21,6 +21,8 @@ import {
   createStaffMember,
   deleteStaffMember,
   forbiddenDirectorTarget,
+  forbiddenProtectedTarget,
+  PROTECTED_OWNER_ERROR,
   freezeStaffMember,
   handoverStaffWork,
   listStaffDirectory,
@@ -286,6 +288,7 @@ agentsRouter.post("/:id/avatar", requirePermission("agents.manage"), requireElev
   if (await forbiddenDirectorTarget(req.agent!, req.params.id)) {
     return res.status(403).json({ error: "Управлять учёткой директора может только директор" });
   }
+  if (await forbiddenProtectedTarget(req.agent!, req.params.id)) return res.status(403).json({ error: PROTECTED_OWNER_ERROR });
   // Сначала — есть ли такой сотрудник: иначе файл ложился на диск, update падал
   // P2025 → 500 и файл-сирота (G18, 02.10.2026).
   const before = await prisma.agent.findUnique({ where: { id: req.params.id }, select: { avatarUrl: true } });

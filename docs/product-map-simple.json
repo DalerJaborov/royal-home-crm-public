@@ -16,9 +16,9 @@
   "paths": 809,
   "cron": 152,
   "jobs": 37,
-  "conditions": 4416,
-  "untranslatedUnique": 506,
-  "untranslatedTotal": 648,
+  "conditions": 4425,
+  "untranslatedUnique": 510,
+  "untranslatedTotal": 657,
   "partialUnique": 1181,
   "translatedShare": 85
  },
@@ -236,6 +236,10 @@
   "await forbiddenPrivilegedTarget(actor, batch.fromAgentId)",
   "await forbiddenPrivilegedTarget(actor, fromId)",
   "await forbiddenPrivilegedTarget(actor, targetId)",
+  "await forbiddenProtectedTarget(actor, agent.id)",
+  "await forbiddenProtectedTarget(actor, fromId)",
+  "await forbiddenProtectedTarget(actor, targetId)",
+  "await forbiddenProtectedTarget(req.agent!, req.params.id)",
   "await handOverHolderToCurrentMontajer(montajerAgentId, now)",
   "await handledByQuietHours([agentId], payload)",
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
@@ -10998,6 +11002,13 @@
        "raw": "await forbiddenPrivilegedTarget(actor, targetId)"
       },
       {
+       "t": "если await forbiddenProtectedTarget(actor, targetId)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "await forbiddenProtectedTarget(actor, targetId)"
+      },
+      {
        "t": "если нет: получатель",
        "k": "if",
        "a": [],
@@ -11067,6 +11078,20 @@
       }
      ],
      "raw": "await forbiddenDirectorTarget(req.agent!, req.params.id)"
+    },
+    {
+     "t": "если await forbiddenProtectedTarget(req.agent!, req.params.id)",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: не хватает прав",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "await forbiddenProtectedTarget(req.agent!, req.params.id)"
     },
     {
      "t": "если нет: before",
@@ -11294,6 +11319,13 @@
        "raw": "await forbiddenPrivilegedTarget(actor, agent.id)"
       },
       {
+       "t": "если await forbiddenProtectedTarget(actor, agent.id)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "await forbiddenProtectedTarget(actor, agent.id)"
+      },
+      {
        "t": "если есть frozen at",
        "k": "if",
        "a": [],
@@ -11513,6 +11545,13 @@
        "a": [],
        "c": [],
        "raw": "await forbiddenPrivilegedTarget(actor, fromId)"
+      },
+      {
+       "t": "если await forbiddenProtectedTarget(actor, fromId)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "await forbiddenProtectedTarget(actor, fromId)"
       },
       {
        "t": "если нет: from",
@@ -11984,6 +12023,13 @@
        "c": []
       },
       {
+       "t": "если await forbiddenProtectedTarget(actor, agent.id)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "await forbiddenProtectedTarget(actor, agent.id)"
+      },
+      {
        "t": "если роль (сотрудник) — «DIRECTOR»",
        "k": "if",
        "a": [],
@@ -12100,6 +12146,13 @@
        "raw": "await forbiddenPrivilegedTarget(actor, targetId)"
       },
       {
+       "t": "если await forbiddenProtectedTarget(actor, targetId)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "await forbiddenProtectedTarget(actor, targetId)"
+      },
+      {
        "t": "если нет: получатель",
        "k": "if",
        "a": [],
@@ -12206,6 +12259,13 @@
        "raw": "await forbiddenPrivilegedTarget(actor, agent.id)"
       },
       {
+       "t": "если await forbiddenProtectedTarget(actor, agent.id)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "await forbiddenProtectedTarget(actor, agent.id)"
+      },
+      {
        "t": "если нет: frozen at",
        "k": "if",
        "a": [],
@@ -12282,6 +12342,13 @@
        "a": [],
        "c": [],
        "raw": "await forbiddenPrivilegedTarget(actor, targetId)"
+      },
+      {
+       "t": "если await forbiddenProtectedTarget(actor, targetId)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "await forbiddenProtectedTarget(actor, targetId)"
       },
       {
        "t": "если await agentHasCascadeHistory(targetId)",
@@ -12385,6 +12452,13 @@
        "a": [],
        "c": [],
        "raw": "await forbiddenPrivilegedTarget(actor, targetId)"
+      },
+      {
+       "t": "если await forbiddenProtectedTarget(actor, targetId)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "await forbiddenProtectedTarget(actor, targetId)"
       },
       {
        "t": "если есть роль denied",

@@ -35,11 +35,13 @@ import {
   deleteStaffMember,
   forbiddenDirectorTarget,
   forbiddenPrivilegedTarget,
+  forbiddenProtectedTarget,
   forbiddenRoleGrant,
   freezeStaffMember,
   handoverStaffWork,
   pauseStaffLeads,
   PRIVILEGED_TARGET_ERROR,
+  PROTECTED_OWNER_ERROR,
   resetStaffTwoFactor,
   restoreStaffRole,
   resumeStaffLeads,
@@ -173,6 +175,8 @@ async function assertTargetManageable(staff: StaffActor, target: TargetRow | nul
   if (!target || target.phone.includes("-deleted:")) throw new AssistantActionError(404, "NOT_FOUND", "Сотрудник не найден");
   if (await forbiddenDirectorTarget(staff, target.id)) throw new AssistantActionError(403, "FORBIDDEN", directorMessage);
   if (await forbiddenPrivilegedTarget(staff, target.id)) throw new AssistantActionError(403, "FORBIDDEN", PRIVILEGED_TARGET_ERROR);
+  // Учётка владельца (29.11.2026): отказ до карточки, чтобы директор не нажимал впустую; дверь в lib держит то же.
+  if (await forbiddenProtectedTarget(staff, target.id)) throw new AssistantActionError(403, "PROTECTED_OWNER", PROTECTED_OWNER_ERROR);
   return target;
 }
 
@@ -785,8 +789,9 @@ export const setStaffPermissionsTool = staffTool({
   stepUp: true,
   schema: permissionsArgs,
   snapshot: async (args) => targetSnapshot(await loadTarget(args.agentId)),
-  async preview(args, snap) {
+  async preview(args, snap, staff) {
     if (snap.exists === false || String(snap.phone ?? "").includes("-deleted:")) throw new AssistantActionError(404, "NOT_FOUND", "Агент не найден");
+    if (await forbiddenProtectedTarget(staff, args.agentId)) throw new AssistantActionError(403, "PROTECTED_OWNER", PROTECTED_OWNER_ERROR);
     const resolved = resolvePermissionArgs(args);
     const role = snap.role as Role;
     if (role === "DIRECTOR") throw new AssistantActionError(400, "DIRECTOR", "У директора всегда полный доступ — права не настраиваются");

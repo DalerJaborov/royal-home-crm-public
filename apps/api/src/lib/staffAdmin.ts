@@ -190,6 +190,20 @@ export async function forbiddenPrivilegedTarget(actor: StaffActor, targetId: str
 export const PRIVILEGED_TARGET_ERROR =
   "Управлять учёткой сотрудника, который раздаёт права, может только тот, у кого есть это право";
 
+/**
+ * ЗАЩИЩЁННАЯ УЧЁТКА ВЛАДЕЛЬЦА (29.11.2026, решение владельца): `Agent.isOwner` никто, кроме
+ * самого владельца, не правит, не отключает, не удаляет, не замораживает, не лишает прав,
+ * не передаёт его дела, не сбрасывает 2FA и не выдаёт/снимает его Telegram — ни директор
+ * из CRM, ни директор через Шабнам, ни полное отключение. Роль тут не важна: у директора
+ * все права, поэтому прежние две проверки его не останавливали. Одна функция на все двери.
+ */
+export async function forbiddenProtectedTarget(actor: Pick<StaffActor, "id">, targetId: string | undefined): Promise<boolean> {
+  if (!targetId || targetId === actor.id) return false;
+  const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { isOwner: true } });
+  return target?.isOwner === true;
+}
+export const PROTECTED_OWNER_ERROR = "Это защищённая учётка владельца: менять её может только сам владелец";
+
 /** true, если после смены роли/деактивации в системе не останется ни одного активного директора. */
 export async function wouldLoseLastDirector(targetId: string, data: { role?: string; isActive?: boolean }): Promise<boolean> {
   const demoted = data.role !== undefined && data.role !== "DIRECTOR";
@@ -436,6 +450,7 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
     return fail(403, "Управлять учёткой директора может только директор");
   }
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const roleDenied = forbiddenRoleGrant(actor, targetId, rest.role);
   if (roleDenied) return fail(403, roleDenied);
   if (await wouldLoseLastDirector(targetId, rest)) {
@@ -675,6 +690,7 @@ export async function handoverStaffWork(actor: StaffActor, fromId: string, raw: 
   // Учётка директора защищена от админа во ВСЕХ мутациях, включая передачу дел (06.08.2026).
   if (await forbiddenDirectorTarget(actor, fromId)) return fail(403, "Учётку директора может менять только директор");
   if (await forbiddenPrivilegedTarget(actor, fromId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, fromId)) return fail(403, PROTECTED_OWNER_ERROR);
   const from = await prisma.agent.findUnique({ where: { id: fromId }, select: { id: true, fullName: true } });
   if (!from) return fail(404, "Сотрудник не найден");
 
@@ -768,6 +784,7 @@ export async function resetStaffTwoFactor(actor: StaffActor, targetId: string, o
   // agents.reset2fa лежит в пресете ADMIN — без этой проверки админ снимал 2FA с владельца (24.09.2026).
   if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } });
   if (!target) return fail(404, "Сотрудник не найден");
   await prisma.agent.update({ where: { id: target.id }, data: { totpEnabled: false, totpSecret: null } });
@@ -824,6 +841,7 @@ export async function issueStaffTelegramLink(
   if (!canManageStaffTelegram(actor.role)) return fail(403, "Подключать сотрудников к Шабнам может директор или администратор");
   if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, isActive: true } });
   if (!target) return fail(404, "Сотрудник не найден");
   if (!target.isActive) return fail(409, "Сотрудник отключён. Сначала включите учётку");
@@ -838,6 +856,7 @@ export async function unlinkStaffTelegram(actor: StaffActor, targetId: string, o
   if (!canManageStaffTelegram(actor.role)) return fail(403, "Отключать Шабнам может директор или администратор");
   if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } });
   if (!target) return fail(404, "Сотрудник не найден");
   await prisma.agent.update({
@@ -868,6 +887,7 @@ export async function deleteStaffMember(actor: StaffActor, targetId: string, opt
   if (targetId === actor.id) return fail(400, "Нельзя удалить собственную учётную запись");
   if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
 
   const handover = await handoverAgentWork(targetId, undefined, actor.id);
 
@@ -977,6 +997,7 @@ export async function setStaffPermissions(actor: StaffActor, targetId: string, r
     select: { id: true, fullName: true, role: true, permissions: true },
   });
   if (!agent) return fail(404, "Агент не найден");
+  if (await forbiddenProtectedTarget(actor, agent.id)) return fail(403, PROTECTED_OWNER_ERROR);
   if (agent.role === "DIRECTOR") return fail(400, "У директора всегда полный доступ — права не настраиваются");
   if (agent.role === "SHAREHOLDER" && parsed.data.granted.length > 0) return fail(400, "Акционеру права не добавляются");
 
@@ -1023,6 +1044,7 @@ export async function freezeStaffMember(actor: StaffActor, targetId: string, raw
   // Директора замораживает только директор (ACCESS-06).
   if (await forbiddenDirectorTarget(actor, agent.id)) return fail(403, "Учётку директора может менять только директор");
   if (await forbiddenPrivilegedTarget(actor, agent.id)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, agent.id)) return fail(403, PROTECTED_OWNER_ERROR);
   if (agent.frozenAt) return fail(409, "Сотрудник уже заморожен");
   if (agent.id === actor.id) return fail(400, "Нельзя заморозить самого себя");
   if (parsed.data.until && parsed.data.until.getTime() < Date.now()) return fail(400, "Дата выхода уже прошла");
@@ -1098,6 +1120,7 @@ export async function unfreezeStaffMember(actor: StaffActor, targetId: string, o
   // Те же две защиты, что и на заморозке (ACCESS-06).
   if (await forbiddenDirectorTarget(actor, agent.id)) return fail(403, "Учётку директора может менять только директор");
   if (await forbiddenPrivilegedTarget(actor, agent.id)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, agent.id)) return fail(403, PROTECTED_OWNER_ERROR);
   if (!agent.frozenAt) return fail(409, "Сотрудник не заморожен");
 
   await prisma.$transaction(async (tx) => {
@@ -1202,6 +1225,7 @@ export async function restoreStaffRole(
   if (!target) return fail(404, "Сотрудник не найден");
   if (await forbiddenDirectorTarget(actor, targetId, role.data)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const roleDenied = forbiddenRoleGrant(actor, targetId, role.data);
   if (roleDenied) return fail(403, roleDenied);
   if (await wouldLoseLastDirector(targetId, { role: role.data })) {

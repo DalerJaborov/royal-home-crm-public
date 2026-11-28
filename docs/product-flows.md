@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **809**. Развилок в самих путях: **2557**; вместе с задачами по расписанию и фоновыми заданиями — **4455**. Модулей: **91**.
+Путей: **809**. Развилок в самих путях: **2566**; вместе с задачами по расписанию и фоновыми заданиями — **4464**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -545,6 +545,9 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } …
     · читает в базе: agent
   - если !target
@@ -569,6 +572,9 @@
 - если await forbiddenDirectorTarget(req.agent!, req.params.id)
   - return res.status(403).json({ error: "Управлять учёткой директора может только директор" });
     · ответ 403 — «Управлять учёткой директора может только директор»
+- если await forbiddenProtectedTarget(req.agent!, req.params.id)
+  - return res.status(403).json({ error: PROTECTED_OWNER_ERROR });
+    · ответ 403
 - const before = await prisma.agent.findUnique({ where: { id: req.params.id }, select: { avatarUrl: true } });
   · читает в базе: agent
 - если !before
@@ -649,6 +655,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, agent.id)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, agent.id)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - если agent.frozenAt
     - return fail(409, "Сотрудник уже заморожен");
@@ -739,6 +748,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, fromId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, fromId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - const from = await prisma.agent.findUnique({ where: { id: fromId }, select: { id: true, fullName: true } });
     · читает в базе: agent
@@ -952,6 +964,9 @@
   - если !agent
     - return fail(404, "Агент не найден");
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, agent.id)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - если agent.role === "DIRECTOR"
     - return fail(400, "У директора всегда полный доступ — права не настраиваются");
       · дословно из кода
@@ -992,6 +1007,9 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, i…
     · читает в базе: agent
   - если !target
@@ -1030,6 +1048,9 @@
   - если await forbiddenPrivilegedTarget(actor, agent.id)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, agent.id)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - если !agent.frozenAt
     - return fail(409, "Сотрудник не заморожен");
       · дословно из кода
@@ -1055,6 +1076,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - const handover = await handoverAgentWork(targetId, undefined, actor.id);
     · зовёт handoverAgentWork()
@@ -1101,6 +1125,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - const roleDenied = forbiddenRoleGrant(actor, targetId, rest.role);
     · зовёт forbiddenRoleGrant()

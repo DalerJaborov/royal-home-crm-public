@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 809,
-  "forks": 4455,
+  "forks": 4464,
   "mounts": 91,
   "cron": 152,
   "jobs": 37,
@@ -2119,6 +2119,21 @@
        ]
       },
       {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } …",
        "a": [
@@ -2223,6 +2238,21 @@
        "t": "return res.status(403).json({ error: \"Управлять учёткой директора может только директор\" });",
        "a": [
         "ответ 403 — «Управлять учёткой директора может только директор»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "await forbiddenProtectedTarget(req.agent!, req.params.id)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: PROTECTED_OWNER_ERROR });",
+       "a": [
+        "ответ 403"
        ],
        "c": []
       }
@@ -2589,6 +2619,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, agent.id)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -2986,6 +3031,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, fromId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -3902,6 +3962,21 @@
       },
       {
        "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, agent.id)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "agent.role === \"DIRECTOR\"",
        "a": [],
        "c": [
@@ -4074,6 +4149,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -4257,6 +4347,21 @@
       },
       {
        "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, agent.id)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "!agent.frozenAt",
        "a": [],
        "c": [
@@ -4365,6 +4470,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -4579,6 +4699,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
