@@ -7563,6 +7563,9 @@ model Settings {
   /// Ответ сотрудника из CRM ставит бота на паузу (lib/deliveryPause.ts, 27.11.2026). ВЫКЛ: не ставит, выбора срока в чате нет.
   /// ВКЛ — прежнее поведение сервера (срок из запроса или умолчание для отправителя).
   botPauseOnStaffReplyEnabled           Boolean @default(false)
+  /// Оператор приёма заявок отказывает «работаем по Душанбе», если объект в другом городе (ai/operator/decide.ts, 28.11.2026).
+  /// ВЫКЛ (решение владельца 19.11): не отказывает, заявка с пометкой «не в Душанбе». Номер в словах клиента — заявка всегда.
+  botOutOfAreaRefusalEnabled            Boolean @default(false)
   /// Объект из чата уходит в ЛЮБУЮ переписку, в том числе без карточки клиента (26.11.2026, lib/conversationPropertySend.ts).
   /// ВКЛ. Выключено — прежний отказ «сначала примите заявку»: отправка только клиенту с принятой карточкой.
   sendPropertiesWithoutCardEnabled      Boolean @default(true)
@@ -7609,6 +7612,9 @@ model Settings {
   botCatchUpEnabled                     Boolean @default(true)
   /// Дублировать уведомление сторожа «бот замолчал» директору и администратору в Telegram (27.11.2026), ВКЛ по умолчанию.
   botSilenceTelegramEnabled             Boolean @default(true)
+  /// «Поправки директора для бота» (28.11.2026, docs/bot-director-control.md): ВКЛ — действуют поправки фраз
+  /// оператора из BotDirectorRule; ВЫКЛ — все разом молча не действуют, бот говорит вшитыми фразами. Реестр — automationSwitches.ts.
+  botDirectorRulesEnabled               Boolean @default(true)
   /// Рубильники «клиент по объекту — хозяину объекта» во всех каналах (27.11.2026), ВКЛ по умолчанию.
   /// chat — переписка (новый бот, скриншоты, Telegram, каталог WhatsApp); callAd — звонок клиента с рекламы объекта;
   /// objectInterestPullsQueueLead — непринятая заявка из очереди переезжает к хозяину (раньше env OBJECT_INTEREST_PULLS_QUEUE_LEAD).
@@ -8388,6 +8394,14 @@ model Settings {
   /// Б. Пропущенный с незнакомого номера заводит карточку и общую задачу «Перезвонить»
   /// (тот же механизм, что у молчавшего после робота: inbound_missed_callback).
   missedCallCallbackTaskEnabled Boolean @default(false)
+  /// АВТОПЕРЕЗВОН ПРОПУЩЕННЫМ (28.11.2026, lib/telephony/missedCallRedial.ts). ВЫКЛ по умолчанию.
+  /// Дежурный оператор (callbackOperatorAgentId) сам получает звонок на трубку, затем станция
+  /// набирает клиента. Попытки через missedCallRedialDelays минут, только в рабочие часы.
+  missedCallRedialEnabled      Boolean  @default(false)
+  /// Паузы между попытками в минутах через запятую: «5,30,120». Не больше 5 значений.
+  missedCallRedialDelays       String   @default("5,30,120")
+  /// После трёх неудач и 7 дней тишины закрыть открытую автозадачу «перезвонить» (карточки не трогаем).
+  missedCallRedialJunkEnabled  Boolean  @default(false)
   /// РЕЖИМ МАРШРУТИЗАЦИИ НЕЗНАКОМЫХ ЗВОНКОВ (владелец 20.08.2026) — заготовка на
   /// будущее, а не переключатель поведения станции. Сейчас на линии реально
   /// действует только "assigned_then_forward" (клиента с ответственным уводит
@@ -10994,6 +11008,44 @@ model LoginSmsCode {
   @@index([ackTokenHash])
 }
 
+/// ПОПРАВКА ДИРЕКТОРА К ФРАЗЕ БОТА (28.11.2026, docs/bot-director-control.md).
+///
+/// Директор через Шабнам (или Настройки) заменяет текст ОДНОГО шага оператора приёма заявок
+/// (ai/operator/phrases.ts) своим, на русском и таджикском, или велит промолчать вместо
+/// вежливой мелочи. Какой шаг сказать, решает код; поправка меняет только слова. Проверка
+/// текста, применение и откат — одна дверь lib/botDirectorRules.ts. На шаг — не больше одной
+/// действующей поправки (частичный уникальный индекс в миграции).
+model BotDirectorRule {
+  id                   String    @id @default(uuid())
+  /// Номер для людей: «поправка №3».
+  number               Int       @unique @default(autoincrement())
+  /// Ключ шага оператора (OPERATOR_PHRASE_KEYS).
+  stepKey              String
+  /// "replace" — свой текст; "silence" — промолчать (только вежливые мелочи).
+  mode                 String
+  textRu               String?
+  textTg               String?
+  /// "ACTIVE" | "OFF" | "REPLACED" (заменена новой версией того же шага).
+  status               String
+  /// Какую поправку того же шага эта заменила — по ней «откатить» возвращает прежнюю.
+  replacesId           String?
+  /// Слова директора, зачем поправка.
+  reason               String
+  /// Переписка, из-за которой поправка появилась (может быть уже удалена).
+  sourceConversationId String?
+  /// Контрольные примеры: [{ language, steps:[{key,vars,variant}], expected }].
+  controls             Json      @default("[]")
+  createdById          String
+  createdByName        String
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  disabledAt           DateTime?
+  disabledById         String?
+  disabledByName       String?
+
+  @@index([status, stepKey])
+}
+
 /// Short-lived customer-bot diagnostics; free text only by explicit opt-in.
 /// Never a business receipt.
 model BotTurnTrace {
@@ -12445,4 +12497,33 @@ model BotSilenceIncident {
   recoveredAt DateTime?
 
   @@index([recoveredAt])
+}
+
+/// ОЧЕРЕДЬ АВТОПЕРЕЗВОНА ПРОПУЩЕННЫМ (28.11.2026, lib/telephony/missedCallRedial.ts).
+/// Одна живая (status = pending) строка на номер: уникальность держит частичный индекс
+/// MissedCallRedial_phone_pending_key из миграции (Prisma частичные индексы не описывает).
+/// status: pending | done | gave_up | skipped | junk (строка: список ещё будет расти).
+model MissedCallRedial {
+  id               String    @id @default(uuid())
+  phone            String
+  incomingCallId   String?
+  clientId         String?
+  /// "phone" | "whatsapp" (IncomingCall.source)
+  source           String    @default("phone")
+  attempts         Int       @default(0)
+  /// Сколько раз не снял трубку сам дежурный: это не попытка клиента, попытку не тратим.
+  operatorNoPickups Int      @default(0)
+  status           String    @default("pending")
+  nextAttemptAt    DateTime
+  lastAttemptAt    DateTime?
+  lastInteractionId String?
+  /// answered | no_answer | failed | unknown; null - попытка набрана, итог ещё не известен.
+  lastOutcome      String?
+  /// Почему закрыта без звонка или после него: voicemail, self_answered, foreign, ...
+  closedReason     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([phone])
 }

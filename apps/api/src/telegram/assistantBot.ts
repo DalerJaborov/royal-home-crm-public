@@ -231,6 +231,9 @@ const GROUP_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   // рубильники — только в личке. Буквами (не импортом): сверку с DIRECTOR_TOOL_NAMES держит
   // tests/ai-assistant-director-tools.test.ts.
   "list_pending_requests", "decide_request", "get_error_log", "resolve_error", "get_system_health", "list_switches", "set_switch",
+  // Поправки директора к словам бота клиентов (28.11.2026, tools/botRuleTools.ts): переписки клиентов и правка бота — только
+  // в личке. Буквами (не импортом): сверку с BOT_RULE_TOOL_NAMES держит tests/bot-director-rules-assistant.test.ts.
+  "explain_bot_conversation", "preview_bot_rule", "list_bot_rules", "enable_bot_rule", "switch_bot_rule", "report_bot_problem",
 ]);
 
 /** Для теста-сторожа: что закрыто в общей группе. */

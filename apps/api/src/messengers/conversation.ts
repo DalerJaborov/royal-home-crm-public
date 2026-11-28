@@ -164,6 +164,7 @@ import { botAbilitiesOf, loadBotCapabilities } from "./botCapabilities.js";
 import { enqueueBackgroundJob } from "../jobs/enqueue.js";
 import { AI_REPLY_RETRY_MAX_ATTEMPTS } from "../jobs/aiReplyRetryPolicy.js";
 import { logSystemError } from "../lib/systemError.js";
+import { applyDirectorRulesToTurn } from "../lib/botDirectorRules.js";
 import {
   categoryForLeadKind,
   linkContactProfileToClient,
@@ -3215,7 +3216,10 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
         console.error("[messenger] оператор заявок: память перед путём рекрутёра", err instanceof Error ? err.message : err));
       return null;
     }
-    const reply = operator.text ? leadOnlyOutgoing(operator.text, operator.language) : "";
+    // Поправки директора к словам шагов (lib/botDirectorRules.ts, 28.11.2026) — та же дверь, что у ядра.
+    const ruled = await applyDirectorRulesToTurn(operator, recent.filter((turn) => turn.role === "assistant").map((turn) => turn.text), conversation.id);
+    const spoken = ruled.changed ? ruled.text : operator.text;
+    const reply = spoken ? leadOnlyOutgoing(spoken, operator.language) : "";
     if (reply) {
       const written = await appendConversationMessages(conversation.id, [
         { role: "assistant", content: reply, by: { kind: "bot" }, ...(turnMid ? { replyToMid: turnMid } : {}) },

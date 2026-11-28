@@ -41,6 +41,7 @@ import { SecretKeyEditor } from "../../components/SecretKeyEditor";
 import { SettingsSection, SettingsGroupLabel, SettingsSearchProvider } from "../../components/settings/SettingsSection";
 import { useBotScenarios, type ScenarioComparison, type ScenarioStats } from "../../hooks/useBotScenarios";
 import { BotGuardStatsSection } from "./BotGuardStatsSection";
+import { BotDirectorRulesSection } from "./BotDirectorRulesSection";
 import { useInstagramComments } from "../../hooks/useInstagramComments";
 import { useCan } from "../../lib/permissions";
 import { StateWord, Switch, SwitchRow } from "../../components/Switch";
@@ -164,6 +165,7 @@ export function BotTab({ area }: { area?: "operation" | "answers" | "voice" | "l
         {(!area || area === "answers") && <>
         {!searching && <SettingsGroupLabel>Что бот говорит</SettingsGroupLabel>}
         <SellerRulesSection />
+        <BotDirectorRulesSection />
         <BotPromptSection />
         <BotCommentPromptSection />
         <ReelsCaptionTemplatesSection />
