@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **802**. Развилок в самих путях: **2541**; вместе с задачами по расписанию и фоновыми заданиями — **4425**. Модулей: **89**.
+Путей: **805**. Развилок в самих путях: **2552**; вместе с задачами по расписанию и фоновыми заданиями — **4436**. Модулей: **90**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -8496,6 +8496,90 @@
   · зовёт logAudit()
 - res.status(201).json(present(created, new Map(), new Map()));
   · ответ 201
+
+## /api/v1/lessons
+
+### POST /api/v1/lessons/:number/watched
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !params.success || !body.success
+  - return res.status(400).json({ error: "Неверный номер урока или язык" });
+    · ответ 400 — «Неверный номер урока или язык»
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если !exists
+  - return res.status(404).json({ error: "Урок не найден" });
+    · ответ 404 — «Урок не найден»
+- await prisma.lessonProgress.upsert({ where: { agentId_number_lang: key }, create: key, update: {} });
+  · создаёт или меняет в базе: lessonProgress
+- res.json({ ok: true });
+  · ответ 200
+
+### GET /api/v1/lessons/media/:kind/:number/:lang
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, предел частоты запросов · **вход не требуется**
+
+- const deny = ()
+  · ответ 403 — «Ссылка на урок устарела — обновите страницу»
+- если !params.success || !query.success
+  - return deny();
+    · дословно из кода
+- если !verifyLessonMediaLink(kind, number, lang, query.data.a, query.data.e, query.data.k)
+  - return deny();
+    · дословно из кода
+- const access = await loadAgentAccess(query.data.a).catch(()
+  · зовёт loadAgentAccess()
+- если !access?.isActive
+  - return deny();
+    · дословно из кода
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если !lesson || !filePath
+  - return res.status(404).json({ error: "Файл не найден" });
+    · ответ 404 — «Файл не найден»
+- если !(await realPathInsideLessonsDir(filePath))
+  - return res.status(404).json({ error: "Файл не найден" });
+    · ответ 404 — «Файл не найден»
+- res.setHeader("Content-Type", kind === "video" ? "video/mp4" : COVER_MIME[ext] ?? "application/octet-stream");
+  · ставит заголовок ответа
+- res.setHeader("X-Content-Type-Options", "nosniff");
+  · ставит заголовок ответа
+- res.setHeader("Content-Disposition", "inline");
+  · ставит заголовок ответа
+- res.setHeader("Referrer-Policy", "no-referrer");
+  · ставит заголовок ответа
+- res.setHeader("Cross-Origin-Resource-Policy", "same-site");
+  · ставит заголовок ответа
+- res.setHeader("Cache-Control", "private, max-age=3600");
+  · ставит заголовок ответа
+- res.sendFile(path.basename(filePath), { root: path.dirname(filePath), cacheControl: false, dotfiles: "deny", …
+  · ответ (код зависит от условия) — «Не удалось прочитать файл»
+  - если !err
+    - return;
+      · дальше не идёт, ничего не меняя
+  - если (err as NodeJS.ErrnoException).code === "ECONNABORTED" || res.headersSent
+    - если !res.writableEnded
+      - res.end();
+        · ответ 200
+    - return;
+      · дальше не идёт, ничего не меняя
+  - res.status(err && (err as NodeJS.ErrnoException).code === "ENOENT" ? 404 : 500).json({ error: "Не удалось про…
+    · ответ (код зависит от условия) — «Не удалось прочитать файл»
+
+### GET /api/v1/lessons
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если catalog.status !== "ok"
+  - return res.json({ lessons: [], reason: catalog.status === "empty" ? "not_loaded" : "unavailable" });
+    · ответ 200
+- const rows = await prisma.lessonProgress.findMany({ where: { agentId }, select: { number: true, lang: true },…
+  · читает в базе: lessonProgress
+- res.json({ lessons: catalog.lessons.map((l)
+  · ответ 200
 
 ## /api/v1/live-voice
 

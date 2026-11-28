@@ -357,6 +357,7 @@ model Agent {
   /// Ожидания кода Google Authenticator у помощницы (10.11.2026) — уходят вместе с учёткой.
   assistantStepUpChallenges AssistantStepUpChallenge[]
   staffNotices              StaffNotice[]
+  lessonProgress            LessonProgress[]
   investigationCases InvestigationCase[] @relation("InvestigationSubject")
   recruitmentRecoveries RecruitmentRecovery[]
   oversightAcks OversightAck[]
@@ -12442,4 +12443,16 @@ model BotSilenceIncident {
   recoveredAt DateTime?
 
   @@index([recoveredAt])
+}
+
+/// Какие видеоуроки по CRM сотрудник уже посмотрел (28.11.2026, вкладка «Уроки»). Одна строка на (сотрудник, урок, язык).
+model LessonProgress {
+  id        String   @id @default(uuid())
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  number    Int
+  lang      String
+  watchedAt DateTime @default(now())
+
+  @@unique([agentId, number, lang])
 }

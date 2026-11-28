@@ -1,5 +1,6 @@
 # Current public source work
 
+- [~] Вкладка «Уроки» в CRM и кнопка «?» (владелец 28.11): `/lessons`, плеер, «?» по маршрутам, строка новичка; ветка `feat/crm-lessons-tab-28-11` (журнал `2026-11-28-crm-lessons-tab.md`); ждёт precheck, ревью и ship.
 - [~] Монтажёр: короткие автосообщения в Telegram (владелец 27–28.11: упростить; рубильник `montajerShortMessages` ВКЛ, `lib/montajerTexts.ts`; журнал `2026-11-28-montajer-short-messages.md`); ветка `claude/montajer-bot-simplify-61b520`, ждёт ship.
 
 - [~] Очистка мусора (владелец 28.11: кнопки «Очистить», автоочистка, «Скрыть»): `settings.manage`, число строк в подтверждении, AuditLog; крон `data-cleanup` за рубильником `autoCleanupEnabled` (ВЫКЛ); `Notification.hiddenAt`. Ветка `claude/cleanup-buttons-28-11-135b57` (журнал `2026-11-28-очистка-мусора-кнопки-автоочистка-скрыть.md`); ждёт ревью `architect` и ship.

@@ -5,6 +5,7 @@ import { Skeleton } from "../components/Skeleton";
 import { Sidebar } from "../components/Sidebar";
 import { PullToRefresh } from "../components/PullToRefresh";
 import { Topbar } from "../components/Topbar";
+import { LessonPlayerHost } from "../components/lessons/LessonPlayerHost";
 import { BottomNav } from "../components/BottomNav";
 import { AssistantHost } from "../components/AssistantHost";
 import { OfflineBanner } from "../components/OfflineBanner";
@@ -60,6 +61,9 @@ const OwnerQuestionsBanner = lazyWithReload(() =>
 );
 const OwnerQuestionsStrip = lazyWithReload(() =>
   import("../components/OwnerQuestionsBanner").then((m) => ({ default: m.OwnerQuestionsStrip }))
+);
+const LessonStartHint = lazyWithReload(() =>
+  import("../components/lessons/LessonStartHint").then((m) => ({ default: m.LessonStartHint }))
 );
 const ShowingQuestionsPanel = lazyWithReload(() =>
   import("../components/ShowingQuestionsPanel").then((m) => ({ default: m.ShowingQuestionsPanel }))
@@ -291,6 +295,7 @@ export function AppLayout() {
         {/* Загрузка файлов идёт минутами, а человек за это время уходит на другие
             экраны. Указатель липнет под верхней панелью и виден отовсюду, пока
             очередь не пуста, — иначе агент решает, что всё пропало. */}
+        <LessonPlayerHost />
         <UploadIndicator />
         <OfflineBanner />
         {/* 1600px: на больших мониторах CRM заполняет экран как десктоп-приложение, а не узкая колонка.
@@ -333,6 +338,8 @@ export function AppLayout() {
             {/* «У вас был показ?» / «Договорились о показе?» (22.11.2026): главный путь — кнопки в Шабнам,
                 здесь тот же вопрос для тех, у кого нет Telegram или кто не ответил там. Не блокирует экран. */}
             {pathname === "/" && <ShowingQuestionsPanel />}
+            {/* Строка новичка «Начните с урока 1» (28.11.2026): закрывается крестиком навсегда. */}
+            {pathname === "/" && <LessonStartHint />}
             {/* Плашки «Клиент просит звонок» здесь больше нет (владелец 24.09.2026:
                 «мне не нужна просьба позвонить и плашка» — её видели директор и
                 админ, хотя звонить должен агент). Прямая просьба о живом человеке

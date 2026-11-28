@@ -1,0 +1,54 @@
+/*
+ * Вкладка «Уроки», плеер урока и строка новичка (28.11.2026).
+ * Цвета — из переменных оболочки (--rh-ui-*) с запасными значениями; шрифт наследуется (Onest), мельче 13px нет.
+ * Сетка адаптивна от 320 до 1920: на телефоне две колонки, на ПК карточки от 210px.
+ */
+.lessons-page { display: flex; flex-direction: column; gap: 16px; padding-bottom: 8px; }
+.lessons-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.lessons-head h1 { margin: 0; font-size: 24px; line-height: 1.2; font-weight: 700; }
+/* На телефоне название экрана уже стоит в шапке — второго заголовка не нужно. */
+@media (max-width: 819px) { .lessons-head h1 { display: none; } }
+.lessons-sub { margin: 4px 0 0; font-size: 14px; color: var(--rh-ui-hint, #667085); }
+.lessons-lang { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--rh-ui-raised, rgba(120,130,150,.14)); }
+.lessons-lang button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; color: var(--rh-ui-text, inherit); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.lessons-lang button[aria-pressed="true"] { background: var(--rh-ui-primary, #2563eb); color: var(--rh-ui-on-color, #fff); }
+.lessons-state { margin: 24px 0; text-align: center; font-size: 15px; color: var(--rh-ui-hint, #667085); }
+.lessons-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+@media (min-width: 820px) { .lessons-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 18px; } }
+.lesson-card { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 0; text-align: left; border: 1px solid var(--rh-ui-sep, rgba(120,130,150,.25)); border-radius: 16px; overflow: hidden; background: var(--rh-ui-card, #fff); color: var(--rh-ui-text, inherit); font: inherit; cursor: pointer; }
+.lesson-card:focus-visible, .lp-btn:focus-visible, .lp-close:focus-visible, .lessons-lang button:focus-visible { outline: 2px solid var(--rh-ui-ring, #2563eb); outline-offset: 2px; }
+.lesson-cover { position: relative; display: block; aspect-ratio: 9 / 12; background: var(--rh-ui-raised, #e6e9f0); }
+.lesson-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lesson-cover-empty { position: absolute; inset: 0; background: linear-gradient(135deg, var(--rh-ui-raised, #e6e9f0), var(--rh-ui-hover, #d5dae5)); }
+.lesson-play { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; display: grid; place-items: center; border-radius: 50%; background: rgba(15,23,42,.62); color: #fff; }
+.lesson-dur { position: absolute; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(15,23,42,.72); color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; }
+.lesson-meta { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px; }
+.lesson-meta small { font-size: 13px; color: var(--rh-ui-hint, #667085); }
+.lesson-meta b { font-size: 15px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
+.lesson-done { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: #15803d; }
+
+/* Плеер: шторка снизу на телефоне, окно по центру на ПК. */
+.lp-overlay { position: fixed; inset: 0; z-index: 1300; display: flex; align-items: flex-end; justify-content: center; background: rgba(15,23,42,.55); }
+.lp-dialog { width: 100%; max-height: 96dvh; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; background: var(--rh-ui-card, #fff); color: var(--rh-ui-text, #101828); overflow-y: auto; overscroll-behavior: contain; outline: none; }
+@media (min-width: 820px) {
+  .lp-overlay { align-items: center; padding: 24px; }
+  .lp-dialog { width: min(560px, 100%); max-height: 92dvh; padding: 18px 20px 20px; border-radius: 20px; }
+}
+.lp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.lp-head-text { min-width: 0; }
+.lp-head small { font-size: 13px; color: var(--rh-ui-hint, #667085); }
+.lp-head h2 { margin: 2px 0 0; font-size: 18px; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
+.lp-close { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--rh-ui-raised, rgba(120,130,150,.14)); color: inherit; cursor: pointer; }
+.lp-stage { display: flex; justify-content: center; background: #000; border-radius: 14px; overflow: hidden; }
+.lp-video { display: block; width: auto; max-width: 100%; max-height: min(70dvh, 640px); background: #000; }
+.lp-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.lp-btn { min-height: 44px; display: inline-flex; align-items: center; gap: 4px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--rh-ui-primary, #2563eb); color: var(--rh-ui-on-color, #fff); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+.lp-btn-quiet { background: var(--rh-ui-raised, rgba(120,130,150,.14)); color: var(--rh-ui-text, inherit); }
+.lp-state { margin: 16px 0; text-align: center; font-size: 15px; color: var(--rh-ui-hint, #667085); }
+.lp-state p { margin: 0 0 12px; }
+
+/* Строка новичка на «Главной». */
+.lesson-start { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; padding: 4px 4px 4px 14px; border-radius: 14px; background: var(--rh-ui-raised, rgba(120,130,150,.14)); font-size: 14px; }
+.lesson-start button:not(.lesson-start-x) { padding: 0; border: 0; background: none; color: var(--rh-ui-primary, #2563eb); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; min-height: 40px; }
+.lesson-start-x { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--rh-ui-hint, #667085); cursor: pointer; }
+@media (max-width: 380px) { .lesson-start { font-size: 13px; } }

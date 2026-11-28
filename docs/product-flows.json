@@ -1,9 +1,9 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 802,
-  "forks": 4425,
-  "mounts": 89,
+  "endpoints": 805,
+  "forks": 4436,
+  "mounts": 90,
   "cron": 151,
   "jobs": 37,
   "hidden": 0
@@ -38189,6 +38189,365 @@
      "t": "res.status(201).json(present(created, new Map(), new Map()));",
      "a": [
       "ответ 201"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/:number/watched",
+   "mount": "/api/v1/lessons",
+   "full": "/api/v1/lessons/:number/watched",
+   "file": "apps/api/src/routes/lessons.ts",
+   "router": "lessonsRouter",
+   "top": "apps/api/src/routes/lessons.ts::lessonsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!params.success || !body.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный номер урока или язык\" });",
+       "a": [
+        "ответ 400 — «Неверный номер урока или язык»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const catalog = await loadLessonCatalog();",
+     "a": [
+      "зовёт loadLessonCatalog()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!exists",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Урок не найден\" });",
+       "a": [
+        "ответ 404 — «Урок не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await prisma.lessonProgress.upsert({ where: { agentId_number_lang: key }, create: key, update: {} });",
+     "a": [
+      "создаёт или меняет в базе: lessonProgress"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/media/:kind/:number/:lang",
+   "mount": "/api/v1/lessons",
+   "full": "/api/v1/lessons/media/:kind/:number/:lang",
+   "file": "apps/api/src/routes/lessons.ts",
+   "router": "lessonsRouter",
+   "top": "apps/api/src/routes/lessons.ts::lessonsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "предел частоты запросов"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const deny = ()",
+     "a": [
+      "ответ 403 — «Ссылка на урок устарела — обновите страницу»"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!params.success || !query.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return deny();",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!verifyLessonMediaLink(kind, number, lang, query.data.a, query.data.e, query.data.k)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return deny();",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const access = await loadAgentAccess(query.data.a).catch(()",
+     "a": [
+      "зовёт loadAgentAccess()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!access?.isActive",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return deny();",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const catalog = await loadLessonCatalog();",
+     "a": [
+      "зовёт loadLessonCatalog()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!lesson || !filePath",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Файл не найден\" });",
+       "a": [
+        "ответ 404 — «Файл не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!(await realPathInsideLessonsDir(filePath))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Файл не найден\" });",
+       "a": [
+        "ответ 404 — «Файл не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"Content-Type\", kind === \"video\" ? \"video/mp4\" : COVER_MIME[ext] ?? \"application/octet-stream\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"X-Content-Type-Options\", \"nosniff\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"Content-Disposition\", \"inline\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"Referrer-Policy\", \"no-referrer\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"Cross-Origin-Resource-Policy\", \"same-site\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"Cache-Control\", \"private, max-age=3600\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.sendFile(path.basename(filePath), { root: path.dirname(filePath), cacheControl: false, dotfiles: \"deny\", …",
+     "a": [
+      "ответ (код зависит от условия) — «Не удалось прочитать файл»"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!err",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "(err as NodeJS.ErrnoException).code === \"ECONNABORTED\" || res.headersSent",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "!res.writableEnded",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "res.end();",
+           "a": [
+            "ответ 200"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "res.status(err && (err as NodeJS.ErrnoException).code === \"ENOENT\" ? 404 : 500).json({ error: \"Не удалось про…",
+       "a": [
+        "ответ (код зависит от условия) — «Не удалось прочитать файл»"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/",
+   "mount": "/api/v1/lessons",
+   "full": "/api/v1/lessons",
+   "file": "apps/api/src/routes/lessons.ts",
+   "router": "lessonsRouter",
+   "top": "apps/api/src/routes/lessons.ts::lessonsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const catalog = await loadLessonCatalog();",
+     "a": [
+      "зовёт loadLessonCatalog()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "catalog.status !== \"ok\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ lessons: [], reason: catalog.status === \"empty\" ? \"not_loaded\" : \"unavailable\" });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = await prisma.lessonProgress.findMany({ where: { agentId }, select: { number: true, lang: true },…",
+     "a": [
+      "читает в базе: lessonProgress"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ lessons: catalog.lessons.map((l)",
+     "a": [
+      "ответ 200"
      ],
      "c": []
     }

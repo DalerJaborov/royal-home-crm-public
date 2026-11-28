@@ -80,6 +80,7 @@ import { conversationsRouter } from "./routes/conversations.js";
 import { auditLogRouter } from "./routes/auditLog.js";
 import { morningReportRouter } from "./routes/morningReport.js";
 import { botScenariosRouter } from "./routes/botScenarios.js";
+import { lessonsRouter, lessonMediaRequestValid } from "./routes/lessons.js";
 import { attachmentsRouter, signedAttachmentRequestValid, signedAttachmentsRouter } from "./routes/attachments.js";
 import { mediaProxyRouter } from "./routes/mediaProxy.js";
 import { instagramCommentsRouter } from "./routes/instagramComments.js";
@@ -601,6 +602,8 @@ const API_LIMIT_EXEMPT_PREFIXES = [
   "/api/v1/events",
   // Вложения переписки по подписанной ссылке — свой потолок signedAttachmentLimiter.
   "/api/v1/attachments/s",
+  // Видео и обложки уроков по подписанной ссылке — свой потолок lessonMediaLimiter.
+  "/api/v1/lessons/media",
 ];
 
 /**
@@ -886,6 +889,18 @@ const signedAttachmentLimiter = rateLimit({
 });
 app.use("/api/v1/attachments/s", signedAttachmentLimiter, signedAttachmentsRouter);
 app.use("/api/v1/attachments", attachmentsRouter);
+// Вкладка «Уроки» (28.11.2026): видео по подписанной ссылке (как вложения), список и отметка — под requireAuth внутри.
+const lessonMediaLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => lessonMediaRequestValid(req),
+  keyGenerator: (req) => `ip:${ipKeyGenerator(req.ip ?? "unknown")}`,
+  message: { error: "Слишком много запросов, подождите немного" },
+});
+app.use("/api/v1/lessons/media", lessonMediaLimiter);
+app.use("/api/v1/lessons", lessonsRouter);
 // Фото/видео, отправленные АГЕНТОМ клиенту (R2, см. lib/outgoingMedia.ts) — без
 // requireAuth, тот же компромисс, что раньше был у публичной статики /uploads.
 app.use("/api/v1/media", mediaProxyRouter);
