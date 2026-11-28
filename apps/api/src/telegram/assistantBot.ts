@@ -9,6 +9,7 @@ import { findPropertiesByRef } from "../lib/propertyRefLookup.js";
 import { trashedPropertyNoteFor } from "../ai/assistant/tools/propertyPresenter.js";
 import { claimNewMemberWelcome, offerTelegramLinkToNewcomer, releaseNewMemberWelcome, sendColleagueWelcome } from "./assistantGroupNewcomer.js";
 import { ASSISTANT_NAME_SOURCE, addressesAssistantByName, assistantNameAddress, assistantNameAtStart, looksLikeFollowUpToAssistant } from "./assistantName.js";
+import { describeGroupVideo, groupConversationBlock, groupVideoOf, liveMediaLabel, livePictureOf } from "./assistantGroupSenses.js";
 import { assistantNameFastOther, assistantNameNeedsModel, classifyAssistantNameByModel, stripAssistantName } from "./assistantNameModel.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { GROUP_QUIET_MS, GROUP_REMAKE_REASON_QUESTION, unaddressedHelpQuestion, unaddressedLessonRequest, GROUP_WELCOME_INTERVAL_MS, PROACTIVE_GROUP_INTERVAL_MS, groupAcknowledgment, groupHistoryQuestion, groupInstagramLinkRequest, groupMembershipEvent, groupMigrationEvent, groupMontageCommand, groupPropertyRefs, groupStatusFollowUp, isGroupPropertyFollowUp, isGroupRemakeReasonQuestion, isShortPropertyFollowUp, proactivePropertyReply, requestedGroupParticipation, unaddressedConfirmationRequest, unaddressedPropertyQuestion, unaddressedReadRequest, type GroupConfirmationTool } from "./assistantGroupParticipation.js";
@@ -1794,10 +1795,16 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
     if (!historySelector && !continuationRef && windowText === null && !automatic && !automaticRead && !automaticAction && !standaloneVoice && !publicShell && !moreProperties && !typedAcknowledgment && !typedInstagram) {
       // Никто Шабнам не звал и ясного рабочего вопроса нет: в режиме «живая» она сама решает, вступать ли в беседу.
       // Рамки те же, что у реакции без обращения: ИИ-помощник включён и пишет привязанный активный сотрудник.
-      if (raw && !isForwarded && !nameNotAboutHer && msg.from && !msg.sender_chat && msg.message_id
+      // Этап 2 (28.11.2026, assistantGroupSenses.ts): подпись к фото, документу и видео, само фото и кадр видео тоже
+      // идут в живое решение. ВЫКЛ — прежнее: только текст.
+      const mediaLabel = !raw && !isForwarded && (msg.photo?.length || msg.document || groupVideoOf(msg)) && await automationSwitchOn("shabnamGroupHearSeeEnabled")
+        ? ((msg.caption ?? "").trim() || liveMediaLabel(msg)) : null;
+      const liveText = raw || mediaLabel;
+      if (liveText && !isForwarded && !nameNotAboutHer && msg.from && !msg.sender_chat && msg.message_id
         && await isAiAssistantEnabled() && await senderOf(msg)) {
         void runLiveChime({
-          chatId, messageId: msg.message_id, threadId: msg.message_thread_id, text: raw,
+          chatId, messageId: msg.message_id, threadId: msg.message_thread_id, text: liveText,
+          ...(mediaLabel ? { picture: () => livePictureOf(msg) } : {}),
           fromTelegramId: msg.from.id, isBot: msg.from.is_bot === true, isForwarded, senderIsChat: Boolean(msg.sender_chat),
           replyToOtherHuman: Boolean(msg.reply_to_message) && !replyInThisConversation,
           mentionedAssistant: nameMentioned,
@@ -2164,7 +2171,21 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         automaticRead = !automatic && (statusFollowUp || unaddressedReadRequest(raw)
           || (!msg.reply_to_message && (unaddressedHelpQuestion(raw) || (byNameOn && unaddressedLessonRequest(raw)))));
         if (!automatic && !automaticRead && !isForwarded && !msg.reply_to_message) automaticAction = unaddressedConfirmationRequest(raw);
-        if (!automatic && !automaticRead && !automaticAction) return false;
+        if (!automatic && !automaticRead && !automaticAction) {
+          // Голосовое без обращения (этап 2, 28.11.2026): после расшифровки его слышит живая беседа, как текст.
+          if (!isForwarded && msg.from && !msg.sender_chat && msg.message_id && raw && !mutedNow
+            && await automationSwitchOn("shabnamGroupHearSeeEnabled")) {
+            void runLiveChime({
+              chatId, messageId: msg.message_id, threadId: msg.message_thread_id, text: raw.slice(0, 400),
+              fromTelegramId: msg.from.id, isBot: msg.from.is_bot === true, isForwarded, senderIsChat: Boolean(msg.sender_chat),
+              replyToOtherHuman: Boolean(msg.reply_to_message) && !replyInThisConversation,
+              mentionedAssistant: Boolean(spoken.mentioned),
+            }, (replyText) => sendAssistantReply(chatId, replyText, {
+              scope: "group", mode: "text", replyTo: msg.message_id, messageThreadId: msg.message_thread_id, written: [],
+            }));
+          }
+          return false;
+        }
       }
     }
     if (automatic || automaticRead || automaticAction || historySelector) {
@@ -2348,8 +2369,16 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       request = attachmentTg ? "Ба ин акс ё файл нигоҳ кун ва кӯтоҳ бигӯ, ки дар он чӣ аст ва ба кор чӣ даркор."
         : "Посмотри это фото или файл и коротко скажи по делу, что на нём.";
     }
-    // Видео и кружки модель пока не смотрит (общая дверь разбора видео не принимает): по имени — честный ответ, а не тишина.
-    const unseenVideo = byNameOn && addressed && !isForwarded && Boolean(msg.video || msg.video_note || msg.animation);
+    // Видео по имени (этап 2, 28.11.2026): облегчённая модель смотрит сам ролик до 20 МБ (assistantGroupSenses.ts).
+    // ВЫКЛ — прежнее: видео не смотрит, по имени честный ответ, а не тишина.
+    const anyVideo = byNameOn && addressed && !isForwarded && Boolean(msg.video || msg.video_note || msg.animation);
+    const seeVideo = anyVideo && await automationSwitchOn("shabnamGroupHearSeeEnabled");
+    const unseenVideo = anyVideo && !seeVideo;
+    if (seeVideo && !request) {
+      request = assistantLanguage([{ role: "user", content: msg.caption ?? "" }]) === "tg"
+        ? "Ба ин навор нигоҳ кун ва кӯтоҳ бигӯ, ки дар он чӣ аст ва ба кор чӣ даркор."
+        : "Посмотри это видео и коротко скажи по делу, что в нём.";
+    }
     if (unseenVideo && !request) {
       await reply(assistantLanguage([{ role: "user", content: msg.caption ?? "" }]) === "tg"
         ? "Наворро ҳоло дида наметавонам. Бо калима нависед, ки чӣ лозим, ёрӣ медиҳам."
@@ -2427,6 +2456,16 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           request = attachedRequest(request, attachedFileText);
         }
       }
+      if (seeVideo) {
+        const summary = await describeGroupVideo(msg);
+        if (summary) {
+          attachedFileText = summary;
+          request = attachedRequest(request, summary);
+        } else request += "\n(Видео открыть не удалось: оно больше 20 МБ или не скачалось. Отвечай по словам и скажи это одной фразой.)";
+      }
+      // Ответ по имени видит беседу (этап 2): последние ~20 сообщений темы из памяти группы, как данные.
+      const conversation = registered.contextEnabledAt && await automationSwitchOn("shabnamGroupHearSeeEnabled")
+        ? await groupConversationBlock(chatId, msg.message_thread_id, new Date(groupClock()), raw || text) : "";
       // Окно диалога открывается (и продлевается) на обработанном обращении.
       const result = await runTurn({
         showWorking: keepWorking,
@@ -2441,7 +2480,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         validateQueueAudience, forwardedEvidence,
         attachedFile: Boolean(attachedFileText.trim()), capClaimed: seeAttachment,
         turnKey: `tg:${chatId}:${msg.message_id}`,
-        history: [{ role: "user", content: request.slice(0, 4000) }],
+        history: [{ role: "user", content: `${request.slice(0, 4000)}${conversation}` }],
         deny: reply,
       });
       if (!result) return true;
