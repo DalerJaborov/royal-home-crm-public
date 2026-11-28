@@ -1343,12 +1343,12 @@ export function addressedToBot(msg: TelegramIncomingMessage, botUsername: string
  * другое упоминание имени — облегчённая модель с беседой группы; ВЫКЛ и пересланное — прежние регулярки.
  */
 async function addressedByMeaning(
-  msg: TelegramIncomingMessage, botUsername: string, byNameOn: boolean, textOverride?: string,
+  msg: TelegramIncomingMessage, botUsername: string, byNameOn: boolean, textOverride?: string, allowModel = true,
 ): Promise<ReturnType<typeof addressedToBot>> {
   const source = textOverride === undefined ? msg : { ...msg, text: textOverride };
   const named = addressedToBot(source, botUsername, { byName: byNameOn });
   const raw = (source.text ?? source.caption ?? "").trim();
-  if (!byNameOn || !msg.from || msg.from.is_bot || !assistantNameNeedsModel(raw, Boolean(named.fast))) {
+  if (!byNameOn || !allowModel || !msg.from || msg.from.is_bot || !assistantNameNeedsModel(raw, Boolean(named.fast))) {
     if (byNameOn && assistantNameFastOther(raw) && !named.fast) return { addressed: false, text: named.text, notAboutHer: true };
     return named;
   }
@@ -1730,7 +1730,8 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
   // Пересланное — чужие слова: там прежнее правило.
   const byNameOn = !(msg.forward_origin || msg.forward_from_message_id)
     && isAutomationSwitchOn(groupSettings, "shabnamGroupByNameEnabled");
-  const named = await addressedByMeaning(msg, botUsername, byNameOn);
+  // Группа комментариев канала — это клиенты, не коллеги: имя там модель не разбирает (лишние траты).
+  const named = await addressedByMeaning(msg, botUsername, byNameOn, undefined, groupSettings?.telegramDiscussionGroupId !== chatId);
   let { addressed, text } = named;
   const nameMentioned = Boolean(named.mentioned);
   // Имя есть, но не о ней (клиентка Шабнам, «скажи Шабнам», цитата): даже живую реплику не рассматриваем.
