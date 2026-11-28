@@ -44,7 +44,7 @@ export function birthDraftProblem(d: BirthDraft): string | null {
   return null;
 }
 
-export function BirthdayFields({ value, onChange, disabled }: { value: BirthDraft; onChange: (next: BirthDraft) => void; disabled?: boolean }) {
+export function BirthdayFields({ value, onChange, disabled, askToPick }: { value: BirthDraft; onChange: (next: BirthDraft) => void; disabled?: boolean; askToPick?: boolean }) {
   const id = useId();
   const problem = birthDraftProblem(value);
   const set = (patch: Partial<BirthDraft>) => onChange({ ...value, ...patch });
@@ -91,7 +91,7 @@ export function BirthdayFields({ value, onChange, disabled }: { value: BirthDraf
         </label>
       </div>
       <p id={`${id}-hint`} className={problem ? "state err" : "state"} role={problem ? "alert" : undefined}>
-        {problem ?? "Коллегам виден только день и месяц, год никому не показывается."}
+        {problem ?? `${askToPick && !birthDraftToInput(value) ? "Выберите месяц и число. " : ""}Коллегам виден только день и месяц, год никому не показывается.`}
       </p>
     </div>
   );

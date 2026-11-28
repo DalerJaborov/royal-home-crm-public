@@ -65,7 +65,7 @@ export function BirthdayPromptDialog({ kind, initialName, initialBirth }: { kind
       onSubmit={() => void save()}
       footer={
         <>
-          <button type="submit" className="pill bd-save" disabled={busy || !input || !!problem}>
+          <button type="submit" className="pill bd-save" disabled={busy || !input || !!problem} title={input ? undefined : "Выберите месяц и число"}>
             {update.isPending ? "Сохраняем" : "Сохранить"}
           </button>
           <button type="button" className="pill ghost" disabled={busy} onClick={() => answer.mutate("later")}>
@@ -89,7 +89,7 @@ export function BirthdayPromptDialog({ kind, initialName, initialBirth }: { kind
         </label>
       )}
       <div style={{ marginTop: 12 }}>
-        <BirthdayFields value={draft} onChange={setDraft} disabled={busy} />
+        <BirthdayFields value={draft} onChange={setDraft} disabled={busy} askToPick />
       </div>
       {error && (
         <p className="state" role="alert">
