@@ -83,11 +83,26 @@ import { customerHeldForChangedContext, customerSafetyCandidateLines, customerSa
 import { clientTalksBusiness } from "../messengers/sharedMedia.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { saveOperatorStateIsolatedTx, saveOperatorStateTx } from "../ai/operator/state.js";
-import type { OperatorStaffReason } from "../ai/operator/types.js";
+import type { OperatorFileCounts, OperatorStaffReason } from "../ai/operator/types.js";
 
 export type CustomerDmAgentTurnResult = { status: "planned"; partIds: string[] } |
   /** `detail` — какая проверка не прошла (только диагностика, Б4 28.11.2026): пишется в билет `heldDetail`, в ответ потребителю не идёт. */
   { status: "unchanged"; reason: string } | { status: "held"; reason: string; detail?: string };
+
+
+/**
+ * Настоящие файлы клиента по типам: этот ход и отложенные до него в пачке (Б3, 29.11.2026, пометка агенту «клиент прислал N
+ * файлов»). Только фото, видео, голосовое, документ: стикер, лайк, ссылка, чужой и наш пост, исчезающее и «неизвестное» — не
+ * файлы клиента и счёт не увеличивают.
+ */
+export function customerFileCounts(kindLists: ReadonlyArray<readonly string[]>): OperatorFileCounts {
+  const out: OperatorFileCounts = {};
+  for (const list of kindLists) for (const kind of list) {
+    const key = kind === "image" || kind === "video" || kind === "audio" || kind === "document" ? kind : null;
+    if (key) out[key] = (out[key] ?? 0) + 1;
+  }
+  return out;
+}
 
 /** Only the authenticated current own input and its original normalized media
  * can select mirrored audio. An explicit current text-only preference wins. */
@@ -491,7 +506,7 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         conversationId: lane.ticket.conversationId, eventKey: claim.eventKey, inputText: fullInput(), focusPropertyId: leadOnlyFocusId,
         turns: remembered.context.turns, endpointScopeId: planningPrincipal.scope.endpointScopeId, attachments: {
           voice: kinds.includes("audio") ? (mediaPerception?.transcript?.trim() ? "transcribed" : "failed") : "none",
-          ownPost, foreignPost, foreignQuiet,
+          ownPost, foreignPost, foreignQuiet, files: customerFileCounts([kinds, ...burst.inputs.map(input => input.kinds)]),
           media: kinds.some(kind => kind === "image" || kind === "video") } });
       let operatorDone: CustomerDmAgentTurnResult | null = null, handedToRecruiter = false;
       // Р14: решение на устаревшей памяти не пишется — ход решается заново от свежей памяти (одна повторная попытка).

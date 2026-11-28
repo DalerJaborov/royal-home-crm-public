@@ -37,7 +37,7 @@ import { classifyCustomerPropertyFactIntent } from "../../lib/customerPropertyFa
 import { mentionsRudakiDistrict, RUDAKI_ANY_SOURCE } from "../../lib/serviceArea.js";
 import {
   OPERATOR_DETAIL_FIELDS, type OperatorCallbackTime, type OperatorContext, type OperatorDetails, type OperatorLanguage, type OperatorQuestion,
-  type OperatorState, type OperatorVoice, type Understanding,
+  type OperatorFileCounts, type OperatorState, type OperatorVoice, type Understanding,
 } from "./types.js";
 
 export interface OperatorTurnInput {
@@ -48,8 +48,18 @@ export interface OperatorTurnInput {
   /** Тексты бота, отправленные или стоящие в очереди отправки (только для сверки счётчика вопроса о роли; модели не идут). */
   sentBotTexts?: readonly string[];
   /** Вложения хода — знает сервер, не модель. */
-  attachments?: Partial<{ voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet: boolean; media: boolean }>;
+  attachments?: Partial<{ voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet: boolean; media: boolean; files: OperatorFileCounts }>;
   conversationId?: string | null;
+}
+
+/** Счётчики файлов — только целые положительные, четыре известных типа; остальное отбрасывается. */
+function cleanFileCounts(files: OperatorFileCounts | undefined): OperatorFileCounts {
+  const out: OperatorFileCounts = {};
+  for (const kind of ["image", "video", "audio", "document"] as const) {
+    const n = files?.[kind];
+    if (typeof n === "number" && Number.isInteger(n) && n > 0) out[kind] = Math.min(n, 99);
+  }
+  return out;
 }
 
 export const OPERATOR_UNDERSTAND_ENDPOINT = "lead-only-operator";
@@ -496,7 +506,7 @@ function codeFacts(input: OperatorTurnInput) {
     foreignPost: !!input.attachments?.foreignPost,
     // Приговор «чужой шум» — только вместе с самим чужим постом и не для своего (защита по умолчанию — ответ, а не тишина).
     foreignQuiet: !!input.attachments?.foreignPost && !input.attachments?.ownPost && !!input.attachments?.foreignQuiet,
-    media: !!input.attachments?.media } as Understanding["attachments"];
+    media: !!input.attachments?.media, files: cleanFileCounts(input.attachments?.files) } as Understanding["attachments"];
   const abuse = customerDmAbuseKind(own);
   return {
     own, folded, phone, letters, adOpener, attachments, langOwn, templateCut,
