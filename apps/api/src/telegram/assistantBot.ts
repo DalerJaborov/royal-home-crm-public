@@ -1,3 +1,5 @@
+import { handleCelebrationSticker } from "../lib/shabnamRoles/stickers.js";
+import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
 import { assistantGroupClarification, sendAssistantReply } from "./assistantDelivery.js";
@@ -1008,6 +1010,8 @@ export async function handleAssistantPrivate(
       }
       contactText = staffContactPrompt(msg.contact);
     }
+    // Стикер от руководства в личке — «запомни для поздравлений» (lib/shabnamRoles/stickers.ts, 28.11.2026).
+    if (msg.sticker && await handleCelebrationSticker(msg, agent)) return;
     const moneyWallet = createAssistantMoneyWallet();
     if (msg.document && await handleTelegramExpenseReceipt(msg, agent.id, moneyWallet)) return;
     // «Править текст» озвучки (15 минут после кнопки) — раньше мастера объекта и общего ответа.
@@ -1555,6 +1559,8 @@ async function groupMontageReply(
  * открытку, голосовое без подписи и пересылку — тишина. Сама подсказка — одна дверь offerNewcomerHint.
  */
 export async function handleAssistantGroupMessage(msg: TelegramIncomingMessage, updateId?: number): Promise<boolean> {
+  // «Кто что обещал» (lib/shabnamRoles/promises.ts): только запись, ответ группе не меняет и не задерживает.
+  void notePromiseFromGroup(msg).catch(() => undefined);
   if (await handleAssistantGroupMessageCore(msg, updateId)) return true;
   if (!addressesAssistantByName(msg.text ?? msg.caption ?? "")) return false;
   return offerNewcomerHint(msg, "addressed");

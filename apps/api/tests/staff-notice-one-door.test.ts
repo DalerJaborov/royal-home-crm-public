@@ -23,6 +23,12 @@ const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src")
 /** Файл → сколько в нём прямых отправок в Telegram и почему они мимо двери. */
 const DIRECT_TELEGRAM_SENDS: Record<string, { calls: number; why: string }> = {
   "telegram/staffNotice.ts": { calls: 2, why: "сама дверь" },
+  "lib/shabnamRoles/dailyRecap.ts": { calls: 1, why: "через дверь (deliver): итог дня от Шабнам с картинкой (28.11.2026)" },
+  "lib/shabnamRoles/priceWatch.ts": { calls: 1, why: "через дверь (deliver): «цена не по рынку» агенту с картинкой (28.11.2026)" },
+  "lib/shabnamRoles/groupDoor.ts": { calls: 3, why: "поздравления в ГРУППУ команды, не в личку: свой журнал ShabnamGroupPost, повод один раз, «Шабнам, помолчи» уважается (28.11.2026)" },
+  "lib/shabnamRoles/stickers.ts": { calls: 1, why: "ответ руководителю на присланный им стикер «запомнила/убрала» (28.11.2026)" },
+  "lib/shabnamRoles/marketCards.ts": { calls: 2, why: "карточки рынка RU+TJ в ответ на просьбу самого человека (compare_market, 28.11.2026)" },
+  "lib/shabnamRoles/whyNotSelling.ts": { calls: 2, why: "карточки «почему не продаётся» агенту по его просьбе (why_not_selling, 28.11.2026)" },
   "lib/paymentReminders.ts": { calls: 1, why: "через дверь; прямая — ответ на нажатое «✅ Оплатил»" },
   "lib/agentSharePost.ts": { calls: 4, why: "пост идёт через дверь (deliver); прямая — «📋 Текст поста» по нажатию" },
   "telegram/assistantPropertyOffers.ts": { calls: 3, why: "предложение коллеге — через дверь (deliver); карточка «кому подходит» — ответ автору" },

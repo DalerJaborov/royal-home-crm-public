@@ -46,6 +46,8 @@ import { marketCatalogWhere } from "./somonRubrics.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { createNotificationsStrict } from "../notifications.js";
 import { publishNotificationNew } from "../livePublish.js";
+import { notifyShabnamMarketMatch } from "../shabnamRoles/marketMatchNotice.js";
+import { listingPhotoHashes, ownPhotoHashes, OWN_PHOTOS_TO_CHECK, photosMatch, type PhotoHashBudget } from "./photoHash.js";
 
 // ───────────────────────────── Правила совпадения ─────────────────────────────
 
@@ -94,10 +96,12 @@ export interface OwnMatchListing {
   isAgency?: boolean;
   /** Сколько активных объявлений каталога стоит на этом номере. Не задано — считаем, что одно. */
   sellerPhoneListings?: number;
+  /** Хоть одно фото объявления совпало отпечатком с нашим (photoHash.ts). Не задано — фото не сравнивали. */
+  photoMatched?: boolean;
 }
 
 export interface MatchReason {
-  code: "phone" | "geo" | "district" | "rooms" | "area" | "floor" | "totalFloors" | "price";
+  code: "phone" | "photo" | "geo" | "district" | "rooms" | "area" | "floor" | "totalFloors" | "price";
   label: string;
 }
 
@@ -107,6 +111,12 @@ export interface OwnMatchVerdict {
   /** Прошла порог — стоит записать совпадение. */
   candidate: boolean;
   phoneMatched: boolean;
+  /**
+   * Насколько уверены, что это тот же объект (28.11.2026, владелец: «точные совпадения»). «sure» — телефон
+   * владельца или фото + ещё два признака: только такое уходит агенту. «maybe» — опознали по точке на карте:
+   * видно в карточке объекта и сводке директору с пометкой «возможно», агенту не пишем.
+   */
+  confidence: "sure" | "maybe" | null;
   /** Если пара отброшена как противоречивая — почему (для тестов и отладки). */
   rejected: string | null;
 }
@@ -142,7 +152,34 @@ export function maskTail(tail: string): string {
   return maskClientPhone(`+992${tail}`);
 }
 
-const REJECT = (why: string): OwnMatchVerdict => ({ score: 0, reasons: [], candidate: false, phoneMatched: false, rejected: why });
+const REJECT = (why: string): OwnMatchVerdict => ({ score: 0, reasons: [], candidate: false, phoneMatched: false, confidence: null, rejected: why });
+
+/** Подтверждающих признаков (кроме телефона и фото) нужно не меньше стольких, чтобы фото дало «точно». */
+export const OWN_PHOTO_CONFIRMING_MIN = 2;
+
+/**
+ * Уверенность по сохранённым причинам (PropertyMarketMatch.reasons) — одно правило для свежей оценки и для
+ * уже записанных пар. Телефон — сильнейший признак; фото — «точно» только вместе с двумя подтверждениями.
+ */
+export function matchConfidence(reasons: ReadonlyArray<Pick<MatchReason, "code">>): "sure" | "maybe" {
+  const codes = new Set(reasons.map((r) => r.code));
+  if (codes.has("phone")) return "sure";
+  const confirming = reasons.filter((r) => r.code !== "phone" && r.code !== "photo").length;
+  return codes.has("photo") && confirming >= OWN_PHOTO_CONFIRMING_MIN ? "sure" : "maybe";
+}
+
+/** Почему уверены — словами для сообщения агенту (без номера телефона). */
+export function confidenceWhy(reasons: ReadonlyArray<Pick<MatchReason, "code">>): string {
+  const codes = new Set(reasons.map((r) => r.code));
+  const parts: string[] = [];
+  if (codes.has("photo")) parts.push("совпали фото");
+  if (codes.has("phone")) parts.push("телефон собственника");
+  if (codes.has("geo")) parts.push("точка на карте");
+  const extra = (["rooms", "area", "floor", "district"] as const).filter((c) => codes.has(c));
+  const words: Record<string, string> = { rooms: "комнаты", area: "площадь", floor: "этаж", district: "район" };
+  if (extra.length) parts.push(extra.map((c) => words[c]).join(", "));
+  return parts.join(", ");
+}
 
 export function scoreOwnMatch(p: OwnMatchProperty, l: OwnMatchListing): OwnMatchVerdict {
   // ── Противоречия: любое из них закрывает пару. ──
@@ -172,6 +209,12 @@ export function scoreOwnMatch(p: OwnMatchProperty, l: OwnMatchListing): OwnMatch
   if (phoneMatched) {
     score += 40;
     reasons.push({ code: "phone", label: "Телефон владельца совпал с телефоном в объявлении" });
+  }
+  // Фото: те же перезалитые снимки (отпечаток dHash). Похожая квартира в том же доме с другими фото не совпадёт.
+  const photoMatched = l.photoMatched === true;
+  if (photoMatched) {
+    score += 40;
+    reasons.push({ code: "photo", label: "Фото в объявлении те же, что у нашего объекта" });
   }
   // Точка сама по себе дом-близнец не отличает: «тот же объект» только при известном с обеих
   // сторон этаже (совпадение этажа уже проверено выше — разные этажи отброшены).
@@ -211,9 +254,10 @@ export function scoreOwnMatch(p: OwnMatchProperty, l: OwnMatchListing): OwnMatch
   }
 
   score = Math.min(100, score);
-  const hasIdentity = phoneMatched || geoNear;
-  const threshold = phoneMatched ? OWN_THRESHOLD_WITH_PHONE : OWN_THRESHOLD_WITHOUT_PHONE;
-  return { score, reasons, candidate: hasIdentity && score >= threshold, phoneMatched, rejected: null };
+  const hasIdentity = phoneMatched || photoMatched || geoNear;
+  const threshold = phoneMatched || photoMatched ? OWN_THRESHOLD_WITH_PHONE : OWN_THRESHOLD_WITHOUT_PHONE;
+  const candidate = hasIdentity && score >= threshold;
+  return { score, reasons, candidate, phoneMatched, confidence: candidate ? matchConfidence(reasons) : null, rejected: null };
 }
 
 // ───────────────────────────── Прогон по объектам ─────────────────────────────
@@ -238,6 +282,12 @@ export interface OwnMatchingStats {
   newNotified: number;
   priceNotified: number;
   goneNotified: number;
+  /** Пар, опознанных по фото за прогон. */
+  photoMatched: number;
+  /** «Возможно» (без телефона и фото): агенту не пишем, видно в карточке и сводке директору. */
+  maybeHeld: number;
+  /** Сообщений Шабнам агенту «ваш объект висит на площадке». */
+  shabnamNotified: number;
 }
 
 /** Площадка человеческим именем для текста пуша: "somon.tj" → "Somon". */
@@ -269,6 +319,7 @@ type PropertyRow = Prisma.PropertyGetPayload<{
     id: true; shortId: true; title: true; type: true; rooms: true; areaSqm: true; floor: true; totalFloors: true;
     price: true; currency: true; lat: true; lng: true; ownerContact: true; assignedAgentId: true;
     district: { select: { name: true } };
+    photos: { select: { url: true }; orderBy: { order: "asc" }; take: number };
   };
 }>;
 
@@ -276,6 +327,7 @@ const PROPERTY_SELECT = {
   id: true, shortId: true, title: true, type: true, rooms: true, areaSqm: true, floor: true, totalFloors: true,
   price: true, currency: true, lat: true, lng: true, ownerContact: true, assignedAgentId: true,
   district: { select: { name: true } },
+  photos: { select: { url: true }, orderBy: { order: "asc" as const }, take: OWN_PHOTOS_TO_CHECK },
 } as const;
 
 function toMatchProperty(row: PropertyRow, priceTjs: number | null): OwnMatchProperty {
@@ -338,7 +390,9 @@ async function countListingsByPhone(phones: string[]): Promise<Map<string, numbe
  * занимается атомарным updateMany ДО отправки, считаем count).
  */
 export async function runOwnMatching(): Promise<OwnMatchingStats> {
-  const stats: OwnMatchingStats = { properties: 0, created: 0, updated: 0, newNotified: 0, priceNotified: 0, goneNotified: 0 };
+  const stats: OwnMatchingStats = {
+    properties: 0, created: 0, updated: 0, newNotified: 0, priceNotified: 0, goneNotified: 0, photoMatched: 0, maybeHeld: 0, shabnamNotified: 0,
+  };
 
   const [properties, money] = await Promise.all([
     prisma.property.findMany({
@@ -352,21 +406,24 @@ export async function runOwnMatching(): Promise<OwnMatchingStats> {
   stats.properties = properties.length;
   if (properties.length === 0) return stats;
 
+  const photoBudget: PhotoHashBudget = { downloadsLeft: PHOTO_DOWNLOADS_PER_RUN };
   const prepared = properties.map((row) => {
     const priceTjs = row.price != null ? Math.round(toTjs(row.price, row.currency, money)) : null;
     return { row, mp: toMatchProperty(row, priceTjs) };
   });
 
   for (let i = 0; i < prepared.length; i += PROPERTY_CHUNK) {
-    const chunk = prepared.slice(i, i + PROPERTY_CHUNK).filter((x) => candidateWhere(x.row, x.mp).OR?.length);
+    // Объект без телефона и точки всё ещё может найтись по фото — поэтому в пачку идут и такие.
+    const chunk = prepared.slice(i, i + PROPERTY_CHUNK).filter((x) => candidateWhere(x.row, x.mp).OR?.length || x.row.photos.length);
     if (chunk.length === 0) continue;
 
+    const idWheres = chunk.map((x) => candidateWhere(x.row, x.mp)).filter((w) => (w.OR?.length ?? 0) > 0);
     const [listings, existing] = await Promise.all([
-      prisma.marketListing.findMany({
+      idWheres.length === 0 ? Promise.resolve([]) : prisma.marketListing.findMany({
         where: {
           isActive: true,
           dealType: "SALE",
-          OR: chunk.map((x) => candidateWhere(x.row, x.mp)),
+          OR: idWheres,
           AND: [marketCatalogWhere()],
         },
         select: {
@@ -388,6 +445,7 @@ export async function runOwnMatching(): Promise<OwnMatchingStats> {
     const phoneCounts = await countListingsByPhone([...new Set(listings.map((l) => l.sellerPhone).filter((x): x is string => !!x))]);
 
     const toCreate: Prisma.PropertyMarketMatchCreateManyInput[] = [];
+    const found = new Set<string>();
     for (const { row, mp } of chunk) {
       for (const l of listings) {
         const verdict = scoreOwnMatch(mp, {
@@ -405,6 +463,7 @@ export async function runOwnMatching(): Promise<OwnMatchingStats> {
           sellerPhoneListings: l.sellerPhone ? (phoneCounts.get(l.sellerPhone) ?? 1) : undefined,
         });
         if (!verdict.candidate) continue;
+        found.add(`${row.id}:${l.id}`);
         const prev = existingByKey.get(`${row.id}:${l.id}`);
         if (!prev) {
           toCreate.push({
@@ -422,6 +481,7 @@ export async function runOwnMatching(): Promise<OwnMatchingStats> {
         }
       }
     }
+    stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget);
     if (toCreate.length) {
       // skipDuplicates: параллельный прогон мог создать ту же пару между чтением и записью.
       const res = await prisma.propertyMarketMatch.createMany({ data: toCreate, skipDuplicates: true });
@@ -434,9 +494,9 @@ export async function runOwnMatching(): Promise<OwnMatchingStats> {
 }
 
 const NOTIFY_SELECT = {
-  id: true, notifiedAt: true, lastPriceTjs: true, goneNotifiedAt: true,
+  id: true, notifiedAt: true, lastPriceTjs: true, goneNotifiedAt: true, reasons: true,
   property: { select: { id: true, shortId: true, title: true, price: true, currency: true, assignedAgentId: true } },
-  listing: { select: { source: true, priceTjs: true, isActive: true } },
+  listing: { select: { source: true, priceTjs: true, isActive: true, sourceUrl: true } },
 } satisfies Prisma.PropertyMarketMatchSelect;
 
 type NotifyRow = Prisma.PropertyMarketMatchGetPayload<{ select: typeof NOTIFY_SELECT }>;
@@ -538,6 +598,13 @@ async function notifyRows(rows: NotifyRow[], money: Awaited<ReturnType<typeof lo
     }
 
     if (m.notifiedAt == null) {
+      // Владелец 28.11.2026: агенту — только «точно» (телефон собственника или фото + два признака). «Возможно»
+      // ждёт: notifiedAt не ставим, и если следующий прогон найдёт фото или телефон, сообщение уйдёт тогда.
+      const reasons = Array.isArray(m.reasons) ? (m.reasons as unknown as MatchReason[]) : [];
+      if (matchConfidence(reasons) !== "sure") {
+        stats.maybeHeld++;
+        continue;
+      }
       const at = new Date();
       const claim = await prisma.propertyMarketMatch.updateMany({
         where: { id: m.id, notifiedAt: null },
@@ -551,6 +618,11 @@ async function notifyRows(rows: NotifyRow[], money: Awaited<ReturnType<typeof lo
         continue;
       }
       stats.newNotified++;
+      const told = await notifyShabnamMarketMatch({
+        matchId: m.id, agentId, propertyShortId: m.property.shortId, propertyTitle: m.property.title, site,
+        listingUrl: m.listing.sourceUrl, listingPriceTjs: listingPrice, ourPriceTjs: ourPrice, why: confidenceWhy(reasons),
+      }).catch(() => false);
+      if (told) stats.shabnamNotified++;
       continue;
     }
 
@@ -595,4 +667,96 @@ async function safePush(pushOn: boolean, agentId: string, payload: Parameters<ty
     void logSystemError("api", `Пуш о совпадении с площадкой не ушёл: ${err instanceof Error ? err.name : "ошибка"}`, { url: payload.url });
     return false;
   }
+}
+
+
+// ───────────────────────────── Опознание по фото ─────────────────────────────
+
+/** Сколько фото (наших и площадок) за прогон можно скачать или прочитать заново; остальное досчитает следующий. */
+export const PHOTO_DOWNLOADS_PER_RUN = 400;
+/** Потолок объявлений «похожих по параметрам» на пачку объектов. */
+const PHOTO_LISTING_TAKE = 1500;
+
+/**
+ * Объявления, которые МОГУТ быть нашим объектом по параметрам (тип, комнаты, площадь ±3 м², цена ±15%, этаж),
+ * с фото. Сами по себе параметры кандидата не дают (дома-близнецы): решает только совпадение фото.
+ */
+function photoCandidateWhere(row: PropertyRow, mp: OwnMatchProperty): Prisma.MarketListingWhereInput | null {
+  if (!row.photos.length || mp.rooms == null || mp.areaSqm == null || mp.priceTjs == null) return null;
+  return {
+    propertyType: row.type,
+    rooms: mp.rooms,
+    areaSqm: { gte: mp.areaSqm - OWN_AREA_TOLERANCE_SQM, lte: mp.areaSqm + OWN_AREA_TOLERANCE_SQM },
+    priceTjs: { gte: mp.priceTjs / (1 + OWN_PRICE_TOLERANCE), lte: mp.priceTjs * (1 + OWN_PRICE_TOLERANCE) },
+    photoCount: { gt: 0 },
+    ...(mp.floor != null ? { OR: [{ floor: mp.floor }, { floor: null }] } : {}),
+  };
+}
+
+async function photoPass(
+  chunk: Array<{ row: PropertyRow; mp: OwnMatchProperty }>,
+  found: Set<string>,
+  existingByKey: Map<string, { id: string; status: string; score: number }>,
+  toCreate: Prisma.PropertyMarketMatchCreateManyInput[],
+  budget: PhotoHashBudget,
+): Promise<number> {
+  const withWhere = chunk
+    .map((x) => ({ ...x, where: photoCandidateWhere(x.row, x.mp) }))
+    .filter((x): x is typeof x & { where: Prisma.MarketListingWhereInput } => x.where !== null);
+  if (withWhere.length === 0) return 0;
+  const listings = await prisma.marketListing.findMany({
+    where: { isActive: true, dealType: "SALE", OR: withWhere.map((x) => x.where), AND: [marketCatalogWhere()] },
+    select: {
+      id: true, source: true, propertyType: true, districtName: true, rooms: true, areaSqm: true, floor: true, totalFloors: true,
+      priceTjs: true, latitude: true, longitude: true, isAgency: true,
+    },
+    orderBy: { lastSeenAt: "desc" },
+    take: PHOTO_LISTING_TAKE,
+  });
+  if (listings.length === 0) return 0;
+  // Пары без противоречий и в том же районе — только им считаем фото (район — дешёвый отсев, не признак).
+  type Pair = { x: (typeof withWhere)[number]; l: (typeof listings)[number]; input: OwnMatchListing };
+  const pairs: Pair[] = [];
+  for (const x of withWhere) {
+    const dp = normDistrict(x.mp.districtName);
+    if (!dp) continue;
+    for (const l of listings) {
+      if (found.has(`${x.row.id}:${l.id}`) || normDistrict(l.districtName) !== dp) continue;
+      const input: OwnMatchListing = {
+        propertyType: l.propertyType, districtName: l.districtName, rooms: l.rooms, areaSqm: num(l.areaSqm), floor: l.floor,
+        totalFloors: l.totalFloors, priceTjs: num(l.priceTjs), latitude: num(l.latitude), longitude: num(l.longitude),
+        sellerPhone: null, isAgency: l.isAgency,
+      };
+      if (scoreOwnMatch(x.mp, input).rejected) continue;
+      pairs.push({ x, l, input });
+    }
+  }
+  if (pairs.length === 0) return 0;
+  const raws = new Map(
+    (await prisma.marketListing.findMany({ where: { id: { in: [...new Set(pairs.map((p) => p.l.id))] } }, select: { id: true, raw: true } }))
+      .map((r) => [r.id, r.raw] as const),
+  );
+  const ownCache = new Map<string, string[]>();
+  const listingCache = new Map<string, string[]>();
+  let matched = 0;
+  for (const { x, l, input } of pairs) {
+    let own = ownCache.get(x.row.id);
+    if (!own) ownCache.set(x.row.id, (own = await ownPhotoHashes(x.row.photos.map((p) => p.url), budget)));
+    if (own.length === 0) continue;
+    let theirs = listingCache.get(l.id);
+    if (!theirs) listingCache.set(l.id, (theirs = await listingPhotoHashes(l.source, raws.get(l.id), budget)));
+    if (!photosMatch(own, theirs)) continue;
+    const verdict = scoreOwnMatch(x.mp, { ...input, photoMatched: true });
+    if (!verdict.candidate) continue;
+    matched++;
+    const key = `${x.row.id}:${l.id}`;
+    found.add(key);
+    const prev = existingByKey.get(key);
+    const reasons = verdict.reasons as unknown as Prisma.InputJsonValue;
+    if (!prev) toCreate.push({ propertyId: x.row.id, listingId: l.id, score: verdict.score, reasons, lastPriceTjs: num(l.priceTjs) });
+    else if (prev.status !== "DISMISSED" && prev.score !== verdict.score) {
+      await prisma.propertyMarketMatch.update({ where: { id: prev.id }, data: { score: verdict.score, reasons } });
+    }
+  }
+  return matched;
 }

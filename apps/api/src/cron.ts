@@ -653,6 +653,74 @@ export function startCronJobs() {
       reportCronTickError("Напоминания об оплатах не отправлены", err);
     }
   }, { timezone: "Asia/Dushanbe" });
+  /** Роли Шабнам «мозг компании» (28.11.2026, lib/shabnamRoles/*): итог дня в 22:00 и снимок просмотров роликов.
+   *  У каждой свой выключатель в Настройках → «Шабнам сама пишет и считает». */
+  scheduleTracked("shabnam-daily-recap", "0 22 * * *", async () => {
+    try {
+      const { sendDailyRecap } = await import("./lib/shabnamRoles/dailyRecap.js");
+      const r = await sendDailyRecap();
+      if (r.sent) console.log(`[cron] Итог дня от Шабнам: ${r.sent} из ${r.recipients}`);
+    } catch (err) {
+      reportCronTickError("Итог дня от Шабнам не отправлен", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  scheduleTracked("shabnam-call-coach", "*/10 * * * *", async () => {
+    try {
+      const { runCallCoach } = await import("./lib/shabnamRoles/callCoach.js");
+      await runCallCoach();
+    } catch (err) {
+      reportCronTickError("Разбор звонков от Шабнам не отправлен", err);
+    }
+  });
+  scheduleTracked("shabnam-price-watch", "5 11 * * *", async () => {
+    try {
+      const { runPriceWatch } = await import("./lib/shabnamRoles/priceWatch.js");
+      const r = await runPriceWatch();
+      if (r.sent) console.log(`[cron] Цена не по рынку: предупреждений ${r.sent} из ${r.alerts}`);
+    } catch (err) {
+      reportCronTickError("Сторож цены против рынка не отработал", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  scheduleTracked("shabnam-celebrations", "*/15 * * * *", async () => {
+    try {
+      const { runCelebrations } = await import("./lib/shabnamRoles/celebrate.js");
+      await runCelebrations();
+    } catch (err) {
+      reportCronTickError("Поздравления Шабнам в группе не отправлены", err);
+    }
+  });
+  scheduleTracked("shabnam-promise-reminders", "*/10 * * * *", async () => {
+    try {
+      const { remindDuePromises } = await import("./lib/shabnamRoles/promises.js");
+      await remindDuePromises();
+    } catch (err) {
+      reportCronTickError("Напоминания об обещаниях не отправлены", err);
+    }
+  });
+  scheduleTracked("shabnam-showing-brief", "*/5 * * * *", async () => {
+    try {
+      const { runShowingBriefs } = await import("./lib/shabnamRoles/showingBrief.js");
+      await runShowingBriefs();
+    } catch (err) {
+      reportCronTickError("Подсказка перед показом не отправлена", err);
+    }
+  });
+  scheduleTracked("shabnam-lost-clients", "25 10 * * 1", async () => {
+    try {
+      const { sendLostClientsReport } = await import("./lib/shabnamRoles/lostClients.js");
+      await sendLostClientsReport();
+    } catch (err) {
+      reportCronTickError("Разбор потерянных клиентов не отправлен", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  scheduleTracked("shabnam-video-stats-snapshot", "50 23 * * *", async () => {
+    try {
+      const { snapshotVideoStats } = await import("./lib/shabnamRoles/videoStatsSnapshot.js");
+      await snapshotVideoStats();
+    } catch (err) {
+      reportCronTickError("Снимок просмотров роликов не сохранён", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
   /** Вечерняя сводка агенту — 18:00 по Душанбе, задачи и встречи на завтра одним
    *  push. Вечером накануне, а не утром в день встречи: агент успевает спланировать. */
   scheduleTracked(
