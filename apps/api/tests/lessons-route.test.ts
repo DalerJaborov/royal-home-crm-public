@@ -107,6 +107,10 @@ describe("отдача файла", () => {
     expect(part.status).toBe(206);
     expect(part.headers["content-range"]).toBe(`bytes 10-19/${VIDEO.length}`);
     expect((part.body as Buffer).toString()).toBe("0123456789");
+    expect(part.headers["cache-control"]).toBe("private, max-age=3600");
+    const bad = await request(app).get(url).set("Range", "bytes=999999-");
+    expect(bad.status).toBe(416);
+    expect(bad.headers["cache-control"]).toBe("no-store");
     const cover = await request(app).get(lessonMediaUrl("cover", 1, "ru", agentId)!);
     expect(cover.status).toBe(200);
     expect(cover.headers["content-type"]).toContain("image/jpeg");
@@ -119,7 +123,16 @@ describe("отдача файла", () => {
     expect((await request(app).get(url.replace("/1/ru", "/2/ru"))).status).toBe(403);
     expect((await request(app).get(url.replace("/video/", "/cover/"))).status).toBe(403);
     expect((await request(app).get(url.replace(/k=[^&]+/, "k=AAAAAAAAAAAAAAAAAAAAAA"))).status).toBe(403);
-    expect(verifyLessonMediaLink("video", 1, "ru", otherId, 1, "x".repeat(22))).toBe(false);
+    // Подпись сотрудника A, подставленный сотрудник B — 403 (подпись привязана к `a`).
+    expect((await request(app).get(url.replace(/a=[^&]+/, `a=${encodeURIComponent(otherId)}`))).status).toBe(403);
+    // Живой срок, но подделанная подпись — отказ.
+    const q = new URL(url, "http://x").searchParams;
+    expect(verifyLessonMediaLink("video", 1, "ru", agentId, Number(q.get("e")), q.get("k")!)).toBe(true);
+    expect(verifyLessonMediaLink("video", 1, "ru", agentId, Number(q.get("e")), "x".repeat(22))).toBe(false);
+    // Не найден файл — без кэша.
+    const missing = await request(app).get(lessonMediaUrl("video", 9, "ru", agentId)!);
+    expect(missing.status).toBe(404);
+    expect(missing.headers["cache-control"]).toBe("no-store");
   });
 
   it("отключённый сотрудник — ссылка гаснет", async () => {

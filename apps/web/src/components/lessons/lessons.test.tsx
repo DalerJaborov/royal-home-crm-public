@@ -16,6 +16,7 @@ import { LessonHelpButton } from "./LessonHelpButton";
 import { LessonStartHint } from "./LessonStartHint";
 import { useLessonPlayer } from "../../store/lessonPlayer";
 import { useUiPrefs } from "../../store/uiPrefs";
+import { useAuthStore } from "../../store/auth";
 
 /** Вкладка «Уроки» (28.11.2026): карточки, плеер, «?» по маршрутам, строка новичка. */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -63,6 +64,7 @@ describe("таблица «экран → урок»", () => {
   it("номера уроков по маршрутам; экраны без урока — пусто", () => {
     expect(lessonNumbersForPath("/")).toEqual([2]);
     expect(lessonNumbersForPath("/clients/abc")).toEqual([5]);
+    expect(lessonNumbersForPath("/clients/new")).toEqual([]);
     expect(lessonNumbersForPath("/clients")).toEqual([8]);
     expect(lessonNumbersForPath("/calls")).toEqual([4]);
     expect(lessonNumbersForPath("/messages")).toEqual([6]);
@@ -152,6 +154,41 @@ describe("плеер", () => {
     expect(postedWatched).toEqual([{ path: "/lessons/2/watched", body: { lang: "ru" } }]);
   });
 
+  it("режим просмотра (акционер): отметка «просмотрено» не отправляется", async () => {
+    useAuthStore.setState({ agent: { id: "s", fullName: "A", phone: "+992000000000", role: "SHAREHOLDER" } });
+    try {
+      respond(catalog);
+      useLessonPlayer.getState().open(2);
+      await mount(<LessonPlayer />);
+      const video = document.querySelector("video")!;
+      Object.defineProperty(video, "duration", { value: 100, configurable: true });
+      Object.defineProperty(video, "currentTime", { value: 95, configurable: true });
+      await act(async () => { video.dispatchEvent(new Event("timeupdate")); video.dispatchEvent(new Event("ended")); });
+      expect(postedWatched).toHaveLength(0);
+    } finally {
+      useAuthStore.setState({ agent: null });
+    }
+  });
+
+  it("фокус возвращается на кнопку, открывшую плеер; Tab не выходит за окно", async () => {
+    respond(catalog);
+    await mount(<><button id="opener">Открыть</button><LessonPlayer /></>);
+    const opener = host!.querySelector("#opener") as HTMLButtonElement;
+    opener.focus();
+    await act(async () => { useLessonPlayer.getState().open(2); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    dialog.querySelector("video")!.tabIndex = 0; // jsdom не фокусирует <video> сам
+    const items = [...dialog.querySelectorAll<HTMLElement>("button, video[controls]")];
+    items[items.length - 1]!.focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    await act(async () => { document.dispatchEvent(tab); });
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(items[0]);
+    await act(async () => { useLessonPlayer.getState().close(); });
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("у экрана два урока — второй предлагается как «Ещё по теме»", async () => {
     respond({ lessons: [lesson(7, "ru"), lesson(16, "ru")] });
     useLessonPlayer.getState().open(7, [16]);
@@ -169,7 +206,14 @@ describe("плеер", () => {
 });
 
 describe("кнопка «?»", () => {
+  it("каталог пуст — кнопки нет", async () => {
+    respond({ lessons: [], reason: "not_loaded" });
+    await mount(<LessonHelpButton />, "/clients/abc");
+    expect(host!.querySelector("[data-lesson-help]")).toBeNull();
+  });
+
   it("есть на экранах с уроком, с подписью для скринридера; на остальных нет", async () => {
+    respond(catalog);
     await mount(<LessonHelpButton />, "/clients/abc");
     const btn = host!.querySelector("[data-lesson-help]")!;
     expect(btn.getAttribute("aria-label")).toBe("Урок по этому экрану");
@@ -181,6 +225,7 @@ describe("кнопка «?»", () => {
   });
 
   it("календарь: открывает урок 7, урок 16 — «по теме»", async () => {
+    respond({ lessons: [lesson(7, "ru"), lesson(16, "ru")] });
     await mount(<LessonHelpButton />, "/calendar");
     await act(async () => { (host!.querySelector("[data-lesson-help]") as HTMLButtonElement).click(); });
     expect(useLessonPlayer.getState().openNumber).toBe(7);
@@ -189,8 +234,14 @@ describe("кнопка «?»", () => {
 });
 
 describe("строка новичка", () => {
-  it("видна при наличии урока 1, закрывается крестиком и больше не показывается", async () => {
+  it("урок 1 уже просмотрен — строки нет", async () => {
     respond(catalog);
+    await mount(<LessonStartHint />, "/");
+    expect(host!.querySelector("[data-lesson-start]")).toBeNull();
+  });
+
+  it("видна при наличии урока 1, закрывается крестиком и больше не показывается", async () => {
+    respond({ lessons: [lesson(1, "ru"), lesson(2, "ru")] });
     await mount(<LessonStartHint />, "/");
     expect(host!.querySelector("[data-lesson-start]")?.textContent).toContain("Новичок? Начните с урока 1");
     await act(async () => { (host!.querySelector(".lesson-start-x") as HTMLButtonElement).click(); });

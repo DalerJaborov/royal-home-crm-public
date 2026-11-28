@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **805**. Развилок в самих путях: **2552**; вместе с задачами по расписанию и фоновыми заданиями — **4436**. Модулей: **90**.
+Путей: **805**. Развилок в самих путях: **2553**; вместе с задачами по расписанию и фоновыми заданиями — **4437**. Модулей: **90**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -8522,6 +8522,7 @@
 
 - const deny = ()
   · ответ 403 — «Ссылка на урок устарела — обновите страницу»
+  · ставит заголовок ответа
 - если !params.success || !query.success
   - return deny();
     · дословно из кода
@@ -8536,36 +8537,33 @@
 - const catalog = await loadLessonCatalog();
   · зовёт loadLessonCatalog()
 - если !lesson || !filePath
-  - return res.status(404).json({ error: "Файл не найден" });
+  - return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
     · ответ 404 — «Файл не найден»
+    · ставит заголовок ответа
 - если !(await realPathInsideLessonsDir(filePath))
-  - return res.status(404).json({ error: "Файл не найден" });
+  - return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
     · ответ 404 — «Файл не найден»
-- res.setHeader("Content-Type", kind === "video" ? "video/mp4" : COVER_MIME[ext] ?? "application/octet-stream");
+    · ставит заголовок ответа
+- res.sendFile(path.basename(filePath), { root: path.dirname(filePath), headers, cacheControl: false, dotfiles:…
+  · ответ (код зависит от условия)
   · ставит заголовок ответа
-- res.setHeader("X-Content-Type-Options", "nosniff");
-  · ставит заголовок ответа
-- res.setHeader("Content-Disposition", "inline");
-  · ставит заголовок ответа
-- res.setHeader("Referrer-Policy", "no-referrer");
-  · ставит заголовок ответа
-- res.setHeader("Cross-Origin-Resource-Policy", "same-site");
-  · ставит заголовок ответа
-- res.setHeader("Cache-Control", "private, max-age=3600");
-  · ставит заголовок ответа
-- res.sendFile(path.basename(filePath), { root: path.dirname(filePath), cacheControl: false, dotfiles: "deny", …
-  · ответ (код зависит от условия) — «Не удалось прочитать файл»
+  · запись в журнал ошибок
   - если !err
     - return;
       · дальше не идёт, ничего не меняя
-  - если (err as NodeJS.ErrnoException).code === "ECONNABORTED" || res.headersSent
+  - если e.code === "ECONNABORTED" || e.code === "ECANCELED" || res.headersSent
     - если !res.writableEnded
       - res.end();
         · ответ 200
     - return;
       · дальше не идёт, ничего не меняя
-  - res.status(err && (err as NodeJS.ErrnoException).code === "ENOENT" ? 404 : 500).json({ error: "Не удалось про…
-    · ответ (код зависит от условия) — «Не удалось прочитать файл»
+  - если status >= 500
+    - void logSystemError("lessons", `Не удалось отдать файл урока ${kind} ${number}/${lang}: ${e.message}`, { stac…
+      · запись в журнал ошибок
+  - res.setHeader("Cache-Control", "no-store");
+    · ставит заголовок ответа
+  - res.status(status).json({ error: status === 416 ? "Неверный диапазон" : status === 404 ? "Файл не найден" : "…
+    · ответ (код зависит от условия)
 
 ### GET /api/v1/lessons
 

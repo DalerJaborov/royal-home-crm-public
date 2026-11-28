@@ -16,10 +16,10 @@
   "paths": 805,
   "cron": 151,
   "jobs": 37,
-  "conditions": 4397,
+  "conditions": 4398,
   "untranslatedUnique": 505,
-  "untranslatedTotal": 648,
-  "partialUnique": 1175,
+  "untranslatedTotal": 647,
+  "partialUnique": 1176,
   "translatedShare": 85
  },
  "untranslated": [
@@ -33452,9 +33452,11 @@
      "raw": "!(await realPathInsideLessonsDir(filePath))"
     },
     {
-     "t": "ответ (код зависит от условия) — «Не удалось прочитать файл»",
+     "t": "ответ (код зависит от условия)",
      "k": "do",
-     "a": [],
+     "a": [
+      "запись в журнал ошибок"
+     ],
      "c": [
       {
        "t": "если нет: ошибка",
@@ -33463,7 +33465,7 @@
        "c": []
       },
       {
-       "t": "если (err as NodeJS.ErrnoException).code === \"ECONNABORTED\" || res.headersSent",
+       "t": "если code — «ECONNABORTED» или code — «ECANCELED» или есть headers отправленных",
        "k": "if",
        "a": [],
        "c": [
@@ -33480,11 +33482,23 @@
           }
          ]
         }
-       ],
-       "raw": "(err as NodeJS.ErrnoException).code === \"ECONNABORTED\" || res.headersSent"
+       ]
       },
       {
-       "t": "ответ (код зависит от условия) — «Не удалось прочитать файл»",
+       "t": "если статус не меньше 500",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "ответ (код зависит от условия)",
        "k": "do",
        "a": [],
        "c": []

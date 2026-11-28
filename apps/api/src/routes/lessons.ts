@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { loadAgentAccess, requireAuth } from "../auth/middleware.js";
 import { LESSON_LANGS, loadLessonCatalog, realPathInsideLessonsDir, type Lesson } from "../lib/lessons/catalog.js";
+import { logSystemError } from "../lib/systemError.js";
 import { lessonMediaUrl, verifyLessonMediaLink } from "../lib/lessons/links.js";
 
 /**
@@ -36,7 +37,7 @@ const COVER_MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "ima
 lessonsRouter.get("/media/:kind/:number/:lang", async (req, res) => {
   const params = mediaParams.safeParse(req.params);
   const query = mediaQuery.safeParse(req.query);
-  const deny = () => res.status(403).json({ error: "Ссылка на урок устарела — обновите страницу" });
+  const deny = () => res.setHeader("Cache-Control", "no-store").status(403).json({ error: "Ссылка на урок устарела — обновите страницу" });
   if (!params.success || !query.success) return deny();
   const { kind, number, lang } = params.data;
   if (!verifyLessonMediaLink(kind, number, lang, query.data.a, query.data.e, query.data.k)) return deny();
@@ -46,24 +47,38 @@ lessonsRouter.get("/media/:kind/:number/:lang", async (req, res) => {
   const catalog = await loadLessonCatalog();
   const lesson = catalog.status === "ok" ? catalog.lessons.find((l) => l.number === number && l.lang === lang) : undefined;
   const filePath = kind === "video" ? lesson?.filePath : lesson?.coverPath;
-  if (!lesson || !filePath) return res.status(404).json({ error: "Файл не найден" });
-  if (!(await realPathInsideLessonsDir(filePath))) return res.status(404).json({ error: "Файл не найден" });
+  if (!lesson || !filePath) return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
+  if (!(await realPathInsideLessonsDir(filePath))) return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
 
   const ext = path.extname(filePath).toLowerCase();
-  res.setHeader("Content-Type", kind === "video" ? "video/mp4" : COVER_MIME[ext] ?? "application/octet-stream");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Disposition", "inline");
-  res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Cross-Origin-Resource-Policy", "same-site");
-  res.setHeader("Cache-Control", "private, max-age=3600");
-  res.sendFile(path.basename(filePath), { root: path.dirname(filePath), cacheControl: false, dotfiles: "deny", acceptRanges: true }, (err) => {
+  // Заголовки — через sendFile: они попадают только в успешный ответ (200/206), не в 404/416/500.
+  const headers = {
+    "Content-Type": kind === "video" ? "video/mp4" : COVER_MIME[ext] ?? "application/octet-stream",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Disposition": "inline",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-site",
+    "Cache-Control": "private, max-age=3600",
+  };
+  res.sendFile(path.basename(filePath), { root: path.dirname(filePath), headers, cacheControl: false, dotfiles: "deny", acceptRanges: true }, (err) => {
     if (!err) return;
+    const e = err as NodeJS.ErrnoException & { status?: number };
     // Обрыв соединения браузером посреди видео (перемотка) — не ошибка.
-    if ((err as NodeJS.ErrnoException).code === "ECONNABORTED" || res.headersSent) {
+    if (e.code === "ECONNABORTED" || e.code === "ECANCELED" || res.headersSent) {
       if (!res.writableEnded) res.end();
       return;
     }
-    res.status(err && (err as NodeJS.ErrnoException).code === "ENOENT" ? 404 : 500).json({ error: "Не удалось прочитать файл" });
+    // Неверный Range — 416, а не 500; пропавший файл — 404.
+    const status = e.status ?? (e.code === "ENOENT" ? 404 : 500);
+    if (status >= 500) {
+      void logSystemError("lessons", `Не удалось отдать файл урока ${kind} ${number}/${lang}: ${e.message}`, {
+        stack: e.stack,
+        dedupKey: `lessons-media:${kind}:${number}:${lang}:${e.code ?? "err"}`,
+      });
+    }
+    res.removeHeader("Cache-Control");
+    res.setHeader("Cache-Control", "no-store");
+    res.status(status).json({ error: status === 416 ? "Неверный диапазон" : status === 404 ? "Файл не найден" : "Не удалось прочитать файл" });
   });
 });
 

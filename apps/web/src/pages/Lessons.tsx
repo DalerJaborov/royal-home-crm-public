@@ -11,6 +11,13 @@ import "../lessons.css";
  * «УРОКИ» (28.11.2026): видеоуроки по CRM для сотрудников. Тот же каталог, что у Шабнам (lib/lessons/catalog.ts на сервере).
  * Одна адаптивная страница: сетка карточек, переключатель языка, плеер — LessonPlayer (шторка на телефоне, окно на ПК).
  */
+/** Обложка; подпись ссылки истекает — при ошибке загрузки вместо битой картинки серая заглушка. */
+function LessonCover({ url }: { url: string | null }) {
+  const [bad, setBad] = useState(false);
+  if (!url || bad) return <span className="lesson-cover-empty" aria-hidden="true" />;
+  return <img src={url} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />;
+}
+
 export function Lessons() {
   const [lang, setLang] = useState<LessonLang>(readLessonLang);
   const { data, isLoading, isError, refetch } = useLessons();
@@ -59,7 +66,7 @@ export function Lessons() {
               <li key={`${l.number}:${l.lang}`}>
                 <button type="button" className="lesson-card" onClick={() => open(l.number)} aria-label={`Урок ${l.number}: ${l.title}${l.watched ? ", просмотрено" : ""}`}>
                   <span className="lesson-cover">
-                    {l.coverUrl ? <img src={l.coverUrl} alt="" loading="lazy" decoding="async" /> : <span className="lesson-cover-empty" aria-hidden="true" />}
+                    <LessonCover url={l.coverUrl} />
                     <span className="lesson-play" aria-hidden="true"><Play size={22} fill="currentColor" /></span>
                     {dur && <span className="lesson-dur">{dur}</span>}
                   </span>

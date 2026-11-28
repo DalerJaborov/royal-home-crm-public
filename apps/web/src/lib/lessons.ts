@@ -34,7 +34,7 @@ export const LESSON_WATCHED_FRACTION = 0.8;
  */
 export const LESSONS_BY_ROUTE: { match: (path: string) => boolean; numbers: number[] }[] = [
   { match: (p) => p === "/", numbers: [2] },
-  { match: (p) => /^\/clients\/[^/]+$/.test(p), numbers: [5] },
+  { match: (p) => /^\/clients\/(?!new$)[^/]+$/.test(p), numbers: [5] },
   // Список клиентов: урок про молчащего клиента (что делать, если не отвечает).
   { match: (p) => p === "/clients" || p === "/sellers", numbers: [8] },
   { match: (p) => p === "/calls", numbers: [4] },

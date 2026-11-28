@@ -26,6 +26,8 @@
 .lesson-meta small { font-size: 13px; color: var(--rh-ui-hint, #667085); }
 .lesson-meta b { font-size: 15px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
 .lesson-done { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: #15803d; }
+/* Тёмная тема: зелёный светлее — на тёмной карточке контраст выше 4,5:1. */
+html[data-theme="royal-home-2026-night"] .lesson-done { color: #4ade80; }
 
 /* Плеер: шторка снизу на телефоне, окно по центру на ПК. */
 .lp-overlay { position: fixed; inset: 0; z-index: 1300; display: flex; align-items: flex-end; justify-content: center; background: rgba(15,23,42,.55); }

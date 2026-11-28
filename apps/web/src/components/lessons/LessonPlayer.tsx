@@ -5,6 +5,7 @@ import { useLessons, useMarkLessonWatched } from "../../hooks/useLessons";
 import {
   LESSON_LANG_LABELS, LESSON_WATCHED_FRACTION, readLessonLang, type LessonItem, type LessonLang,
 } from "../../lib/lessons";
+import { useIsReadOnly } from "../../lib/permissions";
 import { useLessonPlayer } from "../../store/lessonPlayer";
 import "../../lessons.css";
 
@@ -20,6 +21,8 @@ export default function LessonPlayer() {
   const close = useLessonPlayer((s) => s.close);
   const { data, isLoading, isError, refetch } = useLessons(openNumber !== null);
   const mark = useMarkLessonWatched();
+  // Акционер (режим просмотра): сервер закрывает любую запись, поэтому отметку «просмотрено» не шлём.
+  const readOnly = useIsReadOnly();
   const [lang] = useState<LessonLang>(readLessonLang);
   const [videoFailed, setVideoFailed] = useState(false);
   const marked = useRef<string | null>(null);
@@ -40,23 +43,44 @@ export default function LessonPlayer() {
 
   useEffect(() => { setVideoFailed(false); marked.current = null; }, [openNumber, lesson?.lang]);
 
+  const opener = useRef<HTMLElement | null>(null);
+  const isOpen = openNumber !== null;
   useEffect(() => {
-    if (openNumber === null) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    document.addEventListener("keydown", onKey);
+    if (!isOpen) return;
+    // Кнопка, открывшая плеер: после закрытия фокус возвращается на неё.
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     dialog.current?.focus();
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [openNumber, close]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { close(); return; }
+      if (e.key !== "Tab" || !dialog.current) return;
+      // Ловушка фокуса: Tab ходит по кругу внутри окна.
+      const items = [...dialog.current.querySelectorAll<HTMLElement>('button:not([disabled]), [href], video[controls], [tabindex]:not([tabindex="-1"])')];
+      if (items.length === 0) { e.preventDefault(); return; }
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === dialog.current)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+      else if (!dialog.current.contains(active)) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+      const back = opener.current;
+      if (back?.isConnected) back.focus();
+    };
+  }, [isOpen, close]);
 
   const markWatched = useCallback(() => {
     if (!lesson) return;
     const key = `${lesson.number}:${lesson.lang}`;
-    if (marked.current === key || lesson.watched) return;
+    if (readOnly || marked.current === key || lesson.watched) return;
     marked.current = key;
     mark.mutate({ number: lesson.number, lang: lesson.lang });
-  }, [lesson, mark]);
+  }, [lesson, mark, readOnly]);
 
   if (openNumber === null) return null;
 

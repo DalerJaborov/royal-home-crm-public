@@ -2,7 +2,7 @@
 
 **Что.** Видеоуроки Шабнам (каталог `/app/lessons`) доступны сотрудникам в CRM: экран `/lessons`, плеер, кнопка «?» в шапке экранов, строка новичка на главной.
 
-**API** (`routes/lessons.ts`, `lib/lessons/links.ts`, таблица `LessonProgress`, миграция `20261128200000_lesson_progress`, только новая таблица):
+**API** (`routes/lessons.ts`, `lib/lessons/links.ts`, таблица `LessonProgress`, миграция `20261128220000_lesson_progress`, только новая таблица):
 - `GET /lessons` — список из `loadLessonCatalog()` (не копия), отметка просмотра, подписанные адреса; нет каталога → `{lessons: [], reason}`.
 - `GET /lessons/media/:kind/:number/:lang` — видео и обложка с Range; подпись как у вложений переписки (`chatAttachmentLinks.ts`): HMAC, срок окнами 2–4 ч, привязана к (вид, номер, язык, сотрудник); отключённый сотрудник — 403; путь только внутри каталога (`realPathInsideLessonsDir`). Свой лимитер подбора подписи, как у вложений.
 - `POST /lessons/:number/watched {lang}` — идемпотентно (`upsert`, первая дата не меняется).

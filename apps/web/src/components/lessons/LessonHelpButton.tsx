@@ -1,5 +1,6 @@
 import { CircleHelp } from "lucide-react";
 import { useLocation } from "react-router-dom";
+import { useLessons } from "../../hooks/useLessons";
 import { lessonNumbersForPath } from "../../lib/lessons";
 import { useLessonPlayer } from "../../store/lessonPlayer";
 
@@ -8,7 +9,9 @@ export function LessonHelpButton({ className }: { className?: string }) {
   const { pathname } = useLocation();
   const open = useLessonPlayer((s) => s.open);
   const numbers = lessonNumbersForPath(pathname);
-  if (numbers.length === 0) return null;
+  const { data } = useLessons(numbers.length > 0);
+  // Каталог пуст или не загрузился — кнопка вела бы в «Уроки пока не загружены».
+  if (numbers.length === 0 || !data?.lessons.length) return null;
   return (
     <button
       type="button"
