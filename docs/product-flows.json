@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 810,
-  "forks": 4459,
+  "forks": 4464,
   "mounts": 91,
-  "cron": 152,
+  "cron": 153,
   "jobs": 37,
   "hidden": 0
  },
@@ -96394,6 +96394,160 @@
      ],
      "c": [],
      "from": "autoRefreshCustomerAgentRevision() — apps/api/src/lib/customerAgentAutoRefresh.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "customer-core-failure-burst",
+   "when": "0-58/2 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const outcome = await runCustomerCoreFailureBurstTick();",
+       "a": [
+        "зовёт runCustomerCoreFailureBurstTick()"
+       ],
+       "c": [
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await d.switchOn())",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"off\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "snapshot.count < CORE_FAILURE_THRESHOLD",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"quiet\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "await d.silenceIncidentOpen()",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"logged\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!(await d.claimAlertSlot(now))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"already\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"ai\", `Сторож «бот сбоит» не отработал: ${error instanceof Error ? error.message : String…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runCustomerCoreFailureBurstTick() — apps/api/src/lib/customerCoreFailureBurst.ts"
+      },
+      {
+       "k": "if",
+       "t": "outcome === \"alerted\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(\"[cron] Бот сбоит — тревога руководству поставлена\");",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Ошибка сторожа «бот сбоит»\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
     }
    ],
    "file": "apps/api/src/cron.ts"

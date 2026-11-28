@@ -52,6 +52,7 @@ const ALWAYS: Record<string, string> = {
   "lib/clientTransfer.ts": "работа с карточкой в CRM, не бот",
   "lib/clientTrashAnomalyAlarm.ts": "техсбой: аномалия корзины",
   "lib/customerAgentRevisionAlert.ts": "техсбой: настройка ядра бота",
+  "lib/customerCoreFailureBurst.ts": "техсбой: ядро бота роняет ходы клиентов (тревога руководству о поломке, не о клиенте)",
   "lib/customerRecruitmentAlert.ts": "вакансия — рекрутеру (его путь не меняется)",
   "lib/leadOnlyHandover.ts": "заявка с номером не дошла до агента — сбой заявки",
 };

@@ -14,11 +14,11 @@
  "totals": {
   "screens": 51,
   "paths": 810,
-  "cron": 152,
+  "cron": 153,
   "jobs": 37,
-  "conditions": 4420,
-  "untranslatedUnique": 506,
-  "untranslatedTotal": 648,
+  "conditions": 4425,
+  "untranslatedUnique": 509,
+  "untranslatedTotal": 651,
   "partialUnique": 1183,
   "translatedShare": 85
  },
@@ -31,6 +31,8 @@
   "!(await automationSwitchOn(\"botSilenceWatchEnabled\"))",
   "!(await automationSwitchOn(\"notifyClientWaitingEnabled\"))",
   "!(await claimRun(id))",
+  "!(await d.claimAlertSlot(now))",
+  "!(await d.switchOn())",
   "!(await deleteNarrationMusicTrack(id.data))",
   "!(await discardDraft(d.id, { expiredAt: now }))",
   "!(await exemptCustomerSpam(id.data))",
@@ -223,6 +225,7 @@
   "await blockDuplicateFinalBeforePublish(property.id, property.shortId, diskPath)",
   "await claimForPublishing(row, [\"SCHEDULED\"], parseDestinations(row.destinations, row.channels), [])",
   "await currentTurnHasCustomerOutbox(payload.conversationId)",
+  "await d.silenceIncidentOpen()",
   "await defaultInstagramAccountHasToken()",
   "await editorIsBusy(tx)",
   "await forbiddenDirectorTarget(actor, agent.id)",
@@ -70119,6 +70122,104 @@
    "when": "* * * * *",
    "label": "customer-agent-auto-refresh",
    "tree": []
+  },
+  {
+   "id": "customer-core-failure-burst",
+   "when": "0-58/2 * * * *",
+   "label": "customer-core-failure-burst",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если !(await d.switchOn())",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await d.switchOn())",
+           "more": true
+          },
+          {
+           "t": "если количество меньше core failure threshold",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если await d.silenceIncidentOpen()",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "await d.silenceIncidentOpen()",
+           "more": true
+          },
+          {
+           "t": "если !(await d.claimAlertSlot(now))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await d.claimAlertSlot(now))",
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "если ответ — «alerted»",
+       "k": "if",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
   },
   {
    "id": "customer-inbox-jobs",
