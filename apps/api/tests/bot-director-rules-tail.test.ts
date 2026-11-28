@@ -101,6 +101,7 @@ describe("п.6: поправка разошлась с фразой бота", (
 
   it("один сигнал на поломку: повтор и гонка двух процессов не шлют второй; новая поломка — новый; починилась — отметка снята", async () => {
     const rule = await makeRule({ status: "ACTIVE", ...BROKEN_Q });
+    try {
     const first = await rowOf(rule.id);
     expect(await health.processDirectorRuleHealthRows([first])).toEqual({ signaled: 1, cleared: 0 });
     const alerts = await alertsOf(rule.id);
@@ -129,7 +130,10 @@ describe("п.6: поправка разошлась с фразой бота", (
     const healed = await makeRule({ status: "OFF", ...GOOD, disabledAt: new Date(), brokenSignalKey: "old" });
     expect(await health.processDirectorRuleHealthRows([await rowOf(healed.id)])).toEqual({ signaled: 0, cleared: 1 });
     expect((await rowOf(healed.id)).brokenSignalKey).toBeNull();
-    await prisma.botDirectorRule.update({ where: { id: rule.id }, data: { status: "OFF", disabledAt: new Date() } });
+    } finally {
+      // Действующая на шаг одна: следующий тест заводит свою, поэтому выключаем и при падении.
+      await prisma.botDirectorRule.update({ where: { id: rule.id }, data: { status: "OFF", disabledAt: new Date() } });
+    }
   });
 
   it("рубильник выключен — тик ничего не делает (выключение видно только этой транзакции и откатывается)", async () => {
