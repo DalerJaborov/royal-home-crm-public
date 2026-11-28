@@ -27,33 +27,6 @@ export const LESSON_LANG_LABELS: Record<LessonLang, string> = { ru: "Русск�
 /** Часть просмотра, после которой урок считается просмотренным. */
 export const LESSON_WATCHED_FRACTION = 0.8;
 
-/**
- * Таблица «маршрут → номера уроков» — ЕДИНСТВЕННОЕ место. Первый номер открывает кнопка «?», остальные
- * предлагает плеер как «Ещё по теме». Совпадение по самому длинному подходящему маршруту.
- * Экраны без записи кнопки не получают.
- */
-export const LESSONS_BY_ROUTE: { match: (path: string) => boolean; numbers: number[] }[] = [
-  { match: (p) => p === "/", numbers: [2] },
-  { match: (p) => /^\/clients\/(?!new$)[^/]+$/.test(p), numbers: [5] },
-  // Список клиентов: урок про молчащего клиента (что делать, если не отвечает).
-  { match: (p) => p === "/clients" || p === "/sellers", numbers: [8] },
-  { match: (p) => p === "/calls", numbers: [4] },
-  { match: (p) => p === "/messages", numbers: [6] },
-  { match: (p) => p === "/calendar", numbers: [7, 16] },
-  { match: (p) => p === "/properties/new", numbers: [10] },
-  { match: (p) => p === "/properties/map", numbers: [13] },
-  { match: (p) => /^\/properties\/(?!new$|map$)[^/]+$/.test(p), numbers: [11] },
-  // Список объектов: подбор объектов под запрос клиента.
-  { match: (p) => p === "/properties", numbers: [12] },
-  { match: (p) => p === "/deals", numbers: [14] },
-];
-
-/** Номера уроков для экрана; пусто — кнопки «?» нет. */
-export function lessonNumbersForPath(pathname: string): number[] {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  return LESSONS_BY_ROUTE.find((r) => r.match(path))?.numbers ?? [];
-}
-
 const LANG_KEY = "rh.lessons.lang";
 
 export function readLessonLang(): LessonLang {

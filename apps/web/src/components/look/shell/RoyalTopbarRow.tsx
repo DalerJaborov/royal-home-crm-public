@@ -4,7 +4,6 @@ import { RoyalIcon } from "../RoyalIcon";
 import { ProfileMenu, initials, type ProfileMenuExtra } from "../../ProfileMenu";
 import { ProfileAvatar } from "../../ProfileAvatar";
 import { ShellCreateButton } from "./ShellCreateButton";
-import { LessonHelpButton } from "../../lessons/LessonHelpButton";
 import { useAuthStore } from "../../../store/auth";
 import { useUiPrefs } from "../../../store/uiPrefs";
 import { THEMES } from "../../../lib/themes";
@@ -151,7 +150,6 @@ export function RoyalTopbarRow({
             <Search className="w-[21px] h-[21px]" strokeWidth={1.8} />
           </button>
         )}
-        <LessonHelpButton className="sh-btn ry-top-btn flex items-center justify-center" />
         <div className="relative ry-top-bellwrap">
           <button type="button" ref={bellRef} onClick={onBell} aria-label={unreadCount > 0 ? `Уведомления, новых: ${unreadCount}` : "Уведомления"}
             aria-expanded={bellOpen} data-topbar-bell className="sh-btn ry-top-btn flex items-center justify-center">
