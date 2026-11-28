@@ -123,6 +123,8 @@
 @import './theme-2026-clean-calendar.css';
 @import './theme-2026-clean-section-surfaces.css';
 @import './theme-2026-clean-surface-integrity.css';
+/* Нижняя капсула телефона перекрашивается по фону под ней (28.11.2026): data-nav-tone, hooks/useNavTone.ts. */
+@import './theme-2026-clean-nav-tone.css';
 /* «Новый вид» (облик royal): каждое правило под :root[data-ui-look="royal"], без атрибута не меняет ничего. Последним. */
 @import './director-print.css';
 @import './theme-look-royal.css';
