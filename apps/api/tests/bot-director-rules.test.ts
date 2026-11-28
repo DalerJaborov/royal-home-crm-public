@@ -116,11 +116,19 @@ describe("применение к ходу", () => {
 
   it("поправка меняет только свой шаг, соседний остаётся обычной фразой", () => {
     const t = turn([step("seller_intro", { percent: 2 }), step("role_details_seller")]);
-    const out = applyDirectorRules(t, [rule({ stepKey: "seller_intro", textRu: "Поможем с продажей, комиссия агентства {percent}%.",
-      textTg: "Дар фурӯш кӯмак мекунем, комиссияи агентӣ {percent}%." })]);
+    // Текст поправки нарочно отличается от вшитой фразы (с #524 вшитая — дословно текст коллег).
+    const out = applyDirectorRules(t, [rule({ stepKey: "seller_intro", textRu: "Продадим вашу квартиру, комиссия агентства {percent}%.",
+      textTg: "Хонаатонро мефурӯшем, комиссияи агентӣ {percent}%." })]);
     expect(out.changed).toBe(true);
     expect(out.applied).toEqual([7]);
-    expect(out.text).toBe(`Поможем с продажей, комиссия агентства 2%. ${renderOperatorStep(step("role_details_seller"), "ru")}`);
+    expect(out.text).toBe(`Продадим вашу квартиру, комиссия агентства 2%. ${renderOperatorStep(step("role_details_seller"), "ru")}`);
+  });
+
+  it("поправка, совпавшая со вшитой фразой, ответ не меняет", () => {
+    const t = turn([step("seller_intro", { percent: 2 })]);
+    const same = rule({ stepKey: "seller_intro", textRu: renderOperatorStep(step("seller_intro", { percent: "{percent}" }), "ru"),
+      textTg: renderOperatorStep(step("seller_intro", { percent: "{percent}" }), "tg") });
+    expect(applyDirectorRules(t, [same])).toMatchObject({ changed: false, text: t.text });
   });
 
   it("таджикский ход берёт таджикский текст поправки", () => {
