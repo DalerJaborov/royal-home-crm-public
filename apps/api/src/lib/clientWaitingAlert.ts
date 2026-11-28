@@ -605,7 +605,10 @@ export async function isTelegramSilenceWatchEnabled(): Promise<boolean> {
  */
 async function sweepTelegramConversations(now: Date): Promise<{ checked: number; alerted: number }> {
   if (!(await isTelegramSilenceWatchEnabled())) return { checked: 0, alerted: 0 };
-  const since = new Date(now.getTime() - LOOKBACK_MS);
+  // Окно то же, что у остальных каналов: с рубильником «следить трое суток» (29.11.2026; #531 расширил только основную выборку,
+  // а Telegram остался на сутках без причины: сигнал на эпизод ставится один раз и навсегда — `claim`, ProcessedMessage, —
+  // повторов от длинного окна не будет).
+  const since = new Date(now.getTime() - ((await automationSwitchOn("clientWaitingLongWatchEnabled")) ? LONG_LOOKBACK_MS : LOOKBACK_MS));
   type Row = { id: string; messages: unknown; leadDraft: unknown; clientId: string | null };
   const [bots, direct] = await Promise.all([
     prisma.$queryRaw<Row[]>`
