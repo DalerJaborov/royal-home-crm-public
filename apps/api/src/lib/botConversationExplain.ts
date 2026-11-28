@@ -52,7 +52,7 @@ export const MESSAGE_CONTENT_SEARCH_EXPR = Prisma.sql`jsonb_path_query_array("me
 /** Запрос поиска одной фразы — отдельно, чтобы тест проверял планом ровно его. */
 export function conversationQuoteSearchSql(quote: string, since: Date): Prisma.Sql {
   return Prisma.sql`SELECT "id", "channel", "name", "lastMessageAt" FROM "BotConversation"
-      WHERE "lastMessageAt" >= ${since} AND ${MESSAGE_CONTENT_SEARCH_EXPR} ILIKE ${`%${quote}%`}
+      WHERE "lastMessageAt" >= ${since} AND "messages"::text ILIKE ${`%${quote}%`}
       ORDER BY "lastMessageAt" DESC LIMIT ${MAX_FOUND}`;
 }
 

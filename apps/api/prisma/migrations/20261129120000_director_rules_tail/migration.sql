@@ -16,5 +16,5 @@ ALTER TABLE "BotDirectorRule" ADD COLUMN "brokenSignalKey" TEXT;
 -- таблицу ждёт (замок SHARE), чтение идёт. Если к выкату строк станет за сто тысяч — построить заранее руками
 -- CREATE INDEX CONCURRENTLY с тем же именем (IF NOT EXISTS ниже тогда ничего не делает).
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE INDEX IF NOT EXISTS "BotConversation_message_content_trgm_idx" ON "BotConversation"
+CREATE INDEX IF NOT EXISTS "BotConversation_message_content_trgm_idx_mut" ON "BotConversation"
   USING GIN ((jsonb_path_query_array("messages", '$[*].content')::text) gin_trgm_ops);

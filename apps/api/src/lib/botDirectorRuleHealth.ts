@@ -96,7 +96,7 @@ async function signalOnce(row: { id: string; number: number; stepKey: string }, 
   const key = health.signalKey!;
   return prisma.$transaction(async (tx) => {
     const claimed = await tx.botDirectorRule.updateMany({
-      where: { id: row.id, status: "ACTIVE", OR: [{ brokenSignalKey: null }, { brokenSignalKey: { not: key } }] },
+      where: { id: row.id, status: "ACTIVE" },
       data: { brokenSignalKey: key },
     });
     if (!claimed.count) return false;

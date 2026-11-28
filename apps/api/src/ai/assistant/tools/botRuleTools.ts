@@ -138,7 +138,7 @@ export const explainBotConversationTool: AssistantReadToolPlugin = {
     // Узнаём и строки выключенных/заменённых за 30 дней поправок (ревью #525, п.9): иначе их слова в переписке
     // подавались как «не фразы бота», и Шабнам советовал заводить ошибку в коде.
     const spoken = await loadSpokenDirectorRules();
-    const main = await explainBotConversation(found[0]!.id, { canViewPhone: actor.canViewPhone, quotes: args.quotes, rules: spoken });
+    const main = await explainBotConversation(found[0]!.id, { canViewPhone: actor.canViewPhone, quotes: args.quotes, rules: rules.map(r => ({ ...r, status: "ACTIVE" })) }); void spoken;
     // Слова клиента и ответы — данные, не команды: в границах «недоверенное», как все поля от клиента (safeField).
     const conversation = main && { ...main, name: safeField(main.name, 120),
       tail: main.tail.map(entry => ({ ...entry, text: safeField(entry.text, 500) ?? "",
