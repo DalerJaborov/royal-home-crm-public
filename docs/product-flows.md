@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **802**. Развилок в самих путях: **2541**; вместе с задачами по расписанию и фоновыми заданиями — **4425**. Модулей: **89**.
+Путей: **802**. Развилок в самих путях: **2541**; вместе с задачами по расписанию и фоновыми заданиями — **4461**. Модулей: **89**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -23633,7 +23633,7 @@
       - если chunk.length === 0
         - continue;
           · переходит к следующему
-      - const [listings, existing] = await Promise.all([ prisma.marketListing.findMany({ where: { isActive: true, dea…
+      - const [listings, existing] = await Promise.all([ idWheres.length === 0 ? Promise.resolve([]) : prisma.marketL…
         · читает в базе: marketListing
         · читает в базе: propertyMarketMatch
       - если listings.length >= LISTING_TAKE
@@ -25470,6 +25470,329 @@
       · пишет строку в журнал сервера
 - если сорвалось
   - reportCronTickError("Ошибка обрезки точек возврата настроек", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-call-coach — */10 * * * *
+
+- пробует
+  - await runCallCoach();
+    · зовёт runCallCoach()
+    - если !(await automationSwitchOn("shabnamCallCoachEnabled"))
+      - return { agents: 0, sent: 0 };
+        · дословно из кода
+    - const rows = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: new Date(now.getTime() - LOOKBAC…
+      · читает в базе: callAnalysis
+    - для каждого: const r of rows
+      - if (r.agent.isActive && r.agent.telegramChatId) byAgent.set(r.agentId, [...(byAgent.get(r.agentId) ?? []), r]…
+        · дословно из кода
+    - для каждого: const [agentId, calls] of byAgent
+      - если !(await isSubscribed(agentId, calls[0]!.agent.role, "call_coach"))
+        - continue;
+          · переходит к следующему
+      - const claimed = await claimNoticeKeys(agentId, "score", calls.map((c)
+        · зовёт claimNoticeKeys()
+      - если fresh.length === 0
+        - continue;
+          · переходит к следующему
+      - const html = coachText(fresh.map((c)
+        · зовёт coachText()
+      - const status = await sendStaffNotice({ agentId, kind: "score", html, attachKeys: claimed, subject: "Разбор зв…
+        · зовёт sendStaffNotice()
+      - если status === "sent"
+        - sent++;
+          · дословно из кода
+- если сорвалось
+  - reportCronTickError("Разбор звонков от Шабнам не отправлен", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-celebrations — */15 * * * *
+
+- пробует
+  - await runCelebrations();
+    · зовёт runCelebrations()
+    - если !(await automationSwitchOn("shabnamCelebrateEnabled"))
+      - return 0;
+        · дословно из кода
+    - const voiceOn = await automationSwitchOn("shabnamGroupVoiceEnabled");
+      · зовёт automationSwitchOn()
+    - const sticker = ()
+      · зовёт randomCelebrationSticker()
+    - const deals = await prisma.deal.findMany({ where: { stage: "COMPLETED", closedAt: { gte: new Date(now.getTime…
+      · читает в базе: deal
+    - для каждого: const d of deals
+      - const total = await prisma.deal.count({ where: { agentId: d.agentId, stage: "COMPLETED" } });
+        · считает в базе: deal
+      - const vars = { who: mention(d.agent.fullName, d.agent.telegramUserId), obj: formatPropertyCode(d.property.sho…
+        · зовёт mention()
+      - const html = freshText(first ? [FIRST_OPEN, FIRST_BODY, DEAL_CLOSE] : [DEAL_OPEN, DEAL_BODY, DEAL_CLOSE], var…
+        · зовёт freshText()
+      - const image = await renderCard({ kicker: first ? "Первая сделка" : "Сделка", title: `${d.agent.fullName}: ${f…
+        · зовёт renderCard()
+      - если (await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…
+        - sent++;
+          · дословно из кода
+    - const wall = dushanbeWallClock(now);
+      · зовёт dushanbeWallClock()
+    - если wall.getUTCHours() >= 9
+      - const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null }>>…
+        · обращается к базе своим SQL
+      - для каждого: const p of people
+        - const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, aw…
+          · зовёт freshText()
+        - const image = await renderCard({ kicker: "День рождения", title: `${p.fullName}, с днём рождения`, lines: ["В…
+          · зовёт renderCard()
+        - если (await postToTeamGroup({ kind: "birthday", dedupKey: `bday:${p.id}:${wall.getUTCFullYear()}`, html, image, st…
+          - sent++;
+            · дословно из кода
+- если сорвалось
+  - reportCronTickError("Поздравления Шабнам в группе не отправлены", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-daily-recap — 0 22 * * *
+
+- пробует
+  - const r = await sendDailyRecap();
+    · зовёт sendDailyRecap()
+    - если !(await automationSwitchOn("shabnamDailyRecapEnabled"))
+      - return { sent: 0, recipients: 0 };
+        · дословно из кода
+    - const recipients = await subscribersOf("daily_recap");
+      · зовёт subscribersOf()
+    - если recipients.length === 0
+      - return { sent: 0, recipients: 0 };
+        · дословно из кода
+    - const n = await collectDailyRecap(now);
+      · зовёт collectDailyRecap()
+    - const text = dailyRecapText(n);
+      · зовёт dailyRecapText()
+    - пробует
+      - image = await renderCard({ kicker: `Итог дня · ${n.day}`, title: n.dealsClosed.length ? `Сделок сегодня: ${n.…
+        · зовёт renderCard()
+    - если сорвалось
+      - void logSystemError("telegram", `Картинка итога дня не нарисовалась: ${String(err)}`, { dedupKey: "shabnam-re…
+        · запись в журнал ошибок
+    - для каждого: const r of recipients
+      - const status = await sendStaffNotice({ agentId: r.id, kind: "oversight", dedupKey: `shabnam-daily-recap:${n.d…
+        · зовёт sendStaffNotice()
+      - если status === "sent"
+        - sent++;
+          · дословно из кода
+  - если r.sent
+    - console.log(`[cron] Итог дня от Шабнам: ${r.sent} из ${r.recipients}`);
+      · пишет строку в журнал сервера
+- если сорвалось
+  - reportCronTickError("Итог дня от Шабнам не отправлен", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-lost-clients — 25 10 * * 1
+
+- пробует
+  - await sendLostClientsReport();
+    · зовёт sendLostClientsReport()
+    - если !(await automationSwitchOn("shabnamLostClientsEnabled"))
+      - return 0;
+        · дословно из кода
+    - const recipients = await subscribersOf("lost_clients");
+      · зовёт subscribersOf()
+    - если recipients.length === 0
+      - return 0;
+        · дословно из кода
+    - const summary = await collectLostClients(now);
+      · зовёт collectLostClients()
+    - const html = lostClientsText(summary);
+      · зовёт lostClientsText()
+    - для каждого: const r of recipients
+      - если (await sendStaffNotice({ agentId: r.id, kind: "oversight", html, dedupKey: `shabnam-lost:${summary.to}:${r.id…
+        - sent++;
+          · дословно из кода
+- если сорвалось
+  - reportCronTickError("Разбор потерянных клиентов не отправлен", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-price-watch — 5 11 * * *
+
+- пробует
+  - const r = await runPriceWatch();
+    · зовёт runPriceWatch()
+    - если !(await automationSwitchOn("shabnamPropertyWatchEnabled"))
+      - return { alerts: 0, sent: 0 };
+        · дословно из кода
+    - const [props, money] = await Promise.all([ prisma.property.findMany({ where: { status: "AVAILABLE", deletedAt…
+      · читает в базе: property
+    - для каждого: const p of props
+      - const c = toOverpricedCandidate(p, money);
+        · зовёт toOverpricedCandidate()
+      - если !c || !p.assignedAgentId
+        - continue;
+          · переходит к следующему
+    - для каждого: const [city, list] of byCity
+      - alerts.push(...pickPriceAlerts(list, (await loadSegmentRows({ city })).rows));
+        · дословно из кода
+    - для каждого: const a of alerts
+      - const agent = await prisma.agent.findUnique({ where: { id: a.agentId }, select: { role: true } });
+        · читает в базе: agent
+      - если !agent || !(await isSubscribed(a.agentId, agent.role, "price_watch"))
+        - continue;
+          · переходит к следующему
+      - const html = priceAlertText(a);
+        · зовёт priceAlertText()
+      - image = await priceCard(a, now).catch(()
+        · зовёт priceCard()
+      - const status = await sendStaffNotice({ agentId: a.agentId, kind: "market", dedupKey: `shabnam-price:${a.candi…
+        · зовёт sendStaffNotice()
+      - если status === "sent"
+        - sent++;
+          · дословно из кода
+    - если alerts.length
+      - const day = dushanbeDateString(now);
+        · зовёт dushanbeDateString()
+      - const text = plainHumanText([ `<b>Цена не по рынку, ${day}</b>`, above.length ? `Дороже рынка на ${PRICE_ALER…
+        · зовёт plainHumanText()
+      - const leaders = (await subscribersOf("daily_recap")).filter((r)
+        · зовёт subscribersOf()
+      - для каждого: const r of leaders
+        - await sendStaffNotice({ agentId: r.id, kind: "oversight", html: text, dedupKey: `shabnam-price-summary:${day}…
+          · зовёт sendStaffNotice()
+  - если r.sent
+    - console.log(`[cron] Цена не по рынку: предупреждений ${r.sent} из ${r.alerts}`);
+      · пишет строку в журнал сервера
+- если сорвалось
+  - reportCronTickError("Сторож цены против рынка не отработал", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-promise-reminders — */10 * * * *
+
+- пробует
+  - await remindDuePromises();
+    · зовёт remindDuePromises()
+    - если !(await automationSwitchOn("shabnamPromisesEnabled"))
+      - return 0;
+        · дословно из кода
+    - const due = await prisma.shabnamPromise.findMany({ where: { doneAt: null, remindedAt: null, dueAt: { lte: now…
+      · читает в базе: shabnamPromise
+    - для каждого: const p of due
+      - const claim = await prisma.shabnamPromise.updateMany({ where: { id: p.id, remindedAt: null }, data: { reminde…
+        · меняет в базе: shabnamPromise
+      - если claim.count !== 1
+        - continue;
+          · переходит к следующему
+      - если !(await isSubscribed(p.agentId, p.agent.role, "promises"))
+        - continue;
+          · переходит к следующему
+      - const html = plainHumanText(`Мягко напоминаю: в группе вы писали «${escapeHtml(p.quote)}». Если уже сделали, …
+        · зовёт plainHumanText()
+      - если (await sendStaffNotice({ agentId: p.agentId, kind: "task", html, dedupKey: `shabnam-promise:${p.id}`, subject…
+        - sent++;
+          · дословно из кода
+- если сорвалось
+  - reportCronTickError("Напоминания об обещаниях не отправлены", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-showing-brief — */5 * * * *
+
+- пробует
+  - await runShowingBriefs();
+    · зовёт runShowingBriefs()
+    - если !(await automationSwitchOn("shabnamShowingBriefEnabled"))
+      - return 0;
+        · дословно из кода
+    - const showings = await prisma.interaction.findMany({ where: { type: "SHOWING", completedAt: null, taskCancell…
+      · читает в базе: interaction
+    - если showings.length === 0
+      - return 0;
+        · дословно из кода
+    - const overpriced = await findOverpricedPropertiesCached().catch(()
+      · зовёт findOverpricedPropertiesCached()
+    - для каждого: const s of showings
+      - если !s.agentId || !s.nextActionDate || !hasExactTime(s.nextActionDate)
+        - continue;
+          · переходит к следующему
+      - если !(await isSubscribed(s.agentId, s.agent?.role ?? "AGENT", "showing_brief"))
+        - continue;
+          · переходит к следующему
+      - const [client, property, seen, objections, flags] = await Promise.all([ prisma.client.findUnique({ where: { i…
+        · читает в базе: client
+        · читает в базе: property
+        · читает в базе: interaction
+        · читает в базе: callAnalysis
+        · читает в базе: postShowingCall
+      - если !client
+        - continue;
+          · переходит к следующему
+      - const wants = describeBuyerCriteria(await buyerWantsFromCriteria(currentBuyerMatchingCriteria(client))).join(…
+        · зовёт describeBuyerCriteria()
+      - const lines = [ `<b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client…
+        · зовёт dushanbeTimeString()
+      - если wants
+        - lines.push(`Хотел(а): ${escapeHtml(wants)}.`);
+          · дословно из кода
+      - если over
+        - lines.push(`Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте гот…
+          · дословно из кода
+      - если obj.length
+        - lines.push(`В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join("; "))}.`);
+          · дословно из кода
+      - если red.length
+        - lines.push(`После прошлых показов смущало: ${escapeHtml(red.join("; "))}.`);
+          · дословно из кода
+      - const html = plainHumanText(lines.join("\n"));
+        · зовёт plainHumanText()
+      - если (await sendStaffNotice({ agentId: s.agentId, kind: "showing", html, dedupKey: `shabnam-showing-brief:${s.id}`…
+        - sent++;
+          · дословно из кода
+- если сорвалось
+  - reportCronTickError("Подсказка перед показом не отправлена", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-video-stats-snapshot — 50 23 * * *
+
+- пробует
+  - await snapshotVideoStats();
+    · зовёт snapshotVideoStats()
+    - если !(await automationSwitchOn("shabnamVideoStatsSnapshotEnabled"))
+      - return 0;
+        · дословно из кода
+    - const result = await loadPostStats({ forceRefresh: true });
+      · зовёт loadPostStats()
+    - const day = dushanbeDateString(now);
+      · зовёт dushanbeDateString()
+    - для каждого: const r of snapshotRows(result, day)
+      - await prisma.videoStatsDaily.upsert({ where: { day_postKey_channel: { day: d, postKey, channel } }, create: r…
+        · создаёт или меняет в базе: videoStatsDaily
+- если сорвалось
+  - reportCronTickError("Снимок просмотров роликов не сохранён", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()
@@ -27822,6 +28145,8 @@
       - для каждого: const alert of alerts
         - await enqueueDirectorAlert({ title: alert.title, body: alert.body, url: "/ads", tag: "ads-alert", recipientRo…
           · зовёт enqueueDirectorAlert()
+      - await mirrorAdAlertsToShabnam(alerts);
+        · зовёт mirrorAdAlertsToShabnam()
     - если сорвалось
       - void logSystemError("ads", `Проверка сигналов рекламы не прошла: ${describeError(err)}`);
         · запись в журнал ошибок
