@@ -1,4 +1,4 @@
-import { prisma } from "../db.js";
+import { prisma, type TxClient } from "../db.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
 import { logSystemError } from "./systemError.js";
@@ -52,10 +52,13 @@ export function directorRuleHealthAlertText(rule: { number: number; stepKey: str
   };
 }
 
-/** Один проход. Ничего не бросает наружу из-за одной поправки: её сбой — в журнал, остальные проверяются дальше. */
-export async function runDirectorRuleHealthTick(): Promise<DirectorRuleHealthTickResult> {
-  if (!(await automationSwitchOn("botDirectorRuleBrokenAlertEnabled"))) return { action: "off", checked: 0, signaled: 0, cleared: 0 };
-  if (!(await automationSwitchOn("botDirectorRulesEnabled"))) return { action: "rules-off", checked: 0, signaled: 0, cleared: 0 };
+/**
+ * Один проход. Ничего не бросает наружу из-за одной поправки: её сбой — в журнал, остальные проверяются дальше.
+ * `switches` — откуда читать рубильники (тест читает их в своей транзакции с откатом, не трогая общую строку настроек).
+ */
+export async function runDirectorRuleHealthTick(switches: Pick<TxClient, "settings"> = prisma): Promise<DirectorRuleHealthTickResult> {
+  if (!(await automationSwitchOn("botDirectorRuleBrokenAlertEnabled", switches))) return { action: "off", checked: 0, signaled: 0, cleared: 0 };
+  if (!(await automationSwitchOn("botDirectorRulesEnabled", switches))) return { action: "rules-off", checked: 0, signaled: 0, cleared: 0 };
   const rows = await prisma.botDirectorRule.findMany({ where: { status: "ACTIVE" }, orderBy: { number: "asc" }, take: ROW_LIMIT,
     select: { id: true, number: true, stepKey: true, mode: true, textRu: true, textTg: true, controls: true, brokenSignalKey: true } });
   return { action: "checked", checked: rows.length, ...(await processDirectorRuleHealthRows(rows)) };

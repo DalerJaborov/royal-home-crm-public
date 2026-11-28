@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { randomInt, randomUUID } from "node:crypto";
 
 /**
@@ -32,7 +32,6 @@ const ACTOR = `tail-${runId}`;
 const ruleIds: string[] = [];
 const conversationIds: string[] = [];
 const agentIds: string[] = [];
-let alertSwitchBefore: boolean | null = null;
 
 async function makeRule(data: { status: string; textRu: string; textTg: string; disabledAt?: Date | null; brokenSignalKey?: string | null }) {
   const row = await prisma.botDirectorRule.create({ data: { stepKey: KEY, mode: "replace", reason: `тест хвостов ${runId}`,
@@ -44,17 +43,11 @@ const alertsOf = (id: string) => prisma.pendingDirectorAlert.findMany({ where: {
 const rowOf = (id: string) => prisma.botDirectorRule.findUniqueOrThrow({ where: { id }, select: { id: true, number: true, stepKey: true, mode: true,
   textRu: true, textTg: true, controls: true, brokenSignalKey: true } });
 
-beforeAll(async () => {
-  const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { botDirectorRuleBrokenAlertEnabled: true } });
-  alertSwitchBefore = settings?.botDirectorRuleBrokenAlertEnabled ?? null;
-});
-
 afterAll(async () => {
   rules.invalidateDirectorRulesCache();
   await prisma.pendingDirectorAlert.deleteMany({ where: { tag: { in: ruleIds.map(id => `director-rule-health-${id}`) } } });
   await prisma.botDirectorRule.deleteMany({ where: { id: { in: ruleIds } } });
   await prisma.botConversation.deleteMany({ where: { id: { in: conversationIds } } });
-  if (alertSwitchBefore !== null) await prisma.settings.update({ where: { id: "singleton" }, data: { botDirectorRuleBrokenAlertEnabled: alertSwitchBefore } });
   await cleanupAssistantActionAgents(agentIds);
 });
 
@@ -139,16 +132,21 @@ describe("п.6: поправка разошлась с фразой бота", (
     await prisma.botDirectorRule.update({ where: { id: rule.id }, data: { status: "OFF", disabledAt: new Date() } });
   });
 
-  it("рубильник выключен — тик ничего не делает", async () => {
+  it("рубильник выключен — тик ничего не делает (выключение видно только этой транзакции и откатывается)", async () => {
     const rule = await makeRule({ status: "ACTIVE", ...BROKEN_DIGITS });
+    const rollback = new Error("откат");
+    let result: unknown = null;
     try {
-      await prisma.settings.upsert({ where: { id: "singleton" }, update: { botDirectorRuleBrokenAlertEnabled: false },
-        create: { id: "singleton", botDirectorRuleBrokenAlertEnabled: false } });
-      expect(await health.runDirectorRuleHealthTick()).toEqual({ action: "off", checked: 0, signaled: 0, cleared: 0 });
+      await prisma.$transaction(async (tx) => {
+        await tx.settings.upsert({ where: { id: "singleton" }, update: { botDirectorRuleBrokenAlertEnabled: false },
+          create: { id: "singleton", botDirectorRuleBrokenAlertEnabled: false } });
+        result = await health.runDirectorRuleHealthTick(tx);
+        throw rollback;
+      }).catch((error) => { if (error !== rollback) throw error; });
+      expect(result).toEqual({ action: "off", checked: 0, signaled: 0, cleared: 0 });
       expect(await alertsOf(rule.id)).toHaveLength(0);
       expect((await rowOf(rule.id)).brokenSignalKey).toBeNull();
     } finally {
-      await prisma.settings.update({ where: { id: "singleton" }, data: { botDirectorRuleBrokenAlertEnabled: alertSwitchBefore ?? true } });
       await prisma.botDirectorRule.update({ where: { id: rule.id }, data: { status: "OFF", disabledAt: new Date() } });
     }
   });
