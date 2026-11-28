@@ -5002,6 +5002,8 @@ model CustomerPropertyIngressTicket {
   nextAttemptAt DateTime?
   attempts Int @default(0)
   errorCode String?
+  /// Diagnostic sub-code of a HELD turn (which check failed); never an authority or a business input (28.11.2026).
+  heldDetail String?
   turnKey String?
   headEventKey String?
   plannedAt DateTime?
@@ -7611,6 +7613,8 @@ model Settings {
   /// «Бот сам догоняет после паузы» (владелец 27.11.2026): сторож lib/customerTurnCatchUp.ts один раз
   /// перезапускает последний неотвеченный ход ядра, когда пауза кончилась или ядро сорвалось. Реестр — automationSwitches.ts.
   botCatchUpEnabled                     Boolean @default(true)
+  /// 28.11.2026: сторож «клиент ждёт» смотрит трое суток, повторный сигнал через 6 ч, пауза без ответа 6 ч — не ответ (только сигналы сотрудникам).
+  clientWaitingLongWatchEnabled Boolean @default(true)
   /// Дублировать уведомление сторожа «бот замолчал» директору и администратору в Telegram (27.11.2026), ВКЛ по умолчанию.
   botSilenceTelegramEnabled             Boolean @default(true)
   /// «Поправки директора для бота» (28.11.2026, docs/bot-director-control.md): ВКЛ — действуют поправки фраз

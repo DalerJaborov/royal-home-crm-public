@@ -96807,9 +96807,17 @@
           },
           {
            "k": "do",
-           "t": "const forHuman = await prisma.$queryRaw<Candidate[]>` SELECT t.\"eventKey\", t.\"errorCode\" ${unansweredLatestHe…",
+           "t": "const forHuman = await prisma.$queryRaw<ReportCandidate[]>` SELECT t.\"eventKey\", t.\"errorCode\", GREATEST(c.\"p…",
            "a": [
             "обращается к базе своим SQL"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const pauseEndedSignal = forHuman.length > 0 && await automationSwitchOn(\"clientWaitingLongWatchEnabled\");",
+           "a": [
+            "зовёт automationSwitchOn()"
            ],
            "c": []
           },
@@ -96820,7 +96828,7 @@
            "c": [
             {
              "k": "do",
-             "t": "await reportUnansweredCustomerTurn(row.eventKey, row.errorCode);",
+             "t": "await reportUnansweredCustomerTurn(row.eventKey, row.errorCode, pauseEndedSignal ? { why: PAUSE_ENDED_UNANSWE…",
              "a": [
               "зовёт reportUnansweredCustomerTurn()"
              ],
@@ -132613,9 +132621,17 @@
         },
         {
          "k": "do",
-         "t": "const result = await runCustomerDmAgentTurn(eventKey);",
+         "t": "const turn = await runCustomerDmAgentTurn(eventKey);",
          "a": [
           "зовёт runCustomerDmAgentTurn()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const heldDetail = turn.status === \"held\" ? customerHeldDetail(turn.detail) : null;",
+         "a": [
+          "зовёт customerHeldDetail()"
          ],
          "c": []
         },
@@ -133019,7 +133035,7 @@
        "c": [
         {
          "k": "if",
-         "t": "customerTurnSilenceIsIntended(reason)",
+         "t": "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
          "a": [],
          "c": [
           {
@@ -133037,6 +133053,14 @@
          "t": "пробует",
          "a": [],
          "c": [
+          {
+           "k": "do",
+           "t": "const pauseNeedsRecentReply = await automationSwitchOn(\"clientWaitingLongWatchEnabled\").catch(()",
+           "a": [
+            "зовёт automationSwitchOn()"
+           ],
+           "c": []
+          },
           {
            "k": "do",
            "t": "const [row] = await prisma.$queryRaw<Array<{ conversationId: string | null; channel: string | null; peer: str…",
