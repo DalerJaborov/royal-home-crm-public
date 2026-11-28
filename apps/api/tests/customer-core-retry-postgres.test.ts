@@ -83,7 +83,7 @@ it("сотрудник уже ответил клиенту после сбоя 
       'role','assistant','content','Нарх 450 000 сомонӣ.','by',jsonb_build_object('kind','manual'))) WHERE "id" = ${conversationId}`;
   for (let i = 0; i < 5; i++) await runCustomerTurnCatchUpTick({ minAge: "0 seconds" });
   expect(await job(asked)).toBeNull();
-  f.script([[reply([], "property")]]);
+  // Модель не зовётся вовсе: сценария нет, и любой её вызов фикстура засчитала бы нарушением.
   expect(await runCustomerCatchUpTurn(asked)).toBeNull();
   expect((await ticket(asked)).resumedAt).toBeNull();
   expect(f.physical.length).toBe(before);
