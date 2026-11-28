@@ -85,6 +85,11 @@
       #boot .bs{width:.6em}
       #boot .bc{margin-top:8px;font-weight:600;font-size:clamp(9px,2.7vw,11px);letter-spacing:.42em;padding-left:.42em;opacity:.55}
       #boot .bd{position:absolute;bottom:calc(12% + env(safe-area-inset-bottom,0px));display:flex;gap:8px}
+      #boot .bu{display:none;position:absolute;bottom:calc(12% + env(safe-area-inset-bottom,0px));flex-direction:column;align-items:center;gap:10px;font-weight:600;font-size:clamp(12px,3.4vw,14px)}
+      #boot .bu b{font-weight:600;opacity:.75}
+      #boot .bu s{display:block;width:min(46vw,180px);height:4px;border-radius:2px;background:rgba(127,127,127,.25);overflow:hidden;text-decoration:none}
+      #boot .bu s i{display:block;height:100%;width:var(--p,4%);border-radius:2px;background:currentColor;opacity:.85;transition:width .3s ease}
+      #boot.upd .bd{display:none}#boot.upd .bu{display:flex}
       #boot .bd i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.4}
       #boot.still .bd i:nth-child(1){opacity:.9}#boot.still .bd i:nth-child(2){opacity:.6}#boot.still .bd i:nth-child(3){opacity:.3}
       @keyframes bpop{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}
@@ -106,6 +111,7 @@
       <div class="bw"><span style="--i:0">R</span><span style="--i:1">o</span><span style="--i:2">y</span><span style="--i:3">a</span><span style="--i:4">l</span><span class="bs"></span><span style="--i:6">H</span><span style="--i:7">o</span><span style="--i:8">m</span><span style="--i:9">e</span></div>
       <div class="bc">CRM</div>
       <div class="bd"><i></i><i></i><i></i></div>
+      <div class="bu"><b>Идёт обновление</b><s><i></i></s></div>
     </div>
     <script>
       try {

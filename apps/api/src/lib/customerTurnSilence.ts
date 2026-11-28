@@ -17,9 +17,11 @@
 // Unclassified reasons need no test to be safe: by default they call a person.
 import { NO_TEXT_NOTE } from "@royal-home/shared";
 import { prisma } from "../db.js";
-import { CUSTOMER_TURN_INTENDED_SILENCE, customerTurnSilenceIsIntended } from "./customerIntendedSilence.js";
+import { CUSTOMER_TURN_INTENDED_SILENCE, CUSTOMER_TURN_SWEEP_ONLY, customerTurnSilenceIsIntended } from "./customerIntendedSilence.js";
 import { notifyUnansweredCustomerTurn } from "./customerHeldMessage.js";
 import { logSystemError } from "./systemError.js";
+import { automationSwitchOn } from "./automationSwitches.js";
+import { CLIENT_WAITING_REARM_HOURS } from "./clientWaitingPolicy.js";
 import { decryptCustomerIngressPayload, type CustomerNormalizedIngressInput } from "./customerIngressPayload.js";
 
 type TicketPayloadRef = { order: bigint | null; scopeKey: string | null; endpointScopeId: string | null; payloadVersion: number | null;
@@ -38,14 +40,23 @@ function ticketInput(eventKey: string, row: TicketPayloadRef): CustomerNormalize
 
 export { CUSTOMER_TURN_INTENDED_SILENCE, customerTurnSilenceIsIntended };
 
-/** Called once a core turn ended HELD for `reason`. Never throws. */
-export async function reportUnansweredCustomerTurn(eventKey: string, reason: string, opts: { gaveUp?: boolean } = {}): Promise<void> {
+/** Слова сотруднику, когда бот стоит на паузе, а клиенту давно никто не писал (Б1, 28.11.2026). Без служебных кодов. */
+export const PAUSED_NO_REPLY_WHY = `бот на паузе (переписку ведёт сотрудник), но клиенту больше ${CLIENT_WAITING_REARM_HOURS} ч никто не писал`;
+
+/** Called once a core turn ended HELD for `reason`. Never throws.
+ *  `why` / `since` — the catch-up door after a pause (customerTurnCatchUp.ts): its own words and its own episode key. */
+export async function reportUnansweredCustomerTurn(eventKey: string, reason: string,
+  opts: { gaveUp?: boolean; why?: string; since?: Date } = {}): Promise<void> {
   const gaveUp = opts.gaveUp === true;
-  if (customerTurnSilenceIsIntended(reason)) return;
+  if (customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)) return;
   try {
+    // Пауза бота — «у человека», но только пока наша сторона писала клиенту недавно (Б1, 28.11.2026): «вечная» пауза без
+    // единого ответа сотрудника дольше CLIENT_WAITING_REARM_HOURS ответом не считается. Без рубильника — как раньше.
+    const pauseNeedsRecentReply = await automationSwitchOn("clientWaitingLongWatchEnabled").catch(() => false);
     const [row] = await prisma.$queryRaw<Array<{ conversationId: string | null; channel: string | null; peer: string | null; excerpt: string | null;
-      answered: boolean; chatDeleted: boolean } & TicketPayloadRef>>`
+      answered: boolean; chatDeleted: boolean; paused: boolean } & TicketPayloadRef>>`
       SELECT t."conversationId", c."channel", c."subscriberId" AS "peer",
+        (c."pausedUntil" IS NOT NULL AND c."pausedUntil" > now()) AS "paused",
         (t."originalConversationId" IS NOT NULL AND t."conversationId" IS NULL) AS "chatDeleted",
         t."order", t."scopeKey", t."endpointScopeId", t."payloadVersion", t."payloadCiphertext", t."payloadHash",
         (SELECT left(CASE WHEN jsonb_typeof(m.elem -> 'content')='string' THEN m.elem ->> 'content' ELSE '' END, 160)
@@ -65,7 +76,13 @@ export async function reportUnansweredCustomerTurn(eventKey: string, reason: str
             WHERE s."scopeKey"=t."scopeKey" AND s."eventKey"<>t."eventKey"
               AND (sc."messages" -> -1 ->> 'role') IS DISTINCT FROM 'user' AND sc."lastMessageAt" >= t."createdAt"))
           OR (c."id" IS NOT NULL AND (
-            (c."pausedUntil" IS NOT NULL AND c."pausedUntil" > now()) OR c."optedOutAt" IS NOT NULL OR c."propertyChatAgentId" IS NOT NULL
+            (c."pausedUntil" IS NOT NULL AND c."pausedUntil" > now() AND (NOT ${pauseNeedsRecentReply}::boolean OR EXISTS (
+              SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c."messages")='array' THEN c."messages" ELSE '[]'::jsonb END) AS o(elem)
+              WHERE o.elem ->> 'role'='assistant' AND (o.elem ->> 'deliveryStatus') IS DISTINCT FROM 'failed'
+                -- CASE, а не AND: порядок условий PostgreSQL не обещает, а приведение кривой строки к времени бросает.
+                AND CASE WHEN (o.elem ->> 'at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
+                  THEN (o.elem ->> 'at')::timestamptz > now() - make_interval(hours => ${CLIENT_WAITING_REARM_HOURS}::int) ELSE false END)))
+            OR c."optedOutAt" IS NOT NULL OR c."propertyChatAgentId" IS NOT NULL
             OR (c."messages" -> -1 ->> 'role') IS DISTINCT FROM 'user'))) AS "answered"
       FROM "CustomerPropertyIngressTicket" t LEFT JOIN "BotConversation" c ON c."id"=t."conversationId"
       WHERE t."eventKey"=${eventKey} AND t."tombstonedAt" IS NULL`;
@@ -85,7 +102,9 @@ export async function reportUnansweredCustomerTurn(eventKey: string, reason: str
       return;
     }
     await notifyUnansweredCustomerTurn({ reason, channel: row.channel ?? "", peer: row.peer ?? "", conversationId: row.conversationId,
-      excerpt: (row.excerpt ?? "").trim() || NO_TEXT_NOTE });
+      excerpt: (row.excerpt ?? "").trim() || NO_TEXT_NOTE, ...(opts.since ? { since: opts.since } : {}),
+      // Пауза идёт, а наша сторона давно молчит: человеку правда о паузе, а не служебная причина хода.
+      ...(opts.why ? { why: opts.why } : row.paused ? { why: PAUSED_NO_REPLY_WHY } : {}) });
   } catch (error) {
     void logSystemError("meta", `Не удалось сообщить о неотвеченном ходе бота (${reason}): ${error instanceof Error ? error.message : String(error)}`,
       { dedupKey: "customer-turn-unanswered-report-failed", quietPult: true });

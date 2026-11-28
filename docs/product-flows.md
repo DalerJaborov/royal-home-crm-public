@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **802**. Развилок в самих путях: **2541**; вместе с задачами по расписанию и фоновыми заданиями — **4425**. Модулей: **89**.
+Путей: **809**. Развилок в самих путях: **2557**; вместе с задачами по расписанию и фоновыми заданиями — **4455**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -8497,6 +8497,88 @@
 - res.status(201).json(present(created, new Map(), new Map()));
   · ответ 201
 
+## /api/v1/lessons
+
+### POST /api/v1/lessons/:number/watched
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !params.success || !body.success
+  - return res.status(400).json({ error: "Неверный номер урока или язык" });
+    · ответ 400 — «Неверный номер урока или язык»
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если !exists
+  - return res.status(404).json({ error: "Урок не найден" });
+    · ответ 404 — «Урок не найден»
+- await prisma.lessonProgress.upsert({ where: { agentId_number_lang: key }, create: key, update: {} });
+  · создаёт или меняет в базе: lessonProgress
+- res.json({ ok: true });
+  · ответ 200
+
+### GET /api/v1/lessons/media/:kind/:number/:lang
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, предел частоты запросов · **вход не требуется**
+
+- const deny = ()
+  · ответ 403 — «Ссылка на урок устарела — обновите страницу»
+  · ставит заголовок ответа
+- если !params.success || !query.success
+  - return deny();
+    · дословно из кода
+- если !verifyLessonMediaLink(kind, number, lang, query.data.a, query.data.e, query.data.k)
+  - return deny();
+    · дословно из кода
+- const access = await loadAgentAccess(query.data.a).catch(()
+  · зовёт loadAgentAccess()
+- если !access?.isActive
+  - return deny();
+    · дословно из кода
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если !lesson || !filePath
+  - return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
+    · ответ 404 — «Файл не найден»
+    · ставит заголовок ответа
+- если !(await realPathInsideLessonsDir(filePath))
+  - return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
+    · ответ 404 — «Файл не найден»
+    · ставит заголовок ответа
+- res.sendFile(path.basename(filePath), { root: path.dirname(filePath), headers, cacheControl: false, dotfiles:…
+  · ответ (код зависит от условия)
+  · ставит заголовок ответа
+  · запись в журнал ошибок
+  - если !err
+    - return;
+      · дальше не идёт, ничего не меняя
+  - если e.code === "ECONNABORTED" || e.code === "ECANCELED" || res.headersSent
+    - если !res.writableEnded
+      - res.end();
+        · ответ 200
+    - return;
+      · дальше не идёт, ничего не меняя
+  - если status >= 500
+    - void logSystemError("lessons", `Не удалось отдать файл урока ${kind} ${number}/${lang}: ${e.message}`, { stac…
+      · запись в журнал ошибок
+  - res.setHeader("Cache-Control", "no-store");
+    · ставит заголовок ответа
+  - res.status(status).json({ error: status === 416 ? "Неверный диапазон" : status === 404 ? "Файл не найден" : "…
+    · ответ (код зависит от условия)
+
+### GET /api/v1/lessons
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если catalog.status !== "ok"
+  - return res.json({ lessons: [], reason: catalog.status === "empty" ? "not_loaded" : "unavailable" });
+    · ответ 200
+- const rows = await prisma.lessonProgress.findMany({ where: { agentId }, select: { number: true, lang: true },…
+  · читает в базе: lessonProgress
+- res.json({ lessons: catalog.lessons.map((l)
+  · ответ 200
+
 ## /api/v1/live-voice
 
 ### GET /api/v1/live-voice/:id/listen
@@ -16480,6 +16562,72 @@
 - res.json(privateSettingsResponse(await publicSettingsResponse(settings), investigationViewerRole(req)));
   · ответ 200
 
+## /api/v1/settings/bot-rules
+
+### POST /api/v1/settings/bot-rules/:id/state
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly, requireElevation
+
+- если !id.success || !body.success
+  - return res.status(400).json({ error: "Некорректные данные" });
+    · ответ 400 — «Некорректные данные»
+- пробует
+  - const done = await switchDirectorRule(id.data, body.data.action, await actorOf(req));
+    · зовёт switchDirectorRule()
+  - logAudit(req, "UPDATE", "BotDirectorRule", id.data, { number: done.rule.number, action: body.data.action, sta…
+    · зовёт logAudit()
+  - res.json({ rule: directorRuleView(done.rule), restored: done.restored?.number ?? null, displaced: done.displa…
+    · ответ 200
+- если сорвалось
+  - sendError(res, error, next);
+    · дословно из кода
+
+### POST /api/v1/settings/bot-rules/preview
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Некорректные данные", problems: parsed.error.issues.map(i
+    · ответ 400 — «Некорректные данные»
+- const checked = checkDirectorRuleText(parsed.data);
+  · зовёт checkDirectorRuleText()
+- если !checked.ok
+  - return res.json({ ok: false, problems: checked.problems });
+    · ответ 200
+- res.json({ ok: true, examples: (["ru", "tg"] as const).map(language
+  · ответ 200
+
+### GET /api/v1/settings/bot-rules
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly
+
+- пробует
+  - const rules = await listDirectorRules({ includeHistory: req.query.history === "1" });
+    · зовёт listDirectorRules()
+  - res.json({ rules, steps: OPERATOR_PHRASE_KEYS.filter(key
+    · ответ 200
+- если сорвалось
+  - next(error);
+    · дословно из кода
+
+### POST /api/v1/settings/bot-rules
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly, requireElevation
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Некорректные данные", problems: parsed.error.issues.map(i
+    · ответ 400 — «Некорректные данные»
+- пробует
+  - const created = await createDirectorRule(parsed.data, await actorOf(req));
+    · зовёт createDirectorRule()
+  - logAudit(req, "CREATE", "BotDirectorRule", created.rule.id, { number: created.rule.number, stepKey: created.r…
+    · зовёт logAudit()
+  - res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null) });
+    · ответ 201
+- если сорвалось
+  - sendError(res, error, next);
+    · дословно из кода
+
 ## /api/v1/settings/cover-templates
 
 ### GET /api/v1/settings/cover-templates/:id/preview.jpg
@@ -21482,10 +21630,12 @@
           - если !(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
             - throw error;
               · пробрасывает ошибку дальше
-      - const forHuman = await prisma.$queryRaw<Candidate[]>` SELECT t."eventKey", t."errorCode" ${unansweredLatestHe…
+      - const forHuman = await prisma.$queryRaw<ReportCandidate[]>` SELECT t."eventKey", t."errorCode", GREATEST(c."p…
         · обращается к базе своим SQL
+      - const pauseEndedSignal = forHuman.length > 0 && await automationSwitchOn("clientWaitingLongWatchEnabled");
+        · зовёт automationSwitchOn()
       - для каждого: const row of forHuman
-        - await reportUnansweredCustomerTurn(row.eventKey, row.errorCode);
+        - await reportUnansweredCustomerTurn(row.eventKey, row.errorCode, pauseEndedSignal ? { why: PAUSE_ENDED_UNANSWE…
           · зовёт reportUnansweredCustomerTurn()
         - await prisma.$executeRaw`INSERT INTO "ProcessedMessage" ("id","channel","messageId","createdAt","completedAt"…
           · обращается к базе своим SQL
@@ -24055,6 +24205,110 @@
       · зовёт markCronTickFailed()
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
+
+### missed-call-redial — * * * * *
+
+- если isRedialRunning
+  - return;
+    · дальше не идёт, ничего не меняя
+- пробует
+  - await runMissedCallRedialTick();
+    · зовёт runMissedCallRedialTick()
+    - если !settings.enabled
+      - return "disabled";
+        · дословно из кода
+    - await prisma.missedCallRedial.updateMany({ where: { status: "pending", createdAt: { lt: new Date(now.getTime(…
+      · меняет в базе: missedCallRedial
+    - const awaiting = await prisma.missedCallRedial.findMany({ where: { status: "pending", lastAttemptAt: { not: n…
+      · читает в базе: missedCallRedial
+    - для каждого: const row of awaiting
+      - пробует
+      - если сорвалось
+        - void logSystemError("telephony", `Автоперезвон: итог попытки не разобран: ${describeError(err)}`, { dedupKey:…
+          · запись в журнал ошибок
+    - если settings.junkEnabled
+      - пробует
+      - если сорвалось
+        - void logSystemError("telephony", `Автоперезвон: чистка не прошла: ${describeError(err)}`, { dedupKey: "missed…
+          · запись в журнал ошибок
+    - для каждого: const [phone, until] of dialGuard
+      - if (until <= now.getTime()) dialGuard.delete(phone);
+        · дословно из кода
+    - const row = await prisma.missedCallRedial.findFirst({ where: { status: "pending", nextAttemptAt: { lte: now }…
+      · читает в базе: missedCallRedial
+    - если !row
+      - return "idle";
+        · дословно из кода
+    - если closedBy
+      - await closeRow(row.id, closedBy.status, closedBy.reason);
+        · дословно из кода
+      - return "closed";
+        · дословно из кода
+    - если !isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)
+      - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(s…
+        · меняет в базе: missedCallRedial
+    - const operator = await loadDutyOperator();
+      · зовёт loadDutyOperator()
+    - если !operator
+      - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…
+        · меняет в базе: missedCallRedial
+    - если (operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…
+      - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…
+        · меняет в базе: missedCallRedial
+    - пробует
+      - const cardId = row.clientId ?? (row.incomingCallId ? (await prisma.incomingCall.findUnique({ where: { id: row…
+        · читает в базе: incomingCall
+      - const client = cardId ? await prisma.client.findFirst({ where: { id: cardId, deletedAt: null }, select: { id:…
+        · читает в базе: client
+      - если cardId && !client
+        - await closeRow(row.id, "skipped", "client_deleted");
+          · дословно из кода
+        - return "closed";
+          · дословно из кода
+      - const dialed = await dialOperatorThenClient({ operator, phone: row.phone, client, topic: "пропущенный звонок,…
+        · зовёт dialOperatorThenClient()
+      - если dialed.outcome === "not_dialable"
+        - await closeRow(row.id, "skipped", "not_dialable");
+          · дословно из кода
+        - dialGuard.delete(row.phone);
+          · дословно из кода
+      - если dialed.outcome === "failed"
+        - если attempts >= settings.delays.length
+          - await closeRow(row.id, "gave_up", "station_failed", { ...base, lastOutcome: "failed" });
+            · дословно из кода
+        - иначе
+          - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: "failed", nextAtt…
+            · меняет в базе: missedCallRedial
+      - если !client
+        - operatorHold.set(operator.id, now.getTime() + REDIAL_NO_CARD_OPERATOR_HOLD_MS);
+          · дословно из кода
+        - await closeRow(row.id, "gave_up", "outcome_unseen", { ...base, lastOutcome: "unknown" });
+          · дословно из кода
+      - иначе
+        - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: null, lastInterac…
+          · меняет в базе: missedCallRedial
+    - если сорвалось
+      - void logSystemError("telephony", `Автоперезвон пропущенному: сбой попытки: ${describeError(err)}`, { dedupKey…
+        · запись в журнал ошибок
+      - если dialPlaced
+        - await prisma.missedCallRedial .update({ where: { id: row.id }, data: { attempts: { increment: 1 }, lastAttemp…
+          · меняет в базе: missedCallRedial
+      - иначе
+        - dialGuard.delete(row.phone);
+          · дословно из кода
+    - в любом случае
+      - endOrigination(operator.id);
+        · зовёт endOrigination()
+- если сорвалось
+  - reportCronTickError("Автоперезвон пропущенным: сбой тика", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+- в любом случае
+  - isRedialRunning = false;
+    · дословно из кода
 
 ### missed-call-task-whatsapp-close — */2 * * * *
 
@@ -29012,8 +29266,10 @@
         · обращается к базе своим SQL
       - void reportUnansweredCustomerTurn(eventKey, CUSTOMER_CHANNEL_OFF_REASON);
         · зовёт reportUnansweredCustomerTurn()
-    - const result = await runCustomerDmAgentTurn(eventKey);
+    - const turn = await runCustomerDmAgentTurn(eventKey);
       · зовёт runCustomerDmAgentTurn()
+    - const heldDetail = turn.status === "held" ? customerHeldDetail(turn.detail) : null;
+      · зовёт customerHeldDetail()
     - если result.status === "held"
       - const changed = await prisma.$executeRaw`UPDATE "CustomerPropertyIngressTicket" SET "processingState"='HELD',…
         · обращается к базе своим SQL
@@ -29097,10 +29353,12 @@
     · обращается к базе своим SQL
   - void reportUnansweredCustomerTurn(payload.eventKey, "consume_job_gave_up", { gaveUp: true });
     · зовёт reportUnansweredCustomerTurn()
-    - если customerTurnSilenceIsIntended(reason)
+    - если customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)
       - return;
         · дальше не идёт, ничего не меняя
     - пробует
+      - const pauseNeedsRecentReply = await automationSwitchOn("clientWaitingLongWatchEnabled").catch(()
+        · зовёт automationSwitchOn()
       - const [row] = await prisma.$queryRaw<Array<{ conversationId: string | null; channel: string | null; peer: str…
         · обращается к базе своим SQL
       - если !row || row.answered

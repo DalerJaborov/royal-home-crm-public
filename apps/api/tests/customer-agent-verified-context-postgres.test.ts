@@ -25,6 +25,7 @@ import { executeCustomerAction } from "../src/lib/customerActionJournal.js";
 import { continueCustomerAgentAfterLocalAuthority } from "../src/lib/customerAgentContinuation.js";
 import * as principals from "../src/lib/customerPrincipal.js";
 import { createCustomerRolloutFixture } from "./helpers/customerRolloutFixture.js";
+import { invalidateDirectorRulesCache } from "../src/lib/botDirectorRules.js";
 import type { CustomerAgentRevision } from "@royal-home/shared";
 
 // Normal PG: actual signed raw intake, pending→FINAL, canonical accept/record,
@@ -77,6 +78,15 @@ async function acceptedQuestion(lane: Lane, question: "budget" | "rooms" | "loca
   const p = await prisma.customerOutboxPart.findUniqueOrThrow({ where: { id: ids[0] } });
   expect(p.projectionRecordedAt).not.toBeNull();
   expect(await prisma.customerDeliveryAttempt.count({ where: { partId: p.id, outcome: "ACCEPTED", providerMid: { not: null } } })).toBe(1);
+  return { text, id: ids[0] };
+}
+/** A server-sent text exactly as given (a director rule line, review #525 п.2), delivered and projected for real. */
+async function acceptedText(lane: Lane, text: string) {
+  const elected = await prisma.$transaction(tx => claimCustomerAgentTurnTx(tx, lane.principal));
+  expect(elected.status).toBe("claimed"); if (elected.status !== "claimed") throw new Error("Actual history claim unavailable");
+  const ids = await prisma.$transaction(tx => createCustomerOutboxPartsTx(tx, { principal: lane.principal, agentClaim: elected.claim,
+    parts: [{ payload: { kind: "text", text } }] })); parts.push(...ids);
+  expect(await dispatchCustomerOutboxPart(ids[0])).toEqual({ status: "accepted" });
   return { text, id: ids[0] };
 }
 async function currentClaim(lane: Lane): Promise<CustomerAgentClaim> {
@@ -246,6 +256,22 @@ it("two authenticated IN and accepted public questions retain property intent be
     { role: "assistant", text: qa.text }, { role: "user", text: "До 500000 сомони" }, { role: "assistant", text: qb.text }]);
   expect(context.turns.some(t => t.text === "А рассрочка?")).toBe(false); expect(fetch.mock.calls.length).toBe(before);
   expect(context.publicState).toEqual((await loadCustomerStateSnapshot({ conversationId: c.ticket.conversationId }))?.publicState);
+});
+it("a director rule line (recently switched off too) stays in memory, so a bare answer is read after that question (review #525 п.2)", async () => {
+  transport(); const o = await owner(), peer = `${tag}-peer-${randomUUID()}`;
+  const ruleText = "Подскажите, в каком районе ищете и сколько комнат нужно?";
+  const rule = await prisma.botDirectorRule.create({ data: { stepKey: "role_details_buyer", mode: "replace", textRu: ruleText,
+    textTg: "Бигӯед, дар кадом ноҳия меҷӯед ва чанд ҳуҷра лозим?", status: "OFF", disabledAt: new Date(), reason: tag,
+    createdById: tag, createdByName: "synthetic" } });
+  invalidateDirectorRulesCache();
+  try {
+    const a = await message(o, peer, "Хочу купить квартиру");
+    await acceptedText(a, ruleText);
+    const b = await message(o, peer, "Сино, 3"), context = await memory(b);
+    expect(context.turns).toEqual([{ role: "user", text: "Хочу купить квартиру" }, { role: "assistant", text: ruleText }]);
+  } finally {
+    await prisma.botDirectorRule.delete({ where: { id: rule.id } }); invalidateDirectorRulesCache();
+  }
 });
 it("ordinary own names survive but phone/URL/handle/email/control IDs and arbitrary private assistant text do not", async () => {
   transport(); const o = await owner(), peer = `${tag}-peer-${randomUUID()}`, id = randomUUID();

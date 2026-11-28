@@ -40,6 +40,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "outgoingMediaCompressEnabled",
   "sendPropertiesWithoutCardEnabled",
   "shabnamGroupUnaddressedEnabled",
+  "shabnamGroupByNameEnabled",
   "telegramPhoneLinkEnabled",
   "instagramCompanyKeyEnabled",
   "showingAgreementAskEnabled",
@@ -58,6 +59,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botSilenceWatchEnabled",
   "botCatchUpEnabled",
   "botSilenceTelegramEnabled",
+  "botDirectorRulesEnabled",
   "chatObjectToOwnerEnabled",
   "callAdObjectToOwnerEnabled",
   "objectInterestPullsQueueLeadEnabled",
@@ -72,6 +74,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "telegramStaffOnlyEnabled",
   "botPauseOnStaffReplyEnabled",
   "botOutOfAreaRefusalEnabled",
+  "clientWaitingLongWatchEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -195,10 +198,23 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     off: "Такого уведомления нет. Сигналы по каждому клиенту («клиент ждёт ответа») приходят как обычно, если они включены.",
   },
   // Владелец 27.11.2026: «раз и навсегда почини, чтобы бот сам догонял, лиды дособирались и всем доотвечали, чтобы мы даже не заметили».
+  // Разбор 28.11.2026: 70 переписок, где последнее слово клиента осталось без ответа; 25 из них — пока бот стоял на паузе
+  // у человека, и никто не ответил. Только сигналы сотрудникам, клиенту ничего не отправляется.
+  clientWaitingLongWatchEnabled: {
+    title: "Клиент без ответа: следить трое суток",
+    on: "Сигнал «клиент ждёт ответа» замечает переписки за последние трое суток, а не только за сутки, поэтому ночь и выходные не теряются. Если клиент снова пишет через 6 часов после прошлого сигнала, а ему так и не ответили, ответственный получает ещё один сигнал. Пауза бота не считается ответом, если наша сторона не писала клиенту больше 6 часов. Когда пауза кончилась, а сообщение клиента так и осталось без ответа, ответственный узнаёт об этом. Клиенту ничего не отправляется.",
+    off: "Как до 28.11.2026: сторож смотрит только последние сутки, на всё ожидание один сигнал, а пауза бота считается ответом.",
+  },
   botCatchUpEnabled: {
     title: "Бот сам догоняет после паузы",
     on: "Клиент написал, пока бот стоял на паузе после ответа сотрудника или пока бот сломался: когда пауза кончилась, бот один раз отвечает на последнее сообщение клиента (в пределах суток, пока Meta разрешает ответить). Если сотрудник уже ответил, клиент просил не писать или пауза ещё идёт, бот молчит.",
     off: "Как до 27.11.2026: сообщение, пришедшее во время паузы или сбоя, остаётся без ответа бота, пока клиент не напишет снова.",
+  },
+  // Владелец 28.11.2026: директор через Шабнам правит слова бота (docs/bot-director-control.md).
+  botDirectorRulesEnabled: {
+    title: "Поправки директора к словам бота",
+    on: "Действуют поправки, которые директор или администратор включил через Шабнам или в Настройках: бот говорит их словами вместо вшитой фразы того же шага. Какой шаг сказать, по-прежнему решает бот.",
+    off: "Все поправки разом не действуют, бот говорит своими вшитыми фразами. Сами поправки не удаляются: включите обратно, и они снова заработают.",
   },
   // Владелец 27.11.2026: «в Telegram дублировать, РОП не добавлять, ночью не звонить».
   botSilenceTelegramEnabled: {
@@ -246,6 +262,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Шабнам отвечает в группах без обращения",
     on: "В рабочей группе Шабнам сама отвечает на ясный рабочий вопрос (цена и статус объекта, «найдите варианты», как сделать что-то в CRM), не чаще раза в 12 секунд. На болтовню и разговор людей между собой не отвечает. «Шабнам, помолчи» выключает это на полчаса.",
     off: "В группах Шабнам отвечает только тем, кто её позвал: по имени, через /ai или ответом на её сообщение.",
+  },
+  // 28.11.2026, владелец «сто раз»: по имени Шабнам должна отвечать всегда, а не только на «Шабнам,» и /ai.
+  shabnamGroupByNameEnabled: {
+    title: "Шабнам отзывается на имя в любом месте фразы",
+    on: "В рабочей группе Шабнам отвечает, когда её зовут по имени где угодно: «Шабнам уроки отправишь…», «Где ролик, Шабнам?», в голосовом и в подписи к фото (фото она смотрит). Когда о ней говорят («Бедная Шабнам старается»), не отвечает, а просто слышит. После ответа понимает продолжение того же человека без имени.",
+    off: "Прежнее правило: Шабнам отвечает, только если имя стоит в начале со знаком или с командой («Шабнам, найди…»), через /ai или ответом на её сообщение.",
   },
   // Ревью 25.11.2026: в привязанный Telegram приходит код входа, поэтому по умолчанию выключено.
   telegramPhoneLinkEnabled: {
@@ -434,7 +456,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
@@ -443,7 +465,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botCatchUpEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
 ];
 
 /** Подпись строки по ключу — для уже существовавшего выключателя берётся его родная. */

@@ -108,6 +108,43 @@ function businessMove(u: Understanding): boolean {
 }
 
 /**
+ * ПОСЛЕ ЗАЯВКИ КЛИЕНТ НАПИСАЛ ПО ДЕЛУ, А БОТ ПРОМОЛЧАЛ (28.11.2026, разбор 70 переписок без ответа, Б2).
+ *
+ * ФАКТ (прод 22–28.11): все решения «не отвечать» шли одним кодом `lead_only_operator_silent` из списка намеренной тишины,
+ * и сторож «клиент ждёт» их не видел — под него попадали и «ок», и «пришлите адрес», «???», требования к дому, вопрос о
+ * вакансии. Пометка агенту при этом уходила не всегда (из 11 таких ходов — у четырёх). Здесь — одно правило, по которому
+ * тишина после заявки считается «по содержанию»: ход по делу, вопрос, «???», вложение, а не «ок / спасибо / смайлик /
+ * приветствие / чужой пост / не по теме». Чистая функция.
+ */
+export function operatorContentMessage(u: Understanding): boolean {
+  if (u.ackOnly || u.thanksOnly || u.reaction || u.greetingOnly || u.offTopic || u.adOpener) return false;
+  if (u.attachments.foreignPost && !u.hasText) return false;
+  if (businessMove(u)) return true;
+  const quote = u.quote.trim();
+  if (/^[?？]+$/u.test(quote)) return true; // «???» после заявки — клиент ждёт ответа (39032492: через пять часов)
+  return u.hasText && quote.length >= 4 && (u.question !== "none" || quote.split(/\s+/u).length >= 2);
+}
+
+/**
+ * Итог хода после всех правок ответа (повтор своей фразы мог убрать шаги, index.ts::withoutOwnRepeats): заявка уже есть,
+ * бот молчит, сотрудник переписку сейчас не ведёт, а клиент написал по делу — тишина «по содержанию» (`contentSilence`) и
+ * ОБЯЗАТЕЛЬНАЯ пометка агенту в карточку, если её ещё нет. Клиенту ничего не добавляет. Вложения без слов подряд — одна
+ * пометка на серию (следующие в пределах серии — без пометки, код тот же). Меняет `decision` на месте.
+ */
+export function markOperatorContentSilence(decision: OperatorDecision, u: Understanding, ctx: Pick<OperatorContext, "recentTurn">): void {
+  if (decision.steps.length || decision.handoff || decision.yielded || !decision.state.leadAccepted || !operatorContentMessage(u)) return;
+  decision.contentSilence = true;
+  if (decision.actions.some(action => action.type === "append_note")) return;
+  const quote = u.quote.trim();
+  if (!u.hasText && !quote) {
+    if (ctx.recentTurn) return;
+    decision.actions.push({ type: "append_note", note: "Клиент прислал вложение без слов, бот не ответил: посмотрите переписку", phone: null });
+    return;
+  }
+  decision.actions.push({ type: "append_note", note: `Клиент пишет, бот не ответил: «${quote.slice(0, 400)}»`, phone: u.phone });
+}
+
+/**
  * Пустой ход для заявки (27.11.2026): приветствие, одинокий «?», «кто вы?», «какой дархост, я ничего не сказал» — слова без дела.
  * «Ок», «спасибо», смайлик, вложение без слов сюда не входят: у них свой путь (тишина, «пожалуйста», реакция).
  */

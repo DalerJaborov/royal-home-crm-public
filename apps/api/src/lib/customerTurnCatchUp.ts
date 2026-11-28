@@ -31,6 +31,9 @@ import { logSystemError } from "./systemError.js";
 import { NEWER_INPUT_RESUMED } from "./customerNewerInboxInput.js";
 import { reportUnansweredCustomerTurn } from "./customerTurnSilence.js";
 
+/** Слова сотруднику у двери «пауза кончилась, клиент ждёт» (Б1, 28.11.2026). Без служебных кодов. */
+export const PAUSE_ENDED_UNANSWERED_WHY = "пауза бота кончилась, а сообщение клиента осталось без ответа, и бот сам на него уже не ответит";
+
 /** Причины удержания, после которых тот же ход можно честно пройти ещё раз: пауза или смена контекста
  *  (сотрудник ответил, пока шёл ход), сбой хранилища или очереди, смена версии ядра, просрочка. Намеренное молчание
  *  (customerIntendedSilence.ts), спам, «не пишите мне» и брошенные ходы (customerTicketOrphanReasons.ts) — не здесь. */
@@ -74,6 +77,7 @@ const PAUSE_JUST_ENDED = "30 minutes";
 export const catchUpJobKey = (eventKey: string) => `customer-inbox-catch-up:${eventKey}`;
 
 type Candidate = { eventKey: string; errorCode: string };
+type ReportCandidate = Candidate & { signalFrom: Date };
 
 /** Последнее принятое сообщение переписки ядра, удержано, без ответа нашей стороны. Одно условие — для отбора
  *  сторожем и для сверки в момент возобновления, чтобы они не разъехались. */
@@ -128,17 +132,22 @@ export async function runCustomerTurnCatchUpTick(options: { minAge?: string; max
     // считалась отвеченной): пауза только что кончилась — человек узнаёт сейчас, а не молча никогда. Дверь сама не шлёт
     // второй сигнал на тот же эпизод (silenceAlertFor). Каждый билет отдаём ОДИН раз (отметка CATCH_UP_REPORTED_MARK):
     // уже отданные из выборки выпадают, и список движется, даже если дверь человека свою отметку не поставила.
-    const forHuman = await prisma.$queryRaw<Candidate[]>`
-      SELECT t."eventKey", t."errorCode"
+    const forHuman = await prisma.$queryRaw<ReportCandidate[]>`
+      SELECT t."eventKey", t."errorCode", GREATEST(c."pausedUntil", t."receivedAt") AS "signalFrom"
       ${unansweredLatestHeld(minAge, REPORT_MAX_AGE)}
         AND (t."agentRevisionId" IS NOT NULL OR t."receivedAt" <= now() - ${maxAge}::interval)
         AND c."pausedUntil" IS NOT NULL AND c."pausedUntil" > now() - ${PAUSE_JUST_ENDED}::interval
         AND NOT EXISTS (SELECT 1 FROM "ProcessedMessage" pm WHERE pm."channel" = ${CATCH_UP_REPORTED_MARK} AND pm."messageId" = t."eventKey")
       ORDER BY t."receivedAt" ASC
       LIMIT ${reportPerTick}`;
+    // «Клиент без ответа: следить трое суток» (Б1, 28.11.2026): сторож «клиент ждёт» уже мог сказать о сообщении во время
+    // паузы, и тогда дверь молчала бы («уже сказали»). Конец паузы — новый повод: свой ключ эпизода (момент, когда пауза
+    // кончилась) и свои слова. Без рубильника — как раньше.
+    const pauseEndedSignal = forHuman.length > 0 && await automationSwitchOn("clientWaitingLongWatchEnabled");
     for (const row of forHuman) {
       // Дверь не бросает (сбой — строка в журнал). Отметка — после неё: падение процесса посередине даст повтор, а не пропуск.
-      await reportUnansweredCustomerTurn(row.eventKey, row.errorCode);
+      await reportUnansweredCustomerTurn(row.eventKey, row.errorCode,
+        pauseEndedSignal ? { why: PAUSE_ENDED_UNANSWERED_WHY, since: new Date(row.signalFrom) } : {});
       await prisma.$executeRaw`INSERT INTO "ProcessedMessage" ("id","channel","messageId","createdAt","completedAt")
         VALUES (${randomUUID()}, ${CATCH_UP_REPORTED_MARK}, ${row.eventKey}, now(), now()) ON CONFLICT ("channel","messageId") DO NOTHING`;
       result.reported++;

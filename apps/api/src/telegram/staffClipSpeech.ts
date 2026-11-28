@@ -11,6 +11,7 @@ import { runAssistantMediaUnderstanding } from "./assistantMedia.js";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../lib/describeError.js";
 import { resolveTelegramFileMaterialization, TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES } from "./api.js";
+import { CLIP_SPEECH_DAILY_LIMIT } from "./assistantLimits.js";
 
 /**
  * ЧТО ГОВОРЯТ В РОЛИКЕ (21.11.2026): звук присланного сотрудником ролика → текст, чтобы узнать
@@ -25,7 +26,7 @@ import { resolveTelegramFileMaterialization, TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES }
  * Потолок — CLIP_SPEECH_DAILY_LIMIT роликов на сотрудника в день.
  */
 export const CLIP_SPEECH_SECONDS = 110;
-export const CLIP_SPEECH_DAILY_LIMIT = 30;
+export { CLIP_SPEECH_DAILY_LIMIT };
 
 export type ClipSpeech = { transcript: string } | { skipped: "disabled" | "limit" | "download" | "no_audio" | "failed" };
 

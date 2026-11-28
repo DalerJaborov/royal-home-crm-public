@@ -50,6 +50,13 @@ export async function claimAgentAiAction(agentId: string, action: string, dailyL
       RETURNING "count"
     `);
     const usedToday = rows[0]?.count ?? 1;
+    // Потолки помощницы — аварийные (решение владельца 28.11: лимиты не экономим): живой человек до них не доходит.
+    // Первое превышение за сутки — тревога в журнал, это признак сбоя или зацикливания, а не обычной работы.
+    if (usedToday === dailyLimit + 1) {
+      void logSystemError("ai", `Достигнут аварийный суточный потолок ИИ-действия ${action} (${dailyLimit}) у агента ${agentId}: проверить, нет ли зацикливания`, {
+        dedupKey: `agent-ai-action-cap:${agentId}:${action}:${day}`,
+      });
+    }
     return { allowed: usedToday <= dailyLimit, usedToday };
   } catch (err) {
     void logSystemError(
