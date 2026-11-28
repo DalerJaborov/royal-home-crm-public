@@ -7,6 +7,7 @@ import { customerAgentSettingsRouter } from "./customerAgentSettings.js";
 import { settingsInstagramAppBindingRouter } from "./settingsInstagramAppBinding.js";
 import { settingsMetaEternalRouter } from "./settingsMetaEternal.js";
 import { settingsSomonRouter } from "./settingsSomon.js";
+import { settingsBotRulesRouter } from "./settingsBotRules.js";
 import { loadBotGuardStats } from "../lib/botGuardStats.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -99,6 +100,8 @@ const SCORE_EVENT_KEYS = EDITABLE_SCORE_EVENT_KEYS;
 
 export const settingsRouter = Router();
 settingsRouter.use("/somon", settingsSomonRouter);
+// Поправки директора к словам бота клиентов (28.11.2026, docs/bot-director-control.md).
+settingsRouter.use("/bot-rules", settingsBotRulesRouter);
 settingsRouter.use("/customer-agent", customerAgentSettingsRouter);
 settingsRouter.use("/messenger-accounts", settingsInstagramAppBindingRouter);
 /** Вечные ключи Meta (12.11.2026): самопроверка, рубильник, Страница аккаунта. */

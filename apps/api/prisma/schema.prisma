@@ -7606,6 +7606,9 @@ model Settings {
   botCatchUpEnabled                     Boolean @default(true)
   /// Дублировать уведомление сторожа «бот замолчал» директору и администратору в Telegram (27.11.2026), ВКЛ по умолчанию.
   botSilenceTelegramEnabled             Boolean @default(true)
+  /// «Поправки директора для бота» (28.11.2026, docs/bot-director-control.md): ВКЛ — действуют поправки фраз
+  /// оператора из BotDirectorRule; ВЫКЛ — все разом молча не действуют, бот говорит вшитыми фразами. Реестр — automationSwitches.ts.
+  botDirectorRulesEnabled               Boolean @default(true)
   /// Рубильники «клиент по объекту — хозяину объекта» во всех каналах (27.11.2026), ВКЛ по умолчанию.
   /// chat — переписка (новый бот, скриншоты, Telegram, каталог WhatsApp); callAd — звонок клиента с рекламы объекта;
   /// objectInterestPullsQueueLead — непринятая заявка из очереди переезжает к хозяину (раньше env OBJECT_INTEREST_PULLS_QUEUE_LEAD).
@@ -10989,6 +10992,44 @@ model LoginSmsCode {
   @@index([agentId, createdAt])
   @@index([agentId, purpose, createdAt])
   @@index([ackTokenHash])
+}
+
+/// ПОПРАВКА ДИРЕКТОРА К ФРАЗЕ БОТА (28.11.2026, docs/bot-director-control.md).
+///
+/// Директор через Шабнам (или Настройки) заменяет текст ОДНОГО шага оператора приёма заявок
+/// (ai/operator/phrases.ts) своим, на русском и таджикском, или велит промолчать вместо
+/// вежливой мелочи. Какой шаг сказать, решает код; поправка меняет только слова. Проверка
+/// текста, применение и откат — одна дверь lib/botDirectorRules.ts. На шаг — не больше одной
+/// действующей поправки (частичный уникальный индекс в миграции).
+model BotDirectorRule {
+  id                   String    @id @default(uuid())
+  /// Номер для людей: «поправка №3».
+  number               Int       @unique @default(autoincrement())
+  /// Ключ шага оператора (OPERATOR_PHRASE_KEYS).
+  stepKey              String
+  /// "replace" — свой текст; "silence" — промолчать (только вежливые мелочи).
+  mode                 String
+  textRu               String?
+  textTg               String?
+  /// "ACTIVE" | "OFF" | "REPLACED" (заменена новой версией того же шага).
+  status               String
+  /// Какую поправку того же шага эта заменила — по ней «откатить» возвращает прежнюю.
+  replacesId           String?
+  /// Слова директора, зачем поправка.
+  reason               String
+  /// Переписка, из-за которой поправка появилась (может быть уже удалена).
+  sourceConversationId String?
+  /// Контрольные примеры: [{ language, steps:[{key,vars,variant}], expected }].
+  controls             Json      @default("[]")
+  createdById          String
+  createdByName        String
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  disabledAt           DateTime?
+  disabledById         String?
+  disabledByName       String?
+
+  @@index([status, stepKey])
 }
 
 /// Short-lived customer-bot diagnostics; free text only by explicit opt-in.
