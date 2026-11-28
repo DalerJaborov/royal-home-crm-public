@@ -4,7 +4,6 @@ import { ChevronDown, House, Plus, SlidersHorizontal, Sparkles } from "lucide-re
 import { useNavigation, type NavItem } from "../../lib/navigation";
 import { ROYAL_PRIORITY, defaultCleanNavigation, navGroupsKey, partitionCleanNavigation, readOpenNavGroups, royalSideNavigation, type RoyalNavGroup } from "../../lib/cleanNavigationOrder";
 import { useUiPrefs } from "../../store/uiPrefs";
-import { CleanNavigationOrderSheet } from "./CleanNavigationOrderSheet";
 export { partitionCleanNavigation } from "../../lib/cleanNavigationOrder";
 import { useCan, useCanCreateProperty } from "../../lib/permissions";
 import { useAuthStore } from "../../store/auth";
@@ -25,6 +24,10 @@ function warmOnIntent(path: string) {
   void warmCleanRouteChunk(path).catch(() => {});
 }
 
+
+/** Редактор порядка меню открывают редко, а с ним ехала библиотека перетаскивания
+ *  (@dnd-kit, ~42 КБ) в стартовом куске у всех. Своим куском — грузится по нажатию (29.11.2026). */
+const CleanNavigationOrderSheet = lazyWithReload(() => import("./CleanNavigationOrderSheet").then((m) => ({ default: m.CleanNavigationOrderSheet })));
 
 /** «Новый вид»: значки меню своим куском — тем, у кого вида нет, он не грузится. */
 const RoyalNavIcon = lazyWithReload(() => import("../look/RoyalNavIcon"));
@@ -225,7 +228,7 @@ export function CleanShell({ royal = false }: { royal?: boolean }) {
         assistant: assistantEntry.visible ? { open: assistantEntry.open, preload: assistantEntry.preloadProps } : undefined,
       } : undefined} /></div>
     </header>
-    {navigationEditor && navigationEditor.actorId === actorId && navigationEditor.epoch === epoch && <CleanNavigationOrderSheet key={`${actorId}:${epoch}`} items={defaultCleanNavigation(main, all, royal ? ROYAL_PRIORITY : undefined)} savedOrder={savedOrder} onSave={saveOrder} onClose={() => setNavigationEditor(null)} />}
+    {navigationEditor && navigationEditor.actorId === actorId && navigationEditor.epoch === epoch && <Suspense fallback={null}><CleanNavigationOrderSheet key={`${actorId}:${epoch}`} items={defaultCleanNavigation(main, all, royal ? ROYAL_PRIORITY : undefined)} savedOrder={savedOrder} onSave={saveOrder} onClose={() => setNavigationEditor(null)} /></Suspense>}
     <CleanCriticalHost />
   </>;
 }

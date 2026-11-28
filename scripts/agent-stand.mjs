@@ -406,8 +406,22 @@ function ensureServer() {
 
 /** Внешний Postgres принимает соединения? (pg_isready.exe из его же bin; код 0 = да) */
 function externalReady(cfg = PG) {
+  // 28.11.2026: у живого сервера pg_isready через раз (а из node — всегда) отвечал
+  // кодом 2 «нет ответа», и `up` лез в `pg_ctl start` на работающую базу — тот падал
+  // на занятом pg.log, и стенд не поднимался вовсе. Запасной путь — настоящий
+  // запрос `select 1` через psql с паролем: он на той же машине отвечал стабильно.
   try {
     execFileSync(path.join(cfg.bin, "pg_isready.exe"), ["-h", cfg.host, "-p", cfg.port, "-U", cfg.user], { stdio: "ignore", timeout: 5000 });
+    return true;
+  } catch {
+    /* запасной путь ниже */
+  }
+  try {
+    execFileSync(path.join(cfg.bin, "psql.exe"), ["-h", cfg.host, "-p", cfg.port, "-U", cfg.user, "-d", "postgres", "-tAc", "select 1"], {
+      stdio: "ignore",
+      timeout: 10000,
+      env: { ...process.env, PGPASSWORD: cfg.password },
+    });
     return true;
   } catch {
     return false;
