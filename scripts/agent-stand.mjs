@@ -406,8 +406,22 @@ function ensureServer() {
 
 /** Внешний Postgres принимает соединения? (pg_isready.exe из его же bin; код 0 = да) */
 function externalReady(cfg = PG) {
+  // 28.11.2026: у живого сервера pg_isready через раз (а из node — всегда) отвечал
+  // кодом 2 «нет ответа», и `up` лез в `pg_ctl start` на работающую базу — тот падал
+  // на занятом pg.log, и стенд не поднимался вовсе. Запасной путь — настоящий
+  // запрос `select 1` через psql с паролем: он на той же машине отвечал стабильно.
   try {
     execFileSync(path.join(cfg.bin, "pg_isready.exe"), ["-h", cfg.host, "-p", cfg.port, "-U", cfg.user], { stdio: "ignore", timeout: 5000 });
+    return true;
+  } catch {
+    /* запасной путь ниже */
+  }
+  try {
+    execFileSync(path.join(cfg.bin, "psql.exe"), ["-h", cfg.host, "-p", cfg.port, "-U", cfg.user, "-d", "postgres", "-tAc", "select 1"], {
+      stdio: "ignore",
+      timeout: 10000,
+      env: { ...process.env, PGPASSWORD: cfg.password },
+    });
     return true;
   } catch {
     return false;
@@ -586,6 +600,11 @@ async function up() {
     /* базы могло не быть */
   }
   pgRun(`CREATE DATABASE ${dbName} TEMPLATE ${TEMPLATE_DB}`);
+  // ЧАСОВОЙ ПОЯС БАЗЫ — UTC, как у Postgres на сервере (28.11.2026). Portable-сборка на ПК владельца живёт в поясе Windows
+  // (Asia/Tashkent, UTC+5), и сравнения `timestamp` с `clock_timestamp()` в базе (срок хода ядра, customerAgentClaim.ts)
+  // съезжали на пять часов: каждый ход ядра на стенде кончался `turn_already_owned`, и все тесты «на настоящем ядре»
+  // краснели при исправном коде (так же было у #524). Пояс ставится на базу агента, сервер и чужие базы не трогаются.
+  pgRun(`ALTER DATABASE ${dbName} SET timezone TO 'UTC'`);
   writeStandState();
   console.log(`  своя база ${dbName} готова копией эталона (${PG.mode === "docker" ? "Docker " + PG_NAME : "внешний Postgres"} ${PG.host}:${PG.port})`);
   // ДОКАТИТЬ МИГРАЦИИ ПОВЕРХ ЭТАЛОНА (20.11.2026). Эталон пересобирается только

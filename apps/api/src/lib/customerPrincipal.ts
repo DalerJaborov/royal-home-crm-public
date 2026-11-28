@@ -96,8 +96,27 @@ interface IssuedPrincipal { store: CustomerPrincipalStore; authenticatedInput: A
 const issued = new WeakMap<object, IssuedPrincipal>();
 export type CustomerPrincipalLoadResult =
   | { status: "public_only"; principal: CustomerPrincipal }
-  | { status: "denied"; reason: "invalid_context" | "scope_mismatch" | "scope_blocked" }
+  | { status: "denied"; reason: "invalid_context" | "scope_mismatch" }
+  | { status: "denied"; reason: "scope_blocked"; why: CustomerPrincipalBlock }
   | { status: "unavailable"; reason: "storage_unavailable" };
+
+/**
+ * ПОЧЕМУ ПРИНЦИПАЛ НЕ ДЕЙСТВУЕТ — только для диагностики (28.11.2026, разбор 70 переписок без ответа, Б4: один код
+ * «original_context_changed» на восемь разных проверок, пауза и слияние профиля не различались). Решение «действует / нет»
+ * от этого не меняется: код причины никогда не вход в права, только строка в билете (`heldDetail`) и в трассе.
+ */
+export type CustomerPrincipalBlock = "client_deleted" | "profile_merged" | "opted_out" | "output_recorded" | "paused" | "fence_stale";
+export type CustomerPrincipalDenial = CustomerPrincipalBlock | "not_issued" | "snapshot_missing" | "input_mismatch" | "binding_changed";
+/** Чистая: что из живого состояния переписки закрывает ход (тот же порядок проверок, что и раньше, одной функцией). */
+export function customerPrincipalBlock(snapshot: Pick<CustomerPrincipalSnapshot, "clientDeleted" | "profileMerged" | "optedOut" |
+  "outputRecorded" | "pausedUntil">, now = Date.now()): CustomerPrincipalBlock | null {
+  if (snapshot.clientDeleted) return "client_deleted";
+  if (snapshot.profileMerged) return "profile_merged";
+  if (snapshot.optedOut) return "opted_out";
+  if (snapshot.outputRecorded) return "output_recorded";
+  if (snapshot.pausedUntil && snapshot.pausedUntil.getTime() > now) return "paused";
+  return null;
+}
 
 function bindingFingerprint(snapshot: CustomerPrincipalSnapshot): string {
   return createHash("sha256").update(JSON.stringify([
@@ -157,10 +176,10 @@ export async function loadPublicCustomerPrincipal(input: unknown, store: Custome
   try {
     const snapshot = await store.read(reference.eventKey);
     if (!snapshot || !validSnapshot(reference, snapshot) || !inputMatches(reference, snapshot, parsed.data.authenticatedInput)) return { status: "denied", reason: "scope_mismatch" };
-    if (snapshot.clientDeleted || snapshot.profileMerged || snapshot.optedOut || snapshot.outputRecorded ||
-      (snapshot.pausedUntil && snapshot.pausedUntil.getTime() > Date.now())) return { status: "denied", reason: "scope_blocked" };
+    const blocked = customerPrincipalBlock(snapshot);
+    if (blocked) return { status: "denied", reason: "scope_blocked", why: blocked };
     const fence = await store.assertReadFence(snapshot.state.fence);
-    if (fence.status !== "current" || JSON.stringify(fence.snapshot.fence) !== JSON.stringify(snapshot.state.fence)) return { status: "denied", reason: "scope_blocked" };
+    if (fence.status !== "current" || JSON.stringify(fence.snapshot.fence) !== JSON.stringify(snapshot.state.fence)) return { status: "denied", reason: "scope_blocked", why: "fence_stale" };
     const principal = Object.freeze({ version: 1 as const,
       scope: Object.freeze({ channel: reference.channel, accountId: reference.accountId, peer: snapshot.peer, conversationId: reference.conversationId, scopeKey: reference.scopeKey,
         endpointScopeId: snapshot.state.fence.endpoint.endpointScopeId }),
@@ -188,18 +207,23 @@ export function customerPrincipalAuthenticatedInput(value: unknown): Authenticat
 /** Recheck canonical accepted input and real P07 revisions for public reads.
  * This does not mint private permissions, write authority, or atomic OUT. */
 export async function revalidateCustomerPrincipal(principal: CustomerPrincipal): Promise<
-  { status: "current"; snapshot: CustomerPrincipalSnapshot } | { status: "denied" } | { status: "unavailable" }
+  { status: "current"; snapshot: CustomerPrincipalSnapshot } | { status: "denied"; why: CustomerPrincipalDenial } | { status: "unavailable" }
 > {
   const registered = issued.get(principal);
-  if (!registered) return { status: "denied" };
+  if (!registered) return { status: "denied", why: "not_issued" };
   try {
     const current = await registered.store.read(principal.admission.eventKey);
-    if (!current || !validSnapshot(principal.admission, current) || !inputMatches(principal.admission, current, registered.authenticatedInput) ||
-        bindingFingerprint(current) !== principal.bindingFingerprint ||
-        current.clientDeleted || current.profileMerged || current.optedOut || current.outputRecorded ||
-        (current.pausedUntil && current.pausedUntil.getTime() > Date.now())) return { status: "denied" };
+    if (!current) return { status: "denied", why: "snapshot_missing" };
+    // Причина — для диагностики; любое из условий по-прежнему отказ. Живое состояние (пауза и т. п.) называем первым:
+    // отпечаток привязки включает паузу, и иначе пауза читалась бы как «привязка изменилась».
+    const blocked = customerPrincipalBlock(current);
+    if (blocked) return { status: "denied", why: blocked };
+    if (!validSnapshot(principal.admission, current) || !inputMatches(principal.admission, current, registered.authenticatedInput)) {
+      return { status: "denied", why: "input_mismatch" };
+    }
+    if (bindingFingerprint(current) !== principal.bindingFingerprint) return { status: "denied", why: "binding_changed" };
     const fence = await registered.store.assertReadFence(principal.authority.fence);
-    if (fence.status !== "current" || JSON.stringify(fence.snapshot.fence) !== JSON.stringify(principal.authority.fence)) return { status: "denied" };
+    if (fence.status !== "current" || JSON.stringify(fence.snapshot.fence) !== JSON.stringify(principal.authority.fence)) return { status: "denied", why: "fence_stale" };
     return { status: "current", snapshot: current };
   } catch {
     return { status: "unavailable" };

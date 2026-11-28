@@ -26,11 +26,12 @@ import { collectExpenseAlbumPhoto, hasExpenseAlbum } from "./assistantExpenseAlb
 import { mentionsExpenses } from "../ai/assistant/expenseIntent.js";
 import { expenseIntentPending } from "./assistantExpenseFollowup.js";
 import { withListMonth } from "./assistantExpenseTextList.js";
+import { EXPENSE_RECEIPTS_DAILY_LIMIT } from "./assistantLimits.js";
 
 const EXPENSE_CALLBACK = /^ef:(yes|no):(ru|tg):([0-9a-f-]{36})$/u;
 // Подпись-намерение на четырёх языках (10.11.2026): «расходы за октябрь», «харҷҳо», «xarajatlar», «expenses».
 const expenseIntent = /^(?:\/?чек|расход\p{L}*|харҷ\p{L}*|расид|запиши|внеси|сабт\s+кун|xarajat\p{L}*|harajat\p{L}*|expenses?|receipts?)(?=$|[\s:.,!?])/iu;
-const dailyExpenseReceipts = 15;
+const dailyExpenseReceipts = EXPENSE_RECEIPTS_DAILY_LIMIT;
 const fileSchema = z.object({ file_id: z.string().min(1).max(1024), file_size: z.number().int().positive().optional() });
 const receiptMessage = z.object({
   message_id: z.number().int().positive().max(2_147_483_647),

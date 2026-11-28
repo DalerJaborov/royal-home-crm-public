@@ -497,18 +497,29 @@ const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 /** Подстановка в шаблон — только то, что дают база и Настройки (номер, цена, время, список, телефон, бренд). */
 const SLOT_SOURCE = "[\\p{L}\\p{N} .,:%«»№$+()'-]{1,120}";
 let serverLinePattern: RegExp | null = null;
+let serverLineWithExtra: { key: string; re: RegExp } | null = null;
+const serverLineRe = (templates: readonly string[]): RegExp => {
+  const alternatives = [...templates].sort((a, b) => b.length - a.length)
+    .map(template => template.split(/\{\w+\}/u).map(escapeRe).join(SLOT_SOURCE));
+  return new RegExp(`^(?:(?:${[...new Set(alternatives)].join("|")})(?: |$))+$`, "u");
+};
+const operatorTemplates = (): string[] => Object.values(OPERATOR_PHRASES).flatMap(phrase => [...phrase.ru, ...phrase.tg]);
 /**
  * Строка целиком собрана из фраз оператора (подстановки — данные базы и Настроек). Память ядра кладёт в контекст модели
  * только строки, которые сервер мог сказать сам (lib/customerAgentVerifiedContext.ts): ответы оператора туда попадают.
+ *
+ * `extraTemplates` — тексты поправок директора к словам шагов (lib/botDirectorRules.ts::loadDirectorRuleSpokenTexts):
+ * это тоже слова сервера, с теми же подстановками (ревью #525, п.2). Одна дверь: строку бота узнают только здесь.
  */
-export function operatorServerLine(line: string): boolean {
+export function operatorServerLine(line: string, extraTemplates: readonly string[] = []): boolean {
   const text = line.trim();
   if (!text || text.length > 600) return false;
-  if (!serverLinePattern) {
-    const alternatives = Object.values(OPERATOR_PHRASES).flatMap(phrase => [...phrase.ru, ...phrase.tg])
-      .sort((a, b) => b.length - a.length)
-      .map(template => template.split(/\{\w+\}/u).map(escapeRe).join(SLOT_SOURCE));
-    serverLinePattern = new RegExp(`^(?:(?:${[...new Set(alternatives)].join("|")})(?: |$))+$`, "u");
+  const extra = extraTemplates.map(template => template.trim()).filter(Boolean);
+  if (!extra.length) {
+    serverLinePattern ??= serverLineRe(operatorTemplates());
+    return serverLinePattern.test(text);
   }
-  return serverLinePattern.test(text);
+  const key = extra.join("\u0000");
+  if (serverLineWithExtra?.key !== key) serverLineWithExtra = { key, re: serverLineRe([...operatorTemplates(), ...extra]) };
+  return serverLineWithExtra.re.test(text);
 }

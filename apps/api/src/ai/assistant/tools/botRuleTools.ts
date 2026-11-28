@@ -31,6 +31,8 @@ import {
   type DirectorRuleSwitch,
 } from "../../../lib/botDirectorRuleStore.js";
 import { logSystemError } from "../../../lib/systemError.js";
+import { maskPhonesInFreeText } from "../../../lib/clientPhone.js";
+import { automationSwitchOn } from "../../../lib/automationSwitches.js";
 import { OPERATOR_PHRASE_KEYS, type OperatorLanguage, type PhraseKey } from "../../operator/index.js";
 import type { AssistantActor } from "../actor.js";
 import { safeField } from "./safeField.js";
@@ -139,7 +141,9 @@ export const explainBotConversationTool: AssistantReadToolPlugin = {
     return {
       found: found.length,
       conversation,
-      otherMatches: found.slice(1).map(c => ({ conversationId: c.id, name: c.name, lastMessageAt: c.lastMessageAt })),
+      // Имя переписки бывает номером телефона: маска по тем же правам, что и в разборе (ревью #525, п.7).
+      otherMatches: found.slice(1).map(c => ({ conversationId: c.id, lastMessageAt: c.lastMessageAt,
+        name: safeField(c.name && !actor.canViewPhone ? maskPhonesInFreeText(c.name) : c.name, 120) })),
       activeRules: rules.map(r => ({ number: r.number, step: r.stepKey, stepLabel: DIRECTOR_STEP_LABELS[r.stepKey] })),
       tip: found.length > 1 ? "Совпало несколько переписок: разобрана самая свежая. Если директор говорил о другой, позови снова с её conversationId." : undefined,
     };
@@ -274,6 +278,15 @@ async function stepSnapshot(stepKey: string): Promise<AssistantActionSnapshot> {
   return { stepKey, active: active ?? null };
 }
 
+/**
+ * Когда поправка начнёт действовать — честно (ревью #525, п.5): при выключенном рубильнике «Поправки директора к словам
+ * бота» никакие поправки не действуют, и обещать «через 20 секунд» нельзя. Рубильник читается в карточке, а не в снимке:
+ * снимок сверяется перед исполнением и отменой, и переключение рубильника не должно делать карточку «устаревшей».
+ */
+const whenWords = (rulesOn: boolean, on: string): string => !rulesOn
+  ? "Сейчас поправки директора выключены целиком (Настройки → Автоматика → «Поправки директора к словам бота»): поправка сохранится, но бот будет говорить вшитыми фразами, пока их не включат."
+  : on;
+
 type SnapActive = { id: string; number: number; mode: string; textRu: string | null; textTg: string | null } | null;
 const textOfActive = (active: SnapActive, key: PhraseKey, language: OperatorLanguage) =>
   active ? (active.mode === "silence" ? "(промолчать)" : (language === "tg" ? active.textTg : active.textRu) ?? "") : defaultStepText(key, language);
@@ -289,8 +302,9 @@ export const enableBotRuleExecutor: AssistantActionExecutor<EnableArgs> = {
     await freshDirector(actor);
     return stepSnapshot(args.stepKey);
   },
-  buildPreview(args, raw) {
+  async buildPreview(args, raw) {
     const snap = raw as { active: SnapActive };
+    const rulesOn = await automationSwitchOn("botDirectorRulesEnabled");
     const checked = checkDirectorRuleText(args);
     if (!checked.ok) throw new AssistantActionError(422, "BAD_TEXT", `Поправка не прошла проверку: ${checked.problems.join(" ")}`.slice(0, 900));
     const key = checked.stepKey;
@@ -299,7 +313,7 @@ export const enableBotRuleExecutor: AssistantActionExecutor<EnableArgs> = {
       title: `🤖 Поправка бота: ${DIRECTOR_STEP_LABELS[key]}`.slice(0, 200),
       was: { "По-русски": textOfActive(snap.active, key, "ru"), "По-таджикски": textOfActive(snap.active, key, "tg") },
       becomes: { "По-русски": words("ru"), "По-таджикски": words("tg") },
-      risk: `Бот начнёт говорить так во всех каналах в течение 20 секунд. ${snap.active ? `Заменит поправку №${snap.active.number}. ` : ""}` +
+      risk: `${whenWords(rulesOn, "Бот начнёт говорить так во всех каналах в течение 20 секунд.")} ${snap.active ? `Заменит поправку №${snap.active.number}. ` : ""}` +
         "Вернуть: «Отменить» или «откати поправку».",
     };
   },
@@ -311,7 +325,8 @@ export const enableBotRuleExecutor: AssistantActionExecutor<EnableArgs> = {
     who).catch(storeError);
     return {
       result: { ruleId: created.rule.id, number: created.rule.number, replacedNumber: created.replaced?.number ?? null,
-        message: `Поправка №${created.rule.number} включена: «${DIRECTOR_STEP_LABELS[created.rule.stepKey as PhraseKey]}». Бот начнёт говорить так в течение 20 секунд.` },
+        message: `Поправка №${created.rule.number} включена: «${DIRECTOR_STEP_LABELS[created.rule.stepKey as PhraseKey]}». ` +
+          whenWords(await automationSwitchOn("botDirectorRulesEnabled"), "Бот начнёт говорить так в течение 20 секунд.") },
       audit: { entityType: "BotDirectorRule", entityId: created.rule.id },
     };
   },
@@ -378,8 +393,9 @@ export const switchBotRuleExecutor: AssistantActionExecutor<SwitchArgs> = {
     await freshDirector(actor);
     return ruleSnapshot(args.number);
   },
-  buildPreview(args, raw) {
+  async buildPreview(args, raw) {
     const snap = raw as { number: number; stepKey: string; status: string; activeOfStep: { number: number } | null };
+    const rulesOn = await automationSwitchOn("botDirectorRulesEnabled");
     const label = isDirectorRuleStepKey(snap.stepKey) ? DIRECTOR_STEP_LABELS[snap.stepKey] : snap.stepKey;
     if ((args.action === "off" || args.action === "rollback") && snap.status !== "ACTIVE") {
       throw new AssistantActionError(409, "NOT_ACTIVE", `Поправка №${snap.number} сейчас не действует (${STATUS_WORDS[snap.status] ?? snap.status})`);
@@ -390,9 +406,9 @@ export const switchBotRuleExecutor: AssistantActionExecutor<SwitchArgs> = {
       title: `🤖 ${ACTION_WORDS[args.action]}: поправка №${snap.number} (${label})`.slice(0, 200),
       was: { [`Поправка №${snap.number}`]: STATUS_WORDS[snap.status] ?? snap.status },
       becomes: { [`Поправка №${snap.number}`]: becomes },
-      risk: args.action === "off" ? "Бот вернётся к своей вшитой фразе этого шага в течение 20 секунд."
-        : args.action === "rollback" ? "Бот вернётся к прежней версии поправки этого шага (если её нет, к вшитой фразе) в течение 20 секунд."
-        : `Бот начнёт говорить по этой поправке в течение 20 секунд.${snap.activeOfStep ? ` Заменит поправку №${snap.activeOfStep.number}.` : ""}`,
+      risk: args.action === "off" ? whenWords(rulesOn, "Бот вернётся к своей вшитой фразе этого шага в течение 20 секунд.")
+        : args.action === "rollback" ? whenWords(rulesOn, "Бот вернётся к прежней версии поправки этого шага (если её нет, к вшитой фразе) в течение 20 секунд.")
+        : `${whenWords(rulesOn, "Бот начнёт говорить по этой поправке в течение 20 секунд.")}${snap.activeOfStep ? ` Заменит поправку №${snap.activeOfStep.number}.` : ""}`,
     };
   },
   async execute(args, actor) {

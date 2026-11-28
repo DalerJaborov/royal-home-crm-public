@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **807**. Развилок в самих путях: **2549**; вместе с задачами по расписанию и фоновыми заданиями — **4447**. Модулей: **90**.
+Путей: **809**. Развилок в самих путях: **2557**; вместе с задачами по расписанию и фоновыми заданиями — **4455**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1135,9 +1135,6 @@
     · читает в базе: agent
   - const wasInactive = rest.isActive === true ? (await prisma.agent.findUnique({ where: { id: targetId }, select…
     · читает в базе: agent
-  - если birthDate !== undefined
-    - data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
-      · дословно из кода
   - если rest.role !== undefined
     - const before = await prisma.agent.findUnique({ where: { id: targetId }, select: { role: true, permissions: tr…
       · читает в базе: agent
@@ -8500,6 +8497,88 @@
 - res.status(201).json(present(created, new Map(), new Map()));
   · ответ 201
 
+## /api/v1/lessons
+
+### POST /api/v1/lessons/:number/watched
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !params.success || !body.success
+  - return res.status(400).json({ error: "Неверный номер урока или язык" });
+    · ответ 400 — «Неверный номер урока или язык»
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если !exists
+  - return res.status(404).json({ error: "Урок не найден" });
+    · ответ 404 — «Урок не найден»
+- await prisma.lessonProgress.upsert({ where: { agentId_number_lang: key }, create: key, update: {} });
+  · создаёт или меняет в базе: lessonProgress
+- res.json({ ok: true });
+  · ответ 200
+
+### GET /api/v1/lessons/media/:kind/:number/:lang
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, предел частоты запросов · **вход не требуется**
+
+- const deny = ()
+  · ответ 403 — «Ссылка на урок устарела — обновите страницу»
+  · ставит заголовок ответа
+- если !params.success || !query.success
+  - return deny();
+    · дословно из кода
+- если !verifyLessonMediaLink(kind, number, lang, query.data.a, query.data.e, query.data.k)
+  - return deny();
+    · дословно из кода
+- const access = await loadAgentAccess(query.data.a).catch(()
+  · зовёт loadAgentAccess()
+- если !access?.isActive
+  - return deny();
+    · дословно из кода
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если !lesson || !filePath
+  - return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
+    · ответ 404 — «Файл не найден»
+    · ставит заголовок ответа
+- если !(await realPathInsideLessonsDir(filePath))
+  - return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
+    · ответ 404 — «Файл не найден»
+    · ставит заголовок ответа
+- res.sendFile(path.basename(filePath), { root: path.dirname(filePath), headers, cacheControl: false, dotfiles:…
+  · ответ (код зависит от условия)
+  · ставит заголовок ответа
+  · запись в журнал ошибок
+  - если !err
+    - return;
+      · дальше не идёт, ничего не меняя
+  - если e.code === "ECONNABORTED" || e.code === "ECANCELED" || res.headersSent
+    - если !res.writableEnded
+      - res.end();
+        · ответ 200
+    - return;
+      · дальше не идёт, ничего не меняя
+  - если status >= 500
+    - void logSystemError("lessons", `Не удалось отдать файл урока ${kind} ${number}/${lang}: ${e.message}`, { stac…
+      · запись в журнал ошибок
+  - res.setHeader("Cache-Control", "no-store");
+    · ставит заголовок ответа
+  - res.status(status).json({ error: status === 416 ? "Неверный диапазон" : status === 404 ? "Файл не найден" : "…
+    · ответ (код зависит от условия)
+
+### GET /api/v1/lessons
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если catalog.status !== "ok"
+  - return res.json({ lessons: [], reason: catalog.status === "empty" ? "not_loaded" : "unavailable" });
+    · ответ 200
+- const rows = await prisma.lessonProgress.findMany({ where: { agentId }, select: { number: true, lang: true },…
+  · читает в базе: lessonProgress
+- res.json({ lessons: catalog.lessons.map((l)
+  · ответ 200
+
 ## /api/v1/live-voice
 
 ### GET /api/v1/live-voice/:id/listen
@@ -9445,20 +9524,6 @@
 - res.json(toPublicAgent(agent));
   · ответ 200
 
-### POST /api/v1/me/birthday-prompt
-
-`apps/api/src/routes/me.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
-
-- const parsed = birthdayPromptActionSchema.safeParse(req.body);
-  · проверяет данные схемой birthdayPromptActionSchema
-- если !parsed.success
-  - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
-    · ответ 400 — «Неверные данные»
-- await answerBirthdayPrompt(req.agent!.id, parsed.data.action);
-  · зовёт answerBirthdayPrompt()
-- res.json({ ok: true });
-  · ответ 200
-
 ### POST /api/v1/me/callback-requests/:id/done
 
 `apps/api/src/routes/me.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: messages.view
@@ -9994,10 +10059,6 @@
 - если !agent
   - return res.status(404).json({ error: "Профиль не найден" });
     · ответ 404 — «Профиль не найден»
-- const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(async (err: unknown)
-  · запись в журнал ошибок
-  - await logSystemError("api", `Вопрос про день рождения не посчитан: ${err instanceof Error ? err.message : Str…
-    · запись в журнал ошибок
 - const montajerSettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { videoMontaj…
   · читает в базе: settings
 - res.json({ ...toPublicAgent(publicFields), preferences: sanitizeThemeInPreferences(publicFields.preferences),…
@@ -10020,10 +10081,6 @@
 - если email !== undefined
   - data.email = email || null;
     · дословно из кода
-- если birthDate !== undefined
-  - если birthDate !== null
-    - data.birthdayOnboardedAt = new Date();
-      · дословно из кода
 - если rest.phone && rest.phone !== existing.phone
   - если !isElevated(req.agent!.id)
     - return res.status(428).json({ error: "Подтвердите личность кодом, чтобы сменить номер", stepUpRequired: true …
@@ -10038,7 +10095,7 @@
 - если rest.phone && rest.phone !== existing.phone
   - logAudit(req, "PHONE_CHANGED", "Agent", req.agent!.id, { from: existing.phone, to: rest.phone });
     · зовёт logAudit()
-- res.json({ ...toPublicAgent(publicAgent), birthDate: birthDateFromDb(savedBirthDate) });
+- res.json(toPublicAgent(agent));
   · ответ 200
 
 ## /api/v1/me/notifications
@@ -21573,10 +21630,12 @@
           - если !(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
             - throw error;
               · пробрасывает ошибку дальше
-      - const forHuman = await prisma.$queryRaw<Candidate[]>` SELECT t."eventKey", t."errorCode" ${unansweredLatestHe…
+      - const forHuman = await prisma.$queryRaw<ReportCandidate[]>` SELECT t."eventKey", t."errorCode", GREATEST(c."p…
         · обращается к базе своим SQL
+      - const pauseEndedSignal = forHuman.length > 0 && await automationSwitchOn("clientWaitingLongWatchEnabled");
+        · зовёт automationSwitchOn()
       - для каждого: const row of forHuman
-        - await reportUnansweredCustomerTurn(row.eventKey, row.errorCode);
+        - await reportUnansweredCustomerTurn(row.eventKey, row.errorCode, pauseEndedSignal ? { why: PAUSE_ENDED_UNANSWE…
           · зовёт reportUnansweredCustomerTurn()
         - await prisma.$executeRaw`INSERT INTO "ProcessedMessage" ("id","channel","messageId","createdAt","completedAt"…
           · обращается к базе своим SQL
@@ -29207,8 +29266,10 @@
         · обращается к базе своим SQL
       - void reportUnansweredCustomerTurn(eventKey, CUSTOMER_CHANNEL_OFF_REASON);
         · зовёт reportUnansweredCustomerTurn()
-    - const result = await runCustomerDmAgentTurn(eventKey);
+    - const turn = await runCustomerDmAgentTurn(eventKey);
       · зовёт runCustomerDmAgentTurn()
+    - const heldDetail = turn.status === "held" ? customerHeldDetail(turn.detail) : null;
+      · зовёт customerHeldDetail()
     - если result.status === "held"
       - const changed = await prisma.$executeRaw`UPDATE "CustomerPropertyIngressTicket" SET "processingState"='HELD',…
         · обращается к базе своим SQL
@@ -29292,10 +29353,12 @@
     · обращается к базе своим SQL
   - void reportUnansweredCustomerTurn(payload.eventKey, "consume_job_gave_up", { gaveUp: true });
     · зовёт reportUnansweredCustomerTurn()
-    - если customerTurnSilenceIsIntended(reason)
+    - если customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)
       - return;
         · дальше не идёт, ничего не меняя
     - пробует
+      - const pauseNeedsRecentReply = await automationSwitchOn("clientWaitingLongWatchEnabled").catch(()
+        · зовёт automationSwitchOn()
       - const [row] = await prisma.$queryRaw<Array<{ conversationId: string | null; channel: string | null; peer: str…
         · обращается к базе своим SQL
       - если !row || row.answered

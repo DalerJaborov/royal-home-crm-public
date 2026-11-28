@@ -249,13 +249,15 @@ describe("P05 public-only server principal and closed customer registry", () => 
   });
   it.each(["clientDeleted", "profileMerged", "optedOut", "outputRecorded"] as const)("blocked %s never becomes a public principal", async (field) => {
     const f = await fixture(); f.snapshot[field] = true;
-    expect(await loadPublicCustomerPrincipal(f.input, f.store)).toEqual({ status: "denied", reason: "scope_blocked" });
+    // Причина отказа — для диагностики (Б4, 28.11.2026): у каждого запрета свой код.
+    const why = { clientDeleted: "client_deleted", profileMerged: "profile_merged", optedOut: "opted_out", outputRecorded: "output_recorded" }[field];
+    expect(await loadPublicCustomerPrincipal(f.input, f.store)).toEqual({ status: "denied", reason: "scope_blocked", why });
   });
   it("disabled adapter and active pause refuse even recognized contacts", async () => {
     const f = await fixture(); f.snapshot.account!.enabled = false;
     expect((await loadPublicCustomerPrincipal(f.input, f.store)).status).toBe("denied");
     f.snapshot.account!.enabled = true; f.snapshot.pausedUntil = new Date(Date.now() + 60_000);
-    expect(await loadPublicCustomerPrincipal(f.input, f.store)).toEqual({ status: "denied", reason: "scope_blocked" });
+    expect(await loadPublicCustomerPrincipal(f.input, f.store)).toEqual({ status: "denied", reason: "scope_blocked", why: "paused" });
   });
   it("a pause introduced during the last fact await refuses OUT observations", async () => {
     const f = await fixture(); const p = await principal(f);

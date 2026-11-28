@@ -13,6 +13,7 @@ import {
   Globe,
   Grip,
   HeartPulse,
+  GraduationCap,
   Home,
   Inbox,
   BriefcaseBusiness,
@@ -397,6 +398,9 @@ function buildNavigation(inputs: NavInputs): Navigation {
       : null;
   const agentMore =
     role === "AGENT" ? compact<NavItem>([callsItem, entry(teamItems, "Команда", UsersRound)]) : [];
+  // «Уроки» (28.11.2026): видеоуроки по CRM, любому сотруднику. Живут в нижней группе «Ещё» рейки ПК и в «Ещё» на телефоне,
+  // а не в основных девяти строках: шапку и рейку не перегружаем.
+  const lessonsItem: NavItem = { to: "/lessons", icon: GraduationCap, label: "Уроки", group: "system" };
 
   const flatMain = compact<NavItem>([
     ...main,
@@ -482,7 +486,7 @@ function buildNavigation(inputs: NavInputs): Navigation {
     // Рейка рисует ТОЛЬКО этот список — девять строк (см. `flatMain` выше);
     // у агента шесть, остальное в `more`.
     main: agentRail ?? flatMain,
-    more: agentMore,
+    more: [...agentMore, lessonsItem],
     // Складок больше нет. Поле осталось в типе, потому что мобильное «Ещё»
     // (pages/More.tsx) перебирает его; пустой массив означает «групп нет», и
     // «Ещё» показывает ровно те же девять строк, без второго слоя.
@@ -491,7 +495,7 @@ function buildNavigation(inputs: NavInputs): Navigation {
     // свою единственную ссылку сам. Пустой список здесь убирает последний
     // источник, из-за которого системные разделы показывались дважды.
     system: [],
-    all: [...main, ...inboxItems, ...peopleItems, ...objectsItems, ...teamItems, ...moneyItems, ...adsItems, ...systemItems],
+    all: [...main, ...inboxItems, ...peopleItems, ...objectsItems, ...teamItems, ...moneyItems, ...adsItems, ...systemItems, lessonsItem],
     bottom,
   };
 }

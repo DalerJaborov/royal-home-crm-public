@@ -9,6 +9,7 @@ import {
   type PhraseVarValue,
 } from "../ai/operator/index.js";
 import { promisesAgentContact } from "../ai/callbackPromiseGuard.js";
+import { informalAddress } from "../ai/customerAgentHumanText.js";
 import { AGENCY_FACTS } from "../ai/agencyFacts.js";
 import { PUBLIC_AGENCY_CONTACT } from "./publicAgencyContact.js";
 import { automationSwitchOn } from "./automationSwitches.js";
@@ -138,7 +139,63 @@ const placeholdersOf = (text: string): Set<string> => new Set([...text.matchAll(
 const NOT_LETTER_BEFORE = "(?<![\\p{L}\\p{N}])";
 const NOT_LETTER_AFTER = "(?![\\p{L}\\p{N}])";
 /** «Ты» по-русски: обращение к клиенту строго на «вы» (правило владельца). `\b` по кириллице молчит, поэтому границы буквами. */
-const INFORMAL_RU = new RegExp(`${NOT_LETTER_BEFORE}(ты|тебя|тебе|тобой|твой|твоя|твоё|твое|твои|твоего|твоей|твоему|твоих)${NOT_LETTER_AFTER}`, "iu");
+const INFORMAL_RU = new RegExp(`${NOT_LETTER_BEFORE}(ты|тебя|тебе|тобой|тобою|твой|твоя|твоё|твое|твои|твою|твоего|твоей|твоему|твоим|твоими|твоих|твоём|твоем)${NOT_LETTER_AFTER}`, "iu");
+
+/**
+ * ПОВЕЛИТЕЛЬНОЕ «ТЫ» ОБЩИМ ПРАВИЛОМ (ревью #525, п.3: «Отправь», «Напиши» проходили). Список слов модели
+ * (`informalAddress`, ai/customerAgentHumanText.ts — одна дверь для всех текстов бота) ловит знакомые глаголы; здесь —
+ * форма, которой у вежливого текста не бывает: слово в начале предложения или части (после запятой, «пожалуйста», «не»,
+ * «и»…), кончающееся как повелительное ед. числа (согласная + «и»/«ь», «-ай/-яй/-уй», возвратное «-ись/-йся/-ься»).
+ * Вежливая форма кончается на «-те» и сюда не попадает никогда. Ниже — слова той же формы, которые глаголами не бывают.
+ */
+const RU_IMPERATIVE_SHAPE = /^[а-яё]{2,}(?:[бвдзмнпрстфжшчщ]и|[бвдзмнпртф]ь|[ая]й|уй|ись|йся|ься)$/u;
+const RU_CLAUSE_LEADERS: ReadonlySet<string> = new Set(["пожалуйста", "не", "и", "или", "а", "но", "тогда", "просто", "лучше", "сначала",
+  "сейчас", "только", "обязательно", "потом", "вот", "так", "ещё", "еще", "уже", "срочно", "быстро", "скорее"]);
+const RU_NOT_IMPERATIVE: ReadonlySet<string> = new Set(["если", "или", "при", "почти", "ваши", "наши", "мои", "свои", "эти", "они", "сами", "ведь",
+  "день", "связь", "площадь", "мебель", "дверь", "цель", "часть", "жизнь", "очередь", "теперь", "опять", "пусть", "чуть", "суть", "путь",
+  "здесь", "весь", "сеть", "сети", "дети", "гости", "вещи", "ключи", "дачи", "рубль", "случай", "запись", "подпись", "надпись",
+  "пять", "шесть", "семь", "восемь", "девять", "десять", "тысячи", "люди", "впереди", "такси", "продажи", "этажи", "встречи", "задачи",
+  "сентябрь", "октябрь", "ноябрь", "декабрь", "январь", "июнь", "мать", "кровать", "осень", "тень", "календарь"]);
+/**
+ * Абстрактные существительные, числительные, «-ами/-ями», неопределённая форма («купить или продать», «найти», «нести»);
+ * прошедшее «-лись»; «-ли/-ль/-сь» в форму не входят вовсе («Получили», «Мебель», «Получилось»). «Ответь», «прости»,
+ * «поделись» ловит общий список слов бота.
+ */
+const RU_NOT_IMPERATIVE_TAIL = /(?:ость|ости|есть|ести|дцать|пись|ами|ями|[аеёиоуыэюя]ть|йти|дти|зти|сти|лись)$/u;
+
+/** Первое слово русского текста в форме повелительного «ты», или null. */
+export function informalImperativeRu(text: string): string | null {
+  const tokens = text.normalize("NFKC").toLowerCase().match(/\p{L}+|[.!?…,;:—–-]/gu) ?? [];
+  let clauseStart = true;
+  for (const token of tokens) {
+    if (!/\p{L}/u.test(token)) { clauseStart = true; continue; }
+    if (clauseStart && RU_IMPERATIVE_SHAPE.test(token) && !RU_NOT_IMPERATIVE.has(token) && !RU_NOT_IMPERATIVE_TAIL.test(token)) return token;
+    clauseStart = RU_CLAUSE_LEADERS.has(token);
+  }
+  return null;
+}
+
+/** «Ты» в тексте поправки: общий список слов бота плюс форма повелительного (только русский — у таджикского свой список). */
+function informalWord(text: string, language: OperatorLanguage): string | null {
+  if (language === "ru") return INFORMAL_RU.exec(text)?.[1]?.toLowerCase() ?? informalAddress(text, "ru") ?? informalImperativeRu(text);
+  return INFORMAL_TG.exec(text)?.[1]?.toLowerCase() ?? informalAddress(text, "tg");
+}
+
+/**
+ * ЦИФРЫ, ССЫЛКИ И @НИКИ, НАБРАННЫЕ РУКАМИ (ревью #525, п.3). Номер, цену, время бот подставляет сам ({phone}, {price}…);
+ * свой телефон, ссылка или ник в поправке ушли бы клиентам мимо проверенных контактов. Разрешено только то, что уже есть
+ * во вшитой фразе этого шага.
+ */
+const DIGIT_RUN = /\p{N}[\p{N}\s().+/-]*/gu;
+const LINK = /(?:https?:\/\/|www\.)[^\s]+|(?<![\p{L}\p{N}])(?:t|wa)\.me\/[^\s]*|(?<![\p{L}\p{N}@])@[a-z0-9_.]{2,}|(?<![\p{L}\p{N}])[a-z0-9-]+\.(?:tj|com|ru|me|org|net|io|uz|info|app|link|ly|gl|be|site|online|pro)(?![a-z])/giu;
+const digitsOf = (text: string): string[] => [...text.replace(PLACEHOLDER, " ").matchAll(DIGIT_RUN)]
+  .map(match => match[0].replace(/\D/gu, "")).filter(Boolean);
+const linksOf = (text: string): string[] => [...text.replace(PLACEHOLDER, " ").matchAll(LINK)].map(match => match[0].toLowerCase());
+function handTyped(key: PhraseKey, text: string): { digits: string[]; links: string[] } {
+  const source = [...OPERATOR_PHRASES[key].ru, ...OPERATOR_PHRASES[key].tg];
+  const knownDigits = new Set(source.flatMap(digitsOf)), knownLinks = new Set(source.flatMap(linksOf));
+  return { digits: digitsOf(text).filter(run => !knownDigits.has(run)), links: linksOf(text).filter(link => !knownLinks.has(link)) };
+}
 /** «Ту» по-таджикски: только «шумо». */
 const INFORMAL_TG = new RegExp(`${NOT_LETTER_BEFORE}(ту|туро|аз\\s+ту|ба\\s+ту|бо\\s+ту|барои\\s+ту)${NOT_LETTER_AFTER}`, "iu");
 /** Начало-согласие: последняя дверь режима его вырезает, а после «Скидку сделаете?» оно звучит как «да». */
@@ -169,8 +226,12 @@ function checkOneLanguage(key: PhraseKey, language: OperatorLanguage, text: stri
   if (/[—–]|\s-\s/u.test(text)) problems.push(`${name}: длинное тире выдаёт бота, замените запятой или точкой.`);
   if (/\p{Extended_Pictographic}/u.test(text)) problems.push(`${name}: смайлики в ответах клиентам запрещены.`);
   if (/р[уӯ]дак[иӣ]/iu.test(text)) problems.push(`${name}: про Рудаки не говорим, только «Душанбе».`);
-  if (language === "ru" && INFORMAL_RU.test(text)) problems.push("Русский текст: к клиенту только на «вы».");
-  if (language === "tg" && INFORMAL_TG.test(text)) problems.push("Таджикский текст: к клиенту только на «шумо».");
+  const informal = informalWord(text, language);
+  if (informal && language === "ru") problems.push(`Русский текст: к клиенту только на «вы» (здесь «${informal}»).`);
+  if (informal && language === "tg") problems.push(`Таджикский текст: к клиенту только на «шумо» (здесь «${informal}»).`);
+  const typed = handTyped(key, text);
+  if (typed.digits.length) problems.push(`${name}: цифры руками не пишем (${typed.digits.slice(0, 3).join(", ")}): номер, цену и время бот подставляет сам.`);
+  if (typed.links.length) problems.push(`${name}: ссылки, сайты и @ники руками не пишем (${typed.links.slice(0, 3).join(", ")}): бот даёт клиентам только проверенные контакты.`);
   if (AGREE_START.test(text)) problems.push(`${name}: не начинайте с «хорошо / да / хуб», это звучит как согласие на любую просьбу.`);
   if (language === "ru" && TAJIK_LETTERS.test(text)) problems.push("В русском тексте таджикские буквы: проверьте, не перепутаны ли языки.");
 
@@ -320,35 +381,54 @@ export interface DirectorRuleOutcome {
   applied: number[];
   /** Ответ правда изменился (иначе вызывающий оставляет свой текст побайтно). */
   changed: boolean;
+  /**
+   * Сказать было нечего, потому что всё значимое уже звучало (не по поправке «промолчать»): вызывающий зовёт человека тем же
+   * сигналом, что оператор (`call_staff: repeat_question`), — тишина без сигнала не остаётся (ревью #525, п.1).
+   */
+  staffSignal?: "repeat_question";
 }
 
 /**
  * ПРИМЕНИТЬ ПОПРАВКИ К ХОДУ ОПЕРАТОРА. Ни один шаг хода не задет — ответ прежний побайтно (и «своими словами» тоже).
  * Задет — ответ собирается из шагов заново: шаг с поправкой её текстом (или тишиной), остальные обычной фразой.
+ *
+ * Повтор (ревью #525, п.1) — как у оператора (ai/operator/index.ts::withoutOwnRepeats): строка поправки, звучавшая в двух
+ * последних ответах, заменяется другим вариантом — вшитой фразой шага (сначала той, что выбрал оператор, затем остальными);
+ * звучали все — шаг выпадает; выпало всё значимое — тишина и `staffSignal`. Ход с заявкой (`accept_lead`) не глушится никогда:
+ * клиент должен узнать, что заявка принята.
  */
-export function applyDirectorRules(operator: { text: string | null; parts: readonly string[]; steps: readonly OperatorStepOut[]; language: OperatorLanguage },
+export function applyDirectorRules(operator: { text: string | null; parts: readonly string[]; steps: readonly OperatorStepOut[]; language: OperatorLanguage;
+  actions?: readonly { type: string }[] },
   rules: readonly ActiveDirectorRule[], recentBotTexts: readonly string[] = [],
   onFallback?: (rule: ActiveDirectorRule) => void): DirectorRuleOutcome {
   const unchanged: DirectorRuleOutcome = { text: operator.text, parts: [...operator.parts], applied: [], changed: false };
   if (!operator.text || !rules.length) return unchanged;
   const map = rulesByKey(rules);
   if (!operator.steps.some(step => map.has(step.key))) return unchanged;
+  const leadTurn = (operator.actions ?? []).some(action => action.type === "accept_lead");
   const lastBot = recentBotTexts.slice(-REPEAT_WINDOW);
   const seen = new Set(lastBot.flatMap(text => [sameLine(text), ...sentencesOf(text).map(sameLine)]).filter(Boolean));
+  const wasSaid = (line: string) => seen.has(sameLine(line)) || sentencesOf(line).some(sentence => seen.has(sameLine(sentence)));
   const parts: string[] = [];
   const applied: number[] = [];
-  let meaningful = 0;
+  let meaningful = 0, droppedAsRepeat = 0;
   for (const step of operator.steps) {
     const rule = map.get(step.key);
-    const line = renderStepWithRules(step, operator.language, map, onFallback);
+    let line = renderStepWithRules(step, operator.language, map, onFallback);
     if (rule) applied.push(rule.number);
     if (line === undefined) continue;
-    if (rule && !NEVER_REPEAT_DROPPED.has(step.key) && seen.has(sameLine(line))) continue;
+    if (rule && !leadTurn && !NEVER_REPEAT_DROPPED.has(step.key) && wasSaid(line)) {
+      const variants = OPERATOR_PHRASES[step.key][operator.language].length;
+      line = Array.from({ length: variants }, (_, i) => renderOperatorStep({ ...step, variant: step.variant + i }, operator.language))
+        .find(candidate => !wasSaid(candidate));
+      if (line === undefined) { droppedAsRepeat++; continue; }
+    }
     parts.push(line);
     if (step.key !== "greet" && step.key !== "greet_assalom") meaningful++;
   }
   const text = meaningful ? parts.join(" ").trim() || null : null;
-  return { text, parts: text ? parts : [], applied: [...new Set(applied)], changed: text !== operator.text };
+  return { text, parts: text ? parts : [], applied: [...new Set(applied)], changed: text !== operator.text,
+    ...(!text && droppedAsRepeat ? { staffSignal: "repeat_question" as const } : {}) };
 }
 
 // ─────────────────────────────── чтение из базы ───────────────────────────────
@@ -359,6 +439,35 @@ let cache: { at: number; rules: ActiveDirectorRule[] } | null = null;
 /** Сбросить кэш правил в ЭТОМ процессе (после включения/выключения); в соседнем процессе — сам через 20 секунд. */
 export function invalidateDirectorRulesCache(): void {
   cache = null;
+  spokenCache = null;
+}
+
+/** Сколько дней строка выключенной или заменённой поправки ещё может лежать в памяти разговора как «сказанная сервером». */
+const SPOKEN_MEMORY_DAYS = 30;
+let spokenCache: { at: number; texts: string[] } | null = null;
+
+/**
+ * ТЕКСТЫ ПОПРАВОК, КОТОРЫЕ БОТ ГОВОРИЛ ИЛИ ГОВОРИТ (ревью #525, п.2). Память ядра пропускает строку бота, только если
+ * сервер мог сказать её сам (ai/operator/phrases.ts::operatorServerLine); без этих текстов строка поправки выпадала из
+ * памяти, и голый ответ клиента («3», «Сино», «да») читался без вопроса бота. Действующие и выключенные/заменённые за 30
+ * дней — сказанное до выключения остаётся в переписке; рубильник не смотрим по той же причине. Сбой — пусто (прежнее
+ * поведение) и одна запись в журнал.
+ */
+export async function loadDirectorRuleSpokenTexts(now: number = Date.now()): Promise<string[]> {
+  if (spokenCache && now - spokenCache.at < CACHE_MS) return spokenCache.texts;
+  let texts: string[] = [];
+  try {
+    const rows = await prisma.botDirectorRule.findMany({
+      where: { mode: "replace", OR: [{ status: "ACTIVE" }, { disabledAt: { gte: new Date(now - SPOKEN_MEMORY_DAYS * 24 * 60 * 60_000) } }] },
+      orderBy: { number: "desc" }, take: 200, select: { textRu: true, textTg: true } });
+    texts = [...new Set(rows.flatMap(row => [normalizeText(row.textRu), normalizeText(row.textTg)]).filter(Boolean))];
+  } catch (error) {
+    texts = [];
+    void logSystemError("ai", `Тексты поправок директора для памяти бота не прочитаны: ${error instanceof Error ? error.message : String(error)}`.slice(0, 500),
+      { dedupKey: "director-rules-spoken-load" });
+  }
+  spokenCache = { at: now, texts };
+  return texts;
 }
 
 /**
