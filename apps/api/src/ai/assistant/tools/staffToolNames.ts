@@ -21,6 +21,10 @@ export const STAFF_TOOL_NAMES = [
   "pause_staff_leads",
   "resume_staff_leads",
   "transfer_property",
+  "reset_staff_login_block",
+  "issue_staff_telegram_link",
+  "unlink_staff_telegram",
+  "logout_staff_everywhere",
 ] as const;
 
 export type StaffToolName = (typeof STAFF_TOOL_NAMES)[number];

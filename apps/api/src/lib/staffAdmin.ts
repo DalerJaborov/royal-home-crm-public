@@ -868,6 +868,25 @@ export async function unlinkStaffTelegram(actor: StaffActor, targetId: string, o
   return done({ ok: true, telegramLinked: false });
 }
 
+/**
+ * Выйти со всех устройств чужой учётки (29.11.2026, директор через Шабнам): телефон украли
+ * или забыли открытым. Гасит сессии (refresh), окно подтверждения и живые потоки; учётка
+ * остаётся включённой — войти заново можно своим кодом.
+ */
+export async function logoutStaffEverywhere(actor: StaffActor, targetId: string, opts?: StaffCallOptions): Promise<StaffOutcome<{ ok: true; sessionsClosed: number }>> {
+  if (targetId === actor.id) return fail(400, "Свои устройства — в профиле, раздел «Устройства»");
+  if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
+  if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
+  const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } });
+  if (!target) return fail(404, "Сотрудник не найден");
+  const sessionsClosed = await revokeOtherSessions(target.id);
+  revokeElevation(target.id);
+  closeStreamsForAgent(target.id);
+  audit(actor, opts, "AGENT_LOGOUT_EVERYWHERE", target.id, { targetName: target.fullName, sessionsClosed });
+  return done({ ok: true as const, sessionsClosed });
+}
+
 // ───────────────────────────── удаление ─────────────────────────────
 
 export interface DeleteStaffBody {
