@@ -79,6 +79,8 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "./assistantConfirmationPhotos.js": { editTelegramConfirmationMessage: edit },
     "./assistantGroupParticipation.js": participation,
     "./assistantName.js": assistantName,
+    // Рубильник «отзывается на имя в любом месте фразы» (28.11.2026) читается на каждом сообщении группы.
+    "../lib/automationSwitches.js": { automationSwitchOn: async () => true },
     "./assistantGroupPublicListing.js": publicListings,
     "./assistantPropertyPages.js": { propertyPageRequest: () => null },
     "./assistantGroupPhrases.js": { ASSISTANT_GROUP_GREETING: { ru: "Fixture greeting" } },

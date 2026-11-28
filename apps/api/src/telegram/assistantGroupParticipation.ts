@@ -97,7 +97,22 @@ export function unaddressedHelpQuestion(text: string): boolean {
   return listing && (LISTING_ASK.test(text) || HELP_AVAILABILITY_END.test(text));
 }
 
-export type GroupConfirmationTool = "change_property_price" | "send_to_remake";
+/**
+ * УРОКИ БЕЗ ОБРАЩЕНИЯ (28.11.2026, прод-группа, сообщение 1095: «Можно урок 10 отправить. И вообще расскажи…»).
+ * Уроки по CRM присылает только Шабнам, поэтому просьба об уроке в рабочей группе — к ней: слово «урок/дарс» и
+ * просьба (можно, отправьте, скиньте, где, какой, есть, номер урока или вопрос). Ход «только чтение»: найти урок и
+ * ответить; прислать урок прямо в группу она может, когда её позвали по имени или в окне разговора.
+ */
+const LESSON_WORD = /(?:^|[^\p{L}])(?:урок\p{L}*|видеоурок\p{L}*|дарс(?:ҳо|хо|и|ро)?)(?=$|[^\p{L}])/iu;
+const LESSON_ASK = /(?:^|[^\p{L}])(?:можно|отправ\p{L}*|скин\p{L}*|пришл\p{L}*|дай(?:те)?|где|какой|какие|какая|есть|расскаж\p{L}*|объясн\p{L}*|фирист\p{L}*|равон|куҷо|кучо|кадом|ҳаст|хаст)(?=$|[^\p{L}])|\?|(?:урок|дарс)\p{L}*\s*(?:№\s*)?\d{1,3}(?!\d)/iu;
+
+export function unaddressedLessonRequest(text: string): boolean {
+  if (!text || text.length > 300 || /[\r\n]|https?:\/\/|не\s+(?:отвечай(?:те)?|вмешивайся)|хомӯш бош/iu.test(text)) return false;
+  if (speaksToPerson(text) || PEOPLE_TASK.test(text)) return false;
+  return LESSON_WORD.test(text) && LESSON_ASK.test(text);
+}
+
+export type GroupConfirmationTool ="change_property_price" | "send_to_remake";
 
 const RUSSIAN_PRICE_VERB = String.raw`(?:поменяй(?:те)?|измени(?:те)?|обнови(?:те)?|поставь(?:те)?|снизь(?:те)?|подними(?:те)?)`;
 const RUSSIAN_PRICE_REQUEST_START = new RegExp(String.raw`^${RUSSIAN_PRICE_VERB}(?:\s|$)`, "iu");

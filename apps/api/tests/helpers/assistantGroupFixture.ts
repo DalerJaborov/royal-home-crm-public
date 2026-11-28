@@ -176,6 +176,10 @@ export function assistantGroupFixture() {
     dependencies["./assistantGroupPhrases.js"] = load("assistantGroupPhrases", dependencies);
   }
   dependencies["./assistantGroupPublicListing.js"] = load("assistantGroupPublicListing", dependencies);
+  // Фото с обращением в группе (28.11.2026) идёт той же дверью приложенного файла, что и в личке.
+  dependencies["./assistantAttachedRequest.js"] = load("assistantAttachedRequest", {
+    ...dependencies, "../ai/assistant/tools/index.js": dependencies["../ai/assistant/tools/index.js"],
+  });
   dependencies["./assistantDelivery.js"] = load("assistantDelivery", dependencies);
   dependencies["./assistantPropertyPages.js"] = load("assistantPropertyPages", dependencies);
   const adapter = load("assistantBot", dependencies);

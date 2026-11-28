@@ -40,6 +40,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "outgoingMediaCompressEnabled",
   "sendPropertiesWithoutCardEnabled",
   "shabnamGroupUnaddressedEnabled",
+  "shabnamGroupByNameEnabled",
   "telegramPhoneLinkEnabled",
   "instagramCompanyKeyEnabled",
   "showingAgreementAskEnabled",
@@ -243,6 +244,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "В рабочей группе Шабнам сама отвечает на ясный рабочий вопрос (цена и статус объекта, «найдите варианты», как сделать что-то в CRM), не чаще раза в 12 секунд. На болтовню и разговор людей между собой не отвечает. «Шабнам, помолчи» выключает это на полчаса.",
     off: "В группах Шабнам отвечает только тем, кто её позвал: по имени, через /ai или ответом на её сообщение.",
   },
+  // 28.11.2026, владелец «сто раз»: по имени Шабнам должна отвечать всегда, а не только на «Шабнам,» и /ai.
+  shabnamGroupByNameEnabled: {
+    title: "Шабнам отзывается на имя в любом месте фразы",
+    on: "В рабочей группе Шабнам отвечает, когда её зовут по имени где угодно: «Шабнам уроки отправишь…», «Где ролик, Шабнам?», в голосовом и в подписи к фото (фото она смотрит). Когда о ней говорят («Бедная Шабнам старается»), не отвечает, а просто слышит. После ответа понимает продолжение того же человека без имени.",
+    off: "Прежнее правило: Шабнам отвечает, только если имя стоит в начале со знаком или с командой («Шабнам, найди…»), через /ai или ответом на её сообщение.",
+  },
   // Ревью 25.11.2026: в привязанный Telegram приходит код входа, поэтому по умолчанию выключено.
   telegramPhoneLinkEnabled: {
     title: "Привязка Telegram по номеру",
@@ -424,7 +431,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

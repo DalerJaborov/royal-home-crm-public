@@ -1078,8 +1078,13 @@ describe("standalone group voice", () => {
     await f.send("", audio);
     f.setLinked(true);
     await f.send("Шабнам, помолчи");
+    f.run.mockClear();
     await f.send("", audio);
-    expect(f.media).toHaveBeenCalledTimes(2);
+    // 28.11.2026: в тишине голосовое всё равно расшифровывается — имя звучит внутри записи, а по имени Шабнам
+    // отвечает всегда (shabnam-group-by-name-28-11). Здесь в записи «Шабнам, поменяй цену…» — ход ей; без имени
+    // после расшифровки она молчит, как и раньше (проверка там же).
+    expect(f.media).toHaveBeenCalledTimes(3);
+    expect(f.run).toHaveBeenCalledOnce();
   });
 });
 
