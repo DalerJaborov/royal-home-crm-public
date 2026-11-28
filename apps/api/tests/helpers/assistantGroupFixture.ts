@@ -13,6 +13,7 @@ import * as assistantName from "../../src/telegram/assistantName.js";
 import * as groupPrivacy from "../../src/telegram/assistantGroupPrivacy.js";
 import * as groupQuiet from "../../src/telegram/assistantGroupQuiet.js";
 import * as nameModelModule from "../../src/telegram/assistantNameModel.js";
+import { groupVideoOf, liveMediaLabel } from "../../src/telegram/assistantGroupSenses.js";
 import { humanizeAssistantText } from "../../src/telegram/assistantHumanText.js";
 import { matchPublicShellRequest } from "../../src/telegram/assistantPublicShellSearch.js";
 import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
@@ -65,6 +66,10 @@ export function assistantGroupFixture() {
   const reaction = vi.fn(async (..._args: unknown[]) => "sent" as "sent" | "unavailable" | "uncertain");
   const indicator = vi.fn(async (..._args: unknown[]) => {});
   const liveChime = vi.fn(async (..._args: unknown[]) => {});
+  // Этап 2 «слышит и видит» (28.11.2026): скачивание и модель видео подменены, разбор сообщения настоящий.
+  const livePicture = vi.fn(async (_msg: unknown) => ({ mediaType: "image/jpeg", data: "AAAA" }) as { mediaType: string; data: string } | null);
+  const describeVideo = vi.fn(async (_msg: unknown) => "Видео: двухкомнатная квартира, свежий ремонт, кухня-гостиная." as string | null);
+  const conversationBlock = vi.fn(async (..._args: unknown[]) => "");
   // Имя по смыслу (28.11.2026, assistantNameModel.ts): подмена облегчённой модели. По умолчанию отвечает тем же
   // классом, что регулярки, — прежние ожидания тестов о классах A/B/C остаются в силе; свой ответ — mockResolvedValue.
   const nameModel = vi.fn(async (input: { text: string }) => {
@@ -162,6 +167,7 @@ export function assistantGroupFixture() {
     "./assistantGroupPrivacy.js": groupPrivacy,
     "./assistantGroupQuiet.js": groupQuiet,
     "./assistantNameModel.js": { ...nameModelModule, classifyAssistantNameByModel: nameModel },
+    "./assistantGroupSenses.js": { groupVideoOf, liveMediaLabel, livePictureOf: livePicture, describeGroupVideo: describeVideo, groupConversationBlock: conversationBlock },
     // Текст без признаков ИИ (28.11.2026): рубильник по умолчанию ВКЛ, как в базе.
     "./assistantHumanText.js": { humanizeAssistantText, humanizeAssistantTextIfOn: async (text: string) => switchesOff.has("shabnamHumanTextEnabled") ? text : humanizeAssistantText(text) },
     "../lib/automationSwitches.js": { automationSwitchOn: async (key: string) => switchesOff.has(key) ? false : key === "shabnamGroupLiveEnabled" ? false : key !== "shabnamGroupUnaddressedEnabled" || unaddressedOn },
@@ -217,7 +223,7 @@ export function assistantGroupFixture() {
   const message = (text = "", extra: Partial<TelegramIncomingMessage> = {}) => ({
     chat: { id: -100, type: "supergroup" }, from: { id: 1 }, message_id: 10, text, ...extra,
   });
-  return { adapter, presses, offer, welcome, welcomeClaim, contextPurge, nameModel,
+  return { adapter, presses, offer, welcome, welcomeClaim, contextPurge, nameModel, livePicture, describeVideo, conversationBlock,
     setUnaddressed: (value: boolean) => { unaddressedOn = value; },
     setByName: (value: boolean) => { byNameOn = value; },
     setPrivateChat: (value: string | null) => { privateChatId = value; },

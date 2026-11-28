@@ -256,8 +256,9 @@ describe("голосовое и фото с именем", () => {
     expect(JSON.stringify(f.run.mock.calls[0]?.[0])).toContain("кухня, ремонт");
   });
 
-  it("видео с именем без слов — честный короткий ответ, а не тишина", async () => {
+  it("видео с именем без слов — честный короткий ответ, а не тишина (рубильник «слышит и видит» ВЫКЛ)", async () => {
     const f = fixture();
+    f.setSwitch("shabnamGroupHearSeeEnabled", false);
     expect(await f.send("", { text: undefined, caption: "Шабнам", video: { file_id: "v" } } as never)).toBe(true);
     expect(f.plain).toHaveBeenCalledWith("-100", "Видео пока смотреть не умею. Напишите словами, что нужно, и помогу.", 10);
     expect(f.run).not.toHaveBeenCalled();
