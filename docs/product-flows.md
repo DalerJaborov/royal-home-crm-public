@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **806**. Развилок в самих путях: **2545**; вместе с задачами по расписанию и фоновыми заданиями — **4427**. Модулей: **90**.
+Путей: **802**. Развилок в самих путях: **2541**; вместе с задачами по расписанию и фоновыми заданиями — **4425**. Модулей: **89**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -11477,6 +11477,8 @@
   - если narration.some(version => version.status === "GENERATING")
     - return null;
       · дословно из кода
+  - await tx.interaction.updateMany({ where: { propertyId: property.id, type: "SHOWING", showingEvidenceVersion: …
+    · меняет в базе: interaction
   - await tx.interaction.updateMany({ where: { propertyId: property.id }, data: { propertyId: null } });
     · меняет в базе: interaction
   - для каждого: const s of openShowings
@@ -16477,72 +16479,6 @@
       · ответ 200
 - res.json(privateSettingsResponse(await publicSettingsResponse(settings), investigationViewerRole(req)));
   · ответ 200
-
-## /api/v1/settings/bot-rules
-
-### POST /api/v1/settings/bot-rules/:id/state
-
-`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly, requireElevation
-
-- если !id.success || !body.success
-  - return res.status(400).json({ error: "Некорректные данные" });
-    · ответ 400 — «Некорректные данные»
-- пробует
-  - const done = await switchDirectorRule(id.data, body.data.action, await actorOf(req));
-    · зовёт switchDirectorRule()
-  - logAudit(req, "UPDATE", "BotDirectorRule", id.data, { number: done.rule.number, action: body.data.action, sta…
-    · зовёт logAudit()
-  - res.json({ rule: directorRuleView(done.rule), restored: done.restored?.number ?? null, displaced: done.displa…
-    · ответ 200
-- если сорвалось
-  - sendError(res, error, next);
-    · дословно из кода
-
-### POST /api/v1/settings/bot-rules/preview
-
-`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly
-
-- если !parsed.success
-  - return res.status(400).json({ error: "Некорректные данные", problems: parsed.error.issues.map(i
-    · ответ 400 — «Некорректные данные»
-- const checked = checkDirectorRuleText(parsed.data);
-  · зовёт checkDirectorRuleText()
-- если !checked.ok
-  - return res.json({ ok: false, problems: checked.problems });
-    · ответ 200
-- res.json({ ok: true, examples: (["ru", "tg"] as const).map(language
-  · ответ 200
-
-### GET /api/v1/settings/bot-rules
-
-`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly
-
-- пробует
-  - const rules = await listDirectorRules({ includeHistory: req.query.history === "1" });
-    · зовёт listDirectorRules()
-  - res.json({ rules, steps: OPERATOR_PHRASE_KEYS.filter(key
-    · ответ 200
-- если сорвалось
-  - next(error);
-    · дословно из кода
-
-### POST /api/v1/settings/bot-rules
-
-`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly, requireElevation
-
-- если !parsed.success
-  - return res.status(400).json({ error: "Некорректные данные", problems: parsed.error.issues.map(i
-    · ответ 400 — «Некорректные данные»
-- пробует
-  - const created = await createDirectorRule(parsed.data, await actorOf(req));
-    · зовёт createDirectorRule()
-  - logAudit(req, "CREATE", "BotDirectorRule", created.rule.id, { number: created.rule.number, stepKey: created.r…
-    · зовёт logAudit()
-  - res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null) });
-    · ответ 201
-- если сорвалось
-  - sendError(res, error, next);
-    · дословно из кода
 
 ## /api/v1/settings/cover-templates
 
@@ -24103,6 +24039,10 @@
         - void logSystemError("meta", `${channel === "INSTAGRAM" ? "Instagram" : "Страница"} «${page.title}»: ${told} ч…
           · запись в журнал ошибок
       - если сорвалось
+        - если TIMEOUT_TEXT.test(String(err instanceof Error ? err.message : err))
+          - если streak < RECONCILE_TIMEOUT_STREAK_TO_LOG
+            - continue;
+              · переходит к следующему
         - void logSystemError("meta", `Сверка переписок Страницы «${page.title}» оборвалась: ${withoutToken(err)}`, { d…
           · запись в журнал ошибок
   - если people > 0
@@ -30300,45 +30240,52 @@
     - return null;
       · дословно из кода
 - если !result
-  - await logSystemError( "geocode", `Адрес объекта №${property.shortId} не найден ни в справочнике домов, ни в N…
-    · запись в журнал ошибок
-    - message = maskPhoneNumbersInText(String(message));
-      · зовёт maskPhoneNumbersInText()
-    - message = redactSecretsInText(message);
-      · зовёт redactSecretsInText()
-    - если context && (context.url || context.stack)
-      - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
+  - const active = candidates.length ? new Set((await prisma.agent.findMany({ where: { id: { in: candidates }, is…
+    · читает в базе: agent
+  - const told = owner ? await sendPushToAgents([owner], { kind: "task", title: `Объект №${property.shortId}: пос…
+    · push-уведомление
+    - return sendPushToAgentsMasked(agentIds, payload, true);
+      · push-уведомление
+  - если !told
+    - await logSystemError( "geocode", `Адрес объекта №${property.shortId} не найден ни в справочнике домов, ни в N…
+      · запись в журнал ошибок
+      - message = maskPhoneNumbersInText(String(message));
+        · зовёт maskPhoneNumbersInText()
+      - message = redactSecretsInText(message);
         · зовёт redactSecretsInText()
-    - если isPrivateOperation()
-      - source = "investigation";
-        · дословно из кода
-    - если source === "investigation"
-      - context = { ...context, silent: true };
-        · дословно из кода
-    - если isShuttingDown()
-      - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
-        · пишет строку в журнал сервера
-      - return;
-        · дальше не идёт, ничего не меняя
-    - пробует
-      - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
-        · читает в базе: errorLog
-      - если recent
+      - если context && (context.url || context.stack)
+        - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
+          · зовёт redactSecretsInText()
+      - если isPrivateOperation()
+        - source = "investigation";
+          · дословно из кода
+      - если source === "investigation"
+        - context = { ...context, silent: true };
+          · дословно из кода
+      - если isShuttingDown()
+        - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
+          · пишет строку в журнал сервера
         - return;
           · дальше не идёт, ничего не меняя
-      - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
-        · читает в базе: errorLog
-      - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
-        · создаёт в базе: errorLog
-      - если !context?.quietPult
-        - requestPultSnapshot();
-          · зовёт requestPultSnapshot()
-      - если !everSeen && !context?.silent
-        - пробует
-        - если сорвалось
-    - если сорвалось
-      - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
-        · пишет строку в журнал сервера
+      - пробует
+        - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
+          · читает в базе: errorLog
+        - если recent
+          - return;
+            · дальше не идёт, ничего не меняя
+        - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
+          · читает в базе: errorLog
+        - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
+          · создаёт в базе: errorLog
+        - если !context?.quietPult
+          - requestPultSnapshot();
+            · зовёт requestPultSnapshot()
+        - если !everSeen && !context?.silent
+          - пробует
+          - если сорвалось
+      - если сорвалось
+        - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
+          · пишет строку в журнал сервера
   - await autoLinkPropertyById(payload.propertyId);
     · зовёт autoLinkPropertyById()
     - пробует
@@ -30364,15 +30311,6 @@
     · дальше не идёт, ничего не меняя
 - await autoLinkPropertyById(payload.propertyId);
   · зовёт autoLinkPropertyById()
-  - пробует
-    - если !(await loadRegistrySettings()).enabled
-      - return null;
-        · дословно из кода
-    - return await autoLinkProperty(propertyId, { actorId, notify: true });
-      · зовёт autoLinkProperty()
-  - если сорвалось
-    - void logSystemError("api", `Реестр строек: автосвязь объекта ${propertyId} не удалась: ${err instanceof Error…
-      · запись в журнал ошибок
 - если !property.districtId
   - const district = await districtByPoint(result.lat, result.lng);
     · зовёт districtByPoint()

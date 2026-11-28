@@ -1,6 +1,7 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
 import sharp from "sharp";
 
 /**
@@ -24,10 +25,17 @@ import sharp from "sharp";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(here, "..", "public");
-const source = join(publicDir, "icon.svg");
+const brandDir = join(here, "..", "brand-src");
+/**
+ * Источники нового знака (28.11.2026, «облако»): светлая и тёмная плитки с золотыми
+ * зданиями, лежат в apps/web/brand-src (не в public, чтобы не раздувать кэш), нарисованы в ChatGPT и вырезаны без скруглённых углов (iOS и Android
+ * скругляют сами), и одноцветный силуэт для Android. icon.svg убран — из него
+ * собиралась прежняя синяя иконка.
+ */
+const sourceLight = join(brandDir, "icon-light.png");
+const sourceDark = join(brandDir, "icon-dark.png");
+const sourceMono = join(brandDir, "icon-mono.svg");
 
-/** Фон экрана запуска и полей maskable-иконки — тот же, что background_color манифеста. */
-const BACKGROUND = "#F7F8FA";
 /** Синий логотипа: им заливается экран запуска, чтобы старт не мигал белым. */
 const BRAND = "#2B59FF";
 
@@ -43,7 +51,9 @@ const ICON_SIZES = [180, 192, 512];
  * ужимается до 60% холста — иначе система срежет крышу у дома на логотипе.
  */
 const MASKABLE_SIZE = 512;
-const MASKABLE_SAFE_RATIO = 0.6;
+const MASKABLE_SAFE_RATIO = 0.66;
+/** Обычные иконки: рисунок чуть меньше края, чтобы облако не упиралось в рамку. */
+const ICON_FILL_RATIO = 0.9;
 
 /**
  * Экраны запуска iOS. Без них при открытии с домашнего экрана секунду висит белый
@@ -97,28 +107,47 @@ const SPLASH_SCREENS = [
   { name: "splash-750x1334.png", width: 750, height: 1334 }, // iPhone SE
 ];
 
+/** Рисунок по центру холста; поля закрашены им же, размытым и увеличенным, — шва нет. */
+const PNG_OPTS = { palette: true, quality: 90, compressionLevel: 9, effort: 8 };
+
+async function padded(file, size, ratio) {
+  if (ratio >= 1) return sharp(file).resize(size, size).png().toBuffer();
+  const inner = Math.round(size * ratio);
+  const bg = await sharp(file).resize(size, size).blur(Math.max(8, size / 14)).png().toBuffer();
+  const logo = await sharp(file).resize(inner, inner).png().toBuffer();
+  const off = Math.round((size - inner) / 2);
+  return sharp(bg).composite([{ input: logo, top: off, left: off }]).png().toBuffer();
+}
+
+/** Плитка со скруглением — для вкладки браузера и экрана запуска (iOS там углы не режет). */
+async function rounded(file, size) {
+  const mask = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="${size}" height="${size}" rx="${Math.round(size * 0.225)}"/></svg>`
+  );
+  return sharp(file).resize(size, size).composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+}
+
 async function renderIcons() {
   for (const size of ICON_SIZES) {
-    const out = join(publicDir, `icon-${size}.png`);
-    await sharp(source, { density: 384 }).resize(size, size).png().toFile(out);
+    await sharp(await padded(sourceLight, size, ICON_FILL_RATIO)).png(PNG_OPTS).toFile(join(publicDir, `icon-${size}.png`));
     console.log(`icon-${size}.png`);
   }
-
-  const inner = Math.round(MASKABLE_SIZE * MASKABLE_SAFE_RATIO);
-  const padding = Math.round((MASKABLE_SIZE - inner) / 2);
-  const logo = await sharp(source, { density: 384 }).resize(inner, inner).png().toBuffer();
-  await sharp({
-    create: {
-      width: MASKABLE_SIZE,
-      height: MASKABLE_SIZE,
-      channels: 4,
-      background: BRAND,
-    },
-  })
-    .composite([{ input: logo, top: padding, left: padding }])
-    .png()
-    .toFile(join(publicDir, "icon-maskable-512.png"));
+  for (const size of [192, 512]) {
+    await sharp(await padded(sourceDark, size, ICON_FILL_RATIO)).png(PNG_OPTS).toFile(join(publicDir, `icon-dark-${size}.png`));
+    console.log(`icon-dark-${size}.png`);
+  }
+  await sharp(await padded(sourceLight, MASKABLE_SIZE, MASKABLE_SAFE_RATIO)).png(PNG_OPTS).toFile(join(publicDir, "icon-maskable-512.png"));
   console.log("icon-maskable-512.png");
+  // Вкладка браузера: светлая и тёмная; выбирается медиавыражением в index.html.
+  await sharp(await rounded(sourceLight, 64)).resize(32, 32).toFile(join(publicDir, "favicon-32.png"));
+  await sharp(await rounded(sourceDark, 64)).resize(32, 32).toFile(join(publicDir, "favicon-32-dark.png"));
+  console.log("favicon-32.png, favicon-32-dark.png");
+  // Одноцветный знак: Android красит его под обои (themed icons), а значок в строке
+  // уведомлений рисуется белым по прозрачному.
+  await sharp(sourceMono, { density: 384 }).resize(512, 512).png().toFile(join(publicDir, "icon-monochrome-512.png"));
+  const white = (await readFile(sourceMono, "utf8")).replace(/currentColor/g, "#FFFFFF");
+  await sharp(Buffer.from(white), { density: 384 }).resize(96, 96).png().toFile(join(publicDir, "icon-badge-96.png"));
+  console.log("icon-monochrome-512.png, icon-badge-96.png");
 }
 
 async function renderShortcutIcons() {
@@ -136,24 +165,51 @@ async function renderShortcutIcons() {
   }
 }
 
+/**
+ * Экраны запуска iPhone рисуются из того же блока `boot-splash` в index.html, который
+ * показывается внутри приложения (кадр без анимации), поэтому системная картинка и
+ * анимация совпадают до пикселя. Рендер идёт в настоящем Chromium: шрифт и вёрстка те же.
+ */
 async function renderSplashScreens() {
-  for (const screen of SPLASH_SCREENS) {
-    // Логотип — четверть ширины экрана: крупнее выглядит навязчиво, мельче теряется.
-    const logoSize = Math.round(screen.width * 0.25);
-    const logo = await sharp(source, { density: 384 }).resize(logoSize, logoSize).png().toBuffer();
-    await sharp({
-      create: { width: screen.width, height: screen.height, channels: 4, background: BACKGROUND },
-    })
-      .composite([
-        {
-          input: logo,
-          top: Math.round((screen.height - logoSize) / 2),
-          left: Math.round((screen.width - logoSize) / 2),
-        },
-      ])
-      .png()
-      .toFile(join(publicDir, screen.name));
-    console.log(screen.name);
+  const html = await readFile(join(here, "..", "index.html"), "utf8");
+  const block = html.match(/<!-- boot-splash:start -->([\s\S]*?)<!-- boot-splash:end -->/);
+  if (!block) throw new Error("В index.html нет блока boot-splash");
+  const style = block[1].match(/<style>[\s\S]*?<\/style>/)[0];
+  const inline = async (file) => `data:image/png;base64,${(await readFile(join(publicDir, file))).toString("base64")}`;
+  const markup = block[1]
+    .match(/<div id="boot"[\s\S]*?(?=\s*<script>)/)[0]
+    .replace('id="boot"', 'id="boot" class="still"')
+    .replace('src="/icon-192.png"', `src="${await inline("icon-192.png")}"`)
+    .replace('src="/icon-dark-192.png"', `src="${await inline("icon-dark-192.png")}"`);
+  const font = (await readFile(join(publicDir, "fonts", "onest-latin.woff2"))).toString("base64");
+  const page = (theme) =>
+    `<!doctype html><html data-boot="1" data-theme="${theme}"><head><meta charset="utf-8"><style>` +
+    `@font-face{font-family:Onest;font-weight:100 900;src:url(data:font/woff2;base64,${font}) format("woff2")}` +
+    `html,body{margin:0}</style>${style}</head><body>${markup}</body></html>`;
+
+  const browser = await chromium.launch();
+  try {
+    for (const screen of SPLASH_SCREENS) {
+      const ratio = screen.width <= 828 ? 2 : 3;
+      const tab = await browser.newPage({
+        viewport: { width: screen.width / ratio, height: screen.height / ratio },
+        deviceScaleFactor: ratio,
+      });
+      for (const [prefix, theme] of [
+        ["splash", "royal-home-2026-light"],
+        ["splash-dark", "royal-home-2026-night"],
+      ]) {
+        await tab.setContent(page(theme));
+        await tab.evaluate(() => document.fonts.ready);
+        const shot = await tab.screenshot({ type: "png" });
+        const name = screen.name.replace("splash-", `${prefix}-`);
+        await sharp(shot).png(PNG_OPTS).toFile(join(publicDir, name));
+        console.log(name);
+      }
+      await tab.close();
+    }
+  } finally {
+    await browser.close();
   }
 }
 
@@ -169,9 +225,9 @@ function printSplashLinks() {
     const ratio = s.width <= 828 ? 2 : 3;
     const w = Math.round(s.width / ratio);
     const h = Math.round(s.height / ratio);
-    console.log(
-      `<link rel="apple-touch-startup-image" href="/${s.name}" media="(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${ratio})" />`
-    );
+    const media = `(device-width: ${w}px) and (device-height: ${h}px) and (-webkit-device-pixel-ratio: ${ratio})`;
+    console.log(`<link rel="apple-touch-startup-image" href="/${s.name}" media="${media} and (prefers-color-scheme: light)" />`);
+    console.log(`<link rel="apple-touch-startup-image" href="/${s.name.replace("splash-", "splash-dark-")}" media="${media} and (prefers-color-scheme: dark)" />`);
   }
 }
 
@@ -184,7 +240,7 @@ await writeFile(
   join(publicDir, "icons-generated.txt"),
   // Отметка о том, чем и из чего собрано: иначе через полгода непонятно, можно ли
   // править эти PNG руками (нельзя — их перезапишет следующий запуск скрипта).
-  "Файлы icon-*.png, shortcut-*.png и splash-*.png собраны scripts/generate-icons.mjs.\n" +
+  "Файлы icon-*.png, favicon-*.png, shortcut-*.png и splash-*.png собраны scripts/generate-icons.mjs.\n" +
     "Руками не править — пересоберутся. icon-* и splash-* берут рисунок из icon.svg,\n" +
     "значки ярлыков заданы контурами в самом скрипте (SHORTCUT_ICONS).\n" +
     "Пересборка: `npm run icons --workspace=apps/web`.\n"
