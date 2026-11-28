@@ -7563,6 +7563,8 @@ model Settings {
   shabnamShowingBriefEnabled            Boolean @default(true)
   shabnamLostClientsEnabled             Boolean @default(true)
   shabnamGroupVoiceEnabled              Boolean @default(true)
+  /// Сверка фото «наш объект ↔ объявление» моделью Gemini для пар «возможно» (29.11.2026). ВКЛ, до 50 пар в сутки.
+  shabnamPhotoAiEnabled                 Boolean @default(true)
   /// Стикеры для поздравлений команды (file_id Telegram): директор присылает стикер Шабнам в личку и
   /// жмёт «Запомнить». Пусто — поздравление без стикера. lib/shabnamRoles/stickers.ts.
   shabnamCelebrationStickers            String[] @default([])
@@ -12040,11 +12042,17 @@ model PropertyMarketMatch {
   lastPriceTjs Decimal?
   /// Пуш «объявление сняли с площадки» уже уходил (один раз на пару).
   goneNotifiedAt DateTime?
+  /// Сверка фото моделью (29.11.2026, lib/market/photoAiCompare.ts): когда, вердикт (same/different/unsure) и
+  /// уверенность 0–100. Не чаще раза в неделю на пару; null — ещё не сверяли.
+  aiCheckedAt    DateTime?
+  aiVerdict      String?
+  aiConfidence   Int?
   updatedAt    DateTime      @updatedAt
 
   @@unique([propertyId, listingId])
   @@index([propertyId, status])
   @@index([listingId])
+  @@index([aiCheckedAt])
   @@index([status, notifiedAt])
 }
 

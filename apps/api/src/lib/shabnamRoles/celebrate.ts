@@ -4,7 +4,7 @@ import { escapeHtml } from "../../telegram/assistantReply.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeDateString, dushanbeWallClock } from "../dushanbeTime.js";
 import { pickVariant, renderCard } from "./card.js";
-import { postToTeamGroup, recentGroupTexts, VOICE_MAX_CHARS } from "./groupDoor.js";
+import { groupPostExists, postToTeamGroup, recentGroupTexts, remindTeamGroupMissing, resolveTeamGroupChatId, VOICE_MAX_CHARS } from "./groupDoor.js";
 import { plainHumanText } from "./plainText.js";
 import { randomCelebrationSticker } from "./stickers.js";
 
@@ -86,6 +86,9 @@ export async function runCelebrations(now = new Date(), rand: () => number = Mat
   const voice = (html: string) => (voiceOn && rand() < VOICE_SHARE ? voiceLine(html) : null);
   let sent = 0;
   const sticker = () => randomCelebrationSticker(rand);
+  // Группа команды не задана — никуда не шлём, директору одно напоминание, как её задать.
+  const groupKnown = Boolean(await resolveTeamGroupChatId());
+  let wanted = false;
 
   const deals = await prisma.deal.findMany({
     where: { stage: "COMPLETED", closedAt: { gte: new Date(now.getTime() - LOOKBACK_MS) } },
@@ -94,6 +97,8 @@ export async function runCelebrations(now = new Date(), rand: () => number = Mat
     take: 20,
   });
   for (const d of deals) {
+    wanted = true;
+    if (!groupKnown || (await groupPostExists(`deal:${d.id}`))) continue;
     const total = await prisma.deal.count({ where: { agentId: d.agentId, stage: "COMPLETED" } });
     const first = total === 1;
     const kind = first ? "first_deal" : "deal";
@@ -121,6 +126,8 @@ export async function runCelebrations(now = new Date(), rand: () => number = Mat
         AND EXTRACT(MONTH FROM "birthDate") = ${month} AND EXTRACT(DAY FROM "birthDate") = ${day}
       LIMIT 50`;
     for (const p of people) {
+      wanted = true;
+      if (!groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))) continue;
       const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, await recentGroupTexts("birthday"), rand);
       const image = await renderCard({
         kicker: "День рождения",
@@ -133,5 +140,6 @@ export async function runCelebrations(now = new Date(), rand: () => number = Mat
       if ((await postToTeamGroup({ kind: "birthday", dedupKey: `bday:${p.id}:${wall.getUTCFullYear()}`, html, image, stickerFileId: await sticker(), voiceText: voice(html) }, now)) === "sent") sent++;
     }
   }
+  if (wanted && !groupKnown) await remindTeamGroupMissing();
   return sent;
 }

@@ -653,9 +653,10 @@ export function startCronJobs() {
       reportCronTickError("Напоминания об оплатах не отправлены", err);
     }
   }, { timezone: "Asia/Dushanbe" });
-  /** Роли Шабнам «мозг компании» (28.11.2026, lib/shabnamRoles/*): итог дня в 22:00 и снимок просмотров роликов.
+  /** Роли Шабнам «мозг компании» (28.11.2026, lib/shabnamRoles/*): итог дня в 22:00 (тики до 23:45 досылают
+   *  только тем, до кого не дошло) и снимок просмотров роликов.
    *  У каждой свой выключатель в Настройках → «Шабнам сама пишет и считает». */
-  scheduleTracked("shabnam-daily-recap", "0 22 * * *", async () => {
+  scheduleTracked("shabnam-daily-recap", "0,15,30,45 22-23 * * *", async () => {
     try {
       const { sendDailyRecap } = await import("./lib/shabnamRoles/dailyRecap.js");
       const r = await sendDailyRecap();
@@ -2001,8 +2002,10 @@ export function startCronJobs() {
 
   /**
    * НАШ ОБЪЕКТ НА SOMON/PAYDO (владелец 02.11.2026): раз в 30 минут сверяем наши объекты
-   * с каталогом чужих объявлений; агенту уходит пуш о новом совпадении (один раз),
-   * о смене цены и о том, что объявление сняли. Только по каталогу, в сеть не ходит.
+   * с каталогом чужих объявлений — по телефону и точке, только по каталогу, в сеть не ходит.
+   * Агенту пишем только «точно» (28.11.2026: телефон собственника или фото + два независимых
+   * признака), о смене цены и о том, что объявление сняли. Сравнение ФОТО ходит в сеть
+   * (скачивает фото площадок), поэтому отдельной задачей раз в 6 часов, ниже.
    * Включается тем же MARKET_CRAWL_ENABLED=1.
    */
   scheduleTracked(
@@ -2015,6 +2018,21 @@ export function startCronJobs() {
         await runOwnMatching();
       } catch (err) {
         markCronTickFailed("Ошибка сверки объектов с площадками", err);
+      }
+    },
+    { timezone: "Asia/Dushanbe" }
+  );
+  /** То же с фото (28.11.2026, lib/market/photoHash.ts): не больше 100 скачиваний за прогон, пауза между ними. */
+  scheduleTracked(
+    "market-own-match-photos",
+    "40 */6 * * *",
+    async () => {
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      try {
+        const { runOwnMatching } = await import("./lib/market/ownMatch.js");
+        await runOwnMatching({ photos: true });
+      } catch (err) {
+        markCronTickFailed("Ошибка сверки объектов с площадками по фото", err);
       }
     },
     { timezone: "Asia/Dushanbe" }

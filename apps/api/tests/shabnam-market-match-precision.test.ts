@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
  * а не куча ненужных»). Агенту — только «точно»: телефон собственника или фото + два признака. Дома застройщика с
  * одинаковыми квартирами без фото и телефона совпадением не считаются.
  */
-const { scoreOwnMatch, matchConfidence, confidenceWhy } = await import("../src/lib/market/ownMatch.js");
+const { scoreOwnMatch, matchConfidence, confidenceWhy, stockHashes } = await import("../src/lib/market/ownMatch.js");
 const { dHashOf, hammingHex, photosMatch, listingPhotoUrls, PHOTO_HASH_MAX_DISTANCE } = await import("../src/lib/market/photoHash.js");
 const { marketMatchText } = await import("../src/lib/shabnamRoles/marketMatchNotice.js");
 
@@ -69,9 +69,24 @@ describe("оценка совпадения: только опознание, н
     expect(v.confidence).toBe("maybe");
   });
 
+  it("одни рендеры застройщика на все квартиры дома, у двойника этаж не указан — НЕ «точно»", () => {
+    const v = scoreOwnMatch(ours, { ...twin, floor: null, photoMatched: true });
+    expect(v.confidence).toBe("maybe");
+    // Рендер на трёх объявлениях или у двух наших объектов — стоковый, совпадением не считается вовсе.
+    const stock = stockHashes([
+      { key: "https://cdn.paydo.tj/a1.webp", hash: "aaaa" }, { key: "https://cdn.paydo.tj/a2.webp", hash: "aaaa" },
+      { key: "own:1.webp", hash: "bbbb" }, { key: "own:2.webp", hash: "bbbb" },
+      { key: "https://somon.tj/x.jpg", hash: "cccc" }, { key: "https://cdn.paydo.tj/y.webp", hash: "cccc" },
+    ]);
+    expect([...stock].sort()).toEqual(["aaaa", "bbbb"]);
+  });
+
   it("фото без двух подтверждений — «возможно»", () => {
     expect(matchConfidence([{ code: "photo" }, { code: "rooms" }])).toBe("maybe");
-    expect(matchConfidence([{ code: "photo" }, { code: "rooms" }, { code: "area" }])).toBe("sure");
+    // Район, комнаты, площадь, цена — не подтверждение: по ним кандидат и отобран (ревью 28.11.2026).
+    expect(matchConfidence([{ code: "photo" }, { code: "district" }, { code: "rooms" }, { code: "area" }, { code: "price" }])).toBe("maybe");
+    expect(matchConfidence([{ code: "photo" }, { code: "floor" }, { code: "totalFloors" }])).toBe("sure");
+    expect(matchConfidence([{ code: "photo" }, { code: "floor" }, { code: "near" }])).toBe("sure");
   });
 });
 
@@ -109,5 +124,26 @@ describe("сообщение агенту", () => {
     expect(html).toContain("https://paydo.tj/ads/1205871");
     expect(html).toContain("совпали фото");
     expect(html).not.toMatch(/[—–]/);
+  });
+});
+
+describe("сверка фото моделью (пары «возможно»)", () => {
+  it("ответ flash (объект) и pro (массив) разбираются одинаково; мусор — null", async () => {
+    const { parseAiVerdict } = await import("../src/lib/market/photoAiCompare.js");
+    expect(parseAiVerdict({ verdict: "SAME", confidence: 98 })).toMatchObject({ verdict: "same", confidence: 98 });
+    expect(parseAiVerdict([{ verdict: "unsure", confidence: "90" }])).toMatchObject({ verdict: "unsure", confidence: 90 });
+    expect(parseAiVerdict({ verdict: "maybe" })).toBeNull();
+  });
+
+  it("«same» ≥ 90 + этаж = «точно»; без независимого признака или 70–89 — нет", async () => {
+    const { aiReason, hasIndependentSign } = await import("../src/lib/market/photoAiCompare.js");
+    expect(aiReason({ verdict: "same", confidence: 98 })?.code).toBe("photoAi");
+    expect(aiReason({ verdict: "same", confidence: 80 })?.code).toBe("photoAiMaybe");
+    expect(aiReason({ verdict: "different", confidence: 100 })).toBeNull();
+    expect(aiReason({ verdict: "unsure", confidence: 95 })).toBeNull();
+    expect(matchConfidence([{ code: "photoAi" }, { code: "floor" }])).toBe("sure");
+    expect(matchConfidence([{ code: "photoAi" }, { code: "rooms" }, { code: "area" }])).toBe("maybe");
+    expect(matchConfidence([{ code: "photoAiMaybe" }, { code: "floor" }, { code: "geo" }])).toBe("maybe");
+    expect(hasIndependentSign([{ code: "district" }, { code: "price" }])).toBe(false);
   });
 });

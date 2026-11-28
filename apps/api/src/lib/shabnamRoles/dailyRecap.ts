@@ -1,6 +1,6 @@
 import { formatPropertyCode } from "@royal-home/shared";
 import { prisma } from "../../db.js";
-import { sendPhotoBuffer } from "../../telegram/api.js";
+import { sendHtmlMessage, sendPhotoBuffer, type TelegramInlineButton } from "../../telegram/api.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
 import { sendStaffNotice } from "../../telegram/staffNotice.js";
 import { buildAdSpendReport } from "../ads/adSpendReport.js";
@@ -127,7 +127,14 @@ export function dailyRecapText(n: DailyRecapNumbers): string {
 
 export async function sendDailyRecap(now = new Date()): Promise<{ sent: number; recipients: number }> {
   if (!(await automationSwitchOn("shabnamDailyRecapEnabled"))) return { sent: 0, recipients: 0 };
-  const recipients = await subscribersOf("daily_recap");
+  const day = dushanbeDateString(now);
+  // Повторный тик (22:15, 22:30…) досылает только тем, до кого не дошло: остальным уже есть ключ повода.
+  const all = await subscribersOf("daily_recap");
+  const done = new Set((await prisma.staffNotice.findMany({
+    where: { dedupKey: { in: all.map((r) => `shabnam-daily-recap:${day}:${r.id}`) } },
+    select: { agentId: true },
+  })).map((x) => x.agentId));
+  const recipients = all.filter((r) => !done.has(r.id));
   if (recipients.length === 0) return { sent: 0, recipients: 0 };
   const n = await collectDailyRecap(now);
   const text = dailyRecapText(n);
@@ -155,14 +162,24 @@ export async function sendDailyRecap(now = new Date()): Promise<{ sent: number; 
   for (const r of recipients) {
     const status = await sendStaffNotice({
       agentId: r.id,
-      kind: "oversight",
+      kind: "shabnam_daily_recap",
       dedupKey: `shabnam-daily-recap:${n.day}:${r.id}`,
       subject: `Итог дня ${n.day}`,
       ...(image
-        ? { deliver: (chatId: string, rows) => sendPhotoBuffer(chatId, image!, text, rows, { parseMode: "HTML" }) }
+        ? { deliver: (chatId: string, rows) => deliverWithCaptionLimit(chatId, image!, text, rows) }
         : { html: text }),
     });
     if (status === "sent") sent++;
   }
   return { sent, recipients: recipients.length };
+}
+
+/** Подпись к фото в Telegram — до 1024 знаков. Длинный итог: под фото первая строка, весь текст следом. */
+export const CAPTION_LIMIT = 1024;
+
+export async function deliverWithCaptionLimit(chatId: string, image: Buffer, html: string, rows: TelegramInlineButton[][]): Promise<unknown> {
+  if (html.length <= CAPTION_LIMIT) return sendPhotoBuffer(chatId, image, html, rows, { parseMode: "HTML" });
+  const firstLine = html.split(String.fromCharCode(10))[0] ?? "";
+  await sendPhotoBuffer(chatId, image, firstLine.slice(0, CAPTION_LIMIT), undefined, { parseMode: "HTML" });
+  return sendHtmlMessage(chatId, html, undefined, rows.length ? rows : undefined);
 }

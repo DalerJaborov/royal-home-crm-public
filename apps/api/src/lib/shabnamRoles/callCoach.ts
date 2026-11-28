@@ -78,7 +78,7 @@ export async function runCallCoach(now = new Date()): Promise<{ agents: number; 
   let sent = 0;
   for (const [agentId, calls] of byAgent) {
     if (!(await isSubscribed(agentId, calls[0]!.agent.role, "call_coach"))) continue;
-    const claimed = await claimNoticeKeys(agentId, "score", calls.map((c) => `shabnam-coach:${c.id}`), () => "Разбор звонка");
+    const claimed = await claimNoticeKeys(agentId, "shabnam_call_coach", calls.map((c) => `shabnam-coach:${c.id}`), () => "Разбор звонка");
     const fresh = calls.filter((c) => claimed.includes(`shabnam-coach:${c.id}`));
     if (fresh.length === 0) continue;
     const html = coachText(fresh.map((c) => ({
@@ -86,7 +86,7 @@ export async function runCallCoach(now = new Date()): Promise<{ agents: number; 
       clientCode: c.interaction?.client ? formatClientCode(c.interaction.client.shortId, c.interaction.client.kind) : null,
       flags: { greeted: c.greeted, foundNeed: c.foundNeed, presentedValue: c.presentedValue, handledObjection: c.handledObjection, agreedNextStep: c.agreedNextStep },
     })));
-    const status = await sendStaffNotice({ agentId, kind: "score", html, attachKeys: claimed, subject: "Разбор звонка" });
+    const status = await sendStaffNotice({ agentId, kind: "shabnam_call_coach", html, attachKeys: claimed, subject: "Разбор звонка" });
     if (status === "sent") sent++;
   }
   return { agents: byAgent.size, sent };

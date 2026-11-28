@@ -60,7 +60,7 @@ export async function runShowingBriefs(now = new Date()): Promise<number> {
     const red = [...new Set(flags.flatMap((f) => f.redFlags))].slice(0, 3);
     if (red.length) lines.push(`После прошлых показов смущало: ${escapeHtml(red.join("; "))}.`);
     const html = plainHumanText(lines.join("\n"));
-    if ((await sendStaffNotice({ agentId: s.agentId, kind: "showing", html, dedupKey: `shabnam-showing-brief:${s.id}`, subject: "Перед показом" })) === "sent") sent++;
+    if ((await sendStaffNotice({ agentId: s.agentId, kind: "shabnam_showing_brief", html, dedupKey: `shabnam-showing-brief:${s.id}`, subject: "Перед показом" })) === "sent") sent++;
   }
   return sent;
 }

@@ -47,7 +47,7 @@ export async function notifyShabnamMarketMatch(i: MarketMatchNoticeInput): Promi
   if (!agent || !(await isSubscribed(i.agentId, agent.role, "market_match"))) return false;
   const status = await sendStaffNotice({
     agentId: i.agentId,
-    kind: "market",
+    kind: "shabnam_market_match",
     html: marketMatchText(i),
     dedupKey: `shabnam-market-match:${i.matchId}`,
     subject: formatPropertyCode(i.propertyShortId),

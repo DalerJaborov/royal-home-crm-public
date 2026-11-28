@@ -24,6 +24,10 @@ export const LISTING_PHOTOS_TO_CHECK = 3;
 /** Сколько наших фото объекта берём в сравнение. */
 export const OWN_PHOTOS_TO_CHECK = 6;
 const FETCH_TIMEOUT_MS = 8_000;
+/** Пауза между скачиваниями фото площадок: не нагружать чужой сайт пачкой запросов. */
+export const PHOTO_FETCH_PAUSE_MS = 1_500;
+/** Отдельная подпись запросов сверки фото — не та, что у краулера каталога (lib/market/paydoClient.ts). */
+const PHOTO_USER_AGENT = "Mozilla/5.0 (compatible; RoyalHomePhotoCheck/1.0; +https://royalhome.tj)";
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 /** Неудачу пробуем снова через неделю (площадка могла починить ссылку). */
 const FAILED_RETRY_MS = 7 * 86_400_000;
@@ -80,11 +84,11 @@ export function listingPhotoUrls(source: string, raw: unknown, limit = LISTING_P
   return out;
 }
 
-async function fetchImage(url: string): Promise<Buffer | null> {
+export async function fetchImage(url: string): Promise<Buffer | null> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, redirect: "follow" });
+    const res = await fetch(url, { signal: ctrl.signal, redirect: "follow", headers: { "User-Agent": PHOTO_USER_AGENT } });
     if (!res.ok) return null;
     const len = Number(res.headers.get("content-length") ?? 0);
     if (len > MAX_IMAGE_BYTES) return null;
@@ -100,6 +104,8 @@ async function fetchImage(url: string): Promise<Buffer | null> {
 export interface PhotoHashBudget {
   /** Сколько ещё можно скачать за этот прогон (защита сети и площадки, а не лимит людям). */
   downloadsLeft: number;
+  /** Пауза перед скачиванием, мс (тесты ставят 0). */
+  pauseMs?: number;
 }
 
 /**
@@ -124,7 +130,10 @@ async function cachedHash(key: string, load: () => Promise<Buffer | null>, budge
 export async function listingPhotoHashes(source: string, raw: unknown, budget: PhotoHashBudget, now = new Date()): Promise<string[]> {
   const out: string[] = [];
   for (const url of listingPhotoUrls(source, raw)) {
-    const h = await cachedHash(url, () => fetchImage(url), budget, now);
+    const h = await cachedHash(url, async () => {
+      if (budget.pauseMs !== 0) await new Promise((r) => setTimeout(r, budget.pauseMs ?? PHOTO_FETCH_PAUSE_MS));
+      return fetchImage(url);
+    }, budget, now);
     if (h) out.push(h);
   }
   return out;

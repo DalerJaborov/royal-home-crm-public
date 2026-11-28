@@ -97,8 +97,12 @@ export async function priceCard(a: PriceAlert, now: Date): Promise<Buffer> {
   });
 }
 
-function bucket(now: Date): number {
-  return Math.floor(now.getTime() / (REPEAT_DAYS * 86_400_000));
+/** Отпечаток списка сводки: объекты и направление (дороже/дешевле). Проценты в отпечаток не входят: дрожь на 1% не повод. */
+export function summaryListKey(alerts: ReadonlyArray<Pick<PriceAlert, "candidate" | "diffPercent">>): string {
+  const items = alerts.map((a) => `${a.candidate.shortId}${a.diffPercent > 0 ? "+" : "-"}`).sort().join(",");
+  let h = 0;
+  for (const ch of items) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h.toString(36);
 }
 
 export async function runPriceWatch(now = new Date()): Promise<{ alerts: number; sent: number }> {
@@ -124,8 +128,16 @@ export async function runPriceWatch(now = new Date()): Promise<{ alerts: number;
   const alerts: PriceAlert[] = [];
   for (const [city, list] of byCity) alerts.push(...pickPriceAlerts(list, (await loadSegmentRows({ city })).rows));
 
+  // Окно 30 дней — скользящее от ПОСЛЕДНЕЙ отправки по объекту (ревью 28.11.2026), а не календарный отрезок.
+  const recentKeys = await prisma.staffNotice.findMany({
+    where: { dedupKey: { startsWith: "shabnam-price:" }, createdAt: { gte: new Date(now.getTime() - REPEAT_DAYS * 86_400_000) } },
+    select: { dedupKey: true },
+    take: 5000,
+  });
+  const recentlyTold = new Set(recentKeys.map((k) => k.dedupKey?.split(":")[1]).filter(Boolean));
   let sent = 0;
   for (const a of alerts) {
+    if (recentlyTold.has(a.candidate.id)) continue;
     const agent = await prisma.agent.findUnique({ where: { id: a.agentId }, select: { role: true } });
     if (!agent || !(await isSubscribed(a.agentId, agent.role, "price_watch"))) continue;
     const html = priceAlertText(a);
@@ -133,8 +145,8 @@ export async function runPriceWatch(now = new Date()): Promise<{ alerts: number;
     image = await priceCard(a, now).catch(() => null);
     const status = await sendStaffNotice({
       agentId: a.agentId,
-      kind: "market",
-      dedupKey: `shabnam-price:${a.candidate.id}:${bucket(now)}`,
+      kind: "shabnam_price_watch",
+      dedupKey: `shabnam-price:${a.candidate.id}:${now.getTime()}`,
       subject: formatPropertyCode(a.candidate.shortId),
       ...(image ? { deliver: (chatId: string, rows) => sendPhotoBuffer(chatId, image!, html, rows, { parseMode: "HTML" }) } : { html }),
     });
@@ -153,9 +165,17 @@ export async function runPriceWatch(now = new Date()): Promise<{ alerts: number;
       below.length ? `Дешевле рынка: ${below.slice(0, 8).map(line).join(", ")}.` : "",
       "Агентам объектов я написала сама.",
     ].filter(Boolean).join("\n"));
-    const leaders = (await subscribersOf("daily_recap")).filter((r) => r.role === "DIRECTOR" || r.role === "HEAD_OF_SALES");
+    // Повтор сводки — только если список изменился (ревью 28.11.2026): отпечаток списка в ключе повода.
+    const listKey = summaryListKey(alerts);
+    const leaders = (await subscribersOf("price_watch")).filter((r) => r.role === "DIRECTOR" || r.role === "HEAD_OF_SALES");
     for (const r of leaders) {
-      await sendStaffNotice({ agentId: r.id, kind: "oversight", html: text, dedupKey: `shabnam-price-summary:${day}:${r.id}`, subject: "Цена не по рынку" });
+      const last = await prisma.staffNotice.findFirst({
+        where: { agentId: r.id, dedupKey: { startsWith: "shabnam-price-summary:" } },
+        orderBy: { createdAt: "desc" },
+        select: { dedupKey: true },
+      });
+      if (last?.dedupKey?.split(":")[1] === listKey) continue;
+      await sendStaffNotice({ agentId: r.id, kind: "shabnam_price_watch", html: text, dedupKey: `shabnam-price-summary:${listKey}:${r.id}:${now.getTime()}`, subject: "Цена не по рынку" });
     }
   }
   return { alerts: alerts.length, sent };

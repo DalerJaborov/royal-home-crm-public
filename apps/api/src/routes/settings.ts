@@ -1352,6 +1352,8 @@ const settingsUpdateSchema = z.object({
    *  то поле про лиды агентам, это — когда директору можно слать пуши/алармы. */
   alarmHoursStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   alarmHoursEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  /** Группа команды для поздравлений Шабнам (28.11.2026, lib/shabnamRoles/groupDoor.ts): chat_id Telegram или null — «не задана». */
+  shabnamTeamGroupChatId: z.string().trim().regex(/^-?\d{5,20}$/).nullable().optional(),
   /** Ответ бота клиенту вне рабочих часов. */
   /** Алгоритм назначения нового лида агенту. */
   leadDistributionStrategy: z.enum(["fair", "round_robin", "random", "manual", "kpi"]).optional(),

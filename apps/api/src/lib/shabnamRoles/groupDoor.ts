@@ -4,6 +4,7 @@ import { sendHtmlMessage, sendPhotoBuffer, sendStickerById } from "../../telegra
 import { sendAssistantVoiceReply } from "../../telegram/assistantVoice.js";
 import { describeError } from "../describeError.js";
 import { logSystemError } from "../systemError.js";
+import { sendStaffNotice } from "../../telegram/staffNotice.js";
 
 /**
  * СООБЩЕНИЕ ШАБНАМ В ГРУППУ КОМАНДЫ ПО ЕЁ ПОЧИНУ — ОДНА ДВЕРЬ (28.11.2026). Поздравления и карточки, которые
@@ -14,12 +15,31 @@ import { logSystemError } from "../systemError.js";
 
 const PHONE_RE = /(?:\+?992[\s-]?)?\b\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}\b/;
 
-/** Группа команды: из Настроек, иначе самая ранняя подключённая и не отказавшаяся от памяти. */
+/**
+ * Группа команды — ТОЛЬКО из Настроек (ревью 28.11.2026): угадывать «самую раннюю подключённую» нельзя, там может
+ * оказаться не та группа. Задаёт директор или администратор словами в нужной группе («Шабнам, это группа команды»,
+ * инструмент set_team_group) или полем в Настройках. Не задана — в группу ничего не шлём.
+ */
 export async function resolveTeamGroupChatId(): Promise<string | null> {
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamTeamGroupChatId: true } });
-  if (settings?.shabnamTeamGroupChatId) return settings.shabnamTeamGroupChatId;
-  const group = await prisma.assistantTelegramGroup.findFirst({ where: { contextOptOutAt: null }, orderBy: { createdAt: "asc" }, select: { chatId: true } });
-  return group?.chatId ?? null;
+  return settings?.shabnamTeamGroupChatId || null;
+}
+
+/** Группа не задана — один раз напомнить директорам, как её задать (ключ повода без даты: одно напоминание). */
+export async function remindTeamGroupMissing(): Promise<number> {
+  const directors = await prisma.agent.findMany({ where: { role: "DIRECTOR", isActive: true, telegramChatId: { not: null } }, select: { id: true }, take: 10 });
+  let sent = 0;
+  for (const d of directors) {
+    const status = await sendStaffNotice({
+      agentId: d.id,
+      kind: "celebration",
+      html: "Хочу поздравлять команду в группе, но не знаю, какая группа ваша. Напишите в нужной группе: «Шабнам, это группа команды», и я запомню.",
+      dedupKey: `shabnam-team-group-missing:${d.id}`,
+      subject: "Группа команды",
+    });
+    if (status === "sent") sent++;
+  }
+  return sent;
 }
 
 /** Последние тексты вида — чтобы новый не повторял их. */
@@ -56,17 +76,25 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return "duplicate";
     throw err;
   }
+  let sent: { message_id?: number } | null;
   try {
-    const sent = (input.image
+    sent = (input.image
       ? await sendPhotoBuffer(chatId, input.image, input.html, undefined, { parseMode: "HTML" })
       : await sendHtmlMessage(chatId, input.html)) as { message_id?: number } | null;
-    if (input.voiceText && input.voiceText.length <= VOICE_MAX_CHARS) await sendAssistantVoiceReply(chatId, input.voiceText).catch(() => false);
-    if (input.stickerFileId) await sendStickerById(chatId, input.stickerFileId).catch(() => undefined);
-    await prisma.shabnamGroupPost.update({ where: { id: rowId }, data: { messageId: sent?.message_id ?? null } });
-    return "sent";
   } catch (err) {
+    // Не ушло — повод отдаём обратно, следующий тик попробует снова.
     await prisma.shabnamGroupPost.delete({ where: { id: rowId } }).catch(() => undefined);
     void logSystemError("telegram", `Шабнам не написала в группу (${input.kind}): ${describeError(err)}`, { dedupKey: `shabnam-group-post:${input.kind}` });
     return "failed";
   }
+  // Ушло: журнал остаётся при любых сбоях ниже, иначе следующий тик пошлёт поздравление второй раз.
+  if (input.voiceText && input.voiceText.length <= VOICE_MAX_CHARS) await sendAssistantVoiceReply(chatId, input.voiceText).catch(() => false);
+  if (input.stickerFileId) await sendStickerById(chatId, input.stickerFileId).catch(() => undefined);
+  await prisma.shabnamGroupPost.update({ where: { id: rowId }, data: { messageId: sent?.message_id ?? null } }).catch(() => undefined);
+  return "sent";
+}
+
+/** Повод уже отправлен (или занят параллельным тиком): рисовать картинку и слать незачем. */
+export async function groupPostExists(dedupKey: string): Promise<boolean> {
+  return (await prisma.shabnamGroupPost.count({ where: { dedupKey } })) > 0;
 }

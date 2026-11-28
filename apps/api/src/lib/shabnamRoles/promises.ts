@@ -6,6 +6,7 @@ import { sendStaffNotice } from "../../telegram/staffNotice.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeWallClock, DUSHANBE_OFFSET_MS } from "../dushanbeTime.js";
 import { findAgentByTelegramUserId } from "../telegramAgentLink.js";
+import { BW, EW } from "../../ai/wordBoundary.js";
 import { plainHumanText } from "./plainText.js";
 import { isSubscribed } from "./subscriptions.js";
 
@@ -18,10 +19,22 @@ import { isSubscribed } from "./subscriptions.js";
  * (нет ясного глагола-действия и срока — не обещание). Время — по Душанбе.
  */
 
-const ACTION = /(скину|скинем|отправлю|отправим|пришлю|позвоню|перезвоню|наберу|напишу|загружу|выложу|подготовлю|сделаю|покажу|мефиристам|занг мезанам)/i;
-const DONE = /(скинул|скинула|отправил|отправила|прислал|прислала|позвонил|позвонила|перезвонил|перезвонила|написал|написала|загрузил|загрузила|сделал|сделала|готово|фиристодам)/i;
-const HOURS = /через\s+(\d{1,2})\s*(час|ч\b)/i;
-const MINUTES = /через\s+(\d{1,3})\s*мин/i;
+// Границы слов — BW/EW (ai/wordBoundary.ts): `\b` в JS по кириллице молчит, а без границ «напишу» ловится внутри
+// «напишут» (третье лицо — обещание не автора).
+const W = (alts: string) => new RegExp(`${BW}(?:${alts})${EW}`, "iu");
+/** Глагол-обещание автора: я/мы сделаем. Третье лицо («покажут», «напишут») сюда не попадает. */
+const ACTION = W("скину|скинем|отправлю|отправим|пришлю|пришлём|позвоню|перезвоню|наберу|напишу|загружу|выложу|подготовлю|сделаю|покажу|мефиристам|занг мезанам");
+/** «Сделал» — утверждение в первом лице прошедшего времени. Вопрос («отправили?») ничего не закрывает. */
+const DONE = W("скинул|скинула|отправил|отправила|прислал|прислала|позвонил|позвонила|перезвонил|перезвонила|написал|написала|загрузил|загрузила|сделал|сделала|готово|фиристодам");
+const HOURS = new RegExp(`${BW}через\s+(\d{1,2})\s*(?:час\p{L}*|ч)${EW}`, "iu");
+const MINUTES = new RegExp(`${BW}через\s+(\d{1,3})\s*мин\p{L}*${EW}`, "iu");
+const has = (re: string) => new RegExp(`${BW}(?:${re})`, "iu");
+const TOMORROW = has("завтра|фардо");
+const AFTER_TOMORROW = has("послезавтра");
+const EVENING = has("вечер|бегоҳ");
+const MORNING = has("утр");
+const TODAY = has("сегодня|имрӯз");
+const SOON = W("сейчас|щас|скоро|ҳозир");
 
 /** Срок обещания из слов: null — срока нет, значит и обещания нет. */
 export function promiseDueAt(text: string, now = new Date()): Date | null {
@@ -35,12 +48,20 @@ export function promiseDueAt(text: string, now = new Date()): Date | null {
   if (h) return new Date(now.getTime() + Number(h[1]) * 3_600_000);
   const m = text.match(MINUTES);
   if (m) return new Date(now.getTime() + Math.max(15, Number(m[1])) * 60_000);
-  if (/послезавтра/i.test(text)) return at(2, 11);
-  if (/(завтра|фардо)/i.test(text)) return at(1, /вечер/i.test(text) ? 19 : /утр/i.test(text) ? 10 : 12);
-  if (/вечер|бегоҳ/i.test(text)) return wall.getUTCHours() < 19 ? at(0, 19) : at(1, 19);
-  if (/(сегодня|имрӯз)/i.test(text)) return wall.getUTCHours() < 18 ? at(0, 18) : new Date(now.getTime() + 2 * 3_600_000);
-  if (/(сейчас|щас|скоро|ҳозир)/i.test(text)) return new Date(now.getTime() + 60 * 60_000);
+  if (AFTER_TOMORROW.test(text)) return at(2, 11);
+  if (TOMORROW.test(text)) return at(1, EVENING.test(text) ? 19 : MORNING.test(text) ? 10 : 12);
+  if (EVENING.test(text)) return wall.getUTCHours() < 19 ? at(0, 19) : at(1, 19);
+  if (TODAY.test(text)) return wall.getUTCHours() < 18 ? at(0, 18) : new Date(now.getTime() + 2 * 3_600_000);
+  if (SOON.test(text)) return new Date(now.getTime() + 60 * 60_000);
   return null;
+}
+
+/** «Сделал»: утверждение без вопроса, либо файл без подписи (прислал обещанный документ). */
+export function isDoneMessage(msg: Pick<TelegramIncomingMessage, "text" | "caption" | "document" | "photo" | "video">): boolean {
+  const text = (msg.text ?? msg.caption ?? "").trim();
+  if (!text) return Boolean(msg.document || msg.photo?.length || msg.video);
+  if (text.includes("?")) return false;
+  return DONE.test(text) && !ACTION.test(text);
 }
 
 /** Что обещано — короткой цитатой, без телефонов. */
@@ -51,10 +72,10 @@ function quoteOf(text: string): string {
 /** Сообщение группы: обещание — записать; «сделал» — закрыть свои открытые. Сбои не мешают группе. */
 export async function notePromiseFromGroup(msg: TelegramIncomingMessage, now = new Date()): Promise<"promise" | "done" | null> {
   const text = (msg.text ?? msg.caption ?? "").trim();
-  if (!text || !msg.from?.id || msg.from.is_bot) return null;
+  if (!msg.from?.id || msg.from.is_bot) return null;
   const chatId = String(msg.chat.id);
-  const isDone = DONE.test(text) && !ACTION.test(text);
-  const due = isDone ? null : promiseDueAt(text, now);
+  const isDone = isDoneMessage(msg);
+  const due = isDone || !text ? null : promiseDueAt(text, now);
   if (!isDone && !due) return null;
   if (!(await automationSwitchOn("shabnamPromisesEnabled"))) return null;
   const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { chatId: true } });
@@ -62,8 +83,10 @@ export async function notePromiseFromGroup(msg: TelegramIncomingMessage, now = n
   const agent = await findAgentByTelegramUserId(String(msg.from.id));
   if (!agent) return null;
   if (isDone) {
+    // Ответ на конкретное своё обещание закрывает только его; иначе — все открытые обещания автора в этой группе.
+    const replyTo = msg.reply_to_message?.message_id;
     const { count } = await prisma.shabnamPromise.updateMany({
-      where: { agentId: agent.id, chatId, doneAt: null, createdAt: { lt: now } },
+      where: { agentId: agent.id, chatId, doneAt: null, createdAt: { lt: now }, ...(replyTo ? { messageId: replyTo } : {}) },
       data: { doneAt: now },
     });
     return count ? "done" : null;
@@ -92,7 +115,7 @@ export async function remindDuePromises(now = new Date()): Promise<number> {
     if (claim.count !== 1) continue;
     if (!(await isSubscribed(p.agentId, p.agent.role, "promises"))) continue;
     const html = plainHumanText(`Мягко напоминаю: в группе вы писали «${escapeHtml(p.quote)}». Если уже сделали, просто напишите там «готово», и я отстану.`);
-    if ((await sendStaffNotice({ agentId: p.agentId, kind: "task", html, dedupKey: `shabnam-promise:${p.id}`, subject: "Обещание" })) === "sent") sent++;
+    if ((await sendStaffNotice({ agentId: p.agentId, kind: "shabnam_promises", html, dedupKey: `shabnam-promise:${p.id}`, subject: "Обещание" })) === "sent") sent++;
   }
   return sent;
 }

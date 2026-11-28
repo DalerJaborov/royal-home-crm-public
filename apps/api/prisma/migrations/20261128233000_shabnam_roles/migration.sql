@@ -83,3 +83,9 @@ CREATE TABLE "ImageHashCache" (
     CONSTRAINT "ImageHashCache_pkey" PRIMARY KEY ("key")
 );
 CREATE INDEX "ImageHashCache_createdAt_idx" ON "ImageHashCache"("createdAt");
+
+ALTER TABLE "Settings" ADD COLUMN "shabnamPhotoAiEnabled" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "PropertyMarketMatch" ADD COLUMN "aiCheckedAt" TIMESTAMP(3);
+ALTER TABLE "PropertyMarketMatch" ADD COLUMN "aiVerdict" TEXT;
+ALTER TABLE "PropertyMarketMatch" ADD COLUMN "aiConfidence" INTEGER;
+CREATE INDEX "PropertyMarketMatch_aiCheckedAt_idx" ON "PropertyMarketMatch"("aiCheckedAt");
