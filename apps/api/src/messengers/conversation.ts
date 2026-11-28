@@ -164,6 +164,7 @@ import { botAbilitiesOf, loadBotCapabilities } from "./botCapabilities.js";
 import { enqueueBackgroundJob } from "../jobs/enqueue.js";
 import { AI_REPLY_RETRY_MAX_ATTEMPTS } from "../jobs/aiReplyRetryPolicy.js";
 import { logSystemError } from "../lib/systemError.js";
+import { applyDirectorRulesToTurn } from "../lib/botDirectorRules.js";
 import {
   categoryForLeadKind,
   linkContactProfileToClient,
@@ -3215,7 +3216,18 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
         console.error("[messenger] оператор заявок: память перед путём рекрутёра", err instanceof Error ? err.message : err));
       return null;
     }
-    const reply = operator.text ? leadOnlyOutgoing(operator.text, operator.language) : "";
+    // Поправки директора к словам шагов (lib/botDirectorRules.ts, 28.11.2026) — та же дверь, что у ядра.
+    const ruled = await applyDirectorRulesToTurn(operator, recent.filter((turn) => turn.role === "assistant").map((turn) => turn.text), conversation.id);
+    const spoken = ruled.changed ? ruled.text : operator.text;
+    // Всё значимое уже звучало (ревью #525, п.1): тишина не остаётся без сигнала — та же дверь «клиент ждёт», что у
+    // оператора с «повтором». Сигнал оператора в этом ходе уже ушёл выше — второй не шлём.
+    if (ruled.staffSignal && !operator.actions.some((action) => action.type === "call_staff" || action.type === "follow_up")) {
+      const staffReason = ruled.staffSignal;
+      void import("../lib/clientWaitingAlert.js").then(({ alertClientWaiting }) =>
+        alertClientWaiting({ conversationId: conversation.id, trigger: "follow_up", since: contactReceivedAt, staffRequired: true, staffReason }))
+        .catch((err) => console.error("[messenger] поправка директора → сигнал:", err instanceof Error ? err.message : err));
+    }
+    const reply = spoken ? leadOnlyOutgoing(spoken, operator.language) : "";
     if (reply) {
       const written = await appendConversationMessages(conversation.id, [
         { role: "assistant", content: reply, by: { kind: "bot" }, ...(turnMid ? { replyToMid: turnMid } : {}) },

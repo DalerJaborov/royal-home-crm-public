@@ -113,14 +113,15 @@ describe("buildNavigation — плоское меню из девяти стро
     const nav = buildNavigation(makeInputs("AGENT"));
     expect(nav.main.map((i) => i.label)).toEqual(["Главная", "Клиенты", "Объекты", "Чаты", "Календарь", "Сделки"]);
     expect(nav.main.find((i) => i.label === "Чаты")?.to).toBe("/messages");
-    expect(nav.more.map((i) => i.to)).toEqual(["/calls", "/team"]);
+    expect(nav.more.map((i) => i.to)).toEqual(["/calls", "/team", "/lessons"]);
     // Права не менялись: пункты «Ещё» по-прежнему в общем реестре (поиск, «Все разделы»).
     expect(routes(nav.all)).toEqual(expect.arrayContaining(["/calls", "/team", "/messages"]));
   });
 
-  it("не-агенты: нижней группы «Ещё» нет, меню прежнее", () => {
-    expect(buildNavigation(makeInputs("DIRECTOR")).more).toEqual([]);
-    expect(buildNavigation(makeInputs("MANAGER")).more).toEqual([]);
+  it("не-агенты: в нижней группе «Ещё» только «Уроки», основное меню прежнее", () => {
+    expect(buildNavigation(makeInputs("DIRECTOR")).more.map((i) => i.to)).toEqual(["/lessons"]);
+    expect(buildNavigation(makeInputs("MANAGER")).more.map((i) => i.to)).toEqual(["/lessons"]);
+    expect(routes(buildNavigation(makeInputs("DIRECTOR")).all)).toContain("/lessons");
   });
 
   it("AGENT: «Деньги» и «Настройки» не рисуются — ни одного доступного пункта", () => {

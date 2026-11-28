@@ -600,6 +600,11 @@ async function up() {
     /* базы могло не быть */
   }
   pgRun(`CREATE DATABASE ${dbName} TEMPLATE ${TEMPLATE_DB}`);
+  // ЧАСОВОЙ ПОЯС БАЗЫ — UTC, как у Postgres на сервере (28.11.2026). Portable-сборка на ПК владельца живёт в поясе Windows
+  // (Asia/Tashkent, UTC+5), и сравнения `timestamp` с `clock_timestamp()` в базе (срок хода ядра, customerAgentClaim.ts)
+  // съезжали на пять часов: каждый ход ядра на стенде кончался `turn_already_owned`, и все тесты «на настоящем ядре»
+  // краснели при исправном коде (так же было у #524). Пояс ставится на базу агента, сервер и чужие базы не трогаются.
+  pgRun(`ALTER DATABASE ${dbName} SET timezone TO 'UTC'`);
   writeStandState();
   console.log(`  своя база ${dbName} готова копией эталона (${PG.mode === "docker" ? "Docker " + PG_NAME : "внешний Postgres"} ${PG.host}:${PG.port})`);
   // ДОКАТИТЬ МИГРАЦИИ ПОВЕРХ ЭТАЛОНА (20.11.2026). Эталон пересобирается только
