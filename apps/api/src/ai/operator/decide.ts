@@ -117,12 +117,32 @@ function businessMove(u: Understanding): boolean {
  * приветствие / чужой пост / не по теме». Чистая функция.
  */
 export function operatorContentMessage(u: Understanding): boolean {
+  // Файл без слов (фото, видео, документ, голосовое) после заявки — тоже ход по делу (Б3, 29.11.2026); стикер и лайк — нет.
+  if (!u.reaction && !u.attachments.foreignPost && operatorFileTotal(u.attachments.files) > 0 && !u.offTopic && !u.adOpener) return true;
   if (u.ackOnly || u.thanksOnly || u.reaction || u.greetingOnly || u.offTopic || u.adOpener) return false;
   if (u.attachments.foreignPost && !u.hasText) return false;
   if (businessMove(u)) return true;
   const quote = u.quote.trim();
   if (/^[?？]+$/u.test(quote)) return true; // «???» после заявки — клиент ждёт ответа (39032492: через пять часов)
   return u.hasText && quote.length >= 4 && (u.question !== "none" || quote.split(/\s+/u).length >= 2);
+}
+
+function operatorFileTotal(files: Understanding["attachments"]["files"]): number {
+  return (files?.image ?? 0) + (files?.video ?? 0) + (files?.audio ?? 0) + (files?.document ?? 0);
+}
+
+/**
+ * Пометка агенту о файлах без слов: «Клиент прислал 3 файла (фото: 2, видео: 1)». Число — на момент пометки: пачка, которая
+ * ещё идёт, новой пометки не получает (одна пометка на серию, `recentTurn`). Без счётчика (старый путь) — прежний текст.
+ */
+export function operatorFilesNote(files: Understanding["attachments"]["files"]): string {
+  const total = operatorFileTotal(files);
+  if (!total) return "Клиент прислал вложение без слов";
+  const mod10 = total % 10, mod100 = total % 100;
+  const noun = mod10 === 1 && mod100 !== 11 ? "файл" : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "файла" : "файлов";
+  const parts = [["фото", files?.image], ["видео", files?.video], ["голосовых", files?.audio], ["документов", files?.document]]
+    .filter((part): part is [string, number] => typeof part[1] === "number" && part[1] > 0).map(([name, n]) => `${name}: ${n}`);
+  return `Клиент прислал ${total} ${noun} (${parts.join(", ")})`;
 }
 
 /**
@@ -138,7 +158,7 @@ export function markOperatorContentSilence(decision: OperatorDecision, u: Unders
   const quote = u.quote.trim();
   if (!u.hasText && !quote) {
     if (ctx.recentTurn) return;
-    decision.actions.push({ type: "append_note", note: "Клиент прислал вложение без слов, бот не ответил: посмотрите переписку", phone: null });
+    decision.actions.push({ type: "append_note", note: `${operatorFilesNote(u.attachments.files)}, бот не ответил: посмотрите переписку`, phone: null });
     return;
   }
   decision.actions.push({ type: "append_note", note: `Клиент пишет, бот не ответил: «${quote.slice(0, 400)}»`, phone: u.phone });
@@ -242,7 +262,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // Заявка ещё в очереди приёма (карточки нет): слова клиента — пометкой, она дождётся карточки и уйдёт агенту.
     if (decision.silent && !handoff && s.leadAccepted && !ctx.leadExists && ctx.leadPending && !u.ackOnly && !u.thanksOnly &&
       !decision.actions.some(action => action.type === "append_note")) {
-      decision.actions.push({ type: "append_note", note: u.quote ? `Клиент пишет: «${u.quote}»` : "Клиент прислал вложение без слов", phone: null });
+      decision.actions.push({ type: "append_note", note: u.quote ? `Клиент пишет: «${u.quote}»` : operatorFilesNote(u.attachments.files), phone: null });
     }
     return { ...decision, ...(handoff ? { handoff } : {}), ...(yielded ? { yielded: true as const } : {}) };
   };
