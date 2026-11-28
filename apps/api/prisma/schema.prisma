@@ -7544,6 +7544,23 @@ model Settings {
   /// «Шабнам отзывается на имя в любом месте фразы» (28.11.2026, владелец: по имени отвечать всегда). ВКЛ.
   /// ВЫКЛ — прежнее правило «Шабнам,» в начале. telegram/assistantName.ts, telegram/assistantBot.ts.
   shabnamGroupByNameEnabled             Boolean @default(true)
+  /// «Данные клиентов из группы — только в личку» (28.11.2026, владелец). ВКЛ. ВЫКЛ — прежнее: про клиентов отвечает в группу.
+  /// telegram/assistantGroupPrivacy.ts, telegram/assistantBot.ts.
+  shabnamGroupPrivacyStrictEnabled      Boolean @default(true)
+  /// «Общие знания компании меняют только директор и администратор» (28.11.2026). ВКЛ. ВЫКЛ — любой, кроме акционера.
+  /// ai/assistant/tools/knowledgeTools.ts.
+  shabnamKnowledgeLeadersOnlyEnabled    Boolean @default(true)
+  /// «Шабнам понимает „помолчи“ любыми словами» (28.11.2026): 15 минут или срок из фразы. ВКЛ. ВЫКЛ — список слов, 30 минут.
+  /// telegram/assistantGroupQuiet.ts, telegram/assistantGroupLive.ts.
+  shabnamGroupQuietSmartEnabled         Boolean @default(true)
+  /// «Шабнам отвечает, когда о ней говорят» (28.11.2026). ВКЛ. ВЫКЛ — решает наравне с беседой. telegram/assistantGroupLive.ts.
+  shabnamGroupMentionReplyEnabled       Boolean @default(true)
+  /// «Шабнам — живая девушка-коллега» (28.11.2026): характер 24 лет, женский род, не напоминает, что ИИ. ВКЛ.
+  /// ВЫКЛ — прежнее «ИИ-помощница». ai/assistant/personaStyle.ts, ai/assistant.ts.
+  shabnamPersonaEnabled                 Boolean @default(true)
+  /// «Ответы Шабнам без признаков ИИ» (28.11.2026): тире, «!!», штампы чистятся перед отправкой. ВКЛ.
+  /// ВЫКЛ — текст модели как есть. telegram/assistantHumanText.ts, telegram/assistantDelivery.ts.
+  shabnamHumanTextEnabled               Boolean @default(true)
   /// «Привязка Telegram по номеру телефона» (ревью 25.11.2026). ВЫКЛ по умолчанию: контакт Telegram доказывает
   /// только, что на номер когда-то завели аккаунт. Включена — номер ещё подтверждается кодом по СМС, директора и
   /// администратора по номеру не привязываем никогда. lib/telegramAgentLink.ts.

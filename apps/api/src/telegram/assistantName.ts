@@ -164,6 +164,28 @@ export function assistantNameAddress(text: string): AssistantNameAddress {
   return mentioned ? { kind: "mention" } : other ? { kind: "other" } : null;
 }
 
+/**
+ * БЫСТРЫЙ «НЕ О НЕЙ» БЕЗ МОДЕЛИ (28.11.2026, владелец: «запятые, точки и знаки не должны влиять»): только то, что
+ * видно без смысла фразы, — имя внутри @ника, адреса, почты или файла и имя внутри «цитаты» в кавычках. Всё прочее с
+ * именем решает модель (assistantNameModel.ts). Без кавычек и @ этот путь не срабатывает никогда, так что фраза без
+ * знаков в «не о ней» регуляркой не уходит.
+ */
+export function assistantNameLiteralOnly(text: string): boolean {
+  let any = false;
+  for (const match of text.matchAll(NAME_TOKEN)) {
+    any = true;
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    const literal = /[@/\\_]$/u.test(before) || /[A-Za-z0-9]\.$/u.test(before) || /^[_@/\\]|^\.[a-z]{2,}(?![\p{L}])|^\d/u.test(after);
+    const opened = (before.match(/«/gu)?.length ?? 0) - (before.match(/»/gu)?.length ?? 0);
+    const quoted = opened > 0 || (before.match(/["“”]/gu)?.length ?? 0) % 2 === 1;
+    if (!literal && !quoted) return false;
+  }
+  return any;
+}
+
 function judgeNameOccurrence(text: string, start: number, end: number, name: { role: boolean; vocative: boolean; cased: boolean }): "A" | "B" | "C" {
   const before = text.slice(0, start);
   const after = text.slice(end);

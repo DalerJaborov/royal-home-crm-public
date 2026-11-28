@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { EmbeddingRequestOptions } from "./embeddings.js";
 import { createAssistantMoneyWallet, createAssistantMoneyGuard, createAssistantEmbeddingMoneyGuard } from "./assistant/moneyBudget.js";
 import { assistantStyle } from "./assistant/personaStyle.js";
+import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { searchAssistantCompanyKnowledge, knowledgeContext } from "./assistant/knowledge.js";
 import { tajikGlossaryFor } from "./assistant/tajikGlossary.js";
 import { LAST_ROUND_INSTRUCTION, hasFoundItems, honestStopAnswer, partialAnswerFromResults, type CollectedToolResult } from "./assistant/partialAnswer.js";
@@ -228,7 +229,7 @@ function formatGroundedReply(result: GeminiGroundedResult): string {
  * Пишется в AiLog.promptVersion при каждом ответе ассистента (см. finally
  * runAssistant ниже) — по ней журнал говорит, какой текст промта отвечал.
  */
-export const SYSTEM_PROMPT_VERSION = "2026-11-22.1-quiet-rules-expense-lists";
+export const SYSTEM_PROMPT_VERSION = "2026-11-28.1-shabnam-persona";
 
 const SYSTEM_PROMPT = `Ты — встроенный ассистент CRM агентства недвижимости (Душанбе, Таджикистан).
 Отвечай кратко на языке сотрудника. Валюта по умолчанию — сомони (TJS).
@@ -1303,7 +1304,7 @@ export const ASSISTANT_ERROR_MESSAGES: Record<AssistantErrorCode, string> = {
   aborted: "Запрос отменён",
   provider_unavailable: "ИИ сейчас перегружен — повторите через несколько секунд",
   provider_rejected: "ИИ отклонил запрос: проверьте ключ и модель Gemini в Настройках",
-  empty_reply: "ИИ не нашёл, что ответить — переформулируйте вопрос",
+  empty_reply: "Не нашла, что ответить. Переформулируйте вопрос, пожалуйста",
   stream_interrupted: "Ответ оборвался на полуслове — повторите вопрос",
   internal: "ИИ недоступен, попробуйте позже",
 };
@@ -1751,6 +1752,8 @@ export async function runAssistantDetailed(
       console.warn("[assistant] company knowledge unavailable");
     }
     const glossary = tajikTurn ? tajikGlossaryFor(userQuestion) : "";
+    // Характер Шабнам, 24 года, женский род, текст без признаков ИИ (28.11.2026, personaStyle.ts). Сбой чтения — прежний текст.
+    const persona = await automationSwitchOn("shabnamPersonaEnabled").catch(() => false);
     // Реестр строек: раздел есть, пока включён рубильник (25.11.2026). Неизменный текст — префикс промта не дрожит.
     const registryGuide = registryPromptGuide(settings.registryEnabled);
     // Блок про уроки — только если актору объявлен send_lesson (группа без права, режим просмотра, скрытые
@@ -1758,12 +1761,13 @@ export async function runAssistantDetailed(
     const lessonsGuide = await lessonsGuideFor(
       pluginDeclarations(actor, options.confirmUi === true && !options.readOnly, options.channel ?? "crm", options.readOnly === true),
     );
-    const system = SYSTEM_PROMPT.replace("{{TODAY}}", dushanbeWallClock().toISOString().slice(0, 10))
+    const system = (persona ? SYSTEM_PROMPT.replace("Ты — встроенный ассистент CRM агентства", "Ты Шабнам, сотрудница и помощница в CRM агентства") : SYSTEM_PROMPT).replace("{{TODAY}}", dushanbeWallClock().toISOString().slice(0, 10))
       .replace("{{ROLE}}", () => actor.role)
       .replace("{{SECTIONS}}", () => assistantSectionsGuide(actor))
       .replace("{{CHANNEL}}", () => assistantChannelGuide(actor))
       .replace(OFF_TOPIC_RULE, () => (options.liveGroupChat ? LIVE_GROUP_CHAT_RULE : OFF_TOPIC_RULE))
-      + registryGuide + lessonsGuide + assistantStyle(options.channel ?? "crm", { group: options.liveGroupChat === true }) + languagePolicy.instruction + glossary + sharedKnowledge;
+      + registryGuide + lessonsGuide + assistantStyle(options.channel ?? "crm", { group: options.liveGroupChat === true, persona })
+      + languagePolicy.instruction + glossary + sharedKnowledge;
     // Окно истории (задача 1.7): роут уже режет схемой, но runAssistant зовут и
     // напрямую — правило одно, в @royal-home/shared.
     const history = trimAssistantHistory(messages);
