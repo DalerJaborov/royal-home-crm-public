@@ -48,6 +48,7 @@ export const AGENT_CASCADE_HISTORY: Record<string, HistoryProbe> = {
 
 /** Каскад на сотрудника, который историей НЕ считается — с причиной. */
 export const AGENT_CASCADE_NOT_HISTORY: Record<string, string> = {
+  LessonProgress: "отметки просмотра видеоуроков: личное удобство сотрудника, не история работы",
   Session: "состояние устройства, не история",
   PushSubscription: "состояние устройства, не история",
   Notification: "колокольчик сотрудника, не журнал работы",

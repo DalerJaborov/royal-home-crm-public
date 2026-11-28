@@ -357,6 +357,7 @@ model Agent {
   /// Ожидания кода Google Authenticator у помощницы (10.11.2026) — уходят вместе с учёткой.
   assistantStepUpChallenges AssistantStepUpChallenge[]
   staffNotices              StaffNotice[]
+  lessonProgress            LessonProgress[]
   investigationCases InvestigationCase[] @relation("InvestigationSubject")
   recruitmentRecoveries RecruitmentRecovery[]
   oversightAcks OversightAck[]
@@ -7541,6 +7542,9 @@ model Settings {
   /// «Шабнам отвечает в группах без обращения» (24.11.2026, жалоба владельца «молчит, пока не позовёшь»).
   /// ВКЛ. ВЫКЛ — в рабочих группах Шабнам отвечает только тем, кто её позвал. telegram/assistantBot.ts.
   shabnamGroupUnaddressedEnabled        Boolean @default(true)
+  /// «Шабнам отзывается на имя в любом месте фразы» (28.11.2026, владелец: по имени отвечать всегда). ВКЛ.
+  /// ВЫКЛ — прежнее правило «Шабнам,» в начале. telegram/assistantName.ts, telegram/assistantBot.ts.
+  shabnamGroupByNameEnabled             Boolean @default(true)
   /// «Привязка Telegram по номеру телефона» (ревью 25.11.2026). ВЫКЛ по умолчанию: контакт Telegram доказывает
   /// только, что на номер когда-то завели аккаунт. Включена — номер ещё подтверждается кодом по СМС, директора и
   /// администратора по номеру не привязываем никогда. lib/telegramAgentLink.ts.
@@ -12494,6 +12498,18 @@ model BotSilenceIncident {
   recoveredAt DateTime?
 
   @@index([recoveredAt])
+}
+
+/// Какие видеоуроки по CRM сотрудник уже посмотрел (28.11.2026, вкладка «Уроки»). Одна строка на (сотрудник, урок, язык).
+model LessonProgress {
+  id        String   @id @default(uuid())
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  number    Int
+  lang      String
+  watchedAt DateTime @default(now())
+
+  @@unique([agentId, number, lang])
 }
 
 /// ОЧЕРЕДЬ АВТОПЕРЕЗВОНА ПРОПУЩЕННЫМ (28.11.2026, lib/telephony/missedCallRedial.ts).
