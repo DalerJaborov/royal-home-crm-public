@@ -24,6 +24,7 @@ import { initMobileUxFlag } from "./hooks/useMobileUx";
 import { initTabHiddenFlag } from "./lib/tabHidden";
 import { queryClient } from "./lib/queryClient";
 import { restoreQueryCache } from "./lib/queryPersist";
+import { startBootUpdate } from "./lib/bootUpdate";
 import { startPostLoginPrefetch } from "./lib/prefetchAfterIdle";
 import { useAuthStore } from "./store/auth";
 
@@ -82,7 +83,17 @@ function dismissBootSplash(): void {
   }, wait);
 }
 
-void restoreQueryCache().finally(() => {
+// Обновление проверяется ПРЯМО на экране запуска (lib/bootUpdate.ts): если вышла новая
+// версия — пока идёт «Идёт обновление», интерфейс не рисуется и приложение
+// перезагружается до того, как человек что-то начал. Нет сети или связь медленная —
+// открываемся как есть, с потолком ожидания.
+const BOOT_APPLY_HOLD_MS = 8_000;
+const bootUpdate = startBootUpdate().then((outcome) =>
+  // Подмена начата — страница вот-вот перезагрузится; держим экран, но не вечно.
+  outcome === "applying" ? new Promise<void>((resolve) => window.setTimeout(resolve, BOOT_APPLY_HOLD_MS)) : undefined
+);
+
+void Promise.all([restoreQueryCache(), bootUpdate]).finally(() => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
       <ErrorBoundary>

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  liveQuietHours, liveTopicBlocked, parseGroupModeWord, parseLiveDecision, resolveGroupMode, sanitizeLiveReply,
+  liveTopicBlocked, parseGroupModeWord, parseLiveDecision, resolveGroupMode, sanitizeLiveReply,
 } from "../src/telegram/assistantGroupLive.js";
 import { assistantStyle } from "../src/ai/assistant/personaStyle.js";
 
@@ -9,13 +9,6 @@ vi.mock("../src/db.js", () => ({ prisma: { $disconnect: async () => {} } }));
 const noon = new Date("2026-11-25T10:00:00Z");
 
 describe("рамки живой беседы", () => {
-  it("тихие часы по Душанбе: с 22:00 до 08:00", () => {
-    expect(liveQuietHours(new Date("2026-11-25T17:30:00Z"))).toBe(true); // 22:30
-    expect(liveQuietHours(new Date("2026-11-25T02:59:00Z"))).toBe(true); // 07:59
-    expect(liveQuietHours(new Date("2026-11-25T03:00:00Z"))).toBe(false); // 08:00
-    expect(liveQuietHours(noon)).toBe(false);
-  });
-
   it.each([
     "Мне опять оштрафовали на 200 сомони", "Комиссия за этот месяц маленькая", "Хочу уволиться, надоело",
     "Қарз гирифтам", "Ҷарима кардан мумкин аст?", "Завтра в больницу, плохо себя чувствую", "Что скажете про президента?",

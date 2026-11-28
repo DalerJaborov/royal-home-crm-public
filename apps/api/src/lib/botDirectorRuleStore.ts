@@ -170,10 +170,17 @@ export async function findDirectorRule(ref: { id?: string | null; number?: numbe
   return null;
 }
 
-/** Список для экрана и Шабнам: сначала действующие, затем свежие. Не больше 100. */
+/**
+ * Список для экрана и Шабнам: сначала действующие, затем свежие. Не больше 100. Действующие выбираются ОТДЕЛЬНО и первыми
+ * (ревью #525, п.8): одна выборка «100 свежих по номеру» теряла старую действующую поправку, когда новых набиралось сто.
+ */
+const LIST_LIMIT = 100;
 export async function listDirectorRules(opts: { includeHistory?: boolean } = {}): Promise<DirectorRuleView[]> {
-  const rows = await prisma.botDirectorRule.findMany({ where: opts.includeHistory ? {} : { status: { in: ["ACTIVE", "OFF"] } },
-    orderBy: [{ number: "desc" }], take: 100 });
+  const active = await prisma.botDirectorRule.findMany({ where: { status: "ACTIVE" }, orderBy: [{ number: "desc" }], take: LIST_LIMIT });
+  const rest = active.length >= LIST_LIMIT ? [] : await prisma.botDirectorRule.findMany({
+    where: opts.includeHistory ? { status: { not: "ACTIVE" } } : { status: "OFF" },
+    orderBy: [{ number: "desc" }], take: LIST_LIMIT - active.length });
+  const rows = [...active, ...rest];
   const numbers = new Map((await prisma.botDirectorRule.findMany({ where: { id: { in: rows.map(r => r.replacesId).filter((id): id is string => !!id) } },
     select: { id: true, number: true } })).map(r => [r.id, r.number]));
   const views = rows.map(row => directorRuleView(row, row.replacesId ? numbers.get(row.replacesId) ?? null : null));
