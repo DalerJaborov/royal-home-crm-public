@@ -252,6 +252,45 @@ describe("строка новичка", () => {
     expect(host!.querySelector("[data-lesson-start]")).toBeNull();
   });
 
+  it("карточка: вся нажимается, есть пояснение и кнопка «Смотреть»", async () => {
+    respond({ lessons: [lesson(1, "ru")] });
+    await mount(<LessonStartHint />, "/");
+    const card = host!.querySelector("[data-lesson-start]")!;
+    expect(card.textContent).toContain("Смотреть");
+    expect(card.querySelector("small")?.textContent).toBeTruthy();
+    await act(async () => { (card.querySelector(".lesson-start-main") as HTMLButtonElement).click(); });
+    expect(useLessonPlayer.getState().openNumber).toBe(1);
+    expect(card.querySelector(".lesson-start-x")?.getAttribute("aria-label")).toBe("Закрыть подсказку");
+  });
+
+  it("язык урока таджикский — текст карточки таджикский", async () => {
+    localStorage.setItem("rh.lessons.lang", "tj");
+    respond({ lessons: [lesson(1, "tj")] });
+    await mount(<LessonStartHint />, "/");
+    const card = host!.querySelector("[data-lesson-start]")!;
+    expect(card.textContent).toContain("Аз дарси 1");
+    expect(card.textContent).toContain("Тамошо");
+    expect(card.textContent).not.toContain("Смотреть");
+  });
+
+  it("при включённой анимации закрытие доигрывается, выбор сохраняется сразу", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const mm = vi.fn().mockReturnValue({ matches: false });
+    vi.stubGlobal("matchMedia", mm);
+    try {
+      respond({ lessons: [lesson(1, "ru")] });
+      await mount(<LessonStartHint />, "/");
+      await act(async () => { (host!.querySelector(".lesson-start-x") as HTMLButtonElement).click(); });
+      expect(useUiPrefs.getState().dismissedHints).toContain("lessons-start");
+      expect(host!.querySelector(".lesson-start.is-leaving")).not.toBeNull();
+      await act(async () => { vi.advanceTimersByTime(400); });
+      expect(host!.querySelector("[data-lesson-start]")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it("уроков нет — строки нет", async () => {
     respond({ lessons: [], reason: "not_loaded" });
     await mount(<LessonStartHint />, "/");
