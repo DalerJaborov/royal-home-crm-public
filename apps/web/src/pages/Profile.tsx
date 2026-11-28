@@ -1,4 +1,5 @@
 import { ShellOwnHeader } from "../components/rh2/ShellOwnHeader";
+import { BirthdayFields, birthDraftFrom, birthDraftProblem, birthDraftToInput, EMPTY_BIRTH_DRAFT, type BirthDraft } from "../components/BirthdayFields";
 import { canSeeTelegramLink } from "../lib/staffShabnam";
 import { Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useServerSyncedFields } from "../hooks/useServerSyncedForm";
@@ -955,6 +956,12 @@ function PersonalInfoSection() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  // День рождения (28.11.2026): черновик подтягивается с сервера, когда профиль пришёл или сменился.
+  const [birth, setBirth] = useState<BirthDraft>(EMPTY_BIRTH_DRAFT);
+  const serverBirth = profile ? JSON.stringify(profile.birthDate ?? null) : null;
+  useEffect(() => {
+    if (serverBirth !== null) setBirth(birthDraftFrom(JSON.parse(serverBirth)));
+  }, [serverBirth]);
   // Телефон это логин: смена номера требует свежего подтверждения личности —
   // сервер отвечает 428, окно подтверждения (код СМС / приложение) открываем
   // здесь же и после него повторяем сохранение.
@@ -980,8 +987,14 @@ function PersonalInfoSection() {
   async function save() {
     setError(null);
     setSuccess(false);
+    const birthInput = birthDraftToInput(birth);
+    if (birthDraftProblem(birth)) {
+      setError("Проверьте день рождения");
+      return;
+    }
     try {
-      await updateProfile.mutateAsync({ fullName, phone, email });
+      // Пустые день и месяц стирают дату (null); год можно не указывать.
+      await updateProfile.mutateAsync({ fullName, phone, email, birthDate: birthInput });
       setSuccess(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 428) {
@@ -1024,6 +1037,9 @@ function PersonalInfoSection() {
           <span className="lab">Почта</span>
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="необязательно" />
         </label>
+        <div className="wide">
+          <BirthdayFields value={birth} onChange={setBirth} />
+        </div>
         {error && (
           <div className="wide">
             <div className="quiet crit">
