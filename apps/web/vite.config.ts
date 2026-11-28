@@ -82,6 +82,9 @@ export default defineConfig({
       filename: "sw.ts",
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png}", "version.json"],
+        // Экраны запуска iOS и тёмная иконка 512 запрашиваются по сети: в кэш приложения они
+        // не нужны и раздули бы его (28.11.2026). Тёмная 192 нужна экрану запуска и остаётся.
+        globIgnores: ["**/splash-*.png", "**/icon-dark-512.png"],
       },
       manifest: {
         name: "Royal Home CRM",
@@ -94,8 +97,8 @@ export default defineConfig({
          * говорит, а видит он её ровно в тот момент, когда решает ставить или нет.
          */
         description: "Рабочее место агентства недвижимости Royal Home: объекты, клиенты, сделки, переписка",
-        theme_color: "#2B59FF",
-        background_color: "#F7F8FA",
+        theme_color: "#F4F6F9",
+        background_color: "#F4F6F9",
         display: "standalone",
         // Без этого standalone-PWA на iOS изредка «залипает» в альбомной
         // раскладке после поворота телефона (или после шторки шаринга/камеры) —
@@ -120,7 +123,8 @@ export default defineConfig({
           { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
           { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
-          { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+          // Одноцветный силуэт (28.11.2026): Android 13+ красит его под обои («тематические значки»).
+          { src: "/icon-monochrome-512.png", sizes: "512x512", type: "image/png", purpose: "monochrome" },
         ],
         /**
          * Быстрые действия по долгому нажатию на иконку приложения (на компьютере —
