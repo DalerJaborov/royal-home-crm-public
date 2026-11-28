@@ -12,6 +12,7 @@ import { reserveAssistantGeminiAttempt } from "../ai/assistant/attemptBudget.js"
 import { createAssistantMoneyGuard, type AssistantMoneyWallet } from "../ai/assistant/moneyBudget.js";
 import { claimAgentAiAction } from "../lib/agentAiActionCap.js";
 import { wrapUntrusted } from "../ai/untrustedContent.js";
+import { PROPERTY_DOCUMENT_DAILY_LIMIT, PROPERTY_DRAFT_DAILY_LIMIT } from "./assistantLimits.js";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const numeric = z.string().regex(/^-?\d{1,12}(?:\.\d{1,3})?$/);
@@ -288,8 +289,8 @@ async function runPropertyExtraction(input: string, agentId: string, wallet: Ass
   const explicit = labeledPropertyFields(input);
   if (explicit) return { intent: "field_update", fields: source === "document" ? cleanDocumentFields(explicit) : explicit };
   const cap = source === "document"
-    ? await claimAgentAiAction(agentId, "assistant-telegram-property-document", 12)
-    : await claimAgentAiAction(agentId, "assistant-telegram-property-draft", 40);
+    ? await claimAgentAiAction(agentId, "assistant-telegram-property-document", PROPERTY_DOCUMENT_DAILY_LIMIT)
+    : await claimAgentAiAction(agentId, "assistant-telegram-property-draft", PROPERTY_DRAFT_DAILY_LIMIT);
   if (!cap.allowed) throw new Error("draft_daily_limit");
   const { runtime } = assistantLanguagePolicy([{ role: "user", content: input }], await loadAssistantGeminiRuntime());
   if (!runtime.keys[0]) throw new Error("draft_provider_unavailable");

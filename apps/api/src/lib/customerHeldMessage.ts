@@ -52,6 +52,8 @@ const UNANSWERED_REASON_TEXT: Record<string, string> = {
   staff_or_supported_reply_required: "бот решил передать вопрос сотруднику",
   sender_read_unavailable: "не удалось прочитать данные собеседника",
   original_context_changed: "переписка изменилась, пока бот готовил ответ, и ответ не ушёл",
+  // Б1, 28.11.2026: пауза бота «у человека», но наша сторона давно не писала клиенту (customerTurnSilence.ts).
+  lead_only_operator_yields: "переписку ведёт сотрудник, бот не вмешивается, а ответа клиенту нет",
   consume_job_gave_up: "бот не смог обработать сообщение после повторов",
   // lib/customerAgentOrphanClaims.ts: the worker restarted mid-answer (deploy), the answer never went out.
   claim_orphaned_after_deadline: "бот готовил ответ, но сервер перезапустился, и ответ не ушёл",
@@ -267,8 +269,10 @@ export async function notifyEscalatedCustomerTurn(input: { conversationId: strin
  * (customerTurnSilence.ts) reaches a person. The text is already in the CRM chat; this is the push plus one journal line per
  * reason. Never throws. */
 export async function notifyUnansweredCustomerTurn(hold: { reason: string; channel: string; peer: string; conversationId: string | null;
-  excerpt: string; accountExternalId?: string | null; displayName?: string | null }): Promise<void> {
-  const why = UNANSWERED_REASON_TEXT[hold.reason] ?? "бот не смог подготовить ответ"; // staff never see service codes
+  excerpt: string; accountExternalId?: string | null; displayName?: string | null;
+  /** Свои слова и свой ключ эпизода у двери «пауза кончилась, клиент ждёт» (customerTurnCatchUp.ts, 28.11.2026). */
+  why?: string; since?: Date }): Promise<void> {
+  const why = hold.why ?? UNANSWERED_REASON_TEXT[hold.reason] ?? "бот не смог подготовить ответ"; // staff never see service codes
   void logSystemError("meta", hold.conversationId
     ? `Бот не ответил клиенту (причина «${hold.reason}»): ${why}. Текст в чате CRM, ответственный получил уведомление; ответить нужно вручную.`
     : `Бот не ответил клиенту (причина «${hold.reason}», собеседник ${hold.peer || "неизвестен"}): текст не попал в чат CRM, ` +
@@ -296,7 +300,7 @@ export async function notifyUnansweredCustomerTurn(hold: { reason: string; chann
     // «Бот решил позвать сотрудника» — только когда модель правда так решила; поломка хода — своими словами (ревью 193-3).
     await alertClientWaiting(hold.reason === "staff_or_supported_reply_required"
       ? { conversationId: hold.conversationId, trigger: "escalate" }
-      : { conversationId: hold.conversationId, trigger: "failed", why });
+      : { conversationId: hold.conversationId, trigger: "failed", why, ...(hold.since ? { since: hold.since } : {}) });
   } catch (error) {
     void logSystemError("meta", `Уведомление о неотвеченном сообщении клиента не отправлено: ${error instanceof Error ? error.message : String(error)}`,
       { dedupKey: "customer-turn-unanswered-notify-failed", quietPult: true });

@@ -115,6 +115,7 @@ const REASONED: Record<string, string> = {
 
 /** Осознанные исключения по ОДНОМУ запросу (ключ «файл::запрос»), с причиной; файловые — в REASONED выше. */
 const REASONED_KEYS: Record<string, string> = {
+  "components/lessons/LessonHelpButton.tsx::{ data }=useLessons": "кнопка «?» в шапке: нет каталога или ошибка загрузки — кнопки просто нет; ошибку показывает сам экран «Уроки»",
   "pages/Properties.tsx::health=usePropertiesHealth": "значок состояния у строки: нет значка — нет значка; упавшие побочные запросы каталога показывает общая строка",
   "pages/settings/SystemTab.tsx::{ data: settings }=useSettings#5": "AssistantStaffTotpSection: SettingsLoadError над вкладкой; без настроек переключатель не рисуется",
 };

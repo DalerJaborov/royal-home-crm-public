@@ -97,7 +97,24 @@ export function unaddressedHelpQuestion(text: string): boolean {
   return listing && (LISTING_ASK.test(text) || HELP_AVAILABILITY_END.test(text));
 }
 
-export type GroupConfirmationTool = "change_property_price" | "send_to_remake";
+/**
+ * УРОКИ БЕЗ ОБРАЩЕНИЯ (28.11.2026, прод-группа, сообщение 1095: «Можно урок 10 отправить. И вообще расскажи…»).
+ * Уроки по CRM присылает только Шабнам, поэтому просьба о НАШЕМ уроке в рабочей группе — к ней. Признак нашего урока
+ * обязателен (ревью 28.11): номер («урок 10», «дарси 3»), «уроки по CRM», «видеоурок», «дарс», урок про рабочий
+ * предмет («урок про обложки»). «У сына завтра урок?», «Есть урок английского?» — мимо. Плюс просьба (можно,
+ * отправьте, где, какой, есть, вопрос). Ход «только чтение»; прислать урок прямо в группу она может по имени или
+ * в окне разговора.
+ */
+const LESSON_MARK = /(?:^|[^\p{L}])(?:(?:урок|дарс)\p{L}*\s*(?:№\s*)?\d{1,3}(?!\d)|урок\p{L}*\s+(?:по\s+|в\s+)?(?:crm|црм|срм)(?![\p{L}])|(?:crm|црм|срм)[-\s]+урок|видеоурок|дарс(?:ҳо|хо|и|ро|ҳои|хои)?(?![\p{L}])|урок\p{L}*\s+(?:про|о|об|по)\s+(?:обложк|объект|карточк|заявк|монтаж|ролик|клиент|показ|озвучк|фото|публикац|перемонтаж)\p{L}*)/iu;
+const LESSON_ASK = /(?:^|[^\p{L}])(?:можно|отправ\p{L}*|скин\p{L}*|пришл\p{L}*|дай(?:те)?|где|какой|какие|какая|есть|расскаж\p{L}*|объясн\p{L}*|фирист\p{L}*|равон|куҷо|кучо|кадом|ҳаст|хаст)(?=$|[^\p{L}])|\?|(?:урок|дарс)\p{L}*\s*(?:№\s*)?\d{1,3}(?!\d)/iu;
+
+export function unaddressedLessonRequest(text: string): boolean {
+  if (!text || text.length > 300 || /[\r\n]|https?:\/\/|не\s+(?:отвечай(?:те)?|вмешивайся)|хомӯш бош/iu.test(text)) return false;
+  if (speaksToPerson(text) || PEOPLE_TASK.test(text)) return false;
+  return LESSON_MARK.test(text) && LESSON_ASK.test(text);
+}
+
+export type GroupConfirmationTool ="change_property_price" | "send_to_remake";
 
 const RUSSIAN_PRICE_VERB = String.raw`(?:поменяй(?:те)?|измени(?:те)?|обнови(?:те)?|поставь(?:те)?|снизь(?:те)?|подними(?:те)?)`;
 const RUSSIAN_PRICE_REQUEST_START = new RegExp(String.raw`^${RUSSIAN_PRICE_VERB}(?:\s|$)`, "iu");
@@ -233,7 +250,8 @@ export function groupMigrationEvent(chatId: unknown, migrateTo: unknown, migrate
 }
 export const GROUP_WELCOME_INTERVAL_MS = 60_000;
 export const GROUP_QUIET_MS = 30 * 60_000;
-export const PROACTIVE_GROUP_INTERVAL_MS = 12_000;
+// Только против дубля своего же ответа на два сообщения подряд; число — telegram/assistantLimits.ts (28.11).
+export { PROACTIVE_GROUP_INTERVAL_MS } from "./assistantLimits.js";
 
 /**
  * Быстрый путь «помолчи» без модели. Сообщение должно быть ВЕСЬ командой (вежливая приставка или

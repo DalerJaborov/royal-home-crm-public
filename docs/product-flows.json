@@ -1,10 +1,10 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 802,
-  "forks": 4425,
-  "mounts": 89,
-  "cron": 151,
+  "endpoints": 809,
+  "forks": 4455,
+  "mounts": 91,
+  "cron": 152,
   "jobs": 37,
   "hidden": 0
  },
@@ -38195,6 +38195,345 @@
    ]
   },
   {
+   "method": "POST",
+   "path": "/:number/watched",
+   "mount": "/api/v1/lessons",
+   "full": "/api/v1/lessons/:number/watched",
+   "file": "apps/api/src/routes/lessons.ts",
+   "router": "lessonsRouter",
+   "top": "apps/api/src/routes/lessons.ts::lessonsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!params.success || !body.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный номер урока или язык\" });",
+       "a": [
+        "ответ 400 — «Неверный номер урока или язык»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const catalog = await loadLessonCatalog();",
+     "a": [
+      "зовёт loadLessonCatalog()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!exists",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Урок не найден\" });",
+       "a": [
+        "ответ 404 — «Урок не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await prisma.lessonProgress.upsert({ where: { agentId_number_lang: key }, create: key, update: {} });",
+     "a": [
+      "создаёт или меняет в базе: lessonProgress"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/media/:kind/:number/:lang",
+   "mount": "/api/v1/lessons",
+   "full": "/api/v1/lessons/media/:kind/:number/:lang",
+   "file": "apps/api/src/routes/lessons.ts",
+   "router": "lessonsRouter",
+   "top": "apps/api/src/routes/lessons.ts::lessonsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "предел частоты запросов"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const deny = ()",
+     "a": [
+      "ответ 403 — «Ссылка на урок устарела — обновите страницу»",
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!params.success || !query.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return deny();",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!verifyLessonMediaLink(kind, number, lang, query.data.a, query.data.e, query.data.k)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return deny();",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const access = await loadAgentAccess(query.data.a).catch(()",
+     "a": [
+      "зовёт loadAgentAccess()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!access?.isActive",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return deny();",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const catalog = await loadLessonCatalog();",
+     "a": [
+      "зовёт loadLessonCatalog()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!lesson || !filePath",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.setHeader(\"Cache-Control\", \"no-store\").status(404).json({ error: \"Файл не найден\" });",
+       "a": [
+        "ответ 404 — «Файл не найден»",
+        "ставит заголовок ответа"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!(await realPathInsideLessonsDir(filePath))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.setHeader(\"Cache-Control\", \"no-store\").status(404).json({ error: \"Файл не найден\" });",
+       "a": [
+        "ответ 404 — «Файл не найден»",
+        "ставит заголовок ответа"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.sendFile(path.basename(filePath), { root: path.dirname(filePath), headers, cacheControl: false, dotfiles:…",
+     "a": [
+      "ответ (код зависит от условия)",
+      "ставит заголовок ответа",
+      "запись в журнал ошибок"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!err",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "e.code === \"ECONNABORTED\" || e.code === \"ECANCELED\" || res.headersSent",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "!res.writableEnded",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "res.end();",
+           "a": [
+            "ответ 200"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "status >= 500",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError(\"lessons\", `Не удалось отдать файл урока ${kind} ${number}/${lang}: ${e.message}`, { stac…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "res.setHeader(\"Cache-Control\", \"no-store\");",
+       "a": [
+        "ставит заголовок ответа"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "res.status(status).json({ error: status === 416 ? \"Неверный диапазон\" : status === 404 ? \"Файл не найден\" : \"…",
+       "a": [
+        "ответ (код зависит от условия)"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/",
+   "mount": "/api/v1/lessons",
+   "full": "/api/v1/lessons",
+   "file": "apps/api/src/routes/lessons.ts",
+   "router": "lessonsRouter",
+   "top": "apps/api/src/routes/lessons.ts::lessonsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const catalog = await loadLessonCatalog();",
+     "a": [
+      "зовёт loadLessonCatalog()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "catalog.status !== \"ok\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ lessons: [], reason: catalog.status === \"empty\" ? \"not_loaded\" : \"unavailable\" });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = await prisma.lessonProgress.findMany({ where: { agentId }, select: { number: true, lang: true },…",
+     "a": [
+      "читает в базе: lessonProgress"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ lessons: catalog.lessons.map((l)",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
    "method": "GET",
    "path": "/:id/listen",
    "mount": "/api/v1/live-voice",
@@ -70506,6 +70845,298 @@
    ]
   },
   {
+   "method": "POST",
+   "path": "/:id/state",
+   "mount": "/api/v1/settings/bot-rules",
+   "full": "/api/v1/settings/bot-rules/:id/state",
+   "file": "apps/api/src/routes/settingsBotRules.ts",
+   "router": "settingsBotRulesRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "directorOnly",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!id.success || !body.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Некорректные данные\" });",
+       "a": [
+        "ответ 400 — «Некорректные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const done = await switchDirectorRule(id.data, body.data.action, await actorOf(req));",
+       "a": [
+        "зовёт switchDirectorRule()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logAudit(req, \"UPDATE\", \"BotDirectorRule\", id.data, { number: done.rule.number, action: body.data.action, sta…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "res.json({ rule: directorRuleView(done.rule), restored: done.restored?.number ?? null, displaced: done.displa…",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "sendError(res, error, next);",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/preview",
+   "mount": "/api/v1/settings/bot-rules",
+   "full": "/api/v1/settings/bot-rules/preview",
+   "file": "apps/api/src/routes/settingsBotRules.ts",
+   "router": "settingsBotRulesRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "directorOnly"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Некорректные данные\", problems: parsed.error.issues.map(i",
+       "a": [
+        "ответ 400 — «Некорректные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const checked = checkDirectorRuleText(parsed.data);",
+     "a": [
+      "зовёт checkDirectorRuleText()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!checked.ok",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ ok: false, problems: checked.problems });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true, examples: ([\"ru\", \"tg\"] as const).map(language",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/",
+   "mount": "/api/v1/settings/bot-rules",
+   "full": "/api/v1/settings/bot-rules",
+   "file": "apps/api/src/routes/settingsBotRules.ts",
+   "router": "settingsBotRulesRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "directorOnly"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const rules = await listDirectorRules({ includeHistory: req.query.history === \"1\" });",
+       "a": [
+        "зовёт listDirectorRules()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "res.json({ rules, steps: OPERATOR_PHRASE_KEYS.filter(key",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "next(error);",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/",
+   "mount": "/api/v1/settings/bot-rules",
+   "full": "/api/v1/settings/bot-rules",
+   "file": "apps/api/src/routes/settingsBotRules.ts",
+   "router": "settingsBotRulesRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "directorOnly",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Некорректные данные\", problems: parsed.error.issues.map(i",
+       "a": [
+        "ответ 400 — «Некорректные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const created = await createDirectorRule(parsed.data, await actorOf(req));",
+       "a": [
+        "зовёт createDirectorRule()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logAudit(req, \"CREATE\", \"BotDirectorRule\", created.rule.id, { number: created.rule.number, stepKey: created.r…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null) });",
+       "a": [
+        "ответ 201"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "sendError(res, error, next);",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
    "method": "GET",
    "path": "/branding",
    "mount": "/api/v1/settings",
@@ -96176,9 +96807,17 @@
           },
           {
            "k": "do",
-           "t": "const forHuman = await prisma.$queryRaw<Candidate[]>` SELECT t.\"eventKey\", t.\"errorCode\" ${unansweredLatestHe…",
+           "t": "const forHuman = await prisma.$queryRaw<ReportCandidate[]>` SELECT t.\"eventKey\", t.\"errorCode\", GREATEST(c.\"p…",
            "a": [
             "обращается к базе своим SQL"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const pauseEndedSignal = forHuman.length > 0 && await automationSwitchOn(\"clientWaitingLongWatchEnabled\");",
+           "a": [
+            "зовёт automationSwitchOn()"
            ],
            "c": []
           },
@@ -96189,7 +96828,7 @@
            "c": [
             {
              "k": "do",
-             "t": "await reportUnansweredCustomerTurn(row.eventKey, row.errorCode);",
+             "t": "await reportUnansweredCustomerTurn(row.eventKey, row.errorCode, pauseEndedSignal ? { why: PAUSE_ENDED_UNANSWE…",
              "a": [
               "зовёт reportUnansweredCustomerTurn()"
              ],
@@ -108277,6 +108916,506 @@
     }
    ],
    "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "missed-call-redial",
+   "when": "* * * * *",
+   "tree": [
+    {
+     "k": "if",
+     "t": "isRedialRunning",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runMissedCallRedialTick();",
+       "a": [
+        "зовёт runMissedCallRedialTick()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!settings.enabled",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return \"disabled\";",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await prisma.missedCallRedial.updateMany({ where: { status: \"pending\", createdAt: { lt: new Date(now.getTime(…",
+         "a": [
+          "меняет в базе: missedCallRedial"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const awaiting = await prisma.missedCallRedial.findMany({ where: { status: \"pending\", lastAttemptAt: { not: n…",
+         "a": [
+          "читает в базе: missedCallRedial"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const row of awaiting",
+         "a": [],
+         "c": [
+          {
+           "k": "try",
+           "t": "пробует",
+           "a": [],
+           "c": []
+          },
+          {
+           "k": "catch",
+           "t": "если сорвалось",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "void logSystemError(\"telephony\", `Автоперезвон: итог попытки не разобран: ${describeError(err)}`, { dedupKey:…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "settings.junkEnabled",
+         "a": [],
+         "c": [
+          {
+           "k": "try",
+           "t": "пробует",
+           "a": [],
+           "c": []
+          },
+          {
+           "k": "catch",
+           "t": "если сорвалось",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "void logSystemError(\"telephony\", `Автоперезвон: чистка не прошла: ${describeError(err)}`, { dedupKey: \"missed…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [phone, until] of dialGuard",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "if (until <= now.getTime()) dialGuard.delete(phone);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const row = await prisma.missedCallRedial.findFirst({ where: { status: \"pending\", nextAttemptAt: { lte: now }…",
+         "a": [
+          "читает в базе: missedCallRedial"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!row",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return \"idle\";",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "closedBy",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await closeRow(row.id, closedBy.status, closedBy.reason);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return \"closed\";",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "!isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(s…",
+           "a": [
+            "меняет в базе: missedCallRedial"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const operator = await loadDutyOperator();",
+         "a": [
+          "зовёт loadDutyOperator()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!operator",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…",
+           "a": [
+            "меняет в базе: missedCallRedial"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "(operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…",
+           "a": [
+            "меняет в базе: missedCallRedial"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const cardId = row.clientId ?? (row.incomingCallId ? (await prisma.incomingCall.findUnique({ where: { id: row…",
+           "a": [
+            "читает в базе: incomingCall"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const client = cardId ? await prisma.client.findFirst({ where: { id: cardId, deletedAt: null }, select: { id:…",
+           "a": [
+            "читает в базе: client"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "cardId && !client",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await closeRow(row.id, \"skipped\", \"client_deleted\");",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "return \"closed\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const dialed = await dialOperatorThenClient({ operator, phone: row.phone, client, topic: \"пропущенный звонок,…",
+           "a": [
+            "зовёт dialOperatorThenClient()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "dialed.outcome === \"not_dialable\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await closeRow(row.id, \"skipped\", \"not_dialable\");",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "dialGuard.delete(row.phone);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "dialed.outcome === \"failed\"",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "attempts >= settings.delays.length",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await closeRow(row.id, \"gave_up\", \"station_failed\", { ...base, lastOutcome: \"failed\" });",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "else",
+             "t": "иначе",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: \"failed\", nextAtt…",
+               "a": [
+                "меняет в базе: missedCallRedial"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!client",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "operatorHold.set(operator.id, now.getTime() + REDIAL_NO_CARD_OPERATOR_HOLD_MS);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await closeRow(row.id, \"gave_up\", \"outcome_unseen\", { ...base, lastOutcome: \"unknown\" });",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "else",
+           "t": "иначе",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: null, lastInterac…",
+             "a": [
+              "меняет в базе: missedCallRedial"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"telephony\", `Автоперезвон пропущенному: сбой попытки: ${describeError(err)}`, { dedupKey…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "dialPlaced",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await prisma.missedCallRedial .update({ where: { id: row.id }, data: { attempts: { increment: 1 }, lastAttemp…",
+             "a": [
+              "меняет в базе: missedCallRedial"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "else",
+           "t": "иначе",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "dialGuard.delete(row.phone);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "finally",
+         "t": "в любом случае",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "endOrigination(operator.id);",
+           "a": [
+            "зовёт endOrigination()"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runMissedCallRedialTick() — apps/api/src/lib/telephony/missedCallRedial.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Автоперезвон пропущенным: сбой тика\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    },
+    {
+     "k": "finally",
+     "t": "в любом случае",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "isRedialRunning = false;",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/lib/telephony/callMemoryTicks.ts"
   },
   {
    "id": "missed-call-task-whatsapp-close",
@@ -131482,9 +132621,17 @@
         },
         {
          "k": "do",
-         "t": "const result = await runCustomerDmAgentTurn(eventKey);",
+         "t": "const turn = await runCustomerDmAgentTurn(eventKey);",
          "a": [
           "зовёт runCustomerDmAgentTurn()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const heldDetail = turn.status === \"held\" ? customerHeldDetail(turn.detail) : null;",
+         "a": [
+          "зовёт customerHeldDetail()"
          ],
          "c": []
         },
@@ -131888,7 +133035,7 @@
        "c": [
         {
          "k": "if",
-         "t": "customerTurnSilenceIsIntended(reason)",
+         "t": "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
          "a": [],
          "c": [
           {
@@ -131906,6 +133053,14 @@
          "t": "пробует",
          "a": [],
          "c": [
+          {
+           "k": "do",
+           "t": "const pauseNeedsRecentReply = await automationSwitchOn(\"clientWaitingLongWatchEnabled\").catch(()",
+           "a": [
+            "зовёт automationSwitchOn()"
+           ],
+           "c": []
+          },
           {
            "k": "do",
            "t": "const [row] = await prisma.$queryRaw<Array<{ conversationId: string | null; channel: string | null; peer: str…",

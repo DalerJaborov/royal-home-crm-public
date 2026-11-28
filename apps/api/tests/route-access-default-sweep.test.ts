@@ -47,6 +47,7 @@ const PUBLIC_ROUTES: Record<string, PublicRoute> = {
   "GET /api/v1/auth/session": { reason: "отдаёт только sid из своей же httpOnly-cookie входа", guard: "own-cookie", where: "src/routes/auth.ts authRouter.get(\"/session\")" },
   "GET /api/v1/settings/branding": { reason: "название, слоган и логотип для экрана входа", guard: "public-data", where: "src/routes/settings.ts settingsRouter.get(\"/branding\")" },
   "GET /api/v1/attachments/s/:name": { reason: "файл переписки в <img>/<video> без заголовка входа (#428)", guard: "link-token", where: "src/routes/attachments.ts verifyAttachmentLink" },
+  "GET /api/v1/lessons/media/:kind/:number/:lang": { reason: "видео и обложка урока для <video>/<img> (браузер не шлёт заголовок входа): короткоживущая подпись на сотрудника, вид файла, номер и язык", guard: "signature", where: "src/routes/lessons.ts verifyLessonMediaLink" },
   "GET /api/v1/media/chat/*splat": { reason: "файл переписки в R2 по неугадываемому uuid-ключу, отдаётся подписанной ссылкой R2", guard: "link-token", where: "src/routes/mediaProxy.ts r2PresignDownloadUrl" },
   "GET /api/v1/l/:token": { reason: "личная ссылка клиента на объект, клиент без входа в CRM", guard: "link-token", where: "src/routes/propertyShare.ts propertyShareLink.findUnique({ token })" },
   "GET /api/v1/l/:token/go": { reason: "переход по ссылке объекта из СМС", guard: "link-token", where: "src/routes/propertyShare.ts propertyShareLink.findUnique({ token })" },

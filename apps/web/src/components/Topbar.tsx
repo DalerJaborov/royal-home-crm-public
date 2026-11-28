@@ -22,6 +22,7 @@ import { useShellStore } from "../store/shell";
 import { useMobileUx } from "../hooks/useMobileUx";
 import { useSearchHotkey } from "../hooks/useSearchHotkey";
 import { useGoBack } from "../hooks/useGoBack";
+import { LessonHelpButton } from "./lessons/LessonHelpButton";
 import { useLegacyAgentMobile } from "../hooks/useLegacyAgentMobile";
 import {
   useNotifications,
@@ -383,6 +384,7 @@ function TopbarRow({
             <Search className="w-[19px] h-[19px]" strokeWidth={1.8} />
           </button>
         )}
+        <LessonHelpButton />
         <button
           type="button"
           onClick={() => setShowMore(true)}
@@ -430,6 +432,7 @@ function TopbarRow({
             <Sparkles className="w-[19px] h-[19px]" strokeWidth={1.8} />
           </button>
         )}
+        <LessonHelpButton />
         <ThemeQuickSwitch />
 
         {/* КОЛОКОЛЬЧИК ПОКАЗЫВАЕТ НАСТОЯЩИЕ УВЕДОМЛЕНИЯ (аудит №4, 27.08). */}

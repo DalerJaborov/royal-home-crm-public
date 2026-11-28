@@ -1,5 +1,6 @@
-import { renderOperatorReply, OPERATOR_PHRASES } from "../ai/operator/index.js";
+import { OPERATOR_PHRASES } from "../ai/operator/index.js";
 import { leadOnlyOutgoing } from "../ai/leadOnlyMode.js";
+import { renderReplyWithRules } from "./botDirectorRules.js";
 import type { CustomerLeadOnlyTurnPlan } from "./customerLeadOnlyCore.js";
 
 /**
@@ -26,8 +27,9 @@ export async function leadOnlyPlanAvoidingShieldRepeat(plan: CustomerLeadOnlyTur
   const variants = Math.max(1, ...steps.map(step => OPERATOR_PHRASES[step.key][language].length));
   const candidates = new Set<string>();
   // Сдвиг варианта у всех шагов разом: фразы оператора одного шага — синонимы, смысл ответа тот же.
+  // С поправками директора (lib/botDirectorRules.ts): у шага с поправкой один текст, другие шаги меняют вариант как прежде.
   for (let shift = 1; shift < variants; shift++) {
-    const text = renderOperatorReply(steps.map(step => ({ ...step, variant: step.variant + shift })), language);
+    const text = renderReplyWithRules(steps.map(step => ({ ...step, variant: step.variant + shift })), language, plan.directorRules ?? []);
     if (text) candidates.add(leadOnlyOutgoing(text, language));
   }
   candidates.delete(plan.text);
