@@ -18,6 +18,8 @@ import {
   type Role,
   staffPhoneLookupForms,
   canManageStaffTelegram,
+  birthDateFromDb,
+  birthDateToDb,
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { setKindMuted } from "./notificationPrefs.js";
@@ -237,6 +239,8 @@ const ADMIN_DIRECTORY_SELECT = {
   telegramChatId: true,
   // «Это тот же человек» — только подпись, права не трогает.
   samePersonAgentId: true,
+  // День рождения (28.11.2026): виден только руководству (agents.manage).
+  birthDate: true,
 } as const;
 
 const PEER_DIRECTORY_SELECT = {
@@ -280,7 +284,9 @@ export async function listStaffDirectory(
   const agents = rows.map((row) => {
     if (!("telegramChatId" in row)) return row;
     const { telegramChatId, ...rest } = row;
-    return { ...rest, telegramLinked: !!telegramChatId };
+    // День рождения лежит в базе датой; наружу — {day, month, year}, год не указан → null.
+    const birthDate = (row as { birthDate?: Date | null }).birthDate;
+    return { ...rest, telegramLinked: !!telegramChatId, birthDate: birthDateFromDb(birthDate) };
   });
   if (!isAdmin || opts.telephony === false) return agents;
   // Директору к номеру добавляется состояние трубки. Запрос к АТС необязательный:
@@ -428,7 +434,7 @@ export async function createStaffMember(actor: StaffActor, raw: unknown, opts?: 
 export async function updateStaffMember(actor: StaffActor, targetId: string, raw: unknown, opts?: StaffCallOptions): Promise<StaffOutcome> {
   const parsed = agentUpdateSchema.safeParse(raw);
   if (!parsed.success) return fail(400, "Неверные данные", { details: parsed.error.flatten() });
-  const rest = parsed.data;
+  const { birthDate, ...rest } = parsed.data;
   // Несуществующий сотрудник — 404, а не P2025 из update ниже → 500 (24.09.2026, №152).
   const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, phone: true, role: true } });
   if (!target) return fail(404, "Сотрудник не найден");
@@ -478,6 +484,8 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
       : false;
 
   const data: Record<string, unknown> = { ...rest };
+  // День рождения (28.11.2026): директор вписывает любому; объект из формы → дата в базе.
+  if (birthDate !== undefined) data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
   // Смена роли сбрасывает личные надстройки прав (G9, 02.10.2026); что снято — в журнал.
   let resetOverrides: { granted: string[]; revoked: string[] } | null = null;
   if (rest.role !== undefined) {
@@ -534,7 +542,7 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
   }
   if (rest.isActive === true && wasInactive) notice(actor, opts, "reactivated", agent, "Снова может входить в CRM");
   audit(actor, opts, "AGENT_UPDATE", agent.id, {
-    fields: Object.keys(rest),
+    fields: [...Object.keys(rest), ...(birthDate !== undefined ? ["birthDate"] : [])],
     // Выходные меняют раздачу лидов и штрафы агента — какие дни поставили, видно в журнале.
     ...(rest.weeklyDaysOff !== undefined ? { weeklyDaysOff: rest.weeklyDaysOff } : {}),
   });
@@ -552,6 +560,7 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
     sharePostTelegram: agent.sharePostTelegram,
     weeklyDaysOff: agent.weeklyDaysOff,
     samePersonAgentId: agent.samePersonAgentId,
+    birthDate: birthDateFromDb(agent.birthDate),
     // «Сохранили, но проверить номер на АТС не смогли» — предупреждение, а не отказ.
     extensionNote,
     ...(deactivation ?? {}),
