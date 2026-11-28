@@ -88,6 +88,9 @@ const SILENCE_WORDS: Readonly<Record<string, { words: string; kind: SilenceKind 
   outgoing_mid: { words: "это наше же сообщение", kind: "decision" },
   turn_already_owned: { words: "этот ход уже вёл другой процесс", kind: "decision" },
   lead_only_operator_silent: { words: "бот решил промолчать: после принятой заявки сказать было нечего, или нужная фраза уже звучала в двух последних ответах, или вопрос «купить или продать?» уже задан дважды", kind: "decision" },
+  // Б2, 28.11.2026 (ревью #531): без своей строки код шёл сюда как «техническая причина …», вид «сбой» — директору
+  // показывался служебный код и совет заводить ошибку на решение бота.
+  lead_only_operator_silent_content: { words: "заявка уже принята, клиент написал по делу, а бот промолчал: агенту оставлена пометка в карточке, ответить клиенту должен сотрудник", kind: "staff" },
   ack_only_reaction: { words: "человек написал «ок / спасибо», бот ответил реакцией вместо текста", kind: "decision" },
   lead_only_operator_yields: { words: "переписку ведёт сотрудник, бот уступил и позвал его", kind: "staff" },
   lead_only_operator_unavailable: { words: "бот не смог собрать ответ (сбой)", kind: "bug" },

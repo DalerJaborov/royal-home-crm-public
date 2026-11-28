@@ -231,4 +231,12 @@ describe("Б2: после заявки клиент пишет по делу, б
     expect(CUSTOMER_TURN_SWEEP_ONLY).toContain(LEAD_ONLY_OPERATOR_SILENT_CONTENT);
     expect(customerTurnSilenceIsIntended("lead_only_operator_silent")).toBe(true);
   });
+
+  it("объяснение директору (почему бот молчал): код «по содержанию» — словами и не «сбой», без служебного кода", async () => {
+    const { silenceReasonWords } = await import("../src/lib/botConversationExplain.js");
+    const reason = silenceReasonWords(LEAD_ONLY_OPERATOR_SILENT_CONTENT);
+    expect(reason.kind).not.toBe("bug");
+    expect(reason.words).not.toContain(LEAD_ONLY_OPERATOR_SILENT_CONTENT);
+    expect(reason.words).toContain("пометка");
+  });
 });
