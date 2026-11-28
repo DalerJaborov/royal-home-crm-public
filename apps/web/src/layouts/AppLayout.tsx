@@ -8,6 +8,7 @@ import { Topbar } from "../components/Topbar";
 import { LessonPlayerHost } from "../components/lessons/LessonPlayerHost";
 import { BottomNav } from "../components/BottomNav";
 import { AssistantHost } from "../components/AssistantHost";
+import { BirthdayPromptHost } from "../components/BirthdayPromptDialog";
 import { OfflineBanner } from "../components/OfflineBanner";
 import { UploadIndicator } from "../components/UploadIndicator";
 import { Toaster } from "../components/ui/Toaster";
@@ -384,6 +385,8 @@ export function AppLayout() {
       {/* Панель ИИ-помощника — одна на все входы (удержание «+», кнопка в шапке,
           Ctrl+/); сам кусок панели грузится по нажатию, см. AssistantPanelLazy. */}
       <AssistantHost />
+      {/* Анкета новичка и мягкий вопрос про день рождения (28.11.2026): что спросить, решает сервер. */}
+      <BirthdayPromptHost />
       {/* UpdatePrompt переехал на уровень App.tsx (сиблинг <Routes>, монтируется
           один раз на жизнь вкладки) — см. комментарий в UpdatePrompt.tsx: здесь,
           внутри ProtectedRoute/AppLayout, компонент терял состояние при
