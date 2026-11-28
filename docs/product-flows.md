@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **802**. Развилок в самих путях: **2541**; вместе с задачами по расписанию и фоновыми заданиями — **4425**. Модулей: **89**.
+Путей: **806**. Развилок в самих путях: **2545**; вместе с задачами по расписанию и фоновыми заданиями — **4429**. Модулей: **90**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -16479,6 +16479,72 @@
       · ответ 200
 - res.json(privateSettingsResponse(await publicSettingsResponse(settings), investigationViewerRole(req)));
   · ответ 200
+
+## /api/v1/settings/bot-rules
+
+### POST /api/v1/settings/bot-rules/:id/state
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly, requireElevation
+
+- если !id.success || !body.success
+  - return res.status(400).json({ error: "Некорректные данные" });
+    · ответ 400 — «Некорректные данные»
+- пробует
+  - const done = await switchDirectorRule(id.data, body.data.action, await actorOf(req));
+    · зовёт switchDirectorRule()
+  - logAudit(req, "UPDATE", "BotDirectorRule", id.data, { number: done.rule.number, action: body.data.action, sta…
+    · зовёт logAudit()
+  - res.json({ rule: directorRuleView(done.rule), restored: done.restored?.number ?? null, displaced: done.displa…
+    · ответ 200
+- если сорвалось
+  - sendError(res, error, next);
+    · дословно из кода
+
+### POST /api/v1/settings/bot-rules/preview
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Некорректные данные", problems: parsed.error.issues.map(i
+    · ответ 400 — «Некорректные данные»
+- const checked = checkDirectorRuleText(parsed.data);
+  · зовёт checkDirectorRuleText()
+- если !checked.ok
+  - return res.json({ ok: false, problems: checked.problems });
+    · ответ 200
+- res.json({ ok: true, examples: (["ru", "tg"] as const).map(language
+  · ответ 200
+
+### GET /api/v1/settings/bot-rules
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly
+
+- пробует
+  - const rules = await listDirectorRules({ includeHistory: req.query.history === "1" });
+    · зовёт listDirectorRules()
+  - res.json({ rules, steps: OPERATOR_PHRASE_KEYS.filter(key
+    · ответ 200
+- если сорвалось
+  - next(error);
+    · дословно из кода
+
+### POST /api/v1/settings/bot-rules
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly, requireElevation
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Некорректные данные", problems: parsed.error.issues.map(i
+    · ответ 400 — «Некорректные данные»
+- пробует
+  - const created = await createDirectorRule(parsed.data, await actorOf(req));
+    · зовёт createDirectorRule()
+  - logAudit(req, "CREATE", "BotDirectorRule", created.rule.id, { number: created.rule.number, stepKey: created.r…
+    · зовёт logAudit()
+  - res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null) });
+    · ответ 201
+- если сорвалось
+  - sendError(res, error, next);
+    · дословно из кода
 
 ## /api/v1/settings/cover-templates
 
