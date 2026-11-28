@@ -73,6 +73,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "telegramStaffOnlyEnabled",
   "botPauseOnStaffReplyEnabled",
   "botOutOfAreaRefusalEnabled",
+  "birthdayPromptEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -404,6 +405,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Клиенту, который пишет об объекте в другом городе, бот один раз отвечает «Работаем по Душанбе» и номер не просит. Если клиент сам написал номер, заявка всё равно заводится с пометкой «не в Душанбе».",
     off: "Бот не отказывает: заявка заводится с пометкой «не в Душанбе», решает директор.",
   },
+  // Владелец 28.11.2026: Шабнам поздравляет команду, ей нужны даты рождения.
+  birthdayPromptEnabled: {
+    title: "Спрашивать у сотрудников день рождения",
+    on: "Новичку при первом входе показывается короткая анкета, старым сотрудникам через 1–3 дня окно «Когда ваш день рождения?». «Позже» откладывает на неделю, не больше трёх раз, «Не хочу указывать» гасит вопрос насовсем.",
+    off: "Окно и анкета не показываются. Уже сохранённые даты остаются, их можно вписать в профиле или в карточке сотрудника.",
+  },
   // Владелец 22.11.2026: «показы делать уведомлением с кнопками в Шабнам… можно своими словами отвечать».
   showingAgreementAskEnabled: {
     title: "Шабнам переспрашивает о показе",
@@ -447,7 +454,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "notifications",
     title: "Уведомления",
-    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled"],
+    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
   { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
