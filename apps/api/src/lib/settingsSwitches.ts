@@ -204,25 +204,34 @@ export async function setSettingsSwitch(input: {
   const before = await readSettingsSwitch(def.key);
   if (before === input.on) return { ok: true, changed: false, before, after: before };
 
-  const data: Record<string, boolean> = { [def.key]: input.on };
+  await writeSettingsBoolean(def.key, input.on, input.actor, input.meta);
+  return { ok: true, changed: true, before, after: input.on };
+}
+
+/**
+ * Запись ОДНОГО булева поля Настроек тем же путём, что PATCH /settings: точка возврата, аудит
+ * расследований, побочные эффекты, SETTINGS_UPDATE. Проверку «можно ли это поле» делает
+ * зовущий (белый список здесь, реестр lib/switchRegistry.ts для «по смыслу»).
+ */
+export async function writeSettingsBoolean(key: string, on: boolean, actor: { id: string; name: string }, meta?: Record<string, string>): Promise<void> {
+  const data: Record<string, boolean> = { [key]: on };
   // Точка возврата ДО записи — как в PATCH /settings; её сбой не отменяет сохранение, но и не молчит.
   try {
-    await captureSettingsSnapshot({ agentId: input.actor.id, agentName: input.actor.name, reason: "update", nextData: data });
+    await captureSettingsSnapshot({ agentId: actor.id, agentName: actor.name, reason: "update", nextData: data });
   } catch (err) {
     await logSystemError("api", `Точка возврата настроек не снялась: ${err instanceof Error ? err.message : String(err)}`);
   }
-  await saveWithInvestigationControlAudit(data, input.actor, (db) =>
+  await saveWithInvestigationControlAudit(data, actor, (db) =>
     db.settings.upsert({
       where: { id: "singleton" },
       update: data as unknown as Prisma.SettingsUpdateInput,
       create: { id: "singleton", ...data } as unknown as Prisma.SettingsCreateInput,
     })
   );
-  applySettingsSideEffects([def.key]);
-  logAgentAudit(input.actor.id, "SETTINGS_UPDATE", "Settings", "singleton", {
-    fields: [def.key],
-    [def.key]: input.on,
-    ...(input.meta ?? {}),
+  applySettingsSideEffects([key]);
+  logAgentAudit(actor.id, "SETTINGS_UPDATE", "Settings", "singleton", {
+    fields: [key],
+    [key]: on,
+    ...(meta ?? {}),
   });
-  return { ok: true, changed: true, before, after: input.on };
 }
