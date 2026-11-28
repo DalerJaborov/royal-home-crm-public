@@ -39,7 +39,7 @@ export async function claimCustomerAgentTurnTx(tx: TxClient, principal: unknown)
   const owner = randomUUID(), pin = pinned.pin;
   const [row] = await tx.$queryRaw<Array<{ claimRevision: bigint }>>`UPDATE "CustomerPropertyIngressTicket"
     SET "processingState"='CLAIMED',"claimRevision"="claimRevision"+1,"leaseOwner"=${owner},
-      "leaseUntil"=${new Date(pin.providerDeadlineAt)},"attempts"="attempts"+1,"errorCode"=NULL
+      "leaseUntil"=${new Date(pin.providerDeadlineAt)},"attempts"="attempts"+1,"errorCode"=NULL,"heldDetail"=NULL
     WHERE "eventKey"=${pin.eventKey} AND "order"=${BigInt(pin.order)} AND "tombstonedAt" IS NULL
       AND "inputRecordedAt" IS NOT NULL AND "originVersion"=1
       AND "processingState" IN ('RECEIVED','HELD') AND "leaseOwner" IS NULL
