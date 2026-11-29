@@ -516,8 +516,24 @@ describe("Запись разговора: путь от станции до к�
     expect(transcribeCalls[0].context?.agentName).toBe(`Агент записи ${runId}`);
   }, 40_000);
 
+  it("время фраз по умолчанию выключено (ревью PR #551): отметки у расшифровки не просим", async () => {
+    stubPbx();
+    await prisma.settings.updateMany({ where: { id: "singleton" }, data: { callTranscriptTimestampsEnabled: false } });
+    const interactionId = await newInteraction();
+    await ingestCallRecording({ interactionId, search, durationSec: 30 });
+    await waitForTranscriptions();
+    expect(transcribeCalls.at(-1)?.context?.timestamps).toBe(false);
+    expect(await prisma.callTranscriptSegments.findUnique({ where: { interactionId } })).toBeNull();
+  }, 40_000);
+
   it("время фраз (29.11.2026): отметки снимаются из текста карточки и ложатся в CallTranscriptSegments", async () => {
     stubPbx();
+    // Рубильник по умолчанию выключен до живой проверки (ревью PR #551) — здесь включаем явно.
+    await prisma.settings.upsert({
+      where: { id: "singleton" },
+      create: { id: "singleton", callTranscriptTimestampsEnabled: true },
+      update: { callTranscriptTimestampsEnabled: true },
+    });
     const interactionId = await newInteraction();
     const before = transcribeResult;
     transcribeResult = "[00:05] Агент: Чанд квадрат?\n[00:07] Клиент: Дар ҳуҷҷат 78, мегӯянд 105 шудааст, хона нав аст.";
@@ -535,6 +551,7 @@ describe("Запись разговора: путь от станции до к�
       ]);
     } finally {
       transcribeResult = before;
+      await prisma.settings.updateMany({ where: { id: "singleton" }, data: { callTranscriptTimestampsEnabled: false } });
     }
   }, 40_000);
 
