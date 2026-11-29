@@ -1,6 +1,7 @@
 import { prisma } from "../db.js";
 import { sellersWithPropertyInWork } from "./sellerCardState.js";
 import { evaluateWorkStalled } from "./clientWorkStalled.js";
+import { isHandoverDormant } from "./handoverQuiet.js";
 import { calendarFor, loadCompanyDaysOff } from "./daysOffCalendar.js";
 import {
   loadWorkWindow,
@@ -93,6 +94,7 @@ export async function findStalledSellers(
       lastClientMessageAt: true,
       acceptedAt: true,
       assignedAt: true,
+      assignReason: true,
       createdAt: true,
     },
     take: 500,
@@ -142,6 +144,8 @@ export async function findStalledSellers(
   for (const c of candidates) {
     if (onSale.has(c.id)) continue;
     if (hasNextStep.has(c.id)) continue;
+    // Пришёл передачей дел и с тех пор тихо — получателю не таймер (lib/handoverQuiet.ts).
+    if (isHandoverDormant(c, c.lastAgentAttemptAt, c.lastClientMessageAt)) continue;
     const since = c.acceptedAt ?? c.assignedAt ?? c.createdAt;
     const from = [since, c.lastAgentAttemptAt, c.lastClientMessageAt]
       .filter((d): d is Date => d !== null)

@@ -1,4 +1,5 @@
 import { canReadInvestigations } from "../auth/investigations.js";
+import { forbiddenRoleFields } from "../lib/settingsRoleFields.js";
 
 import { isPrivateSettingsField, saveWithInvestigationControlAudit } from "../lib/investigationSettingsAudit.js";
 import { Router } from "express";
@@ -112,6 +113,14 @@ settingsRestorePointsRouter.post(
       for (const field of Object.keys(plan.data)) if (isPrivateSettingsField(field)) delete plan.data[field];
       plan.changedFields = plan.changedFields.filter(field => !isPrivateSettingsField(field));
     }
+    // Поля «только своя роль» откат не возвращает тому, кто их менять не вправе (одна дверь с PATCH, 29.11.2026):
+    // иначе директор вернул бы общий рубильник Шабнам старой точкой.
+    const lockedOut = await forbiddenRoleFields(
+      { id: req.agent!.id, role: req.agent!.role, canReadInvestigations: canReadInvestigations(req) },
+      Object.keys(plan.data),
+    );
+    for (const field of lockedOut.keys()) delete plan.data[field];
+    plan.changedFields = plan.changedFields.filter(field => !lockedOut.has(field));
     // Уволенный/замороженный с тех пор сотрудник в поля «монтажёр/дежурный» не
     // возвращается — та же планка, что у обычного сохранения (G7, 02.10.2026).
     const skippedStaff = await dropUnavailableStaffFromPlan(plan);

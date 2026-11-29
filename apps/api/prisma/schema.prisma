@@ -392,6 +392,13 @@ model Agent {
   /// существующие сотрудники оказались бы заперты этой миграцией.
   mustChangePassword          Boolean   @default(false)
   isActive                    Boolean   @default(true)
+  /// ЗАЩИЩЁННАЯ УЧЁТКА ВЛАДЕЛЬЦА (29.11.2026, владелец: «учётку владельца никто, включая
+  /// директора и через Шабнам, не может отключить, удалить, снять права, сменить телефон-логин
+  /// или сбросить 2FA»). Чужая рука (CRM, Шабнам, полное отключение) отказывает в
+  /// lib/staffAdmin.ts::forbiddenProtectedTarget; сам владелец свою учётку правит как раньше.
+  /// Ни через форму, ни через API не ставится: только скриптом на сервере
+  /// (apps/api/scripts/mark-owner-account.ts), поэтому false по умолчанию.
+  isOwner                     Boolean   @default(false)
   avatarUrl                   String?
   /// Внутренний SIP-номер агента на Asterisk (схема нумерации — см. docs/telephony-sip-numbering.md):
   /// трёхзначные номера с 101, один агент = один экстеншен. Уникален, необязателен —
@@ -7529,6 +7536,19 @@ model Settings {
   /// одной кнопкой, без кода (apps/api/src/lib/assistantStaffStepUpWaiver.ts). Подписи —
   /// packages/shared/src/assistantStaffTotpSwitch.ts. @default(false) — решение владельца.
   assistantStaffTotpEnabled             Boolean @default(false)
+  /// Шабнам управляет сотрудниками и настройками (29.11.2026). Выключено — админ-инструменты
+  /// пропадают у модели и брокер их не пускает (lib/assistantAdminGuard.ts). Сама Шабнам
+  /// этот рубильник не переключает: FORBIDDEN_SWITCH_PATTERNS (/shabnamAdmin/).
+  directorShabnamAdminEnabled           Boolean @default(true)
+  /// ГРУППЫ ЦЕПОЧКИ НОВИЧКА по порядку (владелец 29.11.2026, lib/newcomerChain.ts): первая — Академия,
+  /// вторая — группа Royal Home. id чата (-100…). Бот должен быть в каждой админом с правом приглашать.
+  /// Тот же список убирает уволенного (lib/telegramWorkGroups.ts).
+  newcomerGroupChatIds                  String[] @default([])
+  /// ЦЕПОЧКА НОВИЧКА (29.11.2026, lib/newcomerChain.ts): СМС со ссылкой на Шабнам → Академия → группа Royal Home.
+  welcomeChainEnabled                   Boolean @default(true)
+  /// Наши длинные ссылки в СМС — короткими на официальном сайте royalhome.tj/s/… (29.11.2026, lib/shortLinks.ts).
+  /// ВЫКЛ, пока на сайте нет маршрута /s/ (он спрашивает CRM GET /api/v1/public/s/:code).
+  smsShortLinksEnabled                  Boolean @default(false)
   /// ВЫКЛЮЧАТЕЛИ «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти
   /// функции, просто сделать переключатели»). Список, подписи и группы —
   /// packages/shared/src/automationSwitches.ts, проверка — apps/api/src/lib/automationSwitches.ts.
@@ -11757,6 +11777,9 @@ model AssistantAction {
   /// Telegram (П5): несколько действий одного ответа помощника подтверждаются ОДНОЙ
   /// карточкой и одной кнопкой; общий id связывает их. В CRM не используется.
   bundleId       String?
+  /// Собственные слова сотрудника, из которых родилась карточка (первые 300 знаков, 29.11.2026):
+  /// уходят в AuditLog исполнения, чтобы было видно, какой фразой директор это попросил.
+  sourceText     String?
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
 
@@ -12701,4 +12724,126 @@ model MissedCallRedial {
 
   @@index([status, nextAttemptAt])
   @@index([phone])
+}
+
+/// ПОЛНОЕ ОТКЛЮЧЕНИЕ СОТРУДНИКА — ВСЕ ДОСТУПЫ СРАЗУ (владелец 29.11.2026, lib/staffAccessRevocation.ts).
+/// Одна строка на сотрудника: какие шаги погашены, какие нет и почему. Повтор по расписанию
+/// доделывает только непрошедшее. Без внешнего ключа: запись переживает удаление учётки,
+/// а снимок telegramUserId нужен, чтобы убрать человека из групп и после отвязки Telegram.
+model StaffAccessRevocation {
+  agentId            String    @id
+  agentName          String
+  /// Снимок Telegram до отвязки (без него из групп убрать нельзя).
+  telegramUserId     String?
+  /// Снимок внутреннего номера: правка станции — ручной шаг директора.
+  sipExtension       String?
+  /// «Навсегда» — бан без разбана: по ссылке-приглашению не вернётся.
+  permanentBan       Boolean   @default(false)
+  /// Убирать из групп Telegram: только увольнение или удаление (offboard), не временное отключение (ревью 29.11.2026).
+  removeFromGroups   Boolean   @default(false)
+  /// pending | partial | done | cancelled (учётку включили обратно)
+  status             String    @default("pending")
+  /// { [шаг]: { status: done|failed|manual|skipped, detail, at } }
+  steps              Json      @default("{}")
+  attempts           Int       @default(0)
+  nextRetryAt        DateTime?
+  actorId            String?
+  directorNotifiedAt DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([status, nextRetryAt])
+}
+
+/// ССЫЛКА-ПРИГЛАШЕНИЕ В ГРУППУ НА ОДНОГО СОТРУДНИКА (director-control, 29.11.2026, lib/telegramGroupInvites.ts).
+/// Добавить человека в группу бот не может — только ссылка (createChatInviteLink, member_limit=1, срок).
+/// Здесь записано, ЧЕЙ вход мы ждём: событие chat_member сверяет вошедшего с expectedUserId;
+/// чужой — убран, ссылка отозвана, своему выдана новая. Без внешнего ключа: строка — журнал.
+model TelegramGroupInvite {
+  id             String    @id @default(cuid())
+  chatId         String
+  agentId        String
+  /// Telegram ID сотрудника на момент выдачи: войти по ссылке вправе только он.
+  expectedUserId String
+  inviteLink     String    @unique
+  /// manual — попросил директор; newcomer — цепочка новичка (lib/newcomerChain.ts).
+  purpose        String    @default("manual")
+  /// pending | joined | intruder | revoked | expired
+  status         String    @default("pending")
+  createdById    String?
+  expiresAt      DateTime
+  joinedAt       DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([chatId, status])
+  @@index([agentId, status])
+}
+
+/// НОМЕРА СВОИХ СООБЩЕНИЙ БОТА В ГРУППАХ (29.11.2026, telegram/groupSentLog.ts). Только номер и время —
+/// НЕ текст и не журнал переписки: Bot API не отдаёт историю, а удалить или закрепить своё сообщение
+/// можно лишь по message_id. Старше 48 часов Telegram удалить не даст — строки чистит крон.
+model TelegramGroupBotMessage {
+  chatId    String
+  messageId Int
+  sentAt    DateTime @default(now())
+
+  @@id([chatId, messageId])
+  @@index([sentAt])
+}
+
+/// ПРАВА БОТА В ГРУППАХ — ПОСЛЕДНЯЯ ПРОВЕРКА (29.11.2026, lib/telegramGroupRights.ts): getChatMember на себя.
+/// Одна строка на чат. notifiedKey — подпись проблемы, о которой руководству уже сказано: повторяем,
+/// только когда проблема изменилась, и молчим, пока она та же.
+model TelegramGroupBotRights {
+  chatId      String   @id
+  title       String?
+  kind        String
+  status      String
+  isAdmin     Boolean  @default(false)
+  canInvite   Boolean  @default(false)
+  canRestrict Boolean  @default(false)
+  canDelete   Boolean  @default(false)
+  canPin      Boolean  @default(false)
+  missing     String[] @default([])
+  error       String?
+  notifiedKey String?
+  checkedAt   DateTime @default(now())
+}
+
+/// КОРОТКАЯ ССЫЛКА НА НАШЕМ ДОМЕНЕ (29.11.2026, lib/shortLinks.ts): /s/<code> → 302 на цель из белого списка.
+model ShortLink {
+  code        String    @id
+  target      String
+  /// newcomer | sms | manual
+  purpose     String
+  agentId     String?
+  expiresAt   DateTime
+  clicks      Int       @default(0)
+  lastClickAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
+/// ЦЕПОЧКА НОВИЧКА — ГДЕ ЧЕЛОВЕК СЕЙЧАС (29.11.2026, lib/newcomerChain.ts). Одна строка на сотрудника:
+/// повторный старт СМС не дублирует. groupIndex — какая группа из Settings.newcomerGroupChatIds следующая.
+model NewcomerOnboarding {
+  agentId        String    @id
+  /// sms_sent | sms_failed | linked | in_groups | stuck | done | stopped (уволен — lib/staffAccessRevocation.ts)
+  status         String
+  groupIndex     Int       @default(0)
+  smsCount       Int       @default(0)
+  smsSentAt      DateTime?
+  shortUrl       String?
+  linkedAt       DateTime?
+  stepAt         DateTime  @default(now())
+  reminderSentAt DateTime?
+  doneAt         DateTime?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, stepAt])
 }

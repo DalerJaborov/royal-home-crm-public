@@ -93,7 +93,7 @@ describe("умолчание и подписи (packages/shared)", () => {
     // Новая дешёвая модель (29.11.2026): включается после проверки качества.
     expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "geminiLiteSuccessorEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
       "notifyNoVideoEnabled", "notifyOperatorTalkedPushEnabled", "notifyOwnerBeforeLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled",
-      "notifyRepeatContactPushEnabled", "shabnamGroupLiveShadowEnabled", "telegramPhoneLinkEnabled"]);
+      "notifyRepeatContactPushEnabled", "shabnamGroupLiveShadowEnabled", "smsShortLinksEnabled", "telegramPhoneLinkEnabled"]);
     const [first, second] = AUTOMATION_SWITCH_KEYS;
     expect(isAutomationSwitchOn({ [first]: false }, second)).toBe(true);
   });
