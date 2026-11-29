@@ -7,6 +7,8 @@ import { closeStreamsForAgent } from "./eventBus.js";
 import { syncAgentQueuePresence } from "./telephony/operatorQueue.js";
 import { listKnownTelegramChats } from "./telegramWorkGroups.js";
 import { explainTelegramRefusal, removeMemberFromChat } from "../telegram/groupAdmin.js";
+import { closePendingInvites } from "./telegramGroupInvites.js";
+import { clearStaffCommandMenu } from "./telegramCommandMenus.js";
 import { sendPushToAgents } from "../push.js";
 import { staffNoticeRecipients } from "./staffSecurityNotify.js";
 import { logAgentAudit } from "./audit.js";
@@ -148,6 +150,8 @@ const RUNNERS: Record<RevocationStep, (ctx: Ctx, now: Date) => Promise<StepResul
     if (!ctx.telegramUserId) {
       return result("manual", "Telegram не был привязан к CRM — бот не знает, кто он в группах. Проверьте группы руками", now);
     }
+    // Неиспользованные ссылки на одного (приглашение, цепочка новичка) — отозвать: по ним он вошёл бы обратно.
+    const invites = ctx.agentExists ? await closePendingInvites({ agentId: ctx.agentId }, "revoked", now).catch(() => 0) : 0;
     const chats = await listKnownTelegramChats();
     if (chats.length === 0) return result("skipped", "бот не знает ни одной группы", now);
     const ok: string[] = [];
@@ -160,11 +164,15 @@ const RUNNERS: Record<RevocationStep, (ctx: Ctx, now: Date) => Promise<StepResul
         bad.push(`${chat.label} (${chat.chatId}): ${explainTelegramRefusal(err)}`);
       }
     }
+    if (invites > 0) ok.push(`ссылок-приглашений отозвано: ${invites}`);
     if (bad.length > 0) return result("failed", [...bad, ...ok].join("; "), now);
     return result("done", ok.join("; "), now);
   },
   async telegram(ctx, now) {
     if (!ctx.agentExists) return result("skipped", "учётки уже нет", now);
+    const linked = await prisma.agent.findUnique({ where: { id: ctx.agentId }, select: { telegramChatId: true } });
+    // Меню команд сотрудника в его личке — снять (best-effort: сбой не мешает отвязке).
+    await clearStaffCommandMenu(linked?.telegramChatId);
     const r = await prisma.agent.updateMany({
       where: { id: ctx.agentId, OR: [{ telegramChatId: { not: null } }, { telegramUserId: { not: null } }] },
       data: { telegramChatId: null, telegramUserId: null },

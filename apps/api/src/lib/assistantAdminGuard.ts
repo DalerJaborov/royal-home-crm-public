@@ -27,6 +27,7 @@ export const EXTRA_ADMIN_TOOL_NAMES = [
   "invite_to_group",
   "remove_from_group",
   "pin_group_message",
+  "delete_group_messages",
 ] as const;
 
 export const ADMIN_TOOL_NAMES: readonly string[] = [

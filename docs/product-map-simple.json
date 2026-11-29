@@ -14,9 +14,9 @@
  "totals": {
   "screens": 51,
   "paths": 812,
-  "cron": 154,
+  "cron": 156,
   "jobs": 37,
-  "conditions": 4433,
+  "conditions": 4434,
   "untranslatedUnique": 510,
   "untranslatedTotal": 657,
   "partialUnique": 1184,
@@ -80607,6 +80607,59 @@
          "c": []
         }
        ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "telegram-group-housekeeping",
+   "when": "41 * * * *",
+   "label": "telegram-group-housekeeping",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "меняет: Telegram группа invite",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "удаляет: Telegram группа бот сообщение",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "telegram-group-rights",
+   "when": "17 4 * * *",
+   "label": "telegram-group-rights",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если выключено: Telegram",
+       "k": "if",
+       "a": [],
+       "c": []
       }
      ]
     }

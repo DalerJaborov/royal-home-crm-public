@@ -197,5 +197,7 @@ export async function runTelegramGroupRightsWatch(now: Date = new Date()): Promi
   if (!isTelegramEnabled()) return { webhook: "polling", checked: 0, problems: 0 };
   const webhook = await ensureWebhookAllowedUpdates();
   const rows = await checkBotGroupRights({ notify: true, now });
+  // Меню команд по ролям — тем же суточным заходом (lib/telegramCommandMenus.ts); сбой меню не мешает правам.
+  await import("./telegramCommandMenus.js").then((m) => m.syncBotCommandMenus()).catch(() => undefined);
   return { webhook, checked: rows.length, problems: rows.filter((r) => r.problem).length };
 }

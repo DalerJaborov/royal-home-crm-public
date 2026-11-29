@@ -593,6 +593,18 @@ export function startCronJobs() {
     const { retryStaffAccessRevocations } = await import("./lib/staffAccessRevocation.js");
     await retryStaffAccessRevocations();
   });
+  // Группы Telegram (29.11.2026): права бота раз в сутки (руководству — только о новой проблеме), просроченные
+  // ссылки на одного и номера своих сообщений старше 48 часов.
+  scheduleTracked("telegram-group-rights", "17 4 * * *", async () => {
+    const { runTelegramGroupRightsWatch } = await import("./lib/telegramGroupRights.js");
+    await runTelegramGroupRightsWatch();
+  });
+  scheduleTracked("telegram-group-housekeeping", "41 * * * *", async () => {
+    const { expireGroupInvites } = await import("./lib/telegramGroupInvites.js");
+    const { cleanupGroupBotMessages } = await import("./telegram/groupSentLog.js");
+    await expireGroupInvites();
+    await cleanupGroupBotMessages();
+  });
   scheduleTracked("owner-exposure-verification-preview", "15 * * * *", async () => {
     const { runExposureOwnerPreviewTick } = await import("./lib/ownerVerificationSources.js");
     await runExposureOwnerPreviewTick();

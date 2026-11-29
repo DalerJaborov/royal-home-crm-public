@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 812,
-  "forks": 4472,
+  "forks": 4473,
   "mounts": 91,
-  "cron": 154,
+  "cron": 156,
   "jobs": 37,
   "hidden": 0
  },
@@ -122124,6 +122124,97 @@
        "c": []
       }
      ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "telegram-group-housekeeping",
+   "when": "41 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await expireGroupInvites();",
+     "a": [
+      "зовёт expireGroupInvites()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const done = await prisma.telegramGroupInvite.updateMany({ where: { status: \"pending\", expiresAt: { lt: now }…",
+       "a": [
+        "меняет в базе: telegramGroupInvite"
+       ],
+       "c": []
+      }
+     ],
+     "from": "expireGroupInvites() — apps/api/src/lib/telegramGroupInvites.ts"
+    },
+    {
+     "k": "do",
+     "t": "await cleanupGroupBotMessages();",
+     "a": [
+      "зовёт cleanupGroupBotMessages()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const done = await prisma.telegramGroupBotMessage.deleteMany({ where: { sentAt: { lt: new Date(now.getTime() …",
+       "a": [
+        "удаляет в базе: telegramGroupBotMessage"
+       ],
+       "c": []
+      }
+     ],
+     "from": "cleanupGroupBotMessages() — apps/api/src/telegram/groupSentLog.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "telegram-group-rights",
+   "when": "17 4 * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await runTelegramGroupRightsWatch();",
+     "a": [
+      "зовёт runTelegramGroupRightsWatch()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!isTelegramEnabled()",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { webhook: \"polling\", checked: 0, problems: 0 };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const webhook = await ensureWebhookAllowedUpdates();",
+       "a": [
+        "зовёт ensureWebhookAllowedUpdates()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const rows = await checkBotGroupRights({ notify: true, now });",
+       "a": [
+        "зовёт checkBotGroupRights()"
+       ],
+       "c": []
+      }
+     ],
+     "from": "runTelegramGroupRightsWatch() — apps/api/src/lib/telegramGroupRights.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"

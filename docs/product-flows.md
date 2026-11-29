@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **812**. Развилок в самих путях: **2573**; вместе с задачами по расписанию и фоновыми заданиями — **4472**. Модулей: **91**.
+Путей: **812**. Развилок в самих путях: **2573**; вместе с задачами по расписанию и фоновыми заданиями — **4473**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -27031,6 +27031,29 @@
 - в любом случае
   - isTelegramCommentsRunning = false;
     · дословно из кода
+
+### telegram-group-housekeeping — 41 * * * *
+
+- await expireGroupInvites();
+  · зовёт expireGroupInvites()
+  - const done = await prisma.telegramGroupInvite.updateMany({ where: { status: "pending", expiresAt: { lt: now }…
+    · меняет в базе: telegramGroupInvite
+- await cleanupGroupBotMessages();
+  · зовёт cleanupGroupBotMessages()
+  - const done = await prisma.telegramGroupBotMessage.deleteMany({ where: { sentAt: { lt: new Date(now.getTime() …
+    · удаляет в базе: telegramGroupBotMessage
+
+### telegram-group-rights — 17 4 * * *
+
+- await runTelegramGroupRightsWatch();
+  · зовёт runTelegramGroupRightsWatch()
+  - если !isTelegramEnabled()
+    - return { webhook: "polling", checked: 0, problems: 0 };
+      · дословно из кода
+  - const webhook = await ensureWebhookAllowedUpdates();
+    · зовёт ensureWebhookAllowedUpdates()
+  - const rows = await checkBotGroupRights({ notify: true, now });
+    · зовёт checkBotGroupRights()
 
 ### telephony-station-health — undefined
 
