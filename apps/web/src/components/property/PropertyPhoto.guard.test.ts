@@ -15,6 +15,7 @@ const IMG_ALLOWED: Record<string, { count: number; why: string }> = {
   // не фото объекта
   "components/MessageAttachments.tsx": { count: 2, why: "вложения переписки" },
   "pages/Messages.tsx": { count: 1, why: "вложения в чате" },
+  "pages/Lessons.tsx": { count: 1, why: "обложка урока" },
   "components/mobile/MobileChatView.tsx": { count: 1, why: "вложения в чате" },
   "components/PendingMediaBubble.tsx": { count: 1, why: "превью фото, которое ещё уходит клиенту (общий пузырь ПК и телефона)" },
   "components/ProfileAvatar.tsx": { count: 1, why: "аватар сотрудника" },

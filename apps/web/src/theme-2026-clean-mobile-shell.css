@@ -9,12 +9,30 @@ html[data-shell="clean"] {
      складывают его дважды (или не складывают вовсе). Сторож —
      lib/__tests__/cleanMobileTopSafeArea.test.ts. */
   --clean-safe-top: env(safe-area-inset-top, 0px);
+  /* ОДНА ЗАЛИВКА ВЕРХА (29.11.2026, владелец: «размазанная серая полоса над шапкой на части экранов»).
+     Всё, что красит верх экрана на телефоне (шапка оболочки, полоса под часами, шапка `.mh > .top`,
+     фон самой страницы под вырезом, `<html>` для резинового отскока), берёт цвет ОТСЮДА. Раньше у шапки
+     экранов-артефактов (`.rh2 .mh > .top`) была своя заливка `--page` старой темы (#eef1f6 / #141619),
+     а рамка оболочки — `--rh-ui-bg` («Новый вид»: #f4f5f8 / #0e1014): на экранах, где раздел не
+     переопределял `--page` (Сегодня, Команда, Звонки…), полоса выреза и шапка отличались от страницы
+     на 6–7 единиц яркости, и на телефоне это читалось серым пятном/швом. Сторож —
+     lib/__tests__/cleanMobileTopSafeArea.test.ts. */
+  --clean-top-fill: var(--rh-ui-bg, var(--c-page));
 }
 
 html[data-shell="clean"][data-mobile-ux] {
+  /* Резиновый отскок и зона под строкой состояния красятся фоном `<html>`: без него она прозрачна
+     и видна подложка браузера. Тот же цвет, что у страницы. */
+  background-color: var(--clean-top-fill);
   --clean-mobile-gutter: 16px;
   --clean-mobile-bottom-space: calc(88px + env(safe-area-inset-bottom, 0px));
   scroll-padding-block: calc(68px + var(--clean-safe-top)) var(--clean-mobile-bottom-space);
+}
+
+/* Токен страницы экранов-артефактов на телефоне равен заливке оболочки: ни одна шапка, плашка или
+   «кольцо» цвета страницы (`var(--page)`) не даёт оттенка, отличного от фона под ней. */
+html[data-shell="clean"][data-mobile-ux] .rh2 {
+  --page: var(--clean-top-fill);
 }
 
 html[data-shell="clean"][data-mobile-ux] .clean-shell {
@@ -141,7 +159,7 @@ html[data-shell="clean"][data-mobile-ux] .clean-frame:has(> .clean-header-own)::
   left: 0;
   right: 0;
   height: var(--clean-safe-top);
-  background: var(--rh-ui-bg, var(--c-page));
+  background: var(--clean-top-fill);
   z-index: 19;
   pointer-events: none;
 }
@@ -233,6 +251,12 @@ html[data-shell="clean"][data-mobile-ux][data-clean-keyboard] nav[data-bottomnav
 html[data-shell="clean"][data-mobile-ux] .rh2 .mh > .top {
   margin-top: 0;
   padding-top: 14px;
+  /* Сплошная заливка верха, та же, что у полосы под часами и шапки оболочки: ни полупрозрачности,
+     ни размытия, ни своего оттенка (было `var(--page)` старой темы). */
+  background: var(--clean-top-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
 html[data-shell="clean"][data-mobile-ux] .clean-header-own ~ .app-main-col .rh2 .mh > .top {

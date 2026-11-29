@@ -342,6 +342,18 @@
       "nav": null
     },
     {
+      "path": "/lessons",
+      "component": "Lessons",
+      "file": "apps/web/src/pages/Lessons.tsx",
+      "redirect": null,
+      "nav": {
+        "to": "/lessons",
+        "label": "Уроки",
+        "group": "system",
+        "gate": ""
+      }
+    },
+    {
       "path": "/login",
       "component": "",
       "file": "",
@@ -860,6 +872,12 @@
       "gate": ""
     },
     {
+      "to": "/lessons",
+      "label": "Уроки",
+      "group": "system",
+      "gate": ""
+    },
+    {
       "to": "/security",
       "label": "Проверки",
       "group": "team",
@@ -907,9 +925,9 @@
       "mount": "/api/v1/me",
       "router": "meRouter",
       "file": "apps/api/src/routes/me.ts",
-      "endpoints": 36,
+      "endpoints": 37,
       "label": "Свой профиль, настройки, устройства",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/me/notifications",
@@ -917,7 +935,7 @@
       "file": "apps/api/src/routes/notifications.ts",
       "endpoints": 7,
       "label": "Лента уведомлений сотрудника",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/showing-questions",
@@ -1149,15 +1167,15 @@
       "file": "apps/api/src/routes/settingsRestorePoints.ts",
       "endpoints": 2,
       "label": "Точки возврата настроек",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/settings",
       "router": "settingsRouter",
       "file": "apps/api/src/routes/settings.ts",
-      "endpoints": 62,
+      "endpoints": 66,
       "label": "Настройки CRM и точки возврата",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/ui-shell",
@@ -1486,6 +1504,14 @@
       "endpoints": 1,
       "label": "Вложения переписки",
       "usedBy": 2
+    },
+    {
+      "mount": "/api/v1/lessons",
+      "router": "lessonsRouter",
+      "file": "apps/api/src/routes/lessons.ts",
+      "endpoints": 3,
+      "label": null,
+      "usedBy": 1
     },
     {
       "mount": "/api/v1/media",
@@ -1974,6 +2000,11 @@
       "id": "meta-inbox-reconcile",
       "expr": "3-59/10 * * * *",
       "label": null
+    },
+    {
+      "id": "missed-call-redial",
+      "expr": "* * * * *",
+      "label": "Перезванивает пропущенным клиентам через дежурного, по одному в минуту"
     },
     {
       "id": "missed-call-task-whatsapp-close",

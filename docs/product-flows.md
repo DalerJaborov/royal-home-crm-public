@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **802**. Развилок в самих путях: **2541**; вместе с задачами по расписанию и фоновыми заданиями — **4481**. Модулей: **89**.
+Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4459**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1135,6 +1135,9 @@
     · читает в базе: agent
   - const wasInactive = rest.isActive === true ? (await prisma.agent.findUnique({ where: { id: targetId }, select…
     · читает в базе: agent
+  - если birthDate !== undefined
+    - data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
+      · дословно из кода
   - если rest.role !== undefined
     - const before = await prisma.agent.findUnique({ where: { id: targetId }, select: { role: true, permissions: tr…
       · читает в базе: agent
@@ -8497,6 +8500,88 @@
 - res.status(201).json(present(created, new Map(), new Map()));
   · ответ 201
 
+## /api/v1/lessons
+
+### POST /api/v1/lessons/:number/watched
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !params.success || !body.success
+  - return res.status(400).json({ error: "Неверный номер урока или язык" });
+    · ответ 400 — «Неверный номер урока или язык»
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если !exists
+  - return res.status(404).json({ error: "Урок не найден" });
+    · ответ 404 — «Урок не найден»
+- await prisma.lessonProgress.upsert({ where: { agentId_number_lang: key }, create: key, update: {} });
+  · создаёт или меняет в базе: lessonProgress
+- res.json({ ok: true });
+  · ответ 200
+
+### GET /api/v1/lessons/media/:kind/:number/:lang
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, предел частоты запросов · **вход не требуется**
+
+- const deny = ()
+  · ответ 403 — «Ссылка на урок устарела — обновите страницу»
+  · ставит заголовок ответа
+- если !params.success || !query.success
+  - return deny();
+    · дословно из кода
+- если !verifyLessonMediaLink(kind, number, lang, query.data.a, query.data.e, query.data.k)
+  - return deny();
+    · дословно из кода
+- const access = await loadAgentAccess(query.data.a).catch(()
+  · зовёт loadAgentAccess()
+- если !access?.isActive
+  - return deny();
+    · дословно из кода
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если !lesson || !filePath
+  - return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
+    · ответ 404 — «Файл не найден»
+    · ставит заголовок ответа
+- если !(await realPathInsideLessonsDir(filePath))
+  - return res.setHeader("Cache-Control", "no-store").status(404).json({ error: "Файл не найден" });
+    · ответ 404 — «Файл не найден»
+    · ставит заголовок ответа
+- res.sendFile(path.basename(filePath), { root: path.dirname(filePath), headers, cacheControl: false, dotfiles:…
+  · ответ (код зависит от условия)
+  · ставит заголовок ответа
+  · запись в журнал ошибок
+  - если !err
+    - return;
+      · дальше не идёт, ничего не меняя
+  - если e.code === "ECONNABORTED" || e.code === "ECANCELED" || res.headersSent
+    - если !res.writableEnded
+      - res.end();
+        · ответ 200
+    - return;
+      · дальше не идёт, ничего не меняя
+  - если status >= 500
+    - void logSystemError("lessons", `Не удалось отдать файл урока ${kind} ${number}/${lang}: ${e.message}`, { stac…
+      · запись в журнал ошибок
+  - res.setHeader("Cache-Control", "no-store");
+    · ставит заголовок ответа
+  - res.status(status).json({ error: status === 416 ? "Неверный диапазон" : status === 404 ? "Файл не найден" : "…
+    · ответ (код зависит от условия)
+
+### GET /api/v1/lessons
+
+`apps/api/src/routes/lessons.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const catalog = await loadLessonCatalog();
+  · зовёт loadLessonCatalog()
+- если catalog.status !== "ok"
+  - return res.json({ lessons: [], reason: catalog.status === "empty" ? "not_loaded" : "unavailable" });
+    · ответ 200
+- const rows = await prisma.lessonProgress.findMany({ where: { agentId }, select: { number: true, lang: true },…
+  · читает в базе: lessonProgress
+- res.json({ lessons: catalog.lessons.map((l)
+  · ответ 200
+
 ## /api/v1/live-voice
 
 ### GET /api/v1/live-voice/:id/listen
@@ -9442,6 +9527,20 @@
 - res.json(toPublicAgent(agent));
   · ответ 200
 
+### POST /api/v1/me/birthday-prompt
+
+`apps/api/src/routes/me.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const parsed = birthdayPromptActionSchema.safeParse(req.body);
+  · проверяет данные схемой birthdayPromptActionSchema
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
+    · ответ 400 — «Неверные данные»
+- await answerBirthdayPrompt(req.agent!.id, parsed.data.action);
+  · зовёт answerBirthdayPrompt()
+- res.json({ ok: true });
+  · ответ 200
+
 ### POST /api/v1/me/callback-requests/:id/done
 
 `apps/api/src/routes/me.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: messages.view
@@ -9977,6 +10076,10 @@
 - если !agent
   - return res.status(404).json({ error: "Профиль не найден" });
     · ответ 404 — «Профиль не найден»
+- const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(async (err: unknown)
+  · запись в журнал ошибок
+  - await logSystemError("api", `Вопрос про день рождения не посчитан: ${err instanceof Error ? err.message : Str…
+    · запись в журнал ошибок
 - const montajerSettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { videoMontaj…
   · читает в базе: settings
 - res.json({ ...toPublicAgent(publicFields), preferences: sanitizeThemeInPreferences(publicFields.preferences),…
@@ -9999,6 +10102,10 @@
 - если email !== undefined
   - data.email = email || null;
     · дословно из кода
+- если birthDate !== undefined
+  - если birthDate !== null
+    - data.birthdayOnboardedAt = new Date();
+      · дословно из кода
 - если rest.phone && rest.phone !== existing.phone
   - если !isElevated(req.agent!.id)
     - return res.status(428).json({ error: "Подтвердите личность кодом, чтобы сменить номер", stepUpRequired: true …
@@ -10013,7 +10120,7 @@
 - если rest.phone && rest.phone !== existing.phone
   - logAudit(req, "PHONE_CHANGED", "Agent", req.agent!.id, { from: existing.phone, to: rest.phone });
     · зовёт logAudit()
-- res.json(toPublicAgent(agent));
+- res.json({ ...toPublicAgent(publicAgent), birthDate: birthDateFromDb(savedBirthDate) });
   · ответ 200
 
 ## /api/v1/me/notifications
@@ -16480,6 +16587,72 @@
 - res.json(privateSettingsResponse(await publicSettingsResponse(settings), investigationViewerRole(req)));
   · ответ 200
 
+## /api/v1/settings/bot-rules
+
+### POST /api/v1/settings/bot-rules/:id/state
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly, requireElevation
+
+- если !id.success || !body.success
+  - return res.status(400).json({ error: "Некорректные данные" });
+    · ответ 400 — «Некорректные данные»
+- пробует
+  - const done = await switchDirectorRule(id.data, body.data.action, await actorOf(req));
+    · зовёт switchDirectorRule()
+  - logAudit(req, "UPDATE", "BotDirectorRule", id.data, { number: done.rule.number, action: body.data.action, sta…
+    · зовёт logAudit()
+  - res.json({ rule: directorRuleView(done.rule), restored: done.restored?.number ?? null, displaced: done.displa…
+    · ответ 200
+- если сорвалось
+  - sendError(res, error, next);
+    · дословно из кода
+
+### POST /api/v1/settings/bot-rules/preview
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Некорректные данные", problems: parsed.error.issues.map(i
+    · ответ 400 — «Некорректные данные»
+- const checked = checkDirectorRuleText(parsed.data);
+  · зовёт checkDirectorRuleText()
+- если !checked.ok
+  - return res.json({ ok: false, problems: checked.problems });
+    · ответ 200
+- res.json({ ok: true, examples: (["ru", "tg"] as const).map(language
+  · ответ 200
+
+### GET /api/v1/settings/bot-rules
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly
+
+- пробует
+  - const rules = await listDirectorRules({ includeHistory: req.query.history === "1" });
+    · зовёт listDirectorRules()
+  - res.json({ rules, steps: OPERATOR_PHRASE_KEYS.filter(key
+    · ответ 200
+- если сорвалось
+  - next(error);
+    · дословно из кода
+
+### POST /api/v1/settings/bot-rules
+
+`apps/api/src/routes/settingsBotRules.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly, requireElevation
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Некорректные данные", problems: parsed.error.issues.map(i
+    · ответ 400 — «Некорректные данные»
+- пробует
+  - const created = await createDirectorRule(parsed.data, await actorOf(req));
+    · зовёт createDirectorRule()
+  - logAudit(req, "CREATE", "BotDirectorRule", created.rule.id, { number: created.rule.number, stepKey: created.r…
+    · зовёт logAudit()
+  - res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null) });
+    · ответ 201
+- если сорвалось
+  - sendError(res, error, next);
+    · дословно из кода
+
 ## /api/v1/settings/cover-templates
 
 ### GET /api/v1/settings/cover-templates/:id/preview.jpg
@@ -21482,10 +21655,12 @@
           - если !(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
             - throw error;
               · пробрасывает ошибку дальше
-      - const forHuman = await prisma.$queryRaw<Candidate[]>` SELECT t."eventKey", t."errorCode" ${unansweredLatestHe…
+      - const forHuman = await prisma.$queryRaw<ReportCandidate[]>` SELECT t."eventKey", t."errorCode", GREATEST(c."p…
         · обращается к базе своим SQL
+      - const pauseEndedSignal = forHuman.length > 0 && await automationSwitchOn("clientWaitingLongWatchEnabled");
+        · зовёт automationSwitchOn()
       - для каждого: const row of forHuman
-        - await reportUnansweredCustomerTurn(row.eventKey, row.errorCode);
+        - await reportUnansweredCustomerTurn(row.eventKey, row.errorCode, pauseEndedSignal ? { why: PAUSE_ENDED_UNANSWE…
           · зовёт reportUnansweredCustomerTurn()
         - await prisma.$executeRaw`INSERT INTO "ProcessedMessage" ("id","channel","messageId","createdAt","completedAt"…
           · обращается к базе своим SQL
@@ -23633,7 +23808,7 @@
       - если chunk.length === 0
         - continue;
           · переходит к следующему
-      - const [listings, existing] = await Promise.all([ idWheres.length === 0 ? Promise.resolve([]) : prisma.marketL…
+      - const [listings, existing] = await Promise.all([ prisma.marketListing.findMany({ where: { isActive: true, dea…
         · читает в базе: marketListing
         · читает в базе: propertyMarketMatch
       - если listings.length >= LISTING_TAKE
@@ -23641,88 +23816,22 @@
           · пишет строку в журнал сервера
       - для каждого: const { row, mp } of chunk
         - для каждого: const l of listings
-          - const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));
+          - const verdict = scoreOwnMatch(mp, { propertyType: l.propertyType, districtName: l.districtName, rooms: l.room…
             · зовёт scoreOwnMatch()
           - если !verdict.candidate
             - continue;
               · переходит к следующему
-          - если verdict.confidence === "maybe"
-            - recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });
-              · дословно из кода
           - если !prev
             - toCreate.push({ propertyId: row.id, listingId: l.id, score: verdict.score, reasons: verdict.reasons as unknow…
               · дословно из кода
           - иначе если prev.status !== "DISMISSED" && prev.score !== verdict.score
             - await prisma.propertyMarketMatch.update({ where: { id: prev.id }, data: { score: verdict.score, reasons: verd…
               · меняет в базе: propertyMarketMatch
-      - если options.photos
-        - stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);
-          · дословно из кода
       - если toCreate.length
         - const res = await prisma.propertyMarketMatch.createMany({ data: toCreate, skipDuplicates: true });
           · создаёт в базе: propertyMarketMatch
-    - если options.photos
-      - const ai = await runPhotoAiChecks((r)
-        · запись в журнал ошибок
 - если сорвалось
   - markCronTickFailed("Ошибка сверки объектов с площадками", err);
-    · зовёт markCronTickFailed()
-    - console.error(`[cron] ${label}:`, reason);
-      · пишет строку в журнал сервера
-    - если tick
-      - tick.failure = `${label}: ${reason}`.slice(0, 500);
-        · дословно из кода
-
-### market-own-match-photos — 40 */6 * * *
-
-- если process.env.MARKET_CRAWL_ENABLED !== "1"
-  - return;
-    · дальше не идёт, ничего не меняя
-- пробует
-  - await runOwnMatching({ photos: true });
-    · зовёт runOwnMatching()
-    - const [properties, money] = await Promise.all([ prisma.property.findMany({ where: { status: "AVAILABLE", dele…
-      · читает в базе: property
-    - если properties.length === 0
-      - return stats;
-        · дословно из кода
-    - для каждого: let i = 0; i < prepared.length; i += PROPERTY_CHUNK
-      - если chunk.length === 0
-        - continue;
-          · переходит к следующему
-      - const [listings, existing] = await Promise.all([ idWheres.length === 0 ? Promise.resolve([]) : prisma.marketL…
-        · читает в базе: marketListing
-        · читает в базе: propertyMarketMatch
-      - если listings.length >= LISTING_TAKE
-        - console.warn(`[own-match] выборка упёрлась в потолок ${LISTING_TAKE} объявлений — часть кандидатов могла не п…
-          · пишет строку в журнал сервера
-      - для каждого: const { row, mp } of chunk
-        - для каждого: const l of listings
-          - const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));
-            · зовёт scoreOwnMatch()
-          - если !verdict.candidate
-            - continue;
-              · переходит к следующему
-          - если verdict.confidence === "maybe"
-            - recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });
-              · дословно из кода
-          - если !prev
-            - toCreate.push({ propertyId: row.id, listingId: l.id, score: verdict.score, reasons: verdict.reasons as unknow…
-              · дословно из кода
-          - иначе если prev.status !== "DISMISSED" && prev.score !== verdict.score
-            - await prisma.propertyMarketMatch.update({ where: { id: prev.id }, data: { score: verdict.score, reasons: verd…
-              · меняет в базе: propertyMarketMatch
-      - если options.photos
-        - stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);
-          · дословно из кода
-      - если toCreate.length
-        - const res = await prisma.propertyMarketMatch.createMany({ data: toCreate, skipDuplicates: true });
-          · создаёт в базе: propertyMarketMatch
-    - если options.photos
-      - const ai = await runPhotoAiChecks((r)
-        · запись в журнал ошибок
-- если сорвалось
-  - markCronTickFailed("Ошибка сверки объектов с площадками по фото", err);
     · зовёт markCronTickFailed()
     - console.error(`[cron] ${label}:`, reason);
       · пишет строку в журнал сервера
@@ -24121,6 +24230,110 @@
       · зовёт markCronTickFailed()
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
+
+### missed-call-redial — * * * * *
+
+- если isRedialRunning
+  - return;
+    · дальше не идёт, ничего не меняя
+- пробует
+  - await runMissedCallRedialTick();
+    · зовёт runMissedCallRedialTick()
+    - если !settings.enabled
+      - return "disabled";
+        · дословно из кода
+    - await prisma.missedCallRedial.updateMany({ where: { status: "pending", createdAt: { lt: new Date(now.getTime(…
+      · меняет в базе: missedCallRedial
+    - const awaiting = await prisma.missedCallRedial.findMany({ where: { status: "pending", lastAttemptAt: { not: n…
+      · читает в базе: missedCallRedial
+    - для каждого: const row of awaiting
+      - пробует
+      - если сорвалось
+        - void logSystemError("telephony", `Автоперезвон: итог попытки не разобран: ${describeError(err)}`, { dedupKey:…
+          · запись в журнал ошибок
+    - если settings.junkEnabled
+      - пробует
+      - если сорвалось
+        - void logSystemError("telephony", `Автоперезвон: чистка не прошла: ${describeError(err)}`, { dedupKey: "missed…
+          · запись в журнал ошибок
+    - для каждого: const [phone, until] of dialGuard
+      - if (until <= now.getTime()) dialGuard.delete(phone);
+        · дословно из кода
+    - const row = await prisma.missedCallRedial.findFirst({ where: { status: "pending", nextAttemptAt: { lte: now }…
+      · читает в базе: missedCallRedial
+    - если !row
+      - return "idle";
+        · дословно из кода
+    - если closedBy
+      - await closeRow(row.id, closedBy.status, closedBy.reason);
+        · дословно из кода
+      - return "closed";
+        · дословно из кода
+    - если !isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)
+      - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(s…
+        · меняет в базе: missedCallRedial
+    - const operator = await loadDutyOperator();
+      · зовёт loadDutyOperator()
+    - если !operator
+      - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…
+        · меняет в базе: missedCallRedial
+    - если (operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…
+      - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…
+        · меняет в базе: missedCallRedial
+    - пробует
+      - const cardId = row.clientId ?? (row.incomingCallId ? (await prisma.incomingCall.findUnique({ where: { id: row…
+        · читает в базе: incomingCall
+      - const client = cardId ? await prisma.client.findFirst({ where: { id: cardId, deletedAt: null }, select: { id:…
+        · читает в базе: client
+      - если cardId && !client
+        - await closeRow(row.id, "skipped", "client_deleted");
+          · дословно из кода
+        - return "closed";
+          · дословно из кода
+      - const dialed = await dialOperatorThenClient({ operator, phone: row.phone, client, topic: "пропущенный звонок,…
+        · зовёт dialOperatorThenClient()
+      - если dialed.outcome === "not_dialable"
+        - await closeRow(row.id, "skipped", "not_dialable");
+          · дословно из кода
+        - dialGuard.delete(row.phone);
+          · дословно из кода
+      - если dialed.outcome === "failed"
+        - если attempts >= settings.delays.length
+          - await closeRow(row.id, "gave_up", "station_failed", { ...base, lastOutcome: "failed" });
+            · дословно из кода
+        - иначе
+          - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: "failed", nextAtt…
+            · меняет в базе: missedCallRedial
+      - если !client
+        - operatorHold.set(operator.id, now.getTime() + REDIAL_NO_CARD_OPERATOR_HOLD_MS);
+          · дословно из кода
+        - await closeRow(row.id, "gave_up", "outcome_unseen", { ...base, lastOutcome: "unknown" });
+          · дословно из кода
+      - иначе
+        - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: null, lastInterac…
+          · меняет в базе: missedCallRedial
+    - если сорвалось
+      - void logSystemError("telephony", `Автоперезвон пропущенному: сбой попытки: ${describeError(err)}`, { dedupKey…
+        · запись в журнал ошибок
+      - если dialPlaced
+        - await prisma.missedCallRedial .update({ where: { id: row.id }, data: { attempts: { increment: 1 }, lastAttemp…
+          · меняет в базе: missedCallRedial
+      - иначе
+        - dialGuard.delete(row.phone);
+          · дословно из кода
+    - в любом случае
+      - endOrigination(operator.id);
+        · зовёт endOrigination()
+- если сорвалось
+  - reportCronTickError("Автоперезвон пропущенным: сбой тика", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+- в любом случае
+  - isRedialRunning = false;
+    · дословно из кода
 
 ### missed-call-task-whatsapp-close — */2 * * * *
 
@@ -25536,354 +25749,6 @@
       · пишет строку в журнал сервера
 - если сорвалось
   - reportCronTickError("Ошибка обрезки точек возврата настроек", err);
-    · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
-
-### shabnam-call-coach — */10 * * * *
-
-- пробует
-  - await runCallCoach();
-    · зовёт runCallCoach()
-    - если !(await automationSwitchOn("shabnamCallCoachEnabled"))
-      - return { agents: 0, sent: 0 };
-        · дословно из кода
-    - const rows = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: new Date(now.getTime() - LOOKBAC…
-      · читает в базе: callAnalysis
-    - для каждого: const r of rows
-      - if (r.agent.isActive && r.agent.telegramChatId) byAgent.set(r.agentId, [...(byAgent.get(r.agentId) ?? []), r]…
-        · дословно из кода
-    - для каждого: const [agentId, calls] of byAgent
-      - если !(await isSubscribed(agentId, calls[0]!.agent.role, "call_coach"))
-        - continue;
-          · переходит к следующему
-      - const claimed = await claimNoticeKeys(agentId, "shabnam_call_coach", calls.map((c)
-        · зовёт claimNoticeKeys()
-      - если fresh.length === 0
-        - continue;
-          · переходит к следующему
-      - const html = coachText(fresh.map((c)
-        · зовёт coachText()
-      - const status = await sendStaffNotice({ agentId, kind: "shabnam_call_coach", html, attachKeys: claimed, subjec…
-        · зовёт sendStaffNotice()
-      - если status === "sent"
-        - sent++;
-          · дословно из кода
-- если сорвалось
-  - reportCronTickError("Разбор звонков от Шабнам не отправлен", err);
-    · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
-
-### shabnam-celebrations — */15 * * * *
-
-- пробует
-  - await runCelebrations();
-    · зовёт runCelebrations()
-    - если !(await automationSwitchOn("shabnamCelebrateEnabled"))
-      - return 0;
-        · дословно из кода
-    - const voiceOn = await automationSwitchOn("shabnamGroupVoiceEnabled");
-      · зовёт automationSwitchOn()
-    - const sticker = ()
-      · зовёт randomCelebrationSticker()
-    - const deals = await prisma.deal.findMany({ where: { stage: "COMPLETED", closedAt: { gte: new Date(now.getTime…
-      · читает в базе: deal
-    - для каждого: const d of deals
-      - если !groupKnown || (await groupPostExists(`deal:${d.id}`))
-        - continue;
-          · переходит к следующему
-      - const total = await prisma.deal.count({ where: { agentId: d.agentId, stage: "COMPLETED" } });
-        · считает в базе: deal
-      - const vars = { who: mention(d.agent.fullName, d.agent.telegramUserId), obj: formatPropertyCode(d.property.sho…
-        · зовёт mention()
-      - const html = freshText(first ? [FIRST_OPEN, FIRST_BODY, DEAL_CLOSE] : [DEAL_OPEN, DEAL_BODY, DEAL_CLOSE], var…
-        · зовёт freshText()
-      - const image = await renderCard({ kicker: first ? "Первая сделка" : "Сделка", title: `${d.agent.fullName}: ${f…
-        · зовёт renderCard()
-      - если (await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…
-        - sent++;
-          · дословно из кода
-    - const wall = dushanbeWallClock(now);
-      · зовёт dushanbeWallClock()
-    - если wall.getUTCHours() >= 9
-      - const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null }>>…
-        · обращается к базе своим SQL
-      - для каждого: const p of people
-        - если !groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))
-          - continue;
-            · переходит к следующему
-        - const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, aw…
-          · зовёт freshText()
-        - const image = await renderCard({ kicker: "День рождения", title: `${p.fullName}, с днём рождения`, lines: ["В…
-          · зовёт renderCard()
-        - если (await postToTeamGroup({ kind: "birthday", dedupKey: `bday:${p.id}:${wall.getUTCFullYear()}`, html, image, st…
-          - sent++;
-            · дословно из кода
-    - если wanted && !groupKnown
-      - await remindTeamGroupMissing();
-        · зовёт remindTeamGroupMissing()
-- если сорвалось
-  - reportCronTickError("Поздравления Шабнам в группе не отправлены", err);
-    · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
-
-### shabnam-daily-recap — 0,15,30,45 22-23 * * *
-
-- пробует
-  - const r = await sendDailyRecap();
-    · зовёт sendDailyRecap()
-    - если !(await automationSwitchOn("shabnamDailyRecapEnabled"))
-      - return { sent: 0, recipients: 0 };
-        · дословно из кода
-    - const day = dushanbeDateString(now);
-      · зовёт dushanbeDateString()
-    - const all = await subscribersOf("daily_recap");
-      · зовёт subscribersOf()
-    - const done = new Set((await prisma.staffNotice.findMany({ where: { dedupKey: { in: all.map((r)
-      · читает в базе: staffNotice
-    - если recipients.length === 0
-      - return { sent: 0, recipients: 0 };
-        · дословно из кода
-    - const n = await collectDailyRecap(now);
-      · зовёт collectDailyRecap()
-    - const text = dailyRecapText(n);
-      · зовёт dailyRecapText()
-    - пробует
-      - image = await renderCard({ kicker: `Итог дня · ${n.day}`, title: n.dealsClosed.length ? `Сделок сегодня: ${n.…
-        · зовёт renderCard()
-    - если сорвалось
-      - void logSystemError("telegram", `Картинка итога дня не нарисовалась: ${String(err)}`, { dedupKey: "shabnam-re…
-        · запись в журнал ошибок
-    - для каждого: const r of recipients
-      - const status = await sendStaffNotice({ agentId: r.id, kind: "shabnam_daily_recap", dedupKey: `shabnam-daily-r…
-        · зовёт sendStaffNotice()
-      - если status === "sent"
-        - sent++;
-          · дословно из кода
-  - если r.sent
-    - console.log(`[cron] Итог дня от Шабнам: ${r.sent} из ${r.recipients}`);
-      · пишет строку в журнал сервера
-- если сорвалось
-  - reportCronTickError("Итог дня от Шабнам не отправлен", err);
-    · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
-
-### shabnam-lost-clients — 25 10 * * 1
-
-- пробует
-  - await sendLostClientsReport();
-    · зовёт sendLostClientsReport()
-    - если !(await automationSwitchOn("shabnamLostClientsEnabled"))
-      - return 0;
-        · дословно из кода
-    - const recipients = await subscribersOf("lost_clients");
-      · зовёт subscribersOf()
-    - если recipients.length === 0
-      - return 0;
-        · дословно из кода
-    - const summary = await collectLostClients(now);
-      · зовёт collectLostClients()
-    - const html = lostClientsText(summary);
-      · зовёт lostClientsText()
-    - для каждого: const r of recipients
-      - если (await sendStaffNotice({ agentId: r.id, kind: "shabnam_lost_clients", html, dedupKey: `shabnam-lost:${summary…
-        - sent++;
-          · дословно из кода
-- если сорвалось
-  - reportCronTickError("Разбор потерянных клиентов не отправлен", err);
-    · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
-
-### shabnam-price-watch — 5 11 * * *
-
-- пробует
-  - const r = await runPriceWatch();
-    · зовёт runPriceWatch()
-    - если !(await automationSwitchOn("shabnamPropertyWatchEnabled"))
-      - return { alerts: 0, sent: 0 };
-        · дословно из кода
-    - const [props, money] = await Promise.all([ prisma.property.findMany({ where: { status: "AVAILABLE", deletedAt…
-      · читает в базе: property
-    - для каждого: const p of props
-      - const c = toOverpricedCandidate(p, money);
-        · зовёт toOverpricedCandidate()
-      - если !c || !p.assignedAgentId
-        - continue;
-          · переходит к следующему
-    - для каждого: const [city, list] of byCity
-      - alerts.push(...pickPriceAlerts(list, (await loadSegmentRows({ city })).rows));
-        · дословно из кода
-    - const recentKeys = await prisma.staffNotice.findMany({ where: { dedupKey: { startsWith: "shabnam-price:" }, c…
-      · читает в базе: staffNotice
-    - для каждого: const a of alerts
-      - если recentlyTold.has(a.candidate.id)
-        - continue;
-          · переходит к следующему
-      - const agent = await prisma.agent.findUnique({ where: { id: a.agentId }, select: { role: true } });
-        · читает в базе: agent
-      - если !agent || !(await isSubscribed(a.agentId, agent.role, "price_watch"))
-        - continue;
-          · переходит к следующему
-      - const html = priceAlertText(a);
-        · зовёт priceAlertText()
-      - image = await priceCard(a, now).catch(()
-        · зовёт priceCard()
-      - const status = await sendStaffNotice({ agentId: a.agentId, kind: "shabnam_price_watch", dedupKey: `shabnam-pr…
-        · зовёт sendStaffNotice()
-      - если status === "sent"
-        - sent++;
-          · дословно из кода
-    - если alerts.length
-      - const day = dushanbeDateString(now);
-        · зовёт dushanbeDateString()
-      - const text = plainHumanText([ `<b>Цена не по рынку, ${day}</b>`, above.length ? `Дороже рынка на ${PRICE_ALER…
-        · зовёт plainHumanText()
-      - const listKey = summaryListKey(alerts);
-        · зовёт summaryListKey()
-      - const leaders = (await subscribersOf("price_watch")).filter((r)
-        · зовёт subscribersOf()
-      - для каждого: const r of leaders
-        - const last = await prisma.staffNotice.findFirst({ where: { agentId: r.id, dedupKey: { startsWith: "shabnam-pr…
-          · читает в базе: staffNotice
-        - если last?.dedupKey?.split(":")[1] === listKey
-          - continue;
-            · переходит к следующему
-        - await sendStaffNotice({ agentId: r.id, kind: "shabnam_price_watch", html: text, dedupKey: `shabnam-price-summ…
-          · зовёт sendStaffNotice()
-  - если r.sent
-    - console.log(`[cron] Цена не по рынку: предупреждений ${r.sent} из ${r.alerts}`);
-      · пишет строку в журнал сервера
-- если сорвалось
-  - reportCronTickError("Сторож цены против рынка не отработал", err);
-    · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
-
-### shabnam-promise-reminders — */10 * * * *
-
-- пробует
-  - await remindDuePromises();
-    · зовёт remindDuePromises()
-    - если !(await automationSwitchOn("shabnamPromisesEnabled"))
-      - return 0;
-        · дословно из кода
-    - const due = await prisma.shabnamPromise.findMany({ where: { doneAt: null, remindedAt: null, dueAt: { lte: now…
-      · читает в базе: shabnamPromise
-    - для каждого: const p of due
-      - const claim = await prisma.shabnamPromise.updateMany({ where: { id: p.id, remindedAt: null }, data: { reminde…
-        · меняет в базе: shabnamPromise
-      - если claim.count !== 1
-        - continue;
-          · переходит к следующему
-      - если !(await isSubscribed(p.agentId, p.agent.role, "promises"))
-        - continue;
-          · переходит к следующему
-      - const html = plainHumanText(`Мягко напоминаю: в группе вы писали «${escapeHtml(p.quote)}». Если уже сделали, …
-        · зовёт plainHumanText()
-      - если (await sendStaffNotice({ agentId: p.agentId, kind: "shabnam_promises", html, dedupKey: `shabnam-promise:${p.i…
-        - sent++;
-          · дословно из кода
-- если сорвалось
-  - reportCronTickError("Напоминания об обещаниях не отправлены", err);
-    · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
-
-### shabnam-showing-brief — */5 * * * *
-
-- пробует
-  - await runShowingBriefs();
-    · зовёт runShowingBriefs()
-    - если !(await automationSwitchOn("shabnamShowingBriefEnabled"))
-      - return 0;
-        · дословно из кода
-    - const showings = await prisma.interaction.findMany({ where: { type: "SHOWING", completedAt: null, taskCancell…
-      · читает в базе: interaction
-    - если showings.length === 0
-      - return 0;
-        · дословно из кода
-    - const overpriced = await findOverpricedPropertiesCached().catch(()
-      · зовёт findOverpricedPropertiesCached()
-    - для каждого: const s of showings
-      - если !s.agentId || !s.nextActionDate || !hasExactTime(s.nextActionDate)
-        - continue;
-          · переходит к следующему
-      - если !(await isSubscribed(s.agentId, s.agent?.role ?? "AGENT", "showing_brief"))
-        - continue;
-          · переходит к следующему
-      - const [client, property, seen, objections, flags] = await Promise.all([ prisma.client.findUnique({ where: { i…
-        · читает в базе: client
-        · читает в базе: property
-        · читает в базе: interaction
-        · читает в базе: callAnalysis
-        · читает в базе: postShowingCall
-      - если !client
-        - continue;
-          · переходит к следующему
-      - const wants = describeBuyerCriteria(await buyerWantsFromCriteria(currentBuyerMatchingCriteria(client))).join(…
-        · зовёт describeBuyerCriteria()
-      - const lines = [ `<b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client…
-        · зовёт dushanbeTimeString()
-      - если wants
-        - lines.push(`Хотел(а): ${escapeHtml(wants)}.`);
-          · дословно из кода
-      - если over
-        - lines.push(`Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте гот…
-          · дословно из кода
-      - если obj.length
-        - lines.push(`В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join("; "))}.`);
-          · дословно из кода
-      - если red.length
-        - lines.push(`После прошлых показов смущало: ${escapeHtml(red.join("; "))}.`);
-          · дословно из кода
-      - const html = plainHumanText(lines.join("\n"));
-        · зовёт plainHumanText()
-      - если (await sendStaffNotice({ agentId: s.agentId, kind: "shabnam_showing_brief", html, dedupKey: `shabnam-showing-…
-        - sent++;
-          · дословно из кода
-- если сорвалось
-  - reportCronTickError("Подсказка перед показом не отправлена", err);
-    · зовёт reportCronTickError()
-    - const reason = markCronTickFailed(label, err);
-      · зовёт markCronTickFailed()
-    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-      · запись в журнал ошибок
-
-### shabnam-video-stats-snapshot — 50 23 * * *
-
-- пробует
-  - await snapshotVideoStats();
-    · зовёт snapshotVideoStats()
-    - если !(await automationSwitchOn("shabnamVideoStatsSnapshotEnabled"))
-      - return 0;
-        · дословно из кода
-    - const result = await loadPostStats({ forceRefresh: true });
-      · зовёт loadPostStats()
-    - const day = dushanbeDateString(now);
-      · зовёт dushanbeDateString()
-    - для каждого: const r of snapshotRows(result, day)
-      - await prisma.videoStatsDaily.upsert({ where: { day_postKey_channel: { day: d, postKey, channel } }, create: r…
-        · создаёт или меняет в базе: videoStatsDaily
-- если сорвалось
-  - reportCronTickError("Снимок просмотров роликов не сохранён", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()
@@ -28236,8 +28101,6 @@
       - для каждого: const alert of alerts
         - await enqueueDirectorAlert({ title: alert.title, body: alert.body, url: "/ads", tag: "ads-alert", recipientRo…
           · зовёт enqueueDirectorAlert()
-      - await mirrorAdAlertsToShabnam(alerts);
-        · зовёт mirrorAdAlertsToShabnam()
     - если сорвалось
       - void logSystemError("ads", `Проверка сигналов рекламы не прошла: ${describeError(err)}`);
         · запись в журнал ошибок
@@ -29428,8 +29291,10 @@
         · обращается к базе своим SQL
       - void reportUnansweredCustomerTurn(eventKey, CUSTOMER_CHANNEL_OFF_REASON);
         · зовёт reportUnansweredCustomerTurn()
-    - const result = await runCustomerDmAgentTurn(eventKey);
+    - const turn = await runCustomerDmAgentTurn(eventKey);
       · зовёт runCustomerDmAgentTurn()
+    - const heldDetail = turn.status === "held" ? customerHeldDetail(turn.detail) : null;
+      · зовёт customerHeldDetail()
     - если result.status === "held"
       - const changed = await prisma.$executeRaw`UPDATE "CustomerPropertyIngressTicket" SET "processingState"='HELD',…
         · обращается к базе своим SQL
@@ -29513,10 +29378,12 @@
     · обращается к базе своим SQL
   - void reportUnansweredCustomerTurn(payload.eventKey, "consume_job_gave_up", { gaveUp: true });
     · зовёт reportUnansweredCustomerTurn()
-    - если customerTurnSilenceIsIntended(reason)
+    - если customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)
       - return;
         · дальше не идёт, ничего не меняя
     - пробует
+      - const pauseNeedsRecentReply = await automationSwitchOn("clientWaitingLongWatchEnabled").catch(()
+        · зовёт automationSwitchOn()
       - const [row] = await prisma.$queryRaw<Array<{ conversationId: string | null; channel: string | null; peer: str…
         · обращается к базе своим SQL
       - если !row || row.answered

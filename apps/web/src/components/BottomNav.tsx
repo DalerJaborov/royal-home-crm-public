@@ -1,7 +1,8 @@
 import { useLegacyAgentMobile } from "../hooks/useLegacyAgentMobile";
 import { NavLink } from "react-router-dom";
 import { Plus } from "lucide-react";
-import { Suspense } from "react";
+import { Suspense, useRef } from "react";
+import { useNavTone } from "../hooks/useNavTone";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { hapticTap } from "../lib/haptics";
 // Логика «+» (меню быстрых действий по нажатию, голос по удержанию 450 мс, кольцо) —
@@ -98,6 +99,9 @@ export function BottomNavSurface({ variant, royal = false, chatOpen = false }: {
   // владелец: единственный вход в ассистента на телефоне прежнего вида). Кольцо вокруг «+»
   // замыкается за те же 450 мс, что идёт таймер (владелец 11.09: «при удержании нет анимации»).
   const quick = useQuickCreate();
+  // Цвет капсулы следует за фоном под ней (data-nav-tone, theme-2026-clean-nav-tone.css); только «Новый вид».
+  const navRef = useRef<HTMLElement>(null);
+  useNavTone(navRef, royal && !legacy);
   // Порядок атрибутов разметки — прежний (сторож BottomNav.test.tsx сверяет её байт в байт): обработчики
   // разметку не меняют, признаки кнопки идут в прежнем порядке ниже.
   const { "data-holding": _holding, "aria-haspopup": _haspopup, "aria-expanded": _expanded, ...quickHandlers } = quick.buttonProps;
@@ -113,6 +117,7 @@ export function BottomNavSurface({ variant, royal = false, chatOpen = false }: {
     // вкладок стоит выше него. Запас снизу у экранов (AppLayout.tsx, MH_HOST)
     // считан по этой же высоте: 66 + 10 + safe-area = 96.
     <nav
+      ref={navRef}
       data-bottomnav
       // Открыта переписка нового вида: на телефоне (< 820 px) она занимает весь экран и меню под ней не нужно —
       // скрывает CSS (theme-2026-mobile-shell.css), а не размонтирование: на планшете это боковая рейка, она остаётся.

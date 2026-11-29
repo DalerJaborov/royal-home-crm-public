@@ -310,6 +310,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   Client: "Клиент",
   Deal: "Сделка",
   Settings: "Настройки",
+  BotDirectorRule: "Поправка директора к словам бота",
   Landmark: "Ориентир",
   Ad: "Реклама",
   BotAuditFinding: "Находка по боту",

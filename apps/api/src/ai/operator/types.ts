@@ -224,7 +224,7 @@ export interface Understanding {
    * разговоре получает вопрос «купить или продать?» (21.11.2026, прод 6a122f7a: первый и единственный пересланный пост без
    * слов остался без ответа, хотя сервер чужим его не признал). Нет поля — приговора нет.
    */
-  attachments: { voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet?: boolean; media: boolean };
+  attachments: { voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet?: boolean; media: boolean; files?: OperatorFileCounts };
   /** В сообщении есть свои слова клиента (буквы или номер), а не одно вложение. */
   hasText: boolean;
   /** Место вне Душанбе, названное клиентом (район Рудаки сюда не попадает). */
@@ -310,6 +310,10 @@ export interface OperatorCallbackTime {
   confident: boolean;
 }
 
+/** Настоящие файлы клиента в этом ходе и в пачке до него (фото, видео, голосовое, документ), по типам. Стикер, лайк, ссылка, чужой
+ *  пост сюда не входят. Нужны только для пометки агенту «клиент прислал N файлов» (Б3, 29.11.2026). */
+export type OperatorFileCounts = Partial<Record<"image" | "video" | "audio" | "document", number>>;
+
 export interface OperatorContext {
   channel: OperatorChannel;
   /** Номер для звонка известен по каналу (WhatsApp с рубильником «номер WhatsApp»). */
@@ -350,6 +354,12 @@ export interface OperatorContext {
   sellerCommissionPercent: number;
   /** Сервер знает, что объект разговора вне Душанбе (адрес объекта, гео). */
   outOfArea: boolean;
+  /**
+   * Рубильник «Бот отказывает, если объект не в Душанбе» (Settings.botOutOfAreaRefusalEnabled, 28.11.2026). Нет поля или
+   * ВЫКЛ — решение владельца 19.11: клиенту не отказываем, заявка с пометкой. ВКЛ — один раз фраза `where_work`, номер не
+   * просим; номер в словах клиента — заявка всё равно.
+   */
+  outOfAreaRefusal?: boolean;
   /** «Бот отвечает и после заявки» (Настройки, реестр выключателей; 20.11.2026). Нет поля — ВКЛ. */
   afterLeadReplies?: boolean;
   /** Сотрудник сам писал в этой переписке недавно (Настройки: botStaffQuietMinutes): после заявки бот молчит, ведёт человек. */
@@ -432,4 +442,7 @@ export interface OperatorDecision {
   handoff?: "recruiter";
   /** Бот молчит, потому что переписку сейчас ведёт сотрудник: сторож молчания эту тишину ОБЯЗАН видеть (ревью #333). */
   yielded?: true;
+  /** После заявки клиент написал по делу, а бот промолчал (decide.ts::markOperatorContentSilence, Б2 28.11.2026): не намеренная
+   *  тишина для сторожа «клиент ждёт», агенту — пометка в карточку. */
+  contentSilence?: true;
 }

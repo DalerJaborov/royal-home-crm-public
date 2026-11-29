@@ -123,6 +123,8 @@
 @import './theme-2026-clean-calendar.css';
 @import './theme-2026-clean-section-surfaces.css';
 @import './theme-2026-clean-surface-integrity.css';
+/* Нижняя капсула телефона перекрашивается по фону под ней (28.11.2026): data-nav-tone, hooks/useNavTone.ts. */
+@import './theme-2026-clean-nav-tone.css';
 /* «Новый вид» (облик royal): каждое правило под :root[data-ui-look="royal"], без атрибута не меняет ничего. Последним. */
 @import './director-print.css';
 @import './theme-look-royal.css';
@@ -867,6 +869,16 @@
   html[data-mobile-ux] summary {
     -webkit-user-select: none;
     user-select: none;
+  }
+  /* 4. Всплывающее окно iPhone при удержании (29.11.2026): палец задержался на пункте
+        меню или строке-ссылке — и вместо действия всплывает предпросмотр адреса
+        с «Открыть в новой вкладке». Это примета сайта; в приложении такого нет.
+        Ссылки на номер и почту не трогаем: там удержание даёт «Скопировать». */
+  html[data-mobile-ux] button,
+  html[data-mobile-ux] [role="button"],
+  html[data-mobile-ux] summary,
+  html[data-mobile-ux] a:not([href^="tel:"]):not([href^="mailto:"]) {
+    -webkit-touch-callout: none;
   }
 }
 

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" color="#000000">
+  <!-- Одноцветный знак: облако, две башни и крыша. Android берёт только прозрачность и красит под обои. -->
+  <defs>
+    <mask id="slots" maskUnits="userSpaceOnUse" x="0" y="0" width="192" height="192">
+      <rect width="192" height="192" fill="#fff"/>
+      <g fill="#000"><rect x="104" y="98" width="14" height="4" rx="2"/><rect x="104" y="109" width="14" height="4" rx="2"/><rect x="104" y="120" width="14" height="4" rx="2"/></g>
+    </mask>
+  </defs>
+  <g transform="translate(256 262) scale(2.3) translate(-103 -107)" fill="currentColor" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M52 148 C28 148 26 112 52 108 C50 78 88 64 106 84 C124 64 162 84 152 112 C178 118 172 148 148 148 Z" fill="none" stroke-width="8"/>
+    <g stroke="none">
+      <rect x="74" y="108" width="20" height="8" rx="4"/><rect x="74" y="119" width="20" height="8" rx="4"/>
+      <g mask="url(#slots)"><rect x="100" y="90" width="26" height="46" rx="3"/></g>
+    </g>
+    <path d="M66 140 L98 118 L130 140" fill="none" stroke-width="8"/>
+  </g>
+</svg>

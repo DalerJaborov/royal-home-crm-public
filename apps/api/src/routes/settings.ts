@@ -7,6 +7,7 @@ import { customerAgentSettingsRouter } from "./customerAgentSettings.js";
 import { settingsInstagramAppBindingRouter } from "./settingsInstagramAppBinding.js";
 import { settingsMetaEternalRouter } from "./settingsMetaEternal.js";
 import { settingsSomonRouter } from "./settingsSomon.js";
+import { settingsBotRulesRouter } from "./settingsBotRules.js";
 import { loadBotGuardStats } from "../lib/botGuardStats.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -99,6 +100,8 @@ const SCORE_EVENT_KEYS = EDITABLE_SCORE_EVENT_KEYS;
 
 export const settingsRouter = Router();
 settingsRouter.use("/somon", settingsSomonRouter);
+// Поправки директора к словам бота клиентов (28.11.2026, docs/bot-director-control.md).
+settingsRouter.use("/bot-rules", settingsBotRulesRouter);
 settingsRouter.use("/customer-agent", customerAgentSettingsRouter);
 settingsRouter.use("/messenger-accounts", settingsInstagramAppBindingRouter);
 /** Вечные ключи Meta (12.11.2026): самопроверка, рубильник, Страница аккаунта. */
@@ -1183,6 +1186,17 @@ const settingsUpdateSchema = z.object({
     .optional(),
   /** Б: незнакомый пропущенный получает карточку и общую задачу «Перезвонить». */
   missedCallCallbackTaskEnabled: z.boolean().optional(),
+  /** Автоперезвон пропущенным (28.11.2026, lib/telephony/missedCallRedial.ts), по умолчанию выключен. */
+  missedCallRedialEnabled: z.boolean().optional(),
+  /** Паузы между попытками в минутах: «5,30,120», от одной до пяти. */
+  missedCallRedialDelays: z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}(\s*,\s*\d{1,4}){0,4}$/, "Укажите от одной до пяти пауз в минутах через запятую, например 5,30,120")
+    .refine((v) => v.split(",").every((x) => Number(x) >= 1 && Number(x) <= 1440), { message: "Пауза от 1 до 1440 минут" })
+    .optional(),
+  /** Чистка: после неудач и недели тишины закрыть автозадачу «перезвонить». */
+  missedCallRedialJunkEnabled: z.boolean().optional(),
   /** Сколько секунд станция звонит агенту, прежде чем перейти на голосовую почту.
    *  Нижняя граница пяти секунд — защита: меньше трубку не берут, и такой перевод
    *  стоил бы клиенту лишнего гудка без единого шанса на ответ. Верхняя — 300

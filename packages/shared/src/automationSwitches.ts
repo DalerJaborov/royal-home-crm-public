@@ -60,6 +60,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botSilenceWatchEnabled",
   "botCatchUpEnabled",
   "botSilenceTelegramEnabled",
+  "botDirectorRulesEnabled",
   "chatObjectToOwnerEnabled",
   "callAdObjectToOwnerEnabled",
   "objectInterestPullsQueueLeadEnabled",
@@ -75,6 +76,9 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botPauseOnStaffReplyEnabled",
   // Роли Шабнам «мозг компании» (28.11.2026): список и подписи — shabnamRoles.ts.
   ...SHABNAM_ROLE_SWITCH_KEYS,
+  "botOutOfAreaRefusalEnabled",
+  "birthdayPromptEnabled",
+  "clientWaitingLongWatchEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -111,6 +115,9 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   "clientCardRobotRowsEnabled",
   // Владелец 28.11.2026: автоочистка удаляет безвозвратно, включает он сам. Колонка `DEFAULT false`.
   "autoCleanupEnabled",
+  // 28.11.2026: отказ «работаем по Душанбе» — за рубильником; умолчание — решение владельца 19.11 «вне Душанбе клиенту не
+  // отказываем» (заявка с пометкой, решает директор). Колонка `DEFAULT false`.
+  "botOutOfAreaRefusalEnabled",
 ]);
 
 /** Как поля лежат в ответе GET /settings (и в строке Settings базы). */
@@ -196,10 +203,23 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     off: "Такого уведомления нет. Сигналы по каждому клиенту («клиент ждёт ответа») приходят как обычно, если они включены.",
   },
   // Владелец 27.11.2026: «раз и навсегда почини, чтобы бот сам догонял, лиды дособирались и всем доотвечали, чтобы мы даже не заметили».
+  // Разбор 28.11.2026: 70 переписок, где последнее слово клиента осталось без ответа; 25 из них — пока бот стоял на паузе
+  // у человека, и никто не ответил. Только сигналы сотрудникам, клиенту ничего не отправляется.
+  clientWaitingLongWatchEnabled: {
+    title: "Клиент без ответа: следить трое суток",
+    on: "Сигнал «клиент ждёт ответа» замечает переписки за последние трое суток, а не только за сутки, поэтому ночь и выходные не теряются. Если клиент снова пишет через 6 часов после прошлого сигнала, а ему так и не ответили, ответственный получает ещё один сигнал. Пауза бота не считается ответом, если наша сторона не писала клиенту больше 6 часов. Когда пауза кончилась, а сообщение клиента так и осталось без ответа, ответственный узнаёт об этом. Клиенту ничего не отправляется.",
+    off: "Как до 28.11.2026: сторож смотрит только последние сутки, на всё ожидание один сигнал, а пауза бота считается ответом.",
+  },
   botCatchUpEnabled: {
     title: "Бот сам догоняет после паузы",
     on: "Клиент написал, пока бот стоял на паузе после ответа сотрудника или пока бот сломался: когда пауза кончилась, бот один раз отвечает на последнее сообщение клиента (в пределах суток, пока Meta разрешает ответить). Если сотрудник уже ответил, клиент просил не писать или пауза ещё идёт, бот молчит.",
     off: "Как до 27.11.2026: сообщение, пришедшее во время паузы или сбоя, остаётся без ответа бота, пока клиент не напишет снова.",
+  },
+  // Владелец 28.11.2026: директор через Шабнам правит слова бота (docs/bot-director-control.md).
+  botDirectorRulesEnabled: {
+    title: "Поправки директора к словам бота",
+    on: "Действуют поправки, которые директор или администратор включил через Шабнам или в Настройках: бот говорит их словами вместо вшитой фразы того же шага. Какой шаг сказать, по-прежнему решает бот.",
+    off: "Все поправки разом не действуют, бот говорит своими вшитыми фразами. Сами поправки не удаляются: включите обратно, и они снова заработают.",
   },
   // Владелец 27.11.2026: «в Telegram дублировать, РОП не добавлять, ночью не звонить».
   botSilenceTelegramEnabled: {
@@ -398,6 +418,18 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Когда сотрудник отвечает клиенту из CRM, бот замолкает в этой переписке: на срок из запроса, а без него на умолчание сервера (своему агенту надолго, остальным на 10 минут); в WhatsApp, Instagram и Facebook бот молчит ещё и пока сотрудник писал недавно. Первое сообщение клиенту в WhatsApp из карточки тоже ставит паузу.",
     off: "Ответ сотрудника бота не останавливает, выбора срока в чате нет. Остановить бота можно кнопкой паузы в переписке. Сообщения сотрудника бот видит в истории и не повторяет их.",
   },
+  // 28.11.2026 (жалоба директора, Messenger: «у нас дом в Худжанде»): вежливый отказ вне Душанбе — выбор руководства.
+  botOutOfAreaRefusalEnabled: {
+    title: "Бот отказывает, если объект не в Душанбе",
+    on: "Клиенту, который пишет об объекте в другом городе, бот один раз отвечает «Работаем по Душанбе» и номер не просит. Если клиент сам написал номер, заявка всё равно заводится с пометкой «не в Душанбе».",
+    off: "Бот не отказывает: заявка заводится с пометкой «не в Душанбе», решает директор.",
+  },
+  // Владелец 28.11.2026: Шабнам поздравляет команду, ей нужны даты рождения.
+  birthdayPromptEnabled: {
+    title: "Спрашивать у сотрудников день рождения",
+    on: "Новичку при первом входе показывается короткая анкета, старым сотрудникам через 1–3 дня окно «Когда ваш день рождения?». «Позже» откладывает на неделю, не больше трёх раз, «Не хочу указывать» гасит вопрос насовсем.",
+    off: "Окно и анкета не показываются. Уже сохранённые даты остаются, их можно вписать в профиле или в карточке сотрудника.",
+  },
   // Владелец 22.11.2026: «показы делать уведомлением с кнопками в Шабнам… можно своими словами отвечать».
   showingAgreementAskEnabled: {
     title: "Шабнам переспрашивает о показе",
@@ -441,10 +473,10 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "notifications",
     title: "Уведомления",
-    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled"],
+    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botCatchUpEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
   { id: "shabnam", title: "Шабнам сама пишет и считает", keys: SHABNAM_ROLE_SWITCH_KEYS },
 ];
 

@@ -23,7 +23,8 @@ export type PreparedCustomerDmCoreContext =
       media: CustomerNormalizedIngressInput["media"] }
   | { status: "already_planned" }
   | { status: "ignored"; reason: string }
-  | { status: "held"; reason: string };
+  /** `detail` — какая именно проверка не прошла (только диагностика, Б4 28.11.2026): билет `heldDetail`. */
+  | { status: "held"; reason: string; detail?: string };
 
 /** Join live and recovered intake through the SAME genuine durable FINAL.
  * No synthetic request, authority from JSON, second sequence or paid/model I/O.
@@ -70,7 +71,7 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
       const transport = await loadCustomerTransportForConversation(ticket.conversationId);
       if (!transport || !evidence.acceptedFence || transport.endpointScopeId !== ticket.endpointScopeId || transport.channel !== evidence.channel ||
           transport.accountId !== ticket.accountId || transport.scopeRevision !== evidence.acceptedFence.scopeRevision) {
-        return { status: "held", reason: "original_context_changed" };
+        return { status: "held", reason: "original_context_changed", detail: "context.transport_changed" };
       }
       await noteRealInbound({ channel: evidence.channel, subscriberId: evidence.peer, transport,
         providerId: evidence.eventId, now: new Date(evidence.issuedAt), preserveNativeOwner: true });
@@ -79,12 +80,14 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
     // principal: real P03 updates advance canonical semantic stateRevision.
     // The following genuine lane checks still reject newer IN/controller changes.
     const focus = await resolveCustomerPropertyTurnContext({ status: "admitted", ticket: canonicalTicket }, [canonicalTicket]);
-    if (focus?.superseded) return { status: "held", reason: "original_context_changed" };
+    if (focus?.superseded) return { status: "held", reason: "original_context_changed", detail: "context.focus_superseded" };
     const lane = await loadCustomerDmCoreQualifierLane({ authenticatedInput: input, ticket: canonicalTicket });
     if (lane.mode === "legacy") return { status: "held", reason: "core_policy_not_active" };
-    if (lane.mode !== "scoped") return { status: "held", reason: "original_context_changed" };
+    // Код для потребителей прежний (original_context_changed), а что именно не прошло — в detail: пауза, слияние профиля,
+    // смена версии бота и т. п. до 28.11 были неразличимы (Б4).
+    if (lane.mode !== "scoped") return { status: "held", reason: "original_context_changed", detail: `lane.${lane.detail ?? lane.reason}` };
     const current = await refreshCustomerQualifierProjection(lane);
-    if (current.status !== "current") return { status: "held", reason: "original_context_changed" };
+    if (current.status !== "current") return { status: "held", reason: "original_context_changed", detail: `refresh.${current.detail ?? current.reason}` };
     const attachmentInput = customerDmAttachmentInput(payload.payload);
     return { status: "prepared", lane: { ...lane, context: current.context }, focus,
       attachmentInput, media: structuredClone(payload.payload.media),

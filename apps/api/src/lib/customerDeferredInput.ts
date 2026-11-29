@@ -93,7 +93,7 @@ function deferredObservation(input: DeferredInput): CustomerAgentMediaPerception
 /** One set-aside input of the current burst, as the bot turn needs it. `ownText` is the customer's own typed words
  * (never a service marker or a media transcript); `observation` is what the bot perceived in its media, if stored. */
 export interface CustomerBurstInput {
-  eventKey: string; order: bigint; ownText: string; mediaCount: number; captions: readonly string[];
+  eventKey: string; order: bigint; ownText: string; mediaCount: number; kinds: readonly string[]; captions: readonly string[];
   evidence: readonly CustomerPropertyEvidence[]; observation: CustomerAgentMediaPerception | null;
 }
 export interface CustomerBurst { inputs: readonly CustomerBurstInput[]; carried: string }
@@ -118,7 +118,7 @@ export async function loadCustomerBurst(principal: CustomerPrincipal): Promise<C
           kinds.length ? `[вложение: ${kinds.join(", ")}]` : ""].filter(Boolean).join("\n"));
         if (text) pieces.push(text);
         inputs.push({ eventKey: input.row.eventKey, order: input.row.order, ownText: input.prior.inputText,
-          mediaCount: input.payload.media.length, captions: input.payload.observations.classifier?.mediaCaptions ?? [],
+          mediaCount: input.payload.media.length, kinds, captions: input.payload.observations.classifier?.mediaCaptions ?? [],
           evidence: input.payload.propertyEvidence, observation });
       } catch { /* A corrupt or unverifiable earlier input is simply not carried. */ }
     }

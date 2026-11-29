@@ -19,6 +19,7 @@ import { PUBLIC_AGENCY_CONTACT } from "./publicAgencyContact.js";
 import { customerDmDialogueLanguage } from "../ai/customerDmLanguage.js";
 import { renderCustomerAgentDecision, customerAgentFixedLines, customerAgentLineDigest, type CustomerAgentEvidence } from "../ai/customerAgentRenderer.js";
 import { operatorServerLine } from "../ai/operator/phrases.js";
+import { loadDirectorRuleSpokenTexts } from "./botDirectorRules.js";
 import { customerAgentAttachmentQuestion } from "../ai/customerAgentAttachmentInput.js";
 import { customerDmAttachmentInput } from "./customerDmAttachmentInput.js";
 import { decodeCustomerAgentMediaObservation } from "./customerAgentMediaObservation.js";
@@ -281,6 +282,7 @@ export async function loadCustomerAgentVerifiedDmContext(input: { principal: unk
         const text = historicalText(row, current, false, priorRevisions, intakeContinuity);
         if (text !== null) candidates.push({ role: "user", text, observedAt: row.receivedAt.getTime(), stableKey: `in:${row.order.toString().padStart(20, "0")}` });
       }
+      const directorRuleTexts = parts.length ? await loadDirectorRuleSpokenTexts() : [];
       for (const part of parts) {
         if (!alive()) return { status: "held", reason: "context_deadline" };
         try {
@@ -313,7 +315,9 @@ export async function loadCustomerAgentVerifiedDmContext(input: { principal: unk
           }
           // Lead-only replies are server templates (ai/leadOnlyMode.ts): without them the model would not know next turn
           // that the bot already asked for the phone or named the property (second review 13.11, №7).
-          const allowed = new Set([...safePublicLines(evidence, revision), ...payload.text.split("\n").map(line => line.trim()).filter(operatorServerLine)]);
+          // Поправки директора к словам шагов — тоже слова сервера (ревью #525, п.2): без них строка поправки выпадала из памяти.
+          const allowed = new Set([...safePublicLines(evidence, revision),
+            ...payload.text.split("\n").map(line => line.trim()).filter(line => operatorServerLine(line, directorRuleTexts))]);
           const text = customerAgentMemoryText(payload.text, allowed);
           if (text) {
             candidates.push({ role: "assistant", text, observedAt: part.acceptedAt.getTime(), stableKey: `out:${part.id}` });

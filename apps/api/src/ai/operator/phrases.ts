@@ -47,9 +47,12 @@ export const OPERATOR_PHRASES: Readonly<Record<PhraseKey, Phrase>> = {
     ru: ["Я помощник агентства, отвечаю сразу.", "Я помощник агентства и отвечаю вам сразу."],
     tg: ["Ман ёрдамчии агентӣ ҳастам, зуд ҷавоб медиҳам.", "Ман ёрдамчии агентӣ ҳастам ва фавран ҷавоб медиҳам."],
   },
+  // ТЕКСТ ПРОДАВЦУ ДОСЛОВНО (владелец 28.11.2026, текст коллег): «Дар фурӯш кӯмак мекунем, комиссияи агентӣ 2%. Нависед, чӣ
+  // мефурӯшед ва дар кадом ноҳия, ҳамаашро мегӯем.» Обе фразы (seller_intro + role_details_seller) — ровно эти слова, оба
+  // варианта одинаковые: другой вариант был бы уже не тем текстом. Повтор той же строки гасит сторож повтора (index.ts).
   seller_intro: {
-    ru: ["Поможем продать, комиссия агентства {percent}%.", "Поможем с продажей, комиссия агентства {percent}%."],
-    tg: ["Дар фурӯш кӯмак мекунем, комиссияи агентӣ {percent}%.", "Барои фурӯш кӯмак мекунем, комиссияи агентӣ {percent}%."],
+    ru: ["Поможем с продажей, комиссия агентства {percent}%.", "Поможем с продажей, комиссия агентства {percent}%."],
+    tg: ["Дар фурӯш кӯмак мекунем, комиссияи агентӣ {percent}%.", "Дар фурӯш кӯмак мекунем, комиссияи агентӣ {percent}%."],
   },
   seller_commission: {
     ru: ["Комиссия агентства {percent}%.", "Комиссия агентства для продавца {percent}%."],
@@ -148,11 +151,10 @@ export const OPERATOR_PHRASES: Readonly<Record<PhraseKey, Phrase>> = {
     tg: ["Бо хурсандӣ кӯмак мекунем, нависед, кадом ноҳия, чанд ҳуҷра ва то чанд пул, вариантҳо пешниҳод мекунем.",
       "Барои ёфтан кӯмак мекунем, нависед, ки кадом ноҳия, чанд ҳуҷра ва то чанд пул, вариант меёбем."],
   },
+  // Вторая половина текста коллег продавцу (владелец 28.11.2026, см. seller_intro): дословно, оба варианта одинаковые.
   role_details_seller: {
-    ru: ["Напишите, пожалуйста, что продаёте и в каком районе, и расскажем подробнее.",
-      "Напишите, что продаёте и где, и расскажем, как продадим."],
-    tg: ["Нависед, чӣ мефурӯшед ва дар кадом ноҳия, ҳамаашро мегӯем.",
-      "Нависед, ки чӣ мефурӯшед ва дар куҷо, мегӯем, ки чӣ тавр мефурӯшем."],
+    ru: ["Напишите, что продаёте и в каком районе, всё расскажем.", "Напишите, что продаёте и в каком районе, всё расскажем."],
+    tg: ["Нависед, чӣ мефурӯшед ва дар кадом ноҳия, ҳамаашро мегӯем.", "Нависед, чӣ мефурӯшед ва дар кадом ноҳия, ҳамаашро мегӯем."],
   },
   role_details_missing: {
     ru: ["Напишите, пожалуйста, {missing}, и расскажем подробнее.", "Напишите ещё {missing}, так агенту будет проще помочь."],
@@ -495,18 +497,29 @@ const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 /** Подстановка в шаблон — только то, что дают база и Настройки (номер, цена, время, список, телефон, бренд). */
 const SLOT_SOURCE = "[\\p{L}\\p{N} .,:%«»№$+()'-]{1,120}";
 let serverLinePattern: RegExp | null = null;
+let serverLineWithExtra: { key: string; re: RegExp } | null = null;
+const serverLineRe = (templates: readonly string[]): RegExp => {
+  const alternatives = [...templates].sort((a, b) => b.length - a.length)
+    .map(template => template.split(/\{\w+\}/u).map(escapeRe).join(SLOT_SOURCE));
+  return new RegExp(`^(?:(?:${[...new Set(alternatives)].join("|")})(?: |$))+$`, "u");
+};
+const operatorTemplates = (): string[] => Object.values(OPERATOR_PHRASES).flatMap(phrase => [...phrase.ru, ...phrase.tg]);
 /**
  * Строка целиком собрана из фраз оператора (подстановки — данные базы и Настроек). Память ядра кладёт в контекст модели
  * только строки, которые сервер мог сказать сам (lib/customerAgentVerifiedContext.ts): ответы оператора туда попадают.
+ *
+ * `extraTemplates` — тексты поправок директора к словам шагов (lib/botDirectorRules.ts::loadDirectorRuleSpokenTexts):
+ * это тоже слова сервера, с теми же подстановками (ревью #525, п.2). Одна дверь: строку бота узнают только здесь.
  */
-export function operatorServerLine(line: string): boolean {
+export function operatorServerLine(line: string, extraTemplates: readonly string[] = []): boolean {
   const text = line.trim();
   if (!text || text.length > 600) return false;
-  if (!serverLinePattern) {
-    const alternatives = Object.values(OPERATOR_PHRASES).flatMap(phrase => [...phrase.ru, ...phrase.tg])
-      .sort((a, b) => b.length - a.length)
-      .map(template => template.split(/\{\w+\}/u).map(escapeRe).join(SLOT_SOURCE));
-    serverLinePattern = new RegExp(`^(?:(?:${[...new Set(alternatives)].join("|")})(?: |$))+$`, "u");
+  const extra = extraTemplates.map(template => template.trim()).filter(Boolean);
+  if (!extra.length) {
+    serverLinePattern ??= serverLineRe(operatorTemplates());
+    return serverLinePattern.test(text);
   }
-  return serverLinePattern.test(text);
+  const key = extra.join("\u0000");
+  if (serverLineWithExtra?.key !== key) serverLineWithExtra = { key, re: serverLineRe([...operatorTemplates(), ...extra]) };
+  return serverLineWithExtra.re.test(text);
 }
