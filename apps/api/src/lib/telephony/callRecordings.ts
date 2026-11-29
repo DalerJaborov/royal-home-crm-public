@@ -20,6 +20,7 @@ import { scrubMentionedPhones } from "./callPhoneMasking.js";
 import { transcriptionVocabulary } from "./transcriptionVocabulary.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeWallClock } from "../dushanbeTime.js";
+import { storeRecordingCopy } from "./recordingCopyStore.js";
 import type { CallTranscriptionStage } from "@royal-home/shared";
 
 /**
@@ -1060,13 +1061,17 @@ async function finalizeFoundRecording(
 
     // Путь на станции сохраняется ДО расшифровки: запись уже доступна из карточки,
     // даже если Gemini сегодня молчит.
-    await prisma.interaction.update({
+    const savedCall = await prisma.interaction.update({
       where: { id: interactionId },
       data: {
         recordingUrl: relative,
         recordingDurationSec: typeof durationSec === "number" ? Math.max(0, Math.round(durationSec)) : null,
       },
+      select: { id: true, createdAt: true },
     });
+    // Своя копия записи (владелец 29.11.2026, recordingCopyStore.ts): файл уже в памяти, второй раз
+    // на АТС за ним ходить не нужно. Не ждём — расшифровка не должна стоять за записью на диск.
+    void storeRecordingCopy(savedCall, buffer, relative);
 
     /**
      * ДЛИННЫЙ РАЗГОВОР РАСШИФРОВЫВАЕТСЯ ПО ЧАСТЯМ (12.08.2026).

@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 810,
-  "forks": 4515,
+  "forks": 4521,
   "mounts": 91,
-  "cron": 162,
+  "cron": 163,
   "jobs": 37,
   "hidden": 0
  },
@@ -35204,59 +35204,21 @@
      ]
     },
     {
-     "k": "do",
-     "t": "const config = recordingFetchConfig();",
-     "a": [
-      "зовёт recordingFetchConfig()"
-     ],
-     "c": []
-    },
-    {
-     "k": "if",
-     "t": "!config && !isLegacyRecording(interaction.recordingUrl)",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(409).json({ error: \"Хранилище записей не настроено\" });",
-       "a": [
-        "ответ 409 — «Хранилище записей не настроено»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
      "k": "try",
      "t": "пробует",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "const { buffer: audio, path: found } = await fetchRecording( interaction.recordingUrl, config ?? { baseUrl: \"…",
+       "t": "const loaded = await loadCallRecording(interaction);",
        "a": [
-        "зовёт fetchRecording()"
+        "зовёт loadCallRecording()"
        ],
        "c": []
       },
       {
-       "k": "if",
-       "t": "found !== interaction.recordingUrl",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "await prisma.interaction .update({ where: { id: interaction.id }, data: { recordingUrl: found } }) .catch((er…",
-         "a": [
-          "меняет в базе: interaction"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
        "k": "do",
-       "t": "res.setHeader(\"Content-Type\", contentTypeFor(found));",
+       "t": "res.setHeader(\"Content-Type\", loaded.contentType);",
        "a": [
         "ставит заголовок ответа"
        ],
@@ -35280,7 +35242,7 @@
       },
       {
        "k": "do",
-       "t": "res.setHeader( \"Content-Disposition\", `${disposition}; filename=\"call-${interaction.id.slice(0, 8)}.${isMp3 ?…",
+       "t": "res.setHeader( \"Content-Disposition\", `${disposition}; filename=\"call-${interaction.id.slice(0, 8)}.${ext}\"; …",
        "a": [
         "ставит заголовок ответа"
        ],
@@ -35288,7 +35250,7 @@
       },
       {
        "k": "do",
-       "t": "res.send(audio);",
+       "t": "res.send(loaded.buffer);",
        "a": [
         "ответ 200"
        ],
@@ -35301,6 +35263,21 @@
      "t": "если сорвалось",
      "a": [],
      "c": [
+      {
+       "k": "if",
+       "t": "err instanceof RecordingUnavailableError && err.setupMissing",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(409).json({ error: err.message });",
+         "a": [
+          "ответ 409"
+         ],
+         "c": []
+        }
+       ]
+      },
       {
        "k": "do",
        "t": "const reason = describeError(err);",
@@ -92689,6 +92666,220 @@
        "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
       }
      ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "call-recording-backfill",
+   "when": "*/15 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await runCallRecordingBackfill();",
+     "a": [
+      "зовёт runCallRecordingBackfill()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!(await automationSwitchOn(\"callRecordingBackfillEnabled\"))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { ...result, skipped: \"switch_off\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!(await automationSwitchOn(\"callRecordingLocalCopyEnabled\"))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { ...result, skipped: \"switch_off\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const config = recordingFetchConfig();",
+       "a": [
+        "зовёт recordingFetchConfig()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!callRecordingsDir() || !config",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { ...result, skipped: \"not_configured\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const calls = await prisma.interaction.findMany({ where: { type: \"CALL\", recordingUrl: { not: null }, ...(opt…",
+       "a": [
+        "читает в базе: interaction"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const [index, call] of calls.entries()",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "index > 0 && (options.pauseMs ?? BACKFILL_PAUSE_MS) > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await new Promise((resolve) => setTimeout(resolve, options.pauseMs ?? BACKFILL_PAUSE_MS));",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const { buffer, path: found } = await fetchRecording(source, isLegacyRecording(source) ? { baseUrl: \"\", token…",
+           "a": [
+            "зовёт fetchRecording()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "buffer.length > MAX_COPY_BYTES",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await noteCopyFailure(call.id, found, `файл больше потолка ${MAX_COPY_BYTES} байт`);",
+             "a": [
+              "зовёт noteCopyFailure()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const stored = await storeRecordingCopy(call, buffer, found);",
+           "a": [
+            "зовёт storeRecordingCopy()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "stored",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "result.copied += 1;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "result.bytes += stored.bytes;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "else",
+           "t": "иначе",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await noteCopyFailure(call.id, found, \"копия не записалась\");",
+             "a": [
+              "зовёт noteCopyFailure()"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await noteCopyFailure(call.id, source, describeError(err));",
+           "a": [
+            "зовёт noteCopyFailure()"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "calls.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[копия записей] догонялка: сохранено ${result.copied}, не вышло ${result.failed}, ${Math.round(r…",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "runCallRecordingBackfill() — apps/api/src/lib/telephony/recordingBackfill.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"

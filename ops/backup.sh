@@ -204,6 +204,29 @@ $COMPOSE exec -T api tar czf - -C /app uploads-deal-docs \
 publish "$DEAL_DOCS_TMP" "$DEAL_DOCS_FILE"
 report_step "DEAL_DOCS" 1 "" "$BACKUP_DIR/crm-deal-docs-$STAMP.tar.gz"
 
+# 3г. ЗАПИСИ ЗВОНКОВ — своя копия CRM (том call_recordings_data, /app/call-recordings,
+#     CALL_RECORDINGS_DIR, lib/telephony/recordingCopyStore.ts; 29.11.2026). До этого
+#     записи жили ТОЛЬКО на АТС, в резервную копию не входили вовсе: смерть диска станции
+#     означала потерю архива разговоров. Раз в неделю (как фото объектов), tar.gz ради общей
+#     ротации crm-*.gz (mp3 сжимается слабо); объём на 29.11 — около 300 МБ, рост ~130 МБ в месяц.
+#     Офсайт (шаг 4) забирает архив тем же шаблоном crm-*-$STAMP.*. Тома ещё нет (CRM до
+#     выката) — шаг пропускается без тревоги.
+CALL_RECORDINGS_EVERY_DAYS="${CRM_CALL_RECORDINGS_BACKUP_EVERY_DAYS:-7}"
+CURRENT_KIND="CALL_RECORDINGS"
+if ! $COMPOSE exec -T api test -d /app/call-recordings; then
+  echo "[backup] записи звонков: каталога /app/call-recordings нет — пропускаю"
+elif [ -n "$(find "$BACKUP_DIR" -name "crm-call-recordings-*.tar.gz" -mtime "-$CALL_RECORDINGS_EVERY_DAYS" -print -quit 2>/dev/null)" ]; then
+  echo "[backup] записи звонков: копия свежее $CALL_RECORDINGS_EVERY_DAYS дней уже есть — пропускаю"
+else
+  CALLS_FILE="$BACKUP_DIR/crm-call-recordings-$STAMP.tar.gz"
+  CALLS_TMP="$(tmp_of "$CALLS_FILE")"
+  $COMPOSE exec -T api tar czf - -C /app call-recordings \
+    > "$CALLS_TMP" \
+    || alert "call recordings archive failed" "$CALLS_TMP"
+  publish "$CALLS_TMP" "$CALLS_FILE"
+  report_step "CALL_RECORDINGS" 1 "" "$CALLS_FILE"
+fi
+
 # 4. ОФФСАЙТ-КОПИЯ В R2 — сразу после снятия, с алертом при сбое.
 #    Ремоут "r2" (аккаунт-токен Cloudflare, настроен на VPS с 07.08.2026) — тот же,
 #    что использует ночное зеркало /opt/offsite-backup.sh (cron 04:00): оно копирует

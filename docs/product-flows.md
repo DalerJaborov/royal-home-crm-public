@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4515**. Модулей: **91**.
+Путей: **810**. Развилок в самих путях: **2560**; вместе с задачами по расписанию и фоновыми заданиями — **4521**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -7803,28 +7803,23 @@
 - если !canHearCall(access, interaction.agentId, routedToViewersClient)
   - return res.status(403).json({ error: !access.hearRecording ? "Прослушать запись может только руководство, слу…
     · ответ 403
-- const config = recordingFetchConfig();
-  · зовёт recordingFetchConfig()
-- если !config && !isLegacyRecording(interaction.recordingUrl)
-  - return res.status(409).json({ error: "Хранилище записей не настроено" });
-    · ответ 409 — «Хранилище записей не настроено»
 - пробует
-  - const { buffer: audio, path: found } = await fetchRecording( interaction.recordingUrl, config ?? { baseUrl: "…
-    · зовёт fetchRecording()
-  - если found !== interaction.recordingUrl
-    - await prisma.interaction .update({ where: { id: interaction.id }, data: { recordingUrl: found } }) .catch((er…
-      · меняет в базе: interaction
-  - res.setHeader("Content-Type", contentTypeFor(found));
+  - const loaded = await loadCallRecording(interaction);
+    · зовёт loadCallRecording()
+  - res.setHeader("Content-Type", loaded.contentType);
     · ставит заголовок ответа
   - res.setHeader("Cache-Control", "private, no-store, max-age=0");
     · ставит заголовок ответа
   - const name = `Разговор-${dushanbeWallClock(interaction.createdAt).toISOString().slice(0, 10)}-${interaction.i…
     · зовёт dushanbeWallClock()
-  - res.setHeader( "Content-Disposition", `${disposition}; filename="call-${interaction.id.slice(0, 8)}.${isMp3 ?…
+  - res.setHeader( "Content-Disposition", `${disposition}; filename="call-${interaction.id.slice(0, 8)}.${ext}"; …
     · ставит заголовок ответа
-  - res.send(audio);
+  - res.send(loaded.buffer);
     · ответ 200
 - если сорвалось
+  - если err instanceof RecordingUnavailableError && err.setupMissing
+    - return res.status(409).json({ error: err.message });
+      · ответ 409
   - const reason = describeError(err);
     · зовёт describeError()
   - если isRecordingSetupFailure(err)
@@ -20758,6 +20753,52 @@
       · зовёт markCronTickFailed()
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
+
+### call-recording-backfill — */15 * * * *
+
+- await runCallRecordingBackfill();
+  · зовёт runCallRecordingBackfill()
+  - если !(await automationSwitchOn("callRecordingBackfillEnabled"))
+    - return { ...result, skipped: "switch_off" };
+      · дословно из кода
+  - если !(await automationSwitchOn("callRecordingLocalCopyEnabled"))
+    - return { ...result, skipped: "switch_off" };
+      · дословно из кода
+  - const config = recordingFetchConfig();
+    · зовёт recordingFetchConfig()
+  - если !callRecordingsDir() || !config
+    - return { ...result, skipped: "not_configured" };
+      · дословно из кода
+  - const calls = await prisma.interaction.findMany({ where: { type: "CALL", recordingUrl: { not: null }, ...(opt…
+    · читает в базе: interaction
+  - для каждого: const [index, call] of calls.entries()
+    - если index > 0 && (options.pauseMs ?? BACKFILL_PAUSE_MS) > 0
+      - await new Promise((resolve) => setTimeout(resolve, options.pauseMs ?? BACKFILL_PAUSE_MS));
+        · дословно из кода
+    - пробует
+      - const { buffer, path: found } = await fetchRecording(source, isLegacyRecording(source) ? { baseUrl: "", token…
+        · зовёт fetchRecording()
+      - если buffer.length > MAX_COPY_BYTES
+        - await noteCopyFailure(call.id, found, `файл больше потолка ${MAX_COPY_BYTES} байт`);
+          · зовёт noteCopyFailure()
+        - continue;
+          · переходит к следующему
+      - const stored = await storeRecordingCopy(call, buffer, found);
+        · зовёт storeRecordingCopy()
+      - если stored
+        - result.copied += 1;
+          · дословно из кода
+        - result.bytes += stored.bytes;
+          · дословно из кода
+      - иначе
+        - await noteCopyFailure(call.id, found, "копия не записалась");
+          · зовёт noteCopyFailure()
+    - если сорвалось
+      - await noteCopyFailure(call.id, source, describeError(err));
+        · зовёт noteCopyFailure()
+  - если calls.length
+    - console.log(`[копия записей] догонялка: сохранено ${result.copied}, не вышло ${result.failed}, ${Math.round(r…
+      · пишет строку в журнал сервера
 
 ### callback-connect — */10 * * * *
 

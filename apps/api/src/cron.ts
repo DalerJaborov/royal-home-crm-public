@@ -608,6 +608,12 @@ export function startCronJobs() {
     const { closeMissedCallTasksAnsweredInWhatsapp } = await import("./lib/telephony/missedCallFollowup.js");
     await closeMissedCallTasksAnsweredInWhatsapp();
   });
+  // Своя копия старых записей звонков с АТС (29.11.2026). Рубильник callRecordingBackfillEnabled ВЫКЛ по
+  // умолчанию: выключен — проход пуст (lib/telephony/recordingBackfill.ts).
+  scheduleTracked("call-recording-backfill", "*/15 * * * *", async () => {
+    const { runCallRecordingBackfill } = await import("./lib/telephony/recordingBackfill.js");
+    await runCallRecordingBackfill();
+  }, undefined, undefined, { timeoutMs: 840_000 });
   scheduleTracked("free-narration-purge", "*/30 * * * *", async () => {
     const { purgeFreeNarrations } = await import("./lib/freeNarration.js");
     await purgeFreeNarrations();
