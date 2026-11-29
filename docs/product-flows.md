@@ -20558,6 +20558,8 @@
 
 - await cleanupAssistantTelegramContext();
   · зовёт cleanupAssistantTelegramContext()
+  - const stale = { OR: [ { expiresAt: { lte: now } }, { group: { contextEnabledAt: null } }, { authorAgentId: nu…
+    · зовёт assistantBotTelegramId()
   - const batch = await prisma.assistantTelegramContext.findMany({ where: stale, select: { id: true }, orderBy: […
     · читает в базе: assistantTelegramContext
   - если !batch.length

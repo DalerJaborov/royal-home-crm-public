@@ -14,6 +14,8 @@ import { rewardFirstCallIfOnTime } from "./services/leads/firstCall.js";
 import { setRewardFirstCallHook } from "./lib/telephony/rewardFirstCallHook.js";
 import { pickAgentForLead } from "./services/leads/selection.js";
 import { setPickAgentForLeadHook } from "./lib/telephony/pickAgentForLeadHook.js";
+import { setSentGroupMessageListener } from "./telegram/sentMessageLog.js";
+import { captureOwnGroupMessage } from "./telegram/assistantGroupContext.js";
 import { assignAgentForLead, recordAssignReason } from "./services/leads/assignment.js";
 import { setAssignAgentForLeadHook, setRecordAssignReasonHook } from "./lib/telephony/assignAgentForLeadHook.js";
 import { setVideoIssuedToMontajerHook } from "./lib/videoHandoff.js";
@@ -151,6 +153,8 @@ if (isMain) {
   setRecordAssignReasonHook(recordAssignReason);
   // Видео выдано монтажёру — одобренный голос следом (21.11.2026, объект №211; videoHandoff.ts ↔ narrationAutoFlow.ts).
   setVideoIssuedToMontajerHook(narrationAfterVideoIssued);
+  // Свои сообщения в группах — в память группы (29.11.2026, telegram/assistantGroupContext.ts::captureOwnGroupMessage).
+  setSentGroupMessageListener((chatId, message) => void captureOwnGroupMessage(chatId, message).catch(() => undefined));
   // Последний рубеж fire-and-forget промисов — как в index.ts: один необработанный
   // reject из фоновой задачи не имеет права уронить все тики разом.
   process.on("unhandledRejection", (reason) => {

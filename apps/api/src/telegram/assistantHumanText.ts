@@ -1,4 +1,5 @@
 import { automationSwitchOn } from "../lib/automationSwitches.js";
+import { moveTrailingEmoji } from "../lib/emojiPlacement.js";
 
 /**
  * ТЕКСТ ШАБНАМ БЕЗ ПРИЗНАКОВ ИИ — ОДНО МЕСТО (владелец 28.11.2026, рубильник shabnamHumanTextEnabled).
@@ -113,6 +114,8 @@ function calmExclamations(text: string): string {
   return text.replace(/!{2,}/gu, "!").replace(/!/gu, () => (seen++ === 0 ? "!" : "."));
 }
 
+export { moveTrailingEmoji } from "../lib/emojiPlacement.js";
+
 /** Готовый текст Шабнам → без признаков ИИ. Чистая функция, без рубильника (его проверяет вызывающий). */
 export function humanizeAssistantText(text: string, options: { emptyFallback?: string } = {}): string {
   if (!text) return text;
@@ -127,6 +130,7 @@ export function humanizeAssistantText(text: string, options: { emptyFallback?: s
   out = out.replace(AS_AI, (m) => (/^[\s,(]/u.test(m) ? m[0]! : ""));
   out = replaceDashes(out);
   out = calmExclamations(out);
+  out = moveTrailingEmoji(out);
   out = out.replace(/[ \t]{2,}/gu, " ").trim();
   // Срезали вступление — первая буква снова заглавная.
   if (cutOpener) out = out.replace(/^(\p{Ll})/u, (c) => c.toUpperCase());

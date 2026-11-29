@@ -1411,9 +1411,15 @@ const GREETED_BOT = new RegExp(String.raw`^(?:салом|ассалому\s+ал
 export function addressedToBot(msg: TelegramIncomingMessage, botUsername: string, options: { byName?: boolean } = {}): { addressed: boolean; text: string; mentioned?: true; notAboutHer?: true; fast?: true } {
   const raw = (msg.text ?? msg.caption ?? "").trim();
   const mentionSource = `(^|[^\\w])@${escapeRe(botUsername)}(?![\\w])`;
-  const replyToBot =
-    msg.reply_to_message?.from?.is_bot === true &&
-    msg.reply_to_message.from.username?.toLowerCase() === botUsername.toLowerCase();
+  // Ответ на любое её сообщение — обращение к ней: по имени бота или по его номеру (29.11.2026: сообщения, ушедшие
+  // мимо её обычного пути, и фото из альбома — тоже её; номер — первая часть токена).
+  const replyFrom = msg.reply_to_message?.from;
+  // Номер бота — первая часть токена (то же правило, что assistantGroupContext.assistantBotTelegramId; здесь без
+  // импорта и с проверкой process: этот разбор грузят тесты в песочнице с подменёнными модулями).
+  const tokenHead = (typeof process === "undefined" ? "" : process.env.TELEGRAM_BOT_TOKEN ?? "").split(":")[0] ?? "";
+  const ownBotId = /^[0-9]{3,20}$/u.test(tokenHead) ? tokenHead : null;
+  const replyToBot = replyFrom?.is_bot === true && (
+    replyFrom.username?.toLowerCase() === botUsername.toLowerCase() || (ownBotId !== null && String(replyFrom.id ?? "") === ownBotId));
   const command = /^\/(?:ai|помощник)(?:@(\w+))?(?:\s|$)/i.exec(raw);
   const commandForUs = command ? !command[1] || command[1].toLowerCase() === botUsername.toLowerCase() : false;
   const mentioned = new RegExp(mentionSource, "i").test(raw);
