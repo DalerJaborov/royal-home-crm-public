@@ -7,9 +7,9 @@ import type { GeminiGroundedResult } from "../geminiClient.js";
  * дневной предел в базе остаётся. Один ответ помощницы = не больше ОДНОГО поиска (ветка web_reference выходит сразу).
  */
 export const GROUNDED_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-export const GROUNDED_MAX_PER_HOUR = 12;
+export const GROUNDED_MAX_PER_HOUR = 40;
 /** Предел на одного сотрудника поверх общего: один человек не гасит поиск всей компании. */
-export const GROUNDED_MAX_PER_HOUR_PER_ACTOR = 4;
+export const GROUNDED_MAX_PER_HOUR_PER_ACTOR = 10;
 const GROUNDED_CACHE_MAX = 200;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -74,3 +74,7 @@ export const GROUNDED_HOURLY_LIMIT_REPLY =
   "Поиск в интернете на этот час исчерпан (защита от лишних расходов). Попробуйте через час или спросите руководителя.";
 export const GROUNDED_HOURLY_LIMIT_REPLY_TG =
   "Ҷустуҷӯ дар интернет барои ин соат тамом шуд (ҳимоя аз хароҷоти нолозим). Баъд аз як соат кӯшиш кунед.";
+export const GROUNDED_DAILY_LIMIT_REPLY =
+  "Поиск в интернете на сегодня исчерпан (дневной потолок Google). Попробуйте завтра или спросите руководителя.";
+export const GROUNDED_DAILY_LIMIT_REPLY_TG =
+  "Ҷустуҷӯ дар интернет барои имрӯз тамом шуд (ҳадди рӯзонаи Google). Фардо кӯшиш кунед.";

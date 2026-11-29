@@ -675,6 +675,7 @@ interface AssistantTurnsPage {
 const TURN_REASON_LABELS: Record<string, string> = {
   off_topic: "вопрос не про работу",
   grounded_hourly_limit: "поиск в интернете на этот час исчерпан",
+  grounded_daily_limit: "поиск в интернете на сегодня исчерпан",
   card_evidence: "не смогла подтвердить ссылки",
   disabled: "помощницу выключили во время ответа",
   rounds: "не хватило шагов",

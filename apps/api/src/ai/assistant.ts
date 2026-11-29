@@ -50,7 +50,8 @@ import { loadLessonCatalog } from "../lib/lessons/catalog.js";
 import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, type AssistantTurnOutcome } from "@royal-home/shared";
 import { logSystemError } from "../lib/systemError.js";
 import { groundedExtraMicroUsd } from "./assistant/moneyPolicy.js";
-import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQueryOffLimits, GROUNDED_HOURLY_LIMIT_REPLY, GROUNDED_HOURLY_LIMIT_REPLY_TG } from "./assistant/groundedGuard.js";
+import { noteGroundedQueries, groundedDayQuotaReached } from "./assistant/groundedUsage.js";
+import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQueryOffLimits, GROUNDED_HOURLY_LIMIT_REPLY, GROUNDED_HOURLY_LIMIT_REPLY_TG, GROUNDED_DAILY_LIMIT_REPLY, GROUNDED_DAILY_LIMIT_REPLY_TG } from "./assistant/groundedGuard.js";
 import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
 import { describeError } from "../lib/describeError.js";
 import { semanticPropertySearch } from "../lib/embeddingSearch.js";
@@ -206,7 +207,7 @@ const GROUNDED_SYSTEM_PROMPT =
   "Ты отвечаешь на справочный вопрос сотрудника риелторского агентства в Душанбе (Таджикистан) о рынке " +
   "недвижимости, законах, налогах, ипотеке или процедурах сделок. Отвечай кратко на языке сотрудника, строго по " +
   "актуальным данным из поиска — не выдумывай цифры, ставки и факты. Источник называй кратко («по данным …»), у цифр " +
-  "указывай дату данных. Не нашла — так и скажи, без догадок. Обычный текст, без markdown-разметки.";
+  "указывай дату данных. Делай не больше 4–5 поисковых запросов. Не нашла — так и скажи, без догадок. Обычный текст, без markdown-разметки.";
 
 /**
  * ИСТОЧНИКИ — ОБЯЗАТЕЛЬНАЯ ЧАСТЬ ОТВЕТА, а не необязательное приложение (тот же
@@ -1947,6 +1948,12 @@ export async function runAssistantDetailed(
           options.onToolResult?.(WEB_REFERENCE_TOOL);
           return replied(formatGroundedReply(cached), "answer");
         }
+        if (await groundedDayQuotaReached()) {
+          // Одна тревога за сутки (журнал склеивает одинаковые сообщения): владелец узнает, что поиск выключен до полуночи.
+          void logSystemError("ai", "Поиск Google остановлен до конца суток: набран суточный потолок запросов (1 400 из 1 500 у Google).");
+          ok = true;
+          return replied(tajikTurn ? GROUNDED_DAILY_LIMIT_REPLY_TG : GROUNDED_DAILY_LIMIT_REPLY, "refusal", "grounded_daily_limit");
+        }
         const slot = groundedTakeHourlySlot(actor.id);
         if (!slot) {
           ok = true;
@@ -1979,6 +1986,7 @@ export async function runAssistantDetailed(
           });
         }
         groundedCachePut(cacheKey, grounded);
+        void noteGroundedQueries(grounded.searchQueries);
         ok = true;
         options.onToolResult?.(WEB_REFERENCE_TOOL);
         return replied(formatGroundedReply(grounded), "answer");

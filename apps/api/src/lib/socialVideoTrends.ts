@@ -2,6 +2,7 @@ import type { SocialVideoTrends } from "@royal-home/shared";
 import { callGeminiGrounded, resolveGeminiKey } from "../ai/geminiClient.js";
 import { createAssistantMoneyGuard, createAssistantMoneyWallet } from "../ai/assistant/moneyBudget.js";
 import { groundedExtraMicroUsd } from "../ai/assistant/moneyPolicy.js";
+import { noteGroundedQueries, groundedDayQuotaReached } from "../ai/assistant/groundedUsage.js";
 import { logSystemError } from "./systemError.js";
 
 /**
@@ -136,6 +137,7 @@ async function searchTrends(): Promise<SocialVideoTrends> {
   let timer: NodeJS.Timeout | undefined;
   try {
     if (!socialTrendsSearchEnabled()) return fallbackTrends();
+    if (await groundedDayQuotaReached()) return fallbackTrends();
     const apiKey = await resolveGeminiKey();
     if (!apiKey) return fallbackTrends();
     // Денежная охрана (29.11.2026): резерв до вызова (токены + запас запросов поиска) и дневной предел помощницы.
@@ -158,6 +160,7 @@ async function searchTrends(): Promise<SocialVideoTrends> {
       }),
     ]);
     if (!answer) return fallbackTrends();
+    void noteGroundedQueries(answer.searchQueries);
     // Запросов поиска больше резерва — доплата в дневной счётчик (деньги уже потрачены).
     const extra = groundedExtraMicroUsd(answer.searchQueries);
     if (extra > 0 && wallet.charge) {
