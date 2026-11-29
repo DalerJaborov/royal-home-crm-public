@@ -259,7 +259,7 @@ function replyFor(cards: AssistantCard[], language: FastPathLanguage): string {
       }
       return language === "tg"
         ? `Муштариро ёфтам: [${card.name}](${card.href}) (${card.code}).`
-        : `Нашёл клиента [${card.name}](${card.href}) (${card.code}).`;
+        : `Нашла клиента [${card.name}](${card.href}) (${card.code}).`;
     })
     .join("\n");
 }

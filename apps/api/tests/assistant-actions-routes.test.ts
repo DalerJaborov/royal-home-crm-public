@@ -106,13 +106,17 @@ describe("POST /ai/assistant/actions/:id/*", () => {
     const { getCompanyKnowledge, knowledgeKey, saveCompanyKnowledge } = await import("../src/ai/assistant/knowledge.js");
     const title = `Проба общей памяти ${runId} ${knowledgeTool} ${settled}`;
     const input = { title, content: "Тестовый порядок работы с карточками.", source: "Тестовый регламент" };
+    // С 28.11.2026 базу знаний правят только директор и администратор (рубильник shabnamKnowledgeLeadersOnlyEnabled):
+    // действие создаёт директор, а сторож проверяет, что роль перечитывается при подтверждении.
+    await prisma.agent.update({ where: { id: ownerId }, data: { role: "DIRECTOR" } });
+    invalidateAgentAccess(ownerId);
     try {
       const archive = knowledgeTool === "archive_company_knowledge";
       if (archive) await saveCompanyKnowledge(input, ownerId, 0);
       const action = await createPendingAssistantAction(actorFor(ownerId), knowledgeTool, archive ? { title } : input);
       if (settled) expect((await post(`${action.id}/confirm`, ownerToken)).status).toBe(200);
       const previous = await getCompanyKnowledge(title);
-      expect((await loadAgentAccess(ownerId))?.role).toBe("AGENT");
+      expect((await loadAgentAccess(ownerId))?.role).toBe("DIRECTOR");
       // This simulates revocation from a different process, leaving the route cache warm.
       await prisma.agent.update({ where: { id: ownerId }, data: { role: "SHAREHOLDER" } });
       const refused = await post(`${action.id}/confirm`, ownerToken);
