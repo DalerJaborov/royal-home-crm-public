@@ -130,6 +130,24 @@ export async function removeAgentClone(agentId: string, key: string | null, fetc
   return "DELETED";
 }
 
+/**
+ * Сотрудника отключили (29.11.2026): голос — личные данные, стираем сразу, и это не зависит от рубильника. Ключ берём сами;
+ * не вышло у ElevenLabs — строка остаётся, а ночная очистка (purgeIdleClones) повторяет.
+ */
+export async function removeCloneOfDeactivatedAgent(agentId: string): Promise<void> {
+  try {
+    const row = await getAgentClone(agentId);
+    if (!row || row.status === "DELETED") return;
+    const { loadNarrationConfiguration } = await import("./narrationGeneration.js");
+    const { key } = await loadNarrationConfiguration();
+    if (await removeAgentClone(agentId, key) === "FAILED") {
+      void logSystemError("telegram", "Клон голоса отключённого сотрудника не удалён у ElevenLabs: ночная очистка повторит", { dedupKey: "voice-clone-offboard-failed" });
+    }
+  } catch (err) {
+    void logSystemError("telegram", `Клон голоса отключённого сотрудника: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "voice-clone-offboard" });
+  }
+}
+
 /** Автоочистка: клоны, которыми не озвучивали VOICE_CLONE_IDLE_DAYS дней, и брошенные заготовки. Возвращает число удалённых клонов. */
 export async function purgeIdleClones(key: string | null, now: Date = new Date(), fetcher?: typeof fetch): Promise<number> {
   const idleBefore = new Date(now.getTime() - VOICE_CLONE_IDLE_DAYS * 86_400_000);
@@ -137,6 +155,12 @@ export async function purgeIdleClones(key: string | null, now: Date = new Date()
     where: { status: "READY", OR: [{ lastUsedAt: { lt: idleBefore } }, { lastUsedAt: null, updatedAt: { lt: idleBefore } }] }, select: { agentId: true }, take: 50,
   });
   let removed = 0;
+  // Клоны отключённых сотрудников (сразу при отключении не вышло или сотрудника отключили до этой функции).
+  const former = await prisma.agentVoiceClone.findMany({ where: { status: { not: "DELETED" }, voiceId: { not: null } }, select: { agentId: true }, take: 200 });
+  if (former.length) {
+    const inactive = await prisma.agent.findMany({ where: { id: { in: former.map((r) => r.agentId) }, isActive: false }, select: { id: true } });
+    for (const a of inactive) if (await removeAgentClone(a.id, key, fetcher) === "DELETED") removed++;
+  }
   for (const row of stale) if (await removeAgentClone(row.agentId, key, fetcher) === "DELETED") removed++;
   // Заготовки без решения (ждали голос или «это мой голос» больше суток): у ElevenLabs их нет, стираем временный звук и строку.
   const abandoned = await prisma.agentVoiceClone.findMany({ where: { status: { in: ["AWAITING_SAMPLE", "PENDING_CONSENT", "CREATING"] }, updatedAt: { lt: new Date(now.getTime() - 86_400_000) } }, select: { id: true, samplePath: true }, take: 100 });

@@ -52,6 +52,7 @@ import { clearAgentFromSettingsReferences } from "./agentSettingsCleanup.js";
 import { alertNoMontajerIfWorkWaits } from "./montajerHandover.js";
 import { endLeadPause, notifyAgentAboutSupervisorPause, startLeadPause } from "./agentLeadPause.js";
 import { availabilityOf } from "./agentAvailability.js";
+import { removeCloneOfDeactivatedAgent } from "./narrationVoiceClone.js";
 import { sendPushToAgents } from "../push.js";
 import { notifyStaffChangeLater, type StaffSecurityChange } from "./staffSecurityNotify.js";
 
@@ -600,6 +601,9 @@ async function finishAccountDeactivation(
   revokeElevation(agent.id);
   closeStreamsForAgent(agent.id);
   await prisma.pushSubscription.deleteMany({ where: { agentId: agent.id } });
+  // Голос сотрудника — его личные данные (29.11.2026): при отключении клон стирается у ElevenLabs и у нас. Не вышло — ночная
+  // очистка (cron voice-clone-purge) добьёт, тревога в журнале ошибок.
+  await removeCloneOfDeactivatedAgent(agent.id);
   // Настройка не должна молча указывать на уволенного (24.09.2026, М12-в). Best-effort.
   if (wasActive) {
     await clearAgentFromSettingsAndAlarm(agent.id, agent.fullName, "deactivate").catch((err) =>
