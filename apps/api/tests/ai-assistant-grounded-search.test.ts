@@ -3,13 +3,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 /**
  * Google Search grounding (23.08.2026, пункт 4 очереди ИИ) — справочные вопросы о
  * рынке/законах/налогах/ипотеке Таджикистана, которые раньше падали в OFF_TOPIC,
- * Контракт изменён 03.11.2026: даже включённый Settings.groundedSearchEnabled
- * не разрешает поиск при строгом денежном лимите. Число оплачиваемых поисковых
- * запросов внутри ответа провайдера пока невозможно ограничить этим адаптером.
+ * 29.11.2026: поиск включён обратно под денежный предел (резерв 5 запросов по 14 $/1000
+ * до вызова, доплата за лишние после; moneyPolicy.groundedReservation).
  *
  * С 31.10.2026 (пачка П1 задача 1.3) отдельного классификатора нет: справочный
- * путь — инструмент web_reference; сейчас он не объявляется при любом значении
- * тумблера, а отказ «не по теме» — правило системного промта. Поэтому
+ * путь — инструмент web_reference; при включённом тумблере он объявляется, а отказ «не по теме» — правило системного промта. Поэтому
  * тест проверяет маршрутизацию по тому, ЧТО уходит модели (есть ли web_reference в
  * списке инструментов) и что происходит, когда модель его зовёт.
  *
@@ -132,44 +130,53 @@ describe("тумблер Settings.groundedSearchEnabled — выключен п�
   });
 });
 
-describe("включённый тумблер не обходит строгий денежный лимит grounding", () => {
-  it("web_reference не объявлен; выдуманный вызов получает отказ без оплачиваемого поиска", async () => {
+describe("включённый тумблер: справочный поиск работает (29.11.2026)", () => {
+  it("web_reference объявляется модели, ответ поиска уходит с источниками без второго раунда", async () => {
     await setGrounded(true);
     const question = "Какой налог при продаже квартиры в Таджикистане?";
     callGeminiTools.mockResolvedValue(referenceTurn(question));
+    callGeminiGrounded.mockResolvedValue({ text: "Налог 13%.", sources: [{ url: "https://example.tj/a", title: "Закон" }], searchQueries: 2 });
 
     const reply = await runAssistant([{ role: "user", content: question }], actor);
 
-    expect(declaredToolNames()).not.toContain("web_reference");
+    expect(declaredToolNames()).toContain("web_reference");
     expect(callGeminiTools).toHaveBeenCalledTimes(1);
-    expect(callGeminiGrounded).not.toHaveBeenCalled();
-    expect(reply).toBe(OFF_TOPIC_REPLY);
+    expect(callGeminiGrounded).toHaveBeenCalledTimes(1);
+    expect(reply).toContain("Налог 13%.");
+    expect(reply).toContain("https://example.tj/a");
   });
 
-  it("отказывает до обращения к недоступному grounded-провайдеру", async () => {
+  it("запросов больше резерва: доплата идёт в кошелёк хода", async () => {
     await setGrounded(true);
-    callGeminiTools.mockResolvedValue(referenceTurn("средняя цена квадратного метра в Душанбе"));
-    callGeminiGrounded.mockResolvedValue(null);
+    callGeminiTools.mockResolvedValue(referenceTurn("ставки по ипотеке"));
+    callGeminiGrounded.mockResolvedValue({ text: "Ставки.", sources: [{ url: "https://example.tj/b" }], searchQueries: 8 });
+    const charge = vi.fn(async () => {});
 
-    const reply = await runAssistant(
-      [{ role: "user", content: "Какая сейчас средняя цена квадратного метра в Душанбе?" }],
-      actor
-    );
+    await runAssistant([{ role: "user", content: "ставки по ипотеке" }], actor, { moneyWallet: { reserve: async () => {}, charge } } as never);
 
-    expect(reply).toBe(OFF_TOPIC_REPLY);
-    expect(declaredToolNames()).not.toContain("web_reference");
-    expect(callGeminiGrounded).not.toHaveBeenCalled();
+    expect(charge).toHaveBeenCalledWith(3 * 14_000);
   });
 
-  it("не выдаёт ответ отключённого grounded-провайдера без источников", async () => {
+  it("нехватка денег на доплату не отменяет уже полученный ответ", async () => {
     await setGrounded(true);
-    callGeminiTools.mockResolvedValue(referenceTurn("Что такое ипотека?"));
-    callGeminiGrounded.mockResolvedValue({ text: "Общий ответ без обращения к поиску.", sources: [] });
+    callGeminiTools.mockResolvedValue(referenceTurn("ставки по ипотеке"));
+    callGeminiGrounded.mockResolvedValue({ text: "Ставки.", sources: [{ url: "https://example.tj/b" }], searchQueries: 9 });
+    const charge = vi.fn(async () => { throw new Error("база"); });
 
-    const reply = await runAssistant([{ role: "user", content: "Что такое ипотека?" }], actor);
+    const reply = await runAssistant([{ role: "user", content: "ставки" }], actor, { moneyWallet: { reserve: async () => {}, charge } } as never);
 
-    expect(reply).toBe(OFF_TOPIC_REPLY);
+    expect(reply).toContain("Ставки.");
+  });
+
+  it("актору с скрытым web_reference (группа) инструмент не объявляется и вызов отклоняется", async () => {
+    await setGrounded(true);
+    const hidden = { ...actor, hiddenTools: new Set(["web_reference"]) };
+    callGeminiTools.mockResolvedValue(referenceTurn("налог"));
+
+    const reply = await runAssistant([{ role: "user", content: "налог?" }], hidden);
+
     expect(declaredToolNames()).not.toContain("web_reference");
+    expect(reply).toBe(OFF_TOPIC_REPLY);
     expect(callGeminiGrounded).not.toHaveBeenCalled();
   });
 });

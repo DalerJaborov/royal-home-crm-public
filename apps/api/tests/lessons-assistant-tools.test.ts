@@ -9,7 +9,7 @@ import path from "node:path";
  * Telegram подменён (к нему тест не ходит), каталог — во временной папке из fixtures/lessons-manifest.json,
  * «видео» — пустые файлы.
  */
-const { sendVideoFromDisk, sendVideoByFileId, sendMessage, sentLog, logSpy } = vi.hoisted(() => {
+const { sendVideoFromDisk, sendVideoByFileId, sendMessage, sendPhotoFromDisk, sentLog, logSpy } = vi.hoisted(() => {
   const sentLog: { via: "disk" | "file_id"; chat: string; caption: string; protect: boolean }[] = [];
   return {
     sentLog,
@@ -23,6 +23,7 @@ const { sendVideoFromDisk, sendVideoByFileId, sendMessage, sentLog, logSpy } = v
       return { message_id: 2 };
     }),
     sendMessage: vi.fn(async (..._args: unknown[]) => ({ message_id: 3 })),
+    sendPhotoFromDisk: vi.fn(async (..._args: unknown[]) => ({ message_id: 4 })),
   };
 });
 vi.mock("../src/telegram/api.js", async (importOriginal) => ({
@@ -30,6 +31,7 @@ vi.mock("../src/telegram/api.js", async (importOriginal) => ({
   sendVideoFromDisk,
   sendVideoByFileId,
   sendMessage,
+  sendPhotoFromDisk,
 }));
 
 vi.mock("../src/lib/systemError.js", async (importOriginal) => {
@@ -51,7 +53,8 @@ const { resetLessonSendLimits, takeLessonSendSlot, takeLessonBroadcastSlot, LESS
 const { TelegramApiError } = await import("../src/telegram/api.js");
 const { __resetShutdownStateForTests, beginShutdown } = await import("../src/lib/shutdownState.js");
 const { lessonsGuideFor } = await import("../src/ai/assistant.js");
-const { ASSISTANT_LESSON_TOPIC_MAP, ASSISTANT_LESSONS_GUIDE } = await import("../src/ai/assistant/promptSections.js");
+const { resetAcademyLinkLimits } = await import("../src/ai/assistant/tools/lessonTools.js");
+const { ASSISTANT_LESSON_TOPIC_MAP, ASSISTANT_LESSONS_GUIDE, ASSISTANT_ACADEMY_GUIDE } = await import("../src/ai/assistant/promptSections.js");
 const { BUILTIN_ASSISTANT_TOOL_NAMES } = await import("../src/ai/assistant.js");
 const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
 const { waitFor } = await import("./helpers/waitFor.js");
@@ -133,11 +136,14 @@ beforeEach(async () => {
   sendVideoFromDisk.mockClear();
   sendVideoByFileId.mockClear();
   sendMessage.mockClear();
+  sendPhotoFromDisk.mockClear();
   logSpy.mockClear();
   __resetShutdownStateForTests();
   delete process.env.TELEGRAM_API_BASE_URL;
   sentLog.length = 0;
   resetLessonSendLimits();
+  resetAcademyLinkLimits();
+  delete process.env.ACADEMY_BOT_USERNAME;
   resetLessonCatalogCache();
   fs.rmSync(dir, { recursive: true, force: true });
   writeCatalog();
@@ -479,15 +485,118 @@ describe("размеры видео и предел 50 МБ", () => {
   });
 });
 
+describe("send_academy_link: одна ссылка на всю Академию", () => {
+  const HOME = "https://t.me/royalhomeacademy_bot?startapp=home";
+
+  it("в группе: одно сообщение (обложка), подпись по-русски и ссылка в подписи; видео не шлётся", async () => {
+    const group = await actorOf(agentId, "telegram-group");
+    expect(await run("send_academy_link", {}, group)).toMatchObject({ ok: true, to: "эта группа" });
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(sendPhotoFromDisk).toHaveBeenCalledTimes(1);
+    expect(sendPhotoFromDisk.mock.calls[0]![0]).toBe(groupChat);
+    expect(String(sendPhotoFromDisk.mock.calls[0]![1])).toMatch(/academy-cover-1200x630\.jpg$/);
+    expect(sendPhotoFromDisk.mock.calls[0]![2]).toBe(`Академия Royal Home: все курсы и уроки в одном месте. Откройте ссылку и смотрите\n${HOME}`);
+    expect(sendVideoFromDisk).not.toHaveBeenCalled();
+    expect(sendVideoByFileId).not.toHaveBeenCalled();
+  });
+
+  it("таджикские буквы в вопросе — подпись по-таджикски, без тире; target me — в личку", async () => {
+    const group = await actorOf(agentId, "telegram-group");
+    expect(await run("send_academy_link", { target: "me" }, group, "дарсҳоро фиристед")).toMatchObject({ ok: true, to: "личка" });
+    const [chat, , text] = sendPhotoFromDisk.mock.calls[0]! as unknown as [string, string, string];
+    expect(chat).toBe(ownChat);
+    expect(text).toContain("Академияи Royal Home");
+    expect(text).not.toMatch(/[—–]/);
+    expect(text).toContain(HOME);
+  });
+
+  it("адрес бота из ACADEMY_BOT_USERNAME; мусор в настройке — запасной бот", async () => {
+    const actor = await actorOf(agentId, "telegram-private");
+    process.env.ACADEMY_BOT_USERNAME = "@my_academy_bot";
+    await run("send_academy_link", {}, actor);
+    expect(sendPhotoFromDisk.mock.calls[0]![2]).toContain("https://t.me/my_academy_bot?startapp=home");
+    resetAcademyLinkLimits();
+    process.env.ACADEMY_BOT_USERNAME = "bad name/../x";
+    await run("send_academy_link", {}, actor);
+    expect(sendPhotoFromDisk.mock.calls[1]![2]).toContain(HOME);
+  });
+
+  it("повтор в тот же чат за минуту — отказ без второго сообщения; сбой Telegram снимает замок", async () => {
+    const actor = await actorOf(agentId, "telegram-private");
+    sendPhotoFromDisk.mockRejectedValueOnce(new Error("boom"));
+    sendMessage.mockRejectedValueOnce(new Error("boom"));
+    expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("Не получилось") });
+    expect(await run("send_academy_link", {}, actor)).toMatchObject({ ok: true });
+    expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("уже отправлена") });
+    expect(sendPhotoFromDisk).toHaveBeenCalledTimes(2);
+  });
+
+  it("фото уходит с typedErrors (иначе 403 не отличить от сбоя); отказ чата (403) — понятная фраза, не поломка, без текстового запасного пути", async () => {
+    const actor = await actorOf(agentId, "telegram-private");
+    sendPhotoFromDisk.mockRejectedValueOnce(new TelegramApiError(403, "sendPhoto (с диска)", "Forbidden: bot was blocked by the user"));
+    expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("не даёт боту писать") });
+    expect(sendPhotoFromDisk.mock.calls[0]![5]).toMatchObject({ typedErrors: true });
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(logSpy.mock.calls.some((c) => String(c[1]).includes("Обложка Академии не отправлена"))).toBe(false);
+  });
+
+  it("таймаут ответа на фото: фото могло уйти, второго сообщения нет, замок на минуту остаётся", async () => {
+    const actor = await actorOf(agentId, "telegram-private");
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    sendPhotoFromDisk.mockRejectedValueOnce(timeout);
+    expect(await run("send_academy_link", {}, actor)).toMatchObject({ ok: true });
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("уже отправлена") });
+  });
+
+  it("отказ в чате на ссылку не говорит про видео; акционеру (режим просмотра) недоступно", async () => {
+    const actor = await actorOf(agentId, "telegram-private");
+    sendPhotoFromDisk.mockRejectedValueOnce(new Error("no photos"));
+    sendMessage.mockRejectedValueOnce(new TelegramApiError(400, "sendMessage", "Bad Request: some odd refusal"));
+    const res = (await run("send_academy_link", {}, actor)) as { error?: string };
+    expect(res.error).toBeTruthy();
+    expect(res.error).not.toMatch(/видео/i);
+    const viewer = await actorOf(shareholderId, "telegram-private");
+    expect(await run("send_academy_link", {}, viewer)).toMatchObject({ code: "READ_ONLY_ROLE" });
+  });
+
+  it("фото не принято (канал без картинок) — то же самое текстом со ссылкой; файл обложки лежит в проекте", async () => {
+    const actor = await actorOf(agentId, "telegram-private");
+    sendPhotoFromDisk.mockRejectedValueOnce(new Error("no photos"));
+    expect(await run("send_academy_link", {}, actor)).toMatchObject({ ok: true });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage.mock.calls[0]![1]).toContain(HOME);
+    expect(fs.existsSync(String(sendPhotoFromDisk.mock.calls[0]![1]))).toBe(true);
+  });
+
+  it("промпт: «все уроки» не ведёт к send_all_lessons без слова про файлы", () => {
+    const joined = ASSISTANT_ACADEMY_GUIDE + ASSISTANT_LESSONS_GUIDE;
+    expect(joined).not.toMatch(/«скинь все уроки»\s*(—|-)\s*send_all_lessons/);
+    for (const m of joined.matchAll(/[^.]*send_all_lessons[^.]*\./g)) {
+      if (!/скинь|пришл|просят|просьб/i.test(m[0])) continue; // перечень инструментов в заголовке
+      expect(m[0]).toMatch(/файл|ссылк|send_academy_link/i);
+    }
+  });
+
+  it("инструмент объявлен сотруднику; описания видео-инструментов отправляют обычную просьбу к ссылке", async () => {
+    expect(findAssistantToolPlugin("send_academy_link")).toMatchObject({ level: "A", sideEffect: "shared" });
+    expect(findAssistantToolPlugin("send_lesson")!.description).toContain("send_academy_link");
+    expect(findAssistantToolPlugin("send_all_lessons")!.description).toContain("send_academy_link");
+    const staff = await actorOf(agentId, "telegram-private");
+    expect(pluginDeclarations(staff, true, "telegram").map((d) => d.name)).toContain("send_academy_link");
+  });
+});
+
 describe("блок промпта про уроки", () => {
   it("нет send_lesson среди объявленных (режим просмотра) или каталога нет — блока нет", async () => {
     const viewer = await actorOf(shareholderId, "telegram-private");
     expect(await lessonsGuideFor(pluginDeclarations(viewer, true, "telegram", true))).toBe("");
     const staff = await actorOf(agentId, "telegram-private");
     const staffDecl = pluginDeclarations(staff, true, "telegram");
-    expect(await lessonsGuideFor(staffDecl)).toBe(ASSISTANT_LESSONS_GUIDE);
+    expect(await lessonsGuideFor(staffDecl)).toBe(ASSISTANT_ACADEMY_GUIDE + ASSISTANT_LESSONS_GUIDE);
     fs.rmSync(path.join(dir, "manifest.json"));
     resetLessonCatalogCache();
-    expect(await lessonsGuideFor(staffDecl)).toBe("");
+    // Каталога видео нет, а ссылка на Академию от него не зависит.
+    expect(await lessonsGuideFor(staffDecl)).toBe(ASSISTANT_ACADEMY_GUIDE);
   });
 });

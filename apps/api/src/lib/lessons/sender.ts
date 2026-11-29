@@ -144,17 +144,21 @@ function isStaleFileId(err: TelegramApiError): boolean {
   return err.errorCode === 400 && /wrong (remote )?file|file (identifier|reference|id)|file_id/i.test(err.message);
 }
 
-export function chatRefusalText(err: TelegramApiError): string {
+export function chatRefusalText(err: TelegramApiError, kind: "video" | "link" = "video"): string {
   if (err.errorCode === 403) {
     return "Telegram не даёт боту писать в этот чат (бот заблокирован или удалён из чата). Откройте чат с ботом и нажмите «Старт», либо верните бота в группу";
   }
   if (/not enough rights|have no rights|rights to send|CHAT_SEND_|not allowed/i.test(err.message)) {
-    return "В этом чате у бота нет права отправлять видео. Выдайте боту это право в настройках группы";
+    return kind === "link"
+      ? "В этом чате у бота нет права писать. Выдайте боту это право в настройках группы"
+      : "В этом чате у бота нет права отправлять видео. Выдайте боту это право в настройках группы";
   }
   if (/chat not found|PEER_ID_INVALID|user not found/i.test(err.message)) {
     return "Telegram не нашёл этот чат. Откройте чат с ботом и нажмите «Старт», либо проверьте, что бот в группе";
   }
-  return "Telegram не принял видео в этот чат. Проверьте, что бот в чате и может отправлять видео";
+  return kind === "link"
+    ? "Telegram не принял сообщение в этот чат. Проверьте, что бот в чате и может писать"
+    : "Telegram не принял видео в этот чат. Проверьте, что бот в чате и может отправлять видео";
 }
 
 function sizeLimitApplies(): boolean {
