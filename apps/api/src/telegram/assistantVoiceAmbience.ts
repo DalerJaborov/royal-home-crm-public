@@ -47,9 +47,11 @@ interface Weighted { id: string; weight: number; parts?: readonly DushanbeDayPar
  * Приветствия. Формы по времени суток — из разговорника (tajik-phrasebook, greetings-politeness.md: «Субҳ ба хайр»,
  * «Рӯз ба хайр», «Шом ба хайр»). Владелец 29.11.2026: «Шом ба хайр» — и вечером, и ночью; «Шаби хуш» — «спокойной
  * ночи», прощание, как приветствие не использовать; «Ҳа, чӣ хел?» (грубо) и «Ассалом, шунидам» — удалены.
+ * Владелец 29.11.2026 (вечер): «Ассалому алейкум» убрать везде — «оно выдаёт нашего ИИ»; из разговорника добавлено
+ * короткое «Салом!» (других проверенных коротких приветствий там нет: «Чи хел?» помечено «проверить носителем»).
  */
 export const VOICE_GREETINGS: readonly (Weighted & { text: string })[] = [
-  { id: "assalomu", text: "Ассалому алейкум,", weight: 1 },
+  { id: "salom", text: "Салом!", weight: 1 },
   { id: "assalom", text: "Ассалом!", weight: 1 },
   { id: "salom-salom", text: "[laughs] Салом-салом!", weight: 1 },
   { id: "subh", text: "Субҳ ба хайр,", weight: 2, parts: ["morning"] },
@@ -58,11 +60,12 @@ export const VOICE_GREETINGS: readonly (Weighted & { text: string })[] = [
 ];
 
 /** Фоны: файл (или нет), обработка. «plain» — как раньше: только темп, без эха, сжатия и фона. */
-export const VOICE_BACKGROUNDS: readonly (Weighted & { file: string | null; processed: boolean })[] = [
+export const VOICE_BACKGROUNDS: readonly (Weighted & { file: string | null; processed: boolean; gainDb?: number })[] = [
   { id: "office", file: "office.mp3", processed: true, weight: 3 },
   { id: "home", file: "home.mp3", processed: true, weight: 2 },
   { id: "street", file: "street.mp3", processed: true, weight: 2 },
-  { id: "cafe", file: "cafe.mp3", processed: true, weight: 2, parts: ["morning"] },
+  // Владелец 29.11.2026: кафе «чуть-чуть ниже» — на 2,5 дБ тише остальных.
+  { id: "cafe", file: "cafe.mp3", processed: true, weight: 2, parts: ["morning"], gainDb: -2.5 },
   { id: "room", file: null, processed: true, weight: 1 },
   { id: "plain", file: null, processed: false, weight: 1 },
 ];
@@ -95,6 +98,18 @@ export function rememberVoiceChoice(chatId: string, choice: { greeting?: string;
   lastByChat.delete(chatId);
   lastByChat.set(chatId, merged);
   if (lastByChat.size > LAST_CAP) lastByChat.delete(lastByChat.keys().next().value!);
+}
+
+/**
+ * «Ассалому алейкум» (и «Салому/Салом алейкум») в голосе не звучит: заменяется нейтральным «Ассалом» из набора
+ * (владелец 29.11.2026: «выдаёт нашего ИИ»). Только для озвучки, текст ответа не меняется.
+ */
+const FORMAL_GREETING = /(?<!\p{L})(?:ас+алому|салому|салом)\s+ал[ае]йкум(?!\p{L})/giu;
+export function replaceFormalGreeting(speech: string): string {
+  return speech.replace(FORMAL_GREETING, (match, offset: number) => {
+    const atSentenceStart = offset === 0 || /[.!?]\s*$/u.test(speech.slice(0, offset));
+    return atSentenceStart || /^\p{Lu}/u.test(match) ? "Ассалом" : "ассалом";
+  });
 }
 
 /**
@@ -132,7 +147,7 @@ const LIMIT = "alimiter=limit=0.89:level=0";
  * Аргументы ffmpeg: [приветствие] + ответ → темп, (сжатие и комната), фон по кругу на всю длину → громкость голосового
  * → Ogg/Opus. Без телефонного среза частот (владелец 29.11.2026: не понравился). Чистая функция — для тестов.
  */
-export function ambientVoiceArgs(input: { greetingPath?: string; mainPath: string; backgroundPath?: string; processed: boolean; tempo: number; outPath: string }): string[] {
+export function ambientVoiceArgs(input: { greetingPath?: string; mainPath: string; backgroundPath?: string; backgroundGainDb?: number; processed: boolean; tempo: number; outPath: string }): string[] {
   const args = ["-nostdin", "-loglevel", "error", "-y"];
   const inputs: string[] = [];
   if (input.greetingPath) inputs.push(input.greetingPath);
@@ -150,7 +165,7 @@ export function ambientVoiceArgs(input: { greetingPath?: string; mainPath: strin
   const bgIndex = inputs.length;
   if (input.backgroundPath) {
     graph.push(`[v0]${voice.join(",")},adelay=${LEAD_MS},apad=pad_dur=0.4[s]`);
-    graph.push(`[${bgIndex}:a]${mono}[b]`);
+    graph.push(`[${bgIndex}:a]${mono}${input.backgroundGainDb ? `,volume=${input.backgroundGainDb}dB` : ""}[b]`);
     graph.push(`[s][b]amix=inputs=2:duration=first:normalize=0,${LIMIT}[out]`);
   } else graph.push(`[v0]${voice.join(",")}${input.processed ? `,${LIMIT}` : ""}[out]`);
   args.push("-filter_complex", graph.join(";"), "-map", "[out]", "-map_metadata", "-1", "-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "64k", input.outPath);
@@ -170,7 +185,7 @@ export async function mixAmbientVoice(input: { greeting?: Buffer; main: Buffer; 
     const outPath = path.join(dir, "out.ogg");
     await runFfmpeg({
       label: "голосовое Шабнам с фоном", timeoutMs: 8_000,
-      args: ambientVoiceArgs({ greetingPath, mainPath, backgroundPath, processed: input.background.processed, tempo: input.tempo ?? AMBIENT_TAJIK_TEMPO, outPath }),
+      args: ambientVoiceArgs({ greetingPath, mainPath, backgroundPath, backgroundGainDb: input.background.gainDb, processed: input.background.processed, tempo: input.tempo ?? AMBIENT_TAJIK_TEMPO, outPath }),
     });
     return await fs.readFile(outPath);
   } catch {

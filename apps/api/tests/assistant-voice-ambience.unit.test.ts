@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AMBIENCE_MEAN_DB, AMBIENCE_PEAK_MAX_DB, AMBIENT_TAJIK_TEMPO, VOICE_BACKGROUNDS, VOICE_GREETINGS, ambienceFile, ambientVoiceArgs,
-  dushanbeDayPart, lastVoiceChoice, mixAmbientVoice, pickWeighted, rememberVoiceChoice, splitLeadingGreeting,
+  dushanbeDayPart, lastVoiceChoice, mixAmbientVoice, pickWeighted, rememberVoiceChoice, replaceFormalGreeting, splitLeadingGreeting,
 } from "../src/telegram/assistantVoiceAmbience.js";
 
 /**
@@ -31,15 +31,15 @@ describe("pickWeighted", () => {
   const seq = (...values: number[]) => { let i = 0; return () => values[i++ % values.length]!; };
   it("формы по времени суток только в своё время; ночью — «Шом ба хайр» и нейтральные", () => {
     for (let r = 0; r < 1; r += 0.05) {
-      expect(["assalomu", "assalom", "salom-salom", "subh"]).toContain(pickWeighted(VOICE_GREETINGS, "morning", undefined, () => r).id);
-      expect(["assalomu", "assalom", "salom-salom", "shom"]).toContain(pickWeighted(VOICE_GREETINGS, "night", undefined, () => r).id);
-      expect(["assalomu", "assalom", "salom-salom", "shom"]).toContain(pickWeighted(VOICE_GREETINGS, "evening", undefined, () => r).id);
+      expect(["salom", "assalom", "salom-salom", "subh"]).toContain(pickWeighted(VOICE_GREETINGS, "morning", undefined, () => r).id);
+      expect(["salom", "assalom", "salom-salom", "shom"]).toContain(pickWeighted(VOICE_GREETINGS, "night", undefined, () => r).id);
+      expect(["salom", "assalom", "salom-salom", "shom"]).toContain(pickWeighted(VOICE_GREETINGS, "evening", undefined, () => r).id);
       expect(pickWeighted(VOICE_BACKGROUNDS, "evening", undefined, () => r).id).not.toBe("cafe");
     }
   });
-  it("итоговый набор приветствий владельца: без «Шаби хуш», «Ҳа, чӣ хел?», «Ассалом, шунидам»", () => {
-    expect(VOICE_GREETINGS.map((g) => g.text.replace(/^\[[^\]]+\]\s*/u, ""))).toEqual(["Ассалому алейкум,", "Ассалом!", "Салом-салом!", "Субҳ ба хайр,", "Рӯз ба хайр,", "Шом ба хайр,"]);
-    expect(VOICE_GREETINGS.some((g) => /шаби хуш|чӣ хел|шунидам/iu.test(g.text))).toBe(false);
+  it("итоговый набор приветствий владельца: без «Ассалому алейкум», «Шаби хуш», «Ҳа, чӣ хел?», «Ассалом, шунидам»", () => {
+    expect(VOICE_GREETINGS.map((g) => g.text.replace(/^\[[^\]]+\]\s*/u, ""))).toEqual(["Салом!", "Ассалом!", "Салом-салом!", "Субҳ ба хайр,", "Рӯз ба хайр,", "Шом ба хайр,"]);
+    expect(VOICE_GREETINGS.some((g) => /ал[ае]йкум|шаби хуш|чӣ хел|шунидам/iu.test(g.text))).toBe(false);
   });
   it("прошлый выбор в чате подряд не повторяется", () => {
     for (let r = 0; r < 1; r += 0.02) {
@@ -65,6 +65,16 @@ describe("pickWeighted", () => {
     expect(lastVoiceChoice("chat-a")).toEqual({ background: "street", greeting: "subh" });
     expect(lastVoiceChoice("chat-b")).toEqual({});
   });
+});
+
+describe("replaceFormalGreeting: «Ассалому алейкум» в голосе не звучит", () => {
+  it.each([
+    ["Ассалому алейкум, ман Шабнам.", "Ассалом, ман Шабнам."],
+    ["Ассалому алайкум! Хона ёфтам.", "Ассалом! Хона ёфтам."],
+    ["Хуб. Салом алейкум, ҳамкорон!", "Хуб. Ассалом, ҳамкорон!"],
+    ["ба ӯ ассалому алейкум гӯед", "ба ӯ ассалом гӯед"],
+    ["Салом, ҳамкорон!", "Салом, ҳамкорон!"],
+  ])("%s → %s", (speech, spoken) => expect(replaceFormalGreeting(speech)).toBe(spoken));
 });
 
 describe("splitLeadingGreeting", () => {

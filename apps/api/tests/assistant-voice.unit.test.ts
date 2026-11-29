@@ -571,7 +571,7 @@ it("жизнь голоса ВКЛ (таджикский): приветстви�
   // Первый раз: записать приветствие + основной ответ без «Салом!».
   expect(fetchMock).toHaveBeenCalledTimes(2);
   const greetingText = JSON.parse(fetchMock.mock.calls[0][1].body).inputs[0].text as string;
-  expect(["Ассалому алейкум,", "Ассалом!", "[laughs] Салом-салом!", "Субҳ ба хайр,", "Рӯз ба хайр,", "Шом ба хайр,"]).toContain(greetingText);
+  expect(["Салом!", "Ассалом!", "[laughs] Салом-салом!", "Субҳ ба хайр,", "Рӯз ба хайр,", "Шом ба хайр,"]).toContain(greetingText);
   const mainText = JSON.parse(fetchMock.mock.calls[1][1].body).inputs[0].text as string;
   expect(mainText).not.toMatch(/Салом!/u);
   expect(mainText).toContain("Ман Шабнам");
@@ -587,6 +587,14 @@ it("жизнь голоса ВКЛ (таджикский): приветстви�
   expect(await sendAssistantVoiceReply("chat-amb", "Салом! Ман Шабнам, хона ёфтам.")).toBe(true);
   expect(mixAmbient).not.toHaveBeenCalled();
   expect(JSON.parse(fetchMock.mock.calls[0][1].body).inputs[0].text).toContain("Салом!");
+});
+it("жизнь голоса: «Ассалому алейкум» из ответа модели в голос не попадает ни в начале, ни внутри", async () => {
+  vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "test-voice-tg");
+  warmVoice.ambient = true;
+  await sendAssistantVoiceReply("chat-formal", "Ассалому алейкум, ман Шабнам. Ба мизоҷ ассалому алейкум гӯед.");
+  const texts = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body).inputs[0].text as string).join(" | ");
+  expect(texts).not.toMatch(/ал[ае]йкум/iu);
+  expect(texts).toContain("ассалом гӯед");
 });
 it("жизнь голоса: записанное приветствие берётся с диска, знаки второй раз не тратятся; русский не трогается", async () => {
   vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "test-voice-tg");

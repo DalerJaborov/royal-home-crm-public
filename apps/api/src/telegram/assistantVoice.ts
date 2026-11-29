@@ -21,7 +21,7 @@ import {
 } from "./assistantVoiceTone.js";
 import {
   AMBIENT_TAJIK_TEMPO, VOICE_BACKGROUNDS, VOICE_GREETINGS, dushanbeDayPart, lastVoiceChoice, mixAmbientVoice, pickWeighted,
-  rememberVoiceChoice, splitLeadingGreeting,
+  rememberVoiceChoice, replaceFormalGreeting, splitLeadingGreeting,
 } from "./assistantVoiceAmbience.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -251,7 +251,8 @@ export async function sendAssistantVoiceReply(
       const part = dushanbeDayPart();
       const last = lastVoiceChoice(chatId);
       const background = pickWeighted(VOICE_BACKGROUNDS, part, last.background);
-      const split = splitLeadingGreeting(speech);
+      spoken = replaceFormalGreeting(speech);
+      const split = splitLeadingGreeting(spoken);
       let greetingId: string | undefined;
       let greeting: Buffer | undefined;
       if (split) {
