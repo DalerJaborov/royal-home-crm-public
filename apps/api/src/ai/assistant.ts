@@ -51,7 +51,7 @@ import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, type AssistantTurnOutcome
 import { logSystemError } from "../lib/systemError.js";
 import { groundedExtraMicroUsd } from "./assistant/moneyPolicy.js";
 import { noteGroundedQueries, groundedDayQuotaReached } from "./assistant/groundedUsage.js";
-import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQueryOffLimits, GROUNDED_HOURLY_LIMIT_REPLY, GROUNDED_HOURLY_LIMIT_REPLY_TG } from "./assistant/groundedGuard.js";
+import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQueryOffLimits, GROUNDED_HOURLY_LIMIT_REPLY, GROUNDED_HOURLY_LIMIT_REPLY_TG, GROUNDED_DAILY_LIMIT_REPLY, GROUNDED_DAILY_LIMIT_REPLY_TG } from "./assistant/groundedGuard.js";
 import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
 import { describeError } from "../lib/describeError.js";
 import { semanticPropertySearch } from "../lib/embeddingSearch.js";
@@ -1949,8 +1949,10 @@ export async function runAssistantDetailed(
           return replied(formatGroundedReply(cached), "answer");
         }
         if (await groundedDayQuotaReached()) {
+          // Одна тревога за сутки (журнал склеивает одинаковые сообщения): владелец узнает, что поиск выключен до полуночи.
+          void logSystemError("ai", "Поиск Google остановлен до конца суток: набран суточный потолок запросов (1 400 из 1 500 у Google).");
           ok = true;
-          return replied(tajikTurn ? GROUNDED_HOURLY_LIMIT_REPLY_TG : GROUNDED_HOURLY_LIMIT_REPLY, "refusal", "grounded_hourly_limit");
+          return replied(tajikTurn ? GROUNDED_DAILY_LIMIT_REPLY_TG : GROUNDED_DAILY_LIMIT_REPLY, "refusal", "grounded_daily_limit");
         }
         const slot = groundedTakeHourlySlot(actor.id);
         if (!slot) {
