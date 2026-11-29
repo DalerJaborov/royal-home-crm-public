@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useMyProfile } from "../../hooks/useMe";
 import { SwitchRow } from "../../components/Switch";
 import { useAuthStore } from "../../store/auth";
-import { useMyProfile } from "../../hooks/useMe";
 
 /**
  * «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти функции,
