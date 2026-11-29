@@ -5,7 +5,7 @@ vi.mock("../src/telegram/api.js", () => ({ sendHtmlMessage: html, sendMessage: p
     constructor(public errorCode: number, method: string, message: string) { super(`${method}: ${message}`); }
   },
 }));
-vi.mock("../src/telegram/assistantVoice.js", () => ({ sendAssistantVoiceReply: voice, speechTextFromReply: (text: string) => text }));
+vi.mock("../src/telegram/assistantVoice.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/telegram/assistantVoice.js")>()), sendAssistantVoiceReply: voice, speechTextFromReply: (text: string) => text }));
 import { TelegramApiError } from "../src/telegram/api.js";
 import { sendAssistantReply } from "../src/telegram/assistantDelivery.js";
 import { decorateHtml, dropVoiceAvailabilityClaims, prepareAssistantReply, renderAssistantHtml, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitHumanMessages, splitReaction, splitVoiceMarker } from "../src/telegram/assistantReply.js";
