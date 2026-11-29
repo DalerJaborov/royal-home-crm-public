@@ -24,6 +24,28 @@ const RATES: Record<string, { input: number; output: number }> = {
   "gemini-3.6-flash": { input: 75, output: 375 },
 }; // cents per million tokens; divide token*cents by 100 for microUSD.
 
+/**
+ * ПОИСК GOOGLE (29.11.2026). Первоисточник: ai.google.dev/gemini-api/docs/pricing и …/google-search —
+ * модели Gemini 3 и новее: «billed for each search query that the model decides to execute»,
+ * 5 000 бесплатных запросов в месяц на проект, дальше 14 $ за 1 000 запросов. Бесплатный остаток НЕ
+ * учитываем (консервативно: платим каждый запрос). Сколько запросов выполнит модель, мы не задаём,
+ * поэтому до вызова резервируем GROUNDED_RESERVED_QUERIES, а лишнее сверх этого дописываем после ответа
+ * по groundingMetadata.webSearchQueries (Google: «counts every unique non-empty search query»).
+ */
+export const GROUNDED_QUERY_MICROUSD = 14_000;
+export const GROUNDED_RESERVED_QUERIES = 5;
+
+/** Резерв одного grounded-вызова: токены по тарифу + запас запросов поиска. */
+export function groundedReservation(model: string, input: number, output: number, now: number): number {
+  return generationReservation(model, input, output, now) + GROUNDED_RESERVED_QUERIES * GROUNDED_QUERY_MICROUSD;
+}
+
+/** Доплата за запросы сверх резерва (0, если уложились). */
+export function groundedExtraMicroUsd(queries: number): number {
+  if (!Number.isSafeInteger(queries) || queries <= GROUNDED_RESERVED_QUERIES) return 0;
+  return (queries - GROUNDED_RESERVED_QUERIES) * GROUNDED_QUERY_MICROUSD;
+}
+
 export function moneyError(
   message: string,
   reason: AssistantLimitReason = "accounting_unavailable",
