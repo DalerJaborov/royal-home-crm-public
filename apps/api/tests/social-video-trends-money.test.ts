@@ -9,6 +9,7 @@ const executeRaw = vi.fn();
 vi.mock("../src/db.js", () => ({ prisma: { $queryRaw: queryRaw, $executeRaw: executeRaw, $disconnect: vi.fn() } }));
 const callGeminiGrounded = vi.fn();
 vi.mock("../src/ai/geminiClient.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/ai/geminiClient.js")>()), callGeminiGrounded, resolveGeminiKey: vi.fn(async () => "test-key") }));
+vi.mock("../src/ai/assistant/groundedUsage.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/ai/assistant/groundedUsage.js")>()), noteGroundedQueries: vi.fn(async () => {}), groundedDayQuotaReached: vi.fn(async () => false) }));
 vi.mock("../src/lib/systemError.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/lib/systemError.js")>()), logSystemError: vi.fn(async () => {}) }));
 
 const { getSocialVideoTrends, resetSocialVideoTrendsCache } = await import("../src/lib/socialVideoTrends.js");
