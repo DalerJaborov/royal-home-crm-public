@@ -14,11 +14,11 @@
  "totals": {
   "screens": 51,
   "paths": 814,
-  "cron": 167,
+  "cron": 168,
   "jobs": 37,
-  "conditions": 4500,
-  "untranslatedUnique": 526,
-  "untranslatedTotal": 674,
+  "conditions": 4506,
+  "untranslatedUnique": 530,
+  "untranslatedTotal": 678,
   "partialUnique": 1197,
   "translatedShare": 85
  },
@@ -29,6 +29,8 @@
   "!(SOCIAL_VIDEO_COVER_MIME_TYPES as readonly string[]).includes(req.file.mimetype)",
   "!(await automationSwitchOn(\"botCatchUpEnabled\"))",
   "!(await automationSwitchOn(\"botSilenceWatchEnabled\"))",
+  "!(await automationSwitchOn(\"callRecordingBackfillEnabled\"))",
+  "!(await automationSwitchOn(\"callRecordingLocalCopyEnabled\"))",
   "!(await automationSwitchOn(\"notifyClientWaitingEnabled\"))",
   "!(await automationSwitchOn(\"shabnamCallCoachEnabled\"))",
   "!(await automationSwitchOn(\"shabnamCelebrateEnabled\"))",
@@ -82,6 +84,7 @@
   "!body.id && !body.token?.trim()",
   "!byId.get(pair.videoMontajerAgentId)?.telegramChatId",
   "!c || c.deletedAt || !canAccessAssignedAgent(req, c.assignedAgentId) || foreignWriteDenied(req, c, ownAgentId)",
+  "!callRecordingsDir() || !config",
   "!can(req, \"deals.viewAll\") && deal.agentId !== req.agent!.id",
   "!canReadInvestigations(req) && await prisma.interaction.findFirst({ where: { investigationOnly: true, voiceNo…",
   "!channel.name.startsWith(\"UnicastRTP/\") || ours.has(channel.id)",
@@ -349,6 +352,7 @@
   "err instanceof Prisma.PrismaClientKnownRequestError && err.code === \"P2025\"",
   "err instanceof PropertyConflictError",
   "err instanceof PublicManualReplyHeld",
+  "err instanceof RecordingUnavailableError && err.setupMissing",
   "err instanceof SiteStatsNotDeployedError",
   "err instanceof SocialVideoError",
   "err instanceof SomonSourceUnavailable && err.reason === \"not_ready\"",
@@ -375,7 +379,6 @@
   "fieldChanges.length > 0 && (data.status === undefined || data.status === existing.status)",
   "finalStatus !== \"INTERVIEW\" || !finalAt || finalAt.getTime() <= Date.now()",
   "firstCallDueAt(client.acceptedAt!, minutes, pauses.get(client.id)) > now",
-  "found !== interaction.recordingUrl",
   "found !== wanted.length",
   "found.length !== propertyIds.length",
   "from.id === actor.id",
@@ -387,6 +390,7 @@
   "ids.length !== existing.size || ids.some((id) => !existing.has(id))",
   "inNightFullCrawlWindow()",
   "incoming.length > 0 && incoming.every((m) => (m.channel === \"FACEBOOK\" || m.channel === \"INSTAGRAM\") && !m.is…",
+  "index > 0 && (options.pauseMs ?? BACKFILL_PAUSE_MS) > 0",
   "intake.role === \"unknown\" && own.some(text => /(?:ваканси|резюме|ҷойи\\s+кор|ищу\\s+работу)/iu.test(text))",
   "interactions.length >= TEAM_MONTH_ROW_LIMIT || deals.length >= TEAM_MONTH_ROW_LIMIT || clients.length >= TEAM…",
   "isRepricingClosed && existing.commissionIntakeAmount !== null && existing.commissionRealtorAmount !== null &&…",
@@ -31558,37 +31562,10 @@
      ]
     },
     {
-     "t": "если нет: настройка и это не legacy recording",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: такое уже есть: «Хранилище записей не настроено»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "пробует сделать",
      "k": "try",
      "a": [],
      "c": [
-      {
-       "t": "если found !== interaction.recordingUrl",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "меняет: отметка в хронологии",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ],
-       "raw": "found !== interaction.recordingUrl"
-      },
       {
        "t": "всё хорошо, отвечает данными",
        "k": "do",
@@ -31602,6 +31579,20 @@
      "k": "catch",
      "a": [],
      "c": [
+      {
+       "t": "если err instanceof RecordingUnavailableError && err.setupMissing",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "отказ: такое уже есть",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ],
+       "raw": "err instanceof RecordingUnavailableError && err.setupMissing"
+      },
       {
        "t": "если это recording настройка failure",
        "k": "if",
@@ -68832,6 +68823,95 @@
          "c": []
         }
        ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "call-recording-backfill",
+   "when": "*/15 * * * *",
+   "label": "call-recording-backfill",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если !(await automationSwitchOn(\"callRecordingBackfillEnabled\"))",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!(await automationSwitchOn(\"callRecordingBackfillEnabled\"))"
+      },
+      {
+       "t": "если !(await automationSwitchOn(\"callRecordingLocalCopyEnabled\"))",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!(await automationSwitchOn(\"callRecordingLocalCopyEnabled\"))"
+      },
+      {
+       "t": "если !callRecordingsDir() || !config",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!callRecordingsDir() || !config"
+      },
+      {
+       "t": "и так по каждому",
+       "k": "loop",
+       "a": [],
+       "c": [
+        {
+         "t": "если index > 0 && (options.pauseMs ?? BACKFILL_PAUSE_MS) > 0",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "index > 0 && (options.pauseMs ?? BACKFILL_PAUSE_MS) > 0"
+        },
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если buffer количество больше предел copy bytes",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если есть stored",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "иначе",
+           "k": "else",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "если есть звонки количество",
+       "k": "if",
+       "a": [],
+       "c": []
       }
      ]
     }
