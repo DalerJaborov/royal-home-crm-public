@@ -50,6 +50,8 @@ function load() {
     "./assistantDialogState.js": { ...dialogState, mergeAssistantDialog: async () => undefined, clearAssistantDialog: async () => undefined, patchLiveAssistantDialog: async () => undefined },
     "./sentMessageLog.js": sentLog,
     "./staffClip.js": { handleStaffClipText: async () => false, handleStaffClipMessage: clip },
+    // Тренировка стажёра (#559): ожидания нет — сообщение идёт дальше.
+    "./traineeTraining.js": { handleTraineeTraining: async () => false },
     "./staffSocialPost.js": { handleStaffSocialText: async () => false, handleStaffSocialPhoto: async () => false },
     "./bareVideoReply.js": { bareVideoReason: () => null, bareVideoReplyText: () => "" },
     "../lib/videoFileExtension.js": videoExt, "../ai/untrustedContent.js": untrusted, "./assistantAttachedRequest.js": { attachedRequest: attached },
