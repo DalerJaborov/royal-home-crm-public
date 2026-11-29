@@ -32,6 +32,8 @@ import {
   answerCallbackQuery, editMessageText, isTelegramEnabled, sendDocumentFile, sendMessage, sendMessageWithButtons,
   type TelegramCallbackQuery, type TelegramIncomingMessage, type TelegramInlineButton,
 } from "./api.js";
+import { chatLang } from "./chatLanguage.js";
+import { maybeOfferVoiceClone } from "./voiceCloneBot.js";
 
 export type Lang = "ru" | "tg";
 const EDIT_WINDOW_MS = 15 * 60_000;
@@ -95,10 +97,8 @@ const copy = {
   },
 } as const;
 
-export async function chatLang(chatId: string): Promise<Lang> {
-  const state = await prisma.telegramDialogState.findUnique({ where: { chatId }, select: { payload: true } }).catch(() => null);
-  return state?.payload && typeof state.payload === "object" && "lang" in state.payload && state.payload.lang === "tg" ? "tg" : "ru";
-}
+// Язык разговора — одно место, telegram/chatLanguage.ts (язык последнего сообщения человека, 28.11.2026).
+export { chatLang };
 
 /** Готовая озвучка файлом: одна дверь и для карточки «прослушайте и одобрите», и для просьбы «пришли озвучку». */
 async function sendVersionAudioFile(chatId: string, path: string, code: string, revision: number): Promise<void> {
@@ -153,7 +153,7 @@ async function notifyNarrationApprovalTo(versionId: string, recipientId: string 
   const code = formatPropertyCode(p.shortId);
   const remade = p.videoHandoffStatus === "RECEIVED";
   // Звук в вышедшем ролике меняет CRM: есть ролик без голоса, или вышедший ролик и своя музыка (18.11.2026).
-  const { config } = await loadNarrationConfiguration();
+  const { config } = await loadNarrationConfiguration({ clones: { agentId: agent.id } });
   // Мастер машины и чистая картинка своей музыки — не ролик без голоса от монтажёра (ревью 18.11).
   const editorMaster = !!p.videoMasterStorageKey && p.videoMasterSource !== "MACHINE" && p.videoMasterSource !== "MUSIC_BASE";
   const crmVoice = editorMaster || (isPublishedClip(p) && await ownMusicReady(config));
@@ -388,7 +388,7 @@ ${NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT}`, null).catch(() => {});
       await sendMessage(chatId, c.editPrompt);
       return true;
     }
-    const { config } = await loadNarrationConfiguration();
+    const { config } = await loadNarrationConfiguration({ clones: { agentId: clicker.agentId } });
     if (action === "v" || action === "t") {
       const last = await narrationLastChoiceFor(clicker.agentId, config);
       const choices = action === "t" ? narrationTemplateChoices(config, version.language, (await prisma.property.findUnique({ where: { id: version.propertyId }, select: { type: true } }))?.type) : [];
@@ -400,6 +400,7 @@ ${NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT}`, null).catch(() => {});
       // «Другой голос»: сначала образцы — одна и та же фраза каждым голосом (готовые, без затрат).
       if (action === "v") await sendVoiceSamples(chatId, config, version.language === "ru" ? "ru" : "tg", c.samples);
       await sendMessageWithButtons(chatId, action === "v" ? c.pickVoice : c.pickTemplate, buttons);
+      if (action === "v") void maybeOfferVoiceClone(chatId, clicker.agentId, lang);
       return true;
     }
     const code = match[3] ?? "";
