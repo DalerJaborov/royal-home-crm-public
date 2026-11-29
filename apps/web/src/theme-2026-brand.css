@@ -725,3 +725,152 @@ html[data-theme="royal-home-2026-night"] {
 /* Неактивная «Сохранить» остаётся синей и заметной (главная кнопка), просто приглушена. */
 /* Общее правило темы красит любую выключенную .pill в серое (theme-royal-home-2026.css:1354); здесь главная кнопка исключение. */
 html[data-theme^="royal-home-2026-"] .rh2 .scr .sheet-f .bd-save[disabled] { opacity: .55; background: var(--pill); color: var(--pill-ink); border-color: transparent; }
+
+/* ── ОКНО «ДЕНЬ РОЖДЕНИЯ» (29.11.2026, components/BirthdayPromptDialog.tsx + BirthdayArt.tsx) ──
+ * Шапка-открытка кобальтовая (в обеих темах: белый текст держит контраст), рисунок — SVG.
+ * Месяц — сетка кнопок, число — крупная цифра с родным списком под ней, живая строка
+ * «Поздравим вас 14 марта». Всё на токенах темы, текст не мельче 13 px, нажимаемое не ниже 44 px.
+ * Анимации — только при включённом движении: блок prefers-reduced-motion гасит остальное. */
+.rh2 .bd-body { position: relative; }
+.rh2 .bd-body:has(.bd-done) { overflow: hidden; }
+
+.rh2 .bd-hero {
+  position: relative; display: flex; align-items: center; gap: 4px; overflow: hidden;
+  padding: 18px 8px 14px 18px; border-radius: var(--r-md); color: #fff;
+  background:
+    radial-gradient(90% 120% at 100% 0%, rgba(120, 165, 255, 0.55) 0, transparent 60%),
+    radial-gradient(70% 90% at 0% 100%, rgba(213, 242, 138, 0.22) 0, transparent 60%),
+    linear-gradient(135deg, #1d5fe0 0%, #123f9e 100%);
+}
+html[data-theme="royal-home-2026-night"] .rh2 .bd-hero {
+  background:
+    radial-gradient(90% 120% at 100% 0%, rgba(90, 130, 230, 0.4) 0, transparent 60%),
+    radial-gradient(70% 90% at 0% 100%, rgba(213, 242, 138, 0.14) 0, transparent 60%),
+    linear-gradient(135deg, #1a4fc2 0%, #0c2766 100%);
+}
+.rh2 .bd-hero-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.rh2 .bd-hero-lead { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; color: #fff; }
+.rh2 .bd-hero-sub { margin: 0; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, 0.92); }
+.rh2 .bd-art { flex: 0 0 auto; width: 148px; height: auto; display: block; }
+.rh2 .bd-step {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 12px 0 8px;
+  border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.16); font-size: 13px; font-weight: 600; color: #fff;
+}
+.rh2 .bd-step-bar { width: 28px; height: 6px; border-radius: 3px; background: #d5f28a; }
+.rh2 .bd-who { display: flex; align-items: center; gap: 12px; }
+.rh2 .bd-avatar {
+  flex: 0 0 auto; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
+  background: #d5f28a; color: #123f9e; font-size: 17px; font-weight: 700; letter-spacing: 0.02em;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.28);
+}
+.rh2 .bd-name { display: block; margin-top: 14px; }
+
+.rh2 .bd-chips { margin-top: 16px; }
+.rh2 .bd-chips .lab, .rh2 .bd-day .lab { display: block; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+.rh2 .bd-months { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.rh2 .bd-m {
+  min-height: 44px; padding: 0 4px; border-radius: 14px; border: 1px solid var(--line-strong);
+  background: var(--card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+  transition: background-color 0.14s, color 0.14s, border-color 0.14s, transform 0.14s var(--mo-ease);
+}
+.rh2 .bd-m:hover:not(:disabled) { background: var(--soft); }
+.rh2 .bd-m:active:not(:disabled) { transform: scale(0.96); }
+.rh2 .bd-m.on, .rh2 .bd-m.on:hover:not(:disabled) { background: var(--pill); color: var(--pill-ink); border-color: transparent; font-weight: 650; }
+.rh2 .bd-m:focus-visible, .rh2 .bd-day:focus-within .bd-day-box, .rh2 .bd-year .inp:focus-visible { outline: 2px solid var(--pill); outline-offset: 2px; }
+.rh2 .bd-m:disabled { opacity: 0.6; cursor: default; }
+
+.rh2 .bd-day-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; align-items: start; }
+.rh2 .bd-day { display: block; }
+.rh2 .bd-day-box {
+  position: relative; display: flex; align-items: center; min-height: 64px; padding: 0 44px 0 18px; border-radius: 18px;
+  border: 1px solid var(--line-strong); background: var(--soft); cursor: pointer;
+}
+.rh2 .bd-day-box::after {
+  content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; margin-top: -6px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg);
+}
+.rh2 .bd-day-face { font-size: 38px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--ink); }
+.rh2 .bd-day[data-empty] .bd-day-face { color: var(--faint); }
+/* Родной список лежит поверх крупной цифры: на телефоне открывается «колёсико», на ПК — обычный список. 16 px — чтобы iOS не увеличивал экран. */
+.rh2 .bd-day-sel { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.rh2 .bd-year { display: block; }
+.rh2 .scr .bd-year .lab { margin-bottom: 8px; }
+.rh2 .scr .bd-year .inp { width: 100%; max-width: none; min-height: 64px; border-radius: 18px; padding: 0 18px; font-size: 22px; font-weight: 500; background: var(--soft); }
+
+.rh2 .bd-preview {
+  display: flex; align-items: center; gap: 10px; margin-top: 16px; min-height: 52px; padding: 10px 16px; border-radius: 16px;
+  background: var(--soft); color: var(--muted); font-size: 15px; transition: background-color 0.2s, color 0.2s;
+}
+.rh2 .bd-preview b { font-weight: 700; }
+.rh2 .bd-preview-ic { flex: 0 0 auto; }
+.rh2 .bd-preview[data-ready] { background: var(--lime); color: var(--lime-ink); }
+.rh2 .bd-chips .state { margin: 10px 0 0; }
+.rh2 .bd-body > .state { margin-top: 10px; }
+
+.rh2 .scr .bd-sheet .sheet-f .bd-save { min-height: 48px; font-weight: 650; }
+.rh2 .scr .bd-sheet .sheet-f .pill.ghost { flex: 1 1 0; min-height: 44px; padding: 0 12px; white-space: normal; text-align: center; line-height: 1.2; }
+
+/* Экран «Запомнили» поверх анкеты и облако конфетти. */
+.rh2 .bd-done {
+  position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 24px; text-align: center; background: var(--card); border-radius: var(--r-md);
+}
+.rh2 .bd-done-ic { color: var(--pill); margin-bottom: 6px; }
+.rh2 .bd-done-t { margin: 0; font-size: 24px; font-weight: 700; color: var(--ink); letter-spacing: -0.01em; }
+.rh2 .bd-done-s { margin: 0; font-size: 16px; color: var(--muted); }
+.rh2 .bd-done-tick { stroke-dasharray: 40; stroke-dashoffset: 0; }
+.rh2 .bd-burst { position: absolute; left: 50%; top: 40%; width: 0; height: 0; pointer-events: none; }
+.rh2 .bd-burst i { position: absolute; left: -4px; top: -6px; width: 9px; height: 14px; border-radius: 2px; background: var(--cc, #1d5fe0); opacity: 0; }
+.rh2 .bd-burst i[data-c="0"] { --cc: #1d5fe0; }
+.rh2 .bd-burst i[data-c="1"] { --cc: #9fd44a; }
+.rh2 .bd-burst i[data-c="2"] { --cc: #ff8f9c; }
+.rh2 .bd-burst i[data-c="3"] { --cc: #8c7be0; }
+.rh2 .bd-burst i[data-c="4"] { --cc: #ffd24d; }
+
+@media (max-width: 420px) {
+  .rh2 .bd-art { width: 104px; }
+  .rh2 .bd-hero { padding: 16px 4px 12px 14px; }
+  .rh2 .bd-hero-lead { font-size: 17px; }
+  .rh2 .bd-months { gap: 6px; }
+  .rh2 .bd-day-face { font-size: 34px; }
+  .rh2 .bd-day-box { padding-left: 14px; }
+}
+@media (max-width: 340px) {
+  .rh2 .bd-art { width: 78px; }
+  .rh2 .bd-hero-sub { font-size: 13px; }
+}
+
+/* Движение: только если человек его не отключил. */
+@media (prefers-reduced-motion: no-preference) {
+  .rh2 .scr .sheet.bd-sheet { animation: bd-sheet-in 0.36s var(--mo-ease) both; }
+  .rh2 .bd-hero-txt > * { animation: bd-rise 0.5s var(--mo-ease) both; }
+  .rh2 .bd-hero-txt > *:nth-child(2) { animation-delay: 0.08s; }
+  .rh2 .bd-hero-txt > *:nth-child(3) { animation-delay: 0.16s; }
+  .rh2 .bd-art { animation: bd-pop 0.6s var(--mo-ease) 0.1s both; }
+  .rh2 .bd-balloon { transform-box: fill-box; transform-origin: 50% 100%; animation: bd-float 4.4s ease-in-out infinite alternate; }
+  .rh2 .bd-b2 { animation-delay: -1.5s; }
+  .rh2 .bd-b3 { animation-delay: -2.8s; }
+  .rh2 .bd-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: bd-flick 1.3s ease-in-out infinite alternate; }
+  .rh2 .bd-preview[data-ready] { animation: bd-pop 0.32s var(--mo-ease) both; }
+  .rh2 .bd-done { animation: bd-fade 0.24s ease-out both; }
+  .rh2 .bd-done-ring { transform-box: fill-box; transform-origin: center; animation: bd-pop 0.5s var(--mo-ease) 0.05s both; }
+  .rh2 .bd-done-tick { animation: bd-draw 0.4s ease-out 0.25s both; }
+  .rh2 .bd-done-t, .rh2 .bd-done-s { animation: bd-rise 0.45s var(--mo-ease) 0.3s both; }
+  .rh2 .bd-burst i { animation: bd-burst 1.15s cubic-bezier(0.15, 0.7, 0.3, 1) var(--d, 0ms) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rh2 .bd-burst { display: none; }
+  .rh2 .bd-m, .rh2 .bd-preview { transition: none; }
+}
+@keyframes bd-sheet-in { from { opacity: 0; transform: translateY(18px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes bd-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes bd-pop { from { opacity: 0; transform: scale(0.82); } to { opacity: 1; transform: none; } }
+@keyframes bd-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes bd-draw { from { stroke-dashoffset: 40; } to { stroke-dashoffset: 0; } }
+@keyframes bd-float { from { transform: translateY(2px) rotate(-2.5deg); } to { transform: translateY(-5px) rotate(2.5deg); } }
+@keyframes bd-flick { from { transform: scale(1, 1) rotate(-3deg); } to { transform: scale(0.94, 1.08) rotate(3deg); } }
+@keyframes bd-burst {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0) scale(0.4); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 70px)) rotate(calc(var(--r) + 540deg)) scale(1); }
+}
