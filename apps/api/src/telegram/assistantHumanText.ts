@@ -1,4 +1,5 @@
 import { automationSwitchOn } from "../lib/automationSwitches.js";
+import { moveTrailingEmoji } from "../lib/emojiPlacement.js";
 
 /**
  * ТЕКСТ ШАБНАМ БЕЗ ПРИЗНАКОВ ИИ — ОДНО МЕСТО (владелец 28.11.2026, рубильник shabnamHumanTextEnabled).
@@ -74,24 +75,7 @@ function calmExclamations(text: string): string {
   return text.replace(/!{2,}/gu, "!").replace(/!/gu, () => (seen++ === 0 ? "!" : "."));
 }
 
-/**
- * СМАЙЛИК НЕ В КОНЦЕ (владелец 29.11.2026: «смайлики не в конце никогда»). Смайлик в конце предложения или строки
- * переезжает в начало этого же предложения: «Молодцы все 🎉» → «🎉 Молодцы все». Строка из одних смайликов,
- * маркер списка («• », «1. ») и ссылки не трогаются.
- */
-const EMOJI = String.raw`(?:\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)`;
-const TRAILING_EMOJI = new RegExp(String.raw`^(\s*(?:[•*·-]|\d+[.)])?\s*)(.*?[\p{L}\p{N}»")\]][^\p{Extended_Pictographic}]*?)\s*((?:${EMOJI}\s*)+)([.!?…]*)\s*$`, "u");
-export function moveTrailingEmoji(text: string): string {
-  return text.split("\n").map((line) => {
-    if (!new RegExp(EMOJI, "u").test(line)) return line;
-    return line.split(/(?<=[.!?…])\s+/u).map((sentence) => {
-      const m = TRAILING_EMOJI.exec(sentence);
-      if (!m) return sentence;
-      const [, marker = "", body = "", emojis = "", tail = ""] = m;
-      return `${marker}${emojis.replace(/\s+/gu, "")} ${body.trimEnd()}${tail}`;
-    }).join(" ");
-  }).join("\n");
-}
+export { moveTrailingEmoji } from "../lib/emojiPlacement.js";
 
 /** Готовый текст Шабнам → без признаков ИИ. Чистая функция, без рубильника (его проверяет вызывающий). */
 export function humanizeAssistantText(text: string): string {

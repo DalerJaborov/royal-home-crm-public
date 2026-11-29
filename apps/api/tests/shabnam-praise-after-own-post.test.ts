@@ -2,14 +2,16 @@ import { randomInt } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import * as gemini from "../src/ai/geminiClient.js";
-import { considerLiveChime, looksLikePraise, recentGroupWindow, resetLiveStreaksForTests } from "../src/telegram/assistantGroupLive.js";
-import { captureOwnGroupMessage, noteOwnVoiceTranscript } from "../src/telegram/assistantGroupContext.js";
+import { considerLiveChime, looksLikePraise, previousIsHers, recentGroupWindow, resetLiveStreaksForTests } from "../src/telegram/assistantGroupLive.js";
+import { captureOwnGroupMessage, cleanupAssistantTelegramContext, noteOwnVoiceTranscript } from "../src/telegram/assistantGroupContext.js";
+import { noteSentResult, setSentGroupMessageListener } from "../src/telegram/sentMessageLog.js";
+import { readFileSync } from "node:fs";
 import { addressedToBot } from "../src/telegram/assistantBot.js";
 import { humanizeAssistantText, moveTrailingEmoji } from "../src/telegram/assistantHumanText.js";
 import type { TelegramIncomingMessage } from "../src/telegram/api.js";
 
 // Разбор 29.11.2026, группа Royal Home: её карусель (14 фото альбомами, подписи на первых) ушла в группу, через минуту
-// агент написал «Ахир хисоб карди. Молодец.», она промолчала. Причины: её сообщений не было в памяти группы, и
+// агент написал «Ахир хисоб карди. Молодец.», она промолчала. Таджикские фразы теста — показать носителю (?). Причины: её сообщений не было в памяти группы, и
 // «Молодец» без ответа-цитаты живая беседа не связывала с ней.
 
 vi.mock("../src/ai/geminiClient.js", async (importOriginal) => ({
@@ -141,5 +143,46 @@ describe("смайлик не в конце (владелец 29.11.2026)", () =
     expect(moveTrailingEmoji("🎉 Молодцы все")).toBe("🎉 Молодцы все");
     expect(moveTrailingEmoji("Сегодня 🔥 три показа")).toBe("Сегодня 🔥 три показа");
     expect(moveTrailingEmoji("👍")).toBe("👍");
+  });
+});
+
+describe("ревью 29.11: поздравление коллеге — не похвала ей; темы; чистка; проводка отправки", () => {
+  it("после её поздравления «Молодец, Фаридун!» — коллеге: без заметки «похвала тебе»", async () => {
+    await captureOwnGroupMessage(chatId, { message_id: 3000, date: Math.floor(now.getTime() / 1000) - 30, chat: { id: Number(chatId), type: "supergroup" }, text: "Поздравляем Фаридуна со сделкой!" }, now);
+    await prisma.shabnamGroupPost.create({ data: { chatId, kind: "deal", dedupKey: `deal:test-${unique}`, text: "Поздравляем Фаридуна со сделкой!", messageId: 3000 } });
+    callGemini.mockResolvedValue({ join: false, reply: "" });
+    await considerLiveChime({ chatId, messageId: 3001, text: "Молодец, Фаридун!", fromTelegramId: 788_889_632, isBot: false, isForwarded: false, senderIsChat: false }, async () => true, now);
+    expect((callGemini.mock.calls[0]![0] as { user: string }).user).not.toContain("похвала или благодарность ТЕБЕ");
+    await prisma.shabnamGroupPost.deleteMany({ where: { chatId } });
+  });
+
+  it("похвала в другой теме форума — не ей; смайлик через 5 минут — уже не похвала", async () => {
+    await captureOwnGroupMessage(chatId, { message_id: 3100, message_thread_id: 7, date: Math.floor(now.getTime() / 1000) - 60, chat: { id: Number(chatId), type: "supergroup" }, text: "Разбор рынка Сино" }, now);
+    expect(await previousIsHers(chatId, 3101, now, undefined, "Молодец")).toBe(false);
+    expect(await previousIsHers(chatId, 3101, now, 7, "Молодец")).toBe(true);
+    expect(await previousIsHers(chatId, 3101, new Date(now.getTime() + 5 * 60_000), 7, "👍")).toBe(false);
+  });
+
+  it("ночная чистка не стирает её сообщения в группе без записи непривязанных", async () => {
+    await prisma.assistantTelegramGroup.update({ where: { chatId }, data: { contextIncludeUnlinked: false } });
+    await captureOwnGroupMessage(chatId, { message_id: 3200, date: Math.floor(now.getTime() / 1000), chat: { id: Number(chatId), type: "supergroup" }, text: "Моё сообщение" }, now);
+    await cleanupAssistantTelegramContext(now);
+    expect(await prisma.assistantTelegramContext.count({ where: { groupChatId: chatId, messageId: 3200 } })).toBe(1);
+  });
+
+  it("проводка: ответ Telegram на альбом через noteSentResult → строки в памяти; слушатель подключён в api и worker", async () => {
+    setSentGroupMessageListener((c, m) => void captureOwnGroupMessage(c, m));
+    noteSentResult("sendMediaGroup", chatId, [album(3300, "Альбом"), album(3301), album(3302)]);
+    await new Promise((r) => setTimeout(r, 300));
+    setSentGroupMessageListener(null);
+    expect(await prisma.assistantTelegramContext.count({ where: { groupChatId: chatId, messageId: { in: [3300, 3301, 3302] } } })).toBe(3);
+    for (const entry of ["../src/index.ts", "../src/worker.ts"]) {
+      const source = readFileSync(new URL(entry, import.meta.url), "utf8");
+      expect(source).toMatch(/setSentGroupMessageListener\([^)]*captureOwnGroupMessage/u);
+    }
+  });
+
+  it("знаки ©, ®, ™ — не смайлики", () => {
+    expect(moveTrailingEmoji("Добро пожаловать в Royal Home®")).toBe("Добро пожаловать в Royal Home®");
   });
 });

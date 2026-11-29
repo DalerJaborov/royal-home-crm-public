@@ -155,9 +155,10 @@ function failureReason(err: unknown): string {
 /** Озвучивает ответ и шлёт голосовым. Никогда не бросает. */
 /** Что она сказала голосом в группе — в память группы расшифровкой (29.11.2026): чтобы помнить свои слова. */
 function rememberOwnVoice(chatId: string, sent: unknown, speech: string): void {
-  const id = (sent as { message_id?: unknown } | null)?.message_id;
-  if (!chatId.startsWith("-") || typeof id !== "number") return;
-  void noteOwnVoiceTranscript(chatId, id, speech).catch(() => undefined);
+  const m = sent as { message_id?: unknown; message_thread_id?: unknown } | null;
+  if (!chatId.startsWith("-") || typeof m?.message_id !== "number") return;
+  const thread = typeof m.message_thread_id === "number" ? m.message_thread_id : undefined;
+  void noteOwnVoiceTranscript(chatId, m.message_id, speech, new Date(), thread).catch(() => undefined);
 }
 
 export async function sendAssistantVoiceReply(

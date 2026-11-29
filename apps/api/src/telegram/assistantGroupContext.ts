@@ -286,7 +286,8 @@ export async function cleanupAssistantTelegramContext(now = new Date()): Promise
   const stale = { OR: [
     { expiresAt: { lte: now } },
     { group: { contextEnabledAt: null } },
-    { authorAgentId: null, group: { contextIncludeUnlinked: false } },
+    // Её собственные сообщения (authorTelegramId = номер бота) — не «непривязанный человек», их не стираем (ревью 29.11.2026).
+    { authorAgentId: null, group: { contextIncludeUnlinked: false }, ...(assistantBotTelegramId() ? { NOT: { authorTelegramId: assistantBotTelegramId()! } } : {}) },
   ] };
   const batch = await prisma.assistantTelegramContext.findMany({
     where: stale, select: { id: true }, orderBy: [{ expiresAt: "asc" }, { id: "asc" }], take: CLEANUP_BATCH,
@@ -356,7 +357,7 @@ export async function captureOwnGroupMessage(chatId: string, raw: unknown, now =
  * Её голосовое в группе: расшифровка = то, что она произнесла (29.11.2026). Строку пишет и слушатель отправки
  * (captureOwnGroupMessage), и этот вызов — кто первый, тот создаёт; второй только дописывает расшифровку.
  */
-export async function noteOwnVoiceTranscript(chatId: string, messageId: number, spoken: string, now = new Date()): Promise<void> {
+export async function noteOwnVoiceTranscript(chatId: string, messageId: number, spoken: string, now = new Date(), threadId?: number): Promise<void> {
   const botId = assistantBotTelegramId();
   if (!botId || !spoken.trim()) return;
   const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { contextEnabledAt: true } });
@@ -364,7 +365,7 @@ export async function noteOwnVoiceTranscript(chatId: string, messageId: number, 
   const transcript = maskAssistantContacts(spoken.trim()).slice(0, TEXT_LIMIT);
   await prisma.assistantTelegramContext.createMany({
     data: {
-      groupChatId: chatId, messageId, authorAgentId: null, authorTelegramId: botId, occurredAt: now, sourceVersion: now,
+      groupChatId: chatId, messageId, threadId: threadId ?? null, authorAgentId: null, authorTelegramId: botId, occurredAt: now, sourceVersion: now,
       sourceUpdateId: BigInt(0), expiresAt: new Date(now.getTime() + RETENTION_MS), text: "", transcript, attachmentKind: "voice", propertyRefs: [],
     },
     skipDuplicates: true,
