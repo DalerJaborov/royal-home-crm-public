@@ -1298,7 +1298,7 @@ export interface TelegramMedia {
    *  содержимое файла не используется нигде. */
   /** emoji — «смысл» стикера: по нему Шабнам отвечает реакцией (29.11.2026). */
   sticker?: { file_id: string; emoji?: string };
-  animation?: { file_id: string };
+  animation?: { file_id: string; duration?: number; file_size?: number };
   /** Геометка. Содержимое не используется — нужна, чтобы сообщение с одной
    *  геометкой не исчезало из переписки без следа (ночная проверка 24.09.2026). */
   location?: { latitude: number; longitude: number };

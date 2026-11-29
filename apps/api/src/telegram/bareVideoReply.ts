@@ -5,6 +5,7 @@
  * и шёл дальше (объект №231: ролик ушёл монтажёру мимо CRM). Теперь — короткий честный
  * ответ: ролик НЕ сохранён и что сделать. Только в ответ на действие сотрудника.
  */
+import { isShortAnimation } from "./assistantPrivateHuman.js";
 import type { TelegramIncomingMessage } from "./api.js";
 import { isVideoDocument } from "../lib/videoFileExtension.js";
 
@@ -13,7 +14,7 @@ export type BareVideoReason = "videoNote" | "forwarded" | "other";
 /** Это видео (ролик, кружок или файл-видео)? null — не видео, ответ не нужен. */
 export function bareVideoReason(msg: TelegramIncomingMessage): BareVideoReason | null {
   if (msg.video_note) return "videoNote";
-  if (msg.animation || (!msg.video && !isVideoDocument(msg.document))) return null; // гифка (animation) приходит и как document video/mp4 — это не ролик (29.11.2026)
+  if (isShortAnimation(msg) || (!msg.video && !isVideoDocument(msg.document))) return null; // короткая гифка — не ролик (29.11.2026)
   if (msg.forward_origin || msg.forward_from_message_id) return "forwarded";
   return "other";
 }

@@ -49,9 +49,19 @@ export function reactionFor(emoji: string | undefined, seed = Date.now()): strin
   return pool[seed % pool.length]!;
 }
 
-/** Гифка/анимация — по типу Telegram (у неё есть и animation, и document video/mp4: смотреть animation первой). */
-export function isAnimation(msg: Pick<TelegramIncomingMessage, "animation">): boolean {
-  return Boolean(msg.animation);
+/**
+ * Короткая гифка — по типу Telegram (у неё и animation, и document video/mp4: смотреть animation первой). Ролик без
+ * звука Telegram тоже присылает как animation (ревью 29.11.2026), поэтому длинная (> 10 с) или большая (> 3 МБ)
+ * анимация — это ролик и идёт путём ролика. Одна проверка на все пути: личка, staffClip, бот монтажёра, «голое видео».
+ */
+export const GIF_MAX_SECONDS = 10;
+export const GIF_MAX_BYTES = 3_000_000;
+export function isShortAnimation(msg: Pick<TelegramIncomingMessage, "animation">): boolean {
+  const a = msg.animation as { duration?: number; file_size?: number } | undefined;
+  if (!a) return false;
+  if (typeof a.duration === "number" && a.duration > GIF_MAX_SECONDS) return false;
+  if (typeof a.file_size === "number" && a.file_size > GIF_MAX_BYTES) return false;
+  return true;
 }
 
 /** Аудиофайл без слов — запись (звонок, голос клиента), а не просьба сотрудника. */
@@ -68,17 +78,34 @@ export function rememberBareAudio(agentId: string, msg: TelegramIncomingMessage,
   if (pendingAudio.size > 500) pendingAudio.delete(pendingAudio.keys().next().value as string);
 }
 
+export function hasBareAudio(agentId: string, now = Date.now()): boolean {
+  const entry = pendingAudio.get(agentId);
+  return Boolean(entry && now - entry.at <= PENDING_AUDIO_MS);
+}
+
+/** Короткий ответ ПРО запись: расшифровать, разобрать, звонок, объект (рус./тадж.). */
+const ABOUT_AUDIO = /(?:расшифр|разбер|разбор|разобр|звон|объект|запис|текст|перевед|матн|таҳлил|тахлил|занг|навис|сабт)/iu;
+
 /**
- * Слова после записи → та же запись с этими словами как подписью (одна дверь разбора: подпись — просьба, расшифровка —
- * данные). Отмена («не надо», «ничего», «забудь») — запись забывается. null — ничего не ждали или окно истекло.
+ * Слова после записи (ревью 29.11.2026): только короткий ответ по теме записи становится её подписью (подпись —
+ * просьба, расшифровка — данные); отмена («не надо», «ничего») — запись забыта; ЛЮБОЙ другой текст («👍», «покажи
+ * клиентов», «забудь про меня») — запись забыта, текст идёт обычным путём. null — не про запись.
  */
 export function takeBareAudio(agentId: string, text: string, now = Date.now()): { msg: TelegramIncomingMessage } | { cancelled: true } | null {
   const entry = pendingAudio.get(agentId);
   if (!entry) return null;
   pendingAudio.delete(agentId);
   if (now - entry.at > PENDING_AUDIO_MS) return null;
-  if (/^(?:не\s+надо|ничего|забудь|отмена|нет|не\s+нужно|лозим\s+нест|не)[.!\s]*$/iu.test(text.trim())) return { cancelled: true };
-  return { msg: entry.msg };
+  const t = text.trim();
+  if (isCancelOnly(t) || /^(?:ничего|нет|не)[.!\s]*$/iu.test(t)) return { cancelled: true };
+  if (t.length <= 80 && ABOUT_AUDIO.test(t)) return { msg: entry.msg };
+  return null;
+}
+
+export function stickerTeachPrompt(lang: "ru" | "tg"): string {
+  return lang === "tg"
+    ? "Стикерро фиристед, ба табрикҳои ҷамоа илова мекунам. Ҳамон стикерро боз фиристед, хориҷ мекунам."
+    : "Пришлите стикер, добавлю его в поздравления команды. Тот же стикер ещё раз уберёт его.";
 }
 
 export function bareAudioQuestion(lang: "ru" | "tg", name?: string): string {
@@ -103,7 +130,7 @@ export function resetPrivateHumanForTests(): void {
  * глагола и «не надо / не нужно / не удаляй / отмена» — это «не делай», а не новая просьба. Отвечаем коротко и ничего
  * не делаем; модель не зовём. Длинная фраза («не надо удалять клиента, а поменяй цену») сюда не попадает.
  */
-const CANCEL_ONLY = new RegExp(String.raw`^(?:(?:удали|удалить|удаляй|сотри|убери|отправь|отправляй|добавь|добавляй|напиши|звони|позвони|нест\s+кун|равон\s+кун)\p{L}*\s+)?(?:не\s+надо|не\s+нужно|не\s+(?:удаляй|удаляйте|стирай|трогай|отправляй|добавляй|пиши|звони)\p{L}*|отмена|отмени|отбой|лозим\s+нест|даркор\s+нест|не\s+кун)(?:\s+(?:пожалуйста|уже|пока|ҳоло))?[.!\s]*$`, "iu");
+const CANCEL_ONLY = new RegExp(String.raw`^(?:(?:удали|удалить|удаляй|сотри|убери|отправь|отправляй|добавь|добавляй|напиши|звони|позвони|нест\s+кун|равон\s+кун)\p{L}*\s+)?(?:не\s+надо|не\s+нужно|не\s+(?:удаляй|удаляйте|стирай|трогай|отправляй|добавляй|пиши|звони)\p{L}*|отмена|отмени|отбой|бекор(?:\s+кун\p{L}*)?|лозим\s+нест|даркор\s+нест|накун\p{L}*)(?:\s+(?:пожалуйста|уже|пока|ҳоло))?[.!\s]*$`, "iu");
 
 export function isCancelOnly(text: string): boolean {
   const t = text.trim().replace(/\s+/gu, " ");

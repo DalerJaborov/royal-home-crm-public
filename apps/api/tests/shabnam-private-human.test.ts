@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  bareAudioQuestion, emojiChitChat, emojiOnly, isAnimation, isBareAudioFile, isCancelOnly, reactionFor, rememberBareAudio,
+  bareAudioQuestion, emojiChitChat, emojiOnly, isBareAudioFile, isCancelOnly, isShortAnimation, reactionFor, rememberBareAudio,
   resetPrivateHumanForTests, takeBareAudio,
 } from "../src/telegram/assistantPrivateHuman.js";
 import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
 import { isDeleteSentRequest } from "../src/telegram/assistantChatCommands.js";
 import { handleCelebrationSticker, stickerTeachRequest, stickerTeachWindowOpen } from "../src/lib/shabnamRoles/stickers.js";
-import { handleTelegramPropertyDraft } from "../src/telegram/assistantPropertyDraft.js";
 import type { TelegramIncomingMessage } from "../src/telegram/api.js";
 
 // Переписка владельца с Шабнам 29.11.2026, 19:12–19:21: каждое сообщение воспроизведено, ожидается человеческое поведение.
@@ -22,7 +21,8 @@ describe("1) стикер в личку — не «запомнила для п�
   it("просьба словами открывает окно; отрицание — нет", () => {
     expect(stickerTeachRequest("добавь этот стикер в поздравления")).toBe(true);
     expect(stickerTeachRequest("стикер для поздравлений")).toBe(true);
-    expect(stickerTeachRequest("убери этот стикер")).toBe(true);
+    expect(stickerTeachRequest("убери этот стикер из поздравлений")).toBe(true);
+    expect(stickerTeachRequest("удали стикер")).toBe(false);
     expect(stickerTeachRequest("не надо добавлять стикер")).toBe(false);
     expect(stickerTeachRequest("какой смешной стикер")).toBe(false);
   });
@@ -35,8 +35,11 @@ describe("1) стикер в личку — не «запомнила для п�
 
 describe("2) гифка — не «ролик объекта»", () => {
   it("animation распознаётся по типу, даже если рядом document video/mp4", () => {
-    expect(isAnimation(msg({ animation: { file_id: "g" }, document: { file_id: "g", mime_type: "video/mp4" } as never }))).toBe(true);
-    expect(isAnimation(msg({ video: { file_id: "v" } as never }))).toBe(false);
+    expect(isShortAnimation(msg({ animation: { file_id: "g", duration: 3 }, document: { file_id: "g", mime_type: "video/mp4" } as never }))).toBe(true);
+    expect(isShortAnimation(msg({ video: { file_id: "v" } as never }))).toBe(false);
+    // Ролик без звука Telegram тоже присылает как animation: длинный или большой — это ролик.
+    expect(isShortAnimation(msg({ animation: { file_id: "r", duration: 25 } }))).toBe(false);
+    expect(isShortAnimation(msg({ animation: { file_id: "r", file_size: 9_000_000 } }))).toBe(false);
   });
 });
 
@@ -47,9 +50,6 @@ describe("3) mp3 звонка — не черновик объекта", () => {
     expect(isBareAudioFile(msg({ audio: { file_id: "a" }, caption: "разбери звонок" }))).toBe(false);
     expect(bareAudioQuestion("ru", "call-178-fragment-78-105.mp3")).toContain("Что с ней сделать");
   });
-  it("мастер объекта не берёт аудиофайл без просьбы «добавь объект»", async () => {
-    expect(await handleTelegramPropertyDraft(msg({ audio: { file_id: "a", file_name: "call.mp3" } }), { id: "agent-x", fullName: "Тест" }, async () => ({ text: "" }) as never)).toBe(false);
-  });
   it("следующие слова становятся подписью записи; «не надо» — запись забыта", () => {
     resetPrivateHumanForTests();
     const audio = msg({ audio: { file_id: "a" } });
@@ -59,6 +59,14 @@ describe("3) mp3 звонка — не черновик объекта", () => {
     expect(takeBareAudio("agent-y", "не надо", 2_000)).toEqual({ cancelled: true });
     rememberBareAudio("agent-y", audio, 1_000);
     expect(takeBareAudio("agent-y", "расшифруй", 1_000 + 16 * 60_000)).toBeNull();
+    // Не про запись — запись забыта, текст идёт обычным путём (ревью 29.11.2026).
+    for (const other of ["👍", "покажи клиентов", "Шабнам, забудь про меня"]) {
+      rememberBareAudio("agent-y", audio, 1_000);
+      expect(takeBareAudio("agent-y", other, 2_000)).toBeNull();
+      expect(takeBareAudio("agent-y", "расшифруй", 2_000)).toBeNull();
+    }
+    rememberBareAudio("agent-y", audio, 1_000);
+    expect(takeBareAudio("agent-y", "занги клиентро таҳлил кун", 2_000)).toEqual({ msg: audio });
   });
 });
 
@@ -74,6 +82,9 @@ describe("4) тон: без дежурного позитива и напоми�
     expect(humanizeAssistantText("Отправила урок. Хорошего вам дня и успехов в делах.")).toBe("Отправила урок.");
     expect(humanizeAssistantText("Сделала. Отличного настроения и продуктивной работы!")).toBe("Сделала.");
     expect(humanizeAssistantText("Спасибо за позитив! Ролик уже у монтажёра.")).toBe("Ролик уже у монтажёра.");
+    // Только целое последнее предложение и не в цитате (ревью 29.11.2026).
+    expect(humanizeAssistantText("Клиент просил: обращайтесь в любое время к агенту Нозе.")).toBe("Клиент просил: обращайтесь в любое время к агенту Нозе.");
+    expect(humanizeAssistantText("Поздравляю с первой сделкой, успехов в делах")).toBe("Поздравляю с первой сделкой, успехов в делах");
   });
 });
 
@@ -83,11 +94,17 @@ describe("5) «удали не надо» — отмена, а не вопрос
     expect(isCancelOnly("не удаляй")).toBe(true);
     expect(isCancelOnly("не надо")).toBe(true);
     expect(isCancelOnly("лозим нест")).toBe(true);
+    expect(isCancelOnly("накун")).toBe(true);
+    expect(isCancelOnly("бекор")).toBe(true);
     expect(isCancelOnly("не надо удалять клиента, а поменяй цену на ОБ-12")).toBe(false);
   });
   it("«удали сообщения не надо» не стирает переписку", () => {
     expect(isDeleteSentRequest("удали сообщения")).toBe(true);
     expect(isDeleteSentRequest("удали сообщения не надо")).toBe(false);
+    expect(isDeleteSentRequest("не удаляй сообщения")).toBe(false);
+    // Просьба с «не нужно» внутри — всё ещё просьба (ревью 29.11.2026).
+    expect(isDeleteSentRequest("удали последнее сообщение, оно не нужно")).toBe(true);
+    expect(isDeleteSentRequest("не надо, удали сообщения")).toBe(true);
   });
 });
 

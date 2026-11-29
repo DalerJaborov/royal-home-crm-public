@@ -1,5 +1,5 @@
 import { handleCelebrationSticker, openStickerTeachWindow, stickerTeachRequest, stickerTeachWindowOpen } from "../lib/shabnamRoles/stickers.js";
-import { audioWithRequestPrompt, bareAudioQuestion, cancelReply, emojiChitChat, isCancelOnly, isAnimation, isBareAudioFile, reactionFor, rememberBareAudio, takeBareAudio } from "./assistantPrivateHuman.js";
+import { audioWithRequestPrompt, bareAudioQuestion, cancelReply, emojiChitChat, hasBareAudio, isBareAudioFile, isCancelOnly, isShortAnimation, reactionFor, rememberBareAudio, stickerTeachPrompt, takeBareAudio } from "./assistantPrivateHuman.js";
 import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
@@ -1052,7 +1052,7 @@ export async function handleAssistantPrivate(
   const cardScope: CardScope = { chatId, agentId: agent.id, replyTo: msg.message_id };
   const send = (text: string) => sendMessage(chatId, text).then(() => undefined);
   try {
-    const videoDocument = !msg.animation && isVideoDocument(msg.document) ? msg.document : undefined; // гифка (animation) приходит и как document video/mp4 — это не ролик (29.11.2026)
+    const videoDocument = !isShortAnimation(msg) && isVideoDocument(msg.document) ? msg.document : undefined; // гифка (animation) приходит и как document video/mp4 — это не ролик (29.11.2026)
     const video = msg.video ?? msg.video_note ?? videoDocument;
     if (!IS_LOCAL_BOT_API && video?.file_size && video.file_size > TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES) {
       await send("Это видео больше 20 МБ — в текущем подключении к Telegram я не могу его скачать. Загрузите ролик через CRM-панель объекта. Файл ещё не сохранён в CRM.");
@@ -1070,33 +1070,27 @@ export async function handleAssistantPrivate(
       }
       contactText = staffContactPrompt(msg.contact);
     }
-    // НЕ-ПРОСЬБЫ ПО-ЧЕЛОВЕЧЕСКИ (владелец 29.11.2026, telegram/assistantPrivateHuman.ts): стикер, гифка, смайлик —
-    // реакция, без текста и без модели; запись без слов — вопрос «что с ней сделать»; стикер в поздравления — только
-    // после просьбы словами. Гифка не идёт в путь «ролик объекта», запись — в черновик объекта.
+    // НЕ-ПРОСЬБЫ ПО-ЧЕЛОВЕЧЕСКИ (владелец 29.11.2026, telegram/assistantPrivateHuman.ts). ВЕРХ — только то, что не может
+    // быть ответом на ожидание: стикер и короткая гифка (реакция), запись без слов (вопрос), просьба про стикер. Отмена,
+    // смайлик и слова к записи — НИЖЕ всех обработчиков ожидания (ревью 29.11: иначе «не надо» не снимало окно правки).
     const plainWords = isForwarded ? "" : (msg.text ?? "").trim();
+    const reactTo = (emoji: string | undefined) => setMessageReaction(chatId, msg.message_id ?? 0, reactionFor(emoji, msg.message_id ?? Date.now())).then(() => undefined);
     if (!isForwarded) {
-      const reactTo = (emoji: string | undefined) => setMessageReaction(chatId, msg.message_id ?? 0, reactionFor(emoji, msg.message_id ?? Date.now())).then(() => undefined);
       if (msg.sticker && !stickerTeachWindowOpen(agent.id)) { await reactTo(msg.sticker.emoji); return; }
-      if (isAnimation(msg)) { await reactTo(undefined); return; }
+      if (isShortAnimation(msg)) { await reactTo(undefined); return; }
       if (isBareAudioFile(msg)) {
         rememberBareAudio(agent.id, msg);
-        const lang = assistantLanguage([{ role: "user", content: msg.audio?.title ?? "" }]) === "tg" ? "tg" : "ru";
-        await sendMessage(chatId, bareAudioQuestion(lang, msg.audio?.file_name ?? msg.audio?.title));
+        await sendMessage(chatId, bareAudioQuestion(await stepUpLanguageOf(chatId, agent.id), msg.audio?.file_name ?? msg.audio?.title));
         return;
       }
-      if (plainWords && !plainWords.startsWith("/")) {
-        const pending = takeBareAudio(agent.id, plainWords);
-        if (pending && "cancelled" in pending) { await reactTo("👌"); return; }
-        if (isCancelOnly(plainWords)) {
-          await sendMessage(chatId, cancelReply(assistantLanguage([{ role: "user", content: plainWords }]) === "tg" ? "tg" : "ru"));
+      if (plainWords && !plainWords.startsWith("/") && stickerTeachRequest(plainWords)) {
+        const replied = msg.reply_to_message?.sticker?.file_id;
+        if (await openStickerTeachWindow(agent.id)) {
+          // «Добавь этот стикер» ответом на сам стикер — берём его сразу.
+          if (replied && await handleCelebrationSticker({ ...msg, sticker: { file_id: replied } }, agent)) return;
+          await sendMessage(chatId, stickerTeachPrompt(await stepUpLanguageOf(chatId, agent.id)));
           return;
         }
-        if (pending) return handleAssistantPrivate({ ...pending.msg, caption: plainWords, message_id: msg.message_id }, agent);
-        if (stickerTeachRequest(plainWords) && await openStickerTeachWindow(agent.id)) {
-          await sendMessage(chatId, "Пришлите стикер, добавлю его в поздравления команды. Тот же стикер ещё раз уберёт его.");
-          return;
-        }
-        if (emojiChitChat(plainWords) && !msg.reply_to_message) { await reactTo(plainWords); return; }
       }
     }
     // Стикер в окне после просьбы «добавь стикер в поздравления» (lib/shabnamRoles/stickers.ts).
@@ -1120,6 +1114,18 @@ export async function handleAssistantPrivate(
     // «Готов к выпуску» или «Нужен монтаж». В мастере объекта видео остаётся исходником (выше).
     if (await handleStaffClipMessage(msg, agent)) return;
     if (msg.photo?.length && await handleTelegramExpenseReceipt(msg, agent.id, moneyWallet)) return;
+    // НИЖЕ ВСЕХ ОЖИДАНИЙ (ревью 29.11.2026): слова к записи без слов, отмена, смайлик.
+    if (!isForwarded && hasBareAudio(agent.id)) {
+      // Голосовой ответ — сначала расшифровать: «расшифруй» голосом тоже ответ про запись.
+      const said = plainWords || (msg.voice ? await transcribeVoice(msg, agent.id, moneyWallet).then((r) => ("text" in r ? r.text : ""), () => "") : "");
+      const pending = said ? takeBareAudio(agent.id, said) : null;
+      if (pending && "cancelled" in pending) { await reactTo("👌"); return; }
+      if (pending) return handleAssistantPrivate({ ...pending.msg, caption: said, message_id: msg.message_id }, agent);
+    }
+    if (plainWords && !plainWords.startsWith("/")) {
+      if (isCancelOnly(plainWords)) { await sendMessage(chatId, cancelReply(await stepUpLanguageOf(chatId, agent.id))); return; }
+      if (emojiChitChat(plainWords) && !msg.reply_to_message) { await reactTo(plainWords); return; }
+    }
     let text = (msg.text ?? msg.caption ?? "").trim() || contactText;
     const fromVoice = Boolean(msg.voice || msg.audio);
     let forwardedEvidence = forwardedPlain;

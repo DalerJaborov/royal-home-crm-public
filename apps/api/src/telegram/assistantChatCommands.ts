@@ -11,6 +11,7 @@
  * («ovoz baror») — всё сводится к одной форме. `\w`/`\b` по кириллице не работают
  * (ai/wordBoundary.ts), поэтому границы — пробелы после нормализации и `\p{L}`.
  */
+import { isCancelOnly } from "./assistantPrivateHuman.js";
 
 const TAJIK_LETTERS: Record<string, string> = { ӣ: "и", ӯ: "у", ҳ: "х", қ: "к", ғ: "г", ҷ: "ч", ё: "е" };
 const LATIN_DIGRAPHS: [RegExp, string][] = [
@@ -89,7 +90,11 @@ export function isDeleteSentRequest(text: string): boolean {
   if (!normalized || normalized.split(" ").length > 10) return false;
   if (CRM_SUBJECT.test(normalized) || !DELETE_VERB.test(normalized)) return false;
   // «Удали не надо», «не удаляй» — отрицание, а не просьба (владелец 29.11.2026).
-  if (/(?:^|\s)не\s+(?:надо|нужно|удаля\p{L}*|стира\p{L}*|убира\p{L}*)(?=\s|$)/u.test(normalized)) return false;
+  // Отрицание — только целой фразой («удали не надо») или «не» прямо перед глаголом («не удаляй»); «удали последнее,
+  // оно не нужно» и «не надо, удали» остаются просьбой (ревью 29.11.2026).
+  if (isCancelOnly(normalized) || /(?:^|\s)не\s+(?:удал|стир|сотр|убир|убер|очищ)\p{L}*/u.test(normalized)
+    // «удали сообщения не надо» — «не надо» последним словом (но не «если не надо», «оно не надо»).
+    || /(?:^|\s)(?!(?:если|оно|они|это|раз)\s)\p{L}+\s+не\s+надо$/u.test(normalized)) return false;
   return DELETE_OBJECT.test(normalized) || isBareScopeDelete(normalized);
 }
 

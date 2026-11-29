@@ -16,6 +16,7 @@
  * «Не тот объект» — в течение часа после решения: откатывает ровно сделанное и спрашивает снова.
  * Состояние — строка StaffClipIntake (не TelegramDialogState: та одна на чат и занята мастером).
  */
+import { isShortAnimation } from "./assistantPrivateHuman.js";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -73,7 +74,7 @@ async function actorFor(agentId: string, fullName: string): Promise<Actor | null
 const canManage = (actor: Actor, p: PropertyRef) => !p.deletedAt && canManagePropertyAs({ agentId: actor.id, can: actor.can }, p);
 
 function incomingClip(msg: TelegramIncomingMessage): { fileId: string; fileUniqueId: string | null; filename: string; size: number | null } | null {
-  if (msg.animation) return null; // гифка (animation) приходит и как document video/mp4 — это не ролик (29.11.2026)
+  if (isShortAnimation(msg)) return null; // короткая гифка — не ролик; длинная animation — ролик без звука (29.11.2026)
   const doc = isVideoDocument(msg.document) ? msg.document : undefined;
   if (doc) return { fileId: doc.file_id, fileUniqueId: doc.file_unique_id ?? null, filename: doc.file_name ?? "video.mp4", size: doc.file_size ?? null };
   const video = msg.video as (typeof msg.video & { file_unique_id?: string; file_name?: string }) | undefined;

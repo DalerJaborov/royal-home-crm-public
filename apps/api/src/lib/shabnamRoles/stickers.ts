@@ -22,7 +22,9 @@ const teachWindows = new Map<string, number>();
 export function stickerTeachRequest(text: string): boolean {
   const t = text.trim();
   if (/(?:^|\s)(?:не\s+(?:надо|нужно)|не\s+добавл)/iu.test(t)) return false;
-  return /(?:добав|запомн|сохран|возьм|убер|удал)\p{L}*\s+(?:\p{L}+\s+){0,2}стикер|стикер\p{L}*\s+(?:для|в|к)\s+поздравлен/iu.test(t);
+  // «Удали/убери стикер» без слова «поздравления» — не про набор (ревью 29.11.2026).
+  if (/(?:добав|запомн|сохран|возьм)\p{L}*\s+(?:\p{L}+\s+){0,2}стикер|стикер\p{L}*\s+(?:для|в|к)\s+поздравлен/iu.test(t)) return true;
+  return /(?:убер|удал)\p{L}*\s+(?:\p{L}+\s+){0,2}стикер/iu.test(t) && /поздравлен/iu.test(t);
 }
 
 export async function openStickerTeachWindow(agentId: string, now = Date.now()): Promise<boolean> {
@@ -43,6 +45,8 @@ export function stickerTeachWindowOpen(agentId: string, now = Date.now()): boole
 export async function handleCelebrationSticker(msg: TelegramIncomingMessage, agent: { id: string }): Promise<boolean> {
   const fileId = msg.sticker?.file_id;
   if (!fileId || !stickerTeachWindowOpen(agent.id) || !(await automationSwitchOn("shabnamCelebrateEnabled"))) return false;
+  // Окно — на один стикер (ревью 29.11.2026): дальше стикеры снова просто стикеры.
+  teachWindows.delete(agent.id);
   const who = await prisma.agent.findUnique({ where: { id: agent.id }, select: { role: true } });
   if (!who || !CAN_TEACH.has(who.role)) return false;
   const settings = await prisma.settings.upsert({ where: { id: "singleton" }, update: {}, create: { id: "singleton" }, select: { shabnamCelebrationStickers: true } });

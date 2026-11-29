@@ -1,3 +1,4 @@
+import { isShortAnimation } from "./assistantPrivateHuman.js";
 import { GROUP_LINK_START_PREFIX, deleteLinkHintsIfLinked, startGroupLink } from "./assistantGroupLink.js";
 import { recordStaffOnlyInbound, sendStaffOnlyNotice, staffOnlyGateApplies } from "./staffOnlyNotice.js";
 import { captureExplicitClientPhone } from "../lib/clientPhoneCapture.js";
@@ -613,7 +614,7 @@ async function handleAgentTelegramMessage(msg: TelegramIncomingMessage, updateId
     return true;
   }
 
-  const isVideoDocument = !msg.animation && isVideoDocumentAttachment(msg.document); // гифка (animation) приходит и как document video/mp4 — это не ролик (29.11.2026)
+  const isVideoDocument = !isShortAnimation(msg) && isVideoDocumentAttachment(msg.document); // короткая гифка — не ролик (29.11.2026)
   const video = msg.video ?? (isVideoDocument ? msg.document : undefined);
 
   // Любое другое вложение (не фото, не кружок, не видео) — явный ответ, что
