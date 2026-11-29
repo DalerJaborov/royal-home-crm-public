@@ -5,7 +5,7 @@ import type { TelegramUpdate } from "./api.js";
  *
  * Владелец: «принимать всё, что есть». Список allowed_updates (telegram/api.ts) теперь шире, чем умеет
  * диспетчер (telegram/bot.ts). Всё, что не из списка ниже, — пассивное: не сообщение группы, не запуск Шабнам,
- * не запись о дубле доставки, не строка в журнале ошибок. Только счётчик (и debug-строка при TELEGRAM_DEBUG_UPDATES=1).
+ * не запись о дубле доставки, не строка в журнале ошибок. Только счётчик.
  * `channel_post` — это каналы, а не наши чаты: даже если бота добавили в канал, клиентского разговора там нет.
  */
 const HANDLED_UPDATE_KEYS = [
@@ -30,9 +30,6 @@ export function skipPassiveTelegramUpdate(update: TelegramUpdate | null | undefi
   const kind = passiveKind(update);
   if (kind === null) return false;
   skipped.set(kind, (skipped.get(kind) ?? 0) + 1);
-  if (process.env.TELEGRAM_DEBUG_UPDATES === "1") {
-    console.debug(`[telegram] апдейт ${update.update_id}: тип ${kind} принят и пропущен`);
-  }
   return true;
 }
 
