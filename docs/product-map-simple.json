@@ -16,10 +16,10 @@
   "paths": 817,
   "cron": 170,
   "jobs": 37,
-  "conditions": 4541,
-  "untranslatedUnique": 535,
-  "untranslatedTotal": 683,
-  "partialUnique": 1206,
+  "conditions": 4543,
+  "untranslatedUnique": 536,
+  "untranslatedTotal": 684,
+  "partialUnique": 1207,
   "translatedShare": 85
  },
  "untranslated": [
@@ -266,6 +266,7 @@
   "await manualRobotCallLimitReached(req.agent!.id)",
   "await prepareOwnerReportDelivery(optIn.propertyId, now)",
   "await prisma.narrationMusicTrack.count() >= NARRATION_MUSIC_LIMITS.maxTracks",
+  "await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) }…",
   "await raise(directorIds, \"incoming-calls-dead\", dead, now)",
   "await raise(directorIds, \"incoming-calls-silence\", silence, now)",
   "await refreshMetaAdsTokenIfDue()",
@@ -79482,6 +79483,18 @@
            "more": true
           },
           {
+           "t": "удаляет: shabnam impulse",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "удаляет: помощник группа reaction",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
            "t": "если нет: чат",
            "k": "if",
            "a": [],
@@ -79617,6 +79630,14 @@
            "more": true
           },
           {
+           "t": "если await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) }…",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) }…",
+           "more": true
+          },
+          {
            "t": "если нет: d",
            "k": "if",
            "a": [],
@@ -79628,6 +79649,13 @@
            "k": "do",
            "a": [],
            "c": []
+          },
+          {
+           "t": "если есть night и действие — «say» и form не «reaction»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
           },
           {
            "t": "если действие — «silent»",

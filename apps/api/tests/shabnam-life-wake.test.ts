@@ -4,7 +4,11 @@ import { prisma } from "../src/db.js";
 import * as gemini from "../src/ai/geminiClient.js";
 import * as embeddings from "../src/ai/embeddings.js";
 import * as tg from "../src/telegram/api.js";
-import { runLifeTick } from "../src/lib/shabnamLife/wake.js";
+import { isLifeNight, runLifeTick } from "../src/lib/shabnamLife/wake.js";
+import { buildLifeFeed } from "../src/lib/shabnamLife/feed.js";
+import { memoryBlocked } from "../src/lib/shabnamLife/checks.js";
+import { runDream } from "../src/lib/shabnamLife/dream.js";
+import { forgetPerson } from "../src/lib/shabnamLife/memory.js";
 
 // «Жизнь Шабнам» (29.11.2026): порыв целиком на базе, модель и Telegram подменены. Проверяем то, что модель обойти
 // не может: выдуманное число не уходит, спор — молчит, «помолчи» — молчит, хорошая реплика уходит через дверь,
@@ -128,5 +132,62 @@ describe("порыв Шабнам", () => {
   it("зацикливание: сразу после своего сообщения — пауза", async () => {
     await prisma.shabnamGroupPost.create({ data: { chatId, kind: "life_text", dedupKey: `t:${unique}`, text: "x", createdAt: new Date(noon.getTime() - 60_000) } });
     expect((await runLifeTick(noon, awake)).kind).toBe("loop");
+  });
+});
+
+describe("ревью 29.11: защита от зацикливания, её строки в ленте, ночь, память о людях", () => {
+  const botId = "7000999111";
+  const tokenBefore = process.env.TELEGRAM_BOT_TOKEN;
+  beforeAll(() => { process.env.TELEGRAM_BOT_TOKEN = `${botId}:test`; });
+  afterAll(() => { process.env.TELEGRAM_BOT_TOKEN = tokenBefore; });
+  const herRow = async (messageId: number, minutesAgo: number, text: string) => {
+    const at = new Date(noon.getTime() - minutesAgo * 60_000);
+    await prisma.assistantTelegramContext.create({ data: { groupChatId: chatId, messageId, occurredAt: at, sourceVersion: at, sourceUpdateId: BigInt(0), expiresAt: new Date(noon.getTime() + 86_400_000), text, authorTelegramId: botId, propertyRefs: [] } });
+  };
+
+  it("3 её поста подряд и ни одного человека (только её строки в памяти) — loop", async () => {
+    for (let i = 0; i < 3; i++) {
+      await prisma.shabnamGroupPost.create({ data: { chatId, kind: "life_text", dedupKey: `loop-${unique}-${i}`, text: `моё ${i}`, createdAt: new Date(noon.getTime() - (90 - i * 20) * 60_000) } });
+      await herRow(5000 + i, 90 - i * 20, `моё ${i}`);
+    }
+    expect((await runLifeTick(noon, awake)).kind).toBe("loop");
+    expect(callGemini).not.toHaveBeenCalled();
+  });
+
+  it("её строки в ленте — «Шабнам (ты)», не цели реакции и не «люди заняты»", async () => {
+    for (let i = 0; i < 5; i++) await herRow(5100 + i, 2, `моя реплика ${i}`);
+    await groupMessage(5200, "А мы на показе", 3);
+    const feed = await buildLifeFeed(chatId, noon);
+    expect(feed.text).toContain("Шабнам (ты): моя реплика 0");
+    expect(feed.messageIds).toEqual([5200]);
+    expect(feed.humanBurst).toBe(1);
+  });
+
+  it("ночью сама — без звука: текст становится мыслью на потом, в группу ничего", async () => {
+    const night = new Date("2026-11-29T22:00:00Z"); // 03:00 Душанбе
+    expect(isLifeNight(night)).toBe(true);
+    callGemini.mockResolvedValue(say("Не спится, думаю о Сино"));
+    const out = await runLifeTick(night, () => 0);
+    expect(out.kind).toBe("note");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("память: болезнь, беременность, семья сотрудника — не пишется; потребность клиента с семьёй — пишется", () => {
+    for (const t of ["Тимур заболел", "Ноза заболела гриппом", "Фаридун касал шуд", "Мадина ждёт ребёнка", "у него проблемы в семье", "жена Тимура в отъезде"]) {
+      expect(memoryBlocked(t, "person")).toBe(true);
+    }
+    expect(memoryBlocked("клиент ищет трёшку для семьи с двумя детьми", "client")).toBe(false);
+  });
+
+  it("«забудь про меня» находит и того, у кого нет учётки CRM: ночной разбор пишет автора по метке", async () => {
+    const at = new Date(noon.getTime() - 60 * 60_000);
+    await prisma.assistantTelegramContext.create({ data: { groupChatId: chatId, messageId: 5300, occurredAt: at, sourceVersion: at, sourceUpdateId: BigInt(5300), expiresAt: new Date(noon.getTime() + 86_400_000), text: "я кофе вообще не пью", authorTelegramId: "555000111", propertyRefs: [] } });
+    await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamLifeMemoryEnabled: true } });
+    callGemini.mockResolvedValue({ memories: [{ kind: "person", text: "Не пьёт кофе", quote: "я кофе вообще не пью", author_tag: "u1", about_tag: "u1" }], mood: "спокойная", on_my_mind: [] });
+    await runDream(noon);
+    expect(await prisma.shabnamMemory.count({ where: { chatId, authorTelegramId: "555000111" } })).toBe(1);
+    expect(await forgetPerson({ telegramUserId: "555000111" })).toBe(1);
+    await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamLifeMemoryEnabled: false } });
+    await prisma.shabnamMemory.deleteMany({ where: { chatId } });
   });
 });

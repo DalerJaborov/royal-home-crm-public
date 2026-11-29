@@ -16,6 +16,8 @@ import { postToTeamGroup, reactInTeamGroup, resolveTeamGroupChatId, VOICE_MAX_CH
 import { giphyKey, gifQueryAllowed, searchGifs } from "./giphy.js";
 import { renderMeme } from "./meme.js";
 import { productOwnerIds } from "../productOwner.js";
+import { maskAssistantContacts } from "../assistantContacts.js";
+import { assistantBotTelegramId } from "../../telegram/assistantGroupContext.js";
 import { buildLifeFeed, type LifeFeed } from "./feed.js";
 import { recall } from "./memory.js";
 import { cleanLifeText, LIFE_REPEAT_SIMILARITY, maxSimilarity, repeatsOpening, unknownNumbers } from "./checks.js";
@@ -39,6 +41,14 @@ export const LIFE_EMERGENCY_PER_DAY = 60;
 export const LIFE_BUSY_BURST = 4;
 
 /** Шанс проснуться на тике (раз в 10 минут). Ночной тишины нет, но люди спят — и шанс меньше. */
+/** Потолок решений модели в сутки на группу (~$0,02 каждое): только от поломки. */
+export const LIFE_MODEL_CALLS_PER_DAY = 150;
+
+export function isLifeNight(now: Date): boolean {
+  const hour = dushanbeWallClock(now).getUTCHours();
+  return hour >= 23 || hour < 7;
+}
+
 export function wakeChance(now: Date): number {
   const hour = dushanbeWallClock(now).getUTCHours();
   return hour >= 8 && hour < 23 ? 0.2 : 0.04;
@@ -112,7 +122,11 @@ async function loopGuard(chatId: string, now: Date): Promise<boolean> {
   if (own[0] && now.getTime() - own[0].createdAt.getTime() < LIFE_COOLDOWN_MS) return true;
   if (own.length >= LIFE_MAX_IN_A_ROW) {
     const oldest = own[own.length - 1]!.createdAt;
-    const humans = await prisma.assistantTelegramContext.count({ where: { groupChatId: chatId, occurredAt: { gt: oldest } } });
+    // Люди — без её собственных строк (их тоже пишет память группы, ревью 29.11.2026: иначе защита не срабатывала).
+    const botId = assistantBotTelegramId();
+    const humans = await prisma.assistantTelegramContext.count({
+      where: { groupChatId: chatId, occurredAt: { gt: oldest }, ...(botId ? { OR: [{ authorTelegramId: null }, { authorTelegramId: { not: botId } }] } : {}) },
+    });
     if (humans === 0) return true;
   }
   const day = dushanbeDayKey(now);
@@ -140,7 +154,7 @@ async function pickSticker(emoji: string | undefined): Promise<string | null> {
 async function tellDirector(impulse: { action: string; text: string; why: string; reason?: string }): Promise<void> {
   if (!(await automationSwitchOn("shabnamLifeRehearsalEnabled"))) return;
   const head = impulse.action === "say" ? "Сказала в группе" : impulse.action === "note" ? "Записала себе на потом" : `Хотела сказать, но проверка не пустила (${impulse.reason ?? "?"})`;
-  const html = `<b>${head}:</b>\n${escapeHtml(impulse.text || "(стикер)")}\n\n<i>Почему: ${escapeHtml(impulse.why || "не сказала")}</i>`;
+  const html = `<b>${head}:</b>\n${escapeHtml(maskAssistantContacts(impulse.text) || "(стикер)")}\n\n<i>Почему: ${escapeHtml(impulse.why || "не сказала")}</i>`;
   for (const ownerId of await productOwnerIds()) {
     await sendStaffNotice({ agentId: ownerId, kind: "shabnam_thoughts", html, subject: "Мысли Шабнам" }).catch(() => undefined);
   }
@@ -149,7 +163,8 @@ async function tellDirector(impulse: { action: string; text: string; why: string
 async function journal(chatId: string, d: LifeDecision | null, action: string, extra: { reason?: string; embedding?: number[]; groupPostId?: string } = {}): Promise<string> {
   const row = await prisma.shabnamImpulse.create({
     data: {
-      chatId, action, form: d?.form ?? null, text: d?.text ?? "", why: d?.why ?? "", topic: d?.topic ?? "",
+      // Телефон и почта в журнал не попадают, даже если проверка не пустила именно их (ревью 29.11.2026).
+      chatId, action, form: d?.form ?? null, text: maskAssistantContacts(d?.text ?? ""), why: maskAssistantContacts(d?.why ?? ""), topic: d?.topic ?? "",
       blockedReason: extra.reason ?? null, embedding: extra.embedding ?? [], groupPostId: extra.groupPostId ?? null,
     },
   });
@@ -191,7 +206,10 @@ async function decide(chatId: string, feed: LifeFeed, now: Date, forms: LifeForm
     signal: AbortSignal.timeout(20_000),
     maxTokens: 700,
     schema: { ...LIFE_SCHEMA, properties: { ...LIFE_SCHEMA.properties, form: { ...LIFE_SCHEMA.properties.form, enum: forms } } },
-  }).catch(() => null);
+  }).catch(async (err) => {
+    await logSystemError("telegram", `Шабнам: решение «жизни» не получено: ${describeError(err)}`, { dedupKey: "shabnam-life-model", silent: true });
+    return null;
+  });
   const d = parseLifeDecision(raw);
   // Форма вне доступных (модель ошиблась) — текстом.
   if (d && !forms.includes(d.form)) d.form = "text";
@@ -213,11 +231,20 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
     if (feed.humanBurst >= LIFE_BUSY_BURST) return { kind: "busy" };
     if (feed.lastLines.some((line) => liveTopicBlocked(line))) return { kind: "dispute" };
 
-    const forms = await availableForms();
+    // Ночью (23:00–07:00 Душанбе) сама — без звука: только реакция или мысль на потом (ревью 29.11.2026; «ночной
+    // тишины нет» владельца — про ответы людям, не про её почин).
+    const night = isLifeNight(now);
+    const forms = night ? (await availableForms()).filter((f) => f === "reaction") : await availableForms();
+    // Жёсткий потолок вызовов модели в сутки — от поломки крона, а не лимит общения.
+    if (await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) } } }) >= LIFE_MODEL_CALLS_PER_DAY) {
+      await logSystemError("telegram", `Шабнам: «жизнь» упёрлась в потолок ${LIFE_MODEL_CALLS_PER_DAY} решений модели за сутки`, { dedupKey: `shabnam-life-model-cap:${chatId}:${dushanbeDayKey(now)}` });
+      return { kind: "loop" };
+    }
     const d = await decide(chatId, feed, now, forms);
     if (!d) return { kind: "model-failed" };
     await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: d.mood }, update: { mood: d.mood } });
 
+    if (night && d.action === "say" && d.form !== "reaction") d.action = "note";
     if (d.action === "silent") return { kind: "silent", impulseId: await journal(chatId, d, "silent") };
     if (d.action === "note") {
       const mind = await prisma.shabnamMind.findUnique({ where: { chatId }, select: { notesForLater: true } });

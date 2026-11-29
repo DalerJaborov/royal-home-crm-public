@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 817,
-  "forks": 4580,
+  "forks": 4582,
   "mounts": 92,
   "cron": 170,
   "jobs": 37,
@@ -118098,6 +118098,22 @@
           },
           {
            "k": "do",
+           "t": "await prisma.shabnamImpulse.deleteMany({ where: { createdAt: { lt: old } } });",
+           "a": [
+            "удаляет в базе: shabnamImpulse"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "await prisma.assistantGroupReaction.deleteMany({ where: { updatedAt: { lt: old } } });",
+           "a": [
+            "удаляет в базе: assistantGroupReaction"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
            "t": "const chatId = await resolveTeamGroupChatId();",
            "a": [
             "зовёт resolveTeamGroupChatId()"
@@ -118428,11 +118444,34 @@
           },
           {
            "k": "do",
-           "t": "const forms = await availableForms();",
+           "t": "const night = isLifeNight(now);",
+           "a": [
+            "зовёт isLifeNight()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const forms = night ? (await availableForms()).filter((f)",
            "a": [
             "зовёт availableForms()"
            ],
            "c": []
+          },
+          {
+           "k": "if",
+           "t": "await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) }…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await logSystemError(\"telegram\", `Шабнам: «жизнь» упёрлась в потолок ${LIFE_MODEL_CALLS_PER_DAY} решений моде…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
           },
           {
            "k": "do",
@@ -118464,6 +118503,21 @@
             "создаёт или меняет в базе: shabnamMind"
            ],
            "c": []
+          },
+          {
+           "k": "if",
+           "t": "night && d.action === \"say\" && d.form !== \"reaction\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "d.action = \"note\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
           },
           {
            "k": "if",

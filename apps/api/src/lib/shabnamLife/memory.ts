@@ -38,7 +38,7 @@ export async function rememberMany(items: NewMemory[], now = new Date()): Promis
   for (const item of items.slice(0, 30)) {
     const text = maskAssistantContacts(item.text.trim()).slice(0, 500);
     const quote = item.quote ? maskAssistantContacts(item.quote.trim()).slice(0, 300) : null;
-    if (!text || memoryBlocked(text) || (quote && memoryBlocked(quote))) continue;
+    if (!text || memoryBlocked(text, item.kind) || (quote && memoryBlocked(quote, item.kind))) continue;
     const vector = await embedText(text, "RETRIEVAL_DOCUMENT").catch(() => null);
     await prisma.shabnamMemory.create({
       data: {
@@ -82,7 +82,7 @@ export async function recall(chatId: string, query: string, k = 8, now = new Dat
 
 /**
  * «ШАБНАМ, ЗАБУДЬ ПРО МЕНЯ» (29.11.2026, уточнение владельца: «рабочие данные удалять нельзя»). Стирается ТОЛЬКО её
- * личная память о человеке: что он сказал о себе (вкусы, привычки, семья), внутренние шутки с ним и её дневник о нём.
+ * личная память о человеке: что он сказал о себе (вкусы, привычки; семья и здоровье не хранятся вовсе), внутренние шутки с ним и её дневник о нём.
  * НИКОГДА не стираются: клиенты, объекты, сделки, звонки, переписка, задачи, обещания по работе (kind promise),
  * события команды, журнал её сообщений — это рабочие данные CRM, и эта функция трогает только ShabnamMemory
  * личных видов. Возвращает, сколько стёрто.

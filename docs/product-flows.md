@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **817**. Развилок в самих путях: **2579**; вместе с задачами по расписанию и фоновыми заданиями — **4580**. Модулей: **92**.
+Путей: **817**. Развилок в самих путях: **2579**; вместе с задачами по расписанию и фоновыми заданиями — **4582**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -26180,6 +26180,10 @@
           · дословно из кода
       - const pruned = await pruneExpiredMemories(now);
         · зовёт pruneExpiredMemories()
+      - await prisma.shabnamImpulse.deleteMany({ where: { createdAt: { lt: old } } });
+        · удаляет в базе: shabnamImpulse
+      - await prisma.assistantGroupReaction.deleteMany({ where: { updatedAt: { lt: old } } });
+        · удаляет в базе: assistantGroupReaction
       - const chatId = await resolveTeamGroupChatId();
         · зовёт resolveTeamGroupChatId()
       - если !chatId
@@ -26250,8 +26254,13 @@
       - если feed.lastLines.some((line) => liveTopicBlocked(line))
         - return { kind: "dispute" };
           · дословно из кода
-      - const forms = await availableForms();
+      - const night = isLifeNight(now);
+        · зовёт isLifeNight()
+      - const forms = night ? (await availableForms()).filter((f)
         · зовёт availableForms()
+      - если await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) }…
+        - await logSystemError("telegram", `Шабнам: «жизнь» упёрлась в потолок ${LIFE_MODEL_CALLS_PER_DAY} решений моде…
+          · запись в журнал ошибок
       - const d = await decide(chatId, feed, now, forms);
         · зовёт decide()
       - если !d
@@ -26259,6 +26268,9 @@
           · дословно из кода
       - await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: d.mood }, update: { mood: d.mood…
         · создаёт или меняет в базе: shabnamMind
+      - если night && d.action === "say" && d.form !== "reaction"
+        - d.action = "note";
+          · дословно из кода
       - если d.action === "silent"
         - return { kind: "silent", impulseId: await journal(chatId, d, "silent") };
           · дословно из кода

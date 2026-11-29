@@ -1,4 +1,5 @@
 import { prisma } from "../../db.js";
+import { assistantBotTelegramId } from "../../telegram/assistantGroupContext.js";
 import { dushanbeDateTimeString } from "../dushanbeTime.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { clientNamePhoneSafe } from "../clientPhone.js";
@@ -47,15 +48,18 @@ async function groupLines(chatId: string, now: Date): Promise<{ lines: string[];
     select: { messageId: true, text: true, transcript: true, attachmentKind: true, authorAgentId: true, authorTelegramId: true, occurredAt: true },
   });
   const names = await namesOf([...new Set(rows.flatMap((r) => (r.authorAgentId ? [r.authorAgentId] : [])))]);
-  const burst = rows.filter((r) => now.getTime() - r.occurredAt.getTime() < 10 * 60_000).length;
+  // Её собственные строки (ревью 29.11.2026): подписаны «Шабнам (ты)», не цели реакции и не «люди заняты разговором».
+  const botId = assistantBotTelegramId();
+  const isHers = (r: { authorTelegramId: string | null }) => Boolean(botId && r.authorTelegramId === botId);
+  const burst = rows.filter((r) => !isHers(r) && now.getTime() - r.occurredAt.getTime() < 10 * 60_000).length;
   const lines = rows.reverse().map((r) => {
-    const who = (r.authorAgentId && names.get(r.authorAgentId)) || `Участник ${String(r.authorTelegramId ?? "?").slice(-3)}`;
+    const who = isHers(r) ? "Шабнам (ты)" : (r.authorAgentId && names.get(r.authorAgentId)) || `Участник ${String(r.authorTelegramId ?? "?").slice(-3)}`;
     const kind = r.attachmentKind ? `[${r.attachmentKind}] ` : "";
     const body = (r.transcript || r.text || "").replace(/\s+/gu, " ").slice(0, 300);
     // #номер — чтобы она могла поставить реакцию именно на это сообщение (в проверку цифр номера не входят).
     return `#${r.messageId} ${dushanbeDateTimeString(r.occurredAt)} ${who}: ${kind}${body}`;
   });
-  return { lines, burst, messageIds: rows.map((r) => r.messageId) };
+  return { lines, burst, messageIds: rows.filter((r) => !isHers(r)).map((r) => r.messageId) };
 }
 
 async function ownPosts(chatId: string): Promise<OwnPost[]> {
