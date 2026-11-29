@@ -400,6 +400,9 @@ services:
       # бы всю озвучку, а фоновая задача переозвучивала бы её заново — то есть
       # каждый выкат стоил бы агентству денег за синтез речи на всю базу клиентов.
       WHISPER_AUDIO_DIR: /app/whisper
+      # СВОЯ КОПИЯ ЗАПИСЕЙ ЗВОНКОВ (29.11.2026, lib/telephony/recordingCopyStore.ts) — в томе, иначе
+      # каждый выкат стирал бы архив. Не задана — копии не делаются, записи читаются с АТС, как раньше.
+      CALL_RECORDINGS_DIR: /app/call-recordings
       # Видеоуроки по CRM (каталог на сервере, только чтение): Шабнам находит и шлёт их в Telegram.
       LESSONS_DIR: /app/lessons
     volumes:
@@ -413,6 +416,8 @@ services:
       - whisper_audio_data:/app/whisper
       # Документы сделки — свой том (см. DEAL_DOCS_DIR выше).
       - deal_docs_data:/app/uploads-deal-docs
+      # Своя копия записей звонков (см. CALL_RECORDINGS_DIR выше).
+      - call_recordings_data:/app/call-recordings
       # Видеоуроки: /opt/royalhome-lessons на сервере, только чтение (ai/assistant/tools/lessonTools.ts).
       - /opt/royalhome-lessons:/app/lessons:ro
     networks:
@@ -476,6 +481,7 @@ services:
       - property_video_data:/app/uploads-private-video
       - whisper_audio_data:/app/whisper
       - deal_docs_data:/app/uploads-deal-docs
+      - call_recordings_data:/app/call-recordings
       # Видеоуроки: /opt/royalhome-lessons на сервере, только чтение (ai/assistant/tools/lessonTools.ts).
       - /opt/royalhome-lessons:/app/lessons:ro
     networks:
@@ -539,6 +545,7 @@ volumes:
   property_video_data:
   whisper_audio_data:
   deal_docs_data:
+  call_recordings_data:
 
 # Общая сеть с контейнерами сайта royalhome.tj на том же VPS (создаётся вне этого
 # файла: docker network create royalhome-shared) — API и сайт ходят друг к другу

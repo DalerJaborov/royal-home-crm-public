@@ -26,7 +26,7 @@ const reportLimiter = rateLimit({
 const reportSchema = z.object({
   // DEAL_DOCS — документы сделок (том deal_docs_data): приём готов заранее, шаг в
   // ops/backup.sh добавляет владелец на сервере (G3, 02.10.2026).
-  kind: z.enum(["DB", "UPLOADS", "PRIVATE_UPLOADS", "PROPERTY_VIDEO", "DEAL_DOCS", "OFFSITE", "RESTORE_DRILL"]),
+  kind: z.enum(["DB", "UPLOADS", "PRIVATE_UPLOADS", "PROPERTY_VIDEO", "DEAL_DOCS", "CALL_RECORDINGS", "OFFSITE", "RESTORE_DRILL"]),
   success: z.boolean(),
   sizeLabel: z.string().max(40).optional(),
   detail: z.string().max(500).optional(),

@@ -29,6 +29,7 @@ interface TranscribeCallContext {
   callerPhone?: string | null;
   agentName?: string | null;
   agentExtension?: string | null;
+  timestamps?: boolean;
 }
 const transcribeCalls: { filename: string; mediaType: string; size: number; context?: TranscribeCallContext }[] = [];
 let transcribeResult: string | null = "Здравствуйте, я по поводу квартиры на Рудаки.";
@@ -513,6 +514,45 @@ describe("Запись разговора: путь от станции до к�
     expect(transcribeCalls[0].context?.kind).toBe("call");
     expect(transcribeCalls[0].context?.callerPhone).toBe(CLIENT_PHONE_FOR_INCOMING);
     expect(transcribeCalls[0].context?.agentName).toBe(`Агент записи ${runId}`);
+  }, 40_000);
+
+  it("время фраз по умолчанию выключено (ревью PR #551): отметки у расшифровки не просим", async () => {
+    stubPbx();
+    await prisma.settings.updateMany({ where: { id: "singleton" }, data: { callTranscriptTimestampsEnabled: false } });
+    const interactionId = await newInteraction();
+    await ingestCallRecording({ interactionId, search, durationSec: 30 });
+    await waitForTranscriptions();
+    expect(transcribeCalls.at(-1)?.context?.timestamps).toBe(false);
+    expect(await prisma.callTranscriptSegments.findUnique({ where: { interactionId } })).toBeNull();
+  }, 40_000);
+
+  it("время фраз (29.11.2026): отметки снимаются из текста карточки и ложатся в CallTranscriptSegments", async () => {
+    stubPbx();
+    // Рубильник по умолчанию выключен до живой проверки (ревью PR #551) — здесь включаем явно.
+    await prisma.settings.upsert({
+      where: { id: "singleton" },
+      create: { id: "singleton", callTranscriptTimestampsEnabled: true },
+      update: { callTranscriptTimestampsEnabled: true },
+    });
+    const interactionId = await newInteraction();
+    const before = transcribeResult;
+    transcribeResult = "[00:05] Агент: Чанд квадрат?\n[00:07] Клиент: Дар ҳуҷҷат 78, мегӯянд 105 шудааст, хона нав аст.";
+    try {
+      await ingestCallRecording({ interactionId, search, durationSec: 30 });
+      await waitForTranscriptions();
+      expect(transcribeCalls.at(-1)?.context?.timestamps).toBe(true);
+      const row = await prisma.interaction.findUnique({ where: { id: interactionId }, select: { transcript: true } });
+      expect(row?.transcript).toBe("Агент: Чанд квадрат?\nКлиент: Дар ҳуҷҷат 78, мегӯянд 105 шудааст, хона нав аст.");
+      const seg = await prisma.callTranscriptSegments.findUnique({ where: { interactionId } });
+      expect(seg?.source).toBe("ingest");
+      expect(seg?.segments).toEqual([
+        { start: 5, end: 7, speaker: "Агент", text: "Чанд квадрат?" },
+        { start: 7, end: 30, speaker: "Клиент", text: "Дар ҳуҷҷат 78, мегӯянд 105 шудааст, хона нав аст." },
+      ]);
+    } finally {
+      transcribeResult = before;
+      await prisma.settings.updateMany({ where: { id: "singleton" }, data: { callTranscriptTimestampsEnabled: false } });
+    }
   }, 40_000);
 
   it("записи нет — это штатный исход: карточка остаётся целой, ничего не падает", async () => {

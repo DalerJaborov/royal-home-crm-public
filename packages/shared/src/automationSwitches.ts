@@ -89,6 +89,12 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botOutOfAreaRefusalEnabled",
   "birthdayPromptEnabled",
   "clientWaitingLongWatchEnabled",
+  // Записи звонков и Шабнам (29.11.2026): своя копия записи, отметки времени, записи в Telegram, разбор объекта.
+  "callRecordingLocalCopyEnabled",
+  "callRecordingBackfillEnabled",
+  "callTranscriptTimestampsEnabled",
+  "shabnamCallRecordsEnabled",
+  "shabnamExplainPropertyEnabled",
   "geminiLiteSuccessorEnabled",
 ] as const;
 
@@ -131,6 +137,10 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   // 28.11.2026: отказ «работаем по Душанбе» — за рубильником; умолчание — решение владельца 19.11 «вне Душанбе клиенту не
   // отказываем» (заявка с пометкой, решает директор). Колонка `DEFAULT false`.
   "botOutOfAreaRefusalEnabled",
+  // 29.11.2026: догонялка старых записей звонков качает архив с АТС пачками — включает владелец сам. Колонка `DEFAULT false`.
+  "callRecordingBackfillEnabled",
+  // Ревью PR #551: время фраз в расшифровке — до живой проверки на ключе стенда; включает владелец. Колонка `DEFAULT false`.
+  "callTranscriptTimestampsEnabled",
   // 29.11.2026: смена дешёвой модели (gemini-3.1-flash-lite → 3.5-flash-lite, ai/geminiDeprecations.ts) — только после
   // проверки качества на разборе продавцов и фото; до 07.05.2027. Колонка `DEFAULT false`.
   "geminiLiteSuccessorEnabled",
@@ -355,6 +365,32 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Непривязанному коллеге Шабнам даёт кнопку «Подключиться»: она работает только у него и открывает личку, где он привязывается по номеру и коду из СМС. Подсказку Шабнам удаляет после привязки или через 10 минут. Работает, когда включена привязка по номеру.",
     off: "Прежнее правило: общая кнопка «Написать Шабнам в личку», подсказка остаётся в группе.",
   },
+  // Владелец 29.11.2026: «один раз забрать запись к себе и хранить свою копию».
+  callRecordingLocalCopyEnabled: {
+    title: "Своя копия записей звонков",
+    on: "Новая запись разговора сразу сохраняется в хранилище CRM и попадает в резервную копию. Слушать её можно, даже если АТС недоступна.",
+    off: "Записи, как раньше, лежат только на АТС, CRM каждый раз скачивает их оттуда. Уже сохранённые копии остаются.",
+  },
+  callRecordingBackfillEnabled: {
+    title: "Забрать старые записи с АТС",
+    on: "Каждые 15 минут CRM забирает с АТС небольшую пачку старых записей и сохраняет у себя, пока не заберёт все.",
+    off: "Старые записи остаются только на АТС. Своя копия появится, когда запись кто-то послушает.",
+  },
+  callTranscriptTimestampsEnabled: {
+    title: "Время каждой фразы в расшифровке звонка",
+    on: "При расшифровке звонка CRM запоминает, на какой секунде сказана каждая фраза. По ней Шабнам находит и присылает нужный кусок записи.",
+    off: "Расшифровка без времени фраз. Для поиска куска записи время считается отдельно, когда его попросят.",
+  },
+  shabnamCallRecordsEnabled: {
+    title: "Шабнам присылает записи звонков",
+    on: "По просьбе Шабнам находит звонок (по объекту, клиенту, дате или фразе) и присылает в личный Telegram запись целиком или нужный кусок. Только тем, кому в CRM можно слушать записи: директору, РОП, службе безопасности, маркетингу. Каждая выдача записывается в журнал.",
+    off: "Шабнам находит звонки и показывает текст, но саму запись не присылает.",
+  },
+  shabnamExplainPropertyEnabled: {
+    title: "Шабнам разбирает историю объекта",
+    on: "На вопрос «что не так с объектом» Шабнам собирает по данным CRM правки карточки, публикации, звонки с продавцом и расхождения, с датами и источниками. Причину не угадывает.",
+    off: "Шабнам не собирает историю объекта, отвечает только по текущей карточке.",
+  },
   // Ревью 25.11.2026: в привязанный Telegram приходит код входа, поэтому по умолчанию выключено.
   telegramPhoneLinkEnabled: {
     title: "Привязка Telegram по номеру",
@@ -548,7 +584,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "callRecordingLocalCopyEnabled", "callRecordingBackfillEnabled", "callTranscriptTimestampsEnabled", "shabnamCallRecordsEnabled", "shabnamExplainPropertyEnabled", "geminiLiteSuccessorEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

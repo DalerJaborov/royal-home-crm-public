@@ -22,14 +22,8 @@ import { phoneSafeText, withMaskedClient } from "../lib/clientPhone.js";
 import { foreignTaskWriteDeniedFor, showingActionAccess, type TaskWriteSubject } from "../lib/showingAccess.js";
 import { cancelShowingById, rescheduleShowingById, type ShowingActor } from "../lib/showingBooking.js";
 import { completeInteractionTask } from "../lib/taskCompletion.js";
-import {
-  contentTypeFor,
-  fetchRecording,
-  isLegacyRecording,
-  isRecordingSetupFailure,
-  recordingFetchConfig,
-  retranscribeInteraction,
-} from "../lib/telephony/callRecordings.js";
+import { isRecordingSetupFailure, retranscribeInteraction } from "../lib/telephony/callRecordings.js";
+import { loadCallRecording, RecordingUnavailableError } from "../lib/telephony/recordingCopy.js";
 import { describeError } from "../lib/describeError.js";
 import { logSystemError } from "../lib/systemError.js";
 import { interactionPropertySelect } from "../lib/interactionPropertySelect.js";
@@ -118,30 +112,11 @@ interactionsRouter.get("/:id/recording", requireAuth, async (req, res) => {
     });
   }
 
-  // Записи прежней эпохи лежат в R2, а не на станции, и адрес АТС им не нужен —
-  // поэтому проверка настройки станции их не касается.
-  const config = recordingFetchConfig();
-  if (!config && !isLegacyRecording(interaction.recordingUrl)) {
-    return res.status(409).json({ error: "Хранилище записей не настроено" });
-  }
-
+  // Своя копия записи (владелец 29.11.2026) — первой; нет её — АТС, как раньше, с досохранением копии
+  // и запоминанием пути после сжатия wav в mp3 (lib/telephony/recordingCopy.ts, одна дверь чтения звука).
   try {
-    const { buffer: audio, path: found } = await fetchRecording(
-      interaction.recordingUrl,
-      config ?? { baseUrl: "", token: null }
-    );
-
-    // Станция сжимает записи в mp3 через пять минут после разговора и удаляет
-    // исходный wav — путь в карточке после этого указывает в пустоту. Запоминаем
-    // найденный, чтобы следующее прослушивание шло прямо, а не перебором.
-    if (found !== interaction.recordingUrl) {
-      await prisma.interaction
-        .update({ where: { id: interaction.id }, data: { recordingUrl: found } })
-        .catch((err) => console.error("[запись] путь не обновлён:", err instanceof Error ? err.message : err));
-    }
-
-    const isMp3 = found.endsWith(".mp3");
-    res.setHeader("Content-Type", contentTypeFor(found));
+    const loaded = await loadCallRecording(interaction);
+    res.setHeader("Content-Type", loaded.contentType);
     // Запись разговора доступна только администрации — общий кэш (Cloudflare перед
     // CRM) не должен отдать её тому, кому мы только что ответили 403.
     res.setHeader("Cache-Control", "private, no-store, max-age=0");
@@ -151,13 +126,14 @@ interactionsRouter.get("/:id/recording", requireAuth, async (req, res) => {
     const disposition = req.query.download === "1" ? "attachment" : "inline";
     // Дата в имени файла — по Душанбе: ночную запись искали под вчерашним числом.
     const name = `Разговор-${dushanbeWallClock(interaction.createdAt).toISOString().slice(0, 10)}-${interaction.id.slice(0, 8)}`;
+    const ext = loaded.ext === "mp3" ? "mp3" : "wav";
     res.setHeader(
       "Content-Disposition",
       // filename* с кодировкой — имя русское, а старые клиенты по обычному filename
       // получат латинскую запасную версию вместо мусора.
-      `${disposition}; filename="call-${interaction.id.slice(0, 8)}.${isMp3 ? "mp3" : "wav"}"; filename*=UTF-8''${encodeURIComponent(name)}.${isMp3 ? "mp3" : "wav"}`
+      `${disposition}; filename="call-${interaction.id.slice(0, 8)}.${ext}"; filename*=UTF-8''${encodeURIComponent(name)}.${ext}`
     );
-    res.send(audio);
+    res.send(loaded.buffer);
   } catch (err) {
     // Станция может быть недоступна (обрыв туннеля) или запись уже удалена ротацией.
     //
@@ -166,6 +142,9 @@ interactionsRouter.get("/:id/recording", requireAuth, async (req, res) => {
     // агент читает голое «Ошибка запроса: 502». Тот же приём уже применён в
     // routes/properties.ts (публикация на сайт) и routes/settings.ts (курс валют),
     // и ровно на этом маршруте он стоил дня разбирательств 11.08.2026.
+    if (err instanceof RecordingUnavailableError && err.setupMissing) {
+      return res.status(409).json({ error: err.message });
+    }
     const reason = describeError(err);
 
     /**

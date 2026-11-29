@@ -20,6 +20,8 @@ import { scrubMentionedPhones } from "./callPhoneMasking.js";
 import { transcriptionVocabulary } from "./transcriptionVocabulary.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeWallClock } from "../dushanbeTime.js";
+import { storeRecordingCopy } from "./recordingCopyStore.js";
+import { parseTimestampedTranscript, pieceOffsets, saveTranscriptSegments, type TranscriptSegment } from "./transcriptSegments.js";
 import type { CallTranscriptionStage } from "@royal-home/shared";
 
 /**
@@ -1060,13 +1062,17 @@ async function finalizeFoundRecording(
 
     // Путь на станции сохраняется ДО расшифровки: запись уже доступна из карточки,
     // даже если Gemini сегодня молчит.
-    await prisma.interaction.update({
+    const savedCall = await prisma.interaction.update({
       where: { id: interactionId },
       data: {
         recordingUrl: relative,
         recordingDurationSec: typeof durationSec === "number" ? Math.max(0, Math.round(durationSec)) : null,
       },
+      select: { id: true, createdAt: true },
     });
+    // Своя копия записи (владелец 29.11.2026, recordingCopyStore.ts): файл уже в памяти, второй раз
+    // на АТС за ним ходить не нужно. Не ждём — расшифровка не должна стоять за записью на диск.
+    void storeRecordingCopy(savedCall, buffer, relative);
 
     /**
      * ДЛИННЫЙ РАЗГОВОР РАСШИФРОВЫВАЕТСЯ ПО ЧАСТЯМ (12.08.2026).
@@ -1203,6 +1209,8 @@ async function transcribeAndEnrich(params: {
   // часть того же механизма, и выключать его владелец должен одним движением.
   const asrHints = await automationSwitchOn("callObjectToOwnerEnabled").catch(() => false);
   const vocabulary = asrHints ? await transcriptionVocabulary() : [];
+  // Время каждой фразы (29.11.2026, transcriptSegments.ts): тем же запросом, отметки снимаются до сохранения.
+  const timestamps = await automationSwitchOn("callTranscriptTimestampsEnabled").catch(() => false);
   const transcribeOptions = {
     kind: "call" as const,
     callerPhone: context?.client?.phone || null,
@@ -1210,6 +1218,7 @@ async function transcribeAndEnrich(params: {
     agentExtension: context?.agent?.sipExtension || null,
     asrHints,
     vocabulary,
+    timestamps,
   };
 
   /**
@@ -1240,15 +1249,26 @@ async function transcribeAndEnrich(params: {
   });
 
   const pieces: string[] = [];
+  // Время фраз: у каждого куска отметки от СВОЕГО начала, сдвигаем на начало куска в разговоре.
+  const offsets = pieceOffsets(parts.map((part) => part.length), durationSec);
+  const segments: TranscriptSegment[] = [];
   // «Все куски отказали» и «в записи нечего разбирать» — разные вещи: первое надо
   // повторить, второе повторять бессмысленно (см. ai/transcribe.ts).
   let failures = 0;
-  for (const outcome of outcomes) {
+  for (const [index, outcome] of outcomes.entries()) {
     // Отказ на куске — не повод терять остальные: у часового разговора четыре
     // части, и три расшифрованные лучше, чем ни одной. Сам отказ уже записан в
     // журнал внутри transcribeAudioResult.
-    if (outcome.text) pieces.push(outcome.text);
-    else if (outcome.failed) failures += 1;
+    if (outcome.text) {
+      if (timestamps) {
+        const offset = offsets[index];
+        const parsed = parseTimestampedTranscript(outcome.text, offset ?? 0, offsets[index + 1] ?? durationSec ?? undefined);
+        if (parsed.plain) pieces.push(parsed.plain);
+        if (offset !== null) segments.push(...parsed.segments);
+      } else {
+        pieces.push(outcome.text);
+      }
+    } else if (outcome.failed) failures += 1;
   }
 
   // ПЕРЕВОД СТРОКИ МЕЖДУ КУСКАМИ, А НЕ ПРОБЕЛ (24.09.2026). Каждый кусок теперь
@@ -1313,6 +1333,18 @@ async function transcribeAndEnrich(params: {
   });
   // Разговор с продавцом — самый подробный источник фактов об объекте (lib/sellerFacts.ts).
   scheduleSellerFactsRefresh(saved.clientId);
+  // Время фраз — с той же маскировкой запасных номеров, что и сам текст.
+  if (segments.length) {
+    const client = context?.client ?? { phone: "", whatsappPhone: null, extraPhones: [] };
+    const masked = segments.map((seg) => {
+      try {
+        return { ...seg, text: scrubMentionedPhones(seg.text, client).text };
+      } catch {
+        return { ...seg, text: "" };
+      }
+    }).filter((seg) => seg.text);
+    await saveTranscriptSegments(interactionId, masked, "ingest");
+  }
 
   // Перевод на русский БОЛЬШЕ НЕ ГОНИТСЯ АВТОМАТИЧЕСКИ (19.08.2026, экономия
   // токенов: полный перевод получасового разговора — отдельный платный вызов,

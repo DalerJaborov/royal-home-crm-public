@@ -5509,6 +5509,8 @@ model Interaction {
   createdAt              DateTime            @default(now())
   cardSuggestion         CardSuggestion?
   callAnalysis           CallAnalysis?
+  recordingCopy          CallRecordingCopy?
+  transcriptSegments     CallTranscriptSegments?
   /// «Позвонить через мобильный» посреди разговора (плохая связь в браузере) —
   /// эта запись ПРОДОЛЖАЕТ ту, на которую ссылается: разговор не закончился по
   /// существу, он идёт дальше другим каналом. callTracker.finishCall не открывает
@@ -7623,6 +7625,18 @@ model Settings {
   /// «Шабнам сама подключает новых людей в группе» (28.11.2026, этап 3): кнопка «Подключиться» с личным одноразовым кодом,
   /// подсказка удаляется. ВКЛ (работает при telegramPhoneLinkEnabled). telegram/assistantGroupLink.ts.
   shabnamGroupSmartLinkEnabled          Boolean @default(true)
+  /// Записи звонков (29.11.2026): своя копия аудио в томе CRM (ВКЛ), догонялка старых записей с АТС (ВЫКЛ, включает
+  /// владелец), время фраз в расшифровке (ВКЛ), Шабнам присылает записи (ВКЛ) и разбирает историю объекта (ВКЛ).
+  /// lib/telephony/recordingCopy.ts, jobs/callRecordingBackfill.ts, ai/assistant/tools/callRecordTools.ts.
+  callRecordingLocalCopyEnabled         Boolean @default(true)
+  callRecordingBackfillEnabled          Boolean @default(false)
+  /// Время фраз в расшифровке звонка. ВЫКЛЮЧЕНО до живой проверки на ключе стенда (решение владельца, ревью PR #551).
+  callTranscriptTimestampsEnabled       Boolean @default(false)
+  /// Дневной предел платного разбора старых звонков по времени (find_call_fragment): на сотрудника и общий.
+  callSegmentsDailyPerAgent             Int     @default(10)
+  callSegmentsDailyTotal                Int     @default(100)
+  shabnamCallRecordsEnabled             Boolean @default(true)
+  shabnamExplainPropertyEnabled         Boolean @default(true)
   /// «Привязка Telegram по номеру телефона» (ревью 25.11.2026). ВЫКЛ по умолчанию: контакт Telegram доказывает
   /// только, что на номер когда-то завели аккаунт. Включена — номер ещё подтверждается кодом по СМС, директора и
   /// администратора по номеру не привязываем никогда. lib/telegramAgentLink.ts.
@@ -12724,6 +12738,55 @@ model MissedCallRedial {
 
   @@index([status, nextAttemptAt])
   @@index([phone])
+}
+
+/// СВОЯ КОПИЯ ЗАПИСИ РАЗГОВОРА (владелец 29.11.2026: «один раз забрать запись к себе и хранить свою копию»).
+/// Файл лежит в томе CRM (CALL_RECORDINGS_DIR, по умолчанию /app/call-recordings) по пути ГГГГ/ММ/<interactionId>.<ext>;
+/// здесь — где он и откуда взят. Строки нет — копии нет, запись читается с АТС (lib/telephony/recordingCopy.ts).
+model CallRecordingCopy {
+  id            String      @id @default(uuid())
+  interactionId String      @unique
+  interaction   Interaction @relation(fields: [interactionId], references: [id], onDelete: Cascade)
+  /// Путь внутри CALL_RECORDINGS_DIR, без ведущего слэша. null — копию взять не удалось (см. failReason).
+  storagePath   String?
+  /// Путь на АТС, с которого взят файл (Interaction.recordingUrl на момент копирования).
+  sourcePath    String
+  /// mp3 | wav | ogg | gsm
+  format        String?
+  bytes         Int?
+  /// Неудачные попытки догонялки (файла нет на АТС, больше потолка): после трёх она этот звонок больше не берёт.
+  attempts      Int         @default(0)
+  failedAt      DateTime?
+  failReason    String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([createdAt])
+}
+
+/// ВРЕМЯ ФРАЗ В РАСШИФРОВКЕ ЗВОНКА (29.11.2026): по нему Шабнам находит кусок записи («где продавец назвал площадь»).
+/// segments — [{ start, end, speaker, text }] в секундах от начала записи. source: ingest — при расшифровке звонка;
+/// on_demand — посчитано по запросу для старого звонка (lib/telephony/transcriptSegments.ts).
+model CallTranscriptSegments {
+  id            String      @id @default(uuid())
+  interactionId String      @unique
+  interaction   Interaction @relation(fields: [interactionId], references: [id], onDelete: Cascade)
+  segments      Json
+  source        String
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+/// @@ Попытка платного разбора старого звонка по времени фраз — счёт дневного предела (callSegmentsOnDemand.ts).
+/// Пишется ДО запроса к поставщику: отказ поставщика тоже стоит денег. Без связей: счётчик, а не история.
+model CallSegmentsRequest {
+  id            String   @id @default(uuid())
+  interactionId String
+  agentId       String
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([agentId, createdAt])
 }
 
 /// ПОЛНОЕ ОТКЛЮЧЕНИЕ СОТРУДНИКА — ВСЕ ДОСТУПЫ СРАЗУ (владелец 29.11.2026, lib/staffAccessRevocation.ts).

@@ -24,6 +24,7 @@ const KIND_LABEL: Record<string, string> = {
   PRIVATE_UPLOADS: "закрытых файлов",
   PROPERTY_VIDEO: "видео объектов",
   DEAL_DOCS: "документов сделок",
+  CALL_RECORDINGS: "записей звонков",
   OFFSITE: "выгрузки наружу",
   RESTORE_DRILL: "проверки восстановления",
 };
