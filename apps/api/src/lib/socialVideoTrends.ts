@@ -1,5 +1,8 @@
 import type { SocialVideoTrends } from "@royal-home/shared";
 import { callGeminiGrounded, resolveGeminiKey } from "../ai/geminiClient.js";
+import { createAssistantMoneyGuard, createAssistantMoneyWallet } from "../ai/assistant/moneyBudget.js";
+import { groundedExtraMicroUsd } from "../ai/assistant/moneyPolicy.js";
+import { logSystemError } from "./systemError.js";
 
 /**
  * СВЕЖИЕ ТРЕНДЫ ОФОРМЛЕНИЯ ОБЛОЖЕК (12.10.2026).
@@ -124,11 +127,20 @@ export function parseTrendDigest(text: string): string[] {
   return items;
 }
 
+/** Рубильник (29.11.2026): SOCIAL_TRENDS_SEARCH_ENABLED=false в .env сервера выключает платный поиск; по умолчанию включён, как было. */
+export function socialTrendsSearchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.SOCIAL_TRENDS_SEARCH_ENABLED?.trim().toLowerCase() !== "false";
+}
+
 async function searchTrends(): Promise<SocialVideoTrends> {
   let timer: NodeJS.Timeout | undefined;
   try {
+    if (!socialTrendsSearchEnabled()) return fallbackTrends();
     const apiKey = await resolveGeminiKey();
     if (!apiKey) return fallbackTrends();
+    // Денежная охрана (29.11.2026): резерв до вызова (токены + запас запросов поиска) и дневной предел помощницы.
+    const wallet = createAssistantMoneyWallet();
+    const moneyGuard = createAssistantMoneyGuard({ wallet });
     const now = new Date();
     const answer = await Promise.race([
       callGeminiGrounded({
@@ -138,12 +150,20 @@ async function searchTrends(): Promise<SocialVideoTrends> {
         query: buildQuery(now),
         maxTokens: 1500,
         timeoutMs: SEARCH_TIMEOUT_MS,
+        beforeAttempt: moneyGuard,
       }),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), OVERALL_TIMEOUT_MS);
       }),
     ]);
     if (!answer) return fallbackTrends();
+    // Запросов поиска больше резерва — доплата в дневной счётчик (деньги уже потрачены).
+    const extra = groundedExtraMicroUsd(answer.searchQueries);
+    if (extra > 0 && wallet.charge) {
+      await wallet.charge(extra).catch((err) => {
+        void logSystemError("ai", `Тренды обложек: доплату за ${answer.searchQueries} запросов поиска не записать: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    }
 
     const digest = parseTrendDigest(answer.text);
     // Меньше трёх пунктов — это не подборка, а обрывок; выдавать его за тренды нельзя.
