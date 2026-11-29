@@ -35,7 +35,29 @@ type Tx = TxClient;
  * Озвучка тогда выглядит ненастроенной — это попадает в журнал ошибок, а сохранение настроек с такой основой
  * отклоняется (иначе оно молча стёрло бы голоса и шаблоны).
  */
-export async function loadNarrationConfiguration(): Promise<{ config: NarrationConfig; key: string | null; unreadable: boolean }> {
+/** Клоны голосов сотрудников (28.11.2026): имя в списке и свой набор синтеза (тембр клон копирует сам, поэтому стиль не добавляем). */
+export const CLONE_VOICE_NAME = "Ваш голос · Овози шумо";
+const CLONE_VOICE_SETTINGS = { stability: 0.5, similarityBoost: 0.8, style: 0 } as const;
+
+/**
+ * Настройки озвучки. `clones`: "all" — к голосам добавлены все готовые клоны (только для проверок и синтеза: «такой голос
+ * разрешён», его настройки; списки людям из такого набора НЕ строить), {agentId} — только клон этого человека, первым
+ * (для его выбора голоса). Рубильник voiceCloneEnabled выключен — клонов нет нигде, прежние озвучки тихо падают на голос по умолчанию.
+ */
+export async function loadNarrationConfiguration(opts: { clones?: "all" | { agentId: string } } = {}): Promise<{ config: NarrationConfig; key: string | null; unreadable: boolean }> {
+  const loaded = await loadNarrationConfigurationBase();
+  if (!opts.clones || loaded.config.voiceCloneEnabled !== true) return loaded;
+  const rows = await prisma.agentVoiceClone.findMany({
+    where: { status: "READY", voiceId: { not: null }, ...(opts.clones === "all" ? {} : { agentId: opts.clones.agentId }) },
+    select: { agentId: true, voiceId: true, name: true }, take: 500,
+  }).catch(() => []);
+  if (!rows.length) return loaded;
+  const clones = rows.map((r) => ({ id: r.voiceId!, name: r.name || CLONE_VOICE_NAME, ownerAgentId: r.agentId, settings: { ...CLONE_VOICE_SETTINGS } }));
+  const voices = opts.clones === "all" ? [...loaded.config.voices, ...clones] : [...clones, ...loaded.config.voices];
+  return { ...loaded, config: { ...loaded.config, voices } };
+}
+
+async function loadNarrationConfigurationBase(): Promise<{ config: NarrationConfig; key: string | null; unreadable: boolean }> {
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { propertyNarrationConfig: true, elevenLabsApiKey: true } });
   const raw = settings?.propertyNarrationConfig ?? {};
   const parsed = narrationConfigSchema.safeParse(raw);
@@ -89,6 +111,9 @@ export async function synthesizeNarrationSpeech(input: { speech: string; voiceId
   fetcher?: typeof fetch): Promise<NarrationAudioResult> {
   const result = await generateNarrationAudio({ script: input.speech, voiceId: input.voiceId, config: input.config, apiKey: input.apiKey, lang: input.lang }, fetcher);
   if (result.status !== "READY") return result;
+  // Озвучка клоном: отметка «использован» держит клон от автоочистки (28.11.2026).
+  const cloneOwner = input.config.voices.find((v) => v.id === input.voiceId)?.ownerAgentId;
+  if (cloneOwner) void prisma.agentVoiceClone.updateMany({ where: { agentId: cloneOwner, voiceId: input.voiceId }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
   // Голос ElevenLabs тише ленты на 8–10 дБ — выравниваем один раз здесь: этот же файл получает монтажёр (21.11.2026).
   // Не бросает (сбой — исходный mp3 и журнал); .catch — вторая страховка: оплаченный голос не теряется.
   const audio = await normalizeNarrationVoice(result.audio, input.label).catch(() => result.audio);

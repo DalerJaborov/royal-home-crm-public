@@ -56,6 +56,7 @@ import { clearAgentFromSettingsReferences } from "./agentSettingsCleanup.js";
 import { alertNoMontajerIfWorkWaits } from "./montajerHandover.js";
 import { endLeadPause, notifyAgentAboutSupervisorPause, startLeadPause } from "./agentLeadPause.js";
 import { availabilityOf } from "./agentAvailability.js";
+import { removeCloneOfDeactivatedAgent } from "./narrationVoiceClone.js";
 import { sendPushToAgents } from "../push.js";
 import { notifyStaffChangeLater, type StaffSecurityChange } from "./staffSecurityNotify.js";
 
@@ -632,6 +633,9 @@ async function finishAccountDeactivation(
   // привязка, телефония. Новое отключение — все шаги заново, повтор — только недоделанное.
   // Группы Telegram — только при увольнении; вызовы Telegram — фоном (ответ CRM не ждёт), lib/staffAccessRevocation.ts.
   const access = await revokeStaffAccess(agent.id, { actorId: actor.id, restart: wasActive, permanentBan: opts?.permanentBan, removeFromGroups: opts?.offboard === true, background: true });
+  // Голос сотрудника — его личные данные (29.11.2026): при отключении клон стирается у ElevenLabs и у нас. Не вышло — ночная
+  // очистка (cron voice-clone-purge) добьёт, тревога в журнале ошибок.
+  await removeCloneOfDeactivatedAgent(agent.id);
   // Настройка не должна молча указывать на уволенного (24.09.2026, М12-в). Best-effort.
   if (wasActive) {
     await clearAgentFromSettingsAndAlarm(agent.id, agent.fullName, "deactivate").catch((err) =>
@@ -990,6 +994,7 @@ export async function deleteStaffMember(actor: StaffActor, targetId: string, opt
   // Сначала учётка отключена, потом гашение: гашение не трогает ВКЛЮЧЁННУЮ учётку (ревью 29.11.2026, В2).
   if (wasActiveBeforeDelete) await prisma.agent.update({ where: { id: targetId }, data: { isActive: false } });
   await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
+  await removeCloneOfDeactivatedAgent(targetId);
 
   try {
     const deleted = await prisma.agent.delete({ where: { id: targetId } });
@@ -1033,6 +1038,7 @@ async function disableInsteadOfDelete(
   if (current?.isActive) await prisma.agent.update({ where: { id: agentId }, data: { isActive: false } });
   // Все доступы — до отвязки Telegram ниже (снимок telegramUserId нужен группам). Повтор — только недоделанное.
   await revokeStaffAccess(agentId, { actorId: actor.id, restart: current?.isActive === true, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
+  await removeCloneOfDeactivatedAgent(agentId);
   // Повторное «удалить» (двойное нажатие) не наслаивает метку второй раз.
   const freedPhone = current?.phone.startsWith(`${agentId}-deleted:`)
     ? current.phone

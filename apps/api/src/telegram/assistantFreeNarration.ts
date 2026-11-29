@@ -27,23 +27,27 @@ import {
 } from "../lib/freeNarration.js";
 import { loadNarrationConfiguration, readyVoiceSamples } from "../lib/narrationGeneration.js";
 import { narrationLastChoiceFor } from "../lib/narrationLastChoice.js";
+import { matchByName } from "../lib/staffNarration.js";
 import { findAgentByTelegramChatId } from "../lib/telegramAgentLink.js";
 import { logSystemError } from "../lib/systemError.js";
 import { trackBackgroundTask } from "../lib/shutdownState.js";
 import { answerCallbackQuery, deletePrivateMessage, editMessageText, sendChatAction, sendDocumentFile, sendMessage, sendMessageWithButtons, type TelegramCallbackQuery, type TelegramIncomingMessage, type TelegramInlineButton } from "./api.js";
 import { chatLang, sendVoiceSamples } from "./assistantNarration.js";
+import { maybeOfferVoiceClone } from "./voiceCloneBot.js";
 import { closeVoiceCard, dropVoiceCard, presentVoiceCard, type PickerEdit } from "./voicePickerCard.js";
 import { localVideoFilePath } from "../lib/localVideoStorage.js";
 
 type Lang = "ru" | "tg";
 const MAX_VOICE_BUTTONS = 8;
 
-export type FreeNarrationTrigger = { kind: "text"; text: string } | { kind: "ask" } | { kind: "bare" };
+export type FreeNarrationTrigger = { kind: "text"; text: string; voice?: string } | { kind: "ask" } | { kind: "bare" };
 
 const VERB = "(?:озвуч(?:ь|ьте)(?:\\s+это)?|(?<noun>(?:ин\\s+)?матнро\\s+)?(?:овоз(?:онӣ)?\\s+(?:кун(?:ед)?|деҳ|дех|диҳед|дихед)|хонда\\s+(?:деҳ|дех|диҳед|дихед)))";
 const MODIFIER = "(?<mod>(?:\\s+(?:этот\\s+)?текст|\\s+дословно|\\s+слово\\s+в\\s+слово|\\s+матн(?:ро)?|\\s+айнан|\\s+калима\\s+ба\\s+калима)+)?";
 const PLEASE = "(?:\\s*,?\\s*(?:пожалуйста|лутфан))?";
-const TRIGGER = new RegExp(`^\\s*(?:(?:шабнам|shabnam)\\s*[,:!-]?\\s*)?${VERB}${MODIFIER}${PLEASE}(?![\\p{L}\\p{N}])(?<rest>[\\s\\S]*)$`, "iu");
+/** «…голосом Анна: текст» (29.11.2026): имя голоса называют до двоеточия или перевода строки; иначе слова остаются текстом. */
+const VOICE_PART = "(?:\\s+(?:голосом|бо\\s+овози)\\s+(?<voice>[^:\\r\\n]{2,40}?)(?=[ \\t]*[:\\r\\n]))?";
+const TRIGGER = new RegExp(`^\\s*(?:(?:шабнам|shabnam)\\s*[,:!-]?\\s*)?${VERB}${MODIFIER}${VOICE_PART}${PLEASE}(?![\\p{L}\\p{N}])(?<rest>[\\s\\S]*)$`, "iu");
 
 /**
  * Просьба «озвучь» в начале сообщения. null — это не просьба (обычный вопрос помощнику).
@@ -57,9 +61,10 @@ export function parseFreeNarrationTrigger(raw: string): FreeNarrationTrigger | n
   // «матнро овоз кун» несёт слово «текст» так же, как «озвучь текст»: спрашиваем текст, а не молчим.
   const modifier = !!m.groups.mod || !!m.groups.noun;
   const colon = /^[ \t]*:[ \t]*([\s\S]*)$/u.exec(rest);
-  if (colon) return colon[1].trim() ? { kind: "text", text: colon[1].trim() } : { kind: "ask" };
+  const voice = m.groups.voice?.trim() || undefined;
+  if (colon) return colon[1].trim() ? { kind: "text", text: colon[1].trim(), ...(voice ? { voice } : {}) } : { kind: "ask" };
   const lineBreak = /^[ \t]*\r?\n([\s\S]*)$/u.exec(rest);
-  if (lineBreak) return lineBreak[1].trim() ? { kind: "text", text: lineBreak[1].trim() } : modifier ? { kind: "ask" } : { kind: "bare" };
+  if (lineBreak) return lineBreak[1].trim() ? { kind: "text", text: lineBreak[1].trim(), ...(voice ? { voice } : {}) } : modifier ? { kind: "ask" } : { kind: "bare" };
   if (!rest.trim() || /^[\s.!?]*$/u.test(rest)) return modifier ? { kind: "ask" } : { kind: "bare" };
   if (modifier && /^[ \t]/u.test(rest)) {
     const text = rest.replace(/^[ \t]*[,—–-]?[ \t]*/u, "").trim();
@@ -181,6 +186,7 @@ const copy = {
     quota: "Кредиты ElevenLabs закончились. Сообщите руководителю.",
     stale: "Этот запрос устарел. Пришлите текст заново.",
     voiceChanged: "Список голосов обновился. Пришлите текст заново.",
+    voiceNotFound: (q: string, names: string) => `Голос «${q}» не нашла или подходит несколько. Есть: ${names || "список пуст"}. Выберите ниже.`,
     fileLost: "Озвучка готова, но файл не отправился. Нажмите «Прислать файл», повторно платить не придётся.",
   },
   tg: {
@@ -229,6 +235,7 @@ const copy = {
     quota: "Кредитҳои ElevenLabs тамом шуданд. Ба роҳбар хабар диҳед.",
     stale: "Ин дархост кӯҳна шуд. Матнро аз нав фиристед.",
     voiceChanged: "Рӯйхати овозҳо навсозӣ шуд. Матнро аз нав фиристед.",
+    voiceNotFound: (q: string, names: string) => `Овози «${q}» ёфт нашуд ё якчанд мувофиқ аст. Ҳаст: ${names || "рӯйхат холӣ"}. Дар поён интихоб кунед.`,
     fileLost: "Овоз тайёр аст, аммо файл нарафт. «Файлро фиристед»-ро пахш кунед, бори дуюм пул намеравад.",
   },
 } as const;
@@ -306,14 +313,16 @@ async function showVoiceStep(chatId: string, row: FreeNarrationRow, lang: Lang, 
 }
 
 async function showChoices(chatId: string, row: FreeNarrationRow, lang: Lang, edit?: PickerEdit): Promise<void> {
-  const { config } = await loadNarrationConfiguration();
+  const { config } = await loadNarrationConfiguration({ clones: { agentId: row.agentId } });
   const last = await narrationLastChoiceFor(row.agentId, config);
   const stepLang = row.lang === "tg" ? "tg" : "ru";
   const hasSamples = freeNarrationVoiceStepperEnabled(config) && config.voices.length > 0 && (await readyVoiceSamples(config).catch(() => [])).some((x) => x.lang === stepLang);
-  if (hasSamples) { await showVoiceStep(chatId, row, lang, config, last.voiceId, { filter: "a" }, edit); return; }
+  if (hasSamples) { await showVoiceStep(chatId, row, lang, config, last.voiceId, { filter: "a" }, edit); void maybeOfferVoiceClone(chatId, row.agentId, lang); return; }
   const text = copy[lang].head(row.script.length, langLabel(lang, row.lang));
   const buttons = voiceButtons(row, config, lang, last.voiceId);
   await presentVoiceCard({ chatId, edit, sample: null, filename: "", title: "", performer: "", text, buttons });
+  // Предложение «озвучивать вашим голосом» (28.11.2026): не чаще раза в сутки, только при включённом клоне.
+  void maybeOfferVoiceClone(chatId, row.agentId, lang);
 }
 
 function failureText(outcome: FreeNarrationRunOutcome, lang: Lang): string | null {
@@ -331,9 +340,33 @@ function failureText(outcome: FreeNarrationRunOutcome, lang: Lang): string | nul
   }
 }
 
-async function createAndShow(chatId: string, agentId: string, text: string, lang: Lang): Promise<void> {
+/**
+ * «Озвучь текст голосом Анна: …» (29.11.2026): голос назван в самой просьбе, второй раз выбирать не нужно. Те же шаги,
+ * что у кнопки «Озвучить этим голосом» (платный шаг `fnr:p`): занять запись, дальше фоном. Имя не нашлось или подходит
+ * несколько — запись остаётся, человек получает обычный выбор голоса и подсказку, какие голоса есть.
+ */
+async function runWithNamedVoice(chatId: string, row: FreeNarrationRow, voiceQuery: string, lang: Lang): Promise<void> {
+  const c = copy[lang];
+  const { config } = await loadNarrationConfiguration({ clones: { agentId: row.agentId } });
+  const found = matchByName(config.voices, voiceQuery);
+  if (!found.ok) {
+    const names = found.candidates.slice(0, 12).map((v) => v.name).join(", ");
+    await sendMessage(chatId, c.voiceNotFound(voiceQuery, names));
+    await showChoices(chatId, row, lang);
+    return;
+  }
+  const index = config.voices.findIndex((v) => v.id === found.item.id);
+  const claimed = await claimFreeNarration({ id: row.id, agentId: row.agentId, voiceId: found.item.id });
+  if (claimed.status === "ALREADY_READY") { await deliver(chatId, claimed.row, found.item.name, lang, undefined, `fnr:p:${row.id}:${index}:${voiceHash(found.item.id)}`); return; }
+  if (claimed.status !== "CLAIMED") { await sendMessage(chatId, failureText(claimed, lang) ?? c.failed); return; }
+  await sendMessage(chatId, `${c.preparing} ${found.item.name}`);
+  void trackBackgroundTask(finishFreeNarration(chatId, claimed.claim, lang, undefined, `fnr:p:${row.id}:${index}:${voiceHash(found.item.id)}`));
+}
+
+async function createAndShow(chatId: string, agentId: string, text: string, lang: Lang, voiceQuery?: string): Promise<void> {
   const c = copy[lang];
   const outcome = await createFreeNarrationRequest({ agentId, source: "TELEGRAM", chatId, text });
+  if ((outcome.status === "CREATED" || outcome.status === "EXISTS") && voiceQuery) { await runWithNamedVoice(chatId, outcome.row, voiceQuery, lang); return; }
   if (outcome.status === "CREATED" || outcome.status === "EXISTS") { await showChoices(chatId, outcome.row, lang); return; }
   await sendMessage(chatId, outcome.status === "NO_ACCESS" ? c.noAccess : outcome.status === "OFF" ? c.off : outcome.status === "NOT_CONFIGURED" ? c.notConfigured
     : outcome.status === "TOO_SHORT" ? c.tooShort : outcome.status === "TOO_LONG" ? c.tooLong(outcome.max, outcome.length) : c.failed);
@@ -496,7 +529,8 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
   const trigger = !forwarded && text ? parseFreeNarrationTrigger(text) : null;
   const waitMode = await pendingFreeNarrationTextWaitMode(agent.id, chatId);
   const waiting = waitMode !== null;
-  const lang = await chatLang(chatId);
+  // Язык — слов этого сообщения (озвучь текст: сам текст может быть на другом языке, поэтому только слова-просьба, если они есть).
+  const lang = await chatLang(chatId, trigger ? undefined : waiting ? undefined : text);
   const c = copy[lang];
   try {
     if (waiting && !trigger) {
@@ -520,7 +554,7 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
       return true;
     }
     if (!trigger) return false;
-    if (trigger.kind === "text") { await createAndShow(chatId, agent.id, trigger.text, lang); return true; }
+    if (trigger.kind === "text") { await createAndShow(chatId, agent.id, trigger.text, lang, trigger.voice); return true; }
     // «озвучь» ответом на текст самого сотрудника (ответ на сообщение бота остаётся «озвучь ответ» помощника).
     const replied = msg.reply_to_message;
     const repliedText = replied && replied.from?.is_bot !== true ? (replied.text ?? replied.caption ?? "").trim() : "";
@@ -564,7 +598,7 @@ export async function handleFreeNarrationCallback(query: TelegramCallbackQuery):
       const want = voiceFilterOf(arg);
       if (!want || row.status !== "AWAITING_VOICE") { await answer(c.stale); return true; }
       await answer();
-      const { config } = await loadNarrationConfiguration();
+      const { config } = await loadNarrationConfiguration({ clones: { agentId: row.agentId } });
       const last = await narrationLastChoiceFor(row.agentId, config);
       await showVoiceStep(chatId, row, lang, config, last.voiceId, want, edit);
       return true;
@@ -591,7 +625,7 @@ export async function handleFreeNarrationCallback(query: TelegramCallbackQuery):
       return true;
     }
     // action === "p": выбор голоса — платный шаг.
-    const { config } = await loadNarrationConfiguration();
+    const { config } = await loadNarrationConfiguration({ clones: { agentId: agent.id } });
     const voice = config.voices[Number(arg)];
     if (!voice || voiceHash(voice.id) !== hash) { await answer(c.voiceChanged); return true; }
     const retryData = query.data ?? "";
