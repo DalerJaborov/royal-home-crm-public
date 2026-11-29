@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4459**. Модулей: **91**.
+Путей: **812**. Развилок в самих путях: **2573**; вместе с задачами по расписанию и фоновыми заданиями — **4472**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -545,6 +545,9 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } …
     · читает в базе: agent
   - если !target
@@ -559,6 +562,16 @@
   - logAgentAudit(actor.id, "TOTP_RESET_BY_DIRECTOR", "Agent", target.id, { targetName: target.fullName, ...(opts…
     · зовёт logAgentAudit()
 
+### GET /api/v1/agents/:id/access-revocation
+
+`apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage
+
+- если !id.success
+  - return res.status(400).json({ error: "Неверный сотрудник" });
+    · ответ 400 — «Неверный сотрудник»
+- res.json({ revocation: await readStaffAccessRevocation(id.data) });
+  · ответ 200
+
 ### POST /api/v1/agents/:id/avatar
 
 `apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage, requireElevation, anyParams(upload.single("avatar"))
@@ -569,6 +582,9 @@
 - если await forbiddenDirectorTarget(req.agent!, req.params.id)
   - return res.status(403).json({ error: "Управлять учёткой директора может только директор" });
     · ответ 403 — «Управлять учёткой директора может только директор»
+- если await forbiddenProtectedTarget(req.agent!, req.params.id)
+  - return res.status(403).json({ error: PROTECTED_OWNER_ERROR });
+    · ответ 403
 - const before = await prisma.agent.findUnique({ where: { id: req.params.id }, select: { avatarUrl: true } });
   · читает в базе: agent
 - если !before
@@ -649,6 +665,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, agent.id)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, agent.id)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - если agent.frozenAt
     - return fail(409, "Сотрудник уже заморожен");
@@ -739,6 +758,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, fromId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, fromId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - const from = await prisma.agent.findUnique({ where: { id: fromId }, select: { id: true, fullName: true } });
     · читает в базе: agent
@@ -891,6 +913,14 @@
   - logAgentAudit(actor.id, "LOGIN_CODE_BLOCK_RESET", "Agent", target.id, { targetName: target.fullName, removedC…
     · зовёт logAgentAudit()
 
+### POST /api/v1/agents/:id/offboard
+
+`apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage, requireElevation
+
+- если !id.success
+  - return res.status(400).json({ error: "Неверный сотрудник" });
+    · ответ 400 — «Неверный сотрудник»
+
 ### GET /api/v1/agents/:id/overview
 
 `apps/api/src/routes/team.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: team.viewFull
@@ -952,6 +982,9 @@
   - если !agent
     - return fail(404, "Агент не найден");
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, agent.id)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - если agent.role === "DIRECTOR"
     - return fail(400, "У директора всегда полный доступ — права не настраиваются");
       · дословно из кода
@@ -992,6 +1025,9 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, i…
     · читает в базе: agent
   - если !target
@@ -1030,6 +1066,9 @@
   - если await forbiddenPrivilegedTarget(actor, agent.id)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, agent.id)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - если !agent.frozenAt
     - return fail(409, "Сотрудник не заморожен");
       · дословно из кода
@@ -1056,6 +1095,9 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - const handover = await handoverAgentWork(targetId, undefined, actor.id);
     · зовёт handoverAgentWork()
   - await releaseReactivationOffersOfAgent(targetId, actor.id).catch((err)
@@ -1063,6 +1105,10 @@
   - если await agentHasCascadeHistory(targetId)
     - return disableInsteadOfDelete(actor, targetId, handover, "has history", opts);
       · дословно из кода
+  - const wasActiveBeforeDelete = (await prisma.agent.findUnique({ where: { id: targetId }, select: { isActive: t…
+    · читает в базе: agent
+  - await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.pe…
+    · зовёт revokeStaffAccess()
   - пробует
     - const deleted = await prisma.agent.delete({ where: { id: targetId } });
       · удаляет в базе: agent
@@ -1101,6 +1147,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - const roleDenied = forbiddenRoleGrant(actor, targetId, rest.role);
     · зовёт forbiddenRoleGrant()
@@ -1181,6 +1230,9 @@
   - если rest.isActive === false && wasActive
     - notice(actor, opts, "deactivated", agent, deactivation?.clientsLeft ? `Клиентов в работе за ним: ${deactivati…
       · дословно из кода
+  - если rest.isActive === true && wasInactive
+    - await markStaffAccessRestored(agent.id);
+      · зовёт markStaffAccessRestored()
   - если rest.isActive === true && wasInactive
     - notice(actor, opts, "reactivated", agent, "Снова может входить в CRM");
       · дословно из кода
@@ -26426,6 +26478,23 @@
   - если alarm
     - await logSystemError("cron", alarm.message, { dedupKey: alarm.dedupKey, dedupWindowMs: DAY_MS });
       · запись в журнал ошибок
+
+### staff-access-revocation-retry — */30 * * * *
+
+- await retryStaffAccessRevocations();
+  · зовёт retryStaffAccessRevocations()
+  - const due = await prisma.staffAccessRevocation.findMany({ where: { status: "partial", nextRetryAt: { lte: now…
+    · читает в базе: staffAccessRevocation
+  - для каждого: const { agentId } of due
+    - const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { isActive: true } });
+      · читает в базе: agent
+    - если agent?.isActive
+      - await prisma.staffAccessRevocation.update({ where: { agentId }, data: { status: "cancelled", nextRetryAt: nul…
+        · меняет в базе: staffAccessRevocation
+      - continue;
+        · переходит к следующему
+    - await revokeStaffAccess(agentId, { now });
+      · зовёт revokeStaffAccess()
 
 ### staff-notice-cleanup — 40 3 * * *
 

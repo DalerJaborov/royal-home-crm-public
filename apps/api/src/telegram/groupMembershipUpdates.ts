@@ -81,11 +81,14 @@ async function onJoinRequest(request: TelegramChatJoinRequest): Promise<void> {
   const chatId = String(request.chat.id);
   const userId = String(request.from.id);
   const waiting = await prisma.telegramGroupInvite.findFirst({
-    where: { chatId, expectedUserId: userId, status: "pending", expiresAt: { gt: new Date() }, agent: { isActive: true } },
-    select: { id: true },
+    where: { chatId, expectedUserId: userId, status: "pending", expiresAt: { gt: new Date() } },
+    select: { id: true, agentId: true },
   });
   // Не наш человек — решают администраторы группы: отклонять чужие заявки бот не вправе.
   if (!waiting) return;
+  // Приглашение — журнал без внешнего ключа: отключённого за это время сотрудника не впускаем.
+  const agent = await prisma.agent.findUnique({ where: { id: waiting.agentId }, select: { isActive: true, telegramUserId: true } });
+  if (!agent?.isActive || agent.telegramUserId !== userId) return;
   await telegramCall("approveChatJoinRequest", { chat_id: chatId, user_id: request.from.id });
   // Сам вход придёт отдельным `chat_member` — приглашение закроется там.
 }

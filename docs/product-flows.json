@@ -1,10 +1,10 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 810,
-  "forks": 4459,
+  "endpoints": 812,
+  "forks": 4472,
   "mounts": 91,
-  "cron": 153,
+  "cron": 154,
   "jobs": 37,
   "hidden": 0
  },
@@ -2119,6 +2119,21 @@
        ]
       },
       {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } …",
        "a": [
@@ -2179,6 +2194,49 @@
    ]
   },
   {
+   "method": "GET",
+   "path": "/:id/access-revocation",
+   "mount": "/api/v1/agents",
+   "full": "/api/v1/agents/:id/access-revocation",
+   "file": "apps/api/src/routes/agents.ts",
+   "router": "agentsRouter",
+   "top": "apps/api/src/routes/agents.ts::agentsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: agents.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!id.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный сотрудник\" });",
+       "a": [
+        "ответ 400 — «Неверный сотрудник»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ revocation: await readStaffAccessRevocation(id.data) });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
    "method": "POST",
    "path": "/:id/avatar",
    "mount": "/api/v1/agents",
@@ -2223,6 +2281,21 @@
        "t": "return res.status(403).json({ error: \"Управлять учёткой директора может только директор\" });",
        "a": [
         "ответ 403 — «Управлять учёткой директора может только директор»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "await forbiddenProtectedTarget(req.agent!, req.params.id)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: PROTECTED_OWNER_ERROR });",
+       "a": [
+        "ответ 403"
        ],
        "c": []
       }
@@ -2589,6 +2662,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, agent.id)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -2986,6 +3074,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, fromId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -3678,6 +3781,42 @@
    ]
   },
   {
+   "method": "POST",
+   "path": "/:id/offboard",
+   "mount": "/api/v1/agents",
+   "full": "/api/v1/agents/:id/offboard",
+   "file": "apps/api/src/routes/agents.ts",
+   "router": "agentsRouter",
+   "top": "apps/api/src/routes/agents.ts::agentsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: agents.manage",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!id.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный сотрудник\" });",
+       "a": [
+        "ответ 400 — «Неверный сотрудник»"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
    "method": "GET",
    "path": "/:id/overview",
    "mount": "/api/v1/agents",
@@ -3902,6 +4041,21 @@
       },
       {
        "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, agent.id)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "agent.role === \"DIRECTOR\"",
        "a": [],
        "c": [
@@ -4074,6 +4228,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -4257,6 +4426,21 @@
       },
       {
        "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, agent.id)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "!agent.frozenAt",
        "a": [],
        "c": [
@@ -4373,6 +4557,21 @@
        ]
       },
       {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const handover = await handoverAgentWork(targetId, undefined, actor.id);",
        "a": [
@@ -4402,6 +4601,22 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "do",
+       "t": "const wasActiveBeforeDelete = (await prisma.agent.findUnique({ where: { id: targetId }, select: { isActive: t…",
+       "a": [
+        "читает в базе: agent"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.pe…",
+       "a": [
+        "зовёт revokeStaffAccess()"
+       ],
+       "c": []
       },
       {
        "k": "try",
@@ -4579,6 +4794,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -4966,6 +5196,21 @@
          "t": "notice(actor, opts, \"deactivated\", agent, deactivation?.clientsLeft ? `Клиентов в работе за ним: ${deactivati…",
          "a": [
           "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "rest.isActive === true && wasInactive",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await markStaffAccessRestored(agent.id);",
+         "a": [
+          "зовёт markStaffAccessRestored()"
          ],
          "c": []
         }
@@ -119332,6 +119577,77 @@
       }
      ],
      "from": "checkSomonOwnerLeadsSilence() — apps/api/src/lib/somonLeads/silenceAlarm.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "staff-access-revocation-retry",
+   "when": "*/30 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await retryStaffAccessRevocations();",
+     "a": [
+      "зовёт retryStaffAccessRevocations()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const due = await prisma.staffAccessRevocation.findMany({ where: { status: \"partial\", nextRetryAt: { lte: now…",
+       "a": [
+        "читает в базе: staffAccessRevocation"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const { agentId } of due",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { isActive: true } });",
+         "a": [
+          "читает в базе: agent"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "agent?.isActive",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.staffAccessRevocation.update({ where: { agentId }, data: { status: \"cancelled\", nextRetryAt: nul…",
+           "a": [
+            "меняет в базе: staffAccessRevocation"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "continue;",
+           "a": [
+            "переходит к следующему"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await revokeStaffAccess(agentId, { now });",
+         "a": [
+          "зовёт revokeStaffAccess()"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "retryStaffAccessRevocations() — apps/api/src/lib/staffAccessRevocation.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"

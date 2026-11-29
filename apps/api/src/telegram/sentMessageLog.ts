@@ -42,7 +42,7 @@ function keep(chatId: string, entries: SentEntry[], now: number): void {
 /** Группа, супергруппа или канал: отрицательный числовой chat_id (каналы по @имени сюда не попадают). */
 export function isGroupChatId(chatId: unknown): boolean {
   return (typeof chatId === "number" && Number.isSafeInteger(chatId) && chatId < 0)
-    || (typeof chatId === "string" && /^-[1-9]d{0,19}$/.test(chatId));
+    || (typeof chatId === "string" && /^-[1-9]\d{0,19}$/.test(chatId));
 }
 
 type GroupSentSink = (chatId: string, messageId: number, at: number) => void;
