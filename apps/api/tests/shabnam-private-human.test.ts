@@ -5,6 +5,8 @@ import {
 } from "../src/telegram/assistantPrivateHuman.js";
 import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
 import { isDeleteSentRequest } from "../src/telegram/assistantChatCommands.js";
+import { isBareDeletionRefusal } from "../src/ai/assistant/deletionRefusal.js";
+import { incomingClip } from "../src/telegram/staffClip.js";
 import { handleCelebrationSticker, stickerTeachRequest, stickerTeachWindowOpen } from "../src/lib/shabnamRoles/stickers.js";
 import type { TelegramIncomingMessage } from "../src/telegram/api.js";
 
@@ -23,6 +25,7 @@ describe("1) стикер в личку — не «запомнила для п�
     expect(stickerTeachRequest("стикер для поздравлений")).toBe(true);
     expect(stickerTeachRequest("убери этот стикер из поздравлений")).toBe(true);
     expect(stickerTeachRequest("удали стикер")).toBe(false);
+    expect(stickerTeachRequest("ин стикерро ба табрикҳо илова кун")).toBe(true);
     expect(stickerTeachRequest("не надо добавлять стикер")).toBe(false);
     expect(stickerTeachRequest("какой смешной стикер")).toBe(false);
   });
@@ -67,6 +70,11 @@ describe("3) mp3 звонка — не черновик объекта", () => {
     }
     rememberBareAudio("agent-y", audio, 1_000);
     expect(takeBareAudio("agent-y", "занги клиентро таҳлил кун", 2_000)).toEqual({ msg: audio });
+    // Похожие слова, но не про запись — не подпись к ней (ревью 29.11.2026).
+    for (const other of ["кто звонил по объекту 178?", "запиши Нозе задачу позвонить"]) {
+      rememberBareAudio("agent-y", audio, 1_000);
+      expect(takeBareAudio("agent-y", other, 2_000)).toBeNull();
+    }
   });
 });
 
@@ -85,18 +93,27 @@ describe("4) тон: без дежурного позитива и напоми�
     // Только целое последнее предложение и не в цитате (ревью 29.11.2026).
     expect(humanizeAssistantText("Клиент просил: обращайтесь в любое время к агенту Нозе.")).toBe("Клиент просил: обращайтесь в любое время к агенту Нозе.");
     expect(humanizeAssistantText("Поздравляю с первой сделкой, успехов в делах")).toBe("Поздравляю с первой сделкой, успехов в делах");
+    // Контакты и призыв в объявлении — не трогаем; черновик из нескольких абзацев — тоже.
+    expect(humanizeAssistantText("Квартира в центре. Обращайтесь: 900000000")).toBe("Квартира в центре. Обращайтесь: 900000000");
+    expect(humanizeAssistantText("Пост: Продаётся дом. Обращайтесь в любое время.")).toBe("Пост: Продаётся дом. Обращайтесь в любое время.");
+    expect(humanizeAssistantText("Двушка в Сино.\n\nЦена хорошая. Хорошего дня!")).toBe("Двушка в Сино.\n\nЦена хорошая. Хорошего дня!");
+    // Смайлик перед хвостом и ответ из одних дежурных фраз.
+    expect(humanizeAssistantText("Сделала. 😄 Хорошего дня и продуктивной работы!")).toBe("Сделала.");
+    expect(humanizeAssistantText("Поняла, пошутили! Если появится реальная задача, обращайтесь.")).toBe("😁");
   });
 });
 
 describe("5) «удали не надо» — отмена, а не вопрос «что удалить»", () => {
   it("короткое отрицание — отмена", () => {
-    expect(isCancelOnly("удали не надо")).toBe(true);
-    expect(isCancelOnly("не удаляй")).toBe(true);
+    // Отказ от удаления — одна дверь #556 (ai/assistant/deletionRefusal.ts).
+    expect(isBareDeletionRefusal("удали не надо")).toBe(true);
+    expect(isBareDeletionRefusal("не удаляй")).toBe(true);
     expect(isCancelOnly("не надо")).toBe(true);
     expect(isCancelOnly("лозим нест")).toBe(true);
     expect(isCancelOnly("накун")).toBe(true);
     expect(isCancelOnly("бекор")).toBe(true);
     expect(isCancelOnly("не надо удалять клиента, а поменяй цену на ОБ-12")).toBe(false);
+    expect(isBareDeletionRefusal("не надо удалять клиента, а поменяй цену на ОБ-12")).toBe(false);
   });
   it("«удали сообщения не надо» не стирает переписку", () => {
     expect(isDeleteSentRequest("удали сообщения")).toBe(true);
@@ -105,6 +122,8 @@ describe("5) «удали не надо» — отмена, а не вопрос
     // Просьба с «не нужно» внутри — всё ещё просьба (ревью 29.11.2026).
     expect(isDeleteSentRequest("удали последнее сообщение, оно не нужно")).toBe(true);
     expect(isDeleteSentRequest("не надо, удали сообщения")).toBe(true);
+    expect(isDeleteSentRequest("удали сообщение которое не надо")).toBe(true);
+    expect(isDeleteSentRequest("сообщение удали, не надо")).toBe(true);
   });
 });
 
@@ -113,5 +132,9 @@ describe("находки соседнего чата: гифка во всех �
     const { bareVideoReason } = await import("../src/telegram/bareVideoReply.js");
     const gif = msg({ animation: { file_id: "g" }, document: { file_id: "g", mime_type: "video/mp4", file_name: "giphy.mp4" } as never });
     expect(bareVideoReason(gif)).toBeNull();
+    expect(incomingClip(gif)).toBeNull();
+    // Длинная animation (ролик без звука) — это ролик и для staffClip.
+    const silentClip = msg({ animation: { file_id: "r", duration: 40 }, document: { file_id: "r", mime_type: "video/mp4", file_name: "clip.mp4" } as never });
+    expect(incomingClip(silentClip)?.fileId).toBe("r");
   });
 });

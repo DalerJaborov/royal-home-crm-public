@@ -73,7 +73,7 @@ async function actorFor(agentId: string, fullName: string): Promise<Actor | null
 }
 const canManage = (actor: Actor, p: PropertyRef) => !p.deletedAt && canManagePropertyAs({ agentId: actor.id, can: actor.can }, p);
 
-function incomingClip(msg: TelegramIncomingMessage): { fileId: string; fileUniqueId: string | null; filename: string; size: number | null } | null {
+export function incomingClip(msg: TelegramIncomingMessage): { fileId: string; fileUniqueId: string | null; filename: string; size: number | null } | null {
   if (isShortAnimation(msg)) return null; // короткая гифка — не ролик; длинная animation — ролик без звука (29.11.2026)
   const doc = isVideoDocument(msg.document) ? msg.document : undefined;
   if (doc) return { fileId: doc.file_id, fileUniqueId: doc.file_unique_id ?? null, filename: doc.file_name ?? "video.mp4", size: doc.file_size ?? null };
