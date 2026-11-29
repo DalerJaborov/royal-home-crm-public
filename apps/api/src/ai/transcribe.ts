@@ -334,6 +334,12 @@ export interface TranscribeContext {
   vocabulary?: readonly string[] | null;
   /** Подсказки звонку включены (рубильник callObjectToOwnerEnabled): словарь и «числа целиком». */
   asrHints?: boolean;
+  /**
+   * ВРЕМЯ КАЖДОЙ РЕПЛИКИ (29.11.2026, рубильник callTranscriptTimestampsEnabled): реплика начинается с
+   * отметки [ММ:СС] от начала файла. Отметки снимает lib/telephony/transcriptSegments.ts до того, как
+   * текст ляжет в карточку, — расшифровка остаётся прежнего вида, время уходит в CallTranscriptSegments.
+   */
+  timestamps?: boolean;
 }
 
 /**
@@ -392,6 +398,15 @@ const CALL_NUMBERS_INSTRUCTION =
   "«саду шасту панҷ ҳазор» = 165 000, «ҳаштсад ҳазор» = 800 000; «ҳазор» — тысяча, «ҳазор доллар» — " +
   "доллары, «сомонӣ» — сомони. Сомневаешься в первой цифре — поставь «?» рядом, но не меняй число. ";
 
+/**
+ * ОТМЕТКА ВРЕМЕНИ У КАЖДОЙ РЕПЛИКИ (29.11.2026). Нужна, чтобы найти в записи кусок по фразе («где продавец
+ * назвал площадь») и прислать его. Формат строгий и простой — его разбирает parseTimestampedTranscript.
+ */
+const CALL_TIMESTAMP_INSTRUCTION =
+  "Начинай КАЖДУЮ реплику с отметки времени её начала от начала записи в квадратных скобках: [ММ:СС], " +
+  "например «[03:29] Агент: …». Длинную реплику дели на части не длиннее 20 секунд, у каждой своя отметка. " +
+  "Отметки не придумывай: ставь время, когда фраза реально звучит в записи. ";
+
 /** Потолок подсказки: длинный список модель всё равно не держит. */
 const VOCABULARY_CAP = 80;
 
@@ -420,6 +435,7 @@ export function instructionFor(context?: TranscribeContext): string {
     extra += CALL_NUMBERS_INSTRUCTION;
   }
   extra += CALL_UNCLEAR_WORD_INSTRUCTION;
+  if (context.timestamps) extra += CALL_TIMESTAMP_INSTRUCTION;
   return `${GEMINI_INSTRUCTION} ${extra}`;
 }
 
