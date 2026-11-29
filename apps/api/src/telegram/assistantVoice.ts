@@ -1,3 +1,4 @@
+import { noteOwnVoiceTranscript } from "./assistantGroupContext.js";
 import { prisma } from "../db.js";
 import { decryptSecret } from "../crypto.js";
 import { adjustTelegramVoiceTempo } from "../lib/audioTranscode.js";
@@ -152,6 +153,13 @@ function failureReason(err: unknown): string {
 }
 
 /** Озвучивает ответ и шлёт голосовым. Никогда не бросает. */
+/** Что она сказала голосом в группе — в память группы расшифровкой (29.11.2026): чтобы помнить свои слова. */
+function rememberOwnVoice(chatId: string, sent: unknown, speech: string): void {
+  const id = (sent as { message_id?: unknown } | null)?.message_id;
+  if (!chatId.startsWith("-") || typeof id !== "number") return;
+  void noteOwnVoiceTranscript(chatId, id, speech).catch(() => undefined);
+}
+
 export async function sendAssistantVoiceReply(
   chatId: string, replyText: string, replyTo?: number, fallbackLanguage?: AssistantSpeechLanguage, messageThreadId?: number,
 ): Promise<boolean> {
@@ -201,7 +209,7 @@ export async function sendAssistantVoiceReply(
       if (!audio?.length) return unavailable();
       
       showVoiceAction("upload_voice");
-      await postAudio(audio);
+      rememberOwnVoice(chatId, await postAudio(audio), speech);
       return true;
     }
     const { voiceId } = config;
@@ -217,8 +225,9 @@ export async function sendAssistantVoiceReply(
       stage = "telegram_delivery";
       showVoiceAction("upload_voice");
       try {
-        if (messageThreadId === undefined) await sendAssistantVoiceId(chatId, entry.fileId, replyTo);
-        else await sendAssistantVoiceId(chatId, entry.fileId, replyTo, messageThreadId);
+        const viaId = messageThreadId === undefined ? await sendAssistantVoiceId(chatId, entry.fileId, replyTo)
+          : await sendAssistantVoiceId(chatId, entry.fileId, replyTo, messageThreadId);
+        rememberOwnVoice(chatId, viaId, speech);
         return true;
       }
       catch (err) {
@@ -230,6 +239,7 @@ export async function sendAssistantVoiceReply(
     }
     showVoiceAction("upload_voice");
     const sent = await postAudio(Buffer.from(entry.audio, "base64"));
+    rememberOwnVoice(chatId, sent, speech);
     const parsed = sentVoiceSchema.safeParse(sent);
     if (parsed.success) await writeAssistantVoiceCache(key, { ...entry, fileId: parsed.data.voice.file_id });
     return true;

@@ -13,6 +13,7 @@ import { logSystemError } from "../lib/systemError.js";
 import { LIVE_COOLDOWN_MS, LIVE_MAX_DECISIONS_PER_HOUR, LIVE_MAX_IN_A_ROW, LIVE_MAX_PER_DAY, LIVE_RECENT_REPLIES } from "./assistantLimits.js";
 import { quietConfirmation, quietMsFromModel } from "./assistantGroupQuiet.js";
 import { humanizeAssistantText } from "./assistantHumanText.js";
+import { assistantBotTelegramId } from "./assistantGroupContext.js";
 
 /**
  * «ЖИВАЯ» ШАБНАМ В ГРУППАХ (владелец 23–25.11.2026).
@@ -122,7 +123,7 @@ const LIVE_SYSTEM = `Ты Шабнам, девушка, помощница и к
 - нужен рабочий ответ с цифрами или данными (его даёт другая часть системы по обращению к тебе);
 - ты не уверена, что поняла сказанное, особенно на таджикском. Лучше промолчать.
 
-Если вступаешь: одна короткая реплика, самое большее два коротких предложения, как живой коллега: тепло, спокойно, без восторженного пафоса, без советов и поучений, без пересказа сказанного. Отвечай на том языке, на каком написано последнее сообщение; на русском строго «вы», на таджикском «шумо». Не используй длинное тире. Не пиши «лутфан». Не представляйся, не предлагай помощь «с работой», не называй сумм, номеров, телефонов, ссылок. Эмодзи не больше одного и только к месту.
+Если вступаешь: одна короткая реплика, самое большее два коротких предложения, как живой коллега: тепло, спокойно, без восторженного пафоса, без советов и поучений, без пересказа сказанного. Отвечай на том языке, на каком написано последнее сообщение; на русском строго «вы», на таджикском «шумо». Не используй длинное тире. Не пиши «лутфан». Не представляйся, не предлагай помощь «с работой», не называй сумм, номеров, телефонов, ссылок. Эмодзи не больше одного и только к месту, в начале или в середине фразы, никогда в конце.
 О себе говори только в женском роде (поняла, рада, старалась).
 Ответь строго по схеме.`;
 
@@ -145,6 +146,34 @@ const MENTIONED_NOTE = "\n\nВ последнем сообщении о тебе
  * почти всегда, одной живой фразой. Защита от зацикливания (подряд, повтор, пауза) остаётся общей.
  */
 const MENTION_REPLY_NOTE = "\n\nВ последнем сообщении о тебе сказали в третьем лице. Отвечай почти всегда (join=true): одна живая короткая фраза, как ответила бы девушка-коллега, которую похвалили или поддели. Похвалили или пожалели («бедная Шабнам старается») — тепло и с лёгким юмором. Упрекнули («Шабнам тупит») — спокойно, без обиды, с улыбкой, можно признать и пообещать исправиться. Грубость — спокойно, без ответной грубости. Не оправдывайся длинно, не предлагай помощь. Молчи (join=false) только если это явно серьёзный спор людей между собой.";
+
+/**
+ * ПОХВАЛА ЕЙ ПОСЛЕ ЕЁ СООБЩЕНИЯ (владелец 29.11.2026, «позорит»: на её карусель агент написал «Ахир хисоб карди.
+ * Молодец.» без ответа-цитаты, и она промолчала — модель не знала, что это про неё). Короткая похвала или «спасибо»
+ * сразу после её сообщения — это ей: отвечает почти всегда, живо и по смыслу.
+ */
+const PRAISE = new RegExp(`${BW}(?:молодец|молодчина|умница|умничка|красава|красота|супер|класс|круто|отлично|браво|спасибо|благодарю|офарин|баракалла|баракалло|балли|аҳсан|ахсан|зӯр|зур|аъло|раҳмат|рахмат|ташаккур|сағ\\s*бошед|саг\\s*бошед|дасти\\s+шумо\\s+дард\\s+накунад)${TAIL}${EW}|👏|🔥|❤|👍|💪|🙏`, "iu");
+const PRAISE_WINDOW_MS = 30 * 60_000;
+const PRAISE_MAX_CHARS = 120;
+
+export function looksLikePraise(text: string): boolean {
+  const t = text.trim();
+  return t.length > 0 && t.length <= PRAISE_MAX_CHARS && PRAISE.test(t);
+}
+
+/** Предыдущее сообщение группы (до этого) — её собственное, не старше 30 минут. */
+export async function previousIsHers(chatId: string, messageId: number, now: Date): Promise<boolean> {
+  const botId = assistantBotTelegramId();
+  if (!botId) return false;
+  const prev = await prisma.assistantTelegramContext.findFirst({
+    where: { groupChatId: chatId, messageId: { lt: messageId }, occurredAt: { gte: new Date(now.getTime() - PRAISE_WINDOW_MS) } },
+    orderBy: [{ messageId: "desc" }],
+    select: { authorTelegramId: true },
+  });
+  return prev?.authorTelegramId === botId;
+}
+
+const PRAISE_NOTE = "\n\nПоследнее сообщение, скорее всего, похвала или благодарность ТЕБЕ за твоё сообщение выше (оно в беседе подписано «Шабнам (ты)»). Ответь почти всегда (join=true): одна живая короткая фраза по смыслу, как девушка-коллега, которую похвалили, на языке этого сообщения (по-таджикски, если пишут по-таджикски). Без шаблонов, без «обращайтесь», без пожеланий продуктивной работы. Смайлик, если уместен, в начале или в середине, не в конце.";
 
 const LIVE_SCHEMA = {
   type: "object",
@@ -274,8 +303,10 @@ export type LiveOutcome =
 /** Окно последних сообщений группы «Имя: текст» из памяти группы (≤7 дней, маски ссылок и контактов уже сняты). */
 export async function recentGroupWindow(chatId: string, threadId: number | undefined, now: Date, take = LIVE_WINDOW_MESSAGES): Promise<string[]> {
   const rows = await prisma.assistantTelegramContext.findMany({
-    where: { groupChatId: chatId, threadId: threadId ?? null, expiresAt: { gt: now }, occurredAt: { gte: new Date(now.getTime() - 3 * 3_600_000) }, text: { not: "" } },
-    select: { text: true, authorAgentId: true, authorTelegramId: true },
+    where: { groupChatId: chatId, threadId: threadId ?? null, expiresAt: { gt: now }, occurredAt: { gte: new Date(now.getTime() - 3 * 3_600_000) },
+      // Её голосовое — расшифровкой (текста у голоса нет), 29.11.2026.
+      OR: [{ text: { not: "" } }, { transcript: { not: null } }] },
+    select: { text: true, transcript: true, authorAgentId: true, authorTelegramId: true },
     orderBy: [{ occurredAt: "desc" }, { messageId: "desc" }],
     take,
   });
@@ -286,8 +317,11 @@ export async function recentGroupWindow(chatId: string, threadId: number | undef
   return rows.reverse().map((row) => {
     const key = row.authorAgentId ?? row.authorTelegramId ?? "?";
     if (!people.has(key)) people.set(key, people.size + 1);
-    const name = (row.authorAgentId && names.get(row.authorAgentId)) || `Участник ${people.get(key)}`;
-    return `${name}: ${row.text.replace(/\s+/gu, " ").slice(0, 240)}`;
+    // Её собственные сообщения (29.11.2026, assistantGroupContext.captureOwnGroupMessage) — чтобы она знала, что это она.
+    const name = row.authorTelegramId && row.authorTelegramId === assistantBotTelegramId() ? "Шабнам (ты)"
+      : (row.authorAgentId && names.get(row.authorAgentId)) || `Участник ${people.get(key)}`;
+    const said = row.text || (row.transcript ? `[голосом] ${row.transcript}` : "");
+    return `${name}: ${said.replace(/\s+/gu, " ").slice(0, 240)}`;
   });
 }
 
@@ -363,7 +397,8 @@ async function decideLiveChime(
   if (!(await automationSwitchOn("shabnamGroupUnaddressedEnabled"))) return { kind: "skip", reason: "unaddressed-off" };
   if (!decisionBudgetLeft(input.chatId, now.getTime())) return { kind: "skip", reason: "decision-budget" };
   const quietSmart = await automationSwitchOn("shabnamGroupQuietSmartEnabled");
-  const mentionReply = Boolean(input.mentionedAssistant) && await automationSwitchOn("shabnamGroupMentionReplyEnabled");
+  const praised = !input.mentionedAssistant && looksLikePraise(text) && await previousIsHers(input.chatId, input.messageId, now);
+  const mentionReply = Boolean(input.mentionedAssistant || praised) && await automationSwitchOn("shabnamGroupMentionReplyEnabled");
 
   const window = await recentGroupWindow(input.chatId, input.threadId, now);
   // Память пишется параллельно; если текущего сообщения в окне ещё нет, добавляем его сами.
@@ -372,7 +407,7 @@ async function decideLiveChime(
   // Беседа до этого сообщения тоже не должна быть о деньгах, ссорах и т.п.: «хорошего вечера» после спора молчим.
   // О ней сказали — отвечает и после такой беседы (реплика о себе, не о споре); сама фраза уже прошла фильтр темы.
   if (!mentionReply && lines.slice(-5).some((line) => liveTopicBlocked(line))) return { kind: "skip", reason: "topic-window" };
-  const note = mentionReply ? MENTION_REPLY_NOTE : input.mentionedAssistant ? MENTIONED_NOTE : "";
+  const note = mentionReply && praised ? PRAISE_NOTE : mentionReply ? MENTION_REPLY_NOTE : input.mentionedAssistant ? MENTIONED_NOTE : "";
   const picture = input.picture ? await input.picture().catch(() => null) : null;
   const verdict = parseLiveDecision(await callGemini<unknown>({
     endpoint: "assistant-group-live",

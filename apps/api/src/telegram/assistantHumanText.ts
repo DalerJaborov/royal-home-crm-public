@@ -74,6 +74,25 @@ function calmExclamations(text: string): string {
   return text.replace(/!{2,}/gu, "!").replace(/!/gu, () => (seen++ === 0 ? "!" : "."));
 }
 
+/**
+ * СМАЙЛИК НЕ В КОНЦЕ (владелец 29.11.2026: «смайлики не в конце никогда»). Смайлик в конце предложения или строки
+ * переезжает в начало этого же предложения: «Молодцы все 🎉» → «🎉 Молодцы все». Строка из одних смайликов,
+ * маркер списка («• », «1. ») и ссылки не трогаются.
+ */
+const EMOJI = String.raw`(?:\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)`;
+const TRAILING_EMOJI = new RegExp(String.raw`^(\s*(?:[•*·-]|\d+[.)])?\s*)(.*?[\p{L}\p{N}»")\]][^\p{Extended_Pictographic}]*?)\s*((?:${EMOJI}\s*)+)([.!?…]*)\s*$`, "u");
+export function moveTrailingEmoji(text: string): string {
+  return text.split("\n").map((line) => {
+    if (!new RegExp(EMOJI, "u").test(line)) return line;
+    return line.split(/(?<=[.!?…])\s+/u).map((sentence) => {
+      const m = TRAILING_EMOJI.exec(sentence);
+      if (!m) return sentence;
+      const [, marker = "", body = "", emojis = "", tail = ""] = m;
+      return `${marker}${emojis.replace(/\s+/gu, "")} ${body.trimEnd()}${tail}`;
+    }).join(" ");
+  }).join("\n");
+}
+
 /** Готовый текст Шабнам → без признаков ИИ. Чистая функция, без рубильника (его проверяет вызывающий). */
 export function humanizeAssistantText(text: string): string {
   if (!text) return text;
@@ -85,6 +104,7 @@ export function humanizeAssistantText(text: string): string {
   out = out.replace(AS_AI, (m) => (/^[\s,(]/u.test(m) ? m[0]! : ""));
   out = replaceDashes(out);
   out = calmExclamations(out);
+  out = moveTrailingEmoji(out);
   out = out.replace(/[ \t]{2,}/gu, " ").trim();
   // Срезали вступление — первая буква снова заглавная.
   if (cutOpener) out = out.replace(/^(\p{Ll})/u, (c) => c.toUpperCase());

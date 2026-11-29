@@ -43,11 +43,26 @@ export function noteSentMessage(chatId: unknown, messageId: unknown, now = Date.
   keep(key, [...entries, { id: messageId as number, at: now }], now);
 }
 
+/**
+ * СВОИ СООБЩЕНИЯ В ГРУППАХ — В ПАМЯТЬ ГРУППЫ (29.11.2026, разбор карусели в Royal Home: её 14 фото ушли в группу,
+ * а в памяти группы их не было, и «Молодец» на них она не поняла как похвалу себе). Telegram не присылает боту его же
+ * сообщения, поэтому их видно только здесь, в ответе send*. Слушателя ставят index.ts и worker.ts
+ * (telegram/assistantGroupContext.ts::captureOwnGroupMessage); здесь — только вызов, без базы.
+ */
+type SentGroupListener = (chatId: string, message: unknown) => void;
+let sentGroupListener: SentGroupListener | null = null;
+export function setSentGroupMessageListener(listener: SentGroupListener | null): void {
+  sentGroupListener = listener;
+}
+
 /** Ответ send*: одно сообщение или альбом (sendMediaGroup). Сбой здесь не должен ронять отправку. */
 export function noteSentResult(method: string, chatId: unknown, result: unknown, now = Date.now()): void {
   try {
     if (!/^(?:send[A-Z]\w*|copyMessage|forwardMessage)$/.test(method)) return;
     const items = Array.isArray(result) ? result : [result];
+    if (sentGroupListener && chatId != null && String(chatId).startsWith("-")) {
+      for (const item of items) sentGroupListener(String(chatId), item);
+    }
     for (const item of items) noteSentMessage(chatId, (item as { message_id?: unknown } | null)?.message_id, now);
   } catch {
     /* журнал отправленного — вспомогательный, отправку не трогает */
