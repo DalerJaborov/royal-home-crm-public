@@ -4,6 +4,7 @@ import {
   resetPrivateHumanForTests, takeBareAudio,
 } from "../src/telegram/assistantPrivateHuman.js";
 import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
+import { sanitizeLiveReply } from "../src/telegram/assistantGroupLive.js";
 import { isDeleteSentRequest } from "../src/telegram/assistantChatCommands.js";
 import { isBareDeletionRefusal } from "../src/ai/assistant/deletionRefusal.js";
 import { incomingClip } from "../src/telegram/staffClip.js";
@@ -96,10 +97,18 @@ describe("4) тон: без дежурного позитива и напоми�
     // Контакты и призыв в объявлении — не трогаем; черновик из нескольких абзацев — тоже.
     expect(humanizeAssistantText("Квартира в центре. Обращайтесь: 900000000")).toBe("Квартира в центре. Обращайтесь: 900000000");
     expect(humanizeAssistantText("Пост: Продаётся дом. Обращайтесь в любое время.")).toBe("Пост: Продаётся дом. Обращайтесь в любое время.");
-    expect(humanizeAssistantText("Двушка в Сино.\n\nЦена хорошая. Хорошего дня!")).toBe("Двушка в Сино.\n\nЦена хорошая. Хорошего дня!");
+    // Последний короткий абзац чистится и в тексте из нескольких абзацев (третье ревью 29.11.2026).
+    expect(humanizeAssistantText("Двушка в Сино.\n\nЦена хорошая. Хорошего дня!")).toBe("Двушка в Сино.\n\nЦена хорошая.");
+    expect(humanizeAssistantText("Сделала.\n\nХорошего дня!")).toBe("Сделала.");
+    // Черновик, текст клиенту, поздравление — не чистим.
+    expect(humanizeAssistantText("Текст клиенту: Здравствуйте, Ноза! Показ завтра в 15:00. Хорошего дня!")).toMatch(/Показ завтра в 15:00. Хорошего дня[.!]$/u);
+    expect(humanizeAssistantText("Поздравляю команду с рекордом! Отличного настроения и продуктивной работы!")).toMatch(/Отличного настроения и продуктивной работы[.!]$/u);
     // Смайлик перед хвостом и ответ из одних дежурных фраз.
     expect(humanizeAssistantText("Сделала. 😄 Хорошего дня и продуктивной работы!")).toBe("Сделала.");
     expect(humanizeAssistantText("Поняла, пошутили! Если появится реальная задача, обращайтесь.")).toBe("😁");
+    // В группе вычищенный ответ — молчание, а не одинокий «😁»; одно «Отлично!» — по-прежнему реплика.
+    expect(sanitizeLiveReply("Поняла, пошутили! Если появится реальная задача, обращайтесь.")).toBeNull();
+    expect(sanitizeLiveReply("Отлично!")).toBe("Отлично!");
   });
 });
 

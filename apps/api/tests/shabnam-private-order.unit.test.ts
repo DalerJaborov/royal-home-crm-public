@@ -25,7 +25,8 @@ const run = vi.fn(async () => { throw new Error("stop-after-model"); });
 const narration = vi.fn(async (m: { text?: string }) => narrationOpen && Boolean(m.text));
 const draft = vi.fn(async () => false);
 const clip = vi.fn(async () => false);
-const media = vi.fn(async () => ({ extraction: { transcript: "клиент: двушка в Сино, цена 500 тысяч" } }));
+// Медиа отвечает по виду: голосовое сотрудника — его слова, запись — разговор клиента.
+const media = vi.fn(async (m: { voice?: unknown }) => ({ extraction: { transcript: m.voice ? "расшифруй" : "клиент: двушка в Сино, цена 500 тысяч" } }));
 let narrationOpen = false;
 const errLog = vi.fn();
 const attached = vi.fn((..._a: unknown[]) => { throw new Error("REACHED-ATTACHED " + JSON.stringify(_a)); });
@@ -122,4 +123,13 @@ it("окно «Править текст» открыто: mp3 уходит в �
 it("сообщение без слов и без номера — прежняя справка, а не тишина", async () => {
   await bot.handleAssistantPrivate({ chat: { id: 777, type: "private" }, from: { id: 777 }, date: 1, location: { latitude: 1, longitude: 1 } } as never, agent);
   expect(send).toHaveBeenCalled();
+});
+
+it("mp3 без слов → голосовое «расшифруй» → разбирается САМА запись, а не голосовое (третье ревью 29.11.2026)", async () => {
+  await bot.handleAssistantPrivate(m({ audio: { file_id: "a3", file_name: "call-9.mp3", duration: 40 } }) as never, agent);
+  await bot.handleAssistantPrivate(m({ voice: { file_id: "v3", duration: 2 } }) as never, agent);
+  const seen = JSON.stringify([run.mock.calls, errLog.mock.calls]);
+  expect(seen).toContain("клиент: двушка в Сино, цена 500 тысяч");
+  expect(seen).not.toMatch(/Расшифровка присланной записи[^"]*?расшифруй\n</u);
+  expect(media.mock.calls.some((c) => !(c as any)[0].voice && (c as any)[0].audio)).toBe(true);
 });

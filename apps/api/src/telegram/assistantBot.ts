@@ -1146,14 +1146,14 @@ export async function handleAssistantPrivate(
     // НИЖЕ ВСЕХ ОЖИДАНИЙ (ревью 29.11.2026): слова к записи без слов, отмена, смайлик.
     if (!isForwarded && hasBareAudio(agent.id)) {
       // Голосовой ответ — сначала расшифровать: «расшифруй» голосом тоже ответ про запись.
-      const said = plainWords || (msg.voice ? await transcribeVoice(msg, agent.id, moneyWallet).then((r) => {
-        // Расшифровка одна на сообщение (ревью 29.11.2026): дальше обычный путь возьмёт её отсюда, не платит второй раз.
-        if ("text" in r) rememberTranscript(msg, r.text);
-        return "text" in r ? r.text : "";
-      }, () => "") : "");
+      const said = plainWords || (msg.voice ? await transcribeVoice(msg, agent.id, moneyWallet).then((r) => ("text" in r ? r.text : ""), () => "") : "");
       const pending = said ? takeBareAudio(agent.id, said) : null;
       if (pending && "cancelled" in pending) { await reactTo("👌"); return; }
-      if (pending) return handleAssistantPrivate({ ...pending.msg, caption: said, message_id: msg.message_id }, agent);
+      // Слова про запись: разбираем САМУ запись с её собственным номером (ревью 29.11.2026: с номером голосового из
+      // памяти возвращалась расшифровка «расшифруй» вместо записи).
+      if (pending) return handleAssistantPrivate({ ...pending.msg, caption: said }, agent);
+      // Не про запись: голосовое идёт обычным путём, расшифровка уже есть — второй раз не платим.
+      if (msg.voice && said) rememberTranscript(msg, said);
     }
     // Запись без слов — ниже ожиданий (ревью 29.11.2026): в окне правки озвучки или «Озвучь текст» аудио — их ответ.
     if (!isForwarded && isBareAudioFile(msg)) {

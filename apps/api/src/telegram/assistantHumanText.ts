@@ -48,16 +48,24 @@ const WORK_TAILS = [
  * Хвосты режем только в коротком ответе-реплике (ревью 29.11.2026): в тексте из нескольких абзацев, в черновике поста
  * или сообщения клиенту, и если в хвосте цифры, @, ссылка или «обращайтесь:» — не трогаем (это контакты объявления).
  */
+/** Черновик или текст для клиента, поздравление — чистку хвостов не применяем (ревью 29.11.2026). */
+const NOT_OWN_REPLY = /(?:^|\n)\s*(?:текст\s+(?:клиенту|для\s+клиента|поста)|пост|черновик|объявление|сообщение\s+клиенту|подпись|реклама)\s*:|поздравля|поздравление|табрик|муборак/iu;
 function cutWorkTails(text: string): string {
-  if (text.length > 400 || /\n\s*\n/u.test(text)) return text;
-  let out = text;
+  if (NOT_OWN_REPLY.test(text)) return text;
+  // Разные мысли через пустую строку — норма (владелец 29.11): смотрим только последний короткий абзац.
+  const paragraphs = text.split(/\n\s*\n/u);
+  const last = paragraphs[paragraphs.length - 1] ?? "";
+  if (last.length > (paragraphs.length > 1 ? 120 : 400)) return text;
+  let out = last;
   for (const tail of WORK_TAILS) {
     out = out.replace(tail, (whole: string, lead: string) => {
       if (/[\d@]|https?:|t\.me|www\.|обращайтесь\s*:/iu.test(whole)) return whole;
       return lead.trim() ? lead.trim() : "";
     });
   }
-  return out;
+  if (out === last) return text;
+  const head = paragraphs.slice(0, -1);
+  return out.trim() ? [...head, out].join("\n\n") : head.join("\n\n");
 }
 /** «Как ИИ / как языковая модель» в любой форме. */
 const AS_AI = /(?:^|[\s,(])как\s+(?:ии|искусственный\s+интеллект|языковая\s+модель|нейросеть|бот)\s*,?\s*/giu;
@@ -106,12 +114,14 @@ function calmExclamations(text: string): string {
 }
 
 /** Готовый текст Шабнам → без признаков ИИ. Чистая функция, без рубильника (его проверяет вызывающий). */
-export function humanizeAssistantText(text: string): string {
+export function humanizeAssistantText(text: string, options: { emptyFallback?: string } = {}): string {
   if (!text) return text;
   let out = text;
   const before = out;
   for (const opener of OPENERS) out = out.replace(opener, "");
   const cutOpener = out !== before;
+  // Ответ из одного вступления («Отлично!», «Конечно!») — это и есть реплика: оставляем как было.
+  if (!out.trim()) return text.trim();
   for (const closer of CLOSERS) out = out.replace(closer, "");
   out = cutWorkTails(out);
   out = out.replace(AS_AI, (m) => (/^[\s,(]/u.test(m) ? m[0]! : ""));
@@ -121,7 +131,7 @@ export function humanizeAssistantText(text: string): string {
   // Срезали вступление — первая буква снова заглавная.
   if (cutOpener) out = out.replace(/^(\p{Ll})/u, (c) => c.toUpperCase());
   // Вычистили всё (ответ из одних дежурных фраз): не возвращаем исходник с ними, а живой смайлик (ревью 29.11.2026).
-  return out || "😁";
+  return out || (options.emptyFallback ?? "😁");
 }
 
 /** Есть ли в тексте признак ИИ (для сторожа и журнала). */
