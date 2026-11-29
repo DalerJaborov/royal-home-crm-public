@@ -4,7 +4,7 @@ import { customerRevisionSchema, customerStateSchema } from "./customerState.js"
 import { customerAgentRolloutConfigSchema } from "./customerAgentRollout.js";
 const reason = z.string().trim().min(1).max(500);
 export const customerAgentRegisterRequestSchema = z.object({
-  configId: z.enum(["royal-customer-g36-tools-20261015-v2", "royal-customer-g36-media-20261017-v3"]), reason,
+  configId: z.enum(["royal-customer-g36-tools-20261015-v2", "royal-customer-g36-media-20261017-v3", "royal-customer-g36-media-20261129-v4"]), reason,
 }).strict();
 export const customerAgentPublishRequestSchema = z.object({
   expectedPolicyRevision: customerRevisionSchema,

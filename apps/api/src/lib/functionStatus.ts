@@ -302,6 +302,9 @@ const EVALUATORS: Record<string, Evaluator> = {
 
   "assistant-grounded-search": ({ settings }) =>
     settings.groundedSearchEnabled
+      // 29.11.2026 (ревью #548): web_reference объявлен, но assistantGroundingBudgetSupported() в ai/assistant.ts
+      // возвращает false — Google Search может списать несколько запросов, а адаптер не умеет их ограничить, поэтому
+      // каждый вызов уходит в отказ. Пока это так, честный статус — «код не подключает поиск».
       ? { state: "off", reason: "Тумблер в Настройках включён, но функция пока не работает: код не подключает справочный поиск. Включение ничего не меняет.", attention: true }
       : { state: "off", reason: "Выключено, и включить пока нельзя: функция недоделана. Вопросы про законы и налоги Шабнам оставляет без ответа." },
 

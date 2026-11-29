@@ -5,6 +5,7 @@ import { z } from "zod";
 import { OPENING_SHOTS, type OpeningShot } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { callAiText, type ImageInput } from "../ai/client.js";
+import { resolveGeminiExtractModel } from "../ai/geminiSettings.js";
 import { probeDurationSec, tryRunFfmpeg } from "../lib/ffmpeg.js";
 import { logSystemError } from "../lib/systemError.js";
 import { videoHandoffFinalDiskPath } from "../lib/videoHandoff.js";
@@ -34,7 +35,8 @@ export const OPENING_FRAME_AT_SEC = [0.2, 1.5, 3] as const;
 /** Ширина кадра для ИИ — узнать кухню или фасад хватает, лишние байты — лишние деньги. */
 const FRAME_WIDTH = 480;
 
-const EXTRACT_MODEL = process.env.GEMINI_EXTRACT_MODEL || "gemini-3.1-flash-lite";
+// 29.11.2026: модель — resolveGeminiExtractModel (ai/geminiSettings.ts): GEMINI_EXTRACT_MODEL, иначе дешёвая ступень
+// или её преемник по рубильнику geminiLiteSuccessorEnabled.
 
 export const VIDEO_OPENING_SCHEMA = {
   type: "object",
@@ -186,7 +188,7 @@ export async function analyzeVideoOpening(payload: Payload): Promise<"ok" | "no-
       maxTokens: 500,
       schema: VIDEO_OPENING_SCHEMA,
       simple: true,
-      preferModel: EXTRACT_MODEL,
+      preferModel: await resolveGeminiExtractModel(),
     });
 
     if (!result || typeof result.firstShot !== "string") {

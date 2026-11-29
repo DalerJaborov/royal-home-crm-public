@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { perceiveCustomerAgentMedia, customerAgentMediaPerceptionSchema, customerAgentVisualSummary, customerAgentMediaReplyLanguage } from "../src/ai/customerAgentMediaPerception.js";
 import { createProviderOperation } from "../src/ai/providerContract.js";
-import { createCustomerAgentProviderSnapshot, createCustomerAgentMediaProviderSnapshot, isCustomerAgentMediaProfileUpgrade,
+import { createCustomerAgentProviderSnapshot, createCustomerAgentMediaProviderSnapshot, createCustomerAgentMediaProviderSnapshotV3, isCustomerAgentMediaProfileUpgrade,
   customerAgentProviderBudgetPolicy, customerAgentCountResponseSchema } from "../src/ai/customerAgentProviderConfig.js";
 import { customerAgentMediaCountResponseSchema } from "../src/ai/geminiManagedMedia.js";
 
@@ -70,11 +70,15 @@ describe("actual customer media perception", () => {
     expect(customerAgentMediaPerceptionSchema.safeParse({ ...observation, speech: "unintelligible" }).success).toBe(false);
   });
   it("keeps text archives unchanged and requires a precise capability upgrade", () => {
-    const old = createCustomerAgentProviderSnapshot(), next = createCustomerAgentMediaProviderSnapshot();
+    const old = createCustomerAgentProviderSnapshot(), next = createCustomerAgentMediaProviderSnapshotV3(), current = createCustomerAgentMediaProviderSnapshot();
     expect(old.version).toBe(2); expect(old.wire.media).toBe(false); expect(next.version).toBe(3); expect(next.wire.media).toBe(true);
+    expect(current.version).toBe(4); expect(current.wire.media).toBe(true);
     expect(customerAgentProviderBudgetPolicy(old).maxOperationUsd).toBe(customerAgentProviderBudgetPolicy(next).maxOperationUsd);
     expect(isCustomerAgentMediaProfileUpgrade(old, next)).toBe(true);
+    // Text → current media also carries the v4 price list, under the same owner acknowledgement.
+    expect(isCustomerAgentMediaProfileUpgrade(old, current)).toBe(true);
     expect(isCustomerAgentMediaProfileUpgrade(next, old)).toBe(false);
+    expect(isCustomerAgentMediaProfileUpgrade(next, current)).toBe(false);
     expect(isCustomerAgentMediaProfileUpgrade(old, { ...next, budget: { ...next.budget, maxAttemptUsd: "1" } })).toBe(false);
   });
   it("accepts counted media only in the media protocol", () => {

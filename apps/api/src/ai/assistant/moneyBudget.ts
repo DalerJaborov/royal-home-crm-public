@@ -167,7 +167,7 @@ export function createAssistantMoneyGuard(options: GuardOptions = {}) {
       // Конверт хода кончается: если ужатый запрос ещё влезет в остаток — ход сожмёт и повторит
       // (тот же путь, что у «велик вход»), иначе отказ как был.
       const affordable = assistantLimitReasonOf(err) === "money_turn" && wallet.remaining
-        ? affordableInputTokens(attempt.model, output, wallet.remaining()) : 0;
+        ? affordableInputTokens(attempt.model, output, wallet.remaining(), now()) : 0;
       if (affordable >= MIN_AFFORDABLE_INPUT_TOKENS && affordable < input) {
         throw moneyError("Достигнут денежный лимит Gemini на один ответ", "money_turn",
           { inputTokens: input, requestChars: serialized.length, limitTokens: affordable });

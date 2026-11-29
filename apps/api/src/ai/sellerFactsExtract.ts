@@ -12,6 +12,7 @@ import {
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { callAiText } from "./client.js";
+import { resolveGeminiExtractModel } from "./geminiSettings.js";
 import { asAddress, asPositiveNumber, asPropertyType } from "./cardFill.js";
 import { asCurrency, asPositiveInt, asPropertyCondition, SELLER_OBJECT_RULES } from "./propertyDraft.js";
 import { resolveGeoText } from "../lib/geoResolve.js";
@@ -46,7 +47,8 @@ import { isSellerClient, latestSellerProperty, parseSellerFacts } from "../lib/s
  * считаются израсходованными.
  */
 
-const EXTRACT_MODEL = process.env.GEMINI_EXTRACT_MODEL || "gemini-3.1-flash-lite";
+// 29.11.2026: модель — resolveGeminiExtractModel (ai/geminiSettings.ts): GEMINI_EXTRACT_MODEL, иначе дешёвая ступень
+// или её преемник по рубильнику geminiLiteSuccessorEnabled.
 
 /** Потолки входа одного разбора — чтобы первый разбор давнего продавца не стал
  *  дорогим: последние реплики важнее старых. */
@@ -304,7 +306,7 @@ export async function refreshSellerFacts(clientId: string): Promise<SellerFactsR
   const extract = await callAiText<FactsExtract>({
     endpoint: "seller-facts",
     simple: true,
-    preferModel: EXTRACT_MODEL,
+    preferModel: await resolveGeminiExtractModel(),
     system,
     user,
     // Ответ — только изменившиеся поля, обычно десяток коротких значений.

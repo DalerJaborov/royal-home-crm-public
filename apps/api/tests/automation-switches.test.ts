@@ -90,7 +90,8 @@ describe("умолчание и подписи (packages/shared)", () => {
     // пуши хозяину объекта до заявки и о клиенте другого агента (владелец 27.11.2026: «пусть ничего не получает»);
     // пауза бота после ответа сотрудника (владелец 27.11.2026: «Убрать у всех»); строки робота в карточке («удали это»); автоочистка мусора удаляет безвозвратно (владелец 28.11.2026).
     // Отказ «вне Душанбе» (28.11.2026): умолчание — решение владельца 19.11, не отказываем.
-    expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
+    // Новая дешёвая модель (29.11.2026): включается после проверки качества.
+    expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "geminiLiteSuccessorEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
       "notifyNoVideoEnabled", "notifyOperatorTalkedPushEnabled", "notifyOwnerBeforeLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled",
       "notifyRepeatContactPushEnabled", "shabnamGroupLiveShadowEnabled", "telegramPhoneLinkEnabled"]);
     const [first, second] = AUTOMATION_SWITCH_KEYS;

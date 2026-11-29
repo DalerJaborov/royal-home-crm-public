@@ -13,13 +13,16 @@
 // capabilities are copied unchanged and re-checked inside the publication
 // transaction; all idle checks, lineage and policy CAS stay in force. Anything
 // else (quality, recruitment, catalog, media upgrades) stays a manual decision
-// and keeps the loud alert. Never returns to a revision that was ever superseded,
+// and keeps the loud alert. One provider exception (29.11.2026): the exact v3→v4
+// validity/price renewal (same model, tools, modalities and limits; only the
+// window and reference prices), otherwise the bot would go silent on 01.01.2027.
+// Never returns to a revision that was ever superseded,
 // so an old process still alive during a rolling deploy cannot flip it back.
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { customerAgentRolloutConfigSchema, customerAgentOwnerStateSchema, type CustomerAgentRevision } from "@royal-home/shared";
 import { prisma } from "../db.js";
-import { createCustomerAgentMediaProviderSnapshot as createCustomerAgentProviderSnapshot } from "../ai/customerAgentProviderConfig.js";
+import { createCustomerAgentMediaProviderSnapshot as createCustomerAgentProviderSnapshot, isCustomerAgentProviderRenewal } from "../ai/customerAgentProviderConfig.js";
 import { buildCurrentCustomerAgentManifest, registerCurrentCustomerAgentRevision } from "./customerAgentRegistration.js";
 import { customerAgentManifestId, decodeCustomerAgentRevision, type CustomerAgentManifest } from "./customerAgentRevision.js";
 import { CustomerAgentOwnerError, CUSTOMER_AGENT_AUTO_REFRESH_ACTOR_NAME, publishCustomerAgentAutoRefresh } from "./customerAgentOwnerPolicy.js";
@@ -49,7 +52,11 @@ const PINNED_FIELDS = ["promptHash", "toolSchemaHash", "knowledgeSchemaHash", "k
 
 /** Pure: why `next` is NOT an ordinary code refresh of `prior`, or null if it is. */
 export function customerAgentAutoRefreshBlocker(prior: Readonly<CustomerAgentRevision>, next: CustomerAgentManifest): string | null {
-  for (const field of PINNED_FIELDS) if (!isDeepStrictEqual(prior[field], next[field])) return `${field}_changed`;
+  const renewal = isCustomerAgentProviderRenewal(prior, next);
+  for (const field of PINNED_FIELDS) {
+    if (renewal && (field === "providerProfileHash" || field === "providerPolicyHash")) continue;
+    if (!isDeepStrictEqual(prior[field], next[field])) return `${field}_changed`;
+  }
   if (customerAgentQualityContinuityUpgradeVersion(prior, next) !== null) return "quality_upgrade";
   return null;
 }
