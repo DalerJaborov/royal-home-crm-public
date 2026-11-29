@@ -1015,7 +1015,7 @@ export async function getBotUsername(): Promise<string | null> {
 /** id бота — не меняется на лету, тот же кэш-приём, что у getBotUsername выше.
  *  Нужен getChatMemberStatus ниже: Bot API просит числовой user_id, не username. */
 let cachedBotId: number | null = null;
-async function getBotId(): Promise<number | null> {
+export async function getBotId(): Promise<number | null> {
   if (cachedBotId) return cachedBotId;
   if (!BASE_URL) return null;
   try {
@@ -1606,4 +1606,13 @@ export interface TelegramWebhookInfo {
 /** Только чтение: как Telegram доставляет обновления бота в CRM (сторож lib/telegramDeliveryWatch.ts). */
 export function getWebhookInfo(): Promise<TelegramWebhookInfo> {
   return call<TelegramWebhookInfo>("getWebhookInfo", {}, 15_000, undefined, undefined, true);
+}
+
+/**
+ * Общий вход для администрирования групп (telegram/groupAdmin.ts, 29.11.2026): тот же `call` —
+ * тайм-аут, повтор на 429, тревога на 401 и `TelegramApiError` с описанием отказа. Отдельной
+ * обёрткой, чтобы новые методы Bot API жили в своём файле, а не растили этот.
+ */
+export function telegramCall<T>(method: string, body: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+  return call<T>(method, body, timeoutMs);
 }

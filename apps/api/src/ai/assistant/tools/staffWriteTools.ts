@@ -33,6 +33,7 @@ import { describeError } from "../../../lib/describeError.js";
 import {
   createStaffMember,
   deleteStaffMember,
+  offboardStaffMember,
   forbiddenDirectorTarget,
   forbiddenPrivilegedTarget,
   forbiddenProtectedTarget,
@@ -472,6 +473,87 @@ export const deleteStaffTool = staffTool({
     };
   },
   allowed: (actor) => has(actor, "agents.manage"),
+});
+
+// ───────────────────────────── уволить (отключить полностью) ─────────────────────────────
+
+const offboardArgs = z.object({
+  agentId: AGENT_ID,
+  handover: z.enum(["none", "agent", "team"]),
+  toAgentId: z.guid().optional(),
+  permanentBan: z.boolean().optional(),
+});
+
+const HANDOVER_LABEL = { none: "не передавать", agent: "одному коллеге", team: "по команде по KPI" } as const;
+
+export const offboardStaffTool = staffTool({
+  name: "offboard_staff",
+  statusPhrase: "Готовлю полное отключение…",
+  description:
+    "Уволить сотрудника = отключить ПОЛНОСТЬЮ одной карточкой: вход в CRM и приложение, пуши, коды входа, Шабнам, " +
+    "ВСЕ группы и каналы Telegram (включая Академию и группу Royal Home), привязка Telegram, очередь звонков. " +
+    "ПЕРЕД вызовом обязательно спроси директора про дела: передать ли клиентов, объекты и задачи — одному коллеге " +
+    "(handover=agent + toAgentId), по команде по KPI (handover=team) или не передавать (handover=none). Не угадывай. " +
+    "permanentBan=true — убрать из групп навсегда (по ссылке не вернётся); по умолчанию убираем так, что вернуть можно новой ссылкой. " +
+    "Учётку владельца и свою отключить нельзя. Повтор по уже отключённому доделывает то, что не вышло." + STEP_UP_NOTE,
+  parameters: {
+    type: "object",
+    properties: {
+      agentId: { type: "string" },
+      handover: { type: "string", enum: ["none", "agent", "team"], description: "Что делать с делами — спросить директора" },
+      toAgentId: { type: "string", description: "Кому передать, если handover=agent" },
+      permanentBan: { type: "boolean", description: "Убрать из групп навсегда" },
+    },
+    required: ["agentId", "handover"],
+  },
+  requires: ["agents.manage"],
+  stepUp: true,
+  schema: offboardArgs,
+  snapshot: async (args) => ({ ...targetSnapshot(await loadTarget(args.agentId)), activeClients: await activeClientsOf(args.agentId) }),
+  async preview(args, snap, staff) {
+    if (args.agentId === staff.id) throw new AssistantActionError(400, "SELF", "Свою учётку отключить нельзя — попросите другого руководителя");
+    const target = await assertTargetManageable(staff, await loadTarget(args.agentId), "Управлять учёткой директора может только директор");
+    if (await wouldLoseLastDirector(target.id, { isActive: false })) {
+      throw new AssistantActionError(409, "LAST_DIRECTOR", "В системе должен остаться хотя бы один активный директор");
+    }
+    let handoverLabel: string = HANDOVER_LABEL[args.handover];
+    if (args.handover === "agent") {
+      if (!args.toAgentId) throw new AssistantActionError(400, "BAD_REQUEST", "Кому передать дела? Назовите сотрудника");
+      if (args.toAgentId === target.id) throw new AssistantActionError(400, "BAD_REQUEST", "Нельзя передать дела тому же сотруднику");
+      const to = await loadTarget(args.toAgentId);
+      if (!to || !to.isActive) throw new AssistantActionError(409, "CONFLICT", "Получатель не найден или отключён — выберите активного сотрудника");
+      handoverLabel = personLabel(to);
+    }
+    return {
+      title: `⛔ Уволить и отключить всё: ${personLabel(target)}`.slice(0, 200),
+      was: { Сотрудник: personLabel(target), "Учётка": target.isActive ? "работает" : "уже отключена", "Клиентов в работе": snap.activeClients },
+      becomes: {
+        "Вход в CRM, пуши, коды": "закрыты",
+        "Группы Telegram": args.permanentBan ? "убран навсегда" : "убран (вернуть — новой ссылкой)",
+        "Шабнам": "отвязана",
+        "Дела": handoverLabel,
+      },
+      risk: "Доступы гаснут сразу и не ждут передачи дел. Где бот не админ — повторю сам и напишу директору. Внутренний номер на станции и всё вне CRM — руками.",
+      irreversible: true,
+    };
+  },
+  async execute(args, staff, actor, snap) {
+    const body = unwrap(
+      await offboardStaffMember(staff, args.agentId, { handover: args.handover, toAgentId: args.toAgentId, permanentBan: args.permanentBan }, via(actor))
+    ) as { access: { status: string; text: string } | null; handover: { clients?: number; properties?: number } | null; handoverError: string | null };
+    return {
+      result: {
+        fullName: snap.fullName,
+        accessStatus: body.access?.status ?? null,
+        accessReport: body.access?.text ?? null,
+        handoverClients: body.handover?.clients ?? 0,
+        handoverProperties: body.handover?.properties ?? 0,
+        handoverError: body.handoverError,
+      },
+      entityId: args.agentId,
+    };
+  },
+  allowed: (actor) => (actor.role === "DIRECTOR" || actor.role === "ADMIN") && has(actor, "agents.manage"),
 });
 
 // ───────────────────────────── заморозить / разморозить ─────────────────────────────
@@ -1018,6 +1100,7 @@ export const staffWriteTools: readonly AssistantWriteToolPlugin[] = [
   createStaffTool,
   updateStaffTool,
   deleteStaffTool,
+  offboardStaffTool,
   freezeStaffTool,
   unfreezeStaffTool,
   handoverStaffWorkTool,

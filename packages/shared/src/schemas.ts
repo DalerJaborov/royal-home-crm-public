@@ -1628,7 +1628,21 @@ export const agentHandoverSchema = z.object({
   /// клиентов деактивируем аккаунт»). Окно ставит галочку по умолчанию; снять её —
   /// декрет, смена роли, когда учётка ещё нужна.
   deactivate: z.boolean().optional(),
+  /// Вместе с отключением: убрать из групп Telegram навсегда (бан без разбана), lib/staffAccessRevocation.ts.
+  permanentBan: z.boolean().optional(),
 });
+
+/// ПОЛНОЕ ОТКЛЮЧЕНИЕ СОТРУДНИКА (владелец 29.11.2026): доступы гаснут сразу (lib/staffAccessRevocation.ts),
+/// дела — по выбору руководителя: none — не передавать, agent — одному (toAgentId), team — по команде по KPI.
+/// permanentBan — убрать из групп Telegram навсегда (без разбана).
+export const staffOffboardSchema = z
+  .object({
+    handover: z.enum(["none", "agent", "team"]),
+    toAgentId: z.guid().optional(),
+    permanentBan: z.boolean().optional(),
+  })
+  .refine((v) => v.handover !== "agent" || !!v.toAgentId, { message: "Кому передать дела — выберите сотрудника", path: ["toAgentId"] });
+export type StaffOffboardInput = z.infer<typeof staffOffboardSchema>;
 
 /// Ручная передача объекта другому агенту из карточки объекта (24.09.2026).
 /// Причина обязательна: получатель читает её перед тем, как принять объект.

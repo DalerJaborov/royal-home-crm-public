@@ -24,7 +24,6 @@ export const EXTRA_ADMIN_TOOL_NAMES = [
   "decide_request",
   "resolve_error",
   "set_switch_by_meaning",
-  "offboard_staff",
   "invite_to_group",
   "remove_from_group",
   "pin_group_message",

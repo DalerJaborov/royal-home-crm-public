@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useAgents, useRevertHandover, type HandoverRevertResult } from "../hooks/useAgents";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
+import { AccessRevocationReport } from "./AccessRevocationReport";
 
 interface HandoverResult {
   clients: number;
@@ -49,6 +50,8 @@ export function HandoverModal({
   // Уже отключённой учётке отключать нечего — галочку не показываем и не шлём.
   const canDeactivate = agent.isActive !== false;
   const [deactivate, setDeactivate] = useState(canDeactivate);
+  // Увольнение: из групп Telegram — навсегда (без разбана). По умолчанию — так, чтобы вернуть можно было ссылкой.
+  const [permanentBan, setPermanentBan] = useState(false);
   const [result, setResult] = useState<HandoverResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const revertHandover = useRevertHandover();
@@ -59,7 +62,10 @@ export function HandoverModal({
     mutationFn: () =>
       api<HandoverResult>(`/agents/${agent.id}/handover`, {
         method: "POST",
-        body: { ...(toAgentId ? { toAgentId } : {}), ...(canDeactivate && deactivate ? { deactivate: true } : {}) },
+        body: {
+          ...(toAgentId ? { toAgentId } : {}),
+          ...(canDeactivate && deactivate ? { deactivate: true, ...(permanentBan ? { permanentBan: true } : {}) } : {}),
+        },
       }),
     meta: { silent: true },
     onSuccess: (data) => {
@@ -157,9 +163,10 @@ export function HandoverModal({
           {result.deactivated && (
             <p className="quiet ok">
               <span className="dot ok" />
-              <span className="txt">Учётная запись отключена: вход закрыт, из очереди звонков сотрудник убран.</span>
+              <span className="txt">Учётная запись отключена: все доступы гаснут сразу — список ниже.</span>
             </p>
           )}
+          {result.deactivated && <AccessRevocationReport agentId={agent.id} />}
           {result.unassigned > 0 && (
             <p className="quiet warn">
               <span className="dot warn" />
@@ -240,9 +247,25 @@ export function HandoverModal({
                 Отключить учётную запись после передачи
               </span>
               <span className="msg">
-                Сотрудник больше не войдёт в CRM и выпадет из очереди звонков. Снимите галочку, если учётка ещё нужна
-                (декрет, смена роли). Для отпуска и больничного есть отдельная кнопка «Отпуск / больничный».
+                Гаснут сразу все доступы: вход в CRM и приложение, уведомления, Шабнам, все группы Telegram (с Академией),
+                очередь звонков. Снимите галочку, если учётка ещё нужна (декрет, смена роли). Для отпуска и больничного
+                есть отдельная кнопка «Отпуск / больничный».
               </span>
+            </label>
+          )}
+
+          {canDeactivate && deactivate && (
+            <label className="fld">
+              <span className="lab">
+                <input
+                  type="checkbox"
+                  aria-label="Убрать из групп Telegram навсегда"
+                  checked={permanentBan}
+                  onChange={(e) => setPermanentBan(e.target.checked)}
+                />{" "}
+                Убрать из групп Telegram навсегда
+              </span>
+              <span className="msg">Без галочки человек уходит из групп, но вернуть его можно новой ссылкой.</span>
             </label>
           )}
 

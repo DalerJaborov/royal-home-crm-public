@@ -588,6 +588,11 @@ export function startCronJobs() {
     const { sweepAssistantGroups } = await import("./lib/assistantGroupWatchdog.js");
     await sweepAssistantGroups();
   });
+  // Увольнение: повтор недоделанных шагов гашения доступов (группы без прав бота и т.п.), 29.11.2026.
+  scheduleTracked("staff-access-revocation-retry", "*/30 * * * *", async () => {
+    const { retryStaffAccessRevocations } = await import("./lib/staffAccessRevocation.js");
+    await retryStaffAccessRevocations();
+  });
   scheduleTracked("owner-exposure-verification-preview", "15 * * * *", async () => {
     const { runExposureOwnerPreviewTick } = await import("./lib/ownerVerificationSources.js");
     await runExposureOwnerPreviewTick();

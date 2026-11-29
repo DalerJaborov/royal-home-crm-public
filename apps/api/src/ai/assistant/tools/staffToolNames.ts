@@ -25,6 +25,7 @@ export const STAFF_TOOL_NAMES = [
   "issue_staff_telegram_link",
   "unlink_staff_telegram",
   "logout_staff_everywhere",
+  "offboard_staff",
 ] as const;
 
 export type StaffToolName = (typeof STAFF_TOOL_NAMES)[number];

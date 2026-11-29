@@ -4,6 +4,7 @@ import {
   agentFreezeSchema,
   agentHandoverSchema,
   agentUpdateSchema,
+  staffOffboardSchema,
   describePermissions,
   normalizeOverrides,
   parsePermissionOverrides,
@@ -39,6 +40,7 @@ import {
   pickFreeExtension,
 } from "./telephony/extensionPool.js";
 import { revokeOtherSessions } from "./sessions.js";
+import { markStaffAccessRestored, readStaffAccessRevocation, revokeStaffAccess, type RevocationReport } from "./staffAccessRevocation.js";
 import { closeStreamsForAgent } from "./eventBus.js";
 import { agentHasCascadeHistory } from "./agentHistory.js";
 import { revokeElevation } from "./stepUp.js";
@@ -87,6 +89,8 @@ export interface StaffCallOptions {
   via?: "assistant";
   /** Где нажали подтверждение помощницы: Telegram или панель CRM. */
   channel?: "telegram" | "crm";
+  /** Увольнение: убрать из групп Telegram навсегда (бан без разбана), lib/staffAccessRevocation.ts. */
+  permanentBan?: boolean;
 }
 
 /**
@@ -547,6 +551,8 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
   if (rest.isActive === false && wasActive) {
     notice(actor, opts, "deactivated", agent, deactivation?.clientsLeft ? `Клиентов в работе за ним: ${deactivation.clientsLeft}` : undefined);
   }
+  // Включили обратно — повтор гашения доступов прекращается (запись остаётся для истории).
+  if (rest.isActive === true && wasInactive) await markStaffAccessRestored(agent.id);
   if (rest.isActive === true && wasInactive) notice(actor, opts, "reactivated", agent, "Снова может входить в CRM");
   audit(actor, opts, "AGENT_UPDATE", agent.id, {
     fields: Object.keys(rest),
@@ -600,19 +606,18 @@ async function finishAccountDeactivation(
   agent: { id: string; fullName: string },
   wasActive: boolean,
   opts?: StaffCallOptions
-): Promise<{ releasedLeads: number; clientsLeft: number } | null> {
-  invalidateAgentAccess(agent.id);
-  await revokeOtherSessions(agent.id);
-  revokeElevation(agent.id);
-  closeStreamsForAgent(agent.id);
-  await prisma.pushSubscription.deleteMany({ where: { agentId: agent.id } });
+): Promise<{ releasedLeads: number; clientsLeft: number; access: RevocationReport } | null> {
+  // ВСЕ доступы — одной дверью (владелец 29.11.2026): CRM, пуши, коды, Шабнам, группы Telegram,
+  // привязка, телефония. Новое отключение — все шаги заново, повтор — только недоделанное.
+  const access = await revokeStaffAccess(agent.id, { actorId: actor.id, restart: wasActive, permanentBan: opts?.permanentBan });
   // Настройка не должна молча указывать на уволенного (24.09.2026, М12-в). Best-effort.
   if (wasActive) {
     await clearAgentFromSettingsAndAlarm(agent.id, agent.fullName, "deactivate").catch((err) =>
       console.error(`[agents] снятие уволенного ${agent.fullName} из Настроек не выполнено:`, err)
     );
   }
-  return wasActive ? await releaseWorkOfDeactivatedAgent(actor, agent, opts) : null;
+  if (!wasActive) return null;
+  return { ...(await releaseWorkOfDeactivatedAgent(actor, agent, opts)), access };
 }
 
 /**
@@ -731,7 +736,7 @@ export async function handoverStaffWork(actor: StaffActor, fromId: string, raw: 
   if (deactivate) {
     const before = await prisma.agent.findUnique({ where: { id: from.id }, select: { isActive: true } });
     const agent = await prisma.agent.update({ where: { id: from.id }, data: { isActive: false } });
-    await finishAccountDeactivation(actor, agent, before?.isActive === true, opts);
+    await finishAccountDeactivation(actor, agent, before?.isActive === true, { ...opts, permanentBan: parsed.data.permanentBan ?? opts?.permanentBan });
     void syncAgentQueuePresence(agent.id).catch(() => {});
     audit(actor, opts, "AGENT_UPDATE", agent.id, { fields: ["isActive"], afterHandover: true });
     deactivated = true;
@@ -887,6 +892,39 @@ export async function logoutStaffEverywhere(actor: StaffActor, targetId: string,
   return done({ ok: true as const, sessionsClosed });
 }
 
+// ───────────────────────────── полное отключение ─────────────────────────────
+
+/**
+ * УВОЛИТЬ = ОТКЛЮЧИТЬ ПОЛНОСТЬЮ (владелец 29.11.2026). Одна дверь для кнопки в CRM и `offboard_staff`
+ * Шабнам: (1) учётка отключается обычной правкой — значит ВСЕ доступы гасит та же
+ * finishAccountDeactivation → revokeStaffAccess, что и у тумблера; (2) дела передаются выбранным
+ * способом. Доступы не ждут передачи дел: сбой передачи не оставляет человеку доступ.
+ * Повторный вызов по уже отключённому доделывает только непрошедшие шаги.
+ */
+export async function offboardStaffMember(actor: StaffActor, targetId: string, raw: unknown, opts?: StaffCallOptions): Promise<StaffOutcome> {
+  const parsed = staffOffboardSchema.safeParse(raw);
+  if (!parsed.success) return fail(400, "Неверные данные", { details: parsed.error.flatten() });
+  const input = parsed.data;
+  if (targetId === actor.id) return fail(400, "Свою учётку отключить нельзя — попросите другого руководителя");
+  if (input.toAgentId === targetId) return fail(400, "Нельзя передать дела тому же сотруднику");
+  // Те же стены, что у правки, — до любого шага (защищённая учётка владельца, директор, привилегии).
+  if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
+  if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
+  const off = await updateStaffMember(actor, targetId, { isActive: false }, { ...opts, permanentBan: input.permanentBan });
+  if (!off.ok) return off;
+  const access = await readStaffAccessRevocation(targetId);
+  let handover: unknown = null;
+  let handoverError: string | null = null;
+  if (input.handover !== "none") {
+    const h = await handoverStaffWork(actor, targetId, input.handover === "agent" ? { toAgentId: input.toAgentId } : {}, opts);
+    if (h.ok) handover = h.body;
+    else handoverError = typeof h.body === "object" && h.body && "error" in h.body ? String((h.body as { error: unknown }).error) : "не удалось";
+  }
+  audit(actor, opts, "AGENT_OFFBOARD", targetId, { handover: input.handover, toAgentId: input.toAgentId ?? null, permanentBan: input.permanentBan === true, accessStatus: access?.status ?? null, handoverError });
+  return done({ ok: true, access, handover, handoverError });
+}
+
 // ───────────────────────────── удаление ─────────────────────────────
 
 export interface DeleteStaffBody {
@@ -919,6 +957,10 @@ export async function deleteStaffMember(actor: StaffActor, targetId: string, opt
   if (await agentHasCascadeHistory(targetId)) {
     return disableInsteadOfDelete(actor, targetId, handover, "has history", opts);
   }
+
+  // Доступы — ДО удаления строки: из групп убирают по telegramUserId, после удаления его не прочесть.
+  const wasActiveBeforeDelete = (await prisma.agent.findUnique({ where: { id: targetId }, select: { isActive: true } }))?.isActive === true;
+  await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.permanentBan });
 
   try {
     const deleted = await prisma.agent.delete({ where: { id: targetId } });
@@ -958,6 +1000,8 @@ async function disableInsteadOfDelete(
   opts?: StaffCallOptions
 ): Promise<StaffOutcome<DeleteStaffBody>> {
   const current = await prisma.agent.findUnique({ where: { id: agentId }, select: { phone: true, isActive: true } });
+  // Все доступы — до отвязки Telegram ниже (снимок telegramUserId нужен группам). Повтор — только недоделанное.
+  await revokeStaffAccess(agentId, { actorId: actor.id, restart: current?.isActive === true, permanentBan: opts?.permanentBan });
   // Повторное «удалить» (двойное нажатие) не наслаивает метку второй раз.
   const freedPhone = current?.phone.startsWith(`${agentId}-deleted:`)
     ? current.phone
@@ -969,11 +1013,7 @@ async function disableInsteadOfDelete(
     data: { isActive: false, phone: freedPhone, telegramChatId: null, telegramUserId: null },
   });
   invalidateAgentAccess(deactivated.id);
-  await revokeOtherSessions(deactivated.id);
-  revokeElevation(deactivated.id);
-  closeStreamsForAgent(deactivated.id);
-  // То же, что при отключении тумблером, кроме разбора лидов — его уже сделала раздача.
-  await prisma.pushSubscription.deleteMany({ where: { agentId } });
+  // Сессии, пуши и прочее уже погасил revokeStaffAccess выше; разбор лидов сделала раздача.
   if (current?.isActive) {
     await clearAgentFromSettingsAndAlarm(agentId, deactivated.fullName, "deactivate").catch((err) =>
       console.error(`[agents] снятие удалённого ${deactivated.fullName} из Настроек не выполнено:`, err)

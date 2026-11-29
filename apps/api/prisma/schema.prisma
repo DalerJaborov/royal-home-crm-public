@@ -7531,6 +7531,10 @@ model Settings {
   /// пропадают у модели и брокер их не пускает (lib/assistantAdminGuard.ts). Сама Шабнам
   /// этот рубильник не переключает: FORBIDDEN_SWITCH_PATTERNS (/shabnamAdmin/).
   directorShabnamAdminEnabled           Boolean @default(true)
+  /// ГРУППЫ ЦЕПОЧКИ НОВИЧКА по порядку (владелец 29.11.2026, lib/newcomerChain.ts): первая — Академия,
+  /// вторая — группа Royal Home. id чата (-100…). Бот должен быть в каждой админом с правом приглашать.
+  /// Тот же список убирает уволенного (lib/telegramWorkGroups.ts).
+  newcomerGroupChatIds                  String[] @default([])
   /// ВЫКЛЮЧАТЕЛИ «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти
   /// функции, просто сделать переключатели»). Список, подписи и группы —
   /// packages/shared/src/automationSwitches.ts, проверка — apps/api/src/lib/automationSwitches.ts.
@@ -12557,4 +12561,31 @@ model MissedCallRedial {
 
   @@index([status, nextAttemptAt])
   @@index([phone])
+}
+
+/// ПОЛНОЕ ОТКЛЮЧЕНИЕ СОТРУДНИКА — ВСЕ ДОСТУПЫ СРАЗУ (владелец 29.11.2026, lib/staffAccessRevocation.ts).
+/// Одна строка на сотрудника: какие шаги погашены, какие нет и почему. Повтор по расписанию
+/// доделывает только непрошедшее. Без внешнего ключа: запись переживает удаление учётки,
+/// а снимок telegramUserId нужен, чтобы убрать человека из групп и после отвязки Telegram.
+model StaffAccessRevocation {
+  agentId            String    @id
+  agentName          String
+  /// Снимок Telegram до отвязки (без него из групп убрать нельзя).
+  telegramUserId     String?
+  /// Снимок внутреннего номера: правка станции — ручной шаг директора.
+  sipExtension       String?
+  /// «Навсегда» — бан без разбана: по ссылке-приглашению не вернётся.
+  permanentBan       Boolean   @default(false)
+  /// pending | partial | done | cancelled (учётку включили обратно)
+  status             String    @default("pending")
+  /// { [шаг]: { status: done|failed|manual|skipped, detail, at } }
+  steps              Json      @default("{}")
+  attempts           Int       @default(0)
+  nextRetryAt        DateTime?
+  actorId            String?
+  directorNotifiedAt DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([status, nextRetryAt])
 }

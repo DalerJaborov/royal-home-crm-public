@@ -33,6 +33,7 @@ import {
   resetStaffLoginCodeBlock,
   resetStaffTwoFactor,
   unlinkStaffTelegram,
+  offboardStaffMember,
   resumeStaffLeads,
   revertStaffHandover,
   setStaffPermissions,
@@ -40,6 +41,7 @@ import {
   updateStaffMember,
   type StaffOutcome,
 } from "../lib/staffAdmin.js";
+import { readStaffAccessRevocation } from "../lib/staffAccessRevocation.js";
 
 export const agentsRouter = Router();
 
@@ -281,6 +283,24 @@ agentsRouter.post("/:id/telegram-unlink", requirePermission("agents.manage"), re
   const id = z.string().uuid().safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ error: "Неверный сотрудник" });
   send(res, await unlinkStaffTelegram(req.agent!, id.data));
+});
+
+/**
+ * УВОЛИТЬ — ОТКЛЮЧИТЬ ПОЛНОСТЬЮ (владелец 29.11.2026): учётка, все доступы (CRM, пуши, коды, Шабнам,
+ * группы Telegram с Академией, привязка, очередь станции) и, по выбору, передача дел. Повтор по уже
+ * отключённому доделывает непрошедшие шаги. Тело — staffOffboardSchema.
+ */
+agentsRouter.post("/:id/offboard", requirePermission("agents.manage"), requireElevation, async (req, res) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: "Неверный сотрудник" });
+  send(res, await offboardStaffMember(req.agent!, id.data, req.body));
+});
+
+/** Итог гашения доступов уволенного: каждый шаг, что не вышло и что сделать руками. */
+agentsRouter.get("/:id/access-revocation", requirePermission("agents.manage"), async (req, res) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: "Неверный сотрудник" });
+  res.json({ revocation: await readStaffAccessRevocation(id.data) });
 });
 
 agentsRouter.post("/:id/avatar", requirePermission("agents.manage"), requireElevation, anyParams(upload.single("avatar")), async (req, res) => {
