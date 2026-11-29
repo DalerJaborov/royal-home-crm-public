@@ -300,10 +300,15 @@ const EVALUATORS: Record<string, Evaluator> = {
     return { state: "off", reason: `Выключено: ${ENV_NOT_SET("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED")}. Шабнам ищет по базе знаний только по словам.` };
   },
 
+  "social-trends-search": ({ env }) =>
+    ["false", "0", "off", "no"].includes(env.SOCIAL_TRENDS_SEARCH_ENABLED?.trim().toLowerCase() ?? "")
+      ? { state: "off", reason: "Выключено рубильником SOCIAL_TRENDS_SEARCH_ENABLED на сервере: обложки рисуются по вечным правилам, платный поиск Google не идёт." }
+      : { state: "working", reason: "Включено: тренды обложек ищутся в Google не чаще раза в сутки; расход входит в денежный предел помощницы." },
+
   "assistant-grounded-search": ({ settings }) =>
     settings.groundedSearchEnabled
-      ? { state: "off", reason: "Тумблер в Настройках включён, но функция пока не работает: код не подключает справочный поиск. Включение ничего не меняет.", attention: true }
-      : { state: "off", reason: "Выключено, и включить пока нельзя: функция недоделана. Вопросы про законы и налоги Шабнам оставляет без ответа." },
+      ? { state: "working", reason: "Включено: на вопросы про законы, налоги и рынок Таджикистана Шабнам ищет в интернете (Google) и отвечает с источниками. Платно: 14 $ за 1 000 поисковых запросов, учитывается в денежном пределе хода и дня. В группах не работает." }
+      : { state: "off", reason: "Выключено тумблером в Настройках (бот): вопросы про законы и налоги Шабнам оставляет без ответа." },
 
   "missed-call-sms": ({ settings }) =>
     settings.missedCallSmsEnabled

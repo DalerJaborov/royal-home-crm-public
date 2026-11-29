@@ -1,7 +1,7 @@
 vi.mock("../src/db.js", () => ({ prisma: { $disconnect: vi.fn(), $queryRaw: vi.fn(() => { throw new Error("Unexpected database access"); }) } }));
 import { describe, expect, it, vi } from "vitest";
 import { createAssistantEmbeddingMoneyGuard, createAssistantMoneyGuard, createAssistantMoneyWallet } from "../src/ai/assistant/moneyBudget.js";
-import { dollarLimit, generationReservation, MAX_ASSISTANT_INPUT_TOKENS } from "../src/ai/assistant/moneyPolicy.js";
+import { dollarLimit, generationReservation, groundedReservation, groundedExtraMicroUsd, MAX_ASSISTANT_INPUT_TOKENS, MONEY_POLICY_EXPIRES } from "../src/ai/assistant/moneyPolicy.js";
 
 const now = () => Date.UTC(2026, 10, 3, 12);
 const attempt = () => ({ model: "gemini-3.1-pro-preview", apiKey: "test-key", kind: "generate" as const,
@@ -15,12 +15,20 @@ describe("conservative monetary policy", () => {
     expect(generationReservation("gemini-3.6-flash",32768,8192,now())).toBe(55296);
     expect(dollarLimit("0.300001")).toBe(300001);
   });
+  it("с 01.01.2027 flash вдвое дороже (прайс Google), Pro прежний; окно тарифов открыто ещё ≥ 30 дней (ревью #548)", () => {
+    const jan = Date.UTC(2027, 0, 1);
+    expect(generationReservation("gemini-3.6-flash",32768,8192,jan - 1)).toBe(55296);
+    expect(generationReservation("gemini-3.6-flash",32768,8192,jan)).toBe(110592);
+    expect(generationReservation("gemini-3.1-pro-preview",32768,8192,jan)).toBe(163840);
+    expect(() => generationReservation("gemini-3.6-flash",1,1,Date.UTC(2027,5,30,23))).not.toThrow();
+    expect(MONEY_POLICY_EXPIRES - Date.now()).toBeGreaterThan(30 * 86_400_000);
+  });
   it.each(["0", "-1", "NaN", "Infinity", "0.0000001", "2148", "1e3"])("rejects invalid config %s", value => {
     expect(() => dollarLimit(value)).toThrow();
   });
   it("fails closed for unknown models and price expiration", () => {
     expect(() => generationReservation("gemini-unknown",1,1,now())).toThrow(/Неизвестный тариф/);
-    expect(() => generationReservation("gemini-3.6-flash",1,1,Date.UTC(2027,0,1))).toThrow(/повторной проверки/);
+    expect(() => generationReservation("gemini-3.6-flash",1,1,Date.UTC(2027,6,1))).toThrow(/повторной проверки/);
   });
   it("reserves local budget synchronously across concurrent calls", async () => {
     const daily = vi.fn(async () => true);
@@ -29,21 +37,21 @@ describe("conservative monetary policy", () => {
     expect(results.filter(result => result.status === "fulfilled")).toHaveLength(3);
     expect(daily).toHaveBeenCalledTimes(3);
   });
-  it("defaults: $1 per turn, $2000 per day (practically no cap) when env is unset (24.11.2026, owner: remove the daily budget)", async () => {
+  it("defaults: $1 per turn, $100 per day when env is unset (29.11.2026, owner: «поставь дневной 100 долларов»; was $2000 since 24.11)", async () => {
     vi.stubEnv("ASSISTANT_GEMINI_DAILY_USD", ""); vi.unstubAllEnvs();
     delete process.env.ASSISTANT_GEMINI_DAILY_USD; delete process.env.ASSISTANT_GEMINI_TURN_USD;
     const daily = vi.fn(async () => true);
     const wallet = createAssistantMoneyWallet({ now, reserveDaily: daily });
     await wallet.reserve(1_000_000); // $1 fits the turn envelope
     await expect(wallet.reserve(1)).rejects.toThrow(/лимит/);
-    expect(daily).toHaveBeenCalledWith(1_000_000, expect.any(String), 2_000_000_000);
+    expect(daily).toHaveBeenCalledWith(1_000_000, expect.any(String), 100_000_000);
   });
   it("empty env strings (docker-compose `${VAR:-}`) fall back to the defaults", async () => {
     vi.stubEnv("ASSISTANT_GEMINI_DAILY_USD", ""); vi.stubEnv("ASSISTANT_GEMINI_TURN_USD", "  ");
     const daily = vi.fn(async () => true);
     const wallet = createAssistantMoneyWallet({ now, reserveDaily: daily });
     await wallet.reserve(1_000_000);
-    expect(daily).toHaveBeenCalledWith(1_000_000, expect.any(String), 2_000_000_000);
+    expect(daily).toHaveBeenCalledWith(1_000_000, expect.any(String), 100_000_000);
     vi.unstubAllEnvs();
   });
   it("does not refund an uncertain database outcome", async () => {
@@ -110,7 +118,7 @@ describe("count and reserve before every generation", () => {
     await expect(tiny.reserve(20_000)).rejects.toMatchObject({ reason: "policy_expired" });
     const down = createAssistantMoneyWallet({ now, turnUsd: "1", dailyUsd: "3", reserveDaily: async () => { throw new Error("db"); } });
     await expect(down.reserve(10)).rejects.toMatchObject({ reason: "accounting_unavailable" });
-    expect(() => generationReservation("gemini-3.6-flash", 1, 1, Date.UTC(2027, 0, 1))).toThrow(expect.objectContaining({ reason: "policy_expired" }));
+    expect(() => generationReservation("gemini-3.6-flash", 1, 1, Date.UTC(2027, 6, 1))).toThrow(expect.objectContaining({ reason: "policy_expired" }));
   });
   it("rejects oversized and failed count responses", async () => {
     for (const response of [new Response("x".repeat(20000)),new Response("{}",{status:500})]) {
@@ -121,7 +129,7 @@ describe("count and reserve before every generation", () => {
   });
   it("rejects unbounded search and unknown models before any network call", async () => {
     const fetch = fakeFetch(); const guard = createAssistantMoneyGuard({now,fetch,wallet:{reserve:async()=>{}}});
-    await expect(guard({...attempt(),kind:"grounded"})).rejects.toThrow();
+    await expect(guard({...attempt(),kind:"grounded"})).rejects.toThrow(); // функции вместо google_search — отказ
     await expect(guard({...attempt(),model:"unknown"})).rejects.toThrow(/Неизвестный тариф/);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -153,5 +161,46 @@ describe("count and reserve before every generation", () => {
       await expect(guard({...baseline,...change})).rejects.toThrow();
     }
     expect(reserve).not.toHaveBeenCalled();
+  });
+  it("поиск Google: резерв = токены + 5 запросов по 14 $/1000, без похода в сеть", async () => {
+    const reserve = vi.fn(async (_n: number) => {}); const fetch = fakeFetch();
+    const guard = createAssistantMoneyGuard({ now, fetch, wallet: { reserve } });
+    const body = { contents: [{ role: "user", parts: [{ text: "налог" }] }], systemInstruction: { parts: [{ text: "кратко" }] },
+      tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: 2048 } };
+    await guard({ model: "gemini-3.1-pro-preview", apiKey: "k", kind: "grounded", body });
+    const bytes = Buffer.byteLength(JSON.stringify(body));
+    expect(reserve.mock.calls[0]![0]).toBe(groundedReservation("gemini-3.1-pro-preview", bytes, 2048, now()));
+    expect(reserve.mock.calls[0]![0]).toBeGreaterThanOrEqual(70_000);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("поиск Google: чужие инструменты, медиа и лишние поля отвергаются до денег", async () => {
+    const reserve = vi.fn(async (_n: number) => {}); const guard = createAssistantMoneyGuard({ now, wallet: { reserve } });
+    const ok = () => ({ contents: [{ role: "user", parts: [{ text: "q" }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: 2048 } });
+    const bad = [
+      { ...ok(), tools: [{ google_search: {} }, { functionDeclarations: [] }] },
+      { ...ok(), tools: [{ google_search: { x: 1 } }] },
+      { ...ok(), tools: [{ code_execution: {} }] },
+      { ...ok(), contents: [{ role: "user", parts: [{ inlineData: { mimeType: "image/png", data: "AA" } }] }] },
+      { ...ok(), cachedContent: "x" },
+      { ...ok(), generationConfig: {} },
+    ];
+    for (const body of bad) await expect(guard({ model: "gemini-3.1-pro-preview", apiKey: "k", kind: "grounded", body })).rejects.toThrow();
+    expect(reserve).not.toHaveBeenCalled();
+  });
+  it("доплата за запросы сверх резерва", () => {
+    expect(groundedExtraMicroUsd(0)).toBe(0);
+    expect(groundedExtraMicroUsd(5)).toBe(0);
+    expect(groundedExtraMicroUsd(8)).toBe(3 * 14_000);
+  });
+});
+
+describe("charge: уже случившийся расход пишется без проверки пределов", () => {
+  it("пишет в дневной счётчик даже при пустом конверте хода и не бросает отказ", async () => {
+    const chargeDaily = vi.fn(async () => {});
+    const wallet = createAssistantMoneyWallet({ now, turnUsd: "0.01", dailyUsd: "3", reserveDaily: async () => true, chargeDaily });
+    await wallet.reserve(10_000);
+    await expect(wallet.charge!(42_000)).resolves.toBeUndefined();
+    expect(chargeDaily).toHaveBeenCalledWith(42_000, expect.any(String));
+    await expect(wallet.reserve(1)).rejects.toMatchObject({ reason: "money_turn" });
   });
 });

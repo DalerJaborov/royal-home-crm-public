@@ -1712,7 +1712,14 @@ const telegramChatLimiter = rateLimit({
     const body = req.body as {
       message?: { chat?: { id?: unknown } };
       callback_query?: { message?: { chat?: { id?: unknown } } };
+      chat_member?: { chat?: { id?: unknown } };
+      my_chat_member?: { chat?: { id?: unknown } };
+      chat_join_request?: { chat?: { id?: unknown } };
     };
+    // События состава группы (29.11.2026) — свой счёт: вход десяти человек не должен съесть
+    // лимит сообщений этой же группы, и наоборот.
+    const memberChatId = body?.chat_member?.chat?.id ?? body?.my_chat_member?.chat?.id ?? body?.chat_join_request?.chat?.id;
+    if (typeof memberChatId === "number" || typeof memberChatId === "string") return `tgm:${memberChatId}`;
     const chatId = body?.message?.chat?.id ?? body?.callback_query?.message?.chat?.id;
     return typeof chatId === "number" || typeof chatId === "string"
       ? `tg:${chatId}`

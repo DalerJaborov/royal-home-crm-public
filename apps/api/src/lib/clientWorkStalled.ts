@@ -1,3 +1,4 @@
+import { isHandoverDormant } from "./handoverQuiet.js";
 import { prisma } from "../db.js";
 import { workingDaysBetween, type DaysOffCalendar } from "./alarmCalendar.js";
 import { loadDaysOffCalendar } from "./daysOffCalendar.js";
@@ -118,11 +119,16 @@ export async function isWorkStalled(clientId: string, now: Date = new Date()): P
       lastClientMessageAt: true,
       acceptedAt: true,
       assignedAt: true,
+      assignReason: true,
       createdAt: true,
       assignedAgentId: true,
     },
   });
   if (!client) return null;
+  // Клиент пришёл передачей дел и с тех пор ничего не было — часы не идут (lib/handoverQuiet.ts).
+  if (isHandoverDormant(client, client.lastAgentAttemptAt, client.lastClientMessageAt)) {
+    return { stalled: false, lastAttemptAt: client.lastAgentAttemptAt, workingDaysSince: 0, thresholdDays: STALLED_WORKING_DAYS };
+  }
   const since = client.acceptedAt ?? client.assignedAt ?? client.createdAt;
   const from = [since, client.lastAgentAttemptAt, client.lastClientMessageAt]
     .filter((d): d is Date => d !== null)

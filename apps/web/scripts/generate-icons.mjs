@@ -138,10 +138,39 @@ async function renderIcons() {
   }
   await sharp(await padded(sourceLight, MASKABLE_SIZE, MASKABLE_SAFE_RATIO)).png(PNG_OPTS).toFile(join(publicDir, "icon-maskable-512.png"));
   console.log("icon-maskable-512.png");
-  // Вкладка браузера: светлая и тёмная; выбирается медиавыражением в index.html.
-  await sharp(await rounded(sourceLight, 64)).resize(32, 32).toFile(join(publicDir, "favicon-32.png"));
-  await sharp(await rounded(sourceDark, 64)).resize(32, 32).toFile(join(publicDir, "favicon-32-dark.png"));
-  console.log("favicon-32.png, favicon-32-dark.png");
+  // Вкладка браузера (29.11.2026): упрощённый знак brand-src/favicon.svg — без облака
+  // и мелких деталей, светлая плитка читается и на светлой, и на тёмной вкладке.
+  // Облачная иконка приложения на 16 px превращалась в пятно. Запасные форматы для
+  // браузеров без SVG-favicon: png 16/32 и .ico (16+32+48, PNG внутри).
+  const faviconSvg = join(here, "..", "brand-src", "favicon.svg");
+  const lightSvg = await readFile(faviconSvg);
+  await writeFile(join(publicDir, "favicon.svg"), lightSvg);
+  // Тёмный вариант для PNG: правила из блока /*dark*/ дописываются в конец без @media.
+  // Так тёмная плитка для запасных PNG берётся из того же источника, без второй копии цветов.
+  const darkRules = /\/\*dark\*\/([\s\S]*?)\/\*\/dark\*\//.exec(lightSvg.toString("utf8"))[1];
+  const darkSvg = Buffer.from(lightSvg.toString("utf8").replace("</style>", `${darkRules}</style>`));
+  const fav = async (size, svg = lightSvg) => sharp(svg, { density: 96 * Math.ceil(512 / size) }).resize(size, size).png().toBuffer();
+  // Поиск: Google берёт значок кратного 48 px, Яндекс — png 120x120 или svg.
+  const favFiles = { "favicon-32.png": [32, lightSvg], "favicon-32-dark.png": [32, darkSvg], "favicon-16.png": [16, lightSvg], "favicon-48.png": [48, lightSvg], "favicon-96.png": [96, lightSvg], "favicon-120.png": [120, lightSvg], "favicon-192.png": [192, lightSvg] };
+  for (const [name, [size, svg]] of Object.entries(favFiles)) await writeFile(join(publicDir, name), await fav(size, svg));
+  const icoSizes = [16, 32, 48];
+  const icoPngs = await Promise.all(icoSizes.map((s) => fav(s)));
+  const head = Buffer.alloc(6 + 16 * icoSizes.length);
+  head.writeUInt16LE(1, 2);
+  head.writeUInt16LE(icoSizes.length, 4);
+  let offset = head.length;
+  icoSizes.forEach((size, i) => {
+    const e = 6 + 16 * i;
+    head[e] = size;
+    head[e + 1] = size;
+    head.writeUInt16LE(1, e + 4);
+    head.writeUInt16LE(32, e + 6);
+    head.writeUInt32LE(icoPngs[i].length, e + 8);
+    head.writeUInt32LE(offset, e + 12);
+    offset += icoPngs[i].length;
+  });
+  await writeFile(join(publicDir, "favicon.ico"), Buffer.concat([head, ...icoPngs]));
+  console.log("favicon.svg, favicon-{16,32,32-dark,48,96,120,192}.png, favicon.ico");
   // Одноцветный знак: Android красит его под обои (themed icons), а значок в строке
   // уведомлений рисуется белым по прозрачному.
   await sharp(sourceMono, { density: 384 }).resize(512, 512).png().toFile(join(publicDir, "icon-monochrome-512.png"));

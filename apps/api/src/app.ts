@@ -543,6 +543,43 @@ app.get("/api/v1/health", async (_req, res) => {
   res.json({ ok: true });
 });
 
+/**
+ * КОРОТКИЕ ССЫЛКИ /s/<код> (29.11.2026, lib/shortLinks.ts): 302 только на наши цели (белый список проверяется
+ * и здесь, при каждом переходе). Вне /api/v1 — адрес короче для СМС; nginx пробрасывает /s/ сюда.
+ */
+const shortLinkLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `ip:${ipKeyGenerator(req.ip ?? "unknown")}`,
+});
+app.get("/s/:code", shortLinkLimiter, async (req, res) => {
+  const { resolveShortLink } = await import("./lib/shortLinks.js");
+  const out = await resolveShortLink(String(req.params.code ?? "")).catch(() => ({ kind: "not_found" as const }));
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  if (out.kind === "ok") {
+    res.redirect(302, out.target);
+    return;
+  }
+  const text = out.kind === "expired" ? "Ссылка устарела. Попросите прислать новую." : "Ссылка не найдена.";
+  res.status(out.kind === "expired" ? 410 : 404).type("html").send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Royal Home</title><p style="font:16px system-ui;margin:32px">${text}</p>`);
+});
+
+/**
+ * КОРОТКАЯ ССЫЛКА ДЛЯ САЙТА (29.11.2026): маршрут сайта `royalhome.tj/s/<код>` спрашивает здесь цель и сам делает 302.
+ * Ответ — только цель из белого списка (проверка на каждом запросе, lib/shortLinks.ts); чужого адреса не отдаёт.
+ * Публичный, без входа: код из семи знаков — то же, что видит человек в СМС.
+ */
+app.get("/api/v1/public/s/:code", shortLinkLimiter, async (req, res) => {
+  const { resolveShortLink } = await import("./lib/shortLinks.js");
+  const out = await resolveShortLink(String(req.params.code ?? "")).catch(() => ({ kind: "not_found" as const }));
+  res.setHeader("Cache-Control", "no-store");
+  if (out.kind === "ok") return void res.json({ url: out.target });
+  res.status(out.kind === "expired" ? 410 : 404).json({ error: out.kind === "expired" ? "Ссылка устарела" : "Ссылка не найдена" });
+});
+
 /** База и пульс фонового процесса — для ops/health-watch.sh (см. lib/deepHealth.ts). */
 app.get("/api/v1/health/deep", async (_req, res) => {
   const report = await deepHealth();

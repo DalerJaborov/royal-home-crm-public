@@ -949,7 +949,7 @@
       "mount": "/api/v1/agents",
       "router": "agentsRouter",
       "file": "apps/api/src/routes/agents.ts",
-      "endpoints": 22,
+      "endpoints": 24,
       "label": "Сотрудники: карточки, права, аватары",
       "usedBy": 9
     },
@@ -2052,6 +2052,16 @@
       "label": null
     },
     {
+      "id": "newcomer-chain-nudge",
+      "expr": "11 * * * *",
+      "label": null
+    },
+    {
+      "id": "newcomer-chain-summary",
+      "expr": "23 18 * * *",
+      "label": null
+    },
+    {
       "id": "operator-queue-presence",
       "expr": "*/5 * * * *",
       "label": "Сверяет очередь входящих на станции с реальным статусом агентов"
@@ -2247,6 +2257,11 @@
       "label": null
     },
     {
+      "id": "staff-access-revocation-retry",
+      "expr": "*/30 * * * *",
+      "label": null
+    },
+    {
       "id": "staff-notice-cleanup",
       "expr": "40 3 * * *",
       "label": null
@@ -2300,6 +2315,16 @@
       "id": "telegram-group-comments",
       "expr": "* * * * *",
       "label": "Отвечает и эскалирует комментарии в группе Telegram-канала"
+    },
+    {
+      "id": "telegram-group-housekeeping",
+      "expr": "41 * * * *",
+      "label": null
+    },
+    {
+      "id": "telegram-group-rights",
+      "expr": "17 9 * * *",
+      "label": null
     },
     {
       "id": "telephony-station-traffic",
@@ -2494,8 +2519,8 @@
     },
     {
       "name": "Telegram",
-      "keys": 5,
-      "files": 8
+      "keys": 6,
+      "files": 9
     },
     {
       "name": "WhatsApp, Instagram Direct, Messenger (Meta)",
@@ -2515,7 +2540,7 @@
     {
       "name": "ИИ Google Gemini",
       "keys": 18,
-      "files": 11
+      "files": 8
     },
     {
       "name": "Отчёты о резервных копиях",
@@ -2535,7 +2560,7 @@
     {
       "name": "Сайт royalhome.tj",
       "keys": 6,
-      "files": 20
+      "files": 21
     },
     {
       "name": "Телефония FreePBX / Asterisk",

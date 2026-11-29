@@ -92,9 +92,10 @@ describe("умолчание и подписи (packages/shared)", () => {
     // Отказ «вне Душанбе» (28.11.2026): умолчание — решение владельца 19.11, не отказываем.
     // Догонялка старых записей звонков качает архив с АТС — включает владелец (29.11.2026).
     // Время фраз в расшифровке — до живой проверки на ключе стенда (ревью PR #551, решение владельца).
-    expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "callRecordingBackfillEnabled", "callTranscriptTimestampsEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
+    // Новая дешёвая модель (29.11.2026): включается после проверки качества.
+    expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "callRecordingBackfillEnabled", "callTranscriptTimestampsEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "geminiLiteSuccessorEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
       "notifyNoVideoEnabled", "notifyOperatorTalkedPushEnabled", "notifyOwnerBeforeLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled",
-      "notifyRepeatContactPushEnabled", "shabnamGroupLiveShadowEnabled", "telegramPhoneLinkEnabled"]);
+      "notifyRepeatContactPushEnabled", "shabnamGroupLiveShadowEnabled", "smsShortLinksEnabled", "telegramPhoneLinkEnabled"]);
     const [first, second] = AUTOMATION_SWITCH_KEYS;
     expect(isAutomationSwitchOn({ [first]: false }, second)).toBe(true);
   });

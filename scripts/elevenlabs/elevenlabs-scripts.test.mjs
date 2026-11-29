@@ -64,7 +64,7 @@ function preflightFetch({ user = json(200, { subscription: { tier: "creator" } }
   return async (url) => {
     const u = String(url);
     if (u.endsWith("/v1/user")) return user;
-    if (u.includes("/v1/convai/agents/")) return agent ?? json(200, { name: "Робот", conversation_config: { agent: { language: "ru", prompt: { llm: "gemini-2.5-flash", tool_ids: ["a"] } }, tts: { voice_id: "v1" } } });
+    if (u.includes("/v1/convai/agents/")) return agent ?? json(200, { name: "Робот", conversation_config: { agent: { language: "ru", prompt: { llm: "gemini-3.8-flash", tool_ids: ["a"] } }, tts: { voice_id: "v1" } } });
     if (u.includes("/v1/voices/")) return voice ?? json(200, { name: "Larisa", verified_languages: [{ language: "ru" }, { language: "tg" }] });
     if (u.endsWith("/v1/models")) return models ?? json(200, [{ model_id: "eleven_v4_turbo", languages: [{ language_id: "ru" }, { language_id: "tg" }] }]);
     return json(404, {});
@@ -129,7 +129,7 @@ function fakeServer(mode) {
   const agent = {
     name: "Тест",
     conversation_config: {
-      agent: { prompt: { prompt: "p", llm: "gemini-2.5-flash", tool_ids: [], built_in_tools: { end_call: { name: "end_call" } } }, language: "ru" },
+      agent: { prompt: { prompt: "p", llm: "gemini-3.8-flash", tool_ids: [], built_in_tools: { end_call: { name: "end_call" } } }, language: "ru" },
       tts: { voice_id: "v1", similarity_boost: 0.8 },
       asr: { provider: "elevenlabs", quality: "high" },
       turn: { turn_eagerness: "normal", turn_timeout: 7 },

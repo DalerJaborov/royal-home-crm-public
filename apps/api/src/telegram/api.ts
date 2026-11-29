@@ -514,6 +514,8 @@ export interface TelegramDiskPhotoOptions {
   replyTo?: number;
   messageThreadId?: number;
   parseMode?: "HTML";
+  /** Отказ чата (400/403) приходит как TelegramApiError с кодом, а не как обычный Error; повтор после 429 остаётся. */
+  typedErrors?: boolean;
 }
 
 function appendPhotoRouting(form: FormData, options?: TelegramDiskPhotoOptions): void {
@@ -582,7 +584,8 @@ export async function sendPhotoFromDisk(
     },
     timeoutMs,
     "sendPhoto (с диска)",
-    options?.singleAttempt
+    options?.singleAttempt,
+    options?.typedErrors,
   );
   return result as TelegramSentMessage;
 }
@@ -1071,7 +1074,7 @@ export async function getBotUsername(): Promise<string | null> {
 /** id бота — не меняется на лету, тот же кэш-приём, что у getBotUsername выше.
  *  Нужен getChatMemberStatus ниже: Bot API просит числовой user_id, не username. */
 let cachedBotId: number | null = null;
-async function getBotId(): Promise<number | null> {
+export async function getBotId(): Promise<number | null> {
   if (cachedBotId) return cachedBotId;
   if (!BASE_URL) return null;
   try {
@@ -1377,17 +1380,61 @@ export interface TelegramCallbackQuery {
   from?: { id: number; username?: string; first_name?: string };
 }
 
+/** Участник чата в событии chat_member / my_chat_member (Bot API ChatMember, нужные поля). */
+export interface TelegramChatMemberState {
+  status: string;
+  user?: { id: number; is_bot?: boolean; username?: string; first_name?: string; last_name?: string };
+  /** У «restricted»: человек в группе (true) или только ограничен, а сам вышел (false). */
+  is_member?: boolean;
+}
+
+/**
+ * Смена состава группы (29.11.2026, telegram/groupMembershipUpdates.ts). `chat_member` приходит только
+ * боту-администратору и только если тип назван в allowed_updates; `my_chat_member` — про самого бота.
+ * `invite_link` — по какой ссылке человек вошёл (свою ссылку бот получает целиком).
+ */
+export interface TelegramChatMemberUpdated {
+  chat: { id: number; type?: string; title?: string };
+  from?: { id: number; is_bot?: boolean; username?: string; first_name?: string };
+  date?: number;
+  old_chat_member?: TelegramChatMemberState;
+  new_chat_member?: TelegramChatMemberState;
+  invite_link?: { invite_link?: string; name?: string; creates_join_request?: boolean };
+  via_join_request?: boolean;
+}
+
+/** Заявка на вступление (ссылка с creates_join_request или группа «по заявкам»). */
+export interface TelegramChatJoinRequest {
+  chat: { id: number; type?: string; title?: string };
+  from: { id: number; is_bot?: boolean; username?: string; first_name?: string };
+  user_chat_id?: number;
+  date?: number;
+  invite_link?: { invite_link?: string; name?: string };
+}
+
 export interface TelegramUpdate {
   update_id: number;
   message?: TelegramIncomingMessage;
   /** Used by opted-in group evidence only. An edit must never run the reply pipeline. */
   edited_message?: TelegramIncomingMessage;
   callback_query?: TelegramCallbackQuery;
+  chat_member?: TelegramChatMemberUpdated;
+  my_chat_member?: TelegramChatMemberUpdated;
+  chat_join_request?: TelegramChatJoinRequest;
 }
 
 export function telegramUpdateChatId(update: TelegramUpdate): number | undefined {
-  return update.edited_message?.chat?.id ?? update.callback_query?.message?.chat?.id ?? update.message?.chat?.id;
+  return update.edited_message?.chat?.id ?? update.callback_query?.message?.chat?.id ?? update.message?.chat?.id
+    ?? update.chat_member?.chat?.id ?? update.my_chat_member?.chat?.id ?? update.chat_join_request?.chat?.id;
 }
+
+/**
+ * КАКИЕ СОБЫТИЯ БОТ ПРОСИТ У TELEGRAM — ОДНО МЕСТО (29.11.2026). `chat_member` и `chat_join_request`
+ * Telegram по умолчанию НЕ присылает: без них цепочка новичка и сверка «по ссылке вошёл свой» слепы.
+ * Список один для long polling и вебхука; вебхук, подписанный раньше, досылает сторож
+ * lib/telegramGroupRights.ts (ensureWebhookAllowedUpdates) — тот же адрес и секрет, только список.
+ */
+export const TELEGRAM_ALLOWED_UPDATES = ["message", "edited_message", "callback_query", "chat_member", "my_chat_member", "chat_join_request"] as const;
 
 /** Long polling держит соединение открытым до 25 секунд штатно, поэтому общий
  * таймаут ему не подходит — рвать надо с запасом, иначе каждый тихий опрос
@@ -1401,7 +1448,7 @@ export function getUpdates(offset: number): Promise<TelegramUpdate[]> {
     timeout: POLL_TIMEOUT_SEC,
     // Сообщения и нажатия инлайн-кнопок клиентскому боту: личная переписка
     // директора (Telegram Business) по-прежнему не разбирается.
-    allowed_updates: ["message", "edited_message", "callback_query"],
+    allowed_updates: [...TELEGRAM_ALLOWED_UPDATES],
   }, POLL_ABORT_MS);
 }
 
@@ -1415,7 +1462,7 @@ export function setWebhook(url: string, secretToken: string): Promise<unknown> {
   return call("setWebhook", {
     url,
     secret_token: secretToken,
-    allowed_updates: ["message", "edited_message", "callback_query"],
+    allowed_updates: [...TELEGRAM_ALLOWED_UPDATES],
     // Сбрасываем недоставленные апдейты старого long polling — иначе первый
     // вебхук-запрос принёс бы вперемешку хвост из очереди getUpdates.
     drop_pending_updates: true,
@@ -1657,9 +1704,40 @@ export interface TelegramWebhookInfo {
   pending_update_count?: number;
   last_error_date?: number;
   last_error_message?: string;
+  /** Пусто — «все типы, кроме chat_member, message_reaction…» (умолчание Telegram). */
+  allowed_updates?: string[];
+  /** Вебхук на своём (самоподписанном) сертификате — повторный setWebhook без файла сертификата его бы снял. */
+  has_custom_certificate?: boolean;
+  max_connections?: number;
+}
+
+/**
+ * Досылает вебхуку список событий, НЕ меняя адрес и секрет и не сбрасывая очередь (29.11.2026).
+ * Отдельно от setWebhook выше: тот — первичное переключение с drop_pending_updates. Здесь только
+ * allowed_updates; max_connections передаётся прежний — иначе Telegram вернул бы умолчание. ip_address
+ * НЕ передаём: в getWebhookInfo это текущий адрес по DNS, а в setWebhook — жёсткая привязка к нему.
+ */
+export function refreshWebhookAllowedUpdates(info: TelegramWebhookInfo, secretToken: string): Promise<unknown> {
+  if (!info.url) throw new Error("вебхук не установлен — обновлять нечего");
+  return call("setWebhook", {
+    url: info.url,
+    secret_token: secretToken,
+    allowed_updates: [...TELEGRAM_ALLOWED_UPDATES],
+    drop_pending_updates: false,
+    ...(info.max_connections ? { max_connections: info.max_connections } : {}),
+  });
 }
 
 /** Только чтение: как Telegram доставляет обновления бота в CRM (сторож lib/telegramDeliveryWatch.ts). */
 export function getWebhookInfo(): Promise<TelegramWebhookInfo> {
   return call<TelegramWebhookInfo>("getWebhookInfo", {}, 15_000, undefined, undefined, true);
+}
+
+/**
+ * Общий вход для администрирования групп (telegram/groupAdmin.ts, 29.11.2026): тот же `call` —
+ * тайм-аут, повтор на 429, тревога на 401 и `TelegramApiError` с описанием отказа. Отдельной
+ * обёрткой, чтобы новые методы Bot API жили в своём файле, а не растили этот.
+ */
+export function telegramCall<T>(method: string, body: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+  return call<T>(method, body, timeoutMs);
 }

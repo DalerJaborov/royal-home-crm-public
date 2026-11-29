@@ -24,6 +24,8 @@ import { SHABNAM_ROLE_SWITCH_KEYS, SHABNAM_ROLE_SWITCH_LABELS } from "./shabnamR
  */
 export const AUTOMATION_SWITCH_KEYS = [
   "aiCardFromCallEnabled",
+  "welcomeChainEnabled",
+  "smsShortLinksEnabled",
   "aiAgentShowingAutoBookEnabled",
   "aiJobSeekerAutoDetachEnabled",
   "dealStaleBuyersEnabled",
@@ -93,6 +95,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "callTranscriptTimestampsEnabled",
   "shabnamCallRecordsEnabled",
   "shabnamExplainPropertyEnabled",
+  "geminiLiteSuccessorEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -105,6 +108,8 @@ export const AUTOMATION_SWITCH_DEFAULT = true;
  * ИИ пишет итог звонка не для коротких звонков, и ручная кнопка рядом только путает. Колонка в базе тоже `DEFAULT false`.
  */
 export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = new Set<AutomationSwitchKey>([
+  // 29.11.2026: короткие ссылки идут на royalhome.tj/s/…, а маршрута на сайте ещё нет — включать после его выката.
+  "smsShortLinksEnabled",
   "clientRecordResultEnabled",
   // Ревью 25.11.2026: Telegram — канал кода входа, привязка по одному контакту слабее входа по СМС. Колонка `DEFAULT false`.
   "telegramPhoneLinkEnabled",
@@ -136,6 +141,9 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   "callRecordingBackfillEnabled",
   // Ревью PR #551: время фраз в расшифровке — до живой проверки на ключе стенда; включает владелец. Колонка `DEFAULT false`.
   "callTranscriptTimestampsEnabled",
+  // 29.11.2026: смена дешёвой модели (gemini-3.1-flash-lite → 3.5-flash-lite, ai/geminiDeprecations.ts) — только после
+  // проверки качества на разборе продавцов и фото; до 07.05.2027. Колонка `DEFAULT false`.
+  "geminiLiteSuccessorEnabled",
 ]);
 
 /** Как поля лежат в ответе GET /settings (и в строке Settings базы). */
@@ -167,6 +175,17 @@ export interface AutomationSwitchLabel {
 
 export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwitchLabel> = {
   ...SHABNAM_ROLE_SWITCH_LABELS,
+  // Владелец 29.11.2026: «в СМС только ссылка на Шабнам… Шабнам даёт следующую ссылку — Академия… потом группа Royal Home».
+  welcomeChainEnabled: {
+    title: "Новичку: СМС со ссылкой на Шабнам и путь по группам",
+    on: "Новому сотруднику приходит СМС с одной личной ссылкой на Шабнам. Он открывает её, и Шабнам по очереди даёт личные ссылки в Академию и группу Royal Home (группы задаются в Каналах связи). Не открыл за сутки: одно повторное СМС; застрял: одно напоминание. Руководству раз в день: кто не подключился.",
+    off: "Новичку ничего не приходит. Подключить Шабнам и группы можно вручную: ссылка из профиля, приглашение через Шабнам.",
+  },
+  smsShortLinksEnabled: {
+    title: "Короткие ссылки в СМС",
+    on: "Наши длинные ссылки в СМС (объекты, бот Telegram) заменяются короткими на официальном сайте вида royalhome.tj/s/abc1234: СМС короче и дешевле, видно, сколько раз открыли. Ссылки отчёта владельцу и чужие адреса не трогаются. Включайте, когда на сайте заработает адрес /s/.",
+    off: "Ссылки в СМС уходят полными, как раньше.",
+  },
   aiCardFromCallEnabled: {
     title: "ИИ дописывает карточку клиента по звонку",
     on: "После разговора ИИ сам вносит в карточку бюджет, район, комнаты и заметки из того, что сказал клиент.",
@@ -227,6 +246,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Клиент без ответа: следить трое суток",
     on: "Сигнал «клиент ждёт ответа» замечает переписки за последние трое суток, а не только за сутки, поэтому ночь и выходные не теряются. Если клиент снова пишет через 6 часов после прошлого сигнала, а ему так и не ответили, ответственный получает ещё один сигнал. Пауза бота не считается ответом, если наша сторона не писала клиенту больше 6 часов. Когда пауза кончилась, а сообщение клиента так и осталось без ответа, ответственный узнаёт об этом. Клиенту ничего не отправляется.",
     off: "Как до 28.11.2026: сторож смотрит только последние сутки, на всё ожидание один сигнал, а пауза бота считается ответом.",
+  },
+  // 29.11.2026: дешёвая ступень ИИ — смена модели до отключения Google (ai/geminiDeprecations.ts).
+  geminiLiteSuccessorEnabled: {
+    title: "Простые задачи ИИ — на новой модели Google",
+    on: "Разбор сообщений продавцов, их фото и первого кадра ролика делает новая модель Google: она не отключается, но стоит примерно в 1,7 раза дороже прежней.",
+    off: "Как раньше: эти задачи делает прежняя модель. Google отключает её 07.05.2027 — до этой даты включить, когда проверим качество.",
   },
   botCatchUpEnabled: {
     title: "Бот сам догоняет после паузы",
@@ -559,13 +584,13 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "callRecordingLocalCopyEnabled", "callRecordingBackfillEnabled", "callTranscriptTimestampsEnabled", "shabnamCallRecordsEnabled", "shabnamExplainPropertyEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "callRecordingLocalCopyEnabled", "callRecordingBackfillEnabled", "callTranscriptTimestampsEnabled", "shabnamCallRecordsEnabled", "shabnamExplainPropertyEnabled", "geminiLiteSuccessorEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
     id: "notifications",
     title: "Уведомления",
-    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled"],
+    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "smsShortLinksEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
   { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
