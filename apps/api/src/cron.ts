@@ -646,6 +646,14 @@ export function startCronJobs() {
     const { notifyNarrationApproval, remindPendingNarrationApprovals } = await import("./telegram/assistantNarration.js");
     await runNarrationAutoFlow({ notifyAgent: notifyNarrationApproval, remindApprovals: remindPendingNarrationApprovals });
   }, undefined, undefined, { timeoutMs: 170_000 });
+  // Клоны голосов (28.11.2026): раз в сутки ночью по Душанбе уходят клоны, которыми не озвучивали 30 дней, и брошенные записи.
+  scheduleTracked("voice-clone-purge", "20 3 * * *", async () => {
+    const { purgeIdleClones } = await import("./lib/narrationVoiceClone.js");
+    const { loadNarrationConfiguration } = await import("./lib/narrationGeneration.js");
+    const { key } = await loadNarrationConfiguration();
+    const removed = await purgeIdleClones(key);
+    if (removed > 0) console.log(`[cron] Клоны голосов: удалено неиспользуемых ${removed}`);
+ }, { timezone: "Asia/Dushanbe" });
   // Новая озвучка вышла (18.11.2026): старые посты снимаются в каждой сети после нового там же — дозревший
   // Instagram и повторы TikTok и Meta доводит этот обход (lib/remakeOldPosts.ts). Имя задачи прежнее («прослушать
   // перед выпуском» убран тем же числом): заодно убирает кандидатов, оставшихся от него на момент выката.
@@ -691,6 +699,17 @@ export function startCronJobs() {
       if (r.sent) console.log(`[cron] Итог дня от Шабнам: ${r.sent} из ${r.recipients}`);
     } catch (err) {
       reportCronTickError("Итог дня от Шабнам не отправлен", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  /** Режим «Стажёр» (29.11.2026, lib/trainee/digest.ts): по понедельникам Шабнам предлагает директору выпуск
+   *  готовых стажёров; готовых нет — молчит. Повтор за неделю отсекает отметка в Settings.traineeConfig. */
+  scheduleTracked("trainee-graduation-offers", "17 10 * * 1", async () => {
+    try {
+      const { sendWeeklyGraduationOffers } = await import("./lib/trainee/digest.js");
+      const r = await sendWeeklyGraduationOffers();
+      if (r.sent) console.log(`[cron] Предложение выпуска стажёров: ${r.sent}`);
+    } catch (err) {
+      reportCronTickError("Предложение выпуска стажёров не отправлено", err);
     }
   }, { timezone: "Asia/Dushanbe" });
   scheduleTracked("shabnam-call-coach", "*/10 * * * *", async () => {

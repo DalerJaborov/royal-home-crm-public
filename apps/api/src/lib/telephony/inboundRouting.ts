@@ -215,6 +215,8 @@ export interface RouteClient {
     /** Временно заморожен (отпуск/долгое отсутствие) — не путать с `isActive`,
      *  см. decideRoute и routes/agents.ts. */
     frozenAt: Date | null;
+    /** Стажёр (29.11.2026): живые звонки ему не идут. */
+    isTrainee?: boolean;
     sipExtension: string | null;
     phone: string | null;
     whisperLanguage: string | null;
@@ -292,6 +294,7 @@ export function decideRoute(candidate: RouteCandidate): RouteOutcome {
    * «уволен» и «отсутствует».
    */
   if (agent.frozenAt) return { routed: false, reason: "agent_frozen" };
+  if (agent.isTrainee) return { routed: false, reason: "agent_inactive" }; // стажёр — не на линии (режим «Стажёр», lib/trainee/eligibility.ts)
   if (!agent.sipExtension) return { routed: false, reason: "no_extension" };
   // Звонить некуда: аппарат не зарегистрирован, а мобильный либо не задан, либо
   // запрещён режимом «только внутренний». 25 секунд тишины вместо очереди, где
@@ -891,6 +894,7 @@ async function loadArchiveReviewerRoute(
       id: true,
       isActive: true,
       frozenAt: true,
+      isTrainee: true,
       sipExtension: true,
       phone: true,
       whisperLanguage: true,
@@ -934,7 +938,7 @@ async function loadRouteClient(
       acceptedAt: true,
       lastAgentId: true,
       assignedAgent: {
-        select: { id: true, isActive: true, frozenAt: true, sipExtension: true, phone: true, whisperLanguage: true },
+        select: { id: true, isActive: true, frozenAt: true, isTrainee: true, sipExtension: true, phone: true, whisperLanguage: true },
       },
     },
   });
@@ -1136,7 +1140,7 @@ export async function holdKnownClientAwayFromOperator(
     if (request.isAnswered()) return true;
 
     const settings = await loadIncomingSettings();
-    const mobile = agent.isActive && !agent.frozenAt && agent.phone ? normalizeDialNumber(agent.phone) : "";
+    const mobile = agent.isActive && !agent.frozenAt && !agent.isTrainee && agent.phone ? normalizeDialNumber(agent.phone) : "";
     const creds = await loadAmiCredentials();
     const dialplan = creds ? await stationHasRouteContext(creds) : null;
     if (dialplan && "present" in dialplan && dialplan.present) {

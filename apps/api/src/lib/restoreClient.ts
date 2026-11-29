@@ -37,13 +37,15 @@ export async function restoreClientFromTrash(clientId: string, actorId: string):
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client || !client.deletedAt) return { ok: false, status: 404, error: "Клиент не найден в корзине" };
 
-  const eligible = (agent: { isActive: boolean; frozenAt: Date | null; role: string } | null | undefined) =>
-    !!agent?.isActive && agent.frozenAt === null && (SALES_AGENT_ROLES as readonly string[]).includes(agent.role);
+  // Стажёр получает обратно только учебную карточку (режим «Стажёр», lib/trainee/eligibility.ts).
+  const eligible = (agent: { isActive: boolean; frozenAt: Date | null; role: string; isTrainee: boolean } | null | undefined) =>
+    !!agent?.isActive && agent.frozenAt === null && (SALES_AGENT_ROLES as readonly string[]).includes(agent.role) &&
+    (client.isTraining || !agent.isTrainee);
   const owner = client.assignedAgentId
-    ? await prisma.agent.findUnique({ where: { id: client.assignedAgentId }, select: { isActive: true, frozenAt: true, role: true } })
+    ? await prisma.agent.findUnique({ where: { id: client.assignedAgentId }, select: { isActive: true, frozenAt: true, role: true, isTrainee: true } })
     : null;
   const historicalOwner = !eligible(owner) && client.lastAgentId && !client.assignmentRefusedAt && !client.assignmentCompletedAt
-    ? await prisma.agent.findUnique({ where: { id: client.lastAgentId }, select: { id: true, isActive: true, frozenAt: true, role: true } }) : null;
+    ? await prisma.agent.findUnique({ where: { id: client.lastAgentId }, select: { id: true, isActive: true, frozenAt: true, role: true, isTrainee: true } }) : null;
   const restoredAgentId = client.kind !== "OTHER" && eligible(historicalOwner) ? historicalOwner!.id : null;
   const completedAssignment = Boolean(client.assignmentRefusedAt || client.assignmentCompletedAt);
   const ownerGone = !completedAssignment && client.assignedAgentId != null && !eligible(owner);
@@ -94,7 +96,7 @@ export async function restoreClientFromTrash(clientId: string, actorId: string):
     for (const [id, expected] of [...checkedOwners].sort((a, b) => (a[0] ?? "").localeCompare(b[0] ?? ""))) {
       if (id && !completedAssignment) {
         await tx.$queryRaw`SELECT id FROM "Agent" WHERE id = ${id} FOR SHARE`;
-        const agent = await tx.agent.findUnique({ where: { id }, select: { isActive: true, frozenAt: true, role: true } });
+        const agent = await tx.agent.findUnique({ where: { id }, select: { isActive: true, frozenAt: true, role: true, isTrainee: true } });
         if (eligible(agent) !== expected) return false;
       }
     }

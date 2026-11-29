@@ -365,6 +365,7 @@ model Agent {
   assistantStepUpChallenges AssistantStepUpChallenge[]
   staffNotices              StaffNotice[]
   lessonProgress            LessonProgress[]
+  traineeSessions           TraineeSession[]
   investigationCases InvestigationCase[] @relation("InvestigationSubject")
   recruitmentRecoveries RecruitmentRecovery[]
   oversightAcks OversightAck[]
@@ -574,6 +575,11 @@ model Agent {
   /// Лента в колокольчике (Notification) продолжает наполняться как раньше —
   /// выключается только доставка на устройство.
   pushDisabled                Boolean   @default(false)
+  /// РЕЖИМ «СТАЖЁР» (29.11.2026, lib/trainee/eligibility.ts): стажёр не получает ни одного живого
+  /// клиента, лида или звонка (одна дверь canReceiveRealClients), его клиенты — учебные
+  /// (Client.isTraining). Ставит и снимает директор или Шабнам по слову директора.
+  isTrainee                   Boolean   @default(false)
+  traineeSince                DateTime?
   shabnamSubscriptions        ShabnamSubscription[]
   shabnamPromises             ShabnamPromise[]
 
@@ -3715,6 +3721,10 @@ enum ClientInactiveLevel {
 /// это тот самый случай, просто вырежи DROP, как и раньше для необъявляемых
 /// сырых индексов, и не трать час на попытку объявить его снова.
 model Client {
+  /// УЧЕБНЫЙ КЛИЕНТ (29.11.2026, режим «Стажёр»): заведён стажёром. Не попадает в отчёты, статистику,
+  /// баллы, итог дня, рекламу и сайт — фильтр по умолчанию в db.ts (lib/trainee/trainingScope.ts).
+  /// После выпуска стажёра так и остаётся учебным. Сырой частичный индекс "Client_isTraining_partial_idx" (миграция trainee_mode).
+  isTraining Boolean @default(false)
   mutationRevision Int @default(0)
   contactPhoneOrigins ClientPhoneOrigin[]
   updatedAt DateTime @default(now()) @updatedAt
@@ -7717,6 +7727,15 @@ model Settings {
   botCatchUpEnabled                     Boolean @default(true)
   /// 28.11.2026: сторож «клиент ждёт» смотрит трое суток, повторный сигнал через 6 ч, пауза без ответа 6 ч — не ответ (только сигналы сотрудникам).
   clientWaitingLongWatchEnabled Boolean @default(true)
+  /// Режим «Стажёр» (29.11.2026): тренировки с Шабнам-клиентом и предложения выпуска. ВКЛ.
+  traineeModeEnabled Boolean @default(true)
+  /// Учебный звонок: Шабнам звонит стажёру голосом клиента (29.11.2026). ВЫКЛ — платно за минуту.
+  traineeVoiceCallsEnabled Boolean @default(false)
+  /// Свои учебные клиенты директора и условия выпуска (lib/trainee/config.ts).
+  traineeConfig Json?
+  /// Прятать учебные карточки из отчётов и счётчиков (дверь чтения в db.ts, lib/trainee/trainingScope.ts). ВКЛ.
+  /// Выключатель на случай проблемы: запрет живых клиентов стажёру им НЕ выключается.
+  traineeReadFilterEnabled Boolean @default(true)
   /// 29.11.2026 (ai/geminiDeprecations.ts): дешёвая ступень gemini-3.1-flash-lite → gemini-3.5-flash-lite
   /// (Google отключает 3.1-lite 07.05.2027). `false` до проверки качества, журнал 2026-11-29-embeddings-stage0.
   geminiLiteSuccessorEnabled Boolean @default(false)
@@ -12834,6 +12853,41 @@ model MissedCallRedial {
   @@index([phone])
 }
 
+/// ТРЕНИРОВКА СТАЖЁРА (29.11.2026, режим «Стажёр», lib/trainee/*). Шабнам играет учебного клиента
+/// в личке Telegram; реальных клиентов, номеров и каналов здесь нет. Одна живая (active) на сотрудника.
+model TraineeSession {
+  id          String    @id @default(uuid())
+  agentId     String
+  agent       Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  /// Личный чат Telegram, где идёт тренировка.
+  chatId      String
+  personaId   String
+  /// Снимок личности на старте с посчитанным бюджетом и районом (каталог потом может поменяться).
+  persona     Json
+  /// text | voice | call
+  channel     String    @default("text")
+  /// active | finished | stopped | expired
+  status      String    @default("active")
+  /// showing | client_left | stopped | timeout
+  outcome     String?
+  /// [{ role: "client" | "agent", text, at, voice? }]
+  transcript  Json      @default("[]")
+  turns       Int       @default(0)
+  score       Int?
+  /// Баллы по пунктам чек-листа и разбор (lib/trainee/scoring.ts).
+  scoreDetails Json?
+  /// Символы озвучки, потраченные на голос клиента (месячный лимит ElevenLabs).
+  ttsChars    Int       @default(0)
+  startedAt   DateTime  @default(now())
+  lastTurnAt  DateTime  @default(now())
+  endedAt     DateTime?
+
+  @@index([agentId, startedAt])
+  @@index([chatId, status])
+  /// Сырой частичный индекс в миграции 20261129230000_trainee_mode: одна активная тренировка на чат
+  /// ("TraineeSession_one_active_per_chat", WHERE status = 'active'). Prisma его не объявляет.
+}
+
 /// ПОЛНОЕ ОТКЛЮЧЕНИЕ СОТРУДНИКА — ВСЕ ДОСТУПЫ СРАЗУ (владелец 29.11.2026, lib/staffAccessRevocation.ts).
 /// Одна строка на сотрудника: какие шаги погашены, какие нет и почему. Повтор по расписанию
 /// доделывает только непрошедшее. Без внешнего ключа: запись переживает удаление учётки,
@@ -12954,4 +13008,41 @@ model NewcomerOnboarding {
   updatedAt      DateTime  @updatedAt
 
   @@index([status, stepAt])
+}
+
+
+/// Язык, на котором человек писал Шабнам в последний раз (28.11.2026, telegram/chatLanguage.ts): по нему идут карточки,
+/// образцы и уведомления. Ключ — чат; в группе — тоже чат. Только добавление.
+model TelegramChatLanguage {
+  chatId    String   @id
+  lang      String
+  updatedAt DateTime @updatedAt
+}
+
+/// Клон голоса продавца в ElevenLabs (28.11.2026, lib/narrationVoiceClone.ts). Один клон на сотрудника; виден только ему.
+/// status: AWAITING_SAMPLE (ждём запись) | PENDING_CONSENT (голос записан, ждём «это мой голос») | READY | DELETED. voiceId есть только у READY.
+model AgentVoiceClone {
+  id           String    @id @default(uuid())
+  agentId      String    @unique
+  status       String
+  voiceId      String?
+  name         String    @default("Ваш голос")
+  lang         String?
+  /// Подготовленный звук (временный файл) и его длина, пока человек не подтвердил «это мой голос».
+  samplePath   String?
+  sampleSec    Int?
+  /// Когда человек подтвердил «это мой голос / владелец голоса разрешил».
+  consentAt    DateTime?
+  /// Последний раз озвучка этим голосом (для автоочистки неиспользуемых клонов).
+  lastUsedAt   DateTime?
+  errorCode    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  @@index([status, lastUsedAt])
+}
+
+/// Когда Шабнам в последний раз предлагала озвучку своим голосом (не чаще раза в сутки на человека).
+model VoiceCloneOffer {
+  agentId   String   @id
+  offeredAt DateTime
 }

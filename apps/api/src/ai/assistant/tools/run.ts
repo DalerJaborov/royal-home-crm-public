@@ -1,4 +1,5 @@
 import { readOnlyRoleBlocked } from "./writeGate.js";
+import { runAsActor } from "../../../lib/requestActor.js";
 import {
   AssistantActionError,
   confirmAssistantAction,
@@ -104,7 +105,10 @@ export async function runAssistantToolPlugin(
       return { error: "Режим просмотра: изменения недоступны", code: "READ_ONLY_ROLE" };
     }
     if (plugin.level === "A") {
-      return await plugin.run(args, { actor, ...(hooks.question ? { question: hooks.question } : {}), ...(hooks.signal ? { signal: hooks.signal } : {}) });
+      // От имени сотрудника (29.11.2026, режим «Стажёр»): дверь записи в db.ts и журнал переходов видят, кто действует.
+      // Без async/await внутри runAsActor ленивый запрос Prisma выполнился бы уже вне контекста (lib/requestActor.ts).
+      const runIt = async () => await plugin.run(args, { actor, ...(hooks.question ? { question: hooks.question } : {}), ...(hooks.signal ? { signal: hooks.signal } : {}) });
+      return actor.id ? await runAsActor(actor.id, runIt) : await runIt();
     }
 
     const actionActor = { ...actionActorFrom(actor, hooks.channel), ...(hooks.question ? { sourceText: hooks.question } : {}) };

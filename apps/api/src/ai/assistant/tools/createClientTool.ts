@@ -1,4 +1,5 @@
 import { CLIENT_KIND_LABELS, CLIENT_SOURCE_LABELS, CLIENT_SOURCES, clientPhoneSchema } from "@royal-home/shared";
+import { isTraineeAgent, TRAINEE_REAL_CLIENT_REFUSAL } from "../../../lib/trainee/eligibility.js";
 import { z } from "zod";
 import { prisma, type TxClient } from "../../../db.js";
 import { Prisma } from "../../../generated/prisma/client.js";
@@ -82,6 +83,8 @@ const executor: AssistantActionExecutor<Args> = {
     if (!visible) throw new AssistantActionError(403, "FORBIDDEN", "Нет доступа к карточке клиента.");
   },
   async snapshot(args, actionActor, tx) {
+    // Стажёр настоящих клиентов не заводит (режим «Стажёр», ревью 29.11): отказ ещё до карточки подтверждения.
+    if (await isTraineeAgent(actionActor.agentId)) throw new AssistantActionError(403, "TRAINEE_REAL_CLIENT", TRAINEE_REAL_CLIENT_REFUSAL);
     if (tx) await tx.$queryRaw`SELECT "id" FROM "Agent" WHERE "id" = ${actionActor.agentId} FOR SHARE`;
     const db = tx ?? prisma;
     await loadToolActor(actionActor, db);

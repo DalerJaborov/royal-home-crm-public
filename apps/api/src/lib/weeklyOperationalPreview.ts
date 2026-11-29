@@ -15,7 +15,7 @@ export function weeklyOperationalSourceSql(kind: WeeklyOperationalPreviewKind, n
       AND i."propertyId" IS NOT NULL AND i."completedAt" IS NOT NULL AND i."completedAt" <= c."deferredAt"
       AND i."nextActionDate" >= c."assignedAt" AND i."nextActionDate" <= c."deferredAt"
       ORDER BY i."nextActionDate" DESC, i.id DESC LIMIT 1) s ON true
-    WHERE c."deletedAt" IS NULL AND c."workStatus" = 'DEFERRED'
+    WHERE c."deletedAt" IS NULL AND c."isTraining" = false AND c."workStatus" = 'DEFERRED'
       AND c."deferredAt" >= ${week} AND c."deferredAt" <= ${now}`;
   if (kind === 'PROPERTY_NO_RECORDED_ACTIVITY') return Prisma.sql`
     SELECT p.id, p."sellerClientId" AS "clientId", p.id AS "propertyId", p."assignedAgentId" AS "agentId", a."fullName" AS "agentName",

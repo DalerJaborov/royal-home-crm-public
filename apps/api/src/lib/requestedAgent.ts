@@ -45,6 +45,8 @@ export interface KnownAgent {
   isActive: boolean;
   frozenAt: Date | null;
   leadsPausedUntil: Date | null;
+  /** Стажёр (29.11.2026): реальных клиентов не получает, клиенту — «соединим со свободным». */
+  isTrainee?: boolean;
   /** Внутренний номер — им клиент может развести тёзок («Баходур, 1012»). */
   sipExtension: string | null;
 }
@@ -121,6 +123,7 @@ export async function loadKnownAgents(): Promise<KnownAgent[]> {
       isActive: true,
       frozenAt: true,
       leadsPausedUntil: true,
+      isTrainee: true,
       sipExtension: true,
     },
     orderBy: { fullName: "asc" },
@@ -194,6 +197,7 @@ function blockOf(agent: KnownAgent, now: Date): RequestedAgentBlock | null {
   // назван по имени, но выдать ему лид очередь не может, и подменять это молча
   // нельзя: клиенту честно говорим, что соединим со свободным.
   if (!(SALES_AGENT_ROLES as readonly string[]).includes(agent.role)) return "not_agent";
+  if (agent.isTrainee) return "not_agent"; // стажёр: живых клиентов не получает (lib/trainee/eligibility.ts)
   return null;
 }
 
@@ -369,7 +373,7 @@ export async function requestedAgentStillAvailable(agentId: string | null | unde
   if (!agentId) return null;
   const agent = await prisma.agent.findUnique({
     where: { id: agentId },
-    select: { id: true, fullName: true, role: true, isActive: true, frozenAt: true, leadsPausedUntil: true, sipExtension: true },
+    select: { id: true, fullName: true, role: true, isActive: true, frozenAt: true, leadsPausedUntil: true, isTrainee: true, sipExtension: true },
   });
   if (!agent) return null;
   return blockOf(agent, new Date()) === null ? agent.id : null;

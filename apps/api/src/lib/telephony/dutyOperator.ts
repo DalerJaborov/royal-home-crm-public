@@ -33,9 +33,9 @@ async function findDuty(requireSip: boolean): Promise<{ id: string; fullName: st
     where: { id: "singleton" },
     select: { callbackOperatorAgentId: true, incomingForwardPhone: true, incomingNoAnswerAction: true },
   });
-  const select = { id: true, fullName: true, sipExtension: true, phone: true, isActive: true } as const;
-  const usable = (a: { id: string; fullName: string; sipExtension: string | null; phone: string | null; isActive: boolean } | null) =>
-    a && a.isActive && (!requireSip || a.sipExtension) ? { id: a.id, fullName: a.fullName, sipExtension: a.sipExtension, phone: a.phone } : null;
+  const select = { id: true, fullName: true, sipExtension: true, phone: true, isActive: true, isTrainee: true } as const;
+  const usable = (a: { id: string; fullName: string; sipExtension: string | null; phone: string | null; isActive: boolean; isTrainee: boolean } | null) =>
+    a && a.isActive && !a.isTrainee && (!requireSip || a.sipExtension) ? { id: a.id, fullName: a.fullName, sipExtension: a.sipExtension, phone: a.phone } : null;
 
   // Номер переадресации действует, только когда правило «если оператор не ответил» его использует.
   if (settings?.incomingForwardPhone && FORWARD_MODES.includes(settings.incomingNoAnswerAction) && hasSearchableTail(settings.incomingForwardPhone)) {

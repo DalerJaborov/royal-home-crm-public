@@ -130,6 +130,9 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     "@royal-home/shared": shared,
     "./assistantPropertyDraft.js": { handleTelegramPropertyDraft: async () => false },
     // «Править текст» озвучки (11.11.2026): ожидания нет — сообщение идёт дальше обычным путём.
+    // Клон голоса и язык по сообщению (29.11.2026): в этом тесте не участвуют.
+    "./voiceCloneBot.js": { handleVoiceCloneMessage: async () => false, handleVoiceCloneCallback: async () => false },
+    "./chatLanguage.js": { noteChatLang: async () => null },
     "./assistantNarration.js": { handleNarrationTextReply: async () => false },
     // «Озвучь текст» (16.11.2026): просьбы нет — сообщение идёт дальше обычным путём.
     "./assistantFreeNarration.js": { handleFreeNarrationMessage: async () => false, handleAdTextRequest: async () => false, offerNarrationButton: async () => false, showVoiceNarrationDraft: async () => undefined, parseFreeNarrationTrigger: () => null, narrationBodyAfterCue: (t: string) => t, looksLikeNarrationDictation: () => false, isBareNarrationAsk: () => false },
@@ -157,6 +160,8 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     "./assistantExpenseCard.js": { applyExpenseFixMessage: async () => false },
     // Расходы списком и «вот фото / повтори карточку» (17.11.2026): фраза не про расходы — дальше.
     "./assistantExpenseFollowup.js": { handleExpenseTextMessage: async () => false, handleExpenseFollowupText: async () => false },
+    // Тренировка стажёра (29.11.2026): вне тренировки перехват ничего не делает.
+    "./traineeTraining.js": { handleTraineeTraining: async () => false },
     "./assistantReadResults.js": f.delivery,
     // Сотрудники и права (10.11.2026): список имён — настоящий, код Google Authenticator — инертная заглушка.
     "../ai/assistant/tools/staffToolNames.js": { STAFF_TOOL_NAMES },

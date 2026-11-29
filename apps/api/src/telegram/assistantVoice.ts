@@ -256,3 +256,30 @@ export async function sendAssistantVoiceReply(
     return false;
   }
 }
+
+/**
+ * ГОЛОС УЧЕБНОГО КЛИЕНТА (режим «Стажёр», 29.11.2026, lib/trainee/*): та же озвучка и тот же суточный
+ * предел знаков, что у помощницы, но другим голосом (по полу и языку личности) и без кэша: реплики
+ * клиента не повторяются. Возвращает число потраченных знаков; 0 — голос не вышел, пусть идёт текст.
+ * Никогда не бросает.
+ */
+export async function sendPersonaVoice(
+  chatId: string, text: string, language: AssistantSpeechLanguage, voiceIdOverride?: string, replyTo?: number,
+): Promise<number> {
+  try {
+    const plan = prepareAssistantReply(text, false, language);
+    if (plan.language === "text-only" || plan.speech.length < 3) return 0;
+    const lang = plan.language;
+    const performance = applySpokenPronunciation(plan.speech);
+    if (!performance) return 0;
+    const config = await resolveSpeechConfig(lang);
+    if (!config) return 0;
+    const audio = await synthesize(performance, lang, { ...config, voiceId: voiceIdOverride || config.voiceId }, undefined);
+    if (!audio?.length) return 0;
+    await sendVoiceFile(chatId, audio, replyTo);
+    return performance.length;
+  } catch (err) {
+    console.warn("[telegram:trainee:voice] voice failed", failureReason(err));
+    return 0;
+  }
+}

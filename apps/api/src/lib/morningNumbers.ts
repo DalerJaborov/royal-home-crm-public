@@ -452,6 +452,7 @@ async function countPropertiesWithdrawnSellerRecovered(): Promise<number> {
        WHERE p.status = 'WITHDRAWN'
          AND p."deletedAt" IS NULL
          AND c."deletedAt" IS NULL
+         AND c."isTraining" = false
          AND c.status <> 'LOST'
          AND EXISTS (
            SELECT 1 FROM "AuditLog" a

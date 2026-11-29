@@ -39,6 +39,7 @@ async function ownPropertyAgentStatuses(agentIds: string[], exclude: string[]): 
     where: {
       role: { in: [...SALES_AGENT_ROLES] }, // владелец объекта — агент или руководитель продаж
       isActive: true,
+      isTrainee: false, // стажёр-владелец объекта лид не получает: лесенка идёт дальше (lib/trainee/eligibility.ts)
       id: { in: agentIds, ...(exclude.length ? { notIn: exclude } : {}) },
     },
     select: { id: true, fullName: true, frozenAt: true, leadsPausedUntil: true },

@@ -1,4 +1,5 @@
 import express from "express";
+import { TraineeRealClientError } from "./lib/trainee/errors.js";
 import { uploadErrorBody } from "@royal-home/shared";
 import { isUploadPartRequest } from "./lib/uploadHttp.js";
 import cors from "cors";
@@ -1017,6 +1018,10 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   // createLeadFromChannel бросает эту ошибку, а не отдаёт clientId, чтобы не
   // трогать сигнатуру, на которую завязан десяток вызывающих мест (см.
   // lib/staffPhoneGuard.ts). Остальные каналы (бот, мессенджеры) ловят её сами.
+  // Стажёр пытается завести настоящего клиента (lib/trainee/eligibility.ts): понятный отказ вместо 500.
+  if (err instanceof TraineeRealClientError) {
+    return res.status(403).json({ error: err.message, code: err.code });
+  }
   if (err instanceof StaffPhoneLeadError) {
     return res.status(409).json({ error: err.message, code: err.code });
   }
