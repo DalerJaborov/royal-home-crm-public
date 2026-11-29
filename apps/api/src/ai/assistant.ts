@@ -1945,7 +1945,7 @@ export async function runAssistantDetailed(
         // Google, поэтому нехватка конверта его не отменяет — только пишется в журнал ошибок.
         const extra = groundedExtraMicroUsd(grounded.searchQueries);
         if (extra > 0) {
-          await wallet.charge(extra).catch((err) => {
+          await (wallet.charge ? wallet.charge(extra) : wallet.reserve(extra, signal)).catch((err) => {
             void logSystemError("ai", `Поиск Google: запросов ${grounded.searchQueries}, доплату за лишние не удалось записать: ${err instanceof Error ? err.message : String(err)}`);
           });
         }
