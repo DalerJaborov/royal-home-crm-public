@@ -7,6 +7,10 @@
  * и каналы отрицательные — их это не касается вовсе, решение владельца: в группе ничего не
  * меняем) записывается сюда, в память процесса. Переживает перезапуск через состояние диалога
  * помощницы (telegram/assistantBot.ts, payload.sent) — без миграции.
+ *
+ * ГРУППЫ (29.11.2026, решение владельца: директор может попросить Шабнам удалить или закрепить её
+ * сообщение в группе): номер уходит в приёмник setGroupSentSink (telegram/groupSentLog.ts → таблица,
+ * только номер и время, без текста). Память процесса тут не годится: в группы пишут и API, и worker.
  */
 
 export type SentEntry = {
@@ -35,7 +39,24 @@ function keep(chatId: string, entries: SentEntry[], now: number): void {
   while (log.size > MAX_CHATS) log.delete(log.keys().next().value as string);
 }
 
+/** Группа, супергруппа или канал: отрицательный числовой chat_id (каналы по @имени сюда не попадают). */
+export function isGroupChatId(chatId: unknown): boolean {
+  return (typeof chatId === "number" && Number.isSafeInteger(chatId) && chatId < 0)
+    || (typeof chatId === "string" && /^-[1-9]d{0,19}$/.test(chatId));
+}
+
+type GroupSentSink = (chatId: string, messageId: number, at: number) => void;
+let groupSink: GroupSentSink | null = null;
+/** Куда складывать номера своих сообщений в группах; null — никуда (тесты, процесс без базы). */
+export function setGroupSentSink(sink: GroupSentSink | null): void {
+  groupSink = sink;
+}
+
 export function noteSentMessage(chatId: unknown, messageId: unknown, now = Date.now()): void {
+  if (groupSink && isGroupChatId(chatId) && Number.isSafeInteger(messageId) && (messageId as number) > 0) {
+    groupSink(String(chatId), messageId as number, now);
+    return;
+  }
   if (!isPrivateChatId(chatId) || !Number.isSafeInteger(messageId) || (messageId as number) <= 0) return;
   const key = String(chatId);
   const entries = log.get(key) ?? [];

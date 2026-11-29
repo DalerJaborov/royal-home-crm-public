@@ -12589,3 +12589,60 @@ model StaffAccessRevocation {
 
   @@index([status, nextRetryAt])
 }
+
+/// ССЫЛКА-ПРИГЛАШЕНИЕ В ГРУППУ НА ОДНОГО СОТРУДНИКА (director-control, 29.11.2026, lib/telegramGroupInvites.ts).
+/// Добавить человека в группу бот не может — только ссылка (createChatInviteLink, member_limit=1, срок).
+/// Здесь записано, ЧЕЙ вход мы ждём: событие chat_member сверяет вошедшего с expectedUserId;
+/// чужой — убран, ссылка отозвана, своему выдана новая. Без внешнего ключа: строка — журнал.
+model TelegramGroupInvite {
+  id             String    @id @default(cuid())
+  chatId         String
+  agentId        String
+  /// Telegram ID сотрудника на момент выдачи: войти по ссылке вправе только он.
+  expectedUserId String
+  inviteLink     String    @unique
+  /// manual — попросил директор; newcomer — цепочка новичка (lib/newcomerChain.ts).
+  purpose        String    @default("manual")
+  /// pending | joined | intruder | revoked | expired
+  status         String    @default("pending")
+  createdById    String?
+  expiresAt      DateTime
+  joinedAt       DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([chatId, status])
+  @@index([agentId, status])
+}
+
+/// НОМЕРА СВОИХ СООБЩЕНИЙ БОТА В ГРУППАХ (29.11.2026, telegram/groupSentLog.ts). Только номер и время —
+/// НЕ текст и не журнал переписки: Bot API не отдаёт историю, а удалить или закрепить своё сообщение
+/// можно лишь по message_id. Старше 48 часов Telegram удалить не даст — строки чистит крон.
+model TelegramGroupBotMessage {
+  chatId    String
+  messageId Int
+  sentAt    DateTime @default(now())
+
+  @@id([chatId, messageId])
+  @@index([sentAt])
+}
+
+/// ПРАВА БОТА В ГРУППАХ — ПОСЛЕДНЯЯ ПРОВЕРКА (29.11.2026, lib/telegramGroupRights.ts): getChatMember на себя.
+/// Одна строка на чат. notifiedKey — подпись проблемы, о которой руководству уже сказано: повторяем,
+/// только когда проблема изменилась, и молчим, пока она та же.
+model TelegramGroupBotRights {
+  chatId      String   @id
+  title       String?
+  kind        String
+  status      String
+  isAdmin     Boolean  @default(false)
+  canInvite   Boolean  @default(false)
+  canRestrict Boolean  @default(false)
+  canDelete   Boolean  @default(false)
+  canPin      Boolean  @default(false)
+  missing     String[] @default([])
+  error       String?
+  notifiedKey String?
+  checkedAt   DateTime @default(now())
+}

@@ -379,6 +379,12 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
 }
 
 async function dispatchTelegramUpdate(update: TelegramUpdate): Promise<TelegramUpdateAccepted | void> {
+  // Состав группы (кто вошёл по ссылке, заявка, права самого бота) — не сообщение: своя дверь (29.11.2026).
+  if (update.chat_member || update.my_chat_member || update.chat_join_request) {
+    const { handleGroupMembershipUpdate } = await import("./groupMembershipUpdates.js");
+    await handleGroupMembershipUpdate(update);
+    return;
+  }
   if (update.edited_message) {
     await captureAssistantTelegramContext(update.edited_message, update.update_id);
     return;
