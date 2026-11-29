@@ -15,6 +15,8 @@ const members = new Map<string, string>();
 let linkNo = 0;
 
 process.env.CRM_PUBLIC_URL = "https://crm.test.tj";
+// Короткие ссылки — на официальном сайте, не на CRM (владелец 29.11.2026).
+process.env.SMS_SHORT_LINK_BASE = "https://site.test.tj";
 
 vi.mock("../src/telegram/api.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/telegram/api.js")>()),
@@ -107,7 +109,7 @@ describe("укоротитель: только наши цели", () => {
   it("наш бот и сайт — да; переход считает клики; истёкшая — 410-случай", async () => {
     expect(await short.isAllowedShortTarget(`https://t.me/${BOT}?start=abc`)).toBe(true);
     const link = await short.createShortLink({ target: "https://royalhome.tj/listing/1", purpose: "manual" });
-    expect(link!.url).toMatch(/^https:\/\/crm\.test\.tj\/s\/[A-Za-z0-9]{7}$/);
+    expect(link!.url).toMatch(/^https:\/\/site\.test\.tj\/s\/[A-Za-z0-9]{7}$/);
     expect(await short.resolveShortLink(link!.code)).toEqual({ kind: "ok", target: "https://royalhome.tj/listing/1" });
     expect((await prisma.shortLink.findUniqueOrThrow({ where: { code: link!.code } })).clicks).toBe(1);
     const old = await short.createShortLink({ target: "https://royalhome.tj/listing/2", purpose: "manual", ttlMs: 1000, now: new Date(Date.now() - 60_000) });
@@ -120,6 +122,30 @@ describe("укоротитель: только наши цели", () => {
     await prisma.shortLink.create({ data: { code: "zzzzzzz", target: "https://evil.com", purpose: "manual", expiresAt: new Date(Date.now() + 60_000) } });
     expect((await short.resolveShortLink("zzzzzzz")).kind).toBe("not_found");
     await prisma.shortLink.delete({ where: { code: "zzzzzzz" } });
+  });
+
+  it("публичный ответ для сайта: наша цель — {url}, чужая и неизвестная — 404; на CRM-домене ссылок не выдаём", async () => {
+    const { default: request } = await import("supertest");
+    const { app } = await import("../src/app.js");
+    const link = await short.createShortLink({ target: "https://royalhome.tj/listing/7", purpose: "manual" });
+    expect(link!.url.startsWith("https://site.test.tj/s/")).toBe(true);
+    const ok = await request(app).get(`/api/v1/public/s/${link!.code}`);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ url: "https://royalhome.tj/listing/7" });
+    expect((await request(app).get("/api/v1/public/s/zzzzzzz")).status).toBe(404);
+    await prisma.shortLink.delete({ where: { code: link!.code } });
+  }, 180_000); // первый импорт всего приложения на слабой машине — дольше 20 с
+
+  it("рубильник коротких ссылок по умолчанию ВЫКЛ; выключен — новичку полная ссылка на бота", async () => {
+    const { isAutomationSwitchOn } = await import("@royal-home/shared");
+    expect(isAutomationSwitchOn(null, "smsShortLinksEnabled")).toBe(false);
+    await prisma.settings.update({ where: { id: "singleton" }, data: { smsShortLinksEnabled: false } });
+    const a = await makeAgent();
+    await chain.startNewcomerChain(a.id);
+    const sms = await prisma.smsMessage.findFirstOrThrow({ where: { agentId: a.id, purpose: "STAFF_WELCOME" } });
+    expect(sms.text).toContain(`https://t.me/${BOT}?start=`);
+    expect(sms.text).not.toContain("/s/");
+    await prisma.settings.update({ where: { id: "singleton" }, data: { smsShortLinksEnabled: true } });
   });
 
   it("в СМС отчёта владельцу (/o/токен) ссылку не укорачиваем", async () => {

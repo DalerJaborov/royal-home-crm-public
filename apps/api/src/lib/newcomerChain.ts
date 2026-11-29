@@ -99,7 +99,9 @@ async function dm(chatId: string, text: { ru: string; tg: string }, link?: strin
 async function sendWelcomeSms(agent: { id: string; phone: string }, now: Date): Promise<{ ok: boolean; url: string | null; error?: string }> {
   const { deepLink } = await createTelegramLinkCode(agent.id, NEWCOMER_LINK_TTL_MS);
   if (!deepLink) return { ok: false, url: null, error: "бот Telegram не настроен — диплинк не собрать" };
-  const short = await createShortLink({ target: deepLink, purpose: "newcomer", agentId: agent.id, ttlMs: NEWCOMER_LINK_TTL_MS, now }).catch(() => null);
+  // Короткая ссылка — только если включены короткие ссылки (их обслуживает сайт); иначе полная ссылка на бота.
+  const shortOn = await automationSwitchOn("smsShortLinksEnabled").catch(() => false);
+  const short = shortOn ? await createShortLink({ target: deepLink, purpose: "newcomer", agentId: agent.id, ttlMs: NEWCOMER_LINK_TTL_MS, now }).catch(() => null) : null;
   const url = short?.url ?? deepLink;
   const sent = await sendSms({ phone: agent.phone, text: newcomerSmsText(url), purpose: "STAFF_WELCOME", agentId: agent.id });
   return sent.ok ? { ok: true, url } : { ok: false, url, error: sent.error };

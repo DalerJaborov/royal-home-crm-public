@@ -567,6 +567,19 @@ app.get("/s/:code", shortLinkLimiter, async (req, res) => {
   res.status(out.kind === "expired" ? 410 : 404).type("html").send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Royal Home</title><p style="font:16px system-ui;margin:32px">${text}</p>`);
 });
 
+/**
+ * КОРОТКАЯ ССЫЛКА ДЛЯ САЙТА (29.11.2026): маршрут сайта `royalhome.tj/s/<код>` спрашивает здесь цель и сам делает 302.
+ * Ответ — только цель из белого списка (проверка на каждом запросе, lib/shortLinks.ts); чужого адреса не отдаёт.
+ * Публичный, без входа: код из семи знаков — то же, что видит человек в СМС.
+ */
+app.get("/api/v1/public/s/:code", shortLinkLimiter, async (req, res) => {
+  const { resolveShortLink } = await import("./lib/shortLinks.js");
+  const out = await resolveShortLink(String(req.params.code ?? "")).catch(() => ({ kind: "not_found" as const }));
+  res.setHeader("Cache-Control", "no-store");
+  if (out.kind === "ok") return void res.json({ url: out.target });
+  res.status(out.kind === "expired" ? 410 : 404).json({ error: out.kind === "expired" ? "Ссылка устарела" : "Ссылка не найдена" });
+});
+
 /** База и пульс фонового процесса — для ops/health-watch.sh (см. lib/deepHealth.ts). */
 app.get("/api/v1/health/deep", async (_req, res) => {
   const report = await deepHealth();

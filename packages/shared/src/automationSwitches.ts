@@ -101,6 +101,8 @@ export const AUTOMATION_SWITCH_DEFAULT = true;
  * ИИ пишет итог звонка не для коротких звонков, и ручная кнопка рядом только путает. Колонка в базе тоже `DEFAULT false`.
  */
 export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = new Set<AutomationSwitchKey>([
+  // 29.11.2026: короткие ссылки идут на royalhome.tj/s/…, а маршрута на сайте ещё нет — включать после его выката.
+  "smsShortLinksEnabled",
   "clientRecordResultEnabled",
   // Ревью 25.11.2026: Telegram — канал кода входа, привязка по одному контакту слабее входа по СМС. Колонка `DEFAULT false`.
   "telegramPhoneLinkEnabled",
@@ -167,7 +169,7 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
   },
   smsShortLinksEnabled: {
     title: "Короткие ссылки в СМС",
-    on: "Наши длинные ссылки в СМС (сайт, CRM, бот Telegram) заменяются короткими вида crm.royalhome.tj/s/abc1234: СМС короче и дешевле, видно, сколько раз открыли. Ссылки отчёта владельцу и чужие адреса не трогаются.",
+    on: "Наши длинные ссылки в СМС (объекты, бот Telegram) заменяются короткими на официальном сайте вида royalhome.tj/s/abc1234: СМС короче и дешевле, видно, сколько раз открыли. Ссылки отчёта владельцу и чужие адреса не трогаются. Включайте, когда на сайте заработает адрес /s/.",
     off: "Ссылки в СМС уходят полными, как раньше.",
   },
   aiCardFromCallEnabled: {

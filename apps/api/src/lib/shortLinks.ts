@@ -26,6 +26,18 @@ export const SHORT_LINK_DEFAULT_TTL_MS = 90 * 24 * 60 * 60_000;
 
 export type ShortLinkPurpose = "newcomer" | "sms" | "manual";
 
+/**
+ * АДРЕС КОРОТКИХ ССЫЛОК — ОФИЦИАЛЬНЫЙ САЙТ (владелец 29.11.2026: «клиентам и всем не хочу показывать ссылку с
+ * crm.royalhome; пусть всё будет только с официального сайта»). `SMS_SHORT_LINK_BASE`, по умолчанию адрес сайта
+ * (`SITE_PUBLIC_URL`, иначе https://royalhome.tj). Переход `royalhome.tj/s/<код>` обслуживает САЙТ: его маршрут
+ * спрашивает CRM `GET /api/v1/public/s/:code` → `{ url }` и делает 302 (задание сайту — в журнале
+ * 2026-11-29-director-control-review-fixes.md). Пока маршрута на сайте нет — рубильник `smsShortLinksEnabled` ВЫКЛ.
+ */
+export function shortLinkBase(): string | null {
+  const raw = (process.env.SMS_SHORT_LINK_BASE || process.env.SITE_PUBLIC_URL || "https://royalhome.tj").trim().replace(/\/+$/, "");
+  return raw.startsWith("https://") ? raw : null;
+}
+
 function randomCode(): string {
   const bytes = crypto.randomBytes(SHORT_CODE_LENGTH);
   let out = "";
@@ -49,7 +61,7 @@ function hostOf(raw: string | undefined | null): string | null {
 /** Свои хосты: CRM и сайт. Пусто в окружении — только royalhome.tj. */
 export function ownHosts(): Set<string> {
   const hosts = new Set<string>(["royalhome.tj", "www.royalhome.tj"]);
-  for (const raw of [crmPublicBase(), process.env.SITE_PUBLIC_URL, process.env.WEBSITE_PUBLIC_URL]) {
+  for (const raw of [crmPublicBase(), process.env.SITE_PUBLIC_URL, process.env.WEBSITE_PUBLIC_URL, shortLinkBase()]) {
     const h = hostOf(raw);
     if (h) hosts.add(h);
   }
@@ -89,8 +101,8 @@ export async function createShortLink(input: {
   ttlMs?: number;
   now?: Date;
 }): Promise<{ code: string; url: string; expiresAt: Date } | null> {
-  const base = crmPublicBase();
-  if (!base || !base.startsWith("https://")) return null;
+  const base = shortLinkBase();
+  if (!base) return null;
   if (!(await isAllowedShortTarget(input.target))) throw new ShortLinkError("Укорачивать можно только наши ссылки");
   const now = input.now ?? new Date();
   const expiresAt = new Date(now.getTime() + (input.ttlMs ?? SHORT_LINK_DEFAULT_TTL_MS));

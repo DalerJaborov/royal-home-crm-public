@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 813,
-  "forks": 4541,
+  "endpoints": 814,
+  "forks": 4542,
   "mounts": 91,
   "cron": 167,
   "jobs": 37,
@@ -66250,6 +66250,64 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/public/s/:code",
+   "mount": "",
+   "full": "/api/v1/public/s/:code",
+   "file": "apps/api/src/app.ts",
+   "router": "app",
+   "top": "::app",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "предел частоты запросов"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const out = await resolveShortLink(String(req.params.code ?? \"\")).catch(()",
+     "a": [
+      "зовёт resolveShortLink()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"Cache-Control\", \"no-store\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "out.kind === \"ok\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return void res.json({ url: out.target });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.status(out.kind === \"expired\" ? 410 : 404).json({ error: out.kind === \"expired\" ? \"Ссылка устарела\" : \"Сс…",
+     "a": [
+      "ответ (код зависит от условия)"
+     ],
+     "c": []
     }
    ]
   },

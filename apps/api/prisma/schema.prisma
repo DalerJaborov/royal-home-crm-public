@@ -7546,8 +7546,9 @@ model Settings {
   newcomerGroupChatIds                  String[] @default([])
   /// ЦЕПОЧКА НОВИЧКА (29.11.2026, lib/newcomerChain.ts): СМС со ссылкой на Шабнам → Академия → группа Royal Home.
   welcomeChainEnabled                   Boolean @default(true)
-  /// Наши длинные ссылки в СМС — короткими на домене CRM (29.11.2026, lib/shortLinks.ts).
-  smsShortLinksEnabled                  Boolean @default(true)
+  /// Наши длинные ссылки в СМС — короткими на официальном сайте royalhome.tj/s/… (29.11.2026, lib/shortLinks.ts).
+  /// ВЫКЛ, пока на сайте нет маршрута /s/ (он спрашивает CRM GET /api/v1/public/s/:code).
+  smsShortLinksEnabled                  Boolean @default(false)
   /// ВЫКЛЮЧАТЕЛИ «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти
   /// функции, просто сделать переключатели»). Список, подписи и группы —
   /// packages/shared/src/automationSwitches.ts, проверка — apps/api/src/lib/automationSwitches.ts.
