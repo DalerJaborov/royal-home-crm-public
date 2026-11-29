@@ -223,6 +223,44 @@ describe("дверь переноса регистрации группы", () =
     expect(await contextCount(newId)).toBe(1);
   });
 
+  it("группа команды Шабнам переезжает вместе с группой; чужая заданная группа и «не переезд» её не трогают", async () => {
+    const saved = (await prisma.settings.upsert({ where: { id: "singleton" }, update: {}, create: { id: "singleton" }, select: { shabnamTeamGroupChatId: true } })).shabnamTeamGroupChatId;
+    const setTeam = (chatId: string | null) => prisma.settings.update({ where: { id: "singleton" }, data: { shabnamTeamGroupChatId: chatId } });
+    const team = async () => (await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { shabnamTeamGroupChatId: true } })).shabnamTeamGroupChatId;
+    try {
+      // Обычный переезд: поздравления дальше уходят в новую супергруппу, а не в мёртвый старый id.
+      const moved = ids();
+      await registerGroup(moved.oldId, false);
+      track(moved.newId);
+      await setTeam(moved.oldId);
+      expect(await migrateAssistantGroupChat(moved.oldId, moved.newId)).toBe("moved");
+      expect(await team()).toBe(moved.newId);
+
+      // Новая уже зарегистрирована (помощницу включили заново) — группа команды всё равно на новом id.
+      const merged = ids();
+      await registerGroup(merged.oldId, false);
+      track(merged.newId);
+      await prisma.assistantTelegramGroup.create({ data: { chatId: merged.newId, registeredByAgentId: directorId } });
+      await setTeam(merged.oldId);
+      expect(await migrateAssistantGroupChat(merged.oldId, merged.newId)).toBe("merged");
+      expect(await team()).toBe(merged.newId);
+
+      // Переезжает ДРУГАЯ группа — заданная группа команды остаётся прежней.
+      const other = ids();
+      await registerGroup(other.oldId, false);
+      track(other.newId);
+      await setTeam(merged.newId);
+      expect(await migrateAssistantGroupChat(other.oldId, other.newId)).toBe("moved");
+      expect(await team()).toBe(merged.newId);
+
+      // Пара не похожа на переезд — ничего не меняется.
+      expect(await migrateAssistantGroupChat(merged.newId, "-12345")).toBe("invalid");
+      expect(await team()).toBe(merged.newId);
+    } finally {
+      await setTeam(saved);
+    }
+  });
+
   it("три процесса переносят одновременно: ошибки нет, строка ровно одна", async () => {
     const { oldId, newId } = ids();
     await registerGroup(oldId);

@@ -158,6 +158,9 @@ export async function checkAdAlerts(): Promise<number> {
       });
     }
     lastAlertDay = today;
+    // Шабнам пересказывает те же сигналы в личку подписанным (lib/shabnamRoles/adBurn.ts): правила здесь, не там.
+    const { mirrorAdAlertsToShabnam } = await import("../shabnamRoles/adBurn.js");
+    await mirrorAdAlertsToShabnam(alerts);
     return alerts.length;
   } catch (err) {
     void logSystemError("ads", `Проверка сигналов рекламы не прошла: ${describeError(err)}`);

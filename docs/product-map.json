@@ -1967,6 +1967,11 @@
       "label": null
     },
     {
+      "id": "market-own-match-photos",
+      "expr": "40 */6 * * *",
+      "label": null
+    },
+    {
       "id": "market-paydo-daily",
       "expr": "30 2 * * *",
       "label": null
@@ -2155,6 +2160,46 @@
       "id": "settings-snapshots-prune",
       "expr": "40 3 * * *",
       "label": "Обрезает устаревшие точки возврата настроек"
+    },
+    {
+      "id": "shabnam-call-coach",
+      "expr": "*/10 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-celebrations",
+      "expr": "*/15 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-daily-recap",
+      "expr": "0,15,30,45 22-23 * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-lost-clients",
+      "expr": "25 10 * * 1",
+      "label": null
+    },
+    {
+      "id": "shabnam-price-watch",
+      "expr": "5 11 * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-promise-reminders",
+      "expr": "*/10 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-showing-brief",
+      "expr": "*/5 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-video-stats-snapshot",
+      "expr": "50 23 * * *",
+      "label": null
     },
     {
       "id": "showing-confirmations",

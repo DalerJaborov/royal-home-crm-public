@@ -567,6 +567,8 @@ model Agent {
   /// Лента в колокольчике (Notification) продолжает наполняться как раньше —
   /// выключается только доставка на устройство.
   pushDisabled                Boolean   @default(false)
+  shabnamSubscriptions        ShabnamSubscription[]
+  shabnamPromises             ShabnamPromise[]
 
   properties                  Property[]              @relation("AssignedAgent")
   intakeProperties            Property[]              @relation("IntakeAgent")
@@ -7554,6 +7556,29 @@ model Settings {
   /// «Шабнам отзывается на имя в любом месте фразы» (28.11.2026, владелец: по имени отвечать всегда). ВКЛ.
   /// ВЫКЛ — прежнее правило «Шабнам,» в начале. telegram/assistantName.ts, telegram/assistantBot.ts.
   shabnamGroupByNameEnabled             Boolean @default(true)
+  /// РОЛИ ШАБНАМ «МОЗГ КОМПАНИИ» (28.11.2026, docs/shabnam/ROLES-2026-11-28.md). Все ВКЛ: выкат поведение
+  /// добавляет, выключает директор в Настройках → «Автоматика ИИ». lib/shabnamRoles/*.
+  shabnamBrainAccessEnabled             Boolean @default(true)
+  shabnamDailyRecapEnabled              Boolean @default(true)
+  shabnamCallCoachEnabled               Boolean @default(true)
+  shabnamPropertyWatchEnabled           Boolean @default(true)
+  shabnamAdBurnEnabled                  Boolean @default(true)
+  shabnamCelebrateEnabled               Boolean @default(true)
+  shabnamVideoStatsSnapshotEnabled      Boolean @default(true)
+  shabnamMarketCardsEnabled             Boolean @default(true)
+  shabnamMarketMatchEnabled             Boolean @default(true)
+  shabnamPromisesEnabled                Boolean @default(true)
+  shabnamShowingBriefEnabled            Boolean @default(true)
+  shabnamLostClientsEnabled             Boolean @default(true)
+  shabnamGroupVoiceEnabled              Boolean @default(true)
+  /// Сверка фото «наш объект ↔ объявление» моделью Gemini для пар «возможно» (29.11.2026). ВКЛ, до 50 пар в сутки.
+  shabnamPhotoAiEnabled                 Boolean @default(true)
+  /// Стикеры для поздравлений команды (file_id Telegram): директор присылает стикер Шабнам в личку и
+  /// жмёт «Запомнить». Пусто — поздравление без стикера. lib/shabnamRoles/stickers.ts.
+  shabnamCelebrationStickers            String[] @default([])
+  /// Группа команды для поздравлений (chat_id Telegram). Пусто — в группу не пишем (не угадываем), директору
+  /// одно напоминание (lib/shabnamRoles/groupDoor.ts). Переезд в супергруппу переносит её (assistantGroupMigration.ts).
+  shabnamTeamGroupChatId                String?
   /// «Номера телефонов из группы — только в личку» (28.11.2026, владелец: имена, объекты, цены можно в группу). ВКЛ.
   /// ВЫКЛ — прежнее: номер в группе под маской, в личку не уходит.
   /// telegram/assistantGroupPrivacy.ts, telegram/assistantBot.ts.
@@ -12113,11 +12138,17 @@ model PropertyMarketMatch {
   lastPriceTjs Decimal?
   /// Пуш «объявление сняли с площадки» уже уходил (один раз на пару).
   goneNotifiedAt DateTime?
+  /// Сверка фото моделью (29.11.2026, lib/market/photoAiCompare.ts): когда, вердикт (same/different/unsure) и
+  /// уверенность 0–100. Не чаще раза в неделю на пару; null — ещё не сверяли.
+  aiCheckedAt    DateTime?
+  aiVerdict      String?
+  aiConfidence   Int?
   updatedAt    DateTime      @updatedAt
 
   @@unique([propertyId, listingId])
   @@index([propertyId, status])
   @@index([listingId])
+  @@index([aiCheckedAt])
   @@index([status, notifiedAt])
 }
 
@@ -12543,6 +12574,89 @@ model BotSilenceIncident {
   recoveredAt DateTime?
 
   @@index([recoveredAt])
+}
+
+/// ПОДПИСКИ НА МАТЕРИАЛЫ ШАБНАМ СЛОВАМИ (28.11.2026): «присылай мне каждый день итог», «больше не присылай».
+/// Строки нет — умолчание роли (packages/shared/src/shabnamSubscriptions.ts); enabled=false — человек
+/// отписался сам, true — подписался. Отключение ВИДА push (Agent.pushMuted) — отдельная дверь, не дублируется.
+model ShabnamSubscription {
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  topic     String
+  enabled   Boolean
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([agentId, topic])
+  @@index([topic, enabled])
+}
+
+/// СНИМОК ПРОСМОТРОВ РОЛИКОВ ЗА ДЕНЬ (28.11.2026). Числа площадок (lib/postStats.ts) читаются вживую с
+/// получасовым кэшем и раньше не хранились: ни динамики, ни «за неделю». Раз в сутки — снимок накопленных
+/// чисел на дату Душанбе; прирост за день = разница соседних снимков.
+model VideoStatsDaily {
+  id         String   @id @default(uuid())
+  day        String
+  postKey    String
+  propertyId String?
+  shortId    Int?
+  title      String
+  channel    String
+  views      Int?
+  likes      Int?
+  comments   Int?
+  createdAt  DateTime @default(now())
+
+  @@unique([day, postKey, channel])
+  @@index([postKey, channel, day])
+  @@index([day])
+}
+
+/// ЖУРНАЛ СООБЩЕНИЙ ШАБНАМ В ГРУППУ КОМАНДЫ ПО ЕЁ ПОЧИНУ (28.11.2026): поздравления и карточки. dedupKey —
+/// один повод = одно сообщение; text — последние тексты, чтобы новый не повторял прежние.
+model ShabnamGroupPost {
+  id        String   @id @default(uuid())
+  chatId    String
+  kind      String
+  dedupKey  String   @unique
+  text      String
+  messageId Int?
+  createdAt DateTime @default(now())
+
+  @@index([kind, createdAt])
+}
+
+/// ОБЕЩАНИЯ СОТРУДНИКОВ (28.11.2026): «завтра скину», «позвоню вечером» в группе или в личке с Шабнам. В срок
+/// Шабнам мягко напоминает автору в личку; выполнил (написал «скинул», «отправил») — doneAt, напоминания нет.
+/// Источник — слова человека, а не догадка модели о чужом: в напоминании цитата и чат. lib/shabnamRoles/promises.ts.
+model ShabnamPromise {
+  id          String    @id @default(uuid())
+  agentId     String
+  agent       Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  chatId      String
+  messageId   Int?
+  quote       String
+  what        String
+  dueAt       DateTime
+  doneAt      DateTime?
+  remindedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([chatId, messageId])
+  @@index([doneAt, remindedAt, dueAt])
+  @@index([agentId, createdAt])
+}
+
+/// КЭШ ОТПЕЧАТКОВ ФОТО (28.11.2026, владелец: «точные совпадения, а не куча ненужных»). Отпечаток dHash 64 бита
+/// фото объявления на площадке или нашего фото — чтобы «наш объект висит на Somon/Paydo» узнавался по тем же
+/// перезалитым фото. Самих фото не храним: только адрес и 16 hex-символов. hash = "" — скачать не вышло (не
+/// пробуем снова до срока). lib/market/photoHash.ts.
+model ImageHashCache {
+  key       String   @id
+  hash      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 /// Какие видеоуроки по CRM сотрудник уже посмотрел (28.11.2026, вкладка «Уроки»). Одна строка на (сотрудник, урок, язык).

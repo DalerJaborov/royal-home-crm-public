@@ -146,6 +146,7 @@ export * from "./sellerAutomationSwitches.js";
 export * from "./securityAutomationSwitch.js";
 export * from "./assistantStaffTotpSwitch.js";
 export * from "./automationSwitches.js";
+export * from "./shabnamRoles.js";
 export * from "./dataCleanup.js";
 export * from "./showingQuestions.js";
 export * from "./functionStatus.js";
