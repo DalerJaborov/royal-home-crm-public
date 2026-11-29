@@ -1,3 +1,4 @@
+import { isBeforeHandover } from "./handoverQuiet.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { sendPushToAgents } from "../push.js";
@@ -89,6 +90,8 @@ export async function runAgentOffCrmAlarmTick(now: Date = new Date()): Promise<{
       lastContactAt: true,
       phoneAskFlaggedAt: true,
       offCrmAlarmNotifiedAt: true,
+      assignedAt: true,
+      assignReason: true,
       assignedAgent: { select: { fullName: true } },
     },
     take: 500,
@@ -98,6 +101,8 @@ export async function runAgentOffCrmAlarmTick(now: Date = new Date()): Promise<{
   // пропускаем без единого обращения к ИИ.
   const candidates: Candidate[] = raw
     .filter((c) => !c.offCrmAlarmNotifiedAt || c.offCrmAlarmNotifiedAt < c.phoneAskFlaggedAt!)
+    // Номер спрашивал прежний агент, до передачи дел, — получателя этим не винить.
+    .filter((c) => !isBeforeHandover(c, c.phoneAskFlaggedAt))
     .map((c) => ({
       id: c.id,
       shortId: c.shortId,

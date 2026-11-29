@@ -63,9 +63,9 @@ propertyShareRouter.get("/:token/go", async (req, res) => {
   res.redirect(302, `${base}/l/${encodeURIComponent(link.token)}`);
 });
 
-const AGENT_CONTACT = { fullName: true, phone: true, isActive: true, frozenAt: true } as const;
+const AGENT_CONTACT = { fullName: true, phone: true, isActive: true, frozenAt: true, isTrainee: true } as const;
 
-type AgentContact = { fullName: string; phone: string; isActive: boolean; frozenAt: Date | null };
+type AgentContact = { fullName: string; phone: string; isActive: boolean; frozenAt: Date | null; isTrainee?: boolean };
 
 /**
  * КОМУ ЗВОНИТЬ С ПУБЛИЧНОЙ ССЫЛКИ (аудит 23.09.2026, №61). Ссылка живёт неделями,
@@ -75,7 +75,7 @@ type AgentContact = { fullName: string; phone: string; isActive: boolean; frozen
  * за объект; никого — кнопку звонка не показываем вовсе.
  */
 export function shareContactAgent(createdBy: AgentContact | null, assigned: AgentContact | null) {
-  const pick = [createdBy, assigned].find((a) => a && a.isActive && !a.frozenAt);
+  const pick = [createdBy, assigned].find((a) => a && a.isActive && !a.frozenAt && !a.isTrainee); // номер стажёра клиентам не даём (режим «Стажёр»)
   return pick ? { fullName: pick.fullName, phone: pick.phone } : null;
 }
 

@@ -949,7 +949,7 @@
       "mount": "/api/v1/agents",
       "router": "agentsRouter",
       "file": "apps/api/src/routes/agents.ts",
-      "endpoints": 22,
+      "endpoints": 25,
       "label": "Сотрудники: карточки, права, аватары",
       "usedBy": 9
     },
@@ -2047,6 +2047,16 @@
       "label": null
     },
     {
+      "id": "newcomer-chain-nudge",
+      "expr": "11 * * * *",
+      "label": null
+    },
+    {
+      "id": "newcomer-chain-summary",
+      "expr": "23 18 * * *",
+      "label": null
+    },
+    {
       "id": "operator-queue-presence",
       "expr": "*/5 * * * *",
       "label": "Сверяет очередь входящих на станции с реальным статусом агентов"
@@ -2242,6 +2252,11 @@
       "label": null
     },
     {
+      "id": "staff-access-revocation-retry",
+      "expr": "*/30 * * * *",
+      "label": null
+    },
+    {
       "id": "staff-notice-cleanup",
       "expr": "40 3 * * *",
       "label": null
@@ -2297,6 +2312,16 @@
       "label": "Отвечает и эскалирует комментарии в группе Telegram-канала"
     },
     {
+      "id": "telegram-group-housekeeping",
+      "expr": "41 * * * *",
+      "label": null
+    },
+    {
+      "id": "telegram-group-rights",
+      "expr": "17 9 * * *",
+      "label": null
+    },
+    {
       "id": "telephony-station-traffic",
       "expr": "17 * * * *",
       "label": null
@@ -2310,6 +2335,11 @@
       "id": "tomorrow-digest",
       "expr": "0 18 * * *",
       "label": "Вечером шлёт каждому агенту список его задач и встреч на завтра"
+    },
+    {
+      "id": "trainee-graduation-offers",
+      "expr": "17 10 * * 1",
+      "label": null
     },
     {
       "id": "transfer-request-tick",
@@ -2489,8 +2519,8 @@
     },
     {
       "name": "Telegram",
-      "keys": 5,
-      "files": 10
+      "keys": 6,
+      "files": 9
     },
     {
       "name": "WhatsApp, Instagram Direct, Messenger (Meta)",
@@ -2530,7 +2560,7 @@
     {
       "name": "Сайт royalhome.tj",
       "keys": 6,
-      "files": 20
+      "files": 21
     },
     {
       "name": "Телефония FreePBX / Asterisk",

@@ -9,7 +9,7 @@ export async function replaceSomonRecipients(agentIds: string[]): Promise<void> 
   }
   await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext('somon-owner-delivery'))`;
-    const count = await tx.agent.count({ where: { id: { in: agentIds }, role: "AGENT", isActive: true } });
+    const count = await tx.agent.count({ where: { id: { in: agentIds }, role: "AGENT", isActive: true, isTrainee: false } });
     if (count !== agentIds.length) throw new SomonRecipientError("All recipients must be active agents");
     const blocked = await tx.somonRecipient.findMany({ where: { enabled: false }, select: { agentId: true } });
     const blockedIds = new Set(blocked.map(x => x.agentId));

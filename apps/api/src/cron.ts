@@ -588,6 +588,34 @@ export function startCronJobs() {
     const { sweepAssistantGroups } = await import("./lib/assistantGroupWatchdog.js");
     await sweepAssistantGroups();
   });
+  // Увольнение: повтор недоделанных шагов гашения доступов (группы без прав бота и т.п.), 29.11.2026.
+  scheduleTracked("staff-access-revocation-retry", "*/30 * * * *", async () => {
+    const { retryStaffAccessRevocations } = await import("./lib/staffAccessRevocation.js");
+    await retryStaffAccessRevocations();
+  });
+  // Группы Telegram (29.11.2026): права бота раз в сутки (руководству — только о новой проблеме), просроченные
+  // ссылки на одного и номера своих сообщений старше 48 часов.
+  scheduleTracked("telegram-group-rights", "17 9 * * *", async () => {
+    const { runTelegramGroupRightsWatch } = await import("./lib/telegramGroupRights.js");
+    await runTelegramGroupRightsWatch();
+  }, { timezone: "Asia/Dushanbe" });
+  scheduleTracked("telegram-group-housekeeping", "41 * * * *", async () => {
+    const { expireGroupInvites } = await import("./lib/telegramGroupInvites.js");
+    const { cleanupGroupBotMessages } = await import("./telegram/groupSentLog.js");
+    await expireGroupInvites();
+    await cleanupGroupBotMessages();
+  });
+  // Цепочка новичка (29.11.2026): одно повторное СМС, одно напоминание; итог руководству — 18:23 по Душанбе (пояс задан явно).
+  scheduleTracked("newcomer-chain-nudge", "11 * * * *", async () => {
+    const { nudgeNewcomers } = await import("./lib/newcomerChain.js");
+    const { cleanupShortLinks } = await import("./lib/shortLinks.js");
+    await nudgeNewcomers();
+    await cleanupShortLinks();
+  });
+  scheduleTracked("newcomer-chain-summary", "23 18 * * *", async () => {
+    const { newcomerDailySummary } = await import("./lib/newcomerChain.js");
+    await newcomerDailySummary();
+  }, { timezone: "Asia/Dushanbe" });
   scheduleTracked("owner-exposure-verification-preview", "15 * * * *", async () => {
     const { runExposureOwnerPreviewTick } = await import("./lib/ownerVerificationSources.js");
     await runExposureOwnerPreviewTick();
@@ -663,6 +691,17 @@ export function startCronJobs() {
       if (r.sent) console.log(`[cron] Итог дня от Шабнам: ${r.sent} из ${r.recipients}`);
     } catch (err) {
       reportCronTickError("Итог дня от Шабнам не отправлен", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  /** Режим «Стажёр» (29.11.2026, lib/trainee/digest.ts): по понедельникам Шабнам предлагает директору выпуск
+   *  готовых стажёров; готовых нет — молчит. Повтор за неделю отсекает отметка в Settings.traineeConfig. */
+  scheduleTracked("trainee-graduation-offers", "17 10 * * 1", async () => {
+    try {
+      const { sendWeeklyGraduationOffers } = await import("./lib/trainee/digest.js");
+      const r = await sendWeeklyGraduationOffers();
+      if (r.sent) console.log(`[cron] Предложение выпуска стажёров: ${r.sent}`);
+    } catch (err) {
+      reportCronTickError("Предложение выпуска стажёров не отправлено", err);
     }
   }, { timezone: "Asia/Dushanbe" });
   scheduleTracked("shabnam-call-coach", "*/10 * * * *", async () => {

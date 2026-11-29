@@ -468,7 +468,7 @@ async function buildZones(ctx: McContext) {
         // как «онлайн» окном в 3 минуты (D6, tasks-theme-2026.md): точка присутствия
         // в плитке «Команда» пульта, без нового поля и без опроса «кто на звонке».
         // frozenAt/leadsPausedUntil — для takesLeads ниже (F2, 02.10.2026).
-        select: { id: true, fullName: true, avatarUrl: true, lastSeenAt: true, frozenAt: true, leadsPausedUntil: true, weeklyDaysOff: true },
+        select: { id: true, fullName: true, avatarUrl: true, lastSeenAt: true, frozenAt: true, leadsPausedUntil: true, weeklyDaysOff: true, isTrainee: true },
         orderBy: { fullName: "asc" },
         take: 500,
       });
@@ -554,7 +554,7 @@ async function buildZones(ctx: McContext) {
              * он оказывался первым. Правило то же, что у раздачи
              * (services/leads/assignment.ts): заморозка или пауза приёма лидов.
              */
-            takesLeads: !a.frozenAt && !(a.leadsPausedUntil && a.leadsPausedUntil > now),
+            takesLeads: !a.frozenAt && !a.isTrainee && !(a.leadsPausedUntil && a.leadsPausedUntil > now),
           }))
           .sort((a, b) => b.activeLoad - a.activeLoad),
         // «День команды» и «Показы сегодня» — блоки, которые до 12.09.2026 стояли

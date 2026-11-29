@@ -458,7 +458,7 @@ export async function loadPulse30Days(now: Date, viewerRole?: string): Promise<M
     prisma.$queryRaw<{ d: Date; n: bigint }[]>`
       SELECT date_trunc('day', "createdAt" + interval '5 hours') AS d, COUNT(*) AS n
         FROM "Client"
-       WHERE "deletedAt" IS NULL AND "createdAt" >= ${from} AND "createdAt" < ${to}
+       WHERE "deletedAt" IS NULL AND "isTraining" = false AND "createdAt" >= ${from} AND "createdAt" < ${to}
        GROUP BY 1
     `,
     prisma.$queryRaw<{ d: Date; n: bigint }[]>`

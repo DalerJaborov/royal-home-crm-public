@@ -3,6 +3,7 @@ import { PrismaClient, type Prisma } from "./generated/prisma/client.js";
 import { makePrismaAdapter } from "./lib/prismaAdapter.js";
 import { currentActorId } from "./lib/requestActor.js";
 import { withClientNotesPlain } from "./lib/clientNoteLabels.js";
+import { makeTrainingScope } from "./lib/trainee/trainingScope.js";
 
 /**
  * ЖУРНАЛ ПЕРЕХОДОВ — ПЕРЕХВАТОМ ЗДЕСЬ, А НЕ ПРАВКОЙ СОРОКА МЕСТ (26.08.2026,
@@ -425,6 +426,10 @@ const withGuard = withHooks.$extends({
   query: {
     client: notesPlainGuard,
   },
+}).$extends({
+  // Режим «Стажёр» (29.11.2026): реальный клиент стажёру не запишется ни одним путём, учебные
+  // карточки не видны отчётам и счётчикам. Пока учебных карточек нет, дверь ничего не меняет.
+  query: makeTrainingScope(base as never) as never,
 });
 
 const rawTransaction = withGuard.$transaction.bind(withGuard) as (...args: unknown[]) => Promise<unknown>;
