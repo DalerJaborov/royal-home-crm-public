@@ -4,7 +4,7 @@ import { createAssistantMoneyWallet, createAssistantMoneyGuard, createAssistantE
 import { assistantStyle } from "./assistant/personaStyle.js";
 import { searchAssistantCompanyKnowledge, knowledgeContext } from "./assistant/knowledge.js";
 import { tajikGlossaryFor } from "./assistant/tajikGlossary.js";
-import { DELETION_REFUSED_INSTRUCTION, DELETION_REFUSED_TOOL_ERROR, deletionRefused, isDestructiveAssistantTool } from "./assistant/deletionRefusal.js";
+import { DELETION_REFUSED_INSTRUCTION, DELETION_REFUSED_TOOL_ERROR, deletionRefused, isDeletionCall, isDestructiveAssistantTool } from "./assistant/deletionRefusal.js";
 import { toolReplyNotNeeded } from "./assistant/toolReply.js";
 import { LAST_ROUND_INSTRUCTION, hasFoundItems, honestStopAnswer, partialAnswerFromResults, type CollectedToolResult } from "./assistant/partialAnswer.js";
 import { assistantLimitMeasureOf, assistantLimitReasonOf, assistantTurnAttemptCap, createAssistantAttemptLimit, type AssistantLimitReason } from "./assistant/attemptLimit.js";
@@ -1570,7 +1570,7 @@ export async function runAuditedTool(call: GeminiToolCall, actor: AssistantActor
   let result: unknown;
   // «Удали не надо» (29.11.2026): удаляющий инструмент в таком ходе не объявлялся; если модель всё же назвала
   // его имя (старая история, выдуманный вызов) — отказ здесь, до исполнения. Объявление — подсказка, не защита.
-  if (hooks.deletionRefused && isDestructiveAssistantTool(call.name)) {
+  if (hooks.deletionRefused && isDeletionCall(call.name, call.args)) {
     result = { ...DELETION_REFUSED_TOOL_ERROR };
   } else if (hooks.readOnly && isWriteTool(call.name)) {
     result = { error: "Этот запрос можно только прочитать. Для записи попросите отдельным сообщением.", code: "READ_ONLY_TURN" };
@@ -1796,7 +1796,10 @@ export async function runAssistantDetailed(
     const lastUserText = [...history].reverse().find((m) => m.role === "user")?.content ?? "";
     // «Удали не надо», «не удаляй», «отмена», «нест накун» (29.11.2026, deletionRefusal.ts): в этом ходе удалять
     // нечего — удаляющие инструменты не объявляются и не исполняются, промпт просит коротко подтвердить.
-    const refusedDeletion = deletionRefused(lastUserText);
+    // Голое «отмена»/«не надо» — отказ, только если прошлая реплика помощницы предлагала удалить.
+    const lastUserIndex = history.map((m) => m.role).lastIndexOf("user");
+    const previousAssistantReply = history.slice(0, Math.max(0, lastUserIndex)).reverse().find((m) => m.role === "assistant")?.content ?? null;
+    const refusedDeletion = deletionRefused(lastUserText, previousAssistantReply);
     // С этого индекса — текущий вопрос и шаги хода: сжатие их не удаляет (requestShrink.ts).
     let currentTurnFrom = Math.max(0, history.map((m) => m.role).lastIndexOf("user"));
     // Недоступный актору инструмент модели не объявляется (задача 2.5).
@@ -1913,7 +1916,9 @@ export async function runAssistantDetailed(
       if (turn.calls.length === 0) {
         // Инструмент уже сам доставил сообщение в этот чат (карточка Академии, урок): пустой текст после него —
         // не отказ, а «добавить нечего» (29.11.2026). Иначе человек получил бы «Не нашла, что ответить».
-        if (!turn.text && collected.some((c) => toolReplyNotNeeded(c.result))) {
+        // Только если ВСЕ инструменты хода сами доставили своё (как и тишина в Telegram, assistantBot.ts): в
+        // смешанном ходе пустой текст — прежний честный отказ empty_reply.
+        if (!turn.text && collected.length > 0 && collected.every((c) => toolReplyNotNeeded(c.result))) {
           ok = true;
           return replied("", "answer", "delivered_by_tool");
         }

@@ -116,6 +116,13 @@ describe("A: карточка Академии ушла в этот же чат 
     expect(sentTexts()).toContain("Ссылку я уже прислала выше.");
   });
 
+  it("ревью #556: содержательная часть ответа остаётся, пересказ отправки — нет", async () => {
+    runner.mockImplementation(turnWith("send_academy_link", delivered,
+      "Ссылка на Академию отправлена вам в личные сообщения! Чтобы сменить пароль, откройте Профиль и нажмите «Сменить пароль»."));
+    await handleAssistantPrivate(message("пришли уроки и скажи, как сменить пароль") as never, { id: agent, fullName: "Тест" });
+    expect(sentTexts()).toEqual(["Чтобы сменить пароль, откройте Профиль и нажмите «Сменить пароль»."]);
+  });
+
   it("в том же ходе был и другой инструмент — ответ модели не глушится", async () => {
     runner.mockImplementation(async (_m: unknown, _a: unknown, options: { onToolResult?: (n: string, r: unknown) => void }) => {
       options.onToolResult?.("send_academy_link", delivered);
@@ -146,9 +153,37 @@ describe("C: «удали не надо» — отмена, а не удален
     expect(sentTexts()).toEqual(["Хорошо, не удаляю."]);
   });
 
-  it("вопрос или другая просьба рядом — это ход модели", async () => {
-    runner.mockResolvedValue({ ok: true, reply: "Хорошо, не удаляю. Показ перенесла." });
-    await handleAssistantPrivate(message("не удаляй клиента, а перенеси показ на завтра") as never, { id: agent, fullName: "Тест" });
+  it.each(["не удаляй клиента, а перенеси показ на завтра", "не удаляй, сними с продажи", "не удаляй его, поставь задачу на завтра"])(
+    "ревью #556: «%s» — вторая просьба не теряется, это ход модели", async (text) => {
+      runner.mockResolvedValue({ ok: true, reply: "Хорошо, не удаляю. Сделала." });
+      await handleAssistantPrivate(message(text) as never, { id: agent, fullName: "Тест" });
+      expect(runner).toHaveBeenCalledTimes(1);
+    });
+
+  it("«Не, удали его» — это «нет, удали»: ход модели, не ответ «не удаляю»", async () => {
+    runner.mockResolvedValue({ ok: true, reply: "Какого клиента удалить?" });
+    await handleAssistantPrivate(message("Не, удали его") as never, { id: agent, fullName: "Тест" });
     expect(runner).toHaveBeenCalledTimes(1);
+    expect(sentTexts()).not.toContain("Хорошо, не удаляю.");
+  });
+
+  it("ревью #556: свежая карточка удаления этого человека гасится той же дверью, что кнопка «Отмена»", async () => {
+    const card = await prisma.assistantAction.create({ data: {
+      agentId: agent, channel: "telegram", tool: "delete_client", args: { clientId: "00000000-0000-4000-8000-000000000001" },
+      argsHash: `t-${runId}`, preview: {}, snapshotBefore: {}, expiresAt: new Date(Date.now() + 10 * 60_000),
+    } });
+    const other = await prisma.assistantAction.create({ data: {
+      agentId: agent, channel: "telegram", tool: "create_client", args: {}, argsHash: `t2-${runId}`, preview: {}, snapshotBefore: {},
+      expiresAt: new Date(Date.now() + 10 * 60_000),
+    } });
+    try {
+      await handleAssistantPrivate(message("удали не надо") as never, { id: agent, fullName: "Тест" });
+      expect(runner).not.toHaveBeenCalled();
+      expect(sentTexts()).toEqual(["Хорошо, не удаляю. Карточку удаления отменила."]);
+      expect((await prisma.assistantAction.findUniqueOrThrow({ where: { id: card.id } })).status).toBe("CANCELLED");
+      expect((await prisma.assistantAction.findUniqueOrThrow({ where: { id: other.id } })).status).toBe("PENDING");
+    } finally {
+      await prisma.assistantAction.deleteMany({ where: { id: { in: [card.id, other.id] } } });
+    }
   });
 });

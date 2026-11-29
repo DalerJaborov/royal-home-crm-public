@@ -26,8 +26,8 @@ import { loadAgentAccess, type AgentAccess } from "../auth/middleware.js";
 import { actorFromAccess, type AssistantActor } from "../ai/assistant/actor.js";
 import { assistantTurnReplied, markAssistantTurnReplied } from "../lib/assistantTurnReplied.js";
 import { assistantErrorMessage, isAiAssistantEnabled, runAssistantDetailed } from "../ai/assistant.js";
-import { toolReplyNotNeeded } from "../ai/assistant/toolReply.js";
-import { deletionRefusalReply, isBareDeletionRefusal } from "../ai/assistant/deletionRefusal.js";
+import { stripDeliveryNarration, toolReplyNotNeeded } from "../ai/assistant/toolReply.js";
+import { deletionRefusalReply, isBareDeletionRefusal, isDeletionCall } from "../ai/assistant/deletionRefusal.js";
 import { assistantLanguage } from "../ai/assistant/languageRouting.js";
 import { wrapUntrusted } from "../ai/untrustedContent.js";
 import { attachedFileHiddenTools, attachedRequest } from "./assistantAttachedRequest.js";
@@ -57,6 +57,7 @@ import { handleAssistantMedia } from "./assistantMedia.js";
 import { createAssistantMoneyWallet, type AssistantMoneyWallet } from "../ai/assistant/moneyBudget.js";
 import {
   AssistantActionError,
+  cancelAssistantAction,
   discardPendingAssistantAction,
   confirmAssistantAction,
   undoAssistantAction,
@@ -386,8 +387,6 @@ interface TurnResult {
   historyReply?: string;
 }
 
-/** Короче этого ответ после самодоставки — пересказ отправки, длиннее — там ответ ещё на что-то. */
-const SELF_DELIVERED_REPLY_MAX_CHARS = 280;
 const SELF_DELIVERED_HISTORY_NOTE = "(Отправила сюда же: карточку или урок, человек их видит.)";
 
 interface TurnParams {
@@ -724,12 +723,13 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   // в текст она не попадает. Пересланное — чужие слова, не просьба этого человека.
   const marked = splitVoiceMarker(outcome.reply);
   const finalReply = dropVoiceAvailabilityClaims(marked.text);
-  // Ход только доставил карточку Академии или урок в этот же чат: сообщение говорит само за себя, вторую
-  // реплику модели («Ссылка отправлена вам в личные сообщения!») не шлём (29.11.2026, живая находка владельца).
-  // Длинный ответ — значит, отвечала и на что-то ещё: его не глушим.
-  if (selfDelivered > 0 && selfDelivered === toolCalls && pending.length === 0 && done.length === 0
-      && finalReply.trim().length <= SELF_DELIVERED_REPLY_MAX_CHARS) {
-    return { reply: "", silent: true, historyReply: SELF_DELIVERED_HISTORY_NOTE, pending, done, structured };
+  // Ход только доставил карточку Академии или урок в этот же чат: сообщение говорит само за себя, пересказ
+  // отправки («Ссылка отправлена вам в личные сообщения!») не шлём (29.11.2026, живая находка владельца).
+  // Содержательные фразы того же ответа («как сменить пароль») остаются; ушло всё — молчим.
+  if (selfDelivered > 0 && selfDelivered === toolCalls && pending.length === 0 && done.length === 0) {
+    const rest = stripDeliveryNarration(finalReply);
+    if (!rest) return { reply: "", silent: true, historyReply: SELF_DELIVERED_HISTORY_NOTE, pending, done, structured };
+    return { reply: rest, historyReply: `${SELF_DELIVERED_HISTORY_NOTE} ${rest}`, pending, done, structured };
   }
   return {
     reply: finalReply, voiceRequested: marked.voice && !params.forwardedEvidence, pending, done, structured,
@@ -740,6 +740,33 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
 
 const TEXT_MAX_CHARS = 3900;
 const CARD_MAX_CHARS = 3300;
+
+/**
+ * «Не удаляй» после карточки удаления (29.11.2026, ревью #556): свежие (30 минут) ожидающие карточки
+ * удаления этого человека отменяются той же дверью, что кнопка «Отмена» (cancelAssistantAction). Кнопки на
+ * старой карточке потом честно скажут «уже отменено». Сбой отмены не мешает ответу — запись в журнал.
+ */
+const DELETION_CARD_CANCEL_WINDOW_MS = 30 * 60_000;
+async function cancelPendingDeletionCards(agentId: string, chatId: string): Promise<number> {
+  try {
+    const now = new Date();
+    const rows = await prisma.assistantAction.findMany({
+      where: { agentId, status: "PENDING", expiresAt: { gt: now }, createdAt: { gte: new Date(now.getTime() - DELETION_CARD_CANCEL_WINDOW_MS) } },
+      select: { id: true, tool: true, args: true }, orderBy: { createdAt: "desc" }, take: 20,
+    });
+    const actor: AssistantActionActor = { agentId, channel: "telegram", telegramPrivate: true, telegramChatId: chatId, can: () => false };
+    let cancelled = 0;
+    for (const row of rows) {
+      if (!isDeletionCall(row.tool, (row.args ?? {}) as Record<string, unknown>)) continue;
+      const outcome = await cancelAssistantAction(row.id, actor);
+      if (!outcome.replay) cancelled += 1;
+    }
+    return cancelled;
+  } catch (err) {
+    void logSystemError("telegram", `«Не удаляй»: карточку удаления отменить не вышло: ${describeError(err)}`);
+    return 0;
+  }
+}
 
 /** Гасит ожидающие действия, которые так и не получили карточки (повтор поможет — они уйдут чистыми). */
 async function cancelPending(actions: readonly AssistantActionView[], agentId: string): Promise<void> {
@@ -1207,7 +1234,7 @@ export async function handleAssistantPrivate(
     // просьба удалить. Короткая реплика целиком про это — ответ кодом, без модели; длиннее — модель, но без
     // инструментов удаления (ядро ai/assistant.ts). В историю — чтобы следующий ход видел отказ.
     if (!forwardedEvidence && isBareDeletionRefusal(text)) {
-      const answer = deletionRefusalReply(textLang());
+      const answer = deletionRefusalReply(textLang(), await cancelPendingDeletionCards(agent.id, chatId));
       await send(answer);
       await saveHistory(chatId, agent.id, [...(await loadHistory(chatId, agent.id)), { role: "user", content: text.slice(0, 4000) }, { role: "assistant", content: answer }], msg.message_id);
       return;
@@ -2351,8 +2378,8 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           return true;
         }
         if (cardScope && await sendSelectedPropertyCards(cardScope, result, currentWords)) return true;
-        if (result.silent) return true;
-        await sendAssistantReply(chatId, splitReaction(result.reply).text, {
+        // Самодоставка сюда — второй реплики нет, но окно разговора открывается как обычно (ревью #556).
+        if (!result.silent) await sendAssistantReply(chatId, splitReaction(result.reply).text, {
           scope: "group", mode: "text", structured: result.structured, replyTo: msg.message_id,
           messageThreadId: msg.message_thread_id, written: [], requestLanguage,
         });

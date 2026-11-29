@@ -93,7 +93,7 @@ describe("C: ход отказа от удаления — инструмент�
     expect(systemOf()).not.toContain(DELETION_REFUSED_INSTRUCTION.trim());
   });
 
-  it.each(["удали не надо", "не удаляй", "отмена", "нест накун", "нест кардан лозим нест"])(
+  it.each(["удали не надо", "не удаляй", "нест накун", "нест кардан лозим нест", "udali ne nado"])(
     "«%s»: ни одного удаляющего инструмента, в промпте — «ничего не удаляй»", async (text) => {
       callGeminiTools.mockResolvedValue(answer("Хорошо, не удаляю."));
       const out = await runAssistantDetailed([{ role: "user", content: text }], await directorActor(), opts);
@@ -101,6 +101,35 @@ describe("C: ход отказа от удаления — инструмент�
       expect(declared().filter(isDestructiveAssistantTool)).toEqual([]);
       expect(systemOf()).toContain("Ничего не удаляй");
     });
+
+  it("ревью #556: голое «отменить» в ответ на «перенести или отменить показ?» — НЕ отказ, отмена показа объявлена", async () => {
+    callGeminiTools.mockResolvedValue(answer("Отменила показ."));
+    await runAssistantDetailed([
+      { role: "user", content: "что с показом завтра" }, { role: "assistant", content: "Перенести или отменить показ?" }, { role: "user", content: "отменить" },
+    ], await directorActor(), opts);
+    expect(declared()).toContain("cancel_showing");
+    expect(declared().filter(isDestructiveAssistantTool).length).toBeGreaterThan(0);
+    expect(systemOf()).not.toContain("Ничего не удаляй");
+  });
+
+  it("голое «отмена» после «Удалить клиента?» — отказ: удаляющие закрыты, отмена показа остаётся", async () => {
+    callGeminiTools.mockResolvedValue(answer("Хорошо, не удаляю."));
+    await runAssistantDetailed([
+      { role: "user", content: "удали клиента Ахмад" }, { role: "assistant", content: "Удалить клиента Ахмад? Нажмите «Подтвердить»." }, { role: "user", content: "отмена" },
+    ], await directorActor(), opts);
+    expect(declared().filter(isDestructiveAssistantTool)).toEqual([]);
+    expect(declared()).toContain("cancel_showing");
+    expect(systemOf()).toContain("Ничего не удаляй");
+  });
+
+  it("decide_request объявлен (отклонить можно), а одобрение заявки на удаление в ходе отказа не исполняется", async () => {
+    const actor = await directorActor();
+    const hooks = { channel: "telegram" as const, confirmUi: true, writeBudget: { left: 5 }, deletionRefused: true };
+    expect(await runAuditedTool({ name: "decide_request", args: { type: "client_delete", requestId: "x", decision: "approve" } }, actor, hooks))
+      .toMatchObject({ code: "DELETION_REFUSED" });
+    expect(await runAuditedTool({ name: "decide_request", args: { type: "client_delete", requestId: "x", decision: "reject", note: "нет" } }, actor, hooks))
+      .not.toMatchObject({ code: "DELETION_REFUSED" });
+  });
 
   it("модель всё же назвала delete_client — отказ до исполнения, карточки удаления нет", async () => {
     callGeminiTools
@@ -124,7 +153,7 @@ describe("C: ход отказа от удаления — инструмент�
   });
 
   it("сторож: каждый плагин, который по имени удаляет/отменяет/архивирует, классифицирован как удаляющий", () => {
-    const looksDestructive = /(?:^|_)(?:delete|remove|archive|cancel|annul|trash|purge|drop)(?:_|$)/u;
+    const looksDestructive = /(?:^|_)(?:delete|remove|archive|trash|purge|drop)(?:_|$)/u;
     // Глагол где угодно в имени («bulk_delete_x» тоже), кроме чтений: list_expense_archive — список, не действие.
     const readOnlyName = /^(?:list|get|find|search|explain|preview)_/u;
     const missed = listAssistantToolPlugins().map((p) => p.name)
@@ -147,6 +176,15 @@ describe("A: карточка Академии ушла в этот же чат"
     expect(response).toContain("replyNotNeeded");
     expect(response).toContain("этот личный чат");
     expect(response).not.toContain("\"личка\"");
+  });
+
+  it("ревью #556: смешанный ход (самодоставка + обычный инструмент) и пустой текст — честный empty_reply", async () => {
+    callGeminiTools
+      .mockResolvedValueOnce({ text: "", calls: [{ name: "send_academy_link", args: {} }, { name: "list_my_tasks", args: {} }],
+        modelParts: [{ functionCall: { name: "send_academy_link", args: {} } }, { functionCall: { name: "list_my_tasks", args: {} } }], tokens: 5 })
+      .mockResolvedValueOnce(answer(""));
+    const out = await runAssistantDetailed([{ role: "user", content: "пришли уроки и мои задачи" }], await directorActor(), opts);
+    expect(out).toMatchObject({ ok: false, code: "empty_reply" });
   });
 
   it("пустой ответ без такого инструмента — по-прежнему отказ empty_reply", async () => {

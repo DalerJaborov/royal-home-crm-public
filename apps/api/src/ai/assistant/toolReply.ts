@@ -7,3 +7,19 @@
 export function toolReplyNotNeeded(result: unknown): boolean {
   return Boolean(result && typeof result === "object" && (result as { replyNotNeeded?: unknown }).replyNotNeeded === true);
 }
+
+/**
+ * Пересказ отправки: «Ссылка отправлена вам в личные сообщения!», «Там доступны оба курса», «Готово»,
+ * «Пайвандро фиристодам». Признак — слова про отправку, ссылку, Академию, урок, курс.
+ */
+const NARRATION = /(?:отправ|прислал|присылаю|скинул|высылаю|держите|ссылк|академи|урок|курс|в\s+личн|личные\s+сообщ|готово|фиристод|фиристам|равон\s+кард|пайванд|дарс|тайёр|тайер|марҳамат|мархамат)/iu;
+
+/**
+ * Что останется от ответа модели после самодоставки, если убрать пересказ отправки. Пустая строка — молчим.
+ * Содержательные фразы («Чтобы сменить пароль, откройте Профиль») остаются: их человек спрашивал в том же
+ * сообщении, и глушить их нельзя.
+ */
+export function stripDeliveryNarration(reply: string): string {
+  const sentences = reply.split(/(?<=[.!?…])\s+|\n+/u).map((s) => s.trim()).filter(Boolean);
+  return sentences.filter((s) => !NARRATION.test(s)).join(" ").trim();
+}

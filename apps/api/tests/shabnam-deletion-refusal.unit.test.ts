@@ -1,18 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
-  deletionRefusalReply, deletionRefused, isBareDeletionRefusal, isCancelOnly, isDestructiveAssistantTool, isNegatedDeletion,
+  assistantOfferedDeletion, deletionRefusalReply, deletionRefused, isBareDeletionRefusal, isCancelOnly, isDeletionCall,
+  isDestructiveAssistantTool, isNegatedDeletion,
 } from "../src/ai/assistant/deletionRefusal.js";
+import { stripDeliveryNarration } from "../src/ai/assistant/toolReply.js";
 import { isDeleteSentRequest } from "../src/telegram/assistantChatCommands.js";
 
 /**
  * «УДАЛИ НЕ НАДО» — ОТМЕНА, А НЕ КОМАНДА (29.11.2026, живая находка владельца в личке Шабнам: после
  * «Пришлёте ещё раз, уберу» реплика «удали не надо» дала вопрос «какого клиента, объект или расход удалить?»).
+ * Правки ревью #556: отрицание только при глаголе удаления (запятая рвёт связь), голая отмена — отказ лишь после
+ * предложения удалить, ответ кодом — только когда кроме отказа ничего нет.
  */
-describe("отрицание рядом с удалением — отказ от удаления (ru + тадж.)", () => {
+describe("отрицание при глаголе удаления — отказ (ru + тадж.)", () => {
   it.each([
     "удали не надо", "Удали не надо!", "не удаляй", "Не удаляйте", "не надо удалять", "не нужно ничего удалять",
     "не надо его удалять", "удалять не нужно", "удалять клиента не надо", "сообщения удалять не надо", "нельзя удалять",
-    "не убирай", "убирать не надо", "не стирай", "отмени удаление", "Шабнам, не удаляй пожалуйста",
+    "не убирай", "убирать не надо", "не стирай", "отмени удаление", "Шабнам, не удаляй пожалуйста", "не удалять",
+    "не удаляй X, удали Y", "неудаляй", "udali ne nado", "ne udalyay",
     // таджикский: со спецбуквами, без них, смесь
     "нест накун", "Нест накунед", "хазф накун", "пок накунед", "нест кардан лозим нест", "нест кардан даркор нест",
     "удалит накун", "нест кун не", "нест намекунем",
@@ -23,39 +28,53 @@ describe("отрицание рядом с удалением — отказ о�
 
   it.each([
     "удали клиента 5", "удали объект ОБ-12", "удали расход 300", "нест кун", "клиентро нест кунед", "удали это",
+    // «не,» — это «нет»; запятая рвёт связь отрицания с глаголом
+    "Не, удали его", "не, удаляй", "удали, это не нужно", "удали его, не надо его хранить", "не надо, удали",
     // похожие, но это просьба удалить или жалоба, а не отказ
     "удали то, что не нужно", "удали всё, что не надо", "удали не этого, а того", "не забудь удалить клиента 5",
     "почему не удалила? удали", "не могу удалить клиента", "найди клиента не из Сино",
   ])("«%s» — не отказ", (text) => {
     expect(isNegatedDeletion(text)).toBe(false);
+    expect(deletionRefused(text, "Удалить клиента 5?")).toBe(false);
   });
 });
 
-describe("голая отмена", () => {
-  it.each(["отмена", "Отмени", "не надо", "ненадо", "не нужно", "нет, не надо", "нест", "накун", "лозим нест", "даркор нест"])(
-    "«%s» — отмена", (text) => {
+describe("голая отмена — отказ от удаления только после предложения удалить", () => {
+  it.each(["отмена", "Отмени", "отменить", "не надо", "ненадо", "не нужно", "нет, не надо", "нест", "накун", "лозим нест", "даркор нест"])(
+    "«%s»", (text) => {
       expect(isCancelOnly(text)).toBe(true);
-      expect(deletionRefused(text)).toBe(true);
+      expect(deletionRefused(text)).toBe(false);
+      expect(deletionRefused(text, "Перенести или отменить показ?")).toBe(false);
+      expect(deletionRefused(text, "Удалить клиента Ахмад? Нажмите «Подтвердить».")).toBe(true);
+      expect(deletionRefused(text, "Пришлёте этот же ещё раз, уберу.")).toBe(true);
+      expect(deletionRefused(text, "Мизоҷро нест кунам?")).toBe(true);
     });
   it.each(["отмени показ завтра", "надо удалить", "не надо звонить, напиши", "нет клиентов?", ""])("«%s» — не голая отмена", (text) => {
     expect(isCancelOnly(text)).toBe(false);
   });
+  it("предложение удалить узнаётся, без него — нет", () => {
+    expect(assistantOfferedDeletion("Объект в Корзину?")).toBe(true);
+    expect(assistantOfferedDeletion("Показ на завтра в 15:00.")).toBe(false);
+    expect(assistantOfferedDeletion(null)).toBe(false);
+  });
 });
 
-describe("короткая реплика отвечается кодом, без модели", () => {
-  it.each(["удали не надо", "не удаляй", "нест накун", "не надо удалять"])("«%s» — ответ кодом", (text) => {
-    expect(isBareDeletionRefusal(text)).toBe(true);
-  });
+describe("ответ кодом — только когда кроме отказа ничего нет (белый список)", () => {
+  it.each(["удали не надо", "не удаляй", "нест накун", "не надо удалять", "Шабнам, не удаляй пожалуйста", "удалять клиента не надо", "не удаляй стикер", "ҳоҷат нест, нест накун", "неудаляй"])(
+    "«%s» — ответ кодом", (text) => {
+      expect(isBareDeletionRefusal(text)).toBe(true);
+    });
   it.each([
-    "почему нельзя удалять?", "не удаляй клиента, а перенеси показ на завтра", "отмени удаление", "не надо",
-    "кай нест накунам", "не удаляй клиента 5 и найди мне объект в Сино на третьем этаже до 60 тысяч",
-  ])("«%s» — модели (вопрос, другая просьба, «верни», голая отмена или длинная)", (text) => {
+    "не удаляй, сними с продажи", "не удаляй его, поставь задачу на завтра", "не удаляй клиента, а перенеси показ на завтра",
+    "не удаляй X, удали Y", "почему нельзя удалять?", "отмени удаление", "не надо", "кай нест накунам", "не удаляй клиента 5",
+  ])("«%s» — модели (просьба, предмет, вопрос, «верни» или голая отмена)", (text) => {
     expect(isBareDeletionRefusal(text)).toBe(false);
   });
-  it("ответ — коротко на языке человека, без тире", () => {
+  it("ответ — коротко на языке человека, без тире; про отменённую карточку — тоже", () => {
     expect(deletionRefusalReply("ru")).toBe("Хорошо, не удаляю.");
     expect(deletionRefusalReply("tg")).toBe("Хуб, нест намекунам.");
-    expect(deletionRefusalReply("ru") + deletionRefusalReply("tg")).not.toMatch(/[—–]/u);
+    expect(deletionRefusalReply("ru", 1)).toBe("Хорошо, не удаляю. Карточку удаления отменила.");
+    expect([deletionRefusalReply("ru"), deletionRefusalReply("tg"), deletionRefusalReply("ru", 2), deletionRefusalReply("tg", 2)].join(" ")).not.toMatch(/[—–]/u);
   });
 });
 
@@ -63,14 +82,32 @@ describe("«удали присланное» не стирает сообщен
   it.each(["удали сообщения не надо", "сообщения удалять не надо", "переписку не удаляй", "паёмҳоро нест накун"])("«%s» — ничего не стираем", (text) => {
     expect(isDeleteSentRequest(text)).toBe(false);
   });
-  it.each(["удали все сообщения", "удали последнее", "ҳамаашро нест кун"])("«%s» — по-прежнему чистка", (text) => {
+  it.each(["удали все сообщения", "удали последнее", "ҳамаашро нест кун", "Не, удали все сообщения"])("«%s» — по-прежнему чистка", (text) => {
     expect(isDeleteSentRequest(text)).toBe(true);
   });
 });
 
-describe("какие инструменты закрываются в ходе отказа", () => {
-  it.each(["delete_client", "delete_property", "delete_expense", "delete_recurring_expense", "delete_staff", "cancel_showing", "annul_deal", "archive_company_knowledge"])(
+describe("какие вызовы закрываются в ходе отказа", () => {
+  it.each(["delete_client", "delete_property", "delete_expense", "delete_recurring_expense", "delete_staff", "archive_company_knowledge"])(
     "%s — удаляющий", (name) => expect(isDestructiveAssistantTool(name)).toBe(true));
-  it.each(["find_clients", "restore_client", "restore_property", "send_academy_link", "create_task", "set_switch"])(
-    "%s — не удаляющий", (name) => expect(isDestructiveAssistantTool(name)).toBe(false));
+  it.each(["cancel_showing", "undo_expense_payment", "revert_staff_handover", "annul_deal", "find_clients", "restore_client", "send_academy_link", "decide_request"])(
+    "%s — не удаляющий по имени (отмена показа после «не удаляй клиента» законна)", (name) => expect(isDestructiveAssistantTool(name)).toBe(false));
+  it("decide_request: одобрить заявку на удаление — нельзя, отклонить — можно, заявка на изменение — можно", () => {
+    expect(isDeletionCall("decide_request", { type: "client_delete", decision: "approve" })).toBe(true);
+    expect(isDeletionCall("decide_request", { type: "property_delete", decision: "approve" })).toBe(true);
+    expect(isDeletionCall("decide_request", { type: "client_delete", decision: "reject" })).toBe(false);
+    expect(isDeletionCall("decide_request", { type: "change", decision: "approve" })).toBe(false);
+    expect(isDeletionCall("cancel_showing", {})).toBe(false);
+  });
+});
+
+describe("пересказ отправки после самодоставки", () => {
+  it.each([
+    "Ссылка на Академию Royal Home отправлена вам в личные сообщения! Там доступны оба курса.",
+    "Готово.", "Пайванди Академияро фиристодам!", "",
+  ])("«%s» — убирается целиком", (text) => expect(stripDeliveryNarration(text)).toBe(""));
+  it("содержательная фраза остаётся", () => {
+    expect(stripDeliveryNarration("Отправила ссылку. Чтобы сменить пароль, откройте Профиль и нажмите «Сменить пароль».")).toBe(
+      "Чтобы сменить пароль, откройте Профиль и нажмите «Сменить пароль».");
+  });
 });
