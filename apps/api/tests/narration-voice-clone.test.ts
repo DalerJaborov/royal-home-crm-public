@@ -158,3 +158,27 @@ describe("ночная очистка", () => {
   });
 });
 
+describe("гонки и удалённые сотрудники (ревью 29.11)", () => {
+  it("«удали» во время создания: «готово» не воскрешает голос, созданный голос стирается у ElevenLabs", async () => {
+    const agentId = await makeAgent();
+    await prisma.agentVoiceClone.create({ data: { agentId, status: "DELETED", consentAt: new Date() } });
+    const file = path.join(os.tmpdir(), `vclone-race-${runId}.mp3`);
+    await fs.writeFile(file, Buffer.from("audio"));
+    const eleven = fakeEleven();
+    const result = await finishClone({ agentId, key: "test-key", audioPath: file, fetcher: eleven.fetcher });
+    expect(result.ok).toBe(false);
+    expect((await prisma.agentVoiceClone.findUniqueOrThrow({ where: { agentId } })).status).toBe("DELETED");
+    expect(eleven.calls.some((c) => c.method === "DELETE" && c.url.endsWith("/v1/voices/voice_test_123"))).toBe(true);
+    await fs.rm(file, { force: true });
+  });
+
+  it("ночная очистка стирает голос и тогда, когда учётки сотрудника уже нет совсем", async () => {
+    const agentId = `gone-${runId}-${Math.random().toString(36).slice(2, 8)}`;
+    agentIds.push(agentId);
+    await prisma.agentVoiceClone.create({ data: { agentId, status: "READY", voiceId: "voice_gone", consentAt: new Date(), lastUsedAt: new Date() } });
+    const eleven = fakeEleven();
+    await purgeIdleClones("test-key", new Date(), eleven.fetcher);
+    expect((await prisma.agentVoiceClone.findUniqueOrThrow({ where: { agentId } })).status).toBe("DELETED");
+    expect(eleven.calls.some((c) => c.method === "DELETE" && c.url.endsWith("/v1/voices/voice_gone"))).toBe(true);
+  });
+});

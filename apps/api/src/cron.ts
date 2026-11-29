@@ -653,7 +653,7 @@ export function startCronJobs() {
     const { key } = await loadNarrationConfiguration();
     const removed = await purgeIdleClones(key);
     if (removed > 0) console.log(`[cron] Клоны голосов: удалено неиспользуемых ${removed}`);
-  });
+ }, { timezone: "Asia/Dushanbe" });
   // Новая озвучка вышла (18.11.2026): старые посты снимаются в каждой сети после нового там же — дозревший
   // Instagram и повторы TikTok и Meta доводит этот обход (lib/remakeOldPosts.ts). Имя задачи прежнее («прослушать
   // перед выпуском» убран тем же числом): заодно убирает кандидатов, оставшихся от него на момент выката.

@@ -114,7 +114,14 @@ export async function finishClone(input: { agentId: string; key: string; audioPa
     await prisma.agentVoiceClone.updateMany({ where: { agentId: input.agentId }, data: { errorCode: created.code } });
     return { ok: false, failure: created.failure };
   }
-  await prisma.agentVoiceClone.updateMany({ where: { agentId: input.agentId }, data: { status: "READY", voiceId: created.voiceId, lastUsedAt: now, errorCode: null, samplePath: null, sampleSec: null } });
+  // Только из CREATING: если человек за эти минуты сказал «удали мой голос» (строка DELETED), «готово» его не воскрешает —
+  // созданный голос тут же стираем у ElevenLabs (ревью 29.11.2026).
+  const marked = await prisma.agentVoiceClone.updateMany({ where: { agentId: input.agentId, status: "CREATING" }, data: { status: "READY", voiceId: created.voiceId, lastUsedAt: now, errorCode: null, samplePath: null, sampleSec: null } });
+  if (marked.count === 0) {
+    const gone = await deleteElevenLabsVoice(input.key, created.voiceId, input.fetcher);
+    if (!gone) void logSystemError("telegram", "Клон голоса создан, но строка уже удалена и голос не стёрт у ElevenLabs: удалить вручную", { dedupKey: "voice-clone-orphan" });
+    return { ok: false, failure: "PROVIDER_REJECTED" };
+  }
   return { ok: true, voiceId: created.voiceId };
 }
 
@@ -158,8 +165,9 @@ export async function purgeIdleClones(key: string | null, now: Date = new Date()
   // Клоны отключённых сотрудников (сразу при отключении не вышло или сотрудника отключили до этой функции).
   const former = await prisma.agentVoiceClone.findMany({ where: { status: { not: "DELETED" }, voiceId: { not: null } }, select: { agentId: true }, take: 200 });
   if (former.length) {
-    const inactive = await prisma.agent.findMany({ where: { id: { in: former.map((r) => r.agentId) }, isActive: false }, select: { id: true } });
-    for (const a of inactive) if (await removeAgentClone(a.id, key, fetcher) === "DELETED") removed++;
+    const active = new Set((await prisma.agent.findMany({ where: { id: { in: former.map((r) => r.agentId) }, isActive: true }, select: { id: true } })).map((a) => a.id));
+    // Не активен или учётки уже нет вовсе (сотрудника удалили целиком) — голос уходит.
+    for (const r of former) if (!active.has(r.agentId) && await removeAgentClone(r.agentId, key, fetcher) === "DELETED") removed++;
   }
   for (const row of stale) if (await removeAgentClone(row.agentId, key, fetcher) === "DELETED") removed++;
   // Заготовки без решения (ждали голос или «это мой голос» больше суток): у ElevenLabs их нет, стираем временный звук и строку.

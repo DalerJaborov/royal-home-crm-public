@@ -992,6 +992,7 @@ export async function deleteStaffMember(actor: StaffActor, targetId: string, opt
   // Сначала учётка отключена, потом гашение: гашение не трогает ВКЛЮЧЁННУЮ учётку (ревью 29.11.2026, В2).
   if (wasActiveBeforeDelete) await prisma.agent.update({ where: { id: targetId }, data: { isActive: false } });
   await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
+  await removeCloneOfDeactivatedAgent(targetId);
 
   try {
     const deleted = await prisma.agent.delete({ where: { id: targetId } });
@@ -1035,6 +1036,7 @@ async function disableInsteadOfDelete(
   if (current?.isActive) await prisma.agent.update({ where: { id: agentId }, data: { isActive: false } });
   // Все доступы — до отвязки Telegram ниже (снимок telegramUserId нужен группам). Повтор — только недоделанное.
   await revokeStaffAccess(agentId, { actorId: actor.id, restart: current?.isActive === true, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
+  await removeCloneOfDeactivatedAgent(agentId);
   // Повторное «удалить» (двойное нажатие) не наслаивает метку второй раз.
   const freedPhone = current?.phone.startsWith(`${agentId}-deleted:`)
     ? current.phone
