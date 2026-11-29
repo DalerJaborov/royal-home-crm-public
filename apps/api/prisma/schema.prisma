@@ -7626,6 +7626,9 @@ model Settings {
   botCatchUpEnabled                     Boolean @default(true)
   /// 28.11.2026: сторож «клиент ждёт» смотрит трое суток, повторный сигнал через 6 ч, пауза без ответа 6 ч — не ответ (только сигналы сотрудникам).
   clientWaitingLongWatchEnabled Boolean @default(true)
+  /// 29.11.2026 (ai/geminiDeprecations.ts): дешёвая ступень gemini-3.1-flash-lite → gemini-3.5-flash-lite
+  /// (Google отключает 3.1-lite 07.05.2027). `false` до проверки качества, журнал 2026-11-29-embeddings-stage0.
+  geminiLiteSuccessorEnabled Boolean @default(false)
   /// Дублировать уведомление сторожа «бот замолчал» директору и администратору в Telegram (27.11.2026), ВКЛ по умолчанию.
   botSilenceTelegramEnabled             Boolean @default(true)
   /// «Поправки директора для бота» (28.11.2026, docs/bot-director-control.md): ВКЛ — действуют поправки фраз

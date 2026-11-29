@@ -1,3 +1,4 @@
+import { SHUTDOWN_GUARD_DAYS, daysUntilShutdown, geminiModelShutdown } from "./geminiDeprecations.js";
 import { prisma } from "../db.js";
 import { decryptSecretSafe } from "../crypto.js";
 import {
@@ -6,8 +7,7 @@ import {
   GEMINI_IMAGE_MODEL,
   GEMINI_TRANSCRIBE_MODELS,
   isKnownGeminiModel,
-  retiredGeminiModelReason,
-} from "./geminiTransport.js";
+  retiredGeminiModelReason, GEMINI_LITE_LEGACY_MODEL, GEMINI_LITE_SUCCESSOR_MODEL } from "./geminiTransport.js";
 import { logSystemError } from "../lib/systemError.js";
 import {
   GEMINI_EXPLICIT_CACHING_ENABLED,
@@ -186,6 +186,16 @@ export function checkGeminiModelNames(models: Omit<GeminiRuntime, "keys" | "expl
       );
       continue;
     }
+    const shutdown = geminiModelShutdown(model);
+    const daysLeft = daysUntilShutdown(model);
+    if (shutdown && daysLeft !== null && daysLeft < SHUTDOWN_GUARD_DAYS) {
+      void logSystemError(
+        "ai",
+        `Модель Gemini «${model}» (${role}) Google отключает ${shutdown.shutdown} (осталось дней: ${daysLeft}). ` +
+          `Замена — ${shutdown.replacement}. Сменить до даты: константа в коде или GEMINI_* в .env.production (ai/geminiDeprecations.ts).`
+      );
+      continue;
+    }
     if (!isKnownGeminiModel(model)) {
       void logSystemError(
         "ai",
@@ -236,6 +246,7 @@ export async function resolveGeminiRuntime(): Promise<GeminiRuntime> {
     geminiApiKey: string | null;
     geminiApiKey2: string | null;
     geminiApiKeysExtra: string[];
+    geminiLiteSuccessorEnabled?: boolean;
   } | null = null;
   try {
     settings = await prisma.settings.findUnique({
@@ -244,6 +255,7 @@ export async function resolveGeminiRuntime(): Promise<GeminiRuntime> {
         geminiApiKey: true,
         geminiApiKey2: true,
         geminiApiKeysExtra: true,
+        geminiLiteSuccessorEnabled: true,
       },
     });
   } catch {
@@ -268,11 +280,31 @@ export async function resolveGeminiRuntime(): Promise<GeminiRuntime> {
     keys.push(key);
   }
 
-  const models = effectiveGeminiModels(GEMINI_MODEL_SETTINGS);
+  const models = liteSuccessorApplied(effectiveGeminiModels(GEMINI_MODEL_SETTINGS), settings?.geminiLiteSuccessorEnabled === true);
   // Сверка имён — здесь, а не у каждого вызывающего: это единственная точка, через
   // которую имена попадают в запросы, и одна строка на имя за жизнь процесса стоит
   // дешевле, чем ещё один месяц незамеченных 404 (см. checkGeminiModelNames).
   checkGeminiModelNames(models);
   // Явный кэш — константа с 01.11.2026 (lib/settingsConstants.ts, на проде включён).
   return { keys, ...models, explicitCaching: GEMINI_EXPLICIT_CACHING_ENABLED };
+}
+
+/** Рубильник geminiLiteSuccessorEnabled: прежняя дешёвая модель → преемник; любое другое имя не трогаем. */
+export function liteSuccessorApplied<T extends { liteModel: string }>(models: T, successorOn: boolean): T {
+  return successorOn && models.liteModel === GEMINI_LITE_LEGACY_MODEL ? { ...models, liteModel: GEMINI_LITE_SUCCESSOR_MODEL } : models;
+}
+
+/**
+ * Модель разовых дешёвых разборов (продавцы, фото продавца, открытие видео). Явный
+ * GEMINI_EXTRACT_MODEL в .env сервера главнее; иначе прежняя ступень или, при включённом
+ * рубильнике geminiLiteSuccessorEnabled, её преемник. База недоступна — прежняя.
+ */
+export async function resolveGeminiExtractModel(): Promise<string> {
+  if (process.env.GEMINI_EXTRACT_MODEL) return process.env.GEMINI_EXTRACT_MODEL;
+  try {
+    const row = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { geminiLiteSuccessorEnabled: true } });
+    return row?.geminiLiteSuccessorEnabled ? GEMINI_LITE_SUCCESSOR_MODEL : GEMINI_LITE_LEGACY_MODEL;
+  } catch {
+    return GEMINI_LITE_LEGACY_MODEL;
+  }
 }

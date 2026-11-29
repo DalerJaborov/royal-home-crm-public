@@ -8,7 +8,7 @@ import { isElevated, stepUpExemptRole } from "./stepUp.js";
 import { settingsMaintenanceUntil, type SettingsMaintenanceActor } from "./settingsMaintenance.js";
 import { decodeCustomerAgentRevision } from "./customerAgentRevision.js";
 import { loadVerifiedCustomerAgentRevision, registerCurrentCustomerAgentRevision } from "./customerAgentRegistration.js";
-import { createCustomerAgentMediaProviderSnapshot as createCustomerAgentProviderSnapshot, isCustomerAgentMediaProfileUpgrade } from "../ai/customerAgentProviderConfig.js";
+import { createCustomerAgentMediaProviderSnapshot as createCustomerAgentProviderSnapshot, isCustomerAgentMediaProfileUpgrade, isCustomerAgentProviderRenewal } from "../ai/customerAgentProviderConfig.js";
 import { loadPinnedCustomerAgentRuntime } from "./customerAgentRuntimeArchive.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { randomUUID } from "node:crypto";
@@ -210,7 +210,7 @@ async function publishVerifiedCustomerAgentForOwner(actorId:string|null,body:Pub
         !isDeepStrictEqual({...body.rollout,candidateRevisionId:before.data.candidateRevisionId,cohortId:before.data.cohortId},before.data)||
         !isDeepStrictEqual(customerAgentOwnerStateSchema.shape.capabilities.parse(current.capabilities),body.capabilities)) fail(409,'routine_refresh_configuration_changed');
     }
-    let recruitmentProtocolUpgrade=false, recruitmentResumeUpgrade=false, qualityContinuityVersion:CustomerAgentQualityContinuityUpgradeVersion|null=null;
+    let recruitmentProtocolUpgrade=false, recruitmentResumeUpgrade=false, providerRenewal=false, qualityContinuityVersion:CustomerAgentQualityContinuityUpgradeVersion|null=null;
     if(body.confirmRecruitmentResumeUpgrade&&!body.advanceIdleRevision) fail(409,'recruitment_resume_upgrade_requires_idle');
     if(body.confirmQualityContinuityUpgrade&&!body.advanceIdleRevision) fail(409,'quality_continuity_upgrade_requires_idle');
     // Updating existing CORE requires an explicit owner-approved idle edge.
@@ -241,6 +241,10 @@ async function publishVerifiedCustomerAgentForOwner(actorId:string|null,body:Pub
       for(const field of ['knowledgeSourceHash','limits'] as const)
         if(!isDeepStrictEqual(prior[field],next[field])) fail(409,"revision_advance_configuration_changed");
       const catalogChanged = prior.knowledgeSchemaHash !== next.knowledgeSchemaHash || prior.toolSchemaHash !== next.toolSchemaHash;
+      // The exact v3→v4 validity/price renewal keeps model, tools and limits: it
+      // counts as the SAME provider for every guard below (29.11.2026).
+      providerRenewal=isCustomerAgentProviderRenewal(prior,next);
+      const profileChanged=(prior.providerProfileHash!==next.providerProfileHash || prior.providerPolicyHash!==next.providerPolicyHash) && !providerRenewal;
       const resumePair=isCustomerRecruitmentResumeUpgradeV2(prior,next);
       qualityContinuityVersion=customerAgentQualityContinuityUpgradeVersion(prior,next);const qualityContinuityPair=qualityContinuityVersion!==null;
       if(resumePair&&!body.confirmRecruitmentResumeUpgrade) fail(409,'recruitment_resume_upgrade_confirmation_required');
@@ -256,14 +260,13 @@ async function publishVerifiedCustomerAgentForOwner(actorId:string|null,body:Pub
       if (qualityContinuityUpgrade && body.confirmCatalogFactsUpgrade) fail(409,"quality_continuity_upgrade_configuration_changed");
       if (catalogChanged && !body.confirmCatalogFactsUpgrade && !recruitmentResumeUpgrade && !qualityContinuityUpgrade) fail(409,"catalog_facts_upgrade_confirmation_required");
       if (!catalogChanged && body.confirmCatalogFactsUpgrade && !recruitmentResumeUpgrade) fail(409,"catalog_facts_upgrade_not_required");
-      if ((catalogChanged || recruitmentResumeUpgrade || qualityContinuityUpgrade) && (prior.providerProfileHash !== next.providerProfileHash || prior.providerPolicyHash !== next.providerPolicyHash ||
+      if ((catalogChanged || recruitmentResumeUpgrade || qualityContinuityUpgrade) && (profileChanged ||
         !isDeepStrictEqual([...before.data.allowed].sort((a,b)=>a.endpointScopeId.localeCompare(b.endpointScopeId)),
           [...body.rollout.allowed].sort((a,b)=>a.endpointScopeId.localeCompare(b.endpointScopeId))) ||
         before.data.percentBasisPoints !== body.rollout.percentBasisPoints ||
         !isDeepStrictEqual(customerAgentOwnerStateSchema.shape.capabilities.parse(current.capabilities),body.capabilities))) {
         fail(409,qualityContinuityUpgrade?"quality_continuity_upgrade_configuration_changed":"catalog_facts_upgrade_configuration_changed");
       }
-      const profileChanged=prior.providerProfileHash!==next.providerProfileHash || prior.providerPolicyHash!==next.providerPolicyHash;
       if(routine&&profileChanged) fail(409,'routine_refresh_provider_changed');
       if(profileChanged) {
         if(!body.confirmMediaProfileUpgrade) fail(409,"media_profile_upgrade_confirmation_required");
@@ -298,7 +301,7 @@ async function publishVerifiedCustomerAgentForOwner(actorId:string|null,body:Pub
       recruitmentProtocolUpgrade,
       recruitmentResumeUpgradeVersion:recruitmentResumeUpgrade?'v2':null,
       qualityContinuityUpgradeVersion:body.confirmQualityContinuityUpgrade?qualityContinuityVersion:null,
-      mediaProfileUpgrade:body.confirmMediaProfileUpgrade===true,reason:body.reason});
+      mediaProfileUpgrade:body.confirmMediaProfileUpgrade===true,providerRenewal,reason:body.reason});
     if(requiresStepUp&&(!actor||!settingsStepUpSatisfied(actor))) fail(428,"step_up_required");
     return {policyRevision:updated.policyRevision.toString(),rolloutMode:'ACTIVE',existingPromotion:'not_implemented'};
   });

@@ -76,6 +76,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botOutOfAreaRefusalEnabled",
   "birthdayPromptEnabled",
   "clientWaitingLongWatchEnabled",
+  "geminiLiteSuccessorEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -115,6 +116,9 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   // 28.11.2026: отказ «работаем по Душанбе» — за рубильником; умолчание — решение владельца 19.11 «вне Душанбе клиенту не
   // отказываем» (заявка с пометкой, решает директор). Колонка `DEFAULT false`.
   "botOutOfAreaRefusalEnabled",
+  // 29.11.2026: смена дешёвой модели (gemini-3.1-flash-lite → 3.5-flash-lite, ai/geminiDeprecations.ts) — только после
+  // проверки качества на разборе продавцов и фото; до 07.05.2027. Колонка `DEFAULT false`.
+  "geminiLiteSuccessorEnabled",
 ]);
 
 /** Как поля лежат в ответе GET /settings (и в строке Settings базы). */
@@ -205,6 +209,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Клиент без ответа: следить трое суток",
     on: "Сигнал «клиент ждёт ответа» замечает переписки за последние трое суток, а не только за сутки, поэтому ночь и выходные не теряются. Если клиент снова пишет через 6 часов после прошлого сигнала, а ему так и не ответили, ответственный получает ещё один сигнал. Пауза бота не считается ответом, если наша сторона не писала клиенту больше 6 часов. Когда пауза кончилась, а сообщение клиента так и осталось без ответа, ответственный узнаёт об этом. Клиенту ничего не отправляется.",
     off: "Как до 28.11.2026: сторож смотрит только последние сутки, на всё ожидание один сигнал, а пауза бота считается ответом.",
+  },
+  // 29.11.2026: дешёвая ступень ИИ — смена модели до отключения Google (ai/geminiDeprecations.ts).
+  geminiLiteSuccessorEnabled: {
+    title: "Простые задачи ИИ — на новой модели Google",
+    on: "Разбор сообщений продавцов, их фото и первого кадра ролика делает новая модель Google: она не отключается, но стоит примерно в 1,7 раза дороже прежней.",
+    off: "Как раньше: эти задачи делает прежняя модель. Google отключает её 07.05.2027 — до этой даты включить, когда проверим качество.",
   },
   botCatchUpEnabled: {
     title: "Бот сам догоняет после паузы",
@@ -463,7 +473,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

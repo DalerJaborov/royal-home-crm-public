@@ -7,7 +7,7 @@
  * Запись в кэш берётся по пятиминутному сроку жизни (1.25 от входа) — часовой
  * (2.0) мы не используем.
  *
- * Сверено со справочником поставщика 26.07.2026. При смене цен правится только
+ * Сверено со справочником поставщика 26.07.2026; Gemini — 29.11.2026 (aistudio.google.com/docs/pricing). При смене цен правится только
  * эта таблица; пересчитать старые записи можно по полю AiLog.model.
  */
 export interface ModelPrice {
@@ -30,32 +30,38 @@ const PER_MILLION: Record<string, ModelPrice> = {
   // Кэш Google тарифицирует иначе (за хранение), мы его не используем — ставки
   // записи/чтения условно нулевые, а не выдуманные.
   /**
-   * ОСНОВНАЯ РАБОЧАЯ МОДЕЛЬ — И ЕЁ ЦЕНЫ ЗДЕСЬ НЕ БЫЛО ВОВСЕ (22.08.2026).
+   * GEMINI — СВЕРЕНО С aistudio.google.com/docs/pricing 29.11.2026 (платный тариф, Standard).
    *
-   * gemini-3.7-flash обслуживает ~99% вызовов (2671 из 2748 за неделю, 12.5 млн
-   * входных токенов), а строки в этой таблице у неё не было — значит costUsd
-   * писался null, и раздел «расходы на ИИ» показывал $0.14 в день при настоящих
-   * тратах у Google в десятки раз больше. Отчёт врал не немного, а в ноль.
-   *
-   * Ставки взяты по семейству Flash того же поколения (как у 3.6-flash). Это
-   * оценка, а не выписка из прайса Google: точную цифру видно только в биллинге,
-   * и расхождение теперь заметно сразу — наш итог сверяется с ai.google.dev.
+   * До 29.11 здесь стояли оценки $0.30/$2.50 «по семейству» — реальная ставка flash
+   * 3.6/3.8 оказалась $0.75/$3.75, то есть «расходы на ИИ» занижались в 2,5 раза.
+   * gemini-3.7-flash убрана из AI Studio и сама перенаправляется Google на
+   * gemini-3.8-flash (страница deprecations), 3.5-flash — на 3.6-flash, поэтому их строки
+   * считаются по ставкам модели, куда реально уходит запрос. С 01.01.2027 flash и TTS
+   * дорожают вдвое — это GEMINI_PRICE_CHANGES ниже, а не правка задним числом.
    */
-  "gemini-3.7-flash": { input: 0.3, output: 2.5, cacheWrite: 0, cacheRead: 0.075 },
-  "gemini-3.6-flash": { input: 0.3, output: 2.5, cacheWrite: 0, cacheRead: 0.075 },
-  // Закрыта Google 22.08.2026 (HTTP 404 «no longer available to new users») и убрана
-  // из расшифровки. Строка остаётся: по ней пересчитываются старые записи AiLog.
+  "gemini-3.8-flash": { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 },
+  "gemini-3.7-flash": { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 },
+  "gemini-3.6-flash": { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 },
+  "gemini-3.5-flash": { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 },
+  // Цены нет на странице; замена по Google — 3.6-flash, считаем по ней.
+  "gemini-3-flash-preview": { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 },
+  // Закрыта для новых 22.08.2026; с 01.12.2026 Google тарифицирует её по 3.8-flash.
+  // Строка остаётся: по ней пересчитываются старые записи AiLog.
   "gemini-2.5-pro": { input: 1.25, output: 10, cacheWrite: 0, cacheRead: 0.31 },
-  "gemini-3.1-pro-preview": { input: 2, output: 12, cacheWrite: 0, cacheRead: 0.5 },
-  // Дешёвая ступень (geminiLiteModel, включена 30.08.2026): card-fill и
-  // score-client идут через неё. Цена — по сводкам поставщиков на 30.08.2026
-  // ($0.125 вход / $0.75 выход); как и у 3.7-flash выше, это оценка до сверки
-  // с биллингом Google. Чтение кэша — 1/4 от входа, как у остальных Gemini.
-  "gemini-3.1-flash-lite": { input: 0.125, output: 0.75, cacheWrite: 0, cacheRead: 0.031 },
-  // Резервные модели той же линейки — без своей строки их вызовы писались бы
-  // с costUsd=null и выпадали из строки «расходы на ИИ» (грабля 22.08.2026).
-  "gemini-3.5-flash": { input: 0.3, output: 2.5, cacheWrite: 0, cacheRead: 0.075 },
-  "gemini-3-flash-preview": { input: 0.3, output: 2.5, cacheWrite: 0, cacheRead: 0.075 },
+  // Промпт до 200 тыс. токенов (дальше $4/$18 — у нас таких нет).
+  "gemini-3.1-pro-preview": { input: 2, output: 12, cacheWrite: 0, cacheRead: 0.2 },
+  // Дешёвая ступень (geminiLiteModel): текст/фото/видео $0.25, звук на входе $0.50.
+  // До 29.11 стояла оценка $0.125/$0.75 — вдвое ниже реальной.
+  "gemini-3.1-flash-lite": { input: 0.25, output: 1.5, cacheWrite: 0, cacheRead: 0.025, audioInput: 0.5 },
+  // Преемник дешёвой ступени (рубильник geminiLiteSuccessorEnabled): дороже 3.1-lite на
+  // выходе в 1,7 раза, но живёт без даты отключения; 3.1-lite отключается 07.05.2027.
+  "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cacheWrite: 0, cacheRead: 0.03 },
+  // Озвучка: вход — текст, выход — звук (audioOutput); вход текста ставкой input.
+  "gemini-3.8-flash-tts": { input: 0.5, output: 9, cacheWrite: 0, cacheRead: 0, audioOutput: 9 },
+  "gemini-3.8-flash-lite-tts": { input: 0.5, output: 6, cacheWrite: 0, cacheRead: 0, audioOutput: 6 },
+  // Эмбеддинги — только вход (текст). Фото у embedding-2 — поштучно, EMBEDDING_IMAGE_USD.
+  "gemini-embedding-001": { input: 0.15, output: 0, cacheWrite: 0, cacheRead: 0 },
+  "gemini-embedding-2": { input: 0.2, output: 0, cacheWrite: 0, cacheRead: 0 },
   /**
    * ЖИВОЙ ГОЛОС (03.10.2026). До этого дня строки не было вовсе, и каждый звонок
    * робота писался в AiLog с costUsd=null — в «расходах на ИИ» звонки были
@@ -82,6 +88,34 @@ const PER_MILLION: Record<string, ModelPrice> = {
   "gpt-4.1-mini": { input: 0.4, output: 1.6, cacheWrite: 0, cacheRead: 0.1 },
 };
 
+/**
+ * ОБЪЯВЛЕННЫЕ GOOGLE ПОДОРОЖАНИЯ (страница pricing, 29.11.2026): с 01.01.2027 вдвое —
+ * 3.8-flash, 3.6-flash (и, значит, 3.7/3.5, которые туда перенаправляются), обе TTS 3.8.
+ * Ставка выбирается по моменту вызова: старые записи AiLog не дорожают задним числом.
+ */
+const FLASH_2027: ModelPrice = { input: 1.5, output: 7.5, cacheWrite: 0, cacheRead: 0.15 };
+export const GEMINI_PRICE_CHANGES: Record<string, { from: string; price: ModelPrice }> = {
+  "gemini-3.8-flash": { from: "2027-01-01", price: FLASH_2027 },
+  "gemini-3.7-flash": { from: "2027-01-01", price: FLASH_2027 },
+  "gemini-3.6-flash": { from: "2027-01-01", price: FLASH_2027 },
+  "gemini-3.5-flash": { from: "2027-01-01", price: FLASH_2027 },
+  "gemini-3-flash-preview": { from: "2027-01-01", price: FLASH_2027 },
+  "gemini-3.8-flash-tts": { from: "2027-01-01", price: { input: 1, output: 18, cacheWrite: 0, cacheRead: 0, audioOutput: 18 } },
+  "gemini-3.8-flash-lite-tts": { from: "2027-01-01", price: { input: 1, output: 12, cacheWrite: 0, cacheRead: 0, audioOutput: 12 } },
+};
+
+/** Batch API Google — ровно половина обычной ставки (pricing, 29.11.2026). */
+export const GEMINI_BATCH_DISCOUNT = 0.5;
+/** gemini-embedding-2: одно фото — $0.00012 (Batch — $0.00006). */
+export const EMBEDDING_IMAGE_USD = 0.00012;
+
+/** Ставка модели на момент `at` (с учётом объявленных подорожаний) или undefined. */
+export function priceAt(model: string, at: Date = new Date()): ModelPrice | undefined {
+  const change = GEMINI_PRICE_CHANGES[model];
+  if (change && at.getTime() >= Date.parse(`${change.from}T00:00:00Z`)) return change.price;
+  return PER_MILLION[model];
+}
+
 export interface TokenUsage {
   inputTokens?: number;
   outputTokens?: number;
@@ -97,8 +131,8 @@ export interface TokenUsage {
  * тарифицируется у другого поставщика. Врать нулём нельзя: ноль в отчёте
  * читается как «бесплатно», а не как «неизвестно».
  */
-export function estimateCostUsd(model: string | undefined, usage: TokenUsage): number | null {
-  const price = model ? PER_MILLION[model] : undefined;
+export function estimateCostUsd(model: string | undefined, usage: TokenUsage, at: Date = new Date()): number | null {
+  const price = model ? priceAt(model, at) : undefined;
   if (!price) return null;
 
   // Звук — часть входа/выхода, не сверх него: отделяем и считаем по своей ставке.

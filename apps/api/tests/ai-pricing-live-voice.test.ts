@@ -35,7 +35,7 @@ describe("цены живого голоса", () => {
   });
 
   it("у моделей без звуковой ставки звук идёт по обычной (поведение прежнее)", () => {
-    expect(estimateCostUsd("gemini-3.6-flash", { inputTokens: 1_000_000, audioInputTokens: 1_000_000 })).toBeCloseTo(0.3, 6);
+    expect(estimateCostUsd("gemini-3.6-flash", { inputTokens: 1_000_000, audioInputTokens: 1_000_000 }, new Date("2026-12-01T00:00:00Z"))).toBeCloseTo(0.75, 6);
   });
 
   it("основная модель живого голоса — в списке известных", () => {

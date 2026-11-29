@@ -10,6 +10,7 @@ import {
 } from "../lib/sellerMedia.js";
 import { logSystemError } from "../lib/systemError.js";
 import { callAiText, type ImageInput } from "../ai/client.js";
+import { resolveGeminiExtractModel } from "../ai/geminiSettings.js";
 import { sellerSwitchOn } from "../lib/sellerSwitches.js";
 import type { JobHandler } from "./registry.js";
 
@@ -44,7 +45,8 @@ export const SELLER_PHOTO_INSIGHT_MAX_ATTEMPTS = 2;
  *  список 404 и числится в цепочке резервных моделей). Своя переменная, а не
  *  GEMINI_MODEL: диалоговая модель обязана быть умнее (держит промт бота с
  *  тридцатью запретами), а здесь — короткая закрытая классификация по JSON. */
-const GEMINI_EXTRACT_MODEL = process.env.GEMINI_EXTRACT_MODEL || "gemini-3.1-flash-lite";
+// 29.11.2026: модель — resolveGeminiExtractModel (ai/geminiSettings.ts): GEMINI_EXTRACT_MODEL, иначе дешёвая ступень
+// или её преемник по рубильнику geminiLiteSuccessorEnabled.
 
 /** Экспорт только для теста (проверка формы схемы, уходящей в tools[0].function_declarations
  *  у Gemini) — тела вызова не изобретаем второй раз в тесте, сверяемся с тем же объектом. */
@@ -152,7 +154,7 @@ async function insightBatch(payload: Payload, fresh: SellerAttachment[]): Promis
     maxTokens: 900,
     schema: PHOTO_INSIGHT_SCHEMA,
     simple: true,
-    preferModel: GEMINI_EXTRACT_MODEL,
+    preferModel: await resolveGeminiExtractModel(),
   });
 
   if (!result || !Array.isArray(result.photos)) {

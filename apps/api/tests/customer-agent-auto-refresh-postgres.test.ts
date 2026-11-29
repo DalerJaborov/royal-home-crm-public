@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { encryptSecret } from "../src/crypto.js";
-import { createCustomerAgentMediaProviderSnapshot } from "../src/ai/customerAgentProviderConfig.js";
+import { createCustomerAgentMediaProviderSnapshot, createCustomerAgentMediaProviderSnapshotV3, createCustomerAgentProviderSnapshot, customerAgentProviderIdentities } from "../src/ai/customerAgentProviderConfig.js";
 import * as registration from "../src/lib/customerAgentRegistration.js";
 import { customerAgentManifestId, decodeCustomerAgentRevision } from "../src/lib/customerAgentRevision.js";
 import { ensureCustomerEndpoint } from "../src/lib/customerConversationScope.js";
@@ -110,6 +110,36 @@ it.each([
   const before = await readPolicy();
   expect(await autoRefreshCustomerAgentRevision()).toEqual({ status: "manual_required", reason: `${field}_changed` });
   expect(await readPolicy()).toEqual(before);
+});
+
+// 29.11.2026: the v3 archive expires 01.01.2027 (turns HELD). The exact v3→v4
+// validity/price renewal is the ONE provider change the system may adopt itself.
+const pins = (snapshot: Parameters<typeof customerAgentProviderIdentities>[0]) => {
+  const { providerProfileHash, providerPolicyHash } = customerAgentProviderIdentities(snapshot);
+  return { providerProfileHash, providerPolicyHash };
+};
+it("adopts the exact v3→v4 validity/price renewal by itself, audited as such", async () => {
+  const oldId = await historical(pins(createCustomerAgentMediaProviderSnapshotV3())), before = await install(oldId, "ACTIVE", 4200);
+  expect(await autoRefreshCustomerAgentRevision()).toEqual({ status: "refreshed" });
+  const after = await readPolicy();
+  expect(after.activeAgentRevisionId).toBe(newId);
+  expect(after.rolloutConfig).toMatchObject({ candidateRevisionId: newId, percentBasisPoints: 4200, allowed: before.allowed });
+  expect(after.capabilities).toEqual(capabilities);
+  const audit = await prisma.auditLog.findFirst({ where: { action: "CUSTOMER_AGENT_PUBLISH", agentName: CUSTOMER_AGENT_AUTO_REFRESH_ACTOR_NAME }, orderBy: { createdAt: "desc" } });
+  expect(audit?.meta).toMatchObject({ authority: "system_auto_refresh", candidate: newId, providerRenewal: true, mediaProfileUpgrade: false });
+});
+it("renewal is narrow: text→media still needs the owner, and so does renewal plus any other pinned change", async () => {
+  const text = await historical(pins(createCustomerAgentProviderSnapshot())); await install(text);
+  expect(await autoRefreshCustomerAgentRevision()).toEqual({ status: "manual_required", reason: "providerProfileHash_changed" });
+  const mixed = await historical({ ...pins(createCustomerAgentMediaProviderSnapshotV3()), promptHash: "a".repeat(64) }); await install(mixed);
+  const before = await readPolicy();
+  expect(await autoRefreshCustomerAgentRevision()).toEqual({ status: "manual_required", reason: "promptHash_changed" });
+  expect(await readPolicy()).toEqual(before);
+  const priorManifest = { ...manifest, ...pins(createCustomerAgentMediaProviderSnapshotV3()) };
+  const prior = decodeCustomerAgentRevision({ id: customerAgentManifestId(priorManifest), manifestJson: priorManifest });
+  // Only the exact pair: a v3 profile with any other policy is not a renewal (the first differing pinned field is named).
+  expect(customerAgentAutoRefreshBlocker({ ...prior, providerPolicyHash: "9".repeat(64) }, manifest)).toBe("providerProfileHash_changed");
+  expect(customerAgentAutoRefreshBlocker(prior, manifest)).toBeNull();
 });
 
 it("waits for idle: unresolved delivery keeps the old revision and the tick retries", async () => {
