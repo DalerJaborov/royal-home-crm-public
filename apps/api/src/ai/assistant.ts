@@ -49,6 +49,7 @@ import { isShuttingDown } from "../lib/shutdownState.js";
 import { loadLessonCatalog } from "../lib/lessons/catalog.js";
 import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, type AssistantTurnOutcome } from "@royal-home/shared";
 import { logSystemError } from "../lib/systemError.js";
+import { groundedExtraMicroUsd } from "./assistant/moneyPolicy.js";
 import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
 import { describeError } from "../lib/describeError.js";
 import { semanticPropertySearch } from "../lib/embeddingSearch.js";
@@ -1184,7 +1185,6 @@ const WEB_REFERENCE_DECLARATION: GeminiToolDefinition = {
     required: ["query"],
   },
 };
-const GEMINI_TOOLS_WITH_REFERENCE: GeminiToolDefinition[] = [...GEMINI_TOOLS, WEB_REFERENCE_DECLARATION];
 
 /**
  * Пишущие инструменты. Остальные только читают и в одном раунде идут параллельно
@@ -1786,6 +1786,8 @@ export async function runAssistantDetailed(
         assistantToolAllowed(actor, t.name) && (!options.readOnly || !isWriteTool(t.name)),
       ),
       ...pluginDeclarations(actor, confirmUi, options.channel ?? "crm", options.readOnly === true),
+      // Справочный поиск Google (29.11.2026): только при включённом тумблере и если актору не скрыт.
+      ...(settings.groundedSearchEnabled && assistantToolAllowed(actor, WEB_REFERENCE_TOOL) ? [WEB_REFERENCE_DECLARATION] : []),
     ];
 
     // Задача 4 (docs/ai-bots-audit-13-09.md): фиксируем состояние рубильника НА
@@ -1914,7 +1916,7 @@ export async function runAssistantDetailed(
       const reference = turn.calls.find((call) => call.name === WEB_REFERENCE_TOOL);
       if (reference) {
         route = "reference";
-        if (!assistantToolAllowed(actor, reference.name) || !settings.groundedSearchEnabled || !assistantGroundingBudgetSupported()) {
+        if (!assistantToolAllowed(actor, reference.name) || !settings.groundedSearchEnabled) {
           // Инструмент не объявлялся, модель выдумала его имя — прежний отказ.
           route = "off_topic";
           ok = true;
@@ -1939,6 +1941,14 @@ export async function runAssistantDetailed(
         );
         // null — уже залогировано внутри callGeminiGrounded (logSystemError).
         if (!grounded) throw new ModelCallError(new Error("Grounded-поиск Gemini не ответил"));
+        // Запросов поиска больше резерва: доплачиваем из кошелька хода и дня. Ответ уже получен и оплачен
+        // Google, поэтому нехватка конверта его не отменяет — только пишется в журнал ошибок.
+        const extra = groundedExtraMicroUsd(grounded.searchQueries);
+        if (extra > 0) {
+          await (wallet.charge ? wallet.charge(extra) : wallet.reserve(extra, signal)).catch((err) => {
+            void logSystemError("ai", `Поиск Google: запросов ${grounded.searchQueries}, доплату за лишние не удалось записать: ${err instanceof Error ? err.message : String(err)}`);
+          });
+        }
         ok = true;
         options.onToolResult?.(WEB_REFERENCE_TOOL);
         return replied(formatGroundedReply(grounded), "answer");
@@ -2117,5 +2127,3 @@ export async function runAssistantDetailed(
   }
 }
 
-/** Google Search may bill multiple queries; this adapter cannot cap those units. */
-function assistantGroundingBudgetSupported(): boolean { return false; }

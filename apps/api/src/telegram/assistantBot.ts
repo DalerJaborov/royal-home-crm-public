@@ -182,6 +182,8 @@ const GROUP_HIDDEN_PERMISSIONS: readonly PermissionId[] = [
  */
 const GROUP_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "search_deals",
+  // Платный справочный поиск Google (29.11.2026) — только в личке, в группах не объявляется.
+  "web_reference",
   // «Сделки» Шабнам (10.11.2026): деньги и доли — только в личке. Сами инструменты
   // тоже не объявляются вне лички (dealToolsAllowed), это вторая стена.
   "get_deal_card",
