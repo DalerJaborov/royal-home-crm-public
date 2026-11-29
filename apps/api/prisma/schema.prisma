@@ -7568,8 +7568,8 @@ model Settings {
   /// Стикеры для поздравлений команды (file_id Telegram): директор присылает стикер Шабнам в личку и
   /// жмёт «Запомнить». Пусто — поздравление без стикера. lib/shabnamRoles/stickers.ts.
   shabnamCelebrationStickers            String[] @default([])
-  /// Группа команды для поздравлений (chat_id Telegram). Пусто — единственная подключённая группа или
-  /// самая ранняя подключённая (lib/shabnamRoles/groupDoor.ts::resolveTeamGroupChatId).
+  /// Группа команды для поздравлений (chat_id Telegram). Пусто — в группу не пишем (не угадываем), директору
+  /// одно напоминание (lib/shabnamRoles/groupDoor.ts). Переезд в супергруппу переносит её (assistantGroupMigration.ts).
   shabnamTeamGroupChatId                String?
   /// «Привязка Telegram по номеру телефона» (ревью 25.11.2026). ВЫКЛ по умолчанию: контакт Telegram доказывает
   /// только, что на номер когда-то завели аккаунт. Включена — номер ещё подтверждается кодом по СМС, директора и
