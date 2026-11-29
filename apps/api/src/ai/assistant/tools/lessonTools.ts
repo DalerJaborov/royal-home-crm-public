@@ -221,6 +221,12 @@ export const sendLessonTool: AssistantReadToolPlugin = {
 /** Обложка Академии (JPG 1200x630): уходит фото с подписью, штатным путём отправки фото (sendPhotoFromDisk). */
 const ACADEMY_COVER_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../assets/academy/academy-cover-1200x630.jpg");
 
+/** fetch с AbortSignal.timeout падает TimeoutError (или AbortError): исход отправки неизвестен. */
+function isTimeoutError(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
 async function coverExists(): Promise<boolean> {
   try {
     return (await stat(ACADEMY_COVER_PATH)).isFile();
@@ -281,17 +287,24 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
       let sentPhoto = false;
       if (await coverExists()) {
         try {
-          await sendPhotoFromDisk(target.chatId, ACADEMY_COVER_PATH, caption);
+          await sendPhotoFromDisk(target.chatId, ACADEMY_COVER_PATH, caption, undefined, undefined, { typedErrors: true });
           sentPhoto = true;
         } catch (err) {
           if (err instanceof TelegramApiError && err.errorCode === 403) throw err;
+          if (isTimeoutError(err)) {
+            // Ответ не дождались: фото могло уйти. Второе сообщение не шлём, замок на минуту остаётся.
+            void logSystemError("api", `Обложка Академии: Telegram не ответил вовремя, текст не дублирую: ${describeError(err)}`, { dedupKey: "academy-cover-timeout" });
+            return { ok: true, done: true, sent: "ссылка на Академию", to: target.isPrivate ? "личка" : "эта группа", note: "доставка могла задержаться" };
+          }
           void logSystemError("api", `Обложка Академии не отправлена, шлю текстом: ${describeError(err)}`, { dedupKey: "academy-cover-send" });
         }
+      } else {
+        void logSystemError("api", "Файл обложки Академии не найден на сервере, ссылка уходит текстом", { dedupKey: "academy-cover-missing" });
       }
       if (!sentPhoto) await sendMessage(target.chatId, caption);
     } catch (err) {
       lastAcademyLinkByChat.delete(target.chatId);
-      if (err instanceof TelegramApiError && (err.errorCode === 400 || err.errorCode === 403)) return { error: chatRefusalText(err) };
+      if (err instanceof TelegramApiError && (err.errorCode === 400 || err.errorCode === 403)) return { error: chatRefusalText(err, "link") };
       void logSystemError("api", `Ссылка на Академию не отправлена: ${describeError(err)}`);
       return { error: "Не получилось отправить ссылку. Попробуйте чуть позже" };
     }

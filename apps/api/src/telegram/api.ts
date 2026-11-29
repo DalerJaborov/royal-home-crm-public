@@ -514,6 +514,8 @@ export interface TelegramDiskPhotoOptions {
   replyTo?: number;
   messageThreadId?: number;
   parseMode?: "HTML";
+  /** Отказ чата (400/403) приходит как TelegramApiError с кодом, а не как обычный Error; повтор после 429 остаётся. */
+  typedErrors?: boolean;
 }
 
 function appendPhotoRouting(form: FormData, options?: TelegramDiskPhotoOptions): void {
@@ -582,7 +584,8 @@ export async function sendPhotoFromDisk(
     },
     timeoutMs,
     "sendPhoto (с диска)",
-    options?.singleAttempt
+    options?.singleAttempt,
+    options?.typedErrors,
   );
   return result as TelegramSentMessage;
 }

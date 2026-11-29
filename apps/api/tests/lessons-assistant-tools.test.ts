@@ -531,10 +531,31 @@ describe("send_academy_link: одна ссылка на всю Академию"
     expect(sendPhotoFromDisk).toHaveBeenCalledTimes(2);
   });
 
-  it("отказ чата (403) — понятная фраза, не поломка; акционеру (режим просмотра) недоступно", async () => {
+  it("фото уходит с typedErrors (иначе 403 не отличить от сбоя); отказ чата (403) — понятная фраза, не поломка, без текстового запасного пути", async () => {
     const actor = await actorOf(agentId, "telegram-private");
-    sendPhotoFromDisk.mockRejectedValueOnce(new TelegramApiError(403, "sendMessage", "Forbidden: bot was blocked by the user"));
+    sendPhotoFromDisk.mockRejectedValueOnce(new TelegramApiError(403, "sendPhoto (с диска)", "Forbidden: bot was blocked by the user"));
     expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("не даёт боту писать") });
+    expect(sendPhotoFromDisk.mock.calls[0]![5]).toMatchObject({ typedErrors: true });
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(logSpy.mock.calls.some((c) => String(c[1]).includes("Обложка Академии не отправлена"))).toBe(false);
+  });
+
+  it("таймаут ответа на фото: фото могло уйти, второго сообщения нет, замок на минуту остаётся", async () => {
+    const actor = await actorOf(agentId, "telegram-private");
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    sendPhotoFromDisk.mockRejectedValueOnce(timeout);
+    expect(await run("send_academy_link", {}, actor)).toMatchObject({ ok: true });
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("уже отправлена") });
+  });
+
+  it("отказ в чате на ссылку не говорит про видео; акционеру (режим просмотра) недоступно", async () => {
+    const actor = await actorOf(agentId, "telegram-private");
+    sendPhotoFromDisk.mockRejectedValueOnce(new Error("no photos"));
+    sendMessage.mockRejectedValueOnce(new TelegramApiError(400, "sendMessage", "Bad Request: some odd refusal"));
+    const res = (await run("send_academy_link", {}, actor)) as { error?: string };
+    expect(res.error).toBeTruthy();
+    expect(res.error).not.toMatch(/видео/i);
     const viewer = await actorOf(shareholderId, "telegram-private");
     expect(await run("send_academy_link", {}, viewer)).toMatchObject({ code: "READ_ONLY_ROLE" });
   });
@@ -546,6 +567,15 @@ describe("send_academy_link: одна ссылка на всю Академию"
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage.mock.calls[0]![1]).toContain(HOME);
     expect(fs.existsSync(String(sendPhotoFromDisk.mock.calls[0]![1]))).toBe(true);
+  });
+
+  it("промпт: «все уроки» не ведёт к send_all_lessons без слова про файлы", () => {
+    const joined = ASSISTANT_ACADEMY_GUIDE + ASSISTANT_LESSONS_GUIDE;
+    expect(joined).not.toMatch(/«скинь все уроки»\s*(—|-)\s*send_all_lessons/);
+    for (const m of joined.matchAll(/[^.]*send_all_lessons[^.]*\./g)) {
+      if (!/скинь|пришл|просят|просьб/i.test(m[0])) continue; // перечень инструментов в заголовке
+      expect(m[0]).toMatch(/файл|ссылк|send_academy_link/i);
+    }
   });
 
   it("инструмент объявлен сотруднику; описания видео-инструментов отправляют обычную просьбу к ссылке", async () => {
