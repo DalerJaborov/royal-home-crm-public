@@ -544,7 +544,10 @@ describe("send_academy_link: одна ссылка на всю Академию"
     const actor = await actorOf(agentId, "telegram-private");
     const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
     sendPhotoFromDisk.mockRejectedValueOnce(timeout);
-    expect(await run("send_academy_link", {}, actor)).toMatchObject({ ok: true });
+    const res = (await run("send_academy_link", {}, actor)) as Record<string, unknown>;
+    // Доставка не подтверждена (ревью #556): не «тишина», а ссылка текстом в ответе модели.
+    expect(res).toMatchObject({ ok: true, delivery: "не подтверждена", link: expect.stringContaining("t.me/") });
+    expect(res.replyNotNeeded).toBeUndefined();
     expect(sendMessage).not.toHaveBeenCalled();
     expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("уже отправлена") });
   });
@@ -567,6 +570,24 @@ describe("send_academy_link: одна ссылка на всю Академию"
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage.mock.calls[0]![1]).toContain(HOME);
     expect(fs.existsSync(String(sendPhotoFromDisk.mock.calls[0]![1]))).toBe(true);
+  });
+
+  it("29.11: ушло в тот же чат — «уже здесь», ответ не нужен; из группы в личку — фраза «отправила в личные»", async () => {
+    const priv = await actorOf(agentId, "telegram-private");
+    // Живой случай владельца: в личке модель попросила «в личку» (target me) — это тот же самый чат.
+    expect(await run("send_academy_link", { target: "me" }, priv)).toMatchObject({
+      ok: true, to: "этот личный чат", deliveredHere: true, replyNotNeeded: true, note: expect.stringContaining("Не пиши, что отправила"),
+    });
+    const group = await actorOf(agentId, "telegram-group");
+    expect(await run("send_academy_link", {}, group)).toMatchObject({ to: "эта группа", deliveredHere: true, replyNotNeeded: true });
+    resetAcademyLinkLimits();
+    const toDm = (await run("send_academy_link", { target: "me" }, group)) as Record<string, unknown>;
+    expect(toDm).toMatchObject({ ok: true, to: "личка", deliveredHere: false, note: expect.stringContaining("Отправила вам в личные") });
+    expect(toDm.replyNotNeeded).toBeUndefined();
+    const crm = await actorOf(agentId, "crm-private");
+    resetAcademyLinkLimits();
+    expect(await run("send_academy_link", {}, crm)).toMatchObject({ to: "личка", deliveredHere: false });
+    expect(ASSISTANT_ACADEMY_GUIDE).toContain("ничего не дописывай про отправку");
   });
 
   it("промпт: «все уроки» не ведёт к send_all_lessons без слова про файлы", () => {
