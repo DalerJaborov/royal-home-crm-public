@@ -8,6 +8,12 @@ const { logError } = vi.hoisted(() => ({ logError: vi.fn() }));
 vi.mock("../src/lib/systemError.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/lib/systemError.js")>()), logSystemError: logError }));
 const { query, settings, savedVoice, sendVoice, sendVoiceId, chatAction, fetchMock } = vi.hoisted(() => ({ query: vi.fn(), settings: vi.fn(), savedVoice: vi.fn(), sendVoice: vi.fn(), sendVoiceId: vi.fn(), chatAction: vi.fn(), fetchMock: vi.fn() }));
 vi.mock("../src/db.js", () => ({ prisma: { $disconnect: vi.fn(), $queryRaw: query, settings: { findUnique: settings }, assistantVoiceConfig: { findUnique: savedVoice } } }));
+// «Живой голос Шабнам» (29.11.2026): прежние тесты держат рубильник ВЫКЛ — это и есть проверка «ВЫКЛ = прежний голос».
+const warmVoice = vi.hoisted(() => ({ on: false }));
+vi.mock("../src/lib/automationSwitches.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/automationSwitches.js")>()),
+  automationSwitchOn: async (key: string) => key === "shabnamWarmVoiceEnabled" ? warmVoice.on : true,
+}));
 vi.mock("../src/ai/liveVoiceProvider.js", () => ({ resolveElevenLabsKey: (key: string) => key }));
 vi.mock("../src/lib/audioTranscode.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/audioTranscode.js")>()),
@@ -28,6 +34,7 @@ import { assistantElevenLabsPaused, noteAssistantElevenLabsFailure } from "../sr
 import { encryptSecret } from "../src/crypto.js";
 import { ASSISTANT_GROUP_GREETING } from "../src/telegram/assistantGroupPhrases.js";
 beforeEach(async () => {
+  warmVoice.on = false;
   testCacheRoot = await fs.mkdtemp(path.join(os.tmpdir(), "assistant-voice-test-"));
   vi.stubEnv("PRIVATE_UPLOADS_DIR", testCacheRoot);
   sendVoiceId.mockReset().mockResolvedValue({});
@@ -513,4 +520,39 @@ it.each([
   expect(fetchMock).toHaveBeenCalledOnce();
   expect(JSON.parse(fetchMock.mock.calls[0][1].body).pronunciation_dictionary_locators).toHaveLength(1);
   expect(sendVoice).not.toHaveBeenCalled();
+});
+
+it("живой голос ВКЛ: тёплый тон, без style для v4 Turbo, тёплое начало и свой ключ кэша", async () => {
+  warmVoice.on = true;
+  expect(await sendAssistantVoiceReply("test", "Сейчас посмотрю.")).toBe(true);
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(body.voice_settings).toEqual({ stability: 0.4, similarity_boost: 0.75, speed: 1.04 });
+  expect(body.text).toBe("[warmly] Сейчас посмотрю.");
+  // Та же фраза при ВЫКЛ — прежние параметры и новый синтез (кэш тёплой версии не подсовывается).
+  warmVoice.on = false;
+  expect(await sendAssistantVoiceReply("test", "Сейчас посмотрю.")).toBe(true);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const before = JSON.parse(fetchMock.mock.calls[1][1].body);
+  expect(before.voice_settings).toEqual({ stability: 0.45, similarity_boost: 0.75 });
+  expect(before.text).toBe("Сейчас посмотрю.");
+});
+it("живой голос: поздравление в группе по подсказке вызывающего, разбор звонка спокойно", async () => {
+  warmVoice.on = true;
+  await sendAssistantVoiceReply("test", "Сделка закрыта, команда сегодня отлично поработала.", undefined, undefined, undefined, "celebrate");
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ voice_settings: { stability: 0.35, speed: 1.06 }, text: expect.stringMatching(/^\[excited\] /u) });
+  await sendAssistantVoiceReply("test", "Посмотрела звонок. Клиент спрашивал про цену и район. Перезвоните ему завтра утром.");
+  const calm = JSON.parse(fetchMock.mock.calls[1][1].body);
+  expect(calm.voice_settings).toEqual({ stability: 0.5, similarity_boost: 0.75, speed: 1 });
+  expect(calm.text.startsWith("[")).toBe(false);
+});
+it("живой голос: таджикский уходит с settings двери диалога, ВЫКЛ — без них, как раньше", async () => {
+  vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "test-voice-tg");
+  warmVoice.on = true;
+  expect(await sendAssistantVoiceReply("test", "Табрик мекунам, офарин!")).toBe(true);
+  const tg = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(fetchMock.mock.calls[0][0]).toContain("/v1/text-to-dialogue?");
+  expect(tg.settings).toEqual({ stability: 0.35 });
+  warmVoice.on = false;
+  expect(await sendAssistantVoiceReply("test", "Табрик мекунам, офарин!")).toBe(true);
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body).settings).toBeUndefined();
 });
