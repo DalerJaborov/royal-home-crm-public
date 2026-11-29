@@ -14,6 +14,8 @@ vi.mock("../src/telegram/staffNotice.js", async (importOriginal) => ({
 }));
 
 import { prisma } from "../src/db.js";
+import { runAsActor } from "../src/lib/requestActor.js";
+import { trainingPhone, invalidateTrainingScopeCache } from "../src/lib/trainee/trainingScope.js";
 import { acceptingLeadsWhere } from "../src/services/leads/selection.js";
 import { graduationReady, setTraineeStatus, traineeProgress, weeklyGraduationOffers } from "../src/lib/trainee/progress.js";
 import { sendWeeklyGraduationOffers } from "../src/lib/trainee/digest.js";
@@ -96,10 +98,17 @@ describe("выпуск и прогресс", () => {
   });
 
   it("выпуск одной фразой: флаг снят, снова в раздаче; стажёр видит только свой прогресс", async () => {
+    invalidateTrainingScopeCache();
     const own = (await traineeProgressTool.run({}, { actor: actor(traineeId, "AGENT") })) as { trainees: unknown[] };
     expect(own.trainees).toHaveLength(1);
+    // Задача по учебной карточке у выпускника закрывается при выпуске.
+    const card = await runAsActor(traineeId, async () => await prisma.client.create({ data: { fullName: "Учебный выпуск", phone: trainingPhone(), source: "WEBSITE" } }));
+    const task = await prisma.interaction.create({ data: { clientId: card.id, agentId: traineeId, type: "CALL", notes: "перезвонить", nextActionDate: new Date() } });
     const res = (await traineeSetTool.run({ name, trainee: false }, { actor: actor(directorId, "DIRECTOR") })) as { result?: string };
     expect(res.result).toMatch(/выпущен/);
+    expect((await prisma.interaction.findUnique({ where: { id: task.id } }))?.taskCancelledAt).not.toBeNull();
+    await prisma.interaction.deleteMany({ where: { clientId: card.id } });
+    await prisma.client.deleteMany({ where: { id: card.id } });
     const row = await prisma.agent.findUnique({ where: { id: traineeId } });
     expect(row?.isTrainee).toBe(false);
     expect(row?.traineeSince).toBeNull();

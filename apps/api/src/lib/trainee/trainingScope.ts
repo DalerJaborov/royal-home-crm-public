@@ -28,6 +28,7 @@
  * Вложенные выборки (`include`, `_count`) дверь не проходят, это остаточный риск из дизайна.
  */
 import { currentActorId } from "../requestActor.js";
+import { TraineeRealClientError } from "./errors.js";
 
 type Reader = {
   agent: { findMany(args: unknown): Promise<Array<{ id: string }>> };
@@ -38,7 +39,9 @@ type Reader = {
 
 type Hook = { args: Record<string, unknown>; query: (args: unknown) => Promise<unknown> };
 
-const CACHE_MS = 30_000;
+// 5 секунд, а не дольше: сброс по событию работает только в процессе, где сменили флаг (API), а воркер и
+// второй процесс видят выпуск, назначение стажёром и рубильник фильтра не позже чем через 5 секунд (ревью 29.11).
+const CACHE_MS = 5_000;
 type ScopeState = { at: number; trainees: Set<string>; hasTraining: boolean; readFilter: boolean };
 let cache: ScopeState | null = null;
 let loading: Promise<ScopeState> | null = null;
@@ -112,9 +115,11 @@ function assignedAgentOf(data: Record<string, unknown> | undefined): string | nu
   return null;
 }
 
+// Только connect/connectOrCreate переводят запись в форму полей-ссылок. Вложенное `create` у списков
+// (desiredPlaces: { create }) допустимо и рядом с голыми id (desiredDistrictId): считать его нельзя (ревью 29.11, 500).
 function usesRelationForm(data: Record<string, unknown>): boolean {
   return Object.values(data).some(
-    (v) => !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && ("connect" in v || "connectOrCreate" in v || "create" in v),
+    (v) => !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && ("connect" in v || "connectOrCreate" in v),
   );
 }
 
@@ -163,6 +168,17 @@ export function scrubTrainingPhones(data: Record<string, unknown>, isCreate: boo
   if ("extraPhones" in data) data.extraPhones = [];
 }
 
+/** Живой номер в записи: основной не +000, WhatsApp задан, запасные не пусты. */
+export function hasLivePhone(data: Record<string, unknown>): boolean {
+  const unwrap = (raw: unknown) => (raw && typeof raw === "object" && !Array.isArray(raw) && "set" in (raw as object) ? (raw as { set: unknown }).set : raw);
+  const phone = unwrap(data.phone);
+  if (typeof phone === "string" && !isTrainingPhone(phone)) return true;
+  const wa = unwrap(data.whatsappPhone);
+  if (typeof wa === "string" && wa.trim()) return true;
+  const extra = unwrap(data.extraPhones);
+  return Array.isArray(extra) && extra.some((x) => typeof x === "string" && x.trim());
+}
+
 export function makeTrainingScope(base: Reader) {
   const readGuard = (relation: "self" | "client") => {
     const extra = relation === "self" ? { isTraining: false } : { NOT: { client: { isTraining: true } } };
@@ -183,6 +199,8 @@ export function makeTrainingScope(base: Reader) {
   const guardCreate = (data: Record<string, unknown>, s: ScopeState, path: string): boolean => {
     const actor = currentActorId();
     if (actor && s.trainees.has(actor)) {
+      // Живой номер от стажёра — настоящий клиент: отказ с текстом, а не тихая подмена номера.
+      if (hasLivePhone(data) || typeof data.phone !== "string") throw new TraineeRealClientError();
       data.isTraining = true;
       // Prisma не даёт смешивать в одной записи поля-ссылки (`createdBy: { connect }`) и голые id.
       const relationForm = "assignedAgent" in data || usesRelationForm(data);
@@ -233,6 +251,8 @@ export function makeTrainingScope(base: Reader) {
     const row = await base.client.findUnique({ where, select: { isTraining: true } });
     if (!row) return;
     if (row.isTraining) {
+      // Живой номер на учебную карточку не ставится и не стирается молча: отказ с текстом.
+      if (phones && hasLivePhone(data)) throw new TraineeRealClientError();
       if (phones) scrubTrainingPhones(data, false);
       // Учебная карточка реальному агенту не уходит: ни очередь, ни ручная передача.
       if (target && !toTrainee) dropAssignment(data);

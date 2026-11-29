@@ -8,7 +8,7 @@ import { runAsActor } from "../src/lib/requestActor.js";
 import { acceptingLeadsWhere } from "../src/services/leads/selection.js";
 import { checkManualAssignTarget } from "../src/lib/manualAssignTarget.js";
 import { canReceiveRealClients, isTraineeAgent } from "../src/lib/trainee/eligibility.js";
-import { invalidateTrainingScopeCache, isTrainingPhone } from "../src/lib/trainee/trainingScope.js";
+import { invalidateTrainingScopeCache, isTrainingPhone, trainingPhone } from "../src/lib/trainee/trainingScope.js";
 import { buildContactFooter } from "../src/lib/reelsCaptionTemplate.js";
 
 const runId = String(Date.now()).slice(-6);
@@ -72,9 +72,13 @@ describe("дверь записи и чтения", () => {
     expect(ok.assignedAgentId).toBe(agentId);
   });
 
-  it("карточка, заведённая стажёром, — учебная, его, с ненабираемым номером", async () => {
+  it("стажёр с живым номером получает отказ; учебная карточка (+000) — его", async () => {
+    await expect(runAsActor(traineeId, async () =>
+      await prisma.client.create({ data: { fullName: "Живой от стажёра", phone: `+992933${runId}`, source: "WEBSITE" } }),
+    )).rejects.toThrow(/Стажёр не заводит настоящих клиентов/);
+    expect(await prisma.client.count({ where: { phone: `+992933${runId}` } })).toBe(0);
     const c = await runAsActor(traineeId, async () =>
-      await prisma.client.create({ data: { fullName: "Учебный", phone: `+992933${runId}`, source: "WEBSITE" } }),
+      await prisma.client.create({ data: { fullName: "Учебный", phone: trainingPhone(), source: "WEBSITE" } }),
     );
     clientIds.push(c.id);
     expect(c.isTraining).toBe(true);
@@ -109,23 +113,57 @@ describe("ревью 29.11: живые номера, пакетное созда
     await prisma.client.deleteMany({ where: { id: { in: extra } } });
   });
 
-  it("учебная карточка не держит живой номер ни в одном из трёх полей, ни при создании, ни при правке", async () => {
+  it("живой номер на учебную карточку не ставится ни в одно из трёх полей: отказ, а не тихая подмена", async () => {
+    for (const data of [{ whatsappPhone: `+992938${runId}` }, { extraPhones: [`+992939${runId}`] }]) {
+      await expect(runAsActor(traineeId, async () =>
+        await prisma.client.create({ data: { fullName: "Учебный 2", phone: trainingPhone(), source: "WEBSITE", ...data } }),
+      )).rejects.toThrow(/РОП/);
+    }
     const c = await runAsActor(traineeId, async () =>
-      await prisma.client.create({ data: { fullName: "Учебный 2", phone: `+992937${runId}`, whatsappPhone: `+992938${runId}`, extraPhones: [`+992939${runId}`], source: "WEBSITE" } }),
+      await prisma.client.create({ data: { fullName: "Учебный 2", phone: trainingPhone(), source: "WEBSITE" } }),
     );
     extra.push(c.id);
-    expect(isTrainingPhone(c.phone)).toBe(true);
-    expect(c.whatsappPhone).toBeNull();
-    expect(c.extraPhones).toEqual([]);
-    const u = await runAsActor(traineeId, async () =>
-      await prisma.client.update({ where: { id: c.id }, data: { phone: `+992937${runId}`, whatsappPhone: `+992938${runId}`, extraPhones: { set: [`+992939${runId}`] } } }),
-    );
+    expect(c.isTraining).toBe(true);
+    for (const data of [{ phone: `+992937${runId}` }, { whatsappPhone: `+992938${runId}` }, { extraPhones: { set: [`+992939${runId}`] } }]) {
+      await expect(runAsActor(traineeId, async () => await prisma.client.update({ where: { id: c.id }, data }))).rejects.toThrow(/РОП/);
+    }
+    const u = await prisma.client.update({ where: { id: c.id }, data: { whatsappPhone: null } });
     expect(isTrainingPhone(u.phone)).toBe(true);
-    expect(u.whatsappPhone).toBeNull();
-    expect(u.extraPhones).toEqual([]);
     // Отметку учебной не снять и не поставить правкой.
     const flip = await prisma.client.update({ where: { id: c.id }, data: { isTraining: false } });
     expect(flip.isTraining).toBe(true);
+  });
+
+  it("учебная карточка с местами на карте и районом не падает (вложенный create рядом с голым id)", async () => {
+    const district = await prisma.district.create({ data: { name: `Тестовый район ${runId}` } });
+    try {
+      const c = await runAsActor(traineeId, async () =>
+        await prisma.client.create({
+          data: {
+            fullName: "Учебный с местами", phone: trainingPhone(), source: "WEBSITE", desiredDistrictId: district.id,
+            desiredPlaces: { create: [{ lat: 38.56, lng: 68.78, radiusM: 500 }] },
+          },
+        }),
+      );
+      extra.push(c.id);
+      expect(c.assignedAgentId).toBe(traineeId);
+      expect(c.desiredDistrictId).toBe(district.id);
+    } finally {
+      await prisma.client.deleteMany({ where: { desiredDistrictId: district.id } });
+      await prisma.district.delete({ where: { id: district.id } });
+    }
+  });
+
+  it("POST /clients от стажёра — 403 с понятным текстом", async () => {
+    const { default: request } = await import("supertest");
+    const { app } = await import("../src/app.js");
+    const { signAccessToken } = await import("../src/auth/jwt.js");
+    const token = signAccessToken({ sub: traineeId, role: "AGENT" } as never);
+    const res = await request(app).post("/api/v1/clients").set("Authorization", `Bearer ${token}`)
+      .send({ fullName: "Живой клиент", phone: `+992943${runId}`, kind: "BUYER", source: "PHONE_CALL" });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/Стажёр не заводит настоящих клиентов/);
+    expect(await prisma.client.count({ where: { phone: `+992943${runId}` } })).toBe(0);
   });
 
   it("поиск по номеру не находит учебную карточку, даже если живой номер туда попал в обход двери", async () => {
@@ -153,7 +191,7 @@ describe("ревью 29.11: живые номера, пакетное созда
   });
 
   it("вложенная запись clients через сотрудника стажёру не проходит", async () => {
-    const real = extra[1];
+    const real = (await prisma.client.findUnique({ where: { phone: `+992941${runId}` }, select: { id: true } }))!.id;
     await prisma.agent.update({ where: { id: traineeId }, data: { clients: { connect: [{ id: real }] } } });
     expect((await prisma.client.findUnique({ where: { id: real } }))?.assignedAgentId).toBeNull();
   });

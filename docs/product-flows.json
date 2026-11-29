@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 815,
-  "forks": 4547,
+  "forks": 4548,
   "mounts": 91,
   "cron": 168,
   "jobs": 37,
@@ -19636,6 +19636,21 @@
        "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
        "a": [
         "ответ 400 — «Неверные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "await isTraineeAgent(req.agent!.id)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: TRAINEE_REAL_CLIENT_REFUSAL, code: \"TRAINEE_REAL_CLIENT\" });",
+       "a": [
+        "ответ 403"
        ],
        "c": []
       }

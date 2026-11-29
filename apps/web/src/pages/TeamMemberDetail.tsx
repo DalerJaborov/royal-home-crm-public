@@ -132,7 +132,8 @@ export function TeamMemberDetail() {
   const [showHandover, setShowHandover] = useState(false);
   const [showLeadPause, setShowLeadPause] = useState(false);
   // Режим «Стажёр» (29.11.2026): одна кнопка для ПК и телефона, подпись по текущему положению.
-  const canSetTrainee = useCanSetTrainee() && member?.role === "AGENT" && member.isActive;
+  const leaderMaySetTrainee = useCanSetTrainee();
+  const canSetTrainee = canManageAgents && leaderMaySetTrainee && member?.role === "AGENT" && member.isActive;
   const setTrainee = useSetTrainee(id ?? "");
   const trainee: TraineeControl | null = canSetTrainee && member
     ? {

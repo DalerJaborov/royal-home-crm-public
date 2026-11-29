@@ -30,5 +30,7 @@ export async function isTraineeAgent(agentId: string | null | undefined): Promis
   return row?.isTrainee === true;
 }
 
+export { TRAINEE_REAL_CLIENT_REFUSAL, TraineeRealClientError } from "./errors.js";
+
 /** Текст отказа для ручной передачи: директор/РОП должен понять, почему нельзя. */
 export const TRAINEE_ASSIGN_REFUSAL = "Это стажёр: реальных клиентов стажёру не передают. Сначала выпустите его в агенты.";

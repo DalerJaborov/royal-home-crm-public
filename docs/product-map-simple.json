@@ -16,10 +16,10 @@
   "paths": 815,
   "cron": 168,
   "jobs": 37,
-  "conditions": 4508,
+  "conditions": 4509,
   "untranslatedUnique": 526,
   "untranslatedTotal": 674,
-  "partialUnique": 1199,
+  "partialUnique": 1200,
   "translatedShare": 85
  },
  "untranslated": [
@@ -21731,6 +21731,19 @@
      "c": [
       {
        "t": "отказ: данные неверные: «Неверные данные»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если это trainee сотрудник",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: не хватает прав",
        "k": "do",
        "a": [],
        "c": []
