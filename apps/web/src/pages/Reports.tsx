@@ -34,6 +34,7 @@ import { StatTile } from "../components/ui/StatTile";
 import { ReportPdfActions } from "../components/ReportPdfActions";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalSection } from "../components/look/clients/RoyalSection";
+import "../look-lazy/analytics.css";
 
 /**
  * ОТЧЁТЫ — экран /reports темы «Royal Home 2026», перенесённый из прототипа

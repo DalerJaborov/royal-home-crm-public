@@ -45,6 +45,7 @@ import { useAccumulatedPages } from "../hooks/useAccumulatedPages";
 import type { Property } from "../types";
 import { useSiteNotifications } from "../hooks/useSiteNotifications";
 import { ObjectsTabs } from "../components/SectionTabs";
+import "../look-lazy/objects.css";
 
 /** Тексты подтверждения — один источник на десктоп и мобильный (окно там одно и то же). */
 const BULK_CONFIRM: Record<BulkAction, { title: string; confirmLabel: string; danger: boolean; describe: (n: number) => string }> = {
