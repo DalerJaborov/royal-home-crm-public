@@ -213,18 +213,35 @@ report_step "DEAL_DOCS" 1 "" "$BACKUP_DIR/crm-deal-docs-$STAMP.tar.gz"
 #     выката) — шаг пропускается без тревоги.
 CALL_RECORDINGS_EVERY_DAYS="${CRM_CALL_RECORDINGS_BACKUP_EVERY_DAYS:-7}"
 CURRENT_KIND="CALL_RECORDINGS"
-if ! $COMPOSE exec -T api test -d /app/call-recordings; then
+# soft_fail <сообщение> [файлы…] — как alert(), но БЕЗ выхода (ревью PR #551): отказ шага записей звонков
+# пишется в журнал, в Telegram и в отчёт /backups, а оффсайт (шаг 4) всё равно уезжает — архивы базы и
+# фото, снятые выше, не должны остаться без внешней копии из-за упавшего шага записей.
+soft_fail() {
+  local message="$1"
+  shift
+  echo "[backup][ERROR] $message" >&2
+  crm_telegram_alert "backup failed: $message" "⚠️"
+  report_step "$CURRENT_KIND" 0 "$message"
+  [ "$#" -gt 0 ] && rm -f "$@"
+  return 0
+}
+# Три исхода проверки, а не два: «каталог есть», «каталога нет» (CRM до выката — тихий пропуск) и «команда в
+# контейнере не выполнилась» (api лежит). Раньше третий выглядел как второй и шаг молча пропускался.
+CALLS_DIR_STATE="$($COMPOSE exec -T api sh -c 'if [ -d /app/call-recordings ]; then echo yes; else echo no; fi' 2>/dev/null | tr -d '\r')"
+if [ "$CALLS_DIR_STATE" = "no" ]; then
   echo "[backup] записи звонков: каталога /app/call-recordings нет — пропускаю"
+elif [ "$CALLS_DIR_STATE" != "yes" ]; then
+  soft_fail "call recordings: команда в контейнере api не выполнилась (контейнер не запущен?) — записи не сохранены"
 elif [ -n "$(find "$BACKUP_DIR" -name "crm-call-recordings-*.tar.gz" -mtime "-$CALL_RECORDINGS_EVERY_DAYS" -print -quit 2>/dev/null)" ]; then
   echo "[backup] записи звонков: копия свежее $CALL_RECORDINGS_EVERY_DAYS дней уже есть — пропускаю"
 else
   CALLS_FILE="$BACKUP_DIR/crm-call-recordings-$STAMP.tar.gz"
   CALLS_TMP="$(tmp_of "$CALLS_FILE")"
-  $COMPOSE exec -T api tar czf - -C /app call-recordings \
-    > "$CALLS_TMP" \
-    || alert "call recordings archive failed" "$CALLS_TMP"
-  publish "$CALLS_TMP" "$CALLS_FILE"
-  report_step "CALL_RECORDINGS" 1 "" "$CALLS_FILE"
+  if $COMPOSE exec -T api tar czf - -C /app call-recordings > "$CALLS_TMP" && mv -f "$CALLS_TMP" "$CALLS_FILE"; then
+    report_step "CALL_RECORDINGS" 1 "" "$CALLS_FILE"
+  else
+    soft_fail "call recordings archive failed" "$CALLS_TMP"
+  fi
 fi
 
 # 4. ОФФСАЙТ-КОПИЯ В R2 — сразу после снятия, с алертом при сбое.

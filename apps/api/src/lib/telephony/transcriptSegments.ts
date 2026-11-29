@@ -29,18 +29,44 @@ export interface TranscriptSegment {
   text: string;
 }
 
-/** «[03:29]», «[3:29]», «[01:03:29]», «[03:29-03:47]» в начале строки. */
-const STAMP_RE = /^\s*\[(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*[-–]\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?\]\s*/u;
-const SPEAKER_RE = /^(Агент|Клиент|Говорящий)\s*:\s*/u;
+/**
+ * ОТМЕТКА ВРЕМЕНИ В ЛЮБОМ МЕСТЕ СТРОКИ (ревью PR #551). Модель пишет не только «[03:29] Агент: …», но и
+ * «Агент: [03:29] …», «**[03:29]** Агент: …», «[3:29]», «[00:03:29]», «[03:29-03:47]». Отметка, оставшаяся в
+ * тексте, ушла бы в карточку клиента, в разбор звонка и в перевод — поэтому снимаются ВСЕ отметки строки,
+ * а время берётся у первой. Звёздочки разметки вокруг отметки снимаются вместе с ней.
+ */
+const STAMP_SOURCE =
+  String.raw`\*{0,2}\[\s*(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*[-–—]\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*\]\*{0,2}`;
+const STAMP_RE = new RegExp(STAMP_SOURCE, "u");
+const STAMP_ALL_RE = new RegExp(STAMP_SOURCE, "gu");
+const SPEAKER_RE = /^\s*\**\s*(Агент|Клиент|Говорящий(?:\s*\d)?)\s*\**\s*:\s*\**\s*/u;
+/** Отметка дальше конца куска на столько секунд — выдумка модели, время у такой реплики не берём. */
+const STAMP_OVERSHOOT_SEC = 30;
 
-function toSec(a: string, b: string, c?: string): number {
-  return c === undefined ? Number(a) * 60 + Number(b) : Number(a) * 3600 + Number(b) * 60 + Number(c);
+/** Секунды отметки или null, если это не время (секунды/минуты ≥ 60). */
+function toSec(a: string, b: string, c?: string): number | null {
+  if (c === undefined) return Number(b) < 60 ? Number(a) * 60 + Number(b) : null;
+  return Number(b) < 60 && Number(c) < 60 ? Number(a) * 3600 + Number(b) * 60 + Number(c) : null;
+}
+
+/** Снять все отметки [ММ:СС] из текста (для проверок, которым время не нужно: «отказ модели» и т. п.). */
+export function stripTranscriptStamps(text: string): string {
+  return text
+    .split(/\r?\n/u)
+    .map((line) => line.replace(STAMP_ALL_RE, " ").replace(/[ \t]{2,}/gu, " ").trim())
+    .join("\n")
+    .trim();
 }
 
 /**
  * Разобрать текст с отметками. `offsetSec` — начало этого куска записи в целом разговоре (длинный
  * разговор расшифровывается кусками, у каждого куска время от СВОЕГО начала). Возвращает текст без
- * отметок (строки без отметки — как есть) и сегменты. Нет ни одной отметки — сегментов нет.
+ * отметок и сегменты. Нет ни одной отметки — сегментов нет.
+ *
+ * ПРОДОЛЖЕНИЯ РЕПЛИК. Модель делит длинную реплику на части по 20 секунд, и часть без «Агент:»/«Клиент:»
+ * в карточке выглядела бы отдельной репликой непонятно чьей. Если в тексте есть реплики с говорящим,
+ * строка без говорящего приклеивается к предыдущей реплике (и в тексте, и говорящим в сегменте); текст
+ * вообще без говорящих (модель не послушалась) остаётся построчно, как пришёл.
  */
 export function parseTimestampedTranscript(
   text: string,
@@ -48,25 +74,42 @@ export function parseTimestampedTranscript(
   pieceEndSec?: number,
 ): { plain: string; segments: TranscriptSegment[] } {
   const lines = text.split(/\r?\n/u);
+  const hasSpeakers = lines.some((line) => SPEAKER_RE.test(line.replace(STAMP_ALL_RE, " ")));
   const plain: string[] = [];
   const segments: TranscriptSegment[] = [];
+  let lastSpeaker: string | null = null;
+  const limit = pieceEndSec !== undefined ? pieceEndSec + STAMP_OVERSHOOT_SEC : Number.POSITIVE_INFINITY;
   for (const line of lines) {
     const m = STAMP_RE.exec(line);
-    if (!m) {
-      plain.push(line);
-      // Продолжение реплики без своей отметки — к тексту предыдущего сегмента.
-      const last = segments.at(-1);
-      if (last && line.trim()) last.text = `${last.text} ${line.trim()}`;
-      continue;
-    }
-    const rest = line.slice(m[0].length);
-    plain.push(rest);
-    const start = offsetSec + toSec(m[1], m[2], m[3]);
-    const explicitEnd = m[4] !== undefined ? offsetSec + toSec(m[4], m[5], m[6]) : null;
+    const rest = line.replace(STAMP_ALL_RE, " ").replace(/[ \t]{2,}/gu, " ").trim();
     const speakerMatch = SPEAKER_RE.exec(rest);
     const body = (speakerMatch ? rest.slice(speakerMatch[0].length) : rest).trim();
+    const speaker = speakerMatch ? speakerMatch[1] : null;
+
+    // Текст для карточки: реплика с говорящим — новой строкой (в прежнем виде «Агент: …»), продолжение —
+    // к предыдущей реплике. Пустые строки и строки из одних отметок не пишем.
+    if (body) {
+      if (speaker) plain.push(`${speaker}: ${body}`);
+      else if (hasSpeakers && plain.length) plain[plain.length - 1] = `${plain[plain.length - 1]} ${body}`;
+      else plain.push(body);
+    }
+    if (speaker) lastSpeaker = speaker;
+
+    const start = m ? toSec(m[1], m[2], m[3]) : null;
+    if (start === null || offsetSec + start > limit) {
+      // Строка без (годной) отметки — продолжение предыдущего сегмента.
+      const last = segments.at(-1);
+      if (last && body) last.text = `${last.text} ${body}`;
+      continue;
+    }
     if (!body) continue;
-    segments.push({ start, end: explicitEnd ?? Number.NaN, speaker: speakerMatch?.[1] ?? null, text: body });
+    const end = m && m[4] !== undefined ? toSec(m[4], m[5], m[6]) : null;
+    segments.push({
+      start: offsetSec + start,
+      end: end !== null ? offsetSec + end : Number.NaN,
+      speaker: speaker ?? (hasSpeakers ? lastSpeaker : null),
+      text: body,
+    });
   }
   // Конец сегмента без явного конца — начало следующего; у последнего — конец куска или +15 с.
   segments.sort((a, b) => a.start - b.start);

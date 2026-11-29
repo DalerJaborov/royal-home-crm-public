@@ -163,4 +163,19 @@ describe("догонялка старых записей", () => {
     expect(later.failed).toBe(1);
     expect((await prisma.callRecordingCopy.findUnique({ where: { interactionId: missing.id } }))?.attempts).toBe(2);
   });
+
+  it("копия пропала из тома (storagePath обнулён без отметки неудачи) — догонялка берёт звонок снова", async () => {
+    const call = await makeCall("2026/09/02/out-lost.mp3", new Date("2026-09-02T05:00:00Z"));
+    await storeRecordingCopy(call, mp3("g"), "2026/09/02/out-lost.mp3");
+    await fs.rm(path.join(root, "2026", "09", `${call.id}.mp3`));
+    expect(await readRecordingCopy(call.id)).toBeNull();
+    const row = await prisma.callRecordingCopy.findUnique({ where: { interactionId: call.id } });
+    expect(row).toMatchObject({ storagePath: null, failedAt: null });
+
+    files.set(`${BASE}/2026/09/02/out-lost.mp3`, mp3("g"));
+    await setSwitches({ callRecordingBackfillEnabled: true });
+    const result = await runCallRecordingBackfill({ pauseMs: 0, onlyIds: [call.id] });
+    expect(result.copied).toBe(1);
+    expect((await readRecordingCopy(call.id))?.buffer.length).toBeGreaterThan(0);
+  });
 });

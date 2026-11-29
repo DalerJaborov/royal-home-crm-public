@@ -91,7 +91,8 @@ describe("умолчание и подписи (packages/shared)", () => {
     // пауза бота после ответа сотрудника (владелец 27.11.2026: «Убрать у всех»); строки робота в карточке («удали это»); автоочистка мусора удаляет безвозвратно (владелец 28.11.2026).
     // Отказ «вне Душанбе» (28.11.2026): умолчание — решение владельца 19.11, не отказываем.
     // Догонялка старых записей звонков качает архив с АТС — включает владелец (29.11.2026).
-    expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "callRecordingBackfillEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
+    // Время фраз в расшифровке — до живой проверки на ключе стенда (ревью PR #551, решение владельца).
+    expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "callRecordingBackfillEnabled", "callTranscriptTimestampsEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
       "notifyNoVideoEnabled", "notifyOperatorTalkedPushEnabled", "notifyOwnerBeforeLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled",
       "notifyRepeatContactPushEnabled", "shabnamGroupLiveShadowEnabled", "telegramPhoneLinkEnabled"]);
     const [first, second] = AUTOMATION_SWITCH_KEYS;

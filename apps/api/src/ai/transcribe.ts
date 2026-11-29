@@ -73,6 +73,7 @@ import { logAiCall } from "./shared.js";
 // и следующее же голосовое идёт к новой модели. Дефолты — в ai/geminiTransport.ts.
 import { describeError } from "../lib/describeError.js";
 import { maskPhonesInFreeText } from "../lib/clientPhone.js";
+import { stripTranscriptStamps } from "../lib/telephony/transcriptSegments.js";
 
 /**
  * СРОК ОЖИДАНИЯ СЧИТАЕТСЯ ОТ РАЗМЕРА ЗАПИСИ, А НЕ ОДИН НА ВСЁ (15.08.2026).
@@ -476,7 +477,9 @@ const MODEL_REFUSAL_PATTERNS = [
 const MAX_REFUSAL_LENGTH = 300;
 
 export function looksLikeModelRefusal(text: string): boolean {
-  const trimmed = text.trim();
+  // Отметки времени [ММ:СС] (рубильник callTranscriptTimestampsEnabled) не мешают узнать отказ: «[00:00] I'm sorry…»
+  // иначе проходил мимо шаблонов с якорем «^» и ложился в карточку как разговор (ревью PR #551).
+  const trimmed = stripTranscriptStamps(text).trim();
   if (!trimmed || trimmed.length > MAX_REFUSAL_LENGTH) return false;
   return MODEL_REFUSAL_PATTERNS.some((pattern) => pattern.test(trimmed));
 }

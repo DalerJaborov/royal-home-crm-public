@@ -2,7 +2,10 @@
 -- со значениями по умолчанию: существующие строки не меняются.
 ALTER TABLE "Settings" ADD COLUMN "callRecordingLocalCopyEnabled" BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE "Settings" ADD COLUMN "callRecordingBackfillEnabled" BOOLEAN NOT NULL DEFAULT false;
-ALTER TABLE "Settings" ADD COLUMN "callTranscriptTimestampsEnabled" BOOLEAN NOT NULL DEFAULT true;
+-- Время фраз — выключено до живой проверки на ключе стенда (ревью PR #551, решение владельца).
+ALTER TABLE "Settings" ADD COLUMN "callTranscriptTimestampsEnabled" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "Settings" ADD COLUMN "callSegmentsDailyPerAgent" INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE "Settings" ADD COLUMN "callSegmentsDailyTotal" INTEGER NOT NULL DEFAULT 100;
 ALTER TABLE "Settings" ADD COLUMN "shabnamCallRecordsEnabled" BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE "Settings" ADD COLUMN "shabnamExplainPropertyEnabled" BOOLEAN NOT NULL DEFAULT true;
 
@@ -35,3 +38,13 @@ CREATE TABLE "CallTranscriptSegments" (
 );
 CREATE UNIQUE INDEX "CallTranscriptSegments_interactionId_key" ON "CallTranscriptSegments"("interactionId");
 ALTER TABLE "CallTranscriptSegments" ADD CONSTRAINT "CallTranscriptSegments_interactionId_fkey" FOREIGN KEY ("interactionId") REFERENCES "Interaction"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+CREATE TABLE "CallSegmentsRequest" (
+    "id" TEXT NOT NULL,
+    "interactionId" TEXT NOT NULL,
+    "agentId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "CallSegmentsRequest_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX "CallSegmentsRequest_createdAt_idx" ON "CallSegmentsRequest"("createdAt");
+CREATE INDEX "CallSegmentsRequest_agentId_createdAt_idx" ON "CallSegmentsRequest"("agentId", "createdAt");

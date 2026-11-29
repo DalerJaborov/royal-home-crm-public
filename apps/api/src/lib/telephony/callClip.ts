@@ -53,6 +53,17 @@ export function clipFfmpegArgs(input: string, output: string, range: ClipRange |
 }
 
 /** Вырезать кусок (или перекодировать запись целиком при range = null) в mp3. */
+/**
+ * Кусок вышел пустым: секунды за концом записи (длина звонка в CRM не известна или неверна). Это не сбой
+ * ffmpeg, а «такого места в записи нет» — инструмент отвечает человеку понятно и журнал ошибок не трогает.
+ */
+export class ClipOutOfRangeError extends Error {
+  constructor() {
+    super("в записи нет такого места: кусок вышел пустым");
+    this.name = "ClipOutOfRangeError";
+  }
+}
+
 export async function cutCallClip(buffer: Buffer, ext: string, range: ClipRange | null): Promise<Buffer> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "call-clip-"));
   const input = path.join(dir, `in.${/^[a-z0-9]{2,4}$/.test(ext) ? ext : "bin"}`);
@@ -61,7 +72,10 @@ export async function cutCallClip(buffer: Buffer, ext: string, range: ClipRange 
     await fs.writeFile(input, buffer);
     await runFfmpeg({ args: clipFfmpegArgs(input, output, range), timeoutMs: 60_000, label: "кусок записи звонка" });
     const out = await fs.readFile(output);
-    if (out.length === 0) throw new Error("ffmpeg вернул пустой кусок");
+    if (out.length === 0) {
+      if (range) throw new ClipOutOfRangeError();
+      throw new Error("ffmpeg вернул пустой файл");
+    }
     return out;
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});

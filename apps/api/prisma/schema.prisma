@@ -7610,7 +7610,11 @@ model Settings {
   /// lib/telephony/recordingCopy.ts, jobs/callRecordingBackfill.ts, ai/assistant/tools/callRecordTools.ts.
   callRecordingLocalCopyEnabled         Boolean @default(true)
   callRecordingBackfillEnabled          Boolean @default(false)
-  callTranscriptTimestampsEnabled       Boolean @default(true)
+  /// Время фраз в расшифровке звонка. ВЫКЛЮЧЕНО до живой проверки на ключе стенда (решение владельца, ревью PR #551).
+  callTranscriptTimestampsEnabled       Boolean @default(false)
+  /// Дневной предел платного разбора старых звонков по времени (find_call_fragment): на сотрудника и общий.
+  callSegmentsDailyPerAgent             Int     @default(10)
+  callSegmentsDailyTotal                Int     @default(100)
   shabnamCallRecordsEnabled             Boolean @default(true)
   shabnamExplainPropertyEnabled         Boolean @default(true)
   /// «Привязка Telegram по номеру телефона» (ревью 25.11.2026). ВЫКЛ по умолчанию: контакт Telegram доказывает
@@ -12737,6 +12741,18 @@ model CallRecordingCopy {
 /// ВРЕМЯ ФРАЗ В РАСШИФРОВКЕ ЗВОНКА (29.11.2026): по нему Шабнам находит кусок записи («где продавец назвал площадь»).
 /// segments — [{ start, end, speaker, text }] в секундах от начала записи. source: ingest — при расшифровке звонка;
 /// on_demand — посчитано по запросу для старого звонка (lib/telephony/transcriptSegments.ts).
+/// @@ Попытка платного разбора старого звонка по времени фраз — счёт дневного предела (callSegmentsOnDemand.ts).
+/// Пишется ДО запроса к поставщику: отказ поставщика тоже стоит денег. Без связей: счётчик, а не история.
+model CallSegmentsRequest {
+  id            String   @id @default(uuid())
+  interactionId String
+  agentId       String
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([agentId, createdAt])
+}
+
 model CallTranscriptSegments {
   id            String      @id @default(uuid())
   interactionId String      @unique

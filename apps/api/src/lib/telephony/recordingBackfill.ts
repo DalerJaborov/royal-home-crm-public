@@ -52,7 +52,13 @@ export async function runCallRecordingBackfill(
         { recordingCopy: { is: null } },
         {
           recordingCopy: {
-            is: { storagePath: null, attempts: { lt: MAX_ATTEMPTS }, failedAt: { lt: new Date(now.getTime() - RETRY_AFTER_MS) } },
+            // failedAt: null — копия была, но файл пропал из тома (readRecordingCopy обнулил storagePath без отметки
+            // неудачи): такой звонок тоже догоняем, иначе он навсегда остаётся без своей копии (ревью PR #551).
+            is: {
+              storagePath: null,
+              attempts: { lt: MAX_ATTEMPTS },
+              OR: [{ failedAt: null }, { failedAt: { lt: new Date(now.getTime() - RETRY_AFTER_MS) } }],
+            },
           },
         },
       ],

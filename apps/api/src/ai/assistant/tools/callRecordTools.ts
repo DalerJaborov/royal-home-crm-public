@@ -8,7 +8,7 @@ import { cardWhereFromParam } from "../../../lib/cardIdParam.js";
 import { describeError } from "../../../lib/describeError.js";
 import { dushanbeDateTimeString, dushanbeInputToDate } from "../../../lib/dushanbeTime.js";
 import { logSystemError } from "../../../lib/systemError.js";
-import { clipRange, cutCallClip } from "../../../lib/telephony/callClip.js";
+import { ClipOutOfRangeError, clipRange, cutCallClip } from "../../../lib/telephony/callClip.js";
 import { ensureTranscriptSegments } from "../../../lib/telephony/callSegmentsOnDemand.js";
 import { loadCallRecording } from "../../../lib/telephony/recordingCopy.js";
 import { findFragments, loadTranscriptSegments, type TranscriptSegment } from "../../../lib/telephony/transcriptSegments.js";
@@ -220,7 +220,7 @@ export const findCallFragmentTool: AssistantReadToolPlugin = {
   },
   statusPhrase: "Ищу место в записи…",
   allowed: callToolsAllowed,
-  async run(raw, { actor }) {
+  async run(raw, { actor, signal }) {
     if (!callToolsAllowed(actor)) return { error: "Записи звонков здесь недоступны: спросите в личном чате" };
     const parsed = fragmentSchema.safeParse(raw ?? {});
     if (!parsed.success) return { error: "Нужны phrases (что искать) и callId или объект/клиент" };
@@ -258,23 +258,33 @@ export const findCallFragmentTool: AssistantReadToolPlugin = {
     const matches: Array<Record<string, unknown>> = [];
     const skipped: string[] = [];
     let onDemand = 0;
+    let limitNote: string | null = null;
+    // Платный разбор старых звонков по времени — под тем же рубильником, что и отправка записей (решение владельца,
+    // ревью PR #551): выключил записи — Шабнам ищет место только в уже готовом времени фраз и денег не тратит.
+    const onDemandAllowed = await automationSwitchOn("shabnamCallRecordsEnabled");
     for (const { call } of ranked) {
       let segments = await loadTranscriptSegments(call.id);
       if (!segments?.length) {
         if (!call.recordingUrl) continue;
-        if (onDemand >= ON_DEMAND_SEGMENT_CALLS) {
+        if (!onDemandAllowed || limitNote || onDemand >= ON_DEMAND_SEGMENT_CALLS) {
           skipped.push(call.id);
           continue;
         }
+        if (signal?.aborted) return { error: "Не успела найти место в записи, спросите ещё раз", code: "ABORTED" };
         onDemand += 1;
-        const outcome = await ensureTranscriptSegments(call.id);
+        const outcome = await ensureTranscriptSegments(call.id, { agentId: actor.id, signal });
         if (!outcome.ok) {
+          if (outcome.limit) limitNote = outcome.reason;
           skipped.push(call.id);
           continue;
         }
         segments = outcome.segments;
       }
+      // Время фразы — в пределах записи, если её длина известна: модель могла поставить отметку за концом файла.
+      const total = call.recordingDurationSec && call.recordingDurationSec > 0 ? call.recordingDurationSec : null;
       for (const hit of findFragments(segments, args.phrases, 3)) {
+        if (total !== null && hit.start >= total) continue;
+        if (total !== null) hit.end = Math.min(hit.end, total);
         matches.push({
           callId: call.id,
           callAt: dushanbeDateTimeString(call.createdAt),
@@ -293,13 +303,16 @@ export const findCallFragmentTool: AssistantReadToolPlugin = {
         found: false,
         note: "В расшифровке не нашла этих слов. Можно поискать другими словами или открыть весь текст (get_call_transcript).",
         ...(skipped.length ? { notChecked: skipped.length } : {}),
+        ...(limitNote ? { limit: limitNote } : {}),
+        ...(skipped.length && !onDemandAllowed ? { switchOff: "Разбор старых звонков по времени выключен вместе с отправкой записей (Настройки)" } : {}),
       };
     }
     return {
       found: true,
       items: matches.slice(0, 5),
       note: `${AI_TRANSCRIPT_NOTE} Время фраз ставит ИИ, возможна ошибка в пару секунд: кусок присылается с запасом.`,
-      ...(skipped.length ? { notChecked: `${skipped.length} звонков ещё не разобраны по времени: спросите ещё раз, проверю их` } : {}),
+      ...(skipped.length && onDemandAllowed && !limitNote ? { notChecked: `${skipped.length} звонков ещё не разобраны по времени: спросите ещё раз, проверю их` } : {}),
+      ...(limitNote ? { limit: limitNote } : {}),
     };
   },
 };
@@ -359,11 +372,21 @@ export const sendCallRecordingTool: AssistantReadToolPlugin = {
     }
 
     const range = fromSec !== undefined && toSec !== undefined ? clipRange(fromSec, toSec, call.recordingDurationSec) : null;
-    if (fromSec !== undefined && !range) return { error: "Такого куска в записи нет: проверьте секунды (кусок до 10 минут)" };
+    if (fromSec !== undefined && !range) {
+      const total = callDurationLabel(call.recordingDurationSec);
+      return {
+        error: total && fromSec >= (call.recordingDurationSec ?? 0)
+          ? `Запись длится ${total}, а кусок начинается с ${mmss(fromSec)}: такого места в записи нет. Могу прислать запись целиком`
+          : "Такого куска в записи нет: проверьте секунды (кусок до 10 минут)",
+      };
+    }
     let file: Buffer;
     try {
       file = range || audio.ext !== "mp3" ? await cutCallClip(audio.buffer, audio.ext, range) : audio.buffer;
     } catch (err) {
+      if (err instanceof ClipOutOfRangeError) {
+        return { error: "В записи нет такого места: она короче, чем указанные секунды. Могу прислать запись целиком" };
+      }
       void logSystemError("telephony", `Кусок записи звонка не вырезан: ${describeError(err)}`, { dedupKey: "Кусок записи звонка не вырезан: …" });
       return { error: "Не получилось вырезать кусок записи. Могу прислать запись целиком" };
     }

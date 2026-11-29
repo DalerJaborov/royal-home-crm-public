@@ -134,6 +134,8 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   "botOutOfAreaRefusalEnabled",
   // 29.11.2026: догонялка старых записей звонков качает архив с АТС пачками — включает владелец сам. Колонка `DEFAULT false`.
   "callRecordingBackfillEnabled",
+  // Ревью PR #551: время фраз в расшифровке — до живой проверки на ключе стенда; включает владелец. Колонка `DEFAULT false`.
+  "callTranscriptTimestampsEnabled",
 ]);
 
 /** Как поля лежат в ответе GET /settings (и в строке Settings базы). */
