@@ -7542,6 +7542,10 @@ model Settings {
   /// вторая — группа Royal Home. id чата (-100…). Бот должен быть в каждой админом с правом приглашать.
   /// Тот же список убирает уволенного (lib/telegramWorkGroups.ts).
   newcomerGroupChatIds                  String[] @default([])
+  /// ЦЕПОЧКА НОВИЧКА (29.11.2026, lib/newcomerChain.ts): СМС со ссылкой на Шабнам → Академия → группа Royal Home.
+  welcomeChainEnabled                   Boolean @default(true)
+  /// Наши длинные ссылки в СМС — короткими на домене CRM (29.11.2026, lib/shortLinks.ts).
+  smsShortLinksEnabled                  Boolean @default(true)
   /// ВЫКЛЮЧАТЕЛИ «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти
   /// функции, просто сделать переключатели»). Список, подписи и группы —
   /// packages/shared/src/automationSwitches.ts, проверка — apps/api/src/lib/automationSwitches.ts.
@@ -12686,4 +12690,40 @@ model TelegramGroupBotRights {
   error       String?
   notifiedKey String?
   checkedAt   DateTime @default(now())
+}
+
+/// КОРОТКАЯ ССЫЛКА НА НАШЕМ ДОМЕНЕ (29.11.2026, lib/shortLinks.ts): /s/<code> → 302 на цель из белого списка.
+model ShortLink {
+  code        String    @id
+  target      String
+  /// newcomer | sms | manual
+  purpose     String
+  agentId     String?
+  expiresAt   DateTime
+  clicks      Int       @default(0)
+  lastClickAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
+/// ЦЕПОЧКА НОВИЧКА — ГДЕ ЧЕЛОВЕК СЕЙЧАС (29.11.2026, lib/newcomerChain.ts). Одна строка на сотрудника:
+/// повторный старт СМС не дублирует. groupIndex — какая группа из Settings.newcomerGroupChatIds следующая.
+model NewcomerOnboarding {
+  agentId        String    @id
+  /// sms_sent | sms_failed | linked | in_groups | stuck | done
+  status         String
+  groupIndex     Int       @default(0)
+  smsCount       Int       @default(0)
+  smsSentAt      DateTime?
+  shortUrl       String?
+  linkedAt       DateTime?
+  stepAt         DateTime  @default(now())
+  reminderSentAt DateTime?
+  doneAt         DateTime?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, stepAt])
 }

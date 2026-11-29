@@ -605,6 +605,17 @@ export function startCronJobs() {
     await expireGroupInvites();
     await cleanupGroupBotMessages();
   });
+  // Цепочка новичка (29.11.2026): одно повторное СМС, одно напоминание; итог руководству — 18:23 по Душанбе.
+  scheduleTracked("newcomer-chain-nudge", "11 * * * *", async () => {
+    const { nudgeNewcomers } = await import("./lib/newcomerChain.js");
+    const { cleanupShortLinks } = await import("./lib/shortLinks.js");
+    await nudgeNewcomers();
+    await cleanupShortLinks();
+  });
+  scheduleTracked("newcomer-chain-summary", "23 13 * * *", async () => {
+    const { newcomerDailySummary } = await import("./lib/newcomerChain.js");
+    await newcomerDailySummary();
+  });
   scheduleTracked("owner-exposure-verification-preview", "15 * * * *", async () => {
     const { runExposureOwnerPreviewTick } = await import("./lib/ownerVerificationSources.js");
     await runExposureOwnerPreviewTick();

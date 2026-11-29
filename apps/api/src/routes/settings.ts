@@ -975,6 +975,8 @@ const settingsUpdateSchema = z.object({
    *  список (CLAUDE.md — undefined в PATCH ничего не стирает). */
   telegramExtraChatIds: z.string().trim().max(2000).nullable().optional(),
   telegramDiscussionGroupId: z.string().max(100).optional(),
+  /** Группы цепочки новичка по порядку: Академия, затем Royal Home (29.11.2026, lib/newcomerChain.ts). */
+  newcomerGroupChatIds: z.array(z.string().trim().regex(/^-\d{5,20}$/, "Номер группы вида -1001234567890")).max(5).optional(),
   telegramDirectMessagesEnabled: z.boolean().optional(),
   /** Ручная передача видео монтажёру через Telegram (01.09.2026, lib/videoHandoff.ts) —
    *  единственный путь подготовки ролика после удаления автомонтажа 04.09.2026. */

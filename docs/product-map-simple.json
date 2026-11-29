@@ -13,12 +13,12 @@
  },
  "totals": {
   "screens": 51,
-  "paths": 812,
-  "cron": 156,
+  "paths": 813,
+  "cron": 158,
   "jobs": 37,
-  "conditions": 4434,
-  "untranslatedUnique": 510,
-  "untranslatedTotal": 657,
+  "conditions": 4444,
+  "untranslatedUnique": 512,
+  "untranslatedTotal": 660,
   "partialUnique": 1184,
   "translatedShare": 85
  },
@@ -30,6 +30,7 @@
   "!(await automationSwitchOn(\"botCatchUpEnabled\"))",
   "!(await automationSwitchOn(\"botSilenceWatchEnabled\"))",
   "!(await automationSwitchOn(\"notifyClientWaitingEnabled\"))",
+  "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
   "!(await claimRun(id))",
   "!(await deleteNarrationMusicTrack(id.data))",
   "!(await discardDraft(d.id, { expiredAt: now }))",
@@ -177,6 +178,7 @@
   "\"defaultRopAgentId\" in parsed.data.config && parsed.data.config.defaultRopAgentId",
   "\"optedOutAt\" in conv && conv.optedOutAt",
   "\"reason\" in pick",
+  "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await prisma.deal.count({ where: { propertyId: existing.id } })) > 0",
   "(await syncAgentMobileFallback(agent.id, creds)) === \"station_unreachable\"",
@@ -13004,6 +13006,12 @@
       {
        "t": "если есть sip extension",
        "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "запись в журнал ошибок",
+       "k": "do",
        "a": [],
        "c": []
       },
@@ -67238,6 +67246,40 @@
   },
   {
    "i": 810,
+   "title": "Открыть: s",
+   "where": "apps/api/src/app.ts",
+   "method": "GET",
+   "full": "/s/:code",
+   "mount": "",
+   "module": "",
+   "guards": [
+    "предел частоты запросов"
+   ],
+   "screens": [],
+   "tree": [
+    {
+     "t": "если вид — «ok»",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "перебрасывает на другую страницу",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "ответ (код зависит от условия)",
+     "k": "do",
+     "a": [],
+     "c": []
+    }
+   ]
+  },
+  {
+   "i": 811,
    "title": "Показать: ",
    "where": "apps/api/src/routes/adsReelsAutoBoost.ts",
    "method": "GET",
@@ -67278,7 +67320,7 @@
    ]
   },
   {
-   "i": 811,
+   "i": 812,
    "title": "Изменить: ",
    "where": "apps/api/src/routes/adsReelsAutoBoost.ts",
    "method": "PATCH",
@@ -76094,6 +76136,164 @@
        "t": "и так по каждому",
        "k": "loop",
        "a": [],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "newcomer-chain-nudge",
+   "when": "11 * * * *",
+   "label": "newcomer-chain-nudge",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если !(await automationSwitchOn(\"welcomeChainEnabled\"))",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!(await automationSwitchOn(\"welcomeChainEnabled\"))"
+      },
+      {
+       "t": "и так по каждому",
+       "k": "loop",
+       "a": [],
+       "c": [
+        {
+         "t": "меняет: newcomer onboarding",
+         "k": "do",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если количество не «1»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если нет: сотрудник или есть Telegram чат (сотрудник)",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если есть получилось (отправленных)",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: newcomer onboarding",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
+         "t": "иначе",
+         "k": "else",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: newcomer onboarding",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "и так по каждому",
+       "k": "loop",
+       "a": [],
+       "c": [
+        {
+         "t": "меняет: newcomer onboarding",
+         "k": "do",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если количество не «1»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если (await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\""
+        },
+        {
+         "t": "меняет: newcomer onboarding",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "удаляет: short ссылка",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "newcomer-chain-summary",
+   "when": "23 13 * * *",
+   "label": "newcomer-chain-summary",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если !(await automationSwitchOn(\"welcomeChainEnabled\"))",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!(await automationSwitchOn(\"welcomeChainEnabled\"))"
+      },
+      {
+       "t": "если rows количество — «0»",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если recipients количество — «0»",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "push-уведомление",
+       "k": "do",
+       "a": [
+        "запись в журнал ошибок"
+       ],
        "c": []
       }
      ]

@@ -10,6 +10,8 @@ import {
   type GroupInvitePurpose,
 } from "../lib/telegramGroupInvites.js";
 import { checkBotGroupRights } from "../lib/telegramGroupRights.js";
+// Слушатель «свой вошёл по ссылке» цепочки новичка подписывается при загрузке модуля — грузим его вместе с разбором.
+import "../lib/newcomerChain.js";
 import { sendPushToAgents } from "../push.js";
 import { telegramCall, type TelegramChatJoinRequest, type TelegramChatMemberState, type TelegramChatMemberUpdated, type TelegramUpdate } from "./api.js";
 import { bothLanguages } from "./assistantGroupPhrases.js";

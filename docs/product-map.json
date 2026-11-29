@@ -2042,6 +2042,16 @@
       "label": null
     },
     {
+      "id": "newcomer-chain-nudge",
+      "expr": "11 * * * *",
+      "label": null
+    },
+    {
+      "id": "newcomer-chain-summary",
+      "expr": "23 13 * * *",
+      "label": null
+    },
+    {
       "id": "operator-queue-presence",
       "expr": "*/5 * * * *",
       "label": "Сверяет очередь входящих на станции с реальным статусом агентов"
@@ -2499,8 +2509,8 @@
     },
     {
       "name": "Сайт royalhome.tj",
-      "keys": 6,
-      "files": 20
+      "keys": 7,
+      "files": 21
     },
     {
       "name": "Телефония FreePBX / Asterisk",

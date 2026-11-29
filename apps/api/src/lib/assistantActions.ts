@@ -13,7 +13,7 @@ import { canonicalJson, toPlainJson } from "./canonicalJson.js";
 import { logAgentAudit } from "./audit.js";
 import { logSystemError } from "./systemError.js";
 import { isElevated } from "./stepUp.js";
-import { assertAdminActionAllowed, sourceTextForAudit } from "./assistantAdminGuard.js";
+import { AdminActionRefusal, assertAdminActionAllowed as assertAdminWall, sourceTextForAudit } from "./assistantAdminGuard.js";
 import { STAFF_WAIVER_HINT, staffStepUpWaived, staffStepUpWaiverEligible } from "./assistantStaffStepUpWaiver.js";
 
 /**
@@ -52,6 +52,17 @@ import { STAFF_WAIVER_HINT, staffStepUpWaived, staffStepUpWaiverEligible } from 
  * П3): change_client_agent, заявки по объектам, перемонтаж, показы, заметки.
  * Согласованность реестра и брокера держит tests/ai-assistant-tool-registry.test.ts.
  */
+
+
+/** Стены админ-действий (lib/assistantAdminGuard.ts): их отказ — тот же AssistantActionError, что у брокера. */
+async function assertAdminActionAllowed(tool: string, actor: { agentId: string; channel: string }, now: Date): Promise<void> {
+  try {
+    await assertAdminWall(tool, actor, now);
+  } catch (err) {
+    if (err instanceof AdminActionRefusal) throw new AssistantActionError(err.status, err.code, err.message);
+    throw err;
+  }
+}
 
 export const ASSISTANT_ACTION_TTL_MS = 10 * 60_000;
 export const ASSISTANT_ACTION_UNDO_WINDOW_MS = 15 * 60_000;

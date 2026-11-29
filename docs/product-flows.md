@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **812**. Развилок в самих путях: **2573**; вместе с задачами по расписанию и фоновыми заданиями — **4473**. Модулей: **91**.
+Путей: **813**. Развилок в самих путях: **2574**; вместе с задачами по расписанию и фоновыми заданиями — **4483**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1343,6 +1343,8 @@
   - если agent.sipExtension
     - void ensureExtensionRecording(agent.sipExtension).catch(()
       · зовёт ensureExtensionRecording()
+  - void import("./newcomerChain.js") .then((m)
+    · запись в журнал ошибок
   - если agent.sipExtension && (SALES_AGENT_ROLES as readonly string[]).includes(agent.role)
     - const fix = await ensureAgentsInIncomingQueue().catch(()
       · зовёт ensureAgentsInIncomingQueue()
@@ -20166,6 +20168,24 @@
 - res.json({ ok: true });
   · ответ 200
 
+### GET /s/:code
+
+`apps/api/src/app.ts` · на входе: предел частоты запросов · **вход не требуется**
+
+- const out = await resolveShortLink(String(req.params.code ?? "")).catch(()
+  · зовёт resolveShortLink()
+- res.setHeader("Cache-Control", "no-store");
+  · ставит заголовок ответа
+- res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  · ставит заголовок ответа
+- если out.kind === "ok"
+  - res.redirect(302, out.target);
+    · ответ 302
+  - return;
+    · дальше не идёт, ничего не меняя
+- res.status(out.kind === "expired" ? 410 : 404).type("html").send(`<!doctype html><meta charset="utf-8"><meta …
+  · ответ (код зависит от условия)
+
 ## Задачи по расписанию
 
 ### absence-return — 5 * * * *
@@ -24615,6 +24635,71 @@
   - для каждого: const row of rows
     - await executeNarrationDelivery(row.id);
       · зовёт executeNarrationDelivery()
+
+### newcomer-chain-nudge — 11 * * * *
+
+- await nudgeNewcomers();
+  · зовёт nudgeNewcomers()
+  - если !(await automationSwitchOn("welcomeChainEnabled"))
+    - return { sms: 0, reminders: 0 };
+      · дословно из кода
+  - const unopened = await prisma.newcomerOnboarding.findMany({ where: { status: "sms_sent", smsCount: 1, smsSent…
+    · читает в базе: newcomerOnboarding
+  - для каждого: const row of unopened
+    - const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId, status: "sms_sent…
+      · меняет в базе: newcomerOnboarding
+    - если claimed.count !== 1
+      - continue;
+        · переходит к следующему
+    - если !agent || agent.telegramChatId
+      - continue;
+        · переходит к следующему
+    - const sent = url ? await sendSms({ phone: agent.phone, text: newcomerSmsText(url), purpose: "STAFF_WELCOME", …
+      · зовёт sendSms()
+    - если sent.ok
+      - await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { smsSentAt: now } });
+        · меняет в базе: newcomerOnboarding
+    - иначе
+      - await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { lastError: (sent.error ?? "…
+        · меняет в базе: newcomerOnboarding
+  - const stuck = await prisma.newcomerOnboarding.findMany({ where: { status: "in_groups", reminderSentAt: null, …
+    · читает в базе: newcomerOnboarding
+  - для каждого: const row of stuck
+    - const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId, status: "in_group…
+      · меняет в базе: newcomerOnboarding
+    - если claimed.count !== 1
+      - continue;
+        · переходит к следующему
+    - если (await advanceNewcomer(row.agentId, { now, nudge: true })) === "in_groups"
+      - reminders += 1;
+        · дословно из кода
+    - await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId }, data: { reminderSentAt: now } }…
+      · меняет в базе: newcomerOnboarding
+- await cleanupShortLinks();
+  · зовёт cleanupShortLinks()
+  - const done = await prisma.shortLink.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 30 * 24 *…
+    · удаляет в базе: shortLink
+
+### newcomer-chain-summary — 23 13 * * *
+
+- await newcomerDailySummary();
+  · зовёт newcomerDailySummary()
+  - если !(await automationSwitchOn("welcomeChainEnabled"))
+    - return 0;
+      · дословно из кода
+  - const rows = (await listNewcomers({ take: 50 })).filter((r)
+    · зовёт listNewcomers()
+  - если rows.length === 0
+    - return 0;
+      · дословно из кода
+  - const recipients = await staffNoticeRecipients("");
+    · зовёт staffNoticeRecipients()
+  - если recipients.length === 0
+    - return 0;
+      · дословно из кода
+  - await sendPushToAgents(recipients, { kind: "task", title: `Новички не подключились: ${rows.length}`, body: ro…
+    · push-уведомление
+    · запись в журнал ошибок
 
 ### operator-queue-presence — */5 * * * *
 

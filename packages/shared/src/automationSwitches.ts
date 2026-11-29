@@ -23,6 +23,8 @@ import { SELLER_SWITCH_LABELS } from "./sellerAutomationSwitches.js";
  */
 export const AUTOMATION_SWITCH_KEYS = [
   "aiCardFromCallEnabled",
+  "welcomeChainEnabled",
+  "smsShortLinksEnabled",
   "aiAgentShowingAutoBookEnabled",
   "aiJobSeekerAutoDetachEnabled",
   "dealStaleBuyersEnabled",
@@ -153,6 +155,17 @@ export interface AutomationSwitchLabel {
 }
 
 export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwitchLabel> = {
+  // Владелец 29.11.2026: «в СМС только ссылка на Шабнам… Шабнам даёт следующую ссылку — Академия… потом группа Royal Home».
+  welcomeChainEnabled: {
+    title: "Новичку: СМС со ссылкой на Шабнам и путь по группам",
+    on: "Новому сотруднику приходит СМС с одной короткой ссылкой на Шабнам. Он открывает её, и Шабнам по очереди даёт личные ссылки в Академию и группу Royal Home (группы задаются в Каналах связи). Не открыл за сутки: одно повторное СМС; застрял: одно напоминание. Руководству раз в день: кто не подключился.",
+    off: "Новичку ничего не приходит. Подключить Шабнам и группы можно вручную: ссылка из профиля, приглашение через Шабнам.",
+  },
+  smsShortLinksEnabled: {
+    title: "Короткие ссылки в СМС",
+    on: "Наши длинные ссылки в СМС (сайт, CRM, бот Telegram) заменяются короткими вида crm.royalhome.tj/s/abc1234: СМС короче и дешевле, видно, сколько раз открыли. Ссылки отчёта владельцу и чужие адреса не трогаются.",
+    off: "Ссылки в СМС уходят полными, как раньше.",
+  },
   aiCardFromCallEnabled: {
     title: "ИИ дописывает карточку клиента по звонку",
     on: "После разговора ИИ сам вносит в карточку бюджет, район, комнаты и заметки из того, что сказал клиент.",
@@ -525,7 +538,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "notifications",
     title: "Уведомления",
-    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled"],
+    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "smsShortLinksEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
   { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },

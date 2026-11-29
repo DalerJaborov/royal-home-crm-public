@@ -1,4 +1,5 @@
 import { Prisma } from "../generated/prisma/client.js";
+import { logSystemError } from "./systemError.js";
 import {
   agentCreateSchema,
   agentFreezeSchema,
@@ -421,6 +422,11 @@ export async function createStaffMember(actor: StaffActor, raw: unknown, opts?: 
   // Мобильное плечо и запись разговоров — сразу (agentMobileFallback.ts, extensionPool.ts).
   if (agent.sipExtension) void syncAgentMobileFallback(agent.id).catch(() => {});
   if (agent.sipExtension) void ensureExtensionRecording(agent.sipExtension).catch(() => {});
+  // Цепочка новичка (29.11.2026, lib/newcomerChain.ts): СМС с одной короткой ссылкой на Шабнам, дальше
+  // Академия и группа Royal Home. Любой путь создания (CRM, Шабнам) идёт через эту дверь; сбой — не ошибка заведения.
+  void import("./newcomerChain.js")
+    .then((m) => m.startNewcomerChain(agent.id))
+    .catch((err) => logSystemError("api", `Цепочка новичка не началась: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "newcomer-chain-start" }));
   /**
    * ТРЕТИЙ ШАГ — ОЧЕРЕДЬ ВХОДЯЩИХ, СРАЗУ И САМА (19.09.2026). Не вышло — не
    * ошибка заведения, но директору об этом говорим прямо в ответе.

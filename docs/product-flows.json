@@ -1,10 +1,10 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 812,
-  "forks": 4473,
+  "endpoints": 813,
+  "forks": 4483,
   "mounts": 91,
-  "cron": 156,
+  "cron": 158,
   "jobs": 37,
   "hidden": 0
  },
@@ -5723,6 +5723,14 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "do",
+       "t": "void import(\"./newcomerChain.js\") .then((m)",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
       },
       {
        "k": "if",
@@ -89844,6 +89852,76 @@
   },
   {
    "method": "GET",
+   "path": "/s/:code",
+   "mount": "",
+   "full": "/s/:code",
+   "file": "apps/api/src/app.ts",
+   "router": "app",
+   "top": "::app",
+   "guards": [
+    "предел частоты запросов"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const out = await resolveShortLink(String(req.params.code ?? \"\")).catch(()",
+     "a": [
+      "зовёт resolveShortLink()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"Cache-Control\", \"no-store\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"X-Robots-Tag\", \"noindex, nofollow\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "out.kind === \"ok\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.redirect(302, out.target);",
+       "a": [
+        "ответ 302"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.status(out.kind === \"expired\" ? 410 : 404).type(\"html\").send(`<!doctype html><meta charset=\"utf-8\"><meta …",
+     "a": [
+      "ответ (код зависит от условия)"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/",
    "mount": "",
    "full": "",
@@ -110787,6 +110865,295 @@
       }
      ],
      "from": "executeQueuedNarrationDeliveries() — apps/api/src/lib/narrationDelivery.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "newcomer-chain-nudge",
+   "when": "11 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await nudgeNewcomers();",
+     "a": [
+      "зовёт nudgeNewcomers()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { sms: 0, reminders: 0 };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const unopened = await prisma.newcomerOnboarding.findMany({ where: { status: \"sms_sent\", smsCount: 1, smsSent…",
+       "a": [
+        "читает в базе: newcomerOnboarding"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of unopened",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId, status: \"sms_sent…",
+         "a": [
+          "меняет в базе: newcomerOnboarding"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "claimed.count !== 1",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "continue;",
+           "a": [
+            "переходит к следующему"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "!agent || agent.telegramChatId",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "continue;",
+           "a": [
+            "переходит к следующему"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const sent = url ? await sendSms({ phone: agent.phone, text: newcomerSmsText(url), purpose: \"STAFF_WELCOME\", …",
+         "a": [
+          "зовёт sendSms()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "sent.ok",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { smsSentAt: now } });",
+           "a": [
+            "меняет в базе: newcomerOnboarding"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "else",
+         "t": "иначе",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { lastError: (sent.error ?? \"…",
+           "a": [
+            "меняет в базе: newcomerOnboarding"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const stuck = await prisma.newcomerOnboarding.findMany({ where: { status: \"in_groups\", reminderSentAt: null, …",
+       "a": [
+        "читает в базе: newcomerOnboarding"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of stuck",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId, status: \"in_group…",
+         "a": [
+          "меняет в базе: newcomerOnboarding"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "claimed.count !== 1",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "continue;",
+           "a": [
+            "переходит к следующему"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "reminders += 1;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId }, data: { reminderSentAt: now } }…",
+         "a": [
+          "меняет в базе: newcomerOnboarding"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "nudgeNewcomers() — apps/api/src/lib/newcomerChain.ts"
+    },
+    {
+     "k": "do",
+     "t": "await cleanupShortLinks();",
+     "a": [
+      "зовёт cleanupShortLinks()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const done = await prisma.shortLink.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 30 * 24 *…",
+       "a": [
+        "удаляет в базе: shortLink"
+       ],
+       "c": []
+      }
+     ],
+     "from": "cleanupShortLinks() — apps/api/src/lib/shortLinks.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "newcomer-chain-summary",
+   "when": "23 13 * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await newcomerDailySummary();",
+     "a": [
+      "зовёт newcomerDailySummary()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return 0;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const rows = (await listNewcomers({ take: 50 })).filter((r)",
+       "a": [
+        "зовёт listNewcomers()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "rows.length === 0",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return 0;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const recipients = await staffNoticeRecipients(\"\");",
+       "a": [
+        "зовёт staffNoticeRecipients()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "recipients.length === 0",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return 0;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "await sendPushToAgents(recipients, { kind: \"task\", title: `Новички не подключились: ${rows.length}`, body: ro…",
+       "a": [
+        "push-уведомление",
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      }
+     ],
+     "from": "newcomerDailySummary() — apps/api/src/lib/newcomerChain.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"

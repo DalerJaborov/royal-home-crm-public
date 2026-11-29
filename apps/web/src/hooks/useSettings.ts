@@ -339,6 +339,8 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
    *  запятую/пробел/перевод строки, поверх основного канала выше. */
   telegramExtraChatIds: string | null;
   telegramDiscussionGroupId: string | null;
+  /** Группы цепочки новичка по порядку: Академия, затем Royal Home (29.11.2026). */
+  newcomerGroupChatIds?: string[];
   telegramDirectMessagesEnabled: boolean;
   /** YouTube Shorts (31.08.2026) — OAuth2 Google, отдельно от Meta. clientId —
    *  не секрет, показывается как есть; secret/refreshToken — только маска/признак. */

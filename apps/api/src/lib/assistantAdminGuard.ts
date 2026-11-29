@@ -1,6 +1,5 @@
 import { prisma } from "../db.js";
 import { STAFF_TOOL_NAMES } from "../ai/assistant/tools/staffToolNames.js";
-import { AssistantActionError } from "./assistantActions.js";
 
 /**
  * ДИРЕКТОР УПРАВЛЯЕТ ЧЕРЕЗ ШАБНАМ — ОБЩИЕ СТЕНЫ (29.11.2026, решения владельца).
@@ -15,6 +14,16 @@ import { AssistantActionError } from "./assistantActions.js";
  *     команда управления только собственными словами (attachedFileHiddenTools, readOnly пересылки).
  */
 
+/**
+ * Отказ стены. Свой класс: брокер (lib/assistantActions.ts) импортирует этот модуль, и обратный импорт
+ * замкнул бы круг (сторож audit:deps). Брокер переводит отказ в свою ошибку сам.
+ */
+export class AdminActionRefusal extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string) {
+    super(message);
+  }
+}
+
 /** Записи раздела «Команда» (чтение — list/get/staff_now — сюда не входит). */
 const STAFF_READ = new Set(["list_staff", "get_staff_card", "staff_now"]);
 
@@ -28,6 +37,7 @@ export const EXTRA_ADMIN_TOOL_NAMES = [
   "remove_from_group",
   "pin_group_message",
   "delete_group_messages",
+  "resend_newcomer_links",
 ] as const;
 
 export const ADMIN_TOOL_NAMES: readonly string[] = [
@@ -76,14 +86,14 @@ export async function assertAdminActionAllowed(
 ): Promise<void> {
   if (!isAdminTool(tool) || actor.channel !== "telegram") return;
   if (!(await directorShabnamAdminEnabled())) {
-    throw new AssistantActionError(403, "ADMIN_DISABLED", "Управление сотрудниками и настройками через Шабнам выключено в Настройках. Сделайте это в CRM");
+    throw new AdminActionRefusal(403, "ADMIN_DISABLED", "Управление сотрудниками и настройками через Шабнам выключено в Настройках. Сделайте это в CRM");
   }
   if (!isDangerousAdminTool(tool)) return;
   const done = await prisma.assistantAction.count({
     where: { agentId: actor.agentId, tool: { in: [...ADMIN_DANGEROUS_TOOL_NAMES] }, status: "EXECUTED", executedAt: { gt: new Date(now.getTime() - HOUR_MS) } },
   });
   if (done >= ADMIN_DANGEROUS_PER_HOUR) {
-    throw new AssistantActionError(429, "ADMIN_RATE_LIMIT", `За последний час уже ${done} опасных действий через Шабнам (предел ${ADMIN_DANGEROUS_PER_HOUR}). Подождите или сделайте в CRM`);
+    throw new AdminActionRefusal(429, "ADMIN_RATE_LIMIT", `За последний час уже ${done} опасных действий через Шабнам (предел ${ADMIN_DANGEROUS_PER_HOUR}). Подождите или сделайте в CRM`);
   }
 }
 
