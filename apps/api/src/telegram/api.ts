@@ -1439,6 +1439,14 @@ export interface TelegramUpdate {
   chat_member?: TelegramChatMemberUpdated;
   my_chat_member?: TelegramChatMemberUpdated;
   chat_join_request?: TelegramChatJoinRequest;
+  /** Приходят по подписке (30.11.2026), но пока НЕ разбираются: telegram/passiveUpdates.ts только считает их. Тип unknown — тело не доверенное. */
+  message_reaction_count?: unknown;
+  channel_post?: unknown;
+  edited_channel_post?: unknown;
+  poll?: unknown;
+  poll_answer?: unknown;
+  chat_boost?: unknown;
+  removed_chat_boost?: unknown;
 }
 
 export function telegramUpdateChatId(update: TelegramUpdate): number | undefined {
@@ -1453,7 +1461,15 @@ export function telegramUpdateChatId(update: TelegramUpdate): number | undefined
  * lib/telegramGroupRights.ts (ensureWebhookAllowedUpdates) — тот же адрес и секрет, только список.
  */
 // message_reaction — реакции людей в группе для «жизни Шабнам» (29.11.2026); приходят, только если бот — администратор группы.
-export const TELEGRAM_ALLOWED_UPDATES = ["message", "edited_message", "callback_query", "chat_member", "my_chat_member", "chat_join_request", "message_reaction"] as const;
+// 30.11.2026 (владелец: «принимать всё, что есть»): добавлены типы обычного бота, у которых есть смысл. Разбирается из них
+// только message_reaction; остальные (каналы, опросы, бусты, счётчики реакций) принимает и считает telegram/passiveUpdates.ts —
+// не сообщение группы и не запуск Шабнам. НЕ просим: inline_query/chosen_inline_result (inline-режима нет),
+// shipping_query/pre_checkout_query (платежей нет), business_* (бот не бизнес-аккаунт).
+export const TELEGRAM_ALLOWED_UPDATES = [
+  "message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "poll", "poll_answer",
+  "my_chat_member", "chat_member", "chat_join_request", "message_reaction", "message_reaction_count",
+  "chat_boost", "removed_chat_boost",
+] as const;
 
 /** Long polling держит соединение открытым до 25 секунд штатно, поэтому общий
  * таймаут ему не подходит — рвать надо с запасом, иначе каждый тихий опрос

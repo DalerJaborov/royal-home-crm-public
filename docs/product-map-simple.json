@@ -16,9 +16,9 @@
   "paths": 818,
   "cron": 172,
   "jobs": 37,
-  "conditions": 4557,
-  "untranslatedUnique": 536,
-  "untranslatedTotal": 684,
+  "conditions": 4558,
+  "untranslatedUnique": 537,
+  "untranslatedTotal": 685,
   "partialUnique": 1214,
   "translatedShare": 85
  },
@@ -517,6 +517,7 @@
   "shouldCountOwnerReportView(link.id)",
   "shown !== existing.fullName && parsed.data.fullName.trim() === shown.trim()",
   "silent && alertedAt > lastSeen && now - alertedAt < REALERT_MS",
+  "skipPassiveTelegramUpdate(update)",
   "skipped[0]?.reason === \"calling\"",
   "skipped[0]?.reason === \"not_found\"",
   "spokeAt && Date.now() - spokeAt.getTime() < BOT_JUST_SPOKE_MS",
@@ -67076,6 +67077,13 @@
      "a": [],
      "c": [],
      "raw": "typeof update?.update_id !== \"number\""
+    },
+    {
+     "t": "если skipPassiveTelegramUpdate(update)",
+     "k": "if",
+     "a": [],
+     "c": [],
+     "raw": "skipPassiveTelegramUpdate(update)"
     },
     {
      "t": "запись в журнал ошибок",

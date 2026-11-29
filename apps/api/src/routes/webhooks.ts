@@ -145,6 +145,7 @@ import { isWithinWorkingHours } from "../lib/workingHours.js";
 import { normalizeDigits } from "../lib/shared/phoneText.js";
 import { handleTelegramUpdate, isAlbumPart } from "../telegram/bot.js";
 import type { TelegramUpdate } from "../telegram/api.js";
+import { skipPassiveTelegramUpdate } from "../telegram/passiveUpdates.js";
 import { withTelegramUpdateRetry } from "../telegram/updateRetry.js";
 import { anyParams } from "../lib/routeParams.js";
 import { findAgentsWithPermission } from "../lib/recipients.js";
@@ -1747,6 +1748,8 @@ webhooksRouter.post("/telegram", requireTelegramSecret, telegramChatLimiter, asy
   res.json({ ok: true });
 
   if (typeof update?.update_id !== "number") return;
+  // Пассивные типы (каналы, опросы, бусты…): посчитать и выйти до дедупа и очереди (30.11.2026).
+  if (skipPassiveTelegramUpdate(update)) return;
 
   // РЕГИСТРАЦИЯ В РЕЕСТРЕ ОСТАНОВКИ (21.09.2026, lib/shutdownState.ts).
   //
