@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **814**. Развилок в самих путях: **2577**; вместе с задачами по расписанию и фоновыми заданиями — **4542**. Модулей: **91**.
+Путей: **814**. Развилок в самих путях: **2574**; вместе с задачами по расписанию и фоновыми заданиями — **4539**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1107,6 +1107,9 @@
       · дословно из кода
   - const wasActiveBeforeDelete = (await prisma.agent.findUnique({ where: { id: targetId }, select: { isActive: t…
     · читает в базе: agent
+  - если wasActiveBeforeDelete
+    - await prisma.agent.update({ where: { id: targetId }, data: { isActive: false } });
+      · меняет в базе: agent
   - await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.pe…
     · зовёт revokeStaffAccess()
   - пробует
@@ -16439,21 +16442,11 @@
 
 `apps/api/src/routes/settings.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, requireElevation
 
-- если Object.prototype.hasOwnProperty.call(req.body ?? {}, "directorShabnamAdminEnabled")
-  - const me = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { role: true, isOwner: true …
-    · читает в базе: agent
-  - если !me?.isOwner && me?.role !== "ADMIN"
-    - return res.status(403).json({ error: "Этот рубильник меняет только администратор или владелец" });
-      · ответ 403 — «Этот рубильник меняет только администратор или владелец»
-- если Object.prototype.hasOwnProperty.call(req.body ?? {}, "postShowingCallEnabled") && !canReadInvestigations(req)
-  - return res.status(403).json({ error: "Недостаточно прав" });
-    · ответ 403 — «Недостаточно прав»
-- если Object.prototype.hasOwnProperty.call(req.body ?? {}, SECURITY_AUTOMATION_KEY) && !canReadInvestigations(req)
-  - return res.status(403).json({ error: "Недостаточно прав" });
-    · ответ 403 — «Недостаточно прав»
-- если Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== "DIRECT…
-  - return res.status(403).json({ error: "Этот переключатель меняет только директор" });
-    · ответ 403 — «Этот переключатель меняет только директор»
+- const lockedOut = await forbiddenRoleFields( { id: req.agent!.id, role: req.agent!.role, canReadInvestigation…
+  · зовёт forbiddenRoleFields()
+- если lockedOut.size > 0
+  - return res.status(403).json({ error: [...lockedOut.values()][0] });
+    · ответ 403
 - const parsed = settingsUpdateSchema.safeParse(req.body);
   · проверяет данные схемой settingsUpdateSchema
 - если !parsed.success
@@ -17293,6 +17286,11 @@
   - для каждого: const field of Object.keys(plan.data)
     - if (isPrivateSettingsField(field)) delete plan.data[field];
       · зовёт isPrivateSettingsField()
+- const lockedOut = await forbiddenRoleFields( { id: req.agent!.id, role: req.agent!.role, canReadInvestigation…
+  · зовёт forbiddenRoleFields()
+- для каждого: const field of lockedOut.keys()
+  - delete plan.data[field];
+    · дословно из кода
 - const skippedStaff = await dropUnavailableStaffFromPlan(plan);
   · зовёт dropUnavailableStaffFromPlan()
 - если plan.changedFields.length === 0
@@ -24740,8 +24738,6 @@
     - если !agent || agent.telegramChatId
       - continue;
         · переходит к следующему
-    - const sent = url ? await sendSms({ phone: agent.phone, text: newcomerSmsText(url), purpose: "STAFF_WELCOME", …
-      · зовёт sendSms()
     - если sent.ok
       - await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { smsSentAt: now } });
         · меняет в базе: newcomerOnboarding

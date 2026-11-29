@@ -97,7 +97,24 @@ describe("общий рубильник на экране CRM", () => {
     const ok = await request(app).patch("/api/v1/settings").set("Authorization", `Bearer ${adminToken}`).send({ directorShabnamAdminEnabled: false });
     expect(ok.status).toBe(200);
     expect(await guard.directorShabnamAdminEnabled()).toBe(false);
+    // Обход откатом (ревью В1): директор возвращает точку «до выключения» — рубильник остаётся выключенным.
+    const point = await prisma.settingsSnapshot.findFirstOrThrow({ orderBy: { createdAt: "desc" } });
+    expect((point.payload as { fields?: Record<string, unknown> }).fields?.directorShabnamAdminEnabled ?? (point.payload as Record<string, unknown>).directorShabnamAdminEnabled).not.toBe(false);
+    grantElevation(directorId, 1);
+    const restored = await request(app).post(`/api/v1/settings/restore-points/${point.id}/restore`).set("Authorization", `Bearer ${dirToken}`);
+    expect([200, 409]).toContain(restored.status);
+    expect(await guard.directorShabnamAdminEnabled()).toBe(false);
     await prisma.settings.update({ where: { id: "singleton" }, data: { directorShabnamAdminEnabled: true } });
+  });
+
+  it("одна дверь «поля только своей роли»: директор — не общий рубильник, админ — не код Authenticator", async () => {
+    const { forbiddenRoleFields } = await import("../src/lib/settingsRoleFields.js");
+    const dir = await forbiddenRoleFields({ id: directorId, role: "DIRECTOR", canReadInvestigations: true }, ["directorShabnamAdminEnabled", "assistantStaffTotpEnabled", "companyName"]);
+    expect([...dir.keys()]).toEqual(["directorShabnamAdminEnabled"]);
+    const admin = await prisma.agent.create({ data: { fullName: "Админ Двери", phone: phone(), role: "ADMIN" } });
+    ids.push(admin.id);
+    const adm = await forbiddenRoleFields({ id: admin.id, role: "ADMIN", canReadInvestigations: false }, ["directorShabnamAdminEnabled", "assistantStaffTotpEnabled", "postShowingCallEnabled"]);
+    expect([...adm.keys()].sort()).toEqual(["assistantStaffTotpEnabled", "postShowingCallEnabled"]);
   });
 });
 

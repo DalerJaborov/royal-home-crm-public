@@ -155,19 +155,26 @@ describe("укоротитель: только наши цели", () => {
 });
 
 describe("цепочка новичка", () => {
-  it("СМС одно, текст в две части, ссылка короткая и ведёт на СВОЙ код", async () => {
+  it("СМС одно, ссылка на бота со СВОИМ кодом не укорачивается, в журнале кода нет", async () => {
     const a = await makeAgent();
     expect(await chain.startNewcomerChain(a.id)).toBe("sms_sent");
     expect(await chain.startNewcomerChain(a.id)).toBe("exists");
     const sms = await prisma.smsMessage.findMany({ where: { agentId: a.id, purpose: "STAFF_WELCOME" } });
     expect(sms).toHaveLength(1);
-    expect(sms[0]!.text.length).toBeLessThanOrEqual(chain.SMS_TWO_PARTS_UCS2);
-    expect(sms[0]!.text).not.toContain("—");
-    const code = sms[0]!.text.match(/\/s\/([A-Za-z0-9]{7})/)![1]!;
-    const target = await short.resolveShortLink(code);
     const agent = await prisma.agent.findUniqueOrThrow({ where: { id: a.id }, select: { telegramLinkCode: true, telegramLinkCodeExpiresAt: true } });
-    expect(target).toEqual({ kind: "ok", target: `https://t.me/${BOT}?start=${agent.telegramLinkCode}` });
+    // Журнал СМС — без живого кода привязки (ревью М8), ссылка не короткая.
+    expect(sms[0]!.text).toContain(`https://t.me/${BOT}?start=…`);
+    expect(sms[0]!.text).not.toContain(agent.telegramLinkCode!);
+    expect(sms[0]!.text).not.toContain("/s/");
+    expect(sms[0]!.text).not.toContain("—");
+    // Отправленный текст: та же ссылка с кодом; три части СМС — потолок.
+    const sent = chain.newcomerSmsText(`https://t.me/${BOT}?start=${agent.telegramLinkCode}`);
+    expect(sent.length).toBeLessThanOrEqual(chain.SMS_THREE_PARTS_UCS2);
+    expect((await prisma.newcomerOnboarding.findUniqueOrThrow({ where: { agentId: a.id } })).shortUrl).toBe(`https://t.me/${BOT}?start=${agent.telegramLinkCode}`);
     expect(agent.telegramLinkCodeExpiresAt!.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 3600_000);
+    // Общая дверь СМС тоже не укорачивает ссылку с кодом привязки.
+    const withCode = `Ссылка: https://t.me/${BOT}?start=abcdefghijklmnop`;
+    expect(await short.shortenLinksInSmsText(withCode)).toBe(withCode);
   });
 
   it("владельцу и при выключенном рубильнике — ничего", async () => {

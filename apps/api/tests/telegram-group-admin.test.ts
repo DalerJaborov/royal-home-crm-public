@@ -196,6 +196,8 @@ describe("увольнение и владелец", () => {
   it("увольнение отзывает неиспользованные ссылки", async () => {
     const a = await makeAgent();
     await invites.issueGroupInvite({ agentId: a.id, chatId: ACADEMY, purpose: "manual" });
+    // Гашение не трогает включённую учётку (ревью В2): сначала отключение, как во всех дверях.
+    await prisma.agent.update({ where: { id: a.id }, data: { isActive: false } });
     await revokeStaffAccess(a.id);
     expect(await prisma.telegramGroupInvite.count({ where: { agentId: a.id, status: "pending" } })).toBe(0);
     expect(calls.some((c) => c.method === "deleteMyCommands")).toBe(true);

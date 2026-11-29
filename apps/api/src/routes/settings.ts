@@ -1,4 +1,5 @@
 import { canReadInvestigations, investigationViewerRole } from "../auth/investigations.js";
+import { forbiddenRoleFields } from "../lib/settingsRoleFields.js";
 import { saveWithInvestigationControlAudit } from "../lib/investigationSettingsAudit.js";
 import { autoCleanupDaysUpdateSchema, AUTO_CLEANUP_DAYS_KEYS, ASSISTANT_STAFF_TOTP_KEY, assistantStaffTotpSwitchUpdateSchema, AUTOMATION_SWITCH_KEYS, automationSwitchesUpdateSchema, ASSISTANT_DEADLINE_SEC, ASSISTANT_LOG_RETENTION_DAYS, ASSISTANT_MAX_ROUNDS, LIVE_VOICE_MINUTES_CAP_MAX, MARKET_BUYER_RULE_LIMITS, SELLER_AUTOMATION_FIELDS, SECURITY_AUTOMATION_KEY, canViewInvestigations, securityAutomationSwitchUpdateSchema, sellerAutomationSwitchesUpdateSchema } from "@royal-home/shared";
 import { readLiveVoiceSpend } from "../lib/liveVoiceSpend.js";
@@ -1425,17 +1426,16 @@ const settingsUpdateSchema = z.object({
 });
 
 settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), requireElevation, async (req, res) => {
-  if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "directorShabnamAdminEnabled")) {
-    const me = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { role: true, isOwner: true } });
-    if (!me?.isOwner && me?.role !== "ADMIN") return res.status(403).json({ error: "Этот рубильник меняет только администратор или владелец" });
-  }
-  if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "postShowingCallEnabled") && !canReadInvestigations(req)) return res.status(403).json({ error: "Недостаточно прав" });
+  // Поля «только своя роль» — одной дверью с откатом к точке возврата (lib/settingsRoleFields.ts, 29.11.2026).
+  const lockedOut = await forbiddenRoleFields(
+    { id: req.agent!.id, role: req.agent!.role, canReadInvestigations: canReadInvestigations(req) },
+    Object.keys(req.body ?? {}),
+  );
+  if (lockedOut.size > 0) return res.status(403).json({ error: [...lockedOut.values()][0] });
   // Рубильник автоматики СБ (18.11.2026) — тот же круг, что у дел СБ: сотрудник с правом
   // на настройки не должен уметь выключить контроль над собой.
-  if (Object.prototype.hasOwnProperty.call(req.body ?? {}, SECURITY_AUTOMATION_KEY) && !canReadInvestigations(req)) return res.status(403).json({ error: "Недостаточно прав" });
   // Код Authenticator для сотрудников в Telegram (23.11.2026) снимается только у директора — и
   // переключает его только директор: администратор с правом на настройки не решает за него.
-  if (Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== "DIRECTOR") return res.status(403).json({ error: "Этот переключатель меняет только директор" });
   const parsed = settingsUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
     /**

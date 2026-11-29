@@ -52,6 +52,8 @@ export const ADMIN_DANGEROUS_TOOL_NAMES: readonly string[] = [
   "create_staff",
   "issue_staff_telegram_link",
   "resend_newcomer_links",
+  // Ссылка в группу — это доступ к переписке команды (ревью 29.11.2026, М3).
+  "invite_to_group",
   "delete_staff",
   "update_staff",
   "set_staff_permissions",
@@ -81,7 +83,6 @@ export const ADMIN_SAFE_TOOL_NAMES: readonly string[] = [
   "reset_staff_login_block",
   "decide_request",
   "resolve_error",
-  "invite_to_group",
   "pin_group_message",
   "delete_group_messages",
 ];
@@ -102,8 +103,9 @@ type CountDb = Pick<typeof prisma, "assistantAction">;
 
 async function assertUnderHourlyLimit(db: CountDb, agentId: string, now: Date): Promise<void> {
   // Захваченные (CONFIRMED, исполняются сейчас) тоже в счёт: иначе два одновременных нажатия прошли бы оба.
+  // Отменённые (UNDONE) и упавшие (FAILED) — тоже: «сделал и откатил» десять раз — те же десять опасных нажатий (М3).
   const done = await db.assistantAction.count({
-    where: { agentId, tool: { in: [...ADMIN_DANGEROUS_TOOL_NAMES] }, status: { in: ["EXECUTED", "CONFIRMED"] }, confirmedAt: { gt: new Date(now.getTime() - HOUR_MS) } },
+    where: { agentId, tool: { in: [...ADMIN_DANGEROUS_TOOL_NAMES] }, status: { in: ["EXECUTED", "CONFIRMED", "UNDONE", "FAILED"] }, confirmedAt: { gt: new Date(now.getTime() - HOUR_MS) } },
   });
   if (done >= ADMIN_DANGEROUS_PER_HOUR) {
     throw new AdminActionRefusal(429, "ADMIN_RATE_LIMIT", `За последний час уже ${done} опасных действий через Шабнам (предел ${ADMIN_DANGEROUS_PER_HOUR}). Подождите или сделайте в CRM`);

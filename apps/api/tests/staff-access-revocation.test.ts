@@ -9,12 +9,14 @@ import { randomInt, randomUUID } from "node:crypto";
 
 const removeCalls: { chatId: string; userId: string; forever: boolean }[] = [];
 let failChat: string | null = null;
+let onRemove: (() => Promise<void>) | null = null;
 
 vi.mock("../src/telegram/groupAdmin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/telegram/groupAdmin.js")>()),
   removeMemberFromChat: vi.fn(async (chatId: string, userId: string, forever: boolean) => {
     if (chatId === failChat) throw new Error("Telegram API banChatMember: Bad Request: not enough rights to restrict/unrestrict chat member");
     removeCalls.push({ chatId, userId, forever });
+    if (onRemove) await onRemove();
     return "removed" as const;
   }),
 }));
@@ -119,7 +121,7 @@ describe("revokeStaffAccess — все места доступа", () => {
   });
 
   it("включили обратно — повтор прекращается, доступ работающему не гасится", async () => {
-    const a = await makeAgent();
+    const a = await makeAgent({ isActive: false });
     failChat = WORK_CHAT;
     await rev.revokeStaffAccess(a.id, { restart: true, removeFromGroups: true });
     await prisma.agent.update({ where: { id: a.id }, data: { isActive: true } });
@@ -181,6 +183,27 @@ describe("ревью 29.11: группы только при увольнени�
     await rev.revokeStaffAccess(a.id, { background: true });
     await new Promise((res) => setTimeout(res, 50));
     expect(removeCalls.filter((c) => c.userId === a.telegramUserId).length).toBe(bans);
+  });
+});
+
+describe("ревью В2: включённую учётку не гасим", () => {
+  it("гашение по ВКЛЮЧЁННОЙ учётке ничего не делает и отменяет запись", async () => {
+    const a = await makeAgent();
+    const r = await rev.revokeStaffAccess(a.id, { restart: true, removeFromGroups: true });
+    expect(r.status).toBe("skipped_active");
+    expect(await prisma.session.count({ where: { agentId: a.id, revokedAt: null } })).toBe(1);
+    expect(removeCalls).toHaveLength(0);
+  });
+
+  it("включили посреди обхода групп — дальше никого не убираем", async () => {
+    const a = await makeAgent({ isActive: false });
+    // После первой группы учётку включают обратно (обход идёт фоном после ответа).
+    onRemove = async () => { await prisma.agent.update({ where: { id: a.id }, data: { isActive: true } }); };
+    const r = await rev.revokeStaffAccess(a.id, { restart: true, removeFromGroups: true });
+    onRemove = null;
+    expect(removeCalls).toHaveLength(1);
+    expect(r.steps.groups?.status).toBe("skipped");
+    expect(r.steps.groups?.detail).toContain("включили обратно");
   });
 });
 

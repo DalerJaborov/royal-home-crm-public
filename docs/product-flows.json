@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 814,
-  "forks": 4542,
+  "forks": 4539,
   "mounts": 91,
   "cron": 167,
   "jobs": 37,
@@ -4609,6 +4609,21 @@
         "читает в базе: agent"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "wasActiveBeforeDelete",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await prisma.agent.update({ where: { id: targetId }, data: { isActive: false } });",
+         "a": [
+          "меняет в базе: agent"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "do",
@@ -76002,6 +76017,29 @@
     },
     {
      "k": "do",
+     "t": "const lockedOut = await forbiddenRoleFields( { id: req.agent!.id, role: req.agent!.role, canReadInvestigation…",
+     "a": [
+      "зовёт forbiddenRoleFields()"
+     ],
+     "c": []
+    },
+    {
+     "k": "loop",
+     "t": "для каждого: const field of lockedOut.keys()",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "delete plan.data[field];",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
      "t": "const skippedStaff = await dropUnavailableStaffFromPlan(plan);",
      "a": [
       "зовёт dropUnavailableStaffFromPlan()"
@@ -77617,75 +77655,23 @@
    "handlerRef": null,
    "tree": [
     {
-     "k": "if",
-     "t": "Object.prototype.hasOwnProperty.call(req.body ?? {}, \"directorShabnamAdminEnabled\")",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "const me = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { role: true, isOwner: true …",
-       "a": [
-        "читает в базе: agent"
-       ],
-       "c": []
-      },
-      {
-       "k": "if",
-       "t": "!me?.isOwner && me?.role !== \"ADMIN\"",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return res.status(403).json({ error: \"Этот рубильник меняет только администратор или владелец\" });",
-         "a": [
-          "ответ 403 — «Этот рубильник меняет только администратор или владелец»"
-         ],
-         "c": []
-        }
-       ]
-      }
-     ]
+     "k": "do",
+     "t": "const lockedOut = await forbiddenRoleFields( { id: req.agent!.id, role: req.agent!.role, canReadInvestigation…",
+     "a": [
+      "зовёт forbiddenRoleFields()"
+     ],
+     "c": []
     },
     {
      "k": "if",
-     "t": "Object.prototype.hasOwnProperty.call(req.body ?? {}, \"postShowingCallEnabled\") && !canReadInvestigations(req)",
+     "t": "lockedOut.size > 0",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
+       "t": "return res.status(403).json({ error: [...lockedOut.values()][0] });",
        "a": [
-        "ответ 403 — «Недостаточно прав»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "Object.prototype.hasOwnProperty.call(req.body ?? {}, SECURITY_AUTOMATION_KEY) && !canReadInvestigations(req)",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
-       "a": [
-        "ответ 403 — «Недостаточно прав»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== \"DIRECT…",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(403).json({ error: \"Этот переключатель меняет только директор\" });",
-       "a": [
-        "ответ 403 — «Этот переключатель меняет только директор»"
+        "ответ 403"
        ],
        "c": []
       }
@@ -111353,14 +111339,6 @@
            "c": []
           }
          ]
-        },
-        {
-         "k": "do",
-         "t": "const sent = url ? await sendSms({ phone: agent.phone, text: newcomerSmsText(url), purpose: \"STAFF_WELCOME\", …",
-         "a": [
-          "зовёт sendSms()"
-         ],
-         "c": []
         },
         {
          "k": "if",

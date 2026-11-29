@@ -109,7 +109,7 @@ const running = new Set<string>();
 
 export interface RevocationReport {
   agentId: string;
-  status: "done" | "partial" | "skipped_owner" | "not_found";
+  status: "done" | "partial" | "skipped_owner" | "skipped_active" | "not_found";
   steps: StepsMap;
   failed: RevocationStep[];
   manual: RevocationStep[];
@@ -197,6 +197,10 @@ const RUNNERS: Record<RevocationStep, (ctx: Ctx, now: Date) => Promise<StepResul
     const ok: string[] = [];
     const bad: string[] = [];
     for (const chat of chats) {
+      // Перед каждой группой — не включили ли учётку обратно (фон идёт после ответа, ревью В2).
+      if (ctx.agentExists && (await prisma.agent.findUnique({ where: { id: ctx.agentId }, select: { isActive: true } }))?.isActive) {
+        return result("skipped", `учётку включили обратно — из групп больше не убираю${ok.length ? ` (уже: ${ok.join("; ")})` : ""}`, now);
+      }
       try {
         const r = await removeMemberFromChat(chat.chatId, ctx.telegramUserId, ctx.permanentBan);
         ok.push(`${chat.label}: ${r === "removed" ? (ctx.permanentBan ? "убран навсегда" : "убран") : "его там нет"}`);
@@ -263,9 +267,15 @@ export async function revokeStaffAccess(agentId: string, opts: RevokeOptions = {
   const now = opts.now ?? new Date();
   const agent = await prisma.agent.findUnique({
     where: { id: agentId },
-    select: { id: true, fullName: true, isOwner: true, telegramUserId: true, sipExtension: true },
+    select: { id: true, fullName: true, isOwner: true, isActive: true, telegramUserId: true, sipExtension: true },
   });
   if (agent?.isOwner) return { agentId, status: "skipped_owner", steps: {}, failed: [], manual: [] };
+  // Учётка ВКЛЮЧЕНА — гасить нечего и нельзя (ревью 29.11.2026, В2): включили обратно, пока шёл фон или повтор.
+  // Все двери сначала ставят isActive=false и только потом зовут гашение.
+  if (agent?.isActive) {
+    await prisma.staffAccessRevocation.updateMany({ where: { agentId, status: { not: "cancelled" } }, data: { status: "cancelled", nextRetryAt: null } });
+    return { agentId, status: "skipped_active", steps: {}, failed: [], manual: [] };
+  }
 
   const existing = await prisma.staffAccessRevocation.findUnique({ where: { agentId } });
   if (!agent && !existing) return { agentId, status: "not_found", steps: {}, failed: [], manual: [] };

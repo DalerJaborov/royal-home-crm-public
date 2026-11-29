@@ -985,6 +985,8 @@ export async function deleteStaffMember(actor: StaffActor, targetId: string, opt
 
   // Доступы — ДО удаления строки: из групп убирают по telegramUserId, после удаления его не прочесть.
   const wasActiveBeforeDelete = (await prisma.agent.findUnique({ where: { id: targetId }, select: { isActive: true } }))?.isActive === true;
+  // Сначала учётка отключена, потом гашение: гашение не трогает ВКЛЮЧЁННУЮ учётку (ревью 29.11.2026, В2).
+  if (wasActiveBeforeDelete) await prisma.agent.update({ where: { id: targetId }, data: { isActive: false } });
   await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
 
   try {
@@ -1025,6 +1027,8 @@ async function disableInsteadOfDelete(
   opts?: StaffCallOptions
 ): Promise<StaffOutcome<DeleteStaffBody>> {
   const current = await prisma.agent.findUnique({ where: { id: agentId }, select: { phone: true, isActive: true } });
+  // Сначала отключить, потом гасить: гашение не трогает ВКЛЮЧЁННУЮ учётку (ревью 29.11.2026, В2).
+  if (current?.isActive) await prisma.agent.update({ where: { id: agentId }, data: { isActive: false } });
   // Все доступы — до отвязки Telegram ниже (снимок telegramUserId нужен группам). Повтор — только недоделанное.
   await revokeStaffAccess(agentId, { actorId: actor.id, restart: current?.isActive === true, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
   // Повторное «удалить» (двойное нажатие) не наслаивает метку второй раз.

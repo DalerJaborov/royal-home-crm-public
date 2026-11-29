@@ -280,5 +280,10 @@ export function useAccessRevocation(agentId: string, enabled = true) {
     queryFn: () => api<{ revocation: AccessRevocation | null }>(`/agents/${agentId}/access-revocation`).then((r) => r.revocation),
     enabled: enabled && !!agentId,
     staleTime: 15_000,
+    // Группы Telegram гасятся фоном после ответа (ревью 29.11.2026, М6): пока есть шаги «ждёт» — обновлять сами.
+    refetchInterval: (query) => {
+      const r = query.state.data;
+      return r && r.status !== "cancelled" && r.steps.some((s) => s.status === "pending") ? 5_000 : false;
+    },
   });
 }

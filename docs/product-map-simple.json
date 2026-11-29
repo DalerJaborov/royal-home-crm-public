@@ -16,10 +16,10 @@
   "paths": 814,
   "cron": 167,
   "jobs": 37,
-  "conditions": 4503,
-  "untranslatedUnique": 527,
-  "untranslatedTotal": 675,
-  "partialUnique": 1198,
+  "conditions": 4500,
+  "untranslatedUnique": 526,
+  "untranslatedTotal": 674,
+  "partialUnique": 1197,
   "translatedShare": 85
  },
  "untranslated": [
@@ -217,7 +217,6 @@
   "EMBEDDING_RELEVANT_FIELDS.some((f) => data[f] !== undefined)",
   "Object.keys(data).length === 0",
   "Object.keys(extraPostIds).length > 0",
-  "Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== \"DIRECT…",
   "accountsCache && Date.now() - accountsCache.fetchedAt < 30 * 60 * 1000",
   "action === 'facts' && properties.some(p => p.offSite || p.deletedAt || !p.publishedOnSite || !isSiteListedSta…",
   "agent.id === actor.id",
@@ -12489,6 +12488,19 @@
        "a": [],
        "c": [],
        "raw": "await agentHasCascadeHistory(targetId)"
+      },
+      {
+       "t": "если есть was активен before удалить",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "меняет: сотрудник",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
       },
       {
        "t": "пробует сделать",
@@ -59100,6 +59112,12 @@
      ]
     },
     {
+     "t": "и так по каждому",
+     "k": "loop",
+     "a": [],
+     "c": []
+    },
+    {
      "t": "если изменённые fields количество — «0»",
      "k": "if",
      "a": [],
@@ -60180,64 +60198,17 @@
    ],
    "tree": [
     {
-     "t": "если есть звонок",
+     "t": "если size больше 0",
      "k": "if",
      "a": [],
      "c": [
       {
-       "t": "если нет: is владелец и роль (я) не «ADMIN»",
-       "k": "if",
-       "a": [],
-       "c": [
-        {
-         "t": "отказ: не хватает прав: «Этот рубильник меняет только администратор или владелец»",
-         "k": "do",
-         "a": [],
-         "c": []
-        }
-       ]
-      }
-     ]
-    },
-    {
-     "t": "если есть звонок и нельзя прочитано investigations",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: не хватает прав: «Недостаточно прав»",
+       "t": "отказ: не хватает прав",
        "k": "do",
        "a": [],
        "c": []
       }
      ]
-    },
-    {
-     "t": "если есть звонок и нельзя прочитано investigations",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: не хватает прав: «Недостаточно прав»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
-     "t": "если Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== \"DIRECT…",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: не хватает прав: «Этот переключатель меняет только директор»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ],
-     "raw": "Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== \"DIRECT…"
     },
     {
      "t": "если данные заполнены неправильно",

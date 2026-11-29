@@ -152,6 +152,8 @@ export async function shortenLinksInSmsText(text: string, opts: { agentId?: stri
     if (url.includes("/s/") && ownHosts().has(hostOf(url) ?? "")) continue;
     // Ссылка с секретом (отчёт владельцу /o/<токен>) — не укорачиваем: семь знаков слабее токена.
     if (/\/o\//.test(url)) continue;
+    // Ссылка с кодом привязки Telegram (?start=…) — тоже секрет: не укорачиваем (ревью М8).
+    if (/[?&]start=/.test(url)) continue;
     try {
       const short = await createShortLink({ target: url, purpose: opts.purpose ?? "sms", agentId: opts.agentId ?? null, ttlMs: opts.ttlMs });
       if (short && short.url.length < url.length) out = out.split(url).join(short.url);

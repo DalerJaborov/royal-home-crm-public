@@ -173,6 +173,15 @@ export async function ensureWebhookAllowedUpdates(): Promise<WebhookUpdatesOutco
     const have = new Set(info.allowed_updates ?? []);
     const lacks = TELEGRAM_ALLOWED_UPDATES.filter((type) => !have.has(type));
     if (lacks.length === 0) return "ok";
+    // Свой сертификат (ревью 29.11.2026, М7): setWebhook без файла сертификата снял бы его, и Telegram перестал бы
+    // доставлять. Такой вебхук не трогаем — только запись в «Здоровье системы»: список событий обновить руками.
+    if (info.has_custom_certificate) {
+      void logSystemError("telegram", `Вебхук Telegram на своём сертификате не подписан на ${lacks.join(", ")}: автообновление его не трогает. Переустановите вебхук с сертификатом и allowed_updates вручную.`, {
+        dedupKey: "telegram-webhook-allowed-updates",
+        dedupWindowMs: 24 * 60 * 60_000,
+      });
+      return "off";
+    }
     if (process.env.TELEGRAM_WEBHOOK_AUTO_ALLOWED_UPDATES === "0") {
       void logSystemError("telegram", `Вебхук Telegram не подписан на события ${lacks.join(", ")}: Шабнам не увидит, кто вошёл в группу по ссылке. Автообновление выключено.`, {
         dedupKey: "telegram-webhook-allowed-updates",

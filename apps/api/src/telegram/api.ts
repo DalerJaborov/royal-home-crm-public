@@ -1706,6 +1706,8 @@ export interface TelegramWebhookInfo {
   last_error_message?: string;
   /** Пусто — «все типы, кроме chat_member, message_reaction…» (умолчание Telegram). */
   allowed_updates?: string[];
+  /** Вебхук на своём (самоподписанном) сертификате — повторный setWebhook без файла сертификата его бы снял. */
+  has_custom_certificate?: boolean;
   max_connections?: number;
 }
 

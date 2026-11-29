@@ -4,7 +4,6 @@ import { escapeHtml } from "../telegram/assistantReply.js";
 import { sendPushToAgents } from "../push.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { describeError } from "./describeError.js";
-import { createShortLink } from "./shortLinks.js";
 import { sendSms } from "./sms/index.js";
 import { staffNoticeRecipients } from "./staffSecurityNotify.js";
 import { logSystemError } from "./systemError.js";
@@ -17,7 +16,8 @@ import { GroupInviteError, issueGroupInvite, onGroupInviteJoined, type JoinedInv
  * тут же говорит, что выполнено, и даёт ссылку в нашу группу Royal Home. Всё без подтверждения, автоматически»).
  *
  *  1. Завели сотрудника (lib/staffAdmin.ts::createStaffMember — одна дверь для CRM и Шабнам) → СМС: короткий
- *     текст RU+TJ и ОДНА короткая ссылка (lib/shortLinks.ts) на `t.me/<бот>?start=<код привязки>`, код на 7 дней.
+ *     текст RU+TJ и ОДНА ссылка на `t.me/<бот>?start=<код привязки>`, код на 7 дней. Ссылку с кодом НЕ укорачиваем
+ *     и в журнал СМС пишем без кода (ревью 29.11.2026, М8).
  *     Строка `NewcomerOnboarding` заводится ДО отправки: второй вызов СМС не продублирует.
  *  2. /start с кодом → привязка (lib/telegramAgentLink.ts) → `onNewcomerLinked` → приветствие и ссылка на одного
  *     в первую группу из `Settings.newcomerGroupChatIds` (Академия).
@@ -31,8 +31,8 @@ import { GroupInviteError, issueGroupInvite, onGroupInviteJoined, type JoinedInv
 
 export const NEWCOMER_LINK_TTL_MS = 7 * 24 * 60 * 60_000;
 export const NEWCOMER_NUDGE_AFTER_MS = 24 * 60 * 60_000;
-/** Предел СМС в Payom за 2 части (кириллица: 67 знаков на часть). */
-export const SMS_TWO_PARTS_UCS2 = 134;
+/** Предел СМС в Payom за 3 части (кириллица: 67 знаков на часть); ссылка с кодом привязки не укорачивается. */
+export const SMS_THREE_PARTS_UCS2 = 201;
 
 export function newcomerSmsText(url: string): string {
   return `Royal Home: добро пожаловать! Подключите помощницу Шабнам: ${url}\nХуш омадед! Ба Шабнам пайваст шавед.`;
@@ -97,14 +97,30 @@ async function dm(chatId: string, text: { ru: string; tg: string }, link?: strin
 }
 
 async function sendWelcomeSms(agent: { id: string; phone: string }, now: Date): Promise<{ ok: boolean; url: string | null; error?: string }> {
+  void now;
   const { deepLink } = await createTelegramLinkCode(agent.id, NEWCOMER_LINK_TTL_MS);
   if (!deepLink) return { ok: false, url: null, error: "бот Telegram не настроен — диплинк не собрать" };
-  // Короткая ссылка — только если включены короткие ссылки (их обслуживает сайт); иначе полная ссылка на бота.
-  const shortOn = await automationSwitchOn("smsShortLinksEnabled").catch(() => false);
-  const short = shortOn ? await createShortLink({ target: deepLink, purpose: "newcomer", agentId: agent.id, ttlMs: NEWCOMER_LINK_TTL_MS, now }).catch(() => null) : null;
-  const url = short?.url ?? deepLink;
-  const sent = await sendSms({ phone: agent.phone, text: newcomerSmsText(url), purpose: "STAFF_WELCOME", agentId: agent.id });
-  return sent.ok ? { ok: true, url } : { ok: false, url, error: sent.error };
+  return sendWelcomeText(agent, deepLink);
+}
+
+/**
+ * Ссылка с кодом привязки (ревью 29.11.2026, М8): НЕ укорачивается (короткий код слабее кода привязки и жил бы
+ * дольше него) и в журнал СМС уходит без кода — в журнале его видят все, кто открывает историю СМС.
+ */
+async function sendWelcomeText(agent: { id: string; phone: string }, deepLink: string): Promise<{ ok: boolean; url: string | null; error?: string }> {
+  const sent = await sendSms({
+    phone: agent.phone,
+    text: newcomerSmsText(deepLink),
+    journalText: newcomerSmsText(maskLinkCode(deepLink)),
+    purpose: "STAFF_WELCOME",
+    agentId: agent.id,
+  });
+  return sent.ok ? { ok: true, url: deepLink } : { ok: false, url: deepLink, error: sent.error };
+}
+
+/** `?start=<код>` → `?start=…` для журнала. */
+export function maskLinkCode(url: string): string {
+  return url.replace(/([?&]start=)[^&\s]+/, "$1…");
 }
 
 export type StartOutcome = "disabled" | "not_eligible" | "exists" | "sms_sent" | "sms_failed" | "linked";
@@ -300,9 +316,7 @@ export async function nudgeNewcomers(now: Date = new Date()): Promise<{ sms: num
     if (!agent || agent.telegramChatId) continue;
     // Та же ссылка, если ещё жива (код привязки — 7 дней); иначе новая.
     const url = row.shortUrl;
-    const sent = url
-      ? await sendSms({ phone: agent.phone, text: newcomerSmsText(url), purpose: "STAFF_WELCOME", agentId: agent.id })
-      : { ok: false as const, error: "нет ссылки" };
+    const sent = url ? await sendWelcomeText(agent, url) : { ok: false as const, error: "нет ссылки" };
     if (sent.ok) {
       sms += 1;
       await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { smsSentAt: now } });
