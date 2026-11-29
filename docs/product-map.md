@@ -441,7 +441,7 @@
 | WhatsApp, Instagram Direct, Messenger (Meta) | 9 | 18 |
 | Бюджет Google Cloud | 1 | 1 |
 | Голосовой ИИ на звонках (Gemini Live) | 9 | 5 |
-| ИИ Google Gemini | 18 | 11 |
+| ИИ Google Gemini | 18 | 8 |
 | Отчёты о резервных копиях | 1 | 1 |
 | Пуш-уведомления | 4 | 2 |
 | Реклама Meta (рекламный кабинет) | 3 | 4 |

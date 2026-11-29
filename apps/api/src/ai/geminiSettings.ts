@@ -1,3 +1,4 @@
+import { SHUTDOWN_GUARD_DAYS, daysUntilShutdown, geminiModelShutdown } from "./geminiDeprecations.js";
 import { prisma } from "../db.js";
 import { decryptSecretSafe } from "../crypto.js";
 import {
@@ -5,9 +6,12 @@ import {
   GEMINI_FALLBACK_MODELS,
   GEMINI_IMAGE_MODEL,
   GEMINI_TRANSCRIBE_MODELS,
+  GEMINI_TTS_MODELS,
+  GEMINI_WHISPER_TTS_MODELS,
+  GEMINI_LIVE_MODEL,
+  GEMINI_EMBEDDING_MODEL,
   isKnownGeminiModel,
-  retiredGeminiModelReason,
-} from "./geminiTransport.js";
+  retiredGeminiModelReason, GEMINI_LITE_LEGACY_MODEL, GEMINI_LITE_SUCCESSOR_MODEL } from "./geminiTransport.js";
 import { logSystemError } from "../lib/systemError.js";
 import {
   GEMINI_EXPLICIT_CACHING_ENABLED,
@@ -165,7 +169,67 @@ const transcribeQualityWarned = new Set<string>();
  * (index.ts) стоит попросить дёрнуть её на старте — тогда кривое имя видно ещё до
  * первого клиента, а не после него.
  */
+/**
+ * ОСТАЛЬНЫЕ ИМЕНА ИЗ .env СЕРВЕРА — ТОЛЬКО ПО ДАТАМ ОТКЛЮЧЕНИЯ (29.11.2026).
+ *
+ * Озвучка (GEMINI_TTS_MODELS, GEMINI_WHISPER_TTS_MODELS — проброшены в docker-compose.prod.yml),
+ * живой голос, эмбеддинги и GEMINI_EXTRACT_MODEL в runtime выше не входят, поэтому правка
+ * умолчания в коде не спасает, если на сервере имя вписано руками: 18.12.2026 озвучка подсказок
+ * замолчала бы без единой тревоги. Сверяем только с реестром дат (не со списком «проверенных»:
+ * TTS-имён там нет, и это был бы шум), одна запись на имя за процесс — общий modelNamesReported.
+ */
+export function auxGeminiModelShutdownWarnings(
+  aux: [role: string, model: string | undefined][],
+  now: Date = new Date()
+): { model: string; message: string; dedupKey: string }[] {
+  const out: { model: string; message: string; dedupKey: string }[] = [];
+  for (const [role, raw] of aux) {
+    const model = raw?.trim();
+    if (!model) continue;
+    const row = geminiModelShutdown(model);
+    const daysLeft = daysUntilShutdown(model, now);
+    if (!row || daysLeft === null || daysLeft >= SHUTDOWN_GUARD_DAYS) continue;
+    const head =
+      daysLeft > 0
+        ? `Модель Gemini «${model}» (${role}) Google отключает ${row.shutdown} (осталось дней: ${daysLeft}). `
+        : row.autoRoute
+          ? `Модель Gemini «${model}» (${role}) снята Google ${row.shutdown}: запросы молча уходят на ${row.replacement}. `
+          : `ТРЕВОГА: модель Gemini «${model}» (${role}) отключена Google ${row.shutdown}. `;
+    out.push({
+      model,
+      message: head + `Замена — ${row.replacement}. Имя задано в .env.production сервера: поправить там и перезапустить api и worker.`,
+      dedupKey: shutdownDedupKey(model),
+    });
+  }
+  return out;
+}
+
+/**
+ * Ключ дедупа тревоги о дате отключения — БЕЗ числа «осталось дней» (ревью #548): иначе каждый
+ * перезапуск api/worker (каждый выкат) и каждый новый день давали бы новую запись в «Здоровье системы».
+ */
+export function shutdownDedupKey(model: string): string {
+  return `gemini-model-shutdown:${model}`;
+}
+/** Окно повтора той же тревоги: раз в неделю, а не после каждого выката. */
+export const SHUTDOWN_WARNING_WINDOW_MS = 7 * 86_400_000;
+
+function serverAuxGeminiModels(): [string, string | undefined][] {
+  return [
+    ...GEMINI_TTS_MODELS.map((m): [string, string] => ["озвучка", m]),
+    ...GEMINI_WHISPER_TTS_MODELS.map((m): [string, string] => ["озвучка подсказок агенту", m]),
+    ["живой голос", GEMINI_LIVE_MODEL],
+    ["эмбеддинги", GEMINI_EMBEDDING_MODEL],
+    ["разовые дешёвые разборы (GEMINI_EXTRACT_MODEL)", process.env.GEMINI_EXTRACT_MODEL],
+  ];
+}
+
 export function checkGeminiModelNames(models: Omit<GeminiRuntime, "keys" | "explicitCaching">): void {
+  for (const { model, message, dedupKey } of auxGeminiModelShutdownWarnings(serverAuxGeminiModels())) {
+    if (modelNamesReported.has(model)) continue;
+    modelNamesReported.add(model);
+    void logSystemError("ai", message, { dedupKey, dedupWindowMs: SHUTDOWN_WARNING_WINDOW_MS });
+  }
   const named: [string, string][] = [
     ["основная модель", models.model],
     ...models.fallbackModels.map((m): [string, string] => ["резервная модель", m]),
@@ -177,12 +241,33 @@ export function checkGeminiModelNames(models: Omit<GeminiRuntime, "keys" | "expl
     if (!model || modelNamesReported.has(model)) continue;
     modelNamesReported.add(model);
     const retired = retiredGeminiModelReason(model);
+    if (retired && geminiModelShutdown(model)?.autoRoute) {
+      // Google не отдаёт 404, а молча отвечает другой моделью: другое качество и другая цена.
+      void logSystemError(
+        "ai",
+        `Модель Gemini «${model}» (${role}) снята Google: ${retired}. Ответы идут, но уже от другой модели — ` +
+          `задать замену явно: Настройки → ИИ или GEMINI_* в .env.production, затем перезапуск api и worker.`,
+        { dedupKey: shutdownDedupKey(model), dedupWindowMs: SHUTDOWN_WARNING_WINDOW_MS }
+      );
+      continue;
+    }
     if (retired) {
       void logSystemError(
         "ai",
         `ТРЕВОГА: в настройках задана МЁРТВАЯ модель Gemini «${model}» (${role}) — ${retired}. ` +
           `Каждый вызов к ней вернёт HTTP 404, и запрос молча вытянет резервная модель — медленнее и дороже. ` +
           `Чинится без выката кода: Настройки → ИИ или переменная GEMINI_MODEL в .env.production, затем перезапуск api и worker.`
+      );
+      continue;
+    }
+    const shutdown = geminiModelShutdown(model);
+    const daysLeft = daysUntilShutdown(model);
+    if (shutdown && daysLeft !== null && daysLeft < SHUTDOWN_GUARD_DAYS) {
+      void logSystemError(
+        "ai",
+        `Модель Gemini «${model}» (${role}) Google отключает ${shutdown.shutdown} (осталось дней: ${daysLeft}). ` +
+          `Замена — ${shutdown.replacement}. Сменить до даты: константа в коде или GEMINI_* в .env.production (ai/geminiDeprecations.ts).`,
+        { dedupKey: shutdownDedupKey(model), dedupWindowMs: SHUTDOWN_WARNING_WINDOW_MS }
       );
       continue;
     }
@@ -236,6 +321,7 @@ export async function resolveGeminiRuntime(): Promise<GeminiRuntime> {
     geminiApiKey: string | null;
     geminiApiKey2: string | null;
     geminiApiKeysExtra: string[];
+    geminiLiteSuccessorEnabled?: boolean;
   } | null = null;
   try {
     settings = await prisma.settings.findUnique({
@@ -244,6 +330,7 @@ export async function resolveGeminiRuntime(): Promise<GeminiRuntime> {
         geminiApiKey: true,
         geminiApiKey2: true,
         geminiApiKeysExtra: true,
+        geminiLiteSuccessorEnabled: true,
       },
     });
   } catch {
@@ -268,11 +355,31 @@ export async function resolveGeminiRuntime(): Promise<GeminiRuntime> {
     keys.push(key);
   }
 
-  const models = effectiveGeminiModels(GEMINI_MODEL_SETTINGS);
+  const models = liteSuccessorApplied(effectiveGeminiModels(GEMINI_MODEL_SETTINGS), settings?.geminiLiteSuccessorEnabled === true);
   // Сверка имён — здесь, а не у каждого вызывающего: это единственная точка, через
   // которую имена попадают в запросы, и одна строка на имя за жизнь процесса стоит
   // дешевле, чем ещё один месяц незамеченных 404 (см. checkGeminiModelNames).
   checkGeminiModelNames(models);
   // Явный кэш — константа с 01.11.2026 (lib/settingsConstants.ts, на проде включён).
   return { keys, ...models, explicitCaching: GEMINI_EXPLICIT_CACHING_ENABLED };
+}
+
+/** Рубильник geminiLiteSuccessorEnabled: прежняя дешёвая модель → преемник; любое другое имя не трогаем. */
+export function liteSuccessorApplied<T extends { liteModel: string }>(models: T, successorOn: boolean): T {
+  return successorOn && models.liteModel === GEMINI_LITE_LEGACY_MODEL ? { ...models, liteModel: GEMINI_LITE_SUCCESSOR_MODEL } : models;
+}
+
+/**
+ * Модель разовых дешёвых разборов (продавцы, фото продавца, открытие видео). Явный
+ * GEMINI_EXTRACT_MODEL в .env сервера главнее; иначе прежняя ступень или, при включённом
+ * рубильнике geminiLiteSuccessorEnabled, её преемник. База недоступна — прежняя.
+ */
+export async function resolveGeminiExtractModel(): Promise<string> {
+  if (process.env.GEMINI_EXTRACT_MODEL) return process.env.GEMINI_EXTRACT_MODEL;
+  try {
+    const row = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { geminiLiteSuccessorEnabled: true } });
+    return row?.geminiLiteSuccessorEnabled ? GEMINI_LITE_SUCCESSOR_MODEL : GEMINI_LITE_LEGACY_MODEL;
+  } catch {
+    return GEMINI_LITE_LEGACY_MODEL;
+  }
 }

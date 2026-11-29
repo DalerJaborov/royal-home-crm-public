@@ -176,7 +176,7 @@ export async function runPatchCheck({ env, flags = new Set(), fetchImpl, sync, t
     out("  5. отчёт: принято / потеряно / изменено; ключевые поля:");
     for (const f of KEY_FIELDS) out(`     - ${f}`);
     const sample = sync.buildAgentTuningPatch(
-      { conversation_config: { agent: { prompt: { prompt: "x", llm: "gemini-2.5-flash" } }, tts: { voice_id: "v" } } },
+      { conversation_config: { agent: { prompt: { prompt: "x", llm: "gemini-3.8-flash" } }, tts: { voice_id: "v" } } },
       ["tool_x"],
       { voiceIdTg }
     );
