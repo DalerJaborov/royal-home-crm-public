@@ -1,3 +1,4 @@
+import { isCancelOnly } from "../ai/assistant/deletionRefusal.js";
 /**
  * ОЗВУЧКА РОЛИКА В ШАБНАМ (схема владельца 10.11.2026, сделано 11.11).
  *
@@ -422,7 +423,9 @@ ${NARRATION_PRICE_NOT_IN_TJS_APPROVE_TEXT}`, null).catch(() => {});
 const EDIT_CANCEL = /^(отмен[а-яё]*|отстав[а-яё]*|не\s+надо|не\s+нужно|стоп|cancel|бекор[а-яӣӯқғҳҷ\s]*|лағв[а-яӣӯқғҳҷ]*|нахостам|не\s+меняй[а-яё]*)[.!\s]*$/iu;
 export function isEditCancel(text: string): boolean {
   const t = text.trim().toLowerCase();
-  return t.length <= 30 && EDIT_CANCEL.test(t);
+  // Одна дверь на отмену (ревью 29.11.2026): «лозим нест», «накун», «не надо пожалуйста» — тоже отмена, а не новый
+  // платный текст озвучки (ai/assistant/deletionRefusal.ts::isCancelOnly).
+  return (t.length <= 30 && EDIT_CANCEL.test(t)) || isCancelOnly(t);
 }
 
 /** Голосовое → текст (в Шабнам это её расшифровка с дневным потолком и учётом денег); без неё голосовое просит текст. */
