@@ -17,7 +17,7 @@
 **Где.** lib/trainee/* (eligibility, trainingScope, personas, config, marketAnchor, clientRolePrompt,
 scoring, session, progress, digest), telegram/traineeTraining.ts (перехват в личке помощницы),
 ai/assistant/tools/traineeTools.ts (trainee_progress, trainee_set, trainee_settings), cron
-`trainee-graduation-offers` (пн 10:17), миграция 20261129120000_trainee_mode.
+`trainee-graduation-offers` (пн 10:17), миграция 20261129230000_trainee_mode.
 
 **Рубильники.** `traineeModeEnabled` (ВКЛ), `traineeVoiceCallsEnabled` (ВЫКЛ, пока ни на что не
 влияет), `traineeConfig.monthlyTtsChars` (30 000 знаков в месяц на все тренировки).

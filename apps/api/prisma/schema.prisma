@@ -12753,6 +12753,6 @@ model TraineeSession {
 
   @@index([agentId, startedAt])
   @@index([chatId, status])
-  /// Сырой частичный индекс в миграции 20261129120000_trainee_mode: одна активная тренировка на чат
+  /// Сырой частичный индекс в миграции 20261129230000_trainee_mode: одна активная тренировка на чат
   /// ("TraineeSession_one_active_per_chat", WHERE status = 'active'). Prisma его не объявляет.
 }
