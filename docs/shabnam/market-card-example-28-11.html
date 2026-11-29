@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1080px;height:1350px;font-family:Onest,sans-serif;background:#F4F7F5;color:#13221E}
+.card{position:absolute;inset:36px;background:#fff;border-radius:36px;padding:56px 60px 44px;box-shadow:0 10px 40px rgba(10,60,50,.08)}
+.top{display:flex;align-items:center;gap:22px}
+.top img{width:86px;height:105px;object-fit:contain}
+.kick{font-size:22px;font-weight:600;color:#0E5A4E;letter-spacing:.08em;text-transform:uppercase}
+h1{font-size:46px;line-height:1.1;font-weight:800;margin-top:6px;letter-spacing:-.01em}
+.sub{font-size:22px;color:#5B6B66;margin-top:14px}
+.kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-top:34px}
+.kpi{background:#EEF5F2;border-radius:22px;padding:22px 24px}
+.kpi .l{font-size:19px;color:#4C5E58}
+.kpi .v{font-size:40px;font-weight:800;color:#0E5A4E;margin-top:6px;letter-spacing:-.01em}
+.kpi .s{font-size:17px;color:#6B7A75;margin-top:4px}
+.sec{font-size:24px;font-weight:700;margin:38px 0 16px}
+.row{display:grid;grid-template-columns:330px 1fr 120px;align-items:center;gap:16px;margin:12px 0}
+.row .n{font-size:22px;font-weight:600}
+.bar{height:30px;border-radius:15px;background:#E7EEEB;position:relative;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:15px;background:#0E5A4E}
+.bar i.lt{background:#9CC7BC}
+.row .v{font-size:24px;font-weight:700;text-align:right}
+.note{font-size:18px;color:#6B7A75}
+.hl{margin-top:30px;background:#0E5A4E;color:#fff;border-radius:24px;padding:24px 28px;font-size:23px;line-height:1.4}
+.hl b{font-weight:800}
+.foot{position:absolute;left:60px;right:60px;bottom:34px;display:flex;justify-content:space-between;font-size:16px;color:#7A8984}
+.foot b{color:#0E5A4E}
+</style></head><body><div class="card">
+<div class="top"><img src="logo.png"><div>
+<div class="kick">Анализ рынка · Душанбе</div>
+<h1>Цена квартиры зависит<br>от ремонта сильнее, чем от района</h1>
+</div></div>
+<div class="sub">Сверила статью asia+ с нашими данными: 27 969 объявлений о продаже квартир, Somon + Paydo</div>
+
+<div class="kpis">
+<div class="kpi"><div class="l">Медиана цены</div><div class="v">950 000</div><div class="s">сомони · у asia+ 950 000</div></div>
+<div class="kpi"><div class="l">За 1 м²</div><div class="v">12 740</div><div class="s">сомони · у asia+ 12 817</div></div>
+<div class="kpi"><div class="l">Объявлений</div><div class="v">27 969</div><div class="s">11–28 ноября 2026</div></div>
+</div>
+
+<div class="sec">Тип дома и ремонт, сомони за м²</div>
+<div class="row"><div class="n">Новостройка с ремонтом</div><div class="bar"><i style="width:93%"></i></div><div class="v">13 976</div></div>
+<div class="row"><div class="n">Вторичка</div><div class="bar"><i class="lt" style="width:84%"></i></div><div class="v">12 584</div></div>
+<div class="row"><div class="n">Новостройка без ремонта</div><div class="bar"><i class="lt" style="width:64%"></i></div><div class="v">9 615</div></div>
+
+<div class="sec">По районам, сомони за м²</div>
+<div class="row"><div class="n">Исмоили Сомони</div><div class="bar"><i style="width:92%"></i></div><div class="v">13 788</div></div>
+<div class="row"><div class="n note" style="grid-column:2/4;margin-top:-8px">у asia+ 13 409</div></div>
+<div class="row"><div class="n">Шохмансур</div><div class="bar"><i style="width:90%"></i></div><div class="v">13 474</div></div>
+<div class="row"><div class="n">Фирдавсӣ</div><div class="bar"><i style="width:84%"></i></div><div class="v">12 526</div></div>
+<div class="row"><div class="n">Сино</div><div class="bar"><i style="width:82%"></i></div><div class="v">12 302</div></div>
+<div class="row"><div class="n note" style="grid-column:2/4;margin-top:-8px">у asia+: Шохмансур 13 211 · Фирдавсӣ 12 600 · Сино 12 813</div></div>
+
+<div class="hl">В Сино новостройка без ремонта: <b>8 140</b> за м², с ремонтом: <b>13 103</b>. Клиенту «по статье 12 800» сначала уточняйте: <b>ремонт и тип дома</b>.</div>
+
+<div class="foot"><div><b>Шабнам · Royal Home</b> · 28.11.2026</div><div>Цены в объявлениях, не сделок · квартира может быть на обоих сайтах</div></div>
+</div></body></html>

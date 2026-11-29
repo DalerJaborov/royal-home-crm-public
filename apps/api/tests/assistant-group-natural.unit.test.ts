@@ -156,7 +156,7 @@ describe("natural group addressing and silence", () => {
       expect(f.media).toHaveBeenCalledOnce();
       expect(f.findProperty).not.toHaveBeenCalled();
       expect(f.run).not.toHaveBeenCalled();
-      expect(f.plain).toHaveBeenCalledWith("-100", "Какой объект? Напиши номер.", 10);
+      expect(f.plain).toHaveBeenCalledWith("-100", "Какой объект? Напишите номер.", 10);
     });
 
     it("reads a forwarded audio transcript and its caption as separate evidence", async () => {
@@ -611,7 +611,7 @@ describe("optional help without an address", () => {
     f.workQueue.mockRejectedValueOnce(new Error("database offline"));
     expect(await f.send("Сколько роликов на монтаже?")).toBe(true);
     expect(f.run).not.toHaveBeenCalled();
-    expect(f.html.mock.calls[0]?.[1]).toBe("Не удалось проверить очередь монтажа. Попробуй чуть позже.");
+    expect(f.html.mock.calls[0]?.[1]).toBe("Не удалось проверить очередь монтажа. Попробуйте чуть позже.");
   });
 
   it("routes a colloquial publication question without an address as read-only", async () => {
@@ -794,7 +794,7 @@ describe("object context from a reply to Shabnam", () => {
   it("does not choose between objects or reuse old assistant wording", async () => {
     const f = fixture();
     await f.send("Отправь монтажёру", ownQuote("ОБ-000132 и ОБ-000194"));
-    expect(f.plain).toHaveBeenCalledWith("-100", "Какой объект? Напиши номер.", 10);
+    expect(f.plain).toHaveBeenCalledWith("-100", "Какой объект? Напишите номер.", 10);
     expect(f.findProperty).not.toHaveBeenCalled();
     await f.send("А сколько стоит?", ownQuote("ОБ-000132. Старые данные: 879 000 сомони."));
     expect(f.run.mock.calls[0]?.[0]).toEqual([{ role: "user", content: "А сколько стоит?\nНомер объекта: ОБ-000132." }]);

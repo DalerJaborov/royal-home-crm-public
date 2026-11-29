@@ -327,6 +327,24 @@ export function answerCallbackQuery(callbackQueryId: string, text?: string): Pro
   return call("answerCallbackQuery", { callback_query_id: callbackQueryId, ...(text ? { text } : {}) });
 }
 
+/**
+ * Ответ на нажатие ссылкой: Telegram откроет её только нажавшему (Bot API, answerCallbackQuery.url: для обычного бота —
+ * ссылки вида t.me/<бот>?start=XXXX). Шабнам: кнопка «Подключиться» в группе (telegram/assistantGroupLink.ts).
+ */
+export function answerCallbackQueryWithUrl(callbackQueryId: string, url: string): Promise<unknown> {
+  return call("answerCallbackQuery", { callback_query_id: callbackQueryId, url });
+}
+
+/** Удалить своё сообщение в любом чате (боту можно свои до 48 часов). false — Telegram отказал, без исключения. */
+export async function deleteBotMessage(chatId: string, messageId: number): Promise<boolean> {
+  try {
+    await call("deleteMessage", { chat_id: chatId, message_id: messageId });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Просит клиента поделиться номером через нативную кнопку Telegram —
  * телефон приходит уже верифицированным самим Telegram, без риска опечаток/фейков. */
 export function requestContact(chatId: string, text: string): Promise<unknown> {

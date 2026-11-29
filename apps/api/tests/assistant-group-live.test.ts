@@ -81,6 +81,8 @@ describe("живая беседа в группе", () => {
       expect((await considerLiveChime(input(`Сообщение ${i}`), deliver, new Date(t))).kind).toBe("send");
       t += LIVE_COOLDOWN_MS + 1000;
     }
+    // В паузе «помолчи»-проверка (28.11) зовёт модель коротким вопросом; здесь никто не просит замолчать.
+    callGemini.mockResolvedValue({ quiet: false, quietMinutes: 0 });
     expect(await considerLiveChime(input("Ещё одно"), deliver, new Date(t))).toEqual({ kind: "skip", reason: "in-a-row" });
     t += LIVE_COOLDOWN_MS + 1000;
     callGemini.mockResolvedValueOnce({ join: true, reply: "Отлично!" });
@@ -100,8 +102,10 @@ describe("живая беседа в группе", () => {
     expect(deliver).toHaveBeenCalledOnce();
     // Сразу следующее сообщение: перерыв, модель даже не зовётся.
     callGemini.mockClear();
+    callGemini.mockResolvedValue({ quiet: false, quietMinutes: 0 });
     expect(await considerLiveChime(input("И вам!"), deliver, new Date(noon.getTime() + 30_000))).toEqual({ kind: "skip", reason: "cooldown" });
-    expect(callGemini).not.toHaveBeenCalled();
+    // Решать о реплике модель не зовётся; допустима только короткая проверка «просят ли замолчать».
+    expect(callGemini.mock.calls.every(([arg]) => (arg as { endpoint?: string }).endpoint === "assistant-group-quiet")).toBe(true);
   });
 
   it("режимы «помогает» и «слушает», запретная тема, выключатель: модель не зовётся", async () => {

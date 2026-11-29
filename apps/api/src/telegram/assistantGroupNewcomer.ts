@@ -8,6 +8,7 @@ import { findAgentByTelegramUserId, staffLinkDeepLink } from "../lib/telegramAge
 import { sendMessage, sendMessageWithButtons, type TelegramIncomingMessage } from "./api.js";
 import { publicAppUrl } from "../lib/crmPublicUrl.js";
 import { ASSISTANT_COLLEAGUE_GREETING, NEWCOMER_HINT_BUTTON, asksToBeLinked, bothLanguages, newcomerLinkHint } from "./assistantGroupPhrases.js";
+import { groupLinkCallbackData, rememberLinkHint, sweepLinkHints } from "./assistantGroupLink.js";
 
 /**
  * ЧЕЛОВЕК В РАБОЧЕЙ ГРУППЕ, КОТОРОГО CRM НЕ УЗНАЁТ — ОДНА ДВЕРЬ (24.11.2026, переписано 26.11.2026).
@@ -103,18 +104,25 @@ export async function offerTelegramLinkToNewcomer(msg: TelegramIncomingMessage, 
   const link = byPhone ? await staffLinkDeepLink() : null;
   if (byPhone && !link) return false;
 
+  // Шабнам сама подключает (этап 3, рубильник shabnamGroupSmartLinkEnabled): кнопка-callback только для этого человека,
+  // подсказка удаляется после привязки и через 10 минут (assistantGroupLink.ts). Просроченные — заодно убрать.
+  const smart = byPhone && await automationSwitchOn("shabnamGroupSmartLinkEnabled");
+  if (smart) void sweepLinkHints(now).catch(() => {});
   const attempt = await claimHint(chatId, telegramUserId, now);
   if (attempt === null) return false;
 
   const language = mode === "start" ? "ru" : repliesInTajik(assistantLanguage([{ role: "user", content: words }])) ? "tg" : "ru";
-  const text = newcomerLinkHint({ language, name: displayName(msg), byPhone, asksToLink: asksToBeLinked(words), attempt });
+  const text = newcomerLinkHint({ language, name: displayName(msg), byPhone, asksToLink: asksToBeLinked(words), attempt, smart });
   const profileUrl = `${publicAppUrl().replace(/\/+$/, "")}/profile`;
-  const buttons = link
+  const buttons = smart
+    ? [[{ text: NEWCOMER_HINT_BUTTON.smart[language], callback_data: groupLinkCallbackData(telegramUserId) }]]
+    : link
     ? [[{ text: NEWCOMER_HINT_BUTTON.dm[language], url: link }]]
     : profileUrl.startsWith("https://") ? [[{ text: NEWCOMER_HINT_BUTTON.profile[language], url: profileUrl }]] : [];
 
   try {
-    await sendMessageWithButtons(chatId, text, buttons, msg.message_id, msg.message_thread_id);
+    const sent = await sendMessageWithButtons(chatId, text, buttons, msg.message_id, msg.message_thread_id);
+    if (smart && typeof sent?.message_id === "number") await rememberLinkHint(chatId, telegramUserId, sent.message_id, now).catch(() => {});
     return true;
   } catch (err) {
     // Не дошло — не считаем подсказанным: следующее обращение попробует снова.
