@@ -1,5 +1,6 @@
 import { prisma } from "../db.js";
 import { SALES_AGENT_ROLES } from "@royal-home/shared";
+import { TRAINEE_ASSIGN_REFUSAL } from "./trainee/eligibility.js";
 
 /**
  * КОМУ МОЖНО НАЗНАЧИТЬ КЛИЕНТА ВРУЧНУЮ (B13 глубокой проверки 02.10.2026,
@@ -24,7 +25,7 @@ export type ManualAssignTargetCheck =
 export async function checkManualAssignTarget(agentId: string): Promise<ManualAssignTargetCheck> {
   const agent = await prisma.agent.findUnique({
     where: { id: agentId },
-    select: { id: true, fullName: true, role: true, isActive: true, frozenAt: true },
+    select: { id: true, fullName: true, role: true, isActive: true, frozenAt: true, isTrainee: true },
   });
   if (!agent) return { ok: false, status: 404, error: "Сотрудник не найден — выберите другого" };
   if (!agent.isActive) {
@@ -41,5 +42,6 @@ export async function checkManualAssignTarget(agentId: string): Promise<ManualAs
       error: `${agent.fullName} сейчас заморожен(а) (отпуск, больничный) — назначить ему клиента нельзя, пока заморозку не снимут. Выберите другого сотрудника.`,
     };
   }
+  if (agent.isTrainee) return { ok: false, status: 409, error: `${agent.fullName}: ${TRAINEE_ASSIGN_REFUSAL}` };
   return { ok: true, agent: { id: agent.id, fullName: agent.fullName, role: agent.role }, notAgent: !(SALES_AGENT_ROLES as readonly string[]).includes(agent.role) };
 }

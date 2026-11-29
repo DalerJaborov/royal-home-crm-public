@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runAsActor } from "./requestActor.js";
 import {
   assistantActionPreviewSchema,
   type AssistantActionOutcome,
@@ -13,6 +14,7 @@ import { canonicalJson, toPlainJson } from "./canonicalJson.js";
 import { logAgentAudit } from "./audit.js";
 import { logSystemError } from "./systemError.js";
 import { isElevated } from "./stepUp.js";
+import { AdminActionRefusal, assertAdminActionAllowed as assertAdminWall, claimUnderAdminLimit, sourceTextForAudit } from "./assistantAdminGuard.js";
 import { STAFF_WAIVER_HINT, staffStepUpWaived, staffStepUpWaiverEligible } from "./assistantStaffStepUpWaiver.js";
 
 /**
@@ -52,6 +54,17 @@ import { STAFF_WAIVER_HINT, staffStepUpWaived, staffStepUpWaiverEligible } from 
  * Согласованность реестра и брокера держит tests/ai-assistant-tool-registry.test.ts.
  */
 
+
+/** Стены админ-действий (lib/assistantAdminGuard.ts): их отказ — тот же AssistantActionError, что у брокера. */
+async function assertAdminActionAllowed(tool: string, actor: { agentId: string; channel: string }, now: Date): Promise<void> {
+  try {
+    await assertAdminWall(tool, actor, now);
+  } catch (err) {
+    if (err instanceof AdminActionRefusal) throw new AssistantActionError(err.status, err.code, err.message);
+    throw err;
+  }
+}
+
 export const ASSISTANT_ACTION_TTL_MS = 10 * 60_000;
 export const ASSISTANT_ACTION_UNDO_WINDOW_MS = 15 * 60_000;
 /** Окно идемпотентности: та же просьба над тем же состоянием в эти 10 минут — то же действие. */
@@ -83,6 +96,8 @@ export interface AssistantActionActor {
    * где актор собран из настоящей роли сотрудника.
    */
   stepUpExempt?: boolean;
+  /** Собственные слова сотрудника этого хода — в AssistantAction.sourceText и журнал исполнения (29.11.2026). */
+  sourceText?: string;
   can: (permission: PermissionId) => boolean;
 }
 
@@ -398,6 +413,8 @@ export async function createPendingAssistantAction(
   const executor = requireExecutor(tool);
   assertActorAllowed(executor, actor);
   await assertRoleMayWrite(executor, actor);
+  // Рубильник «Шабнам управляет сотрудниками и настройками» и предел опасных действий в час.
+  await assertAdminActionAllowed(tool, actor, now);
   const args = parseArgs(executor, rawArgs);
   await assertStepUpPossible(executor, actor, args);
   const snapshot = await readSnapshot(executor, args, actor);
@@ -429,6 +446,7 @@ export async function createPendingAssistantAction(
           argsHash,
           preview: asJson(preview),
           snapshotBefore: asJson(snapshot),
+          sourceText: sourceTextForAudit(actor.sourceText) ?? null,
           idempotencyKey,
           expiresAt: new Date(now.getTime() + (executor.ttlMs ?? ASSISTANT_ACTION_TTL_MS)),
         },
@@ -470,6 +488,7 @@ const confirmAuditMeta = (row: AssistantAction, actor: AssistantActionActor, ste
   source: "assistant",
   actionId: row.id,
   channel: actor.channel,
+  ...(row.sourceText ? { sourceText: row.sourceText } : {}),
   ...(stepUpWaived ? { stepUpWaived: true } : {}),
 });
 
@@ -516,7 +535,9 @@ async function confirmTransactionalAction(
       return { kind: "stale" as const };
     }
 
-    const executed = await executor.execute(args, actor, { actionId: row.id, snapshotBefore, tx });
+    // От имени сотрудника (режим «Стажёр», 29.11.2026): учебная карточка стажёра и запрет живых клиентов стажёру
+    // держатся в db.ts по currentActorId(); без этого Шабнам писала бы «от имени CRM».
+    const executed = await runAsActor(actor.agentId, async () => await executor.execute(args, actor, { actionId: row.id, snapshotBefore, tx }));
     const snapshotAfter = canUndo(executor, executed.result) ? await readSnapshot(executor, args, actor, tx) : null;
     const agent = await tx.agent.findUnique({ where: { id: actor.agentId }, select: { fullName: true } });
     await tx.auditLog.create({
@@ -571,11 +592,20 @@ export async function confirmAssistantAction(
     await expireIfDue(row, now);
     throw expiredError();
   }
+  // Рубильник могли выключить, а предел — набрать, пока карточка ждала нажатия.
+  await assertAdminActionAllowed(row.tool, actor, now);
   // До захвата: без подтверждения строка остаётся PENDING и ждёт кода.
   const stepUpWaived = await assertStepUp(executor, actor, row.args);
   if (executor.transactional) return confirmTransactionalAction(row, executor, actor, now, stepUpWaived);
 
-  const claimed = await claimPendingAction(prisma, row, actor, now);
+  // Опасное админ-действие: пересчёт часового предела и захват — под замком на сотрудника, одной транзакцией.
+  let claimed: { count: number };
+  try {
+    claimed = await claimUnderAdminLimit(row.tool, actor.agentId, now, (db) => claimPendingAction(db, row, actor, now));
+  } catch (err) {
+    if (err instanceof AdminActionRefusal) throw new AssistantActionError(err.status, err.code, err.message);
+    throw err;
+  }
   if (claimed.count === 0) {
     const fresh = await prisma.assistantAction.findUnique({ where: { id: row.id } });
     if (!fresh) throw new AssistantActionError(404, "NOT_FOUND", "Действие не найдено");
@@ -605,7 +635,8 @@ export async function confirmAssistantAction(
 
   let executed: AssistantActionExecuteResult;
   try {
-    executed = await executor.execute(args, actor, { actionId: row.id, snapshotBefore });
+    // От имени сотрудника (режим «Стажёр»): дверь записи db.ts и журнал переходов видят, кто действует.
+    executed = await runAsActor(actor.agentId, async () => await executor.execute(args, actor, { actionId: row.id, snapshotBefore }));
   } catch (err) {
     await failClaimed(row.id, (err as Error).message ?? "ошибка исполнения");
     if (err instanceof AssistantActionError) throw err;
@@ -748,7 +779,16 @@ async function undoTransactionalAction(
   return { action: toView(outcome.row), replay: outcome.replay };
 }
 
+/** Откат тоже от имени сотрудника (ревью 29.11): иначе журнал переходов пишет «CRM», а дверь db.ts не видит стажёра. */
 export async function undoAssistantAction(
+  actionId: string,
+  actor: AssistantActionActor,
+  opts: { now?: Date } = {}
+): Promise<AssistantActionOutcome> {
+  return runAsActor(actor.agentId, async () => await undoAssistantActionAsActor(actionId, actor, opts));
+}
+
+async function undoAssistantActionAsActor(
   actionId: string,
   actor: AssistantActionActor,
   opts: { now?: Date } = {}

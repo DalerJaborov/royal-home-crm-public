@@ -1,4 +1,5 @@
 import { investigationViewerRole } from "../../auth/investigations.js";
+import { isTraineeAgent, TRAINEE_REAL_CLIENT_REFUSAL } from "../../lib/trainee/eligibility.js";
 import { visibleInteractionWhere } from "../../lib/investigationPrivacy.js";
 /**
  * Карточка клиента: GET /:id, POST /, PATCH /:id, DELETE /:id, restore,
@@ -918,6 +919,8 @@ cardRouter.post("/", requireAuth, async (req, res) => {
   // desiredPlaces — не скаляр Client, а отдельная таблица (ClientDesiredPlace):
   // вынимаем из data, иначе Prisma не примет её обычным полем в create ниже.
   const { force, assignedAgentId: requestedAgentId, desiredPlaces, ...data } = parsed.data;
+  // Стажёр настоящих клиентов не заводит (режим «Стажёр», ревью 29.11): понятный отказ, а не тихая подмена номера.
+  if (await isTraineeAgent(req.agent!.id)) return res.status(403).json({ error: TRAINEE_REAL_CLIENT_REFUSAL, code: "TRAINEE_REAL_CLIENT" });
   if (!canAccessAssignedAgent(req, requestedAgentId ?? req.agent!.id)) {
     return res.status(403).json({ error: "Агент не может назначать клиента другому сотруднику" });
   }

@@ -12,6 +12,8 @@ export interface TeamMember {
   online: boolean;
   frozen: boolean;
   frozenAt: string | null;
+  /** Режим «Стажёр» (29.11.2026): живые заявки и звонки не получает, клиенты учебные. */
+  isTrainee?: boolean;
   /** Вид и срок отсутствия (владелец 09.09.2026). Пусто у прежней экстренной
    *  заморозки «для разбирательства» — она виду не соответствует. */
   absenceKind?: AbsenceKind | null;

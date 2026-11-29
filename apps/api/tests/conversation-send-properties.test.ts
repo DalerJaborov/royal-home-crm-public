@@ -338,7 +338,11 @@ describe("объект в переписку без карточки клиен�
 
   it("ручная привязка переписки к карточке переносит показы на клиента", async () => {
     stubDelivery();
-    const sub = `99297${String(runId).slice(-7)}`;
+    // Хвост номера переписки (9 цифр) обязан отличаться от хвоста номеров карточек файла (`+99296X${runId}` → последние
+    // 9 цифр runId). Прежнее `99297${последние 7}` совпадало с ними, когда в Date.now() на месте пятой-шестой цифры
+    // стояло 97 (≈2,8 часа раз в 11,6 суток; 29.11.2026), и привязка честно отвечала «номер уже в другой карточке».
+    const tail = String(runId).slice(-9);
+    const sub = `992${(Number(tail[0]) + 1) % 10}${tail.slice(1)}`;
     const convId = (await whatsapp.ensureConversation(sub)).id;
     extraConvIds.push(convId);
     await prisma.botConversation.update({ where: { id: convId }, data: { lastMessageAt: new Date(), messages: [{ role: "user", content: "салом", at: new Date().toISOString() }] } });

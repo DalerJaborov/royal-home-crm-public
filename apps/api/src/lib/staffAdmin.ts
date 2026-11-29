@@ -1,9 +1,12 @@
 import { Prisma } from "../generated/prisma/client.js";
+import { isTraineeAgent, TRAINEE_ASSIGN_REFUSAL } from "./trainee/eligibility.js";
+import { logSystemError } from "./systemError.js";
 import {
   agentCreateSchema,
   agentFreezeSchema,
   agentHandoverSchema,
   agentUpdateSchema,
+  staffOffboardSchema,
   describePermissions,
   normalizeOverrides,
   parsePermissionOverrides,
@@ -41,6 +44,7 @@ import {
   pickFreeExtension,
 } from "./telephony/extensionPool.js";
 import { revokeOtherSessions } from "./sessions.js";
+import { markStaffAccessRestored, readStaffAccessRevocation, revokeStaffAccess, type RevocationReport } from "./staffAccessRevocation.js";
 import { closeStreamsForAgent } from "./eventBus.js";
 import { agentHasCascadeHistory } from "./agentHistory.js";
 import { revokeElevation } from "./stepUp.js";
@@ -89,6 +93,13 @@ export interface StaffCallOptions {
   via?: "assistant";
   /** Где нажали подтверждение помощницы: Telegram или панель CRM. */
   channel?: "telegram" | "crm";
+  /** Увольнение: убрать из групп Telegram навсегда (бан без разбана), lib/staffAccessRevocation.ts. */
+  permanentBan?: boolean;
+  /**
+   * Это УВОЛЬНЕНИЕ (offboard), а не временное отключение: только тогда человека убирают из групп Telegram
+   * (ревью 29.11.2026). Тумблер, декрет, «Передать дела» без галочки «это увольнение» группы не трогают.
+   */
+  offboard?: boolean;
 }
 
 /**
@@ -191,6 +202,20 @@ export async function forbiddenPrivilegedTarget(actor: StaffActor, targetId: str
 }
 export const PRIVILEGED_TARGET_ERROR =
   "Управлять учёткой сотрудника, который раздаёт права, может только тот, у кого есть это право";
+
+/**
+ * ЗАЩИЩЁННАЯ УЧЁТКА ВЛАДЕЛЬЦА (29.11.2026, решение владельца): `Agent.isOwner` никто, кроме
+ * самого владельца, не правит, не отключает, не удаляет, не замораживает, не лишает прав,
+ * не передаёт его дела, не сбрасывает 2FA и не выдаёт/снимает его Telegram — ни директор
+ * из CRM, ни директор через Шабнам, ни полное отключение. Роль тут не важна: у директора
+ * все права, поэтому прежние две проверки его не останавливали. Одна функция на все двери.
+ */
+export async function forbiddenProtectedTarget(actor: Pick<StaffActor, "id">, targetId: string | undefined): Promise<boolean> {
+  if (!targetId || targetId === actor.id) return false;
+  const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { isOwner: true } });
+  return target?.isOwner === true;
+}
+export const PROTECTED_OWNER_ERROR = "Это защищённая учётка владельца: менять её может только сам владелец";
 
 /** true, если после смены роли/деактивации в системе не останется ни одного активного директора. */
 export async function wouldLoseLastDirector(targetId: string, data: { role?: string; isActive?: boolean }): Promise<boolean> {
@@ -403,6 +428,11 @@ export async function createStaffMember(actor: StaffActor, raw: unknown, opts?: 
   // Мобильное плечо и запись разговоров — сразу (agentMobileFallback.ts, extensionPool.ts).
   if (agent.sipExtension) void syncAgentMobileFallback(agent.id).catch(() => {});
   if (agent.sipExtension) void ensureExtensionRecording(agent.sipExtension).catch(() => {});
+  // Цепочка новичка (29.11.2026, lib/newcomerChain.ts): СМС с одной короткой ссылкой на Шабнам, дальше
+  // Академия и группа Royal Home. Любой путь создания (CRM, Шабнам) идёт через эту дверь; сбой — не ошибка заведения.
+  void import("./newcomerChain.js")
+    .then((m) => m.startNewcomerChain(agent.id))
+    .catch((err) => logSystemError("api", `Цепочка новичка не началась: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "newcomer-chain-start" }));
   /**
    * ТРЕТИЙ ШАГ — ОЧЕРЕДЬ ВХОДЯЩИХ, СРАЗУ И САМА (19.09.2026). Не вышло — не
    * ошибка заведения, но директору об этом говорим прямо в ответе.
@@ -442,6 +472,7 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
     return fail(403, "Управлять учёткой директора может только директор");
   }
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const roleDenied = forbiddenRoleGrant(actor, targetId, rest.role);
   if (roleDenied) return fail(403, roleDenied);
   if (await wouldLoseLastDirector(targetId, rest)) {
@@ -540,6 +571,8 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
   if (rest.isActive === false && wasActive) {
     notice(actor, opts, "deactivated", agent, deactivation?.clientsLeft ? `Клиентов в работе за ним: ${deactivation.clientsLeft}` : undefined);
   }
+  // Включили обратно — повтор гашения доступов прекращается (запись остаётся для истории).
+  if (rest.isActive === true && wasInactive) await markStaffAccessRestored(agent.id);
   if (rest.isActive === true && wasInactive) notice(actor, opts, "reactivated", agent, "Снова может входить в CRM");
   audit(actor, opts, "AGENT_UPDATE", agent.id, {
     fields: [...Object.keys(rest), ...(birthDate !== undefined ? ["birthDate"] : [])],
@@ -594,19 +627,19 @@ async function finishAccountDeactivation(
   agent: { id: string; fullName: string },
   wasActive: boolean,
   opts?: StaffCallOptions
-): Promise<{ releasedLeads: number; clientsLeft: number } | null> {
-  invalidateAgentAccess(agent.id);
-  await revokeOtherSessions(agent.id);
-  revokeElevation(agent.id);
-  closeStreamsForAgent(agent.id);
-  await prisma.pushSubscription.deleteMany({ where: { agentId: agent.id } });
+): Promise<{ releasedLeads: number; clientsLeft: number; access: RevocationReport } | null> {
+  // ВСЕ доступы — одной дверью (владелец 29.11.2026): CRM, пуши, коды, Шабнам, группы Telegram,
+  // привязка, телефония. Новое отключение — все шаги заново, повтор — только недоделанное.
+  // Группы Telegram — только при увольнении; вызовы Telegram — фоном (ответ CRM не ждёт), lib/staffAccessRevocation.ts.
+  const access = await revokeStaffAccess(agent.id, { actorId: actor.id, restart: wasActive, permanentBan: opts?.permanentBan, removeFromGroups: opts?.offboard === true, background: true });
   // Настройка не должна молча указывать на уволенного (24.09.2026, М12-в). Best-effort.
   if (wasActive) {
     await clearAgentFromSettingsAndAlarm(agent.id, agent.fullName, "deactivate").catch((err) =>
       console.error(`[agents] снятие уволенного ${agent.fullName} из Настроек не выполнено:`, err)
     );
   }
-  return wasActive ? await releaseWorkOfDeactivatedAgent(actor, agent, opts) : null;
+  if (!wasActive) return null;
+  return { ...(await releaseWorkOfDeactivatedAgent(actor, agent, opts)), access };
 }
 
 /**
@@ -684,6 +717,7 @@ export async function handoverStaffWork(actor: StaffActor, fromId: string, raw: 
   // Учётка директора защищена от админа во ВСЕХ мутациях, включая передачу дел (06.08.2026).
   if (await forbiddenDirectorTarget(actor, fromId)) return fail(403, "Учётку директора может менять только директор");
   if (await forbiddenPrivilegedTarget(actor, fromId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, fromId)) return fail(403, PROTECTED_OWNER_ERROR);
   const from = await prisma.agent.findUnique({ where: { id: fromId }, select: { id: true, fullName: true } });
   if (!from) return fail(404, "Сотрудник не найден");
 
@@ -692,6 +726,7 @@ export async function handoverStaffWork(actor: StaffActor, fromId: string, raw: 
   if (toAgentId) {
     const to = await prisma.agent.findUnique({ where: { id: toAgentId }, select: { isActive: true, frozenAt: true, fullName: true } });
     if (!to) return fail(404, "Получатель не найден");
+    if (await isTraineeAgent(toAgentId)) return fail(409, `${to.fullName}: ${TRAINEE_ASSIGN_REFUSAL}`);
     if (!to.isActive) return fail(409, "Получатель отключён — выберите активного сотрудника");
     // Замороженному дела не передаются (B13, решение владельца 02.10.2026).
     if (to.frozenAt) {
@@ -724,7 +759,11 @@ export async function handoverStaffWork(actor: StaffActor, fromId: string, raw: 
   if (deactivate) {
     const before = await prisma.agent.findUnique({ where: { id: from.id }, select: { isActive: true } });
     const agent = await prisma.agent.update({ where: { id: from.id }, data: { isActive: false } });
-    await finishAccountDeactivation(actor, agent, before?.isActive === true, opts);
+    await finishAccountDeactivation(actor, agent, before?.isActive === true, {
+      ...opts,
+      permanentBan: parsed.data.permanentBan ?? opts?.permanentBan,
+      offboard: parsed.data.offboard === true || opts?.offboard === true,
+    });
     void syncAgentQueuePresence(agent.id).catch(() => {});
     audit(actor, opts, "AGENT_UPDATE", agent.id, { fields: ["isActive"], afterHandover: true });
     deactivated = true;
@@ -777,6 +816,7 @@ export async function resetStaffTwoFactor(actor: StaffActor, targetId: string, o
   // agents.reset2fa лежит в пресете ADMIN — без этой проверки админ снимал 2FA с владельца (24.09.2026).
   if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } });
   if (!target) return fail(404, "Сотрудник не найден");
   await prisma.agent.update({ where: { id: target.id }, data: { totpEnabled: false, totpSecret: null } });
@@ -833,6 +873,7 @@ export async function issueStaffTelegramLink(
   if (!canManageStaffTelegram(actor.role)) return fail(403, "Подключать сотрудников к Шабнам может директор или администратор");
   if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, isActive: true } });
   if (!target) return fail(404, "Сотрудник не найден");
   if (!target.isActive) return fail(409, "Сотрудник отключён. Сначала включите учётку");
@@ -847,6 +888,7 @@ export async function unlinkStaffTelegram(actor: StaffActor, targetId: string, o
   if (!canManageStaffTelegram(actor.role)) return fail(403, "Отключать Шабнам может директор или администратор");
   if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } });
   if (!target) return fail(404, "Сотрудник не найден");
   await prisma.agent.update({
@@ -856,6 +898,58 @@ export async function unlinkStaffTelegram(actor: StaffActor, targetId: string, o
   audit(actor, opts, "TELEGRAM_UNLINKED", target.id, { targetName: target.fullName, unlinkedBy: "admin" });
   notice(actor, opts, "telegramUnlink", target);
   return done({ ok: true, telegramLinked: false });
+}
+
+/**
+ * Выйти со всех устройств чужой учётки (29.11.2026, директор через Шабнам): телефон украли
+ * или забыли открытым. Гасит сессии (refresh), окно подтверждения и живые потоки; учётка
+ * остаётся включённой — войти заново можно своим кодом.
+ */
+export async function logoutStaffEverywhere(actor: StaffActor, targetId: string, opts?: StaffCallOptions): Promise<StaffOutcome<{ ok: true; sessionsClosed: number }>> {
+  if (targetId === actor.id) return fail(400, "Свои устройства — в профиле, раздел «Устройства»");
+  if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
+  if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
+  const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } });
+  if (!target) return fail(404, "Сотрудник не найден");
+  const sessionsClosed = await revokeOtherSessions(target.id);
+  revokeElevation(target.id);
+  closeStreamsForAgent(target.id);
+  audit(actor, opts, "AGENT_LOGOUT_EVERYWHERE", target.id, { targetName: target.fullName, sessionsClosed });
+  return done({ ok: true as const, sessionsClosed });
+}
+
+// ───────────────────────────── полное отключение ─────────────────────────────
+
+/**
+ * УВОЛИТЬ = ОТКЛЮЧИТЬ ПОЛНОСТЬЮ (владелец 29.11.2026). Одна дверь для кнопки в CRM и `offboard_staff`
+ * Шабнам: (1) учётка отключается обычной правкой — значит ВСЕ доступы гасит та же
+ * finishAccountDeactivation → revokeStaffAccess, что и у тумблера; (2) дела передаются выбранным
+ * способом. Доступы не ждут передачи дел: сбой передачи не оставляет человеку доступ.
+ * Повторный вызов по уже отключённому доделывает только непрошедшие шаги.
+ */
+export async function offboardStaffMember(actor: StaffActor, targetId: string, raw: unknown, opts?: StaffCallOptions): Promise<StaffOutcome> {
+  const parsed = staffOffboardSchema.safeParse(raw);
+  if (!parsed.success) return fail(400, "Неверные данные", { details: parsed.error.flatten() });
+  const input = parsed.data;
+  if (targetId === actor.id) return fail(400, "Свою учётку отключить нельзя — попросите другого руководителя");
+  if (input.toAgentId === targetId) return fail(400, "Нельзя передать дела тому же сотруднику");
+  // Те же стены, что у правки, — до любого шага (защищённая учётка владельца, директор, привилегии).
+  if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
+  if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
+  const off = await updateStaffMember(actor, targetId, { isActive: false }, { ...opts, permanentBan: input.permanentBan, offboard: true });
+  if (!off.ok) return off;
+  const access = await readStaffAccessRevocation(targetId);
+  let handover: unknown = null;
+  let handoverError: string | null = null;
+  if (input.handover !== "none") {
+    const h = await handoverStaffWork(actor, targetId, input.handover === "agent" ? { toAgentId: input.toAgentId } : {}, opts);
+    if (h.ok) handover = h.body;
+    else handoverError = typeof h.body === "object" && h.body && "error" in h.body ? String((h.body as { error: unknown }).error) : "не удалось";
+  }
+  audit(actor, opts, "AGENT_OFFBOARD", targetId, { handover: input.handover, toAgentId: input.toAgentId ?? null, permanentBan: input.permanentBan === true, accessStatus: access?.status ?? null, handoverError });
+  return done({ ok: true, access, handover, handoverError });
 }
 
 // ───────────────────────────── удаление ─────────────────────────────
@@ -877,6 +971,7 @@ export async function deleteStaffMember(actor: StaffActor, targetId: string, opt
   if (targetId === actor.id) return fail(400, "Нельзя удалить собственную учётную запись");
   if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
 
   const handover = await handoverAgentWork(targetId, undefined, actor.id);
 
@@ -889,6 +984,12 @@ export async function deleteStaffMember(actor: StaffActor, targetId: string, opt
   if (await agentHasCascadeHistory(targetId)) {
     return disableInsteadOfDelete(actor, targetId, handover, "has history", opts);
   }
+
+  // Доступы — ДО удаления строки: из групп убирают по telegramUserId, после удаления его не прочесть.
+  const wasActiveBeforeDelete = (await prisma.agent.findUnique({ where: { id: targetId }, select: { isActive: true } }))?.isActive === true;
+  // Сначала учётка отключена, потом гашение: гашение не трогает ВКЛЮЧЁННУЮ учётку (ревью 29.11.2026, В2).
+  if (wasActiveBeforeDelete) await prisma.agent.update({ where: { id: targetId }, data: { isActive: false } });
+  await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
 
   try {
     const deleted = await prisma.agent.delete({ where: { id: targetId } });
@@ -928,6 +1029,10 @@ async function disableInsteadOfDelete(
   opts?: StaffCallOptions
 ): Promise<StaffOutcome<DeleteStaffBody>> {
   const current = await prisma.agent.findUnique({ where: { id: agentId }, select: { phone: true, isActive: true } });
+  // Сначала отключить, потом гасить: гашение не трогает ВКЛЮЧЁННУЮ учётку (ревью 29.11.2026, В2).
+  if (current?.isActive) await prisma.agent.update({ where: { id: agentId }, data: { isActive: false } });
+  // Все доступы — до отвязки Telegram ниже (снимок telegramUserId нужен группам). Повтор — только недоделанное.
+  await revokeStaffAccess(agentId, { actorId: actor.id, restart: current?.isActive === true, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
   // Повторное «удалить» (двойное нажатие) не наслаивает метку второй раз.
   const freedPhone = current?.phone.startsWith(`${agentId}-deleted:`)
     ? current.phone
@@ -939,11 +1044,7 @@ async function disableInsteadOfDelete(
     data: { isActive: false, phone: freedPhone, telegramChatId: null, telegramUserId: null },
   });
   invalidateAgentAccess(deactivated.id);
-  await revokeOtherSessions(deactivated.id);
-  revokeElevation(deactivated.id);
-  closeStreamsForAgent(deactivated.id);
-  // То же, что при отключении тумблером, кроме разбора лидов — его уже сделала раздача.
-  await prisma.pushSubscription.deleteMany({ where: { agentId } });
+  // Сессии, пуши и прочее уже погасил revokeStaffAccess выше; разбор лидов сделала раздача.
   if (current?.isActive) {
     await clearAgentFromSettingsAndAlarm(agentId, deactivated.fullName, "deactivate").catch((err) =>
       console.error(`[agents] снятие удалённого ${deactivated.fullName} из Настроек не выполнено:`, err)
@@ -986,6 +1087,7 @@ export async function setStaffPermissions(actor: StaffActor, targetId: string, r
     select: { id: true, fullName: true, role: true, permissions: true },
   });
   if (!agent) return fail(404, "Агент не найден");
+  if (await forbiddenProtectedTarget(actor, agent.id)) return fail(403, PROTECTED_OWNER_ERROR);
   if (agent.role === "DIRECTOR") return fail(400, "У директора всегда полный доступ — права не настраиваются");
   if (agent.role === "SHAREHOLDER" && parsed.data.granted.length > 0) return fail(400, "Акционеру права не добавляются");
 
@@ -1032,6 +1134,7 @@ export async function freezeStaffMember(actor: StaffActor, targetId: string, raw
   // Директора замораживает только директор (ACCESS-06).
   if (await forbiddenDirectorTarget(actor, agent.id)) return fail(403, "Учётку директора может менять только директор");
   if (await forbiddenPrivilegedTarget(actor, agent.id)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, agent.id)) return fail(403, PROTECTED_OWNER_ERROR);
   if (agent.frozenAt) return fail(409, "Сотрудник уже заморожен");
   if (agent.id === actor.id) return fail(400, "Нельзя заморозить самого себя");
   if (parsed.data.until && parsed.data.until.getTime() < Date.now()) return fail(400, "Дата выхода уже прошла");
@@ -1107,6 +1210,7 @@ export async function unfreezeStaffMember(actor: StaffActor, targetId: string, o
   // Те же две защиты, что и на заморозке (ACCESS-06).
   if (await forbiddenDirectorTarget(actor, agent.id)) return fail(403, "Учётку директора может менять только директор");
   if (await forbiddenPrivilegedTarget(actor, agent.id)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, agent.id)) return fail(403, PROTECTED_OWNER_ERROR);
   if (!agent.frozenAt) return fail(409, "Сотрудник не заморожен");
 
   await prisma.$transaction(async (tx) => {
@@ -1211,6 +1315,7 @@ export async function restoreStaffRole(
   if (!target) return fail(404, "Сотрудник не найден");
   if (await forbiddenDirectorTarget(actor, targetId, role.data)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
+  if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
   const roleDenied = forbiddenRoleGrant(actor, targetId, role.data);
   if (roleDenied) return fail(403, roleDenied);
   if (await wouldLoseLastDirector(targetId, { role: role.data })) {

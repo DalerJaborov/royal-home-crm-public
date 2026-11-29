@@ -476,9 +476,9 @@ export async function publishPropertyPhotoPost(propertyId: string, options?: { f
     include: {
       district: true,
       photos: { orderBy: { order: "asc" } },
-      intakeAgent: { select: { fullName: true, phone: true } },
-      assignedAgent: { select: { fullName: true, phone: true } },
-      createdBy: { select: { fullName: true, phone: true } },
+      intakeAgent: { select: { fullName: true, phone: true, isTrainee: true } },
+      assignedAgent: { select: { fullName: true, phone: true, isTrainee: true } },
+      createdBy: { select: { fullName: true, phone: true, isTrainee: true } },
       photoPosts: true,
     },
   });

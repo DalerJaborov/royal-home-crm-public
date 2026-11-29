@@ -123,6 +123,9 @@ export async function findPhoneOwners(
            END AS "matchedIn"
     FROM "Client"
     WHERE (${includeDeleted} OR "deletedAt" IS NULL)
+      -- Учебная карточка стажёра (режим «Стажёр») не владеет ни одним живым номером: звонок и переписка
+      -- живого человека к ней не приклеиваются.
+      AND "isTraining" = false
       AND "id" <> ${except}
       AND (
         right(regexp_replace("phone", '[^0-9]', '', 'g'), ${PHONE_TAIL_LEN}::int) = ANY(${tails})
