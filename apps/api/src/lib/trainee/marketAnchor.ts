@@ -7,6 +7,7 @@
  * округляется до тысячи. Ни клиентов, ни их телефонов здесь не читается.
  */
 import { prisma } from "../../db.js";
+import { marketCatalogWhere } from "../market/somonRubrics.js";
 import type { TraineePersona } from "./personas.js";
 
 function median(values: number[]): number | null {
@@ -42,6 +43,8 @@ export async function anchorBudget(persona: Pick<TraineePersona, "propertyType" 
   if (prices.length < 3) {
     const market = await prisma.marketListing.findMany({
       where: {
+        // Только объявления из рубрик продажи жилья (то же правило, что у цен и подбора): мусор Somon в бюджет не идёт.
+        AND: [marketCatalogWhere()],
         dealType: "SALE",
         propertyType: persona.propertyType,
         priceTjs: { not: null },

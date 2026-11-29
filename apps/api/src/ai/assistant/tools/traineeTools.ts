@@ -139,7 +139,29 @@ export const traineeSettingsTool: AssistantReadToolPlugin = {
       minLessons: { type: "integer" },
       minSessions: { type: "integer" },
       minAvgScore: { type: "integer" },
-      addPersona: { type: "object" },
+      addPersona: {
+        type: "object",
+        description: "Новый учебный клиент директора (выдуманный человек, без телефонов)",
+        properties: {
+          name: { type: "string", description: "Имя" },
+          title: { type: "string", description: "Имя и одна черта: «Сабрина, переезжает из Худжанда»" },
+          gender: { type: "string", enum: ["male", "female"] },
+          kind: { type: "string", enum: ["BUYER", "SELLER"], description: "Покупатель или продавец (аренды нет)" },
+          lang: { type: "string", enum: ["ru", "tj", "mixed"] },
+          character: { type: "string", description: "Характер: как пишет и ведёт себя" },
+          background: { type: "string", description: "Кто он, без реальных данных" },
+          propertyType: { type: "string", enum: ["APARTMENT", "HOUSE", "COMMERCIAL", "LAND"] },
+          rooms: { type: "integer" },
+          districtHint: { type: "string", description: "Район, если важен" },
+          budgetFactor: { type: "number", description: "Бюджет к цене похожих объектов: 0.85 дешевле рынка, 1 в рынок" },
+          hiddenGoal: { type: "string", description: "Что клиент сам не говорит" },
+          objections: { type: "array", items: { type: "string" }, description: "Возражения, 1–6 фраз" },
+          opener: { type: "string", description: "Первая фраза клиента" },
+          success: { type: "string", description: "Что считать успехом агента" },
+          difficulty: { type: "string", enum: ["easy", "medium", "hard"] },
+        },
+        required: ["name", "title", "gender", "kind", "lang", "character", "background", "hiddenGoal", "objections", "opener", "success"],
+      },
       removePersonaTitle: { type: "string" },
     },
   },
@@ -161,7 +183,9 @@ export const traineeSettingsTool: AssistantReadToolPlugin = {
     if (args.addPersona) {
       const parsedPersona = traineePersonaSchema.safeParse({ ...args.addPersona, id: slug(args.addPersona.name) });
       if (!parsedPersona.success) return { error: "Клиенту не хватает данных: нужны имя, пол, покупатель или продавец, язык, характер, скрытая цель, возражения и первая фраза" };
-      if (/\d{6,}/.test(JSON.stringify(parsedPersona.data))) return { error: "В учебном клиенте не должно быть телефонов и длинных номеров" };
+      // id не проверяем: он собран из времени и бывает с длинным рядом цифр (тест ловил это через раз).
+      const { id: _id, ...humanFields } = parsedPersona.data;
+      if (/\d{6,}/.test(JSON.stringify(humanFields))) return { error: "В учебном клиенте не должно быть телефонов и длинных номеров" };
       candidate = parsedPersona.data;
     }
     if (candidate || args.removePersonaTitle) {
