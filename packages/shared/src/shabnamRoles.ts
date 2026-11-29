@@ -30,6 +30,9 @@ export const SHABNAM_ROLE_SWITCH_KEYS = [
   "shabnamLifeMatchmakerEnabled",
   "shabnamLifeStickersEnabled",
   "shabnamLifePerceptionEnabled",
+  "shabnamLifeGifsEnabled",
+  "shabnamLifeReactionsEnabled",
+  "shabnamLifeMemesEnabled",
 ] as const;
 
 export type ShabnamRoleSwitchKey = (typeof SHABNAM_ROLE_SWITCH_KEYS)[number];
@@ -134,6 +137,21 @@ export const SHABNAM_ROLE_SWITCH_LABELS: Record<ShabnamRoleSwitchKey, { title: s
     title: "Шабнам видит стикеры, гифки и пересланное в группе",
     on: "В память группы попадают и стикеры, и гифки, и пересланные сообщения (с пометкой «переслано»), телефоны скрыты. Так Шабнам понимает, над чем смеялись и что обсуждали.",
     off: "Память группы хранит только текст, голос, фото, видео и документы, как раньше.",
+  },
+  shabnamLifeGifsEnabled: {
+    title: "Шабнам присылает гифки",
+    on: "Иногда вместо слов Шабнам присылает гифку по настроению: сама придумывает, что искать в GIPHY, и выбирает из первых пяти, без политики и взрослого. Нужен ключ GIPHY в Настройках.",
+    off: "Без гифок.",
+  },
+  shabnamLifeReactionsEnabled: {
+    title: "Шабнам ставит реакции на сообщения коллег",
+    on: "Шабнам иногда ставит эмодзи-реакцию на сообщение коллеги: разные, по смыслу и настроению, не одно и то же сердечко.",
+    off: "Реакции Шабнам ставит только на «спасибо» и «ок», как раньше.",
+  },
+  shabnamLifeMemesEnabled: {
+    title: "Шабнам делает мемы на шутки группы",
+    on: "Когда в группе была смешная история, Шабнам может вспомнить её мемом: подпись на фирменной картинке Royal Home. Только по-доброму, без насмешки над человеком.",
+    off: "Без мемов.",
   },
 };
 

@@ -2207,6 +2207,11 @@
       "label": null
     },
     {
+      "id": "shabnam-stickers-sync",
+      "expr": "5 5 * * *",
+      "label": null
+    },
+    {
       "id": "shabnam-video-stats-snapshot",
       "expr": "50 23 * * *",
       "label": null

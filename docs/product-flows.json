@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 810,
-  "forks": 4539,
+  "forks": 4551,
   "mounts": 91,
-  "cron": 164,
+  "cron": 165,
   "jobs": 37,
   "hidden": 0
  },
@@ -117551,7 +117551,15 @@
           },
           {
            "k": "do",
-           "t": "const d = await decide(chatId, feed, now);",
+           "t": "const forms = await availableForms();",
+           "a": [
+            "зовёт availableForms()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const d = await decide(chatId, feed, now, forms);",
            "a": [
             "зовёт decide()"
            ],
@@ -117620,6 +117628,51 @@
           },
           {
            "k": "if",
+           "t": "d.form === \"reaction\"",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!d.reaction_emoji || !d.reaction_message || !feed.messageIds.includes(d.reaction_message)",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"reaction-target\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now);",
+             "a": [
+              "зовёт reactInTeamGroup()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "status !== \"sent\"",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(`reaction:${status}`);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
            "t": "d.form === \"sticker\"",
            "a": [],
            "c": [
@@ -117642,7 +117695,135 @@
           },
           {
            "k": "if",
-           "t": "d.text.trim() || d.form !== \"sticker\"",
+           "t": "d.form === \"gif\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const key = await giphyKey();",
+             "a": [
+              "зовёт giphyKey()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "!key || !d.gif_query || !gifQueryAllowed(d.gif_query)",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"gif-query\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const found = await searchGifs(d.gif_query, key);",
+             "a": [
+              "зовёт searchGifs()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "!pick",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"gif-none\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.form === \"meme\"",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!d.meme_top && !d.meme_bottom",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"meme-empty\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "loop",
+             "t": "для каждого: const part of [d.meme_top ?? \"\", d.meme_bottom ?? \"\"]",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "const clean = cleanLifeText(part || \"ок\");",
+               "a": [
+                "зовёт cleanLifeText()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "\"blocked\" in clean",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "return block(`meme:${clean.blocked}`);",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "unknownNumbers(part, shownForNumbers).length",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "return block(\"meme:numbers\");",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "image = await renderMeme({ top: d.meme_top ?? \"\", bottom: d.meme_bottom ?? \"\", emoji: d.meme_emoji, seed: now…",
+             "a": [
+              "зовёт renderMeme()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.text.trim() || !textFree",
            "a": [],
            "c": [
             {
@@ -117670,7 +117851,7 @@
             },
             {
              "k": "do",
-             "t": "const unknown = unknownNumbers(clean.text, feed.text);",
+             "t": "const unknown = unknownNumbers(clean.text, shownForNumbers);",
              "a": [
               "зовёт unknownNumbers()"
              ],
@@ -117710,7 +117891,7 @@
           },
           {
            "k": "do",
-           "t": "const vector = d.text ? await embedText(d.text, \"RETRIEVAL_DOCUMENT\").catch(()",
+           "t": "const vector = meaning ? await embedText(meaning, \"RETRIEVAL_DOCUMENT\").catch(()",
            "a": [
             "зовёт embedText()"
            ],
@@ -118663,6 +118844,154 @@
       {
        "k": "do",
        "t": "reportCronTickError(\"Подсказка перед показом не отправлена\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-stickers-sync",
+   "when": "5 5 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await syncShabnamStickers();",
+       "a": [
+        "зовёт syncShabnamStickers()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const settings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { shabnamStickerSets:…",
+         "a": [
+          "читает в базе: settings"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const fileId of settings?.shabnamCelebrationStickers ?? []",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const r = await prisma.shabnamSticker.upsert({ where: { fileId }, create: { fileId, source: \"director\" }, upd…",
+           "a": [
+            "создаёт или меняет в базе: shabnamSticker"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "r.createdAt.getTime() > Date.now() - 60_000",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "added++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const name of sets.slice(0, 20)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const stickers = await getStickerSetStickers(name).catch(()",
+           "a": [
+            "зовёт getStickerSetStickers()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!stickers",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const st of stickers.slice(0, 120)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await prisma.shabnamSticker.upsert({ where: { fileId: st.fileId }, create: { fileId: st.fileId, emoji: st.emo…",
+             "a": [
+              "создаёт или меняет в базе: shabnamSticker"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await prisma.shabnamSticker.deleteMany({ where: { fileId: { notIn: [...keep] }, NOT: failed.map((name)",
+         "a": [
+          "удаляет в базе: shabnamSticker"
+         ],
+         "c": []
+        }
+       ],
+       "from": "syncShabnamStickers() — apps/api/src/lib/shabnamRoles/stickers.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Шабнам: набор стикеров не обновлён\", err);",
        "a": [
         "зовёт reportCronTickError()"
        ],

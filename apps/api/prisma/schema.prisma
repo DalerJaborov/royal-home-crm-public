@@ -7595,6 +7595,16 @@ model Settings {
   shabnamLifeStickersEnabled            Boolean @default(true)
   /// Память группы видит стикеры, гифки и пересланное (assistantGroupContext.ts). ВКЛ.
   shabnamLifePerceptionEnabled          Boolean @default(true)
+  /// Гифки GIPHY в её сообщениях (запрос по смыслу формулирует она, первые 5, рейтинг pg). ВКЛ; без ключа формы нет.
+  shabnamLifeGifsEnabled                Boolean @default(true)
+  /// Реакции-эмодзи на сообщения коллег по смыслу и настроению. ВКЛ.
+  shabnamLifeReactionsEnabled           Boolean @default(true)
+  /// Мемы на внутренние шутки группы: подпись на фирменной картинке Royal Home. ВКЛ.
+  shabnamLifeMemesEnabled               Boolean @default(true)
+  /// Ключ GIPHY (шифруется, как ключи ElevenLabs; SECRET_SETTINGS_FIELDS). Кладёт владелец в Настройках.
+  giphyApiKey                           String?
+  /// Публичные наборы стикеров для Шабнам (имена из t.me/addstickers/<имя>), список даёт владелец.
+  shabnamStickerSets                    String[] @default([])
   /// «Общие знания компании меняют только директор и администратор» (28.11.2026). ВКЛ. ВЫКЛ — любой, кроме акционера.
   /// ai/assistant/tools/knowledgeTools.ts.
   shabnamKnowledgeLeadersOnlyEnabled    Boolean @default(true)

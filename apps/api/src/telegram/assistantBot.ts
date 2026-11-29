@@ -1070,6 +1070,16 @@ export async function handleAssistantPrivate(
     }
     // Стикер от руководства в личке — «запомни для поздравлений» (lib/shabnamRoles/stickers.ts, 28.11.2026).
     if (msg.sticker && await handleCelebrationSticker(msg, agent)) return;
+    // «Шабнам, забудь про меня» в личке (29.11.2026) — та же дверь, что в группе: всё о человеке, кодом, без модели.
+    const privateWords = (msg.text ?? "").trim();
+    if (!isForwarded && privateWords && isForgetMeRequest(privateWords)) {
+      const removed = await forgetPerson({ telegramUserId: msg.from?.id ? String(msg.from.id) : null, agentId: agent.id });
+      const tajik = /[ҳҷқғӯӣ]/iu.test(privateWords);
+      await sendHtmlMessage(chatId, tajik
+        ? removed ? "Хуб, ҳамаашро фаромӯш кардам." : "Дар бораи шумо чизе нигоҳ надошта будам."
+        : removed ? "Хорошо, всё про вас забыла." : "Я про вас ничего и не записывала.");
+      return;
+    }
     const moneyWallet = createAssistantMoneyWallet();
     if (msg.document && await handleTelegramExpenseReceipt(msg, agent.id, moneyWallet)) return;
     // «Править текст» озвучки (15 минут после кнопки) — раньше мастера объекта и общего ответа.

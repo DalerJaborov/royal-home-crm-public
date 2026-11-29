@@ -14,12 +14,12 @@
  "totals": {
   "screens": 51,
   "paths": 810,
-  "cron": 164,
+  "cron": 165,
   "jobs": 37,
-  "conditions": 4500,
-  "untranslatedUnique": 528,
-  "untranslatedTotal": 670,
-  "partialUnique": 1201,
+  "conditions": 4512,
+  "untranslatedUnique": 529,
+  "untranslatedTotal": 671,
+  "partialUnique": 1205,
   "translatedShare": 85
  },
  "untranslated": [
@@ -312,7 +312,7 @@
   "customerPropertyTurnTerminal(history)",
   "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
   "d.media.some((m) => m.status === \"UPLOADING\" && m.updatedAt >= activeSince)",
-  "d.text.trim() || d.form !== \"sticker\"",
+  "d.text.trim() || !textFree",
   "data.assignedAgentId !== undefined && data.assignedAgentId !== existing.assignedAgentId",
   "data.intakeAgentId !== undefined && data.intakeAgentId !== existing.intakeAgentId",
   "data.kind && data.kind !== existing.kind",
@@ -466,6 +466,7 @@
   "property.videoMasterStorageKey && !await localVideoDelete(property.videoMasterStorageKey)",
   "propertyOwnerAgentId(property) !== req.agent!.id && !can(req, \"properties.editForeign\")",
   "propertyOwnerAgentId(property) === toAgentId",
+  "r.createdAt.getTime() > Date.now() - 60_000",
   "r.expired + r.dropped + r.restored + r.released + r.files > 0",
   "r.storageKey && !await localVideoDelete(r.storageKey)",
   "raced.storageKey !== session.storageKey",
@@ -78945,6 +78946,13 @@
            "more": true
           },
           {
+           "t": "если form — «reaction»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
            "t": "если form — «sticker»",
            "k": "if",
            "a": [],
@@ -78952,11 +78960,25 @@
            "more": true
           },
           {
-           "t": "если d.text.trim() || d.form !== \"sticker\"",
+           "t": "если form — «gif»",
            "k": "if",
            "a": [],
            "c": [],
-           "raw": "d.text.trim() || d.form !== \"sticker\"",
+           "more": true
+          },
+          {
+           "t": "если form — «meme»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если d.text.trim() || !textFree",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "d.text.trim() || !textFree",
            "more": true
           },
           {
@@ -79374,6 +79396,95 @@
            "more": true
           }
          ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "shabnam-stickers-sync",
+   "when": "5 5 * * *",
+   "label": "shabnam-stickers-sync",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "заводит или обновляет: shabnam sticker",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если r.createdAt.getTime() > Date.now() - 60_000",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "r.createdAt.getTime() > Date.now() - 60_000",
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "если нет: stickers",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "и так по каждому",
+           "k": "loop",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "удаляет: shabnam sticker",
+         "k": "do",
+         "a": [],
+         "c": []
         }
        ]
       }

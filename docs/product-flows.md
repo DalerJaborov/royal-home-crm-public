@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4539**. Модулей: **91**.
+Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4551**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -26049,7 +26049,9 @@
       - если feed.lastLines.some((line) => liveTopicBlocked(line))
         - return { kind: "dispute" };
           · дословно из кода
-      - const d = await decide(chatId, feed, now);
+      - const forms = await availableForms();
+        · зовёт availableForms()
+      - const d = await decide(chatId, feed, now, forms);
         · зовёт decide()
       - если !d
         - return { kind: "model-failed" };
@@ -26064,17 +26066,52 @@
           · читает в базе: shabnamMind
         - await prisma.shabnamMind.update({ where: { chatId }, data: { notesForLater: [...notes, { text: d.text, at: no…
           · меняет в базе: shabnamMind
+      - если d.form === "reaction"
+        - если !d.reaction_emoji || !d.reaction_message || !feed.messageIds.includes(d.reaction_message)
+          - return block("reaction-target");
+            · дословно из кода
+        - const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now);
+          · зовёт reactInTeamGroup()
+        - если status !== "sent"
+          - return block(`reaction:${status}`);
+            · дословно из кода
       - если d.form === "sticker"
         - если !sticker
           - d.form = "text";
             · дословно из кода
-      - если d.text.trim() || d.form !== "sticker"
+      - если d.form === "gif"
+        - const key = await giphyKey();
+          · зовёт giphyKey()
+        - если !key || !d.gif_query || !gifQueryAllowed(d.gif_query)
+          - return block("gif-query");
+            · дословно из кода
+        - const found = await searchGifs(d.gif_query, key);
+          · зовёт searchGifs()
+        - если !pick
+          - return block("gif-none");
+            · дословно из кода
+      - если d.form === "meme"
+        - если !d.meme_top && !d.meme_bottom
+          - return block("meme-empty");
+            · дословно из кода
+        - для каждого: const part of [d.meme_top ?? "", d.meme_bottom ?? ""]
+          - const clean = cleanLifeText(part || "ок");
+            · зовёт cleanLifeText()
+          - если "blocked" in clean
+            - return block(`meme:${clean.blocked}`);
+              · дословно из кода
+          - если unknownNumbers(part, shownForNumbers).length
+            - return block("meme:numbers");
+              · дословно из кода
+        - image = await renderMeme({ top: d.meme_top ?? "", bottom: d.meme_bottom ?? "", emoji: d.meme_emoji, seed: now…
+          · зовёт renderMeme()
+      - если d.text.trim() || !textFree
         - const clean = cleanLifeText(d.text);
           · зовёт cleanLifeText()
         - если "blocked" in clean
           - return block(clean.blocked);
             · дословно из кода
-        - const unknown = unknownNumbers(clean.text, feed.text);
+        - const unknown = unknownNumbers(clean.text, shownForNumbers);
           · зовёт unknownNumbers()
         - если unknown.length
           - return block(`numbers:${unknown.slice(0, 3).join(",")}`);
@@ -26082,7 +26119,7 @@
         - если repeatsOpening(clean.text, feed.own.map((p) => p.text))
           - return block("opening");
             · дословно из кода
-      - const vector = d.text ? await embedText(d.text, "RETRIEVAL_DOCUMENT").catch(()
+      - const vector = meaning ? await embedText(meaning, "RETRIEVAL_DOCUMENT").catch(()
         · зовёт embedText()
       - если vector
         - const recent = await prisma.shabnamImpulse.findMany({ where: { chatId, action: "say" }, orderBy: { createdAt:…
@@ -26290,6 +26327,38 @@
           · дословно из кода
 - если сорвалось
   - reportCronTickError("Подсказка перед показом не отправлена", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-stickers-sync — 5 5 * * *
+
+- пробует
+  - await syncShabnamStickers();
+    · зовёт syncShabnamStickers()
+    - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamStickerSets:…
+      · читает в базе: settings
+    - для каждого: const fileId of settings?.shabnamCelebrationStickers ?? []
+      - const r = await prisma.shabnamSticker.upsert({ where: { fileId }, create: { fileId, source: "director" }, upd…
+        · создаёт или меняет в базе: shabnamSticker
+      - если r.createdAt.getTime() > Date.now() - 60_000
+        - added++;
+          · дословно из кода
+    - для каждого: const name of sets.slice(0, 20)
+      - const stickers = await getStickerSetStickers(name).catch(()
+        · зовёт getStickerSetStickers()
+      - если !stickers
+        - continue;
+          · переходит к следующему
+      - для каждого: const st of stickers.slice(0, 120)
+        - await prisma.shabnamSticker.upsert({ where: { fileId: st.fileId }, create: { fileId: st.fileId, emoji: st.emo…
+          · создаёт или меняет в базе: shabnamSticker
+    - await prisma.shabnamSticker.deleteMany({ where: { fileId: { notIn: [...keep] }, NOT: failed.map((name)
+      · удаляет в базе: shabnamSticker
+- если сорвалось
+  - reportCronTickError("Шабнам: набор стикеров не обновлён", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()

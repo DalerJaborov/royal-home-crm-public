@@ -625,6 +625,17 @@ export async function sendStickerById(chatId: string, fileId: string, messageThr
   return call("sendSticker", { chat_id: chatId, sticker: fileId, ...(messageThreadId ? { message_thread_id: messageThreadId } : {}) }, CALL_TIMEOUT_MS, undefined, undefined, true);
 }
 
+/** Гифка по ссылке (GIPHY, «жизнь Шабнам» 29.11.2026): Telegram сам скачивает mp4/gif по URL. */
+export async function sendAnimationByUrl(chatId: string, url: string, caption?: string): Promise<unknown> {
+  return call("sendAnimation", { chat_id: chatId, animation: url, ...(caption ? { caption, parse_mode: "HTML" } : {}) }, CALL_TIMEOUT_MS, undefined, undefined, true);
+}
+
+/** Публичный набор стикеров по имени (t.me/addstickers/<name>): file_id и эмодзи каждого стикера. */
+export async function getStickerSetStickers(name: string): Promise<Array<{ fileId: string; emoji: string }>> {
+  const set = await call<{ stickers?: Array<{ file_id?: string; emoji?: string }> }>("getStickerSet", { name }, CALL_TIMEOUT_MS, undefined, undefined, true);
+  return (set.stickers ?? []).flatMap((s) => (s.file_id ? [{ fileId: s.file_id, emoji: s.emoji ?? "" }] : []));
+}
+
 /** Видео файлом с диска, лениво (см. sendMediaGroupFiles) — ролик агента бывает сотни МБ.
  *  `buttons` — инлайн-кнопки под самим видео (проверка готового ролика модератором,
  *  lib/clipReview.ts, 25.09.2026): видео, а не документ, чтобы смотреть прямо в чате. */

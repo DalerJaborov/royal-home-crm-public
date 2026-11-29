@@ -29,6 +29,8 @@ export interface LifeFeed {
   /** Последнее сообщение людей: для «не посреди беседы». */
   humanBurst: number;
   lastLines: string[];
+  /** Сообщения людей в ленте — только на них можно ставить реакцию. */
+  messageIds: number[];
 }
 
 async function namesOf(ids: string[]): Promise<Map<string, string>> {
@@ -37,12 +39,12 @@ async function namesOf(ids: string[]): Promise<Map<string, string>> {
   return new Map(agents.map((a) => [a.id, a.fullName.split(/\s+/u)[0] ?? a.fullName]));
 }
 
-async function groupLines(chatId: string, now: Date): Promise<{ lines: string[]; burst: number }> {
+async function groupLines(chatId: string, now: Date): Promise<{ lines: string[]; burst: number; messageIds: number[] }> {
   const rows = await prisma.assistantTelegramContext.findMany({
     where: { groupChatId: chatId, expiresAt: { gt: now }, occurredAt: { gte: new Date(now.getTime() - GROUP_WINDOW_MS) } },
     orderBy: [{ occurredAt: "desc" }, { messageId: "desc" }],
     take: GROUP_LINES,
-    select: { text: true, transcript: true, attachmentKind: true, authorAgentId: true, authorTelegramId: true, occurredAt: true },
+    select: { messageId: true, text: true, transcript: true, attachmentKind: true, authorAgentId: true, authorTelegramId: true, occurredAt: true },
   });
   const names = await namesOf([...new Set(rows.flatMap((r) => (r.authorAgentId ? [r.authorAgentId] : [])))]);
   const burst = rows.filter((r) => now.getTime() - r.occurredAt.getTime() < 10 * 60_000).length;
@@ -50,9 +52,10 @@ async function groupLines(chatId: string, now: Date): Promise<{ lines: string[];
     const who = (r.authorAgentId && names.get(r.authorAgentId)) || `Участник ${String(r.authorTelegramId ?? "?").slice(-3)}`;
     const kind = r.attachmentKind ? `[${r.attachmentKind}] ` : "";
     const body = (r.transcript || r.text || "").replace(/\s+/gu, " ").slice(0, 300);
-    return `${dushanbeDateTimeString(r.occurredAt)} ${who}: ${kind}${body}`;
+    // #номер — чтобы она могла поставить реакцию именно на это сообщение (в проверку цифр номера не входят).
+    return `#${r.messageId} ${dushanbeDateTimeString(r.occurredAt)} ${who}: ${kind}${body}`;
   });
-  return { lines, burst };
+  return { lines, burst, messageIds: rows.map((r) => r.messageId) };
 }
 
 async function ownPosts(chatId: string): Promise<OwnPost[]> {
@@ -133,5 +136,5 @@ export async function buildLifeFeed(chatId: string, now = new Date()): Promise<L
     ...crm, ...videos, ...links,
     "## Твои последние сообщения сама (новые сверху)", ...(ownLines.length ? ownLines : ["(ты ещё ничего не писала сама)"]),
   ].join("\n"));
-  return { text, own, recentTalk: group.lines.slice(-8).join("\n"), humanBurst: group.burst, lastLines: group.lines.slice(-5) };
+  return { text, own, recentTalk: group.lines.slice(-8).join("\n"), humanBurst: group.burst, lastLines: group.lines.slice(-5), messageIds: group.messageIds };
 }

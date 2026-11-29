@@ -740,6 +740,15 @@ export function startCronJobs() {
       reportCronTickError("Шабнам: ночной разбор дня не сделан", err);
     }
   }, { timezone: "Asia/Dushanbe" });
+  /** Набор стикеров Шабнам: присланные руководством + публичные наборы из Настроек (shabnamStickerSets). */
+  scheduleTracked("shabnam-stickers-sync", "5 5 * * *", async () => {
+    try {
+      const { syncShabnamStickers } = await import("./lib/shabnamRoles/stickers.js");
+      await syncShabnamStickers();
+    } catch (err) {
+      reportCronTickError("Шабнам: набор стикеров не обновлён", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
   /** Вечерняя сводка агенту — 18:00 по Душанбе, задачи и встречи на завтра одним
    *  push. Вечером накануне, а не утром в день встречи: агент успевает спланировать. */
   scheduleTracked(
