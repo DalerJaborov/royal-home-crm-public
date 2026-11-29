@@ -95,7 +95,15 @@ export async function forgetPerson(who: { telegramUserId?: string | null; agentI
     ...(who.agentId ? [{ authorAgentId: who.agentId }, { aboutAgentId: who.agentId }] : []),
   ];
   if (!or.length) return 0;
-  return (await prisma.shabnamMemory.deleteMany({ where: { kind: { in: [...PERSONAL_MEMORY_KINDS] }, OR: or } })).count;
+  let removed = (await prisma.shabnamMemory.deleteMany({ where: { kind: { in: [...PERSONAL_MEMORY_KINDS] }, OR: or } })).count;
+  // Без метки человека (дневник, шутка) — по имени сотрудника в тексте; и её журнал порывов о нём (ревью 29.11.2026).
+  const name = who.agentId ? (await prisma.agent.findUnique({ where: { id: who.agentId }, select: { fullName: true } }))?.fullName.split(/\s+/u)[0] ?? "" : "";
+  if (name.length >= 3) {
+    const mentions = { OR: [{ text: { contains: name, mode: "insensitive" as const } }, { quote: { contains: name, mode: "insensitive" as const } }] };
+    removed += (await prisma.shabnamMemory.deleteMany({ where: { kind: { in: [...PERSONAL_MEMORY_KINDS] }, ...mentions } })).count;
+    removed += (await prisma.shabnamImpulse.deleteMany({ where: { OR: [{ text: { contains: name, mode: "insensitive" } }, { why: { contains: name, mode: "insensitive" } }] } })).count;
+  }
+  return removed;
 }
 
 /** Слова «забудь про меня» (рус./тадж.) — разбор кодом, без модели: просьба о данных выполняется всегда. */

@@ -235,6 +235,8 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
     // тишины нет» владельца — про ответы людям, не про её почин).
     const night = isLifeNight(now);
     const forms = night ? (await availableForms()).filter((f) => f === "reaction") : await availableForms();
+    // Ночью реакции выключены — говорить нечем: спит (иначе пустой список форм ломал запрос к модели).
+    if (!forms.length) return { kind: "asleep" };
     // Жёсткий потолок вызовов модели в сутки — от поломки крона, а не лимит общения.
     if (await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) } } }) >= LIFE_MODEL_CALLS_PER_DAY) {
       await logSystemError("telegram", `Шабнам: «жизнь» упёрлась в потолок ${LIFE_MODEL_CALLS_PER_DAY} решений модели за сутки`, { dedupKey: `shabnam-life-model-cap:${chatId}:${dushanbeDayKey(now)}` });
@@ -257,7 +259,8 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
 
     // Сказать: проверки кодом. Модель решает, что сказать; код — можно ли.
     // Номера сообщений (#123) в ленте — не данные: в разрешённые цифры не входят.
-    const shownForNumbers = feed.text.replace(/#\d+/gu, "");
+    // Метки времени, даты, номера сообщений и «Участник NNN» — не данные: numbersSourceOf внутри unknownNumbers.
+    const shownForNumbers = feed.text;
     const block = async (reason: string, embedding?: number[]): Promise<LifeOutcome> => {
       const impulseId = await journal(chatId, d, "blocked", { reason, embedding });
       await tellDirector({ action: "blocked", text: d.text, why: d.why, reason });

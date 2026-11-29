@@ -30,6 +30,7 @@ export interface LifeFeed {
   /** Последнее сообщение людей: для «не посреди беседы». */
   humanBurst: number;
   lastLines: string[];
+  /** lastLines — последние 5 сообщений ЛЮДЕЙ (её строки спором не считаются, ревью 29.11.2026). */
   /** Сообщения людей в ленте — только на них можно ставить реакцию. */
   messageIds: number[];
 }
@@ -40,7 +41,7 @@ async function namesOf(ids: string[]): Promise<Map<string, string>> {
   return new Map(agents.map((a) => [a.id, a.fullName.split(/\s+/u)[0] ?? a.fullName]));
 }
 
-async function groupLines(chatId: string, now: Date): Promise<{ lines: string[]; burst: number; messageIds: number[] }> {
+async function groupLines(chatId: string, now: Date): Promise<{ lines: string[]; burst: number; messageIds: number[]; humanLines: string[] }> {
   const rows = await prisma.assistantTelegramContext.findMany({
     where: { groupChatId: chatId, expiresAt: { gt: now }, occurredAt: { gte: new Date(now.getTime() - GROUP_WINDOW_MS) } },
     orderBy: [{ occurredAt: "desc" }, { messageId: "desc" }],
@@ -59,7 +60,8 @@ async function groupLines(chatId: string, now: Date): Promise<{ lines: string[];
     // #номер — чтобы она могла поставить реакцию именно на это сообщение (в проверку цифр номера не входят).
     return `#${r.messageId} ${dushanbeDateTimeString(r.occurredAt)} ${who}: ${kind}${body}`;
   });
-  return { lines, burst, messageIds: rows.filter((r) => !isHers(r)).map((r) => r.messageId) };
+  const humanLines = rows.flatMap((r, i) => (isHers(r) ? [] : [lines[i]!]));
+  return { lines, burst, messageIds: rows.filter((r) => !isHers(r)).map((r) => r.messageId), humanLines };
 }
 
 async function ownPosts(chatId: string): Promise<OwnPost[]> {
@@ -140,5 +142,5 @@ export async function buildLifeFeed(chatId: string, now = new Date()): Promise<L
     ...crm, ...videos, ...links,
     "## Твои последние сообщения сама (новые сверху)", ...(ownLines.length ? ownLines : ["(ты ещё ничего не писала сама)"]),
   ].join("\n"));
-  return { text, own, recentTalk: group.lines.slice(-8).join("\n"), humanBurst: group.burst, lastLines: group.lines.slice(-5), messageIds: group.messageIds };
+  return { text, own, recentTalk: group.lines.slice(-8).join("\n"), humanBurst: group.burst, lastLines: group.humanLines.slice(-5), messageIds: group.messageIds };
 }

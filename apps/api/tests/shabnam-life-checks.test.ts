@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanLifeText, maxSimilarity, memoryBlocked, numbersIn, repeatsOpening, unknownNumbers } from "../src/lib/shabnamLife/checks.js";
+import { cleanLifeText, maxSimilarity, memoryBlocked, numbersIn, numbersInWords, repeatsOpening, unknownNumbers } from "../src/lib/shabnamLife/checks.js";
 import { isForgetMeRequest } from "../src/lib/shabnamLife/memory.js";
 import { reactionEmojis } from "../src/lib/shabnamLife/reactions.js";
 import { parseLifeDecision, wakeChance } from "../src/lib/shabnamLife/wake.js";
@@ -82,5 +82,27 @@ describe("решение модели и пробуждение", () => {
   it("реакции: эмодзи разбираются, мусор — null", () => {
     expect(reactionEmojis({ chat: { id: -100 }, message_id: 5, user: { id: 7 }, new_reaction: [{ type: "emoji", emoji: "😂" }] })).toEqual(["😂"]);
     expect(reactionEmojis({ foo: 1 })).toBeNull();
+  });
+});
+
+describe("второе ревью 29.11: цифры только из тел, числа словами, память о семье и здоровье", () => {
+  it("метки времени, даты и «Участник NNN» — не источник цифр", () => {
+    const feed = "30.11.2026 14:07 Участник 457: всем привет\n2026-11-29 ролик: всего просмотров 900";
+    expect(unknownNumbers("Сегодня 7 показов и 30 звонков, 14 клиентов", feed).sort()).toEqual(["14", "30", "7"]);
+    expect(unknownNumbers("У ролика уже 900 просмотров", feed)).toEqual([]);
+  });
+  it("числа словами тоже проверяются", () => {
+    expect(numbersInWords("Цена пятьсот тысяч сомони")).toEqual(["500000"]);
+    expect(numbersInWords("ярим миллион")).toEqual(["500000"]);
+    expect(numbersInWords("панҷ ҳазор")).toEqual(["5000"]);
+    expect(unknownNumbers("Было семь показов", "показов 7")).toEqual([]);
+    expect(unknownNumbers("Было восемь показов", "показов 7")).toEqual(["8"]);
+  });
+  it("дети, родители, свадьба, развод, болезни — не в память о человеке; клиентская потребность — пишется", () => {
+    for (const t of ["у Тимура родился сын", "дочка пошла в школу", "Фаридун женится", "у брата свадьба", "он разведён", "у неё диабет",
+      "депрессия после отпуска", "сломал ногу", "давление скачет", "писари Нозаро хонадор шуд"]) {
+      expect(memoryBlocked(t, "person")).toBe(true);
+    }
+    expect(memoryBlocked("семья с детьми ищет трёшку", "client")).toBe(false);
   });
 });

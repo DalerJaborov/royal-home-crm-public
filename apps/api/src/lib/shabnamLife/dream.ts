@@ -64,8 +64,9 @@ async function peopleOfDay(chatId: string, now: Date): Promise<{ legend: string;
   const botId = assistantBotTelegramId();
   const rows = await prisma.assistantTelegramContext.findMany({
     where: { groupChatId: chatId, occurredAt: { gte: new Date(now.getTime() - 86_400_000) }, ...(botId ? { OR: [{ authorTelegramId: null }, { authorTelegramId: { not: botId } }] } : {}) },
-    orderBy: { occurredAt: "asc" }, take: 300, select: { authorTelegramId: true, authorAgentId: true, text: true, transcript: true },
-  });
+    // Последние 300 сообщений суток (ревью 29.11.2026: раньше брались первые), по порядку времени.
+    orderBy: { occurredAt: "desc" }, take: 300, select: { authorTelegramId: true, authorAgentId: true, text: true, transcript: true },
+  }).then((list) => list.reverse());
   const byKey = new Map<string, string>();
   const byTag = new Map<string, { telegramId: string | null; agentId: string | null }>();
   const lines = rows.map((r) => {
