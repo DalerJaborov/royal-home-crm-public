@@ -12,14 +12,14 @@
   "other": "Прочие экраны, открываются изнутри"
  },
  "totals": {
-  "screens": 51,
-  "paths": 814,
-  "cron": 167,
+  "screens": 52,
+  "paths": 817,
+  "cron": 170,
   "jobs": 37,
-  "conditions": 4500,
-  "untranslatedUnique": 526,
-  "untranslatedTotal": 674,
-  "partialUnique": 1197,
+  "conditions": 4541,
+  "untranslatedUnique": 535,
+  "untranslatedTotal": 683,
+  "partialUnique": 1206,
   "translatedShare": 85
  },
  "untranslated": [
@@ -33,6 +33,8 @@
   "!(await automationSwitchOn(\"shabnamCallCoachEnabled\"))",
   "!(await automationSwitchOn(\"shabnamCelebrateEnabled\"))",
   "!(await automationSwitchOn(\"shabnamDailyRecapEnabled\"))",
+  "!(await automationSwitchOn(\"shabnamLifeEnabled\"))",
+  "!(await automationSwitchOn(\"shabnamLifeEnabled\")) || !(await automationSwitchOn(\"shabnamLifeMemoryEnabled\"))",
   "!(await automationSwitchOn(\"shabnamLostClientsEnabled\"))",
   "!(await automationSwitchOn(\"shabnamPromisesEnabled\"))",
   "!(await automationSwitchOn(\"shabnamPropertyWatchEnabled\"))",
@@ -117,6 +119,7 @@
   "!fs.existsSync(filePath)",
   "!fs.existsSync(from)",
   "!fs.existsSync(inputPath)",
+  "!group || group.chatMode?.toUpperCase() === \"LISTEN\" || (group.proactiveMutedUntil && group.proactiveMutedUnt…",
   "!groupKnown || (await groupPostExists(`deal:${d.id}`))",
   "!hasBuyerCriteria(wants)",
   "!idSchema.safeParse(req.params.receiptId).success",
@@ -217,6 +220,7 @@
   "EMBEDDING_RELEVANT_FIELDS.some((f) => data[f] !== undefined)",
   "Object.keys(data).length === 0",
   "Object.keys(extraPostIds).length > 0",
+  "[\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…",
   "accountsCache && Date.now() - accountsCache.fetchedAt < 30 * 60 * 1000",
   "action === 'facts' && properties.some(p => p.offSite || p.deletedAt || !p.publishedOnSite || !isSiteListedSta…",
   "agent.id === actor.id",
@@ -258,6 +262,7 @@
   "await handOverHolderToCurrentMontajer(montajerAgentId, now)",
   "await handledByQuietHours([agentId], payload)",
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
+  "await loopGuard(chatId, now)",
   "await manualRobotCallLimitReached(req.agent!.id)",
   "await prepareOwnerReportDelivery(optIn.propertyId, now)",
   "await prisma.narrationMusicTrack.count() >= NARRATION_MUSIC_LIMITS.maxTracks",
@@ -313,6 +318,7 @@
   "customerPropertyTurnTerminal(history)",
   "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
   "d.media.some((m) => m.status === \"UPLOADING\" && m.updatedAt >= activeSince)",
+  "d.text.trim() || !textFree",
   "data.assignedAgentId !== undefined && data.assignedAgentId !== existing.assignedAgentId",
   "data.intakeAgentId !== undefined && data.intakeAgentId !== existing.intakeAgentId",
   "data.kind && data.kind !== existing.kind",
@@ -372,6 +378,7 @@
   "existingVideo.propertyId !== property.id",
   "expiresAt - Date.now() > THREADS_REFRESH_BEFORE_EXPIRY_MS",
   "f.installation.id === row.endpointScopeId && f.source.id === row.originalNativeId && f.sourceRevision === row…",
+  "feed.lastLines.some((line) => liveTopicBlocked(line))",
   "fieldChanges.length > 0 && (data.status === undefined || data.status === existing.status)",
   "finalStatus !== \"INTERVIEW\" || !finalAt || finalAt.getTime() <= Date.now()",
   "firstCallDueAt(client.acceptedAt!, minutes, pauses.get(client.id)) > now",
@@ -465,9 +472,11 @@
   "property.videoMasterStorageKey && !await localVideoDelete(property.videoMasterStorageKey)",
   "propertyOwnerAgentId(property) !== req.agent!.id && !can(req, \"properties.editForeign\")",
   "propertyOwnerAgentId(property) === toAgentId",
+  "r.createdAt.getTime() > Date.now() - 60_000",
   "r.expired + r.dropped + r.restored + r.released + r.files > 0",
   "r.storageKey && !await localVideoDelete(r.storageKey)",
   "raced.storageKey !== session.storageKey",
+  "rand() > wakeChance(now)",
   "rawId.startsWith(TG_PREFIX)",
   "recordCheckFailure(check.name, check.ok === false)",
   "recruitmentRecoveryHash({ text }) !== row.payloadHash",
@@ -1079,7 +1088,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 765,
+     "i": 768,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -2062,22 +2071,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 776,
+     "i": 779,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 778,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 782,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 784,
+     "i": 781,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -2087,27 +2086,37 @@
      "conf": "через общую часть"
     },
     {
-     "i": 786,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 787,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 792,
+     "i": 788,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 793,
+     "i": 789,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 794,
+     "i": 790,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 795,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 796,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 797,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -2179,22 +2188,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 776,
+     "i": 779,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 778,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 782,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 784,
+     "i": 781,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -2204,27 +2203,37 @@
      "conf": "через общую часть"
     },
     {
-     "i": 786,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 787,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 792,
+     "i": 788,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 793,
+     "i": 789,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 794,
+     "i": 790,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 795,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 796,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 797,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -2515,22 +2524,12 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 776,
+     "i": 779,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 778,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 782,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 784,
+     "i": 781,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -2540,27 +2539,37 @@
      "conf": "через общую часть"
     },
     {
-     "i": 786,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 787,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 792,
+     "i": 788,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 793,
+     "i": 789,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 794,
+     "i": 790,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 795,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 796,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 797,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -3117,32 +3126,32 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 724,
+     "i": 727,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 725,
+     "i": 728,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 726,
+     "i": 729,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 807,
+     "i": 810,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 808,
+     "i": 811,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 809,
+     "i": 812,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -4058,7 +4067,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 755,
+     "i": 758,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -4139,7 +4148,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 754,
+     "i": 757,
      "direct": true,
      "conf": "точно"
     }
@@ -4480,7 +4489,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 765,
+     "i": 768,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -4876,22 +4885,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 776,
+     "i": 779,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 778,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 782,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 784,
+     "i": 781,
      "direct": false,
      "conf": "через общую часть"
     },
@@ -4901,27 +4900,37 @@
      "conf": "через общую часть"
     },
     {
-     "i": 786,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
      "i": 787,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 792,
+     "i": 788,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 793,
+     "i": 789,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 794,
+     "i": 790,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 795,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 796,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 797,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -5152,7 +5161,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 765,
+     "i": 768,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -5916,7 +5925,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 765,
+     "i": 768,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -7684,37 +7693,37 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 724,
+     "i": 727,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 725,
+     "i": 728,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 726,
+     "i": 729,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 763,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 764,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 765,
+     "i": 766,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
      "i": 767,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 768,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 770,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -8391,17 +8400,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 720,
+     "i": 723,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 721,
+     "i": 724,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 722,
+     "i": 725,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -8956,12 +8965,12 @@
      "conf": "через общую часть"
     },
     {
-     "i": 723,
+     "i": 726,
      "direct": false,
      "conf": "через общую часть"
     },
     {
-     "i": 727,
+     "i": 730,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -8994,6 +9003,107 @@
    "eps": []
   },
   {
+   "path": "/shabnam-thoughts",
+   "title": "Мысли Шабнам",
+   "group": "system",
+   "parent": null,
+   "file": "apps/web/src/pages/ShabnamThoughts.tsx",
+   "inMenu": true,
+   "redirect": null,
+   "eps": [
+    {
+     "i": 376,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 377,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 378,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 383,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 385,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 386,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 388,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 396,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 397,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 407,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 410,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 411,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 412,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 415,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 416,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 718,
+     "direct": true,
+     "conf": "точно"
+    },
+    {
+     "i": 719,
+     "direct": true,
+     "conf": "точно"
+    },
+    {
+     "i": 720,
+     "direct": true,
+     "conf": "точно"
+    }
+   ]
+  },
+  {
    "path": "/site-changes",
    "title": "Изменения на сайте",
    "group": "objects",
@@ -9003,17 +9113,17 @@
    "redirect": null,
    "eps": [
     {
-     "i": 720,
+     "i": 723,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 721,
+     "i": 724,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 722,
+     "i": 725,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -9028,21 +9138,6 @@
    "inMenu": true,
    "redirect": null,
    "eps": [
-    {
-     "i": 729,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 730,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 731,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
     {
      "i": 732,
      "direct": false,
@@ -9114,7 +9209,22 @@
      "conf": "через часть экрана"
     },
     {
+     "i": 746,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
      "i": 747,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 748,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 750,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -9216,12 +9326,12 @@
    "redirect": null,
    "eps": [
     {
-     "i": 753,
+     "i": 756,
      "direct": true,
      "conf": "точно"
     },
     {
-     "i": 754,
+     "i": 757,
      "direct": true,
      "conf": "точно"
     }
@@ -9282,7 +9392,7 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 755,
+     "i": 758,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -9438,7 +9548,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 755,
+     "i": 758,
      "direct": false,
      "conf": "через общую часть"
     }
@@ -9530,32 +9640,17 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 776,
+     "i": 779,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 778,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 782,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 784,
+     "i": 781,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
      "i": 785,
-     "direct": true,
-     "conf": "точно"
-    },
-    {
-     "i": 786,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -9566,8 +9661,8 @@
     },
     {
      "i": 788,
-     "direct": false,
-     "conf": "через часть экрана"
+     "direct": true,
+     "conf": "точно"
     },
     {
      "i": 789,
@@ -9586,8 +9681,8 @@
     },
     {
      "i": 792,
-     "direct": true,
-     "conf": "точно"
+     "direct": false,
+     "conf": "через часть экрана"
     },
     {
      "i": 793,
@@ -9596,6 +9691,21 @@
     },
     {
      "i": 794,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 795,
+     "direct": true,
+     "conf": "точно"
+    },
+    {
+     "i": 796,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 797,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -9616,17 +9726,7 @@
      "conf": "через общую часть"
     },
     {
-     "i": 776,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 777,
-     "direct": false,
-     "conf": "через общую часть"
-    },
-    {
-     "i": 778,
+     "i": 779,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -9638,25 +9738,20 @@
     {
      "i": 781,
      "direct": false,
-     "conf": "через общую часть"
+     "conf": "через часть экрана"
     },
     {
-     "i": 782,
+     "i": 783,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 784,
      "direct": false,
-     "conf": "через часть экрана"
+     "conf": "через общую часть"
     },
     {
      "i": 785,
-     "direct": true,
-     "conf": "точно"
-    },
-    {
-     "i": 786,
      "direct": false,
      "conf": "через часть экрана"
     },
@@ -9666,17 +9761,32 @@
      "conf": "через часть экрана"
     },
     {
-     "i": 792,
+     "i": 788,
      "direct": true,
      "conf": "точно"
     },
     {
-     "i": 793,
+     "i": 789,
      "direct": false,
      "conf": "через часть экрана"
     },
     {
-     "i": 794,
+     "i": 790,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 795,
+     "direct": true,
+     "conf": "точно"
+    },
+    {
+     "i": 796,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 797,
      "direct": false,
      "conf": "через часть экрана"
     }
@@ -36457,7 +36567,8 @@
     "/calendar",
     "/calls",
     "/messages",
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36539,7 +36650,8 @@
     "/calendar",
     "/calls",
     "/messages",
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36580,7 +36692,8 @@
     "upload.single(\"avatar\")"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36864,7 +36977,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36996,7 +37110,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -37064,7 +37179,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -37157,7 +37273,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -37547,7 +37664,8 @@
     "есть право: dashboard.analytics"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -37615,7 +37733,8 @@
     "есть право: dashboard.analytics"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38193,7 +38312,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38288,7 +38408,8 @@
     "requireElevation"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38315,7 +38436,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38374,7 +38496,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38569,7 +38692,8 @@
    ],
    "screens": [
     "/profile",
-    "/properties/map"
+    "/properties/map",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38622,7 +38746,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -60211,6 +60336,20 @@
      ]
     },
     {
+     "t": "если [\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: не хватает прав: «Это меняет только администратор или владелец»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "[\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…"
+    },
+    {
      "t": "если данные заполнены неправильно",
      "k": "if",
      "a": [],
@@ -60801,6 +60940,148 @@
   },
   {
    "i": 718,
+   "title": "Показать: impulses",
+   "where": "apps/api/src/routes/shabnamLife.ts",
+   "method": "GET",
+   "full": "/api/v1/shabnam/life/impulses",
+   "mount": "/api/v1/shabnam/life",
+   "module": "/api/v1/shabnam/life",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireProductOwner"
+   ],
+   "screens": [
+    "/shabnam-thoughts"
+   ],
+   "tree": [
+    {
+     "t": "если данные заполнены неправильно",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: данные неверные: «Неверные параметры»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "всё хорошо, отвечает данными",
+     "k": "do",
+     "a": [],
+     "c": []
+    }
+   ]
+  },
+  {
+   "i": 719,
+   "title": "Удалить: memories",
+   "where": "apps/api/src/routes/shabnamLife.ts",
+   "method": "DELETE",
+   "full": "/api/v1/shabnam/life/memories/:id",
+   "mount": "/api/v1/shabnam/life",
+   "module": "/api/v1/shabnam/life",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireProductOwner"
+   ],
+   "screens": [
+    "/shabnam-thoughts"
+   ],
+   "tree": [
+    {
+     "t": "если нет: success",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: данные неверные: «Неверный номер»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "удаляет: shabnam memory",
+     "k": "do",
+     "a": [],
+     "c": []
+    },
+    {
+     "t": "если нет: количество",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: не нашли: «Не найдено»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "всё хорошо, отвечает данными",
+     "k": "do",
+     "a": [],
+     "c": []
+    }
+   ]
+  },
+  {
+   "i": 720,
+   "title": "Показать: memories",
+   "where": "apps/api/src/routes/shabnamLife.ts",
+   "method": "GET",
+   "full": "/api/v1/shabnam/life/memories",
+   "mount": "/api/v1/shabnam/life",
+   "module": "/api/v1/shabnam/life",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireProductOwner"
+   ],
+   "screens": [
+    "/shabnam-thoughts"
+   ],
+   "tree": [
+    {
+     "t": "если данные заполнены неправильно",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: данные неверные: «Неверные параметры»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "всё хорошо, отвечает данными",
+     "k": "do",
+     "a": [],
+     "c": []
+    }
+   ]
+  },
+  {
+   "i": 721,
    "title": "Добавить: ответ",
    "where": "apps/api/src/routes/showingQuestions.ts",
    "method": "POST",
@@ -60878,7 +61159,7 @@
    ]
   },
   {
-   "i": 719,
+   "i": 722,
    "title": "Показать: показ вопросы",
    "where": "apps/api/src/routes/showingQuestions.ts",
    "method": "GET",
@@ -60916,7 +61197,7 @@
    ]
   },
   {
-   "i": 720,
+   "i": 723,
    "title": "Закрыть находку",
    "where": "apps/api/src/routes/siteNotifications.ts",
    "method": "POST",
@@ -60971,7 +61252,7 @@
    ]
   },
   {
-   "i": 721,
+   "i": 724,
    "title": "Закрыть все находки",
    "where": "apps/api/src/routes/siteNotifications.ts",
    "method": "POST",
@@ -61060,7 +61341,7 @@
    ]
   },
   {
-   "i": 722,
+   "i": 725,
    "title": "Показать: сайт уведомления",
    "where": "apps/api/src/routes/siteNotifications.ts",
    "method": "GET",
@@ -61102,7 +61383,7 @@
    ]
   },
   {
-   "i": 723,
+   "i": 726,
    "title": "Показать: balance",
    "where": "apps/api/src/routes/sms.ts",
    "method": "GET",
@@ -61136,7 +61417,7 @@
    ]
   },
   {
-   "i": 724,
+   "i": 727,
    "title": "Показать: настройки",
    "where": "apps/api/src/routes/sms.ts",
    "method": "GET",
@@ -61165,7 +61446,7 @@
    ]
   },
   {
-   "i": 725,
+   "i": 728,
    "title": "Изменить: настройки",
    "where": "apps/api/src/routes/sms.ts",
    "method": "PATCH",
@@ -61265,7 +61546,7 @@
    ]
   },
   {
-   "i": 726,
+   "i": 729,
    "title": "Показать: статус",
    "where": "apps/api/src/routes/sms.ts",
    "method": "GET",
@@ -61293,7 +61574,7 @@
    ]
   },
   {
-   "i": 727,
+   "i": 730,
    "title": "Добавить: проверка",
    "where": "apps/api/src/routes/sms.ts",
    "method": "POST",
@@ -61342,7 +61623,7 @@
    ]
   },
   {
-   "i": 728,
+   "i": 731,
    "title": "Добавить: payom",
    "where": "apps/api/src/routes/sms.ts",
    "method": "POST",
@@ -61411,7 +61692,7 @@
    ]
   },
   {
-   "i": 729,
+   "i": 732,
    "title": "Добавить: add destinations",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -61452,7 +61733,7 @@
    ]
   },
   {
-   "i": 730,
+   "i": 733,
    "title": "Добавить: copy",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -61480,7 +61761,7 @@
    ]
   },
   {
-   "i": 731,
+   "i": 734,
    "title": "Добавить: ии",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -61555,7 +61836,7 @@
    ]
   },
   {
-   "i": 732,
+   "i": 735,
    "title": "Удалить: обложка",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "DELETE",
@@ -61583,7 +61864,7 @@
    ]
   },
   {
-   "i": 733,
+   "i": 736,
    "title": "Добавить: обложка",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -61667,7 +61948,7 @@
    ]
   },
   {
-   "i": 734,
+   "i": 737,
    "title": "Добавить: mark removed",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -61708,7 +61989,7 @@
    ]
   },
   {
-   "i": 735,
+   "i": 738,
    "title": "Опубликовать",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -61749,7 +62030,7 @@
    ]
   },
   {
-   "i": 736,
+   "i": 739,
    "title": "Добавить: remove from socials",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -61790,7 +62071,7 @@
    ]
   },
   {
-   "i": 737,
+   "i": 740,
    "title": "Добавить: повторить",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -61831,7 +62112,7 @@
    ]
   },
   {
-   "i": 738,
+   "i": 741,
    "title": "Добавить: unschedule",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -61859,7 +62140,7 @@
    ]
   },
   {
-   "i": 739,
+   "i": 742,
    "title": "Удалить: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "DELETE",
@@ -61887,7 +62168,7 @@
    ]
   },
   {
-   "i": 740,
+   "i": 743,
    "title": "Открыть: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -61915,7 +62196,7 @@
    ]
   },
   {
-   "i": 741,
+   "i": 744,
    "title": "Изменить: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "PATCH",
@@ -61956,7 +62237,7 @@
    ]
   },
   {
-   "i": 742,
+   "i": 745,
    "title": "Добавить: ии подпись",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -62011,7 +62292,7 @@
    ]
   },
   {
-   "i": 743,
+   "i": 746,
    "title": "Показать: ии providers",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -62039,7 +62320,7 @@
    ]
   },
   {
-   "i": 744,
+   "i": 747,
    "title": "Показать: вживую",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -62067,7 +62348,7 @@
    ]
   },
   {
-   "i": 745,
+   "i": 748,
    "title": "Показать: каналы",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -62095,7 +62376,7 @@
    ]
   },
   {
-   "i": 746,
+   "i": 749,
    "title": "Добавить: фото",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -62176,7 +62457,7 @@
    ]
   },
   {
-   "i": 747,
+   "i": 750,
    "title": "Показать: trends",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -62204,7 +62485,7 @@
    ]
   },
   {
-   "i": 748,
+   "i": 751,
    "title": "Завершить",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -62299,7 +62580,7 @@
    ]
   },
   {
-   "i": 749,
+   "i": 752,
    "title": "Заменить: части",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "PUT",
@@ -62345,7 +62626,7 @@
    ]
   },
   {
-   "i": 750,
+   "i": 753,
    "title": "Добавить: загрузка сеансы",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -62384,7 +62665,7 @@
    ]
   },
   {
-   "i": 751,
+   "i": 754,
    "title": "Показать: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "GET",
@@ -62423,7 +62704,7 @@
    ]
   },
   {
-   "i": 752,
+   "i": 755,
    "title": "Добавить: social videos",
    "where": "apps/api/src/routes/socialVideos.ts",
    "method": "POST",
@@ -62517,7 +62798,7 @@
    ]
   },
   {
-   "i": 753,
+   "i": 756,
    "title": "Добавить: повторить",
    "where": "apps/api/src/routes/stuckWork.ts",
    "method": "POST",
@@ -62571,7 +62852,7 @@
    ]
   },
   {
-   "i": 754,
+   "i": 757,
    "title": "Показать: застрявшие work",
    "where": "apps/api/src/routes/stuckWork.ts",
    "method": "GET",
@@ -62613,7 +62894,7 @@
    ]
   },
   {
-   "i": 755,
+   "i": 758,
    "title": "Показать: этапы",
    "where": "apps/api/src/routes/team.ts",
    "method": "GET",
@@ -62669,7 +62950,7 @@
    ]
   },
   {
-   "i": 756,
+   "i": 759,
    "title": "Показать: команда",
    "where": "apps/api/src/routes/team.ts",
    "method": "GET",
@@ -62766,7 +63047,7 @@
    ]
   },
   {
-   "i": 757,
+   "i": 760,
    "title": "Показать: файл",
    "where": "apps/api/src/routes/telephonyWhisper.ts",
    "method": "GET",
@@ -62837,7 +63118,7 @@
    ]
   },
   {
-   "i": 758,
+   "i": 761,
    "title": "Показать: список файлов",
    "where": "apps/api/src/routes/telephonyWhisper.ts",
    "method": "GET",
@@ -62920,7 +63201,7 @@
    ]
   },
   {
-   "i": 759,
+   "i": 762,
    "title": "Отключить",
    "where": "apps/api/src/routes/threads.ts",
    "method": "POST",
@@ -62953,7 +63234,7 @@
    ]
   },
   {
-   "i": 760,
+   "i": 763,
    "title": "Показать: возврат из внешнего кабинета",
    "where": "apps/api/src/routes/threads.ts",
    "method": "GET",
@@ -63094,7 +63375,7 @@
    ]
   },
   {
-   "i": 761,
+   "i": 764,
    "title": "Показать: начало",
    "where": "apps/api/src/routes/threads.ts",
    "method": "GET",
@@ -63134,7 +63415,7 @@
    ]
   },
   {
-   "i": 762,
+   "i": 765,
    "title": "Показать: мой профиль",
    "where": "apps/api/src/routes/threads.ts",
    "method": "GET",
@@ -63213,7 +63494,7 @@
    ]
   },
   {
-   "i": 763,
+   "i": 766,
    "title": "Показать: автор сведения",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "GET",
@@ -63281,7 +63562,7 @@
    ]
   },
   {
-   "i": 764,
+   "i": 767,
    "title": "Отключить",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "POST",
@@ -63342,7 +63623,7 @@
    ]
   },
   {
-   "i": 765,
+   "i": 768,
    "title": "Показать: находки ИИ",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "GET",
@@ -63407,7 +63688,7 @@
    ]
   },
   {
-   "i": 766,
+   "i": 769,
    "title": "Показать: возврат из внешнего кабинета",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "GET",
@@ -63516,7 +63797,7 @@
    ]
   },
   {
-   "i": 767,
+   "i": 770,
    "title": "Показать: начало",
    "where": "apps/api/src/routes/tiktok.ts",
    "method": "GET",
@@ -63558,7 +63839,7 @@
    ]
   },
   {
-   "i": 768,
+   "i": 771,
    "title": "Добавить: расшифровать",
    "where": "apps/api/src/routes/transcribe.ts",
    "method": "POST",
@@ -63626,7 +63907,7 @@
    ]
   },
   {
-   "i": 769,
+   "i": 772,
    "title": "Добавить: respond",
    "where": "apps/api/src/routes/transferRequests.ts",
    "method": "POST",
@@ -63651,7 +63932,7 @@
    ]
   },
   {
-   "i": 770,
+   "i": 773,
    "title": "Показать: outgoing",
    "where": "apps/api/src/routes/transferRequests.ts",
    "method": "GET",
@@ -63677,7 +63958,7 @@
    ]
   },
   {
-   "i": 771,
+   "i": 774,
    "title": "Показать: ожидает",
    "where": "apps/api/src/routes/transferRequests.ts",
    "method": "GET",
@@ -63702,7 +63983,7 @@
    ]
   },
   {
-   "i": 772,
+   "i": 775,
    "title": "Показать: ui shell",
    "where": "apps/api/src/routes/uiShell.ts",
    "method": "GET",
@@ -63728,7 +64009,7 @@
    ]
   },
   {
-   "i": 773,
+   "i": 776,
    "title": "Заменить: части",
    "where": "apps/api/src/routes/uploadSessions.ts",
    "method": "PUT",
@@ -63788,7 +64069,7 @@
    ]
   },
   {
-   "i": 774,
+   "i": 777,
    "title": "Открыть: загрузка сеансы",
    "where": "apps/api/src/routes/uploadSessions.ts",
    "method": "GET",
@@ -63826,7 +64107,7 @@
    ]
   },
   {
-   "i": 775,
+   "i": 778,
    "title": "Добавить: загрузка сеансы",
    "where": "apps/api/src/routes/uploadSessions.ts",
    "method": "POST",
@@ -63891,7 +64172,7 @@
    ]
   },
   {
-   "i": 776,
+   "i": 779,
    "title": "Добавить: звонок",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "POST",
@@ -64022,7 +64303,7 @@
    ]
   },
   {
-   "i": 777,
+   "i": 780,
    "title": "Показать: contact options",
    "where": "apps/api/src/routes/recruitmentCommunications.ts",
    "method": "GET",
@@ -64064,7 +64345,7 @@
    ]
   },
   {
-   "i": 778,
+   "i": 781,
    "title": "Показать: переписка",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -64136,7 +64417,7 @@
    ]
   },
   {
-   "i": 779,
+   "i": 782,
    "title": "Показать: cv",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -64183,7 +64464,7 @@
    ]
   },
   {
-   "i": 780,
+   "i": 783,
    "title": "Добавить: предпросмотр",
    "where": "apps/api/src/routes/recruitmentCommunications.ts",
    "method": "POST",
@@ -64238,7 +64519,7 @@
    ]
   },
   {
-   "i": 781,
+   "i": 784,
    "title": "Добавить: invitations",
    "where": "apps/api/src/routes/recruitmentCommunications.ts",
    "method": "POST",
@@ -64293,7 +64574,7 @@
    ]
   },
   {
-   "i": 782,
+   "i": 785,
    "title": "Показать: invite звонок recording",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -64345,7 +64626,7 @@
    ]
   },
   {
-   "i": 783,
+   "i": 786,
    "title": "Показать: portfolio",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -64392,7 +64673,7 @@
    ]
   },
   {
-   "i": 784,
+   "i": 787,
    "title": "Удалить: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "DELETE",
@@ -64466,7 +64747,7 @@
    ]
   },
   {
-   "i": 785,
+   "i": 788,
    "title": "Открыть: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -64525,7 +64806,7 @@
    ]
   },
   {
-   "i": 786,
+   "i": 789,
    "title": "Изменить: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "PATCH",
@@ -64903,7 +65184,7 @@
    ]
   },
   {
-   "i": 787,
+   "i": 790,
    "title": "Добавить: пачкой",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "POST",
@@ -65096,7 +65377,7 @@
    ]
   },
   {
-   "i": 788,
+   "i": 791,
    "title": "Заменить: positions",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "PUT",
@@ -65271,7 +65552,7 @@
    ]
   },
   {
-   "i": 789,
+   "i": 792,
    "title": "Показать: recovery",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "GET",
@@ -65327,7 +65608,7 @@
    ]
   },
   {
-   "i": 790,
+   "i": 793,
    "title": "Добавить: recovery",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "POST",
@@ -65384,7 +65665,7 @@
    ]
   },
   {
-   "i": 791,
+   "i": 794,
    "title": "Показать: templates",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "GET",
@@ -65412,7 +65693,7 @@
    ]
   },
   {
-   "i": 792,
+   "i": 795,
    "title": "Показать: positions",
    "where": "apps/api/src/routes/recruitmentPositions.ts",
    "method": "GET",
@@ -65465,7 +65746,7 @@
    ]
   },
   {
-   "i": 793,
+   "i": 796,
    "title": "Показать: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "GET",
@@ -65511,7 +65792,7 @@
    ]
   },
   {
-   "i": 794,
+   "i": 797,
    "title": "Добавить: вакансии",
    "where": "apps/api/src/routes/vacancies.ts",
    "method": "POST",
@@ -65610,7 +65891,7 @@
    ]
   },
   {
-   "i": 795,
+   "i": 798,
    "title": "Добавить: Google бюджет",
    "where": "apps/api/src/routes/budgetWebhook.ts",
    "method": "POST",
@@ -65762,7 +66043,7 @@
    ]
   },
   {
-   "i": 796,
+   "i": 799,
    "title": "Показать: Meta",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "GET",
@@ -65799,7 +66080,7 @@
    ]
   },
   {
-   "i": 797,
+   "i": 800,
    "title": "Добавить: Meta",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -66078,7 +66359,7 @@
    ]
   },
   {
-   "i": 798,
+   "i": 801,
    "title": "Добавить: сайт обложка картинка",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -66191,7 +66472,7 @@
    ]
   },
   {
-   "i": 799,
+   "i": 802,
    "title": "Добавить: сайт заявка статус",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -66289,7 +66570,7 @@
    ]
   },
   {
-   "i": 800,
+   "i": 803,
    "title": "Добавить: сайт публикация изменённые",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -66414,7 +66695,7 @@
    ]
   },
   {
-   "i": 801,
+   "i": 804,
    "title": "Добавить: сайт публикация добавленные или обновлённые",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -66668,7 +66949,7 @@
    ]
   },
   {
-   "i": 802,
+   "i": 805,
    "title": "Добавить: Telegram",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -66752,7 +67033,7 @@
    ]
   },
   {
-   "i": 803,
+   "i": 806,
    "title": "Показать: сайт чат",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "GET",
@@ -66829,7 +67110,7 @@
    ]
   },
   {
-   "i": 804,
+   "i": 807,
    "title": "Добавить: сайт чат",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -66951,7 +67232,7 @@
    ]
   },
   {
-   "i": 805,
+   "i": 808,
    "title": "Добавить: сайт заявка",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "POST",
@@ -67053,7 +67334,7 @@
    ]
   },
   {
-   "i": 806,
+   "i": 809,
    "title": "Показать: сайт рабочие часы",
    "where": "apps/api/src/routes/webhooks.ts",
    "method": "GET",
@@ -67098,7 +67379,7 @@
    ]
   },
   {
-   "i": 807,
+   "i": 810,
    "title": "Изменить: account",
    "where": "apps/api/src/routes/whatsappTemplates.ts",
    "method": "PATCH",
@@ -67145,7 +67426,7 @@
    ]
   },
   {
-   "i": 808,
+   "i": 811,
    "title": "Добавить: submit",
    "where": "apps/api/src/routes/whatsappTemplates.ts",
    "method": "POST",
@@ -67207,7 +67488,7 @@
    ]
   },
   {
-   "i": 809,
+   "i": 812,
    "title": "Показать: WhatsApp templates",
    "where": "apps/api/src/routes/whatsappTemplates.ts",
    "method": "GET",
@@ -67235,7 +67516,7 @@
    ]
   },
   {
-   "i": 810,
+   "i": 813,
    "title": "Добавить: запустить",
    "where": "apps/api/src/routes/adsReelsAutoBoost.ts",
    "method": "POST",
@@ -67289,7 +67570,7 @@
    ]
   },
   {
-   "i": 811,
+   "i": 814,
    "title": "Открыть: s",
    "where": "apps/api/src/app.ts",
    "method": "GET",
@@ -67323,7 +67604,7 @@
    ]
   },
   {
-   "i": 812,
+   "i": 815,
    "title": "Показать: ",
    "where": "apps/api/src/routes/adsReelsAutoBoost.ts",
    "method": "GET",
@@ -67364,7 +67645,7 @@
    ]
   },
   {
-   "i": 813,
+   "i": 816,
    "title": "Изменить: ",
    "where": "apps/api/src/routes/adsReelsAutoBoost.ts",
    "method": "PATCH",
@@ -79173,6 +79454,287 @@
    ]
   },
   {
+   "id": "shabnam-life-dream",
+   "when": "50 6 * * *",
+   "label": "shabnam-life-dream",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если !(await automationSwitchOn(\"shabnamLifeEnabled\")) || !(await automationSwitchOn(\"shabnamLifeMemoryEnabled\"))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await automationSwitchOn(\"shabnamLifeEnabled\")) || !(await automationSwitchOn(\"shabnamLifeMemoryEnabled\"))",
+           "more": true
+          },
+          {
+           "t": "если нет: чат",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если нет: out",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "заводит или обновляет: shabnam mind",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "shabnam-life-wake",
+   "when": "*/10 * * * *",
+   "label": "shabnam-life-wake",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если !(await automationSwitchOn(\"shabnamLifeEnabled\"))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await automationSwitchOn(\"shabnamLifeEnabled\"))",
+           "more": true
+          },
+          {
+           "t": "если rand() > wakeChance(now)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "rand() > wakeChance(now)",
+           "more": true
+          },
+          {
+           "t": "если нет: чат",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если !group || group.chatMode?.toUpperCase() === \"LISTEN\" || (group.proactiveMutedUntil && group.proactiveMutedUnt…",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!group || group.chatMode?.toUpperCase() === \"LISTEN\" || (group.proactiveMutedUntil && group.proactiveMutedUnt…",
+           "more": true
+          },
+          {
+           "t": "если await loopGuard(chatId, now)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "await loopGuard(chatId, now)",
+           "more": true
+          },
+          {
+           "t": "если human burst не меньше life busy burst",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если feed.lastLines.some((line) => liveTopicBlocked(line))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "feed.lastLines.some((line) => liveTopicBlocked(line))",
+           "more": true
+          },
+          {
+           "t": "если нет: d",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "заводит или обновляет: shabnam mind",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если действие — «silent»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если действие — «note»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если form — «reaction»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если form — «sticker»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если form — «gif»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если form — «meme»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если d.text.trim() || !textFree",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "d.text.trim() || !textFree",
+           "more": true
+          },
+          {
+           "t": "если есть vector",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если статус не «sent»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "shabnam-lost-clients",
    "when": "25 10 * * 1",
    "label": "shabnam-lost-clients",
@@ -79532,6 +80094,95 @@
            "more": true
           }
          ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "shabnam-stickers-sync",
+   "when": "5 5 * * *",
+   "label": "shabnam-stickers-sync",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "заводит или обновляет: shabnam sticker",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если r.createdAt.getTime() > Date.now() - 60_000",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "r.createdAt.getTime() > Date.now() - 60_000",
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "если нет: stickers",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "и так по каждому",
+           "k": "loop",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "удаляет: shabnam sticker",
+         "k": "do",
+         "a": [],
+         "c": []
         }
        ]
       }
