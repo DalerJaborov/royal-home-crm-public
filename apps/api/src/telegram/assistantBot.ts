@@ -26,6 +26,8 @@ import { loadAgentAccess, type AgentAccess } from "../auth/middleware.js";
 import { actorFromAccess, type AssistantActor } from "../ai/assistant/actor.js";
 import { assistantTurnReplied, markAssistantTurnReplied } from "../lib/assistantTurnReplied.js";
 import { assistantErrorMessage, isAiAssistantEnabled, runAssistantDetailed } from "../ai/assistant.js";
+import { toolReplyNotNeeded } from "../ai/assistant/toolReply.js";
+import { deletionRefusalReply, isBareDeletionRefusal } from "../ai/assistant/deletionRefusal.js";
 import { assistantLanguage } from "../ai/assistant/languageRouting.js";
 import { wrapUntrusted } from "../ai/untrustedContent.js";
 import { attachedFileHiddenTools, attachedRequest } from "./assistantAttachedRequest.js";
@@ -378,7 +380,15 @@ interface TurnResult {
    * маски уходит спросившему в личку, в группу — под маской и строка «номер отправила в личку» (assistantGroupPrivacy.ts).
    */
   phoneForDm?: string;
+  /** Всё уже доставлено инструментом в этот чат: текст не отправляется (29.11.2026). */
+  silent?: true;
+  /** Что записать в историю вместо пустого ответа: модель следующего хода должна знать, что карточка ушла. */
+  historyReply?: string;
 }
+
+/** Короче этого ответ после самодоставки — пересказ отправки, длиннее — там ответ ещё на что-то. */
+const SELF_DELIVERED_REPLY_MAX_CHARS = 280;
+const SELF_DELIVERED_HISTORY_NOTE = "(Отправила сюда же: карточку или урок, человек их видит.)";
 
 interface TurnParams {
   moneyWallet?: AssistantMoneyWallet;
@@ -675,6 +685,9 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   let propertyLookup: TurnResult["propertySelection"];
   let mixedRead = false;
   let searches = 0;
+  // Инструменты хода: все ли сами доставили сообщение в этот чат (карточка Академии, урок, 29.11.2026).
+  let toolCalls = 0;
+  let selfDelivered = 0;
   const readOnly = Boolean(params.forwardedEvidence || params.readOnlyGroup);
   const typing = params.showWorking ? setInterval(params.showWorking, TYPING_REFRESH_MS) : null;
   const outcome = await runAssistantDetailed(withModelContext(params.history, params.modelContext), actor, {
@@ -687,6 +700,8 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
     onConfirm: (action) => seen.set(action.id, action),
     onToolResult: (name, result, args) => {
       structured = true;
+      toolCalls += 1;
+      if (toolReplyNotNeeded(result)) selfDelivered += 1;
       if (!canCaptureCards) return;
       if (name === "search_properties") {
         searches += 1;
@@ -709,6 +724,13 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   // в текст она не попадает. Пересланное — чужие слова, не просьба этого человека.
   const marked = splitVoiceMarker(outcome.reply);
   const finalReply = dropVoiceAvailabilityClaims(marked.text);
+  // Ход только доставил карточку Академии или урок в этот же чат: сообщение говорит само за себя, вторую
+  // реплику модели («Ссылка отправлена вам в личные сообщения!») не шлём (29.11.2026, живая находка владельца).
+  // Длинный ответ — значит, отвечала и на что-то ещё: его не глушим.
+  if (selfDelivered > 0 && selfDelivered === toolCalls && pending.length === 0 && done.length === 0
+      && finalReply.trim().length <= SELF_DELIVERED_REPLY_MAX_CHARS) {
+    return { reply: "", silent: true, historyReply: SELF_DELIVERED_HISTORY_NOTE, pending, done, structured };
+  }
   return {
     reply: finalReply, voiceRequested: marked.voice && !params.forwardedEvidence, pending, done, structured,
     propertySelection: !mixedRead && searches < 2 ? searchSelection ?? propertyLookup : undefined,
@@ -761,6 +783,8 @@ async function sendTurnResult(
     /** Язык рамки карточки подтверждения (личка: язык сообщения человека). */
     cardLanguage?: ReturnType<typeof assistantLanguage> }
 ): Promise<void> {
+  // Ход сам доставил карточку или урок в этот чат — второй реплики нет (29.11.2026).
+  if (result.silent && result.pending.length === 0 && result.done.length === 0 && !result.propertyCard) return;
   const maskPhones = ctx.scope === "group";
   const split = splitReaction(result.reply);
   if (split.reaction && ctx.reactTo) void setMessageReaction(chatId, ctx.reactTo, split.reaction);
@@ -1179,6 +1203,15 @@ export async function handleAssistantPrivate(
       const language = assistantLanguage([{ role: "user", content: text.split(/[\n:]/u)[0].slice(0, 160) }]);
       return language === "tg" || language === "mixed" ? "tg" : "ru";
     };
+    // «Удали не надо», «не удаляй», «нест накун» (29.11.2026, ai/assistant/deletionRefusal.ts): это отмена, а не
+    // просьба удалить. Короткая реплика целиком про это — ответ кодом, без модели; длиннее — модель, но без
+    // инструментов удаления (ядро ai/assistant.ts). В историю — чтобы следующий ход видел отказ.
+    if (!forwardedEvidence && isBareDeletionRefusal(text)) {
+      const answer = deletionRefusalReply(textLang());
+      await send(answer);
+      await saveHistory(chatId, agent.id, [...(await loadHistory(chatId, agent.id)), { role: "user", content: text.slice(0, 4000) }, { role: "assistant", content: answer }], msg.message_id);
+      return;
+    }
     // «Удали всё, что прислала» (17.11.2026): свои сообщения этого личного чата, без модели.
     if (!forwardedEvidence && isDeleteSentRequest(text)) {
       if (!(await loadAgentAccess(agent.id))?.isActive) { await send("Ваша учётка отключена."); return; }
@@ -1276,7 +1309,7 @@ export async function handleAssistantPrivate(
       });
     }
     if (!result.failed && turnIdentified) await markAssistantTurnReplied(privateTurnKey);
-    await saveHistory(chatId, agent.id, [...history, { role: "assistant", content: result.reply.slice(0, 4000) }], msg.message_id);
+    await saveHistory(chatId, agent.id, [...history, { role: "assistant", content: (result.historyReply ?? result.reply).slice(0, 4000) }], msg.message_id);
     // Длинный набранный текст без «озвучь» (23.11.2026): после ответа предлагаем кнопку «Озвучить этот текст» (узкий признак, раз в 5 минут).
     if (ownWords && !fromVoice && !msg.contact && !msg.photo?.length && !msg.document && msg.text) {
       await offerNarrationButton(chatId, agent.id, msg.text, textLang()).catch(() => false);
@@ -2318,6 +2351,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           return true;
         }
         if (cardScope && await sendSelectedPropertyCards(cardScope, result, currentWords)) return true;
+        if (result.silent) return true;
         await sendAssistantReply(chatId, splitReaction(result.reply).text, {
           scope: "group", mode: "text", structured: result.structured, replyTo: msg.message_id,
           messageThreadId: msg.message_thread_id, written: [], requestLanguage,

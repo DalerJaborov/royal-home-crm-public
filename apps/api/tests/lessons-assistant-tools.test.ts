@@ -569,6 +569,24 @@ describe("send_academy_link: одна ссылка на всю Академию"
     expect(fs.existsSync(String(sendPhotoFromDisk.mock.calls[0]![1]))).toBe(true);
   });
 
+  it("29.11: ушло в тот же чат — «уже здесь», ответ не нужен; из группы в личку — фраза «отправила в личные»", async () => {
+    const priv = await actorOf(agentId, "telegram-private");
+    // Живой случай владельца: в личке модель попросила «в личку» (target me) — это тот же самый чат.
+    expect(await run("send_academy_link", { target: "me" }, priv)).toMatchObject({
+      ok: true, to: "этот личный чат", deliveredHere: true, replyNotNeeded: true, note: expect.stringContaining("Не пиши, что отправила"),
+    });
+    const group = await actorOf(agentId, "telegram-group");
+    expect(await run("send_academy_link", {}, group)).toMatchObject({ to: "эта группа", deliveredHere: true, replyNotNeeded: true });
+    resetAcademyLinkLimits();
+    const toDm = (await run("send_academy_link", { target: "me" }, group)) as Record<string, unknown>;
+    expect(toDm).toMatchObject({ ok: true, to: "личка", deliveredHere: false, note: expect.stringContaining("Отправила вам в личные") });
+    expect(toDm.replyNotNeeded).toBeUndefined();
+    const crm = await actorOf(agentId, "crm-private");
+    resetAcademyLinkLimits();
+    expect(await run("send_academy_link", {}, crm)).toMatchObject({ to: "личка", deliveredHere: false });
+    expect(ASSISTANT_ACADEMY_GUIDE).toContain("ничего не дописывай про отправку");
+  });
+
   it("промпт: «все уроки» не ведёт к send_all_lessons без слова про файлы", () => {
     const joined = ASSISTANT_ACADEMY_GUIDE + ASSISTANT_LESSONS_GUIDE;
     expect(joined).not.toMatch(/«скинь все уроки»\s*(—|-)\s*send_all_lessons/);

@@ -18,6 +18,8 @@ import { humanizeAssistantText } from "../../src/telegram/assistantHumanText.js"
 import { matchPublicShellRequest } from "../../src/telegram/assistantPublicShellSearch.js";
 import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
 import type { TelegramIncomingMessage } from "../../src/telegram/api.js";
+import * as toolReplyModule from "../../src/ai/assistant/toolReply.js";
+import * as deletionRefusalModule from "../../src/ai/assistant/deletionRefusal.js";
 
 // Execute the actual adapter and delivery module; all external effects are inert.
 const compiled = new Map<string, string>();
@@ -179,6 +181,9 @@ export function assistantGroupFixture() {
     "../lib/telegramAgentLink.js": { findAgentByTelegramUserId: async (id: string) => groupLinked ? { id: `test-${id}`, fullName: "Fixture" } : null },
     "../auth/middleware.js": { loadAgentAccess: async () => ({ isActive: active, role, permissions: new Set(permissions) }) },
     "../ai/assistant.js": { isAiAssistantEnabled: async () => enabled, runAssistantDetailed: run, assistantErrorMessage: (code: string) => code },
+    // Чистые правила без базы (29.11.2026): настоящие модули, а не заглушки — иначе {} отрезает их молча.
+    "../ai/assistant/toolReply.js": toolReplyModule,
+    "../ai/assistant/deletionRefusal.js": deletionRefusalModule,
     "../ai/assistant/tools/propertyPresenter.js": { trashedPropertyNoteFor: trashNote },
     "../ai/assistant/actor.js": { actorFromAccess: (id: string) => ({ id }) },
     "../ai/assistant/tools/index.js": { listAssistantToolPlugins: () => [

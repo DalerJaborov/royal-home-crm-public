@@ -4,6 +4,8 @@ import { createAssistantMoneyWallet, createAssistantMoneyGuard, createAssistantE
 import { assistantStyle } from "./assistant/personaStyle.js";
 import { searchAssistantCompanyKnowledge, knowledgeContext } from "./assistant/knowledge.js";
 import { tajikGlossaryFor } from "./assistant/tajikGlossary.js";
+import { DELETION_REFUSED_INSTRUCTION, DELETION_REFUSED_TOOL_ERROR, deletionRefused, isDestructiveAssistantTool } from "./assistant/deletionRefusal.js";
+import { toolReplyNotNeeded } from "./assistant/toolReply.js";
 import { LAST_ROUND_INSTRUCTION, hasFoundItems, honestStopAnswer, partialAnswerFromResults, type CollectedToolResult } from "./assistant/partialAnswer.js";
 import { assistantLimitMeasureOf, assistantLimitReasonOf, assistantTurnAttemptCap, createAssistantAttemptLimit, type AssistantLimitReason } from "./assistant/attemptLimit.js";
 import { MAX_SHRINK_RETRIES, shrinkConversation } from "./assistant/requestShrink.js";
@@ -1504,6 +1506,8 @@ export type RoundHooks = RunPluginHooks & {
   readOnly?: boolean;
   writeBudget: { left: number };
   embedding?: EmbeddingRequestOptions;
+  /** Человек в этом ходе отказался от удаления («удали не надо», «отмена»): удаляющие инструменты не исполняются. */
+  deletionRefused?: boolean;
 };
 
 /** Длина одной строки аргумента в журнале обращений: это след, а не копия переписки. */
@@ -1556,7 +1560,11 @@ export async function runAuditedTool(call: GeminiToolCall, actor: AssistantActor
   // не объявлялась, и названная моделью наугад (или из старой истории) не
   // исполняется — уровень B иначе записал бы сразу, без кнопки «Отменить».
   let result: unknown;
-  if (hooks.readOnly && isWriteTool(call.name)) {
+  // «Удали не надо» (29.11.2026): удаляющий инструмент в таком ходе не объявлялся; если модель всё же назвала
+  // его имя (старая история, выдуманный вызов) — отказ здесь, до исполнения. Объявление — подсказка, не защита.
+  if (hooks.deletionRefused && isDestructiveAssistantTool(call.name)) {
+    result = { ...DELETION_REFUSED_TOOL_ERROR };
+  } else if (hooks.readOnly && isWriteTool(call.name)) {
     result = { error: "Этот запрос можно только прочитать. Для записи попросите отдельным сообщением.", code: "READ_ONLY_TURN" };
   } else if (plugin && !assistantPluginAllowed(plugin, actor)) {
     result = { error: "Нет доступа к этому действию" };
@@ -1778,6 +1786,9 @@ export async function runAssistantDetailed(
       parts: [{ text: m.content }],
     }));
     const lastUserText = [...history].reverse().find((m) => m.role === "user")?.content ?? "";
+    // «Удали не надо», «не удаляй», «отмена», «нест накун» (29.11.2026, deletionRefusal.ts): в этом ходе удалять
+    // нечего — удаляющие инструменты не объявляются и не исполняются, промпт просит коротко подтвердить.
+    const refusedDeletion = deletionRefused(lastUserText);
     // С этого индекса — текущий вопрос и шаги хода: сжатие их не удаляет (requestShrink.ts).
     let currentTurnFrom = Math.max(0, history.map((m) => m.role).lastIndexOf("user"));
     // Недоступный актору инструмент модели не объявляется (задача 2.5).
@@ -1789,7 +1800,8 @@ export async function runAssistantDetailed(
       ...pluginDeclarations(actor, confirmUi, options.channel ?? "crm", options.readOnly === true),
       // Справочный поиск Google (29.11.2026): только при включённом тумблере и если актору не скрыт.
       ...(settings.groundedSearchEnabled && assistantToolAllowed(actor, WEB_REFERENCE_TOOL) ? [WEB_REFERENCE_DECLARATION] : []),
-    ];
+    ].filter((t) => !refusedDeletion || !isDestructiveAssistantTool(t.name));
+    const turnSystem = refusedDeletion ? system + DELETION_REFUSED_INSTRUCTION : system;
 
     // Задача 4 (docs/ai-bots-audit-13-09.md): фиксируем состояние рубильника НА
     // СТАРТЕ диалога. runAssistant вызывается и напрямую, в обход роута — если
@@ -1841,8 +1853,8 @@ export async function runAssistantDetailed(
         // Последний шаг — и по числу шагов, и по пределу попыток хода: раньше приказ «ответь по
         // найденному» приходил на 30-м шаге, а попытки кончались на 9-й (17.11.2026).
         system: answerOnly
-          ? system + LAST_ROUND_INSTRUCTION + TOOL_FAILURES_INSTRUCTION
-          : round === maxRounds - 1 || attemptLimit.remaining() <= 1 ? system + LAST_ROUND_INSTRUCTION : system,
+          ? turnSystem + LAST_ROUND_INSTRUCTION + TOOL_FAILURES_INSTRUCTION
+          : round === maxRounds - 1 || attemptLimit.remaining() <= 1 ? turnSystem + LAST_ROUND_INSTRUCTION : turnSystem,
         contents: conversation as never,
         tools,
         maxTokens: 1500,
@@ -1891,6 +1903,12 @@ export async function runAssistantDetailed(
       // Модель закончила — отдаём текст. Пустой текст без просьбы об инструментах
       // означает, что сказать ей нечего: это отказ, а не ответ.
       if (turn.calls.length === 0) {
+        // Инструмент уже сам доставил сообщение в этот чат (карточка Академии, урок): пустой текст после него —
+        // не отказ, а «добавить нечего» (29.11.2026). Иначе человек получил бы «Не нашла, что ответить».
+        if (!turn.text && collected.some((c) => toolReplyNotNeeded(c.result))) {
+          ok = true;
+          return replied("", "answer", "delivered_by_tool");
+        }
         if (!turn.text) throw new AssistantFailure("empty_reply", "Gemini вернул пустой ответ без вызова инструментов");
         const evidence = cardEvidence.validate(turn.text);
         // Неподтверждённая ссылка на карточку становится обычным текстом (подпись без ссылки),
@@ -1993,6 +2011,7 @@ export async function runAssistantDetailed(
         embedding: { beforeAttempt: embeddingGuard, signal, maxAttempts: 1 },
         question: lastUserText,
         turnKey: options.turnKey,
+        deletionRefused: refusedDeletion,
       });
       const roundResults = new Map<string, unknown>();
       freshResults.forEach((result, k) => {

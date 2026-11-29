@@ -79,6 +79,41 @@ async function resolveTarget(actor: AssistantActor, target: "here" | "me"): Prom
   return { chatId, isPrivate: true };
 }
 
+/**
+ * УШЛО В ТОТ ЖЕ ЧАТ, ГДЕ ИДЁТ РАЗГОВОР (29.11.2026, живая находка владельца в личке Шабнам).
+ *
+ * Карточка Академии ушла в личку, а модель второй репликой дописала «Ссылка отправлена вам в личные
+ * сообщения!» — человек уже в личке, фраза неверна и лишняя. Причина: результат говорил `to: "личка"`
+ * и для лички, где просили, и для «в личку из группы». Теперь результат различает: «уже здесь» (ответ
+ * не нужен, `replyNotNeeded` — Telegram не шлёт текст модели, assistantBot.ts) и «ушло в личные
+ * из группы/CRM» (одна короткая фраза). Сравнение по номеру чата, а не по target: «me» из лички —
+ * тот же самый чат.
+ */
+function deliveredHere(actor: AssistantActor, chatId: string): boolean {
+  if (actor.surface === "telegram-private") return Boolean(actor.telegramChatId) && String(actor.telegramChatId) === chatId;
+  if (actor.surface === "telegram-group") return Boolean(actor.groupChat?.chatId) && String(actor.groupChat?.chatId) === chatId;
+  return false;
+}
+
+export const DELIVERED_HERE_NOTE =
+  "Уже в этом чате, человек это видит. Не пиши, что отправила (и тем более «в личные сообщения»), не пересказывай подпись. Если больше ничего не спрашивали, ответь одним словом «Готово».";
+export const DELIVERED_TO_DM_NOTE = "Ушло человеку в личные сообщения Telegram. Скажи одной короткой фразой: «Отправила вам в личные».";
+
+/** Итог доставки урока или ссылки: куда ушло и нужен ли ещё текст модели. */
+function deliveryResult(actor: AssistantActor, target: ResolvedTarget, payload: Record<string, unknown>, opts: { selfContained: boolean }) {
+  const here = deliveredHere(actor, target.chatId);
+  return {
+    ok: true,
+    done: true,
+    ...payload,
+    to: here ? (target.isPrivate ? "этот личный чат" : "эта группа") : target.isPrivate ? "личка" : "эта группа",
+    deliveredHere: here,
+    // Сообщение говорит само за себя (карточка Академии, видео с подписью): второй репликой не дублируем.
+    ...(here && opts.selfContained ? { replyNotNeeded: true } : {}),
+    note: here ? (opts.selfContained ? DELIVERED_HERE_NOTE : "Уже идёт в этот чат. Скажи одной короткой фразой, что уроки придут по очереди.") : DELIVERED_TO_DM_NOTE,
+  };
+}
+
 function describeLesson(lesson: Lesson, snippet?: string) {
   return {
     number: lesson.number,
@@ -151,7 +186,7 @@ export const sendLessonTool: AssistantReadToolPlugin = {
     "Прислать видеоурок по CRM в Telegram ФАЙЛОМ. Звать только когда прямо просят видео или файл конкретного урока. Просьба «пришли уроки», «как обучиться» — это send_academy_link. " +
     "number — номер урока, либо query — слова темы. lang — ru или tj (не указан — язык человека). target: «here» — в тот " +
     "чат, где просят (личка или группа; по умолчанию), «me» — в личку просящему («скинь мне в личку»). Видео уходит с " +
-    "подписью «Урок N. Тема». Получил ok — скажи одной фразой, что урок отправлен. Получил error — перескажи честно. " +
+    "подписью «Урок N. Тема». Получил ok — делай, как сказано в note (урок в этом же чате — ничего не дописывай про отправку). Получил error — перескажи честно. " +
     "В группе, где просят «скиньте всем», это тоже «here».",
   parameters: {
     type: "object",
@@ -212,7 +247,7 @@ export const sendLessonTool: AssistantReadToolPlugin = {
     }
     slot.done(result.ok);
     if (!result.ok) return { error: result.error };
-    return { ok: true, done: true, sent: lessonCaption(lesson), to: target.isPrivate ? "личка" : "эта группа" };
+    return deliveryResult(actor, target, { sent: lessonCaption(lesson) }, { selfContained: true });
   },
 };
 
@@ -254,6 +289,7 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
     "«пришли уроки», «как обучиться CRM», «скинь ссылку на уроки» (в личку или в группу) и когда сама предлагаешь " +
     "обучиться и человек согласен. Уходит одно сообщение: короткая подпись и ссылка; кто не приглашён, увидит «Подать заявку». " +
     "lang — язык подписи (не указан — язык человека). target: «here» — сюда (по умолчанию), «me» — в личку просящему. " +
+    "Получил ok — делай, как сказано в note: ссылка в этом же чате — не пиши, что отправила; ушла из группы в личку — одна короткая фраза «Отправила вам в личные». " +
     "Видео по очереди (send_lesson, send_all_lessons) — только если прямо попросили файлы видео.",
   parameters: {
     type: "object",
@@ -294,7 +330,7 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
           if (isTimeoutError(err)) {
             // Ответ не дождались: фото могло уйти. Второе сообщение не шлём, замок на минуту остаётся.
             void logSystemError("api", `Обложка Академии: Telegram не ответил вовремя, текст не дублирую: ${describeError(err)}`, { dedupKey: "academy-cover-timeout" });
-            return { ok: true, done: true, sent: "ссылка на Академию", to: target.isPrivate ? "личка" : "эта группа", note: "доставка могла задержаться" };
+            return deliveryResult(actor, target, { sent: "ссылка на Академию", delivery: "могла задержаться" }, { selfContained: true });
           }
           void logSystemError("api", `Обложка Академии не отправлена, шлю текстом: ${describeError(err)}`, { dedupKey: "academy-cover-send" });
         }
@@ -308,7 +344,7 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
       void logSystemError("api", `Ссылка на Академию не отправлена: ${describeError(err)}`);
       return { error: "Не получилось отправить ссылку. Попробуйте чуть позже" };
     }
-    return { ok: true, done: true, sent: "ссылка на Академию", to: target.isPrivate ? "личка" : "эта группа" };
+    return deliveryResult(actor, target, { sent: "ссылка на Академию" }, { selfContained: true });
   },
 };
 
@@ -357,7 +393,7 @@ export const sendAllLessonsTool: AssistantReadToolPlugin = {
       slot.done(false);
       return logSystemError("api", `Рассылка всех уроков не дошла до конца: ${describeError(err)}`);
     });
-    return { ok: true, done: true, started: true, count: lessons.length, to: target.isPrivate ? "личка" : "эта группа" };
+    return deliveryResult(actor, target, { started: true, count: lessons.length }, { selfContained: false });
   },
 };
 
