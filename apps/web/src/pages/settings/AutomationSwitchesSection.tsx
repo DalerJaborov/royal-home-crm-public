@@ -3,6 +3,7 @@ import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { useState } from "react";
 import { SwitchRow } from "../../components/Switch";
 import { useAuthStore } from "../../store/auth";
+import { useMyProfile } from "../../hooks/useMe";
 
 /**
  * «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти функции,
@@ -19,7 +20,10 @@ export function AutomationSwitchesSection() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
   // Общий рубильник управления через Шабнам — только администратору (сервер держит то же: директору 403).
-  const isAdmin = useAuthStore((s) => s.agent?.role === "ADMIN");
+  const isAdminRole = useAuthStore((s) => s.agent?.role === "ADMIN");
+  // Владелец — по признаку из GET /me (один источник, Agent.isOwner), а не по роли.
+  const isOwner = useMyProfile().data?.isOwner === true;
+  const isAdmin = isAdminRole || isOwner;
   if (!settings) return null;
   const adminOn = settings.directorShabnamAdminEnabled !== false;
 
