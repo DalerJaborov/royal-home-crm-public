@@ -863,6 +863,14 @@ function PublicationsSection() {
           pending={updateSettings.isPending}
           onSave={(v) => updateSettings.mutate({ telegramDiscussionGroupId: v })}
         />
+        <PlainSetting
+          title="Группы для новичка"
+          description="Куда Шабнам по очереди приглашает нового сотрудника после СМС: сначала Академия, затем группа Royal Home. Номера групп (вида -1001234567890) через запятую, по порядку. Бот должен быть в каждой администратором с правом «Приглашать по ссылке» и «Блокировать участников»."
+          placeholder="-1001111111111, -1002222222222"
+          value={(settings?.newcomerGroupChatIds ?? []).join(", ")}
+          pending={updateSettings.isPending}
+          onSave={(v) => updateSettings.mutate({ newcomerGroupChatIds: v.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean) })}
+        />
         <SwitchRow
           title="Отвечать тем, кто пишет каналу напрямую (Direct Messages)"
           on={settings?.telegramDirectMessagesEnabled ?? false}

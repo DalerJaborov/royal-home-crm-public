@@ -13,6 +13,7 @@ import { canonicalJson, toPlainJson } from "./canonicalJson.js";
 import { logAgentAudit } from "./audit.js";
 import { logSystemError } from "./systemError.js";
 import { isElevated } from "./stepUp.js";
+import { AdminActionRefusal, assertAdminActionAllowed as assertAdminWall, claimUnderAdminLimit, sourceTextForAudit } from "./assistantAdminGuard.js";
 import { STAFF_WAIVER_HINT, staffStepUpWaived, staffStepUpWaiverEligible } from "./assistantStaffStepUpWaiver.js";
 
 /**
@@ -52,6 +53,17 @@ import { STAFF_WAIVER_HINT, staffStepUpWaived, staffStepUpWaiverEligible } from 
  * Согласованность реестра и брокера держит tests/ai-assistant-tool-registry.test.ts.
  */
 
+
+/** Стены админ-действий (lib/assistantAdminGuard.ts): их отказ — тот же AssistantActionError, что у брокера. */
+async function assertAdminActionAllowed(tool: string, actor: { agentId: string; channel: string }, now: Date): Promise<void> {
+  try {
+    await assertAdminWall(tool, actor, now);
+  } catch (err) {
+    if (err instanceof AdminActionRefusal) throw new AssistantActionError(err.status, err.code, err.message);
+    throw err;
+  }
+}
+
 export const ASSISTANT_ACTION_TTL_MS = 10 * 60_000;
 export const ASSISTANT_ACTION_UNDO_WINDOW_MS = 15 * 60_000;
 /** Окно идемпотентности: та же просьба над тем же состоянием в эти 10 минут — то же действие. */
@@ -83,6 +95,8 @@ export interface AssistantActionActor {
    * где актор собран из настоящей роли сотрудника.
    */
   stepUpExempt?: boolean;
+  /** Собственные слова сотрудника этого хода — в AssistantAction.sourceText и журнал исполнения (29.11.2026). */
+  sourceText?: string;
   can: (permission: PermissionId) => boolean;
 }
 
@@ -398,6 +412,8 @@ export async function createPendingAssistantAction(
   const executor = requireExecutor(tool);
   assertActorAllowed(executor, actor);
   await assertRoleMayWrite(executor, actor);
+  // Рубильник «Шабнам управляет сотрудниками и настройками» и предел опасных действий в час.
+  await assertAdminActionAllowed(tool, actor, now);
   const args = parseArgs(executor, rawArgs);
   await assertStepUpPossible(executor, actor, args);
   const snapshot = await readSnapshot(executor, args, actor);
@@ -429,6 +445,7 @@ export async function createPendingAssistantAction(
           argsHash,
           preview: asJson(preview),
           snapshotBefore: asJson(snapshot),
+          sourceText: sourceTextForAudit(actor.sourceText) ?? null,
           idempotencyKey,
           expiresAt: new Date(now.getTime() + (executor.ttlMs ?? ASSISTANT_ACTION_TTL_MS)),
         },
@@ -470,6 +487,7 @@ const confirmAuditMeta = (row: AssistantAction, actor: AssistantActionActor, ste
   source: "assistant",
   actionId: row.id,
   channel: actor.channel,
+  ...(row.sourceText ? { sourceText: row.sourceText } : {}),
   ...(stepUpWaived ? { stepUpWaived: true } : {}),
 });
 
@@ -571,11 +589,20 @@ export async function confirmAssistantAction(
     await expireIfDue(row, now);
     throw expiredError();
   }
+  // Рубильник могли выключить, а предел — набрать, пока карточка ждала нажатия.
+  await assertAdminActionAllowed(row.tool, actor, now);
   // До захвата: без подтверждения строка остаётся PENDING и ждёт кода.
   const stepUpWaived = await assertStepUp(executor, actor, row.args);
   if (executor.transactional) return confirmTransactionalAction(row, executor, actor, now, stepUpWaived);
 
-  const claimed = await claimPendingAction(prisma, row, actor, now);
+  // Опасное админ-действие: пересчёт часового предела и захват — под замком на сотрудника, одной транзакцией.
+  let claimed: { count: number };
+  try {
+    claimed = await claimUnderAdminLimit(row.tool, actor.agentId, now, (db) => claimPendingAction(db, row, actor, now));
+  } catch (err) {
+    if (err instanceof AdminActionRefusal) throw new AssistantActionError(err.status, err.code, err.message);
+    throw err;
+  }
   if (claimed.count === 0) {
     const fresh = await prisma.assistantAction.findUnique({ where: { id: row.id } });
     if (!fresh) throw new AssistantActionError(404, "NOT_FOUND", "Действие не найдено");

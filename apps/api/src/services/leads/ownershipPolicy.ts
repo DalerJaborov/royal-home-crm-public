@@ -28,7 +28,13 @@ export interface OwnershipSnapshot {
   status: string;
   workStatus: string;
   deletedAt: Date | null;
+  /** Причина текущего назначения (`Client.assignReason`); необязательна — старые
+   *  вызывающие её не передают, и правило «передача дел» для них молчит. */
+  assignReason?: string | null;
 }
+
+/** `HANDOVER_ASSIGN_REASON` из lib/leadReason.ts — строкой: модуль без импортов из lib/* (см. шапку). */
+const HANDOVER_REASON = "handover";
 
 /**
  * П-2. Контакт состоялся — ЛЮБАЯ попытка агента связаться с клиентом: звонок
@@ -79,6 +85,20 @@ export function canAutoTransfer(
       allowed: false,
       ruleNo: "П-1",
       reason: `клиент в Корзине — автоматика (${ctx.mechanism}) не меняет владельца удалённой карточки`,
+    };
+  }
+  /**
+   * ПЕРЕДАЧА ДЕЛ (владелец 29.11.2026). Клиента уволенного руководитель отдал
+   * получателю, и тот его принял (`acceptedAt` ставит сама передача). Это решение
+   * человека: автоматика «нет контакта — отдать другому» его не пересматривает,
+   * даже если ни прежний, ни новый агент ещё не звонил. Вместо передачи —
+   * эскалация, как у П-3.
+   */
+  if (s.acceptedAt && s.assignReason === HANDOVER_REASON) {
+    return {
+      allowed: false,
+      ruleNo: "П-3",
+      reason: `клиент принят передачей дел руководителя — автоматика (${ctx.mechanism}) его не переносит`,
     };
   }
   if (s.acceptedAt && hasContactAttempt(s)) {

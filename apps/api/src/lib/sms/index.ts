@@ -29,6 +29,7 @@ import { logSystemError } from "../systemError.js";
 import { crmPublicBase } from "../crmPublicUrl.js";
 import { payomBalance, payomSend, type PayomCredentials, type ProviderSendResult } from "./payom.js";
 import { toSmsPhone } from "./phone.js";
+import { shortenLinksInSmsText } from "../shortLinks.js";
 import { payomWebhookKey } from "./webhookKey.js";
 
 export { toSmsPhone } from "./phone.js";
@@ -42,7 +43,15 @@ export type SmsProvider = (typeof SMS_PROVIDERS)[number];
  *  (lib/telephony/liveVoiceClientTools.ts, 09.10.2026). */
 /** MISSED_CALL_WA — ссылка на WhatsApp после неотвеченного входящего
  *  (lib/telephony/missedCallFollowup.ts, 18.11.2026). */
-export type SmsPurpose = "LOGIN_CODE" | "PROPERTY_SHARE" | "CALL_PROPERTIES" | "SHOWING_CONFIRM" | "OWNER_REPORT" | "MISSED_CALL_WA" | "TEST";
+/** STAFF_WELCOME — новичку одна короткая ссылка на Шабнам (lib/newcomerChain.ts, 29.11.2026). */
+export type SmsPurpose = "LOGIN_CODE" | "PROPERTY_SHARE" | "CALL_PROPERTIES" | "SHOWING_CONFIRM" | "OWNER_REPORT" | "MISSED_CALL_WA" | "STAFF_WELCOME" | "TEST";
+
+/**
+ * В каких СМС наши ссылки укорачиваются (lib/shortLinks.ts, 29.11.2026). НЕ укорачиваем:
+ * OWNER_REPORT — в ссылке секретный токен отчёта, семь знаков короткого кода слабее его;
+ * LOGIN_CODE и TEST — ссылок нет. Чужие адреса (wa.me и т.п.) остаются как были.
+ */
+const SHORTEN_PURPOSES: ReadonlySet<SmsPurpose> = new Set<SmsPurpose>(["PROPERTY_SHARE", "CALL_PROPERTIES", "SHOWING_CONFIRM", "MISSED_CALL_WA", "STAFF_WELCOME"]);
 
 export interface SmsConfig extends PayomCredentials {
   provider: SmsProvider;
@@ -105,16 +114,20 @@ export async function sendSms(params: {
   const config = await loadSmsConfig();
   if (!config) return { ok: false, error: "СМС не подключены: заполните раздел «СМС» в Настройках → Каналы связи", ...(params.includeReceipt ? { failureOutcome: "refused" as const } : {}) };
 
+  // Наши длинные ссылки — короткими (одна дверь на все СМС; сбой — текст как был).
+  const text = SHORTEN_PURPOSES.has(params.purpose)
+    ? await shortenLinksInSmsText(params.text, { agentId: params.agentId ?? null }).catch(() => params.text)
+    : params.text;
   const dryRun = isDryRun();
   const result: ProviderSendResult = dryRun
     ? { ok: true, messageId: null, parts: null, deliveryStatus: null }
-    : await (testTransport ?? realTransport)(config, phone, params.text, { webhookUrl: payomWebhookUrl() });
+    : await (testTransport ?? realTransport)(config, phone, text, { webhookUrl: payomWebhookUrl() });
 
   const row = await prisma.smsMessage.create({
     data: {
       phone,
       purpose: params.purpose,
-      text: params.journalText ?? params.text,
+      text: params.journalText ?? text,
       status: !result.ok ? "FAILED" : dryRun ? "DRY_RUN" : "SENT",
       provider: config.provider,
       providerMessageId: result.ok ? result.messageId : null,

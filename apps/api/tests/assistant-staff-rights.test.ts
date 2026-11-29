@@ -142,13 +142,25 @@ async function telegramCard(tool: string, args: Record<string, unknown>, by = di
 }
 
 let callbackSeq = 0;
-function press(bundleId: string, verb: "ok" | "no" | "undo" = "ok", fromUser = tgUser) {
+function pressOnce(bundleId: string, verb: "ok" | "ok2" | "no" | "undo", fromUser = tgUser) {
   return bot.handleAssistantCallback({
     id: `staff-${runId}-${++callbackSeq}`,
     from: { id: fromUser },
     message: { chat: { id: tgUser, type: "private" }, message_id: 901 },
     data: `as:${verb}:${bundleId}`,
   } as never);
+}
+
+/** Необратимое в Telegram — со второго нажатия (29.11.2026, telegram/assistantSecondConfirm.ts): «ok», затем «ok2». */
+async function irreversiblePending(bundleId: string): Promise<boolean> {
+  const rows = await prisma.assistantAction.findMany({ where: { bundleId, status: "PENDING" }, select: { preview: true } });
+  return rows.some((r) => (r.preview as { irreversible?: boolean } | null)?.irreversible === true);
+}
+
+async function press(bundleId: string, verb: "ok" | "no" | "undo" = "ok", fromUser = tgUser) {
+  const first = await pressOnce(bundleId, verb, fromUser);
+  if (verb === "ok" && (await irreversiblePending(bundleId))) return pressOnce(bundleId, "ok2", fromUser);
+  return first;
 }
 
 let messageSeq = 5000;
@@ -197,6 +209,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   for (const fn of [io.push, io.text, io.ack, io.edit, io.del]) fn.mockClear();
   await clearLock();
+  // Предел 10 опасных в час (assistantAdminGuard) считает и чат CRM: каждый тест — с чистого часа, иначе
+  // упирается в соседей по файлу. Сам предел проверяет tests/assistant-admin-guard.test.ts.
+  await prisma.assistantAction.updateMany({ where: { agentId: { in: agentIds }, confirmedAt: { not: null } }, data: { confirmedAt: new Date(Date.now() - 2 * 3600_000) } });
 });
 
 afterAll(async () => {
@@ -692,13 +707,15 @@ describe("рубильник выключен (по умолчанию): дир�
     await prisma.assistantAction.update({ where: { id: pending.id }, data: { bundleId } });
     return { actionId: pending.id, bundleId };
   }
-  function pressAs(bundleId: string, user: number, chat: { id: number; type: "private" | "group" | "supergroup" } = { id: user, type: "private" }) {
-    return bot.handleAssistantCallback({
+  async function pressAs(bundleId: string, user: number, chat: { id: number; type: "private" | "group" | "supergroup" } = { id: user, type: "private" }) {
+    const once = (verb: "ok" | "ok2") => bot.handleAssistantCallback({
       id: `staff-off-${runId}-${++callbackSeq}`,
       from: { id: user },
       message: { chat, message_id: 902 },
-      data: `as:ok:${bundleId}`,
+      data: `as:${verb}:${bundleId}`,
     } as never);
+    const first = await once("ok");
+    return (await irreversiblePending(bundleId)) ? once("ok2") : first;
   }
   /** Отказ брокера целиком (сообщение проверяется отдельно: модель читает именно его). */
   const failure = (attempt: Promise<unknown>) => attempt.then(
