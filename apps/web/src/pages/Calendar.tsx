@@ -39,7 +39,7 @@ import { useAuthStore } from "../store/auth";
 import { useIsReadOnly } from "../lib/permissions";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalSection } from "../components/look/clients/RoyalSection";
-import "../theme-look-royal-calendar.css";
+import "../look-lazy/calendar.css";
 
 const WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"];
 const MONTH_NAMES = [

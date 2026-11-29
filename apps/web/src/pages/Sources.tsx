@@ -34,7 +34,7 @@ import { scrollableRegion } from "../lib/a11y";
 import { StatTile } from "../components/ui/StatTile";
 import { ResponseSpeedSection } from "../components/ResponseSpeedSection";
 import { useCleanShell } from "../hooks/useCleanShell";
-import "../theme-look-royal-analytics.css";
+import "../look-lazy/analytics.css";
 
 /**
  * ИСТОЧНИКИ ЛИДОВ — экран /sources темы «Royal Home 2026», перенесённый из

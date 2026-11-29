@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useRoyalLook } from "../../../hooks/useRoyalLook";
 import { RoyalSection, useRoyalSectionName } from "../clients/RoyalSection";
 import { ChannelIcon, hasChannelGlyph } from "../../ChannelIcon";
-import "../../../theme-look-royal-marketing.css";
+import "../../../look-lazy/marketing.css";
 
 /**
  * РАЗДЕЛ «МАРКЕТИНГ» НОВОГО ВИДА (пачка marketing, 19.11.2026).

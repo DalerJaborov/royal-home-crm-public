@@ -37,7 +37,7 @@ import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalSection } from "../components/look/clients/RoyalSection";
 import { RoyalMoneyTiles } from "../components/look/money/RoyalMoneyTiles";
 import { RoyalMoneyStrip } from "../components/look/money/RoyalMoneyStrip";
-import "../theme-look-royal-money.css";
+import "../look-lazy/money.css";
 
 /**
  * ФИНАНСЫ — экран /finance темы «Royal Home 2026», перенесённый из прототипа
