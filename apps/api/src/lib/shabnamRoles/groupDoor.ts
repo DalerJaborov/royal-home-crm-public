@@ -1,6 +1,6 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../db.js";
-import { sendHtmlMessage, sendPhotoBuffer, sendStickerById } from "../../telegram/api.js";
+import { sendAnimationByUrl, sendHtmlMessage, sendPhotoBuffer, sendStickerById, setMessageReaction } from "../../telegram/api.js";
 import { sendAssistantVoiceReply } from "../../telegram/assistantVoice.js";
 import { describeError } from "../describeError.js";
 import { logSystemError } from "../systemError.js";
@@ -56,6 +56,10 @@ export interface GroupPostInput {
   stickerFileId?: string | null;
   /** Короткая реплика голосом Шабнам (до VOICE_MAX_CHARS, числа словами делает озвучка). */
   voiceText?: string | null;
+  /** Гифка по ссылке (GIPHY, «жизнь Шабнам»); html — подпись к ней (может быть пустой). */
+  animationUrl?: string | null;
+  /** Ушло: номер записи журнала и сообщения (журнал порывов «жизни Шабнам» связывает их). */
+  onSent?: (groupPostId: string, messageId: number | null) => void;
 }
 
 /** Голосом в группу — только короткое: месячный лимит знаков ElevenLabs общий. */
@@ -77,8 +81,14 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
     throw err;
   }
   let sent: { message_id?: number } | null;
+  // «Жизнь Шабнам» (29.11.2026): её сообщение может быть одним стикером, без текста.
+  const stickerOnly = !input.html.trim() && !input.image && !input.animationUrl && Boolean(input.stickerFileId);
   try {
-    sent = (input.image
+    sent = (input.animationUrl
+      ? await sendAnimationByUrl(chatId, input.animationUrl, input.html.trim() || undefined)
+      : stickerOnly
+      ? await sendStickerById(chatId, input.stickerFileId!)
+      : input.image
       ? await sendPhotoBuffer(chatId, input.image, input.html, undefined, { parseMode: "HTML" })
       : await sendHtmlMessage(chatId, input.html)) as { message_id?: number } | null;
   } catch (err) {
@@ -91,11 +101,24 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
   // записываем СРАЗУ, до голоса и стикера (ревью 29.11.2026): иначе «Молодец, Фаридун!» на поздравление сочтут похвалой ей.
   await prisma.shabnamGroupPost.update({ where: { id: rowId }, data: { messageId: sent?.message_id ?? null } }).catch(() => undefined);
   if (input.voiceText && input.voiceText.length <= VOICE_MAX_CHARS) await sendAssistantVoiceReply(chatId, input.voiceText).catch(() => false);
-  if (input.stickerFileId) await sendStickerById(chatId, input.stickerFileId).catch(() => undefined);
+  if (input.stickerFileId && !stickerOnly) await sendStickerById(chatId, input.stickerFileId).catch(() => undefined);
+  input.onSent?.(rowId, sent?.message_id ?? null);
   return "sent";
 }
 
 /** Повод уже отправлен (или занят параллельным тиком): рисовать картинку и слать незачем. */
 export async function groupPostExists(dedupKey: string): Promise<boolean> {
   return (await prisma.shabnamGroupPost.count({ where: { dedupKey } })) > 0;
+}
+
+/**
+ * Реакция-эмодзи Шабнам на сообщение в группе команды («жизнь Шабнам», 29.11.2026) — та же дверь: только группа
+ * команды, «помолчи» уважается. Журнал — ShabnamImpulse у вызывающего.
+ */
+export async function reactInTeamGroup(messageId: number, emoji: string, now = new Date()): Promise<"sent" | "no-group" | "muted" | "failed"> {
+  const chatId = await resolveTeamGroupChatId();
+  if (!chatId) return "no-group";
+  const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUntil: true } });
+  if (group?.proactiveMutedUntil && group.proactiveMutedUntil > now) return "muted";
+  return (await setMessageReaction(chatId, messageId, emoji)) === "sent" ? "sent" : "failed";
 }

@@ -579,6 +579,18 @@
       "nav": null
     },
     {
+      "path": "/shabnam-thoughts",
+      "component": "ShabnamThoughts",
+      "file": "apps/web/src/pages/ShabnamThoughts.tsx",
+      "redirect": null,
+      "nav": {
+        "to": "/shabnam-thoughts",
+        "label": "Мысли Шабнам",
+        "group": "system",
+        "gate": ""
+      }
+    },
+    {
       "path": "/site-changes",
       "component": "SiteChanges",
       "file": "apps/web/src/pages/SiteChanges.tsx",
@@ -838,6 +850,12 @@
     {
       "to": "/settings",
       "label": "Настройки CRM",
+      "group": "system",
+      "gate": ""
+    },
+    {
+      "to": "/shabnam-thoughts",
+      "label": "Мысли Шабнам",
       "group": "system",
       "gate": ""
     },
@@ -1383,6 +1401,14 @@
       "file": "apps/api/src/routes/hallOfFame.ts",
       "endpoints": 2,
       "label": "Зал славы по Royal Score",
+      "usedBy": 1
+    },
+    {
+      "mount": "/api/v1/shabnam/life",
+      "router": "shabnamLifeRouter",
+      "file": "apps/api/src/routes/shabnamLife.ts",
+      "endpoints": 3,
+      "label": null,
       "usedBy": 1
     },
     {
@@ -2187,6 +2213,16 @@
       "label": null
     },
     {
+      "id": "shabnam-life-dream",
+      "expr": "50 6 * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-life-wake",
+      "expr": "*/10 * * * *",
+      "label": null
+    },
+    {
       "id": "shabnam-lost-clients",
       "expr": "25 10 * * 1",
       "label": null
@@ -2204,6 +2240,11 @@
     {
       "id": "shabnam-showing-brief",
       "expr": "*/5 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-stickers-sync",
+      "expr": "5 5 * * *",
       "label": null
     },
     {

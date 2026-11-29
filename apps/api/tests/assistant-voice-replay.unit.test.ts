@@ -7,6 +7,7 @@ import * as zod from "zod";
 import { expect, it, vi } from "vitest";
 import * as reply from "../src/telegram/assistantReply.js";
 import * as chatCommands from "../src/telegram/assistantChatCommands.js";
+import * as lifeMemory from "../src/lib/shabnamLife/memory.js";
 import * as privateHuman from "../src/telegram/assistantPrivateHuman.js";
 import * as stickers from "../src/lib/shabnamRoles/stickers.js";
 import * as deletionRefusal from "../src/ai/assistant/deletionRefusal.js";
@@ -139,6 +140,8 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     // Язык ответа считается до «рекламного текста» (23.11.2026): здесь русский.
     "../ai/assistant/languageRouting.js": { assistantLanguage: () => "ru" },
     "./assistantChatCommands.js": chatCommands,
+    // «Забудь про меня» (жизнь Шабнам, 29.11.2026): разбор фразы настоящий, без базы на этом тексте.
+    "../lib/shabnamLife/memory.js": lifeMemory,
     // Не-просьбы в личке (29.11.2026) — настоящий модуль: чистые функции и окна в памяти процесса.
     "./assistantPrivateHuman.js": privateHuman,
     // Разбор «добавь стикер в поздравления» (29.11.2026) — настоящий: для текста он чистый, базы не трогает.

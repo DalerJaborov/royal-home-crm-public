@@ -628,6 +628,17 @@ export async function sendStickerById(chatId: string, fileId: string, messageThr
   return call("sendSticker", { chat_id: chatId, sticker: fileId, ...(messageThreadId ? { message_thread_id: messageThreadId } : {}) }, CALL_TIMEOUT_MS, undefined, undefined, true);
 }
 
+/** Гифка по ссылке (GIPHY, «жизнь Шабнам» 29.11.2026): Telegram сам скачивает mp4/gif по URL. */
+export async function sendAnimationByUrl(chatId: string, url: string, caption?: string): Promise<unknown> {
+  return call("sendAnimation", { chat_id: chatId, animation: url, ...(caption ? { caption, parse_mode: "HTML" } : {}) }, CALL_TIMEOUT_MS, undefined, undefined, true);
+}
+
+/** Публичный набор стикеров по имени (t.me/addstickers/<name>): file_id и эмодзи каждого стикера. */
+export async function getStickerSetStickers(name: string): Promise<Array<{ fileId: string; emoji: string }>> {
+  const set = await call<{ stickers?: Array<{ file_id?: string; emoji?: string }> }>("getStickerSet", { name }, CALL_TIMEOUT_MS, undefined, undefined, true);
+  return (set.stickers ?? []).flatMap((s) => (s.file_id ? [{ fileId: s.file_id, emoji: s.emoji ?? "" }] : []));
+}
+
 /** Видео файлом с диска, лениво (см. sendMediaGroupFiles) — ролик агента бывает сотни МБ.
  *  `buttons` — инлайн-кнопки под самим видео (проверка готового ролика модератором,
  *  lib/clipReview.ts, 25.09.2026): видео, а не документ, чтобы смотреть прямо в чате. */
@@ -1422,6 +1433,9 @@ export interface TelegramUpdate {
   /** Used by opted-in group evidence only. An edit must never run the reply pipeline. */
   edited_message?: TelegramIncomingMessage;
   callback_query?: TelegramCallbackQuery;
+  /** Реакция человека на сообщение в группе (29.11.2026, «жизнь Шабнам»): приходит, только если бот — администратор
+   *  группы и message_reaction есть в allowed_updates. Тело проверяет lib/shabnamLife/reactions.ts (zod). */
+  message_reaction?: unknown;
   chat_member?: TelegramChatMemberUpdated;
   my_chat_member?: TelegramChatMemberUpdated;
   chat_join_request?: TelegramChatJoinRequest;
@@ -1438,7 +1452,8 @@ export function telegramUpdateChatId(update: TelegramUpdate): number | undefined
  * Список один для long polling и вебхука; вебхук, подписанный раньше, досылает сторож
  * lib/telegramGroupRights.ts (ensureWebhookAllowedUpdates) — тот же адрес и секрет, только список.
  */
-export const TELEGRAM_ALLOWED_UPDATES = ["message", "edited_message", "callback_query", "chat_member", "my_chat_member", "chat_join_request"] as const;
+// message_reaction — реакции людей в группе для «жизни Шабнам» (29.11.2026); приходят, только если бот — администратор группы.
+export const TELEGRAM_ALLOWED_UPDATES = ["message", "edited_message", "callback_query", "chat_member", "my_chat_member", "chat_join_request", "message_reaction"] as const;
 
 /** Long polling держит соединение открытым до 25 секунд штатно, поэтому общий
  * таймаут ему не подходит — рвать надо с запасом, иначе каждый тихий опрос

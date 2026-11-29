@@ -39,11 +39,17 @@ const groupMessage = z.object({
   video_note: z.unknown().optional(),
   photo: z.unknown().optional(),
   document: z.unknown().optional(),
+  // «Жизнь Шабнам» (29.11.2026): она видит стикеры и гифки группы (рубильник shabnamLifePerceptionEnabled).
+  sticker: z.object({ emoji: z.string().max(16).optional() }).passthrough().optional(),
+  animation: z.unknown().optional(),
 });
 
 type GroupMessage = z.infer<typeof groupMessage>;
 
 function attachmentKind(message: GroupMessage): string | null {
+  if (message.sticker) return "sticker";
+  // У гифки Telegram кладёт и animation, и document: смотрим animation первой.
+  if (message.animation) return "gif";
   if (message.voice) return "voice";
   if (message.audio) return "audio";
   if (message.video || message.video_note) return "video";
@@ -64,16 +70,26 @@ function prepareEvidence(text: string) {
   };
 }
 
-function groupEvidenceSource(raw: unknown, updateId: number, now: Date) {
+/**
+ * Видит ли память стикеры, гифки и пересланное (29.11.2026). Выключено — как раньше: такие сообщения не пишутся.
+ * Пересланное пишется с пометкой «[переслано]», автор — тот, кто переслал (а не автор оригинала).
+ */
+export interface EvidenceOptions { perception?: boolean }
+
+function groupEvidenceSource(raw: unknown, updateId: number, now: Date, options: EvidenceOptions = {}) {
   if (!safeTelegramId.positive().safeParse(updateId).success) return;
   const result = groupMessage.safeParse(raw);
   if (!result.success) return;
   const message = result.data;
+  const forwarded = Boolean(message.forward_origin || message.forward_from_message_id);
   if (message.chat.is_direct_messages || message.from.is_bot || message.sender_chat
-      || message.is_automatic_forward || message.forward_origin || message.forward_from_message_id
+      || message.is_automatic_forward || (forwarded && !options.perception)
+      || ((message.sticker || message.animation) && !options.perception)
       || message.has_protected_content || message.contact || message.location) return;
 
-  const rawText = (message.text ?? message.caption ?? "").trim();
+  const ownText = (message.text ?? message.caption ?? "").trim();
+  const stickerText = message.sticker ? `стикер ${message.sticker.emoji ?? ""}`.trim() : "";
+  const rawText = forwarded && ownText ? `[переслано] ${ownText}` : ownText || stickerText;
   const isCommand = rawText.startsWith("/");
   // An edit to a command retracts earlier evidence without keeping the command.
   if (isCommand && message.edit_date === undefined) return;
@@ -91,7 +107,7 @@ function groupEvidenceSource(raw: unknown, updateId: number, now: Date) {
 
 /** Call only from a Telegram update received by the common poller/webhook dispatcher. */
 export async function captureAssistantTelegramContext(raw: unknown, updateId: number, now = new Date()): Promise<void> {
-  const source = groupEvidenceSource(raw, updateId, now);
+  const source = groupEvidenceSource(raw, updateId, now, { perception: await automationSwitchOn("shabnamLifePerceptionEnabled").catch(() => false) });
   if (!source) return;
   const { message, rawText, groupChatId, occurredAt, sourceVersion, sourceUpdateId, expiresAt } = source;
   const { text, propertyRefs } = prepareEvidence(rawText);

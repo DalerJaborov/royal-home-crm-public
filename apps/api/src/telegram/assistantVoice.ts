@@ -52,7 +52,8 @@ function pronunciationDictionary(language: "ru" | "tg"): PronunciationDictionary
   return { pronunciation_dictionary_id: dictionaryId, version_id: versionId };
 }
 
-async function resolveSpeechConfig(language: "ru" | "tg"): Promise<SpeechConfig | null> {
+/** Голос и ключ Шабнам — экспорт для пробы пения (scripts/shabnam-song-probe.ts, 29.11.2026). */
+export async function resolveSpeechConfig(language: "ru" | "tg"): Promise<SpeechConfig | null> {
   const envVoice = (language === "tg" ? process.env.ASSISTANT_TTS_VOICE_ID_TG : process.env.ASSISTANT_TTS_VOICE_ID)?.trim();
   const saved = await prisma.assistantVoiceConfig.findUnique({ where: { id: "singleton" } });
   if (saved) {

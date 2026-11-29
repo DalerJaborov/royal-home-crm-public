@@ -7613,6 +7613,28 @@ model Settings {
   /// ВЫКЛ — прежнее: номер в группе под маской, в личку не уходит.
   /// telegram/assistantGroupPrivacy.ts, telegram/assistantBot.ts.
   shabnamGroupPrivacyStrictEnabled      Boolean @default(true)
+  /// «ЖИЗНЬ ШАБНАМ» (29.11.2026, lib/shabnamLife/*): сама решает, сказать ли что-то в группе команды. ВКЛ.
+  shabnamLifeEnabled                    Boolean @default(true)
+  /// Репетиция: свои мысли («сказала / записала на потом / проверка не пустила») директору в личку. ВКЛ.
+  shabnamLifeRehearsalEnabled           Boolean @default(true)
+  /// Вечная память о людях, объектах, шутках, обещаниях с поиском по смыслу и ночным разбором дня. ВКЛ.
+  shabnamLifeMemoryEnabled              Boolean @default(true)
+  /// Сводка связей: «у Нозы клиент под ваш объект, поговорите?». Только предложение. ВКЛ.
+  shabnamLifeMatchmakerEnabled          Boolean @default(true)
+  /// Стикеры по настроению в её своих сообщениях (набор ShabnamSticker). ВКЛ.
+  shabnamLifeStickersEnabled            Boolean @default(true)
+  /// Память группы видит стикеры, гифки и пересланное (assistantGroupContext.ts). ВКЛ.
+  shabnamLifePerceptionEnabled          Boolean @default(true)
+  /// Гифки GIPHY в её сообщениях (запрос по смыслу формулирует она, первые 5, рейтинг pg). ВКЛ; без ключа формы нет.
+  shabnamLifeGifsEnabled                Boolean @default(true)
+  /// Реакции-эмодзи на сообщения коллег по смыслу и настроению. ВКЛ.
+  shabnamLifeReactionsEnabled           Boolean @default(true)
+  /// Мемы на внутренние шутки группы: подпись на фирменной картинке Royal Home. ВКЛ.
+  shabnamLifeMemesEnabled               Boolean @default(true)
+  /// Ключ GIPHY (шифруется, как ключи ElevenLabs; SECRET_SETTINGS_FIELDS). Кладёт владелец в Настройках.
+  giphyApiKey                           String?
+  /// Публичные наборы стикеров для Шабнам (имена из t.me/addstickers/<имя>), список даёт владелец.
+  shabnamStickerSets                    String[] @default([])
   /// «Общие знания компании меняют только директор и администратор» (28.11.2026). ВКЛ. ВЫКЛ — любой, кроме акционера.
   /// ai/assistant/tools/knowledgeTools.ts.
   shabnamKnowledgeLeadersOnlyEnabled    Boolean @default(true)
@@ -12669,6 +12691,92 @@ model ShabnamGroupPost {
   createdAt DateTime @default(now())
 
   @@index([kind, createdAt])
+}
+
+/// «ЖИЗНЬ ШАБНАМ» (29.11.2026, lib/shabnamLife/*): её состояние на группу — настроение, что занимает, мысли на потом.
+/// Пишет она сама через решения модели; код только хранит и обрезает.
+model ShabnamMind {
+  chatId        String   @id
+  mood          String   @default("")
+  /// [{ text, at }] — 3–5 «что меня сейчас занимает».
+  onMyMind      Json     @default("[]")
+  /// [{ text, until }] — мысли на потом со сроком.
+  notesForLater Json     @default("[]")
+  updatedAt     DateTime @updatedAt
+}
+
+/// Журнал порывов: каждое пробуждение — что решила (say | silent | note | blocked), текст, почему, что сработало.
+/// Отсюда мысли директору в личку и список «Мысли Шабнам» в CRM.
+model ShabnamImpulse {
+  id            String   @id @default(uuid())
+  chatId        String
+  createdAt     DateTime @default(now())
+  action        String
+  form          String?
+  text          String   @default("")
+  why           String   @default("")
+  topic         String   @default("")
+  /// Почему не ушло: repeat, numbers, phone, dispute, muted, delivery…
+  blockedReason String?
+  groupPostId   String?
+  /// Эмбеддинг сказанного — для проверки «не повторяюсь» (ai/embeddings.ts).
+  embedding     Float[]  @default([])
+  model         String?
+
+  @@index([chatId, createdAt])
+  @@index([action, createdAt])
+}
+
+/// ВЕЧНАЯ ПАМЯТЬ ШАБНАМ (29.11.2026): воспоминания о людях, объектах, клиентах, шутках, обещаниях, событиях и
+/// дневник (kind = diary, 90 дней). Поиск по смыслу эмбеддингом. О людях — только сказанное самим человеком или CRM,
+/// без здоровья и семейного (стоп-слова в lib/shabnamLife/memory.ts). «Забудь про меня» удаляет по
+/// authorTelegramId / aboutTelegramId / aboutAgentId.
+model ShabnamMemory {
+  id               String    @id @default(uuid())
+  chatId           String
+  kind             String
+  text             String
+  quote            String?
+  authorAgentId    String?
+  authorTelegramId String?
+  aboutAgentId     String?
+  aboutTelegramId  String?
+  propertyNumber   Int?
+  occurredAt       DateTime  @default(now())
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime?
+  useCount         Int       @default(0)
+  expiresAt        DateTime?
+  embedding        Float[]   @default([])
+  embeddingModel   String?
+
+  @@index([chatId, kind, createdAt])
+  @@index([authorTelegramId])
+  @@index([aboutTelegramId])
+  @@index([aboutAgentId])
+  @@index([expiresAt])
+}
+
+/// Стикеры Шабнам по настроению (29.11.2026): file_id Telegram, эмодзи, настроение, откуда взят.
+model ShabnamSticker {
+  fileId     String    @id
+  emoji      String    @default("")
+  mood       String    @default("")
+  source     String    @default("director")
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+}
+
+/// Реакции людей в группе (message_reaction, 29.11.2026). Одна строка на человека и сообщение; пусто = реакцию сняли.
+model AssistantGroupReaction {
+  chatId         String
+  messageId      Int
+  telegramUserId String
+  emojis         String[]
+  updatedAt      DateTime @updatedAt
+
+  @@id([chatId, messageId, telegramUserId])
+  @@index([chatId, updatedAt])
 }
 
 /// ОБЕЩАНИЯ СОТРУДНИКОВ (28.11.2026): «завтра скину», «позвоню вечером» в группе или в личке с Шабнам. В срок

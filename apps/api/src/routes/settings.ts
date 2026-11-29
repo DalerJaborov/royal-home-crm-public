@@ -22,6 +22,7 @@ import { can, requireAuth, requirePermission } from "../auth/middleware.js";
 import { verifyAccessToken } from "../auth/jwt.js";
 import { audioUpload, upload, uploadsDir } from "../upload.js";
 import { encryptSecret, decryptSecretSafe } from "../crypto.js";
+import { isProductOwner } from "../lib/productOwner.js";
 import { DEFAULT_BOT_PERSONA } from "../ai/legacyQualifyDoor.js";
 import { DEFAULT_LIVE_VOICE_PROMPT, buildLiveVoiceSystemPrompt } from "../ai/liveVoicePersona.js";
 import { withSelfGenderReminder, withSelfGenderRule } from "../ai/liveVoiceSelfGender.js";
@@ -237,6 +238,8 @@ function toPublicSettings(settings: {
     openaiApiKey: _openaiApiKeyEnc,
     // Ключ ElevenLabs (02.10.2026) — наружу только маска и признак, как у Gemini.
     elevenLabsApiKey: elevenLabsApiKeyEnc,
+    // Ключ GIPHY для гифок Шабнам (29.11.2026) — наружу только маска и признак.
+    giphyApiKey: giphyApiKeyEnc,
     leadPoolAfterMinutes: _leadPoolAfterMinutes,
     ownPropertyReleaseMode: _ownPropertyReleaseMode,
     autoRouteRefusedLeads: _autoRouteRefusedLeads,
@@ -275,6 +278,7 @@ function toPublicSettings(settings: {
     asteriskAriPassword?: string | null;
     asteriskAmiPassword?: string | null;
     elevenLabsApiKey?: string | null;
+    giphyApiKey?: string | null;
   };
   // `anthropicApiKey` (`encrypted` выше) больше не расшифровывается и не маскируется
   // (аудит мёртвого кода 13.09.2026): единственным потребителем ключа Anthropic
@@ -308,6 +312,8 @@ function toPublicSettings(settings: {
     elevenLabsApiKeyConfigured: !!decryptSecretSafe(elevenLabsApiKeyEnc ?? null) || !!process.env.ELEVENLABS_API_KEY,
     elevenLabsApiKeyMasked: maskOrNull(elevenLabsApiKeyEnc, process.env.ELEVENLABS_API_KEY),
     elevenLabsApiKeySource: keySource(elevenLabsApiKeyEnc, process.env.ELEVENLABS_API_KEY),
+    giphyApiKeyConfigured: !!decryptSecretSafe(giphyApiKeyEnc ?? null),
+    giphyApiKeyMasked: maskOrNull(giphyApiKeyEnc, undefined),
     // Дополнительные ключи — ТОЛЬКО маски, и ни одна не выбрасывается: их порядок
     // обязан совпадать с порядком в базе один в один, потому что именно на место в
     // этом списке ссылается сохранение (см. KEEP_EXISTING_GEMINI_KEY). Пропусти мы
@@ -1072,6 +1078,8 @@ const settingsUpdateSchema = z.object({
   elevenLabsVoiceGender: z.enum(["female", "male"]).nullable().optional(),
   /** Ключ ElevenLabs. Пустая строка — очистить (вернуться на .env ELEVENLABS_API_KEY). */
   elevenLabsApiKey: z.string().trim().max(500).optional(),
+  /** Ключ GIPHY для гифок Шабнам (29.11.2026). Пустая строка — очистить. */
+  giphyApiKey: z.string().trim().max(200).optional(),
   /** Потолок минут робота за сутки и месяц по Душанбе (П5, 11.11.2026, lib/liveVoiceSpend.ts).
    *  0 — без потолка (явный выбор владельца). Верх — защита от лишнего нуля. */
   liveVoiceDailyMinutesCap: z.number().int().min(0).max(LIVE_VOICE_MINUTES_CAP_MAX).optional(),
@@ -1371,6 +1379,8 @@ const settingsUpdateSchema = z.object({
   alarmHoursEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   /** Группа команды для поздравлений Шабнам (28.11.2026, lib/shabnamRoles/groupDoor.ts): chat_id Telegram или null — «не задана». */
   shabnamTeamGroupChatId: z.string().trim().regex(/^-?\d{5,20}$/).nullable().optional(),
+  /** Публичные наборы стикеров Шабнам (29.11.2026): имена из t.me/addstickers/<имя>. */
+  shabnamStickerSets: z.array(z.string().trim().regex(/^[A-Za-z0-9_]{1,64}$/)).max(20).optional(),
   /** Ответ бота клиенту вне рабочих часов. */
   /** Алгоритм назначения нового лида агенту. */
   leadDistributionStrategy: z.enum(["fair", "round_robin", "random", "manual", "kpi"]).optional(),
@@ -1436,6 +1446,9 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
   // на настройки не должен уметь выключить контроль над собой.
   // Код Authenticator для сотрудников в Telegram (23.11.2026) снимается только у директора — и
   // переключает его только директор: администратор с правом на настройки не решает за него.
+  // Ключ GIPHY и наборы стикеров Шабнам (29.11.2026, решение владельца): только администратор или владелец продукта.
+  if (["giphyApiKey", "shabnamStickerSets"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k))
+      && req.agent?.role !== "ADMIN" && !(await isProductOwner(req.agent?.id))) return res.status(403).json({ error: "Это меняет только администратор или владелец" });
   const parsed = settingsUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
     /**
@@ -1684,6 +1697,7 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
     tiktokClientSecret,
     threadsAppSecret,
     elevenLabsApiKey,
+    giphyApiKey,
     // Пачка 17 (12.09.2026): «бот на паузе и забыли». Вынесены из ...rest
     // нарочно — колонки добавлены миграцией руками (см. prisma/migrations/
     // 20260912100000_bot_pause_watch), а типизированный клиент их не знает,
@@ -1784,6 +1798,10 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
     // Ключ ElevenLabs (02.10.2026) — шифруется так же, как ключи Gemini.
     ...(elevenLabsApiKey !== undefined
       ? { elevenLabsApiKey: elevenLabsApiKey ? encryptSecret(elevenLabsApiKey) : null }
+      : {}),
+    // Ключ GIPHY (29.11.2026) — шифруется так же.
+    ...(giphyApiKey !== undefined
+      ? { giphyApiKey: giphyApiKey ? encryptSecret(giphyApiKey) : null }
       : {}),
     // Пустая строка → null: возвращаемся на дефолтную «личность» из кода.
     // Текст, СОВПАДАЮЩИЙ с дефолтом, — тоже null, и это не мелочь. Форма показывает

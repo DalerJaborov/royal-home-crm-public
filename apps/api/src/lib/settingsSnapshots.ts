@@ -63,6 +63,8 @@ export const SECRET_SETTINGS_FIELDS = [
   "metaCatalogFeedKey",
   // Ключ ElevenLabs для живого голоса (02.10.2026).
   "elevenLabsApiKey",
+  // Ключ GIPHY для гифок «жизни Шабнам» (29.11.2026).
+  "giphyApiKey",
 ] as const;
 
 const SECRET_FIELD_SET: ReadonlySet<string> = new Set(SECRET_SETTINGS_FIELDS);

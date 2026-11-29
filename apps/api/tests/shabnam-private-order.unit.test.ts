@@ -13,6 +13,7 @@ import * as stickers from "../src/lib/shabnamRoles/stickers.js";
 import * as deletionRefusal from "../src/ai/assistant/deletionRefusal.js";
 import * as toolReply from "../src/ai/assistant/toolReply.js";
 import * as dialogState from "../src/telegram/assistantDialogState.js";
+import * as lifeMemory from "../src/lib/shabnamLife/memory.js";
 import * as sentLog from "../src/telegram/sentMessageLog.js";
 import * as videoExt from "../src/lib/videoFileExtension.js";
 import * as untrusted from "../src/ai/untrustedContent.js";
@@ -44,6 +45,8 @@ function load() {
     "./assistantChatCommands.js": chatCommands, "./assistantPrivateHuman.js": privateHuman, "../lib/shabnamRoles/stickers.js": stickers,
     "../ai/assistant/deletionRefusal.js": deletionRefusal, "../ai/assistant/toolReply.js": toolReply,
     // История диалога: чистые функции настоящие, запись в базу — пустышка.
+    // «Забудь про меня» (жизнь Шабнам): разбор фразы настоящий.
+    "../lib/shabnamLife/memory.js": lifeMemory,
     "./assistantDialogState.js": { ...dialogState, mergeAssistantDialog: async () => undefined, clearAssistantDialog: async () => undefined, patchLiveAssistantDialog: async () => undefined },
     "./sentMessageLog.js": sentLog,
     "./staffClip.js": { handleStaffClipText: async () => false, handleStaffClipMessage: clip },

@@ -21,6 +21,10 @@ export type ModelSource = "settings" | "env" | "default";
 export interface Settings extends SellerAutomationSwitches, SecurityAutomationSwitch, AssistantStaffTotpSwitch, AutomationSwitches {
   /** Группа команды для поздравлений Шабнам (28.11.2026): chat_id Telegram; null — не задана, в группу ничего не шлём. */
   shabnamTeamGroupChatId?: string | null;
+  /** «Жизнь Шабнам» (29.11.2026): ключ GIPHY — наружу только признак и маска; наборы стикеров — имена. */
+  giphyApiKeyConfigured?: boolean;
+  giphyApiKeyMasked?: string | null;
+  shabnamStickerSets?: string[];
   /** Общий рубильник «Шабнам управляет сотрудниками и настройками» (29.11.2026); менять — только администратор. */
   directorShabnamAdminEnabled?: boolean;
   id: string;

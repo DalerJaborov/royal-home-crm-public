@@ -145,6 +145,7 @@ const DesignLabPlayground = import.meta.env.DEV
 const Messages = lazyWithReload(loadCleanMessages);
 const Comments = lazyWithReload(() => import("./pages/Comments").then((m) => ({ default: m.Comments })));
 const Funnel = lazyWithReload(() => import("./pages/Funnel").then((m) => ({ default: m.Funnel })));
+const ShabnamThoughts = lazyWithReload(() => import("./pages/ShabnamThoughts").then((m) => ({ default: m.ShabnamThoughts })));
 const Properties = lazyWithReload(loadCleanProperties);
 const PropertiesMap = lazyWithReload(() => import("./pages/PropertiesMap").then((m) => ({ default: m.PropertiesMap })));
 const MarketSegments = lazyWithReload(() => import("./pages/MarketSegments").then((m) => ({ default: m.MarketSegments })));
@@ -446,6 +447,7 @@ export default function App() {
         {/* Лента комментариев Instagram: что бот ответил публично и что скрыл. */}
         <Route path="comments" element={<Comments />} />
         <Route path="funnel" element={<Funnel />} />
+        <Route path="shabnam-thoughts" element={<ShabnamThoughts />} />
         <Route path="reports" element={<Reports />} />
         <Route path="director" element={<DirectorDashboard />} />
         <Route path="sources" element={<Sources />} />
