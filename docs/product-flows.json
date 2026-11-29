@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 810,
-  "forks": 4459,
+  "forks": 4515,
   "mounts": 91,
-  "cron": 153,
+  "cron": 162,
   "jobs": 37,
   "hidden": 0
  },
@@ -107036,7 +107036,7 @@
           },
           {
            "k": "do",
-           "t": "const [listings, existing] = await Promise.all([ prisma.marketListing.findMany({ where: { isActive: true, dea…",
+           "t": "const [listings, existing] = await Promise.all([ idWheres.length === 0 ? Promise.resolve([]) : prisma.marketL…",
            "a": [
             "читает в базе: marketListing",
             "читает в базе: propertyMarketMatch"
@@ -107070,7 +107070,7 @@
              "c": [
               {
                "k": "do",
-               "t": "const verdict = scoreOwnMatch(mp, { propertyType: l.propertyType, districtName: l.districtName, rooms: l.room…",
+               "t": "const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));",
                "a": [
                 "зовёт scoreOwnMatch()"
                ],
@@ -107086,6 +107086,21 @@
                  "t": "continue;",
                  "a": [
                   "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "verdict.confidence === \"maybe\"",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });",
+                 "a": [
+                  "дословно из кода"
                  ],
                  "c": []
                 }
@@ -107127,6 +107142,21 @@
           },
           {
            "k": "if",
+           "t": "options.photos",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
            "t": "toCreate.length",
            "a": [],
            "c": [
@@ -107139,6 +107169,21 @@
              "c": []
             }
            ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "options.photos",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const ai = await runPhotoAiChecks((r)",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
           }
          ]
         }
@@ -107155,6 +107200,281 @@
       {
        "k": "do",
        "t": "markCronTickFailed(\"Ошибка сверки объектов с площадками\", err);",
+       "a": [
+        "зовёт markCronTickFailed()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.error(`[cron] ${label}:`, reason);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "tick",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "market-own-match-photos",
+   "when": "40 */6 * * *",
+   "tree": [
+    {
+     "k": "if",
+     "t": "process.env.MARKET_CRAWL_ENABLED !== \"1\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runOwnMatching({ photos: true });",
+       "a": [
+        "зовёт runOwnMatching()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const [properties, money] = await Promise.all([ prisma.property.findMany({ where: { status: \"AVAILABLE\", dele…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "properties.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return stats;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: let i = 0; i < prepared.length; i += PROPERTY_CHUNK",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "chunk.length === 0",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const [listings, existing] = await Promise.all([ idWheres.length === 0 ? Promise.resolve([]) : prisma.marketL…",
+           "a": [
+            "читает в базе: marketListing",
+            "читает в базе: propertyMarketMatch"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "listings.length >= LISTING_TAKE",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "console.warn(`[own-match] выборка упёрлась в потолок ${LISTING_TAKE} объявлений — часть кандидатов могла не п…",
+             "a": [
+              "пишет строку в журнал сервера"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const { row, mp } of chunk",
+           "a": [],
+           "c": [
+            {
+             "k": "loop",
+             "t": "для каждого: const l of listings",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));",
+               "a": [
+                "зовёт scoreOwnMatch()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "!verdict.candidate",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "continue;",
+                 "a": [
+                  "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "verdict.confidence === \"maybe\"",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "!prev",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "toCreate.push({ propertyId: row.id, listingId: l.id, score: verdict.score, reasons: verdict.reasons as unknow…",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "elseif",
+               "t": "prev.status !== \"DISMISSED\" && prev.score !== verdict.score",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "await prisma.propertyMarketMatch.update({ where: { id: prev.id }, data: { score: verdict.score, reasons: verd…",
+                 "a": [
+                  "меняет в базе: propertyMarketMatch"
+                 ],
+                 "c": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "options.photos",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "toCreate.length",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const res = await prisma.propertyMarketMatch.createMany({ data: toCreate, skipDuplicates: true });",
+             "a": [
+              "создаёт в базе: propertyMarketMatch"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "options.photos",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const ai = await runPhotoAiChecks((r)",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runOwnMatching() — apps/api/src/lib/market/ownMatch.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "markCronTickFailed(\"Ошибка сверки объектов с площадками по фото\", err);",
        "a": [
         "зовёт markCronTickFailed()"
        ],
@@ -116198,6 +116518,1594 @@
       {
        "k": "do",
        "t": "reportCronTickError(\"Ошибка обрезки точек возврата настроек\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-call-coach",
+   "when": "*/10 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runCallCoach();",
+       "a": [
+        "зовёт runCallCoach()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamCallCoachEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { agents: 0, sent: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const rows = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: new Date(now.getTime() - LOOKBAC…",
+         "a": [
+          "читает в базе: callAnalysis"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of rows",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "if (r.agent.isActive && r.agent.telegramChatId) byAgent.set(r.agentId, [...(byAgent.get(r.agentId) ?? []), r]…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [agentId, calls] of byAgent",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await isSubscribed(agentId, calls[0]!.agent.role, \"call_coach\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const claimed = await claimNoticeKeys(agentId, \"shabnam_call_coach\", calls.map((c)",
+           "a": [
+            "зовёт claimNoticeKeys()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "fresh.length === 0",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const html = coachText(fresh.map((c)",
+           "a": [
+            "зовёт coachText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const status = await sendStaffNotice({ agentId, kind: \"shabnam_call_coach\", html, attachKeys: claimed, subjec…",
+           "a": [
+            "зовёт sendStaffNotice()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status === \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "runCallCoach() — apps/api/src/lib/shabnamRoles/callCoach.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Разбор звонков от Шабнам не отправлен\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-celebrations",
+   "when": "*/15 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runCelebrations();",
+       "a": [
+        "зовёт runCelebrations()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamCelebrateEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const voiceOn = await automationSwitchOn(\"shabnamGroupVoiceEnabled\");",
+         "a": [
+          "зовёт automationSwitchOn()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const sticker = ()",
+         "a": [
+          "зовёт randomCelebrationSticker()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const deals = await prisma.deal.findMany({ where: { stage: \"COMPLETED\", closedAt: { gte: new Date(now.getTime…",
+         "a": [
+          "читает в базе: deal"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const d of deals",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!groupKnown || (await groupPostExists(`deal:${d.id}`))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const total = await prisma.deal.count({ where: { agentId: d.agentId, stage: \"COMPLETED\" } });",
+           "a": [
+            "считает в базе: deal"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const vars = { who: mention(d.agent.fullName, d.agent.telegramUserId), obj: formatPropertyCode(d.property.sho…",
+           "a": [
+            "зовёт mention()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const html = freshText(first ? [FIRST_OPEN, FIRST_BODY, DEAL_CLOSE] : [DEAL_OPEN, DEAL_BODY, DEAL_CLOSE], var…",
+           "a": [
+            "зовёт freshText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const image = await renderCard({ kicker: first ? \"Первая сделка\" : \"Сделка\", title: `${d.agent.fullName}: ${f…",
+           "a": [
+            "зовёт renderCard()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const wall = dushanbeWallClock(now);",
+         "a": [
+          "зовёт dushanbeWallClock()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "wall.getUTCHours() >= 9",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null }>>…",
+           "a": [
+            "обращается к базе своим SQL"
+           ],
+           "c": []
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const p of people",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, aw…",
+             "a": [
+              "зовёт freshText()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "const image = await renderCard({ kicker: \"День рождения\", title: `${p.fullName}, с днём рождения`, lines: [\"В…",
+             "a": [
+              "зовёт renderCard()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "(await postToTeamGroup({ kind: \"birthday\", dedupKey: `bday:${p.id}:${wall.getUTCFullYear()}`, html, image, st…",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "sent++;",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "wanted && !groupKnown",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await remindTeamGroupMissing();",
+           "a": [
+            "зовёт remindTeamGroupMissing()"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runCelebrations() — apps/api/src/lib/shabnamRoles/celebrate.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Поздравления Шабнам в группе не отправлены\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-daily-recap",
+   "when": "0,15,30,45 22-23 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const r = await sendDailyRecap();",
+       "a": [
+        "зовёт sendDailyRecap()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamDailyRecapEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { sent: 0, recipients: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const day = dushanbeDateString(now);",
+         "a": [
+          "зовёт dushanbeDateString()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const all = await subscribersOf(\"daily_recap\");",
+         "a": [
+          "зовёт subscribersOf()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const done = new Set((await prisma.staffNotice.findMany({ where: { dedupKey: { in: all.map((r)",
+         "a": [
+          "читает в базе: staffNotice"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "recipients.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { sent: 0, recipients: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const n = await collectDailyRecap(now);",
+         "a": [
+          "зовёт collectDailyRecap()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const text = dailyRecapText(n);",
+         "a": [
+          "зовёт dailyRecapText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "image = await renderCard({ kicker: `Итог дня · ${n.day}`, title: n.dealsClosed.length ? `Сделок сегодня: ${n.…",
+           "a": [
+            "зовёт renderCard()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"telegram\", `Картинка итога дня не нарисовалась: ${String(err)}`, { dedupKey: \"shabnam-re…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of recipients",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const status = await sendStaffNotice({ agentId: r.id, kind: \"shabnam_daily_recap\", dedupKey: `shabnam-daily-r…",
+           "a": [
+            "зовёт sendStaffNotice()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status === \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "sendDailyRecap() — apps/api/src/lib/shabnamRoles/dailyRecap.ts"
+      },
+      {
+       "k": "if",
+       "t": "r.sent",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Итог дня от Шабнам: ${r.sent} из ${r.recipients}`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Итог дня от Шабнам не отправлен\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-lost-clients",
+   "when": "25 10 * * 1",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await sendLostClientsReport();",
+       "a": [
+        "зовёт sendLostClientsReport()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamLostClientsEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const recipients = await subscribersOf(\"lost_clients\");",
+         "a": [
+          "зовёт subscribersOf()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "recipients.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const summary = await collectLostClients(now);",
+         "a": [
+          "зовёт collectLostClients()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const html = lostClientsText(summary);",
+         "a": [
+          "зовёт lostClientsText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of recipients",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "(await sendStaffNotice({ agentId: r.id, kind: \"shabnam_lost_clients\", html, dedupKey: `shabnam-lost:${summary…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "sendLostClientsReport() — apps/api/src/lib/shabnamRoles/lostClients.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Разбор потерянных клиентов не отправлен\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-price-watch",
+   "when": "5 11 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const r = await runPriceWatch();",
+       "a": [
+        "зовёт runPriceWatch()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamPropertyWatchEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { alerts: 0, sent: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const [props, money] = await Promise.all([ prisma.property.findMany({ where: { status: \"AVAILABLE\", deletedAt…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const p of props",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const c = toOverpricedCandidate(p, money);",
+           "a": [
+            "зовёт toOverpricedCandidate()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!c || !p.assignedAgentId",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [city, list] of byCity",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "alerts.push(...pickPriceAlerts(list, (await loadSegmentRows({ city })).rows));",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const recentKeys = await prisma.staffNotice.findMany({ where: { dedupKey: { startsWith: \"shabnam-price:\" }, c…",
+         "a": [
+          "читает в базе: staffNotice"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const a of alerts",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "recentlyTold.has(a.candidate.id)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const agent = await prisma.agent.findUnique({ where: { id: a.agentId }, select: { role: true } });",
+           "a": [
+            "читает в базе: agent"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!agent || !(await isSubscribed(a.agentId, agent.role, \"price_watch\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const html = priceAlertText(a);",
+           "a": [
+            "зовёт priceAlertText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "image = await priceCard(a, now).catch(()",
+           "a": [
+            "зовёт priceCard()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const status = await sendStaffNotice({ agentId: a.agentId, kind: \"shabnam_price_watch\", dedupKey: `shabnam-pr…",
+           "a": [
+            "зовёт sendStaffNotice()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status === \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "alerts.length",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const day = dushanbeDateString(now);",
+           "a": [
+            "зовёт dushanbeDateString()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const text = plainHumanText([ `<b>Цена не по рынку, ${day}</b>`, above.length ? `Дороже рынка на ${PRICE_ALER…",
+           "a": [
+            "зовёт plainHumanText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const listKey = summaryListKey(alerts);",
+           "a": [
+            "зовёт summaryListKey()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const leaders = (await subscribersOf(\"price_watch\")).filter((r)",
+           "a": [
+            "зовёт subscribersOf()"
+           ],
+           "c": []
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const r of leaders",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const last = await prisma.staffNotice.findFirst({ where: { agentId: r.id, dedupKey: { startsWith: \"shabnam-pr…",
+             "a": [
+              "читает в базе: staffNotice"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "last?.dedupKey?.split(\":\")[1] === listKey",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "await sendStaffNotice({ agentId: r.id, kind: \"shabnam_price_watch\", html: text, dedupKey: `shabnam-price-summ…",
+             "a": [
+              "зовёт sendStaffNotice()"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "runPriceWatch() — apps/api/src/lib/shabnamRoles/priceWatch.ts"
+      },
+      {
+       "k": "if",
+       "t": "r.sent",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Цена не по рынку: предупреждений ${r.sent} из ${r.alerts}`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Сторож цены против рынка не отработал\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-promise-reminders",
+   "when": "*/10 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await remindDuePromises();",
+       "a": [
+        "зовёт remindDuePromises()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamPromisesEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const due = await prisma.shabnamPromise.findMany({ where: { doneAt: null, remindedAt: null, dueAt: { lte: now…",
+         "a": [
+          "читает в базе: shabnamPromise"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const p of due",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const claim = await prisma.shabnamPromise.updateMany({ where: { id: p.id, remindedAt: null }, data: { reminde…",
+           "a": [
+            "меняет в базе: shabnamPromise"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "claim.count !== 1",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!(await isSubscribed(p.agentId, p.agent.role, \"promises\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const html = plainHumanText(`Мягко напоминаю: в группе вы писали «${escapeHtml(p.quote)}». Если уже сделали, …",
+           "a": [
+            "зовёт plainHumanText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "(await sendStaffNotice({ agentId: p.agentId, kind: \"shabnam_promises\", html, dedupKey: `shabnam-promise:${p.i…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "remindDuePromises() — apps/api/src/lib/shabnamRoles/promises.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Напоминания об обещаниях не отправлены\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-showing-brief",
+   "when": "*/5 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runShowingBriefs();",
+       "a": [
+        "зовёт runShowingBriefs()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamShowingBriefEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const showings = await prisma.interaction.findMany({ where: { type: \"SHOWING\", completedAt: null, taskCancell…",
+         "a": [
+          "читает в базе: interaction"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "showings.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const overpriced = await findOverpricedPropertiesCached().catch(()",
+         "a": [
+          "зовёт findOverpricedPropertiesCached()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const s of showings",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!s.agentId || !s.nextActionDate || !hasExactTime(s.nextActionDate)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!(await isSubscribed(s.agentId, s.agent?.role ?? \"AGENT\", \"showing_brief\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const [client, property, seen, objections, flags] = await Promise.all([ prisma.client.findUnique({ where: { i…",
+           "a": [
+            "читает в базе: client",
+            "читает в базе: property",
+            "читает в базе: interaction",
+            "читает в базе: callAnalysis",
+            "читает в базе: postShowingCall"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!client",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const wants = describeBuyerCriteria(await buyerWantsFromCriteria(currentBuyerMatchingCriteria(client))).join(…",
+           "a": [
+            "зовёт describeBuyerCriteria()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const lines = [ `<b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client…",
+           "a": [
+            "зовёт dushanbeTimeString()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "wants",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "lines.push(`Хотел(а): ${escapeHtml(wants)}.`);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "over",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "lines.push(`Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте гот…",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "obj.length",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "lines.push(`В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join(\"; \"))}.`);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "red.length",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "lines.push(`После прошлых показов смущало: ${escapeHtml(red.join(\"; \"))}.`);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const html = plainHumanText(lines.join(\"\\n\"));",
+           "a": [
+            "зовёт plainHumanText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "(await sendStaffNotice({ agentId: s.agentId, kind: \"shabnam_showing_brief\", html, dedupKey: `shabnam-showing-…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "runShowingBriefs() — apps/api/src/lib/shabnamRoles/showingBrief.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Подсказка перед показом не отправлена\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-video-stats-snapshot",
+   "when": "50 23 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await snapshotVideoStats();",
+       "a": [
+        "зовёт snapshotVideoStats()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamVideoStatsSnapshotEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const result = await loadPostStats({ forceRefresh: true });",
+         "a": [
+          "зовёт loadPostStats()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const day = dushanbeDateString(now);",
+         "a": [
+          "зовёт dushanbeDateString()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of snapshotRows(result, day)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.videoStatsDaily.upsert({ where: { day_postKey_channel: { day: d, postKey, channel } }, create: r…",
+           "a": [
+            "создаёт или меняет в базе: videoStatsDaily"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "snapshotVideoStats() — apps/api/src/lib/shabnamRoles/videoStatsSnapshot.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Снимок просмотров роликов не сохранён\", err);",
        "a": [
         "зовёт reportCronTickError()"
        ],
@@ -127220,6 +129128,14 @@
              "c": []
             }
            ]
+          },
+          {
+           "k": "do",
+           "t": "await mirrorAdAlertsToShabnam(alerts);",
+           "a": [
+            "зовёт mirrorAdAlertsToShabnam()"
+           ],
+           "c": []
           }
          ]
         },

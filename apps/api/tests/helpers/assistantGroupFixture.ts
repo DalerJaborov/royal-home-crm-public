@@ -166,6 +166,9 @@ export function assistantGroupFixture() {
     "./assistantName.js": assistantName,
     // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
     "./assistantGroupLink.js": { handleGroupLinkCallback: async () => false },
+    // Роли Шабнам (28.11.2026): запись обещаний из группы и стикеры поздравлений к проверкам группы не относятся.
+    "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
+    "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
     "./assistantGroupPrivacy.js": groupPrivacy,
     "./assistantGroupQuiet.js": groupQuiet,
     "./assistantNameModel.js": { ...nameModelModule, classifyAssistantNameByModel: nameModel },

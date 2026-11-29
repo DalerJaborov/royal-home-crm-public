@@ -509,7 +509,7 @@ export async function editMessageText(
  * Telegram. `fs.openAsBlob` читает файл лениво, а не целиком в память: на
  * контейнере API 768 МБ десять снимков по 2-3 МБ разом ни к чему.
  */
-interface TelegramDiskPhotoOptions {
+export interface TelegramDiskPhotoOptions {
   singleAttempt?: boolean;
   replyTo?: number;
   messageThreadId?: number;
@@ -585,6 +585,44 @@ export async function sendPhotoFromDisk(
     options?.singleAttempt
   );
   return result as TelegramSentMessage;
+}
+
+/**
+ * Фото из памяти (28.11.2026, материалы Шабнам: итог дня, карточки рынка, поздравления). Картинка рисуется
+ * SVG → sharp и на диск не кладётся. Подпись — HTML, если задан parseMode.
+ */
+export async function sendPhotoBuffer(
+  chatId: string,
+  image: Buffer,
+  caption?: string,
+  buttons?: TelegramInlineButton[][],
+  options?: TelegramDiskPhotoOptions,
+): Promise<TelegramSentMessage> {
+  if (!BASE_URL) throw new Error("TELEGRAM_BOT_TOKEN не настроен");
+  const result = await postMultipartWithRetry(
+    `${BASE_URL}/sendPhoto`,
+    () => {
+      const form = new FormData();
+      form.append("chat_id", chatId);
+      if (caption) {
+        form.append("caption", options?.parseMode ? caption : caption.slice(0, CAPTION_MAX_CHARS));
+        if (options?.parseMode) form.append("parse_mode", options.parseMode);
+      }
+      if (buttons?.length) form.append("reply_markup", JSON.stringify({ inline_keyboard: buttons }));
+      appendPhotoRouting(form, options);
+      form.append("photo", new Blob([new Uint8Array(image)], { type: "image/png" }), "card.png");
+      return form;
+    },
+    60_000,
+    "sendPhoto (из памяти)",
+    options?.singleAttempt,
+  );
+  return result as TelegramSentMessage;
+}
+
+/** Стикер по file_id (поздравления Шабнам в группе). */
+export async function sendStickerById(chatId: string, fileId: string, messageThreadId?: number): Promise<unknown> {
+  return call("sendSticker", { chat_id: chatId, sticker: fileId, ...(messageThreadId ? { message_thread_id: messageThreadId } : {}) }, CALL_TIMEOUT_MS, undefined, undefined, true);
 }
 
 /** Видео файлом с диска, лениво (см. sendMediaGroupFiles) — ролик агента бывает сотни МБ.

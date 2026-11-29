@@ -653,6 +653,75 @@ export function startCronJobs() {
       reportCronTickError("Напоминания об оплатах не отправлены", err);
     }
   }, { timezone: "Asia/Dushanbe" });
+  /** Роли Шабнам «мозг компании» (28.11.2026, lib/shabnamRoles/*): итог дня в 22:00 (тики до 23:45 досылают
+   *  только тем, до кого не дошло) и снимок просмотров роликов.
+   *  У каждой свой выключатель в Настройках → «Шабнам сама пишет и считает». */
+  scheduleTracked("shabnam-daily-recap", "0,15,30,45 22-23 * * *", async () => {
+    try {
+      const { sendDailyRecap } = await import("./lib/shabnamRoles/dailyRecap.js");
+      const r = await sendDailyRecap();
+      if (r.sent) console.log(`[cron] Итог дня от Шабнам: ${r.sent} из ${r.recipients}`);
+    } catch (err) {
+      reportCronTickError("Итог дня от Шабнам не отправлен", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  scheduleTracked("shabnam-call-coach", "*/10 * * * *", async () => {
+    try {
+      const { runCallCoach } = await import("./lib/shabnamRoles/callCoach.js");
+      await runCallCoach();
+    } catch (err) {
+      reportCronTickError("Разбор звонков от Шабнам не отправлен", err);
+    }
+  });
+  scheduleTracked("shabnam-price-watch", "5 11 * * *", async () => {
+    try {
+      const { runPriceWatch } = await import("./lib/shabnamRoles/priceWatch.js");
+      const r = await runPriceWatch();
+      if (r.sent) console.log(`[cron] Цена не по рынку: предупреждений ${r.sent} из ${r.alerts}`);
+    } catch (err) {
+      reportCronTickError("Сторож цены против рынка не отработал", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  scheduleTracked("shabnam-celebrations", "*/15 * * * *", async () => {
+    try {
+      const { runCelebrations } = await import("./lib/shabnamRoles/celebrate.js");
+      await runCelebrations();
+    } catch (err) {
+      reportCronTickError("Поздравления Шабнам в группе не отправлены", err);
+    }
+  });
+  scheduleTracked("shabnam-promise-reminders", "*/10 * * * *", async () => {
+    try {
+      const { remindDuePromises } = await import("./lib/shabnamRoles/promises.js");
+      await remindDuePromises();
+    } catch (err) {
+      reportCronTickError("Напоминания об обещаниях не отправлены", err);
+    }
+  });
+  scheduleTracked("shabnam-showing-brief", "*/5 * * * *", async () => {
+    try {
+      const { runShowingBriefs } = await import("./lib/shabnamRoles/showingBrief.js");
+      await runShowingBriefs();
+    } catch (err) {
+      reportCronTickError("Подсказка перед показом не отправлена", err);
+    }
+  });
+  scheduleTracked("shabnam-lost-clients", "25 10 * * 1", async () => {
+    try {
+      const { sendLostClientsReport } = await import("./lib/shabnamRoles/lostClients.js");
+      await sendLostClientsReport();
+    } catch (err) {
+      reportCronTickError("Разбор потерянных клиентов не отправлен", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  scheduleTracked("shabnam-video-stats-snapshot", "50 23 * * *", async () => {
+    try {
+      const { snapshotVideoStats } = await import("./lib/shabnamRoles/videoStatsSnapshot.js");
+      await snapshotVideoStats();
+    } catch (err) {
+      reportCronTickError("Снимок просмотров роликов не сохранён", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
   /** Вечерняя сводка агенту — 18:00 по Душанбе, задачи и встречи на завтра одним
    *  push. Вечером накануне, а не утром в день встречи: агент успевает спланировать. */
   scheduleTracked(
@@ -1939,8 +2008,10 @@ export function startCronJobs() {
 
   /**
    * НАШ ОБЪЕКТ НА SOMON/PAYDO (владелец 02.11.2026): раз в 30 минут сверяем наши объекты
-   * с каталогом чужих объявлений; агенту уходит пуш о новом совпадении (один раз),
-   * о смене цены и о том, что объявление сняли. Только по каталогу, в сеть не ходит.
+   * с каталогом чужих объявлений — по телефону и точке, только по каталогу, в сеть не ходит.
+   * Агенту пишем только «точно» (28.11.2026: телефон собственника или фото + два независимых
+   * признака), о смене цены и о том, что объявление сняли. Сравнение ФОТО ходит в сеть
+   * (скачивает фото площадок), поэтому отдельной задачей раз в 6 часов, ниже.
    * Включается тем же MARKET_CRAWL_ENABLED=1.
    */
   scheduleTracked(
@@ -1953,6 +2024,21 @@ export function startCronJobs() {
         await runOwnMatching();
       } catch (err) {
         markCronTickFailed("Ошибка сверки объектов с площадками", err);
+      }
+    },
+    { timezone: "Asia/Dushanbe" }
+  );
+  /** То же с фото (28.11.2026, lib/market/photoHash.ts): не больше 100 скачиваний за прогон, пауза между ними. */
+  scheduleTracked(
+    "market-own-match-photos",
+    "40 */6 * * *",
+    async () => {
+      if (process.env.MARKET_CRAWL_ENABLED !== "1") return;
+      try {
+        const { runOwnMatching } = await import("./lib/market/ownMatch.js");
+        await runOwnMatching({ photos: true });
+      } catch (err) {
+        markCronTickFailed("Ошибка сверки объектов с площадками по фото", err);
       }
     },
     { timezone: "Asia/Dushanbe" }

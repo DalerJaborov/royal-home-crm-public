@@ -19,6 +19,8 @@ export type ModelSource = "settings" | "env" | "default";
 
 /** Выключатели «работа с продавцами» (14.11.2026) — поля и тип из packages/shared, здесь не повторяются. */
 export interface Settings extends SellerAutomationSwitches, SecurityAutomationSwitch, AssistantStaffTotpSwitch, AutomationSwitches {
+  /** Группа команды для поздравлений Шабнам (28.11.2026): chat_id Telegram; null — не задана, в группу ничего не шлём. */
+  shabnamTeamGroupChatId?: string | null;
   id: string;
   /** Проценты комиссии убраны из Настроек 25.11.2026 (1% компании, 1% агенту — в shared/commissionShares.ts);
    *  сервер ещё возвращает commission*Percent как историческое поле БД — не показывайте его. */

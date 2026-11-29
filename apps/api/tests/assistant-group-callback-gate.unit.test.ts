@@ -82,6 +82,8 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "./assistantName.js": assistantName,
     // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
     "./assistantGroupLink.js": { handleGroupLinkCallback: async () => false },
+    "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
+    "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
     // Имя по смыслу и текст без признаков ИИ (28.11.2026): модель имени не зовётся — нажатия кнопок имени не содержат.
     "./assistantNameModel.js": { assistantNameNeedsModel: () => false, assistantNameFastOther: () => false, classifyAssistantNameByModel: async () => "address", stripAssistantName: (t: string) => t },
     "./assistantHumanText.js": { humanizeAssistantText: (t: string) => t, humanizeAssistantTextIfOn: async (t: string) => t },
