@@ -1,0 +1,6 @@
+/* Ленивый слой «Нового вида», пачка chats (30.11.2026): см. lib/lazyLookLayers.ts. Правила — только в
+ * ../theme-look-royal-chats.css. Строка @reference ничего не выводит, но не даёт @tailwindcss/postcss
+ * пропустить файл: слой проходит тот же Lightning CSS, что index.css (запасные значения color-mix и
+ * префиксы), и выходит байт в байт как в общем файле. */
+@import '../theme-look-royal-chats.css';
+@reference 'tailwindcss';

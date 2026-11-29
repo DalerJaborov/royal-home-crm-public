@@ -224,7 +224,7 @@ export interface Understanding {
    * разговоре получает вопрос «купить или продать?» (21.11.2026, прод 6a122f7a: первый и единственный пересланный пост без
    * слов остался без ответа, хотя сервер чужим его не признал). Нет поля — приговора нет.
    */
-  attachments: { voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet?: boolean; media: boolean };
+  attachments: { voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet?: boolean; media: boolean; files?: OperatorFileCounts };
   /** В сообщении есть свои слова клиента (буквы или номер), а не одно вложение. */
   hasText: boolean;
   /** Место вне Душанбе, названное клиентом (район Рудаки сюда не попадает). */
@@ -309,6 +309,10 @@ export interface OperatorCallbackTime {
   /** Сообщение по сути целиком — пожелание времени: только тогда бот повторяет время вслух; иначе — только пометка агенту. */
   confident: boolean;
 }
+
+/** Настоящие файлы клиента в этом ходе и в пачке до него (фото, видео, голосовое, документ), по типам. Стикер, лайк, ссылка, чужой
+ *  пост сюда не входят. Нужны только для пометки агенту «клиент прислал N файлов» (Б3, 29.11.2026). */
+export type OperatorFileCounts = Partial<Record<"image" | "video" | "audio" | "document", number>>;
 
 export interface OperatorContext {
   channel: OperatorChannel;

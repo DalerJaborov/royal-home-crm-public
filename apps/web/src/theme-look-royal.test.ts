@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { LOOK_TRUNCATE_OK } from "../tests/e2e/helpers/lookTruncation";
+import { LAZY_LOOK_SECTIONS, lazyLookSectionsIn } from "./lib/lazyLookLayers";
 
 /**
  * СТОРОЖ «НОВОГО ВИДА»: без признака с сервера не меняется ни один пиксель.
@@ -151,8 +154,75 @@ describe("theme-look-royal*.css", () => {
     expect(first).toBeGreaterThan(-1);
     const tail = imports.slice(first);
     expect(tail.every((f) => LOOK_FILE.test(f)), `после основы только слои нового вида: ${tail.join(", ")}`).toBe(true);
-    // Каждый слой на диске подключён: забытый @import молча выключил бы экран.
-    expect([...tail].sort()).toEqual(lookFiles);
+    // Каждый слой на диске подключён — общим файлом или ленивой обёрткой (30.11.2026, lib/lazyLookLayers.ts):
+    // забытый @import молча выключил бы экран, двойной — вернул бы слой в стартовый CSS.
+    const lazy = LAZY_LOOK_SECTIONS.map((section) => `theme-look-royal-${section}.css`);
+    expect(tail.filter((f) => lazy.includes(f)), "ленивый слой не подключают в index.css").toEqual([]);
+    expect([...tail, ...lazy].sort()).toEqual(lookFiles);
+  });
+});
+
+/**
+ * ЛЕНИВЫЕ СЛОИ (30.11.2026, скорость первого открытия): слой пачки из LAZY_LOOK_SECTIONS
+ * подключает не index.css, а модуль, который ставит метку `data-ry-section`, — через обёртку
+ * look-lazy/<пачка>.css. Забыл импорт в новом экране с меткой — экран без оформления, и тесты
+ * этого не видят; поэтому сторож ищет каждую буквальную метку в коде.
+ */
+const SRC_DIR = fileURLToPath(new URL(".", import.meta.url));
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return e.name === "node_modules" ? [] : sourceFiles(path);
+    return /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [path] : [];
+  });
+}
+/** Пачки, чью метку модуль ставит буквально: атрибут, `<RoyalSection name>` или константа метки. */
+export function sectionLabelsIn(source: string): string[] {
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const patterns = [
+    /data-ry-section=(?:"([\w-]+)"|\{([^}]*)\})/g,
+    /<RoyalSection\s+name=(?:"([\w-]+)"|\{([^}]*)\})/g,
+    /\b(?:const|let)\s+\w*(?:[sS]ection|_SECTION)\s*=(?![=>])\s*(?:"([\w-]+)"|([^;\n]*\?\s*"[\w-]+"\s*:))/g,
+  ];
+  const found = new Set<string>();
+  for (const re of patterns) {
+    for (const m of code.matchAll(re)) {
+      for (const name of m[1] ? [m[1]] : [...(m[2] ?? "").matchAll(/"([\w-]+)"/g)].map((x) => x[1])) found.add(name);
+    }
+  }
+  return [...found].sort();
+}
+
+describe("ленивые слои нового вида", () => {
+  const lazy = LAZY_LOOK_SECTIONS as readonly string[];
+  const files = sourceFiles(SRC_DIR).map((path) => ({ rel: relative(SRC_DIR, path).split(sep).join("/"), text: readFileSync(path, "utf8") }));
+  it("модуль с буквальной меткой ленивой пачки импортирует её слой", () => {
+    const missing = files.flatMap(({ rel, text }) => sectionLabelsIn(text)
+      .filter((section) => lazy.includes(section) && !new RegExp(`import "[./]*look-lazy/${section}\\.css";`).test(text))
+      .map((section) => `${rel}: ${section}`));
+    expect(missing).toEqual([]);
+  });
+  it("слой подключают только через обёртку look-lazy (иначе он мимо Tailwind и может попасть в старт)", () => {
+    expect(files.filter(({ text }) => /import\s+["'][^"']*theme-look-royal[^"']*\.css["']/.test(text)).map(({ rel }) => rel)).toEqual([]);
+  });
+  it.each(LAZY_LOOK_SECTIONS)("обёртка look-lazy/%s.css подключает свой слой и проходит Tailwind", (section) => {
+    const wrapper = readFileSync(new URL(`./look-lazy/${section}.css`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").trim();
+    expect(wrapper.split(/\r?\n/)).toEqual([`@import '../theme-look-royal-${section}.css';`, "@reference 'tailwindcss';"]);
+  });
+  it("сторож видит метку во всех трёх записях и не путает чужие строки (проверен поломкой)", () => {
+    const sample = [
+      '<div className="rh2" data-ry-section="money">',
+      '<RoyalSection name={royal ? "calls" : undefined}>',
+      'const section = royal ? "analytics" : undefined;',
+      'export const MARKETING_SECTION = "marketing";',
+      '<div data-ry-section={royal ? "deals" : undefined} data-block="objects">',
+      'const lossSection = data.sections.find((section) => section.key === "clients");',
+      '// <RoyalSection name="wizard"> в комментарии не считается',
+    ].join("\n");
+    expect(sectionLabelsIn(sample)).toEqual(["analytics", "calls", "deals", "marketing", "money"]);
+  });
+  it("проверка сборки узнаёт ленивую метку в CSS в любой записи", () => {
+    expect(lazyLookSectionsIn(':root[data-ui-look=royal] .rh2[data-ry-section=money] a{} [data-ry-section="calls"] b{} [data-ry-section=home] c{}')).toEqual(["calls", "money"]);
   });
 });
 

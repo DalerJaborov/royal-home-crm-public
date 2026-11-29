@@ -355,7 +355,7 @@ export function Activity() {
                   <div className="side">
                     <span className="av" style={AVATAR_TONES[gi % AVATAR_TONES.length]}>
                       {g.avatarUrl ? (
-                        <img
+                        <img loading="lazy" decoding="async"
                           src={g.avatarUrl}
                           alt=""
                           style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}

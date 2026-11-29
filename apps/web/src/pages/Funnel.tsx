@@ -4,6 +4,7 @@ import { MobileFunnel } from "../components/mobile/MobileFunnel";
 import { FunnelTab } from "./settings/FunnelTab";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalSection, useRoyalSectionName } from "../components/look/clients/RoyalSection";
+import "../look-lazy/analytics.css";
 
 /**
  * Раздел «Воронка» — комментарий под рекламой → чек-лист в директ.

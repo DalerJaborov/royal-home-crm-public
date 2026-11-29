@@ -75,6 +75,8 @@ beforeEach(async () => {
   switchesOff.clear();
   switchesOn.clear();
   switchesOn.add("telegramPhoneLinkEnabled"); // сценарии привязки по номеру; выключенный — отдельным тестом
+  // Здесь прежняя общая кнопка ?start=staff; личная кнопка «Подключиться» (этап 3) — shabnam-group-smart-link-28-11.test.ts.
+  switchesOff.add("shabnamGroupSmartLinkEnabled");
   sent.failNext = false;
   await prisma.assistantGroupPerson.deleteMany({ where: { chatId } });
   await prisma.assistantTelegramGroup.update({ where: { chatId }, data: { proactiveMutedUntil: null } });
