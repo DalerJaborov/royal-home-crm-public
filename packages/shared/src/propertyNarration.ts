@@ -82,6 +82,8 @@ export const narrationVoiceSchema = z.object({
   gender: z.enum(["male", "female"]).optional(),
   /** Свой набор синтеза для этого голоса (поверх общего voiceSettings). */
   settings: narrationVoiceSettingsSchema.optional(),
+  /** Только у клона голоса сотрудника (28.11.2026): чей он. Подмешивается кодом, в сохранённых настройках не бывает. */
+  ownerAgentId: z.string().max(100).optional(),
 });
 /** Словарь произношения ElevenLabs (таджикские ударения): id и, по желанию, версия. */
 export const narrationPronunciationDictionarySchema = z.object({
@@ -102,6 +104,11 @@ const narrationConfigBase = z.object({
   freeNarrationVoiceStepper: z.boolean().optional(),
   /** Рубильник «кнопка «Озвучить этот текст» под длинным сообщением» (23.11.2026). Не задан или false: выключено. */
   freeNarrationOfferButton: z.boolean().optional(),
+  /** Рубильник «клон голоса сотрудника в Шабнам» (28.11.2026): продавец присылает 30–60 с своего голоса, Шабнам озвучивает им.
+   *  Не задан или false: ВЫКЛЮЧЕНО до живого теста владельца. */
+  voiceCloneEnabled: z.boolean().optional(),
+  /** Рубильник «Шабнам говорит на языке текущего сообщения» (28.11.2026). Не задан или true: включено; false — язык из состояния диалога, как раньше. */
+  shabnamLangAuto: z.boolean().optional(),
   /** Рубильник «живые слова озвучки» (22.11.2026): новые слова шаблона ({объект}, {сколько_комнат}, {метраж}, участок дома
    *  в {сотки}, «ва ним» у половины сотки) работают. По умолчанию ВЫКЛЮЧЕН: пока владелец не утвердил тексты, озвучка
    *  звучит как раньше. Миграция новых текстов (prisma/migrations/*_narration_templates_live, 23.11.2026) включает его сама, вместе с заменой текстов. */

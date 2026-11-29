@@ -66,6 +66,9 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "../lib/paymentReminders.js": { handlePaymentReminderCallback: async () => false },
     // Кнопки озвучки (11.11.2026) — не наши, проходят дальше.
     "./assistantNarration.js": { handleNarrationCallback: async () => false },
+    // Клон голоса и язык по сообщению (29.11.2026): в этом тесте не участвуют.
+    "./voiceCloneBot.js": { handleVoiceCloneMessage: async () => false, handleVoiceCloneCallback: async () => false },
+    "./chatLanguage.js": { noteChatLang: async () => null },
     "./narrationPreviewBot.js": { handleNarrationPreviewCallback: async () => false },
     "./assistantFreeNarration.js": { handleFreeNarrationCallback: async () => false },
     "./staffClip.js": { handleStaffClipCallback: async () => false },

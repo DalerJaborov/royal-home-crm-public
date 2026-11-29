@@ -27,7 +27,7 @@ export function NarrationSettingsPanel() {
   const [ownMusic, setOwnMusic] = useState<boolean | null>(null);
   const [textOverlay, setTextOverlay] = useState<boolean | null>(null);
   const [liveWords, setLiveWords] = useState<boolean | null>(null);
-  const [backfill, setBackfill] = useState<boolean | null>(null), [monthlyPreview, setMonthlyPreview] = useState<boolean | null>(null), [freeEnabled, setFreeEnabled] = useState<boolean | null>(null), [freeAd, setFreeAd] = useState<boolean | null>(null), [freeOffer, setFreeOffer] = useState<boolean | null>(null), [freeStepper, setFreeStepper] = useState<boolean | null>(null);
+  const [backfill, setBackfill] = useState<boolean | null>(null), [monthlyPreview, setMonthlyPreview] = useState<boolean | null>(null), [freeEnabled, setFreeEnabled] = useState<boolean | null>(null), [freeAd, setFreeAd] = useState<boolean | null>(null), [freeOffer, setFreeOffer] = useState<boolean | null>(null), [freeStepper, setFreeStepper] = useState<boolean | null>(null), [voiceClone, setVoiceClone] = useState<boolean | null>(null), [langAuto, setLangAuto] = useState<boolean | null>(null);
   const [limitsText, setLimitsText] = useState<{ chars?: string; gens?: string; pause?: string; freePerson?: string; freeMax?: string; freeShare?: string; gap?: string; listenPerson?: string }>({});
   const [templatesDraft, setTemplatesDraft] = useState<NarrationTemplate[] | null>(null), [endingsDraft, setEndingsDraft] = useState<NarrationEnding[] | null>(null);
   const [rulesDraft, setRulesDraft] = useState<Rule[] | null>(null);
@@ -110,6 +110,8 @@ export function NarrationSettingsPanel() {
         <Check checked={freeAd ?? config.freeNarrationAdText !== false} onChange={setFreeAd}>Шабнам может написать рекламный текст из присланных фактов (без выдумок), показать его и после «Озвучить» озвучить</Check>
         <Check checked={freeStepper ?? config.freeNarrationVoiceStepper !== false} onChange={setFreeStepper}>Шабнам даёт выбрать голос по одному: образец, кнопки «Выбрать», «Назад», «Дальше», «Муж.», «Жен.», «Все»</Check>
         <Check checked={freeOffer ?? config.freeNarrationOfferButton === true} onChange={setFreeOffer}>Под длинным присланным текстом Шабнам предлагает кнопку «Озвучить этот текст»</Check>
+        <Check checked={voiceClone ?? config.voiceCloneEnabled === true} onChange={setVoiceClone}>Сотрудник может записать свой голос (30–60 с, с его согласием), и Шабнам озвучивает им только его озвучки. Голос удаляется по просьбе, при отключении сотрудника и через 30 дней без использования</Check>
+        <Check checked={langAuto ?? config.shabnamLangAuto !== false} onChange={setLangAuto}>Шабнам отвечает и присылает карточки на языке последнего сообщения человека (русский или таджикский)</Check>
         <div className="grid gap-2 sm:grid-cols-3">
           <label className="block text-sm">Озвучек на человека в сутки (0 = без ограничения)<input inputMode="numeric" className="mt-1 w-full rounded border p-2" value={limitsText.freePerson ?? String(config.freeNarrationPerPersonDaily ?? 0)} onChange={(e) => setLimitsText({ ...limitsText, freePerson: e.target.value })} /></label>
           <label className="block text-sm">Символов в одном тексте<input inputMode="numeric" className="mt-1 w-full rounded border p-2" value={limitsText.freeMax ?? String(config.freeNarrationMaxChars ?? 5000)} onChange={(e) => setLimitsText({ ...limitsText, freeMax: e.target.value })} /></label>
@@ -201,12 +203,14 @@ export function NarrationSettingsPanel() {
           freeNarrationAdText: freeAd ?? config.freeNarrationAdText !== false,
           freeNarrationVoiceStepper: freeStepper ?? config.freeNarrationVoiceStepper !== false,
           freeNarrationOfferButton: freeOffer ?? config.freeNarrationOfferButton === true,
+          voiceCloneEnabled: voiceClone ?? config.voiceCloneEnabled === true,
+          shabnamLangAuto: langAuto ?? config.shabnamLangAuto !== false,
           freeNarrationPerPersonDaily: Math.min(100, Math.max(0, number(limitsText.freePerson, config.freeNarrationPerPersonDaily ?? 0) ?? 0)),
           freeNarrationMaxChars: Math.min(5000, Math.max(50, number(limitsText.freeMax, config.freeNarrationMaxChars ?? 5000) ?? 5000)),
           freeNarrationBudgetPercent: Math.min(100, Math.max(1, number(limitsText.freeShare, config.freeNarrationBudgetPercent ?? 100) ?? 100)),
           ...(templatesDraft ? { templates: templatesDraft } : {}), ...(endingsDraft ? { endings: endingsDraft } : {}) };
         const saved = await api<{ message?: string }>("/properties/narration-settings", { method: "PUT", body: patch });
-        setRulesDraft(null); setTemplatesDraft(null); setEndingsDraft(null); setVoicesText(null); setLimitsText({}); setFreeEnabled(null); setFreeAd(null); setFreeOffer(null); setFreeStepper(null);
+        setRulesDraft(null); setTemplatesDraft(null); setEndingsDraft(null); setVoicesText(null); setLimitsText({}); setFreeEnabled(null); setFreeAd(null); setFreeOffer(null); setFreeStepper(null); setVoiceClone(null); setLangAuto(null);
         setMessage(saved.message ?? "Настройки озвучки сохранены.");
       })}>Сохранить настройки озвучки</button>}
       {message && <p className="text-sm" role="status">{message}</p>}

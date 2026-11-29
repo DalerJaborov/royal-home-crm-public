@@ -46,6 +46,8 @@ import { sendAssistantVoiceReply } from "./assistantVoice.js";
 import { handleTelegramPropertyDraft, handleTelegramPropertyDraftCallback, isPropertyDraftStartText } from "./assistantPropertyDraft.js";
 import { handlePropertyOfferCallback } from "./assistantPropertyOffers.js";
 import { handleNarrationCallback, handleNarrationTextReply } from "./assistantNarration.js";
+import { handleVoiceCloneCallback, handleVoiceCloneMessage } from "./voiceCloneBot.js";
+import { noteChatLang } from "./chatLanguage.js";
 import { handleNarrationPreviewCallback } from "./narrationPreviewBot.js";
 import { handleAdTextRequest, handleFreeNarrationCallback, handleFreeNarrationMessage, isBareNarrationAsk, looksLikeNarrationDictation, narrationBodyAfterCue, narrationDictationReply, offerNarrationButton, parseFreeNarrationTrigger, showVoiceNarrationDraft, startFreeNarrationFromAsk } from "./assistantFreeNarration.js";
 import { handleStaffClipCallback, handleStaffClipMessage, handleStaffClipText } from "./staffClip.js";
@@ -1134,6 +1136,10 @@ export async function handleAssistantPrivate(
     if (msg.document && await handleTelegramExpenseReceipt(msg, agent.id, moneyWallet)) return;
     // «Править текст» озвучки (15 минут после кнопки) — раньше мастера объекта и общего ответа.
     // Голосовое в эти 15 минут — тоже новый текст озвучки: расшифровка той же дверью, что у обычного голосового.
+    // Язык этого сообщения запоминается для готовых текстов Шабнам (карточки, образцы, напоминания); голосовое — ниже, по расшифровке.
+    if (!isForwarded && msg.text) await noteChatLang(chatId, msg.text);
+    // Запись голоса для клона (28.11.2026): ждёт её — голосовое не расшифровывается, а идёт в клон. За рубильником voiceCloneEnabled.
+    if (!isForwarded && await handleVoiceCloneMessage(msg, agent)) return;
     if (!isForwarded && await handleNarrationTextReply(msg, agent, (m) => transcribeVoice(m, agent.id, moneyWallet))) return;
     // «Озвучь текст» (16.11.2026): дословная озвучка текста сотрудника выбранным голосом — telegram/assistantFreeNarration.ts.
     if (await handleFreeNarrationMessage(msg, agent, isForwarded, (m) => transcribeVoice(m, agent.id, moneyWallet), moneyWallet)) return;
@@ -1219,6 +1225,7 @@ export async function handleAssistantPrivate(
         await send(voice.error);
         return;
       }
+      await noteChatLang(chatId, voice.text);
       // «Добавь объект» голосом (21.11.2026): мастер выше видит только текст, и голосовая просьба
       // уходила в общий ответ, где помощница отвечала «не могу». Расшифровка — тот же разбор фразы.
       // Только голос САМОГО сотрудника (voice) может быть просьбой «добавь объект»; аудиофайл — это запись (звонок,
@@ -2536,6 +2543,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
     const currentRefs = groupPropertyRefs(words);
     const refs = currentRefs.length ? currentRefs : repliedToThisBot ? groupPropertyRefs(quoted) : [];
     const language = assistantLanguage([{ role: "user", content: words }]);
+    void noteChatLang(String(msg.chat.id), words);
     const tajik = command?.tajik || language === "tg" || language === "mixed"
       || (language === "unknown" && repliedToThisBot && assistantLanguage([{ role: "user", content: quoted }]) === "tg");
     if (continuationRef) {
@@ -2723,6 +2731,7 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
   if (await handleNarrationCallback(query)) return true;
   if (await handleNarrationPreviewCallback(query)) return true;
   if (await handleFreeNarrationCallback(query)) return true;
+  if (await handleVoiceCloneCallback(query)) return true;
   // Ролик и пост без объекта: долгое (скачать, ИИ, публикация) — в очереди этого чата, как ход
   // помощницы в личке; разбор остальных апдейтов нажатие не держит, кнопка отвечает сразу.
   const chatLane: DeferWork = async (work) => {

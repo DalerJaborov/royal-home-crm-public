@@ -12901,3 +12901,40 @@ model NewcomerOnboarding {
 
   @@index([status, stepAt])
 }
+
+
+/// Язык, на котором человек писал Шабнам в последний раз (28.11.2026, telegram/chatLanguage.ts): по нему идут карточки,
+/// образцы и уведомления. Ключ — чат; в группе — тоже чат. Только добавление.
+model TelegramChatLanguage {
+  chatId    String   @id
+  lang      String
+  updatedAt DateTime @updatedAt
+}
+
+/// Клон голоса продавца в ElevenLabs (28.11.2026, lib/narrationVoiceClone.ts). Один клон на сотрудника; виден только ему.
+/// status: AWAITING_SAMPLE (ждём запись) | PENDING_CONSENT (голос записан, ждём «это мой голос») | READY | DELETED. voiceId есть только у READY.
+model AgentVoiceClone {
+  id           String    @id @default(uuid())
+  agentId      String    @unique
+  status       String
+  voiceId      String?
+  name         String    @default("Ваш голос")
+  lang         String?
+  /// Подготовленный звук (временный файл) и его длина, пока человек не подтвердил «это мой голос».
+  samplePath   String?
+  sampleSec    Int?
+  /// Когда человек подтвердил «это мой голос / владелец голоса разрешил».
+  consentAt    DateTime?
+  /// Последний раз озвучка этим голосом (для автоочистки неиспользуемых клонов).
+  lastUsedAt   DateTime?
+  errorCode    String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  @@index([status, lastUsedAt])
+}
+
+/// Когда Шабнам в последний раз предлагала озвучку своим голосом (не чаще раза в сутки на человека).
+model VoiceCloneOffer {
+  agentId   String   @id
+  offeredAt DateTime
+}
