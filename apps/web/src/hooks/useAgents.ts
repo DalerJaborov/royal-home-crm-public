@@ -256,3 +256,34 @@ export function useRevertHandover() {
     },
   });
 }
+
+/** Шаг гашения доступов уволенного (`GET /agents/:id/access-revocation`, lib/staffAccessRevocation.ts). */
+export interface AccessRevocationStep {
+  step: string;
+  label: string;
+  status: "done" | "failed" | "manual" | "skipped" | "pending";
+  detail: string;
+}
+
+export interface AccessRevocation {
+  status: "pending" | "partial" | "done" | "cancelled";
+  permanentBan: boolean;
+  attempts: number;
+  nextRetryAt: string | null;
+  steps: AccessRevocationStep[];
+}
+
+/** Итог «уволить = отключить всё»: что погашено, что не вышло (повтор идёт сам), что сделать руками. */
+export function useAccessRevocation(agentId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["agents", agentId, "access-revocation"],
+    queryFn: () => api<{ revocation: AccessRevocation | null }>(`/agents/${agentId}/access-revocation`).then((r) => r.revocation),
+    enabled: enabled && !!agentId,
+    staleTime: 15_000,
+    // Группы Telegram гасятся фоном после ответа (ревью 29.11.2026, М6): пока есть шаги «ждёт» — обновлять сами.
+    refetchInterval: (query) => {
+      const r = query.state.data;
+      return r && r.status !== "cancelled" && r.steps.some((s) => s.status === "pending") ? 5_000 : false;
+    },
+  });
+}

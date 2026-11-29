@@ -104,6 +104,17 @@ export function startBackgroundWork(): void {
       )
       .catch((err) => console.error("[notes-plain] досчёт:", err instanceof Error ? err.message : err));
   }, NOTES_PLAIN_SWEEP_DELAY_MS).unref();
+  // Номера своих сообщений в группах — в базу: директор просит Шабнам удалить или закрепить её сообщение (29.11.2026).
+  void import("./telegram/groupSentLog.js").then((m) => m.startGroupSentLog()).catch(() => {});
+  if (!devCronsMuted()) {
+    // Права бота в группах и подписка вебхука на события состава — сразу после выката, а не через сутки (29.11.2026).
+    setTimeout(() => {
+      void import("./lib/telegramGroupRights.js")
+        .then((m) => m.runTelegramGroupRightsWatch())
+        .then((r) => r.checked > 0 && console.log(`[telegram] права бота в группах: проверено ${r.checked}, проблем ${r.problems}, вебхук ${r.webhook}`))
+        .catch((err) => console.error("[telegram] права бота в группах при старте:", err instanceof Error ? err.message : err));
+    }, CATCH_UP_DELAY_MS).unref();
+  }
   startTelegramBot();
   // Суточный тик, чья минута пришлась на выкат, догоняется сразу после старта
   // (E7/Ф8 глубокой проверки 02.10.2026): node-cron пропущенное не повторяет.

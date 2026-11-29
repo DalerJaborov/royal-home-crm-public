@@ -210,6 +210,10 @@ export function assistantGroupFixture() {
     "./assistantGroupLive.js": { resolveGroupMode: () => groupMode, parseGroupModeWord: () => null, GROUP_MODE_CONFIRMATION: {}, runLiveChime: liveChime },
     "./assistantLimits.js": assistantLimits,
     "../lib/shutdownState.js": { trackBackgroundTask: <T>(promise: Promise<T>) => promise },
+    // Админ-класс скрыт на ходе с файлом (director-control, 29.11.2026): в адаптере группы — пустой список.
+    "../lib/assistantAdminGuard.js": { ADMIN_TOOL_NAMES: [] },
+    // Вторая кнопка на необратимое (29.11.2026): своя проверка в tests/assistant-second-confirm.test.ts.
+    "./assistantSecondConfirm.js": { secondConfirmGate: async () => "pass" },
   };
   // This module is absent from the older comparison revision.
   if (existsSync(new URL("../../src/telegram/assistantGroupPhrases.ts", import.meta.url))) {

@@ -251,6 +251,8 @@ const server = app.listen(port, () => {
     "SITE_COVER_IMAGE",
   ];
   if (telegramUpdatesMode() === "webhook") webhookOwnedChannels.push("TELEGRAM");
+  // Номера своих сообщений Шабнам в группах (удалить/закрепить по просьбе директора), 29.11.2026.
+  void import("./telegram/groupSentLog.js").then((m) => m.startGroupSentLog()).catch(() => {});
   // Telegram на вебхуке обслуживает этот процесс — ему и снимать ролики мастера
   // объекта, которые прошлый процесс не докачал (в режиме поллера — telegram/poller.ts).
   if (telegramUpdatesMode() === "webhook") {

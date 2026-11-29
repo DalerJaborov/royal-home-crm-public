@@ -3,6 +3,8 @@ import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { useState } from "react";
 import { useMyProfile } from "../../hooks/useMe";
 import { SwitchRow } from "../../components/Switch";
+import { useAuthStore } from "../../store/auth";
+import { useMyProfile } from "../../hooks/useMe";
 
 /**
  * «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти функции,
@@ -18,10 +20,15 @@ import { SwitchRow } from "../../components/Switch";
 export function AutomationSwitchesSection() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
-  const { data: me } = useMyProfile();
-  // Ключ GIPHY и наборы стикеров — только администратор или владелец продукта (как на сервере).
-  const canEditLife = me?.role === "ADMIN" || me?.isOwner === true;
+  // Общий рубильник управления через Шабнам — только администратору (сервер держит то же: директору 403).
+  const isAdminRole = useAuthStore((s) => s.agent?.role === "ADMIN");
+  // Владелец — по признаку из GET /me (один источник, Agent.isOwner), а не по роли.
+  const isOwner = useMyProfile().data?.isOwner === true;
+  const isAdmin = isAdminRole || isOwner;
+  // Ключ GIPHY и наборы стикеров Шабнам — тот же круг: администратор или владелец (сервер проверяет то же).
+  const canEditLife = isAdmin;
   if (!settings) return null;
+  const adminOn = settings.directorShabnamAdminEnabled !== false;
 
   return (
     <section className="card">
@@ -29,6 +36,19 @@ export function AutomationSwitchesSection() {
         <h2>Автоматика ИИ и напоминания</h2>
         <span className="note">Выключенное просто молчит, ничего не удаляется, остальная работа идёт как обычно</span>
       </div>
+      {isAdmin && (
+        <div>
+          <div className="sec-t">Управление через Шабнам</div>
+          <SwitchRow
+            title="Шабнам управляет сотрудниками и настройками"
+            on={adminOn}
+            onToggle={() => updateSettings.mutate({ directorShabnamAdminEnabled: !adminOn })}
+            hint={adminOn
+              ? "Директор и администратор могут через Шабнам заводить и увольнять сотрудников, менять права, переключать рубильники, управлять группами Telegram. Опасных действий не больше 10 в час, необратимое со второго нажатия."
+              : "Шабнам ничего не меняет в команде и Настройках, только подсказывает. Всё это делается на экранах CRM."}
+          />
+        </div>
+      )}
       {AUTOMATION_SWITCH_GROUPS.map((group) => (
         <div key={group.id}>
           <div className="sec-t">{group.title}</div>
