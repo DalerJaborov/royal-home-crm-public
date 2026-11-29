@@ -2,6 +2,7 @@ import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantFor
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
 import { assistantGroupClarification, sendAssistantReply } from "./assistantDelivery.js";
 import { editTelegramConfirmationMessage, sendTelegramPriceConfirmationPhotos } from "./assistantConfirmationPhotos.js";
+import { secondConfirmGate } from "./assistantSecondConfirm.js";
 import { ASSISTANT_GROUP_GREETING, ASSISTANT_GROUP_NOT_CONNECTED, ASSISTANT_GROUP_SKILLS, ASSISTANT_GROUP_START_PRESSED, ASSISTANT_GROUP_START_PRESSED_HINT } from "./assistantGroupPhrases.js";
 import { matchGroupPublicShellQuestion, replyGroupPublicShellQuestion, replyPublicListingQuestion } from "./assistantGroupPublicListing.js";
 import { loadAssistantTelegramContext, retainAssistantTelegramTranscript } from "./assistantGroupContext.js";
@@ -152,7 +153,7 @@ const DISABLED_TEXT = "Шабнам сейчас выключена в Наст�
  */
 const answerCallbackQuery = (id: string, text?: string) => answerCallbackQueryRaw(id, text).catch(() => undefined);
 
-const BUNDLE_CALLBACK = /^as:(ok|no|undo):([0-9a-f-]{36})$/;
+const BUNDLE_CALLBACK = /^as:(ok2|ok|no|undo):([0-9a-f-]{36})$/;
 
 /**
  * Кнопка «↩️ Отменить» после исполнения (10.11.2026) — только в личке и только для
@@ -2749,6 +2750,15 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
       await answerCallbackQuery(query.id, undone.failed ? "Отменено не всё" : "Отменено");
       await showOnCard(chatId, messageId, undoSummary(undone, clicker.fullName), null);
       return true;
+    }
+
+    // Необратимое — только со второго нажатия (29.11.2026, telegram/assistantSecondConfirm.ts): первое меняет кнопки.
+    if ((verb === "ok" || verb === "ok2") && !tajikPrice) {
+      const gate = await secondConfirmGate({ verb, bundleId, actions, chatId, messageId });
+      if (gate === "armed") {
+        await answerCallbackQuery(query.id, "Это необратимо. Нажмите «Да, выполнить», чтобы подтвердить");
+        return true;
+      }
     }
 
     // Сотрудники, права, сброс 2FA (10.11.2026): как в CRM за подтверждением личности —
