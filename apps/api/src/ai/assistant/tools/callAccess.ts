@@ -1,7 +1,9 @@
 import { formatClientCode, formatShortCode } from "@royal-home/shared";
 import { prisma } from "../../../db.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
+import { maskAssistantContacts } from "../../../lib/assistantContacts.js";
 import { canHearCall, canReadCall, transcriptAccess, type TranscriptAccess } from "../../../lib/callTranscripts.js";
+import { clientNamePhoneSafe } from "../../../lib/clientPhone.js";
 import { dushanbeDateTimeString } from "../../../lib/dushanbeTime.js";
 import { visibleInteractionWhere } from "../../../lib/investigationPrivacy.js";
 import { parseExactPropertyRef } from "../../../lib/propertyRefLookup.js";
@@ -116,16 +118,30 @@ export function callDurationLabel(sec: number | null | undefined): string | null
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export function presentCall(call: CallRow) {
+/**
+ * НОМЕРА В ОТВЕТЕ ШАБНАМ (ревью PR #551, 29.11.2026). Имя клиента — по праву clients.viewPhone, как в экранах CRM
+ * (clientNamePhoneSafe: карточка незнакомого звонившего заводится с номером в имени). Свободный текст звонка
+ * (резюме разбора, расшифровка, фраза из записи) уходит в модель и дальше в Telegram — маскируется всегда, тем же
+ * maskAssistantContacts, что и расшифровка в get_call_transcript: номер в пересказе разговора Шабнам не нужен никому.
+ */
+export function callTextSafe(text: string | null | undefined): string | null {
+  return text ? maskAssistantContacts(text) : null;
+}
+
+export function callClientName(call: Pick<CallRow, "client">, access: TranscriptAccess): string | null {
+  return call.client?.fullName ? clientNamePhoneSafe(call.client.fullName, access.phone) : null;
+}
+
+export function presentCall(call: CallRow, access: TranscriptAccess) {
   return {
     callId: call.id,
     at: dushanbeDateTimeString(call.createdAt),
     agent: call.agent?.fullName ?? null,
-    client: call.client ? { code: formatClientCode(call.client.shortId, call.client.kind), name: call.client.fullName } : null,
+    client: call.client ? { code: formatClientCode(call.client.shortId, call.client.kind), name: callClientName(call, access) } : null,
     duration: callDurationLabel(call.recordingDurationSec),
     hasRecording: Boolean(call.recordingUrl),
     noAnswer: call.outcome === "NO_ANSWER" || undefined,
-    summary: call.callAnalysis?.summary ?? null,
+    summary: callTextSafe(call.callAnalysis?.summary),
   };
 }
 
@@ -138,7 +154,7 @@ export async function findPropertyByRef(ref: string) {
     select: {
       id: true, shortId: true, title: true, address: true, landmark: true, areaSqm: true, price: true, currency: true,
       sellerClientId: true, assignedAgentId: true, intakeAgentId: true, createdById: true, createdAt: true,
-      reelsCaption: true, instagramUrl: true, publishedChannels: true, status: true,
+      reelsCaption: true, instagramUrl: true, publishedChannels: true, status: true, deletedAt: true,
     },
   });
 }

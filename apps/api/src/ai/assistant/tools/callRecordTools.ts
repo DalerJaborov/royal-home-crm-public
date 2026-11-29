@@ -18,8 +18,10 @@ import type { AssistantActor } from "../actor.js";
 import {
   CALL_LIST_LIMIT,
   CALL_ROW_SELECT,
+  callAccessOf,
   callAudioAllowed,
   callBaseWhere,
+  callClientName,
   callToolsAllowed,
   filterReadable,
   findPropertyByRef,
@@ -139,7 +141,7 @@ export const findCallsTool: AssistantReadToolPlugin = {
     const limit = parsed.data.limit ?? 10;
     const calls = await findReadableCalls(actor, filter.where, limit);
     return {
-      items: calls.map(presentCall),
+      items: calls.map((call) => presentCall(call, callAccessOf(actor))),
       ...(filter.scopeNote.length ? { scope: filter.scopeNote.join("; ") } : {}),
       ...(calls.length ? {} : { note: "Звонков по этим условиям в доступной вам истории нет" }),
       ...(calls.length === limit ? { more: `Показаны последние ${limit}. Сузьте датой, если нужен более старый` } : {}),
@@ -165,10 +167,10 @@ export const getCallTranscriptTool: AssistantReadToolPlugin = {
     const text = await prisma.interaction.findUnique({ where: { id: found.call.id }, select: { transcript: true, transcriptRu: true } });
     const original = text?.transcript?.trim();
     const body = original || text?.transcriptRu?.trim();
-    if (!body) return { call: presentCall(found.call), note: "Текста этого разговора нет: расшифровка не делалась или в записи нет речи" };
+    if (!body) return { call: presentCall(found.call, callAccessOf(actor)), note: "Текста этого разговора нет: расшифровка не делалась или в записи нет речи" };
     const masked = maskAssistantContacts(body);
     return {
-      call: presentCall(found.call),
+      call: presentCall(found.call, callAccessOf(actor)),
       source: original ? "Оригинальная расшифровка CRM" : "Сохранённый перевод расшифровки CRM",
       clipped: masked.length > TRANSCRIPT_LIMIT || undefined,
       transcript: wrapUntrusted("crm_note", masked, TRANSCRIPT_LIMIT),
@@ -370,7 +372,7 @@ export const sendCallRecordingTool: AssistantReadToolPlugin = {
 
     const at = dushanbeDateTimeString(call.createdAt);
     const piece = range ? ` (кусок ${mmss(range.startSec)}–${mmss(range.startSec + range.durationSec)})` : "";
-    const who = [call.agent?.fullName, call.client?.fullName].filter(Boolean).join(" и ");
+    const who = [call.agent?.fullName, callClientName(call, callAccessOf(actor))].filter(Boolean).join(" и ");
     try {
       await sendAudioCard(chatId, file, {
         filename: `call-${call.id.slice(0, 8)}${range ? `-${Math.round(range.startSec)}s` : ""}.mp3`,
@@ -382,7 +384,7 @@ export const sendCallRecordingTool: AssistantReadToolPlugin = {
       void logSystemError("telegram", `Запись звонка не отправлена в Telegram: ${describeError(err)}`, { dedupKey: "Запись звонка не отправлена в Telegram: …" });
       return { error: "Telegram не принял запись. Попробуйте ещё раз позже" };
     }
-    return { ok: true, done: true, sent: "Запись отправлена в личный Telegram", call: presentCall(call), ...(range ? { piece: piece.trim() } : {}) };
+    return { ok: true, done: true, sent: "Запись отправлена в личный Telegram", call: presentCall(call, callAccessOf(actor)), ...(range ? { piece: piece.trim() } : {}) };
   },
 };
 

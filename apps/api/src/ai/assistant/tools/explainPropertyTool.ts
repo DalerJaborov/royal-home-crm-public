@@ -3,8 +3,9 @@ import { prisma } from "../../../db.js";
 import { maskAssistantContacts } from "../../../lib/assistantContacts.js";
 import { automationSwitchOn } from "../../../lib/automationSwitches.js";
 import { dushanbeDateTimeString } from "../../../lib/dushanbeTime.js";
+import { visibleInteractionWhere } from "../../../lib/investigationPrivacy.js";
 import { wrapUntrusted } from "../../untrustedContent.js";
-import type { AssistantActor } from "../actor.js";
+import { assistantInvestigationRole, type AssistantActor } from "../actor.js";
 import { CALL_ROW_SELECT, callAccessOf, callBaseWhere, callToolsAllowed, filterReadable, findPropertyByRef, presentCall, propertyCode } from "./callAccess.js";
 import type { AssistantReadToolPlugin } from "./types.js";
 
@@ -26,6 +27,15 @@ import type { AssistantReadToolPlugin } from "./types.js";
 const KEY_FIELDS = new Set(["areaSqm", "price", "currency", "address", "landmark", "rooms", "floor", "title"]);
 const TIMELINE_LIMIT = 60;
 const CALLS_LIMIT = 20;
+/**
+ * ПРЕДЕЛЫ ВЫБОРКИ — С КОНЦА ИСТОРИИ (ревью PR #551). Выборка «по возрастанию + take» у объекта с длинной
+ * историей отрезала САМЫЕ СВЕЖИЕ события — ровно те, о которых спрашивают. Берём последние N по убыванию и
+ * разворачиваем обратно по времени; обрезку называем в ответе (truncated).
+ */
+const AUDIT_LIMIT = 200;
+const PRICE_LIMIT = 50;
+const POSTS_LIMIT = 20;
+const SELLER_NOTES_LIMIT = 10;
 
 type Mark = "ФАКТ" | "ОЦЕНКА" | "НЕТ ДАННЫХ";
 interface TimelineRow {
@@ -115,6 +125,7 @@ export const explainPropertyTool: AssistantReadToolPlugin = {
     if (!parsed.success) return { error: "Укажите объект: номер, ОБ-000178 или id" };
     const property = await findPropertyByRef(parsed.data.object);
     if (!property) return { error: "Объект не найден: нужен номер (178), код ОБ-000178 или id" };
+    if (property.deletedAt) return { error: "Этот объект удалён (лежит в Корзине): его историю разбираю только у действующих объектов" };
     if (!callAccessOf(actor).all && ![property.assignedAgentId, property.intakeAgentId, property.createdById].includes(actor.id)) {
       return { error: "Это не ваш объект: разбор чужого объекта открыт руководству" };
     }
@@ -128,41 +139,53 @@ export async function explainProperty(actor: AssistantActor, property: FoundProp
   const code = propertyCode(property.shortId);
   const agentIds = [property.createdById, property.intakeAgentId, property.assignedAgentId].filter((x): x is string => !!x);
 
-  const [audit, prices, photoPosts, stories, matchEvents, sellerNotes, callRows] = await Promise.all([
+  const access = callAccessOf(actor);
+  // Заметки «только для проверки» (служба безопасности, investigationOnly) — по тому же правилу, что звонки
+  // (callBaseWhere) и экраны CRM: агенту и маркетингу они не видны (ревью PR #551).
+  const visible = visibleInteractionWhere(assistantInvestigationRole(actor));
+  const [auditDesc, pricesDesc, photoPostsDesc, storiesDesc, autopickStats, sellerNotes, callRowsDesc, auditTotal] = await Promise.all([
     prisma.auditLog.findMany({
       where: { entityType: "Property", entityId: property.id },
-      orderBy: { createdAt: "asc" },
-      take: 200,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: AUDIT_LIMIT,
       select: { action: true, agentId: true, agentName: true, meta: true, createdAt: true },
     }),
     prisma.priceChange.findMany({
       where: { propertyId: property.id },
-      orderBy: { createdAt: "asc" },
-      take: 50,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: PRICE_LIMIT,
       select: { oldPrice: true, oldCurrency: true, newPrice: true, newCurrency: true, createdAt: true, changedBy: { select: { fullName: true } } },
     }),
     prisma.propertyPhotoPost.findMany({
       where: { propertyId: property.id, publishedAt: { not: null } },
-      orderBy: { publishedAt: "asc" },
-      take: 20,
+      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+      take: POSTS_LIMIT,
       select: { channel: true, publishedAt: true },
     }),
     prisma.propertyStoryPost.findMany({
       where: { propertyId: property.id },
-      orderBy: { publishedAt: "asc" },
-      take: 20,
+      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+      take: POSTS_LIMIT,
       select: { channel: true, publishedAt: true },
     }),
-    prisma.propertyInterestEvent.findMany({
+    // Автоподбору нужны только число и края: агрегат вместо выборки всех строк без предела.
+    prisma.propertyInterestEvent.aggregate({
       where: { propertyId: property.id, kind: "MATCH_SENT" },
-      orderBy: { createdAt: "asc" },
-      select: { createdAt: true },
+      _count: { _all: true },
+      _min: { createdAt: true },
+      _max: { createdAt: true },
     }),
     property.sellerClientId
       ? prisma.interaction.findMany({
-          where: { clientId: property.sellerClientId, type: { not: "CALL" }, actorKind: { in: ["AI", "SYSTEM"] }, NOT: { notes: "" } },
+          where: {
+            clientId: property.sellerClientId,
+            type: { not: "CALL" },
+            actorKind: { in: ["AI", "SYSTEM"] },
+            NOT: { notes: "" },
+            ...visible,
+          },
           orderBy: { createdAt: "desc" },
-          take: 10,
+          take: SELLER_NOTES_LIMIT,
           select: { createdAt: true, actorKind: true, notes: true },
         })
       : Promise.resolve([]),
@@ -170,16 +193,24 @@ export async function explainProperty(actor: AssistantActor, property: FoundProp
       where: callBaseWhere(actor, {
         OR: [{ propertyId: property.id }, ...(property.sellerClientId ? [{ clientId: property.sellerClientId }] : [])],
       }),
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: CALLS_LIMIT * 2,
       select: { ...CALL_ROW_SELECT, transcript: true, transcriptRu: true },
     }),
+    prisma.auditLog.count({ where: { entityType: "Property", entityId: property.id } }),
   ]);
+  const audit = [...auditDesc].reverse();
+  const prices = [...pricesDesc].reverse();
+  const photoPosts = [...photoPostsDesc].reverse();
+  const stories = [...storiesDesc].reverse();
   const agents = agentIds.length
     ? await prisma.agent.findMany({ where: { id: { in: agentIds } }, select: { id: true, fullName: true } })
     : [];
   const nameOf = (id: string | null | undefined) => agents.find((a) => a.id === id)?.fullName ?? null;
-  const calls = (await filterReadable(actor, callRows)).slice(-CALLS_LIMIT);
+  // Свежие первыми → отбор «свой звонок» → последние CALLS_LIMIT → обратно по времени.
+  const readableDesc = await filterReadable(actor, callRowsDesc);
+  const calls = readableDesc.slice(0, CALLS_LIMIT).reverse();
+  const callsClipped = readableDesc.length > CALLS_LIMIT || callRowsDesc.length === CALLS_LIMIT * 2;
 
   const timeline: TimelineRow[] = [];
   const push = (at: Date, who: string, by: TimelineRow["by"], what: string, source: string) =>
@@ -212,7 +243,7 @@ export async function explainProperty(actor: AssistantActor, property: FoundProp
   for (const post of photoPosts) push(post.publishedAt!, "система", "система", `Опубликован фото-пост (${post.channel})`, "публикации");
   for (const story of stories) push(story.publishedAt, "система", "система", `Опубликована история (${story.channel})`, "публикации");
   for (const call of calls) {
-    const p = presentCall(call);
+    const p = presentCall(call, access);
     push(call.createdAt, p.agent ?? "нет данных", "человек",
       `Звонок${call.clientId === property.sellerClientId ? " продавцу" : ""}${p.duration ? ` (${p.duration})` : ""}: ${p.summary ?? "итога разговора нет"}`,
       `звонок, callId ${call.id}`);
@@ -222,6 +253,12 @@ export async function explainProperty(actor: AssistantActor, property: FoundProp
       `Заметка в карточке продавца: ${maskAssistantContacts(note.notes ?? "").slice(0, 200)}`, "история карточки продавца");
   }
   timeline.sort((a, b) => a.ts - b.ts);
+
+  const truncated: string[] = [];
+  if (auditTotal > audit.length) truncated.push(`журнал правок: показаны последние ${audit.length} из ${auditTotal}, старые не вошли`);
+  if (prices.length === PRICE_LIMIT) truncated.push(`история цены: показаны последние ${PRICE_LIMIT}, старые могли не войти`);
+  if (callsClipped) truncated.push(`звонки: показаны последние ${calls.length}, старые не вошли`);
+  if (timeline.length > TIMELINE_LIMIT) truncated.push(`хронология: показаны последние ${TIMELINE_LIMIT} событий из ${timeline.length}`);
 
   // ---------- Расхождения ----------
   const discrepancies: Array<{ mark: Mark; text: string; source: string }> = [];
@@ -283,11 +320,12 @@ export async function explainProperty(actor: AssistantActor, property: FoundProp
     },
     timeline: timeline.slice(-TIMELINE_LIMIT).map(({ ts: _ts, ...row }) => row),
     discrepancies,
-    autopick: matchEvents.length
+    ...(truncated.length ? { truncated } : {}),
+    autopick: autopickStats._count._all && autopickStats._min.createdAt && autopickStats._max.createdAt
       ? {
-          count: matchEvents.length,
-          first: dushanbeDateTimeString(matchEvents[0].createdAt),
-          last: dushanbeDateTimeString(matchEvents[matchEvents.length - 1].createdAt),
+          count: autopickStats._count._all,
+          first: dushanbeDateTimeString(autopickStats._min.createdAt),
+          last: dushanbeDateTimeString(autopickStats._max.createdAt),
           note: "Автоподбор предлагает объект агентам покупателей; клиентам он ничего не отправляет",
         }
       : null,
