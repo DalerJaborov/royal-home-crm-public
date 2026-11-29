@@ -1,4 +1,5 @@
 import { handleCelebrationSticker } from "../lib/shabnamRoles/stickers.js";
+import { handleTraineeTraining } from "./traineeTraining.js";
 import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
@@ -1102,6 +1103,8 @@ export async function handleAssistantPrivate(
     // Стикер от руководства в личке — «запомни для поздравлений» (lib/shabnamRoles/stickers.ts, 28.11.2026).
     if (msg.sticker && await handleCelebrationSticker(msg, agent)) return;
     const moneyWallet = createAssistantMoneyWallet();
+    // Тренировка стажёра (29.11.2026, telegram/traineeTraining.ts): «тренировка» и все ходы до «стоп».
+    if (await handleTraineeTraining(msg, agent, (m) => transcribeVoice(m, agent.id, moneyWallet))) return;
     if (msg.document && await handleTelegramExpenseReceipt(msg, agent.id, moneyWallet)) return;
     // «Править текст» озвучки (15 минут после кнопки) — раньше мастера объекта и общего ответа.
     // Голосовое в эти 15 минут — тоже новый текст озвучки: расшифровка той же дверью, что у обычного голосового.

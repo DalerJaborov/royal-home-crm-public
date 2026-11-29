@@ -701,6 +701,17 @@ export function startCronJobs() {
       reportCronTickError("Итог дня от Шабнам не отправлен", err);
     }
   }, { timezone: "Asia/Dushanbe" });
+  /** Режим «Стажёр» (29.11.2026, lib/trainee/digest.ts): по понедельникам Шабнам предлагает директору выпуск
+   *  готовых стажёров; готовых нет — молчит. Повтор за неделю отсекает отметка в Settings.traineeConfig. */
+  scheduleTracked("trainee-graduation-offers", "17 10 * * 1", async () => {
+    try {
+      const { sendWeeklyGraduationOffers } = await import("./lib/trainee/digest.js");
+      const r = await sendWeeklyGraduationOffers();
+      if (r.sent) console.log(`[cron] Предложение выпуска стажёров: ${r.sent}`);
+    } catch (err) {
+      reportCronTickError("Предложение выпуска стажёров не отправлено", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
   scheduleTracked("shabnam-call-coach", "*/10 * * * *", async () => {
     try {
       const { runCallCoach } = await import("./lib/shabnamRoles/callCoach.js");

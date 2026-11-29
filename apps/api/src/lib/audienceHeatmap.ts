@@ -155,14 +155,14 @@ function eventSources(
             SELECT MIN(bc."createdAt") AS ts
             FROM "Client" c
             JOIN "BotConversation" bc ON bc."clientId" = c.id AND bc."channel" = ${channel}
-            WHERE c."deletedAt" IS NULL
+            WHERE c."deletedAt" IS NULL AND c."isTraining" = false
             GROUP BY c.id
           `
         : Prisma.sql`
             SELECT COALESCE(MIN(bc."createdAt"), c."createdAt") AS ts
             FROM "Client" c
             LEFT JOIN "BotConversation" bc ON bc."clientId" = c.id
-            WHERE c."deletedAt" IS NULL
+            WHERE c."deletedAt" IS NULL AND c."isTraining" = false
             GROUP BY c.id, c."createdAt"
           `
     );

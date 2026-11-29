@@ -102,9 +102,10 @@ export interface ExistingClientMatch {
 export async function findClientByPhoneDigits(phone: string): Promise<ExistingClientMatch | null> {
   const exact = await prisma.client.findUnique({
     where: { phone },
-    select: { id: true, phone: true, whatsappPhone: true, deletedAt: true },
+    select: { id: true, phone: true, whatsappPhone: true, deletedAt: true, isTraining: true },
   });
-  if (exact) return exact;
+  // Учебная карточка стажёра живым номером не владеет (режим «Стажёр»; номер там ненабираемый, это страховка).
+  if (exact && !exact.isTraining) return { id: exact.id, phone: exact.phone, whatsappPhone: exact.whatsappPhone, deletedAt: exact.deletedAt };
 
   const suffix = tail9(phone);
   if (suffix.length < MIN_DIGITS) return null;

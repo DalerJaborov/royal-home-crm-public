@@ -212,9 +212,9 @@ export async function publishPropertyRepost(propertyId: string, round: number, o
     include: {
       district: true,
       photos: { orderBy: { order: "asc" } },
-      intakeAgent: { select: { fullName: true, phone: true } },
-      assignedAgent: { select: { fullName: true, phone: true } },
-      createdBy: { select: { fullName: true, phone: true } },
+      intakeAgent: { select: { fullName: true, phone: true, isTrainee: true } },
+      assignedAgent: { select: { fullName: true, phone: true, isTrainee: true } },
+      createdBy: { select: { fullName: true, phone: true, isTrainee: true } },
       socialReposts: { where: { round } },
     },
   });

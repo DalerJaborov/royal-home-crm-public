@@ -61,6 +61,8 @@ const COMPANY_CONTACT_LINE = `${CONTACT_NUMBERS} Royal Home`;
 export interface CaptionAgent {
   fullName: string | null;
   phone: string | null;
+  /** Стажёр (29.11.2026): его номер клиентам не даём — в подписи только номер агентства. */
+  isTrainee?: boolean;
 }
 
 /** +992XXXXXXXXX → «+992 77 707-01-00», в том же виде, что номер агентства.
@@ -83,7 +85,8 @@ function agentFirstName(fullName: string | null): string | null {
 const MARUF_NAME_RE = /^ма[ъ'’`]?руф$/i;
 const MARUF_CAPTION_OVERRIDE: CaptionAgent = { fullName: "Махди", phone: process.env.MARUF_CAPTION_PHONE?.trim() || PUBLIC_AGENCY_CONTACT.phone };
 
-export function buildContactFooter(rawAgent: CaptionAgent | null): string {
+export function buildContactFooter(inputAgent: CaptionAgent | null): string {
+  const rawAgent = inputAgent?.isTrainee ? null : inputAgent;
   const agent =
     rawAgent && MARUF_NAME_RE.test(agentFirstName(rawAgent.fullName) ?? "") ? MARUF_CAPTION_OVERRIDE : rawAgent;
   const lines = [CONTACT_FOOTER_HEAD];

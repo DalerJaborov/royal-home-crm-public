@@ -3328,9 +3328,9 @@ export async function publishHandoffResult(propertyId: string, localVideoPath: s
     include: {
       district: true,
       photos: { orderBy: { order: "asc" } },
-      intakeAgent: { select: { fullName: true, phone: true } },
-      assignedAgent: { select: { fullName: true, phone: true } },
-      createdBy: { select: { fullName: true, phone: true } },
+      intakeAgent: { select: { fullName: true, phone: true, isTrainee: true } },
+      assignedAgent: { select: { fullName: true, phone: true, isTrainee: true } },
+      createdBy: { select: { fullName: true, phone: true, isTrainee: true } },
     },
   });
   if (!property) return empty;

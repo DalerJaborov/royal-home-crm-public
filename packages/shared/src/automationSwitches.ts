@@ -90,6 +90,10 @@ export const AUTOMATION_SWITCH_KEYS = [
   "birthdayPromptEnabled",
   "clientWaitingLongWatchEnabled",
   "geminiLiteSuccessorEnabled",
+  // Режим «Стажёр» (29.11.2026, apps/api/src/lib/trainee/*).
+  "traineeModeEnabled",
+  "traineeVoiceCallsEnabled",
+  "traineeReadFilterEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -134,6 +138,8 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   // 29.11.2026: смена дешёвой модели (gemini-3.1-flash-lite → 3.5-flash-lite, ai/geminiDeprecations.ts) — только после
   // проверки качества на разборе продавцов и фото; до 07.05.2027. Колонка `DEFAULT false`.
   "geminiLiteSuccessorEnabled",
+  // 29.11.2026: учебный звонок стажёру платный за минуту и пока только в плане. Колонка `DEFAULT false`.
+  "traineeVoiceCallsEnabled",
 ]);
 
 /** Как поля лежат в ответе GET /settings (и в строке Settings базы). */
@@ -529,6 +535,21 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "В личном чате с ботом новый незнакомый человек получает памятку: это рабочий бот Royal Home; сотруднику — путь в CRM (Профиль, «Личный чат с ботом CRM в Telegram», «Привязать») и кнопка «Я сотрудник», если включена привязка по номеру; клиенту — наш сайт. Новая карточка и заявка из лички бота не заводятся; такие сообщения видны в журнале действий. Как раньше работают: переписки с карточкой клиента и с сообщениями за последние 30 дней, кандидаты на работу, сообщения в канал (Direct Messages) и комментарии в группе обсуждения.",
     off: "Бот в Telegram, как раньше, разговаривает и с клиентами: приветствие, кнопки «Смотреть объекты» и «Позвать агента», заявка из переписки.",
   },
+  traineeModeEnabled: {
+    title: "Тренировки стажёров с Шабнам",
+    on: "Сотрудник пишет боту «тренировка», Шабнам играет учебного клиента на русском или таджикском и после ставит балл с разбором. Раз в неделю Шабнам предлагает вам выпустить готовых стажёров.",
+    off: "Тренировки не запускаются, идущая закрывается на следующем сообщении. Стажёры всё равно не получают живых заявок.",
+  },
+  traineeVoiceCallsEnabled: {
+    title: "Учебный звонок стажёру",
+    on: "Шабнам звонит стажёру голосом учебного клиента. Платно за минуту. Пока в разработке.",
+    off: "Учебных звонков нет, тренировка идёт перепиской и голосовыми.",
+  },
+  traineeReadFilterEnabled: {
+    title: "Учебные клиенты не попадают в отчёты",
+    on: "Карточки, которые завели стажёры, не считаются в отчётах, баллах, итоге дня и рекламе. Сами карточки открываются по ссылке.",
+    off: "Учебные карточки видны в отчётах наравне с живыми. Выключать только если что-то пропало из отчётов. Живые заявки стажёру всё равно не идут.",
+  },
   showingOutcomeAskEnabled: {
     title: "«У вас был показ?» после показа",
     on: "Через час после показа Шабнам спрашивает агента: был показ или нет, и что дальше с клиентом. Нет Telegram или нет ответа — тот же вопрос в CRM.",
@@ -548,7 +569,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
