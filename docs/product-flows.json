@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 817,
-  "forks": 4582,
+  "forks": 4583,
   "mounts": 92,
   "cron": 170,
   "jobs": 37,
@@ -118457,6 +118457,21 @@
             "зовёт availableForms()"
            ],
            "c": []
+          },
+          {
+           "k": "if",
+           "t": "!forms.length",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"asleep\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
           },
           {
            "k": "if",

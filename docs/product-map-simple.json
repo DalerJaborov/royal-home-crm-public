@@ -16,10 +16,10 @@
   "paths": 817,
   "cron": 170,
   "jobs": 37,
-  "conditions": 4543,
+  "conditions": 4544,
   "untranslatedUnique": 536,
   "untranslatedTotal": 684,
-  "partialUnique": 1207,
+  "partialUnique": 1208,
   "translatedShare": 85
  },
  "untranslated": [
@@ -79627,6 +79627,13 @@
            "a": [],
            "c": [],
            "raw": "feed.lastLines.some((line) => liveTopicBlocked(line))",
+           "more": true
+          },
+          {
+           "t": "если нет: forms количество",
+           "k": "if",
+           "a": [],
+           "c": [],
            "more": true
           },
           {
