@@ -3,8 +3,10 @@ import { prisma } from "../db.js";
 
 /**
  * ВЛАДЕЛЕЦ ПРОДУКТА — ОДНА ДВЕРЬ (29.11.2026, «Мысли Шабнам»). Не роль и не право: директоров может быть несколько,
- * а журнал её порывов и память видит только владелец (Agent.isOwner). Флаг ставится операцией в базе, API его не
- * меняет. Читается из базы на каждый запрос — как права (auth/middleware.ts), без кэша в токене.
+ * а журнал её порывов и память видит только владелец (Agent.isOwner). Колонка и миграция — общие с веткой
+ * feat/director-control-29-11 (защищённая учётка владельца, lib/staffAdmin.ts::forbiddenProtectedTarget — про ЦЕЛЬ
+ * чужого действия); здесь — про того, КТО смотрит. Флаг ставит только apps/api/scripts/mark-owner-account.ts (той же
+ * ветки). Читается из базы на каждый запрос — как права (auth/middleware.ts), без кэша в токене.
  */
 export async function isProductOwner(agentId: string | null | undefined): Promise<boolean> {
   if (!agentId) return false;
