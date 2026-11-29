@@ -52,6 +52,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "shabnamHumanTextEnabled",
   "shabnamWarmVoiceEnabled",
   "shabnamAmbientVoiceEnabled",
+  "shabnamAmbientVoiceRuEnabled",
   "shabnamGroupHearSeeEnabled",
   "shabnamGroupSmartLinkEnabled",
   "shabnamPropertyCardsEnabled",
@@ -446,8 +447,14 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
   // Владелец 29.11.2026: «не как в студии, а как человек в голосовом; всё перемешивать».
   shabnamAmbientVoiceEnabled: {
     title: "Голосовые Шабнам на таджикском как из жизни",
-    on: "Таджикские голосовые чуть быстрее и звучат не как из студии: тихий фон (офис, дом, улица, утром кафе), лёгкое эхо комнаты. Приветствие в начале она меняет по времени суток (Субҳ ба хайр, Рӯз ба хайр, Шом ба хайр) или говорит Ассалом, Салом-салом. Всё выбирается случайно и не повторяется подряд. Русские голосовые не меняются.",
+    on: "Таджикские голосовые чуть быстрее и звучат не как из студии: тихий фон (офис, дом, улица, утром кафе), лёгкое эхо комнаты. Приветствие в начале она меняет по времени суток (Субҳ ба хайр, Рӯз ба хайр, Шом ба хайр) или говорит Салом, Ассалом, Салом-салом. Всё выбирается случайно и не повторяется подряд. Для русских голосовых — отдельный переключатель.",
     off: "Прежний таджикский голос: чистый звук без фона, прежний темп, приветствие как в ответе.",
+  },
+  // Владелец 29.11.2026 (вечер): русский голос — тоже «из жизни», приветствия разные по времени суток.
+  shabnamAmbientVoiceRuEnabled: {
+    title: "Голосовые Шабнам на русском как из жизни",
+    on: "Русские голосовые звучат не как из студии: тихий фон (офис, дом, улица, утром кафе), лёгкое эхо комнаты. Приветствие в начале она меняет по времени суток (Доброе утро, Добрый день, Добрый вечер, Доброй ночи) или говорит Привет, Здравствуйте, Приветики. Всё выбирается случайно и не повторяется подряд.",
+    off: "Прежний русский голос: чистый звук без фона, приветствие как в ответе.",
   },
   // Владелец 28.11.2026: «слышит и видит всё в группе, видео — дёшево».
   shabnamGroupHearSeeEnabled: {
@@ -699,7 +706,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamWarmVoiceEnabled", "shabnamAmbientVoiceEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
+    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamWarmVoiceEnabled", "shabnamAmbientVoiceEnabled", "shabnamAmbientVoiceRuEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

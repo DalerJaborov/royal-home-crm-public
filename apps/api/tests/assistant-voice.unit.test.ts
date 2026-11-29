@@ -9,7 +9,7 @@ vi.mock("../src/lib/systemError.js", async (importOriginal) => ({ ...(await impo
 const { query, settings, savedVoice, sendVoice, sendVoiceId, chatAction, fetchMock } = vi.hoisted(() => ({ query: vi.fn(), settings: vi.fn(), savedVoice: vi.fn(), sendVoice: vi.fn(), sendVoiceId: vi.fn(), chatAction: vi.fn(), fetchMock: vi.fn() }));
 vi.mock("../src/db.js", () => ({ prisma: { $disconnect: vi.fn(), $queryRaw: query, settings: { findUnique: settings }, assistantVoiceConfig: { findUnique: savedVoice } } }));
 // «Живой голос Шабнам» (29.11.2026): прежние тесты держат рубильник ВЫКЛ — это и есть проверка «ВЫКЛ = прежний голос».
-const warmVoice = vi.hoisted(() => ({ on: false, ambient: false }));
+const warmVoice = vi.hoisted(() => ({ on: false, ambient: false, ambientRu: false }));
 const { mixAmbient } = vi.hoisted(() => ({ mixAmbient: vi.fn() }));
 vi.mock("../src/telegram/assistantVoiceAmbience.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/telegram/assistantVoiceAmbience.js")>()),
@@ -17,7 +17,7 @@ vi.mock("../src/telegram/assistantVoiceAmbience.js", async (importOriginal) => (
 }));
 vi.mock("../src/lib/automationSwitches.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/automationSwitches.js")>()),
-  automationSwitchOn: async (key: string) => key === "shabnamWarmVoiceEnabled" ? warmVoice.on : key === "shabnamAmbientVoiceEnabled" ? warmVoice.ambient : true,
+  automationSwitchOn: async (key: string) => key === "shabnamWarmVoiceEnabled" ? warmVoice.on : key === "shabnamAmbientVoiceEnabled" ? warmVoice.ambient : key === "shabnamAmbientVoiceRuEnabled" ? warmVoice.ambientRu : true,
 }));
 vi.mock("../src/ai/liveVoiceProvider.js", () => ({ resolveElevenLabsKey: (key: string) => key }));
 vi.mock("../src/lib/audioTranscode.js", async (importOriginal) => ({
@@ -41,6 +41,7 @@ import { ASSISTANT_GROUP_GREETING } from "../src/telegram/assistantGroupPhrases.
 beforeEach(async () => {
   warmVoice.on = false;
   warmVoice.ambient = false;
+  warmVoice.ambientRu = false;
   mixAmbient.mockReset().mockImplementation(async ({ main }: { main: Buffer }) => main);
   testCacheRoot = await fs.mkdtemp(path.join(os.tmpdir(), "assistant-voice-test-"));
   vi.stubEnv("PRIVATE_UPLOADS_DIR", testCacheRoot);
@@ -587,6 +588,31 @@ it("жизнь голоса ВКЛ (таджикский): приветстви�
   expect(await sendAssistantVoiceReply("chat-amb", "Салом! Ман Шабнам, хона ёфтам.")).toBe(true);
   expect(mixAmbient).not.toHaveBeenCalled();
   expect(JSON.parse(fetchMock.mock.calls[0][1].body).inputs[0].text).toContain("Салом!");
+});
+it("русский: живой голос — модель eleven_v4 (образец C), ВЫКЛ — прежняя v4 Turbo", async () => {
+  warmVoice.on = true;
+  await sendAssistantVoiceReply("test", "Сейчас посмотрю.");
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).model_id).toBe("eleven_v4");
+  warmVoice.on = false;
+  await sendAssistantVoiceReply("test", "Сейчас посмотрю.");
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body).model_id).toBe("eleven_v4_turbo");
+});
+it("русский: жизнь голоса ВКЛ — приветствие из банка записано тёплым тоном, фон, темп без изменений; ВЫКЛ — без сборки", async () => {
+  warmVoice.on = true;
+  warmVoice.ambientRu = true;
+  expect(await sendAssistantVoiceReply("chat-ru-amb", "Привет! Нашла квартиру в Сино.")).toBe(true);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const greeting = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(greeting).toMatchObject({ model_id: "eleven_v4", language_code: "ru", voice_settings: { stability: 0.4, speed: 1.04 } });
+  expect(fetchMock.mock.calls[0][0]).toContain("/v1/text-to-speech/");
+  const main = JSON.parse(fetchMock.mock.calls[1][1].body).text as string;
+  expect(main).not.toMatch(/^\[?\w*\]?\s*Привет/u);
+  expect(main).toContain("Нашла квартиру");
+  expect(mixAmbient.mock.calls[0][0]).toMatchObject({ greeting: expect.any(Buffer), tempo: 1 });
+  warmVoice.ambientRu = false; fetchMock.mockClear(); mixAmbient.mockClear();
+  await sendAssistantVoiceReply("chat-ru-amb", "Привет! Нашла квартиру в Сино.");
+  expect(mixAmbient).not.toHaveBeenCalled();
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).text).toContain("Привет!");
 });
 it("жизнь голоса: «Ассалому алейкум» из ответа модели в голос не попадает ни в начале, ни внутри", async () => {
   vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "test-voice-tg");

@@ -5,7 +5,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AMBIENCE_MEAN_DB, AMBIENCE_PEAK_MAX_DB, AMBIENT_TAJIK_TEMPO, VOICE_BACKGROUNDS, VOICE_GREETINGS, ambienceFile, ambientVoiceArgs,
-  dushanbeDayPart, lastVoiceChoice, mixAmbientVoice, pickWeighted, rememberVoiceChoice, replaceFormalGreeting, splitLeadingGreeting,
+  VOICE_GREETINGS_RU, dushanbeDayPart, lastVoiceChoice, mixAmbientVoice, pickWeighted, rememberVoiceChoice, replaceFormalGreeting,
+  splitLeadingGreeting, voiceGreetings,
 } from "../src/telegram/assistantVoiceAmbience.js";
 
 /**
@@ -64,6 +65,34 @@ describe("pickWeighted", () => {
     rememberVoiceChoice("chat-a", { background: "street" });
     expect(lastVoiceChoice("chat-a")).toEqual({ background: "street", greeting: "subh" });
     expect(lastVoiceChoice("chat-b")).toEqual({});
+  });
+});
+
+describe("русские приветствия (банк владельца 29.11.2026)", () => {
+  const texts = (part: "morning" | "day" | "evening" | "night") => {
+    const seen = new Set<string>();
+    for (let r = 0; r < 1; r += 0.01) seen.add(pickWeighted(VOICE_GREETINGS_RU, part, undefined, () => r).text);
+    return seen;
+  };
+  const neutral = ["Привет!", "Здравствуйте!", "Слушаю!", "О, привет!", "Приветики!"];
+  it("по времени суток — свои формы и нейтральные, чужого времени нет", () => {
+    expect([...texts("morning")].sort()).toEqual([...neutral, "Доброе утро!", "Утро доброе!", "С добрым утром!", "Утречка!", "Привет, доброе!"].sort());
+    expect([...texts("day")].sort()).toEqual([...neutral, "Добрый день!"].sort());
+    expect([...texts("evening")].sort()).toEqual([...neutral, "Добрый вечер!", "Вечер добрый!", "Приветик!"].sort());
+    expect([...texts("night")].sort()).toEqual([...neutral, "Доброй ночи!", "Не спится?", "Привет, ночная смена!"].sort());
+  });
+  it("без фраз, звучащих как ИИ, и языки не смешаны", () => {
+    expect(VOICE_GREETINGS_RU.some((g) => /конечно|рада помочь|чем могу помочь/iu.test(g.text))).toBe(false);
+    expect(voiceGreetings("ru")).toBe(VOICE_GREETINGS_RU);
+    expect(voiceGreetings("tg").some((g) => /[а-я]/u.test(g.text) && /привет/iu.test(g.text))).toBe(false);
+  });
+  it.each([
+    ["Привет! Нашла квартиру в Сино.", "Привет!", "Нашла квартиру в Сино."],
+    ["Добрый вечер. Показ завтра.", "Добрый вечер.", "Показ завтра."],
+    ["Здравствуйте! Чем помочь?", "Здравствуйте!", "Чем помочь?"],
+  ])("%s → приветствие отдельно", (speech, greeting, rest) => expect(splitLeadingGreeting(speech, "ru")).toEqual({ greeting, rest }));
+  it.each(["Привет, коллеги! Я Шабнам.", "Приветствие получено.", "Привет!", "Салом! Ман Шабнам."])("%s → без замены (ru)", (speech) => {
+    expect(splitLeadingGreeting(speech, "ru")).toBeNull();
   });
 });
 

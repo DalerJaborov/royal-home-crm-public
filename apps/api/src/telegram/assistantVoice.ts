@@ -20,8 +20,8 @@ import {
   type AssistantTtsVoiceSettings, type AssistantVoiceTone,
 } from "./assistantVoiceTone.js";
 import {
-  AMBIENT_TAJIK_TEMPO, VOICE_BACKGROUNDS, VOICE_GREETINGS, dushanbeDayPart, lastVoiceChoice, mixAmbientVoice, pickWeighted,
-  rememberVoiceChoice, replaceFormalGreeting, splitLeadingGreeting,
+  AMBIENT_TAJIK_TEMPO, AMBIENT_TEMPO, VOICE_BACKGROUNDS, dushanbeDayPart, lastVoiceChoice, mixAmbientVoice, pickWeighted,
+  rememberVoiceChoice, replaceFormalGreeting, splitLeadingGreeting, voiceGreetings,
 } from "./assistantVoiceAmbience.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -98,7 +98,15 @@ class AssistantTtsHttpError extends Error {
 const DICTIONARY_SUSPECT_STATUSES = new Set([400, 404, 422]);
 
 /** Параметры голоса одного ответа: для русского voice_settings, для таджикского settings двери диалога (или ничего). */
-interface SpeechVoice { settings: AssistantTtsVoiceSettings; dialogue?: { stability: number } }
+interface SpeechVoice { model: string; settings: AssistantTtsVoiceSettings; dialogue?: { stability: number } }
+/**
+ * Модель русского голоса при «живом голосе» (владелец 29.11.2026 выбрал образец C: eleven_v4 с новым тоном вместо
+ * v4 Turbo). Рубильник shabnamWarmVoiceEnabled ВЫКЛ — прежняя v4 Turbo.
+ */
+const RU_WARM_MODEL = "eleven_v4";
+function speechModel(language: "ru" | "tg", warm: boolean): string {
+  return language === "ru" && warm ? RU_WARM_MODEL : VOICE_PROFILES[language].model;
+}
 
 async function requestSpeech(
   text: string, language: "ru" | "tg", config: SpeechConfig & { key: string }, dictionary: PronunciationDictionaryLocator | undefined,
@@ -115,7 +123,7 @@ async function requestSpeech(
     headers: { "xi-api-key": key, "content-type": "application/json" },
     body: JSON.stringify({
       ...input,
-      model_id: profile.model,
+      model_id: voice.model,
       language_code: language,
       apply_text_normalization: profile.normalization,
       ...(dictionary ? { pronunciation_dictionary_locators: [dictionary] } : {}),
@@ -141,16 +149,22 @@ const GREETING_DIALOGUE = { stability: 0.4 } as const;
  * Готовое приветствие голосом Шабнам: записывается один раз на голос и модель и лежит на диске (private uploads),
  * дальше знаков не тратит. null — записать не вышло: тогда приветствие из ответа озвучивается как обычно.
  */
-async function ambientGreetingAudio(text: string, config: SpeechConfig): Promise<Buffer | null> {
+async function ambientGreetingAudio(text: string, language: "ru" | "tg", config: SpeechConfig, model: string): Promise<Buffer | null> {
   const { key, voiceId } = config;
   if (!key || assistantElevenLabsPaused(key, "synthesis")) return null;
-  const id = createHash("sha256").update(JSON.stringify(["assistant-greeting-v1", voiceId, VOICE_PROFILES.tg.model, text, GREETING_DIALOGUE])).digest("hex");
+  // Русское приветствие записывается тёплым тоном той же модели, что и ответ; таджикское — как в одобренных образцах.
+  const voice: SpeechVoice = language === "ru"
+    ? { model, settings: assistantVoiceSettings("warm", model) }
+    : { model, settings: VOICE_SETTINGS_BEFORE, dialogue: GREETING_DIALOGUE };
+  const id = createHash("sha256").update(JSON.stringify(language === "tg"
+    ? ["assistant-greeting-v1", voiceId, model, text, GREETING_DIALOGUE]
+    : ["assistant-greeting-v1", voiceId, model, text, "ru", voice.settings])).digest("hex");
   const file = path.resolve(process.env.PRIVATE_UPLOADS_DIR ?? "./uploads-private", "voice", "assistant-greetings", `${id}.ogg`);
   const cached = await fs.readFile(file).catch(() => null);
   if (cached && isOggOpusAudio(cached)) return cached;
   if (!(await claimAssistantTtsChars(text.length))) return null;
   try {
-    const audio = await requestSpeech(text, "tg", { ...config, key }, undefined, { settings: VOICE_SETTINGS_BEFORE, dialogue: GREETING_DIALOGUE });
+    const audio = await requestSpeech(text, language, { ...config, key }, undefined, voice);
     if (!isOggOpusAudio(audio)) return null;
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, audio);
@@ -183,13 +197,13 @@ async function synthesize(
       { dedupKey: `assistant-voice-dictionary-${language}`, silent: true });
   }
   if (!isOggOpusAudio(audio)) throw new Error("ElevenLabs returned invalid Ogg/Opus audio");
+  if (ambient) {
+    const mixed = await mixAmbientVoice({ greeting: ambient.greeting, main: audio, background: ambient.background, tempo: AMBIENT_TEMPO[language] }).catch(() => null);
+    if (mixed && isOggOpusAudio(mixed)) return mixed;
+    // Сборка не вышла: голос уходит прежним путём (таджикский — с новым темпом). Готовое приветствие в этом случае теряется.
+    void logSystemError("telegram", "Голосовое Шабнам: фон и приветствие не наложились (ffmpeg), ушло без них", { dedupKey: "assistant-voice-ambience", silent: true });
+  }
   if (language === "tg") {
-    if (ambient) {
-      const mixed = await mixAmbientVoice({ greeting: ambient.greeting, main: audio, background: ambient.background }).catch(() => null);
-      if (mixed && isOggOpusAudio(mixed)) return mixed;
-      // Сборка не вышла: голос уходит прежним путём, но с новым темпом. Приветствие из готовых в этом случае теряется.
-      void logSystemError("telegram", "Голосовое Шабнам: фон и приветствие не наложились (ffmpeg), ушло без них", { dedupKey: "assistant-voice-ambience", silent: true });
-    }
     const adjusted = await adjustTelegramVoiceTempo(audio, ambient ? AMBIENT_TAJIK_TEMPO : TAJIK_TEMPO).catch(() => null);
     if (adjusted && isOggOpusAudio(adjusted)) return adjusted;
   }
@@ -243,21 +257,24 @@ export async function sendAssistantVoiceReply(
       void logSystemError("telegram", `Озвучка ответа помощника: голос (${language}) не настроен`, { dedupKey: `assistant-voice-config-${language}`, silent: true });
       return false;
     }
-    // «Жизнь голоса» (владелец 29.11.2026, рубильник shabnamAmbientVoiceEnabled): только таджикский. Фон и приветствие
-    // выбираются случайно по весам и времени Душанбе, без повтора подряд в этом чате. Выключен — прежний путь.
+    const model = speechModel(language, tone !== null);
+    // «Жизнь голоса» (владелец 29.11.2026): таджикский — рубильник shabnamAmbientVoiceEnabled, русский —
+    // shabnamAmbientVoiceRuEnabled. Фон и приветствие выбираются случайно по весам и времени Душанбе, без повтора
+    // подряд в этом чате. Выключен — прежний путь.
     let spoken = speech;
     let ambient: AmbientPlan | undefined;
-    if (language === "tg" && (await automationSwitchOn("shabnamAmbientVoiceEnabled").catch(() => false))) {
+    const ambientSwitch = language === "tg" ? "shabnamAmbientVoiceEnabled" : "shabnamAmbientVoiceRuEnabled";
+    if (await automationSwitchOn(ambientSwitch).catch(() => false)) {
       const part = dushanbeDayPart();
       const last = lastVoiceChoice(chatId);
       const background = pickWeighted(VOICE_BACKGROUNDS, part, last.background);
-      spoken = replaceFormalGreeting(speech);
-      const split = splitLeadingGreeting(spoken);
+      if (language === "tg") spoken = replaceFormalGreeting(speech);
+      const split = splitLeadingGreeting(spoken, language);
       let greetingId: string | undefined;
       let greeting: Buffer | undefined;
       if (split) {
-        const choice = pickWeighted(VOICE_GREETINGS, part, last.greeting);
-        const audio = await ambientGreetingAudio(choice.text, config);
+        const choice = pickWeighted(voiceGreetings(language), part, last.greeting);
+        const audio = await ambientGreetingAudio(choice.text, language, config, model);
         if (audio) { greeting = audio; greetingId = choice.id; spoken = split.rest; }
       }
       ambient = { background, ...(greeting ? { greeting } : {}) };
@@ -270,7 +287,8 @@ export async function sendAssistantVoiceReply(
       && await automationSwitchOn("shabnamCasualChatEnabled").catch(() => false) ? casualCue : plainCue), tone);
     if (!performance) return false;
     const voice: SpeechVoice = {
-      settings: assistantVoiceSettings(tone, VOICE_PROFILES[language].model),
+      model,
+      settings: assistantVoiceSettings(tone, model),
       ...(tone && language === "tg" ? { dialogue: dialogueSettings(tone) } : {}),
     };
     const dictionary = usableDictionary(config.key, pronunciationDictionary(language));
@@ -301,7 +319,7 @@ export async function sendAssistantVoiceReply(
       return true;
     }
     const { voiceId } = config;
-    const { model, endpoint, normalization } = VOICE_PROFILES[language];
+    const { endpoint, normalization } = VOICE_PROFILES[language];
     const key = assistantVoiceCacheKey(performance, {
       voiceId, model, endpoint, format: TTS_FORMAT, language, normalization,
       ...(language === "ru" ? { settings: voice.settings } : { tempo: TAJIK_TEMPO, ...(voice.dialogue ? { settings: voice.dialogue } : {}) }),

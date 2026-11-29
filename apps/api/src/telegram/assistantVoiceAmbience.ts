@@ -20,10 +20,14 @@ import { runFfmpeg } from "../lib/ffmpeg.js";
  *    (assistantVoice.ts), знаков на каждое сообщение не тратят.
  * Фоны лежат в apps/api/assets/voice-ambience (сгенерированы ElevenLabs sound-generation один раз 29.11.2026 и выровнены:
  * средний уровень −34 дБ, пики не выше −21 дБ — сторож в тесте assistant-voice-ambience).
- * Русский голос эта правка не трогает.
+ * Русский (владелец 29.11.2026, вечер; отдельный рубильник shabnamAmbientVoiceRuEnabled, ВКЛ): тот же фон и комната,
+ * банк русских приветствий по времени суток, темп без изменений (1,0).
  */
 
 export const AMBIENT_TAJIK_TEMPO = 1.1;
+export type AmbientLanguage = "tg" | "ru";
+/** Темп «живого» голоса по языку: таджикский ускорен (владелец: 1,06 медленно, 1,15 быстро), русский — как есть. */
+export const AMBIENT_TEMPO: Record<AmbientLanguage, number> = { tg: AMBIENT_TAJIK_TEMPO, ru: 1 };
 /** Прежний темп таджикского (рубильник ВЫКЛ). */
 export const PLAIN_TAJIK_TEMPO = 1.06;
 /** Средний уровень файлов фона (дБ) и потолок пиков — их держит сторож в тесте. */
@@ -58,6 +62,35 @@ export const VOICE_GREETINGS: readonly (Weighted & { text: string })[] = [
   { id: "ruz", text: "Рӯз ба хайр,", weight: 2, parts: ["day"] },
   { id: "shom", text: "Шом ба хайр,", weight: 2, parts: ["evening", "night"] },
 ];
+
+export const VOICE_GREETINGS_TG = VOICE_GREETINGS;
+
+/**
+ * Русские приветствия — список владельца 29.11.2026 (вечер), по времени суток и нейтральные. Без «Конечно!» и
+ * прочего, что звучит как ИИ.
+ */
+export const VOICE_GREETINGS_RU: readonly (Weighted & { text: string })[] = [
+  { id: "ru-privet", text: "Привет!", weight: 1 },
+  { id: "ru-zdravstvuyte", text: "Здравствуйте!", weight: 1 },
+  { id: "ru-slushayu", text: "Слушаю!", weight: 1 },
+  { id: "ru-o-privet", text: "О, привет!", weight: 1 },
+  { id: "ru-privetiki", text: "Приветики!", weight: 1 },
+  { id: "ru-dobroe-utro", text: "Доброе утро!", weight: 2, parts: ["morning"] },
+  { id: "ru-utro-dobroe", text: "Утро доброе!", weight: 2, parts: ["morning"] },
+  { id: "ru-s-dobrym-utrom", text: "С добрым утром!", weight: 2, parts: ["morning"] },
+  { id: "ru-utrechka", text: "Утречка!", weight: 1, parts: ["morning"] },
+  { id: "ru-privet-dobroe", text: "Привет, доброе!", weight: 1, parts: ["morning"] },
+  { id: "ru-dobryy-den", text: "Добрый день!", weight: 2, parts: ["day"] },
+  { id: "ru-dobryy-vecher", text: "Добрый вечер!", weight: 2, parts: ["evening"] },
+  { id: "ru-vecher-dobryy", text: "Вечер добрый!", weight: 2, parts: ["evening"] },
+  { id: "ru-privetik", text: "Приветик!", weight: 1, parts: ["evening"] },
+  { id: "ru-dobroy-nochi", text: "Доброй ночи!", weight: 2, parts: ["night"] },
+  { id: "ru-ne-spitsya", text: "Не спится?", weight: 1, parts: ["night"] },
+  { id: "ru-nochnaya-smena", text: "Привет, ночная смена!", weight: 1, parts: ["night"] },
+];
+export function voiceGreetings(language: AmbientLanguage): readonly (Weighted & { text: string })[] {
+  return language === "ru" ? VOICE_GREETINGS_RU : VOICE_GREETINGS_TG;
+}
 
 /** Фоны: файл (или нет), обработка. «plain» — как раньше: только темп, без эха, сжатия и фона. */
 export const VOICE_BACKGROUNDS: readonly (Weighted & { file: string | null; processed: boolean; gainDb?: number })[] = [
@@ -117,8 +150,9 @@ export function replaceFormalGreeting(speech: string): string {
  * Приветствие с запятой («Салом, ҳамкорон!») не трогаем: там обращение, замена его оборвала бы.
  */
 const LEADING_GREETING = /^\s*(?:ассалому\s+ал[ае]йкум|салому\s+ал[ае]йкум|салом\s+ал[ае]йкум|ассалом|салом(?:-салом)?|субҳ\s+ба\s+хайр|рӯз\s+ба\s+хайр|шом\s+ба\s+хайр|субҳатон\s+ба\s?хайр|рӯзатон\s+ба\s?хайр)\s*[!.]+\s*/iu;
-export function splitLeadingGreeting(speech: string): { greeting: string; rest: string } | null {
-  const match = LEADING_GREETING.exec(speech);
+const LEADING_GREETING_RU = /^\s*(?:о,\s*)?(?:привет(?:ик|ики|ствую)?|здравствуй(?:те)?|добр(?:ое|ый|ой)\s+(?:утро|день|вечер|ночи)|доброго\s+(?:утра|дня|вечера)|с\s+добрым\s+утром|утро\s+доброе|вечер\s+добрый|утречка)\s*[!.]+\s*/iu;
+export function splitLeadingGreeting(speech: string, language: AmbientLanguage = "tg"): { greeting: string; rest: string } | null {
+  const match = (language === "ru" ? LEADING_GREETING_RU : LEADING_GREETING).exec(speech);
   if (!match) return null;
   const rest = speech.slice(match[0].length).trim();
   // Только приветствие без продолжения — заменять нечем склеивать, озвучиваем как есть.
