@@ -79,6 +79,8 @@ export interface FunctionStatusSettings {
   missedCallRedialEnabled: boolean;
   /** Сколько попыток автоперезвона набрано за 7 дней. */
   missedCallRedialDialed7d: number;
+  /** Рубильник «Шабнам ищет в базе знаний по смыслу» (29.11.2026). Нет поля — включён, как колонка в базе. */
+  shabnamSemanticKnowledgeEnabled?: boolean;
 }
 
 export interface FunctionStatusSpend {
@@ -292,12 +294,17 @@ const EVALUATORS: Record<string, Evaluator> = {
     return { state: "working", reason: "Включён: робот звонит по сценариям и отвечает на звонки.", detail };
   },
 
-  "assistant-semantic-search": ({ env }) => {
-    const search = env.ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED === "true";
-    const index = env.ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED === "true";
-    if (search && index) return { state: "working", reason: "Умный поиск включён, индекс пополняется." };
-    if (search) return { state: "working", reason: "Умный поиск включён, но новые материалы в индекс не попадают: запись в индекс не включена на сервере.", attention: true };
-    return { state: "off", reason: `Выключено: ${ENV_NOT_SET("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED")}. Шабнам ищет по базе знаний только по словам.` };
+  "assistant-semantic-search": ({ env, settings }) => {
+    // 29.11.2026 (журнал 2026-11-29-embeddings-stage2): переменная сервера — принудительно; без неё решает рубильник.
+    const flag = (value: string | undefined) => {
+      const v = value?.trim().toLowerCase();
+      return v === "true" ? true : v && ["false", "0", "off", "no"].includes(v) ? false : null;
+    };
+    const search = flag(env.ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED) ?? settings.shabnamSemanticKnowledgeEnabled ?? true;
+    const index = flag(env.ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED) ?? true;
+    if (search && index) return { state: "working", reason: "Умный поиск включён, одобренные правила компании попадают в индекс сами (фон раз в минуту)." };
+    if (search) return { state: "working", reason: "Умный поиск включён, но новые материалы в индекс не попадают: запись в индекс выключена на сервере (ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED=false).", attention: true };
+    return { state: "off", reason: "Выключено рубильником «Шабнам ищет в базе знаний по смыслу» (или на сервере). Шабнам ищет по базе знаний по словам и темам." };
   },
 
   "social-trends-search": ({ env }) =>
@@ -524,6 +531,7 @@ export async function loadFunctionStatus(viewerRole: string | undefined, now: Da
     prisma.settings.findUnique({
       where: { id: "singleton" },
       select: {
+        shabnamSemanticKnowledgeEnabled: true,
         botPauseWatchEnabled: true,
         botPauseAlertHours: true,
         botPauseEscalateHours: true,
@@ -591,6 +599,7 @@ export async function loadFunctionStatus(viewerRole: string | undefined, now: Da
     missedCallCallbackTaskEnabled: row?.missedCallCallbackTaskEnabled ?? false,
     missedCallRedialEnabled: row?.missedCallRedialEnabled ?? false,
     missedCallRedialDialed7d,
+    shabnamSemanticKnowledgeEnabled: row?.shabnamSemanticKnowledgeEnabled ?? true,
   };
 
   return evaluateFunctions({

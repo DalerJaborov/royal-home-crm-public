@@ -42,8 +42,9 @@ export async function searchAssistantCompanyKnowledge(query: string, semanticOpt
   const boundedQuery = assistantKnowledgeSearchSchema.parse({ query }).query;
   const policy = companyMemoryPolicyProjection(boundedQuery);
   if (policy) {
-    if (semanticOptions && process.env.ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED === "true") {
+    if (semanticOptions) {
       try {
+        // Включено ли — решает сама semanticKnowledgeSearch (переменная сервера или рубильник, 29.11.2026).
         const { semanticKnowledgeSearch } = await import("./knowledgeSemantic.js");
         const timeout = AbortSignal.timeout(2_500);
         const signal = semanticOptions.signal ? AbortSignal.any([semanticOptions.signal, timeout]) : timeout;

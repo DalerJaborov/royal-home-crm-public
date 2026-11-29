@@ -91,6 +91,15 @@ export const AUTOMATION_SWITCH_KEYS = [
   // Поиск по смыслу (29.11.2026, журнал 2026-11-29-embeddings-stage1).
   "embeddingModelV2Enabled",
   "embeddingReindexEnabled",
+  // Где включён поиск по смыслу (29.11.2026, журнал 2026-11-29-embeddings-stage2), всё ВКЛ по умолчанию.
+  "shabnamSemanticPropertiesEnabled",
+  "shabnamSemanticKnowledgeEnabled",
+  "botSemanticPropertiesEnabled",
+  "crmSemanticSearchEnabled",
+  "semanticConversationSearchEnabled",
+  "similarClientsHintEnabled",
+  "propertyPhotoEmbeddingsEnabled",
+  "propertyBuyerMatchHintEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -172,9 +181,49 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Поиск по смыслу идёт по векторам новой модели, как только они посчитаны почти для всех объектов (до этого — по старым, без провала).",
     off: "Как раньше: поиск по смыслу идёт по векторам модели gemini-embedding-001 (Google отключает её 14.05.2028). Новые векторы всё равно считаются в фоне, чтобы переключение было мгновенным.",
   },
+  shabnamSemanticPropertiesEnabled: {
+    title: "Шабнам ищет объекты по смыслу",
+    on: "На просьбу вроде «светлая квартира с видом на парк» Шабнам переставляет подходящие по фильтрам объекты по описанию, а не только по району, цене и комнатам.",
+    off: "Как раньше: по смыслу Шабнам ищет, только если включён старый тумблер «Семантический поиск» в Настройках бота.",
+  },
+  shabnamSemanticKnowledgeEnabled: {
+    title: "Шабнам ищет в базе знаний по смыслу",
+    on: "Шабнам находит правило компании в базе знаний, даже если вопрос задан другими словами, и сама добавляет одобренные правила в индекс.",
+    off: "Как раньше: база знаний ищется по словам и темам; по смыслу — только если умный поиск включён на сервере.",
+  },
+  botSemanticPropertiesEnabled: {
+    title: "Бот подбирает объекты по пожеланиям клиента",
+    on: "Среди объектов, которые подходят клиенту по району, цене и комнатам, бот первыми предлагает те, что ближе к его словам («тихо», «с ремонтом», «рядом со школой»). Номера телефонов в поиск не уходят.",
+    off: "Как раньше: бот подбирает объекты только по району, цене, комнатам и признакам карточки.",
+  },
+  crmSemanticSearchEnabled: {
+    title: "Строка поиска объектов понимает смысл",
+    on: "Если по словам из трёх и больше ничего не нашлось («квартира с видом на парк в Сино»), поиск объектов показывает самые близкие по описанию, с теми же фильтрами района и цены.",
+    off: "Как раньше: поиск объектов ищет только совпадение слов и опечатки.",
+  },
+  semanticConversationSearchEnabled: {
+    title: "Поиск по смыслу в переписке и звонках",
+    on: "Шабнам находит, кто из клиентов спрашивал про ипотеку или в каком звонке жаловались на шум. В индекс уходит только текст без номеров телефонов; каждый видит лишь тех клиентов, кого видит в CRM.",
+    off: "Переписка и звонки не индексируются, искать по ним по смыслу нельзя.",
+  },
+  similarClientsHintEnabled: {
+    title: "Подсказка: похожий клиент или дубль",
+    on: "У клиента можно увидеть клиентов с похожими пожеланиями и пометку «возможно, тот же человек» (одно имя, другой канал). Только подсказка: карточки сами не сливаются.",
+    off: "Подсказок о похожих клиентах нет; дубли ищутся как раньше, по номеру телефона.",
+  },
+  propertyPhotoEmbeddingsEnabled: {
+    title: "Поиск похожих объектов по фото",
+    on: "Первые фото объектов получают вектор: CRM находит дубли объекта и похожие квартиры по фотографиям. Одно фото — около 0,01 цента.",
+    off: "Фото не индексируются, похожие по фото и дубли по фото не ищутся.",
+  },
+  propertyBuyerMatchHintEnabled: {
+    title: "Объект: кому из покупателей предложить",
+    on: "У объекта видно покупателей, чьи пожелания ближе всего к его описанию, — агенту подсказка, кому предложить. Клиентам ничего не отправляется.",
+    off: "Подсказки по смыслу нет; подбор покупателей — только по району, цене и комнатам.",
+  },
   embeddingReindexEnabled: {
     title: "Поиск по смыслу: фоновая индексация",
-    on: "Раз в минуту небольшая порция объектов получает вектор для поиска по смыслу. Сервер не нагружается, стоимость — центы в месяц, есть дневной предел.",
+    on: "Раз в минуту небольшая порция объектов, клиентов, переписок, звонков и фото получает вектор для поиска по смыслу. Сервер не нагружается, стоимость — центы в месяц, есть дневной предел.",
     off: "Новые векторы в фоне не считаются: поиск по смыслу видит только то, что уже проиндексировано, и сохранённые карточки объектов.",
   },
   aiCardFromCallEnabled: {
@@ -549,7 +598,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
@@ -558,7 +607,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled"] },
   { id: "shabnam", title: "Шабнам сама пишет и считает", keys: SHABNAM_ROLE_SWITCH_KEYS },
 ];
 

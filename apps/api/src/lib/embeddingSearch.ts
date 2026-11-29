@@ -70,6 +70,8 @@ export function rankByCosine(
 
 /** Жёсткие условия до косинуса (строка поиска CRM, подбор): район, цена, комнаты. */
 export interface SemanticPrefilter {
+  /** Только среди этих объектов (пул структурного подбора бота). */
+  ids?: string[];
   districtIds?: string[];
   priceMin?: number;
   priceMax?: number;
@@ -79,6 +81,7 @@ export interface SemanticPrefilter {
 function prefilterWhere(prefilter: SemanticPrefilter | undefined): Prisma.PropertyWhereInput {
   if (!prefilter) return {};
   const where: Prisma.PropertyWhereInput = {};
+  if (prefilter.ids) where.id = { in: prefilter.ids };
   if (prefilter.districtIds?.length) where.districtId = { in: prefilter.districtIds };
   if (prefilter.rooms?.length) where.rooms = { in: prefilter.rooms };
   if (prefilter.priceMin != null || prefilter.priceMax != null) {
@@ -119,7 +122,8 @@ export async function semanticPropertySearch(
 
   const base: Prisma.PropertyWhereInput = {
     deletedAt: null,
-    status: options.statusFilter ?? "AVAILABLE",
+    // Явный список id (пул бота, разрешённые фильтром CRM) уже несёт свои границы статуса — второй раз не режем.
+    ...(options.statusFilter || !options.prefilter?.ids ? { status: options.statusFilter ?? "AVAILABLE" } : {}),
     ...prefilterWhere(options.prefilter),
   };
   const limit = options.limit ?? 20;

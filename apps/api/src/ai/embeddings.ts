@@ -155,6 +155,15 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
   return null;
 }
 
+/**
+ * Номера телефонов вон из текста, который уходит в Google и в индекс (29.11.2026, бриф «индексировать только
+ * текст, без телефонов»): цепочка от 9 цифр (местный номер Таджикистана — 9) с пробелами, скобками, дефисами и «+». Короткие числа (цена до 99 999 999, этаж,
+ * площадь, «2-комнатная») не трогаются.
+ */
+export function stripPhones(text: string): string {
+  return text.replace(/\+?\d[\d\s()\-]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 9 ? "[номер]" : m));
+}
+
 /** Не больше стольких текстов в одном :batchEmbedContents (предел Google). */
 export const EMBED_BATCH_MAX = 100;
 
@@ -169,15 +178,57 @@ export async function embedTextsBatch(
   options: { model?: EmbeddingModelId; signal?: AbortSignal } = {}
 ): Promise<(number[] | null)[]> {
   const model = options.model ?? EMBEDDING_MODEL_LEGACY;
-  const out: (number[] | null)[] = texts.map(() => null);
   const prepared = texts.map((text, index) => ({ index, text: text.trim().slice(0, MAX_INPUT_CHARS) })).filter((row) => row.text);
+  return runEmbedBatches(texts.length, prepared.map((row) => ({
+    index: row.index,
+    request: embeddingRequestContent(model, row.text, taskType),
+    tokens: estimateEmbeddingTokens(row.text.length),
+  })), model, `${taskType.toLowerCase()}`, options.signal);
+}
+
+/**
+ * Стоимость одного фото у gemini-embedding-2 — $0.00012 (ai/pricing.ts::EMBEDDING_IMAGE_USD). Журнал расходов
+ * считает деньги по токенам, поэтому фото записывается равноценным числом входных токенов: 0.00012 / ($0.20 / 1e6) = 600.
+ */
+export const EMBEDDING_IMAGE_TOKEN_EQUIVALENT = 600;
+
+/**
+ * Векторы фото (gemini-embedding-2, мультимодальная; ФАКТ aistudio.google.com/docs/embeddings 29.11.2026: PNG и
+ * JPEG, inline_data). Один вектор на одно фото — каждое отдельным запросом пачки. Вызывающий сам приводит фото к
+ * JPEG небольшого размера (lib/semanticIndex.ts). Результат — по месту, null при отказе; никогда не бросает, кроме отмены.
+ */
+export async function embedImagesBatch(
+  images: readonly { data: Buffer; mimeType: "image/jpeg" | "image/png" }[],
+  options: { signal?: AbortSignal } = {}
+): Promise<(number[] | null)[]> {
+  return runEmbedBatches(images.length, images.map((image, index) => ({
+    index,
+    request: {
+      model: `models/${EMBEDDING_MODEL_V2}`,
+      content: { parts: [{ inline_data: { mime_type: image.mimeType, data: image.data.toString("base64") } }] },
+      outputDimensionality: GEMINI_EMBEDDING_DIMENSIONS,
+    },
+    tokens: EMBEDDING_IMAGE_TOKEN_EQUIVALENT,
+  })), EMBEDDING_MODEL_V2, "image", options.signal);
+}
+
+/** Общий ход пачек для текстов и фото: по EMBED_BATCH_MAX, перебор ключей, учёт расходов, отказ — в журнал. */
+async function runEmbedBatches(
+  total: number,
+  prepared: readonly { index: number; request: unknown; tokens: number }[],
+  model: EmbeddingModelId,
+  label: string,
+  signal?: AbortSignal
+): Promise<(number[] | null)[]> {
+  const out: (number[] | null)[] = Array.from({ length: total }, () => null);
   if (prepared.length === 0) return out;
   const runtime = await resolveGeminiRuntime();
   if (runtime.keys.length === 0) return out;
+  const options = { signal };
   for (let start = 0; start < prepared.length; start += EMBED_BATCH_MAX) {
     options.signal?.throwIfAborted();
     const chunk = prepared.slice(start, start + EMBED_BATCH_MAX);
-    const body = JSON.stringify({ requests: chunk.map((row) => embeddingRequestContent(model, row.text, taskType)) });
+    const body = JSON.stringify({ requests: chunk.map((row) => row.request) });
     const started = Date.now();
     let lastError = "не с чем пробовать";
     let done = false;
@@ -204,9 +255,9 @@ export async function embedTextsBatch(
           out[row.index] = Array.isArray(values) && values.length > 0 ? values : null;
         });
         void logAiCall({
-          endpoint: `embeddings-batch:${taskType.toLowerCase()}`,
+          endpoint: `embeddings-batch:${label}`,
           model,
-          spent: spentFor(chunk.reduce((sum, row) => sum + row.text.length, 0)),
+          spent: { inputTokens: chunk.reduce((sum, row) => sum + row.tokens, 0), outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 },
           ms: Date.now() - started,
           ok: true,
         });
@@ -217,7 +268,7 @@ export async function embedTextsBatch(
         lastError = describeError(err);
       }
     }
-    if (!done) void logSystemError("ai", `Пачка эмбеддингов не получена (${model}, ${chunk.length} текстов): ${lastError}`);
+    if (!done) void logSystemError("ai", `Пачка эмбеддингов не получена (${model}, ${label}, ${chunk.length} шт.): ${lastError}`);
   }
   return out;
 }

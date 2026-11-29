@@ -579,6 +579,9 @@ export function startCronJobs() {
   scheduleTracked("embedding-reindex", "* * * * *", async () => {
     const { reindexPropertyEmbeddingsV2Tick } = await import("./lib/embeddingReindex.js");
     await reindexPropertyEmbeddingsV2Tick();
+    // Этап 2: пожелания клиентов, переписка, звонки, фото — тот же предел денег, свои рубильники (lib/semanticIndex.ts).
+    const { reindexSemanticTick } = await import("./lib/semanticIndex.js");
+    await reindexSemanticTick();
   });
   scheduleTracked("somon-owner-leads", "* * * * *", async () => {
     const { runSomonMonitorTick } = await import("./lib/somonLeads/monitor.js");

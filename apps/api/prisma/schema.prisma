@@ -7691,6 +7691,15 @@ model Settings {
   embeddingModelV2Enabled Boolean @default(false)
   /// 29.11.2026: фоновая индексация векторов поиска по смыслу (lib/embeddingReindex.ts), порциями раз в минуту.
   embeddingReindexEnabled Boolean @default(true)
+  /// Эмбеддинги, этап 2 (29.11.2026, журнал 2026-11-29-embeddings-stage2) — где включён поиск по смыслу. Реестр — automationSwitches.ts.
+  shabnamSemanticPropertiesEnabled  Boolean @default(true)
+  shabnamSemanticKnowledgeEnabled   Boolean @default(true)
+  botSemanticPropertiesEnabled      Boolean @default(true)
+  crmSemanticSearchEnabled          Boolean @default(true)
+  semanticConversationSearchEnabled Boolean @default(true)
+  similarClientsHintEnabled         Boolean @default(true)
+  propertyPhotoEmbeddingsEnabled    Boolean @default(true)
+  propertyBuyerMatchHintEnabled     Boolean @default(true)
   /// Дублировать уведомление сторожа «бот замолчал» директору и администратору в Telegram (27.11.2026), ВКЛ по умолчанию.
   botSilenceTelegramEnabled             Boolean @default(true)
   /// «Поправки директора для бота» (28.11.2026, docs/bot-director-control.md): ВКЛ — действуют поправки фраз
@@ -12207,6 +12216,32 @@ model AssistantKnowledgeRevision {
 }
 
 /// Derived index only. Retrieval requires the same current knowledge revision/model/dimensions.
+/// ОБЩЕЕ ХРАНИЛИЩЕ ВЕКТОРОВ ПОИСКА ПО СМЫСЛУ (29.11.2026, журнал 2026-11-29-embeddings-stage2) — один механизм на всё,
+/// что не карточка объекта: пожелания клиента (client_profile), переписка (conversation), звонок (call), фото объекта
+/// (property_photo). Модель — всегда gemini-embedding-2 (фото старая модель не понимает, прежних векторов здесь нет).
+/// Пишет только фон lib/semanticIndex.ts; читает поиск там же. В текст не попадают номера телефонов (stripPhones).
+/// Пустой embedding — «проверено, индексировать нечего» (нет пожеланий, пустая переписка): чтобы фон не возвращался.
+/// Без внешних ключей нарочно: удалённый клиент/объект отсекается фильтром поиска (deletedAt), строка — копейки.
+model SemanticEmbedding {
+  id         String   @id @default(uuid())
+  kind       String
+  refId      String
+  /// Чей клиент (права агента — по нему); у фото — null.
+  clientId   String?
+  /// Чей объект (фото); у остальных — null.
+  propertyId String?
+  model      String
+  textHash   String
+  embedding  Float[]  @default([])
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now())
+
+  @@unique([kind, refId, model])
+  @@index([kind, model])
+  @@index([clientId])
+  @@index([propertyId])
+}
+
 model AssistantKnowledgeEmbedding {
   knowledgeId String @id
   knowledge AssistantKnowledge @relation(fields: [knowledgeId], references: [id], onDelete: Cascade)

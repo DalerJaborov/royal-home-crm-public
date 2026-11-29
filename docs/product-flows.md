@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4521**. Модулей: **91**.
+Путей: **813**. Развилок в самих путях: **2571**; вместе с задачами по расписанию и фоновыми заданиями — **4535**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -3666,6 +3666,28 @@
   · читает в базе: client
 - res.json(result);
   · ответ 200
+
+### GET /api/v1/clients/:id/similar
+
+`apps/api/src/routes/clients/similar.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const client = await prisma.client.findFirst({ where: { id, deletedAt: null }, select: { id: true, assignedAg…
+  · читает в базе: client
+- если !client || (await resolveClientCardAccess(req, client)) !== "full"
+  - return res.status(404).json({ error: "Клиент не найден" });
+    · ответ 404 — «Клиент не найден»
+- const hints = await similarClients(id, scopeToOwnAgent(req));
+  · зовёт similarClients()
+- если hints.length === 0
+  - return res.json({ items: [] });
+    · ответ 200
+- const rows = await prisma.client.findMany({ where: { id: { in: hints.map((h)
+  · читает в базе: client
+- res.json({ items: hints.flatMap((h)
+  · ответ 200
+  - если !c
+    - return [];
+      · дословно из кода
 
 ### GET /api/v1/clients/:id/timeline
 
@@ -10536,6 +10558,23 @@
 - res.json({ ok: true });
   · ответ 200
 
+### GET /api/v1/properties/:id/buyer-matches
+
+`apps/api/src/routes/properties/semanticHints.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !(await liveProperty(id))
+  - return res.status(404).json({ error: "Объект не найден" });
+    · ответ 404 — «Объект не найден»
+- const hints = await buyerMatchesForProperty(id, scopeToOwnAgent(req));
+  · зовёт buyerMatchesForProperty()
+- если hints === null
+  - return res.json({ items: [], pending: true });
+    · ответ 200
+- const rows = hints.length ? await prisma.client.findMany({ where: { id: { in: hints.map((h)
+  · читает в базе: client
+- res.json({ pending: false, items: hints.flatMap((h)
+  · ответ 200
+
 ### GET /api/v1/properties/:id/change-requests
 
 `apps/api/src/routes/properties/changeRequests.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
@@ -12335,6 +12374,23 @@
   · зовёт recordInterest()
 - res.status(201).json(presentShareLink(req, link));
   · ответ 201
+
+### GET /api/v1/properties/:id/similar-by-photo
+
+`apps/api/src/routes/properties/semanticHints.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !(await liveProperty(id))
+  - return res.status(404).json({ error: "Объект не найден" });
+    · ответ 404 — «Объект не найден»
+- const hints = await similarPropertiesByPhoto(id);
+  · зовёт similarPropertiesByPhoto()
+- если hints === null
+  - return res.json({ items: [], pending: true });
+    · ответ 200
+- const rows = hints.length ? await prisma.property.findMany({ where: { id: { in: hints.map((h)
+  · читает в базе: property
+- res.json({ pending: false, items: hints.flatMap((h)
+  · ответ 200
 
 ### POST /api/v1/properties/:id/sms-share
 
@@ -14643,6 +14699,21 @@
     - [items, total] = await Promise.all([ prisma.property.findMany({ where: fuzzyWhere, orderBy: [{ createdAt: "de…
       · читает в базе: property
       · считает в базе: property
+- если q && tokens.length >= SEMANTIC_LIST_MIN_WORDS && total === 0 && pageNum === 1 && (await automationSwitchOn("c…
+  - пробует
+    - const allowedIds = await prisma.property.findMany({ where: { ...where, AND: nonTextConditions.length > 0 ? no…
+      · читает в базе: property
+    - const ranked = allowedIds.length === 0 ? [] : await semanticPropertySearch(q, { limit: pageSize, prefilter: {…
+      · зовёт semanticPropertySearch()
+    - если ranked.length > 0
+      - const rows = await prisma.property.findMany({ where: { id: { in: ranked.map((r)
+        · читает в базе: property
+      - res.setHeader("X-Search-Mode", "semantic");
+        · ставит заголовок ответа
+  - если сорвалось
+    - если !(err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError"))
+      - void logSystemError("api", `Поиск объектов по смыслу не прошёл: ${err instanceof Error ? err.message : String…
+        · запись в журнал ошибок
 - const [result, registry] = await Promise.all([ presentPropertyListItems(items, req), loadRegistryBriefs(items…
   · запись в журнал ошибок
   - void logSystemError("api", `Реестр строек: значки списка объектов не собраны: ${err instanceof Error ? err.me…
@@ -22145,6 +22216,26 @@
   - если сорвалось
     - void logSystemError("ai", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError…
       · запись в журнал ошибок
+- await reindexSemanticTick();
+  · зовёт reindexSemanticTick()
+  - const step = async (label: string, run: ()
+    · запись в журнал ошибок
+  - const [profilesOn, buyerOn, conversationsOn, photosOn, knowledgeOn] = await Promise.all([ automationSwitchOn(…
+    · зовёт automationSwitchOn()
+  - если profilesOn || buyerOn || conversationsOn
+    - await step("пожелания клиентов", indexClientProfiles, "profiles");
+      · дословно из кода
+  - если conversationsOn
+    - await step("переписка", () => indexConversations(now), "conversations");
+      · дословно из кода
+    - await step("звонки", indexCalls, "calls");
+      · дословно из кода
+  - если photosOn
+    - await step("фото объектов", indexPhotos, "photos");
+      · дословно из кода
+  - если knowledgeOn
+    - await step("база знаний Шабнам", indexKnowledge, "knowledge");
+      · дословно из кода
 
 ### exchange-rate — 0 1 * * *
 

@@ -21,9 +21,11 @@ beforeEach(() => {
   mocks.embed.mockReset().mockResolvedValue([1, 0]); mocks.reserve.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
-it("disabled by default and never embeds or queries index when disabled", async () => {
-  vi.stubEnv("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED", "");
-  vi.stubEnv("ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED", "");
+// 29.11.2026: по умолчанию поиск решает рубильник shabnamSemanticKnowledgeEnabled (здесь база подменена без настроек —
+// сбой чтения = выключено), а "false" в переменной сервера выключает и поиск, и индекс принудительно.
+it("never embeds or queries index when disabled on the server", async () => {
+  vi.stubEnv("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED", "false");
+  vi.stubEnv("ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED", "false");
   expect(await semanticKnowledgeSearch("property-showing", options())).toEqual([]);
   expect(await pendingKnowledgeIndex()).toEqual([]);
   await expect(indexCompanyKnowledge([{ id: row.id, revision: 1 }], options())).rejects.toThrow("выключен");

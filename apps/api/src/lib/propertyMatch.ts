@@ -11,6 +11,9 @@ import { isRudakiProperty, isSuburbanProperty, propertyOutsideServiceArea, query
 import { RUDAKI_DISTRICT_NAME } from "./serviceArea.js";
 import { siteListingUrl } from "./siteListingUrl.js";
 import { resolveCallPropertyHint } from "./telephony/resolveCallProperty.js";
+import { automationSwitchOn } from "./automationSwitches.js";
+import { semanticPropertySearch } from "./embeddingSearch.js";
+import { stripPhones } from "../ai/embeddings.js";
 
 /**
  * ПОДБОР ОБЪЕКТОВ ПОД ЗАПРОС ПОКУПАТЕЛЯ — ОДИН НА ВСЕ КАНАЛЫ (вынесено 24.09.2026).
@@ -242,6 +245,11 @@ export async function findMatchingProperties(
     limit?: number;
     /** Сужение выборки (тест-каталог, отдельная витрина). */
     scope?: Prisma.PropertyWhereInput;
+    /**
+     * Слова клиента для поиска по смыслу (29.11.2026, журнал 2026-11-29-embeddings-stage2): «тихо», «рядом школа».
+     * Только переставляет внутри уже подходящих по жёстким условиям, рубильник botSemanticPropertiesEnabled.
+     */
+    semanticText?: string;
   } = {}
 ) {
   let districtId: string | undefined;
@@ -372,6 +380,10 @@ export async function findMatchingProperties(
     });
   }
 
+  // Смысл слов клиента — бонус к баллам, а не фильтр: район, цена и комнаты остаются жёсткими условиями выше.
+  const semanticBonus = await semanticBonusFor(options.semanticText, ranked.map((r) => r.p.id));
+  for (const r of ranked) r.fit.score += semanticBonus.get(r.p.id) ?? 0;
+
   const byFit =
     query.sort === "cheap"
       ? (a: (typeof ranked)[number], b: (typeof ranked)[number]) => priceTjs(a.p) - priceTjs(b.p) || b.fit.score - a.fit.score
@@ -388,6 +400,30 @@ export async function findMatchingProperties(
 }
 
 export type MatchedProperty = Awaited<ReturnType<typeof findMatchingProperties>>[number];
+
+/** Бонус «ближе по смыслу» первым трём из пула: +2 (как совпавшее пожелание), следующим трём +1. */
+export const SEMANTIC_TOP_BONUS = 2;
+/** Живой ход разговора: вектор запроса ждём не дольше этого, иначе подбор как раньше. */
+export const SEMANTIC_MATCH_TIMEOUT_MS = 2_500;
+
+export async function semanticBonusFor(text: string | undefined, poolIds: string[]): Promise<Map<string, number>> {
+  const bonus = new Map<string, number>();
+  const trimmed = text?.trim();
+  if (!trimmed || poolIds.length < 2) return bonus;
+  try {
+    if (!(await automationSwitchOn("botSemanticPropertiesEnabled"))) return bonus;
+    const ranked = await semanticPropertySearch(stripPhones(trimmed).slice(0, 1500), {
+      limit: poolIds.length,
+      prefilter: { ids: poolIds },
+      embedding: { maxAttempts: 1, signal: AbortSignal.timeout(SEMANTIC_MATCH_TIMEOUT_MS) },
+    });
+    ranked.slice(0, 3).forEach((r) => bonus.set(r.propertyId, SEMANTIC_TOP_BONUS));
+    ranked.slice(3, 6).forEach((r) => bonus.set(r.propertyId, 1));
+  } catch {
+    // Таймаут или сбой — подбор без смысла, как до 29.11; причину отказа модели уже записал embedText.
+  }
+  return bonus;
+}
 
 /**
  * Пометка подбора словами — одна на оба канала: чат-бот печатает её в строке объекта,

@@ -3,6 +3,7 @@ import { prisma } from "../../db.js";
 import { embedText, cosineSimilarity, type EmbeddingAttemptMetadata } from "../embeddings.js";
 import { GEMINI_EMBEDDING_MODEL, GEMINI_EMBEDDING_DIMENSIONS } from "../geminiTransport.js";
 import type { CompanyKnowledge } from "./knowledgeTypes.js";
+import { automationSwitchOn } from "../../lib/automationSwitches.js";
 import {
   APPROVED_COMPANY_POLICY_KEYS,
   APPROVED_COMPANY_POLICY_REVISION,
@@ -18,11 +19,36 @@ export interface KnowledgeEmbeddingOptions {
   beforeAttempt: (metadata: EmbeddingAttemptMetadata) => Promise<void>;
   signal?: AbortSignal;
 }
-export function knowledgeSemanticEnabled(): boolean {
-  return process.env.ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED === "true";
+/**
+ * ВКЛЮЧЕНИЕ (29.11.2026, владелец: «включим его везде», журнал 2026-11-29-embeddings-stage2). Раньше и поиск, и
+ * индекс включались только переменной сервера (по умолчанию ВЫКЛ). Теперь поиск — рубильник
+ * shabnamSemanticKnowledgeEnabled (ВКЛ), индекс — по умолчанию разрешён; переменная сервера осталась
+ * принудительным переключателем: "true" — включено всегда, "false"/"0"/"off"/"no" — выключено всегда.
+ */
+const ENV_OFF = new Set(["false", "0", "off", "no"]);
+function envFlag(name: string): boolean | null {
+  const value = process.env[name]?.trim().toLowerCase();
+  if (value === "true") return true;
+  if (value && ENV_OFF.has(value)) return false;
+  return null;
 }
+/** Переменная сервера явно включила поиск (для статуса функций; решает knowledgeSemanticOn). */
+export function knowledgeSemanticEnabled(): boolean {
+  return envFlag("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED") === true;
+}
+/** Поиск по смыслу в базе знаний: переменная сервера, иначе рубильник. Сбой чтения настроек — выключено. */
+export async function knowledgeSemanticOn(): Promise<boolean> {
+  const env = envFlag("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED");
+  if (env !== null) return env;
+  try {
+    return await automationSwitchOn("shabnamSemanticKnowledgeEnabled");
+  } catch {
+    return false;
+  }
+}
+/** Индекс знаний: по умолчанию разрешён, "false" в переменной сервера — запрет. */
 export function knowledgeSemanticIndexEnabled(): boolean {
-  return process.env.ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED === "true";
+  return envFlag("ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED") !== false;
 }
 function validVector(vector: unknown): vector is number[] {
   return Array.isArray(vector) && vector.length === GEMINI_EMBEDDING_DIMENSIONS &&
@@ -92,7 +118,7 @@ export async function indexCompanyKnowledge(
 /** At most one query embedding with a product-owned phrase, never caller-supplied text. */
 export async function semanticKnowledgeSearch(topic: CompanyMemoryPolicyTopic, options: KnowledgeEmbeddingOptions): Promise<CompanyKnowledge[]> {
   const policy = companyMemoryPolicyForTopic(topic);
-  if (!knowledgeSemanticEnabled() || !policy) return [];
+  if (!policy || !(await knowledgeSemanticOn())) return [];
   if (typeof options?.beforeAttempt !== "function") throw new Error("Не настроен учёт стоимости эмбеддингов");
   const rows = await prisma.$queryRaw<(CompanyKnowledge & { embedding: number[] })[]>(Prisma.sql`
     SELECT k.*, e."embedding" FROM "AssistantKnowledge" k JOIN "AssistantKnowledgeEmbedding" e ON e."knowledgeId" = k."id"

@@ -55,6 +55,8 @@ import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQue
 import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
 import { describeError } from "../lib/describeError.js";
 import { semanticPropertySearch } from "../lib/embeddingSearch.js";
+import { automationSwitchOn } from "../lib/automationSwitches.js";
+import { semanticClientSearch } from "../lib/semanticIndex.js";
 import { noteTaskRescheduleAndAlarmIfAnomalous } from "../lib/taskRescheduleAnomalyAlarm.js";
 import { UNTRUSTED_CONTENT_RULE, wrapUntrusted } from "./untrustedContent.js";
 import { logTimeline } from "../lib/timeline.js";
@@ -195,6 +197,9 @@ export async function isAiAssistantEnabled(): Promise<boolean> {
  */
 async function semanticSearchIsEnabled(): Promise<boolean> {
   try {
+    // Этап 2 эмбеддингов (29.11.2026, владелец: «включим его везде»): рубильник shabnamSemanticPropertiesEnabled ВКЛ
+    // по умолчанию; прежний тумблер Settings.semanticSearchEnabled по-прежнему включает и сам по себе.
+    if (await automationSwitchOn("shabnamSemanticPropertiesEnabled")) return true;
     return (await loadAssistantSettings()).semanticSearchEnabled;
   } catch {
     return false;
@@ -373,11 +378,15 @@ const TOOLS: AssistantTool[] = [
   },
   {
     name: "search_clients",
-    description: "Поиск клиентов по имени/телефону и фильтрам. Возвращает до 8 клиентов.",
+    description:
+      "Поиск клиентов по имени/телефону и фильтрам. Возвращает до 8 клиентов. Вопрос по смыслу разговоров " +
+      "(«кто спрашивал про ипотеку», «в каком звонке жаловались на шум», «кто хочет тихий двор») — передай meaning: " +
+      "ищет по переписке, расшифровкам звонков и пожеланиям; в ответе matchedIn — где нашлось.",
     parameters: {
       type: "object",
       properties: {
         q: { type: "string", description: "Подстрока имени или телефона" },
+        meaning: { type: "string", description: "Что искать по смыслу в переписке, звонках и пожеланиях клиентов. Необязательно." },
         source: { type: "string", enum: ["WEBSITE", "INSTAGRAM", "FACEBOOK", "WHATSAPP", "TELEGRAM", "REFERRAL", "PHONE_CALL", "WALK_IN", "OWN_CLIENT"] },
       },
     },
@@ -739,11 +748,21 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
   }
 
   if (name === "search_clients") {
-    const clients = await prisma.client.findMany({
+    // ПОИСК ПО СМЫСЛУ В ПЕРЕПИСКЕ И ЗВОНКАХ (29.11.2026, журнал 2026-11-29-embeddings-stage2): права — те же
+    // (агенту только свои принятые клиенты, lib/semanticIndex.ts), рубильник semanticConversationSearchEnabled.
+    const meaning = typeof input.meaning === "string" ? input.meaning.trim().slice(0, 400) : "";
+    // Рубильник выключен — параметр молча не действует (как semanticQuery у объектов), а не «никого нет».
+    const meaningMatches = meaning && (await automationSwitchOn("semanticConversationSearchEnabled"))
+      ? await semanticClientSearch(meaning, { scope: ownScope, limit: 8, embedding: embedding ?? { beforeAttempt: createAssistantEmbeddingMoneyGuard(), maxAttempts: 1 } })
+      : null;
+    if (meaningMatches && meaningMatches.length === 0 && !input.q) return [];
+    const meaningRank = new Map((meaningMatches ?? []).map((m, i) => [m.clientId, { i, matchedIn: m.matchedIn }]));
+    const found = await prisma.client.findMany({
       where: {
         // deletedAt — карточка из Корзины по REST отдаёт 404, ассистент не должен
         // быть обходным путём к удалённым данным.
         deletedAt: null,
+        ...(meaningMatches && meaningMatches.length > 0 ? { id: { in: meaningMatches.map((m) => m.clientId) } } : {}),
         ...(ownScope ? { assignedAgentId: ownScope } : {}),
         ...(input.source ? { source: input.source as never } : {}),
         ...(input.q
@@ -763,8 +782,12 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
       orderBy: { lastContactAt: "desc" },
       take: 8,
     });
+    const clients = meaningRank.size > 0
+      ? [...found].sort((a, b) => (meaningRank.get(a.id)?.i ?? 99) - (meaningRank.get(b.id)?.i ?? 99))
+      : found;
     return clients.map((c) => ({
       id: c.id,
+      ...(meaningRank.has(c.id) ? { matchedIn: meaningRank.get(c.id)!.matchedIn } : {}),
       // Роль перед именем — тем же правилом, что на экранах (formatClientName):
       // ассистент называет карточку так же, как её видит агент в CRM.
       // + маска номера внутри имени («Продавец 9929…» без права на телефон).

@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 810,
-  "forks": 4521,
+  "endpoints": 813,
+  "forks": 4535,
   "mounts": 91,
   "cron": 163,
   "jobs": 37,
@@ -16197,6 +16197,103 @@
       "ответ 200"
      ],
      "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/:id/similar",
+   "mount": "/api/v1/clients",
+   "full": "/api/v1/clients/:id/similar",
+   "file": "apps/api/src/routes/clients/similar.ts",
+   "router": "similarClientsRouter",
+   "top": "apps/api/src/routes/clients/index.ts::clientsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const client = await prisma.client.findFirst({ where: { id, deletedAt: null }, select: { id: true, assignedAg…",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!client || (await resolveClientCardAccess(req, client)) !== \"full\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Клиент не найден\" });",
+       "a": [
+        "ответ 404 — «Клиент не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const hints = await similarClients(id, scopeToOwnAgent(req));",
+     "a": [
+      "зовёт similarClients()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "hints.length === 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: [] });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = await prisma.client.findMany({ where: { id: { in: hints.map((h)",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ items: hints.flatMap((h)",
+     "a": [
+      "ответ 200"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!c",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return [];",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
     }
    ]
   },
@@ -47087,6 +47184,79 @@
   },
   {
    "method": "GET",
+   "path": "/:id/buyer-matches",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/buyer-matches",
+   "file": "apps/api/src/routes/properties/semanticHints.ts",
+   "router": "propertySemanticHintsRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!(await liveProperty(id))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден\" });",
+       "a": [
+        "ответ 404 — «Объект не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const hints = await buyerMatchesForProperty(id, scopeToOwnAgent(req));",
+     "a": [
+      "зовёт buyerMatchesForProperty()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "hints === null",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: [], pending: true });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = hints.length ? await prisma.client.findMany({ where: { id: { in: hints.map((h)",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ pending: false, items: hints.flatMap((h)",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/:id/change-requests",
    "mount": "/api/v1/properties",
    "full": "/api/v1/properties/:id/change-requests",
@@ -55030,6 +55200,79 @@
      "t": "res.status(201).json(presentShareLink(req, link));",
      "a": [
       "ответ 201"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/:id/similar-by-photo",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/similar-by-photo",
+   "file": "apps/api/src/routes/properties/semanticHints.ts",
+   "router": "propertySemanticHintsRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!(await liveProperty(id))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден\" });",
+       "a": [
+        "ответ 404 — «Объект не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const hints = await similarPropertiesByPhoto(id);",
+     "a": [
+      "зовёт similarPropertiesByPhoto()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "hints === null",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: [], pending: true });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = hints.length ? await prisma.property.findMany({ where: { id: { in: hints.map((h)",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ pending: false, items: hints.flatMap((h)",
+     "a": [
+      "ответ 200"
      ],
      "c": []
     }
@@ -65411,6 +65654,81 @@
           "считает в базе: property"
          ],
          "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "q && tokens.length >= SEMANTIC_LIST_MIN_WORDS && total === 0 && pageNum === 1 && (await automationSwitchOn(\"c…",
+     "a": [],
+     "c": [
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const allowedIds = await prisma.property.findMany({ where: { ...where, AND: nonTextConditions.length > 0 ? no…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const ranked = allowedIds.length === 0 ? [] : await semanticPropertySearch(q, { limit: pageSize, prefilter: {…",
+         "a": [
+          "зовёт semanticPropertySearch()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "ranked.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const rows = await prisma.property.findMany({ where: { id: { in: ranked.map((r)",
+           "a": [
+            "читает в базе: property"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "res.setHeader(\"X-Search-Mode\", \"semantic\");",
+           "a": [
+            "ставит заголовок ответа"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(err instanceof Error && (err.name === \"TimeoutError\" || err.name === \"AbortError\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"api\", `Поиск объектов по смыслу не прошёл: ${err instanceof Error ? err.message : String…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
         }
        ]
       }
@@ -99206,6 +99524,100 @@
       }
      ],
      "from": "reindexPropertyEmbeddingsV2Tick() — apps/api/src/lib/embeddingReindex.ts"
+    },
+    {
+     "k": "do",
+     "t": "await reindexSemanticTick();",
+     "a": [
+      "зовёт reindexSemanticTick()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const step = async (label: string, run: ()",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const [profilesOn, buyerOn, conversationsOn, photosOn, knowledgeOn] = await Promise.all([ automationSwitchOn(…",
+       "a": [
+        "зовёт automationSwitchOn()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "profilesOn || buyerOn || conversationsOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"пожелания клиентов\", indexClientProfiles, \"profiles\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "conversationsOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"переписка\", () => indexConversations(now), \"conversations\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "await step(\"звонки\", indexCalls, \"calls\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "photosOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"фото объектов\", indexPhotos, \"photos\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "knowledgeOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"база знаний Шабнам\", indexKnowledge, \"knowledge\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "reindexSemanticTick() — apps/api/src/lib/semanticIndex.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"
