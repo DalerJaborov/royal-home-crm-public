@@ -35,6 +35,9 @@ async function reserveDaily(amount: number, day: string, limit: number): Promise
   return rows.length === 1;
 }
 
+/** Daily cap when ASSISTANT_GEMINI_DAILY_USD is unset (owner 29.11.2026). */
+export const ASSISTANT_DAILY_USD_DEFAULT = "100";
+
 /** Conservative reserved envelope, NOT actual billing. Holds are never refunded, including timeout/error.
  * Share one wallet for all generation and embedding attempts within a single assistant turn.
  * The global database counter coordinates different processes. Other products/ElevenLabs are outside this cap.
@@ -42,7 +45,10 @@ async function reserveDaily(amount: number, day: string, limit: number): Promise
 export function createAssistantMoneyWallet(options: WalletOptions = {}): AssistantMoneyWallet {
   const now = options.now ?? Date.now;
   // docker-compose пробрасывает незаданную переменную пустой строкой (`${VAR:-}`), поэтому `??` мало: пусто = не задано.
-  const daily = dollarLimit(options.dailyUsd?.trim() || process.env.ASSISTANT_GEMINI_DAILY_USD?.trim() || "2000");
+  // Дневной предел помощницы — $100 (29.11.2026, владелец: «поставь дневной 100 долларов»; до этого $2000 —
+  // «практически без предела», решение 24.11). Превышение: Шабнам отвечает отказом до полуночи по Душанбе.
+  // Бот клиентов сюда не входит (customerAgentProviderConfig: maxDailyUsd = null, свой учёт по операциям).
+  const daily = dollarLimit(options.dailyUsd?.trim() || process.env.ASSISTANT_GEMINI_DAILY_USD?.trim() || ASSISTANT_DAILY_USD_DEFAULT);
   const turn = dollarLimit(options.turnUsd?.trim() || process.env.ASSISTANT_GEMINI_TURN_USD?.trim() || "1");
   const day = dushanbeDayKey(now());
   let used = 0;
