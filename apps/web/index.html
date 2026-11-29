@@ -17,10 +17,18 @@
     <!-- maximum-scale/user-scalable убраны (09.09.2026, axe meta-viewport): доступность
          важнее — зум пальцами не ломает интерфейс, а блокировать его нельзя (WCAG 1.4.4). -->
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <!-- Вкладка браузера: светлая и тёмная плитки знака, выбираются по теме устройства
-         (28.11.2026). Файлы собирает `npm run icons`. -->
+    <!-- Вкладка браузера (29.11.2026): упрощённый знак для 16/32 px (brand-src/favicon.svg),
+         сам меняется по теме браузера (prefers-color-scheme). SVG первым; png 48/96/120/192 — для поиска Google и Яндекса; png и .ico — запасные браузеры.
+         Файлы собирает `npm run icons`. -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" media="(prefers-color-scheme: light)" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32-dark.png" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
+    <link rel="icon" type="image/png" sizes="120x120" href="/favicon-120.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48 32x32 16x16" />
     <!-- Шрифт один — Onest (theme-2026-brand.css). Preload только latin+cyrillic,
          *-ext грузятся лениво по font-face. Manrope не preload'ится: он перекрыт
          брендом и зря занимал канал на первом экране (23.10.2026). -->
