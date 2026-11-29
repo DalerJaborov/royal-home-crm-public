@@ -9,6 +9,7 @@ import {
 } from "../src/ai/geminiDeprecations.js";
 import { DEFAULT_GEMINI_TTS_MODELS, DEFAULT_GEMINI_WHISPER_TTS_MODELS, retiredGeminiModelReason } from "../src/ai/geminiTransport.js";
 import { estimateCostUsd, priceAt } from "../src/ai/pricing.js";
+import { auxGeminiModelShutdownWarnings } from "../src/ai/geminiSettings.js";
 
 /**
  * СТОРОЖ ДАТ ОТКЛЮЧЕНИЯ МОДЕЛЕЙ GEMINI (29.11.2026).
@@ -20,6 +21,7 @@ import { estimateCostUsd, priceAt } from "../src/ai/pricing.js";
  */
 const SRC = path.resolve(__dirname, "../src");
 const SHARED = path.resolve(__dirname, "../../../packages/shared/src");
+const WEB = path.resolve(__dirname, "../../web/src");
 /** Где имя законно: сам реестр и прайс (по нему пересчитываются старые записи AiLog). */
 const ALLOWED = new Set(["ai/geminiDeprecations.ts", "ai/pricing.ts"]);
 
@@ -36,7 +38,7 @@ function tsFiles(dir: string): string[] {
 
 function literalHits(models: string[]): string[] {
   const hits: string[] = [];
-  for (const root of [SRC, SHARED]) {
+  for (const root of [SRC, SHARED, WEB]) {
     for (const file of tsFiles(root)) {
       const rel = path.relative(root, file).replace(/\\/g, "/");
       if (root === SRC && ALLOWED.has(rel)) continue;
@@ -70,6 +72,24 @@ describe("даты отключения моделей Gemini", () => {
     expect(new RegExp(`["'](?:[^"'\\n]*,)?gemini-3\\.1-flash-tts-preview(?:,[^"'\\n]*)?["']`).test(`x || "gemini-3.1-flash-tts-preview"`)).toBe(true);
     expect(new RegExp(`["'](?:[^"'\\n]*,)?gemini-3\\.1-flash-tts-preview(?:,[^"'\\n]*)?["']`).test(`"a,gemini-3.1-flash-tts-preview"`)).toBe(true);
     expect(new RegExp(`["'](?:[^"'\\n]*,)?gemini-3\\.1-flash-tts-preview(?:,[^"'\\n]*)?["']`).test("// `gemini-3.1-flash-tts-preview` закрыта")).toBe(false);
+  });
+
+  it("имя отключаемой модели из .env сервера (озвучка, подсказки, эмбеддинги) даёт тревогу; живое — нет", () => {
+    const now = new Date("2026-11-29T00:00:00Z");
+    const warnings = auxGeminiModelShutdownWarnings(
+      [
+        ["озвучка подсказок агенту", "gemini-3.1-flash-tts-preview"],
+        ["озвучка", "gemini-3.8-flash-tts"],
+        ["эмбеддинги", "gemini-embedding-001"],
+        ["разовые разборы", undefined],
+      ],
+      now
+    );
+    expect(warnings.map((w) => w.model)).toEqual(["gemini-3.1-flash-tts-preview"]);
+    expect(warnings[0].message).toContain("2026-12-18");
+    expect(warnings[0].message).toContain("gemini-3.8-flash-tts");
+    const after = auxGeminiModelShutdownWarnings([["озвучка", "gemini-2.5-flash-preview-tts"]], new Date("2026-12-19T00:00:00Z"));
+    expect(after[0].message).toMatch(/^ТРЕВОГА: .*отключена Google 2026-12-18/);
   });
 
   it("умолчания озвучки — живые модели без даты отключения", () => {

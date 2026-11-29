@@ -31,6 +31,10 @@ export const GEMINI_MODEL_SHUTDOWNS: readonly GeminiModelShutdown[] = [
   // Была основной моделью озвучки подсказок агенту (lib/telephony/whisperAudio.ts) до 29.11.2026.
   { model: "gemini-3.1-flash-tts-preview", shutdown: "2026-12-18", replacement: "gemini-3.8-flash-tts" },
   { model: "gemini-embedding-2-preview", shutdown: "2026-11-06", replacement: "gemini-embedding-2" },
+  // В коде не используются; в реестре, чтобы сторож не пустил их обратно (ролики, картинки, живой голос).
+  { model: "gemini-omni-1.1-flash", shutdown: "2026-12-03", replacement: "gemini-omni-1.2-flash" },
+  { model: "gemini-2.5-flash-image", shutdown: "2027-03-15", replacement: "gemini-3.1-flash-lite-image" },
+  { model: "gemini-2.5-flash-native-audio-preview-12-2025", shutdown: "2027-03-31", replacement: "gemini-3.8-live" },
   // Дешёвая ступень (GEMINI_LITE_MODEL_OVERRIDE, разбор продавцов, фото). Переход — рубильник
   // geminiLiteSuccessorEnabled после проверки качества; сторож покраснеет с 07.01.2027.
   { model: "gemini-3.1-flash-lite", shutdown: "2027-05-07", replacement: "gemini-3.5-flash-lite" },

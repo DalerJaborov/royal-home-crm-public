@@ -26,6 +26,16 @@
 - `lib/functionStatus.ts`: «Google Search grounding: код не подключён» было ложью — инструмент `web_reference`
   подключён, выключен тумблером. Текст исправлен.
 
+- **Дополнение (вторая сверка 29.11, aistudio.google.com/docs/deprecations и /pricing):** все даты, замены и цены
+  выше совпали. В реестр добавлены не используемые в коде `gemini-omni-1.1-flash` (03.12.2026),
+  `gemini-2.5-flash-image` (15.03.2027), `gemini-2.5-flash-native-audio-preview-12-2025` (31.03.2027) — чтобы сторож
+  не пустил их обратно. Сторож теперь смотрит и `apps/web/src`. Найдена дыра: `checkGeminiModelNames` не видел имён
+  озвучки (`GEMINI_TTS_MODELS`, `GEMINI_WHISPER_TTS_MODELS` — проброшены в docker-compose.prod.yml), живого голоса,
+  эмбеддингов и `GEMINI_EXTRACT_MODEL`: если на сервере руками вписана отключаемая модель, правка умолчания в коде не
+  спасает и 18.12 озвучка подсказок замолчала бы без тревоги. Теперь `auxGeminiModelShutdownWarnings` пишет тревогу.
+- Черновик этапа 1 (`embeddingEval.ts`, `scripts/embeddings-eval.ts`, эталон 20 пар) в этот коммит НЕ вошёл: он
+  зовёт `embedTextsBatch`/`EMBEDDING_MODEL_V2`, которых ещё нет; сохранён вне репозитория до этапа 1.
+
 ## Чем проверено
 Точечный прогон vitest (customer-agent-*, gemini-*, ai-pricing*, function-status, automation-switches, seller-facts,
 whisper-*) на временной базе; `build:api`, `build:web`, `map`/`map:check` — итог в отчёте коммита.

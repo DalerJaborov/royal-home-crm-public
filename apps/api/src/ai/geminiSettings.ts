@@ -6,6 +6,10 @@ import {
   GEMINI_FALLBACK_MODELS,
   GEMINI_IMAGE_MODEL,
   GEMINI_TRANSCRIBE_MODELS,
+  GEMINI_TTS_MODELS,
+  GEMINI_WHISPER_TTS_MODELS,
+  GEMINI_LIVE_MODEL,
+  GEMINI_EMBEDDING_MODEL,
   isKnownGeminiModel,
   retiredGeminiModelReason, GEMINI_LITE_LEGACY_MODEL, GEMINI_LITE_SUCCESSOR_MODEL } from "./geminiTransport.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -165,7 +169,54 @@ const transcribeQualityWarned = new Set<string>();
  * (index.ts) стоит попросить дёрнуть её на старте — тогда кривое имя видно ещё до
  * первого клиента, а не после него.
  */
+/**
+ * ОСТАЛЬНЫЕ ИМЕНА ИЗ .env СЕРВЕРА — ТОЛЬКО ПО ДАТАМ ОТКЛЮЧЕНИЯ (29.11.2026).
+ *
+ * Озвучка (GEMINI_TTS_MODELS, GEMINI_WHISPER_TTS_MODELS — проброшены в docker-compose.prod.yml),
+ * живой голос, эмбеддинги и GEMINI_EXTRACT_MODEL в runtime выше не входят, поэтому правка
+ * умолчания в коде не спасает, если на сервере имя вписано руками: 18.12.2026 озвучка подсказок
+ * замолчала бы без единой тревоги. Сверяем только с реестром дат (не со списком «проверенных»:
+ * TTS-имён там нет, и это был бы шум), одна запись на имя за процесс — общий modelNamesReported.
+ */
+export function auxGeminiModelShutdownWarnings(
+  aux: [role: string, model: string | undefined][],
+  now: Date = new Date()
+): { model: string; message: string }[] {
+  const out: { model: string; message: string }[] = [];
+  for (const [role, raw] of aux) {
+    const model = raw?.trim();
+    if (!model) continue;
+    const row = geminiModelShutdown(model);
+    const daysLeft = daysUntilShutdown(model, now);
+    if (!row || daysLeft === null || daysLeft >= SHUTDOWN_GUARD_DAYS) continue;
+    out.push({
+      model,
+      message:
+        (daysLeft <= 0
+          ? `ТРЕВОГА: модель Gemini «${model}» (${role}) отключена Google ${row.shutdown}. `
+          : `Модель Gemini «${model}» (${role}) Google отключает ${row.shutdown} (осталось дней: ${daysLeft}). `) +
+        `Замена — ${row.replacement}. Имя задано в .env.production сервера: поправить там и перезапустить api и worker.`,
+    });
+  }
+  return out;
+}
+
+function serverAuxGeminiModels(): [string, string | undefined][] {
+  return [
+    ...GEMINI_TTS_MODELS.map((m): [string, string] => ["озвучка", m]),
+    ...GEMINI_WHISPER_TTS_MODELS.map((m): [string, string] => ["озвучка подсказок агенту", m]),
+    ["живой голос", GEMINI_LIVE_MODEL],
+    ["эмбеддинги", GEMINI_EMBEDDING_MODEL],
+    ["разовые дешёвые разборы (GEMINI_EXTRACT_MODEL)", process.env.GEMINI_EXTRACT_MODEL],
+  ];
+}
+
 export function checkGeminiModelNames(models: Omit<GeminiRuntime, "keys" | "explicitCaching">): void {
+  for (const { model, message } of auxGeminiModelShutdownWarnings(serverAuxGeminiModels())) {
+    if (modelNamesReported.has(model)) continue;
+    modelNamesReported.add(model);
+    void logSystemError("ai", message);
+  }
   const named: [string, string][] = [
     ["основная модель", models.model],
     ...models.fallbackModels.map((m): [string, string] => ["резервная модель", m]),
