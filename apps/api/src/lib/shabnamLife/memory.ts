@@ -3,6 +3,7 @@ import { cosineSimilarity, embedText } from "../../ai/embeddings.js";
 import { GEMINI_EMBEDDING_MODEL } from "../../ai/geminiTransport.js";
 import { maskAssistantContacts } from "../assistantContacts.js";
 import { memoryBlocked } from "./checks.js";
+import { BW, EW } from "../../ai/wordBoundary.js";
 
 /**
  * ВЕЧНАЯ ПАМЯТЬ ШАБНАМ (29.11.2026, владелец: «будет вечная память, грамотно сделанная… всегда помнит и использует,
@@ -96,14 +97,40 @@ export async function forgetPerson(who: { telegramUserId?: string | null; agentI
   ];
   if (!or.length) return 0;
   let removed = (await prisma.shabnamMemory.deleteMany({ where: { kind: { in: [...PERSONAL_MEMORY_KINDS] }, OR: or } })).count;
-  // Без метки человека (дневник, шутка) — по имени сотрудника в тексте; и её журнал порывов о нём (ревью 29.11.2026).
+  // Без метки человека (дневник, шутка) — по имени сотрудника в тексте, ЦЕЛЫМ словом (третье ревью 29.11.2026: кусок
+  // «Али» стирал «реалистично», «анализ», «Алишер»). База отбирает кандидатов подстрокой, решает граница слова.
   const name = who.agentId ? (await prisma.agent.findUnique({ where: { id: who.agentId }, select: { fullName: true } }))?.fullName.split(/\s+/u)[0] ?? "" : "";
   if (name.length >= 3) {
-    const mentions = { OR: [{ text: { contains: name, mode: "insensitive" as const } }, { quote: { contains: name, mode: "insensitive" as const } }] };
-    removed += (await prisma.shabnamMemory.deleteMany({ where: { kind: { in: [...PERSONAL_MEMORY_KINDS] }, ...mentions } })).count;
-    removed += (await prisma.shabnamImpulse.deleteMany({ where: { OR: [{ text: { contains: name, mode: "insensitive" } }, { why: { contains: name, mode: "insensitive" } }] } })).count;
+    const re = nameMentionPattern(name);
+    const candidates = await prisma.shabnamMemory.findMany({
+      where: { kind: { in: [...PERSONAL_MEMORY_KINDS] }, OR: [{ text: { contains: name, mode: "insensitive" } }, { quote: { contains: name, mode: "insensitive" } }] },
+      select: { id: true, text: true, quote: true }, take: FORGET_SCAN_LIMIT,
+    });
+    const ids = candidates.filter((m) => re.test(m.text) || (m.quote !== null && re.test(m.quote))).map((m) => m.id);
+    if (ids.length) removed += (await prisma.shabnamMemory.deleteMany({ where: { id: { in: ids } } })).count;
+    // Журнал её порывов не удаляется, а обезличивается: по нему считаются потолки за сутки (wake.ts), и удаление
+    // сбило бы счёт. Метки человека у порыва нет — имя убирается целым словом, вектор сказанного стирается.
+    const impulses = await prisma.shabnamImpulse.findMany({
+      where: { OR: [{ text: { contains: name, mode: "insensitive" } }, { why: { contains: name, mode: "insensitive" } }] },
+      select: { id: true, text: true, why: true }, take: FORGET_SCAN_LIMIT,
+    });
+    for (const row of impulses) {
+      const text = row.text.replace(nameMentionPattern(name, "g"), FORGOTTEN);
+      const why = row.why.replace(nameMentionPattern(name, "g"), FORGOTTEN);
+      if (text === row.text && why === row.why) continue;
+      await prisma.shabnamImpulse.update({ where: { id: row.id }, data: { text, why, embedding: [] } });
+      removed++;
+    }
   }
   return removed;
+}
+
+const FORGET_SCAN_LIMIT = 5000;
+const FORGOTTEN = "[забыто]";
+/** Имя целым словом с обычными окончаниями и «-джон»: «Али», «Алию», «Али-джон», но не «Алишер» и не «анализ». */
+export function nameMentionPattern(name: string, flags = ""): RegExp {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  return new RegExp(`${BW}${escaped}(?:а|у|ю|я|е|ы|и|ом|ем|ой|ей|ро)?(?:-?(?:джон|ҷон|чон))?${EW}`, `iu${flags}`);
 }
 
 /** Слова «забудь про меня» (рус./тадж.) — разбор кодом, без модели: просьба о данных выполняется всегда. */

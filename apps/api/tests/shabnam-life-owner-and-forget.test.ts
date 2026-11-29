@@ -45,6 +45,28 @@ describe("«забудь про меня» — только личное", () =>
     expect(await prisma.shabnamImpulse.count({ where: { chatId } })).toBe(1);
     expect(await prisma.client.count({ where: { id: clientId } })).toBe(1);
   });
+
+  it("имя целым словом: «Али» не стирает «реалистично», «анализ», «Алишер»; журнал порывов обезличивается, а не удаляется", async () => {
+    const ali = (await prisma.agent.create({ data: { fullName: "Али Тестов", phone: `+992994${unique}` } })).id;
+    try {
+      const mk = (text: string) => prisma.shabnamMemory.create({ data: { chatId, kind: "diary", text } });
+      const gone = [await mk("Али сегодня шутил про кофе"), await mk("Похвалила Алию за показ"), await mk("Али-джон опять первым")];
+      const kept = [await mk("реалистично смотрит на цены"), await mk("анализ рынка за неделю"), await mk("Алишер любит чай")];
+      const imp = await prisma.shabnamImpulse.create({ data: { chatId, action: "say", text: "Али, как вы?", why: "Алишер и анализ" } });
+      const before = await prisma.shabnamImpulse.count({ where: { chatId } });
+      const removed = await forgetPerson({ telegramUserId: null, agentId: ali });
+      expect(await prisma.shabnamMemory.count({ where: { id: { in: gone.map((m) => m.id) } } })).toBe(0);
+      expect(await prisma.shabnamMemory.count({ where: { id: { in: kept.map((m) => m.id) } } })).toBe(kept.length);
+      // Потолок порывов за сутки считается по этим строкам — их число не меняется.
+      expect(await prisma.shabnamImpulse.count({ where: { chatId } })).toBe(before);
+      const after = await prisma.shabnamImpulse.findUniqueOrThrow({ where: { id: imp.id } });
+      expect(after.text).not.toMatch(/Али(?![\p{L}])/u);
+      expect(after.why).toBe("Алишер и анализ");
+      expect(removed).toBe(gone.length + 1);
+    } finally {
+      await prisma.agent.deleteMany({ where: { id: ali } });
+    }
+  });
 });
 
 describe("«Мысли Шабнам» — только владелец", () => {
