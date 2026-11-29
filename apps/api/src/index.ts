@@ -32,6 +32,8 @@ import { rewardFirstCallIfOnTime } from "./services/leads/firstCall.js";
 import { setRewardFirstCallHook } from "./lib/telephony/rewardFirstCallHook.js";
 import { pickAgentForLead } from "./services/leads/selection.js";
 import { setPickAgentForLeadHook } from "./lib/telephony/pickAgentForLeadHook.js";
+import { setSentGroupMessageListener } from "./telegram/sentMessageLog.js";
+import { captureOwnGroupMessage } from "./telegram/assistantGroupContext.js";
 import { assignAgentForLead, recordAssignReason } from "./services/leads/assignment.js";
 import { setAssignAgentForLeadHook, setRecordAssignReasonHook } from "./lib/telephony/assignAgentForLeadHook.js";
 import { setVideoIssuedToMontajerHook } from "./lib/videoHandoff.js";
@@ -69,6 +71,8 @@ setAssignAgentForLeadHook(assignAgentForLead);
 setRecordAssignReasonHook(recordAssignReason);
 // Видео выдано монтажёру — одобренный голос следом (21.11.2026, объект №211; videoHandoff.ts ↔ narrationAutoFlow.ts).
 setVideoIssuedToMontajerHook(narrationAfterVideoIssued);
+// Свои сообщения в группах — в память группы (29.11.2026, telegram/assistantGroupContext.ts::captureOwnGroupMessage).
+setSentGroupMessageListener((chatId, message) => void captureOwnGroupMessage(chatId, message).catch(() => undefined));
 
 // Последний рубеж: без этого необработанный reject из fire-and-forget промиса
 // (void someAsyncCall() без .catch(), например в siteSync/loginLog) по умолчанию

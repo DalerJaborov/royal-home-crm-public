@@ -97,10 +97,11 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
     void logSystemError("telegram", `Шабнам не написала в группу (${input.kind}): ${describeError(err)}`, { dedupKey: `shabnam-group-post:${input.kind}` });
     return "failed";
   }
-  // Ушло: журнал остаётся при любых сбоях ниже, иначе следующий тик пошлёт поздравление второй раз.
+  // Ушло: журнал остаётся при любых сбоях ниже, иначе следующий тик пошлёт поздравление второй раз. Номер сообщения
+  // записываем СРАЗУ, до голоса и стикера (ревью 29.11.2026): иначе «Молодец, Фаридун!» на поздравление сочтут похвалой ей.
+  await prisma.shabnamGroupPost.update({ where: { id: rowId }, data: { messageId: sent?.message_id ?? null } }).catch(() => undefined);
   if (input.voiceText && input.voiceText.length <= VOICE_MAX_CHARS) await sendAssistantVoiceReply(chatId, input.voiceText).catch(() => false);
   if (input.stickerFileId && !stickerOnly) await sendStickerById(chatId, input.stickerFileId).catch(() => undefined);
-  await prisma.shabnamGroupPost.update({ where: { id: rowId }, data: { messageId: sent?.message_id ?? null } }).catch(() => undefined);
   input.onSent?.(rowId, sent?.message_id ?? null);
   return "sent";
 }

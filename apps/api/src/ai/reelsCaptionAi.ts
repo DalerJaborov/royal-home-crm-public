@@ -1,3 +1,4 @@
+import { moveTrailingEmoji } from "../lib/emojiPlacement.js";
 import { callGemini } from "./geminiClient.js";
 import { stripDashes } from "./seoGenerator.js";
 import {
@@ -103,22 +104,8 @@ function buildCaptionSystemPrompt(): string {
  * и эмодзи в хвосте второй строки так же лишний. Строка, где эмодзи уже стоит
  * в начале, не трогается вовсе — второй эмодзи ей не дописывается.
  */
-export function moveTrailingEmojiToStart(text: string): string {
-  const TRAILING = /\s*([\p{Extended_Pictographic}\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]+)\s*$/u;
-  const LEADING = /^[\p{Extended_Pictographic}\uFE0F\u200D]/u;
-  return text
-    .split("\n")
-    .map((line) => {
-      const trimmed = line.trim();
-      if (!trimmed || LEADING.test(trimmed)) return line;
-      const match = trimmed.match(TRAILING);
-      if (!match || match.index === undefined) return line;
-      const rest = trimmed.slice(0, match.index).trim();
-      // Строка из одного эмодзи: переносить нечего, оставляем как есть.
-      return rest ? match[1] + " " + rest : line;
-    })
-    .join("\n");
-}
+/** Одна функция на всё (29.11.2026): lib/emojiPlacement.ts. Имя оставлено для прежних вызовов. */
+export const moveTrailingEmojiToStart = moveTrailingEmoji;
 
 function factsBlock(v: ReelsCaptionValues): string {
   // Один шаблон с lib/reelsCaptionTemplate.ts: по нему же блок находят и

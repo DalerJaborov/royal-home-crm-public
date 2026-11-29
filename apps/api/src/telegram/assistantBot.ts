@@ -1,4 +1,5 @@
-import { handleCelebrationSticker } from "../lib/shabnamRoles/stickers.js";
+import { handleCelebrationSticker, openStickerTeachWindow, stickerTeachRequest, stickerTeachWindowOpen } from "../lib/shabnamRoles/stickers.js";
+import { audioWithRequestPrompt, bareAudioQuestion, emojiChitChat, hasBareAudio, isBareAudioFile, isShortAnimation, reactionFor, rememberBareAudio, stickerTeachPrompt, takeBareAudio } from "./assistantPrivateHuman.js";
 import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
 import { FORGET_REPLY_RU, FORGET_REPLY_TG, forgetPerson, isForgetMeRequest } from "../lib/shabnamLife/memory.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
@@ -1014,7 +1015,16 @@ async function clearHistory(chatId: string) {
 }
 
 /** Голосовое → текст тем же путём, что POST /transcribe (ai/transcribe.ts). */
+/** Уже расшифрованное голосовое этого хода (ключ — чат и номер сообщения): второй раз не платим (29.11.2026). */
+const heardOnce = new Map<string, string>();
+function rememberTranscript(msg: TelegramIncomingMessage, text: string): void {
+  heardOnce.set(`${msg.chat.id}:${msg.message_id}`, text);
+  if (heardOnce.size > 200) heardOnce.delete(heardOnce.keys().next().value as string);
+}
+
 async function transcribeVoice(msg: TelegramIncomingMessage, agentId: string, wallet: AssistantMoneyWallet, standalone = false): Promise<{ text: string } | { error: string }> {
+  const heard = heardOnce.get(`${msg.chat.id}:${msg.message_id}`);
+  if (heard !== undefined) { heardOnce.delete(`${msg.chat.id}:${msg.message_id}`); return { text: heard }; }
   // Платная расшифровка — только если помощник вообще включён и учётка жива.
   if (!(await isAiAssistantEnabled())) return { error: DISABLED_TEXT };
   const access = await loadAgentAccess(agentId);
@@ -1077,7 +1087,7 @@ export async function handleAssistantPrivate(
   const cardScope: CardScope = { chatId, agentId: agent.id, replyTo: msg.message_id };
   const send = (text: string) => sendMessage(chatId, text).then(() => undefined);
   try {
-    const videoDocument = isVideoDocument(msg.document) ? msg.document : undefined;
+    const videoDocument = !isShortAnimation(msg) && isVideoDocument(msg.document) ? msg.document : undefined; // гифка (animation) приходит и как document video/mp4 — это не ролик (29.11.2026)
     const video = msg.video ?? msg.video_note ?? videoDocument;
     if (!IS_LOCAL_BOT_API && video?.file_size && video.file_size > TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES) {
       await send("Это видео больше 20 МБ — в текущем подключении к Telegram я не могу его скачать. Загрузите ролик через CRM-панель объекта. Файл ещё не сохранён в CRM.");
@@ -1095,7 +1105,25 @@ export async function handleAssistantPrivate(
       }
       contactText = staffContactPrompt(msg.contact);
     }
-    // Стикер от руководства в личке — «запомни для поздравлений» (lib/shabnamRoles/stickers.ts, 28.11.2026).
+    // НЕ-ПРОСЬБЫ ПО-ЧЕЛОВЕЧЕСКИ (владелец 29.11.2026, telegram/assistantPrivateHuman.ts). ВЕРХ — только то, что не может
+    // быть ответом на ожидание: стикер и короткая гифка (реакция), запись без слов (вопрос), просьба про стикер. Отмена,
+    // смайлик и слова к записи — НИЖЕ всех обработчиков ожидания (ревью 29.11: иначе «не надо» не снимало окно правки).
+    const plainWords = isForwarded ? "" : (msg.text ?? "").trim();
+    const reactTo = (emoji: string | undefined) => setMessageReaction(chatId, msg.message_id ?? 0, reactionFor(emoji, msg.message_id ?? Date.now())).then(() => undefined);
+    if (!isForwarded) {
+      if (msg.sticker && !stickerTeachWindowOpen(agent.id)) { await reactTo(msg.sticker.emoji); return; }
+      if (isShortAnimation(msg)) { await reactTo(undefined); return; }
+      if (plainWords && !plainWords.startsWith("/") && stickerTeachRequest(plainWords)) {
+        const replied = msg.reply_to_message?.sticker?.file_id;
+        if (await openStickerTeachWindow(agent.id)) {
+          // «Добавь этот стикер» ответом на сам стикер — берём его сразу.
+          if (replied && await handleCelebrationSticker({ ...msg, sticker: { file_id: replied } }, agent)) return;
+          await sendMessage(chatId, stickerTeachPrompt(await stepUpLanguageOf(chatId, agent.id)));
+          return;
+        }
+      }
+    }
+    // Стикер в окне после просьбы «добавь стикер в поздравления» (lib/shabnamRoles/stickers.ts).
     if (msg.sticker && await handleCelebrationSticker(msg, agent)) return;
     // «Шабнам, забудь про меня» в личке (29.11.2026) — та же дверь, что в группе: всё о человеке, кодом, без модели.
     const privateWords = (msg.text ?? "").trim();
@@ -1125,6 +1153,26 @@ export async function handleAssistantPrivate(
     // «Готов к выпуску» или «Нужен монтаж». В мастере объекта видео остаётся исходником (выше).
     if (await handleStaffClipMessage(msg, agent)) return;
     if (msg.photo?.length && await handleTelegramExpenseReceipt(msg, agent.id, moneyWallet)) return;
+    // НИЖЕ ВСЕХ ОЖИДАНИЙ (ревью 29.11.2026): слова к записи без слов, отмена, смайлик.
+    if (!isForwarded && hasBareAudio(agent.id)) {
+      // Голосовой ответ — сначала расшифровать: «расшифруй» голосом тоже ответ про запись.
+      const said = plainWords || (msg.voice ? await transcribeVoice(msg, agent.id, moneyWallet).then((r) => ("text" in r ? r.text : ""), () => "") : "");
+      const pending = said ? takeBareAudio(agent.id, said) : null;
+      if (pending && "cancelled" in pending) { await reactTo("👌"); return; }
+      // Слова про запись: разбираем САМУ запись с её собственным номером (ревью 29.11.2026: с номером голосового из
+      // памяти возвращалась расшифровка «расшифруй» вместо записи).
+      if (pending) return handleAssistantPrivate({ ...pending.msg, caption: said }, agent);
+      // Не про запись: голосовое идёт обычным путём, расшифровка уже есть — второй раз не платим.
+      if (msg.voice && said) rememberTranscript(msg, said);
+    }
+    // Запись без слов — ниже ожиданий (ревью 29.11.2026): в окне правки озвучки или «Озвучь текст» аудио — их ответ.
+    if (!isForwarded && isBareAudioFile(msg)) {
+      rememberBareAudio(agent.id, msg);
+      await sendMessage(chatId, bareAudioQuestion(await stepUpLanguageOf(chatId, agent.id), msg.audio?.file_name ?? msg.audio?.title));
+      return;
+    }
+    // Отмена — одной дверью ниже (#556, ai/assistant/deletionRefusal.ts); смайлик — реакция.
+    if (plainWords && !plainWords.startsWith("/") && emojiChitChat(plainWords) && !msg.reply_to_message) { await reactTo(plainWords); return; }
     let text = (msg.text ?? msg.caption ?? "").trim() || contactText;
     const fromVoice = Boolean(msg.voice || msg.audio);
     let forwardedEvidence = forwardedPlain;
@@ -1177,11 +1225,15 @@ export async function handleAssistantPrivate(
       }
       // «Добавь объект» голосом (21.11.2026): мастер выше видит только текст, и голосовая просьба
       // уходила в общий ответ, где помощница отвечала «не могу». Расшифровка — тот же разбор фразы.
-      if (!isForwarded && isPropertyDraftStartText(voice.text)
+      // Только голос САМОГО сотрудника (voice) может быть просьбой «добавь объект»; аудиофайл — это запись (звонок,
+      // клиент), из неё черновик объекта без просьбы не заводится (владелец 29.11.2026, mp3 звонка → черновик).
+      if (!isForwarded && msg.voice && isPropertyDraftStartText(voice.text)
         && await handleTelegramPropertyDraft({ ...msg, voice: undefined, audio: undefined, text: voice.text, caption: undefined }, agent, transcribeVoice)) return;
       const forwarded = forwardedVoicePrompt(msg, voice.text);
       forwardedEvidence = forwarded !== null;
-      text = forwarded ?? voice.text;
+      const audioRequest = msg.audio && !forwarded ? (msg.caption ?? "").trim() : "";
+      if (audioRequest) forwardedEvidence = true;
+      text = forwarded ?? (audioRequest ? audioWithRequestPrompt(audioRequest, voice.text, (t) => wrapUntrusted("document", t, 3000)) : voice.text);
     } else if (forwardedPlain) {
       text = forwardedTextPrompt(text);
     }
@@ -1202,7 +1254,10 @@ export async function handleAssistantPrivate(
         await setMessageReaction(chatId, msg.message_id, "👀");
         return;
       }
-      await send(HELP_TEXT);
+      // Остальное без слов (стикер в окне, точка на карте, кубик…): не длинная справка, а реакция (29.11.2026).
+      // Без номера сообщения реакцию не поставить — тогда прежняя справка (в настоящем Telegram номер есть всегда).
+      if (msg.message_id) await setMessageReaction(chatId, msg.message_id, "👀");
+      else await send(HELP_TEXT);
       return;
     }
     const textLang = (): "ru" | "tg" => {
@@ -1353,9 +1408,15 @@ const GREETED_BOT = new RegExp(String.raw`^(?:салом|ассалому\s+ал
 export function addressedToBot(msg: TelegramIncomingMessage, botUsername: string, options: { byName?: boolean } = {}): { addressed: boolean; text: string; mentioned?: true; notAboutHer?: true; fast?: true } {
   const raw = (msg.text ?? msg.caption ?? "").trim();
   const mentionSource = `(^|[^\\w])@${escapeRe(botUsername)}(?![\\w])`;
-  const replyToBot =
-    msg.reply_to_message?.from?.is_bot === true &&
-    msg.reply_to_message.from.username?.toLowerCase() === botUsername.toLowerCase();
+  // Ответ на любое её сообщение — обращение к ней: по имени бота или по его номеру (29.11.2026: сообщения, ушедшие
+  // мимо её обычного пути, и фото из альбома — тоже её; номер — первая часть токена).
+  const replyFrom = msg.reply_to_message?.from;
+  // Номер бота — первая часть токена (то же правило, что assistantGroupContext.assistantBotTelegramId; здесь без
+  // импорта и с проверкой process: этот разбор грузят тесты в песочнице с подменёнными модулями).
+  const tokenHead = (typeof process === "undefined" ? "" : process.env.TELEGRAM_BOT_TOKEN ?? "").split(":")[0] ?? "";
+  const ownBotId = /^[0-9]{3,20}$/u.test(tokenHead) ? tokenHead : null;
+  const replyToBot = replyFrom?.is_bot === true && (
+    replyFrom.username?.toLowerCase() === botUsername.toLowerCase() || (ownBotId !== null && String(replyFrom.id ?? "") === ownBotId));
   const command = /^\/(?:ai|помощник)(?:@(\w+))?(?:\s|$)/i.exec(raw);
   const commandForUs = command ? !command[1] || command[1].toLowerCase() === botUsername.toLowerCase() : false;
   const mentioned = new RegExp(mentionSource, "i").test(raw);

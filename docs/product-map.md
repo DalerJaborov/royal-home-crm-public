@@ -438,7 +438,7 @@
 | Сервис | Ключей настроек | Где используется (файлов) |
 |---|---|---|
 | Instagram Graph через прокси | 2 | 1 |
-| Telegram | 5 | 8 |
+| Telegram | 5 | 10 |
 | WhatsApp, Instagram Direct, Messenger (Meta) | 9 | 18 |
 | Бюджет Google Cloud | 1 | 1 |
 | Голосовой ИИ на звонках (Gemini Live) | 9 | 5 |

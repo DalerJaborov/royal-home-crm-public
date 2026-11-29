@@ -91379,6 +91379,14 @@
      "c": [
       {
        "k": "do",
+       "t": "const stale = { OR: [ { expiresAt: { lte: now } }, { group: { contextEnabledAt: null } }, { authorAgentId: nu…",
+       "a": [
+        "зовёт assistantBotTelegramId()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
        "t": "const batch = await prisma.assistantTelegramContext.findMany({ where: stale, select: { id: true }, orderBy: […",
        "a": [
         "читает в базе: assistantTelegramContext"

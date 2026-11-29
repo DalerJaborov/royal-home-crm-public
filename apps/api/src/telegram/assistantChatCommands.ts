@@ -92,6 +92,7 @@ export function isDeleteSentRequest(text: string): boolean {
   const normalized = normalizeChatCommand(text);
   if (!normalized || normalized.split(" ").length > 10) return false;
   if (CRM_SUBJECT.test(normalized) || !DELETE_VERB.test(normalized)) return false;
+  // «Удали не надо», «не удаляй» — отрицание, а не просьба (владелец 29.11.2026).
   return DELETE_OBJECT.test(normalized) || isBareScopeDelete(normalized);
 }
 

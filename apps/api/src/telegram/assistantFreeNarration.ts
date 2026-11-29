@@ -11,6 +11,7 @@
  * просьба «озвучь» работает только ответом на сообщение сотрудника с текстом. До выбора голоса
  * денег не тратится: ложное срабатывание стоит одного сообщения, а не кредитов.
  */
+import { isCancelOnly } from "./assistantPrivateHuman.js";
 import { createHash } from "node:crypto";
 import { pickNarrationVoice, type NarrationConfig } from "@royal-home/shared";
 import { prisma } from "../db.js";
@@ -132,7 +133,9 @@ export async function startFreeNarrationFromAsk(agentId: string, chatId: string,
   return started === "OK" ? c.ask : started === "OFF" ? c.off : started === "NOT_CONFIGURED" ? c.notConfigured : c.noAccess;
 }
 
-const CANCEL_WORDS =/^(?:отмена|отменить|бекор|бекор кун)[.!]?$/iu;
+const CANCEL_WORD_LIST = /^(?:отмена|отменить|бекор|бекор кун)[.!]?$/iu;
+/** «не надо», «лозим нест», «накун» в окне «Озвучь текст» — отмена, а не текст для платной озвучки (ревью 29.11.2026). */
+const CANCEL_WORDS = { test: (text: string): boolean => CANCEL_WORD_LIST.test(text) || isCancelOnly(text) };
 
 const copy = {
   ru: {

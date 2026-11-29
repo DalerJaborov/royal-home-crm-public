@@ -358,6 +358,15 @@ describe("голосом править текст озвучки", () => {
     expect((await prisma.propertyNarrationVersion.findUniqueOrThrow({ where: { id: v.id } })).editRequestedAt).toBeNull();
     expect(await prisma.propertyNarrationVersion.count({ where: { propertyId: p.id } })).toBe(2);
   });
+  it("«не надо» в окне правки — окно закрыто, озвучка не заказана (ревью 29.11.2026: отмена идёт сюда, а не в общий перехват)", async () => {
+    const p = await seedProperty();
+    const v = await waitEdit(p.id);
+    expect(await handleNarrationTextReply({ message_id: 11, chat: { id: Number(ownerChat), type: "private" }, text: "не надо" } as never, { id: ownerId })).toBe(true);
+    expect((await prisma.propertyNarrationVersion.findUniqueOrThrow({ where: { id: v.id } })).editRequestedAt).toBeNull();
+    expect(flow.requestAutoNarration).not.toHaveBeenCalled();
+    // Следующий обычный вопрос уже не станет озвучкой.
+    expect(await handleNarrationTextReply({ message_id: 12, chat: { id: Number(ownerChat), type: "private" }, text: "покажи задачи" } as never, { id: ownerId })).toBe(false);
+  });
   it("не расшифровалось — человеку причина, окно правки остаётся (можно повторить), ничего не заказано", async () => {
     const p = await seedProperty();
     const v = await waitEdit(p.id);
