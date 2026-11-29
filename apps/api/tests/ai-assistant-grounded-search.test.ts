@@ -201,13 +201,31 @@ describe("защита от зацикливания поиска (29.11.2026)",
     callGeminiGrounded.mockResolvedValue({ text: "Ответ.", sources: [{ url: "https://example.tj/x" }], searchQueries: 1 });
     for (let i = 0; i < GROUNDED_MAX_PER_HOUR; i++) {
       callGeminiTools.mockResolvedValue(referenceTurn(`вопрос номер ${i}`));
-      await runAssistant([{ role: "user", content: `вопрос номер ${i}` }], actor);
+      await runAssistant([{ role: "user", content: `вопрос номер ${i}` }], { ...actor, id: `grounded-actor-${i}` });
     }
     callGeminiTools.mockResolvedValue(referenceTurn("совсем новый вопрос"));
-    const reply = await runAssistant([{ role: "user", content: "совсем новый вопрос" }], actor);
+    const reply = await runAssistant([{ role: "user", content: "совсем новый вопрос" }], { ...actor, id: "grounded-actor-new" });
 
     expect(callGeminiGrounded).toHaveBeenCalledTimes(GROUNDED_MAX_PER_HOUR);
     expect(reply).toBe(GROUNDED_HOURLY_LIMIT_REPLY);
+  });
+
+  it("погода и политика — отказ до платного поиска, даже если модель позвала web_reference", async () => {
+    await setGrounded(true);
+    callGeminiTools.mockResolvedValue(referenceTurn("погода в Душанбе завтра"));
+    const reply = await runAssistant([{ role: "user", content: "какая погода завтра" }], actor);
+    expect(reply).toBe(OFF_TOPIC_REPLY);
+    expect(callGeminiGrounded).not.toHaveBeenCalled();
+  });
+
+  it("поиск не ответил — слот часа возвращается", async () => {
+    await setGrounded(true);
+    callGeminiTools.mockResolvedValue(referenceTurn("налог на продажу"));
+    callGeminiGrounded.mockResolvedValue(null);
+    for (let i = 0; i < 6; i++) await runAssistant([{ role: "user", content: `налог на продажу ${i}` }], actor);
+    callGeminiGrounded.mockResolvedValue({ text: "13%.", sources: [{ url: "https://example.tj/t" }], searchQueries: 1 });
+    const reply = await runAssistant([{ role: "user", content: "налог на продажу" }], actor);
+    expect(reply).toContain("13%.");
   });
 
   it("подсказка учит, когда искать: свежие факты вне базы, не данные CRM, один раз", async () => {
@@ -218,6 +236,7 @@ describe("защита от зацикливания поиска (29.11.2026)",
     expect(params.system).toContain("курс валют");
     expect(params.system).toContain("ОДИН раз");
     expect(params.system).toContain("НЕ ищи");
+    expect(params.system).toContain("Погоду, политику");
   });
 });
 
