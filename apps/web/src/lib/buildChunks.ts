@@ -20,8 +20,19 @@
 export const REACT_VENDOR = ["react", "react-dom", "react-router", "react-router-dom", "scheduler", "@remix-run/router"];
 export const STATE_VENDOR = ["@tanstack/react-query", "zustand", "use-sync-external-store"];
 
+/**
+ * Тела значков «Нового вида» (components/look/royalIconData.ts, ~77 КБ, gzip ~29 КБ) —
+ * своим куском (30.11.2026). На старте они нужны всё равно: меню профиля, шапка и
+ * круги главной рисуют значки сразу, а имена приходят переменными (адрес раздела,
+ * тон строки), так что безопасно отложить часть набора нельзя — пустой значок на
+ * первом кадре. Зато файл меняется раз в месяцы, а входной кусок — каждый выкат:
+ * внутри входа эти 29 КБ скачивались заново после каждого обновления сайта.
+ */
+export const ROYAL_ICON_DATA = "/src/components/look/royalIconData.ts";
+
 export function manualChunkFor(id: string): string | undefined {
   const path = id.replace(/\\/g, "/");
+  if (path.endsWith(ROYAL_ICON_DATA)) return "royal-icons";
   const pkg = /\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1];
   if (!pkg) return undefined;
   if (REACT_VENDOR.includes(pkg)) return "react-vendor";
