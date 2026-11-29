@@ -722,6 +722,24 @@ export function startCronJobs() {
       reportCronTickError("Снимок просмотров роликов не сохранён", err);
     }
   }, { timezone: "Asia/Dushanbe" });
+  /** «Жизнь Шабнам» (29.11.2026, lib/shabnamLife/*): расписания нет — тик раз в 10 минут лишь бросает монетку,
+   *  проснулась ли она; дальше сама решает, сказать, промолчать или отложить мысль. Ночью — «сон»: разбор дня в память. */
+  scheduleTracked("shabnam-life-wake", "*/10 * * * *", async () => {
+    try {
+      const { runLifeTick } = await import("./lib/shabnamLife/wake.js");
+      await runLifeTick();
+    } catch (err) {
+      reportCronTickError("Шабнам: порыв не обработан", err);
+    }
+  });
+  scheduleTracked("shabnam-life-dream", "50 6 * * *", async () => {
+    try {
+      const { runDream } = await import("./lib/shabnamLife/dream.js");
+      await runDream();
+    } catch (err) {
+      reportCronTickError("Шабнам: ночной разбор дня не сделан", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
   /** Вечерняя сводка агенту — 18:00 по Душанбе, задачи и встречи на завтра одним
    *  push. Вечером накануне, а не утром в день встречи: агент успевает спланировать. */
   scheduleTracked(

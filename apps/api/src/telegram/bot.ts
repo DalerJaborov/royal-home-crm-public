@@ -388,6 +388,12 @@ async function dispatchTelegramUpdate(update: TelegramUpdate): Promise<TelegramU
     await handleCallbackQuery(update.callback_query);
     return;
   }
+  if (update.message_reaction) {
+    // «Жизнь Шабнам» (29.11.2026): реакции людей в подключённой группе — в память (что зашло, что нет).
+    const { captureGroupReaction } = await import("../lib/shabnamLife/reactions.js");
+    await captureGroupReaction(update.message_reaction);
+    return;
+  }
   const msg = update.message;
   if (!msg) return;
 

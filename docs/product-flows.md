@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4515**. Модулей: **91**.
+Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4539**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -25962,6 +25962,146 @@
       · пишет строку в журнал сервера
 - если сорвалось
   - reportCronTickError("Итог дня от Шабнам не отправлен", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-life-dream — 50 6 * * *
+
+- пробует
+  - await runDream();
+    · зовёт runDream()
+    - пробует
+      - если !(await automationSwitchOn("shabnamLifeEnabled")) || !(await automationSwitchOn("shabnamLifeMemoryEnabled"))
+        - return null;
+          · дословно из кода
+      - const pruned = await pruneExpiredMemories(now);
+        · зовёт pruneExpiredMemories()
+      - const chatId = await resolveTeamGroupChatId();
+        · зовёт resolveTeamGroupChatId()
+      - если !chatId
+        - return { saved: 0, pruned };
+          · дословно из кода
+      - const feed = await buildLifeFeed(chatId, now);
+        · зовёт buildLifeFeed()
+      - const out = await callGemini<DreamOut>({ endpoint: "assistant-life-dream", system: DREAM_SYSTEM, user: neutra…
+        · зовёт neutralizeFence()
+      - если !out
+        - return { saved: 0, pruned };
+          · дословно из кода
+      - const agents = await prisma.agent.findMany({ where: { isActive: true }, select: { id: true, fullName: true, t…
+        · читает в базе: agent
+      - const byFirstName = (name?: string)
+        - если !n
+          - return null;
+            · дословно из кода
+      - const items = (out.memories ?? []).flatMap((m)
+        - если !m.text || !(MEMORY_KINDS as readonly string[]).includes(m.kind ?? "")
+          - return [];
+            · дословно из кода
+      - const saved = await rememberMany(items, now);
+        · зовёт rememberMany()
+      - await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: (out.mood ?? "").slice(0, 160), …
+        · создаёт или меняет в базе: shabnamMind
+    - если сорвалось
+      - await logSystemError("telegram", `Шабнам: ночной разбор дня: ${describeError(err)}`, { dedupKey: "shabnam-lif…
+        · запись в журнал ошибок
+- если сорвалось
+  - reportCronTickError("Шабнам: ночной разбор дня не сделан", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-life-wake — */10 * * * *
+
+- пробует
+  - await runLifeTick();
+    · зовёт runLifeTick()
+    - пробует
+      - если !(await automationSwitchOn("shabnamLifeEnabled"))
+        - return { kind: "off" };
+          · дословно из кода
+      - если rand() > wakeChance(now)
+        - return { kind: "asleep" };
+          · дословно из кода
+      - const chatId = await resolveTeamGroupChatId();
+        · зовёт resolveTeamGroupChatId()
+      - если !chatId
+        - return { kind: "no-group" };
+          · дословно из кода
+      - const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUnt…
+        · читает в базе: assistantTelegramGroup
+      - если !group || group.chatMode?.toUpperCase() === "LISTEN" || (group.proactiveMutedUntil && group.proactiveMutedUnt…
+        - return { kind: "muted" };
+          · дословно из кода
+      - если await loopGuard(chatId, now)
+        - return { kind: "loop" };
+          · дословно из кода
+      - const feed = await buildLifeFeed(chatId, now);
+        · зовёт buildLifeFeed()
+      - если feed.humanBurst >= LIFE_BUSY_BURST
+        - return { kind: "busy" };
+          · дословно из кода
+      - если feed.lastLines.some((line) => liveTopicBlocked(line))
+        - return { kind: "dispute" };
+          · дословно из кода
+      - const d = await decide(chatId, feed, now);
+        · зовёт decide()
+      - если !d
+        - return { kind: "model-failed" };
+          · дословно из кода
+      - await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: d.mood }, update: { mood: d.mood…
+        · создаёт или меняет в базе: shabnamMind
+      - если d.action === "silent"
+        - return { kind: "silent", impulseId: await journal(chatId, d, "silent") };
+          · дословно из кода
+      - если d.action === "note"
+        - const mind = await prisma.shabnamMind.findUnique({ where: { chatId }, select: { notesForLater: true } });
+          · читает в базе: shabnamMind
+        - await prisma.shabnamMind.update({ where: { chatId }, data: { notesForLater: [...notes, { text: d.text, at: no…
+          · меняет в базе: shabnamMind
+      - если d.form === "sticker"
+        - если !sticker
+          - d.form = "text";
+            · дословно из кода
+      - если d.text.trim() || d.form !== "sticker"
+        - const clean = cleanLifeText(d.text);
+          · зовёт cleanLifeText()
+        - если "blocked" in clean
+          - return block(clean.blocked);
+            · дословно из кода
+        - const unknown = unknownNumbers(clean.text, feed.text);
+          · зовёт unknownNumbers()
+        - если unknown.length
+          - return block(`numbers:${unknown.slice(0, 3).join(",")}`);
+            · дословно из кода
+        - если repeatsOpening(clean.text, feed.own.map((p) => p.text))
+          - return block("opening");
+            · дословно из кода
+      - const vector = d.text ? await embedText(d.text, "RETRIEVAL_DOCUMENT").catch(()
+        · зовёт embedText()
+      - если vector
+        - const recent = await prisma.shabnamImpulse.findMany({ where: { chatId, action: "say" }, orderBy: { createdAt:…
+          · читает в базе: shabnamImpulse
+        - если maxSimilarity(vector, recent.map((r) => r.embedding)) >= LIFE_REPEAT_SIMILARITY
+          - return block("repeat", vector);
+            · дословно из кода
+      - const voiceOn = d.form === "voice" && d.text.length <= VOICE_MAX_CHARS && (await automationSwitchOn("shabnamG…
+        · зовёт automationSwitchOn()
+      - const status = await postToTeamGroup({ kind: `life_${d.form}`, dedupKey: impulseKey, html, stickerFileId: sti…
+        · зовёт postToTeamGroup()
+      - если status !== "sent"
+        - return block(`door:${status}`, vector ?? undefined);
+          · дословно из кода
+    - если сорвалось
+      - await logSystemError("telegram", `Шабнам: «жизнь в группе»: ${describeError(err)}`, { dedupKey: "shabnam-life…
+        · запись в журнал ошибок
+- если сорвалось
+  - reportCronTickError("Шабнам: порыв не обработан", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()

@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 810,
-  "forks": 4515,
+  "forks": 4539,
   "mounts": 91,
-  "cron": 162,
+  "cron": 164,
   "jobs": 37,
   "hidden": 0
  },
@@ -117147,6 +117147,666 @@
       {
        "k": "do",
        "t": "reportCronTickError(\"Итог дня от Шабнам не отправлен\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-life-dream",
+   "when": "50 6 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runDream();",
+       "a": [
+        "зовёт runDream()"
+       ],
+       "c": [
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await automationSwitchOn(\"shabnamLifeEnabled\")) || !(await automationSwitchOn(\"shabnamLifeMemoryEnabled\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return null;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const pruned = await pruneExpiredMemories(now);",
+           "a": [
+            "зовёт pruneExpiredMemories()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const chatId = await resolveTeamGroupChatId();",
+           "a": [
+            "зовёт resolveTeamGroupChatId()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!chatId",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { saved: 0, pruned };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const feed = await buildLifeFeed(chatId, now);",
+           "a": [
+            "зовёт buildLifeFeed()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const out = await callGemini<DreamOut>({ endpoint: \"assistant-life-dream\", system: DREAM_SYSTEM, user: neutra…",
+           "a": [
+            "зовёт neutralizeFence()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!out",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { saved: 0, pruned };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const agents = await prisma.agent.findMany({ where: { isActive: true }, select: { id: true, fullName: true, t…",
+           "a": [
+            "читает в базе: agent"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const byFirstName = (name?: string)",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!n",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return null;",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const items = (out.memories ?? []).flatMap((m)",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!m.text || !(MEMORY_KINDS as readonly string[]).includes(m.kind ?? \"\")",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return [];",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const saved = await rememberMany(items, now);",
+           "a": [
+            "зовёт rememberMany()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: (out.mood ?? \"\").slice(0, 160), …",
+           "a": [
+            "создаёт или меняет в базе: shabnamMind"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await logSystemError(\"telegram\", `Шабнам: ночной разбор дня: ${describeError(err)}`, { dedupKey: \"shabnam-lif…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runDream() — apps/api/src/lib/shabnamLife/dream.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Шабнам: ночной разбор дня не сделан\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-life-wake",
+   "when": "*/10 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runLifeTick();",
+       "a": [
+        "зовёт runLifeTick()"
+       ],
+       "c": [
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await automationSwitchOn(\"shabnamLifeEnabled\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"off\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "rand() > wakeChance(now)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"asleep\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const chatId = await resolveTeamGroupChatId();",
+           "a": [
+            "зовёт resolveTeamGroupChatId()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!chatId",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"no-group\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUnt…",
+           "a": [
+            "читает в базе: assistantTelegramGroup"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!group || group.chatMode?.toUpperCase() === \"LISTEN\" || (group.proactiveMutedUntil && group.proactiveMutedUnt…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"muted\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "await loopGuard(chatId, now)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"loop\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const feed = await buildLifeFeed(chatId, now);",
+           "a": [
+            "зовёт buildLifeFeed()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "feed.humanBurst >= LIFE_BUSY_BURST",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"busy\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "feed.lastLines.some((line) => liveTopicBlocked(line))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"dispute\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const d = await decide(chatId, feed, now);",
+           "a": [
+            "зовёт decide()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!d",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"model-failed\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: d.mood }, update: { mood: d.mood…",
+           "a": [
+            "создаёт или меняет в базе: shabnamMind"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "d.action === \"silent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"silent\", impulseId: await journal(chatId, d, \"silent\") };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.action === \"note\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const mind = await prisma.shabnamMind.findUnique({ where: { chatId }, select: { notesForLater: true } });",
+             "a": [
+              "читает в базе: shabnamMind"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await prisma.shabnamMind.update({ where: { chatId }, data: { notesForLater: [...notes, { text: d.text, at: no…",
+             "a": [
+              "меняет в базе: shabnamMind"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.form === \"sticker\"",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!sticker",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "d.form = \"text\";",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.text.trim() || d.form !== \"sticker\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const clean = cleanLifeText(d.text);",
+             "a": [
+              "зовёт cleanLifeText()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "\"blocked\" in clean",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(clean.blocked);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const unknown = unknownNumbers(clean.text, feed.text);",
+             "a": [
+              "зовёт unknownNumbers()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "unknown.length",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(`numbers:${unknown.slice(0, 3).join(\",\")}`);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "repeatsOpening(clean.text, feed.own.map((p) => p.text))",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"opening\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const vector = d.text ? await embedText(d.text, \"RETRIEVAL_DOCUMENT\").catch(()",
+           "a": [
+            "зовёт embedText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "vector",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const recent = await prisma.shabnamImpulse.findMany({ where: { chatId, action: \"say\" }, orderBy: { createdAt:…",
+             "a": [
+              "читает в базе: shabnamImpulse"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "maxSimilarity(vector, recent.map((r) => r.embedding)) >= LIFE_REPEAT_SIMILARITY",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"repeat\", vector);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const voiceOn = d.form === \"voice\" && d.text.length <= VOICE_MAX_CHARS && (await automationSwitchOn(\"shabnamG…",
+           "a": [
+            "зовёт automationSwitchOn()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const status = await postToTeamGroup({ kind: `life_${d.form}`, dedupKey: impulseKey, html, stickerFileId: sti…",
+           "a": [
+            "зовёт postToTeamGroup()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status !== \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return block(`door:${status}`, vector ?? undefined);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await logSystemError(\"telegram\", `Шабнам: «жизнь в группе»: ${describeError(err)}`, { dedupKey: \"shabnam-life…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runLifeTick() — apps/api/src/lib/shabnamLife/wake.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Шабнам: порыв не обработан\", err);",
        "a": [
         "зовёт reportCronTickError()"
        ],

@@ -1383,6 +1383,9 @@ export interface TelegramUpdate {
   /** Used by opted-in group evidence only. An edit must never run the reply pipeline. */
   edited_message?: TelegramIncomingMessage;
   callback_query?: TelegramCallbackQuery;
+  /** Реакция человека на сообщение в группе (29.11.2026, «жизнь Шабнам»): приходит, только если бот — администратор
+   *  группы и message_reaction есть в allowed_updates. Тело проверяет lib/shabnamLife/reactions.ts (zod). */
+  message_reaction?: unknown;
 }
 
 export function telegramUpdateChatId(update: TelegramUpdate): number | undefined {
@@ -1401,7 +1404,7 @@ export function getUpdates(offset: number): Promise<TelegramUpdate[]> {
     timeout: POLL_TIMEOUT_SEC,
     // Сообщения и нажатия инлайн-кнопок клиентскому боту: личная переписка
     // директора (Telegram Business) по-прежнему не разбирается.
-    allowed_updates: ["message", "edited_message", "callback_query"],
+    allowed_updates: ["message", "edited_message", "callback_query", "message_reaction"],
   }, POLL_ABORT_MS);
 }
 
@@ -1415,7 +1418,7 @@ export function setWebhook(url: string, secretToken: string): Promise<unknown> {
   return call("setWebhook", {
     url,
     secret_token: secretToken,
-    allowed_updates: ["message", "edited_message", "callback_query"],
+    allowed_updates: ["message", "edited_message", "callback_query", "message_reaction"],
     // Сбрасываем недоставленные апдейты старого long polling — иначе первый
     // вебхук-запрос принёс бы вперемешку хвост из очереди getUpdates.
     drop_pending_updates: true,

@@ -2177,6 +2177,16 @@
       "label": null
     },
     {
+      "id": "shabnam-life-dream",
+      "expr": "50 6 * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-life-wake",
+      "expr": "*/10 * * * *",
+      "label": null
+    },
+    {
       "id": "shabnam-lost-clients",
       "expr": "25 10 * * 1",
       "label": null

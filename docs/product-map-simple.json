@@ -14,12 +14,12 @@
  "totals": {
   "screens": 51,
   "paths": 810,
-  "cron": 162,
+  "cron": 164,
   "jobs": 37,
-  "conditions": 4476,
-  "untranslatedUnique": 521,
-  "untranslatedTotal": 663,
-  "partialUnique": 1196,
+  "conditions": 4500,
+  "untranslatedUnique": 528,
+  "untranslatedTotal": 670,
+  "partialUnique": 1201,
   "translatedShare": 85
  },
  "untranslated": [
@@ -33,6 +33,8 @@
   "!(await automationSwitchOn(\"shabnamCallCoachEnabled\"))",
   "!(await automationSwitchOn(\"shabnamCelebrateEnabled\"))",
   "!(await automationSwitchOn(\"shabnamDailyRecapEnabled\"))",
+  "!(await automationSwitchOn(\"shabnamLifeEnabled\"))",
+  "!(await automationSwitchOn(\"shabnamLifeEnabled\")) || !(await automationSwitchOn(\"shabnamLifeMemoryEnabled\"))",
   "!(await automationSwitchOn(\"shabnamLostClientsEnabled\"))",
   "!(await automationSwitchOn(\"shabnamPromisesEnabled\"))",
   "!(await automationSwitchOn(\"shabnamPropertyWatchEnabled\"))",
@@ -116,6 +118,7 @@
   "!fs.existsSync(filePath)",
   "!fs.existsSync(from)",
   "!fs.existsSync(inputPath)",
+  "!group || group.chatMode?.toUpperCase() === \"LISTEN\" || (group.proactiveMutedUntil && group.proactiveMutedUnt…",
   "!groupKnown || (await groupPostExists(`deal:${d.id}`))",
   "!hasBuyerCriteria(wants)",
   "!idSchema.safeParse(req.params.receiptId).success",
@@ -253,6 +256,7 @@
   "await handOverHolderToCurrentMontajer(montajerAgentId, now)",
   "await handledByQuietHours([agentId], payload)",
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
+  "await loopGuard(chatId, now)",
   "await manualRobotCallLimitReached(req.agent!.id)",
   "await prepareOwnerReportDelivery(optIn.propertyId, now)",
   "await prisma.narrationMusicTrack.count() >= NARRATION_MUSIC_LIMITS.maxTracks",
@@ -308,6 +312,7 @@
   "customerPropertyTurnTerminal(history)",
   "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
   "d.media.some((m) => m.status === \"UPLOADING\" && m.updatedAt >= activeSince)",
+  "d.text.trim() || d.form !== \"sticker\"",
   "data.assignedAgentId !== undefined && data.assignedAgentId !== existing.assignedAgentId",
   "data.intakeAgentId !== undefined && data.intakeAgentId !== existing.intakeAgentId",
   "data.kind && data.kind !== existing.kind",
@@ -367,6 +372,7 @@
   "existingVideo.propertyId !== property.id",
   "expiresAt - Date.now() > THREADS_REFRESH_BEFORE_EXPIRY_MS",
   "f.installation.id === row.endpointScopeId && f.source.id === row.originalNativeId && f.sourceRevision === row…",
+  "feed.lastLines.some((line) => liveTopicBlocked(line))",
   "fieldChanges.length > 0 && (data.status === undefined || data.status === existing.status)",
   "finalStatus !== \"INTERVIEW\" || !finalAt || finalAt.getTime() <= Date.now()",
   "firstCallDueAt(client.acceptedAt!, minutes, pauses.get(client.id)) > now",
@@ -463,6 +469,7 @@
   "r.expired + r.dropped + r.restored + r.released + r.files > 0",
   "r.storageKey && !await localVideoDelete(r.storageKey)",
   "raced.storageKey !== session.storageKey",
+  "rand() > wakeChance(now)",
   "rawId.startsWith(TG_PREFIX)",
   "recordCheckFailure(check.name, check.ok === false)",
   "recruitmentRecoveryHash({ text }) !== row.payloadHash",
@@ -78722,6 +78729,266 @@
        "k": "if",
        "a": [],
        "c": []
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "shabnam-life-dream",
+   "when": "50 6 * * *",
+   "label": "shabnam-life-dream",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если !(await automationSwitchOn(\"shabnamLifeEnabled\")) || !(await automationSwitchOn(\"shabnamLifeMemoryEnabled\"))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await automationSwitchOn(\"shabnamLifeEnabled\")) || !(await automationSwitchOn(\"shabnamLifeMemoryEnabled\"))",
+           "more": true
+          },
+          {
+           "t": "если нет: чат",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если нет: out",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "заводит или обновляет: shabnam mind",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "shabnam-life-wake",
+   "when": "*/10 * * * *",
+   "label": "shabnam-life-wake",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если !(await automationSwitchOn(\"shabnamLifeEnabled\"))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await automationSwitchOn(\"shabnamLifeEnabled\"))",
+           "more": true
+          },
+          {
+           "t": "если rand() > wakeChance(now)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "rand() > wakeChance(now)",
+           "more": true
+          },
+          {
+           "t": "если нет: чат",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если !group || group.chatMode?.toUpperCase() === \"LISTEN\" || (group.proactiveMutedUntil && group.proactiveMutedUnt…",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!group || group.chatMode?.toUpperCase() === \"LISTEN\" || (group.proactiveMutedUntil && group.proactiveMutedUnt…",
+           "more": true
+          },
+          {
+           "t": "если await loopGuard(chatId, now)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "await loopGuard(chatId, now)",
+           "more": true
+          },
+          {
+           "t": "если human burst не меньше life busy burst",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если feed.lastLines.some((line) => liveTopicBlocked(line))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "feed.lastLines.some((line) => liveTopicBlocked(line))",
+           "more": true
+          },
+          {
+           "t": "если нет: d",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "заводит или обновляет: shabnam mind",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если действие — «silent»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если действие — «note»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если form — «sticker»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если d.text.trim() || d.form !== \"sticker\"",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "d.text.trim() || d.form !== \"sticker\"",
+           "more": true
+          },
+          {
+           "t": "если есть vector",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если статус не «sent»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
       }
      ]
     },

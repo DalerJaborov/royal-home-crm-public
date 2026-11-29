@@ -25,7 +25,7 @@ const DIRECT_TELEGRAM_SENDS: Record<string, { calls: number; why: string }> = {
   "telegram/staffNotice.ts": { calls: 2, why: "сама дверь" },
   "lib/shabnamRoles/dailyRecap.ts": { calls: 3, why: "через дверь (deliver): итог дня от Шабнам с картинкой; длинный текст — фото с первой строкой и весь текст следом (подпись к фото до 1024 знаков), 28.11.2026" },
   "lib/shabnamRoles/priceWatch.ts": { calls: 1, why: "через дверь (deliver): «цена не по рынку» агенту с картинкой (28.11.2026)" },
-  "lib/shabnamRoles/groupDoor.ts": { calls: 3, why: "поздравления в ГРУППУ команды, не в личку: свой журнал ShabnamGroupPost, повод один раз, «Шабнам, помолчи» уважается (28.11.2026)" },
+  "lib/shabnamRoles/groupDoor.ts": { calls: 4, why: "поздравления и «жизнь Шабнам» (в т.ч. сообщение одним стикером, 29.11.2026) в ГРУППУ команды, не в личку: свой журнал ShabnamGroupPost, повод один раз, «Шабнам, помолчи» уважается (28.11.2026)" },
   "lib/shabnamRoles/stickers.ts": { calls: 1, why: "ответ руководителю на присланный им стикер «запомнила/убрала» (28.11.2026)" },
   "lib/shabnamRoles/marketCards.ts": { calls: 2, why: "карточки рынка RU+TJ в ответ на просьбу самого человека (compare_market, 28.11.2026)" },
   "lib/shabnamRoles/whyNotSelling.ts": { calls: 2, why: "карточки «почему не продаётся» агенту по его просьбе (why_not_selling, 28.11.2026)" },

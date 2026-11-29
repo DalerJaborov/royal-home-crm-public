@@ -56,6 +56,8 @@ export interface GroupPostInput {
   stickerFileId?: string | null;
   /** Короткая реплика голосом Шабнам (до VOICE_MAX_CHARS, числа словами делает озвучка). */
   voiceText?: string | null;
+  /** Ушло: номер записи журнала и сообщения (журнал порывов «жизни Шабнам» связывает их). */
+  onSent?: (groupPostId: string, messageId: number | null) => void;
 }
 
 /** Голосом в группу — только короткое: месячный лимит знаков ElevenLabs общий. */
@@ -77,8 +79,12 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
     throw err;
   }
   let sent: { message_id?: number } | null;
+  // «Жизнь Шабнам» (29.11.2026): её сообщение может быть одним стикером, без текста.
+  const stickerOnly = !input.html.trim() && !input.image && Boolean(input.stickerFileId);
   try {
-    sent = (input.image
+    sent = (stickerOnly
+      ? await sendStickerById(chatId, input.stickerFileId!)
+      : input.image
       ? await sendPhotoBuffer(chatId, input.image, input.html, undefined, { parseMode: "HTML" })
       : await sendHtmlMessage(chatId, input.html)) as { message_id?: number } | null;
   } catch (err) {
@@ -89,8 +95,9 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
   }
   // Ушло: журнал остаётся при любых сбоях ниже, иначе следующий тик пошлёт поздравление второй раз.
   if (input.voiceText && input.voiceText.length <= VOICE_MAX_CHARS) await sendAssistantVoiceReply(chatId, input.voiceText).catch(() => false);
-  if (input.stickerFileId) await sendStickerById(chatId, input.stickerFileId).catch(() => undefined);
+  if (input.stickerFileId && !stickerOnly) await sendStickerById(chatId, input.stickerFileId).catch(() => undefined);
   await prisma.shabnamGroupPost.update({ where: { id: rowId }, data: { messageId: sent?.message_id ?? null } }).catch(() => undefined);
+  input.onSent?.(rowId, sent?.message_id ?? null);
   return "sent";
 }
 
