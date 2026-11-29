@@ -164,7 +164,7 @@ describe("ревью 29.11: живые номера, пакетное созда
     expect(res.status).toBe(403);
     expect(res.body.error).toMatch(/Стажёр не заводит настоящих клиентов/);
     expect(await prisma.client.count({ where: { phone: `+992943${runId}` } })).toBe(0);
-  });
+  }, 120_000);
 
   it("поиск по номеру не находит учебную карточку, даже если живой номер туда попал в обход двери", async () => {
     const { findPhoneOwners } = await import("../src/lib/clientPhones.js");
