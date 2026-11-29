@@ -305,6 +305,11 @@ services:
       # вебхук отвечал бы 403 на каждую доставку, и бот глох намертво
       # (getUpdates уже выключен на стороне Telegram) до ручного deleteWebhook.
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      # Досылать вебхуку события состава групп (chat_member и др.) при старте worker; "0" — не трогать
+      # (lib/telegramGroupRights.ts, 29.11.2026). Пусто — включено.
+      TELEGRAM_WEBHOOK_AUTO_ALLOWED_UPDATES: ${TELEGRAM_WEBHOOK_AUTO_ALLOWED_UPDATES:-}
+      # Адрес коротких ссылок в СМС (lib/shortLinks.ts, 29.11.2026). Пусто — адрес сайта (SITE_PUBLIC_URL / royalhome.tj).
+      SMS_SHORT_LINK_BASE: ${SMS_SHORT_LINK_BASE:-}
       # Запасное старое имя — иначе на проде, где в .env.production ещё лежит
       # TEAM_REQUESTS_TOKEN, в контейнер не попадёт НИ ОДНА переменная, и отчёт
       # начнёт отвечать 401 сразу после выката. Убрать, когда .env переименован.

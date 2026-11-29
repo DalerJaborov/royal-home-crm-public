@@ -2053,7 +2053,7 @@
     },
     {
       "id": "newcomer-chain-summary",
-      "expr": "23 13 * * *",
+      "expr": "23 18 * * *",
       "label": null
     },
     {
@@ -2318,7 +2318,7 @@
     },
     {
       "id": "telegram-group-rights",
-      "expr": "17 4 * * *",
+      "expr": "17 9 * * *",
       "label": null
     },
     {
@@ -2554,7 +2554,7 @@
     },
     {
       "name": "Сайт royalhome.tj",
-      "keys": 7,
+      "keys": 6,
       "files": 21
     },
     {

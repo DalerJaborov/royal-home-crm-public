@@ -76433,7 +76433,7 @@
   },
   {
    "id": "newcomer-chain-summary",
-   "when": "23 13 * * *",
+   "when": "23 18 * * *",
    "label": "newcomer-chain-summary",
    "tree": [
     {
@@ -81734,7 +81734,7 @@
   },
   {
    "id": "telegram-group-rights",
-   "when": "17 4 * * *",
+   "when": "17 9 * * *",
    "label": "telegram-group-rights",
    "tree": [
     {

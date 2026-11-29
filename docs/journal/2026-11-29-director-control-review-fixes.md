@@ -97,3 +97,15 @@
   уходит с `start=…` вместо кода. Новичку СМС длиннее (до трёх частей).
 - **М1 (решение владельца).** Общий рубильник может менять и владелец: он выше директора — оставлено намеренно.
 - **Известно, отдельно:** М2, М5, М9, М10 из ревью — не в этом выкате.
+
+## Красный облачный прогон PR #557 (7 файлов) — разбор
+- `cron-schedule-registry`, `cron-timezone`: две задачи ветки (`telegram-group-rights`, `newcomer-chain-summary`) были
+  привязаны к часу без пояса — теперь `{ timezone: "Asia/Dushanbe" }`, 09:17 и 18:23 по Душанбе (прежние 04:17 и 13:23 UTC).
+- `route-access-default-sweep`: `GET /s/:code` (запасной переход по короткой ссылке) вписан в публичные с причиной.
+- `env-reaches-container`: `SMS_SHORT_LINK_BASE` и `TELEGRAM_WEBHOOK_AUTO_ALLOWED_UPDATES` добавлены в
+  `docker-compose.prod.yml` (общий блок api/worker); лишнее чтение `WEBSITE_PUBLIC_URL` убрано.
+- `shabnam-group-hear-see`, `shabnam-group-by-name`: стенд адаптера группы (`tests/helpers/assistantGroupFixture.ts`)
+  не знал новых зависимостей ветки (`assistantAdminGuard`, `assistantSecondConfirm`) — заглушки добавлены. На чистом
+  `origin/main` (697386289, отдельный worktree) оба файла зелёные — падение от ветки, не от main.
+- `staff-notice-one-door`: прямая отправка в `lib/newcomerChain.ts` вписана с причиной. Таймаут подготовки этого файла
+  (20 с) — нагрузка машины: тот же таймаут и на чистом main; отдельно с `--hookTimeout` 5/5.

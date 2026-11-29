@@ -329,7 +329,7 @@
 | `narration-preview-due` | `* * * * *` | **без подписи** |
 | `narration-version-delivery` | `* * * * *` | **без подписи** |
 | `newcomer-chain-nudge` | `11 * * * *` | **без подписи** |
-| `newcomer-chain-summary` | `23 13 * * *` | **без подписи** |
+| `newcomer-chain-summary` | `23 18 * * *` | **без подписи** |
 | `operator-queue-presence` | `*/5 * * * *` | Сверяет очередь входящих на станции с реальным статусом агентов |
 | `outgoing-media-cleanup` | `58 3 * * *` | Удаляет исходящие фото и видео оператора старше недели |
 | `outgoing-media-jobs` | `*/5 * * * * *` | **без подписи** |
@@ -382,7 +382,7 @@
 | `telegram-delivery-watch` | `4-59/10 * * * *` | **без подписи** |
 | `telegram-group-comments` | `* * * * *` | Отвечает и эскалирует комментарии в группе Telegram-канала |
 | `telegram-group-housekeeping` | `41 * * * *` | **без подписи** |
-| `telegram-group-rights` | `17 4 * * *` | **без подписи** |
+| `telegram-group-rights` | `17 9 * * *` | **без подписи** |
 | `telephony-station-traffic` | `17 * * * *` | **без подписи** |
 | `token-and-finance-daily` | `20 1 * * *` | Продление ключей Instagram и рекламы, проверка доступов, расходы на ИИ, зарплаты |
 | `tomorrow-digest` | `0 18 * * *` | Вечером шлёт каждому агенту список его задач и встреч на завтра |
@@ -445,7 +445,7 @@
 | Отчёты о резервных копиях | 1 | 1 |
 | Пуш-уведомления | 4 | 2 |
 | Реклама Meta (рекламный кабинет) | 3 | 4 |
-| Сайт royalhome.tj | 7 | 21 |
+| Сайт royalhome.tj | 6 | 21 |
 | Телефония FreePBX / Asterisk | 3 | 2 |
 | Утренний отчёт наружу | 2 | 1 |
 | Хранилище Cloudflare R2 | 4 | 1 |

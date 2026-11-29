@@ -595,27 +595,27 @@ export function startCronJobs() {
   });
   // Группы Telegram (29.11.2026): права бота раз в сутки (руководству — только о новой проблеме), просроченные
   // ссылки на одного и номера своих сообщений старше 48 часов.
-  scheduleTracked("telegram-group-rights", "17 4 * * *", async () => {
+  scheduleTracked("telegram-group-rights", "17 9 * * *", async () => {
     const { runTelegramGroupRightsWatch } = await import("./lib/telegramGroupRights.js");
     await runTelegramGroupRightsWatch();
-  });
+  }, { timezone: "Asia/Dushanbe" });
   scheduleTracked("telegram-group-housekeeping", "41 * * * *", async () => {
     const { expireGroupInvites } = await import("./lib/telegramGroupInvites.js");
     const { cleanupGroupBotMessages } = await import("./telegram/groupSentLog.js");
     await expireGroupInvites();
     await cleanupGroupBotMessages();
   });
-  // Цепочка новичка (29.11.2026): одно повторное СМС, одно напоминание; итог руководству — 18:23 по Душанбе.
+  // Цепочка новичка (29.11.2026): одно повторное СМС, одно напоминание; итог руководству — 18:23 по Душанбе (пояс задан явно).
   scheduleTracked("newcomer-chain-nudge", "11 * * * *", async () => {
     const { nudgeNewcomers } = await import("./lib/newcomerChain.js");
     const { cleanupShortLinks } = await import("./lib/shortLinks.js");
     await nudgeNewcomers();
     await cleanupShortLinks();
   });
-  scheduleTracked("newcomer-chain-summary", "23 13 * * *", async () => {
+  scheduleTracked("newcomer-chain-summary", "23 18 * * *", async () => {
     const { newcomerDailySummary } = await import("./lib/newcomerChain.js");
     await newcomerDailySummary();
-  });
+  }, { timezone: "Asia/Dushanbe" });
   scheduleTracked("owner-exposure-verification-preview", "15 * * * *", async () => {
     const { runExposureOwnerPreviewTick } = await import("./lib/ownerVerificationSources.js");
     await runExposureOwnerPreviewTick();

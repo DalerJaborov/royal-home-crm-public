@@ -24762,7 +24762,7 @@
   - const done = await prisma.shortLink.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 30 * 24 *…
     · удаляет в базе: shortLink
 
-### newcomer-chain-summary — 23 13 * * *
+### newcomer-chain-summary — 23 18 * * *
 
 - await newcomerDailySummary();
   · зовёт newcomerDailySummary()
@@ -27558,7 +27558,7 @@
   - const done = await prisma.telegramGroupBotMessage.deleteMany({ where: { sentAt: { lt: new Date(now.getTime() …
     · удаляет в базе: telegramGroupBotMessage
 
-### telegram-group-rights — 17 4 * * *
+### telegram-group-rights — 17 9 * * *
 
 - await runTelegramGroupRightsWatch();
   · зовёт runTelegramGroupRightsWatch()

@@ -61,7 +61,7 @@ function hostOf(raw: string | undefined | null): string | null {
 /** Свои хосты: CRM и сайт. Пусто в окружении — только royalhome.tj. */
 export function ownHosts(): Set<string> {
   const hosts = new Set<string>(["royalhome.tj", "www.royalhome.tj"]);
-  for (const raw of [crmPublicBase(), process.env.SITE_PUBLIC_URL, process.env.WEBSITE_PUBLIC_URL, shortLinkBase()]) {
+  for (const raw of [crmPublicBase(), process.env.SITE_PUBLIC_URL, shortLinkBase()]) {
     const h = hostOf(raw);
     if (h) hosts.add(h);
   }

@@ -3,7 +3,7 @@
 ## Что изменилось
 - **Права бота проверяются сами** (`lib/telegramGroupRights.ts`): `getChatMember` на себя в каждой известной группе
   (`lib/telegramWorkGroups.ts`: рабочие группы Шабнам, Академия и группа Royal Home из `Settings.newcomerGroupChatIds`,
-  канал, обсуждение, доп. чаты). Через минуту после старта worker, раз в сутки (крон `telegram-group-rights`, 04:17 UTC)
+  канал, обсуждение, доп. чаты). Через минуту после старта worker, раз в сутки (крон `telegram-group-rights`, 09:17 по Душанбе)
   и сразу на событие `my_chat_member`. Итог — таблица `TelegramGroupBotRights`; руководству одно сообщение о НОВОЙ проблеме
   (пока та же — молчим), рабочие группы и группы новичка ещё и в «Здоровье системы».
 - **Подписка на события состава**: `TELEGRAM_ALLOWED_UPDATES` (одно место для polling и вебхука) + `chat_member`,
