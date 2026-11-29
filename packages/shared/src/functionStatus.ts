@@ -193,6 +193,13 @@ export const FUNCTION_REGISTRY: readonly FunctionDef[] = [
     env: ["ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED", "ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED"],
   },
   {
+    key: "social-trends-search",
+    title: "Тренды оформления обложек (поиск Google)",
+    what: "Раз в сутки сервер спрашивает у Google, что сейчас в моде в обложках роликов, и подсказывает это при рисовании обложек.",
+    group: "voice",
+    env: ["SOCIAL_TRENDS_SEARCH_ENABLED"],
+  },
+  {
     key: "assistant-grounded-search",
     title: "Справочный поиск в интернете у Шабнам",
     what: "Помощница отвечает на вопросы про законы и налоги, сверяясь с интернетом.",
