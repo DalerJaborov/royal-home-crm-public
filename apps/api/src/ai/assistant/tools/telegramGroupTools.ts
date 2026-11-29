@@ -3,7 +3,7 @@ import { isReadOnlyRole, type PermissionId } from "@royal-home/shared";
 import { prisma } from "../../../db.js";
 import { loadAgentAccess } from "../../../auth/middleware.js";
 import { AssistantActionError, type AssistantActionActor, type AssistantActionExecutor } from "../../../lib/assistantActions.js";
-import { forbiddenProtectedTarget, PROTECTED_OWNER_ERROR } from "../../../lib/staffAdmin.js";
+import { forbiddenDirectorTarget, forbiddenPrivilegedTarget, forbiddenProtectedTarget, PRIVILEGED_TARGET_ERROR, PROTECTED_OWNER_ERROR, type StaffActor } from "../../../lib/staffAdmin.js";
 import { GroupInviteError, issueGroupInvite, closePendingInvites } from "../../../lib/telegramGroupInvites.js";
 import { chatDisplayName, checkBotGroupRights, readStoredGroupRights } from "../../../lib/telegramGroupRights.js";
 import { listKnownTelegramChats, type KnownTelegramChat } from "../../../lib/telegramWorkGroups.js";
@@ -43,14 +43,14 @@ const allowedFor = (actor: AssistantActor) => privateOnly(actor) && !isReadOnlyR
 const GROUP_REFUSAL = { error: "Группы Telegram — только в личке с Шабнам" };
 
 /** Свежие права нажавшего: учётка активна, директор/админ, есть agents.manage. */
-async function leaderOf(actor: AssistantActionActor): Promise<{ id: string; role: string }> {
+async function leaderOf(actor: AssistantActionActor): Promise<StaffActor> {
   const access = await loadAgentAccess(actor.agentId, prisma);
   if (!access || !access.isActive) throw new AssistantActionError(403, "FORBIDDEN", "Ваша учётка отключена");
   if (isReadOnlyRole(access.role) || !isLeader(access.role)) throw new AssistantActionError(403, "FORBIDDEN", "Группами Telegram управляют директор и админ");
   for (const p of REQUIRES) {
     if (!access.permissions.has(p) || !actor.can(p)) throw new AssistantActionError(403, "FORBIDDEN", "Недостаточно прав на это действие");
   }
-  return { id: actor.agentId, role: access.role };
+  return { id: actor.agentId, role: access.role, can: (permission) => access.permissions.has(permission) };
 }
 
 const KIND_WORD: Record<KnownTelegramChat["kind"], string> = {
@@ -84,10 +84,13 @@ async function loadStaff(agentId: string) {
   return prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, fullName: true, role: true, isActive: true, isOwner: true, phone: true, telegramUserId: true } });
 }
 
-async function assertStaffTarget(leader: { id: string }, agentId: string) {
+/** Те же запреты по учётке, что у раздела «Команда» (lib/staffAdmin.ts): директор, раздающий права, владелец. */
+async function assertStaffTarget(leader: StaffActor, agentId: string) {
   const target = await loadStaff(agentId);
   if (!target || target.phone.includes("-deleted:")) throw new AssistantActionError(404, "NOT_FOUND", "Сотрудник не найден");
   if (await forbiddenProtectedTarget(leader, target.id)) throw new AssistantActionError(403, "PROTECTED_OWNER", PROTECTED_OWNER_ERROR);
+  if (await forbiddenDirectorTarget(leader, target.id)) throw new AssistantActionError(403, "FORBIDDEN", "Учётку директора может менять только директор");
+  if (await forbiddenPrivilegedTarget(leader, target.id)) throw new AssistantActionError(403, "FORBIDDEN", PRIVILEGED_TARGET_ERROR);
   return target;
 }
 

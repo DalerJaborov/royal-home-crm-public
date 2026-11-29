@@ -2,6 +2,7 @@ import { AUTOMATION_SWITCH_GROUPS, automationSwitchLabel, isAutomationSwitchOn, 
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { useState } from "react";
 import { SwitchRow } from "../../components/Switch";
+import { useAuthStore } from "../../store/auth";
 
 /**
  * «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти функции,
@@ -17,7 +18,10 @@ import { SwitchRow } from "../../components/Switch";
 export function AutomationSwitchesSection() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
+  // Общий рубильник управления через Шабнам — только администратору (сервер держит то же: директору 403).
+  const isAdmin = useAuthStore((s) => s.agent?.role === "ADMIN");
   if (!settings) return null;
+  const adminOn = settings.directorShabnamAdminEnabled !== false;
 
   return (
     <section className="card">
@@ -25,6 +29,19 @@ export function AutomationSwitchesSection() {
         <h2>Автоматика ИИ и напоминания</h2>
         <span className="note">Выключенное просто молчит, ничего не удаляется, остальная работа идёт как обычно</span>
       </div>
+      {isAdmin && (
+        <div>
+          <div className="sec-t">Управление через Шабнам</div>
+          <SwitchRow
+            title="Шабнам управляет сотрудниками и настройками"
+            on={adminOn}
+            onToggle={() => updateSettings.mutate({ directorShabnamAdminEnabled: !adminOn })}
+            hint={adminOn
+              ? "Директор и администратор могут через Шабнам заводить и увольнять сотрудников, менять права, переключать рубильники, управлять группами Telegram. Опасных действий не больше 10 в час, необратимое со второго нажатия."
+              : "Шабнам ничего не меняет в команде и Настройках, только подсказывает. Всё это делается на экранах CRM."}
+          />
+        </div>
+      )}
       {AUTOMATION_SWITCH_GROUPS.map((group) => (
         <div key={group.id}>
           <div className="sec-t">{group.title}</div>

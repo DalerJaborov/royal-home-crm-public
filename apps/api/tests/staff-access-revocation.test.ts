@@ -74,7 +74,7 @@ describe("revokeStaffAccess — все места доступа", () => {
     const a = await makeAgent({ isActive: false, sipExtension: String(randomInt(7000, 7999)) });
     const userId = a.telegramUserId!;
     failChat = WORK_CHAT;
-    const first = await rev.revokeStaffAccess(a.id, { actorId: directorId, restart: true });
+    const first = await rev.revokeStaffAccess(a.id, { actorId: directorId, restart: true, removeFromGroups: true });
 
     expect(first.status).toBe("partial");
     expect(first.failed).toEqual(["groups"]);
@@ -121,7 +121,7 @@ describe("revokeStaffAccess — все места доступа", () => {
   it("включили обратно — повтор прекращается, доступ работающему не гасится", async () => {
     const a = await makeAgent();
     failChat = WORK_CHAT;
-    await rev.revokeStaffAccess(a.id, { restart: true });
+    await rev.revokeStaffAccess(a.id, { restart: true, removeFromGroups: true });
     await prisma.agent.update({ where: { id: a.id }, data: { isActive: true } });
     await prisma.staffAccessRevocation.update({ where: { agentId: a.id }, data: { nextRetryAt: new Date(Date.now() - 1000) } });
     removeCalls.length = 0;
@@ -142,12 +142,56 @@ describe("revokeStaffAccess — все места доступа", () => {
   });
 });
 
+describe("ревью 29.11: группы только при увольнении, снимок Telegram, фон", () => {
+  it("временное отключение (тумблер) группы не трогает; потом увольнение — группы делаются", async () => {
+    const a = await makeAgent();
+    const { updateStaffMember } = await import("../src/lib/staffAdmin.js");
+    await updateStaffMember(director(), a.id, { isActive: false });
+    await vi.waitFor(async () => expect((await rev.readStaffAccessRevocation(a.id))?.status).toBe("done"));
+    const row = await rev.readStaffAccessRevocation(a.id);
+    expect(row?.steps.find((s) => s.step === "groups")?.status).toBe("skipped");
+    expect(removeCalls).toHaveLength(0);
+    const off = await offboardStaffMember(director(), a.id, { handover: "none" });
+    expect(off.ok).toBe(true);
+    await vi.waitFor(() => expect(removeCalls.length).toBeGreaterThan(0));
+    expect(removeCalls.every((c) => c.userId === a.telegramUserId)).toBe(true);
+  });
+
+  it("снимок Telegram теперь у действующего сотрудника — из групп не убираю, ручной шаг", async () => {
+    const gone = await makeAgent({ isActive: false });
+    const userId = gone.telegramUserId!;
+    await rev.revokeStaffAccess(gone.id, { restart: true, removeFromGroups: true });
+    // Повтор позже: тот же Telegram привязали к новой действующей учётке.
+    await prisma.staffAccessRevocation.update({ where: { agentId: gone.id }, data: { steps: {}, status: "partial" } });
+    const fresh = await makeAgent({ telegramUserId: userId, telegramChatId: tg() });
+    removeCalls.length = 0;
+    const r = await rev.revokeStaffAccess(gone.id, { removeFromGroups: true });
+    expect(r.steps.groups?.status).toBe("manual");
+    expect(r.steps.groups?.detail).toContain(fresh.fullName);
+    expect(removeCalls).toHaveLength(0);
+  });
+
+  it("фон: ответ сразу без групп, группы доделываются после; второй вызов не запускает второй круг", async () => {
+    const a = await makeAgent({ isActive: false });
+    const r = await rev.revokeStaffAccess(a.id, { restart: true, removeFromGroups: true, background: true });
+    expect(r.steps.groups).toBeUndefined();
+    expect(r.steps.crm?.status).toBe("done");
+    await vi.waitFor(async () => expect((await rev.readStaffAccessRevocation(a.id))?.steps.find((s) => s.step === "groups")?.status).toBe("done"));
+    const bans = removeCalls.filter((c) => c.userId === a.telegramUserId).length;
+    await rev.revokeStaffAccess(a.id, { background: true });
+    await new Promise((res) => setTimeout(res, 50));
+    expect(removeCalls.filter((c) => c.userId === a.telegramUserId).length).toBe(bans);
+  });
+});
+
 describe("offboardStaffMember — одна дверь", () => {
   it("отключает учётку и гасит всё; «навсегда» — бан без разбана; повтор не трогает сделанное", async () => {
     const a = await makeAgent();
     const res = await offboardStaffMember(director(), a.id, { handover: "none", permanentBan: true });
     expect(res.ok).toBe(true);
     expect((await prisma.agent.findUnique({ where: { id: a.id }, select: { isActive: true } }))?.isActive).toBe(false);
+    // Группы — фоном, после ответа (ответ CRM не ждёт Telegram).
+    await vi.waitFor(async () => expect((await rev.readStaffAccessRevocation(a.id))?.status).toBe("done"));
     expect(removeCalls.length).toBeGreaterThan(0);
     expect(removeCalls.every((c) => c.forever)).toBe(true);
     const row = await rev.readStaffAccessRevocation(a.id);

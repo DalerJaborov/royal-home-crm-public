@@ -1632,7 +1632,10 @@ export const agentHandoverSchema = z.object({
   /// клиентов деактивируем аккаунт»). Окно ставит галочку по умолчанию; снять её —
   /// декрет, смена роли, когда учётка ещё нужна.
   deactivate: z.boolean().optional(),
-  /// Вместе с отключением: убрать из групп Telegram навсегда (бан без разбана), lib/staffAccessRevocation.ts.
+  /// Это УВОЛЬНЕНИЕ (29.11.2026): вместе с отключением убрать из всех групп Telegram. Без галочки (декрет, смена
+  /// роли, временное отключение) группы не трогаются.
+  offboard: z.boolean().optional(),
+  /// Вместе с увольнением: убрать из групп Telegram навсегда (бан без разбана), lib/staffAccessRevocation.ts.
   permanentBan: z.boolean().optional(),
 });
 

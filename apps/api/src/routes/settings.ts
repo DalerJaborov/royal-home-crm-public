@@ -1419,9 +1419,16 @@ const settingsUpdateSchema = z.object({
   ...assistantStaffTotpSwitchUpdateSchema.shape,
   /** Выключатели «Автоматика ИИ и напоминания» (19.11.2026) — packages/shared/src/automationSwitches.ts. */
   ...automationSwitchesUpdateSchema.shape,
+  /** Общий рубильник «Шабнам управляет сотрудниками и настройками» (29.11.2026, lib/assistantAdminGuard.ts).
+   *  Меняет только администратор или владелец — не директор и не сама Шабнам (проверка в обработчике ниже). */
+  directorShabnamAdminEnabled: z.boolean().optional(),
 });
 
 settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), requireElevation, async (req, res) => {
+  if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "directorShabnamAdminEnabled")) {
+    const me = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { role: true, isOwner: true } });
+    if (!me?.isOwner && me?.role !== "ADMIN") return res.status(403).json({ error: "Этот рубильник меняет только администратор или владелец" });
+  }
   if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "postShowingCallEnabled") && !canReadInvestigations(req)) return res.status(403).json({ error: "Недостаточно прав" });
   // Рубильник автоматики СБ (18.11.2026) — тот же круг, что у дел СБ: сотрудник с правом
   // на настройки не должен уметь выключить контроль над собой.

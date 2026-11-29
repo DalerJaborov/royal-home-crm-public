@@ -52,6 +52,8 @@ export function HandoverModal({
   const [deactivate, setDeactivate] = useState(canDeactivate);
   // Увольнение: из групп Telegram — навсегда (без разбана). По умолчанию — так, чтобы вернуть можно было ссылкой.
   const [permanentBan, setPermanentBan] = useState(false);
+  // Это увольнение (29.11.2026): только тогда — из всех групп Telegram. Декрет, смена роли — без галочки.
+  const [offboard, setOffboard] = useState(false);
   const [result, setResult] = useState<HandoverResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const revertHandover = useRevertHandover();
@@ -64,7 +66,9 @@ export function HandoverModal({
         method: "POST",
         body: {
           ...(toAgentId ? { toAgentId } : {}),
-          ...(canDeactivate && deactivate ? { deactivate: true, ...(permanentBan ? { permanentBan: true } : {}) } : {}),
+          ...(canDeactivate && deactivate
+            ? { deactivate: true, ...(offboard ? { offboard: true, ...(permanentBan ? { permanentBan: true } : {}) } : {}) }
+            : {}),
         },
       }),
     meta: { silent: true },
@@ -247,14 +251,28 @@ export function HandoverModal({
                 Отключить учётную запись после передачи
               </span>
               <span className="msg">
-                Гаснут сразу все доступы: вход в CRM и приложение, уведомления, Шабнам, все группы Telegram (с Академией),
-                очередь звонков. Снимите галочку, если учётка ещё нужна (декрет, смена роли). Для отпуска и больничного
-                есть отдельная кнопка «Отпуск / больничный».
+                Гаснут сразу: вход в CRM и приложение, уведомления, Шабнам, очередь звонков. Снимите галочку, если
+                учётка ещё нужна (смена роли). Для отпуска и больничного есть отдельная кнопка «Отпуск / больничный».
               </span>
             </label>
           )}
 
           {canDeactivate && deactivate && (
+            <label className="fld">
+              <span className="lab">
+                <input
+                  type="checkbox"
+                  aria-label="Это увольнение: убрать из всех групп Telegram"
+                  checked={offboard}
+                  onChange={(e) => setOffboard(e.target.checked)}
+                />{" "}
+                Это увольнение: убрать из всех групп Telegram
+              </span>
+              <span className="msg">Включая Академию и группу Royal Home. Без галочки (декрет, временно) группы остаются как есть.</span>
+            </label>
+          )}
+
+          {canDeactivate && deactivate && offboard && (
             <label className="fld">
               <span className="lab">
                 <input

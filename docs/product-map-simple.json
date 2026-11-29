@@ -16,10 +16,10 @@
   "paths": 813,
   "cron": 167,
   "jobs": 37,
-  "conditions": 4500,
+  "conditions": 4502,
   "untranslatedUnique": 527,
   "untranslatedTotal": 675,
-  "partialUnique": 1197,
+  "partialUnique": 1198,
   "translatedShare": 85
  },
  "untranslated": [
@@ -60141,6 +60141,26 @@
     "/properties/map"
    ],
    "tree": [
+    {
+     "t": "если есть звонок",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "если нет: is владелец и роль (я) не «ADMIN»",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "отказ: не хватает прав: «Этот рубильник меняет только администратор или владелец»",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
     {
      "t": "если есть звонок и нельзя прочитано investigations",
      "k": "if",

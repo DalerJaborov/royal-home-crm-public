@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **813**. Развилок в самих путях: **2574**; вместе с задачами по расписанию и фоновыми заданиями — **4539**. Модулей: **91**.
+Путей: **813**. Развилок в самих путях: **2576**; вместе с задачами по расписанию и фоновыми заданиями — **4541**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -16439,6 +16439,12 @@
 
 `apps/api/src/routes/settings.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, requireElevation
 
+- если Object.prototype.hasOwnProperty.call(req.body ?? {}, "directorShabnamAdminEnabled")
+  - const me = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { role: true, isOwner: true …
+    · читает в базе: agent
+  - если !me?.isOwner && me?.role !== "ADMIN"
+    - return res.status(403).json({ error: "Этот рубильник меняет только администратор или владелец" });
+      · ответ 403 — «Этот рубильник меняет только администратор или владелец»
 - если Object.prototype.hasOwnProperty.call(req.body ?? {}, "postShowingCallEnabled") && !canReadInvestigations(req)
   - return res.status(403).json({ error: "Недостаточно прав" });
     · ответ 403 — «Недостаточно прав»

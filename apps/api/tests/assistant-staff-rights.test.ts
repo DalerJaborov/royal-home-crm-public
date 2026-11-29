@@ -209,6 +209,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   for (const fn of [io.push, io.text, io.ack, io.edit, io.del]) fn.mockClear();
   await clearLock();
+  // Предел 10 опасных в час (assistantAdminGuard) считает и чат CRM: каждый тест — с чистого часа, иначе
+  // упирается в соседей по файлу. Сам предел проверяет tests/assistant-admin-guard.test.ts.
+  await prisma.assistantAction.updateMany({ where: { agentId: { in: agentIds }, confirmedAt: { not: null } }, data: { confirmedAt: new Date(Date.now() - 2 * 3600_000) } });
 });
 
 afterAll(async () => {

@@ -48,6 +48,10 @@ const ADMIN_SET = new Set(ADMIN_TOOL_NAMES);
 
 /** Опасное = необратимое или бьющее по людям: идёт в часовой лимит. */
 export const ADMIN_DANGEROUS_TOOL_NAMES: readonly string[] = [
+  // Тратят СМС или выдают ключ входа (ревью 29.11.2026).
+  "create_staff",
+  "issue_staff_telegram_link",
+  "resend_newcomer_links",
   "delete_staff",
   "update_staff",
   "set_staff_permissions",
@@ -63,6 +67,25 @@ export const ADMIN_DANGEROUS_TOOL_NAMES: readonly string[] = [
 ];
 const DANGEROUS_SET = new Set(ADMIN_DANGEROUS_TOOL_NAMES);
 
+/**
+ * Явно БЕЗОПАСНЫЕ админ-действия (обратимые, не тратят деньги и не дают доступа). Каждое админ-действие обязано
+ * стоять ровно в одном из двух списков — новый инструмент без решения не пройдёт сторож
+ * (tests/assistant-admin-guard.test.ts, «каждый инструмент помечен»).
+ */
+export const ADMIN_SAFE_TOOL_NAMES: readonly string[] = [
+  "unfreeze_staff",
+  "revert_staff_handover",
+  "pause_staff_leads",
+  "resume_staff_leads",
+  "transfer_property",
+  "reset_staff_login_block",
+  "decide_request",
+  "resolve_error",
+  "invite_to_group",
+  "pin_group_message",
+  "delete_group_messages",
+];
+
 export const ADMIN_DANGEROUS_PER_HOUR = 10;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -75,26 +98,52 @@ export async function directorShabnamAdminEnabled(): Promise<boolean> {
   return row?.directorShabnamAdminEnabled !== false;
 }
 
+type CountDb = Pick<typeof prisma, "assistantAction">;
+
+async function assertUnderHourlyLimit(db: CountDb, agentId: string, now: Date): Promise<void> {
+  // Захваченные (CONFIRMED, исполняются сейчас) тоже в счёт: иначе два одновременных нажатия прошли бы оба.
+  const done = await db.assistantAction.count({
+    where: { agentId, tool: { in: [...ADMIN_DANGEROUS_TOOL_NAMES] }, status: { in: ["EXECUTED", "CONFIRMED"] }, confirmedAt: { gt: new Date(now.getTime() - HOUR_MS) } },
+  });
+  if (done >= ADMIN_DANGEROUS_PER_HOUR) {
+    throw new AdminActionRefusal(429, "ADMIN_RATE_LIMIT", `За последний час уже ${done} опасных действий через Шабнам (предел ${ADMIN_DANGEROUS_PER_HOUR}). Подождите или сделайте в CRM`);
+  }
+}
+
 /**
- * Проверка брокера перед карточкой и перед исполнением. CRM-кнопки (REST) сюда не ходят: рубильник
- * и лимит — про управление через Шабнам; экран CRM остаётся запасной дверью («сделайте в CRM»).
+ * Проверка брокера перед карточкой и перед исполнением — в ЛЮБОМ канале помощницы (Telegram и чат CRM, ревью
+ * 29.11.2026: раньше стена стояла только в Telegram). Кнопки экранов CRM (REST) сюда не ходят: это запасная дверь
+ * «сделайте в CRM» со своими правами и подтверждением личности.
  */
 export async function assertAdminActionAllowed(
   tool: string,
   actor: { agentId: string; channel: string },
   now: Date = new Date(),
 ): Promise<void> {
-  if (!isAdminTool(tool) || actor.channel !== "telegram") return;
+  if (!isAdminTool(tool)) return;
   if (!(await directorShabnamAdminEnabled())) {
-    throw new AdminActionRefusal(403, "ADMIN_DISABLED", "Управление сотрудниками и настройками через Шабнам выключено в Настройках. Сделайте это в CRM");
+    throw new AdminActionRefusal(403, "ADMIN_DISABLED", "Управление сотрудниками и настройками через Шабнам выключено в Настройках. Сделайте это на экране CRM");
   }
   if (!isDangerousAdminTool(tool)) return;
-  const done = await prisma.assistantAction.count({
-    where: { agentId: actor.agentId, tool: { in: [...ADMIN_DANGEROUS_TOOL_NAMES] }, status: "EXECUTED", executedAt: { gt: new Date(now.getTime() - HOUR_MS) } },
+  await assertUnderHourlyLimit(prisma, actor.agentId, now);
+}
+
+/**
+ * «Проверил предел и захватил» — атомарно (ревью 29.11.2026: count→execute давал 11–12 при одновременных нажатиях).
+ * Замок на сотрудника (pg_advisory_xact_lock) держится до конца транзакции, внутри неё — пересчёт и захват строки.
+ */
+export async function claimUnderAdminLimit<T>(
+  tool: string,
+  agentId: string,
+  now: Date,
+  claim: (db: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<T>,
+): Promise<T> {
+  if (!isDangerousAdminTool(tool)) return claim(prisma as never);
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`admin-limit:${agentId}`}))::text`;
+    await assertUnderHourlyLimit(tx, agentId, now);
+    return claim(tx);
   });
-  if (done >= ADMIN_DANGEROUS_PER_HOUR) {
-    throw new AdminActionRefusal(429, "ADMIN_RATE_LIMIT", `За последний час уже ${done} опасных действий через Шабнам (предел ${ADMIN_DANGEROUS_PER_HOUR}). Подождите или сделайте в CRM`);
-  }
 }
 
 /** Исходная фраза для журнала: собственные слова, первые 300 знаков. */

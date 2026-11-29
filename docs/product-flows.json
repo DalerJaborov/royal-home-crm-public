@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 813,
-  "forks": 4539,
+  "forks": 4541,
   "mounts": 91,
   "cron": 167,
   "jobs": 37,
@@ -77558,6 +77558,36 @@
    ],
    "handlerRef": null,
    "tree": [
+    {
+     "k": "if",
+     "t": "Object.prototype.hasOwnProperty.call(req.body ?? {}, \"directorShabnamAdminEnabled\")",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const me = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { role: true, isOwner: true …",
+       "a": [
+        "читает в базе: agent"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!me?.isOwner && me?.role !== \"ADMIN\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(403).json({ error: \"Этот рубильник меняет только администратор или владелец\" });",
+         "a": [
+          "ответ 403 — «Этот рубильник меняет только администратор или владелец»"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
     {
      "k": "if",
      "t": "Object.prototype.hasOwnProperty.call(req.body ?? {}, \"postShowingCallEnabled\") && !canReadInvestigations(req)",

@@ -89,8 +89,23 @@ export interface RevokeOptions {
   permanentBan?: boolean;
   /** Новое отключение (было активно → нет): все шаги заново. Иначе — только недоделанное. */
   restart?: boolean;
+  /**
+   * Убирать из групп Telegram — только при УВОЛЬНЕНИИ или удалении (ревью 29.11.2026). Временное отключение
+   * (тумблер, «Передать дела» без «это увольнение», декрет) группы не трогает. Запоминается для повторов.
+   */
+  removeFromGroups?: boolean;
+  /**
+   * Шаги с вызовами Telegram (группы) — фоном: HTTP-запрос не ждёт по два вызова на группу (504, двойной запуск).
+   * Быстрые шаги базы — сразу; группы — сразу после ответа, при сбое процесса — крон повтора.
+   */
+  background?: boolean;
   now?: Date;
 }
+
+/** Шаги, которые ходят в Telegram по нескольку раз — при `background` идут после ответа. */
+const NETWORK_STEPS: ReadonlySet<RevocationStep> = new Set<RevocationStep>(["groups"]);
+/** Один фоновый прогон на сотрудника в процессе: второе нажатие не запускает второй круг банов. */
+const running = new Set<string>();
 
 export interface RevocationReport {
   agentId: string;
@@ -106,6 +121,7 @@ interface Ctx {
   telegramUserId: string | null;
   sipExtension: string | null;
   permanentBan: boolean;
+  removeFromGroups: boolean;
 }
 
 function result(status: StepStatus, detail: string, now: Date): StepResult {
@@ -157,11 +173,25 @@ const RUNNERS: Record<RevocationStep, (ctx: Ctx, now: Date) => Promise<StepResul
     return result("done", `карточек отменено: ${actions.count}, ожиданий кода: ${challenges.count}, привязок по номеру: ${offers.count}`, now);
   },
   async groups(ctx, now) {
+    if (!ctx.removeFromGroups) {
+      // Неиспользованные ссылки-приглашения гасим и при временном отключении: входить, пока отключён, незачем.
+      const pendingInvites = ctx.agentExists ? await closePendingInvites({ agentId: ctx.agentId }, "revoked", now).catch(() => 0) : 0;
+      return result("skipped", `временное отключение: из групп Telegram не убираю (только при увольнении или удалении)${pendingInvites ? `; ссылок-приглашений отозвано: ${pendingInvites}` : ""}`, now);
+    }
     if (!ctx.telegramUserId) {
       return result("manual", "Telegram не был привязан к CRM — бот не знает, кто он в группах. Проверьте группы руками", now);
     }
     // Неиспользованные ссылки на одного (приглашение, цепочка новичка) — отозвать: по ним он вошёл бы обратно.
     const invites = ctx.agentExists ? await closePendingInvites({ agentId: ctx.agentId }, "revoked", now).catch(() => 0) : 0;
+    // Снимок telegramUserId мог устареть (повтор через часы): этот Telegram теперь у ДЕЙСТВУЮЩЕГО сотрудника или
+    // владельца — из групп его не убираем (ревью 29.11.2026), директору — ручной шаг.
+    const holder = await prisma.agent.findFirst({
+      where: { telegramUserId: ctx.telegramUserId, id: { not: ctx.agentId }, OR: [{ isActive: true }, { isOwner: true }] },
+      select: { fullName: true },
+    });
+    if (holder) {
+      return result("manual", `этот Telegram теперь привязан к действующей учётке «${holder.fullName}» — из групп не убираю; проверьте группы руками`, now);
+    }
     const chats = await listKnownTelegramChats();
     if (chats.length === 0) return result("skipped", "бот не знает ни одной группы", now);
     const ok: string[] = [];
@@ -181,8 +211,8 @@ const RUNNERS: Record<RevocationStep, (ctx: Ctx, now: Date) => Promise<StepResul
   async telegram(ctx, now) {
     if (!ctx.agentExists) return result("skipped", "учётки уже нет", now);
     const linked = await prisma.agent.findUnique({ where: { id: ctx.agentId }, select: { telegramChatId: true } });
-    // Меню команд сотрудника в его личке — снять (best-effort: сбой не мешает отвязке).
-    await clearStaffCommandMenu(linked?.telegramChatId);
+    // Меню команд сотрудника в его личке — снять (best-effort, фоном: сбой не мешает отвязке и не держит ответ).
+    void clearStaffCommandMenu(linked?.telegramChatId).catch(() => undefined);
     const r = await prisma.agent.updateMany({
       where: { id: ctx.agentId, OR: [{ telegramChatId: { not: null } }, { telegramUserId: { not: null } }] },
       data: { telegramChatId: null, telegramUserId: null },
@@ -249,6 +279,8 @@ export async function revokeStaffAccess(agentId: string, opts: RevokeOptions = {
     telegramUserId: agent?.telegramUserId ?? existing?.telegramUserId ?? null,
     sipExtension: agent?.sipExtension ?? existing?.sipExtension ?? null,
     permanentBan: opts.permanentBan ?? existing?.permanentBan ?? false,
+    // Однажды решённое «убрать из групп» не снимается повтором; новый круг (restart) решает заново.
+    removeFromGroups: opts.restart === true ? opts.removeFromGroups === true : opts.removeFromGroups === true || existing?.removeFromGroups === true,
   };
   // Снимок — ДО шагов: если процесс упадёт посреди, повтор знает, кого убирать из групп.
   await prisma.staffAccessRevocation.upsert({
@@ -259,21 +291,31 @@ export async function revokeStaffAccess(agentId: string, opts: RevokeOptions = {
       telegramUserId: ctx.telegramUserId,
       sipExtension: ctx.sipExtension,
       permanentBan: ctx.permanentBan,
+      removeFromGroups: ctx.removeFromGroups,
       actorId: opts.actorId ?? null,
     },
     update: {
       telegramUserId: ctx.telegramUserId,
       sipExtension: ctx.sipExtension,
       permanentBan: ctx.permanentBan,
+      removeFromGroups: ctx.removeFromGroups,
       ...(restart ? { status: "pending", steps: {}, attempts: 0, nextRetryAt: null, directorNotifiedAt: null } : {}),
       ...(opts.actorId ? { actorId: opts.actorId } : {}),
     },
   });
 
   const steps: StepsMap = { ...prevSteps };
+  let deferred = false;
   for (const step of REVOCATION_STEPS) {
     const prev = steps[step];
-    if (prev && prev.status !== "failed") continue;
+    // Временное отключение пропустило группы, а теперь это увольнение — группы делаем.
+    const upgrade = step === "groups" && ctx.removeFromGroups && prev?.status === "skipped";
+    if (prev && prev.status !== "failed" && !upgrade) continue;
+    if (opts.background && NETWORK_STEPS.has(step)) {
+      delete steps[step];
+      deferred = true;
+      continue;
+    }
     try {
       steps[step] = await RUNNERS[step](ctx, now);
     } catch (err) {
@@ -298,8 +340,24 @@ export async function revokeStaffAccess(agentId: string, opts: RevokeOptions = {
     failed: failed.map((s) => `${s}: ${steps[s]?.detail ?? ""}`.slice(0, 300)),
   } as Prisma.InputJsonValue);
 
-  await notifyDirectorIfNeeded(row.agentId, row.agentName, steps, failed, manual, row.attempts, row.directorNotifiedAt, row.actorId);
+  // Отложенные шаги ещё впереди — итог директору скажет фоновый прогон, когда будет полный.
+  if (deferred) kickBackgroundRevocation(agentId);
+  else await notifyDirectorIfNeeded(row.agentId, row.agentName, steps, failed, manual, row.attempts, row.directorNotifiedAt, row.actorId);
   return { agentId, status: complete ? "done" : "partial", steps, failed, manual };
+}
+
+/**
+ * Фоновый прогон отложенных шагов (группы Telegram) сразу после ответа. Идемпотентно: делает только шаги без
+ * отметки или с «failed». Процесс упал — запись осталась «partial» с nextRetryAt, её доделает крон повтора.
+ */
+function kickBackgroundRevocation(agentId: string): void {
+  if (running.has(agentId)) return;
+  running.add(agentId);
+  setImmediate(() => {
+    void revokeStaffAccess(agentId)
+      .catch((err) => logSystemError("api", `Гашение доступов фоном (${agentId}): ${describeError(err)}`, { dedupKey: `staff-access-bg:${agentId}` }))
+      .finally(() => running.delete(agentId));
+  });
 }
 
 /** Текст итога для директора и карточки — одна функция, чтобы CRM и Шабнам говорили одно. */

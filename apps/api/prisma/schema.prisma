@@ -12735,6 +12735,8 @@ model StaffAccessRevocation {
   sipExtension       String?
   /// «Навсегда» — бан без разбана: по ссылке-приглашению не вернётся.
   permanentBan       Boolean   @default(false)
+  /// Убирать из групп Telegram: только увольнение или удаление (offboard), не временное отключение (ревью 29.11.2026).
+  removeFromGroups   Boolean   @default(false)
   /// pending | partial | done | cancelled (учётку включили обратно)
   status             String    @default("pending")
   /// { [шаг]: { status: done|failed|manual|skipped, detail, at } }

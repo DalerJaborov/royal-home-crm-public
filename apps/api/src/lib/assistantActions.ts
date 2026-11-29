@@ -13,7 +13,7 @@ import { canonicalJson, toPlainJson } from "./canonicalJson.js";
 import { logAgentAudit } from "./audit.js";
 import { logSystemError } from "./systemError.js";
 import { isElevated } from "./stepUp.js";
-import { AdminActionRefusal, assertAdminActionAllowed as assertAdminWall, sourceTextForAudit } from "./assistantAdminGuard.js";
+import { AdminActionRefusal, assertAdminActionAllowed as assertAdminWall, claimUnderAdminLimit, sourceTextForAudit } from "./assistantAdminGuard.js";
 import { STAFF_WAIVER_HINT, staffStepUpWaived, staffStepUpWaiverEligible } from "./assistantStaffStepUpWaiver.js";
 
 /**
@@ -595,7 +595,14 @@ export async function confirmAssistantAction(
   const stepUpWaived = await assertStepUp(executor, actor, row.args);
   if (executor.transactional) return confirmTransactionalAction(row, executor, actor, now, stepUpWaived);
 
-  const claimed = await claimPendingAction(prisma, row, actor, now);
+  // Опасное админ-действие: пересчёт часового предела и захват — под замком на сотрудника, одной транзакцией.
+  let claimed: { count: number };
+  try {
+    claimed = await claimUnderAdminLimit(row.tool, actor.agentId, now, (db) => claimPendingAction(db, row, actor, now));
+  } catch (err) {
+    if (err instanceof AdminActionRefusal) throw new AssistantActionError(err.status, err.code, err.message);
+    throw err;
+  }
   if (claimed.count === 0) {
     const fresh = await prisma.assistantAction.findUnique({ where: { id: row.id } });
     if (!fresh) throw new AssistantActionError(404, "NOT_FOUND", "Действие не найдено");

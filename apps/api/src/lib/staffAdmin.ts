@@ -94,6 +94,11 @@ export interface StaffCallOptions {
   channel?: "telegram" | "crm";
   /** Увольнение: убрать из групп Telegram навсегда (бан без разбана), lib/staffAccessRevocation.ts. */
   permanentBan?: boolean;
+  /**
+   * Это УВОЛЬНЕНИЕ (offboard), а не временное отключение: только тогда человека убирают из групп Telegram
+   * (ревью 29.11.2026). Тумблер, декрет, «Передать дела» без галочки «это увольнение» группы не трогают.
+   */
+  offboard?: boolean;
 }
 
 /**
@@ -624,7 +629,8 @@ async function finishAccountDeactivation(
 ): Promise<{ releasedLeads: number; clientsLeft: number; access: RevocationReport } | null> {
   // ВСЕ доступы — одной дверью (владелец 29.11.2026): CRM, пуши, коды, Шабнам, группы Telegram,
   // привязка, телефония. Новое отключение — все шаги заново, повтор — только недоделанное.
-  const access = await revokeStaffAccess(agent.id, { actorId: actor.id, restart: wasActive, permanentBan: opts?.permanentBan });
+  // Группы Telegram — только при увольнении; вызовы Telegram — фоном (ответ CRM не ждёт), lib/staffAccessRevocation.ts.
+  const access = await revokeStaffAccess(agent.id, { actorId: actor.id, restart: wasActive, permanentBan: opts?.permanentBan, removeFromGroups: opts?.offboard === true, background: true });
   // Настройка не должна молча указывать на уволенного (24.09.2026, М12-в). Best-effort.
   if (wasActive) {
     await clearAgentFromSettingsAndAlarm(agent.id, agent.fullName, "deactivate").catch((err) =>
@@ -751,7 +757,11 @@ export async function handoverStaffWork(actor: StaffActor, fromId: string, raw: 
   if (deactivate) {
     const before = await prisma.agent.findUnique({ where: { id: from.id }, select: { isActive: true } });
     const agent = await prisma.agent.update({ where: { id: from.id }, data: { isActive: false } });
-    await finishAccountDeactivation(actor, agent, before?.isActive === true, { ...opts, permanentBan: parsed.data.permanentBan ?? opts?.permanentBan });
+    await finishAccountDeactivation(actor, agent, before?.isActive === true, {
+      ...opts,
+      permanentBan: parsed.data.permanentBan ?? opts?.permanentBan,
+      offboard: parsed.data.offboard === true || opts?.offboard === true,
+    });
     void syncAgentQueuePresence(agent.id).catch(() => {});
     audit(actor, opts, "AGENT_UPDATE", agent.id, { fields: ["isActive"], afterHandover: true });
     deactivated = true;
@@ -926,7 +936,7 @@ export async function offboardStaffMember(actor: StaffActor, targetId: string, r
   if (await forbiddenDirectorTarget(actor, targetId)) return fail(403, "Управлять учёткой директора может только директор");
   if (await forbiddenPrivilegedTarget(actor, targetId)) return fail(403, PRIVILEGED_TARGET_ERROR);
   if (await forbiddenProtectedTarget(actor, targetId)) return fail(403, PROTECTED_OWNER_ERROR);
-  const off = await updateStaffMember(actor, targetId, { isActive: false }, { ...opts, permanentBan: input.permanentBan });
+  const off = await updateStaffMember(actor, targetId, { isActive: false }, { ...opts, permanentBan: input.permanentBan, offboard: true });
   if (!off.ok) return off;
   const access = await readStaffAccessRevocation(targetId);
   let handover: unknown = null;
@@ -975,7 +985,7 @@ export async function deleteStaffMember(actor: StaffActor, targetId: string, opt
 
   // Доступы — ДО удаления строки: из групп убирают по telegramUserId, после удаления его не прочесть.
   const wasActiveBeforeDelete = (await prisma.agent.findUnique({ where: { id: targetId }, select: { isActive: true } }))?.isActive === true;
-  await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.permanentBan });
+  await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
 
   try {
     const deleted = await prisma.agent.delete({ where: { id: targetId } });
@@ -1016,7 +1026,7 @@ async function disableInsteadOfDelete(
 ): Promise<StaffOutcome<DeleteStaffBody>> {
   const current = await prisma.agent.findUnique({ where: { id: agentId }, select: { phone: true, isActive: true } });
   // Все доступы — до отвязки Telegram ниже (снимок telegramUserId нужен группам). Повтор — только недоделанное.
-  await revokeStaffAccess(agentId, { actorId: actor.id, restart: current?.isActive === true, permanentBan: opts?.permanentBan });
+  await revokeStaffAccess(agentId, { actorId: actor.id, restart: current?.isActive === true, permanentBan: opts?.permanentBan, removeFromGroups: true, background: true });
   // Повторное «удалить» (двойное нажатие) не наслаивает метку второй раз.
   const freedPhone = current?.phone.startsWith(`${agentId}-deleted:`)
     ? current.phone
