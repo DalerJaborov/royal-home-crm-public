@@ -41,6 +41,7 @@ vi.mock("../src/ai/geminiSettings.js", async (importOriginal) => ({
 
 const { prisma } = await import("../src/db.js");
 const { runAssistant, OFF_TOPIC_REPLY } = await import("../src/ai/assistant.js");
+const { resetGroundedGuard, GROUNDED_MAX_PER_HOUR, GROUNDED_HOURLY_LIMIT_REPLY } = await import("../src/ai/assistant/groundedGuard.js");
 const { resetAssistantRuntimeCache } = await import("../src/ai/assistant/runtime.js");
 
 const actor = {
@@ -71,6 +72,7 @@ afterAll(async () => {
 });
 
 async function setGrounded(on: boolean) {
+  resetGroundedGuard();
   await prisma.settings.update({ where: { id: "singleton" }, data: { groundedSearchEnabled: on } });
   // Настройки помощника кэшируются на 15 с — тест переключает тумблер и сразу проверяет.
   resetAssistantRuntimeCache();
@@ -178,6 +180,44 @@ describe("включённый тумблер: справочный поиск �
     expect(declaredToolNames()).not.toContain("web_reference");
     expect(reply).toBe(OFF_TOPIC_REPLY);
     expect(callGeminiGrounded).not.toHaveBeenCalled();
+  });
+});
+
+describe("защита от зацикливания поиска (29.11.2026)", () => {
+  it("тот же вопрос второй раз — из кэша, платный поиск не повторяется", async () => {
+    await setGrounded(true);
+    callGeminiTools.mockResolvedValue(referenceTurn("курс доллара в Душанбе"));
+    callGeminiGrounded.mockResolvedValue({ text: "Курс 10,9.", sources: [{ url: "https://example.tj/k" }], searchQueries: 1 });
+
+    const first = await runAssistant([{ role: "user", content: "курс доллара" }], actor);
+    const second = await runAssistant([{ role: "user", content: "Курс доллара?" }], actor);
+
+    expect(callGeminiGrounded).toHaveBeenCalledTimes(1);
+    expect(second).toBe(first);
+  });
+
+  it("больше N поисков в час — вежливый отказ без похода в Google", async () => {
+    await setGrounded(true);
+    callGeminiGrounded.mockResolvedValue({ text: "Ответ.", sources: [{ url: "https://example.tj/x" }], searchQueries: 1 });
+    for (let i = 0; i < GROUNDED_MAX_PER_HOUR; i++) {
+      callGeminiTools.mockResolvedValue(referenceTurn(`вопрос номер ${i}`));
+      await runAssistant([{ role: "user", content: `вопрос номер ${i}` }], actor);
+    }
+    callGeminiTools.mockResolvedValue(referenceTurn("совсем новый вопрос"));
+    const reply = await runAssistant([{ role: "user", content: "совсем новый вопрос" }], actor);
+
+    expect(callGeminiGrounded).toHaveBeenCalledTimes(GROUNDED_MAX_PER_HOUR);
+    expect(reply).toBe(GROUNDED_HOURLY_LIMIT_REPLY);
+  });
+
+  it("подсказка учит, когда искать: свежие факты вне базы, не данные CRM, один раз", async () => {
+    await setGrounded(true);
+    callGeminiTools.mockResolvedValue({ text: "ок", calls: [], modelParts: [{ text: "ок" }], tokens: 1 });
+    await runAssistant([{ role: "user", content: "привет" }], actor);
+    const params = callGeminiTools.mock.calls[0][0] as { system: string };
+    expect(params.system).toContain("курс валют");
+    expect(params.system).toContain("ОДИН раз");
+    expect(params.system).toContain("НЕ ищи");
   });
 });
 
