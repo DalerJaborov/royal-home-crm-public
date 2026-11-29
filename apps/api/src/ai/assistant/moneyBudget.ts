@@ -4,7 +4,7 @@ import { dushanbeDayKey } from "@royal-home/shared";
 import type { AssistantProviderAttempt } from "../geminiClient.js";
 import type { EmbeddingAttemptMetadata } from "../embeddings.js";
 import { geminiProxyHeaders, geminiUrl } from "../geminiTransport.js";
-import { affordableInputTokens, assertCurrentMoneyPolicy, dollarLimit, generationReservation, MAX_ASSISTANT_INPUT_TOKENS, moneyError } from "./moneyPolicy.js";
+import { affordableInputTokens, assertCurrentMoneyPolicy, dollarLimit, generationReservation, groundedReservation, MAX_ASSISTANT_INPUT_TOKENS, moneyError } from "./moneyPolicy.js";
 import { assistantLimitReasonOf } from "./attemptLimit.js";
 
 /** Меньше этого ужимать запрос под остаток конверта бессмысленно: ответ не соберётся. */
@@ -13,10 +13,13 @@ const MIN_AFFORDABLE_INPUT_TOKENS = 4_096;
 type DailyReservation = (amount: number, day: string, limit: number) => Promise<boolean>;
 export interface AssistantMoneyWallet {
   reserve(amountMicroUsd: number, signal?: AbortSignal): Promise<void>;
+  /** Записать уже случившийся расход (Google уже взял деньги): без проверки пределов, всегда в счётчик хода и дня. */
+  charge?(amountMicroUsd: number): Promise<void>;
   /** Остаток конверта хода, microUSD: по нему ход решает, стоит ли ужать запрос под остаток. */
   remaining?(): number;
 }
 interface WalletOptions {
+  chargeDaily?: (amount: number, day: string) => Promise<void>;
   dailyUsd?: string;
   turnUsd?: string;
   now?: () => number;
@@ -35,6 +38,18 @@ async function reserveDaily(amount: number, day: string, limit: number): Promise
   return rows.length === 1;
 }
 
+async function chargeDaily(amount: number, day: string): Promise<void> {
+  await prisma.$executeRaw(Prisma.sql`
+    INSERT INTO "AgentAiActionCounter" ("id", "agentId", "action", "day", "count", "createdAt", "updatedAt")
+    VALUES (gen_random_uuid()::text, 'assistant-gemini-global', 'assistant-gemini-reserved-microusd', ${day}, ${amount}, now(), now())
+    ON CONFLICT ("agentId", "action", "day") DO UPDATE
+    SET "count" = "AgentAiActionCounter"."count" + EXCLUDED."count", "updatedAt" = now()
+  `);
+}
+
+/** Daily cap when ASSISTANT_GEMINI_DAILY_USD is unset (owner 29.11.2026). */
+export const ASSISTANT_DAILY_USD_DEFAULT = "100";
+
 /** Conservative reserved envelope, NOT actual billing. Holds are never refunded, including timeout/error.
  * Share one wallet for all generation and embedding attempts within a single assistant turn.
  * The global database counter coordinates different processes. Other products/ElevenLabs are outside this cap.
@@ -42,7 +57,10 @@ async function reserveDaily(amount: number, day: string, limit: number): Promise
 export function createAssistantMoneyWallet(options: WalletOptions = {}): AssistantMoneyWallet {
   const now = options.now ?? Date.now;
   // docker-compose пробрасывает незаданную переменную пустой строкой (`${VAR:-}`), поэтому `??` мало: пусто = не задано.
-  const daily = dollarLimit(options.dailyUsd?.trim() || process.env.ASSISTANT_GEMINI_DAILY_USD?.trim() || "2000");
+  // Дневной предел помощницы — $100 (29.11.2026, владелец: «поставь дневной 100 долларов»; до этого $2000 —
+  // «практически без предела», решение 24.11). Превышение: Шабнам отвечает отказом до полуночи по Душанбе.
+  // Бот клиентов сюда не входит (customerAgentProviderConfig: maxDailyUsd = null, свой учёт по операциям).
+  const daily = dollarLimit(options.dailyUsd?.trim() || process.env.ASSISTANT_GEMINI_DAILY_USD?.trim() || ASSISTANT_DAILY_USD_DEFAULT);
   const turn = dollarLimit(options.turnUsd?.trim() || process.env.ASSISTANT_GEMINI_TURN_USD?.trim() || "1");
   const day = dushanbeDayKey(now());
   let used = 0;
@@ -70,13 +88,48 @@ export function createAssistantMoneyWallet(options: WalletOptions = {}): Assista
     if (!allowed) {
       throw moneyError("Достигнут дневной денежный лимит Gemini", "money_daily");
     }
+  }, charge: async (amount) => {
+    if (!Number.isSafeInteger(amount) || amount <= 0) return;
+    used += amount;
+    await (options.chargeDaily ?? chargeDaily)(amount, day);
   }, remaining: () => Math.max(0, turn - used) };
 }
 
 interface GuardOptions { wallet?: AssistantMoneyWallet; fetch?: typeof fetch; now?: () => number }
 
+/** Поиск Google: тело строго «текст + google_search», без функций и медиа. Вход оцениваем сверху
+ * длиной тела в байтах (токен не короче байта) — без похода в countTokens, который для поиска не проверен. */
+function validateGroundedBody(attempt: AssistantProviderAttempt): { inputUpper: number; output: number } {
+  const body = attempt.body;
+  const permitted = new Set(["contents", "systemInstruction", "tools", "generationConfig"]);
+  if (Object.keys(body).some(key => !permitted.has(key))) throw moneyError("Неподдерживаемые параметры поиска Gemini", "unsupported_request");
+  const tools = body.tools;
+  if (!Array.isArray(tools) || tools.length !== 1 || !tools[0] || typeof tools[0] !== "object"
+    || Object.keys(tools[0] as object).join() !== "google_search"
+    || Object.keys((tools[0] as { google_search: object }).google_search ?? {}).length !== 0) {
+    throw moneyError("Поиск Google разрешён только в виде одного пустого google_search", "unsupported_request");
+  }
+  const config = body.generationConfig as Record<string, unknown> | undefined;
+  const output = config?.maxOutputTokens;
+  if (!config || typeof output !== "number" || !Number.isSafeInteger(output) || output < 1
+    || (config.candidateCount !== undefined && config.candidateCount !== 1) || config.responseModalities !== undefined) {
+    throw moneyError("Неподдерживаемый режим генерации поиска Gemini", "unsupported_request");
+  }
+  const contents = [body.systemInstruction, ...(Array.isArray(body.contents) ? body.contents : [])].filter(Boolean);
+  for (const content of contents) {
+    const parts = (content as { parts?: unknown }).parts;
+    if (!Array.isArray(parts) || parts.some(part => !part || typeof part !== "object"
+      || Object.keys(part).some(key => key !== "text") || typeof (part as { text?: unknown }).text !== "string")) {
+      throw moneyError("Поиск Gemini принимает только текст", "unsupported_request");
+    }
+  }
+  const bytes = Buffer.byteLength(JSON.stringify(body));
+  if (bytes > 32_768) throw moneyError("Слишком большой запрос поиска Gemini", "input_too_large");
+  return { inputUpper: bytes, output };
+}
+
 function validateBody(attempt: AssistantProviderAttempt): { serialized: string; output: number } {
-  if (attempt.kind !== "generate") throw moneyError("Поиск Google недоступен при строгом денежном лимите", "unsupported_request");
+  if (attempt.kind !== "generate") throw moneyError("Неизвестный вид запроса Gemini", "unsupported_request");
   const body = attempt.body;
   const permitted = new Set(["contents", "systemInstruction", "tools", "toolConfig", "generationConfig", "safetySettings"]);
   if (Object.keys(body).some(key => !permitted.has(key))) throw moneyError("Неподдерживаемые параметры тарификации Gemini", "unsupported_request");
@@ -136,6 +189,15 @@ export function createAssistantMoneyGuard(options: GuardOptions = {}) {
   const now = options.now ?? Date.now;
   const wallet = options.wallet ?? createAssistantMoneyWallet({ now });
   return async (attempt: AssistantProviderAttempt): Promise<void> => {
+    if (attempt.kind === "grounded") {
+      // Деньги берём ДО сети: токены по тарифу + запас запросов поиска (см. moneyPolicy.groundedReservation).
+      const { inputUpper, output } = validateGroundedBody(attempt);
+      const serializedBefore = JSON.stringify(attempt.body);
+      const signal = attempt.signal;
+      await wallet.reserve(groundedReservation(attempt.model, inputUpper, output, now()), signal);
+      if (JSON.stringify(attempt.body) !== serializedBefore) throw moneyError("Запрос Gemini изменился после резервирования", "unsupported_request");
+      return;
+    }
     const { serialized, output } = validateBody(attempt);
     generationReservation(attempt.model, 1, output, now()); // Unknown/expired rates rejected before network.
     const signal = AbortSignal.any([...(attempt.signal ? [attempt.signal] : []), AbortSignal.timeout(8_000)]);
@@ -167,7 +229,7 @@ export function createAssistantMoneyGuard(options: GuardOptions = {}) {
       // Конверт хода кончается: если ужатый запрос ещё влезет в остаток — ход сожмёт и повторит
       // (тот же путь, что у «велик вход»), иначе отказ как был.
       const affordable = assistantLimitReasonOf(err) === "money_turn" && wallet.remaining
-        ? affordableInputTokens(attempt.model, output, wallet.remaining()) : 0;
+        ? affordableInputTokens(attempt.model, output, wallet.remaining(), now()) : 0;
       if (affordable >= MIN_AFFORDABLE_INPUT_TOKENS && affordable < input) {
         throw moneyError("Достигнут денежный лимит Gemini на один ответ", "money_turn",
           { inputTokens: input, requestChars: serialized.length, limitTokens: affordable });

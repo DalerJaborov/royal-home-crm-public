@@ -143519,6 +143519,14 @@
        ]
       },
       {
+       "k": "do",
+       "t": "const extract = await callAiText<FactsExtract>({ endpoint: \"seller-facts\", simple: true, preferModel: await r…",
+       "a": [
+        "зовёт resolveGeminiExtractModel()"
+       ],
+       "c": []
+      },
+      {
        "k": "if",
        "t": "!extract",
        "a": [],

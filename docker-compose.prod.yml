@@ -295,6 +295,8 @@ services:
       # пусто = действует умолчание из кода (200 и 1).
       ASSISTANT_GEMINI_DAILY_USD: ${ASSISTANT_GEMINI_DAILY_USD:-}
       ASSISTANT_GEMINI_TURN_USD: ${ASSISTANT_GEMINI_TURN_USD:-}
+      # Рубильник платного поиска трендов обложек: false/0/off/no выключает (пусто = включён).
+      SOCIAL_TRENDS_SEARCH_ENABLED: ${SOCIAL_TRENDS_SEARCH_ENABLED:-}
       # Independent gates for the approved policy index and paid private lookup.
       ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED: "${ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED:-false}"
       ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED: "${ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED:-false}"

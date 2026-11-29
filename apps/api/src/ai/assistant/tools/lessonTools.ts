@@ -1,4 +1,8 @@
+import { stat } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { academyHomeLink, academyInviteText } from "@royal-home/shared";
 import { prisma } from "../../../db.js";
 import { describeError } from "../../../lib/describeError.js";
 import { logSystemError } from "../../../lib/systemError.js";
@@ -14,11 +18,13 @@ import {
 } from "../../../lib/lessons/catalog.js";
 import {
   broadcastLessons,
+  chatRefusalText,
   lessonCaption,
   sendLessonVideo,
   takeLessonBroadcastSlot,
   takeLessonSendSlot,
 } from "../../../lib/lessons/sender.js";
+import { sendMessage, sendPhotoFromDisk, TelegramApiError } from "../../../telegram/api.js";
 import type { AssistantActor } from "../actor.js";
 import type { AssistantReadToolPlugin, AssistantToolContext } from "./types.js";
 
@@ -71,6 +77,41 @@ async function resolveTarget(actor: AssistantActor, target: "here" | "me"): Prom
   const chatId = await ownChatId(actor);
   if (!chatId) return { error: NO_TELEGRAM };
   return { chatId, isPrivate: true };
+}
+
+/**
+ * УШЛО В ТОТ ЖЕ ЧАТ, ГДЕ ИДЁТ РАЗГОВОР (29.11.2026, живая находка владельца в личке Шабнам).
+ *
+ * Карточка Академии ушла в личку, а модель второй репликой дописала «Ссылка отправлена вам в личные
+ * сообщения!» — человек уже в личке, фраза неверна и лишняя. Причина: результат говорил `to: "личка"`
+ * и для лички, где просили, и для «в личку из группы». Теперь результат различает: «уже здесь» (ответ
+ * не нужен, `replyNotNeeded` — Telegram не шлёт текст модели, assistantBot.ts) и «ушло в личные
+ * из группы/CRM» (одна короткая фраза). Сравнение по номеру чата, а не по target: «me» из лички —
+ * тот же самый чат.
+ */
+function deliveredHere(actor: AssistantActor, chatId: string): boolean {
+  if (actor.surface === "telegram-private") return Boolean(actor.telegramChatId) && String(actor.telegramChatId) === chatId;
+  if (actor.surface === "telegram-group") return Boolean(actor.groupChat?.chatId) && String(actor.groupChat?.chatId) === chatId;
+  return false;
+}
+
+export const DELIVERED_HERE_NOTE =
+  "Уже в этом чате, человек это видит. Не пиши, что отправила (и тем более «в личные сообщения»), не пересказывай подпись. Если больше ничего не спрашивали, ответь одним словом «Готово».";
+export const DELIVERED_TO_DM_NOTE = "Ушло человеку в личные сообщения Telegram. Скажи одной короткой фразой: «Отправила вам в личные».";
+
+/** Итог доставки урока или ссылки: куда ушло и нужен ли ещё текст модели. */
+function deliveryResult(actor: AssistantActor, target: ResolvedTarget, payload: Record<string, unknown>, opts: { selfContained: boolean; note?: string }) {
+  const here = deliveredHere(actor, target.chatId);
+  return {
+    ok: true,
+    done: true,
+    ...payload,
+    to: here ? (target.isPrivate ? "этот личный чат" : "эта группа") : target.isPrivate ? "личка" : "эта группа",
+    deliveredHere: here,
+    // Сообщение говорит само за себя (карточка Академии, видео с подписью): второй репликой не дублируем.
+    ...(here && opts.selfContained ? { replyNotNeeded: true } : {}),
+    note: opts.note ?? (here ? (opts.selfContained ? DELIVERED_HERE_NOTE : "Уже идёт в этот чат. Скажи одной короткой фразой, что уроки придут по очереди.") : DELIVERED_TO_DM_NOTE),
+  };
 }
 
 function describeLesson(lesson: Lesson, snippet?: string) {
@@ -142,10 +183,10 @@ export const sendLessonTool: AssistantReadToolPlugin = {
   name: "send_lesson",
   level: "A",
   description:
-    "Прислать видеоурок по CRM в Telegram. Звать, когда человек просит прислать урок или соглашается на твоё предложение. " +
+    "Прислать видеоурок по CRM в Telegram ФАЙЛОМ. Звать только когда прямо просят видео или файл конкретного урока. Просьба «пришли уроки», «как обучиться» — это send_academy_link. " +
     "number — номер урока, либо query — слова темы. lang — ru или tj (не указан — язык человека). target: «here» — в тот " +
     "чат, где просят (личка или группа; по умолчанию), «me» — в личку просящему («скинь мне в личку»). Видео уходит с " +
-    "подписью «Урок N. Тема». Получил ok — скажи одной фразой, что урок отправлен. Получил error — перескажи честно. " +
+    "подписью «Урок N. Тема». Получил ok — делай, как сказано в note (урок в этом же чате — ничего не дописывай про отправку). Получил error — перескажи честно. " +
     "В группе, где просят «скиньте всем», это тоже «here».",
   parameters: {
     type: "object",
@@ -206,7 +247,107 @@ export const sendLessonTool: AssistantReadToolPlugin = {
     }
     slot.done(result.ok);
     if (!result.ok) return { error: result.error };
-    return { ok: true, done: true, sent: lessonCaption(lesson), to: target.isPrivate ? "личка" : "эта группа" };
+    return deliveryResult(actor, target, { sent: lessonCaption(lesson) }, { selfContained: true });
+  },
+};
+
+// ─── send_academy_link ──────────────────────────────────────────────────────
+
+/** Обложка Академии (JPG 1200x630): уходит фото с подписью, штатным путём отправки фото (sendPhotoFromDisk). */
+const ACADEMY_COVER_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../assets/academy/academy-cover-1200x630.jpg");
+
+/** fetch с AbortSignal.timeout падает TimeoutError (или AbortError): исход отправки неизвестен. */
+function isTimeoutError(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+async function coverExists(): Promise<boolean> {
+  try {
+    return (await stat(ACADEMY_COVER_PATH)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Та же ссылка в тот же чат не чаще раза в минуту (двойное нажатие, зацикленная модель). Память процесса. */
+const ACADEMY_LINK_REPEAT_MS = 60_000;
+const lastAcademyLinkByChat = new Map<string, number>();
+
+/** Для тестов. */
+export function resetAcademyLinkLimits(): void {
+  lastAcademyLinkByChat.clear();
+}
+
+const academyLinkSchema = z.object({ lang: langSchema, target: targetSchema });
+
+export const sendAcademyLinkTool: AssistantReadToolPlugin = {
+  name: "send_academy_link",
+  level: "A",
+  description:
+    "Прислать ОДНУ ссылку на всю Академию Royal Home (оба курса, все уроки, русский и таджикский). Звать, когда просят " +
+    "«пришли уроки», «как обучиться CRM», «скинь ссылку на уроки» (в личку или в группу) и когда сама предлагаешь " +
+    "обучиться и человек согласен. Уходит одно сообщение: короткая подпись и ссылка; кто не приглашён, увидит «Подать заявку». " +
+    "lang — язык подписи (не указан — язык человека). target: «here» — сюда (по умолчанию), «me» — в личку просящему. " +
+    "Получил ok — делай, как сказано в note: ссылка в этом же чате — не пиши, что отправила; ушла из группы в личку — одна короткая фраза «Отправила вам в личные». " +
+    "Видео по очереди (send_lesson, send_all_lessons) — только если прямо попросили файлы видео.",
+  parameters: {
+    type: "object",
+    properties: {
+      lang: { type: "string", enum: ["ru", "tj"] },
+      target: { type: "string", enum: ["here", "me"], description: "here — сюда (по умолчанию); me — в личку просящему." },
+    },
+  },
+  statusPhrase: "Готовлю ссылку на уроки…",
+  sideEffect: "shared",
+  allowed: staffAllowed,
+  async run(raw, ctx) {
+    const actor = ctx.actor;
+    if (!staffAllowed(actor)) return { error: "Уроки доступны сотрудникам CRM" };
+    const parsed = academyLinkSchema.safeParse(raw ?? {});
+    if (!parsed.success) return { error: "Язык — ru или tj" };
+    const lang = defaultLang(parsed.data.lang, ctx);
+    const target = await resolveTarget(actor, parsed.data.target);
+    if ("error" in target) return target;
+    const now = Date.now();
+    const prev = lastAcademyLinkByChat.get(target.chatId);
+    if (prev !== undefined && now - prev < ACADEMY_LINK_REPEAT_MS) {
+      return { error: "Ссылка на уроки уже отправлена в этот чат меньше минуты назад. Она выше в переписке" };
+    }
+    if (ctx.signal?.aborted) return { error: "Не успела отправить ссылку, попросите ещё раз", code: "ABORTED" };
+    lastAcademyLinkByChat.set(target.chatId, now);
+    // Одно сообщение: обложка и подпись со ссылкой в тексте (открывается одним нажатием). Нет файла или фото не
+    // принято (канал без картинок) — то же самое текстом.
+    const caption = `${academyInviteText(lang)}\n${academyHomeLink(process.env.ACADEMY_BOT_USERNAME)}`;
+    try {
+      let sentPhoto = false;
+      if (await coverExists()) {
+        try {
+          await sendPhotoFromDisk(target.chatId, ACADEMY_COVER_PATH, caption, undefined, undefined, { typedErrors: true });
+          sentPhoto = true;
+        } catch (err) {
+          if (err instanceof TelegramApiError && err.errorCode === 403) throw err;
+          if (isTimeoutError(err)) {
+            // Ответ не дождались: фото могло уйти. Второе сообщение не шлём, замок на минуту остаётся.
+            void logSystemError("api", `Обложка Академии: Telegram не ответил вовремя, текст не дублирую: ${describeError(err)}`, { dedupKey: "academy-cover-timeout" });
+            // Доставка не подтверждена (ревью #556): тишины нет, ссылка — текстом в ответе модели, чтобы человек её
+            // точно получил. Если фото всё же дошло, ссылка повторится один раз — лучше, чем потерять её.
+            return deliveryResult(actor, target, { sent: "ссылка на Академию", delivery: "не подтверждена", link: academyHomeLink(process.env.ACADEMY_BOT_USERNAME) },
+              { selfContained: false, note: "Telegram не подтвердил доставку карточки. Дай ссылку из поля link одной короткой фразой, как есть, не переписывая." });
+          }
+          void logSystemError("api", `Обложка Академии не отправлена, шлю текстом: ${describeError(err)}`, { dedupKey: "academy-cover-send" });
+        }
+      } else {
+        void logSystemError("api", "Файл обложки Академии не найден на сервере, ссылка уходит текстом", { dedupKey: "academy-cover-missing" });
+      }
+      if (!sentPhoto) await sendMessage(target.chatId, caption);
+    } catch (err) {
+      lastAcademyLinkByChat.delete(target.chatId);
+      if (err instanceof TelegramApiError && (err.errorCode === 400 || err.errorCode === 403)) return { error: chatRefusalText(err, "link") };
+      void logSystemError("api", `Ссылка на Академию не отправлена: ${describeError(err)}`);
+      return { error: "Не получилось отправить ссылку. Попробуйте чуть позже" };
+    }
+    return deliveryResult(actor, target, { sent: "ссылка на Академию" }, { selfContained: true });
   },
 };
 
@@ -218,7 +359,7 @@ export const sendAllLessonsTool: AssistantReadToolPlugin = {
   name: "send_all_lessons",
   level: "A",
   description:
-    "Прислать ВСЕ видеоуроки по CRM по порядку («скинь все уроки», «пришлите всем уроки»): сначала строка-оглавление, потом " +
+    "Прислать ВСЕ видеоуроки по CRM по порядку ФАЙЛАМИ, только если прямо попросили видеофайлы («скинь все видео файлами»). Обычная просьба «скинь уроки» — это send_academy_link. Сначала строка-оглавление, потом " +
     "уроки с паузами, в конце «Это все». lang — ru или tj (не указан — язык человека). target: «here» — сюда (по умолчанию), " +
     "«me» — в личку просящему. Идёт в фоне несколько минут: получил ok — скажи, что присылаю, уроки придут по очереди. " +
     "Не чаще раза в час на чат. Один урок — это send_lesson.",
@@ -255,8 +396,8 @@ export const sendAllLessonsTool: AssistantReadToolPlugin = {
       slot.done(false);
       return logSystemError("api", `Рассылка всех уроков не дошла до конца: ${describeError(err)}`);
     });
-    return { ok: true, done: true, started: true, count: lessons.length, to: target.isPrivate ? "личка" : "эта группа" };
+    return deliveryResult(actor, target, { started: true, count: lessons.length }, { selfContained: false });
   },
 };
 
-export const lessonTools: readonly AssistantReadToolPlugin[] = [findLessonsTool, sendLessonTool, sendAllLessonsTool];
+export const lessonTools: readonly AssistantReadToolPlugin[] = [findLessonsTool, sendAcademyLinkTool, sendLessonTool, sendAllLessonsTool];

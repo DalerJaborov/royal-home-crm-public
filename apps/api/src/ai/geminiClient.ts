@@ -1806,6 +1806,8 @@ export interface GeminiGroundedSource {
 export interface GeminiGroundedResult {
   text: string;
   sources: GeminiGroundedSource[];
+  /** Сколько уникальных поисковых запросов выполнила модель (groundingMetadata.webSearchQueries) — их Google берёт деньгами. */
+  searchQueries: number;
 }
 
 /**
@@ -1998,7 +2000,9 @@ export async function callGeminiGrounded(params: {
           usedModel = model;
           ok = true;
           attemptOutcome = "success";
-          return { text, sources };
+          const searchQueries = new Set((candidate?.groundingMetadata?.webSearchQueries ?? [])
+            .filter((q): q is string => typeof q === "string" && q.trim() !== "")).size;
+          return { text, sources, searchQueries };
         } catch (err) {
           if (isProviderOperationError(err)) throw err;
           if (params.signal?.aborted) throw abortReason(params.signal);
