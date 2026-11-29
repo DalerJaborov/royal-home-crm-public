@@ -116,18 +116,12 @@ export function BirthdayPromptDialog({ kind, initialName, initialBirth }: { kind
                   <span className="bd-step-bar" aria-hidden="true" />
                   Шаг 1 из 1
                 </span>
-                <div className="bd-who">
-                  <span className="bd-avatar" aria-hidden="true">
-                    {initialsOf(name)}
-                  </span>
-                  <p className="bd-hero-lead">Добро пожаловать в Royal Home!</p>
-                </div>
-                <p className="bd-hero-sub">Проверьте, как вас зовут, и скажите, когда у вас день рождения: Шабнам поздравит вас вместе с командой.</p>
+                <p className="bd-hero-lead">Добро пожаловать в Royal Home!</p>
+                <p className="bd-hero-sub">Скажите, когда у вас день рождения: Шабнам поздравит вас вместе с командой.</p>
               </>
             ) : (
               <>
                 <p className="bd-hero-lead">Шабнам хочет поздравить вас вместе с командой</p>
-                <p className="bd-hero-sub">Подарки и тёплые слова любят точную дату. Это займёт пять секунд.</p>
               </>
             )}
           </div>
@@ -136,7 +130,12 @@ export function BirthdayPromptDialog({ kind, initialName, initialBirth }: { kind
         {onboarding && (
           <label className="field bd-name">
             <span className="lab">Имя и фамилия</span>
-            <input className="inp" style={{ maxWidth: "none" }} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" aria-label="Имя и фамилия" />
+            <span className="bd-name-row">
+              <span className="bd-avatar" aria-hidden="true">
+                {initialsOf(name)}
+              </span>
+              <input className="inp" style={{ maxWidth: "none" }} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" aria-label="Имя и фамилия" />
+            </span>
           </label>
         )}
         <BirthdayFields variant="chips" value={draft} onChange={setDraft} disabled={busy} />

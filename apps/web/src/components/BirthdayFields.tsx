@@ -221,6 +221,8 @@ function BirthdayChips({ value, set, disabled, problem, id }: { value: BirthDraf
             <>
               Поздравим вас <b>{input!.day} {BIRTH_MONTHS[input!.month - 1]}</b>
             </>
+          ) : input ? (
+            "Проверьте дату"
           ) : (
             "Выберите месяц и число"
           )}

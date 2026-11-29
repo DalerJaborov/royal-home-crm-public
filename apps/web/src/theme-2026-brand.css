@@ -749,7 +749,7 @@ html[data-theme="royal-home-2026-night"] .rh2 .bd-hero {
     linear-gradient(135deg, #1a4fc2 0%, #0c2766 100%);
 }
 .rh2 .bd-hero-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.rh2 .bd-hero-lead { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; color: #fff; }
+.rh2 .bd-hero-lead { margin: 0; font-size: 19px; text-wrap: balance; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; color: #fff; }
 .rh2 .bd-hero-sub { margin: 0; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, 0.92); }
 .rh2 .bd-art { flex: 0 0 auto; width: 148px; height: auto; display: block; }
 .rh2 .bd-step {
@@ -757,17 +757,19 @@ html[data-theme="royal-home-2026-night"] .rh2 .bd-hero {
   border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.16); font-size: 13px; font-weight: 600; color: #fff;
 }
 .rh2 .bd-step-bar { width: 28px; height: 6px; border-radius: 3px; background: #d5f28a; }
-.rh2 .bd-who { display: flex; align-items: center; gap: 12px; }
+.rh2 .bd-name-row { display: flex; align-items: center; gap: 12px; }
+.rh2 .bd-name-row .inp { flex: 1 1 auto; min-width: 0; }
 .rh2 .bd-avatar {
-  flex: 0 0 auto; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
+  flex: 0 0 auto; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
   background: #d5f28a; color: #123f9e; font-size: 17px; font-weight: 700; letter-spacing: 0.02em;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.28);
+  box-shadow: 0 0 0 3px var(--sky);
 }
+.rh2 .bd-name .lab { display: block; margin-bottom: 6px; font-size: 13px; line-height: 20px; color: var(--muted); }
 .rh2 .bd-name { display: block; margin-top: 14px; }
 
-.rh2 .bd-chips { margin-top: 16px; }
-.rh2 .bd-chips .lab, .rh2 .bd-day .lab { display: block; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
-.rh2 .bd-months { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.rh2 .bd-chips { margin-top: 14px; }
+.rh2 .bd-chips .lab, .rh2 .bd-day .lab, .rh2 .scr .bd-year .lab { display: block; margin-bottom: 6px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.rh2 .bd-months { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 8px; }
 .rh2 .bd-m {
   min-height: 44px; padding: 0 4px; border-radius: 14px; border: 1px solid var(--line-strong);
   background: var(--card); color: var(--ink); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
@@ -779,7 +781,7 @@ html[data-theme="royal-home-2026-night"] .rh2 .bd-hero {
 .rh2 .bd-m:focus-visible, .rh2 .bd-day:focus-within .bd-day-box, .rh2 .bd-year .inp:focus-visible { outline: 2px solid var(--pill); outline-offset: 2px; }
 .rh2 .bd-m:disabled { opacity: 0.6; cursor: default; }
 
-.rh2 .bd-day-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; align-items: start; }
+.rh2 .bd-day-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; align-items: start; }
 .rh2 .bd-day { display: block; }
 .rh2 .bd-day-box {
   position: relative; display: flex; align-items: center; min-height: 64px; padding: 0 44px 0 18px; border-radius: 18px;
@@ -794,17 +796,16 @@ html[data-theme="royal-home-2026-night"] .rh2 .bd-hero {
 /* Родной список лежит поверх крупной цифры: на телефоне открывается «колёсико», на ПК — обычный список. 16 px — чтобы iOS не увеличивал экран. */
 .rh2 .bd-day-sel { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
 .rh2 .bd-year { display: block; }
-.rh2 .scr .bd-year .lab { margin-bottom: 8px; }
-.rh2 .scr .bd-year .inp { width: 100%; max-width: none; min-height: 64px; border-radius: 18px; padding: 0 18px; font-size: 22px; font-weight: 500; background: var(--soft); }
+.rh2 .scr .bd-year .inp { width: 100%; max-width: none; height: 64px; min-height: 64px; border-radius: 18px; padding: 0 18px; font-size: 22px; font-weight: 500; background: var(--soft); }
 
 .rh2 .bd-preview {
-  display: flex; align-items: center; gap: 10px; margin-top: 16px; min-height: 52px; padding: 10px 16px; border-radius: 16px;
+  display: flex; align-items: center; gap: 10px; margin-top: 12px; min-height: 48px; padding: 8px 16px; border-radius: 16px;
   background: var(--soft); color: var(--muted); font-size: 15px; transition: background-color 0.2s, color 0.2s;
 }
 .rh2 .bd-preview b { font-weight: 700; }
 .rh2 .bd-preview-ic { flex: 0 0 auto; }
 .rh2 .bd-preview[data-ready] { background: var(--lime); color: var(--lime-ink); }
-.rh2 .bd-chips .state { margin: 10px 0 0; }
+.rh2 .bd-chips .state { margin: 8px 0 0; }
 .rh2 .bd-body > .state { margin-top: 10px; }
 
 .rh2 .scr .bd-sheet .sheet-f .bd-save { min-height: 48px; font-weight: 650; }
@@ -813,7 +814,7 @@ html[data-theme="royal-home-2026-night"] .rh2 .bd-hero {
 /* Экран «Запомнили» поверх анкеты и облако конфетти. */
 .rh2 .bd-done {
   position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 6px; padding: 24px; text-align: center; background: var(--card); border-radius: var(--r-md);
+  gap: 6px; padding: 24px; text-align: center; background: var(--card);
 }
 .rh2 .bd-done-ic { color: var(--pill); margin-bottom: 6px; }
 .rh2 .bd-done-t { margin: 0; font-size: 24px; font-weight: 700; color: var(--ink); letter-spacing: -0.01em; }
