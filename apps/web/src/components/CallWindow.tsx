@@ -11,6 +11,7 @@ import { initials } from "./proto/protoAvatar";
 import { Rh2Inline } from "./rh2/Rh2Scope";
 import { useCleanShell } from "../hooks/useCleanShell";
 import { useRoyalLook } from "../hooks/useRoyalLook";
+import "../look-lazy/calls.css";
 
 /**
  * ОКНО ЗВОНКА — ТОЛЬКО ИСХОДЯЩИЙ.

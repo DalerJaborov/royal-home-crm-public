@@ -80,6 +80,13 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "./assistantConfirmationPhotos.js": { editTelegramConfirmationMessage: edit },
     "./assistantGroupParticipation.js": participation,
     "./assistantName.js": assistantName,
+    // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
+    "./assistantGroupLink.js": { handleGroupLinkCallback: async () => false },
+    "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
+    "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
+    // Имя по смыслу и текст без признаков ИИ (28.11.2026): модель имени не зовётся — нажатия кнопок имени не содержат.
+    "./assistantNameModel.js": { assistantNameNeedsModel: () => false, assistantNameFastOther: () => false, classifyAssistantNameByModel: async () => "address", stripAssistantName: (t: string) => t },
+    "./assistantHumanText.js": { humanizeAssistantText: (t: string) => t, humanizeAssistantTextIfOn: async (t: string) => t },
     // Рубильник «отзывается на имя в любом месте фразы» (28.11.2026) читается на каждом сообщении группы.
     "../lib/automationSwitches.js": { automationSwitchOn: async () => true },
     "./assistantLimits.js": assistantLimits,
@@ -117,7 +124,7 @@ describe("assistant Telegram group callback registration gate", () => {
     await f.press();
     expect(f.showExpired).not.toHaveBeenCalled();
     expect(f.confirm).not.toHaveBeenCalled();
-    expect(f.answer).toHaveBeenLastCalledWith("test-callback", expect.stringContaining("отключён"));
+    expect(f.answer).toHaveBeenLastCalledWith("test-callback", expect.stringContaining("отключена"));
   });
 
   it("private chat: expired expense batch is shown again", async () => {
@@ -152,7 +159,7 @@ describe("assistant Telegram group callback registration gate", () => {
     await f.press("no");
     expect(f.confirm).not.toHaveBeenCalled();
     expect(f.cancel).not.toHaveBeenCalled();
-    expect(f.answer).toHaveBeenLastCalledWith("test-callback", expect.stringContaining("отключён"));
+    expect(f.answer).toHaveBeenLastCalledWith("test-callback", expect.stringContaining("отключена"));
   });
 
   it("private callbacks do not require or read a group registration", async () => {
@@ -256,6 +263,6 @@ describe("assistant Telegram group callback registration gate", () => {
     await Promise.all([running, queued]);
     expect(f.confirm).toHaveBeenCalledOnce(); // Already running operation may finish.
     expect(f.cancel).not.toHaveBeenCalled();
-    expect(f.answer).toHaveBeenLastCalledWith("test-callback", expect.stringContaining("отключён"));
+    expect(f.answer).toHaveBeenLastCalledWith("test-callback", expect.stringContaining("отключена"));
   });
 });

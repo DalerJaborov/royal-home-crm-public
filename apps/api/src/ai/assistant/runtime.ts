@@ -1,4 +1,4 @@
-import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, clampAssistantLimit } from "@royal-home/shared";
+import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, clampAssistantLimit, isAutomationSwitchOn } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { describeError } from "../../lib/describeError.js";
 import { logSystemError } from "../../lib/systemError.js";
@@ -42,6 +42,12 @@ export interface AssistantSettingsSnapshot {
   deadlineMs: number;
   /** Рубильник реестра строек (Settings.constructionRegistryEnabled): раздел промта про реестр. Тот же кэш на 15 с: отдельного чтения Settings на ход нет. */
   registryEnabled: boolean;
+  /**
+   * Рубильник «Характер Шабнам» (Settings.shabnamPersonaEnabled, 28.11.2026) — тем же чтением и тем же кэшем на 15 с:
+   * отдельный запрос Settings на каждый ход замедлял бы ответ (сторож — ai-assistant-speed-core.test.ts).
+   * Значение по правилу одной двери рубильников (isAutomationSwitchOn): нет колонки или строки — умолчание из списка.
+   */
+  personaEnabled: boolean;
 }
 
 interface CacheEntry<T> {
@@ -83,11 +89,12 @@ async function readAssistantSettings(): Promise<AssistantSettingsSnapshot> {
   let row: {
     aiAssistantEnabled: boolean; groundedSearchEnabled: boolean; semanticSearchEnabled: boolean;
     aiAssistantMaxRounds?: number; aiAssistantDeadlineSec?: number; constructionRegistryEnabled?: boolean;
+    shabnamPersonaEnabled?: boolean;
   } | null;
   try {
     row = await prisma.settings.findUnique({
       where: { id: "singleton" },
-      select: { ...base, aiAssistantMaxRounds: true, aiAssistantDeadlineSec: true, constructionRegistryEnabled: true },
+      select: { ...base, aiAssistantMaxRounds: true, aiAssistantDeadlineSec: true, constructionRegistryEnabled: true, shabnamPersonaEnabled: true },
     });
   } catch (err) {
     // Код выкачен раньше миграции (или она не дошла): ответ не роняем — шаги и срок по умолчанию,
@@ -108,6 +115,7 @@ async function readAssistantSettings(): Promise<AssistantSettingsSnapshot> {
     maxRounds: clampAssistantLimit(row?.aiAssistantMaxRounds, ASSISTANT_MAX_ROUNDS),
     deadlineMs: clampAssistantLimit(row?.aiAssistantDeadlineSec, ASSISTANT_DEADLINE_SEC) * 1000,
     registryEnabled: row?.constructionRegistryEnabled !== false,
+    personaEnabled: isAutomationSwitchOn(row, "shabnamPersonaEnabled"),
   };
 }
 

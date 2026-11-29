@@ -20,7 +20,8 @@ const { getAssistantActionExecutor } = await import("../src/lib/assistantActions
 const { actorFromAccess } = await import("../src/ai/assistant/actor.js");
 
 // set_group_quiet объявляется только при прямом обращении в общей группе (actor.groupChat) — проверка ниже отдельно.
-const GROUP_ONLY = new Set(["set_group_quiet"]);
+// set_team_group (роли Шабнам) — то же: только директор/администратор прямым обращением в группе.
+const GROUP_ONLY = new Set(["set_group_quiet", "set_team_group"]);
 const allPlugins = listAssistantToolPlugins();
 const plugins = allPlugins.filter((p) => !GROUP_ONLY.has(p.name));
 const writePlugins = plugins.filter((p) => p.level !== "A");

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PropertyRemovalInput } from "@royal-home/shared";
 import { PropertyRemovalDialog } from "../components/PropertyRemovalDialog";
 import { ChevronDown, LayoutGrid, List, Plus, SlidersHorizontal } from "lucide-react";
@@ -45,6 +45,7 @@ import { useAccumulatedPages } from "../hooks/useAccumulatedPages";
 import type { Property } from "../types";
 import { useSiteNotifications } from "../hooks/useSiteNotifications";
 import { ObjectsTabs } from "../components/SectionTabs";
+import "../look-lazy/objects.css";
 
 /** Тексты подтверждения — один источник на десктоп и мобильный (окно там одно и то же). */
 const BULK_CONFIRM: Record<BulkAction, { title: string; confirmLabel: string; danger: boolean; describe: (n: number) => string }> = {
@@ -327,14 +328,15 @@ export function Properties() {
     ["districtId", "page"]
   );
 
-  function toggleSelect(id: string) {
+  // Стабильная ссылка: строки списка обёрнуты в memo, новая функция на каждый рендер перерисовывала бы все.
+  const toggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }
+  }, []);
 
   async function syncIds(ids: string[], action: "publish" | "unpublish") {
     setBulkError(null);
@@ -379,7 +381,10 @@ export function Properties() {
     }
   }
 
-  const handleRowPublishToggle = (id: string, action: "publish" | "unpublish") => syncIds([id], action);
+  // Через ref на свежий syncIds: ссылка на обработчик постоянна (строки в memo), а замыкание не устаревает.
+  const syncIdsRef = useRef(syncIds);
+  syncIdsRef.current = syncIds;
+  const handleRowPublishToggle = useCallback((id: string, action: "publish" | "unpublish") => syncIdsRef.current([id], action), []);
 
   const allOnPageSelected = !!feedData && feedData.items.length > 0 && feedData.items.every((p) => selectedIds.has(p.id));
   function toggleSelectAllOnPage() {

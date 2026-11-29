@@ -372,7 +372,7 @@ function EditorsList({ editors }: { editors: EditorRef[] }) {
       {editors.map((e) => (
         <div className="row" key={e.id}>
           <span className={e.isActive ? "av ring" : "av ring off"} aria-hidden="true" style={rh2AvatarTone(e.fullName)}>
-            {e.avatarUrl ? <img src={e.avatarUrl} alt="" /> : initials(e.fullName)}
+            {e.avatarUrl ? <img loading="lazy" decoding="async" src={e.avatarUrl} alt="" /> : initials(e.fullName)}
             <span className={e.isActive ? "pres on" : "pres"} />
           </span>
           <div className="t">

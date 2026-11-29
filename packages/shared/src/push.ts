@@ -8,6 +8,8 @@
  */
 
 /** Действие в самом уведомлении. Значения зашиты: их знает и сервер, и service worker. */
+import { SHABNAM_SUBSCRIPTION_LABELS, SHABNAM_SUBSCRIPTION_TOPICS, type ShabnamSubscriptionTopic } from "./shabnamRoles.js";
+
 export type PushActionKind = "lead-accept" | "lead-decline";
 
 /**
@@ -73,7 +75,14 @@ export type PushKind =
   /** БЕЗОПАСНОСТЬ (10.11.2026): изменение прав и ролей сотрудников, серия
    *  неверных кодов входа (lib/staffSecurityNotify.ts). НЕ ОТКЛЮЧАЕТСЯ — не в
    *  PUSH_KINDS, а в ALWAYS_ON_KINDS ниже, с причиной для человека. */
-  | "security";
+  | "security"
+  /** Материалы Шабнам по её почину (28.11.2026, shabnamRoles.ts): свой вид на каждую тему подписки, чтобы
+   *  «🔕 Не присылать такое», «не присылай мне итог» и профиль выключали одно и то же (одна дверь). */
+  | ShabnamPushKind;
+
+/** Вид уведомления темы подписки Шабнам: `shabnam_<тема>`. */
+export type ShabnamPushKind = `shabnam_${ShabnamSubscriptionTopic}`;
+export const shabnamPushKind = (topic: ShabnamSubscriptionTopic): ShabnamPushKind => `shabnam_${topic}`;
 
 /**
  * ЧЕТЫРЕ УРОВНЯ УВЕДОМЛЕНИЙ — ПО СУТИ ДЕЛА, А НЕ ПО ГРОМКОСТИ
@@ -156,6 +165,7 @@ export const DEFAULT_LEVEL_BY_KIND: Record<PushKind, NotificationLevel> = {
   staff_message: "OTHER",
   property_interest: "OTHER",
   security: "CRITICAL",
+  ...(Object.fromEntries(SHABNAM_SUBSCRIPTION_TOPICS.map((t) => [`shabnam_${t}`, t === "daily_recap" || t === "lost_clients" ? "OTHER" : "INSIGHT"])) as Record<ShabnamPushKind, NotificationLevel>),
 };
 
 export function isNotificationLevel(value: unknown): value is NotificationLevel {
@@ -229,6 +239,11 @@ export const PUSH_KINDS: { key: PushKind; label: string; hint: string }[] = [
     label: "Интерес к вашему объекту",
     hint: "По вашему объекту пишут в переписке, а заявки или карточки клиента ещё нет",
   },
+  ...SHABNAM_SUBSCRIPTION_TOPICS.map((t) => ({
+    key: `shabnam_${t}` as ShabnamPushKind,
+    label: `Шабнам: ${SHABNAM_SUBSCRIPTION_LABELS[t]}`,
+    hint: "Шабнам присылает в Telegram сама",
+  })),
 ];
 
 /**
