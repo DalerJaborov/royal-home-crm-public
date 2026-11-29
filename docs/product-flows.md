@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4551**. Модулей: **91**.
+Путей: **813**. Развилок в самих путях: **2565**; вместе с задачами по расписанию и фоновыми заданиями — **4555**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -17509,6 +17509,49 @@
 - если сорвалось
   - next(error);
     · дословно из кода
+
+## /api/v1/shabnam/life
+
+### GET /api/v1/shabnam/life/impulses
+
+`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные параметры" });
+    · ответ 400 — «Неверные параметры»
+- const items = await prisma.shabnamImpulse.findMany({ where: before ? { createdAt: { lt: before } } : {}, orde…
+  · читает в базе: shabnamImpulse
+- const mind = await prisma.shabnamMind.findFirst({ orderBy: { updatedAt: "desc" }, select: { mood: true, onMyM…
+  · читает в базе: shabnamMind
+- res.json({ items, mind });
+  · ответ 200
+
+### DELETE /api/v1/shabnam/life/memories/:id
+
+`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
+
+- если !id.success
+  - return res.status(400).json({ error: "Неверный номер" });
+    · ответ 400 — «Неверный номер»
+- const removed = await prisma.shabnamMemory.deleteMany({ where: { id: id.data } });
+  · удаляет в базе: shabnamMemory
+- если !removed.count
+  - return res.status(404).json({ error: "Не найдено" });
+    · ответ 404 — «Не найдено»
+- res.json({ ok: true });
+  · ответ 200
+
+### GET /api/v1/shabnam/life/memories
+
+`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные параметры" });
+    · ответ 400 — «Неверные параметры»
+- const items = await prisma.shabnamMemory.findMany({ where: parsed.data.kind ? { kind: parsed.data.kind } : {}…
+  · читает в базе: shabnamMemory
+- res.json({ items });
+  · ответ 200
 
 ## /api/v1/showing-questions
 

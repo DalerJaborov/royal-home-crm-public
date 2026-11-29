@@ -329,6 +329,8 @@ function buildNavigation(inputs: NavInputs): Navigation {
   /** Группа 7 — Настройки (система растворяется в эту группу, §1 spec-pult-v8). */
   const systemItems = compact<NavItem>([
     can("settings.view") && { to: "/settings", icon: Settings, label: "Настройки CRM", group: "system" },
+    // «Мысли Шабнам» (29.11.2026): что она сама сказала в группе и почему, что помнит (pages/ShabnamThoughts.tsx).
+    can("settings.manage") && { to: "/shabnam-thoughts", icon: MessageCircle, label: "Мысли Шабнам", group: "system" },
     can("auditLog.view") && { to: "/health", icon: HeartPulse, label: "Здоровье системы", group: "system" },
     // «Интеграции и каналы» / «Резервные копии» (раздел 3, п.2 плана переноса
     // 14.09.2026) — раньше в коде не было ни маршрута, ни данных вообще; шаг 5.

@@ -1,9 +1,9 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 810,
-  "forks": 4551,
-  "mounts": 91,
+  "endpoints": 813,
+  "forks": 4555,
+  "mounts": 92,
   "cron": 165,
   "jobs": 37,
   "hidden": 0
@@ -78299,6 +78299,182 @@
     {
      "k": "do",
      "t": "res.json(privateSettingsResponse(await publicSettingsResponse(settings), investigationViewerRole(req)));",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/impulses",
+   "mount": "/api/v1/shabnam/life",
+   "full": "/api/v1/shabnam/life/impulses",
+   "file": "apps/api/src/routes/shabnamLife.ts",
+   "router": "shabnamLifeRouter",
+   "top": "apps/api/src/routes/shabnamLife.ts::shabnamLifeRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные параметры\" });",
+       "a": [
+        "ответ 400 — «Неверные параметры»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const items = await prisma.shabnamImpulse.findMany({ where: before ? { createdAt: { lt: before } } : {}, orde…",
+     "a": [
+      "читает в базе: shabnamImpulse"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const mind = await prisma.shabnamMind.findFirst({ orderBy: { updatedAt: \"desc\" }, select: { mood: true, onMyM…",
+     "a": [
+      "читает в базе: shabnamMind"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ items, mind });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/memories/:id",
+   "mount": "/api/v1/shabnam/life",
+   "full": "/api/v1/shabnam/life/memories/:id",
+   "file": "apps/api/src/routes/shabnamLife.ts",
+   "router": "shabnamLifeRouter",
+   "top": "apps/api/src/routes/shabnamLife.ts::shabnamLifeRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!id.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный номер\" });",
+       "a": [
+        "ответ 400 — «Неверный номер»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const removed = await prisma.shabnamMemory.deleteMany({ where: { id: id.data } });",
+     "a": [
+      "удаляет в базе: shabnamMemory"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!removed.count",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Не найдено\" });",
+       "a": [
+        "ответ 404 — «Не найдено»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/memories",
+   "mount": "/api/v1/shabnam/life",
+   "full": "/api/v1/shabnam/life/memories",
+   "file": "apps/api/src/routes/shabnamLife.ts",
+   "router": "shabnamLifeRouter",
+   "top": "apps/api/src/routes/shabnamLife.ts::shabnamLifeRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные параметры\" });",
+       "a": [
+        "ответ 400 — «Неверные параметры»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const items = await prisma.shabnamMemory.findMany({ where: parsed.data.kind ? { kind: parsed.data.kind } : {}…",
+     "a": [
+      "читает в базе: shabnamMemory"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ items });",
      "a": [
       "ответ 200"
      ],
