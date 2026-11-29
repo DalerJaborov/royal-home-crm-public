@@ -1483,7 +1483,7 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
   if (agentIdsToCheck.size > 0) {
     const found = await prisma.agent.findMany({
       where: { id: { in: [...agentIdsToCheck] } },
-      select: { id: true, fullName: true, isActive: true, frozenAt: true, telegramChatId: true },
+      select: { id: true, fullName: true, isActive: true, frozenAt: true, isTrainee: true, telegramChatId: true },
     });
     const byId = new Map(found.map((a) => [a.id, a]));
     const agentProblem = (id: string): string | null => {
@@ -1491,6 +1491,7 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
       if (!agent) return "Сотрудник не найден — выберите другого";
       if (!agent.isActive) return `Сотрудник «${agent.fullName}» уволен — выберите другого`;
       if (agent.frozenAt) return `Сотрудник «${agent.fullName}» заморожен — выберите другого`;
+      if (agent.isTrainee) return `«${agent.fullName}» стажёр: живые звонки и клиенты стажёру не идут, выберите другого`;
       return null;
     };
     if (pair.callbackOperatorAgentId) {

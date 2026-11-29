@@ -1054,7 +1054,7 @@ async function raiseNoContactComplaint(clientId: string | null, call: InboundCon
     const client = clientId ? await prisma.client.findUnique({ where: { id: clientId }, select: { shortId: true, fullName: true } }) : null;
     const supervisors = await findAgentsWithPermission("clients.assign");
     const working = supervisors.length
-      ? await prisma.agent.findMany({ where: { id: { in: supervisors }, isActive: true, frozenAt: null }, select: { id: true } })
+      ? await prisma.agent.findMany({ where: { id: { in: supervisors }, isActive: true, frozenAt: null, isTrainee: false }, select: { id: true } })
       : [];
     const payload = {
       title: "⚠️ Жалоба по телефону: обещали перезвонить и не перезвонили",

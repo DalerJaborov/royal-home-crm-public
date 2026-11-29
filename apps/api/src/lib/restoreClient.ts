@@ -96,7 +96,7 @@ export async function restoreClientFromTrash(clientId: string, actorId: string):
     for (const [id, expected] of [...checkedOwners].sort((a, b) => (a[0] ?? "").localeCompare(b[0] ?? ""))) {
       if (id && !completedAssignment) {
         await tx.$queryRaw`SELECT id FROM "Agent" WHERE id = ${id} FOR SHARE`;
-        const agent = await tx.agent.findUnique({ where: { id }, select: { isActive: true, frozenAt: true, role: true } });
+        const agent = await tx.agent.findUnique({ where: { id }, select: { isActive: true, frozenAt: true, role: true, isTrainee: true } });
         if (eligible(agent) !== expected) return false;
       }
     }
