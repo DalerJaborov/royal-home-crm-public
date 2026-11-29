@@ -12702,7 +12702,6 @@ model MissedCallRedial {
   @@index([status, nextAttemptAt])
   @@index([phone])
 }
-||||||| parent of 293344db3 (WIP: язык по сообщению (chatLanguage), клон голоса Шабнам (за рубильником), миграция)
 
 
 /// Язык, на котором человек писал Шабнам в последний раз (28.11.2026, telegram/chatLanguage.ts): по нему идут карточки,
