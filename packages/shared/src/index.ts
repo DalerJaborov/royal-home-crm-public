@@ -14,6 +14,7 @@ export * from "./geoText.js";
 export * from "./dushanbeDay.js";
 export * from "./monthLabels.js";
 export * from "./daysOff.js";
+export * from "./birthday.js";
 export * from "./tajikPhone.js";
 export * from "./maskContacts.js";
 export * from "./recruitmentContact.js";

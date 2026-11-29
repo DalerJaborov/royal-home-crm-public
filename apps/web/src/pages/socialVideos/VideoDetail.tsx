@@ -454,7 +454,7 @@ export function VideoDetail({
             {item.mediaKind === "PHOTO" ? (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 8 }}>
                 {item.imagePaths.map((p, i) => (
-                  <img
+                  <img loading="lazy" decoding="async"
                     key={p}
                     src={mediaSrc(p)}
                     alt={`Фото ${i + 1}`}

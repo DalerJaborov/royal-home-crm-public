@@ -54,7 +54,7 @@ describe("имя Шабнам во всех написаниях", () => {
   it("обработчик группы: «Шабнамчун …» — обращение, текст просьбы без имени", () => {
     const f = fixture();
     expect(f.adapter.addressedToBot(f.message("Шабнамчун хонахои заминира манда равонкнен"), "fixture_bot")).toEqual({
-      addressed: true, text: "хонахои заминира манда равонкнен",
+      addressed: true, fast: true, text: "хонахои заминира манда равонкнен",
     });
     expect(f.adapter.addressedToBot(f.message("Шабнам-чон хона ёб"), "fixture_bot").addressed).toBe(true);
     expect(f.adapter.addressedToBot(f.message("Салом, Шабнамҷон"), "fixture_bot").addressed).toBe(true);

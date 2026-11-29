@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **809**. Развилок в самих путях: **2566**; вместе с задачами по расписанию и фоновыми заданиями — **4464**. Модулей: **91**.
+Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4459**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -545,9 +545,6 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
-  - если await forbiddenProtectedTarget(actor, targetId)
-    - return fail(403, PROTECTED_OWNER_ERROR);
-      · дословно из кода
   - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } …
     · читает в базе: agent
   - если !target
@@ -572,9 +569,6 @@
 - если await forbiddenDirectorTarget(req.agent!, req.params.id)
   - return res.status(403).json({ error: "Управлять учёткой директора может только директор" });
     · ответ 403 — «Управлять учёткой директора может только директор»
-- если await forbiddenProtectedTarget(req.agent!, req.params.id)
-  - return res.status(403).json({ error: PROTECTED_OWNER_ERROR });
-    · ответ 403
 - const before = await prisma.agent.findUnique({ where: { id: req.params.id }, select: { avatarUrl: true } });
   · читает в базе: agent
 - если !before
@@ -655,9 +649,6 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, agent.id)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
-      · дословно из кода
-  - если await forbiddenProtectedTarget(actor, agent.id)
-    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - если agent.frozenAt
     - return fail(409, "Сотрудник уже заморожен");
@@ -748,9 +739,6 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, fromId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
-      · дословно из кода
-  - если await forbiddenProtectedTarget(actor, fromId)
-    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - const from = await prisma.agent.findUnique({ where: { id: fromId }, select: { id: true, fullName: true } });
     · читает в базе: agent
@@ -964,9 +952,6 @@
   - если !agent
     - return fail(404, "Агент не найден");
       · дословно из кода
-  - если await forbiddenProtectedTarget(actor, agent.id)
-    - return fail(403, PROTECTED_OWNER_ERROR);
-      · дословно из кода
   - если agent.role === "DIRECTOR"
     - return fail(400, "У директора всегда полный доступ — права не настраиваются");
       · дословно из кода
@@ -1007,9 +992,6 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
-  - если await forbiddenProtectedTarget(actor, targetId)
-    - return fail(403, PROTECTED_OWNER_ERROR);
-      · дословно из кода
   - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, i…
     · читает в базе: agent
   - если !target
@@ -1048,9 +1030,6 @@
   - если await forbiddenPrivilegedTarget(actor, agent.id)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
-  - если await forbiddenProtectedTarget(actor, agent.id)
-    - return fail(403, PROTECTED_OWNER_ERROR);
-      · дословно из кода
   - если !agent.frozenAt
     - return fail(409, "Сотрудник не заморожен");
       · дословно из кода
@@ -1076,9 +1055,6 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
-      · дословно из кода
-  - если await forbiddenProtectedTarget(actor, targetId)
-    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - const handover = await handoverAgentWork(targetId, undefined, actor.id);
     · зовёт handoverAgentWork()
@@ -1126,9 +1102,6 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
-  - если await forbiddenProtectedTarget(actor, targetId)
-    - return fail(403, PROTECTED_OWNER_ERROR);
-      · дословно из кода
   - const roleDenied = forbiddenRoleGrant(actor, targetId, rest.role);
     · зовёт forbiddenRoleGrant()
   - если roleDenied
@@ -1162,6 +1135,9 @@
     · читает в базе: agent
   - const wasInactive = rest.isActive === true ? (await prisma.agent.findUnique({ where: { id: targetId }, select…
     · читает в базе: agent
+  - если birthDate !== undefined
+    - data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
+      · дословно из кода
   - если rest.role !== undefined
     - const before = await prisma.agent.findUnique({ where: { id: targetId }, select: { role: true, permissions: tr…
       · читает в базе: agent
@@ -9551,6 +9527,20 @@
 - res.json(toPublicAgent(agent));
   · ответ 200
 
+### POST /api/v1/me/birthday-prompt
+
+`apps/api/src/routes/me.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const parsed = birthdayPromptActionSchema.safeParse(req.body);
+  · проверяет данные схемой birthdayPromptActionSchema
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
+    · ответ 400 — «Неверные данные»
+- await answerBirthdayPrompt(req.agent!.id, parsed.data.action);
+  · зовёт answerBirthdayPrompt()
+- res.json({ ok: true });
+  · ответ 200
+
 ### POST /api/v1/me/callback-requests/:id/done
 
 `apps/api/src/routes/me.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: messages.view
@@ -10086,6 +10076,10 @@
 - если !agent
   - return res.status(404).json({ error: "Профиль не найден" });
     · ответ 404 — «Профиль не найден»
+- const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(async (err: unknown)
+  · запись в журнал ошибок
+  - await logSystemError("api", `Вопрос про день рождения не посчитан: ${err instanceof Error ? err.message : Str…
+    · запись в журнал ошибок
 - const montajerSettings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { videoMontaj…
   · читает в базе: settings
 - res.json({ ...toPublicAgent(publicFields), preferences: sanitizeThemeInPreferences(publicFields.preferences),…
@@ -10108,6 +10102,10 @@
 - если email !== undefined
   - data.email = email || null;
     · дословно из кода
+- если birthDate !== undefined
+  - если birthDate !== null
+    - data.birthdayOnboardedAt = new Date();
+      · дословно из кода
 - если rest.phone && rest.phone !== existing.phone
   - если !isElevated(req.agent!.id)
     - return res.status(428).json({ error: "Подтвердите личность кодом, чтобы сменить номер", stepUpRequired: true …
@@ -10122,7 +10120,7 @@
 - если rest.phone && rest.phone !== existing.phone
   - logAudit(req, "PHONE_CHANGED", "Agent", req.agent!.id, { from: existing.phone, to: rest.phone });
     · зовёт logAudit()
-- res.json(toPublicAgent(agent));
+- res.json({ ...toPublicAgent(publicAgent), birthDate: birthDateFromDb(savedBirthDate) });
   · ответ 200
 
 ## /api/v1/me/notifications
@@ -20361,6 +20359,16 @@
       · зовёт markCronTickFailed()
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
+
+### assistant-group-link-hints — */5 * * * *
+
+- await sweepLinkHints();
+  · зовёт sweepLinkHints()
+  - const rows = await prisma.assistantGroupPerson.findMany({ where: { hintDeleteAt: { lte: now }, hintMessageId:…
+    · читает в базе: assistantGroupPerson
+  - для каждого: const row of rows
+    - await deleteHintRow(row, now).catch(() => {});
+      · дословно из кода
 
 ### assistant-group-sweep — 12 * * * *
 

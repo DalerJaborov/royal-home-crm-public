@@ -97,11 +97,11 @@ describe("employee Telegram file adapter", () => {
         if (failure === "invalid recognition result") mocks.extract.mockRejectedValue(new Error("media_invalid_extraction"));
         const result = await handleAssistantMedia(voice, "employee");
         expect(result).toMatchObject(failure === "missing Telegram file" ? {
-          error: "media_download_failed", text: "Не удалось скачать голосовое из Telegram. Отправь его ещё раз.",
+          error: "media_download_failed", text: "Не удалось скачать голосовое из Telegram. Отправьте его ещё раз.",
         } : failure === "speech provider unavailable" ? {
-          error: "media_recognition_unavailable", text: "Распознавание голоса сейчас недоступно. Напиши текстом или попробуй чуть позже.",
+          error: "media_recognition_unavailable", text: "Распознавание голоса сейчас недоступно. Напишите текстом или попробуйте чуть позже.",
         } : {
-          error: "media_speech_unclear", text: "Не удалось разобрать речь. Запиши ещё раз или напиши текстом.",
+          error: "media_speech_unclear", text: "Не удалось разобрать речь. Запишите ещё раз или напишите текстом.",
         });
         expect(warn).toHaveBeenCalledWith("[telegram:assistant:media] extraction failed", expect.objectContaining({
           kind: "voice", stage: failure === "missing Telegram file" ? "download" : "recognition",

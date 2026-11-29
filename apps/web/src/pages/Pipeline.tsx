@@ -26,6 +26,8 @@ import { MarketingTabs } from "../components/SectionTabs";
 import { useCleanShell } from "../hooks/useCleanShell";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalSection, useRoyalSectionName } from "../components/look/clients/RoyalSection";
+import "../look-lazy/objects.css";
+import "../look-lazy/analytics.css";
 
 /**
  * «Подготовка объектов» (до 25.09.2026 — «Конвейер объектов», переименовано

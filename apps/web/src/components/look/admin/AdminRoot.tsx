@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { RoyalSection } from "../clients/RoyalSection";
 import { Rh2Screen, type Rh2ScreenProps } from "../../rh2/Rh2Screen";
 import { useShellClaim } from "../../../store/shell";
+import "../../../look-lazy/admin.css";
 
 /**
  * КОРЕНЬ СЛУЖЕБНЫХ ЭКРАНОВ В «НОВОМ ВИДЕ» (пачка admin, 20.11.2026) — одна дверь на

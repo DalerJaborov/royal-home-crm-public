@@ -1,10 +1,10 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 809,
-  "forks": 4464,
+  "endpoints": 810,
+  "forks": 4459,
   "mounts": 91,
-  "cron": 152,
+  "cron": 153,
   "jobs": 37,
   "hidden": 0
  },
@@ -2119,21 +2119,6 @@
        ]
       },
       {
-       "k": "if",
-       "t": "await forbiddenProtectedTarget(actor, targetId)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
        "k": "do",
        "t": "const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } …",
        "a": [
@@ -2238,21 +2223,6 @@
        "t": "return res.status(403).json({ error: \"Управлять учёткой директора может только директор\" });",
        "a": [
         "ответ 403 — «Управлять учёткой директора может только директор»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "await forbiddenProtectedTarget(req.agent!, req.params.id)",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(403).json({ error: PROTECTED_OWNER_ERROR });",
-       "a": [
-        "ответ 403"
        ],
        "c": []
       }
@@ -2619,21 +2589,6 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
-       "t": "await forbiddenProtectedTarget(actor, agent.id)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -3031,21 +2986,6 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
-       "t": "await forbiddenProtectedTarget(actor, fromId)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -3962,21 +3902,6 @@
       },
       {
        "k": "if",
-       "t": "await forbiddenProtectedTarget(actor, agent.id)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
        "t": "agent.role === \"DIRECTOR\"",
        "a": [],
        "c": [
@@ -4149,21 +4074,6 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
-       "t": "await forbiddenProtectedTarget(actor, targetId)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -4347,21 +4257,6 @@
       },
       {
        "k": "if",
-       "t": "await forbiddenProtectedTarget(actor, agent.id)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
        "t": "!agent.frozenAt",
        "a": [],
        "c": [
@@ -4470,21 +4365,6 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
-       "t": "await forbiddenProtectedTarget(actor, targetId)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -4707,21 +4587,6 @@
        ]
       },
       {
-       "k": "if",
-       "t": "await forbiddenProtectedTarget(actor, targetId)",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
        "k": "do",
        "t": "const roleDenied = forbiddenRoleGrant(actor, targetId, rest.role);",
        "a": [
@@ -4879,6 +4744,21 @@
         "читает в базе: agent"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "birthDate !== undefined",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "if",
@@ -42931,6 +42811,64 @@
   },
   {
    "method": "POST",
+   "path": "/birthday-prompt",
+   "mount": "/api/v1/me",
+   "full": "/api/v1/me/birthday-prompt",
+   "file": "apps/api/src/routes/me.ts",
+   "router": "meRouter",
+   "top": "apps/api/src/routes/me.ts::meRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = birthdayPromptActionSchema.safeParse(req.body);",
+     "a": [
+      "проверяет данные схемой birthdayPromptActionSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
+       "a": [
+        "ответ 400 — «Неверные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await answerBirthdayPrompt(req.agent!.id, parsed.data.action);",
+     "a": [
+      "зовёт answerBirthdayPrompt()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
    "path": "/callback-requests/:id/done",
    "mount": "/api/v1/me",
    "full": "/api/v1/me/callback-requests/:id/done",
@@ -45648,6 +45586,23 @@
     },
     {
      "k": "do",
+     "t": "const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(async (err: unknown)",
+     "a": [
+      "запись в журнал ошибок"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "await logSystemError(\"api\", `Вопрос про день рождения не посчитан: ${err instanceof Error ? err.message : Str…",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
      "t": "const montajerSettings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { videoMontaj…",
      "a": [
       "читает в базе: settings"
@@ -45744,6 +45699,28 @@
     },
     {
      "k": "if",
+     "t": "birthDate !== undefined",
+     "a": [],
+     "c": [
+      {
+       "k": "if",
+       "t": "birthDate !== null",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "data.birthdayOnboardedAt = new Date();",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "if",
      "t": "rest.phone && rest.phone !== existing.phone",
      "a": [],
      "c": [
@@ -45812,7 +45789,7 @@
     },
     {
      "k": "do",
-     "t": "res.json(toPublicAgent(agent));",
+     "t": "res.json({ ...toPublicAgent(publicAgent), birthDate: birthDateFromDb(savedBirthDate) });",
      "a": [
       "ответ 200"
      ],
@@ -90883,6 +90860,46 @@
        "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
       }
      ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "assistant-group-link-hints",
+   "when": "*/5 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await sweepLinkHints();",
+     "a": [
+      "зовёт sweepLinkHints()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const rows = await prisma.assistantGroupPerson.findMany({ where: { hintDeleteAt: { lte: now }, hintMessageId:…",
+       "a": [
+        "читает в базе: assistantGroupPerson"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of rows",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await deleteHintRow(row, now).catch(() => {});",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "sweepLinkHints() — apps/api/src/telegram/assistantGroupLink.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"

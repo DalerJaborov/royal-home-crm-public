@@ -1,6 +1,8 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import { manualChunkFor } from "./src/lib/buildChunks";
+import { eagerCssFiles, lazyLookSectionsIn } from "./src/lib/lazyLookLayers";
 
 /**
  * Версия сборки для автообновления вкладок (задача P2, 08.09.2026).
@@ -38,6 +40,33 @@ function versionJsonPlugin(): Plugin {
   };
 }
 
+/**
+ * Ленивые слои «Нового вида» обязаны остаться в ленивых чанках (30.11.2026,
+ * src/lib/lazyLookLayers.ts). Попади такой слой в стартовый CSS — Vite поставит его
+ * в начало общего файла, до темы, и экран раздела тихо поменяет вид. Валим сборку.
+ */
+function lookLayersStayLazyPlugin(): Plugin {
+  return {
+    name: "royal-home-look-layers-stay-lazy",
+    apply: "build",
+    enforce: "post",
+    generateBundle(_options, bundle) {
+      const items = bundle as unknown as Parameters<typeof eagerCssFiles>[0];
+      for (const file of eagerCssFiles(items)) {
+        const asset = items[file];
+        if (!asset || asset.type !== "asset") continue;
+        const source = typeof asset.source === "string" ? asset.source : new TextDecoder().decode(asset.source);
+        const leaked = lazyLookSectionsIn(source);
+        if (leaked.length) {
+          this.error(`Ленивые слои нового вида попали в стартовый CSS ${file}: ${leaked.join(", ")}. ` +
+            "Модуль с импортом theme-look-royal-<пачка>.css оказался в нелениво загружаемом графе — " +
+            "либо верни ленивость, либо перенеси слой в index.css на прежнее место и убери из LAZY_LOOK_SECTIONS.");
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
@@ -49,6 +78,7 @@ export default defineConfig({
   plugins: [
     react(),
     versionJsonPlugin(),
+    lookLayersStayLazyPlugin(),
     VitePWA({
       /**
        * "prompt", а не "autoUpdate" — подтверждено 10.09.2026 при переходе на
@@ -97,8 +127,8 @@ export default defineConfig({
          * говорит, а видит он её ровно в тот момент, когда решает ставить или нет.
          */
         description: "Рабочее место агентства недвижимости Royal Home: объекты, клиенты, сделки, переписка",
-        theme_color: "#F4F6F9",
-        background_color: "#F4F6F9",
+        theme_color: "#f4f5f8",
+        background_color: "#f4f5f8",
         display: "standalone",
         // Без этого standalone-PWA на iOS изредка «залипает» в альбомной
         // раскладке после поворота телефона (или после шторки шаринга/камеры) —
@@ -211,6 +241,7 @@ export default defineConfig({
          * Пока иконки лежали вместе с нашим кодом, любая правка экрана
          * инвалидировала их у всех сотрудников.
          *
+         * [С 29.11.2026 отдельного куска shared нет — см. ниже в manualChunks.]
          * `@royal-home/shared` — бочка с зодовыми схемами (`dist/schemas.js`
          * один весит 123 КБ). Веб берёт оттуда только таблицы подписей и
          * пресеты прав, но у пакета не проставлен `sideEffects`, и вызовы
@@ -240,23 +271,8 @@ export default defineConfig({
          * и его планировщик разъезжаются по разным кускам, и возвращается ровно
          * тот порядок инициализации, от которого этот кусок и защищает.
          */
-        manualChunks(id: string) {
-          const path = id.replace(/\\/g, "/");
-
-          // Бочка зодовых схем: приходит не из node_modules, а из workspace-пакета.
-          if (path.includes("/packages/shared/dist/")) return "shared";
-
-          const pkg = /\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(path)?.[1];
-          if (!pkg) return undefined;
-
-          if (["react", "react-dom", "react-router", "react-router-dom", "scheduler", "@remix-run/router"].includes(pkg))
-            return "react-vendor";
-          if (pkg === "lucide-react") return "icons";
-          if (pkg === "@royal-home/shared") return "shared";
-          if (["@tanstack/react-query", "zustand", "use-sync-external-store"].includes(pkg)) return "state-vendor";
-
-          return undefined;
-        },
+        // Правило и его причины — в src/lib/buildChunks.ts (там же тест).
+        manualChunks: manualChunkFor,
       },
     },
   },

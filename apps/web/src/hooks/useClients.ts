@@ -6,6 +6,7 @@ import { api, ApiError } from "../lib/api";
 import { sendToClient } from "../lib/clientSend";
 import { useSendIntent } from "./useSendIntent";
 import { keepWhilePaging, keepWhilePagingAt, keepWhilePagingIndexed } from "../lib/keepWhilePaging";
+import { LIST_FALLBACK_REFETCH_MS } from "../lib/refetchIntervals";
 import { OfflineQueuedError } from "../lib/offlineQueue";
 import { currentSessionEpoch, rollbackInSameSession } from "../lib/sessionGuard";
 import type { Client, Interaction, Paginated, Property } from "../types";
@@ -93,6 +94,10 @@ export function useClients(filters: ClientFilters = {}, enabled = true) {
     queryFn: () => api<Paginated<Client>>(`/clients${toQuery(filters)}`),
     placeholderData: keepWhilePaging<Paginated<Client>>(["clients", filters]),
     enabled,
+    // ЗАПАСНОЙ ПУТЬ (30.11.2026): жест «потяни для обновления» убран, а список обновляют поток
+    // событий и возврат в приложение (lib/liveEvents.ts). Если поток молчит (прокси срезал
+    // соединение, телефон спал) — тихий перезапрос раз в 5 минут, только у открытого экрана.
+    refetchInterval: LIST_FALLBACK_REFETCH_MS,
   });
 }
 

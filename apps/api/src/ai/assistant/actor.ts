@@ -74,6 +74,12 @@ export interface AssistantActor {
    */
   groupChat?: { chatId: string; registeredAt: number };
   /**
+   * Общая группа, спросили номер телефона, право есть (рубильник shabnamGroupPrivacyStrictEnabled, 28.11.2026): номер
+   * адаптер отправит спросившему в личку, в группе скроет (telegram/assistantGroupPrivacy.ts). Промту — чтобы модель
+   * ответила как обычно и не писала «отправила в личку» сама.
+   */
+  groupPhoneToDm?: boolean;
+  /**
    * Личка Telegram: id чата из апдейта (не из текста). Брокеру — для двери «директор без кода»
    * (lib/assistantStaffStepUpWaiver.ts, 23.11.2026); вне лички не ставится.
    */

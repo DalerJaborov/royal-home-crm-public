@@ -110,7 +110,7 @@ export const getDealCardTool: AssistantReadToolPlugin = {
   async run(raw, { actor, question }) {
     if (!dealToolsAllowed(actor)) return { error: NOT_PRIVATE_ERROR };
     const parsed = dealCardArgs.safeParse(raw);
-    if (!parsed.success) return { error: "Не понял, какая сделка. Найдите её через поиск сделок." };
+    if (!parsed.success) return { error: "Не поняла, какая сделка. Найдите её через поиск сделок." };
     const lang = dealLang(parsed.data.lang, question);
     const w = WORDS[lang];
     const req = dealActorOf(actor);

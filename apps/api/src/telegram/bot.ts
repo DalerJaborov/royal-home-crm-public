@@ -1,3 +1,4 @@
+import { GROUP_LINK_START_PREFIX, deleteLinkHintsIfLinked, startGroupLink } from "./assistantGroupLink.js";
 import { recordStaffOnlyInbound, sendStaffOnlyNotice, staffOnlyGateApplies } from "./staffOnlyNotice.js";
 import { captureExplicitClientPhone } from "../lib/clientPhoneCapture.js";
 import path from "node:path";
@@ -542,6 +543,9 @@ async function handleAgentTelegramMessage(msg: TelegramIncomingMessage, updateId
   const ownText = msg.forward_origin || msg.forward_from_message_id ? undefined : msg.text;
   const startMatch = ownText?.match(/^\/start\s+(\S+)/);
   if (startMatch) {
+    // Личная ссылка с кнопки «Подключиться» в группе (этап 3, 28.11.2026, assistantGroupLink.ts): код одноразовый и
+    // только этого человека, дальше тот же путь по номеру и СМС-коду.
+    if (startMatch[1].startsWith(GROUP_LINK_START_PREFIX) && (await startGroupLink(msg, startMatch[1]))) return true;
     const linked = await tryLinkAgentByCode(chatId, startMatch[1], msg.from?.id ? String(msg.from.id) : null);
     if (linked) return true;
     // Код не подошёл (истёк, чужой, уже использован) — это мог быть и клиент,
@@ -560,7 +564,11 @@ async function handleAgentTelegramMessage(msg: TelegramIncomingMessage, updateId
   // Свой контакт в окне после `/start staff` — привязка по номеру; вне окна контакт идёт клиентским путём.
   if (!agent && msg.contact && (await tryLinkAgentByContact(msg))) return true;
   // Шесть цифр от того, кому после контакта ушёл код подтверждения (ревью 25.11.2026); остальным — мимо.
-  if (!agent && msg.text && (await tryConfirmStaffLinkCode(msg))) return true;
+  if (!agent && msg.text && (await tryConfirmStaffLinkCode(msg))) {
+    // Привязался — подсказки «Подключиться» в группах больше не нужны (удаляются, только если привязка правда есть).
+    if (msg.from?.id) void deleteLinkHintsIfLinked(String(msg.from.id)).catch(() => {});
+    return true;
+  }
   if (!agent) return false;
 
   // Код Google Authenticator к карточке помощницы (сотрудники, права — 10.11.2026)

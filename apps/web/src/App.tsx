@@ -6,7 +6,6 @@ import { WorkIndicator } from "./components/WorkIndicator";
 import { AppLayout } from "./layouts/AppLayout";
 import { Toasts } from "./components/Toasts";
 import { GlobalStepUpHost } from "./components/GlobalStepUpHost";
-import { NotFound } from "./components/NotFound";
 import { AppSkeleton } from "./components/AppSkeleton";
 import { LoginSessionGate } from "./components/LoginSessionGate";
 import { Dashboard } from "./pages/Dashboard";
@@ -45,6 +44,8 @@ const PultActionsPlayground = import.meta.env.DEV
  * (Login тянет за собой ещё FormField).
  */
 const Login = lazyWithReload(() => import("./pages/Login").then((m) => ({ default: m.Login })));
+/** «Страница не найдена» — тоже лениво (30.11.2026): её «новый вид» (слой admin) едет со своим чанком, не со стартом. */
+const NotFound = lazyWithReload(() => import("./components/NotFound").then((m) => ({ default: m.NotFound })));
 const Pult = lazyWithReload(() => import("./pages/Pult").then((m) => ({ default: m.Pult })));
 const PublicPropertyShare = lazyWithReload(() =>
   import("./pages/PublicPropertyShare").then((m) => ({ default: m.PublicPropertyShare }))

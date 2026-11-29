@@ -1,3 +1,4 @@
+import { birthDateUpdateSchema } from "./birthday.js";
 import { z } from "zod";
 import { refineShowingEvidence, showingEvidenceFields, showingInputGuardSchema } from "./showingEvidence.js";
 import { expenseWorkspaceFields } from "./expenseWorkspace.js";
@@ -135,6 +136,8 @@ export const agentUpdateSchema = agentCreateSchema.partial().extend({
   /// «Это тот же человек» (25.11.2026): другая учётка того же сотрудника (агент и РОП).
   /// Только подпись в карточке — права и данные не объединяются. null снимает связь.
   samePersonAgentId: z.string().uuid().nullable().optional(),
+  /// День рождения (28.11.2026): день и месяц обязательны, год нет; null стирает дату.
+  birthDate: birthDateUpdateSchema,
 });
 
 /** Самообслуживание: сотрудник меняет свои данные. Отдельно от agentUpdateSchema —
@@ -144,6 +147,7 @@ export const meUpdateSchema = z
     fullName: staffNameSchema.optional(),
     phone: staffPhoneSchema.optional(),
     email: z.string().email().or(z.literal("")).optional(),
+    birthDate: birthDateUpdateSchema,
   })
   // strict: неизвестные поля (например, role) — ошибка валидации, а не тихое срезание.
   .strict();

@@ -34,6 +34,7 @@ import { RoyalSection } from "../components/look/clients/RoyalSection";
 import { createLatestRequest } from "../lib/latestRequest";
 import { mapCardFacts } from "../lib/mapCardFacts";
 import { PropertyPhoto } from "../components/property/PropertyPhoto";
+import "../look-lazy/objects.css";
 
 // Самая тяжёлая зависимость экрана (MapLibre GL) — грузим только когда карта
 // реально открыта, тем же приёмом, что раньше был у Leaflet в Properties.tsx.

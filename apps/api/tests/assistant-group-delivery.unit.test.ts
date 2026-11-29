@@ -13,6 +13,8 @@ vi.mock("../src/db.js", async importOriginal => ({
   prisma: { $disconnect: vi.fn() },
 }));
 
+import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
+
 const deliverySource = ts.transpileModule(
   readFileSync(new URL("../src/telegram/assistantDelivery.ts", import.meta.url), "utf8"),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } },
@@ -40,6 +42,8 @@ function fixture() {
     "./assistantGroupParticipation.js": participation,
     "./assistantName.js": assistantName,
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },
+    // Текст без признаков ИИ (28.11.2026): настоящая чистка, рубильник ВКЛ.
+    "./assistantHumanText.js": { humanizeAssistantTextIfOn: async (text: string) => humanizeAssistantText(text) },
   };
   const delivery = {} as typeof import("../src/telegram/assistantDelivery.js");
   runInNewContext(deliverySource, { exports: delivery, require: (name: string) => dependencies[name] ?? {} });
