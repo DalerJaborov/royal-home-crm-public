@@ -129,7 +129,7 @@ export function parseTrendDigest(text: string): string[] {
 
 /** Рубильник (29.11.2026): SOCIAL_TRENDS_SEARCH_ENABLED=false в .env сервера выключает платный поиск; по умолчанию включён, как было. */
 export function socialTrendsSearchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.SOCIAL_TRENDS_SEARCH_ENABLED?.trim().toLowerCase() !== "false";
+  return !["false", "0", "off", "no"].includes(env.SOCIAL_TRENDS_SEARCH_ENABLED?.trim().toLowerCase() ?? "");
 }
 
 async function searchTrends(): Promise<SocialVideoTrends> {
@@ -151,6 +151,7 @@ async function searchTrends(): Promise<SocialVideoTrends> {
         maxTokens: 1500,
         timeoutMs: SEARCH_TIMEOUT_MS,
         beforeAttempt: moneyGuard,
+        deadlineAt: Date.now() + OVERALL_TIMEOUT_MS,
       }),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), OVERALL_TIMEOUT_MS);

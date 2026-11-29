@@ -8,8 +8,8 @@ const queryRaw = vi.fn();
 const executeRaw = vi.fn();
 vi.mock("../src/db.js", () => ({ prisma: { $queryRaw: queryRaw, $executeRaw: executeRaw, $disconnect: vi.fn() } }));
 const callGeminiGrounded = vi.fn();
-vi.mock("../src/ai/geminiClient.js", () => ({ callGeminiGrounded, resolveGeminiKey: vi.fn(async () => "test-key") }));
-vi.mock("../src/lib/systemError.js", () => ({ logSystemError: vi.fn(async () => {}) }));
+vi.mock("../src/ai/geminiClient.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/ai/geminiClient.js")>()), callGeminiGrounded, resolveGeminiKey: vi.fn(async () => "test-key") }));
+vi.mock("../src/lib/systemError.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/lib/systemError.js")>()), logSystemError: vi.fn(async () => {}) }));
 
 const { getSocialVideoTrends, resetSocialVideoTrendsCache } = await import("../src/lib/socialVideoTrends.js");
 
@@ -64,8 +64,8 @@ describe("тренды обложек: денежная охрана поиск�
     expect(trends.source).toBe("FALLBACK");
   });
 
-  it("рубильник SOCIAL_TRENDS_SEARCH_ENABLED=false — платного поиска нет вовсе", async () => {
-    vi.stubEnv("SOCIAL_TRENDS_SEARCH_ENABLED", "false");
+  it.each(["false", "0", "off", "No"])("рубильник SOCIAL_TRENDS_SEARCH_ENABLED=%s — платного поиска нет вовсе", async (value) => {
+    vi.stubEnv("SOCIAL_TRENDS_SEARCH_ENABLED", value);
     const trends = await getSocialVideoTrends();
     expect(trends.source).toBe("FALLBACK");
     expect(callGeminiGrounded).not.toHaveBeenCalled();
