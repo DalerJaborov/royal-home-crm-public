@@ -52,6 +52,9 @@ function load() {
     "./staffClip.js": { handleStaffClipText: async () => false, handleStaffClipMessage: clip },
     // Тренировка стажёра (#559): ожидания нет — сообщение идёт дальше.
     "./traineeTraining.js": { handleTraineeTraining: async () => false },
+    // Клон голоса (#560, рубильник ВЫКЛ) и язык чата: сообщение идёт дальше.
+    "./voiceCloneBot.js": { handleVoiceCloneMessage: async () => false, handleVoiceCloneCallback: async () => false },
+    "./chatLanguage.js": { noteChatLang: async () => null },
     "./staffSocialPost.js": { handleStaffSocialText: async () => false, handleStaffSocialPhoto: async () => false },
     "./bareVideoReply.js": { bareVideoReason: () => null, bareVideoReplyText: () => "" },
     "../lib/videoFileExtension.js": videoExt, "../ai/untrustedContent.js": untrusted, "./assistantAttachedRequest.js": { attachedRequest: attached },
