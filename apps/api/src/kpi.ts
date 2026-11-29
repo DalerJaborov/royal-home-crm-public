@@ -370,7 +370,8 @@ export async function calculateDailyKpiForAllAgents(day: Date): Promise<number> 
   // взыскание. Пауза «не принимаю лиды» здесь, наоборот, НЕ учитывается: текущие
   // клиенты никуда не делись, и обнуляя просрочки, тумблер стал бы способом их прятать.
   const agents = await prisma.agent.findMany({
-    where: { role: { in: [...RATED_ROLES] }, isActive: true, frozenAt: null },
+    // Стажёр учится на учебных клиентах: KPI и рейтинга у него нет (режим «Стажёр», 29.11.2026).
+    where: { role: { in: [...RATED_ROLES] }, isActive: true, frozenAt: null, isTrainee: false },
     select: { id: true },
   });
   const { start, end } = dushanbeDayRange(day);
