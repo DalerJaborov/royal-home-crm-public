@@ -1,6 +1,8 @@
 import type { BirthDateView, BirthdayPromptKind, PermissionId, Role, UiPreferences } from "@royal-home/shared";
 
 export interface MyProfile {
+  /** Защищённая учётка владельца (29.11.2026): из GET /me, другого источника нет. */
+  isOwner?: boolean;
   id: string;
   fullName: string;
   phone: string;

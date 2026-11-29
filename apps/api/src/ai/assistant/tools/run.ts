@@ -111,7 +111,7 @@ export async function runAssistantToolPlugin(
       return actor.id ? await runAsActor(actor.id, runIt) : await runIt();
     }
 
-    const actionActor = actionActorFrom(actor, hooks.channel);
+    const actionActor = { ...actionActorFrom(actor, hooks.channel), ...(hooks.question ? { sourceText: hooks.question } : {}) };
     const bound = plugin.bindContext ? plugin.bindContext(args, { question: hooks.question, turnKey: hooks.turnKey }) : args;
     const pending = await createPendingAssistantAction(actionActor, plugin.name, bound);
     if (plugin.level === "C") {

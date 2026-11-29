@@ -51,6 +51,7 @@ const PUBLIC_ROUTES: Record<string, PublicRoute> = {
   "GET /api/v1/media/chat/*splat": { reason: "файл переписки в R2 по неугадываемому uuid-ключу, отдаётся подписанной ссылкой R2", guard: "link-token", where: "src/routes/mediaProxy.ts r2PresignDownloadUrl" },
   "GET /api/v1/l/:token": { reason: "личная ссылка клиента на объект, клиент без входа в CRM", guard: "link-token", where: "src/routes/propertyShare.ts propertyShareLink.findUnique({ token })" },
   "GET /api/v1/l/:token/go": { reason: "переход по ссылке объекта из СМС", guard: "link-token", where: "src/routes/propertyShare.ts propertyShareLink.findUnique({ token })" },
+  "GET /s/:code": { reason: "короткая ссылка из СМС (запасной путь, если сайт пробросит /s/ на CRM): 302 только на наши адреса из белого списка", guard: "link-token", where: "src/app.ts app.get(\"/s/:code\") → lib/shortLinks.ts resolveShortLink" },
   "GET /api/v1/morning-report": { reason: "утренний отчёт для служебного скрипта", guard: "service-token", where: "src/routes/morningReport.ts serviceTokenValid" },
   "GET /api/v1/properties/:id/videos/:videoId/download-file": { reason: "скачивание ролика по ссылке window.open/Telegram без заголовка входа", guard: "link-token", where: "src/auth/jwt.ts verifyVideoDownloadToken" },
   "GET /api/v1/telephony/whisper/manifest": { reason: "список подсказок для станции АТС", guard: "station-token", where: "src/routes/telephonyWhisper.ts stationAuthorized" },

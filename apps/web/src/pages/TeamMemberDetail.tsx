@@ -36,6 +36,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FreezeAgentModal } from "../components/FreezeAgentModal";
 import { LeadPauseAgentModal } from "../components/LeadPauseAgentModal";
 import { HandoverModal } from "../components/HandoverModal";
+import { AccessRevocationReport } from "../components/AccessRevocationReport";
 
 /**
  * КАРТОЧКА СОТРУДНИКА — один экран для директора/админа/менеджера, ПК и
@@ -471,6 +472,7 @@ function TeamMemberDetailDesktop(props: SharedProps) {
                   <span className="txt">{revertError}</span>
                 </p>
               )}
+              {canManageAgents && !data.agent.isActive && <AccessRevocationReport agentId={id} />}
               {callAgent.isError && (
                 <p className="state err" style={{ marginTop: 8 }}>
                   <span className="dot crit" />
@@ -1124,6 +1126,7 @@ function TeamMemberDetailMobile(props: SharedProps) {
                   </div>
                 </div>
               )}
+              {canManageAgents && !data.agent.isActive && <AccessRevocationReport agentId={id} />}
 
               {/* 2. Сейчас */}
               <section className="sec">

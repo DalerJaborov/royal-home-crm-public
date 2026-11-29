@@ -78,6 +78,8 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "./assistantReply.js": { sanitizeAssistantReply: (text: string) => text },
     "./assistantDelivery.js": { sendAssistantReply: async () => true },
     "./assistantConfirmationPhotos.js": { editTelegramConfirmationMessage: edit },
+    // Вторая кнопка на необратимое (29.11.2026) — своя проверка в tests/assistant-second-confirm.test.ts; здесь действия обратимые.
+    "./assistantSecondConfirm.js": { secondConfirmGate: async () => "pass" },
     "./assistantGroupParticipation.js": participation,
     "./assistantName.js": assistantName,
     // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
