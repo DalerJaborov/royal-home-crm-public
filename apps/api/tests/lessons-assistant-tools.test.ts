@@ -544,7 +544,10 @@ describe("send_academy_link: одна ссылка на всю Академию"
     const actor = await actorOf(agentId, "telegram-private");
     const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
     sendPhotoFromDisk.mockRejectedValueOnce(timeout);
-    expect(await run("send_academy_link", {}, actor)).toMatchObject({ ok: true });
+    const res = (await run("send_academy_link", {}, actor)) as Record<string, unknown>;
+    // Доставка не подтверждена (ревью #556): не «тишина», а ссылка текстом в ответе модели.
+    expect(res).toMatchObject({ ok: true, delivery: "не подтверждена", link: expect.stringContaining("t.me/") });
+    expect(res.replyNotNeeded).toBeUndefined();
     expect(sendMessage).not.toHaveBeenCalled();
     expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("уже отправлена") });
   });

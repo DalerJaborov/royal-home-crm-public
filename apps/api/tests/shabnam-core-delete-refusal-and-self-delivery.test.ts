@@ -122,6 +122,22 @@ describe("C: ход отказа от удаления — инструмент�
     expect(systemOf()).toContain("Ничего не удаляй");
   });
 
+  it("ревью #556 (второе): отказ решается по словам человека (ownRequest), а не по склейке со справкой", async () => {
+    callGeminiTools.mockResolvedValue(answer("Хорошо, не удаляю."));
+    await runAssistantDetailed([
+      { role: "user", content: "удали клиента Ахмад" }, { role: "assistant", content: "Удалить клиента Ахмад?" },
+      { role: "user", content: "Справка: открытые вопросы о показах …\nотмена" },
+    ], await directorActor(), { ...opts, ownRequest: "отмена" });
+    expect(declared().filter(isDestructiveAssistantTool)).toEqual([]);
+    // Без ownRequest склейка «справка + отмена» голой отменой не узнаётся — вот зачем слова человека отдельно.
+    callGeminiTools.mockClear();
+    await runAssistantDetailed([
+      { role: "user", content: "удали клиента Ахмад" }, { role: "assistant", content: "Удалить клиента Ахмад?" },
+      { role: "user", content: "Справка: открытые вопросы о показах …\nотмена" },
+    ], await directorActor(), opts);
+    expect(declared().filter(isDestructiveAssistantTool).length).toBeGreaterThan(0);
+  });
+
   it("decide_request объявлен (отклонить можно), а одобрение заявки на удаление в ходе отказа не исполняется", async () => {
     const actor = await directorActor();
     const hooks = { channel: "telegram" as const, confirmUi: true, writeBudget: { left: 5 }, deletionRefused: true };

@@ -33,9 +33,18 @@ describe("отрицание при глаголе удаления — отка
     // похожие, но это просьба удалить или жалоба, а не отказ
     "удали то, что не нужно", "удали всё, что не надо", "удали не этого, а того", "не забудь удалить клиента 5",
     "почему не удалила? удали", "не могу удалить клиента", "найди клиента не из Сино",
+    // ревью #556 (второе): придаточное и «не удалось» — не отказ
+    "удали клиента которого не надо", "удали дубль кого не надо", "неудалось удалить", "не удалось дозвониться",
   ])("«%s» — не отказ", (text) => {
     expect(isNegatedDeletion(text)).toBe(false);
     expect(deletionRefused(text, "Удалить клиента 5?")).toBe(false);
+  });
+});
+
+describe("сомнительное — удаляющие инструменты закрыты, но ответа кодом нет (решает модель)", () => {
+  it.each(["удали это не нужно", "удали его не надо", "не нужно удали его", "это не нужно удали"])("«%s»", (text) => {
+    expect(isNegatedDeletion(text)).toBe(true);
+    expect(isBareDeletionRefusal(text)).toBe(false);
   });
 });
 
@@ -52,8 +61,13 @@ describe("голая отмена — отказ от удаления толь�
   it.each(["отмени показ завтра", "надо удалить", "не надо звонить, напиши", "нет клиентов?", ""])("«%s» — не голая отмена", (text) => {
     expect(isCancelOnly(text)).toBe(false);
   });
-  it("предложение удалить узнаётся, без него — нет", () => {
+  it("предложение удалить узнаётся по целым словам; «сотруднику», «не удалось» — не предложение", () => {
     expect(assistantOfferedDeletion("Объект в Корзину?")).toBe(true);
+    expect(assistantOfferedDeletion("Удаляю клиента Ахмад?")).toBe(true);
+    expect(assistantOfferedDeletion("Поставить задачу сотруднику?")).toBe(false);
+    expect(assistantOfferedDeletion("Не удалось дозвониться до клиента, отменить показ?")).toBe(false);
+    expect(deletionRefused("отменить", "Не удалось дозвониться до клиента, отменить показ?")).toBe(false);
+    expect(deletionRefused("не надо", "Поставить задачу сотруднику?")).toBe(false);
     expect(assistantOfferedDeletion("Показ на завтра в 15:00.")).toBe(false);
     expect(assistantOfferedDeletion(null)).toBe(false);
   });
@@ -70,11 +84,10 @@ describe("ответ кодом — только когда кроме отка�
   ])("«%s» — модели (просьба, предмет, вопрос, «верни» или голая отмена)", (text) => {
     expect(isBareDeletionRefusal(text)).toBe(false);
   });
-  it("ответ — коротко на языке человека, без тире; про отменённую карточку — тоже", () => {
+  it("ответ — коротко на языке человека, без тире", () => {
     expect(deletionRefusalReply("ru")).toBe("Хорошо, не удаляю.");
     expect(deletionRefusalReply("tg")).toBe("Хуб, нест намекунам.");
-    expect(deletionRefusalReply("ru", 1)).toBe("Хорошо, не удаляю. Карточку удаления отменила.");
-    expect([deletionRefusalReply("ru"), deletionRefusalReply("tg"), deletionRefusalReply("ru", 2), deletionRefusalReply("tg", 2)].join(" ")).not.toMatch(/[—–]/u);
+    expect(deletionRefusalReply("ru") + deletionRefusalReply("tg")).not.toMatch(/[—–]/u);
   });
 });
 

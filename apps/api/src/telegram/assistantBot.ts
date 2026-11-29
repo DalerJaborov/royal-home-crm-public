@@ -27,7 +27,7 @@ import { actorFromAccess, type AssistantActor } from "../ai/assistant/actor.js";
 import { assistantTurnReplied, markAssistantTurnReplied } from "../lib/assistantTurnReplied.js";
 import { assistantErrorMessage, isAiAssistantEnabled, runAssistantDetailed } from "../ai/assistant.js";
 import { stripDeliveryNarration, toolReplyNotNeeded } from "../ai/assistant/toolReply.js";
-import { deletionRefusalReply, isBareDeletionRefusal, isDeletionCall } from "../ai/assistant/deletionRefusal.js";
+import { deletionRefusalReply, isBareDeletionRefusal } from "../ai/assistant/deletionRefusal.js";
 import { assistantLanguage } from "../ai/assistant/languageRouting.js";
 import { wrapUntrusted } from "../ai/untrustedContent.js";
 import { attachedFileHiddenTools, attachedRequest } from "./assistantAttachedRequest.js";
@@ -57,7 +57,6 @@ import { handleAssistantMedia } from "./assistantMedia.js";
 import { createAssistantMoneyWallet, type AssistantMoneyWallet } from "../ai/assistant/moneyBudget.js";
 import {
   AssistantActionError,
-  cancelAssistantAction,
   discardPendingAssistantAction,
   confirmAssistantAction,
   undoAssistantAction,
@@ -691,6 +690,8 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   const typing = params.showWorking ? setInterval(params.showWorking, TYPING_REFRESH_MS) : null;
   const outcome = await runAssistantDetailed(withModelContext(params.history, params.modelContext), actor, {
     channel: "telegram",
+    // «Не удаляй» решается по словам человека, а не по склейке со справкой, беседой группы и файлом (ревью #556).
+    ownRequest: params.ownRequest ?? (last?.role === "user" ? last.content : undefined),
     liveGroupChat: params.liveGroupChat === true,
     turnKey: params.turnKey,
     moneyWallet: params.moneyWallet,
@@ -740,33 +741,6 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
 
 const TEXT_MAX_CHARS = 3900;
 const CARD_MAX_CHARS = 3300;
-
-/**
- * «Не удаляй» после карточки удаления (29.11.2026, ревью #556): свежие (30 минут) ожидающие карточки
- * удаления этого человека отменяются той же дверью, что кнопка «Отмена» (cancelAssistantAction). Кнопки на
- * старой карточке потом честно скажут «уже отменено». Сбой отмены не мешает ответу — запись в журнал.
- */
-const DELETION_CARD_CANCEL_WINDOW_MS = 30 * 60_000;
-async function cancelPendingDeletionCards(agentId: string, chatId: string): Promise<number> {
-  try {
-    const now = new Date();
-    const rows = await prisma.assistantAction.findMany({
-      where: { agentId, status: "PENDING", expiresAt: { gt: now }, createdAt: { gte: new Date(now.getTime() - DELETION_CARD_CANCEL_WINDOW_MS) } },
-      select: { id: true, tool: true, args: true }, orderBy: { createdAt: "desc" }, take: 20,
-    });
-    const actor: AssistantActionActor = { agentId, channel: "telegram", telegramPrivate: true, telegramChatId: chatId, can: () => false };
-    let cancelled = 0;
-    for (const row of rows) {
-      if (!isDeletionCall(row.tool, (row.args ?? {}) as Record<string, unknown>)) continue;
-      const outcome = await cancelAssistantAction(row.id, actor);
-      if (!outcome.replay) cancelled += 1;
-    }
-    return cancelled;
-  } catch (err) {
-    void logSystemError("telegram", `«Не удаляй»: карточку удаления отменить не вышло: ${describeError(err)}`);
-    return 0;
-  }
-}
 
 /** Гасит ожидающие действия, которые так и не получили карточки (повтор поможет — они уйдут чистыми). */
 async function cancelPending(actions: readonly AssistantActionView[], agentId: string): Promise<void> {
@@ -1234,7 +1208,7 @@ export async function handleAssistantPrivate(
     // просьба удалить. Короткая реплика целиком про это — ответ кодом, без модели; длиннее — модель, но без
     // инструментов удаления (ядро ai/assistant.ts). В историю — чтобы следующий ход видел отказ.
     if (!forwardedEvidence && isBareDeletionRefusal(text)) {
-      const answer = deletionRefusalReply(textLang(), await cancelPendingDeletionCards(agent.id, chatId));
+      const answer = deletionRefusalReply(textLang());
       await send(answer);
       await saveHistory(chatId, agent.id, [...(await loadHistory(chatId, agent.id)), { role: "user", content: text.slice(0, 4000) }, { role: "assistant", content: answer }], msg.message_id);
       return;
@@ -1319,6 +1293,7 @@ export async function handleAssistantPrivate(
       return;
     }
     const result = await runTurn({ agentId: agent.id, scope: "private", privateChatId: chatId, history, deny: send, moneyWallet, forwardedEvidence, allowPropertyCards: true,
+      ownRequest: forwardedEvidence ? undefined : text,
       attachedFile: Boolean(attachedFileText.trim()), modelContext: showingContext || undefined, capClaimed: privateCapClaimed,
       showWorking: showTyping, turnKey: privateTurnKey,
       validateQueueAudience: async () => (await findAgentByTelegramChatId(chatId))?.id === agent.id,

@@ -147,11 +147,13 @@ describe("C: «удали не надо» — отмена, а не удален
     expect((await storedHistory()).slice(-2)).toEqual([{ role: "user", content: text }, { role: "assistant", content: answer }]);
   });
 
-  it("«удали сообщения не надо» не стирает переписку (раньше — стирало как «удали присланное»)", async () => {
-    await handleAssistantPrivate(message("удали сообщения не надо") as never, { id: agent, fullName: "Тест" });
-    expect(runner).not.toHaveBeenCalled();
-    expect(sentTexts()).toEqual(["Хорошо, не удаляю."]);
-  });
+  it.each(["удали сообщения не надо", "сообщения удалять не надо"])(
+    "«%s» не стирает переписку (раньше — стирало как «удали присланное»); с предметом — ход модели", async (text) => {
+      runner.mockResolvedValue({ ok: true, reply: "Хорошо, не удаляю." });
+      await handleAssistantPrivate(message(text) as never, { id: agent, fullName: "Тест" });
+      expect(runner).toHaveBeenCalledTimes(1);
+      expect(sentTexts().some((t) => /Удалила|Удалять нечего/u.test(t))).toBe(false);
+    });
 
   it.each(["не удаляй клиента, а перенеси показ на завтра", "не удаляй, сними с продажи", "не удаляй его, поставь задачу на завтра"])(
     "ревью #556: «%s» — вторая просьба не теряется, это ход модели", async (text) => {
@@ -167,23 +169,24 @@ describe("C: «удали не надо» — отмена, а не удален
     expect(sentTexts()).not.toContain("Хорошо, не удаляю.");
   });
 
-  it("ревью #556: свежая карточка удаления этого человека гасится той же дверью, что кнопка «Отмена»", async () => {
+  it("ревью #556 (второе): висящую карточку удаления не трогаем — у неё своя «Отмена», ответ без обещаний", async () => {
     const card = await prisma.assistantAction.create({ data: {
       agentId: agent, channel: "telegram", tool: "delete_client", args: { clientId: "00000000-0000-4000-8000-000000000001" },
       argsHash: `t-${runId}`, preview: {}, snapshotBefore: {}, expiresAt: new Date(Date.now() + 10 * 60_000),
     } });
-    const other = await prisma.assistantAction.create({ data: {
-      agentId: agent, channel: "telegram", tool: "create_client", args: {}, argsHash: `t2-${runId}`, preview: {}, snapshotBefore: {},
-      expiresAt: new Date(Date.now() + 10 * 60_000),
-    } });
     try {
       await handleAssistantPrivate(message("удали не надо") as never, { id: agent, fullName: "Тест" });
-      expect(runner).not.toHaveBeenCalled();
-      expect(sentTexts()).toEqual(["Хорошо, не удаляю. Карточку удаления отменила."]);
-      expect((await prisma.assistantAction.findUniqueOrThrow({ where: { id: card.id } })).status).toBe("CANCELLED");
-      expect((await prisma.assistantAction.findUniqueOrThrow({ where: { id: other.id } })).status).toBe("PENDING");
+      expect(sentTexts()).toEqual(["Хорошо, не удаляю."]);
+      expect((await prisma.assistantAction.findUniqueOrThrow({ where: { id: card.id } })).status).toBe("PENDING");
     } finally {
-      await prisma.assistantAction.deleteMany({ where: { id: { in: [card.id, other.id] } } });
+      await prisma.assistantAction.deleteMany({ where: { id: card.id } });
     }
+  });
+
+  it.each(["не нужно удали его", "удали это не нужно"])("сомнительное «%s» — ход модели, не готовый ответ", async (text) => {
+    runner.mockResolvedValue({ ok: true, reply: "Уточните, удалить или нет?" });
+    await handleAssistantPrivate(message(text) as never, { id: agent, fullName: "Тест" });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(sentTexts()).not.toContain("Хорошо, не удаляю.");
   });
 });

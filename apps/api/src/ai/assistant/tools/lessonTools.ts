@@ -100,7 +100,7 @@ export const DELIVERED_HERE_NOTE =
 export const DELIVERED_TO_DM_NOTE = "Ушло человеку в личные сообщения Telegram. Скажи одной короткой фразой: «Отправила вам в личные».";
 
 /** Итог доставки урока или ссылки: куда ушло и нужен ли ещё текст модели. */
-function deliveryResult(actor: AssistantActor, target: ResolvedTarget, payload: Record<string, unknown>, opts: { selfContained: boolean }) {
+function deliveryResult(actor: AssistantActor, target: ResolvedTarget, payload: Record<string, unknown>, opts: { selfContained: boolean; note?: string }) {
   const here = deliveredHere(actor, target.chatId);
   return {
     ok: true,
@@ -110,7 +110,7 @@ function deliveryResult(actor: AssistantActor, target: ResolvedTarget, payload: 
     deliveredHere: here,
     // Сообщение говорит само за себя (карточка Академии, видео с подписью): второй репликой не дублируем.
     ...(here && opts.selfContained ? { replyNotNeeded: true } : {}),
-    note: here ? (opts.selfContained ? DELIVERED_HERE_NOTE : "Уже идёт в этот чат. Скажи одной короткой фразой, что уроки придут по очереди.") : DELIVERED_TO_DM_NOTE,
+    note: opts.note ?? (here ? (opts.selfContained ? DELIVERED_HERE_NOTE : "Уже идёт в этот чат. Скажи одной короткой фразой, что уроки придут по очереди.") : DELIVERED_TO_DM_NOTE),
   };
 }
 
@@ -330,7 +330,10 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
           if (isTimeoutError(err)) {
             // Ответ не дождались: фото могло уйти. Второе сообщение не шлём, замок на минуту остаётся.
             void logSystemError("api", `Обложка Академии: Telegram не ответил вовремя, текст не дублирую: ${describeError(err)}`, { dedupKey: "academy-cover-timeout" });
-            return deliveryResult(actor, target, { sent: "ссылка на Академию", delivery: "могла задержаться" }, { selfContained: true });
+            // Доставка не подтверждена (ревью #556): тишины нет, ссылка — текстом в ответе модели, чтобы человек её
+            // точно получил. Если фото всё же дошло, ссылка повторится один раз — лучше, чем потерять её.
+            return deliveryResult(actor, target, { sent: "ссылка на Академию", delivery: "не подтверждена", link: academyHomeLink(process.env.ACADEMY_BOT_USERNAME) },
+              { selfContained: false, note: "Telegram не подтвердил доставку карточки. Дай ссылку из поля link одной короткой фразой, как есть, не переписывая." });
           }
           void logSystemError("api", `Обложка Академии не отправлена, шлю текстом: ${describeError(err)}`, { dedupKey: "academy-cover-send" });
         }

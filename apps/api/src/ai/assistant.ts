@@ -1347,6 +1347,11 @@ export function assistantErrorMessage(code: AssistantErrorCode, messages: readon
 }
 
 export interface RunAssistantOptions {
+  /**
+   * Собственные слова человека в этом ходе, без приклеенной справки, беседы группы и текста файла (ревью #556):
+   * по ним решается «просит не удалять». Нет — последняя реплика истории как есть.
+   */
+  ownRequest?: string;
   /** Share one reservation envelope with preceding Telegram media extraction. */
   moneyWallet?: ReturnType<typeof createAssistantMoneyWallet>;
   /** Пошаговый статус для фронта (SSE, routes/ai.ts) — перед каждым раундом и
@@ -1799,7 +1804,7 @@ export async function runAssistantDetailed(
     // Голое «отмена»/«не надо» — отказ, только если прошлая реплика помощницы предлагала удалить.
     const lastUserIndex = history.map((m) => m.role).lastIndexOf("user");
     const previousAssistantReply = history.slice(0, Math.max(0, lastUserIndex)).reverse().find((m) => m.role === "assistant")?.content ?? null;
-    const refusedDeletion = deletionRefused(lastUserText, previousAssistantReply);
+    const refusedDeletion = deletionRefused(options.ownRequest ?? lastUserText, previousAssistantReply);
     // С этого индекса — текущий вопрос и шаги хода: сжатие их не удаляет (requestShrink.ts).
     let currentTurnFrom = Math.max(0, history.map((m) => m.role).lastIndexOf("user"));
     // Недоступный актору инструмент модели не объявляется (задача 2.5).
