@@ -50,6 +50,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "shabnamGroupMentionReplyEnabled",
   "shabnamPersonaEnabled",
   "shabnamHumanTextEnabled",
+  "shabnamWarmVoiceEnabled",
   "shabnamGroupHearSeeEnabled",
   "shabnamGroupSmartLinkEnabled",
   "shabnamPropertyCardsEnabled",
@@ -435,6 +436,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Перед отправкой Шабнам убирает длинные тире, лишние восклицательные знаки и штампы вроде «Конечно!» и «Надеюсь, это поможет». Пишет короткими живыми фразами.",
     off: "Ответ уходит так, как его написала модель.",
   },
+  // Владелец 29.11.2026: «слышно, что как робот, иногда не очень эмоциональная и строгая».
+  shabnamWarmVoiceEnabled: {
+    title: "Живой голос Шабнам",
+    on: "Голосовые Шабнам звучат теплее и живее. Тон она выбирает сама: обычный разговор тепло, шутку весело, поздравление радостно, разбор звонка и цифры спокойно.",
+    off: "Прежний голос: один ровный тон на все голосовые.",
+  },
   // Владелец 28.11.2026: «слышит и видит всё в группе, видео — дёшево».
   shabnamGroupHearSeeEnabled: {
     title: "Шабнам слышит и видит всё в группе",
@@ -685,7 +692,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
+    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamWarmVoiceEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

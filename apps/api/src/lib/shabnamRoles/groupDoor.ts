@@ -2,6 +2,7 @@ import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../db.js";
 import { sendAnimationByUrl, sendHtmlMessage, sendPhotoBuffer, sendStickerById } from "../../telegram/api.js";
 import { sendAssistantVoiceReply } from "../../telegram/assistantVoice.js";
+import type { AssistantVoiceTone } from "../../telegram/assistantVoiceTone.js";
 import { describeError } from "../describeError.js";
 import { logSystemError } from "../systemError.js";
 import { sendStaffNotice } from "../../telegram/staffNotice.js";
@@ -58,6 +59,8 @@ export interface GroupPostInput {
   stickerFileId?: string | null;
   /** Короткая реплика голосом Шабнам (до VOICE_MAX_CHARS, числа словами делает озвучка). */
   voiceText?: string | null;
+  /** Тон голоса (assistantVoiceTone.ts): поздравления — celebrate. Без него — по тексту. */
+  voiceTone?: AssistantVoiceTone;
   /** Гифка по ссылке (GIPHY, «жизнь Шабнам»); html — подпись к ней (может быть пустой). */
   animationUrl?: string | null;
   /** Дополнительные сообщения серии после основного (текст, стикер, гифка, голос) в порядке, который решила она. */
@@ -141,7 +144,7 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
   const swallow = <T,>(send: () => Promise<T>) => async (): Promise<unknown> => { try { return await send(); } catch { return null; } };
   if (input.voiceText && input.voiceText.length <= VOICE_MAX_CHARS) {
     const voiceText = input.voiceText;
-    steps.push({ kind: "voice", chars: voiceText.length, send: swallow(() => sendAssistantVoiceReply(chatId, voiceText)) });
+    steps.push({ kind: "voice", chars: voiceText.length, send: swallow(() => sendAssistantVoiceReply(chatId, voiceText, undefined, undefined, undefined, input.voiceTone)) });
   }
   if (input.stickerFileId && !stickerOnly) steps.push({ kind: "sticker", send: swallow(() => sendStickerById(chatId, input.stickerFileId!)) });
   for (const extra of input.followups ?? []) steps.push(followupStep(chatId, extra, swallow));

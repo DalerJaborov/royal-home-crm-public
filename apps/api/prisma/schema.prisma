@@ -7678,6 +7678,9 @@ model Settings {
   /// «Ответы Шабнам без признаков ИИ» (28.11.2026): тире, «!!», штампы чистятся перед отправкой. ВКЛ.
   /// ВЫКЛ — текст модели как есть. telegram/assistantHumanText.ts, telegram/assistantDelivery.ts.
   shabnamHumanTextEnabled               Boolean @default(true)
+  /// «Живой голос Шабнам» (29.11.2026): тон голосовых по поводу (тёплый, весёлый, поздравление, спокойный), ниже
+  /// stability, быстрее, тёплое начало. ВКЛ. ВЫКЛ — прежние параметры. telegram/assistantVoiceTone.ts, telegram/assistantVoice.ts.
+  shabnamWarmVoiceEnabled               Boolean @default(true)
   /// «Шабнам слышит и видит всё в группе» (28.11.2026, этап 2): голос, фото, подписи и кадр видео без обращения — в живое
   /// решение; видео по имени — облегчённой моделью; ответ видит беседу. ВКЛ. telegram/assistantGroupSenses.ts.
   shabnamGroupHearSeeEnabled            Boolean @default(true)

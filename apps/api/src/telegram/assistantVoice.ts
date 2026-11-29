@@ -14,6 +14,11 @@ import { sendChatAction, sendVoiceFile, sendAssistantVoiceId, TelegramApiError }
 import { z } from "zod";
 import { applySpokenPronunciation } from "@royal-home/shared";
 import { logSystemError } from "../lib/systemError.js";
+import { automationSwitchOn } from "../lib/automationSwitches.js";
+import {
+  assistantVoiceSettings, dialogueSettings, pickAssistantVoiceTone, withToneOpening,
+  type AssistantTtsVoiceSettings, type AssistantVoiceTone,
+} from "./assistantVoiceTone.js";
 import { cacheableAssistantSpeech, assistantVoiceCacheKey, cachedAssistantAudio, writeAssistantVoiceCache, isOggOpusAudio } from "./assistantVoiceCache.js";
 
 /** ElevenLabs speech. Each language needs an explicitly configured voice.
@@ -27,7 +32,6 @@ const VOICE_PROFILES = {
     model: "eleven_v4_turbo",
     endpoint: "https://api.elevenlabs.io/v1/text-to-speech",
     normalization: "on",
-    settings: { stability: 0.45, similarity_boost: 0.75 },
   },
   tg: {
     model: "eleven_v4",
@@ -86,15 +90,19 @@ class AssistantTtsHttpError extends Error {
 // Отказ, который мог вызвать словарь (не найден, чужой аккаунт, версия удалена). Квоту и права словарь не меняет.
 const DICTIONARY_SUSPECT_STATUSES = new Set([400, 404, 422]);
 
+/** Параметры голоса одного ответа: для русского voice_settings, для таджикского settings двери диалога (или ничего). */
+interface SpeechVoice { settings: AssistantTtsVoiceSettings; dialogue?: { stability: number } }
+
 async function requestSpeech(
   text: string, language: "ru" | "tg", config: SpeechConfig & { key: string }, dictionary: PronunciationDictionaryLocator | undefined,
+  voice: SpeechVoice,
 ): Promise<Buffer> {
   const { voiceId, key } = config;
   const profile = VOICE_PROFILES[language];
   const endpoint = language === "ru" ? `${profile.endpoint}/${encodeURIComponent(voiceId)}` : profile.endpoint;
   const input = language === "ru"
-    ? { text, voice_settings: VOICE_PROFILES.ru.settings }
-    : { inputs: [{ text, voice_id: voiceId }] };
+    ? { text, voice_settings: voice.settings }
+    : { inputs: [{ text, voice_id: voiceId }], ...(voice.dialogue ? { settings: voice.dialogue } : {}) };
   const res = await fetch(`${endpoint}?output_format=${TTS_FORMAT}`, {
     method: "POST",
     headers: { "xi-api-key": key, "content-type": "application/json" },
@@ -118,21 +126,21 @@ function usableDictionary(key: string | null, dictionary: PronunciationDictionar
 }
 
 async function synthesize(
-  text: string, language: "ru" | "tg", config: SpeechConfig, dictionary: PronunciationDictionaryLocator | undefined,
+  text: string, language: "ru" | "tg", config: SpeechConfig, dictionary: PronunciationDictionaryLocator | undefined, voice: SpeechVoice,
 ): Promise<Buffer | null> {
   const { key } = config;
   if (!key || assistantElevenLabsPaused(key, "synthesis")) return null;
   if (!(await claimAssistantTtsChars(text.length))) return null;
   let audio: Buffer;
   try {
-    audio = await requestSpeech(text, language, { ...config, key }, dictionary);
+    audio = await requestSpeech(text, language, { ...config, key }, dictionary, voice);
   } catch (err) {
     // 14–26.11.2026: после перевода голоса на новый аккаунт ElevenLabs словари произношения из окружения
     // остались от старого, и КАЖДЫЙ синтез получал отказ — голосовых не было ни одного. Отказ со словарём
     // повторяем один раз без него (отклонённый запрос не тарифицируется, знаки уже учтены); если без словаря
     // прошло — словарь виноват: запоминаем и говорим в журнал, а голос уходит.
     if (!(dictionary && err instanceof AssistantTtsHttpError && DICTIONARY_SUSPECT_STATUSES.has(err.status) && err.code !== "quota_exceeded")) throw err;
-    audio = await requestSpeech(text, language, { ...config, key }, undefined);
+    audio = await requestSpeech(text, language, { ...config, key }, undefined, voice);
     noteAssistantDictionaryRejected(key, dictionary.pronunciation_dictionary_id, dictionary.version_id);
     void logSystemError("telegram",
       `Озвучка помощника: ElevenLabs отверг словарь произношения (${language}, HTTP ${err.status}${err.code ? ` ${err.code}` : ""}); голос идёт без словаря — проверьте ASSISTANT_TTS_DICTIONARY_ID_${language.toUpperCase()} и ключ голоса`,
@@ -154,7 +162,6 @@ function failureReason(err: unknown): string {
   return "";
 }
 
-/** Озвучивает ответ и шлёт голосовым. Никогда не бросает. */
 /** Что она сказала голосом в группе — в память группы расшифровкой (29.11.2026): чтобы помнить свои слова. */
 function rememberOwnVoice(chatId: string, sent: unknown, speech: string): void {
   const m = sent as { message_id?: unknown; message_thread_id?: unknown } | null;
@@ -163,8 +170,13 @@ function rememberOwnVoice(chatId: string, sent: unknown, speech: string): void {
   void noteOwnVoiceTranscript(chatId, m.message_id, speech, new Date(), thread).catch(() => undefined);
 }
 
+/**
+ * Озвучивает ответ и шлёт голосовым. Никогда не бросает. `toneHint` — повод, известный вызывающему
+ * (поздравление в группе → celebrate); без него тон выбирается по тексту (assistantVoiceTone.ts).
+ */
 export async function sendAssistantVoiceReply(
   chatId: string, replyText: string, replyTo?: number, fallbackLanguage?: AssistantSpeechLanguage, messageThreadId?: number,
+  toneHint?: AssistantVoiceTone,
 ): Promise<boolean> {
   let stage: "configuration" | "synthesis" | "telegram_delivery" = "configuration";
   // Синтез не дал звука без исключения: пауза ElevenLabs после отказа, исчерпанный дневной предел знаков.
@@ -180,12 +192,19 @@ export async function sendAssistantVoiceReply(
     const speech = plan.speech;
     if (speech.length < 3) return false;
     // CRM → «сиарэм» ПОСЛЕ разметки интонации (она узнаёт рабочие факты по слову CRM) и ДО ключа кэша и синтеза.
+    // Живой голос (владелец 29.11.2026, рубильник shabnamWarmVoiceEnabled): тон по поводу и тексту. Выключен или не
+    // прочитался — прежние параметры и прежний ключ кэша.
+    const tone = (await automationSwitchOn("shabnamWarmVoiceEnabled").catch(() => false)) ? pickAssistantVoiceTone(speech, toneHint) : null;
     // Выключатель читаем, только когда от него зависит разметка («ахаха» в начале): иначе лишнего чтения настроек нет.
     const plainCue = directAssistantVoice(speech);
     const casualCue = directAssistantVoice(speech, true);
-    const performance = applySpokenPronunciation(casualCue !== plainCue
-      && await automationSwitchOn("shabnamCasualChatEnabled").catch(() => false) ? casualCue : plainCue);
+    const performance = withToneOpening(applySpokenPronunciation(casualCue !== plainCue
+      && await automationSwitchOn("shabnamCasualChatEnabled").catch(() => false) ? casualCue : plainCue), tone);
     if (!performance) return false;
+    const voice: SpeechVoice = {
+      settings: assistantVoiceSettings(tone, VOICE_PROFILES[language].model),
+      ...(tone && language === "tg" ? { dialogue: dialogueSettings(tone) } : {}),
+    };
     const config = await resolveSpeechConfig(language);
     if (!config) {
       // Раньше молча: владелец видел только текст и не знал, что голос не настроен (24.11.2026).
@@ -201,7 +220,7 @@ export async function sendAssistantVoiceReply(
       showRecording();
       const indicator = setInterval(showRecording, 4_000).unref();
       try {
-        return await synthesize(performance, language, config, dictionary);
+        return await synthesize(performance, language, config, dictionary, voice);
       } finally {
         clearInterval(indicator);
       }
@@ -223,7 +242,7 @@ export async function sendAssistantVoiceReply(
     const { model, endpoint, normalization } = VOICE_PROFILES[language];
     const key = assistantVoiceCacheKey(performance, {
       voiceId, model, endpoint, format: TTS_FORMAT, language, normalization,
-      ...(language === "ru" ? { settings: VOICE_PROFILES.ru.settings } : { tempo: TAJIK_TEMPO }),
+      ...(language === "ru" ? { settings: voice.settings } : { tempo: TAJIK_TEMPO, ...(voice.dialogue ? { settings: voice.dialogue } : {}) }),
       ...(dictionary ? { dictionary } : {}),
     });
     const entry = await cachedAssistantAudio(key, render);

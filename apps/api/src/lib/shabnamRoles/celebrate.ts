@@ -113,7 +113,7 @@ export async function runCelebrations(now = new Date(), rand: () => number = Mat
       variant: pickVariant(`deal:${d.id}`),
       at: now,
     }).catch(() => null);
-    if ((await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceText: voice(html) }, now)) === "sent") sent++;
+    if ((await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceText: voice(html), voiceTone: "celebrate" }, now)) === "sent") sent++;
   }
 
   // Дни рождения — с 9 утра по Душанбе, один раз в год на человека.
@@ -140,7 +140,7 @@ export async function runCelebrations(now = new Date(), rand: () => number = Mat
         variant: pickVariant(`bday:${p.id}:${wall.getUTCFullYear()}`),
         at: now,
       }).catch(() => null);
-      if ((await postToTeamGroup({ kind: "birthday", dedupKey: `bday:${p.id}:${wall.getUTCFullYear()}`, html, image, stickerFileId: await sticker(), voiceText: voice(html) }, now)) === "sent") sent++;
+      if ((await postToTeamGroup({ kind: "birthday", dedupKey: `bday:${p.id}:${wall.getUTCFullYear()}`, html, image, stickerFileId: await sticker(), voiceText: voice(html), voiceTone: "celebrate" }, now)) === "sent") sent++;
     }
   }
   if (wanted && !groupKnown) await remindTeamGroupMissing();

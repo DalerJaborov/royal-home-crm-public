@@ -210,6 +210,10 @@ export const NARRATION_PRONUNCIATION_MODELS: readonly string[] = ["eleven_v4"];
 /** У этих моделей GET /v1/models отдаёт can_use_style=false и can_use_speaker_boost=false
  *  (ФАКТ для eleven_v4, 12.11.2026; v4 Turbo — та же семья, не проверено): поля не отправляем. */
 const NARRATION_MODELS_WITHOUT_STYLE: readonly string[] = ["eleven_v4", "eleven_v4_turbo"];
+/** Принимает ли модель style и use_speaker_boost. Одно правило на озвучку объектов и голос Шабнам (29.11.2026). */
+export function ttsModelSupportsStyle(modelId: string | null | undefined): boolean {
+  return !NARRATION_MODELS_WITHOUT_STYLE.includes(modelId ?? "");
+}
 export function narrationPronunciationSupported(modelId: string | null | undefined): boolean {
   return !!modelId && NARRATION_PRONUNCIATION_MODELS.includes(modelId);
 }
@@ -226,7 +230,7 @@ export function narrationPronunciationRuleHeldBack(rule: { phoneme?: string | nu
 
 export function narrationTtsOptions(config: Pick<NarrationConfig, "voices" | "voiceSettings" | "languageCodes" | "pronunciationDictionaries"> & { modelId?: string }, voiceId: string, lang: NarrationLang | null | undefined): Record<string, unknown> {
   const merged: NarrationVoiceSettings = { ...(config.voiceSettings ?? {}), ...(config.voices.find((v) => v.id === voiceId)?.settings ?? {}) };
-  const noStyle = NARRATION_MODELS_WITHOUT_STYLE.includes(config.modelId ?? "");
+  const noStyle = !ttsModelSupportsStyle(config.modelId);
   const voiceSettings = Object.fromEntries(Object.entries({
     stability: merged.stability, similarity_boost: merged.similarityBoost, style: noStyle ? undefined : merged.style, speed: merged.speed,
     use_speaker_boost: noStyle ? undefined : merged.useSpeakerBoost,

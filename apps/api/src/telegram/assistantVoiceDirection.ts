@@ -1,9 +1,9 @@
 import { ASSISTANT_COLLEAGUE_GREETING, ASSISTANT_GROUP_GREETING } from "./assistantGroupPhrases.js";
 
 const GROUP_WELCOMES = new Set<string>([...Object.values(ASSISTANT_COLLEAGUE_GREETING), ...Object.values(ASSISTANT_GROUP_GREETING)]);
-const GREETING = /^(?:коллеги,? привет|всем привет|здравствуй(?:те)?|добрый (?:день|вечер)|добро пожаловать|привет|салом|ассалому алейкум|хуш омадед)(?!\p{L})/iu;
-const SERIOUS = /(?<!\p{L})(?:соболезн\p{L}*|сочувств\p{L}*|мне (?:очень )?жаль|умер\p{L}*|смерт\p{L}*|похорон\p{L}*|горе|скорб\p{L}*|трагеди\p{L}*|беда|груст\p{L}*|печал\p{L}*|плач\p{L}*|болеет|не удалось|не получилось|не справ\p{L}*|ошибк\p{L}*|таслият|вафот|даргузашт\p{L}*|марг\p{L}*|ҳамдард\p{L}*|ғам\p{L}*|андӯҳ\p{L}*|гиря|мутаассиф\p{L}*|афсӯс|мушкил\p{L}*|хатогӣ|нашуд\p{L}*|намешавад|ҷавоб надод\p{L}*|ба охир нарасид\p{L}*|кор накард\p{L}*)(?!\p{L})/iu;
-const WORK_FACT = /\p{N}|(?<!\p{L})(?:CRM|цен\p{L}*|сумм\p{L}*|сомон\p{L}*|объект\p{L}*|квартир\p{L}*|(?:пере)?монтаж\p{L}*|показ\p{L}*|статус\p{L}*|очеред\p{L}*|задач\p{L}*|заявк\p{L}*|карточк\p{L}*|договор\p{L}*|оплат\p{L}*|нарх\p{L}*|ҳолат\p{L}*|навбат\p{L}*|супориш\p{L}*|намоиш\p{L}*|муштар\p{L}*|хона\p{L}*|муҳлат\p{L}*|тасдиқ\p{L}*|пардохт\p{L}*|соат\p{L}*|рақам\p{L}*|доллар\p{L}*|навор\p{L}*|корт\p{L}*)(?!\p{L})/iu;
+const GREETING = /^(?:коллеги,? привет|всем привет|здравствуй(?:те)?|добрый (?:день|вечер)|добро пожаловать|привет|салом|ассалому ал[ае]йкум|хуш омадед)(?!\p{L})/iu;
+export const SERIOUS_SPEECH = /(?<!\p{L})(?:соболезн\p{L}*|сочувств\p{L}*|мне (?:очень )?жаль|умер\p{L}*|смерт\p{L}*|похорон\p{L}*|горе|скорб\p{L}*|трагеди\p{L}*|беда|груст\p{L}*|печал\p{L}*|плач\p{L}*|болеет|не удалось|не получилось|не справ\p{L}*|ошибк\p{L}*|таслият|вафот|даргузашт\p{L}*|марг\p{L}*|ҳамдард\p{L}*|ғам\p{L}*|андӯҳ\p{L}*|гиря|мутаассиф\p{L}*|афсӯс|мушкил\p{L}*|хатогӣ|нашуд\p{L}*|намешавад|ҷавоб надод\p{L}*|ба охир нарасид\p{L}*|кор накард\p{L}*)(?!\p{L})/iu;
+export const WORK_FACT_SPEECH = /\p{N}|(?<!\p{L})(?:CRM|цен\p{L}*|сумм\p{L}*|сомон\p{L}*|объект\p{L}*|квартир\p{L}*|(?:пере)?монтаж\p{L}*|показ\p{L}*|статус\p{L}*|очеред\p{L}*|задач\p{L}*|заявк\p{L}*|карточк\p{L}*|договор\p{L}*|оплат\p{L}*|нарх\p{L}*|ҳолат\p{L}*|навбат\p{L}*|супориш\p{L}*|намоиш\p{L}*|муштар\p{L}*|хона\p{L}*|муҳлат\p{L}*|тасдиқ\p{L}*|пардохт\p{L}*|соат\p{L}*|рақам\p{L}*|доллар\p{L}*|навор\p{L}*|корт\p{L}*)(?!\p{L})/iu;
 const sentences = new Intl.Segmenter("ru", { granularity: "sentence" });
 const MAX_CUES = 2;
 
@@ -32,7 +32,7 @@ export function directAssistantVoice(speech: string, casualLaugh = false): strin
     .replace(/\[(?:[a-z][a-z ,'-]{0,65}|смех|улыбается|плачет|грустно|вздыхает|ханда|гиря|ғамгин)\]/giu, " ")
     .replace(/[[\]]/gu, "")
     .replace(/\s{2,}/gu, " ").trim();
-  if (!plain || SERIOUS.test(plain)) return plain;
+  if (!plain || SERIOUS_SPEECH.test(plain)) return plain;
   if (GROUP_WELCOMES.has(plain)) {
     // Preserve the performance and cache identity of the fixed welcome recordings.
     const [, first, rest] = /^(.{6,105}?[.!?]) (.+)$/u.exec(plain) ?? [];
@@ -40,7 +40,7 @@ export function directAssistantVoice(speech: string, casualLaugh = false): strin
   }
 
   const parts = [...sentences.segment(plain)].map(({ segment }) => segment.trim());
-  const facts = parts.map(part => WORK_FACT.test(part));
+  const facts = parts.map(part => WORK_FACT_SPEECH.test(part));
   const lastFact = facts.lastIndexOf(true);
   let activeCue: Cue | null = null;
   let used = 0;
