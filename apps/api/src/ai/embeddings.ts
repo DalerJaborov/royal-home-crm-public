@@ -3,10 +3,11 @@ import { resolveGeminiRuntime } from "./geminiSettings.js";
 import {
   GEMINI_EMBEDDING_DIMENSIONS,
   GEMINI_EMBEDDING_MODEL,
+  geminiBatchEmbedUrlFor,
   geminiEmbedUrlFor,
   geminiProxyHeaders,
 } from "./geminiTransport.js";
-import { emptyUsage, logAiCall } from "./shared.js";
+import { logAiCall } from "./shared.js";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../lib/describeError.js";
 import { TYPE_RU, CONDITION_RU, formatPrice } from "./seoGenerator.js";
@@ -24,6 +25,45 @@ import { TYPE_RU, CONDITION_RU, formatPrice } from "./seoGenerator.js";
  *  запроса клиента при поиске. Асимметричный поиск, разные task_type для двух
  *  сторон — так рекомендует документация Gemini, ощутимо влияет на качество. */
 export type EmbeddingTaskType = "RETRIEVAL_DOCUMENT" | "RETRIEVAL_QUERY";
+
+/**
+ * ДВЕ МОДЕЛИ ВЕКТОРОВ (29.11.2026, журнал 2026-11-29-embeddings-stage1).
+ *
+ * gemini-embedding-001 — прежняя (Google отключает 14.05.2028), только текст, принимает task_type.
+ * gemini-embedding-2 — новая стабильная, мультимодальная (текст, фото, видео, звук, PDF), task_type НЕ
+ * принимает: задача пишется префиксом в самом тексте (aistudio.google.com/docs/embeddings, 29.11.2026):
+ * запрос — «task: search result | query: …», документ — «title: none | text: …». Пространства двух
+ * моделей НЕСОВМЕСТИМЫ (там же): вектор запроса одной модели сравнивается только с векторами той же
+ * модели — поэтому у объекта второй вектор хранится отдельной колонкой (Property.embeddingV2), а
+ * поиск выбирает пространство целиком (lib/embeddingSearch.ts::propertyEmbeddingSpace).
+ * Размерность обеих — 768 (у v2 из рекомендованных 768/1536/3072; v2 нормализует усечённый сам).
+ * Какая модель считает НОВЫЕ векторы — рубильник embeddingModelV2Enabled (ВЫКЛ = 001), решение — по
+ * замеру scripts/embeddings-eval.ts (поддержка таджикского Google не заявлена ни у одной).
+ */
+export const EMBEDDING_MODEL_LEGACY = GEMINI_EMBEDDING_MODEL;
+export const EMBEDDING_MODEL_V2 = "gemini-embedding-2";
+export type EmbeddingModelId = string;
+
+/** Тело запроса одного текста для выбранной модели — одна дверь для одиночного и пакетного вызова. */
+export function embeddingRequestContent(model: EmbeddingModelId, text: string, taskType: EmbeddingTaskType) {
+  if (model === EMBEDDING_MODEL_V2) {
+    const prefixed = taskType === "RETRIEVAL_QUERY" ? `task: search result | query: ${text}` : `title: none | text: ${text}`;
+    return { model: `models/${model}`, content: { parts: [{ text: prefixed }] }, outputDimensionality: GEMINI_EMBEDDING_DIMENSIONS };
+  }
+  return { model: `models/${model}`, content: { parts: [{ text }] }, taskType, outputDimensionality: GEMINI_EMBEDDING_DIMENSIONS };
+}
+
+/**
+ * Оценка входных токенов для журнала расходов: embedContent не возвращает счёт токенов, а ноль в
+ * отчёте читается как «бесплатно». Три символа на токен — с запасом для кириллицы (ОЦЕНКА).
+ */
+export function estimateEmbeddingTokens(characters: number): number {
+  return Math.ceil(characters / 3);
+}
+
+function spentFor(characters: number) {
+  return { inputTokens: estimateEmbeddingTokens(characters), outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 };
+}
 
 /** Сколько ждём вектор одной попытки. Короче, чем генерация текста/картинки —
  *  embedContent не рассуждает, просто считает. */
@@ -52,6 +92,8 @@ export interface EmbeddingRequestOptions {
   signal?: AbortSignal;
   /** Explicit consumers may limit physical attempts without changing existing property indexing. */
   maxAttempts?: number;
+  /** Модель векторов; по умолчанию прежняя (EMBEDDING_MODEL_LEGACY). */
+  model?: EmbeddingModelId;
 }
 export async function embedText(text: string, taskType: EmbeddingTaskType, options: EmbeddingRequestOptions = {}): Promise<number[] | null> {
   options.signal?.throwIfAborted();
@@ -65,13 +107,8 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
   const runtime = await resolveGeminiRuntime();
   if (runtime.keys.length === 0) return null;
 
-  const model = GEMINI_EMBEDDING_MODEL;
-  const body = JSON.stringify({
-    model: `models/${model}`,
-    content: { parts: [{ text: trimmed }] },
-    taskType,
-    outputDimensionality: GEMINI_EMBEDDING_DIMENSIONS,
-  });
+  const model = options.model ?? EMBEDDING_MODEL_LEGACY;
+  const body = JSON.stringify(embeddingRequestContent(model, trimmed, taskType));
 
   let lastError = "не с чем пробовать";
   // Перебор ключей, как и в coverImage.ts: 401/403 — беда конкретного ключа,
@@ -103,7 +140,7 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
       void logAiCall({
         endpoint: `embeddings:${taskType.toLowerCase()}`,
         model,
-        spent: emptyUsage(),
+        spent: spentFor(trimmed.length),
         ms: Date.now() - started,
         ok: true,
       });
@@ -116,6 +153,73 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
 
   void logSystemError("ai", `Эмбеддинг не получен (${model}): ${lastError}`);
   return null;
+}
+
+/** Не больше стольких текстов в одном :batchEmbedContents (предел Google). */
+export const EMBED_BATCH_MAX = 100;
+
+/**
+ * Векторы пачки текстов (фоновый пересчёт, замер). Результат — по месту каждого текста: вектор или null
+ * (пустой текст, отказ). Пачки по EMBED_BATCH_MAX, таймаут на запрос, перебор ключей как у embedText;
+ * отказ пачки — одна запись logSystemError, остальные пачки продолжают. Никогда не бросает, кроме отмены.
+ */
+export async function embedTextsBatch(
+  texts: readonly string[],
+  taskType: EmbeddingTaskType,
+  options: { model?: EmbeddingModelId; signal?: AbortSignal } = {}
+): Promise<(number[] | null)[]> {
+  const model = options.model ?? EMBEDDING_MODEL_LEGACY;
+  const out: (number[] | null)[] = texts.map(() => null);
+  const prepared = texts.map((text, index) => ({ index, text: text.trim().slice(0, MAX_INPUT_CHARS) })).filter((row) => row.text);
+  if (prepared.length === 0) return out;
+  const runtime = await resolveGeminiRuntime();
+  if (runtime.keys.length === 0) return out;
+  for (let start = 0; start < prepared.length; start += EMBED_BATCH_MAX) {
+    options.signal?.throwIfAborted();
+    const chunk = prepared.slice(start, start + EMBED_BATCH_MAX);
+    const body = JSON.stringify({ requests: chunk.map((row) => embeddingRequestContent(model, row.text, taskType)) });
+    const started = Date.now();
+    let lastError = "не с чем пробовать";
+    let done = false;
+    for (const apiKey of runtime.keys) {
+      try {
+        const res = await fetch(geminiBatchEmbedUrlFor(model), {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey, ...geminiProxyHeaders() },
+          body,
+          signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(EMBED_TIMEOUT_MS * 3)]) : AbortSignal.timeout(EMBED_TIMEOUT_MS * 3),
+        });
+        if (!res.ok) {
+          lastError = `HTTP ${res.status}: ${(await res.text()).replace(/\s+/g, " ").slice(0, 300)}`;
+          if (res.status !== 401 && res.status !== 403) break;
+          continue;
+        }
+        const data = (await res.json()) as { embeddings?: { values?: number[] }[] };
+        if (!Array.isArray(data.embeddings) || data.embeddings.length !== chunk.length) {
+          lastError = `Ответ пачки без векторов (${data.embeddings?.length ?? 0} из ${chunk.length})`;
+          break;
+        }
+        chunk.forEach((row, i) => {
+          const values = data.embeddings?.[i]?.values;
+          out[row.index] = Array.isArray(values) && values.length > 0 ? values : null;
+        });
+        void logAiCall({
+          endpoint: `embeddings-batch:${taskType.toLowerCase()}`,
+          model,
+          spent: spentFor(chunk.reduce((sum, row) => sum + row.text.length, 0)),
+          ms: Date.now() - started,
+          ok: true,
+        });
+        done = true;
+        break;
+      } catch (err) {
+        options.signal?.throwIfAborted();
+        lastError = describeError(err);
+      }
+    }
+    if (!done) void logSystemError("ai", `Пачка эмбеддингов не получена (${model}, ${chunk.length} текстов): ${lastError}`);
+  }
+  return out;
 }
 
 /** Косинусное сходство двух векторов: 1 — одинаковое направление, 0 — ортогональны,

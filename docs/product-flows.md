@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4515**. Модулей: **91**.
+Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4521**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -22099,6 +22099,51 @@
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### embedding-reindex — * * * * *
+
+- await reindexPropertyEmbeddingsV2Tick();
+  · зовёт reindexPropertyEmbeddingsV2Tick()
+  - если !(await embeddingBackgroundAllowed())
+    - return result;
+      · дословно из кода
+  - пробует
+    - const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT "id" FROM "Property" WHERE "deletedAt…
+      · обращается к базе своим SQL
+    - если due.length === 0
+      - return result;
+        · дословно из кода
+    - const rows = await prisma.property.findMany({ where: { id: { in: due.map((r)
+      · читает в базе: property
+    - const prepared = rows.map((row)
+      - const text = propertyEmbeddingText(row);
+        · зовёт propertyEmbeddingText()
+      - return { id: row.id, text, hash: embeddingTextHash(text), storedHash: row.embeddingV2TextHash };
+        · зовёт embeddingTextHash()
+    - если unchanged.length > 0
+      - await prisma.$executeRaw(Prisma.sql` UPDATE "Property" SET "embeddingV2UpdatedAt" = now() WHERE "id" IN (${Pr…
+        · обращается к базе своим SQL
+    - если changed.length === 0
+      - return result;
+        · дословно из кода
+    - const vectors = await embedTextsBatch(changed.map((row)
+      · зовёт embedTextsBatch()
+    - const currentRows = await prisma.property.findMany({ where: { id: { in: changed.map((row)
+      · читает в базе: property
+    - const currentText = new Map(currentRows.map((row)
+      · зовёт propertyEmbeddingText()
+    - для каждого: const [i, row] of changed.entries()
+      - если !vector
+        - continue;
+          · переходит к следующему
+      - если currentText.get(row.id) !== row.text
+        - continue;
+          · переходит к следующему
+      - await prisma.$executeRaw(Prisma.sql` UPDATE "Property" SET "embeddingV2" = ${vector}::double precision[], "em…
+        · обращается к базе своим SQL
+  - если сорвалось
+    - void logSystemError("ai", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError…
       · запись в журнал ошибок
 
 ### exchange-rate — 0 1 * * *

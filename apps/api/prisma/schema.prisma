@@ -2756,6 +2756,14 @@ model Property {
   /// Обновляется асинхронно при создании/правке карточки (routes/properties.ts) —
   /// не блокирует ответ пользователю, отказ эмбеддинга не должен ронять сохранение.
   embeddingUpdatedAt DateTime?
+  /// ВТОРОЙ ВЕКТОР — gemini-embedding-2 (29.11.2026, журнал 2026-11-29-embeddings-stage1). Пространства 001 и 2
+  /// несовместимы, поэтому отдельная колонка, а не замена: поиск идёт по прежнему вектору, пока новый не посчитан
+  /// почти для всех (lib/embeddingSearch.ts::chooseEmbeddingSpace). Считает фон lib/embeddingReindex.ts порциями.
+  embeddingV2          Float[]   @default([])
+  /// Когда посчитан или проверен новый вектор; null — не считан. Сравнивается с updatedAt: старше — проверить снова.
+  embeddingV2UpdatedAt DateTime?
+  /// Хэш текста, по которому посчитан embeddingV2: правка без смены текста (статус, этап) не тратит вызов Google.
+  embeddingV2TextHash  String?
 
   /// Мягкое удаление — объект уходит в Корзину (Архив), не удаляясь физически.
   /// null = активен. Все обычные списки/поиск фильтруют deletedAt: null;
@@ -7678,6 +7686,11 @@ model Settings {
   /// 29.11.2026 (ai/geminiDeprecations.ts): дешёвая ступень gemini-3.1-flash-lite → gemini-3.5-flash-lite
   /// (Google отключает 3.1-lite 07.05.2027). `false` до проверки качества, журнал 2026-11-29-embeddings-stage0.
   geminiLiteSuccessorEnabled Boolean @default(false)
+  /// 29.11.2026 (журнал 2026-11-29-embeddings-stage1): поиск по смыслу на gemini-embedding-2. `false` до замера качества
+  /// RU/TJ (apps/api/scripts/embeddings-eval.ts); реестр — automationSwitches.ts.
+  embeddingModelV2Enabled Boolean @default(false)
+  /// 29.11.2026: фоновая индексация векторов поиска по смыслу (lib/embeddingReindex.ts), порциями раз в минуту.
+  embeddingReindexEnabled Boolean @default(true)
   /// Дублировать уведомление сторожа «бот замолчал» директору и администратору в Telegram (27.11.2026), ВКЛ по умолчанию.
   botSilenceTelegramEnabled             Boolean @default(true)
   /// «Поправки директора для бота» (28.11.2026, docs/bot-director-control.md): ВКЛ — действуют поправки фраз

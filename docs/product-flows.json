@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 810,
-  "forks": 4515,
+  "forks": 4521,
   "mounts": 91,
-  "cron": 162,
+  "cron": 163,
   "jobs": 37,
   "hidden": 0
  },
@@ -98999,6 +98999,213 @@
        "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
       }
      ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "embedding-reindex",
+   "when": "* * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await reindexPropertyEmbeddingsV2Tick();",
+     "a": [
+      "зовёт reindexPropertyEmbeddingsV2Tick()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!(await embeddingBackgroundAllowed())",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return result;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT \"id\" FROM \"Property\" WHERE \"deletedAt…",
+         "a": [
+          "обращается к базе своим SQL"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "due.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return result;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const rows = await prisma.property.findMany({ where: { id: { in: due.map((r)",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const prepared = rows.map((row)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const text = propertyEmbeddingText(row);",
+           "a": [
+            "зовёт propertyEmbeddingText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return { id: row.id, text, hash: embeddingTextHash(text), storedHash: row.embeddingV2TextHash };",
+           "a": [
+            "зовёт embeddingTextHash()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "unchanged.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.$executeRaw(Prisma.sql` UPDATE \"Property\" SET \"embeddingV2UpdatedAt\" = now() WHERE \"id\" IN (${Pr…",
+           "a": [
+            "обращается к базе своим SQL"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "changed.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return result;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const vectors = await embedTextsBatch(changed.map((row)",
+         "a": [
+          "зовёт embedTextsBatch()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const currentRows = await prisma.property.findMany({ where: { id: { in: changed.map((row)",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const currentText = new Map(currentRows.map((row)",
+         "a": [
+          "зовёт propertyEmbeddingText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [i, row] of changed.entries()",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!vector",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "currentText.get(row.id) !== row.text",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await prisma.$executeRaw(Prisma.sql` UPDATE \"Property\" SET \"embeddingV2\" = ${vector}::double precision[], \"em…",
+           "a": [
+            "обращается к базе своим SQL"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError(\"ai\", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "reindexPropertyEmbeddingsV2Tick() — apps/api/src/lib/embeddingReindex.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"

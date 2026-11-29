@@ -14,12 +14,12 @@
  "totals": {
   "screens": 51,
   "paths": 810,
-  "cron": 162,
+  "cron": 163,
   "jobs": 37,
-  "conditions": 4476,
-  "untranslatedUnique": 521,
-  "untranslatedTotal": 663,
-  "partialUnique": 1196,
+  "conditions": 4482,
+  "untranslatedUnique": 523,
+  "untranslatedTotal": 665,
+  "partialUnique": 1198,
   "translatedShare": 85
  },
  "untranslated": [
@@ -41,6 +41,7 @@
   "!(await claimRun(id))",
   "!(await deleteNarrationMusicTrack(id.data))",
   "!(await discardDraft(d.id, { expiredAt: now }))",
+  "!(await embeddingBackgroundAllowed())",
   "!(await exemptCustomerSpam(id.data))",
   "!(await filterInvestigationRecipients([agentId], payload)).length",
   "!(await loadBotCapabilities()).comments",
@@ -304,6 +305,7 @@
   "currentCount + incomingCount > maxCount",
   "currentCount + toProcess.length > MAX_PROPERTY_PHOTOS",
   "currentHour !== settings.dailyStoriesHourDushanbe",
+  "currentText.get(row.id) !== row.text",
   "customerPropertyContextEnabled() && message.fromAd && message.accountExternalId && await verifyMetaCustomerRe…",
   "customerPropertyTurnTerminal(history)",
   "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
@@ -71358,6 +71360,87 @@
       {
        "t": "внутри этого шага",
        "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "embedding-reindex",
+   "when": "* * * * *",
+   "label": "embedding-reindex",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если !(await embeddingBackgroundAllowed())",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!(await embeddingBackgroundAllowed())"
+      },
+      {
+       "t": "пробует сделать",
+       "k": "try",
+       "a": [],
+       "c": [
+        {
+         "t": "если due количество — «0»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если unchanged количество больше 0",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если изменённые количество — «0»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "если нет: vector",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если currentText.get(row.id) !== row.text",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "currentText.get(row.id) !== row.text",
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "если не получилось",
+       "k": "catch",
        "a": [],
        "c": [
         {

@@ -88,6 +88,9 @@ export const AUTOMATION_SWITCH_KEYS = [
   "birthdayPromptEnabled",
   "clientWaitingLongWatchEnabled",
   "geminiLiteSuccessorEnabled",
+  // Поиск по смыслу (29.11.2026, журнал 2026-11-29-embeddings-stage1).
+  "embeddingModelV2Enabled",
+  "embeddingReindexEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -130,6 +133,9 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   // 29.11.2026: смена дешёвой модели (gemini-3.1-flash-lite → 3.5-flash-lite, ai/geminiDeprecations.ts) — только после
   // проверки качества на разборе продавцов и фото; до 07.05.2027. Колонка `DEFAULT false`.
   "geminiLiteSuccessorEnabled",
+  // 29.11.2026: поиск по смыслу на gemini-embedding-2 — только после замера качества RU/TJ
+  // (apps/api/scripts/embeddings-eval.ts): Google не заявляет поддержку таджикского. Колонка `DEFAULT false`.
+  "embeddingModelV2Enabled",
 ]);
 
 /** Как поля лежат в ответе GET /settings (и в строке Settings базы). */
@@ -161,6 +167,16 @@ export interface AutomationSwitchLabel {
 
 export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwitchLabel> = {
   ...SHABNAM_ROLE_SWITCH_LABELS,
+  embeddingModelV2Enabled: {
+    title: "Поиск по смыслу на новой модели gemini-embedding-2",
+    on: "Поиск по смыслу идёт по векторам новой модели, как только они посчитаны почти для всех объектов (до этого — по старым, без провала).",
+    off: "Как раньше: поиск по смыслу идёт по векторам модели gemini-embedding-001 (Google отключает её 14.05.2028). Новые векторы всё равно считаются в фоне, чтобы переключение было мгновенным.",
+  },
+  embeddingReindexEnabled: {
+    title: "Поиск по смыслу: фоновая индексация",
+    on: "Раз в минуту небольшая порция объектов получает вектор для поиска по смыслу. Сервер не нагружается, стоимость — центы в месяц, есть дневной предел.",
+    off: "Новые векторы в фоне не считаются: поиск по смыслу видит только то, что уже проиндексировано, и сохранённые карточки объектов.",
+  },
   aiCardFromCallEnabled: {
     title: "ИИ дописывает карточку клиента по звонку",
     on: "После разговора ИИ сам вносит в карточку бюджет, район, комнаты и заметки из того, что сказал клиент.",
@@ -533,7 +549,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

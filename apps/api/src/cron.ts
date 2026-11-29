@@ -574,6 +574,12 @@ export async function sendDirectorDigest(): Promise<number> {
 }
 
 export function startCronJobs() {
+  // Поиск по смыслу (29.11.2026, журнал 2026-11-29-embeddings-stage1): векторы gemini-embedding-2 порциями раз в минуту,
+  // рубильник embeddingReindexEnabled и дневной предел денег внутри (lib/embeddingReindex.ts).
+  scheduleTracked("embedding-reindex", "* * * * *", async () => {
+    const { reindexPropertyEmbeddingsV2Tick } = await import("./lib/embeddingReindex.js");
+    await reindexPropertyEmbeddingsV2Tick();
+  });
   scheduleTracked("somon-owner-leads", "* * * * *", async () => {
     const { runSomonMonitorTick } = await import("./lib/somonLeads/monitor.js");
     await runSomonMonitorTick();
