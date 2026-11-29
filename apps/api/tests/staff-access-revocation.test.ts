@@ -105,6 +105,19 @@ describe("revokeStaffAccess — все места доступа", () => {
     expect(removeCalls.map((c) => c.chatId).sort()).toEqual([ACADEMY_CHAT, WORK_CHAT].sort());
   });
 
+  it("ссылки и цепочка новичка: короткие ссылки из СМС гаснут, цепочка остановлена, Академия — отдельным шагом", async () => {
+    const a = await makeAgent({ isActive: false });
+    await prisma.shortLink.create({ data: { code: `t${randomInt(100000, 999999)}`, target: "https://royalhome.tj/x", purpose: "newcomer", agentId: a.id, expiresAt: new Date(Date.now() + 86_400_000) } });
+    await prisma.newcomerOnboarding.create({ data: { agentId: a.id, status: "sms_sent" } });
+    const report = await rev.revokeStaffAccess(a.id, { actorId: directorId, restart: true });
+    expect(report.steps.academy?.status).toBe("done");
+    expect(report.steps.academy?.detail).toContain("Академия");
+    expect(await prisma.shortLink.count({ where: { agentId: a.id, expiresAt: { gt: new Date() } } })).toBe(0);
+    expect((await prisma.newcomerOnboarding.findUniqueOrThrow({ where: { agentId: a.id } })).status).toBe("stopped");
+    await prisma.shortLink.deleteMany({ where: { agentId: a.id } });
+    await prisma.newcomerOnboarding.deleteMany({ where: { agentId: a.id } });
+  });
+
   it("включили обратно — повтор прекращается, доступ работающему не гасится", async () => {
     const a = await makeAgent();
     failChat = WORK_CHAT;

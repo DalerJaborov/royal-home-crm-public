@@ -43,6 +43,11 @@ import { describeError } from "./describeError.js";
  *               на мобильный остаются на станции — живую АТС отсюда не правим: ручной шаг директору.
  *  8. academy  — Академия в CRM — вкладка «Уроки» (routes/lessons.ts, LessonProgress): только по
  *               входу в CRM, гаснет вместе с шагом 1. Telegram-группа Академии — в шаге 5.
+ *               Отдельный бот школы (репозиторий school, Sweet School Bot) — другой продукт: учёток
+ *               сотрудников Royal Home там нет; ученика там гасит его панель (POST /admin/contacts/:id/revoke).
+ *  + codes    — ещё и короткие ссылки из его СМС (ShortLink) и цепочка новичка (NewcomerOnboarding → stopped);
+ *  + groups   — неиспользованные ссылки-приглашения на одного (TelegramGroupInvite) отзываются;
+ *  + telegram — меню команд в его личке снимается (lib/telegramCommandMenus.ts).
  *  9. outside  — вне CRM (номер WhatsApp на его телефоне, роли в Meta Business, почта, Google):
  *               CRM этого не видит — ручной список в итоге. Публичный сайт карточек агентов и их
  *               телефонов не показывает (lib/siteSync.ts — проверено), там гасить нечего.
@@ -130,7 +135,12 @@ const RUNNERS: Record<RevocationStep, (ctx: Ctx, now: Date) => Promise<StepResul
     if (ctx.agentExists) {
       await prisma.agent.updateMany({ where: { id: ctx.agentId }, data: { telegramLinkCode: null, telegramLinkCodeExpiresAt: null } });
     }
-    return result("done", `кодов входа: ${codes.count}, ключей входа: ${passkeys.count}`, now);
+    // Короткие ссылки из его СМС (ведут на код привязки) гасим сразу, цепочку новичка — останавливаем (29.11.2026).
+    const [links, chain] = await Promise.all([
+      prisma.shortLink.updateMany({ where: { agentId: ctx.agentId, expiresAt: { gt: now } }, data: { expiresAt: now } }),
+      prisma.newcomerOnboarding.updateMany({ where: { agentId: ctx.agentId, status: { not: "done" } }, data: { status: "stopped", stepAt: now } }),
+    ]);
+    return result("done", `кодов входа: ${codes.count}, ключей входа: ${passkeys.count}, коротких ссылок: ${links.count}${chain.count ? ", цепочка новичка остановлена" : ""}`, now);
   },
   async shabnam(ctx, now) {
     const [actions, challenges, offers] = await Promise.all([
@@ -191,7 +201,9 @@ const RUNNERS: Record<RevocationStep, (ctx: Ctx, now: Date) => Promise<StepResul
     return result("done", "внутреннего номера не было", now);
   },
   async academy(_ctx, now) {
-    return result("done", "уроки — внутри CRM, закрыты вместе со входом; группа Академии — в шаге «Группы»", now);
+    // Академия Royal Home = вкладка «Уроки» в CRM (routes/lessons.ts, только по входу — гаснет шагом 1) и Telegram-группа
+    // «Академия» (Settings.newcomerGroupChatIds[0] — шаг 5). Своих учёток и ссылок у Академии нет (проверено 29.11.2026).
+    return result("done", "Уроки в CRM закрыты вместе со входом; группа «Академия» в Telegram — в шаге «Группы»", now);
   },
   async outside(_ctx, now) {
     return result(

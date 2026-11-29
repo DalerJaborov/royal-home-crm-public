@@ -12711,7 +12711,7 @@ model ShortLink {
 /// повторный старт СМС не дублирует. groupIndex — какая группа из Settings.newcomerGroupChatIds следующая.
 model NewcomerOnboarding {
   agentId        String    @id
-  /// sms_sent | sms_failed | linked | in_groups | stuck | done
+  /// sms_sent | sms_failed | linked | in_groups | stuck | done | stopped (уволен — lib/staffAccessRevocation.ts)
   status         String
   groupIndex     Int       @default(0)
   smsCount       Int       @default(0)

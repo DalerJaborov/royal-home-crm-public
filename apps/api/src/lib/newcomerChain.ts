@@ -258,7 +258,7 @@ export interface NewcomerStatusRow {
 /** «Кто не подключился»: незавершённые цепочки (или все за N дней). */
 export async function listNewcomers(opts: { includeDone?: boolean; take?: number } = {}): Promise<NewcomerStatusRow[]> {
   const rows = await prisma.newcomerOnboarding.findMany({
-    where: opts.includeDone ? {} : { status: { not: "done" } },
+    where: opts.includeDone ? { status: { not: "stopped" } } : { status: { notIn: ["done", "stopped"] } },
     orderBy: { createdAt: "desc" },
     take: Math.min(opts.take ?? 30, 100),
   });
