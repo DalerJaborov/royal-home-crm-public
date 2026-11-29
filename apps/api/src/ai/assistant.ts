@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { EmbeddingRequestOptions } from "./embeddings.js";
 import { createAssistantMoneyWallet, createAssistantMoneyGuard, createAssistantEmbeddingMoneyGuard } from "./assistant/moneyBudget.js";
 import { assistantStyle } from "./assistant/personaStyle.js";
-import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { searchAssistantCompanyKnowledge, knowledgeContext } from "./assistant/knowledge.js";
 import { tajikGlossaryFor } from "./assistant/tajikGlossary.js";
 import { LAST_ROUND_INSTRUCTION, hasFoundItems, honestStopAnswer, partialAnswerFromResults, type CollectedToolResult } from "./assistant/partialAnswer.js";
@@ -1752,8 +1751,9 @@ export async function runAssistantDetailed(
       console.warn("[assistant] company knowledge unavailable");
     }
     const glossary = tajikTurn ? tajikGlossaryFor(userQuestion) : "";
-    // Характер Шабнам, 24 года, женский род, текст без признаков ИИ (28.11.2026, personaStyle.ts). Сбой чтения — прежний текст.
-    const persona = await automationSwitchOn("shabnamPersonaEnabled").catch(() => false);
+    // Характер Шабнам, 24 года, женский род, текст без признаков ИИ (28.11.2026, personaStyle.ts). Из того же кэша настроек:
+    // лишнего чтения Settings на ход нет.
+    const persona = settings.personaEnabled;
     // Реестр строек: раздел есть, пока включён рубильник (25.11.2026). Неизменный текст — префикс промта не дрожит.
     const registryGuide = registryPromptGuide(settings.registryEnabled);
     // Блок про уроки — только если актору объявлен send_lesson (группа без права, режим просмотра, скрытые
