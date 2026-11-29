@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 814,
-  "forks": 4539,
+  "forks": 4543,
   "mounts": 91,
-  "cron": 167,
+  "cron": 168,
   "jobs": 37,
   "hidden": 0
  },
@@ -4630,6 +4630,14 @@
        "t": "await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.pe…",
        "a": [
         "зовёт revokeStaffAccess()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await removeCloneOfDeactivatedAgent(targetId);",
+       "a": [
+        "зовёт removeCloneOfDeactivatedAgent()"
        ],
        "c": []
       },
@@ -37946,7 +37954,7 @@
        "k": "do",
        "t": "await removeFile(campaign.filePath);",
        "a": [
-        "дословно из кода"
+        "зовёт removeFile()"
        ],
        "c": []
       }
@@ -38036,7 +38044,7 @@
        "k": "do",
        "t": "await removeFile(campaign.filePath);",
        "a": [
-        "дословно из кода"
+        "зовёт removeFile()"
        ],
        "c": []
       }
@@ -38200,7 +38208,7 @@
        "k": "do",
        "t": "await removeFile(campaign.filePath);",
        "a": [
-        "дословно из кода"
+        "зовёт removeFile()"
        ],
        "c": []
       }
@@ -110797,7 +110805,7 @@
      "c": [
       {
        "k": "do",
-       "t": "const { config, key } = await loadNarrationConfiguration();",
+       "t": "const { config, key } = await loadNarrationConfiguration({ clones: \"all\" });",
        "a": [
         "зовёт loadNarrationConfiguration()"
        ],
@@ -127094,6 +127102,178 @@
         }
        ],
        "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "voice-clone-purge",
+   "when": "20 3 * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const { key } = await loadNarrationConfiguration();",
+     "a": [
+      "зовёт loadNarrationConfiguration()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!opts.clones || loaded.config.voiceCloneEnabled !== true",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return loaded;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const rows = await prisma.agentVoiceClone.findMany({ where: { status: \"READY\", voiceId: { not: null }, ...(op…",
+       "a": [
+        "читает в базе: agentVoiceClone"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!rows.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return loaded;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "loadNarrationConfiguration() — apps/api/src/lib/narrationGeneration.ts"
+    },
+    {
+     "k": "do",
+     "t": "const removed = await purgeIdleClones(key);",
+     "a": [
+      "зовёт purgeIdleClones()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const stale = await prisma.agentVoiceClone.findMany({ where: { status: \"READY\", OR: [{ lastUsedAt: { lt: idle…",
+       "a": [
+        "читает в базе: agentVoiceClone"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const former = await prisma.agentVoiceClone.findMany({ where: { status: { not: \"DELETED\" }, voiceId: { not: n…",
+       "a": [
+        "читает в базе: agentVoiceClone"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "former.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const active = new Set((await prisma.agent.findMany({ where: { id: { in: former.map((r)",
+         "a": [
+          "читает в базе: agent"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of former",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "if (!active.has(r.agentId) && await removeAgentClone(r.agentId, key, fetcher) === \"DELETED\") removed++;",
+           "a": [
+            "зовёт removeAgentClone()"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of stale",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "if (await removeAgentClone(row.agentId, key, fetcher) === \"DELETED\") removed++;",
+         "a": [
+          "зовёт removeAgentClone()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const abandoned = await prisma.agentVoiceClone.findMany({ where: { status: { in: [\"AWAITING_SAMPLE\", \"PENDING…",
+       "a": [
+        "читает в базе: agentVoiceClone"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of abandoned",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await removeFile(row.samplePath);",
+         "a": [
+          "зовёт removeFile()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "await prisma.agentVoiceClone.deleteMany({ where: { id: row.id } });",
+         "a": [
+          "удаляет в базе: agentVoiceClone"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "purgeIdleClones() — apps/api/src/lib/narrationVoiceClone.ts"
+    },
+    {
+     "k": "if",
+     "t": "removed > 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "console.log(`[cron] Клоны голосов: удалено неиспользуемых ${removed}`);",
+       "a": [
+        "пишет строку в журнал сервера"
+       ],
+       "c": []
       }
      ]
     }

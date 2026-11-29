@@ -2357,6 +2357,11 @@
       "label": null
     },
     {
+      "id": "voice-clone-purge",
+      "expr": "20 3 * * *",
+      "label": null
+    },
+    {
       "id": "voicemail-ingest",
       "expr": "*/2 * * * *",
       "label": "Забирает сообщения с автоответчика, чтобы ночной звонок не потерялся"

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **814**. Развилок в самих путях: **2574**; вместе с задачами по расписанию и фоновыми заданиями — **4539**. Модулей: **91**.
+Путей: **814**. Развилок в самих путях: **2574**; вместе с задачами по расписанию и фоновыми заданиями — **4543**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1112,6 +1112,8 @@
       · меняет в базе: agent
   - await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.pe…
     · зовёт revokeStaffAccess()
+  - await removeCloneOfDeactivatedAgent(targetId);
+    · зовёт removeCloneOfDeactivatedAgent()
   - пробует
     - const deleted = await prisma.agent.delete({ where: { id: targetId } });
       · удаляет в базе: agent
@@ -8432,7 +8434,7 @@
     · ответ 404 — «Кампания не найдена»
 - если campaign.filePath
   - await removeFile(campaign.filePath);
-    · дословно из кода
+    · зовёт removeFile()
 - const updated = await prisma.leadMagnetCampaign.update({ where: { id: campaign.id }, data: { filePath: null, …
   · меняет в базе: leadMagnetCampaign
 - res.json(present(updated, stats, leads));
@@ -8452,7 +8454,7 @@
     · ответ 404 — «Кампания не найдена»
 - если campaign.filePath
   - await removeFile(campaign.filePath);
-    · дословно из кода
+    · зовёт removeFile()
 - const updated = await prisma.leadMagnetCampaign.update({ where: { id: campaign.id }, data: { filePath: `/uplo…
   · меняет в базе: leadMagnetCampaign
 - logAudit(req, "SETTINGS_UPDATE", "LeadMagnetCampaign", campaign.id, { file: updated.fileName });
@@ -8490,7 +8492,7 @@
   · удаляет в базе: leadMagnetCampaign
 - если campaign.filePath
   - await removeFile(campaign.filePath);
-    · дословно из кода
+    · зовёт removeFile()
 - logAudit(req, "SETTINGS_UPDATE", "LeadMagnetCampaign", campaign.id, { name: campaign.name, deleted: true });
   · зовёт logAudit()
 - res.json({ ok: true });
@@ -24617,7 +24619,7 @@
 
 - await runNarrationAutoFlow({ notifyAgent: notifyNarrationApproval, remindApprovals: remindPendingNarrationApp…
   · зовёт runNarrationAutoFlow()
-  - const { config, key } = await loadNarrationConfiguration();
+  - const { config, key } = await loadNarrationConfiguration({ clones: "all" });
     · зовёт loadNarrationConfiguration()
   - report.retired = await retireNarrationsOfClosedProperties();
     · зовёт retireNarrationsOfClosedProperties()
@@ -28103,6 +28105,44 @@
       · зовёт markCronTickFailed()
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
+
+### voice-clone-purge — 20 3 * * *
+
+- const { key } = await loadNarrationConfiguration();
+  · зовёт loadNarrationConfiguration()
+  - если !opts.clones || loaded.config.voiceCloneEnabled !== true
+    - return loaded;
+      · дословно из кода
+  - const rows = await prisma.agentVoiceClone.findMany({ where: { status: "READY", voiceId: { not: null }, ...(op…
+    · читает в базе: agentVoiceClone
+  - если !rows.length
+    - return loaded;
+      · дословно из кода
+- const removed = await purgeIdleClones(key);
+  · зовёт purgeIdleClones()
+  - const stale = await prisma.agentVoiceClone.findMany({ where: { status: "READY", OR: [{ lastUsedAt: { lt: idle…
+    · читает в базе: agentVoiceClone
+  - const former = await prisma.agentVoiceClone.findMany({ where: { status: { not: "DELETED" }, voiceId: { not: n…
+    · читает в базе: agentVoiceClone
+  - если former.length
+    - const active = new Set((await prisma.agent.findMany({ where: { id: { in: former.map((r)
+      · читает в базе: agent
+    - для каждого: const r of former
+      - if (!active.has(r.agentId) && await removeAgentClone(r.agentId, key, fetcher) === "DELETED") removed++;
+        · зовёт removeAgentClone()
+  - для каждого: const row of stale
+    - if (await removeAgentClone(row.agentId, key, fetcher) === "DELETED") removed++;
+      · зовёт removeAgentClone()
+  - const abandoned = await prisma.agentVoiceClone.findMany({ where: { status: { in: ["AWAITING_SAMPLE", "PENDING…
+    · читает в базе: agentVoiceClone
+  - для каждого: const row of abandoned
+    - await removeFile(row.samplePath);
+      · зовёт removeFile()
+    - await prisma.agentVoiceClone.deleteMany({ where: { id: row.id } });
+      · удаляет в базе: agentVoiceClone
+- если removed > 0
+  - console.log(`[cron] Клоны голосов: удалено неиспользуемых ${removed}`);
+    · пишет строку в журнал сервера
 
 ### voicemail-ingest — */2 * * * *
 
