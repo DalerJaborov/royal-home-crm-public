@@ -56,7 +56,7 @@ export function PhotoPicker({
               key={src}
               style={{ position: "relative", aspectRatio: "4 / 5", borderRadius: "var(--r-md)", overflow: "hidden", background: "var(--track)" }}
             >
-              <img src={src} alt={`Фото ${i + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <img loading="lazy" decoding="async" src={src} alt={`Фото ${i + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
               <span className="chip" style={{ position: "absolute", left: 6, top: 6 }}>
                 {i + 1}
               </span>

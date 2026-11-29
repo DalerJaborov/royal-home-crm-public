@@ -3,7 +3,6 @@ import { Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { Outlet, useNavigate, useLocation, useNavigationType } from "react-router-dom";
 import { Skeleton } from "../components/Skeleton";
 import { Sidebar } from "../components/Sidebar";
-import { PullToRefresh } from "../components/PullToRefresh";
 import { Topbar } from "../components/Topbar";
 import { LessonPlayerHost } from "../components/lessons/LessonPlayerHost";
 import { BottomNav } from "../components/BottomNav";
@@ -357,28 +356,22 @@ export function AppLayout() {
               <OwnerQuestionsStrip rh2={rh2Screen} />
             )}
           </Suspense>
-          {/* Потянуть вниз — обновить. Обёртка вокруг содержимого страницы, а не
-              вокруг всего приложения: жест должен обновлять раздел, в котором
-              человек находится, и не мешать шапке с меню. Внутри границы ошибок
-              нет смысла — она про падение экрана, а не про жест. */}
-          <PullToRefresh>
-            {/* Вторая граница ошибок — вокруг содержимого страницы, а не всего
-                приложения. Падение одного экрана больше не уносит меню и шапку:
-                человек видит ошибку в области контента и может уйти в другой
-                раздел, не перезагружая страницу. resetKey сбрасывает ошибку при
-                переходе — верхняя граница этого не умела, потому что стоит выше
-                роутера и о смене маршрута не знает. */}
-            <ErrorBoundary resetKey={pathname}>
-              {/* Разделы грузятся отдельными файлами (см. App.tsx): без этого при
-                  первом заходе в раздел React выбрасывал бы «suspended while
-                  rendering» вместо экрана. Заглушка нарочно скромная и только на
-                  месте содержимого — шапка, меню и сайдбар остаются на месте,
-                  поэтому переход между разделами не выглядит перезагрузкой. */}
-              <Suspense fallback={<SectionFallback />}>
-                <Outlet />
-              </Suspense>
-            </ErrorBoundary>
-          </PullToRefresh>
+          {/* Вторая граница ошибок — вокруг содержимого страницы, а не всего
+              приложения. Падение одного экрана больше не уносит меню и шапку:
+              человек видит ошибку в области контента и может уйти в другой
+              раздел, не перезагружая страницу. resetKey сбрасывает ошибку при
+              переходе — верхняя граница этого не умела, потому что стоит выше
+              роутера и о смене маршрута не знает. */}
+          <ErrorBoundary resetKey={pathname}>
+            {/* Разделы грузятся отдельными файлами (см. App.tsx): без этого при
+                первом заходе в раздел React выбрасывал бы «suspended while
+                rendering» вместо экрана. Заглушка нарочно скромная и только на
+                месте содержимого — шапка, меню и сайдбар остаются на месте,
+                поэтому переход между разделами не выглядит перезагрузкой. */}
+            <Suspense fallback={<SectionFallback />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
       <BottomNav royal={royal} chatOpen={chatThreadOpen} />
