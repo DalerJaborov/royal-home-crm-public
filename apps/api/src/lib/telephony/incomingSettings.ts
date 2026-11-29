@@ -216,7 +216,7 @@ export function incomingHoursOpen(settings: IncomingSettings, at: Date = new Dat
  */
 export async function incomingOperatorIds(_settings?: IncomingSettings): Promise<string[]> {
   const firstLine = await prisma.agent.findMany({
-    where: { takesUnknownCalls: true, isActive: true, frozenAt: null },
+    where: { takesUnknownCalls: true, isActive: true, frozenAt: null, isTrainee: false }, // стажёр — не на линии (режим «Стажёр», lib/trainee/eligibility.ts)
     select: { id: true },
   });
   if (firstLine.length > 0) return firstLine.map((a) => a.id);

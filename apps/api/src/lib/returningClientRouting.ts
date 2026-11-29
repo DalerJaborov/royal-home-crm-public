@@ -1,6 +1,7 @@
 import { prisma } from "../db.js";
 import { requestedAgentStillAvailable } from "./requestedAgent.js";
 import { absenceKindOf } from "./agentAvailability.js";
+import { isTraineeAgent } from "./trainee/eligibility.js";
 import { SALES_AGENT_ROLES } from "@royal-home/shared";
 
 /**
@@ -74,10 +75,11 @@ export async function returningAgentStillAvailable(agentId: string | null | unde
   if (available) return available;
   const agent = await prisma.agent.findUnique({
     where: { id: agentId },
-    select: { isActive: true, role: true, frozenAt: true, leadsPausedUntil: true },
+    select: { isActive: true, role: true, frozenAt: true, leadsPausedUntil: true, isTrainee: true },
   });
   const blockedOnlyByPause =
-    agent?.isActive === true && (SALES_AGENT_ROLES as readonly string[]).includes(agent.role) && agent.frozenAt === null && agent.leadsPausedUntil !== null;
+    agent?.isActive === true &&
+    agent.isTrainee === false && (SALES_AGENT_ROLES as readonly string[]).includes(agent.role) && agent.frozenAt === null && agent.leadsPausedUntil !== null;
   return blockedOnlyByPause ? agentId : null;
 }
 
@@ -88,8 +90,8 @@ export async function returningAgentStillAvailable(agentId: string | null | unde
  * работы в decideReturningClient это исключение не меняет. */
 export async function preferredReturningOwnerId(currentId: string | null, historicalId: string | null): Promise<string | null> {
   for (const id of [...new Set([currentId, historicalId].filter((value): value is string => !!value))]) {
-    const agent = await prisma.agent.findUnique({ where: { id }, select: { isActive: true, role: true, frozenAt: true } });
-    if (agent?.isActive && agent.frozenAt === null && (SALES_AGENT_ROLES as readonly string[]).includes(agent.role)) return id;
+    const agent = await prisma.agent.findUnique({ where: { id }, select: { isActive: true, role: true, frozenAt: true, isTrainee: true } });
+    if (agent?.isActive && agent.frozenAt === null && !agent.isTrainee && (SALES_AGENT_ROLES as readonly string[]).includes(agent.role)) return id;
   }
   return null;
 }
@@ -104,6 +106,8 @@ export interface ReturningClientInput {
 export async function decideReturningClient(input: ReturningClientInput): Promise<ReturningRoute> {
   // «Прочее обращение» агенту не назначается вовсе — решать нечего.
   if (input.kind === "OTHER" || !input.lastAgentId) return { kind: "queue", reason: "no-agent" };
+  // Прежний агент стал стажёром: живой клиент ему не возвращается (lib/trainee/eligibility.ts).
+  if (await isTraineeAgent(input.lastAgentId)) return { kind: "queue", reason: "unavailable" };
 
   const absence = await absenceKindOf(input.lastAgentId);
   const absent = absence !== null;

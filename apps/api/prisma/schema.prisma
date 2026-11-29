@@ -358,6 +358,7 @@ model Agent {
   assistantStepUpChallenges AssistantStepUpChallenge[]
   staffNotices              StaffNotice[]
   lessonProgress            LessonProgress[]
+  traineeSessions           TraineeSession[]
   investigationCases InvestigationCase[] @relation("InvestigationSubject")
   recruitmentRecoveries RecruitmentRecovery[]
   oversightAcks OversightAck[]
@@ -560,6 +561,11 @@ model Agent {
   /// Лента в колокольчике (Notification) продолжает наполняться как раньше —
   /// выключается только доставка на устройство.
   pushDisabled                Boolean   @default(false)
+  /// РЕЖИМ «СТАЖЁР» (29.11.2026, lib/trainee/eligibility.ts): стажёр не получает ни одного живого
+  /// клиента, лида или звонка (одна дверь canReceiveRealClients), его клиенты — учебные
+  /// (Client.isTraining). Ставит и снимает директор или Шабнам по слову директора.
+  isTrainee                   Boolean   @default(false)
+  traineeSince                DateTime?
 
   properties                  Property[]              @relation("AssignedAgent")
   intakeProperties            Property[]              @relation("IntakeAgent")
@@ -3699,6 +3705,10 @@ enum ClientInactiveLevel {
 /// это тот самый случай, просто вырежи DROP, как и раньше для необъявляемых
 /// сырых индексов, и не трать час на попытку объявить его снова.
 model Client {
+  /// УЧЕБНЫЙ КЛИЕНТ (29.11.2026, режим «Стажёр»): заведён стажёром. Не попадает в отчёты, статистику,
+  /// баллы, итог дня, рекламу и сайт — фильтр по умолчанию в db.ts (lib/trainee/trainingScope.ts).
+  /// После выпуска стажёра так и остаётся учебным.
+  isTraining Boolean @default(false)
   mutationRevision Int @default(0)
   contactPhoneOrigins ClientPhoneOrigin[]
   updatedAt DateTime @default(now()) @updatedAt
@@ -7615,6 +7625,12 @@ model Settings {
   botCatchUpEnabled                     Boolean @default(true)
   /// 28.11.2026: сторож «клиент ждёт» смотрит трое суток, повторный сигнал через 6 ч, пауза без ответа 6 ч — не ответ (только сигналы сотрудникам).
   clientWaitingLongWatchEnabled Boolean @default(true)
+  /// Режим «Стажёр» (29.11.2026): тренировки с Шабнам-клиентом и предложения выпуска. ВКЛ.
+  traineeModeEnabled Boolean @default(true)
+  /// Учебный звонок: Шабнам звонит стажёру голосом клиента (29.11.2026). ВЫКЛ — платно за минуту.
+  traineeVoiceCallsEnabled Boolean @default(false)
+  /// Свои учебные клиенты директора и условия выпуска (lib/trainee/config.ts).
+  traineeConfig Json?
   /// Дублировать уведомление сторожа «бот замолчал» директору и администратору в Telegram (27.11.2026), ВКЛ по умолчанию.
   botSilenceTelegramEnabled             Boolean @default(true)
   /// «Поправки директора для бота» (28.11.2026, docs/bot-director-control.md): ВКЛ — действуют поправки фраз
@@ -12543,4 +12559,37 @@ model MissedCallRedial {
 
   @@index([status, nextAttemptAt])
   @@index([phone])
+}
+
+/// ТРЕНИРОВКА СТАЖЁРА (29.11.2026, режим «Стажёр», lib/trainee/*). Шабнам играет учебного клиента
+/// в личке Telegram; реальных клиентов, номеров и каналов здесь нет. Одна живая (active) на сотрудника.
+model TraineeSession {
+  id          String    @id @default(uuid())
+  agentId     String
+  agent       Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  /// Личный чат Telegram, где идёт тренировка.
+  chatId      String
+  personaId   String
+  /// Снимок личности на старте с посчитанным бюджетом и районом (каталог потом может поменяться).
+  persona     Json
+  /// text | voice | call
+  channel     String    @default("text")
+  /// active | finished | stopped | expired
+  status      String    @default("active")
+  /// showing | client_left | stopped | timeout
+  outcome     String?
+  /// [{ role: "client" | "agent", text, at, voice? }]
+  transcript  Json      @default("[]")
+  turns       Int       @default(0)
+  score       Int?
+  /// Баллы по пунктам чек-листа и разбор (lib/trainee/scoring.ts).
+  scoreDetails Json?
+  /// Символы озвучки, потраченные на голос клиента (месячный лимит ElevenLabs).
+  ttsChars    Int       @default(0)
+  startedAt   DateTime  @default(now())
+  lastTurnAt  DateTime  @default(now())
+  endedAt     DateTime?
+
+  @@index([agentId, startedAt])
+  @@index([chatId, status])
 }

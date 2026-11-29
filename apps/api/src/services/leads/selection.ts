@@ -27,6 +27,8 @@ export function acceptingLeadsWhere(now: Date = new Date()) {
     role: { in: [...LEAD_RECEIVING_ROLES] },
     isActive: true,
     frozenAt: null,
+    // Стажёр живых лидов не получает никаким путём очереди (режим «Стажёр», lib/trainee/eligibility.ts).
+    isTrainee: false,
     OR: [{ leadsPausedUntil: null }, { leadsPausedUntil: { lte: now } }],
     NOT: { weeklyDaysOff: { has: dushanbeWeekday(now) } },
   };
