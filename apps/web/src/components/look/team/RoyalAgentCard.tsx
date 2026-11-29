@@ -63,6 +63,8 @@ export interface RoyalAgentCardProps {
   revertNote: { ok: string | null; error: string | null };
   onFreeze: () => void;
   onLeadPause: () => void;
+  /** Режим «Стажёр» (29.11.2026): null — кнопки нет (не директор/админ или не агент). */
+  trainee?: import("../../../pages/TeamMemberDetail").TraineeControl | null;
   onHandover: () => void;
   onRevert: () => void;
   overlays: ReactNode;
@@ -160,6 +162,10 @@ function RoyalAgentBody(p: RoyalAgentCardProps) {
             {p.canManage && p.member && canPauseLeads(p.member) && (
               <RhRow onClick={() => { setMoreOpen(false); p.onLeadPause(); }} title={leadsPaused(p.member) ? "Вернуть в раздачу заявок" : "Пауза заявок"}
                 sub="Новые заявки не приходят, пока пауза" lead={<RhCircle icon="hourglass" tone="a5" />} />
+            )}
+            {p.trainee && (
+              <RhRow onClick={() => { setMoreOpen(false); p.trainee!.toggle(); }} title={p.trainee.label}
+                sub={p.trainee.error ?? p.trainee.sub} lead={<RhCircle icon="hourglass" tone="a3" />} />
             )}
             {p.canManage && p.pendingHandover && (
               <RhRow onClick={() => { setMoreOpen(false); p.onRevert(); }}

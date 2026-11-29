@@ -124,9 +124,16 @@ export async function startTraining(agentId: string, chatId: string, text: strin
   const anchor = await anchorBudget(persona).catch(() => ({ budgetTjs: null }));
   const snapshot: PersonaSnapshot = { ...persona, budgetTjs: anchor.budgetTjs };
   const opener: TranscriptLine = { role: "client", text: persona.opener, at: new Date().toISOString() };
-  const row = await prisma.traineeSession.create({
-    data: { agentId, chatId, personaId: persona.id, persona: snapshot as object, channel: opts.voice ? "voice" : "text", transcript: [opener] as object[] },
-  });
+  // Уникальный частичный индекс «одна активная на чат»: второе «тренировка» в ту же секунду получает P2002.
+  const row = await prisma.traineeSession
+    .create({
+      data: { agentId, chatId, personaId: persona.id, persona: snapshot as object, channel: opts.voice ? "voice" : "text", transcript: [opener] as object[] },
+    })
+    .catch((err: unknown) => {
+      if ((err as { code?: string })?.code === "P2002") return null;
+      throw err;
+    });
+  if (!row) return { ok: false, text: "Тренировка уже идёт. Продолжайте переписку или напишите «стоп»." };
   return { ok: true, sessionId: row.id, card: leadCard(snapshot, opts.voice), opener: persona.opener, persona: snapshot, voice: opts.voice };
 }
 
@@ -157,7 +164,7 @@ export async function trainingTurn(row: SessionRow, agentText: string, fromVoice
   });
   const reply = answer ? sanitizeClientReply(answer.reply, voice ? 220 : 400) : null;
   if (!reply) {
-    await prisma.traineeSession.update({ where: { id: row.id }, data: { transcript: lines as object[], turns, lastTurnAt: now } });
+    await saveTurn(row, lines, turns, now);
     return { kind: "error", text: "Клиент задумался, связь подвела. Напишите ещё раз или «стоп»." };
   }
   const withClient = [...lines, { role: "client" as const, text: reply, at: new Date().toISOString(), ...(voice ? { voice: true } : {}) }];
@@ -166,8 +173,23 @@ export async function trainingTurn(row: SessionRow, agentText: string, fromVoice
     const fin = await finishTraining({ ...row, transcript: withClient, turns }, "finished", outcome ?? "timeout");
     return { ...fin, clientText: reply };
   }
-  await prisma.traineeSession.update({ where: { id: row.id }, data: { transcript: withClient as object[], turns, lastTurnAt: now } });
+  if (!(await saveTurn(row, withClient, turns, now))) {
+    return { kind: "error", text: "Два сообщения пришли одновременно, клиент ответил на первое. Напишите ещё раз." };
+  }
   return { kind: "reply", text: reply, persona, voice, sessionId: row.id };
+}
+
+/**
+ * Сохранить ход условно, по числу ходов, прочитанному в начале: если за время ответа модели пришёл и
+ * сохранился другой ход, этот не затирает переписку. В личке ходы и так идут по очереди одного чата
+ * (runInAssistantLane), это страховка на случай второго процесса.
+ */
+async function saveTurn(row: SessionRow, lines: TranscriptLine[], turns: number, now: Date): Promise<boolean> {
+  const res = await prisma.traineeSession.updateMany({
+    where: { id: row.id, status: "active", turns: row.turns },
+    data: { transcript: lines as object[], turns, lastTurnAt: now },
+  });
+  return res.count > 0;
 }
 
 /** Закрыть, оценить, сохранить. Оценка не вышла — тренировка всё равно закрыта, без балла. */

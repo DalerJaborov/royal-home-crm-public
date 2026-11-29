@@ -66,6 +66,20 @@ export async function saveTraineeConfig(next: TraineeConfig): Promise<void> {
   });
 }
 
+/**
+ * Прочитать, изменить и записать traineeConfig под блокировкой строки настроек: два одновременных изменения
+ * (директор добавляет клиента, а недельная сводка ставит отметку) не затирают друг друга.
+ */
+export async function mutateTraineeConfig(change: (current: TraineeConfig) => TraineeConfig): Promise<TraineeConfig> {
+  return prisma.$transaction(async (tx) => {
+    await tx.settings.upsert({ where: { id: "singleton" }, update: {}, create: { id: "singleton" } });
+    const rows = await tx.$queryRaw<Array<{ traineeConfig: unknown }>>`SELECT "traineeConfig" FROM "Settings" WHERE id = 'singleton' FOR UPDATE`;
+    const next = traineeConfigSchema.parse(change(parseTraineeConfig(rows[0]?.traineeConfig)));
+    await tx.settings.update({ where: { id: "singleton" }, data: { traineeConfig: JSON.parse(JSON.stringify(next)) as object } });
+    return next;
+  });
+}
+
 export async function loadPersonas(): Promise<TraineePersona[]> {
   const { config } = await loadTraineeSettings();
   return mergePersonas(config.customPersonas);

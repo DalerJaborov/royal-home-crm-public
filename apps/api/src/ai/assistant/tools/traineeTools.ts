@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "../../../db.js";
 import type { AssistantActor } from "../actor.js";
 import type { AssistantReadToolPlugin } from "./types.js";
-import { loadTraineeSettings, saveTraineeConfig } from "../../../lib/trainee/config.js";
+import { loadTraineeSettings, mutateTraineeConfig } from "../../../lib/trainee/config.js";
 import { BUILT_IN_PERSONAS, traineePersonaSchema } from "../../../lib/trainee/personas.js";
 import { conditionsLine, graduationReady, progressLine, setTraineeStatus, traineeProgress, updateGraduationConditions } from "../../../lib/trainee/progress.js";
 
@@ -18,8 +18,9 @@ import { conditionsLine, graduationReady, progressLine, setTraineeStatus, traine
  * сотрудник сразу попадает в раздачу; учебные клиенты остаются учебными.
  */
 const privateOnly = (actor: AssistantActor) => actor.surface !== "telegram-group";
-const isDirector = (actor: AssistantActor) => actor.role === "DIRECTOR";
-const DIRECTOR_ONLY = { error: "Это решает директор" };
+/** Решение владельца: выпуск и настройки обучения — директор или администратор. */
+const isDirector = (actor: AssistantActor) => actor.role === "DIRECTOR" || actor.role === "ADMIN";
+const DIRECTOR_ONLY = { error: "Это решает директор или администратор" };
 const GROUP_REFUSAL = { error: "Про стажёров отвечаю в личке" };
 
 async function findAgentByName(name: string): Promise<{ id: string; fullName: string } | { error: string; options?: string[] }> {
@@ -156,24 +157,33 @@ export const traineeSettingsTool: AssistantReadToolPlugin = {
       graduation = await updateGraduationConditions(patch);
       changes.push(`условия выпуска: ${conditionsLine(graduation)}`);
     }
-    if (args.addPersona || args.removePersonaTitle) {
-      const { config } = await loadTraineeSettings();
-      let custom = [...config.customPersonas];
-      if (args.removePersonaTitle) {
-        const q = args.removePersonaTitle.toLowerCase();
-        const before = custom.length;
-        custom = custom.filter((p) => !String((p as { title?: string }).title ?? "").toLowerCase().includes(q));
-        changes.push(before === custom.length ? "такого своего клиента нет" : "клиент убран");
-      }
-      if (args.addPersona) {
-        const candidate = traineePersonaSchema.safeParse({ ...args.addPersona, id: slug(args.addPersona.name) });
-        if (!candidate.success) return { error: "Клиенту не хватает данных: нужны имя, пол, покупатель или продавец, язык, характер, скрытая цель, возражения и первая фраза" };
-        if (/\d{6,}/.test(JSON.stringify(candidate.data))) return { error: "В учебном клиенте не должно быть телефонов и длинных номеров" };
-        if (custom.length + BUILT_IN_PERSONAS.length >= 60) return { error: "Учебных клиентов уже достаточно, сначала уберите кого-то" };
-        custom.push(candidate.data);
-        changes.push(`добавлен клиент «${candidate.data.title}»`);
-      }
-      await saveTraineeConfig({ ...config, graduation, customPersonas: custom });
+    let candidate: ReturnType<typeof traineePersonaSchema.parse> | null = null;
+    if (args.addPersona) {
+      const parsedPersona = traineePersonaSchema.safeParse({ ...args.addPersona, id: slug(args.addPersona.name) });
+      if (!parsedPersona.success) return { error: "Клиенту не хватает данных: нужны имя, пол, покупатель или продавец, язык, характер, скрытая цель, возражения и первая фраза" };
+      if (/\d{6,}/.test(JSON.stringify(parsedPersona.data))) return { error: "В учебном клиенте не должно быть телефонов и длинных номеров" };
+      candidate = parsedPersona.data;
+    }
+    if (candidate || args.removePersonaTitle) {
+      let full = false;
+      await mutateTraineeConfig((config) => {
+        let custom = [...config.customPersonas];
+        if (args.removePersonaTitle) {
+          const q = args.removePersonaTitle.toLowerCase();
+          const before = custom.length;
+          custom = custom.filter((p) => !String((p as { title?: string }).title ?? "").toLowerCase().includes(q));
+          changes.push(before === custom.length ? "такого своего клиента нет" : "клиент убран");
+        }
+        if (candidate) {
+          if (custom.length + BUILT_IN_PERSONAS.length >= 60) full = true;
+          else {
+            custom.push(candidate);
+            changes.push(`добавлен клиент «${candidate.title}»`);
+          }
+        }
+        return { ...config, customPersonas: custom };
+      });
+      if (full) return { error: "Учебных клиентов уже достаточно, сначала уберите кого-то" };
     }
     if (!changes.length) return { conditions: conditionsLine(graduation) };
     return { done: true, changes };

@@ -3716,7 +3716,7 @@ enum ClientInactiveLevel {
 model Client {
   /// УЧЕБНЫЙ КЛИЕНТ (29.11.2026, режим «Стажёр»): заведён стажёром. Не попадает в отчёты, статистику,
   /// баллы, итог дня, рекламу и сайт — фильтр по умолчанию в db.ts (lib/trainee/trainingScope.ts).
-  /// После выпуска стажёра так и остаётся учебным.
+  /// После выпуска стажёра так и остаётся учебным. Сырой частичный индекс "Client_isTraining_partial_idx" (миграция trainee_mode).
   isTraining Boolean @default(false)
   mutationRevision Int @default(0)
   contactPhoneOrigins ClientPhoneOrigin[]
@@ -7691,6 +7691,9 @@ model Settings {
   traineeVoiceCallsEnabled Boolean @default(false)
   /// Свои учебные клиенты директора и условия выпуска (lib/trainee/config.ts).
   traineeConfig Json?
+  /// Прятать учебные карточки из отчётов и счётчиков (дверь чтения в db.ts, lib/trainee/trainingScope.ts). ВКЛ.
+  /// Выключатель на случай проблемы: запрет живых клиентов стажёру им НЕ выключается.
+  traineeReadFilterEnabled Boolean @default(true)
   /// 29.11.2026 (ai/geminiDeprecations.ts): дешёвая ступень gemini-3.1-flash-lite → gemini-3.5-flash-lite
   /// (Google отключает 3.1-lite 07.05.2027). `false` до проверки качества, журнал 2026-11-29-embeddings-stage0.
   geminiLiteSuccessorEnabled Boolean @default(false)
@@ -12750,4 +12753,6 @@ model TraineeSession {
 
   @@index([agentId, startedAt])
   @@index([chatId, status])
+  /// Сырой частичный индекс в миграции 20261129120000_trainee_mode: одна активная тренировка на чат
+  /// ("TraineeSession_one_active_per_chat", WHERE status = 'active'). Prisma его не объявляет.
 }

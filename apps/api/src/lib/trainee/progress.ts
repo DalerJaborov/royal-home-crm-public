@@ -10,7 +10,7 @@
  */
 import { prisma } from "../../db.js";
 import { logSystemAudit } from "../audit.js";
-import { loadTraineeSettings, saveTraineeConfig, type TraineeConfig } from "./config.js";
+import { loadTraineeSettings, mutateTraineeConfig, type TraineeConfig } from "./config.js";
 import { invalidateTrainingScopeCache } from "./trainingScope.js";
 
 export interface TraineeProgress {
@@ -79,6 +79,12 @@ export async function setTraineeStatus(agentId: string, trainee: boolean, actorI
   if (!agent.isActive) return { ok: false, error: `${agent.fullName} отключён` };
   if (trainee && agent.role !== "AGENT") return { ok: false, error: "Стажёром может быть только агент по продажам" };
   if (agent.isTrainee === trainee) return { ok: true, fullName: agent.fullName, changed: false };
+  if (trainee) {
+    // Действующий агент со своими живыми клиентами стажёром не становится, пока их не передали: иначе клиенты
+    // остались бы у человека, которому живых клиентов вести нельзя.
+    const real = await prisma.client.count({ where: { assignedAgentId: agentId, deletedAt: null, isTraining: false } });
+    if (real > 0) return { ok: false, error: `У ${agent.fullName} ${real} живых клиентов. Сначала передайте их (передача дел в карточке сотрудника), потом делайте стажёром.` };
+  }
   await prisma.agent.update({ where: { id: agentId }, data: { isTrainee: trainee, traineeSince: trainee ? new Date() : null } });
   invalidateTrainingScopeCache();
   logSystemAudit(trainee ? "AGENT_TRAINEE_ON" : "AGENT_TRAINEE_GRADUATED", "Agent", agentId, { by: actorId });
@@ -86,10 +92,8 @@ export async function setTraineeStatus(agentId: string, trainee: boolean, actorI
 }
 
 export async function updateGraduationConditions(patch: Partial<TraineeConfig["graduation"]>): Promise<TraineeConfig["graduation"]> {
-  const { config } = await loadTraineeSettings();
-  const graduation = { ...config.graduation, ...patch };
-  await saveTraineeConfig({ ...config, graduation });
-  return graduation;
+  const next = await mutateTraineeConfig((c) => ({ ...c, graduation: { ...c.graduation, ...patch } }));
+  return next.graduation;
 }
 
 /** Раз в неделю: кому из стажёров Шабнам предлагает выпуск директору. */
@@ -108,6 +112,6 @@ export async function weeklyGraduationOffers(now = new Date()): Promise<{ text: 
   return { text, config };
 }
 
-export async function markDigestSent(config: TraineeConfig, now = new Date()): Promise<void> {
-  await saveTraineeConfig({ ...config, lastDigestAt: now.toISOString() });
+export async function markDigestSent(_config: TraineeConfig, now = new Date()): Promise<void> {
+  await mutateTraineeConfig((c) => ({ ...c, lastDigestAt: now.toISOString() }));
 }

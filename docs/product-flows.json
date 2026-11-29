@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 810,
-  "forks": 4520,
+  "endpoints": 811,
+  "forks": 4523,
   "mounts": 91,
   "cron": 163,
   "jobs": 37,
@@ -4188,6 +4188,111 @@
        "c": []
       }
      ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/:id/trainee",
+   "mount": "/api/v1/agents",
+   "full": "/api/v1/agents/:id/trainee",
+   "file": "apps/api/src/routes/agents.ts",
+   "router": "agentsRouter",
+   "top": "apps/api/src/routes/agents.ts::agentsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: agents.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "req.agent!.role !== \"DIRECTOR\" && req.agent!.role !== \"ADMIN\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.status(403).json({ error: \"Стажёров назначает и выпускает директор или администратор\" });",
+       "a": [
+        "ответ 403 — «Стажёров назначает и выпускает директор или администратор»"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!body.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.status(400).json({ error: \"Нужно поле trainee: true или false\" });",
+       "a": [
+        "ответ 400 — «Нужно поле trainee: true или false»"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const outcome = await setTraineeStatus(req.params.id, body.data.trainee, req.agent!.id);",
+     "a": [
+      "зовёт setTraineeStatus()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!outcome.ok",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.status(409).json({ error: outcome.error });",
+       "a": [
+        "ответ 409"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true, isTrainee: body.data.trainee, changed: outcome.changed });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
     }
    ]
   },

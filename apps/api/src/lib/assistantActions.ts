@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runAsActor } from "./requestActor.js";
 import {
   assistantActionPreviewSchema,
   type AssistantActionOutcome,
@@ -516,7 +517,9 @@ async function confirmTransactionalAction(
       return { kind: "stale" as const };
     }
 
-    const executed = await executor.execute(args, actor, { actionId: row.id, snapshotBefore, tx });
+    // От имени сотрудника (режим «Стажёр», 29.11.2026): учебная карточка стажёра и запрет живых клиентов стажёру
+    // держатся в db.ts по currentActorId(); без этого Шабнам писала бы «от имени CRM».
+    const executed = await runAsActor(actor.agentId, async () => await executor.execute(args, actor, { actionId: row.id, snapshotBefore, tx }));
     const snapshotAfter = canUndo(executor, executed.result) ? await readSnapshot(executor, args, actor, tx) : null;
     const agent = await tx.agent.findUnique({ where: { id: actor.agentId }, select: { fullName: true } });
     await tx.auditLog.create({

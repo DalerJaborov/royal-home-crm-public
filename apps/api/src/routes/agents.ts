@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
 import { requireElevation } from "../lib/stepUp.js";
+import { setTraineeStatus } from "../lib/trainee/progress.js";
 import { upload } from "../upload.js";
 import { removeAgentAvatarFile, saveAgentAvatarFile } from "../lib/agentAvatarFile.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -391,6 +392,29 @@ agentsRouter.post("/:id/lead-pause", requirePermission("agents.manage"), async (
 agentsRouter.delete("/:id/lead-pause", requirePermission("agents.manage"), async (req, res) => {
   const outcome = await resumeStaffLeads(req.agent!, req.params.id);
   send(res, outcome);
+});
+
+/**
+ * Режим «Стажёр» (29.11.2026): сделать стажёром или выпустить в агенты. Решает директор или администратор
+ * (решение владельца); та же дверь, что у Шабнам (lib/trainee/progress.ts setTraineeStatus).
+ */
+const traineeBody = z.object({ trainee: z.boolean() });
+agentsRouter.post("/:id/trainee", requirePermission("agents.manage"), async (req, res) => {
+  if (req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN") {
+    res.status(403).json({ error: "Стажёров назначает и выпускает директор или администратор" });
+    return;
+  }
+  const body = traineeBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: "Нужно поле trainee: true или false" });
+    return;
+  }
+  const outcome = await setTraineeStatus(req.params.id, body.data.trainee, req.agent!.id);
+  if (!outcome.ok) {
+    res.status(409).json({ error: outcome.error });
+    return;
+  }
+  res.json({ ok: true, isTrainee: body.data.trainee, changed: outcome.changed });
 });
 
 /** Разморозка. Отдельным маршрутом, а не флагом в PATCH: это управленческое решение,

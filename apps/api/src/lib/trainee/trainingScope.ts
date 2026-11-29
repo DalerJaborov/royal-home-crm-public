@@ -14,7 +14,10 @@
  *    заявка с этим номером не склеится с учебной (телефон у клиента уникальный);
  *  - реальную карточку пытаются записать на стажёра (create/update/upsert любым путём):
  *    назначение не записывается, в журнал ошибок уходит строка с путём. Лид не теряется;
- *  - updateMany «всё на стажёра» сужается до учебных карточек.
+ *  - updateMany «всё на стажёра» сужается до учебных карточек;
+ *  - createMany/createManyAndReturn: карточки реальные, на стажёра не ложатся (ревью 29.11);
+ *  - номера учебной карточки (phone, whatsappPhone, extraPhones) живыми не бывают, `isTraining` правкой
+ *    не меняется; вложенная запись `agent.update({ clients })` стажёру вырезается.
  *
  * ЧТЕНИЕ (фильтр по умолчанию): `client`, `interaction`, `deal` — выборки и счётчики не видят
  * учебных карточек, если:
@@ -29,17 +32,18 @@ import { currentActorId } from "../requestActor.js";
 type Reader = {
   agent: { findMany(args: unknown): Promise<Array<{ id: string }>> };
   client: { findFirst(args: unknown): Promise<{ id: string } | null>; findUnique(args: unknown): Promise<{ isTraining: boolean } | null> };
+  settings: { findUnique(args: unknown): Promise<{ traineeReadFilterEnabled: boolean } | null> };
   errorLog: { create(args: unknown): Promise<unknown> };
 };
 
 type Hook = { args: Record<string, unknown>; query: (args: unknown) => Promise<unknown> };
 
 const CACHE_MS = 30_000;
-type ScopeState = { at: number; trainees: Set<string>; hasTraining: boolean };
+type ScopeState = { at: number; trainees: Set<string>; hasTraining: boolean; readFilter: boolean };
 let cache: ScopeState | null = null;
 let loading: Promise<ScopeState> | null = null;
 
-/** Сбросить кэш: после выпуска, назначения стажёром, первой учебной карточки (и в тестах). */
+/** Сбросить кэш: после выпуска, назначения стажёром, первой учебной карточки, смены рубильника (и в тестах). */
 export function invalidateTrainingScopeCache(): void {
   cache = null;
   loading = null;
@@ -49,11 +53,19 @@ async function state(base: Reader): Promise<ScopeState> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache;
   if (!loading) {
     loading = (async () => {
-      const [rows, one] = await Promise.all([
+      const [rows, one, settings] = await Promise.all([
         base.agent.findMany({ where: { isTrainee: true }, select: { id: true } }),
         base.client.findFirst({ where: { isTraining: true }, select: { id: true } }),
+        base.settings.findUnique({ where: { id: "singleton" }, select: { traineeReadFilterEnabled: true } }),
       ]);
-      const next: ScopeState = { at: Date.now(), trainees: new Set(rows.map((r) => r.id)), hasTraining: !!one || cache?.hasTraining === true };
+      const next: ScopeState = {
+        at: Date.now(),
+        trainees: new Set(rows.map((r) => r.id)),
+        hasTraining: !!one || cache?.hasTraining === true,
+        // Рубильник «Прятать учебные карточки из отчётов» (Настройки) гасит только фильтр чтения при проблеме.
+        // Запрет живых клиентов стажёру им не выключается: это защита, а не удобство.
+        readFilter: settings?.traineeReadFilterEnabled !== false,
+      };
       cache = next;
       return next;
     })().finally(() => {
@@ -127,6 +139,30 @@ function withReadFilter(args: Record<string, unknown>, extra: Record<string, unk
   return { ...args, where: where ? { AND: [where, extra] } : extra };
 }
 
+const PHONE_FIELDS = ["phone", "whatsappPhone", "extraPhones"] as const;
+
+function touchesPhones(data: Record<string, unknown> | undefined): boolean {
+  return !!data && PHONE_FIELDS.some((f) => f in data);
+}
+
+/**
+ * На учебной карточке не бывает живого номера ни в одном из трёх полей: основной заменяется на
+ * ненабираемый, WhatsApp стирается, запасные очищаются. Иначе поиск по номеру (lib/clientPhones.ts,
+ * lib/whatsappPhone.ts ищут по всем трём) приклеил бы звонок или переписку живого человека к учебной
+ * карточке, которую директор не видит.
+ */
+export function scrubTrainingPhones(data: Record<string, unknown>, isCreate: boolean): void {
+  if (isCreate || "phone" in data) {
+    const raw = data.phone;
+    const value = raw && typeof raw === "object" && "set" in (raw as object) ? (raw as { set: unknown }).set : raw;
+    if (isCreate || typeof value === "string") {
+      if (!(typeof value === "string" && isTrainingPhone(value))) data.phone = trainingPhone();
+    }
+  }
+  if ("whatsappPhone" in data) data.whatsappPhone = null;
+  if ("extraPhones" in data) data.extraPhones = [];
+}
+
 export function makeTrainingScope(base: Reader) {
   const readGuard = (relation: "self" | "client") => {
     const extra = relation === "self" ? { isTraining: false } : { NOT: { client: { isTraining: true } } };
@@ -136,81 +172,135 @@ export function makeTrainingScope(base: Reader) {
         return query(args);
       }
       const s = await state(base);
-      if (!s.hasTraining) return query(args);
+      if (!s.hasTraining || !s.readFilter) return query(args);
       const actor = currentActorId();
       if (actor && s.trainees.has(actor)) return query(args);
       return query(withReadFilter(args, extra));
     };
   };
 
+  /** Создание: от стажёра — учебная, его, без живых номеров; от остальных — реальную на стажёра не пишем. */
+  const guardCreate = (data: Record<string, unknown>, s: ScopeState, path: string): boolean => {
+    const actor = currentActorId();
+    if (actor && s.trainees.has(actor)) {
+      data.isTraining = true;
+      // Prisma не даёт смешивать в одной записи поля-ссылки (`createdBy: { connect }`) и голые id.
+      const relationForm = "assignedAgent" in data || usesRelationForm(data);
+      dropAssignment(data);
+      if (relationForm) data.assignedAgent = { connect: { id: actor } };
+      else data.assignedAgentId = actor;
+      scrubTrainingPhones(data, true);
+      return true;
+    }
+    // Учебной карточку делает только то, что её заводит стажёр: иначе отметкой можно было бы спрятать
+    // живого клиента из отчётов.
+    delete data.isTraining;
+    const target = assignedAgentOf(data);
+    if (target && s.trainees.has(target)) {
+      dropAssignment(data);
+      logRefused(base, target, path);
+    }
+    return false;
+  };
+
+  /**
+   * Пакетное создание (импорт, продавец при заведении объекта): карточки реальные, на стажёра не ложатся.
+   * Если пакет заводит сам стажёр, карточки остаются реальными с живыми номерами, но без агента: потерять
+   * номер настоящего продавца хуже, чем оставить его карточку очереди.
+   */
+  const guardCreateMany = (rows: Record<string, unknown>[], s: ScopeState, path: string): void => {
+    const actor = currentActorId();
+    const actorIsTrainee = !!actor && s.trainees.has(actor);
+    for (const row of rows) {
+      if (row.isTraining === true) row.isTraining = false;
+      const target = assignedAgentOf(row);
+      if (target && s.trainees.has(target)) {
+        dropAssignment(row);
+        logRefused(base, target, path);
+      } else if (actorIsTrainee && target === actor) {
+        dropAssignment(row);
+      }
+    }
+  };
+
+  /** Обновление одной карточки: агент и номера сверяются с тем, учебная ли она. `isTraining` не меняется никогда. */
+  const guardUpdate = async (where: unknown, data: Record<string, unknown>, s: ScopeState, path: string): Promise<void> => {
+    delete data.isTraining;
+    const target = assignedAgentOf(data);
+    const phones = touchesPhones(data);
+    const toTrainee = !!target && s.trainees.has(target);
+    if (!toTrainee && !(s.hasTraining && (target || phones))) return;
+    const row = await base.client.findUnique({ where, select: { isTraining: true } });
+    if (!row) return;
+    if (row.isTraining) {
+      if (phones) scrubTrainingPhones(data, false);
+      // Учебная карточка реальному агенту не уходит: ни очередь, ни ручная передача.
+      if (target && !toTrainee) dropAssignment(data);
+    } else if (toTrainee) {
+      dropAssignment(data);
+      logRefused(base, target!, path);
+    }
+  };
+
   const clientWrites = {
     async create({ args, query }: Hook) {
       const data = (args.data ?? {}) as Record<string, unknown>;
       const s = await state(base);
-      const actor = currentActorId();
-      if (actor && s.trainees.has(actor)) {
-        // Карточку заводит стажёр: учебная, его, с ненабираемым номером.
-        data.isTraining = true;
-        // Prisma не даёт смешивать в одной записи поля-ссылки (`createdBy: { connect }`) и голые id.
-        const relationForm = "assignedAgent" in data || usesRelationForm(data);
-        dropAssignment(data);
-        if (relationForm) data.assignedAgent = { connect: { id: actor } };
-        else data.assignedAgentId = actor;
-        if (typeof data.phone === "string" && !isTrainingPhone(data.phone)) data.phone = trainingPhone();
-        args.data = data;
-        const result = await query(args);
-        if (!s.hasTraining) invalidateTrainingScopeCache();
-        return result;
-      }
-      const target = assignedAgentOf(data);
-      if (target && s.trainees.has(target) && data.isTraining !== true) {
-        dropAssignment(data);
-        logRefused(base, target, "создание карточки");
-      }
+      const training = guardCreate(data, s, "создание карточки");
+      args.data = data;
+      const result = await query(args);
+      if (training && !s.hasTraining) invalidateTrainingScopeCache();
+      return result;
+    },
+    async createMany({ args, query }: Hook) {
+      const rows = (Array.isArray(args.data) ? args.data : [args.data]) as Record<string, unknown>[];
+      guardCreateMany(rows, await state(base), "пакетное создание карточек");
+      return query(args);
+    },
+    async createManyAndReturn({ args, query }: Hook) {
+      const rows = (Array.isArray(args.data) ? args.data : [args.data]) as Record<string, unknown>[];
+      guardCreateMany(rows, await state(base), "пакетное создание карточек");
       return query(args);
     },
     async update({ args, query }: Hook) {
       const data = args.data as Record<string, unknown> | undefined;
-      const target = assignedAgentOf(data);
-      if (target && data) {
-        const s = await state(base);
-        if (s.trainees.has(target)) {
-          const row = await base.client.findUnique({ where: args.where, select: { isTraining: true } });
-          if (row && !row.isTraining) {
-            dropAssignment(data);
-            logRefused(base, target, "смена агента карточки");
-          }
-        } else if (s.hasTraining) {
-          // Учебная карточка реальному агенту не уходит: ни очередь, ни ручная передача.
-          const row = await base.client.findUnique({ where: args.where, select: { isTraining: true } });
-          if (row?.isTraining) dropAssignment(data);
-        }
-      }
+      if (data) await guardUpdate(args.where, data, await state(base), "смена агента карточки");
       return query(args);
     },
     async updateMany({ args, query }: Hook) {
-      const target = assignedAgentOf(args.data as Record<string, unknown> | undefined);
-      if (target) {
-        const s = await state(base);
-        if (s.trainees.has(target)) return query(withReadFilter(args, { isTraining: true }));
-      }
+      const data = args.data as Record<string, unknown> | undefined;
+      if (!data) return query(args);
+      delete data.isTraining;
+      const target = assignedAgentOf(data);
+      const s = await state(base);
+      if (target && s.trainees.has(target)) return query(withReadFilter(args, { isTraining: true }));
+      // Пакетом учебным карточкам не меняют номера и не отдают их реальному агенту.
+      if (s.hasTraining && (target || touchesPhones(data))) return query(withReadFilter(args, { isTraining: false }));
       return query(args);
     },
     async upsert({ args, query }: Hook) {
       const s = await state(base);
       const create = args.create as Record<string, unknown> | undefined;
       const update = args.update as Record<string, unknown> | undefined;
-      const c = assignedAgentOf(create);
-      if (c && create && s.trainees.has(c) && create.isTraining !== true) {
-        dropAssignment(create);
-        logRefused(base, c, "upsert, создание");
-      }
-      const u = assignedAgentOf(update);
-      if (u && update && s.trainees.has(u)) {
-        const row = await base.client.findUnique({ where: args.where, select: { isTraining: true } });
-        if (!row?.isTraining) {
-          dropAssignment(update);
-          logRefused(base, u, "upsert, обновление");
+      if (create) guardCreate(create, s, "upsert, создание");
+      if (update) await guardUpdate(args.where, update, s, "upsert, обновление");
+      return query(args);
+    },
+  };
+
+  /**
+   * Вложенная запись через сотрудника: `agent.update({ data: { clients: { connect } } })` назначила бы
+   * реальных клиентов стажёру мимо двери карточки. Такая запись стажёру вырезается.
+   */
+  const agentWrites = {
+    async update({ args, query }: Hook) {
+      const data = args.data as Record<string, unknown> | undefined;
+      const where = args.where as { id?: unknown } | undefined;
+      if (data && "clients" in data && typeof where?.id === "string") {
+        const s = await state(base);
+        if (s.trainees.has(where.id)) {
+          delete data.clients;
+          logRefused(base, where.id, "вложенная запись clients у сотрудника");
         }
       }
       return query(args);
@@ -229,6 +319,7 @@ export function makeTrainingScope(base: Reader) {
       aggregate: clientReads,
       groupBy: clientReads,
     },
+    agent: agentWrites,
     interaction: { findMany: relReads, findFirst: relReads, count: relReads, aggregate: relReads, groupBy: relReads },
     deal: { findMany: relReads, findFirst: relReads, count: relReads, aggregate: relReads, groupBy: relReads },
   };

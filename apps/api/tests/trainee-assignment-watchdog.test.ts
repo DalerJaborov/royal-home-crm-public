@@ -105,3 +105,27 @@ describe("сырой SQL по клиентам помнит про учебны�
     expect(Object.keys(RAW_REVIEWED).filter((r) => !have.has(r))).toEqual([]);
   });
 });
+
+/**
+ * ОБХОДЫ ДВЕРИ ЗАПИСИ, КОТОРЫХ СЕГОДНЯ НЕТ (ревью 29.11.2026): сырой UPDATE "Client" с назначением агента и
+ * вложенная запись `clients: { connect | set | create }` через сотрудника идут мимо lib/trainee/trainingScope.ts.
+ * Появится такой код — он обязан сам проверить стажёра (упомянуть isTrainee) или попасть сюда с причиной.
+ */
+const BYPASS_REVIEWED: Record<string, string> = {
+  "lib/trainee/trainingScope.ts": "сама дверь записи",
+};
+
+describe("обходы двери записи стажёра", () => {
+  const files = walk(SRC).map((f) => ({ rel: path.relative(SRC, f).split(path.sep).join("/"), text: readFileSync(f, "utf8") }));
+  it("нет сырого UPDATE с назначением агента и вложенного connect клиентов без стажёра", () => {
+    const offenders = files
+      .filter((f) => (/UPDATE "Client"[\s\S]{0,400}"assignedAgentId"/.test(f.text)) || /clients:\s*\{\s*(connect|set|connectOrCreate|create)\b/.test(f.text))
+      .filter((f) => !/isTrainee/.test(f.text) && !BYPASS_REVIEWED[f.rel])
+      .map((f) => f.rel);
+    expect(offenders).toEqual([]);
+  });
+  it("сторож ловит нарушение", () => {
+    expect(/UPDATE "Client"[\s\S]{0,400}"assignedAgentId"/.test('UPDATE "Client" SET "assignedAgentId" = $1')).toBe(true);
+    expect(/clients:\s*\{\s*(connect|set|connectOrCreate|create)\b/.test("data: { clients: { connect: [{ id }] } }")).toBe(true);
+  });
+});

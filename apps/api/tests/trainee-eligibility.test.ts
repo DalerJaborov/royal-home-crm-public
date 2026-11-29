@@ -102,3 +102,78 @@ describe("дверь записи и чтения", () => {
     expect(real?.assignedAgentId).toBe(agentId);
   });
 });
+
+describe("ревью 29.11: живые номера, пакетное создание, Шабнам от имени сотрудника", () => {
+  const extra: string[] = [];
+  afterAll(async () => {
+    await prisma.client.deleteMany({ where: { id: { in: extra } } });
+  });
+
+  it("учебная карточка не держит живой номер ни в одном из трёх полей, ни при создании, ни при правке", async () => {
+    const c = await runAsActor(traineeId, async () =>
+      await prisma.client.create({ data: { fullName: "Учебный 2", phone: `+992937${runId}`, whatsappPhone: `+992938${runId}`, extraPhones: [`+992939${runId}`], source: "WEBSITE" } }),
+    );
+    extra.push(c.id);
+    expect(isTrainingPhone(c.phone)).toBe(true);
+    expect(c.whatsappPhone).toBeNull();
+    expect(c.extraPhones).toEqual([]);
+    const u = await runAsActor(traineeId, async () =>
+      await prisma.client.update({ where: { id: c.id }, data: { phone: `+992937${runId}`, whatsappPhone: `+992938${runId}`, extraPhones: { set: [`+992939${runId}`] } } }),
+    );
+    expect(isTrainingPhone(u.phone)).toBe(true);
+    expect(u.whatsappPhone).toBeNull();
+    expect(u.extraPhones).toEqual([]);
+    // Отметку учебной не снять и не поставить правкой.
+    const flip = await prisma.client.update({ where: { id: c.id }, data: { isTraining: false } });
+    expect(flip.isTraining).toBe(true);
+  });
+
+  it("поиск по номеру не находит учебную карточку, даже если живой номер туда попал в обход двери", async () => {
+    const { findPhoneOwners } = await import("../src/lib/clientPhones.js");
+    const { findClientByPhoneDigits } = await import("../src/lib/whatsappPhone.js");
+    const id = extra[0];
+    await prisma.$executeRaw`UPDATE "Client" SET "extraPhones" = ARRAY[${`+992940${runId}`}] WHERE id = ${id}`;
+    expect((await findPhoneOwners([`+992940${runId}`], { includeDeleted: true })).map((r) => r.id)).not.toContain(id);
+    expect(await findClientByPhoneDigits(`+992940${runId}`)).toBeNull();
+  });
+
+  it("createMany и createManyAndReturn не кладут реальную карточку на стажёра", async () => {
+    await prisma.client.createMany({ data: [{ fullName: "Пакет 1", phone: `+992941${runId}`, source: "WEBSITE", assignedAgentId: traineeId }] });
+    const fromTrainee = await runAsActor(traineeId, async () =>
+      await prisma.client.createManyAndReturn({ data: [{ fullName: "Пакет 2", phone: `+992942${runId}`, source: "WEBSITE", assignedAgentId: traineeId, isTraining: true }] }),
+    );
+    const rows = await prisma.client.findMany({ where: { phone: { in: [`+992941${runId}`, `+992942${runId}`] } }, select: { id: true, assignedAgentId: true, isTraining: true, phone: true } });
+    extra.push(...rows.map((r) => r.id));
+    expect(rows).toHaveLength(2);
+    for (const r of rows) {
+      expect(r.assignedAgentId).toBeNull();
+      expect(r.isTraining).toBe(false);
+    }
+    expect(fromTrainee[0].phone).toBe(`+992942${runId}`);
+  });
+
+  it("вложенная запись clients через сотрудника стажёру не проходит", async () => {
+    const real = extra[1];
+    await prisma.agent.update({ where: { id: traineeId }, data: { clients: { connect: [{ id: real }] } } });
+    expect((await prisma.client.findUnique({ where: { id: real } }))?.assignedAgentId).toBeNull();
+  });
+
+  it("инструменты Шабнам выполняются от имени сотрудника", async () => {
+    const { runAssistantToolPlugin } = await import("../src/ai/assistant/tools/run.js");
+    const { currentActorId } = await import("../src/lib/requestActor.js");
+    const seen = await runAssistantToolPlugin(
+      { name: "probe_actor", level: "A", description: "x", statusPhrase: "x", run: async () => currentActorId() } as never,
+      {},
+      { id: traineeId, role: "AGENT", surface: "telegram-private", permissions: new Set() } as never,
+      {} as never,
+    );
+    expect(seen).toBe(traineeId);
+  });
+
+  it("действующего агента с живыми клиентами стажёром не сделать", async () => {
+    const { setTraineeStatus } = await import("../src/lib/trainee/progress.js");
+    const res = await setTraineeStatus(agentId, true, null);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toMatch(/живых клиент/);
+  });
+});

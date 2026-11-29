@@ -12,6 +12,11 @@ ALTER TABLE "Client" ADD COLUMN "isTraining" BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE "Settings" ADD COLUMN "traineeModeEnabled" BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE "Settings" ADD COLUMN "traineeVoiceCallsEnabled" BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE "Settings" ADD COLUMN "traineeConfig" JSONB;
+ALTER TABLE "Settings" ADD COLUMN "traineeReadFilterEnabled" BOOLEAN NOT NULL DEFAULT true;
+
+-- Частичный индекс по учебным карточкам: фильтр «NOT client.isTraining» в счётчиках заявок и сделок
+-- проверяет только эти строки (их единицы), а не всю таблицу клиентов. Prisma его не объявляет.
+CREATE INDEX "Client_isTraining_partial_idx" ON "Client"("id") WHERE "isTraining" = true;
 
 CREATE TABLE "TraineeSession" (
     "id" TEXT NOT NULL,
@@ -38,3 +43,6 @@ CREATE INDEX "TraineeSession_agentId_startedAt_idx" ON "TraineeSession"("agentId
 CREATE INDEX "TraineeSession_chatId_status_idx" ON "TraineeSession"("chatId", "status");
 
 ALTER TABLE "TraineeSession" ADD CONSTRAINT "TraineeSession_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Одна активная тренировка на чат: два «тренировка» подряд не заведут две сессии (гонка двух сообщений).
+CREATE UNIQUE INDEX "TraineeSession_one_active_per_chat" ON "TraineeSession"("chatId") WHERE "status" = 'active';

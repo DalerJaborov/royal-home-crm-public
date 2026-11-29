@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2563**; вместе с задачами по расписанию и фоновыми заданиями — **4520**. Модулей: **91**.
+Путей: **811**. Развилок в самих путях: **2566**; вместе с задачами по расписанию и фоновыми заданиями — **4523**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1015,6 +1015,30 @@
 - если !id.success
   - return res.status(400).json({ error: "Неверный сотрудник" });
     · ответ 400 — «Неверный сотрудник»
+
+### POST /api/v1/agents/:id/trainee
+
+`apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage
+
+- если req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN"
+  - res.status(403).json({ error: "Стажёров назначает и выпускает директор или администратор" });
+    · ответ 403 — «Стажёров назначает и выпускает директор или администратор»
+  - return;
+    · дальше не идёт, ничего не меняя
+- если !body.success
+  - res.status(400).json({ error: "Нужно поле trainee: true или false" });
+    · ответ 400 — «Нужно поле trainee: true или false»
+  - return;
+    · дальше не идёт, ничего не меняя
+- const outcome = await setTraineeStatus(req.params.id, body.data.trainee, req.agent!.id);
+  · зовёт setTraineeStatus()
+- если !outcome.ok
+  - res.status(409).json({ error: outcome.error });
+    · ответ 409
+  - return;
+    · дальше не идёт, ничего не меняя
+- res.json({ ok: true, isTrainee: body.data.trainee, changed: outcome.changed });
+  · ответ 200
 
 ### POST /api/v1/agents/:id/unfreeze
 
