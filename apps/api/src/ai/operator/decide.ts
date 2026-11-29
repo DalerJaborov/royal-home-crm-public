@@ -108,6 +108,63 @@ function businessMove(u: Understanding): boolean {
 }
 
 /**
+ * ПОСЛЕ ЗАЯВКИ КЛИЕНТ НАПИСАЛ ПО ДЕЛУ, А БОТ ПРОМОЛЧАЛ (28.11.2026, разбор 70 переписок без ответа, Б2).
+ *
+ * ФАКТ (прод 22–28.11): все решения «не отвечать» шли одним кодом `lead_only_operator_silent` из списка намеренной тишины,
+ * и сторож «клиент ждёт» их не видел — под него попадали и «ок», и «пришлите адрес», «???», требования к дому, вопрос о
+ * вакансии. Пометка агенту при этом уходила не всегда (из 11 таких ходов — у четырёх). Здесь — одно правило, по которому
+ * тишина после заявки считается «по содержанию»: ход по делу, вопрос, «???», вложение, а не «ок / спасибо / смайлик /
+ * приветствие / чужой пост / не по теме». Чистая функция.
+ */
+export function operatorContentMessage(u: Understanding): boolean {
+  // Файл без слов (фото, видео, документ, голосовое) после заявки — тоже ход по делу (Б3, 29.11.2026); стикер и лайк — нет.
+  if (!u.reaction && !u.attachments.foreignPost && operatorFileTotal(u.attachments.files) > 0 && !u.offTopic && !u.adOpener) return true;
+  if (u.ackOnly || u.thanksOnly || u.reaction || u.greetingOnly || u.offTopic || u.adOpener) return false;
+  if (u.attachments.foreignPost && !u.hasText) return false;
+  if (businessMove(u)) return true;
+  const quote = u.quote.trim();
+  if (/^[?？]+$/u.test(quote)) return true; // «???» после заявки — клиент ждёт ответа (39032492: через пять часов)
+  return u.hasText && quote.length >= 4 && (u.question !== "none" || quote.split(/\s+/u).length >= 2);
+}
+
+function operatorFileTotal(files: Understanding["attachments"]["files"]): number {
+  return (files?.image ?? 0) + (files?.video ?? 0) + (files?.audio ?? 0) + (files?.document ?? 0);
+}
+
+/**
+ * Пометка агенту о файлах без слов: «Клиент прислал 3 файла (фото: 2, видео: 1)». Число — на момент пометки: пачка, которая
+ * ещё идёт, новой пометки не получает (одна пометка на серию, `recentTurn`). Без счётчика (старый путь) — прежний текст.
+ */
+export function operatorFilesNote(files: Understanding["attachments"]["files"]): string {
+  const total = operatorFileTotal(files);
+  if (!total) return "Клиент прислал вложение без слов";
+  const mod10 = total % 10, mod100 = total % 100;
+  const noun = mod10 === 1 && mod100 !== 11 ? "файл" : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "файла" : "файлов";
+  const parts = [["фото", files?.image], ["видео", files?.video], ["голосовых", files?.audio], ["документов", files?.document]]
+    .filter((part): part is [string, number] => typeof part[1] === "number" && part[1] > 0).map(([name, n]) => `${name}: ${n}`);
+  return `Клиент прислал ${total} ${noun} (${parts.join(", ")})`;
+}
+
+/**
+ * Итог хода после всех правок ответа (повтор своей фразы мог убрать шаги, index.ts::withoutOwnRepeats): заявка уже есть,
+ * бот молчит, сотрудник переписку сейчас не ведёт, а клиент написал по делу — тишина «по содержанию» (`contentSilence`) и
+ * ОБЯЗАТЕЛЬНАЯ пометка агенту в карточку, если её ещё нет. Клиенту ничего не добавляет. Вложения без слов подряд — одна
+ * пометка на серию (следующие в пределах серии — без пометки, код тот же). Меняет `decision` на месте.
+ */
+export function markOperatorContentSilence(decision: OperatorDecision, u: Understanding, ctx: Pick<OperatorContext, "recentTurn">): void {
+  if (decision.steps.length || decision.handoff || decision.yielded || !decision.state.leadAccepted || !operatorContentMessage(u)) return;
+  decision.contentSilence = true;
+  if (decision.actions.some(action => action.type === "append_note")) return;
+  const quote = u.quote.trim();
+  if (!u.hasText && !quote) {
+    if (ctx.recentTurn) return;
+    decision.actions.push({ type: "append_note", note: `${operatorFilesNote(u.attachments.files)}, бот не ответил: посмотрите переписку`, phone: null });
+    return;
+  }
+  decision.actions.push({ type: "append_note", note: `Клиент пишет, бот не ответил: «${quote.slice(0, 400)}»`, phone: u.phone });
+}
+
+/**
  * Пустой ход для заявки (27.11.2026): приветствие, одинокий «?», «кто вы?», «какой дархост, я ничего не сказал» — слова без дела.
  * «Ок», «спасибо», смайлик, вложение без слов сюда не входят: у них свой путь (тишина, «пожалуйста», реакция).
  */
@@ -205,7 +262,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // Заявка ещё в очереди приёма (карточки нет): слова клиента — пометкой, она дождётся карточки и уйдёт агенту.
     if (decision.silent && !handoff && s.leadAccepted && !ctx.leadExists && ctx.leadPending && !u.ackOnly && !u.thanksOnly &&
       !decision.actions.some(action => action.type === "append_note")) {
-      decision.actions.push({ type: "append_note", note: u.quote ? `Клиент пишет: «${u.quote}»` : "Клиент прислал вложение без слов", phone: null });
+      decision.actions.push({ type: "append_note", note: u.quote ? `Клиент пишет: «${u.quote}»` : operatorFilesNote(u.attachments.files), phone: null });
     }
     return { ...decision, ...(handoff ? { handoff } : {}), ...(yielded ? { yielded: true as const } : {}) };
   };
@@ -488,6 +545,18 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       // Карточка без живого агента: о сообщении клиента узнаёт руководство (дверь «клиент ждёт»).
       if (noAgent && !actions.some(action => action.type === "follow_up")) actions.push({ type: "follow_up" });
     }
+    return finish();
+  }
+
+  // ── вне Душанбе, рубильник «отказ» ВКЛ (28.11.2026, жалоба директора: Messenger «у нас дом в Худжанде») ───────────────
+  // Умолчание (ВЫКЛ) — решение владельца 19.11: не отказываем, заявка с пометкой (ниже, `out_of_area_accepted`). ВКЛ — один раз
+  // существующая фраза `where_work`, номер не просим, заявку не заводим; повтор — тишина без сигнала людям. Номер в словах
+  // клиента — заявка всегда (владелец 20.11.2026), вакансия — путь рекрутёра: оба мимо этой ветки. Покупатель НАШЕГО объекта
+  // (реклама, ссылка — объект в Душанбе) тоже мимо: «я из Худжанда» у него о себе, а не об объекте (самоправка 28.11).
+  if (ctx.outOfAreaRefusal && s.outOfArea && !u.phone && u.role !== "job" && s.role !== "job" && u.role !== "rent" &&
+    s.role !== "buyer_property") {
+    answers.length = 0; flow.length = 0;
+    if (!said("where_work")) answers.push(draft("where_work"));
     return finish();
   }
 

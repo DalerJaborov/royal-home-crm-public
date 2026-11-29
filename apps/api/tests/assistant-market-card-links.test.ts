@@ -101,6 +101,9 @@ describe("сторож класса: инструмент чтения со сс
     "get_day_snapshot", "get_team_load", "get_stuck_work",
     // «Режим директора» (17.11.2026): журнал ошибок, здоровье и рубильники ведут в /health, /stuck-work, /settings.
     "get_error_log", "get_system_health", "list_switches",
+    // Роли Шабнам (28.11.2026, tools/shabnamBrainTools.ts): объекты и клиенты — текстом «ОБ-140»/код клиента, без ссылок и id.
+    "get_call_coaching", "get_ad_performance", "get_property_interest", "get_post_showing_results", "get_score_events",
+    "get_market_watch", "get_video_stats", "compare_market", "why_not_selling",
   ]);
   const CARD_MARKER = /propertyHref\(|\/clients\/\$\{|\/properties\/\$\{|\bshortId:\s*(?!true)/;
 

@@ -18,13 +18,14 @@ import { encryptSecret, decryptSecret } from "../crypto.js";
 import { LEAD_ONLY_NO_CALL_NOTE, leadOnlyNoteWithCallbackTime, leadOnlyOutgoing, leadOnlyAppliesTo, type LeadOnlyConfig } from "../ai/leadOnlyMode.js";
 import type { LeadOnlyIntentModel } from "../ai/leadOnlyIntent.js";
 import { clientOwnWords } from "../ai/untrustedContent.js";
-import { runOperatorTurn, type OperatorAction, type OperatorStaffReason, type OperatorTurnResult, type OperatorVoice } from "../ai/operator/index.js";
+import { runOperatorTurn, type OperatorAction, type OperatorFileCounts, type OperatorStaffReason, type OperatorTurnResult, type OperatorVoice } from "../ai/operator/index.js";
 import { resolveWhatsAppLeadIdentity } from "./whatsappPhone.js";
 import { decodeCustomerOutboxPayload } from "./customerOutboxCodec.js";
 import { alarmLeadOnlyIntake, noteLeadOnlyNewPhone, noteLeadOnlyOnCard } from "./leadOnlyHandover.js";
 import { loadOperatorTurnSetup } from "./operatorTurn.js";
 import { isWithinWorkingHours } from "./workingHours.js";
 import { logSystemError } from "./systemError.js";
+import { applyDirectorRulesToTurn, type ActiveDirectorRule } from "./botDirectorRules.js";
 import { LEAD_MODEL_FAILED_NOTE } from "../services/leads/intentUnknown.js";
 
 import { CUSTOMER_LEAD_ONLY_INTAKE_JOB } from "./operatorTurn.js";
@@ -88,7 +89,7 @@ export interface CustomerLeadOnlyTurnInput {
    */
   endpointScopeId?: string;
   /** Вложения хода, как их видит ядро: голосовое расшифровано или нет, наш пост, чужой пост, фото/видео. */
-  attachments?: Partial<{ voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet: boolean; media: boolean }>;
+  attachments?: Partial<{ voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet: boolean; media: boolean; files: OperatorFileCounts }>;
   now?: Date;
   /** Только для тестов: подмена модели понимания оператора. */
   model?: LeadOnlyIntentModel;
@@ -112,6 +113,8 @@ export interface CustomerLeadOnlyTurnPlan {
   handoff?: "recruiter";
   /** Отметка времени памяти, от которой оператор решал (Р14): запись сверяет её, устаревшее решение не пишется. */
   baseUpdatedAt: string | null;
+  /** Поправки директора, действовавшие в этом ходе: щит повтора перебирает варианты уже с ними (lib/leadOnlyShieldRepeat.ts). */
+  directorRules?: readonly ActiveDirectorRule[];
 }
 
 /** Память разговора изменил параллельный ход, пока этот думал (Р14): решение на устаревшей памяти не записывается. */
@@ -133,6 +136,7 @@ export async function assertOperatorStateCurrentTx(tx: TxClient, conversationId:
 
 /** Тишина оператора — продуктовое решение, а не сбой (lib/customerIntendedSilence.ts). */
 export const LEAD_ONLY_OPERATOR_SILENT = "lead_only_operator_silent";
+export { LEAD_ONLY_OPERATOR_SILENT_CONTENT } from "./customerIntendedSilence.js";
 
 const SENT_WINDOW_MS = 7 * 24 * 60 * 60_000;
 /**
@@ -203,9 +207,15 @@ export async function planCustomerLeadOnlyTurn(input: CustomerLeadOnlyTurnInput)
       signal ??= { kind: "follow_up" };
     }
   }
+  // Поправки директора к словам шагов (lib/botDirectorRules.ts, 28.11.2026): не задет ни один шаг — ответ прежний побайтно.
+  const ruled = await applyDirectorRulesToTurn(operator,
+    [...input.turns.filter(turn => turn.role === "assistant").map(turn => turn.text), ...sentBotTexts], input.conversationId);
+  const spoken = ruled.changed ? ruled.text : operator.text;
+  // Всё значимое уже звучало (ревью #525, п.1): тишина не остаётся без сигнала — как у оператора, «повтор» человеку.
+  if (ruled.staffSignal) signal = { kind: "follow_up", reason: signal?.reason ?? ruled.staffSignal };
   // Последняя дверь текста режима (ai/leadOnlyMode.ts::leadOnlyOutgoing): начало-согласие не уходит никогда.
-  const text = operator.text ? leadOnlyOutgoing(operator.text, operator.language) : null;
-  return { text, intakes, operator, baseUpdatedAt: operatorStoredUpdatedAt(setup.stored),
+  const text = spoken ? leadOnlyOutgoing(spoken, operator.language) : null;
+  return { text, intakes, operator, baseUpdatedAt: operatorStoredUpdatedAt(setup.stored), directorRules: ruled.rules,
     ...(signal ? { signal } : {}), ...(operator.handoff ? { handoff: operator.handoff } : {}) };
 }
 

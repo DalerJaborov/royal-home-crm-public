@@ -342,6 +342,18 @@
       "nav": null
     },
     {
+      "path": "/lessons",
+      "component": "Lessons",
+      "file": "apps/web/src/pages/Lessons.tsx",
+      "redirect": null,
+      "nav": {
+        "to": "/lessons",
+        "label": "Уроки",
+        "group": "system",
+        "gate": ""
+      }
+    },
+    {
       "path": "/login",
       "component": "",
       "file": "",
@@ -860,6 +872,12 @@
       "gate": ""
     },
     {
+      "to": "/lessons",
+      "label": "Уроки",
+      "group": "system",
+      "gate": ""
+    },
+    {
       "to": "/security",
       "label": "Проверки",
       "group": "team",
@@ -907,9 +925,9 @@
       "mount": "/api/v1/me",
       "router": "meRouter",
       "file": "apps/api/src/routes/me.ts",
-      "endpoints": 36,
+      "endpoints": 37,
       "label": "Свой профиль, настройки, устройства",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/me/notifications",
@@ -917,7 +935,7 @@
       "file": "apps/api/src/routes/notifications.ts",
       "endpoints": 7,
       "label": "Лента уведомлений сотрудника",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/showing-questions",
@@ -963,7 +981,7 @@
       "mount": "/api/v1/landmarks",
       "router": "landmarksRouter",
       "file": "apps/api/src/routes/landmarks.ts",
-      "endpoints": 8,
+      "endpoints": 10,
       "label": "Народные ориентиры, которые ведут агенты",
       "usedBy": 1
     },
@@ -1149,15 +1167,15 @@
       "file": "apps/api/src/routes/settingsRestorePoints.ts",
       "endpoints": 2,
       "label": "Точки возврата настроек",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/settings",
       "router": "settingsRouter",
       "file": "apps/api/src/routes/settings.ts",
-      "endpoints": 62,
+      "endpoints": 66,
       "label": "Настройки CRM и точки возврата",
-      "usedBy": 12
+      "usedBy": 13
     },
     {
       "mount": "/api/v1/ui-shell",
@@ -1432,6 +1450,14 @@
       "usedBy": 1
     },
     {
+      "mount": "/api/v1/exchange-rate",
+      "router": "exchangeRateRouter",
+      "file": "apps/api/src/routes/exchangeRate.ts",
+      "endpoints": 6,
+      "label": null,
+      "usedBy": 1
+    },
+    {
       "mount": "/api/v1/integrations",
       "router": "integrationsRouter",
       "file": "apps/api/src/routes/integrations.ts",
@@ -1478,6 +1504,14 @@
       "endpoints": 1,
       "label": "Вложения переписки",
       "usedBy": 2
+    },
+    {
+      "mount": "/api/v1/lessons",
+      "router": "lessonsRouter",
+      "file": "apps/api/src/routes/lessons.ts",
+      "endpoints": 3,
+      "label": null,
+      "usedBy": 1
     },
     {
       "mount": "/api/v1/media",
@@ -1605,6 +1639,11 @@
     {
       "id": "assistant-actions-sweep",
       "expr": "35 * * * *",
+      "label": null
+    },
+    {
+      "id": "assistant-group-link-hints",
+      "expr": "*/5 * * * *",
       "label": null
     },
     {
@@ -1813,6 +1852,11 @@
       "label": "Обновляет курс доллара к сомони с alif.tj"
     },
     {
+      "id": "exchange-rate-watch",
+      "expr": "40 7,10,13,16,19 * * *",
+      "label": null
+    },
+    {
       "id": "expired-property-drafts-cleanup",
       "expr": "*/15 * * * *",
       "label": "Удаляет просроченные черновики новых объектов"
@@ -1923,6 +1967,11 @@
       "label": null
     },
     {
+      "id": "market-own-match-photos",
+      "expr": "40 */6 * * *",
+      "label": null
+    },
+    {
       "id": "market-paydo-daily",
       "expr": "30 2 * * *",
       "label": null
@@ -1956,6 +2005,11 @@
       "id": "meta-inbox-reconcile",
       "expr": "3-59/10 * * * *",
       "label": null
+    },
+    {
+      "id": "missed-call-redial",
+      "expr": "* * * * *",
+      "label": "Перезванивает пропущенным клиентам через дежурного, по одному в минуту"
     },
     {
       "id": "missed-call-task-whatsapp-close",
@@ -2106,6 +2160,46 @@
       "id": "settings-snapshots-prune",
       "expr": "40 3 * * *",
       "label": "Обрезает устаревшие точки возврата настроек"
+    },
+    {
+      "id": "shabnam-call-coach",
+      "expr": "*/10 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-celebrations",
+      "expr": "*/15 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-daily-recap",
+      "expr": "0,15,30,45 22-23 * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-lost-clients",
+      "expr": "25 10 * * 1",
+      "label": null
+    },
+    {
+      "id": "shabnam-price-watch",
+      "expr": "5 11 * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-promise-reminders",
+      "expr": "*/10 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-showing-brief",
+      "expr": "*/5 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-video-stats-snapshot",
+      "expr": "50 23 * * *",
+      "label": null
     },
     {
       "id": "showing-confirmations",
@@ -2396,7 +2490,7 @@
     {
       "name": "Telegram",
       "keys": 5,
-      "files": 7
+      "files": 8
     },
     {
       "name": "WhatsApp, Instagram Direct, Messenger (Meta)",
@@ -2416,7 +2510,7 @@
     {
       "name": "ИИ Google Gemini",
       "keys": 18,
-      "files": 11
+      "files": 8
     },
     {
       "name": "Отчёты о резервных копиях",

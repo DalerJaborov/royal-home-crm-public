@@ -6,7 +6,6 @@ import { WorkIndicator } from "./components/WorkIndicator";
 import { AppLayout } from "./layouts/AppLayout";
 import { Toasts } from "./components/Toasts";
 import { GlobalStepUpHost } from "./components/GlobalStepUpHost";
-import { NotFound } from "./components/NotFound";
 import { AppSkeleton } from "./components/AppSkeleton";
 import { LoginSessionGate } from "./components/LoginSessionGate";
 import { Dashboard } from "./pages/Dashboard";
@@ -45,6 +44,8 @@ const PultActionsPlayground = import.meta.env.DEV
  * (Login тянет за собой ещё FormField).
  */
 const Login = lazyWithReload(() => import("./pages/Login").then((m) => ({ default: m.Login })));
+/** «Страница не найдена» — тоже лениво (30.11.2026): её «новый вид» (слой admin) едет со своим чанком, не со стартом. */
+const NotFound = lazyWithReload(() => import("./components/NotFound").then((m) => ({ default: m.NotFound })));
 const Pult = lazyWithReload(() => import("./pages/Pult").then((m) => ({ default: m.Pult })));
 const PublicPropertyShare = lazyWithReload(() =>
   import("./pages/PublicPropertyShare").then((m) => ({ default: m.PublicPropertyShare }))
@@ -170,6 +171,7 @@ const Archive = lazyWithReload(() => import("./pages/Archive").then((m) => ({ de
 const Vacancies = lazyWithReload(() => import("./pages/Vacancies").then((m) => ({ default: m.Vacancies })));
 const VacancyDetail = lazyWithReload(() => import("./pages/VacancyDetail").then((m) => ({ default: m.VacancyDetail })));
 const SiteChanges = lazyWithReload(() => import("./pages/SiteChanges").then((m) => ({ default: m.SiteChanges })));
+const Lessons = lazyWithReload(() => import("./pages/Lessons").then((m) => ({ default: m.Lessons })));
 const Team = lazyWithReload(() => import("./pages/Team").then((m) => ({ default: m.Team })));
 // Карточка сотрудника — единственный экран `/team/:id`, ПК и телефон в одном
 // файле (20.09.2026: шторка AgentOverviewModal удалена — она и мобильный
@@ -465,6 +467,8 @@ export default function App() {
         <Route path="vacancies" element={<Vacancies />} />
         <Route path="vacancies/:id" element={<VacancyDetail />} />
         <Route path="site-changes" element={<SiteChanges />} />
+        {/* «Уроки» (28.11.2026): видеоуроки по CRM, любому вошедшему сотруднику; плеер — LessonPlayerHost в AppLayout. */}
+        <Route path="lessons" element={<Lessons />} />
         <Route path="team" element={<Team />} />
         <Route path="team/:id" element={<TeamMemberDetail />} />
         <Route path="hall-of-fame" element={<Team />} />

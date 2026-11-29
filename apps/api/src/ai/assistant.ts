@@ -46,6 +46,7 @@ import { clientNamePhoneSafe, clientPhoneFor, phoneSafeText } from "../lib/clien
 import { logAssistantToolCall, logAssistantTurn } from "../lib/aiAssistantAudit.js";
 import { findTurnWrite, recordTurnWrite } from "../lib/assistantTurnWrites.js";
 import { isShuttingDown } from "../lib/shutdownState.js";
+import { loadLessonCatalog } from "../lib/lessons/catalog.js";
 import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, type AssistantTurnOutcome } from "@royal-home/shared";
 import { logSystemError } from "../lib/systemError.js";
 import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
@@ -56,7 +57,7 @@ import { UNTRUSTED_CONTENT_RULE, wrapUntrusted } from "./untrustedContent.js";
 import { logTimeline } from "../lib/timeline.js";
 import { findDistrictIdByName } from "../lib/districtLookup.js";
 import { assertClientWritable, assistantInvestigationRole, assistantToolAllowed, type AssistantActor } from "./assistant/actor.js";
-import { assistantChannelGuide, assistantSectionsGuide } from "./assistant/promptSections.js";
+import { ASSISTANT_LESSONS_GUIDE, assistantChannelGuide, assistantSectionsGuide } from "./assistant/promptSections.js";
 import { assistantPluginAllowed, findAssistantToolPlugin, listAssistantToolPlugins, pluginWrites } from "./assistant/tools/index.js";
 import { runAssistantToolPlugin, type RunPluginHooks } from "./assistant/tools/run.js";
 import { safeField } from "./assistant/tools/safeField.js";
@@ -227,7 +228,7 @@ function formatGroundedReply(result: GeminiGroundedResult): string {
  * Пишется в AiLog.promptVersion при каждом ответе ассистента (см. finally
  * runAssistant ниже) — по ней журнал говорит, какой текст промта отвечал.
  */
-export const SYSTEM_PROMPT_VERSION = "2026-11-22.1-quiet-rules-expense-lists";
+export const SYSTEM_PROMPT_VERSION = "2026-11-28.1-shabnam-persona";
 
 const SYSTEM_PROMPT = `Ты — встроенный ассистент CRM агентства недвижимости (Душанбе, Таджикистан).
 Отвечай кратко на языке сотрудника. Валюта по умолчанию — сомони (TJS).
@@ -1227,6 +1228,16 @@ function toolStatusPhrase(name: string): string {
 /** Имена встроенных инструментов (не плагинов) — для сверки реестра: имя у модели одно на всё. */
 export const BUILTIN_ASSISTANT_TOOL_NAMES: readonly string[] = [...TOOLS.map((t) => t.name), WEB_REFERENCE_TOOL];
 
+/** Блок промпта про видеоуроки: пустая строка, пока send_lesson не объявлен актору или каталог не загружен. */
+export async function lessonsGuideFor(declarations: GeminiToolDefinition[]): Promise<string> {
+  if (!declarations.some((d) => d.name === "send_lesson")) return "";
+  try {
+    return (await loadLessonCatalog()).status === "ok" ? ASSISTANT_LESSONS_GUIDE : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Объявления инструментов-плагинов для этого актора. Запись (B, C) — только если
  * клиент умеет показать подтверждение (`confirmUi`): иначе модель просила бы нажать
@@ -1292,7 +1303,7 @@ export const ASSISTANT_ERROR_MESSAGES: Record<AssistantErrorCode, string> = {
   aborted: "Запрос отменён",
   provider_unavailable: "ИИ сейчас перегружен — повторите через несколько секунд",
   provider_rejected: "ИИ отклонил запрос: проверьте ключ и модель Gemini в Настройках",
-  empty_reply: "ИИ не нашёл, что ответить — переформулируйте вопрос",
+  empty_reply: "Не нашла, что ответить. Переформулируйте вопрос, пожалуйста",
   stream_interrupted: "Ответ оборвался на полуслове — повторите вопрос",
   internal: "ИИ недоступен, попробуйте позже",
 };
@@ -1740,14 +1751,23 @@ export async function runAssistantDetailed(
       console.warn("[assistant] company knowledge unavailable");
     }
     const glossary = tajikTurn ? tajikGlossaryFor(userQuestion) : "";
+    // Характер Шабнам, 24 года, женский род, текст без признаков ИИ (28.11.2026, personaStyle.ts). Из того же кэша настроек:
+    // лишнего чтения Settings на ход нет.
+    const persona = settings.personaEnabled;
     // Реестр строек: раздел есть, пока включён рубильник (25.11.2026). Неизменный текст — префикс промта не дрожит.
     const registryGuide = registryPromptGuide(settings.registryEnabled);
-    const system = SYSTEM_PROMPT.replace("{{TODAY}}", dushanbeWallClock().toISOString().slice(0, 10))
+    // Блок про уроки — только если актору объявлен send_lesson (группа без права, режим просмотра, скрытые
+    // инструменты — нет) и каталог уроков загружен: иначе модель обещала бы то, чего сделать не может.
+    const lessonsGuide = await lessonsGuideFor(
+      pluginDeclarations(actor, options.confirmUi === true && !options.readOnly, options.channel ?? "crm", options.readOnly === true),
+    );
+    const system = (persona ? SYSTEM_PROMPT.replace("Ты — встроенный ассистент CRM агентства", "Ты Шабнам, сотрудница и помощница в CRM агентства") : SYSTEM_PROMPT).replace("{{TODAY}}", dushanbeWallClock().toISOString().slice(0, 10))
       .replace("{{ROLE}}", () => actor.role)
       .replace("{{SECTIONS}}", () => assistantSectionsGuide(actor))
       .replace("{{CHANNEL}}", () => assistantChannelGuide(actor))
       .replace(OFF_TOPIC_RULE, () => (options.liveGroupChat ? LIVE_GROUP_CHAT_RULE : OFF_TOPIC_RULE))
-      + registryGuide + assistantStyle(options.channel ?? "crm", { group: options.liveGroupChat === true }) + languagePolicy.instruction + glossary + sharedKnowledge;
+      + registryGuide + lessonsGuide + assistantStyle(options.channel ?? "crm", { group: options.liveGroupChat === true, persona })
+      + languagePolicy.instruction + glossary + sharedKnowledge;
     // Окно истории (задача 1.7): роут уже режет схемой, но runAssistant зовут и
     // напрямую — правило одно, в @royal-home/shared.
     const history = trimAssistantHistory(messages);

@@ -48,6 +48,7 @@ export const AGENT_CASCADE_HISTORY: Record<string, HistoryProbe> = {
 
 /** Каскад на сотрудника, который историей НЕ считается — с причиной. */
 export const AGENT_CASCADE_NOT_HISTORY: Record<string, string> = {
+  LessonProgress: "отметки просмотра видеоуроков: личное удобство сотрудника, не история работы",
   Session: "состояние устройства, не история",
   PushSubscription: "состояние устройства, не история",
   Notification: "колокольчик сотрудника, не журнал работы",
@@ -57,6 +58,8 @@ export const AGENT_CASCADE_NOT_HISTORY: Record<string, string> = {
   AgentHandoverBatch: "снимок раздачи создаёт сам маршрут удаления прямо перед проверкой",
   AssistantStepUpChallenge: "ожидание кода Google Authenticator у помощницы; хранится сутки, след — в AuditLog",
   StaffNotice: "журнал рассылок помощницы (что и когда ушло); хранится 90 дней, настройки — в Agent.pushMuted",
+  ShabnamPromise: "обещание из группы для мягкого напоминания (роли Шабнам); срок короткий, след остаётся в самой переписке",
+  ShabnamSubscription: "подписка сотрудника на темы Шабнам: настройка, не журнал работы",
 };
 
 export async function agentHasCascadeHistory(agentId: string): Promise<boolean> {

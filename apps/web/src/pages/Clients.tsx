@@ -16,7 +16,7 @@ import { clientListScope } from "../lib/clientListScope";
 import { EMPTY_REQUEST_TEXT, royalClientRowText } from "../lib/royalClientRowText";
 const MobileClientsList = lazyWithReload(() => import("../components/mobile/MobileClientsList").then((m) => ({ default: m.MobileClientsList })));
 const MobileInquiries = lazyWithReload(() => import("../components/mobile/MobileInquiries").then((m) => ({ default: m.MobileInquiries })));
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { useCan, useIsReadOnly } from "../lib/permissions";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -76,6 +76,7 @@ import {
 } from "../lib/clientFormat";
 import type { Client } from "../types";
 import { budgetShort } from "../lib/budgetShort";
+import "../look-lazy/clients.css";
 
 /*
  * ЭКРАН «КЛИЕНТЫ» — ОДИН АДАПТИВНЫЙ ЭКРАН НА КОМПЬЮТЕР И ТЕЛЕФОН (контракт
@@ -804,7 +805,7 @@ export { ReturnedBadge } from "../components/ReturnedBadge";
  * всегда спокойным цветом. Советов («позвонить», «давно не связывались», следующий
  * шаг) строка не рисует (владелец 21.11.2026, lib/clientRowFacts.ts).
  */
-function ClientRow({
+const ClientRow = memo(function ClientRow({
   client: c,
   showKind = false,
   showAgent = false,
@@ -1020,4 +1021,4 @@ function ClientRow({
       )}
     </>
   );
-}
+});

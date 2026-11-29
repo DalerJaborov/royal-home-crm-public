@@ -8,6 +8,7 @@ import { createAssistantAttemptLimit } from "../ai/assistant/attemptLimit.js";
 import { reserveAssistantGeminiAttempt } from "../ai/assistant/attemptBudget.js";
 import { assistantLimitText } from "../ai/assistant/limitText.js";
 import { recognizeShortAssistantVoice } from "./assistantScribe.js";
+import { ASSISTANT_AUDIO_MAX_BYTES, ASSISTANT_AUDIO_MAX_SECONDS } from "./assistantLimits.js";
 
 const TAJIK_LETTERS = /[ғӣқӯҳҷ]/iu;
 
@@ -64,7 +65,8 @@ export async function runAssistantMediaUnderstanding(buffer: Buffer, mimeType: s
   if (!runtime.keys[0]) throw new Error("media_provider_unavailable");
   const guard = createAssistantMoneyGuard({ wallet });
   const attemptLimit = createAssistantAttemptLimit(reserveAssistantGeminiAttempt, 2);
-  return understandAssistantMedia({ buffer, mimeType, runtime, apiKey: runtime.keys[0], beforeAttempt: async (metadata) => {
+  return understandAssistantMedia({ buffer, mimeType, runtime, apiKey: runtime.keys[0],
+    audioMaxSeconds: ASSISTANT_AUDIO_MAX_SECONDS, audioMaxBytes: ASSISTANT_AUDIO_MAX_BYTES, beforeAttempt: async (metadata) => {
     await attemptLimit();
     await guard(metadata);
   } });
@@ -80,18 +82,18 @@ export async function handleAssistantMedia(msg: TelegramIncomingMessage, agentId
   /** Голосовое в группе, где Шабнам НЕ звали: таджикская речь остаётся на быстрой расшифровке (без расхода сильной модели). */
   fastTajikOk?: boolean;
 } = {}): Promise<{ text: string; error?: string; extraction?: Awaited<ReturnType<typeof understandAssistantMedia>>["extraction"] }> {
-  if ((msg.chat.type !== "private" && !options.allowGroup) || !agentId) return { text: "Файлы помощник разбирает только в личном чате сотрудника.", error: "media_scope" };
+  if ((msg.chat.type !== "private" && !options.allowGroup) || !agentId) return { text: "Файлы я разбираю только в личном чате с сотрудником.", error: "media_scope" };
   const isVoice = Boolean(msg.voice || msg.audio);
   let stage: "configuration" | "download" | "recognition" = "configuration";
   try {
-    if (!(await loadAssistantSettings()).enabled) return { text: "ИИ-помощник выключен.", error: "assistant_disabled" };
+    if (!(await loadAssistantSettings()).enabled) return { text: "Шабнам сейчас выключена в Настройках CRM.", error: "assistant_disabled" };
     const photo = msg.photo?.at(-1);
     const voice = msg.voice ?? msg.audio;
     const source = photo ?? voice ?? msg.document;
     const mimeType = photo ? "image/jpeg" : voice ? voice.mime_type ?? "audio/ogg" : msg.document?.mime_type;
-    const maximum = mimeType?.startsWith("image/") ? 2_000_000 : mimeType === "application/pdf" ? 4_000_000 : 1_000_000;
+    const maximum = mimeType?.startsWith("image/") ? 2_000_000 : mimeType === "application/pdf" ? 4_000_000 : ASSISTANT_AUDIO_MAX_BYTES;
     if (!source || !mimeType || !/^(image\/(jpeg|png|webp)|audio\/(ogg|mpeg|mp4|x-m4a|wav|webm)|application\/(pdf|ogg))$/.test(mimeType)) {
-      return { text: isVoice ? "Пришли обычное голосовое или напиши текстом." : "Пришлите одно фото, PDF до 20 страниц или аудио до 2 минут.", error: "media_unsupported" };
+      return { text: isVoice ? "Пришлите обычное голосовое или напишите текстом." : "Пришлите одно фото, PDF до 20 страниц или аудио до часа.", error: "media_unsupported" };
     }
     if (source.file_size && source.file_size > maximum) throw new Error("media_size_rejected");
     const duration = msg.voice?.duration;
@@ -128,16 +130,16 @@ export async function handleAssistantMedia(msg: TelegramIncomingMessage, agentId
       return { text: assistantLimitText(error, lang) ?? "", error: "media_money_limit" };
     }
     if (message === "media_audio_limit" || (isVoice && message === "media_size_rejected")) {
-      return { text: "Пришлите голосовое до двух минут и до 1 МБ или напишите текстом.", error: "media_audio_limit" };
+      return { text: "Голосовое длиннее часа пока не разберу: пришлите частями или напишите текстом.", error: "media_audio_limit" };
     }
     console.warn("[telegram:assistant:media] extraction failed", { kind: isVoice ? "voice" : "file", stage });
     if (!isVoice) return { text: "Не удалось разобрать файл. Попробуйте отправить его повторно.", error: "media_failed" };
     if (stage === "download") {
-      return { text: "Не удалось скачать голосовое из Telegram. Отправь его ещё раз.", error: "media_download_failed" };
+      return { text: "Не удалось скачать голосовое из Telegram. Отправьте его ещё раз.", error: "media_download_failed" };
     }
     if (message === "media_invalid_extraction" || message === "media_invalid_modality") {
-      return { text: "Не удалось разобрать речь. Запиши ещё раз или напиши текстом.", error: "media_speech_unclear" };
+      return { text: "Не удалось разобрать речь. Запишите ещё раз или напишите текстом.", error: "media_speech_unclear" };
     }
-    return { text: "Распознавание голоса сейчас недоступно. Напиши текстом или попробуй чуть позже.", error: "media_recognition_unavailable" };
+    return { text: "Распознавание голоса сейчас недоступно. Напишите текстом или попробуйте чуть позже.", error: "media_recognition_unavailable" };
   }
 }

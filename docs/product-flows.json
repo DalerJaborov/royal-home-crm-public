@@ -1,10 +1,10 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 794,
-  "forks": 4407,
-  "mounts": 88,
-  "cron": 150,
+  "endpoints": 810,
+  "forks": 4515,
+  "mounts": 91,
+  "cron": 162,
   "jobs": 37,
   "hidden": 0
  },
@@ -4744,6 +4744,21 @@
         "читает в базе: agent"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "birthDate !== undefined",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "if",
@@ -28522,6 +28537,336 @@
    ]
   },
   {
+   "method": "PATCH",
+   "path": "/config",
+   "mount": "/api/v1/exchange-rate",
+   "full": "/api/v1/exchange-rate/config",
+   "file": "apps/api/src/routes/exchangeRate.ts",
+   "router": "exchangeRateRouter",
+   "top": "apps/api/src/routes/exchangeRate.ts::exchangeRateRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = configSchema.safeParse(req.body);",
+     "a": [
+      "проверяет данные схемой configSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Порог — число от 0,1 до 20 процентов\" });",
+       "a": [
+        "ответ 400 — «Порог — число от 0,1 до 20 процентов»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await prisma.settings.upsert({ where: { id: \"singleton\" }, update: { usdRateAlertPct: parsed.data.alertPct },…",
+     "a": [
+      "создаёт или меняет в базе: settings"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"singleton\", { usdRateAlertPct: parsed.data.alertPct });",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ alertPct: parsed.data.alertPct });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/confirm-pending",
+   "mount": "/api/v1/exchange-rate",
+   "full": "/api/v1/exchange-rate/confirm-pending",
+   "file": "apps/api/src/routes/exchangeRate.ts",
+   "router": "exchangeRateRouter",
+   "top": "apps/api/src/routes/exchangeRate.ts::exchangeRateRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const s = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { usdToTjsRate: true, usdRat…",
+     "a": [
+      "читает в базе: settings"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "s?.usdRatePendingValue == null",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"Нового курса на подтверждение нет\" });",
+       "a": [
+        "ответ 409 — «Нового курса на подтверждение нет»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await prisma.settings.update({ where: { id: \"singleton\" }, data: { usdToTjsRate: next, usdToTjsRateUpdatedAt:…",
+     "a": [
+      "меняет в базе: settings"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"singleton\", { usdToTjsRate: next, source: \"alif-auto\", confirme…",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "await onUsdRateApplied(previous, next, \"alif-auto\");",
+     "a": [
+      "зовёт onUsdRateApplied()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ rate: next });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/dismiss-pending",
+   "mount": "/api/v1/exchange-rate",
+   "full": "/api/v1/exchange-rate/dismiss-pending",
+   "file": "apps/api/src/routes/exchangeRate.ts",
+   "router": "exchangeRateRouter",
+   "top": "apps/api/src/routes/exchangeRate.ts::exchangeRateRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const cur = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { usdRatePendingValue: tru…",
+     "a": [
+      "читает в базе: settings"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "await prisma.settings.update({ where: { id: \"singleton\" }, data: { usdRateDismissedValue: cur?.usdRatePending…",
+     "a": [
+      "меняет в базе: settings"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"singleton\", { usdRatePendingDismissed: true });",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/refresh-captions",
+   "mount": "/api/v1/exchange-rate",
+   "full": "/api/v1/exchange-rate/refresh-captions",
+   "file": "apps/api/src/routes/exchangeRate.ts",
+   "router": "exchangeRateRouter",
+   "top": "apps/api/src/routes/exchangeRate.ts::exchangeRateRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const summary = await refreshStaleRateCaptions();",
+     "a": [
+      "зовёт refreshStaleRateCaptions()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"singleton\", { usdCaptionsRefreshed: summary.queued, manual: sum…",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json(summary);",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/resync-site",
+   "mount": "/api/v1/exchange-rate",
+   "full": "/api/v1/exchange-rate/resync-site",
+   "file": "apps/api/src/routes/exchangeRate.ts",
+   "router": "exchangeRateRouter",
+   "top": "apps/api/src/routes/exchangeRate.ts::exchangeRateRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const count = await resyncUsdPropertiesOnSite(\"кнопка «Пересчитать цены на сайте» (курс доллара)\");",
+     "a": [
+      "зовёт resyncUsdPropertiesOnSite()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"singleton\", { usdSiteResync: count });",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ count });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/status",
+   "mount": "/api/v1/exchange-rate",
+   "full": "/api/v1/exchange-rate/status",
+   "file": "apps/api/src/routes/exchangeRate.ts",
+   "router": "exchangeRateRouter",
+   "top": "apps/api/src/routes/exchangeRate.ts::exchangeRateRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const s = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { usdToTjsRate: true, usdToT…",
+     "a": [
+      "читает в базе: settings"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const [staleCaptions, siteCount] = await Promise.all([findStaleRateCaptions(), usdPropertiesOnSite()]);",
+     "a": [
+      "зовёт findStaleRateCaptions()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ rate, updatedAt: s?.usdToTjsRateUpdatedAt ?? null, source: s?.usdToTjsRateSource ?? null, ageHours…",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
    "method": "POST",
    "path": "/:id/pay",
    "mount": "/api/v1/expenses",
@@ -36646,6 +36991,211 @@
    ]
   },
   {
+   "method": "POST",
+   "path": "/cleanup",
+   "mount": "/api/v1/landmarks",
+   "full": "/api/v1/landmarks/cleanup",
+   "file": "apps/api/src/routes/landmarks.ts",
+   "router": "landmarksRouter",
+   "top": "apps/api/src/routes/landmarks.ts::landmarksRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: landmarks.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsedBody = landmarkCleanupSchema.safeParse(req.body);",
+     "a": [
+      "проверяет данные схемой landmarkCleanupSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsedBody.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"mode: junk или duplicates\" });",
+       "a": [
+        "ответ 400 — «mode: junk или duplicates»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "mode === \"junk\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "hideIds = junkIds(rows);",
+       "a": [
+        "зовёт junkIds()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "hideIds.length > 0",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await prisma.landmark.updateMany({ where: { id: { in: hideIds }, source: \"import\", enabled: true, isCityCente…",
+         "a": [
+          "меняет в базе: landmark"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "else",
+     "t": "иначе",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const groups = findDuplicateGroups(rows);",
+       "a": [
+        "зовёт findDuplicateGroups()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await prisma.$transaction( async (tx)",
+       "a": [
+        "всё внутри — одной транзакцией",
+        "читает в базе: geoAlias",
+        "меняет в базе: geoAlias",
+        "меняет в базе: landmark"
+       ],
+       "c": [
+        {
+         "k": "loop",
+         "t": "для каждого: const g of groups",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const keeperAliases = await tx.geoAlias.findMany({ where: { targetType: \"landmark\", targetId: g.keepId }, sel…",
+           "a": [
+            "читает в базе: geoAlias"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const moving = await tx.geoAlias.findMany({ where: { targetType: \"landmark\", source: \"agent\", targetId: { in:…",
+           "a": [
+            "читает в базе: geoAlias"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "movable.length > 0",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await tx.geoAlias.updateMany({ where: { id: { in: movable } }, data: { targetId: g.keepId } });",
+             "a": [
+              "меняет в базе: geoAlias"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await tx.landmark.updateMany({ where: { id: { in: g.hideIds }, source: \"import\", enabled: true, isCityCenter:…",
+           "a": [
+            "меняет в базе: landmark"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"LANDMARK_CLEANUP\", \"Landmark\", \"bulk\", { mode, hidden: hideIds.length, hideIds: hideIds.slice(…",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ mode, hidden: hideIds.length });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/summary",
+   "mount": "/api/v1/landmarks",
+   "full": "/api/v1/landmarks/summary",
+   "file": "apps/api/src/routes/landmarks.ts",
+   "router": "landmarksRouter",
+   "top": "apps/api/src/routes/landmarks.ts::landmarksRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const [own, importTotal, importHidden, rows] = await Promise.all([ prisma.landmark.count({ where: { source: \"…",
+     "a": [
+      "считает в базе: landmark"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const dupGroups = findDuplicateGroups(rows);",
+     "a": [
+      "зовёт findDuplicateGroups()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ own, importTotal, importHidden, junk: junkIds(rows).length, duplicateGroups: dupGroups.length, dup…",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
    "method": "GET",
    "path": "/",
    "mount": "/api/v1/landmarks",
@@ -36693,6 +37243,36 @@
       {
        "k": "do",
        "t": "where.enabled = true;",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "layer === \"own\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "where.source = \"agent\";",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "layer === \"import\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "where.source = \"import\";",
        "a": [
         "дословно из кода"
        ],
@@ -37624,6 +38204,345 @@
      "t": "res.status(201).json(present(created, new Map(), new Map()));",
      "a": [
       "ответ 201"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/:number/watched",
+   "mount": "/api/v1/lessons",
+   "full": "/api/v1/lessons/:number/watched",
+   "file": "apps/api/src/routes/lessons.ts",
+   "router": "lessonsRouter",
+   "top": "apps/api/src/routes/lessons.ts::lessonsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!params.success || !body.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный номер урока или язык\" });",
+       "a": [
+        "ответ 400 — «Неверный номер урока или язык»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const catalog = await loadLessonCatalog();",
+     "a": [
+      "зовёт loadLessonCatalog()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!exists",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Урок не найден\" });",
+       "a": [
+        "ответ 404 — «Урок не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await prisma.lessonProgress.upsert({ where: { agentId_number_lang: key }, create: key, update: {} });",
+     "a": [
+      "создаёт или меняет в базе: lessonProgress"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/media/:kind/:number/:lang",
+   "mount": "/api/v1/lessons",
+   "full": "/api/v1/lessons/media/:kind/:number/:lang",
+   "file": "apps/api/src/routes/lessons.ts",
+   "router": "lessonsRouter",
+   "top": "apps/api/src/routes/lessons.ts::lessonsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "предел частоты запросов"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const deny = ()",
+     "a": [
+      "ответ 403 — «Ссылка на урок устарела — обновите страницу»",
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!params.success || !query.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return deny();",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!verifyLessonMediaLink(kind, number, lang, query.data.a, query.data.e, query.data.k)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return deny();",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const access = await loadAgentAccess(query.data.a).catch(()",
+     "a": [
+      "зовёт loadAgentAccess()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!access?.isActive",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return deny();",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const catalog = await loadLessonCatalog();",
+     "a": [
+      "зовёт loadLessonCatalog()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!lesson || !filePath",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.setHeader(\"Cache-Control\", \"no-store\").status(404).json({ error: \"Файл не найден\" });",
+       "a": [
+        "ответ 404 — «Файл не найден»",
+        "ставит заголовок ответа"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!(await realPathInsideLessonsDir(filePath))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.setHeader(\"Cache-Control\", \"no-store\").status(404).json({ error: \"Файл не найден\" });",
+       "a": [
+        "ответ 404 — «Файл не найден»",
+        "ставит заголовок ответа"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.sendFile(path.basename(filePath), { root: path.dirname(filePath), headers, cacheControl: false, dotfiles:…",
+     "a": [
+      "ответ (код зависит от условия)",
+      "ставит заголовок ответа",
+      "запись в журнал ошибок"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!err",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "e.code === \"ECONNABORTED\" || e.code === \"ECANCELED\" || res.headersSent",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "!res.writableEnded",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "res.end();",
+           "a": [
+            "ответ 200"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "status >= 500",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError(\"lessons\", `Не удалось отдать файл урока ${kind} ${number}/${lang}: ${e.message}`, { stac…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "res.setHeader(\"Cache-Control\", \"no-store\");",
+       "a": [
+        "ставит заголовок ответа"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "res.status(status).json({ error: status === 416 ? \"Неверный диапазон\" : status === 404 ? \"Файл не найден\" : \"…",
+       "a": [
+        "ответ (код зависит от условия)"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/",
+   "mount": "/api/v1/lessons",
+   "full": "/api/v1/lessons",
+   "file": "apps/api/src/routes/lessons.ts",
+   "router": "lessonsRouter",
+   "top": "apps/api/src/routes/lessons.ts::lessonsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const catalog = await loadLessonCatalog();",
+     "a": [
+      "зовёт loadLessonCatalog()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "catalog.status !== \"ok\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ lessons: [], reason: catalog.status === \"empty\" ? \"not_loaded\" : \"unavailable\" });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = await prisma.lessonProgress.findMany({ where: { agentId }, select: { number: true, lang: true },…",
+     "a": [
+      "читает в базе: lessonProgress"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ lessons: catalog.lessons.map((l)",
+     "a": [
+      "ответ 200"
      ],
      "c": []
     }
@@ -41892,6 +42811,64 @@
   },
   {
    "method": "POST",
+   "path": "/birthday-prompt",
+   "mount": "/api/v1/me",
+   "full": "/api/v1/me/birthday-prompt",
+   "file": "apps/api/src/routes/me.ts",
+   "router": "meRouter",
+   "top": "apps/api/src/routes/me.ts::meRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = birthdayPromptActionSchema.safeParse(req.body);",
+     "a": [
+      "проверяет данные схемой birthdayPromptActionSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
+       "a": [
+        "ответ 400 — «Неверные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await answerBirthdayPrompt(req.agent!.id, parsed.data.action);",
+     "a": [
+      "зовёт answerBirthdayPrompt()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
    "path": "/callback-requests/:id/done",
    "mount": "/api/v1/me",
    "full": "/api/v1/me/callback-requests/:id/done",
@@ -44609,6 +45586,23 @@
     },
     {
      "k": "do",
+     "t": "const birthdayPrompt = await currentBirthdayPrompt(req.agent!.id).catch(async (err: unknown)",
+     "a": [
+      "запись в журнал ошибок"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "await logSystemError(\"api\", `Вопрос про день рождения не посчитан: ${err instanceof Error ? err.message : Str…",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
      "t": "const montajerSettings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { videoMontaj…",
      "a": [
       "читает в базе: settings"
@@ -44705,6 +45699,28 @@
     },
     {
      "k": "if",
+     "t": "birthDate !== undefined",
+     "a": [],
+     "c": [
+      {
+       "k": "if",
+       "t": "birthDate !== null",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "data.birthdayOnboardedAt = new Date();",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "if",
      "t": "rest.phone && rest.phone !== existing.phone",
      "a": [],
      "c": [
@@ -44773,7 +45789,7 @@
     },
     {
      "k": "do",
-     "t": "res.json(toPublicAgent(agent));",
+     "t": "res.json({ ...toPublicAgent(publicAgent), birthDate: birthDateFromDb(savedBirthDate) });",
      "a": [
       "ответ 200"
      ],
@@ -50656,6 +51672,14 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "do",
+       "t": "await tx.interaction.updateMany({ where: { propertyId: property.id, type: \"SHOWING\", showingEvidenceVersion: …",
+       "a": [
+        "меняет в базе: interaction"
+       ],
+       "c": []
       },
       {
        "k": "do",
@@ -69933,6 +70957,298 @@
    ]
   },
   {
+   "method": "POST",
+   "path": "/:id/state",
+   "mount": "/api/v1/settings/bot-rules",
+   "full": "/api/v1/settings/bot-rules/:id/state",
+   "file": "apps/api/src/routes/settingsBotRules.ts",
+   "router": "settingsBotRulesRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "directorOnly",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!id.success || !body.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Некорректные данные\" });",
+       "a": [
+        "ответ 400 — «Некорректные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const done = await switchDirectorRule(id.data, body.data.action, await actorOf(req));",
+       "a": [
+        "зовёт switchDirectorRule()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logAudit(req, \"UPDATE\", \"BotDirectorRule\", id.data, { number: done.rule.number, action: body.data.action, sta…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "res.json({ rule: directorRuleView(done.rule), restored: done.restored?.number ?? null, displaced: done.displa…",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "sendError(res, error, next);",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/preview",
+   "mount": "/api/v1/settings/bot-rules",
+   "full": "/api/v1/settings/bot-rules/preview",
+   "file": "apps/api/src/routes/settingsBotRules.ts",
+   "router": "settingsBotRulesRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "directorOnly"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Некорректные данные\", problems: parsed.error.issues.map(i",
+       "a": [
+        "ответ 400 — «Некорректные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const checked = checkDirectorRuleText(parsed.data);",
+     "a": [
+      "зовёт checkDirectorRuleText()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!checked.ok",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ ok: false, problems: checked.problems });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true, examples: ([\"ru\", \"tg\"] as const).map(language",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/",
+   "mount": "/api/v1/settings/bot-rules",
+   "full": "/api/v1/settings/bot-rules",
+   "file": "apps/api/src/routes/settingsBotRules.ts",
+   "router": "settingsBotRulesRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "directorOnly"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const rules = await listDirectorRules({ includeHistory: req.query.history === \"1\" });",
+       "a": [
+        "зовёт listDirectorRules()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "res.json({ rules, steps: OPERATOR_PHRASE_KEYS.filter(key",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "next(error);",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/",
+   "mount": "/api/v1/settings/bot-rules",
+   "full": "/api/v1/settings/bot-rules",
+   "file": "apps/api/src/routes/settingsBotRules.ts",
+   "router": "settingsBotRulesRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "directorOnly",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Некорректные данные\", problems: parsed.error.issues.map(i",
+       "a": [
+        "ответ 400 — «Некорректные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const created = await createDirectorRule(parsed.data, await actorOf(req));",
+       "a": [
+        "зовёт createDirectorRule()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logAudit(req, \"CREATE\", \"BotDirectorRule\", created.rule.id, { number: created.rule.number, stepKey: created.r…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "res.status(201).json({ rule: directorRuleView(created.rule, created.replaced?.number ?? null) });",
+       "a": [
+        "ответ 201"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "sendError(res, error, next);",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
    "method": "GET",
    "path": "/branding",
    "mount": "/api/v1/settings",
@@ -71714,7 +73030,7 @@
    "tree": [
     {
      "k": "do",
-     "t": "const result = await refreshUsdToTjsRateFromAlif();",
+     "t": "const result = await refreshUsdToTjsRateFromAlif({ confirmJump: req.body?.confirmJump === true });",
      "a": [
       "зовёт refreshUsdToTjsRateFromAlif()"
      ],
@@ -71736,8 +73052,23 @@
      ]
     },
     {
+     "k": "if",
+     "t": "result.held",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ rate: result.rate, held: true, pendingRate: result.pendingRate, changePct: result.changePct…",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
-     "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"singleton\", { usdToTjsRate: result.rate, source: \"alif-auto\" });",
+     "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"singleton\", { usdToTjsRate: result.rate, source: \"alif-auto\", c…",
      "a": [
       "зовёт logAudit()"
      ],
@@ -76650,11 +77981,34 @@
     },
     {
      "k": "do",
+     "t": "const previousUsdRate = usdToTjsRate !== undefined ? (await prisma.settings.findUnique({ where: { id: \"single…",
+     "a": [
+      "читает в базе: settings"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "const settings = await saveWithInvestigationControlAudit(data, { id: req.agent!.id, name: actor?.fullName ?? …",
      "a": [
       "создаёт или меняет в базе: settings"
      ],
      "c": []
+    },
+    {
+     "k": "if",
+     "t": "usdToTjsRate !== undefined",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "void onUsdRateApplied(previousUsdRate ? Number(previousUsdRate) : null, usdToTjsRate, \"manual\");",
+       "a": [
+        "зовёт onUsdRateApplied()"
+       ],
+       "c": []
+      }
+     ]
     },
     {
      "k": "if",
@@ -89511,6 +90865,46 @@
    "file": "apps/api/src/cron.ts"
   },
   {
+   "id": "assistant-group-link-hints",
+   "when": "*/5 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await sweepLinkHints();",
+     "a": [
+      "зовёт sweepLinkHints()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const rows = await prisma.assistantGroupPerson.findMany({ where: { hintDeleteAt: { lte: now }, hintMessageId:…",
+       "a": [
+        "читает в базе: assistantGroupPerson"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of rows",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await deleteHintRow(row, now).catch(() => {});",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "sweepLinkHints() — apps/api/src/telegram/assistantGroupLink.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
    "id": "assistant-group-sweep",
    "when": "12 * * * *",
    "tree": [
@@ -95565,9 +96959,17 @@
           },
           {
            "k": "do",
-           "t": "const forHuman = await prisma.$queryRaw<Candidate[]>` SELECT t.\"eventKey\", t.\"errorCode\" ${unansweredLatestHe…",
+           "t": "const forHuman = await prisma.$queryRaw<ReportCandidate[]>` SELECT t.\"eventKey\", t.\"errorCode\", GREATEST(c.\"p…",
            "a": [
             "обращается к базе своим SQL"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const pauseEndedSignal = forHuman.length > 0 && await automationSwitchOn(\"clientWaitingLongWatchEnabled\");",
+           "a": [
+            "зовёт automationSwitchOn()"
            ],
            "c": []
           },
@@ -95578,7 +96980,7 @@
            "c": [
             {
              "k": "do",
-             "t": "await reportUnansweredCustomerTurn(row.eventKey, row.errorCode);",
+             "t": "await reportUnansweredCustomerTurn(row.eventKey, row.errorCode, pauseEndedSignal ? { why: PAUSE_ENDED_UNANSWE…",
              "a": [
               "зовёт reportUnansweredCustomerTurn()"
              ],
@@ -97642,9 +99044,48 @@
         },
         {
          "k": "do",
+         "t": "const current = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { usdToTjsRate: true }…",
+         "a": [
+          "читает в базе: settings"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const pct = changePct(previous, rate);",
+         "a": [
+          "зовёт changePct()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "previous != null && pct != null && Math.abs(pct) > JUMP_LIMIT_PCT && !opts.confirmJump",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await holdJumpedRate(previous, rate);",
+           "a": [
+            "зовёт holdJumpedRate()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
          "t": "await prisma.settings.upsert({ where: { id: \"singleton\" }, update: { usdToTjsRate: rate, usdToTjsRateUpdatedA…",
          "a": [
           "создаёт или меняет в базе: settings"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "await onUsdRateApplied(previous, rate, \"alif-auto\");",
+         "a": [
+          "зовёт onUsdRateApplied()"
          ],
          "c": []
         }
@@ -97653,6 +99094,21 @@
       },
       {
        "k": "if",
+       "t": "result.ok && result.held",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Курс USD→TJS с alif.tj (${result.pendingRate}) отличается больше чем на 5 % от ${result.r…",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "elseif",
        "t": "result.ok",
        "a": [],
        "c": [
@@ -98123,6 +99579,169 @@
         }
        ],
        "from": "logSystemError() — apps/api/src/lib/systemError.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "exchange-rate-watch",
+   "when": "40 7,10,13,16,19 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await checkRateFreshness();",
+       "a": [
+        "зовёт checkRateFreshness()"
+       ],
+       "c": [
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const settings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { usdToTjsRate: true,…",
+           "a": [
+            "читает в базе: settings"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!settings || !settings.usdRateAlertsEnabled",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return false;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "settings.usdToTjsRate != null && ageHours <= STALE_HOURS",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return false;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const hasUsd = (await prisma.property.count({ where: { currency: \"USD\", deletedAt: null } })) > 0;",
+           "a": [
+            "считает в базе: property"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!hasUsd",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return false;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "settings.usdRateStaleAlertedAt && now.getTime() - settings.usdRateStaleAlertedAt.getTime() < STALE_REPEAT_MS",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return false;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await prisma.settings.update({ where: { id: \"singleton\" }, data: { usdRateStaleAlertedAt: now } });",
+           "a": [
+            "меняет в базе: settings"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"exchange-rate\", `Сторож курса не отработал: ${err instanceof Error ? err.message : Strin…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "checkRateFreshness() — apps/api/src/lib/exchangeRateWatch.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Сторож курса доллара\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
       }
      ]
     }
@@ -105417,7 +107036,7 @@
           },
           {
            "k": "do",
-           "t": "const [listings, existing] = await Promise.all([ prisma.marketListing.findMany({ where: { isActive: true, dea…",
+           "t": "const [listings, existing] = await Promise.all([ idWheres.length === 0 ? Promise.resolve([]) : prisma.marketL…",
            "a": [
             "читает в базе: marketListing",
             "читает в базе: propertyMarketMatch"
@@ -105451,7 +107070,7 @@
              "c": [
               {
                "k": "do",
-               "t": "const verdict = scoreOwnMatch(mp, { propertyType: l.propertyType, districtName: l.districtName, rooms: l.room…",
+               "t": "const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));",
                "a": [
                 "зовёт scoreOwnMatch()"
                ],
@@ -105467,6 +107086,21 @@
                  "t": "continue;",
                  "a": [
                   "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "verdict.confidence === \"maybe\"",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });",
+                 "a": [
+                  "дословно из кода"
                  ],
                  "c": []
                 }
@@ -105508,6 +107142,21 @@
           },
           {
            "k": "if",
+           "t": "options.photos",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
            "t": "toCreate.length",
            "a": [],
            "c": [
@@ -105520,6 +107169,21 @@
              "c": []
             }
            ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "options.photos",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const ai = await runPhotoAiChecks((r)",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
           }
          ]
         }
@@ -105536,6 +107200,281 @@
       {
        "k": "do",
        "t": "markCronTickFailed(\"Ошибка сверки объектов с площадками\", err);",
+       "a": [
+        "зовёт markCronTickFailed()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.error(`[cron] ${label}:`, reason);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "tick",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "tick.failure = `${label}: ${reason}`.slice(0, 500);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "markCronTickFailed() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "market-own-match-photos",
+   "when": "40 */6 * * *",
+   "tree": [
+    {
+     "k": "if",
+     "t": "process.env.MARKET_CRAWL_ENABLED !== \"1\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runOwnMatching({ photos: true });",
+       "a": [
+        "зовёт runOwnMatching()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const [properties, money] = await Promise.all([ prisma.property.findMany({ where: { status: \"AVAILABLE\", dele…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "properties.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return stats;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: let i = 0; i < prepared.length; i += PROPERTY_CHUNK",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "chunk.length === 0",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const [listings, existing] = await Promise.all([ idWheres.length === 0 ? Promise.resolve([]) : prisma.marketL…",
+           "a": [
+            "читает в базе: marketListing",
+            "читает в базе: propertyMarketMatch"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "listings.length >= LISTING_TAKE",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "console.warn(`[own-match] выборка упёрлась в потолок ${LISTING_TAKE} объявлений — часть кандидатов могла не п…",
+             "a": [
+              "пишет строку в журнал сервера"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const { row, mp } of chunk",
+           "a": [],
+           "c": [
+            {
+             "k": "loop",
+             "t": "для каждого: const l of listings",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "const verdict = scoreOwnMatch(mp, listingInput(l, phoneCounts));",
+               "a": [
+                "зовёт scoreOwnMatch()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "!verdict.candidate",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "continue;",
+                 "a": [
+                  "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "verdict.confidence === \"maybe\"",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "recheck.push({ row, mp, listingId: l.id, source: l.source, input: listingInput(l, phoneCounts) });",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "!prev",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "toCreate.push({ propertyId: row.id, listingId: l.id, score: verdict.score, reasons: verdict.reasons as unknow…",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "elseif",
+               "t": "prev.status !== \"DISMISSED\" && prev.score !== verdict.score",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "await prisma.propertyMarketMatch.update({ where: { id: prev.id }, data: { score: verdict.score, reasons: verd…",
+                 "a": [
+                  "меняет в базе: propertyMarketMatch"
+                 ],
+                 "c": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "options.photos",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "stats.photoMatched += await photoPass(chunk, found, existingByKey, toCreate, photoBudget, recheck);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "toCreate.length",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const res = await prisma.propertyMarketMatch.createMany({ data: toCreate, skipDuplicates: true });",
+             "a": [
+              "создаёт в базе: propertyMarketMatch"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "options.photos",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const ai = await runPhotoAiChecks((r)",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runOwnMatching() — apps/api/src/lib/market/ownMatch.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "markCronTickFailed(\"Ошибка сверки объектов с площадками по фото\", err);",
        "a": [
         "зовёт markCronTickFailed()"
        ],
@@ -107361,6 +109300,28 @@
            "a": [],
            "c": [
             {
+             "k": "if",
+             "t": "TIMEOUT_TEXT.test(String(err instanceof Error ? err.message : err))",
+             "a": [],
+             "c": [
+              {
+               "k": "if",
+               "t": "streak < RECONCILE_TIMEOUT_STREAK_TO_LOG",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "continue;",
+                 "a": [
+                  "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              }
+             ]
+            },
+            {
              "k": "do",
              "t": "void logSystemError(\"meta\", `Сверка переписок Страницы «${page.title}» оборвалась: ${withoutToken(err)}`, { d…",
              "a": [
@@ -107427,6 +109388,506 @@
     }
    ],
    "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "missed-call-redial",
+   "when": "* * * * *",
+   "tree": [
+    {
+     "k": "if",
+     "t": "isRedialRunning",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runMissedCallRedialTick();",
+       "a": [
+        "зовёт runMissedCallRedialTick()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!settings.enabled",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return \"disabled\";",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await prisma.missedCallRedial.updateMany({ where: { status: \"pending\", createdAt: { lt: new Date(now.getTime(…",
+         "a": [
+          "меняет в базе: missedCallRedial"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const awaiting = await prisma.missedCallRedial.findMany({ where: { status: \"pending\", lastAttemptAt: { not: n…",
+         "a": [
+          "читает в базе: missedCallRedial"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const row of awaiting",
+         "a": [],
+         "c": [
+          {
+           "k": "try",
+           "t": "пробует",
+           "a": [],
+           "c": []
+          },
+          {
+           "k": "catch",
+           "t": "если сорвалось",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "void logSystemError(\"telephony\", `Автоперезвон: итог попытки не разобран: ${describeError(err)}`, { dedupKey:…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "settings.junkEnabled",
+         "a": [],
+         "c": [
+          {
+           "k": "try",
+           "t": "пробует",
+           "a": [],
+           "c": []
+          },
+          {
+           "k": "catch",
+           "t": "если сорвалось",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "void logSystemError(\"telephony\", `Автоперезвон: чистка не прошла: ${describeError(err)}`, { dedupKey: \"missed…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [phone, until] of dialGuard",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "if (until <= now.getTime()) dialGuard.delete(phone);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const row = await prisma.missedCallRedial.findFirst({ where: { status: \"pending\", nextAttemptAt: { lte: now }…",
+         "a": [
+          "читает в базе: missedCallRedial"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!row",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return \"idle\";",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "closedBy",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await closeRow(row.id, closedBy.status, closedBy.reason);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return \"closed\";",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "!isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(s…",
+           "a": [
+            "меняет в базе: missedCallRedial"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const operator = await loadDutyOperator();",
+         "a": [
+          "зовёт loadDutyOperator()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!operator",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…",
+           "a": [
+            "меняет в базе: missedCallRedial"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "(operatorHold.get(operator.id) ?? 0) > now.getTime() || hasLiveCall(operator.id) || !beginOrigination(operato…",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…",
+           "a": [
+            "меняет в базе: missedCallRedial"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const cardId = row.clientId ?? (row.incomingCallId ? (await prisma.incomingCall.findUnique({ where: { id: row…",
+           "a": [
+            "читает в базе: incomingCall"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const client = cardId ? await prisma.client.findFirst({ where: { id: cardId, deletedAt: null }, select: { id:…",
+           "a": [
+            "читает в базе: client"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "cardId && !client",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await closeRow(row.id, \"skipped\", \"client_deleted\");",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "return \"closed\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const dialed = await dialOperatorThenClient({ operator, phone: row.phone, client, topic: \"пропущенный звонок,…",
+           "a": [
+            "зовёт dialOperatorThenClient()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "dialed.outcome === \"not_dialable\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await closeRow(row.id, \"skipped\", \"not_dialable\");",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "dialGuard.delete(row.phone);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "dialed.outcome === \"failed\"",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "attempts >= settings.delays.length",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await closeRow(row.id, \"gave_up\", \"station_failed\", { ...base, lastOutcome: \"failed\" });",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "else",
+             "t": "иначе",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: \"failed\", nextAtt…",
+               "a": [
+                "меняет в базе: missedCallRedial"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!client",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "operatorHold.set(operator.id, now.getTime() + REDIAL_NO_CARD_OPERATOR_HOLD_MS);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await closeRow(row.id, \"gave_up\", \"outcome_unseen\", { ...base, lastOutcome: \"unknown\" });",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "else",
+           "t": "иначе",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: null, lastInterac…",
+             "a": [
+              "меняет в базе: missedCallRedial"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"telephony\", `Автоперезвон пропущенному: сбой попытки: ${describeError(err)}`, { dedupKey…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "dialPlaced",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await prisma.missedCallRedial .update({ where: { id: row.id }, data: { attempts: { increment: 1 }, lastAttemp…",
+             "a": [
+              "меняет в базе: missedCallRedial"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "else",
+           "t": "иначе",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "dialGuard.delete(row.phone);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "finally",
+         "t": "в любом случае",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "endOrigination(operator.id);",
+           "a": [
+            "зовёт endOrigination()"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runMissedCallRedialTick() — apps/api/src/lib/telephony/missedCallRedial.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Автоперезвон пропущенным: сбой тика\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    },
+    {
+     "k": "finally",
+     "t": "в любом случае",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "isRedialRunning = false;",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/lib/telephony/callMemoryTicks.ts"
   },
   {
    "id": "missed-call-task-whatsapp-close",
@@ -114057,6 +116518,1594 @@
       {
        "k": "do",
        "t": "reportCronTickError(\"Ошибка обрезки точек возврата настроек\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-call-coach",
+   "when": "*/10 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runCallCoach();",
+       "a": [
+        "зовёт runCallCoach()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamCallCoachEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { agents: 0, sent: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const rows = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: new Date(now.getTime() - LOOKBAC…",
+         "a": [
+          "читает в базе: callAnalysis"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of rows",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "if (r.agent.isActive && r.agent.telegramChatId) byAgent.set(r.agentId, [...(byAgent.get(r.agentId) ?? []), r]…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [agentId, calls] of byAgent",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await isSubscribed(agentId, calls[0]!.agent.role, \"call_coach\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const claimed = await claimNoticeKeys(agentId, \"shabnam_call_coach\", calls.map((c)",
+           "a": [
+            "зовёт claimNoticeKeys()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "fresh.length === 0",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const html = coachText(fresh.map((c)",
+           "a": [
+            "зовёт coachText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const status = await sendStaffNotice({ agentId, kind: \"shabnam_call_coach\", html, attachKeys: claimed, subjec…",
+           "a": [
+            "зовёт sendStaffNotice()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status === \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "runCallCoach() — apps/api/src/lib/shabnamRoles/callCoach.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Разбор звонков от Шабнам не отправлен\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-celebrations",
+   "when": "*/15 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runCelebrations();",
+       "a": [
+        "зовёт runCelebrations()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamCelebrateEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const voiceOn = await automationSwitchOn(\"shabnamGroupVoiceEnabled\");",
+         "a": [
+          "зовёт automationSwitchOn()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const sticker = ()",
+         "a": [
+          "зовёт randomCelebrationSticker()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const deals = await prisma.deal.findMany({ where: { stage: \"COMPLETED\", closedAt: { gte: new Date(now.getTime…",
+         "a": [
+          "читает в базе: deal"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const d of deals",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!groupKnown || (await groupPostExists(`deal:${d.id}`))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const total = await prisma.deal.count({ where: { agentId: d.agentId, stage: \"COMPLETED\" } });",
+           "a": [
+            "считает в базе: deal"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const vars = { who: mention(d.agent.fullName, d.agent.telegramUserId), obj: formatPropertyCode(d.property.sho…",
+           "a": [
+            "зовёт mention()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const html = freshText(first ? [FIRST_OPEN, FIRST_BODY, DEAL_CLOSE] : [DEAL_OPEN, DEAL_BODY, DEAL_CLOSE], var…",
+           "a": [
+            "зовёт freshText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const image = await renderCard({ kicker: first ? \"Первая сделка\" : \"Сделка\", title: `${d.agent.fullName}: ${f…",
+           "a": [
+            "зовёт renderCard()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const wall = dushanbeWallClock(now);",
+         "a": [
+          "зовёт dushanbeWallClock()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "wall.getUTCHours() >= 9",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null }>>…",
+           "a": [
+            "обращается к базе своим SQL"
+           ],
+           "c": []
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const p of people",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, aw…",
+             "a": [
+              "зовёт freshText()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "const image = await renderCard({ kicker: \"День рождения\", title: `${p.fullName}, с днём рождения`, lines: [\"В…",
+             "a": [
+              "зовёт renderCard()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "(await postToTeamGroup({ kind: \"birthday\", dedupKey: `bday:${p.id}:${wall.getUTCFullYear()}`, html, image, st…",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "sent++;",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "wanted && !groupKnown",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await remindTeamGroupMissing();",
+           "a": [
+            "зовёт remindTeamGroupMissing()"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runCelebrations() — apps/api/src/lib/shabnamRoles/celebrate.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Поздравления Шабнам в группе не отправлены\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-daily-recap",
+   "when": "0,15,30,45 22-23 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const r = await sendDailyRecap();",
+       "a": [
+        "зовёт sendDailyRecap()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamDailyRecapEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { sent: 0, recipients: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const day = dushanbeDateString(now);",
+         "a": [
+          "зовёт dushanbeDateString()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const all = await subscribersOf(\"daily_recap\");",
+         "a": [
+          "зовёт subscribersOf()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const done = new Set((await prisma.staffNotice.findMany({ where: { dedupKey: { in: all.map((r)",
+         "a": [
+          "читает в базе: staffNotice"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "recipients.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { sent: 0, recipients: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const n = await collectDailyRecap(now);",
+         "a": [
+          "зовёт collectDailyRecap()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const text = dailyRecapText(n);",
+         "a": [
+          "зовёт dailyRecapText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "image = await renderCard({ kicker: `Итог дня · ${n.day}`, title: n.dealsClosed.length ? `Сделок сегодня: ${n.…",
+           "a": [
+            "зовёт renderCard()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"telegram\", `Картинка итога дня не нарисовалась: ${String(err)}`, { dedupKey: \"shabnam-re…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of recipients",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const status = await sendStaffNotice({ agentId: r.id, kind: \"shabnam_daily_recap\", dedupKey: `shabnam-daily-r…",
+           "a": [
+            "зовёт sendStaffNotice()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status === \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "sendDailyRecap() — apps/api/src/lib/shabnamRoles/dailyRecap.ts"
+      },
+      {
+       "k": "if",
+       "t": "r.sent",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Итог дня от Шабнам: ${r.sent} из ${r.recipients}`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Итог дня от Шабнам не отправлен\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-lost-clients",
+   "when": "25 10 * * 1",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await sendLostClientsReport();",
+       "a": [
+        "зовёт sendLostClientsReport()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamLostClientsEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const recipients = await subscribersOf(\"lost_clients\");",
+         "a": [
+          "зовёт subscribersOf()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "recipients.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const summary = await collectLostClients(now);",
+         "a": [
+          "зовёт collectLostClients()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const html = lostClientsText(summary);",
+         "a": [
+          "зовёт lostClientsText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of recipients",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "(await sendStaffNotice({ agentId: r.id, kind: \"shabnam_lost_clients\", html, dedupKey: `shabnam-lost:${summary…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "sendLostClientsReport() — apps/api/src/lib/shabnamRoles/lostClients.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Разбор потерянных клиентов не отправлен\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-price-watch",
+   "when": "5 11 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const r = await runPriceWatch();",
+       "a": [
+        "зовёт runPriceWatch()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamPropertyWatchEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { alerts: 0, sent: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const [props, money] = await Promise.all([ prisma.property.findMany({ where: { status: \"AVAILABLE\", deletedAt…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const p of props",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const c = toOverpricedCandidate(p, money);",
+           "a": [
+            "зовёт toOverpricedCandidate()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!c || !p.assignedAgentId",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [city, list] of byCity",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "alerts.push(...pickPriceAlerts(list, (await loadSegmentRows({ city })).rows));",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const recentKeys = await prisma.staffNotice.findMany({ where: { dedupKey: { startsWith: \"shabnam-price:\" }, c…",
+         "a": [
+          "читает в базе: staffNotice"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const a of alerts",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "recentlyTold.has(a.candidate.id)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const agent = await prisma.agent.findUnique({ where: { id: a.agentId }, select: { role: true } });",
+           "a": [
+            "читает в базе: agent"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!agent || !(await isSubscribed(a.agentId, agent.role, \"price_watch\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const html = priceAlertText(a);",
+           "a": [
+            "зовёт priceAlertText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "image = await priceCard(a, now).catch(()",
+           "a": [
+            "зовёт priceCard()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const status = await sendStaffNotice({ agentId: a.agentId, kind: \"shabnam_price_watch\", dedupKey: `shabnam-pr…",
+           "a": [
+            "зовёт sendStaffNotice()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status === \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "alerts.length",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const day = dushanbeDateString(now);",
+           "a": [
+            "зовёт dushanbeDateString()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const text = plainHumanText([ `<b>Цена не по рынку, ${day}</b>`, above.length ? `Дороже рынка на ${PRICE_ALER…",
+           "a": [
+            "зовёт plainHumanText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const listKey = summaryListKey(alerts);",
+           "a": [
+            "зовёт summaryListKey()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const leaders = (await subscribersOf(\"price_watch\")).filter((r)",
+           "a": [
+            "зовёт subscribersOf()"
+           ],
+           "c": []
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const r of leaders",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const last = await prisma.staffNotice.findFirst({ where: { agentId: r.id, dedupKey: { startsWith: \"shabnam-pr…",
+             "a": [
+              "читает в базе: staffNotice"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "last?.dedupKey?.split(\":\")[1] === listKey",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "await sendStaffNotice({ agentId: r.id, kind: \"shabnam_price_watch\", html: text, dedupKey: `shabnam-price-summ…",
+             "a": [
+              "зовёт sendStaffNotice()"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "runPriceWatch() — apps/api/src/lib/shabnamRoles/priceWatch.ts"
+      },
+      {
+       "k": "if",
+       "t": "r.sent",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Цена не по рынку: предупреждений ${r.sent} из ${r.alerts}`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Сторож цены против рынка не отработал\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-promise-reminders",
+   "when": "*/10 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await remindDuePromises();",
+       "a": [
+        "зовёт remindDuePromises()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamPromisesEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const due = await prisma.shabnamPromise.findMany({ where: { doneAt: null, remindedAt: null, dueAt: { lte: now…",
+         "a": [
+          "читает в базе: shabnamPromise"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const p of due",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const claim = await prisma.shabnamPromise.updateMany({ where: { id: p.id, remindedAt: null }, data: { reminde…",
+           "a": [
+            "меняет в базе: shabnamPromise"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "claim.count !== 1",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!(await isSubscribed(p.agentId, p.agent.role, \"promises\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const html = plainHumanText(`Мягко напоминаю: в группе вы писали «${escapeHtml(p.quote)}». Если уже сделали, …",
+           "a": [
+            "зовёт plainHumanText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "(await sendStaffNotice({ agentId: p.agentId, kind: \"shabnam_promises\", html, dedupKey: `shabnam-promise:${p.i…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "remindDuePromises() — apps/api/src/lib/shabnamRoles/promises.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Напоминания об обещаниях не отправлены\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-showing-brief",
+   "when": "*/5 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runShowingBriefs();",
+       "a": [
+        "зовёт runShowingBriefs()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamShowingBriefEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const showings = await prisma.interaction.findMany({ where: { type: \"SHOWING\", completedAt: null, taskCancell…",
+         "a": [
+          "читает в базе: interaction"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "showings.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const overpriced = await findOverpricedPropertiesCached().catch(()",
+         "a": [
+          "зовёт findOverpricedPropertiesCached()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const s of showings",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!s.agentId || !s.nextActionDate || !hasExactTime(s.nextActionDate)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!(await isSubscribed(s.agentId, s.agent?.role ?? \"AGENT\", \"showing_brief\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const [client, property, seen, objections, flags] = await Promise.all([ prisma.client.findUnique({ where: { i…",
+           "a": [
+            "читает в базе: client",
+            "читает в базе: property",
+            "читает в базе: interaction",
+            "читает в базе: callAnalysis",
+            "читает в базе: postShowingCall"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!client",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const wants = describeBuyerCriteria(await buyerWantsFromCriteria(currentBuyerMatchingCriteria(client))).join(…",
+           "a": [
+            "зовёт describeBuyerCriteria()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const lines = [ `<b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client…",
+           "a": [
+            "зовёт dushanbeTimeString()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "wants",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "lines.push(`Хотел(а): ${escapeHtml(wants)}.`);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "over",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "lines.push(`Цена объекта на ${over.diffPercent}% выше похожих объявлений (n = ${over.sampleSize}). Будьте гот…",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "obj.length",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "lines.push(`В звонках спрашивал(а) и сомневался(ась): ${escapeHtml(obj.join(\"; \"))}.`);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "red.length",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "lines.push(`После прошлых показов смущало: ${escapeHtml(red.join(\"; \"))}.`);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const html = plainHumanText(lines.join(\"\\n\"));",
+           "a": [
+            "зовёт plainHumanText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "(await sendStaffNotice({ agentId: s.agentId, kind: \"shabnam_showing_brief\", html, dedupKey: `shabnam-showing-…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "runShowingBriefs() — apps/api/src/lib/shabnamRoles/showingBrief.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Подсказка перед показом не отправлена\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-video-stats-snapshot",
+   "when": "50 23 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await snapshotVideoStats();",
+       "a": [
+        "зовёт snapshotVideoStats()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(await automationSwitchOn(\"shabnamVideoStatsSnapshotEnabled\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const result = await loadPostStats({ forceRefresh: true });",
+         "a": [
+          "зовёт loadPostStats()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const day = dushanbeDateString(now);",
+         "a": [
+          "зовёт dushanbeDateString()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of snapshotRows(result, day)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.videoStatsDaily.upsert({ where: { day_postKey_channel: { day: d, postKey, channel } }, create: r…",
+           "a": [
+            "создаёт или меняет в базе: videoStatsDaily"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "snapshotVideoStats() — apps/api/src/lib/shabnamRoles/videoStatsSnapshot.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Снимок просмотров роликов не сохранён\", err);",
        "a": [
         "зовёт reportCronTickError()"
        ],
@@ -125079,6 +129128,14 @@
              "c": []
             }
            ]
+          },
+          {
+           "k": "do",
+           "t": "await mirrorAdAlertsToShabnam(alerts);",
+           "a": [
+            "зовёт mirrorAdAlertsToShabnam()"
+           ],
+           "c": []
           }
          ]
         },
@@ -130632,9 +134689,17 @@
         },
         {
          "k": "do",
-         "t": "const result = await runCustomerDmAgentTurn(eventKey);",
+         "t": "const turn = await runCustomerDmAgentTurn(eventKey);",
          "a": [
           "зовёт runCustomerDmAgentTurn()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const heldDetail = turn.status === \"held\" ? customerHeldDetail(turn.detail) : null;",
+         "a": [
+          "зовёт customerHeldDetail()"
          ],
          "c": []
         },
@@ -131038,7 +135103,7 @@
        "c": [
         {
          "k": "if",
-         "t": "customerTurnSilenceIsIntended(reason)",
+         "t": "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
          "a": [],
          "c": [
           {
@@ -131056,6 +135121,14 @@
          "t": "пробует",
          "a": [],
          "c": [
+          {
+           "k": "do",
+           "t": "const pauseNeedsRecentReply = await automationSwitchOn(\"clientWaitingLongWatchEnabled\").catch(()",
+           "a": [
+            "зовёт automationSwitchOn()"
+           ],
+           "c": []
+          },
           {
            "k": "do",
            "t": "const [row] = await prisma.$queryRaw<Array<{ conversationId: string | null; channel: string | null; peer: str…",
@@ -136319,113 +140392,116 @@
      "c": [
       {
        "k": "do",
-       "t": "await logSystemError( \"geocode\", `Адрес объекта №${property.shortId} не найден ни в справочнике домов, ни в N…",
+       "t": "const active = candidates.length ? new Set((await prisma.agent.findMany({ where: { id: { in: candidates }, is…",
        "a": [
-        "запись в журнал ошибок"
+        "читает в базе: agent"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const told = owner ? await sendPushToAgents([owner], { kind: \"task\", title: `Объект №${property.shortId}: пос…",
+       "a": [
+        "push-уведомление"
        ],
        "c": [
         {
          "k": "do",
-         "t": "message = maskPhoneNumbersInText(String(message));",
+         "t": "return sendPushToAgentsMasked(agentIds, payload, true);",
          "a": [
-          "зовёт maskPhoneNumbersInText()"
+          "push-уведомление"
          ],
          "c": []
-        },
+        }
+       ],
+       "from": "sendPushToAgents() — apps/api/src/push.ts"
+      },
+      {
+       "k": "if",
+       "t": "!told",
+       "a": [],
+       "c": [
         {
          "k": "do",
-         "t": "message = redactSecretsInText(message);",
+         "t": "await logSystemError( \"geocode\", `Адрес объекта №${property.shortId} не найден ни в справочнике домов, ни в N…",
          "a": [
-          "зовёт redactSecretsInText()"
+          "запись в журнал ошибок"
          ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "context && (context.url || context.stack)",
-         "a": [],
          "c": [
           {
            "k": "do",
-           "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
+           "t": "message = maskPhoneNumbersInText(String(message));",
            "a": [
-            "зовёт redactSecretsInText()"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "isPrivateOperation()",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "source = \"investigation\";",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "source === \"investigation\"",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "context = { ...context, silent: true };",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "isShuttingDown()",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
-           "a": [
-            "пишет строку в журнал сервера"
+            "зовёт maskPhoneNumbersInText()"
            ],
            "c": []
           },
           {
            "k": "do",
-           "t": "return;",
+           "t": "message = redactSecretsInText(message);",
            "a": [
-            "дальше не идёт, ничего не меняя"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "try",
-         "t": "пробует",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
-           "a": [
-            "читает в базе: errorLog"
+            "зовёт redactSecretsInText()"
            ],
            "c": []
           },
           {
            "k": "if",
-           "t": "recent",
+           "t": "context && (context.url || context.stack)",
            "a": [],
            "c": [
+            {
+             "k": "do",
+             "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
+             "a": [
+              "зовёт redactSecretsInText()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "isPrivateOperation()",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "source = \"investigation\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "source === \"investigation\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "context = { ...context, silent: true };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "isShuttingDown()",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
+             "a": [
+              "пишет строку в журнал сервера"
+             ],
+             "c": []
+            },
             {
              "k": "do",
              "t": "return;",
@@ -136437,74 +140513,104 @@
            ]
           },
           {
-           "k": "do",
-           "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
-           "a": [
-            "читает в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
-           "a": [
-            "создаёт в базе: errorLog"
-           ],
-           "c": []
-          },
-          {
-           "k": "if",
-           "t": "!context?.quietPult",
+           "k": "try",
+           "t": "пробует",
            "a": [],
            "c": [
             {
              "k": "do",
-             "t": "requestPultSnapshot();",
+             "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
              "a": [
-              "зовёт requestPultSnapshot()"
+              "читает в базе: errorLog"
              ],
              "c": []
+            },
+            {
+             "k": "if",
+             "t": "recent",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return;",
+               "a": [
+                "дальше не идёт, ничего не меняя"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
+             "a": [
+              "читает в базе: errorLog"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
+             "a": [
+              "создаёт в базе: errorLog"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "!context?.quietPult",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "requestPultSnapshot();",
+               "a": [
+                "зовёт requestPultSnapshot()"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "!everSeen && !context?.silent",
+             "a": [],
+             "c": [
+              {
+               "k": "try",
+               "t": "пробует",
+               "a": [],
+               "c": []
+              },
+              {
+               "k": "catch",
+               "t": "если сорвалось",
+               "a": [],
+               "c": []
+              }
+             ]
             }
            ]
           },
           {
-           "k": "if",
-           "t": "!everSeen && !context?.silent",
+           "k": "catch",
+           "t": "если сорвалось",
            "a": [],
            "c": [
             {
-             "k": "try",
-             "t": "пробует",
-             "a": [],
-             "c": []
-            },
-            {
-             "k": "catch",
-             "t": "если сорвалось",
-             "a": [],
+             "k": "do",
+             "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
+             "a": [
+              "пишет строку в журнал сервера"
+             ],
              "c": []
             }
            ]
           }
-         ]
-        },
-        {
-         "k": "catch",
-         "t": "если сорвалось",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
-           "a": [
-            "пишет строку в журнал сервера"
-           ],
-           "c": []
-          }
-         ]
+         ],
+         "from": "logSystemError() — apps/api/src/lib/systemError.ts"
         }
-       ],
-       "from": "logSystemError() — apps/api/src/lib/systemError.ts"
+       ]
       },
       {
        "k": "do",
@@ -136623,54 +140729,7 @@
      "a": [
       "зовёт autoLinkPropertyById()"
      ],
-     "c": [
-      {
-       "k": "try",
-       "t": "пробует",
-       "a": [],
-       "c": [
-        {
-         "k": "if",
-         "t": "!(await loadRegistrySettings()).enabled",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return null;",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "do",
-         "t": "return await autoLinkProperty(propertyId, { actorId, notify: true });",
-         "a": [
-          "зовёт autoLinkProperty()"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "catch",
-       "t": "если сорвалось",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "void logSystemError(\"api\", `Реестр строек: автосвязь объекта ${propertyId} не удалась: ${err instanceof Error…",
-         "a": [
-          "запись в журнал ошибок"
-         ],
-         "c": []
-        }
-       ]
-      }
-     ],
-     "from": "autoLinkPropertyById() — apps/api/src/lib/constructionRegistry/autoLinkOnSave.ts"
+     "c": []
     },
     {
      "k": "if",
@@ -139279,6 +143338,14 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "do",
+       "t": "const extract = await callAiText<FactsExtract>({ endpoint: \"seller-facts\", simple: true, preferModel: await r…",
+       "a": [
+        "зовёт resolveGeminiExtractModel()"
+       ],
+       "c": []
       },
       {
        "k": "if",

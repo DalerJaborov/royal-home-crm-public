@@ -80,7 +80,7 @@ function AdCard({ ad, onEditProperties }: { ad: UnmatchedAd; onEditProperties: (
       <div className="prow wrapt" style={{ borderBottom: 0 }}>
         {/* Превью публикации — то, по чему пост узнают в лицо. */}
         <span className="ph" aria-hidden>
-          {ad.previewUrl ? <img src={ad.previewUrl} alt="" loading="lazy" /> : <ImageIcon className="i" />}
+          {ad.previewUrl ? <img decoding="async" src={ad.previewUrl} alt="" loading="lazy" /> : <ImageIcon className="i" />}
         </span>
 
         <div className="t">

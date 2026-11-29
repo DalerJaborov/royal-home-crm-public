@@ -113,14 +113,15 @@ describe("buildNavigation — плоское меню из девяти стро
     const nav = buildNavigation(makeInputs("AGENT"));
     expect(nav.main.map((i) => i.label)).toEqual(["Главная", "Клиенты", "Объекты", "Чаты", "Календарь", "Сделки"]);
     expect(nav.main.find((i) => i.label === "Чаты")?.to).toBe("/messages");
-    expect(nav.more.map((i) => i.to)).toEqual(["/calls", "/team"]);
+    expect(nav.more.map((i) => i.to)).toEqual(["/calls", "/team", "/lessons"]);
     // Права не менялись: пункты «Ещё» по-прежнему в общем реестре (поиск, «Все разделы»).
     expect(routes(nav.all)).toEqual(expect.arrayContaining(["/calls", "/team", "/messages"]));
   });
 
-  it("не-агенты: нижней группы «Ещё» нет, меню прежнее", () => {
-    expect(buildNavigation(makeInputs("DIRECTOR")).more).toEqual([]);
-    expect(buildNavigation(makeInputs("MANAGER")).more).toEqual([]);
+  it("не-агенты: в нижней группе «Ещё» только «Уроки», основное меню прежнее", () => {
+    expect(buildNavigation(makeInputs("DIRECTOR")).more.map((i) => i.to)).toEqual(["/lessons"]);
+    expect(buildNavigation(makeInputs("MANAGER")).more.map((i) => i.to)).toEqual(["/lessons"]);
+    expect(routes(buildNavigation(makeInputs("DIRECTOR")).all)).toContain("/lessons");
   });
 
   it("AGENT: «Деньги» и «Настройки» не рисуются — ни одного доступного пункта", () => {
@@ -202,5 +203,21 @@ describe("нижнее меню «Нового вида» (royalBottom)", () => 
     expect(paths.length).toBeLessThanOrEqual(5);
     const allowed = new Set([...routes(nav.main), ...routes(nav.all), "/more"]);
     for (const path of paths) expect(allowed.has(path), path).toBe(true);
+  });
+});
+
+describe("технические разделы в меню — только директор и администратор (28.11.2026)", () => {
+  const TECH = ["/health", "/integrations", "/backups", "/stuck-work"];
+  it.each(["HEAD_OF_SALES", "MANAGER", "AGENT", "SECURITY", "SHAREHOLDER", "MARKETING", "EDITOR"] as Role[])(
+    "%s не видит технических пунктов ни в одном списке меню",
+    (role) => {
+      const nav = buildNavigation(makeInputs(role));
+      const all = routes(nav.all);
+      for (const to of TECH) expect(all, `${role} ${to}`).not.toContain(to);
+    },
+  );
+  it.each(["ADMIN", "DIRECTOR"] as Role[])("%s видит все четыре", (role) => {
+    const all = routes(buildNavigation(makeInputs(role)).all);
+    for (const to of TECH) expect(all, `${role} ${to}`).toContain(to);
   });
 });

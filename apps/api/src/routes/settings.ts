@@ -7,6 +7,7 @@ import { customerAgentSettingsRouter } from "./customerAgentSettings.js";
 import { settingsInstagramAppBindingRouter } from "./settingsInstagramAppBinding.js";
 import { settingsMetaEternalRouter } from "./settingsMetaEternal.js";
 import { settingsSomonRouter } from "./settingsSomon.js";
+import { settingsBotRulesRouter } from "./settingsBotRules.js";
 import { loadBotGuardStats } from "../lib/botGuardStats.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -35,6 +36,7 @@ import { upgradeStoredMetaUserToken } from "../lib/metaUserTokenRefresh.js";
 import { requireElevation } from "../lib/stepUp.js";
 import { secretFormatError, type SecretKind } from "../lib/secretFormat.js";
 import { refreshUsdToTjsRateFromAlif } from "../lib/exchangeRate.js";
+import { onUsdRateApplied } from "../lib/exchangeRateWatch.js";
 import { crmPublicBase } from "../lib/crmPublicUrl.js";
 import {
   instagramTokenIdentity,
@@ -98,6 +100,8 @@ const SCORE_EVENT_KEYS = EDITABLE_SCORE_EVENT_KEYS;
 
 export const settingsRouter = Router();
 settingsRouter.use("/somon", settingsSomonRouter);
+// Поправки директора к словам бота клиентов (28.11.2026, docs/bot-director-control.md).
+settingsRouter.use("/bot-rules", settingsBotRulesRouter);
 settingsRouter.use("/customer-agent", customerAgentSettingsRouter);
 settingsRouter.use("/messenger-accounts", settingsInstagramAppBindingRouter);
 /** Вечные ключи Meta (12.11.2026): самопроверка, рубильник, Страница аккаунта. */
@@ -1182,6 +1186,17 @@ const settingsUpdateSchema = z.object({
     .optional(),
   /** Б: незнакомый пропущенный получает карточку и общую задачу «Перезвонить». */
   missedCallCallbackTaskEnabled: z.boolean().optional(),
+  /** Автоперезвон пропущенным (28.11.2026, lib/telephony/missedCallRedial.ts), по умолчанию выключен. */
+  missedCallRedialEnabled: z.boolean().optional(),
+  /** Паузы между попытками в минутах: «5,30,120», от одной до пяти. */
+  missedCallRedialDelays: z
+    .string()
+    .trim()
+    .regex(/^\d{1,4}(\s*,\s*\d{1,4}){0,4}$/, "Укажите от одной до пяти пауз в минутах через запятую, например 5,30,120")
+    .refine((v) => v.split(",").every((x) => Number(x) >= 1 && Number(x) <= 1440), { message: "Пауза от 1 до 1440 минут" })
+    .optional(),
+  /** Чистка: после неудач и недели тишины закрыть автозадачу «перезвонить». */
+  missedCallRedialJunkEnabled: z.boolean().optional(),
   /** Сколько секунд станция звонит агенту, прежде чем перейти на голосовую почту.
    *  Нижняя граница пяти секунд — защита: меньше трубку не берут, и такой перевод
    *  стоил бы клиенту лишнего гудка без единого шанса на ответ. Верхняя — 300
@@ -1351,6 +1366,8 @@ const settingsUpdateSchema = z.object({
    *  то поле про лиды агентам, это — когда директору можно слать пуши/алармы. */
   alarmHoursStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   alarmHoursEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  /** Группа команды для поздравлений Шабнам (28.11.2026, lib/shabnamRoles/groupDoor.ts): chat_id Telegram или null — «не задана». */
+  shabnamTeamGroupChatId: z.string().trim().regex(/^-?\d{5,20}$/).nullable().optional(),
   /** Ответ бота клиенту вне рабочих часов. */
   /** Алгоритм назначения нового лида агенту. */
   leadDistributionStrategy: z.enum(["fair", "round_robin", "random", "manual", "kpi"]).optional(),
@@ -1805,7 +1822,7 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
     // Ручная правка курса — помечаем источник, чтобы в интерфейсе было видно,
     // что это не официальный курс с alif.tj (тот перезапишет её следующим циклом cron).
     ...(usdToTjsRate !== undefined
-      ? { usdToTjsRate, usdToTjsRateUpdatedAt: new Date(), usdToTjsRateSource: "manual" }
+      ? { usdToTjsRate, usdToTjsRateUpdatedAt: new Date(), usdToTjsRateSource: "manual", usdRatePendingValue: null, usdRatePendingAt: null, usdRateDismissedValue: null }
       : {}),
   };
 
@@ -1849,11 +1866,19 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
         )?.videoMontajerAgentId ?? null
       : undefined;
 
+  // Курс до правки (страж курса, 28.11.2026): после сохранения сравнивать будет не с чем.
+  const previousUsdRate = usdToTjsRate !== undefined
+    ? (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { usdToTjsRate: true } }))?.usdToTjsRate
+    : undefined;
+
   const settings = await saveWithInvestigationControlAudit(data, { id: req.agent!.id, name: actor?.fullName ?? "Неизвестно" }, tx => tx.settings.upsert({
     where: { id: "singleton" },
     update: data,
     create: { id: "singleton", ...data },
   }));
+  if (usdToTjsRate !== undefined) {
+    void onUsdRateApplied(previousUsdRate ? Number(previousUsdRate) : null, usdToTjsRate, "manual");
+  }
 
   /**
    * СМЕНА МОНТАЖЁРА ПРИ ОБЪЕКТЕ НА РУКАХ (23.09.2026, находка B4; переписано
@@ -2055,11 +2080,15 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
  * сбое — 400, не 502/503: Cloudflare подменяет тело таких статусов своей типовой
  * страницей, и понятная причина ошибки до интерфейса не доходила (см. bulk-sync). */
 settingsRouter.post("/exchange-rate/refresh", requireAuth, requirePermission("settings.manage"), requireElevation, async (req, res) => {
-  const result = await refreshUsdToTjsRateFromAlif();
+  const result = await refreshUsdToTjsRateFromAlif({ confirmJump: req.body?.confirmJump === true });
   if (!result.ok) {
     return res.status(400).json({ error: result.error });
   }
-  logAudit(req, "SETTINGS_UPDATE", "Settings", "singleton", { usdToTjsRate: result.rate, source: "alif-auto" });
+  if (result.held) {
+    // Скачок больше 5 %: курс не применён, ждёт подтверждения (страж курса, 28.11.2026).
+    return res.json({ rate: result.rate, held: true, pendingRate: result.pendingRate, changePct: result.changePct });
+  }
+  logAudit(req, "SETTINGS_UPDATE", "Settings", "singleton", { usdToTjsRate: result.rate, source: "alif-auto", confirmedJump: req.body?.confirmJump === true });
   res.json({ rate: result.rate });
 });
 

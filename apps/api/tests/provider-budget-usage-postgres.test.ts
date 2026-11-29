@@ -47,7 +47,9 @@ describe("pinned usage protocol settlement/recovery — normal PostgreSQL", () =
     attempt.reportUsage(actualImageUsage); await attempt.finish("success"); await f.operation.close();
     const actual = await state(f);
     expect(actual.logs[0]).toMatchObject({ attemptState: "SETTLED", usageCompleteness: "COMPLETE", costStatus: "CALCULATED", inputTokens: 1570, outputTokens: 67 });
-    expect(actual.operation.settledUsd.toString()).toBe("0.00142875");
+    // Media profile v4 (29.11.2026) pins Google prices effective 01.01.2027: $1.50/$7.50 per M
+    // (v3: $0.75/$3.75 -> 0.00142875). 1570 x 1.5e-6 + 67 x 7.5e-6 = 0.0028575.
+    expect(actual.operation.settledUsd.toString()).toBe("0.0028575");
     expect(actual.operation.reservedUsd.toString()).toBe("0");
   });
   it("does not qualify actual image counters under an archived text-only policy", async () => {

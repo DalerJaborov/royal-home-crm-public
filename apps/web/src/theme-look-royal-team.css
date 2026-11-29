@@ -324,7 +324,7 @@
 :root[data-ui-look="royal"] .ry-set[data-ry-section="team"] .scr .pill { min-height: 48px; padding: 0 20px; border-radius: var(--rh-r-full); font-size: var(--rh-fs-md); font-weight: 600; }
 :root[data-ui-look="royal"] .ry-set[data-ry-section="team"] .scr .pill.sm { min-height: 44px; padding: 0 16px; }
 :root[data-ui-look="royal"] .ry-set[data-ry-section="team"] .scr .pill:not(.ghost):not(.soft):not(.danger):not(.crit):not(.warn):not(.ok):not(.gold):not(.hot) { background: var(--rh-ui-primary); color: var(--rh-ui-primary-fg); border: 0; }
-:root[data-ui-look="royal"] .ry-set[data-ry-section="team"] .scr .pill.ghost:not(.danger):not(.crit):not(.warn):not(.ok):not(.gold):not(.hot) { background: var(--rh-ui-press); color: var(--rh-ui-text); border: 0; box-shadow: none; }
+:root[data-ui-look="royal"] .ry-set[data-ry-section="team"] .scr .pill.ghost:not(.danger):not(.crit):not(.warn):not(.ok):not(.gold):not(.hot) { background: var(--rh-ui-card); color: var(--rh-ui-text); border: 0; box-shadow: inset 0 0 0 1px var(--rh-ui-ring); }
 :root[data-ui-look="royal"] .ry-set[data-ry-section="team"] .scr .pill.crit,
 :root[data-ui-look="royal"] .ry-set[data-ry-section="team"] .scr .pill.danger { background: transparent; color: var(--rh-ui-crit-text); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--rh-ui-crit-text) 45%, transparent); }
 :root[data-ui-look="royal"] .ry-set[data-ry-section="team"] .scr .seg button { min-height: 44px; border-radius: var(--rh-r-full); font-size: var(--rh-fs-md); }
@@ -470,7 +470,7 @@
 :root[data-ui-look="royal"] .ry-member[data-ry-section="team"] .scr .pill,
 :root[data-ui-look="royal"] .ry-member[data-ry-section="team"] .mh :is(.pill, .btn) { min-height: 48px; border-radius: var(--rh-r-full); font-size: var(--rh-fs-md); font-weight: 600; }
 :root[data-ui-look="royal"] .ry-member[data-ry-section="team"] .scr .pill:not(.ghost):not(.soft):not(.danger):not(.crit):not(.warn):not(.ok):not(.gold):not(.hot) { background: var(--rh-ui-primary); color: var(--rh-ui-primary-fg); border: 0; }
-:root[data-ui-look="royal"] .ry-member[data-ry-section="team"] .scr .pill.ghost:not(.danger):not(.crit):not(.warn):not(.ok):not(.gold):not(.hot) { background: var(--rh-ui-press); color: var(--rh-ui-text); border: 0; box-shadow: none; }
+:root[data-ui-look="royal"] .ry-member[data-ry-section="team"] .scr .pill.ghost:not(.danger):not(.crit):not(.warn):not(.ok):not(.gold):not(.hot) { background: var(--rh-ui-card); color: var(--rh-ui-text); border: 0; box-shadow: inset 0 0 0 1px var(--rh-ui-ring); }
 /* Плитки «Цифры за неделю»: радиус 28, крупная цифра. */
 :root[data-ui-look="royal"] .ry-member[data-ry-section="team"] :is(.scr .tile, .mh .tile) {
   border: 0; border-radius: var(--rh-r-lg); background: var(--rh-ui-card); box-shadow: var(--rh-ui-shadow), 0 0 0 1px var(--rh-ui-ring); color: var(--rh-ui-text);
@@ -658,3 +658,16 @@
 :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-tabs { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
 :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-panel { display: grid; gap: 12px; min-width: 0; }
 :root[data-ui-look="royal"] [data-ry-section="team"] .ry-agc-drill { display: grid; gap: 12px; min-width: 0; }
+
+/* «Достижения и рейтинг команды» на телефоне (28.11.2026, кадр: пустое место слева и
+   сверху в раскрытом блоке). Поля складывались: карточка `.card.tight` (16) + строка
+   раскрытия (20) = 36 слева у заголовка, карточка 16 + `.cols2` 12 = 28 у досок, и ещё
+   узкие столбцы «Доска почёта | номинанты за ноябрь…» из `.sec-h` в одну строку. Поле
+   теперь одно (16), подпись и заголовок досок — друг под другом. */
+@media (max-width: 819.98px) {
+  :root[data-ui-look="royal"] .ry-teamp[data-ry-section="team"] details.clean-team-recognition { padding: 0; }
+  :root[data-ui-look="royal"] .ry-teamp[data-ry-section="team"] details.clean-team-recognition > summary { padding: 0 16px; min-height: 56px; }
+  :root[data-ui-look="royal"] .ry-teamp[data-ry-section="team"] details.clean-team-recognition > .cols2 { padding: 0 8px 8px; }
+  :root[data-ui-look="royal"] .ry-teamp[data-ry-section="team"] details.clean-team-recognition .sec-h { flex-wrap: wrap; row-gap: 2px; }
+  :root[data-ui-look="royal"] .ry-teamp[data-ry-section="team"] details.clean-team-recognition .sec-h > .note { flex: 1 1 100%; min-width: 0; }
+}

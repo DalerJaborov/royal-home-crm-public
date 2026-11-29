@@ -710,3 +710,18 @@ html[data-theme="royal-home-2026-night"] {
   .rh2 .quiet.notif-banner { flex-wrap: wrap; row-gap: 10px; }
   .rh2 .quiet.notif-banner > .txt { flex: 1 1 100%; }
 }
+
+/* ── ПОЛЕ «ДЕНЬ РОЖДЕНИЯ» (28.11.2026, components/BirthdayFields.tsx) ─────────────
+ * День, месяц, год в один ряд; на 320 px месяц уходит на всю строку, поля не сжимаются
+ * до нечитаемых. Размер текста не мельче 13 px. */
+.rh2 .bd-row { display: grid; grid-template-columns: 104px 1fr 120px; gap: 10px; align-items: end; }
+.rh2 .bd-row .inp { width: 100%; max-width: none; font-size: 15px; }
+@media (max-width: 420px) {
+  .rh2 .bd-row { grid-template-columns: 1fr 1fr; }
+  .rh2 .bd-row .bd-month { grid-column: 1 / -1; order: -1; }
+}
+/* Главная кнопка окна про день рождения: первой и на всю ширину, серые ниже (кадры ревью 390 px). */
+.rh2 .sheet-f .bd-save { flex: 1 1 100%; order: -1; }
+/* Неактивная «Сохранить» остаётся синей и заметной (главная кнопка), просто приглушена. */
+/* Общее правило темы красит любую выключенную .pill в серое (theme-royal-home-2026.css:1354); здесь главная кнопка исключение. */
+html[data-theme^="royal-home-2026-"] .rh2 .scr .sheet-f .bd-save[disabled] { opacity: .55; background: var(--pill); color: var(--pill-ink); border-color: transparent; }

@@ -34,6 +34,7 @@ import { StatTile } from "../components/ui/StatTile";
 import { ReportPdfActions } from "../components/ReportPdfActions";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalSection } from "../components/look/clients/RoyalSection";
+import "../look-lazy/analytics.css";
 
 /**
  * ОТЧЁТЫ — экран /reports темы «Royal Home 2026», перенесённый из прототипа
@@ -816,7 +817,7 @@ export function AgentAvatar({ row }: { row: AgentReportRow }) {
   return (
     <span className="av" aria-hidden="true" style={{ overflow: "hidden" }}>
       {row.avatarUrl ? (
-        <img src={row.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        <img loading="lazy" decoding="async" src={row.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       ) : (
         initials(row.agentName)
       )}

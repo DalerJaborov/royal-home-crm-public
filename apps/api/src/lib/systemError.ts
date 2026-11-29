@@ -89,7 +89,9 @@ export type SystemErrorSource =
   /** СМС через провайдера (lib/sms): код входа и рассылка объектов. Отказ
    *  провайдера (кончился баланс, IP не в белом списке) обязан быть виден —
    *  иначе сотрудники просто не могут войти, а причина нигде не записана. */
-  | "sms";
+  | "sms"
+  /** Отдача видео и обложек вкладки «Уроки» (routes/lessons.ts) — файл не читается с диска. */
+  | "lessons";
 
 export async function logSystemError(
   source: SystemErrorSource,

@@ -8,7 +8,13 @@ import * as shared from "@royal-home/shared";
 import * as replies from "../../src/telegram/assistantReply.js";
 import { maskAssistantContacts } from "../../src/lib/assistantContacts.js";
 import * as participation from "../../src/telegram/assistantGroupParticipation.js";
+import * as assistantLimits from "../../src/telegram/assistantLimits.js";
 import * as assistantName from "../../src/telegram/assistantName.js";
+import * as groupPrivacy from "../../src/telegram/assistantGroupPrivacy.js";
+import * as groupQuiet from "../../src/telegram/assistantGroupQuiet.js";
+import * as nameModelModule from "../../src/telegram/assistantNameModel.js";
+import { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel } from "../../src/telegram/assistantGroupSenses.js";
+import { humanizeAssistantText } from "../../src/telegram/assistantHumanText.js";
 import { matchPublicShellRequest } from "../../src/telegram/assistantPublicShellSearch.js";
 import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
 import type { TelegramIncomingMessage } from "../../src/telegram/api.js";
@@ -30,7 +36,13 @@ export function assistantGroupFixture() {
   let registered = true, enabled = true, active = true, role = "DIRECTOR", now = 1000, registeredAt = 0;
   let mutedUntil: Date | null = null, lastProactive: Date | null = null, lastWelcome: Date | null = null, contextEnabledAt: Date | null = null, groupLinked = true, discussionGroupId: string | null = null;
   // Рубильник «Шабнам отвечает в группах без обращения» и память, выключенная командой (24.11.2026).
-  let unaddressedOn = true, contextOptOutAt: Date | null = null;
+  let unaddressedOn = true, contextOptOutAt: Date | null = null, byNameOn = true;
+  let groupMode = "HELP";
+  // Личка спросившего (28.11.2026, приватность группы): куда уходит номер телефона, спрошенный в группе.
+  let privateChatId: string | null = "dm-1";
+  let permissions = new Set<string>();
+  // Рубильники этапа 1 «живой коллеги» (28.11.2026): по умолчанию ВКЛ, как в базе.
+  const switchesOff = new Set<string>();
   const offer = vi.fn(async (_msg: unknown, _mode: string) => false);
   // Приветствие нового участника (26.11.2026): один раз на человека в группе — та же форма, что у AssistantGroupPerson.
   const welcomed = new Set<string>();
@@ -54,6 +66,16 @@ export function assistantGroupFixture() {
   const reaction = vi.fn(async (..._args: unknown[]) => "sent" as "sent" | "unavailable" | "uncertain");
   const indicator = vi.fn(async (..._args: unknown[]) => {});
   const liveChime = vi.fn(async (..._args: unknown[]) => {});
+  // Этап 2 «слышит и видит» (28.11.2026): скачивание и модель видео подменены, разбор сообщения настоящий.
+  const livePicture = vi.fn(async (_msg: unknown) => ({ mediaType: "image/jpeg", data: "AAAA" }) as { mediaType: string; data: string } | null);
+  const describeVideo = vi.fn(async (_msg: unknown) => "Видео: двухкомнатная квартира, свежий ремонт, кухня-гостиная." as string | null);
+  const conversationBlock = vi.fn(async (..._args: unknown[]) => "");
+  // Имя по смыслу (28.11.2026, assistantNameModel.ts): подмена облегчённой модели. По умолчанию отвечает тем же
+  // классом, что регулярки, — прежние ожидания тестов о классах A/B/C остаются в силе; свой ответ — mockResolvedValue.
+  const nameModel = vi.fn(async (input: { text: string }) => {
+    const verdict = assistantName.assistantNameAddress(input.text);
+    return verdict?.kind === "mention" ? "mention" : verdict?.kind === "other" ? "other" : "address";
+  });
   const run = vi.fn(async (_history: unknown, _actor: unknown, _options: unknown) => ({ ok: true, reply: "Готово." }));
   const media = vi.fn(async () => ({ extraction: { transcript: "Проверь, пожалуйста." } }));
   const context = vi.fn(async () => [{ occurredAt: new Date(0), text: "Просили обновить цену.", authorLabel: "Умед Примеров" }]);
@@ -116,7 +138,8 @@ export function assistantGroupFixture() {
     "./assistantStepUp.js": { bundleNeedsStepUp: async () => false, bundleNeedsStepUpByIds: async () => false, cancelStepUpForBundle: async () => {} },
     "./api.js": { getBotUsername: async () => "fixture_bot", sendMessage: plain, sendHtmlMessage: html,
       sendMessageWithButtons: buttons, sendChatAction: indicator, setMessageReaction: reaction },
-    "../db.js": { prisma: { settings: { findUnique: async () => ({ telegramDiscussionGroupId: discussionGroupId }) },
+    "../db.js": { prisma: { settings: { findUnique: async () => ({ telegramDiscussionGroupId: discussionGroupId, shabnamGroupByNameEnabled: byNameOn }) },
+      agent: { findUnique: async () => ({ telegramChatId: privateChatId }) },
       assistantGroupStartPress: startPress,
       assistantTelegramGroup: { createMany: create, upsert: async () => { registered = true; },
         findUnique: async ({ where }: { where: { chatId: string } }) => registered && where.chatId === "-100" ? { chatId: "-100", createdAt: new Date(registeredAt), proactiveMutedUntil: mutedUntil, lastProactiveReplyAt: lastProactive, lastJoinWelcomeAt: lastWelcome, contextEnabledAt, contextOptOutAt } : null,
@@ -141,9 +164,20 @@ export function assistantGroupFixture() {
       assistantTelegramContext: { deleteMany: contextPurge } } },
     "./assistantGroupNewcomer.js": { offerTelegramLinkToNewcomer: offer, claimNewMemberWelcome: welcomeClaim, releaseNewMemberWelcome: welcomeRelease, sendColleagueWelcome: welcome },
     "./assistantName.js": assistantName,
-    "../lib/automationSwitches.js": { automationSwitchOn: async (key: string) => key === "shabnamGroupLiveEnabled" ? false : key !== "shabnamGroupUnaddressedEnabled" || unaddressedOn },
+    // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
+    "./assistantGroupLink.js": { handleGroupLinkCallback: async () => false },
+    // Роли Шабнам (28.11.2026): запись обещаний из группы и стикеры поздравлений к проверкам группы не относятся.
+    "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
+    "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
+    "./assistantGroupPrivacy.js": groupPrivacy,
+    "./assistantGroupQuiet.js": groupQuiet,
+    "./assistantNameModel.js": { ...nameModelModule, classifyAssistantNameByModel: nameModel },
+    "./assistantGroupSenses.js": { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel, livePictureOf: livePicture, describeGroupVideo: describeVideo, groupConversationBlock: conversationBlock },
+    // Текст без признаков ИИ (28.11.2026): рубильник по умолчанию ВКЛ, как в базе.
+    "./assistantHumanText.js": { humanizeAssistantText, humanizeAssistantTextIfOn: async (text: string) => switchesOff.has("shabnamHumanTextEnabled") ? text : humanizeAssistantText(text) },
+    "../lib/automationSwitches.js": { automationSwitchOn: async (key: string) => switchesOff.has(key) ? false : key === "shabnamGroupLiveEnabled" ? false : key !== "shabnamGroupUnaddressedEnabled" || unaddressedOn },
     "../lib/telegramAgentLink.js": { findAgentByTelegramUserId: async (id: string) => groupLinked ? { id: `test-${id}`, fullName: "Fixture" } : null },
-    "../auth/middleware.js": { loadAgentAccess: async () => ({ isActive: active, role, permissions: new Set() }) },
+    "../auth/middleware.js": { loadAgentAccess: async () => ({ isActive: active, role, permissions: new Set(permissions) }) },
     "../ai/assistant.js": { isAiAssistantEnabled: async () => enabled, runAssistantDetailed: run, assistantErrorMessage: (code: string) => code },
     "../ai/assistant/tools/propertyPresenter.js": { trashedPropertyNoteFor: trashNote },
     "../ai/assistant/actor.js": { actorFromAccess: (id: string) => ({ id }) },
@@ -168,7 +202,8 @@ export function assistantGroupFixture() {
     "../lib/systemError.js": { logSystemError: async () => {} },
     "../lib/describeError.js": { describeError: (err: unknown) => String(err) },
     // «Живая» беседа (25.11.2026) выключена: старые проверки группы её не касаются, свои тесты у assistant-group-live.
-    "./assistantGroupLive.js": { resolveGroupMode: () => "HELP", parseGroupModeWord: () => null, GROUP_MODE_CONFIRMATION: {}, runLiveChime: liveChime },
+    "./assistantGroupLive.js": { resolveGroupMode: () => groupMode, parseGroupModeWord: () => null, GROUP_MODE_CONFIRMATION: {}, runLiveChime: liveChime },
+    "./assistantLimits.js": assistantLimits,
     "../lib/shutdownState.js": { trackBackgroundTask: <T>(promise: Promise<T>) => promise },
   };
   // This module is absent from the older comparison revision.
@@ -176,6 +211,10 @@ export function assistantGroupFixture() {
     dependencies["./assistantGroupPhrases.js"] = load("assistantGroupPhrases", dependencies);
   }
   dependencies["./assistantGroupPublicListing.js"] = load("assistantGroupPublicListing", dependencies);
+  // Фото с обращением в группе (28.11.2026) идёт той же дверью приложенного файла, что и в личке.
+  dependencies["./assistantAttachedRequest.js"] = load("assistantAttachedRequest", {
+    ...dependencies, "../ai/assistant/tools/index.js": dependencies["../ai/assistant/tools/index.js"],
+  });
   dependencies["./assistantDelivery.js"] = load("assistantDelivery", dependencies);
   dependencies["./assistantPropertyPages.js"] = load("assistantPropertyPages", dependencies);
   const adapter = load("assistantBot", dependencies);
@@ -189,8 +228,13 @@ export function assistantGroupFixture() {
   const message = (text = "", extra: Partial<TelegramIncomingMessage> = {}) => ({
     chat: { id: -100, type: "supergroup" }, from: { id: 1 }, message_id: 10, text, ...extra,
   });
-  return { adapter, presses, offer, welcome, welcomeClaim, contextPurge,
+  return { adapter, presses, offer, welcome, welcomeClaim, contextPurge, nameModel, livePicture, describeVideo, conversationBlock,
     setUnaddressed: (value: boolean) => { unaddressedOn = value; },
+    setByName: (value: boolean) => { byNameOn = value; },
+    setPrivateChat: (value: string | null) => { privateChatId = value; },
+    setPermissions: (value: string[]) => { permissions = new Set(value); },
+    setSwitch: (key: string, value: boolean) => { if (value) switchesOff.delete(key); else switchesOff.add(key); },
+    setGroupMode: (value: "LISTEN" | "HELP" | "LIVE") => { groupMode = value; },
     memory: () => ({ contextEnabledAt, contextOptOutAt }), plain, html, voice, reaction, indicator, buttons, confirm, run, liveChime, media, fast, workQueue, card, trashNote, create, findProperty, context, retainTranscript, publicCatalog, publicShellReply,
     setContext: (value: boolean) => { contextEnabledAt = value ? new Date(now) : null; },
     setLinked: (value: boolean) => { groupLinked = value; },

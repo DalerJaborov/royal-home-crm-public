@@ -214,7 +214,7 @@ export function DraftGate({
                 {tiles.map((m, i) => (
                   <div key={m.id} className={i === 0 ? "tile cover" : "tile"}>
                     {m.kind === "PHOTO" && m.thumbUrl ? (
-                      <img className="im" src={m.thumbUrl} alt="" loading="lazy" style={{ objectFit: "cover", width: "100%", height: "100%" }} />
+                      <img decoding="async" className="im" src={m.thumbUrl} alt="" loading="lazy" style={{ objectFit: "cover", width: "100%", height: "100%" }} />
                     ) : (
                       <span className="im" style={{ display: "grid", placeItems: "center", color: "var(--muted)" }}>
                         {m.kind === "VIDEO" ? <WizIcon icon={Film} width={18} height={18} aria-hidden /> : <WizIcon icon={ImageIcon} width={18} height={18} aria-hidden />}

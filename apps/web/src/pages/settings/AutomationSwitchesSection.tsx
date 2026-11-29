@@ -1,5 +1,6 @@
 import { AUTOMATION_SWITCH_GROUPS, automationSwitchLabel, isAutomationSwitchOn, type AutomationSwitchKey } from "@royal-home/shared";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
+import { useState } from "react";
 import { SwitchRow } from "../../components/Switch";
 
 /**
@@ -43,8 +44,35 @@ export function AutomationSwitchesSection() {
               />
             );
           })}
+          {group.id === "shabnam" && <TeamGroupField value={settings.shabnamTeamGroupChatId ?? null} onSave={(v) => updateSettings.mutate({ shabnamTeamGroupChatId: v })} />}
         </div>
       ))}
     </section>
+  );
+}
+
+/**
+ * Группа команды для поздравлений (ревью 28.11.2026). Обычно задаётся словами в самой группе: «Шабнам, это группа
+ * команды». Здесь — то же поле вручную (номер чата Telegram) и сброс. Пусто — в группу Шабнам ничего не шлёт.
+ */
+function TeamGroupField({ value, onSave }: { value: string | null; onSave: (v: string | null) => void }) {
+  const [draft, setDraft] = useState(value ?? "");
+  const valid = draft.trim() === "" || /^-?\d{5,20}$/.test(draft.trim());
+  return (
+    <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+      <label className="stack" style={{ flex: "1 1 240px" }}>
+        <span>Группа команды для поздравлений</span>
+        <input
+          className="input"
+          inputMode="numeric"
+          value={draft}
+          placeholder="не задана"
+          aria-invalid={!valid}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => valid && draft.trim() !== (value ?? "") && onSave(draft.trim() || null)}
+        />
+        <span className="note">Проще задать словами: в нужной группе напишите «Шабнам, это группа команды». Пока группа не задана, Шабнам туда ничего не пишет.</span>
+      </label>
+    </div>
   );
 }

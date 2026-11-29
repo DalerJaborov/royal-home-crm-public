@@ -373,8 +373,9 @@ describe("runOwnMatching (стенд)", () => {
       data: { propertyId: prop.id, listingId: changed.id, score: 90, reasons: [], notifiedAt: past, lastPriceTjs: 720000 },
     });
     await prisma.marketListing.update({ where: { id: changed.id }, data: { priceTjs: 690000 } });
-    // «свежая»: совпадение создано, пуша ещё не было.
-    await prisma.propertyMarketMatch.create({ data: { propertyId: prop.id, listingId: fresh.id, score: 90, reasons: [] } });
+    // «свежая»: совпадение создано, пуша ещё не было. С 28.11 агенту уходит только «точно» (телефон собственника или
+    // фото + признаки), поэтому у свежей пары причина — телефон; «возможно» ждёт и пуша не даёт.
+    await prisma.propertyMarketMatch.create({ data: { propertyId: prop.id, listingId: fresh.id, score: 90, reasons: [{ code: "phone", label: "Телефон собственника" }] } });
 
     await runOwnMatching();
 

@@ -70,7 +70,7 @@ import { ACK_REACTION_HELD, ackReactionCandidate, ackReactionTurn } from "../ai/
 import { readLastBotLine } from "./customerLastBotLine.js";
 import { bindCustomerMetaSendCredentials } from "./customerMetaTransport.js";
 import { loadLeadOnlyConfig } from "./leadOnlySettings.js";
-import { assertOperatorStateCurrentTx, enqueueCustomerLeadOnlyIntakeTx, LEAD_ONLY_OPERATOR_SILENT, OperatorStateStaleError, planCustomerLeadOnlyTurn,
+import { assertOperatorStateCurrentTx, enqueueCustomerLeadOnlyIntakeTx, LEAD_ONLY_OPERATOR_SILENT, LEAD_ONLY_OPERATOR_SILENT_CONTENT, OperatorStateStaleError, planCustomerLeadOnlyTurn,
   type CustomerLeadOnlyTurnPlan } from "./customerLeadOnlyCore.js";
 import { leadOnlyPlanAvoidingShieldRepeat } from "./leadOnlyShieldRepeat.js";
 import { leadOnlyAppliesTo, leadOnlyEscalateLine } from "../ai/leadOnlyMode.js";
@@ -83,10 +83,26 @@ import { customerHeldForChangedContext, customerSafetyCandidateLines, customerSa
 import { clientTalksBusiness } from "../messengers/sharedMedia.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { saveOperatorStateIsolatedTx, saveOperatorStateTx } from "../ai/operator/state.js";
-import type { OperatorStaffReason } from "../ai/operator/types.js";
+import type { OperatorFileCounts, OperatorStaffReason } from "../ai/operator/types.js";
 
 export type CustomerDmAgentTurnResult = { status: "planned"; partIds: string[] } |
-  { status: "unchanged"; reason: string } | { status: "held"; reason: string };
+  /** `detail` — какая проверка не прошла (только диагностика, Б4 28.11.2026): пишется в билет `heldDetail`, в ответ потребителю не идёт. */
+  { status: "unchanged"; reason: string } | { status: "held"; reason: string; detail?: string };
+
+
+/**
+ * Настоящие файлы клиента по типам: этот ход и отложенные до него в пачке (Б3, 29.11.2026, пометка агенту «клиент прислал N
+ * файлов»). Только фото, видео, голосовое, документ: стикер, лайк, ссылка, чужой и наш пост, исчезающее и «неизвестное» — не
+ * файлы клиента и счёт не увеличивают.
+ */
+export function customerFileCounts(kindLists: ReadonlyArray<readonly string[]>): OperatorFileCounts {
+  const out: OperatorFileCounts = {};
+  for (const list of kindLists) for (const kind of list) {
+    const key = kind === "image" || kind === "video" || kind === "audio" || kind === "document" ? kind : null;
+    if (key) out[key] = (out[key] ?? 0) + 1;
+  }
+  return out;
+}
 
 /** Only the authenticated current own input and its original normalized media
  * can select mirrored audio. An explicit current text-only preference wins. */
@@ -116,7 +132,9 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
   if (!selected?.intakeAgentRevisionId) return { status: "held", reason: "intake_revision_missing" };
   const prepared = await prepareCustomerDmInboxCoreContext(eventKey);
   if (prepared.status === "already_planned") return { status: "unchanged", reason: "already_planned" };
-  if (prepared.status !== "prepared") return { status: "held", reason: prepared.reason };
+  if (prepared.status !== "prepared") {
+    return { status: "held", reason: prepared.reason, ...(prepared.status === "held" && prepared.detail ? { detail: prepared.detail } : {}) };
+  }
   const lane = prepared.lane;
   // Блокировка Meta (368 и родня) ход НЕ останавливает — как в main (#273): оператор оформляет заявку по номеру, ответ
   // планируется, а выпустить его не даёт дверь отправки (lib/metaSendBlock.ts), она же передаёт переписку человеку.
@@ -135,8 +153,11 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
     let jobTopicTurn = false;
     const outcome = await (async (): Promise<CustomerDmAgentTurnResult> => {
   let focus = prepared.focus;
-  if ((await revalidateCustomerPrincipal(lane.principal)).status !== "current" || focus?.superseded) {
-    return { status: "held", reason: "original_context_changed" };
+  const startCheck = await revalidateCustomerPrincipal(lane.principal);
+  if (startCheck.status !== "current" || focus?.superseded) {
+    const detail = `turn_start.${startCheck.status === "denied" ? startCheck.why : startCheck.status === "current" ? "focus_superseded" : "unavailable"}`;
+    heldCause = detail.replace(/\./gu, "_");
+    return { status: "held", reason: "original_context_changed", detail };
   }
   const elected = await prisma.$transaction(tx => claimCustomerAgentTurnTx(tx, lane.principal));
   if (elected.status === "already_planned") return { status: "unchanged", reason: "already_planned" };
@@ -387,7 +408,9 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
       if (!plan.text) {
         // Оператор решил молчать (ок после заявки, третий вопрос о роли, повтор вложения): намеренная тишина, не сбой.
         // Бот уступил сотруднику — это НЕ намеренная тишина для сторожа молчания (ревью #333): он обязан её видеть.
-        const reason = plan.operator.yielded ? "lead_only_operator_yields" : LEAD_ONLY_OPERATOR_SILENT;
+        // После заявки клиент написал по делу (Б2, 28.11.2026): тишина «по содержанию» — свой код, сторож её видит.
+        const reason = plan.operator.yielded ? "lead_only_operator_yields"
+          : plan.operator.contentSilence ? LEAD_ONLY_OPERATOR_SILENT_CONTENT : LEAD_ONLY_OPERATOR_SILENT;
         await releaseHeldClaim(claim, reason);
         return { status: "held", reason };
       }
@@ -483,7 +506,7 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         conversationId: lane.ticket.conversationId, eventKey: claim.eventKey, inputText: fullInput(), focusPropertyId: leadOnlyFocusId,
         turns: remembered.context.turns, endpointScopeId: planningPrincipal.scope.endpointScopeId, attachments: {
           voice: kinds.includes("audio") ? (mediaPerception?.transcript?.trim() ? "transcribed" : "failed") : "none",
-          ownPost, foreignPost, foreignQuiet,
+          ownPost, foreignPost, foreignQuiet, files: customerFileCounts([kinds, ...burst.inputs.map(input => input.kinds)]),
           media: kinds.some(kind => kind === "image" || kind === "video") } });
       let operatorDone: CustomerDmAgentTurnResult | null = null, handedToRecruiter = false;
       // Р14: решение на устаревшей памяти не пишется — ход решается заново от свежей памяти (одна повторная попытка).
@@ -678,7 +701,9 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         return runtime!.modelTurn(input);
       },
       executeAllowedTool: async (call, { wait }) => {
-        if (!await current(wait)) return { status: "denied", reason: "original_context_changed" };
+        // Свой код (Б4, 28.11.2026): отказ инструменту перед вызовом, а не смена контекста всего хода. Ядро на этот код не
+        // смотрит (customerAgentDeniedProjection), следующая проверка хода сама остановит его с original_context_changed.
+        if (!await current(wait)) return { status: "denied", reason: "context_changed_before_tool" };
         if (call.name === "get_property_facts") {
           const facts = await dispatchCustomerTool(mutations.principal, call, { enabled: true });
           if (facts.status === "observed") return { status: "observed", observation: { kind: "facts", facts: facts.facts, kinds: facts.kinds } };

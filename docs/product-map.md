@@ -10,11 +10,11 @@
 
 | Что | Сколько |
 |---|---|
-| Экранов (адресов в интерфейсе) | 73 |
-| Из них видно в меню | 32 |
-| Модулей сервера | 87 |
-| Адресов сервера всего | 788 |
-| Задач по расписанию | 143 |
+| Экранов (адресов в интерфейсе) | 74 |
+| Из них видно в меню | 33 |
+| Модулей сервера | 89 |
+| Адресов сервера всего | 804 |
+| Задач по расписанию | 155 |
 | Типов фоновых заданий | 23 |
 | Внешних сервисов | 13 |
 
@@ -63,6 +63,7 @@
 | `/integrations/:name` | ChannelDetail | только по ссылке | `apps/web/src/pages/ChannelDetail.tsx` |
 | `/l/:token` | — | только по ссылке | — |
 | `/lead-funnel` | Navigate | переход на `/clients` | — |
+| `/lessons` | Lessons | **Уроки** | `apps/web/src/pages/Lessons.tsx` |
 | `/login` | — | только по ссылке | — |
 | `/lost-clients` | Navigate | переход на `/clients` | — |
 | `/market` | MarketSegments | **Рынок: цены** | `apps/web/src/pages/MarketSegments.tsx` |
@@ -134,6 +135,7 @@
 | system | Резервные копии | `/backups` | всем |
 | system | Что не доехало | `/stuck-work` | всем |
 | system | Архив | `/archive` | всем |
+| system | Уроки | `/lessons` | всем |
 | team | Проверки | `/security` | всем |
 | inbox | Чаты | `/messages` | всем |
 | system | Ещё | `/more` | всем |
@@ -148,14 +150,14 @@
 | `/api/v1/auth` | Вход, двухфакторная проверка, сессии устройств | 2 | да (6 мест) | — |
 | `/api/v1/auth` | Вход, двухфакторная проверка, сессии устройств | 13 | да (6 мест) | `apps/api/src/routes/auth.ts` |
 | `/api/v1/events` | Живая лента событий в браузере агента | 2 | да (1 мест) | `apps/api/src/routes/events.ts` |
-| `/api/v1/me` | Свой профиль, настройки, устройства | 36 | да (12 мест) | `apps/api/src/routes/me.ts` |
-| `/api/v1/me/notifications` | Лента уведомлений сотрудника | 7 | да (12 мест) | `apps/api/src/routes/notifications.ts` |
+| `/api/v1/me` | Свой профиль, настройки, устройства | 37 | да (13 мест) | `apps/api/src/routes/me.ts` |
+| `/api/v1/me/notifications` | Лента уведомлений сотрудника | 7 | да (13 мест) | `apps/api/src/routes/notifications.ts` |
 | `/api/v1/showing-questions` | **без подписи** | 2 | да (1 мест) | `apps/api/src/routes/showingQuestions.ts` |
 | `/api/v1/agents` | Сотрудники: карточки, права, аватары | 22 | да (9 мест) | `apps/api/src/routes/agents.ts` |
 | `/api/v1/agents` | Сотрудники: карточки, права, аватары | 4 | да (9 мест) | `apps/api/src/routes/team.ts` |
 | `/api/v1/districts` | Справочник районов | 2 | да (1 мест) | `apps/api/src/routes/districts.ts` |
 | `/api/v1/geo` | Поиск адреса и точки по собственному справочнику города | 4 | да (3 мест) | `apps/api/src/routes/geo.ts` |
-| `/api/v1/landmarks` | Народные ориентиры, которые ведут агенты | 8 | да (1 мест) | `apps/api/src/routes/landmarks.ts` |
+| `/api/v1/landmarks` | Народные ориентиры, которые ведут агенты | 10 | да (1 мест) | `apps/api/src/routes/landmarks.ts` |
 | `/api/v1/property-offers` | **без подписи** | 1 | да (1 мест) | `apps/api/src/routes/propertyOffers.ts` |
 | `/api/v1/properties` | Объекты: список, карточка, фото, видео, публикация | 142 | да (37 мест) | `apps/api/src/routes/properties.ts` |
 | `/api/v1/construction-registry` | **без подписи** | 10 | да (1 мест) | `apps/api/src/routes/constructionRegistry.ts` |
@@ -178,8 +180,8 @@
 | `/api/v1/reports` | Отчёты за период | 24 | да (5 мест) | `apps/api/src/routes/reports.ts` |
 | `/api/v1/report-pdf` | **без подписи** | 2 | нет | `apps/api/src/routes/reportPdf.ts` |
 | `/api/v1/telephony/whisper` | Станция забирает подсказки оператору | 2 | нет | `apps/api/src/routes/telephonyWhisper.ts` |
-| `/api/v1/settings/restore-points` | Точки возврата настроек | 2 | да (12 мест) | `apps/api/src/routes/settingsRestorePoints.ts` |
-| `/api/v1/settings` | Настройки CRM и точки возврата | 62 | да (12 мест) | `apps/api/src/routes/settings.ts` |
+| `/api/v1/settings/restore-points` | Точки возврата настроек | 2 | да (13 мест) | `apps/api/src/routes/settingsRestorePoints.ts` |
+| `/api/v1/settings` | Настройки CRM и точки возврата | 66 | да (13 мест) | `apps/api/src/routes/settings.ts` |
 | `/api/v1/ui-shell` | **без подписи** | 1 | нет | `apps/api/src/routes/uiShell.ts` |
 | `/api/v1/sms` | **без подписи** | 6 | да (2 мест) | `apps/api/src/routes/sms.ts` |
 | `/api/v1/whatsapp-templates` | **без подписи** | 3 | да (1 мест) | `apps/api/src/routes/whatsappTemplates.ts` |
@@ -214,12 +216,14 @@
 | `/api/v1/morning-report` | Служебная выдача для внешней сессии, интерфейс её не зовёт | 1 | нет | `apps/api/src/routes/morningReport.ts` |
 | `/api/v1/errors` | Журнал ошибок системы | 8 | да (5 мест) | `apps/api/src/routes/errorLog.ts` |
 | `/api/v1/cleanup` | **без подписи** | 2 | да (1 мест) | `apps/api/src/routes/dataCleanup.ts` |
+| `/api/v1/exchange-rate` | **без подписи** | 6 | да (1 мест) | `apps/api/src/routes/exchangeRate.ts` |
 | `/api/v1/integrations` | Состояние внешних подключений | 1 | да (1 мест) | `apps/api/src/routes/integrations.ts` |
 | `/api/v1/stuck-work` | Экран «Что не доехало»: работа, которую система не довела до конца | 2 | да (2 мест) | `apps/api/src/routes/stuckWork.ts` |
 | `/api/v1/backups` | Отчёты о резервных копиях | 2 | нет | `apps/api/src/routes/backups.ts` |
 | `/api/v1/bot-scenarios` | Сценарии продаж для бота | 1 | да (1 мест) | `apps/api/src/routes/botScenarios.ts` |
 | `/api/v1/attachments/s` | **без подписи** | 1 | да (2 мест) | `apps/api/src/routes/attachments.ts` |
 | `/api/v1/attachments` | Вложения переписки | 1 | да (2 мест) | `apps/api/src/routes/attachments.ts` |
+| `/api/v1/lessons` | **без подписи** | 3 | да (1 мест) | `apps/api/src/routes/lessons.ts` |
 | `/api/v1/media` | Отдача файлов чата по ссылке | 1 | нет | `apps/api/src/routes/mediaProxy.ts` |
 | `/api/v1/instagram-comments` | Лента комментариев под публикациями | 4 | да (2 мест) | `apps/api/src/routes/instagramComments.ts` |
 | `/api/v1/lead-magnets` | Чек-листы и выдачи лид-магнитов | 10 | да (1 мест) | `apps/api/src/routes/leadMagnets.ts` |
@@ -243,6 +247,7 @@
 | `agent-unanswered-alarm` | `0 * * * *` | Продавец пишет, а агент молчит день-два |
 | `approved-owner-verification` | `25 * * * *` | **без подписи** |
 | `assistant-actions-sweep` | `35 * * * *` | **без подписи** |
+| `assistant-group-link-hints` | `*/5 * * * *` | **без подписи** |
 | `assistant-group-sweep` | `12 * * * *` | **без подписи** |
 | `assistant-log-retention` | `25 4 * * *` | **без подписи** |
 | `assistant-telegram-context-cleanup` | `*/30 * * * *` | **без подписи** |
@@ -284,6 +289,7 @@
 | `duplicate-fuzzy-scan` | `0 8 * * *` | Ежедневный поиск дублей по похожему имени и номеру |
 | `duplicates-weekly-digest` | `20 9 * * 1` | Напоминание руководителю о вероятных дубликатах клиентов |
 | `exchange-rate` | `0 1 * * *` | Обновляет курс доллара к сомони с alif.tj |
+| `exchange-rate-watch` | `40 7,10,13,16,19 * * *` | **без подписи** |
 | `expired-property-drafts-cleanup` | `*/15 * * * *` | Удаляет просроченные черновики новых объектов |
 | `finance-pdf-monthly` | `10 9 1-3 * *` | **без подписи** |
 | `free-narration-purge` | `*/30 * * * *` | **без подписи** |
@@ -306,6 +312,7 @@
 | `market-buyer-alerts` | `12,27,42,57 * * * *` | **без подписи** |
 | `market-median-history` | `30 6 * * *` | **без подписи** |
 | `market-own-match` | `*/30 * * * *` | **без подписи** |
+| `market-own-match-photos` | `40 */6 * * *` | **без подписи** |
 | `market-paydo-daily` | `30 2 * * *` | **без подписи** |
 | `market-paydo-incremental` | `*/10 * * * *` | **без подписи** |
 | `market-somon-incremental` | `7,22,37,52 * * * *` | **без подписи** |
@@ -313,6 +320,7 @@
 | `meta-ads-stale-watch` | `10 * * * *` | **без подписи** |
 | `meta-ads-sync` | `*/15 * * * *` | Тянет из рекламного кабинета объявления и расходы |
 | `meta-inbox-reconcile` | `3-59/10 * * * *` | **без подписи** |
+| `missed-call-redial` | `* * * * *` | Перезванивает пропущенным клиентам через дежурного, по одному в минуту |
 | `missed-call-task-whatsapp-close` | `*/2 * * * *` | **без подписи** |
 | `monthly-problem-report` | `10 9 1 * *` | Разбор проблемных мест за прошедший месяц |
 | `monthly-report` | `0 9 1 * *` | Месячный отчёт руководству |
@@ -343,6 +351,14 @@
 | `seller-property-missing` | `*/30 * * * *` | Продавец без единого объекта дольше нормы уходит в очередь безопасности |
 | `seller-work-stalled-alarm` | `20 * * * *` | Агент сам перестал пытаться: два дня тишины — пуш, три — строка владельцу |
 | `settings-snapshots-prune` | `40 3 * * *` | Обрезает устаревшие точки возврата настроек |
+| `shabnam-call-coach` | `*/10 * * * *` | **без подписи** |
+| `shabnam-celebrations` | `*/15 * * * *` | **без подписи** |
+| `shabnam-daily-recap` | `0,15,30,45 22-23 * * *` | **без подписи** |
+| `shabnam-lost-clients` | `25 10 * * 1` | **без подписи** |
+| `shabnam-price-watch` | `5 11 * * *` | **без подписи** |
+| `shabnam-promise-reminders` | `*/10 * * * *` | **без подписи** |
+| `shabnam-showing-brief` | `*/5 * * * *` | **без подписи** |
+| `shabnam-video-stats-snapshot` | `50 23 * * *` | **без подписи** |
 | `showing-confirmations` | `*/5 * * * *` | Просит клиента подтвердить показ, сигналит агенту о неподтверждённых |
 | `showing-questions` | `* * * * *` | **без подписи** |
 | `site-stats` | `7 * * * *` | **без подписи** |
@@ -416,11 +432,11 @@
 | Сервис | Ключей настроек | Где используется (файлов) |
 |---|---|---|
 | Instagram Graph через прокси | 2 | 1 |
-| Telegram | 5 | 7 |
+| Telegram | 5 | 8 |
 | WhatsApp, Instagram Direct, Messenger (Meta) | 9 | 18 |
 | Бюджет Google Cloud | 1 | 1 |
 | Голосовой ИИ на звонках (Gemini Live) | 9 | 5 |
-| ИИ Google Gemini | 18 | 11 |
+| ИИ Google Gemini | 18 | 8 |
 | Отчёты о резервных копиях | 1 | 1 |
 | Пуш-уведомления | 4 | 2 |
 | Реклама Meta (рекламный кабинет) | 3 | 4 |
@@ -434,6 +450,6 @@
 Появилось в коде, но не описано в `docs/product-map-labels.json`. Пустые списки —
 норма; непустые значат, что функция завелась, а объяснить её никто не удосужился.
 
-- Задач по расписанию: `approved-owner-verification`, `assistant-actions-sweep`, `assistant-group-sweep`, `assistant-log-retention`, `assistant-telegram-context-cleanup`, `backup-freshness`, `balance-watch`, `bot-silence-watch`, `channel-volume-watch`, `client-notes-plain-sweep`, `client-silence-sweep`, `clip-owner-autopublish`, `clip-review-resend`, `clip-review-stale-alarm`, `comment-needs-human-sweep`, `contact-link-sweep`, `customer-agent-auto-refresh`, `customer-inbox-jobs`, `customer-intake-jobs`, `customer-media-settle`, `customer-outbox-jobs`, `customer-turn-catch-up`, `customer-unrecorded-summary`, `daily-stories`, `data-cleanup`, `disk-cleanup`, `finance-pdf-monthly`, `free-narration-purge`, `instagram-identity-guard`, `instagram-online-followers`, `instagram-webhook-subscriptions`, `live-voice-orphan-sweep`, `market-buyer-alerts`, `market-median-history`, `market-own-match`, `market-paydo-daily`, `market-paydo-incremental`, `market-somon-incremental`, `meta-ads-stale-watch`, `meta-inbox-reconcile`, `missed-call-task-whatsapp-close`, `narration-auto-flow`, `narration-preview-due`, `narration-version-delivery`, `outgoing-media-jobs`, `outgoing-media-photo-jobs`, `outgoing-media-sweep`, `owner-exposure-verification-preview`, `owner-report-delivery`, `owner-report-monthly-preview`, `payment-reminders`, `photo-posts-tick`, `price-caption-delivery`, `published-channels-audit`, `reels-autoboost`, `seller-control-episodes`, `showing-questions`, `site-stats`, `social-digests-tick`, `social-reposts-tick`, `social-video-schedule`, `somon-owner-leads`, `somon-owner-leads-silence`, `staff-notice-cleanup`, `staff-social-post-sweep`, `telegram-bot-api-volume-cleanup`, `telegram-delivery-watch`, `telephony-station-traffic`, `transfer-request-tick`, `video-handoff-redelivery`, `video-handoff-unfinished-publish-watchdog`, `whatsapp-calling-health`, `whatsapp-webhook-watch`
-- Модулей сервера: `/api/v1/showing-questions`, `/api/v1/property-offers`, `/api/v1/construction-registry`, `/api/v1/transfer-requests`, `/api/v1/live-voice`, `/api/v1/report-pdf`, `/api/v1/ui-shell`, `/api/v1/sms`, `/api/v1/whatsapp-templates`, `/api/v1/founders`, `/api/v1/maintenance/data-corrections`, `/api/v1/social-videos`, `/api/v1/upload-sessions`, `/api/v1/threads/oauth/callback`, `/api/v1/threads`, `/api/v1/search-console/oauth/callback`, `/api/v1/search-console/yandex/oauth/callback`, `/api/v1/search-console`, `/api/v1/contacts`, `/api/v1/cleanup`, `/api/v1/attachments/s`, `/api/v1/function-status`, `/api/v1/market/matches`, `/api/v1/market`, `/api/v1/market`, `/api/v1/public/owner-report`
+- Задач по расписанию: `approved-owner-verification`, `assistant-actions-sweep`, `assistant-group-link-hints`, `assistant-group-sweep`, `assistant-log-retention`, `assistant-telegram-context-cleanup`, `backup-freshness`, `balance-watch`, `bot-silence-watch`, `channel-volume-watch`, `client-notes-plain-sweep`, `client-silence-sweep`, `clip-owner-autopublish`, `clip-review-resend`, `clip-review-stale-alarm`, `comment-needs-human-sweep`, `contact-link-sweep`, `customer-agent-auto-refresh`, `customer-inbox-jobs`, `customer-intake-jobs`, `customer-media-settle`, `customer-outbox-jobs`, `customer-turn-catch-up`, `customer-unrecorded-summary`, `daily-stories`, `data-cleanup`, `disk-cleanup`, `exchange-rate-watch`, `finance-pdf-monthly`, `free-narration-purge`, `instagram-identity-guard`, `instagram-online-followers`, `instagram-webhook-subscriptions`, `live-voice-orphan-sweep`, `market-buyer-alerts`, `market-median-history`, `market-own-match`, `market-own-match-photos`, `market-paydo-daily`, `market-paydo-incremental`, `market-somon-incremental`, `meta-ads-stale-watch`, `meta-inbox-reconcile`, `missed-call-task-whatsapp-close`, `narration-auto-flow`, `narration-preview-due`, `narration-version-delivery`, `outgoing-media-jobs`, `outgoing-media-photo-jobs`, `outgoing-media-sweep`, `owner-exposure-verification-preview`, `owner-report-delivery`, `owner-report-monthly-preview`, `payment-reminders`, `photo-posts-tick`, `price-caption-delivery`, `published-channels-audit`, `reels-autoboost`, `seller-control-episodes`, `shabnam-call-coach`, `shabnam-celebrations`, `shabnam-daily-recap`, `shabnam-lost-clients`, `shabnam-price-watch`, `shabnam-promise-reminders`, `shabnam-showing-brief`, `shabnam-video-stats-snapshot`, `showing-questions`, `site-stats`, `social-digests-tick`, `social-reposts-tick`, `social-video-schedule`, `somon-owner-leads`, `somon-owner-leads-silence`, `staff-notice-cleanup`, `staff-social-post-sweep`, `telegram-bot-api-volume-cleanup`, `telegram-delivery-watch`, `telephony-station-traffic`, `transfer-request-tick`, `video-handoff-redelivery`, `video-handoff-unfinished-publish-watchdog`, `whatsapp-calling-health`, `whatsapp-webhook-watch`
+- Модулей сервера: `/api/v1/showing-questions`, `/api/v1/property-offers`, `/api/v1/construction-registry`, `/api/v1/transfer-requests`, `/api/v1/live-voice`, `/api/v1/report-pdf`, `/api/v1/ui-shell`, `/api/v1/sms`, `/api/v1/whatsapp-templates`, `/api/v1/founders`, `/api/v1/maintenance/data-corrections`, `/api/v1/social-videos`, `/api/v1/upload-sessions`, `/api/v1/threads/oauth/callback`, `/api/v1/threads`, `/api/v1/search-console/oauth/callback`, `/api/v1/search-console/yandex/oauth/callback`, `/api/v1/search-console`, `/api/v1/contacts`, `/api/v1/cleanup`, `/api/v1/exchange-rate`, `/api/v1/attachments/s`, `/api/v1/lessons`, `/api/v1/function-status`, `/api/v1/market/matches`, `/api/v1/market`, `/api/v1/market`, `/api/v1/public/owner-report`
 

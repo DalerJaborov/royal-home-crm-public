@@ -1,3 +1,5 @@
+import { daysUntilShutdown, geminiModelShutdown } from "./geminiDeprecations.js";
+
 /**
  * Как мы вообще дозваниваемся до Gemini: адрес, прокси и заголовки.
  *
@@ -101,6 +103,16 @@ export const GEMINI_TRANSCRIBE_MODELS = (
  * них ровно ноль. Текстовые при этом работают, поэтому «ключ рабочий, а картинки
  * не идут» означает не сломанный ключ, а проект без привязанного биллинга.
  */
+/**
+ * ДЕШЁВАЯ СТУПЕНЬ: ПРЕЖНЯЯ И ПРЕЕМНИК (29.11.2026). gemini-3.1-flash-lite Google отключает
+ * 07.05.2027 (ai/geminiDeprecations.ts), замена — gemini-3.5-flash-lite (Stable, minimal thinking
+ * поддерживает; дороже: $0.30/$2.50 против $0.25/$1.50). Переход — рубильник
+ * geminiLiteSuccessorEnabled (по умолчанию ВЫКЛ до проверки качества на разборе продавцов и фото):
+ * resolveGeminiRuntime и resolveGeminiExtractModel (ai/geminiSettings.ts) меняют прежнюю на преемника.
+ */
+export const GEMINI_LITE_LEGACY_MODEL = "gemini-3.1-flash-lite";
+export const GEMINI_LITE_SUCCESSOR_MODEL = "gemini-3.5-flash-lite";
+
 export const GEMINI_IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-3-pro-image";
 
 /**
@@ -278,8 +290,8 @@ export const GEMINI_KNOWN_MODELS = [
  * Дата закрытия в комментарии, чтобы через полгода не гадать, откуда строка.
  */
 export const GEMINI_RETIRED_MODELS: Record<string, string> = {
-  "gemini-2.5-flash": "закрыта Google 02.08.2026 («no longer available to new users»)",
-  "gemini-2.5-pro": "закрыта Google 22.08.2026 («no longer available to new users»)",
+  // gemini-2.5-flash / -pro (закрыты для новых пользователей 02.08 и 22.08.2026) и прочие
+  // модели с официальной датой отключения — в ai/geminiDeprecations.ts, одно место с датами.
   "gemini-3.6-flash-lite": "проверена 30.08.2026 — HTTP 404, такой модели нет",
   "gemini-3.6-pro": "проверена 30.08.2026 — HTTP 404, такой модели нет",
   "gemini-3.7-flash-lite": "проверена 30.08.2026 — HTTP 404, такой модели нет",
@@ -291,8 +303,15 @@ export function isKnownGeminiModel(model: string): boolean {
 }
 
 /** Почему это имя заведомо мёртвое, или null — если про него ничего плохого не известно. */
-export function retiredGeminiModelReason(model: string): string | null {
-  return GEMINI_RETIRED_MODELS[model.trim()] ?? null;
+export function retiredGeminiModelReason(model: string, now: Date = new Date()): string | null {
+  const listed = GEMINI_RETIRED_MODELS[model.trim()];
+  if (listed) return listed;
+  const days = daysUntilShutdown(model, now);
+  const row = geminiModelShutdown(model);
+  if (!row || days === null || days > 0) return null;
+  return row.autoRoute
+    ? `с ${row.shutdown} Google сам перенаправляет её запросы на ${row.replacement} и берёт по цене ${row.replacement}`
+    : `отключена Google ${row.shutdown}, замена — ${row.replacement}`;
 }
 
 /**
@@ -442,9 +461,16 @@ export function parseGeminiModelList(raw: string | undefined, fallback: string):
  * Модель озвучки телефонной подсказки — своя цепочка (см. WHISPER_TTS_MODEL было в
  * lib/telephony/whisperAudio.ts): таджикский текст на старой 2.5-preview TTS
  * молчил без ошибки (проверено 20.08.2026), нужна отдельная модель.
+ *
+ * 29.11.2026: прежняя основная `gemini-3.1-flash-tts-preview` отключается Google 18.12.2026
+ * (ai/geminiDeprecations.ts). Замена по Google — `gemini-3.8-flash-tts` (130 языков) первой:
+ * подсказка читает имя клиента, тут качество важнее цены; `-lite-tts` — запасная на 404.
+ * Таджикское произношение 3.8 на подсказках живьём НЕ проверено — после выката послушать
+ * пару свежих подсказок; уже озвученные файлы на станции не пересоздаются.
  */
+export const DEFAULT_GEMINI_WHISPER_TTS_MODELS = "gemini-3.8-flash-tts,gemini-3.8-flash-lite-tts";
 export const GEMINI_WHISPER_TTS_MODELS = (
-  process.env.GEMINI_WHISPER_TTS_MODELS || process.env.GEMINI_WHISPER_TTS_MODEL || "gemini-3.1-flash-tts-preview"
+  process.env.GEMINI_WHISPER_TTS_MODELS || process.env.GEMINI_WHISPER_TTS_MODEL || DEFAULT_GEMINI_WHISPER_TTS_MODELS
 )
   .split(",")
   .map((m) => m.trim())

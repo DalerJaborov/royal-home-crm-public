@@ -327,6 +327,24 @@ export function answerCallbackQuery(callbackQueryId: string, text?: string): Pro
   return call("answerCallbackQuery", { callback_query_id: callbackQueryId, ...(text ? { text } : {}) });
 }
 
+/**
+ * Ответ на нажатие ссылкой: Telegram откроет её только нажавшему (Bot API, answerCallbackQuery.url: для обычного бота —
+ * ссылки вида t.me/<бот>?start=XXXX). Шабнам: кнопка «Подключиться» в группе (telegram/assistantGroupLink.ts).
+ */
+export function answerCallbackQueryWithUrl(callbackQueryId: string, url: string): Promise<unknown> {
+  return call("answerCallbackQuery", { callback_query_id: callbackQueryId, url });
+}
+
+/** Удалить своё сообщение в любом чате (боту можно свои до 48 часов). false — Telegram отказал, без исключения. */
+export async function deleteBotMessage(chatId: string, messageId: number): Promise<boolean> {
+  try {
+    await call("deleteMessage", { chat_id: chatId, message_id: messageId });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Просит клиента поделиться номером через нативную кнопку Telegram —
  * телефон приходит уже верифицированным самим Telegram, без риска опечаток/фейков. */
 export function requestContact(chatId: string, text: string): Promise<unknown> {
@@ -491,7 +509,7 @@ export async function editMessageText(
  * Telegram. `fs.openAsBlob` читает файл лениво, а не целиком в память: на
  * контейнере API 768 МБ десять снимков по 2-3 МБ разом ни к чему.
  */
-interface TelegramDiskPhotoOptions {
+export interface TelegramDiskPhotoOptions {
   singleAttempt?: boolean;
   replyTo?: number;
   messageThreadId?: number;
@@ -569,6 +587,44 @@ export async function sendPhotoFromDisk(
   return result as TelegramSentMessage;
 }
 
+/**
+ * Фото из памяти (28.11.2026, материалы Шабнам: итог дня, карточки рынка, поздравления). Картинка рисуется
+ * SVG → sharp и на диск не кладётся. Подпись — HTML, если задан parseMode.
+ */
+export async function sendPhotoBuffer(
+  chatId: string,
+  image: Buffer,
+  caption?: string,
+  buttons?: TelegramInlineButton[][],
+  options?: TelegramDiskPhotoOptions,
+): Promise<TelegramSentMessage> {
+  if (!BASE_URL) throw new Error("TELEGRAM_BOT_TOKEN не настроен");
+  const result = await postMultipartWithRetry(
+    `${BASE_URL}/sendPhoto`,
+    () => {
+      const form = new FormData();
+      form.append("chat_id", chatId);
+      if (caption) {
+        form.append("caption", options?.parseMode ? caption : caption.slice(0, CAPTION_MAX_CHARS));
+        if (options?.parseMode) form.append("parse_mode", options.parseMode);
+      }
+      if (buttons?.length) form.append("reply_markup", JSON.stringify({ inline_keyboard: buttons }));
+      appendPhotoRouting(form, options);
+      form.append("photo", new Blob([new Uint8Array(image)], { type: "image/png" }), "card.png");
+      return form;
+    },
+    60_000,
+    "sendPhoto (из памяти)",
+    options?.singleAttempt,
+  );
+  return result as TelegramSentMessage;
+}
+
+/** Стикер по file_id (поздравления Шабнам в группе). */
+export async function sendStickerById(chatId: string, fileId: string, messageThreadId?: number): Promise<unknown> {
+  return call("sendSticker", { chat_id: chatId, sticker: fileId, ...(messageThreadId ? { message_thread_id: messageThreadId } : {}) }, CALL_TIMEOUT_MS, undefined, undefined, true);
+}
+
 /** Видео файлом с диска, лениво (см. sendMediaGroupFiles) — ролик агента бывает сотни МБ.
  *  `buttons` — инлайн-кнопки под самим видео (проверка готового ролика модератором,
  *  lib/clipReview.ts, 25.09.2026): видео, а не документ, чтобы смотреть прямо в чате. */
@@ -583,6 +639,13 @@ export interface SendVideoMeta {
   durationSec?: number | null;
   /** JPEG не больше 320 по стороне. */
   thumbnailPath?: string | null;
+  /** protect_content: запрет пересылки и сохранения (видеоуроки в личке). */
+  protectContent?: boolean;
+}
+
+/** Ответ sendVideo с диска: кроме номера сообщения — file_id видео, чтобы слать дальше по нему. */
+export interface TelegramSentVideo extends TelegramSentMessage {
+  video?: { file_id?: string };
 }
 
 export async function sendVideoFromDisk(
@@ -592,7 +655,7 @@ export async function sendVideoFromDisk(
   timeoutMs = 300_000,
   buttons?: TelegramInlineButton[][],
   meta?: SendVideoMeta
-): Promise<TelegramSentMessage> {
+): Promise<TelegramSentVideo> {
   if (!BASE_URL) throw new Error("TELEGRAM_BOT_TOKEN не настроен");
   const { openAsBlob } = await import("node:fs");
   const blob = await openAsBlob(filePath);
@@ -604,6 +667,7 @@ export async function sendVideoFromDisk(
       form.append("chat_id", chatId);
       if (caption) form.append("caption", caption.slice(0, CAPTION_MAX_CHARS));
       form.append("supports_streaming", "true");
+      if (meta?.protectContent) form.append("protect_content", "true");
       if (meta?.width) form.append("width", String(meta.width));
       if (meta?.height) form.append("height", String(meta.height));
       if (meta?.durationSec && meta.durationSec > 0) form.append("duration", String(Math.round(meta.durationSec)));
@@ -613,9 +677,31 @@ export async function sendVideoFromDisk(
       return form;
     },
     timeoutMs,
-    "sendVideo (с диска)"
+    "sendVideo (с диска)",
+    false,
+    true
   );
-  return result as TelegramSentMessage;
+  return result as TelegramSentVideo;
+}
+
+/** Повторная отправка уже загруженного видео по Telegram file_id (без загрузки файла). */
+export async function sendVideoByFileId(
+  chatId: string,
+  fileId: string,
+  caption?: string,
+  options?: { protectContent?: boolean; timeoutMs?: number }
+): Promise<TelegramSentMessage> {
+  return call<TelegramSentMessage>(
+    "sendVideo",
+    {
+      chat_id: chatId,
+      video: fileId,
+      supports_streaming: true,
+      ...(options?.protectContent ? { protect_content: true } : {}),
+      ...fitCaption(caption),
+    },
+    options?.timeoutMs ?? 60_000
+  );
 }
 
 /**
@@ -661,6 +747,8 @@ async function postMultipartWithRetry(
   timeoutMs: number,
   label: string,
   singleAttempt = false,
+  /** Бросать TelegramApiError с кодом (400/403…) и без singleAttempt: повтор после 429 остаётся. */
+  typedErrors = false,
 ): Promise<unknown> {
   let sentChatId: unknown;
   for (let attempt = 0; ; attempt++) {
@@ -681,7 +769,7 @@ async function postMultipartWithRetry(
       await sleep(waitMs);
       continue;
     }
-    if (singleAttempt) throw new TelegramApiError(data.error_code, label, data.description ?? "неизвестная ошибка", data.parameters);
+    if (singleAttempt || typedErrors) throw new TelegramApiError(data.error_code, label, data.description ?? "неизвестная ошибка", data.parameters);
     throw new Error(`Telegram API ${label}: ${data.description ?? "неизвестная ошибка"}`);
   }
 }

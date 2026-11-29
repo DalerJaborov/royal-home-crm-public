@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { prisma } from "../src/db.js";
 import * as gemini from "../src/ai/geminiClient.js";
 import {
-  LIVE_COOLDOWN_MS, LIVE_MAX_PER_DAY, LIVE_MAX_PER_HOUR, claimLiveSlot, considerLiveChime,
+  LIVE_COOLDOWN_MS, LIVE_MAX_IN_A_ROW, LIVE_MAX_PER_DAY, claimLiveSlot, considerLiveChime, resetLiveStreaksForTests,
 } from "../src/telegram/assistantGroupLive.js";
 
 vi.mock("../src/ai/geminiClient.js", async (importOriginal) => ({
@@ -35,6 +35,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   callGemini.mockReset();
+  resetLiveStreaksForTests();
   await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamGroupLiveEnabled: true, shabnamGroupLiveShadowEnabled: false, shabnamGroupUnaddressedEnabled: true } });
   await resetGroup();
 });
@@ -46,30 +47,47 @@ afterAll(async () => {
 });
 
 describe("живая беседа в группе", () => {
-  it("занимает место атомарно: перерыв и потолок в час", async () => {
+  // Владелец 28.11.2026: лимитов в час нет, только пауза против дубля и аварийный потолок в сутки.
+  it("занимает место атомарно: перерыв против дубля, часового потолка нет", async () => {
     expect(await claimLiveSlot(chatId, noon)).toBe(true);
-    expect(await claimLiveSlot(chatId, new Date(noon.getTime() + 60_000))).toBe(false); // перерыв не прошёл
+    expect(await claimLiveSlot(chatId, new Date(noon.getTime() + LIVE_COOLDOWN_MS - 1000))).toBe(false); // перерыв не прошёл
     let t = noon.getTime();
-    for (let i = 1; i < LIVE_MAX_PER_HOUR; i++) {
+    for (let i = 0; i < 10; i++) {
       t += LIVE_COOLDOWN_MS + 1000;
       expect(await claimLiveSlot(chatId, new Date(t))).toBe(true);
     }
-    t += LIVE_COOLDOWN_MS + 1000;
-    if (t - noon.getTime() < 3_600_000) expect(await claimLiveSlot(chatId, new Date(t))).toBe(false); // потолок
-    expect(await claimLiveSlot(chatId, new Date(noon.getTime() + 3_600_000 + 1000))).toBe(true); // новый час
   });
 
-  // Ревью 26.11.2026: не больше шести живых реплик в сутки по Душанбе на группу, новые сутки — заново.
-  it("потолок в сутки по Душанбе: шесть реплик, седьмая нет, наутро снова можно", async () => {
-    const start = new Date("2026-11-25T03:30:00Z"); // 08:30 по Душанбе
-    let claimed = 0;
-    for (let i = 0; i < LIVE_MAX_PER_DAY + 2; i++) {
-      // Раз в 25 минут: перерыв и часовой потолок не мешают, мешает только суточный.
-      if (await claimLiveSlot(chatId, new Date(start.getTime() + i * 25 * 60_000))) claimed++;
-    }
-    expect(claimed).toBe(LIVE_MAX_PER_DAY);
-    expect(await claimLiveSlot(chatId, new Date("2026-11-25T18:30:00Z"))).toBe(false); // 23:30 тех же суток
+  it("аварийный потолок в сутки по Душанбе: дальше нет, наутро снова можно", async () => {
+    await resetGroup({ liveDayKey: "2026-11-25", liveDayCount: LIVE_MAX_PER_DAY - 1 });
+    const evening = new Date("2026-11-25T15:00:00Z"); // 20:00 по Душанбе
+    expect(await claimLiveSlot(chatId, evening)).toBe(true);
+    expect(await claimLiveSlot(chatId, new Date(evening.getTime() + LIVE_COOLDOWN_MS + 1000))).toBe(false);
     expect(await claimLiveSlot(chatId, new Date("2026-11-25T19:10:00Z"))).toBe(true); // 00:10 следующих суток
+  });
+
+  it("ночью тоже отвечает: ночной тишины нет (владелец 28.11.2026)", async () => {
+    callGemini.mockResolvedValue({ join: true, reply: "Доброй ночи!" });
+    expect(await considerLiveChime(input("Всем доброй ночи"), vi.fn(async () => true), new Date("2026-11-25T18:00:00Z")))
+      .toEqual({ kind: "send", reply: "Доброй ночи!" });
+  });
+
+  it("не больше трёх реплик подряд и один текст не повторяется", async () => {
+    const deliver = vi.fn(async () => true);
+    let t = noon.getTime();
+    const replies = ["Отлично!", "Здорово!", "Молодцы!", "Супер!"];
+    for (let i = 0; i < LIVE_MAX_IN_A_ROW; i++) {
+      callGemini.mockResolvedValueOnce({ join: true, reply: replies[i] });
+      expect((await considerLiveChime(input(`Сообщение ${i}`), deliver, new Date(t))).kind).toBe("send");
+      t += LIVE_COOLDOWN_MS + 1000;
+    }
+    // В паузе «помолчи»-проверка (28.11) зовёт модель коротким вопросом; здесь никто не просит замолчать.
+    callGemini.mockResolvedValue({ quiet: false, quietMinutes: 0 });
+    expect(await considerLiveChime(input("Ещё одно"), deliver, new Date(t))).toEqual({ kind: "skip", reason: "in-a-row" });
+    t += LIVE_COOLDOWN_MS + 1000;
+    callGemini.mockResolvedValueOnce({ join: true, reply: "Отлично!" });
+    expect(await considerLiveChime(input("И ещё"), deliver, new Date(t))).toEqual({ kind: "skip", reason: "repeat" });
+    expect(deliver).toHaveBeenCalledTimes(LIVE_MAX_IN_A_ROW);
   });
 
   it("«помолчи» не даёт занять место", async () => {
@@ -84,18 +102,19 @@ describe("живая беседа в группе", () => {
     expect(deliver).toHaveBeenCalledOnce();
     // Сразу следующее сообщение: перерыв, модель даже не зовётся.
     callGemini.mockClear();
+    callGemini.mockResolvedValue({ quiet: false, quietMinutes: 0 });
     expect(await considerLiveChime(input("И вам!"), deliver, new Date(noon.getTime() + 30_000))).toEqual({ kind: "skip", reason: "cooldown" });
-    expect(callGemini).not.toHaveBeenCalled();
+    // Решать о реплике модель не зовётся; допустима только короткая проверка «просят ли замолчать».
+    expect(callGemini.mock.calls.every(([arg]) => (arg as { endpoint?: string }).endpoint === "assistant-group-quiet")).toBe(true);
   });
 
-  it("режимы «помогает» и «слушает», ночь, запретная тема, выключатель: модель не зовётся", async () => {
+  it("режимы «помогает» и «слушает», запретная тема, выключатель: модель не зовётся", async () => {
     const deliver = vi.fn(async () => true);
     for (const chatMode of ["HELP", "LISTEN"]) {
       await resetGroup({ chatMode });
       expect(await considerLiveChime(input(), deliver, noon)).toEqual({ kind: "skip", reason: "mode" });
     }
     await resetGroup();
-    expect(await considerLiveChime(input(), deliver, new Date("2026-11-25T18:00:00Z"))).toEqual({ kind: "skip", reason: "quiet-hours" });
     expect(await considerLiveChime(input("Опять штраф, надоело"), deliver, noon)).toEqual({ kind: "skip", reason: "topic" });
     await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamGroupLiveEnabled: false } });
     expect(await considerLiveChime(input(), deliver, noon)).toEqual({ kind: "skip", reason: "switch-off" });

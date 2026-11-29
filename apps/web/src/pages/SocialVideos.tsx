@@ -85,7 +85,7 @@ function VideoRow({ item, infos, onOpen }: { item: SocialVideoItem; infos: Socia
         }}
       >
         {item.coverUrl ? (
-          <img src={mediaSrc(item.coverUrl)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <img loading="lazy" decoding="async" src={mediaSrc(item.coverUrl)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         ) : (
           // Кадр из самого ролика: #t=0.1 заставляет браузер показать первый кадр без воспроизведения.
           <video

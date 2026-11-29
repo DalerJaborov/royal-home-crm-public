@@ -176,7 +176,7 @@ export function MobilePropertyHero({
                 cursor: "zoom-in",
               }}
             >
-              <img src={ph.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+              <img loading="lazy" decoding="async" src={ph.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
             </button>
           ))}
         </div>

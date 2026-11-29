@@ -19,6 +19,8 @@ export type ModelSource = "settings" | "env" | "default";
 
 /** Выключатели «работа с продавцами» (14.11.2026) — поля и тип из packages/shared, здесь не повторяются. */
 export interface Settings extends SellerAutomationSwitches, SecurityAutomationSwitch, AssistantStaffTotpSwitch, AutomationSwitches {
+  /** Группа команды для поздравлений Шабнам (28.11.2026): chat_id Telegram; null — не задана, в группу ничего не шлём. */
+  shabnamTeamGroupChatId?: string | null;
   id: string;
   /** Проценты комиссии убраны из Настроек 25.11.2026 (1% компании, 1% агенту — в shared/commissionShares.ts);
    *  сервер ещё возвращает commission*Percent как историческое поле БД — не показывайте его. */
@@ -540,6 +542,10 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   missedCallSmsText: string;
   /** Незнакомый пропущенный: карточка и общая задача «Перезвонить». */
   missedCallCallbackTaskEnabled: boolean;
+  /** Автоперезвон пропущенным (28.11.2026). */
+  missedCallRedialEnabled: boolean;
+  missedCallRedialDelays: string;
+  missedCallRedialJunkEnabled: boolean;
   /** Сколько секунд станция звонит агенту, прежде чем вернуть звонок в очередь. */
   incomingRouteRingSeconds: number;
   /** ПОДСКАЗКА АГЕНТУ О ЗВОНЯЩЕМ: станция играет её агенту в ухо перед соединением,
@@ -674,7 +680,8 @@ export function useUsdToTjsRate(): number {
  * ["settings"] мало: после правки курса цифры на экранах оставались посчитанными
  * по старому значению до следующего тика поллинга.
  */
-function invalidateAfterSettingsChange(qc: ReturnType<typeof useQueryClient>, options?: { skipSettings?: boolean }) {
+export function invalidateAfterSettingsChange(qc: ReturnType<typeof useQueryClient>, options?: { skipSettings?: boolean }) {
+  void qc.invalidateQueries({ queryKey: ["exchange-rate-status"] });
   for (const key of [
     ...(options?.skipSettings ? [] : ["settings"]),
     "finance-summary",
@@ -743,7 +750,7 @@ export function useUpdateSettings(options?: { silent?: boolean }) {
 export function useRefreshExchangeRate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api<{ rate: number }>("/settings/exchange-rate/refresh", { method: "POST" }),
+    mutationFn: () => api<{ rate: number; held?: boolean; pendingRate?: number; changePct?: number }>("/settings/exchange-rate/refresh", { method: "POST" }),
     onSuccess: () => invalidateAfterSettingsChange(qc),
   });
 }

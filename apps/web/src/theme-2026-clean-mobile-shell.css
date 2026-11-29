@@ -1,10 +1,38 @@
 /* The Clean phone uses the same route registry, actions, profile and data as
    desktop. Only the responsive surface changes; legacy AGENT has no clean shell.
    data-mobile-ux also covers a touch tablet below the existing 1180 breakpoint. */
+html[data-shell="clean"] {
+  /* ВЫРЕЗ — ОДНА ПЕРЕМЕННАЯ (28.11.2026). Всё, что в чистой оболочке на телефоне
+     учитывает вырез/остров (шапка оболочки, отступ экрана без шапки, полоса под
+     часами, `.mh > .top`, высота «Чатов»), берёт его ОТСЮДА, а не пишет
+     `env(safe-area-inset-top)` само: иначе два правила считают вырез по-разному и
+     складывают его дважды (или не складывают вовсе). Сторож —
+     lib/__tests__/cleanMobileTopSafeArea.test.ts. */
+  --clean-safe-top: env(safe-area-inset-top, 0px);
+  /* ОДНА ЗАЛИВКА ВЕРХА (29.11.2026, владелец: «размазанная серая полоса над шапкой на части экранов»).
+     Всё, что красит верх экрана на телефоне (шапка оболочки, полоса под часами, шапка `.mh > .top`,
+     фон самой страницы под вырезом, `<html>` для резинового отскока), берёт цвет ОТСЮДА. Раньше у шапки
+     экранов-артефактов (`.rh2 .mh > .top`) была своя заливка `--page` старой темы (#eef1f6 / #141619),
+     а рамка оболочки — `--rh-ui-bg` («Новый вид»: #f4f5f8 / #0e1014): на экранах, где раздел не
+     переопределял `--page` (Сегодня, Команда, Звонки…), полоса выреза и шапка отличались от страницы
+     на 6–7 единиц яркости, и на телефоне это читалось серым пятном/швом. Сторож —
+     lib/__tests__/cleanMobileTopSafeArea.test.ts. */
+  --clean-top-fill: var(--rh-ui-bg, var(--c-page));
+}
+
 html[data-shell="clean"][data-mobile-ux] {
+  /* Резиновый отскок и зона под строкой состояния красятся фоном `<html>`: без него она прозрачна
+     и видна подложка браузера. Тот же цвет, что у страницы. */
+  background-color: var(--clean-top-fill);
   --clean-mobile-gutter: 16px;
   --clean-mobile-bottom-space: calc(88px + env(safe-area-inset-bottom, 0px));
-  scroll-padding-block: calc(68px + env(safe-area-inset-top, 0px)) var(--clean-mobile-bottom-space);
+  scroll-padding-block: calc(68px + var(--clean-safe-top)) var(--clean-mobile-bottom-space);
+}
+
+/* Токен страницы экранов-артефактов на телефоне равен заливке оболочки: ни одна шапка, плашка или
+   «кольцо» цвета страницы (`var(--page)`) не даёт оттенка, отличного от фона под ней. */
+html[data-shell="clean"][data-mobile-ux] .rh2 {
+  --page: var(--clean-top-fill);
 }
 
 html[data-shell="clean"][data-mobile-ux] .clean-shell {
@@ -30,7 +58,7 @@ html[data-shell="clean"][data-mobile-ux] .clean-header {
   position: sticky;
   top: 0;
   margin: 0;
-  padding: calc(4px + env(safe-area-inset-top, 0px)) var(--clean-mobile-gutter) 4px;
+  padding: calc(4px + var(--clean-safe-top)) var(--clean-mobile-gutter) 4px;
   border: 0;
   border-radius: 0;
   background: var(--c-page);
@@ -104,6 +132,36 @@ html[data-shell="clean"][data-mobile-ux] .clean-existing-topbar [data-topbar] > 
 
 html[data-shell="clean"][data-mobile-ux] .app-main-col {
   padding: 10px var(--clean-mobile-gutter) var(--clean-mobile-bottom-space);
+}
+
+/* ЭКРАН БЕЗ ШАПКИ ОБОЛОЧКИ НЕ ЗАХОДИТ ПОД ВЫРЕЗ (владелец 28.11.2026, iPhone).
+   Выше `.clean-header-own` гасит шапку оболочки на экранах, которые рисуют свою
+   (метка ShellOwnHeader и «Чаты»). Но safe-area-inset-top, чтобы строка
+   состояния не лежала на содержимом, платила именно эта шапка (padding выше):
+   с её уходом `.app-main-col` начинался на 10 px от края экрана, и заголовок с
+   кнопками оказывался ПОД часами и островом камеры — «ничего не видно, пока не
+   потянешь вниз». Старое правило `.mh > .top` (theme-2026-mobile-shell.css, 7.4)
+   рассчитано на оболочку с `pt-[env(safe-area-inset-top)]` и вычитает вырез
+   отрицательным отступом, поэтому поле возвращаем здесь, а не в нём. */
+html[data-shell="clean"][data-mobile-ux] .clean-header-own ~ .app-main-col {
+  padding-top: calc(10px + var(--clean-safe-top));
+}
+
+/* Полоса под часами при прокрутке: содержимое не должно проезжать под строкой
+   состояния (PWA, status-bar-style black-translucent). У экранов с липкой
+   `.top` её закрывает сама шапка; у остальных (Чаты) — эта полоса. Ниже шапки
+   `.top` (z 20) и ниже шторок, ничего не ловит пальцем; на телефоне без выреза
+   и в обычном Safari высота ноль. */
+html[data-shell="clean"][data-mobile-ux] .clean-frame:has(> .clean-header-own)::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--clean-safe-top);
+  background: var(--clean-top-fill);
+  z-index: 19;
+  pointer-events: none;
 }
 
 /* Fixed navigation reserves exactly one bottom area, including the home
@@ -181,4 +239,37 @@ html[data-shell="clean"][data-mobile-ux][data-clean-keyboard] nav[data-bottomnav
   html[data-shell="clean"][data-mobile-ux] .clean-shell :is(.sh-tab, .sh-fab, .clean-tab) {
     transition: none;
   }
+}
+
+/* `.mh > .top` (theme-2026-mobile-shell.css, 7.4) в старой оболочке вычитает вырез
+   отрицательным отступом: оболочка там сама сдвинута на вырез. В чистой оболочке
+   вырез платит шапка оболочки или (экран без шапки) верхнее поле `.app-main-col`
+   выше, поэтому: по умолчанию `.top` ничего не вычитает, а вычитает ровно там, где
+   поле выреза у `.app-main-col` есть, то есть после скрытой шапки оболочки. Вид
+   экранов с собственной шапкой не меняется, противоречие двух схем уходит
+   (на «Календаре» `.top` скрыт, но нёс -47px). */
+html[data-shell="clean"][data-mobile-ux] .rh2 .mh > .top {
+  margin-top: 0;
+  padding-top: 14px;
+  /* Сплошная заливка верха, та же, что у полосы под часами и шапки оболочки: ни полупрозрачности,
+     ни размытия, ни своего оттенка (было `var(--page)` старой темы). */
+  background: var(--clean-top-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+html[data-shell="clean"][data-mobile-ux] .clean-header-own ~ .app-main-col .rh2 .mh > .top {
+  margin-top: calc(-1 * var(--clean-safe-top));
+  padding-top: calc(14px + var(--clean-safe-top));
+}
+
+/* Шапка меняет высоту на границе прокрутки (крупное название → мини), а выше
+   `CleanShell` возвращает убавку полем под ней. Chrome (Android, и эмуляция в
+   проверках) в этот момент «якорит» прокрутку и сдвигает её на убавку: у верха это
+   упирается в 0 и страница не даёт зависнуть на 13-26 px. Safari на iPhone
+   якорение не умеет вовсе, так что единственная цена — Chrome-подобные браузеры не
+   удерживают позицию при росте содержимого ВЫШЕ экрана; у наших списков рост идёт вниз. */
+html[data-shell="clean"][data-mobile-ux] .app-main-col {
+  overflow-anchor: none;
 }

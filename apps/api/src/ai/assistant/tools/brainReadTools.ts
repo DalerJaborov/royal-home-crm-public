@@ -318,7 +318,7 @@ export const getUnworkedTool: AssistantReadToolPlugin = {
   async run(raw, { actor, question }) {
     if (inGroup(actor)) return GROUP_REFUSAL;
     const parsed = unworkedArgs.safeParse(raw ?? {});
-    if (!parsed.success) return { error: "Не понял, про кого. Назовите сотрудника полностью или спросите про всех." };
+    if (!parsed.success) return { error: "Не поняла, про кого. Назовите сотрудника полностью или спросите про всех." };
     const lang = dealLang(parsed.data.lang, question);
     // Экран «Контроль руководителя» открыт правом dashboard.analytics (routes/oversight.ts);
     // без него — только своё, как get_company_stats у агента.
@@ -628,7 +628,7 @@ export const getMissedCallsTool: AssistantReadToolPlugin = {
     // Раздел «Звонки» открыт одним из двух прав (routes/calls.ts, callsRouter.use).
     if (!seesAll && !has(actor, "calls.ownTranscripts")) return { error: "Раздел «Звонки» вам не открыт" };
     const parsed = missedArgs.safeParse(raw ?? {});
-    if (!parsed.success) return { error: "Не понял параметры: окно — от 1 до 30 дней" };
+    if (!parsed.success) return { error: "Не поняла параметры: окно — от 1 до 30 дней" };
     const lang = dealLang(parsed.data.lang, question);
     const days = parsed.data.days ?? 7;
     const own = !seesAll || parsed.data.mine === true || parsed.data.mine === "true";

@@ -40,6 +40,7 @@ const BY_PATH: Record<string, RoyalIconName> = {
   "/stuck-work": "hourglass",
   "/archive": "archive",
   "/notifications": "bell",
+  "/lessons": "lightbulb",
   "/more": "ellipsis",
 };
 

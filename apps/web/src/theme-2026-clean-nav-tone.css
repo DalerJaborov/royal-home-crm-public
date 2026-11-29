@@ -1,0 +1,74 @@
+/* Нижняя капсула телефона перекрашивается по фону под ней (28.11.2026, «как на apple.com»).
+   Атрибут `data-nav-tone="light|dark"` ставит hooks/useNavTone.ts по яркости фона под центром
+   капсулы (lib/navTone.ts, гистерезис). Тон назван по ФОНУ: светлый фон — светлое стекло, тёмная
+   секция или цветной блок — тёмное, поэтому на светлых экранах вид прежний, а на тёмной секции
+   капсула не «светится» белым пятном. Метки у секций (`data-nav-tone` на самой секции) решают за
+   фото и градиенты, цвет которых прочитать нельзя.
+
+   Только цвет и стекло: размеры, раскладку и состав «Нового вида» (theme-look-royal.css) не трогаем,
+   только пересчитываем его токены капсулы на самом nav. Стекло — на одной капсуле, не на странице.
+   Файл ВНЕ theme-look-royal*.css нарочно: сторож audit:look требует там токены, а здесь две
+   палитры капсулы — сами токены. */
+
+/* ── палитры ─────────────────────────────────────────────────────────────────────────── */
+:root[data-ui-look="royal"][data-mobile-ux] nav[data-bottomnav][data-nav-tone="light"] {
+  --rh-ui-nav-bg: rgb(255 255 255 / .72);
+  --rh-ui-nav-solid: #eef0f4;
+  --rh-ui-nav-ring: rgb(14 15 18 / .10);
+  --rh-ui-nav-shadow: 0 8px 28px -10px rgb(10 14 30 / .24);
+  --rh-ui-nav-fg: rgb(14 15 18 / .84);
+  --rh-ui-nav-on: #fff;
+  --rh-ui-nav-on-fg: #0e0f12;
+  --rh-ui-nav-on-shadow: 0 1px 2px rgb(14 15 18 / .06), 0 4px 14px -2px rgb(14 15 18 / .16), inset 0 0 0 .5px rgb(14 15 18 / .08);
+}
+:root[data-ui-look="royal"][data-mobile-ux] nav[data-bottomnav][data-nav-tone="dark"] {
+  --rh-ui-nav-bg: rgb(24 28 36 / .62);
+  --rh-ui-nav-solid: #1b1f27;
+  --rh-ui-nav-ring: rgb(255 255 255 / .14);
+  --rh-ui-nav-shadow: 0 10px 30px -10px rgb(0 0 0 / .6);
+  --rh-ui-nav-fg: rgb(255 255 255 / .96);
+  --rh-ui-nav-on: rgb(255 255 255 / .2);
+  --rh-ui-nav-on-fg: #fff;
+  --rh-ui-nav-on-shadow: inset 0 1px 0 rgb(255 255 255 / .24);
+}
+
+/* ── стекло: только на капсуле ───────────────────────────────────────────────────────── */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root[data-ui-look="royal"][data-mobile-ux] nav[data-bottomnav][data-nav-tone] {
+    background: var(--rh-ui-nav-bg);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
+  }
+}
+
+/* ── плавный переход (кривая как у системных панелей) ────────────────────────────────── */
+/* !important: «чистая» оболочка гасит любые переходы правилом на `html[data-shell="clean"] *`
+   (theme-2026-clean-surface-integrity.css), а этот переход нужен нарочно и только здесь. */
+:root[data-ui-look="royal"][data-mobile-ux] nav[data-bottomnav][data-nav-tone] {
+  transition: background-color .24s cubic-bezier(.2, .8, .2, 1), color .24s cubic-bezier(.2, .8, .2, 1),
+    box-shadow .24s cubic-bezier(.2, .8, .2, 1) !important;
+}
+:root[data-ui-look="royal"][data-mobile-ux] nav[data-bottomnav][data-nav-tone] :is(.sh-tab, [data-tab-badge]) {
+  transition: background-color .24s cubic-bezier(.2, .8, .2, 1), color .24s cubic-bezier(.2, .8, .2, 1),
+    box-shadow .24s cubic-bezier(.2, .8, .2, 1) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui-look="royal"][data-mobile-ux] nav[data-bottomnav][data-nav-tone],
+  :root[data-ui-look="royal"][data-mobile-ux] nav[data-bottomnav][data-nav-tone] :is(.sh-tab, [data-tab-badge]) {
+    transition: none !important;
+  }
+}
+
+/* ── без прозрачности: сплошная капсула своего тона ──────────────────────────────────── */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-ui-look="royal"][data-mobile-ux] nav[data-bottomnav][data-nav-tone] {
+    background: var(--rh-ui-nav-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+:root[data-ui-look="royal"][data-mobile-ux].fx-no-glass nav[data-bottomnav][data-nav-tone] {
+  background: var(--rh-ui-nav-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

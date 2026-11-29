@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SELLER_SWITCH_LABELS } from "./sellerAutomationSwitches.js";
+import { SHABNAM_ROLE_SWITCH_KEYS, SHABNAM_ROLE_SWITCH_LABELS } from "./shabnamRoles.js";
 
 /**
  * ВЫКЛЮЧАТЕЛИ «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026).
@@ -40,6 +41,15 @@ export const AUTOMATION_SWITCH_KEYS = [
   "outgoingMediaCompressEnabled",
   "sendPropertiesWithoutCardEnabled",
   "shabnamGroupUnaddressedEnabled",
+  "shabnamGroupByNameEnabled",
+  "shabnamGroupPrivacyStrictEnabled",
+  "shabnamKnowledgeLeadersOnlyEnabled",
+  "shabnamGroupQuietSmartEnabled",
+  "shabnamGroupMentionReplyEnabled",
+  "shabnamPersonaEnabled",
+  "shabnamHumanTextEnabled",
+  "shabnamGroupHearSeeEnabled",
+  "shabnamGroupSmartLinkEnabled",
   "telegramPhoneLinkEnabled",
   "instagramCompanyKeyEnabled",
   "showingAgreementAskEnabled",
@@ -47,6 +57,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   "clientRecordResultEnabled",
   "clientCardRobotRowsEnabled",
   "autoCleanupEnabled",
+  "usdRateSiteResyncEnabled",
+  "usdRateAlertsEnabled",
   "shabnamGroupLiveEnabled",
   "shabnamGroupLiveShadowEnabled",
   "chatArchiveEnabled",
@@ -56,6 +68,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botSilenceWatchEnabled",
   "botCatchUpEnabled",
   "botSilenceTelegramEnabled",
+  "botDirectorRulesEnabled",
   "chatObjectToOwnerEnabled",
   "callAdObjectToOwnerEnabled",
   "objectInterestPullsQueueLeadEnabled",
@@ -69,6 +82,12 @@ export const AUTOMATION_SWITCH_KEYS = [
   "shareholderReportsEnabled",
   "telegramStaffOnlyEnabled",
   "botPauseOnStaffReplyEnabled",
+  // Роли Шабнам «мозг компании» (28.11.2026): список и подписи — shabnamRoles.ts.
+  ...SHABNAM_ROLE_SWITCH_KEYS,
+  "botOutOfAreaRefusalEnabled",
+  "birthdayPromptEnabled",
+  "clientWaitingLongWatchEnabled",
+  "geminiLiteSuccessorEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -105,6 +124,12 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   "clientCardRobotRowsEnabled",
   // Владелец 28.11.2026: автоочистка удаляет безвозвратно, включает он сам. Колонка `DEFAULT false`.
   "autoCleanupEnabled",
+  // 28.11.2026: отказ «работаем по Душанбе» — за рубильником; умолчание — решение владельца 19.11 «вне Душанбе клиенту не
+  // отказываем» (заявка с пометкой, решает директор). Колонка `DEFAULT false`.
+  "botOutOfAreaRefusalEnabled",
+  // 29.11.2026: смена дешёвой модели (gemini-3.1-flash-lite → 3.5-flash-lite, ai/geminiDeprecations.ts) — только после
+  // проверки качества на разборе продавцов и фото; до 07.05.2027. Колонка `DEFAULT false`.
+  "geminiLiteSuccessorEnabled",
 ]);
 
 /** Как поля лежат в ответе GET /settings (и в строке Settings базы). */
@@ -135,6 +160,7 @@ export interface AutomationSwitchLabel {
 }
 
 export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwitchLabel> = {
+  ...SHABNAM_ROLE_SWITCH_LABELS,
   aiCardFromCallEnabled: {
     title: "ИИ дописывает карточку клиента по звонку",
     on: "После разговора ИИ сам вносит в карточку бюджет, район, комнаты и заметки из того, что сказал клиент.",
@@ -189,10 +215,29 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     off: "Такого уведомления нет. Сигналы по каждому клиенту («клиент ждёт ответа») приходят как обычно, если они включены.",
   },
   // Владелец 27.11.2026: «раз и навсегда почини, чтобы бот сам догонял, лиды дособирались и всем доотвечали, чтобы мы даже не заметили».
+  // Разбор 28.11.2026: 70 переписок, где последнее слово клиента осталось без ответа; 25 из них — пока бот стоял на паузе
+  // у человека, и никто не ответил. Только сигналы сотрудникам, клиенту ничего не отправляется.
+  clientWaitingLongWatchEnabled: {
+    title: "Клиент без ответа: следить трое суток",
+    on: "Сигнал «клиент ждёт ответа» замечает переписки за последние трое суток, а не только за сутки, поэтому ночь и выходные не теряются. Если клиент снова пишет через 6 часов после прошлого сигнала, а ему так и не ответили, ответственный получает ещё один сигнал. Пауза бота не считается ответом, если наша сторона не писала клиенту больше 6 часов. Когда пауза кончилась, а сообщение клиента так и осталось без ответа, ответственный узнаёт об этом. Клиенту ничего не отправляется.",
+    off: "Как до 28.11.2026: сторож смотрит только последние сутки, на всё ожидание один сигнал, а пауза бота считается ответом.",
+  },
+  // 29.11.2026: дешёвая ступень ИИ — смена модели до отключения Google (ai/geminiDeprecations.ts).
+  geminiLiteSuccessorEnabled: {
+    title: "Простые задачи ИИ — на новой модели Google",
+    on: "Разбор сообщений продавцов, их фото и первого кадра ролика делает новая модель Google: она не отключается, но стоит примерно в 1,7 раза дороже прежней.",
+    off: "Как раньше: эти задачи делает прежняя модель. Google отключает её 07.05.2027 — до этой даты включить, когда проверим качество.",
+  },
   botCatchUpEnabled: {
     title: "Бот сам догоняет после паузы",
     on: "Клиент написал, пока бот стоял на паузе после ответа сотрудника или пока бот сломался: когда пауза кончилась, бот один раз отвечает на последнее сообщение клиента (в пределах суток, пока Meta разрешает ответить). Если сотрудник уже ответил, клиент просил не писать или пауза ещё идёт, бот молчит.",
     off: "Как до 27.11.2026: сообщение, пришедшее во время паузы или сбоя, остаётся без ответа бота, пока клиент не напишет снова.",
+  },
+  // Владелец 28.11.2026: директор через Шабнам правит слова бота (docs/bot-director-control.md).
+  botDirectorRulesEnabled: {
+    title: "Поправки директора к словам бота",
+    on: "Действуют поправки, которые директор или администратор включил через Шабнам или в Настройках: бот говорит их словами вместо вшитой фразы того же шага. Какой шаг сказать, по-прежнему решает бот.",
+    off: "Все поправки разом не действуют, бот говорит своими вшитыми фразами. Сами поправки не удаляются: включите обратно, и они снова заработают.",
   },
   // Владелец 27.11.2026: «в Telegram дублировать, РОП не добавлять, ночью не звонить».
   botSilenceTelegramEnabled: {
@@ -240,6 +285,60 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Шабнам отвечает в группах без обращения",
     on: "В рабочей группе Шабнам сама отвечает на ясный рабочий вопрос (цена и статус объекта, «найдите варианты», как сделать что-то в CRM), не чаще раза в 12 секунд. На болтовню и разговор людей между собой не отвечает. «Шабнам, помолчи» выключает это на полчаса.",
     off: "В группах Шабнам отвечает только тем, кто её позвал: по имени, через /ai или ответом на её сообщение.",
+  },
+  // 28.11.2026, владелец «сто раз»: по имени Шабнам должна отвечать всегда, а не только на «Шабнам,» и /ai.
+  shabnamGroupByNameEnabled: {
+    title: "Шабнам отзывается на имя в любом месте фразы",
+    on: "В рабочей группе Шабнам отвечает, когда её зовут по имени где угодно: «Шабнам уроки отправишь…», «Где ролик, Шабнам?», в голосовом и в подписи к фото (фото она смотрит). Когда о ней говорят («Бедная Шабнам старается»), не отвечает, а просто слышит. После ответа понимает продолжение того же человека без имени.",
+    off: "Прежнее правило: Шабнам отвечает, только если имя стоит в начале со знаком или с командой («Шабнам, найди…»), через /ai или ответом на её сообщение.",
+  },
+  // Владелец 28.11.2026: «РОП и директор через неё видят в группе имена и заметки клиентов — это конфиденциально».
+  shabnamGroupPrivacyStrictEnabled: {
+    title: "Номера телефонов из группы — только в личку",
+    on: "Имена клиентов, объекты, цены и статусы Шабнам спокойно пишет в группу. Номер телефона в группу не пишет никогда: спросили номер и есть право его видеть, в группе она пишет «Номер отправила вам в личку» и присылает его в личку тому, кто спросил. Лички нет, тогда просит написать ей в личку.",
+    off: "Прежнее правило: номер в группе скрыт, в личку Шабнам его сама не присылает.",
+  },
+  // Владелец 28.11.2026: «агенты не могут переписывать базу знаний — запретить».
+  shabnamKnowledgeLeadersOnlyEnabled: {
+    title: "Общие знания компании меняют только директор и администратор",
+    on: "Сохранить, исправить или убрать общее знание через Шабнам могут только директор и администратор. Агенту она вежливо откажет и подскажет, к кому обратиться.",
+    off: "Прежнее правило: общее знание через Шабнам (с кнопкой подтверждения) может сохранить любой сотрудник, кроме акционера.",
+  },
+  // Владелец 28.11.2026: «молчи, заткнись, не мешай — временно, на 15 минут; она ИИ и понимает смысл».
+  shabnamGroupQuietSmartEnabled: {
+    title: "Шабнам понимает «помолчи» любыми словами",
+    on: "Просьбу замолчать в группе Шабнам понимает по смыслу, а не по списку слов («заткнись», «не мешай», «дай поговорить»), и молчит 15 минут или столько, сколько сказали («на час», «до завтра»). По имени отвечает всё равно. На грубость не обижается.",
+    off: "Прежнее правило: молчит 30 минут только на короткие слова из списка («помолчи», «хватит», «стоп»).",
+  },
+  // Владелец 28.11.2026: «„Бедная Шабнам столько старается“ — она может ответить как человек, поприкалываться».
+  shabnamGroupMentionReplyEnabled: {
+    title: "Шабнам отвечает, когда о ней говорят",
+    on: "Когда в группе говорят о Шабнам («Бедная Шабнам старается», «Шабнам тупит»), она почти всегда отвечает одной живой фразой: тепло, с юмором, на упрёк — спокойно. Повторяться и отвечать много раз подряд не будет.",
+    off: "Прежнее правило: о ней говорят — она решает наравне с обычной беседой и чаще промолчит.",
+  },
+  // Владелец 28.11.2026: «Шабнам — девушка 24 лет, сотрудница Royal Home, любит петь, с юмором».
+  shabnamPersonaEnabled: {
+    title: "Шабнам — живая девушка-коллега",
+    on: "Шабнам говорит как сотрудница двадцати четырёх лет: о себе только в женском роде, тепло и с юмором. Сама не напоминает, что она ИИ; если всерьёз спросят, честно и с улыбкой скажет, что она цифровая сотрудница.",
+    off: "Прежний характер: «ИИ-помощница Royal Home» без биографии.",
+  },
+  // Владелец 28.11.2026: «текст без признаков ИИ — везде».
+  shabnamHumanTextEnabled: {
+    title: "Ответы Шабнам без признаков ИИ",
+    on: "Перед отправкой Шабнам убирает длинные тире, лишние восклицательные знаки и штампы вроде «Конечно!» и «Надеюсь, это поможет». Пишет короткими живыми фразами.",
+    off: "Ответ уходит так, как его написала модель.",
+  },
+  // Владелец 28.11.2026: «слышит и видит всё в группе, видео — дёшево».
+  shabnamGroupHearSeeEnabled: {
+    title: "Шабнам слышит и видит всё в группе",
+    on: "Голосовые, фото, подписи и видео без обращения Шабнам тоже понимает и может сама живо ответить; видео по имени смотрит целиком (до 20 МБ), а отвечая, видит последние сообщения беседы.",
+    off: "Прежнее правило: без обращения живая беседа слышит только текст, видео Шабнам не смотрит, отвечает по одной фразе без беседы.",
+  },
+  // Владелец 28.11.2026: «незнакомому в группе — ссылка именно этому человеку, нажал, привязался, сообщение удалить».
+  shabnamGroupSmartLinkEnabled: {
+    title: "Шабнам сама подключает новых людей в группе",
+    on: "Непривязанному коллеге Шабнам даёт кнопку «Подключиться»: она работает только у него и открывает личку, где он привязывается по номеру и коду из СМС. Подсказку Шабнам удаляет после привязки или через 10 минут. Работает, когда включена привязка по номеру.",
+    off: "Прежнее правило: общая кнопка «Написать Шабнам в личку», подсказка остаётся в группе.",
   },
   // Ревью 25.11.2026: в привязанный Telegram приходит код входа, поэтому по умолчанию выключено.
   telegramPhoneLinkEnabled: {
@@ -356,6 +455,17 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Раз в сутки ночью удаляются без возврата старые прочитанные уведомления, разобранные ошибки, обработанные оповещения директору и служебные счётчики и метки (сроки меняются в «Очистка данных»; для уведомлений, ошибок и оповещений не меньше 35 дней). Непрочитанное и неразобранное не трогается.",
     off: "Старое само не удаляется (кроме общей уборки журналов старше 90 дней). Почистить можно вручную кнопкой «Очистить».",
   },
+  // Владелец 28.11.2026: «если курс изменится, будет ли обновление?». Страж курса — lib/exchangeRateWatch.ts.
+  usdRateSiteResyncEnabled: {
+    title: "Курс изменился — пересчитать цены на сайте",
+    on: "Когда курс доллара сдвинулся больше порога (Настройки → Деньги → Курс доллара), цены объектов в долларах на сайте сами пересчитываются по новому курсу.",
+    off: "Цены на сайте остаются по курсу дня публикации, пока объект не правили; пересчитать можно кнопкой «Пересчитать цены на сайте».",
+  },
+  usdRateAlertsEnabled: {
+    title: "Предупреждать про курс доллара",
+    on: "Директору и админу приходит сообщение: курс не обновлялся больше 36 часов; курс скакнул больше чем на 5 % и ждёт подтверждения; курс сдвинулся и у каких объектов подпись в соцсетях осталась со старой ценой. Подписи сами не переписываются — только кнопкой.",
+    off: "Предупреждений про курс нет. Сбои обновления всё равно пишутся в журнал ошибок.",
+  },
   // Владелец 21.11.2026: «Да, переводи» — Instagram на постоянный ключ компании (смена пароля не глушит бота).
   instagramCompanyKeyEnabled: {
     title: "Instagram через постоянный ключ Meta",
@@ -373,6 +483,18 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Ответ сотрудника останавливает бота",
     on: "Когда сотрудник отвечает клиенту из CRM, бот замолкает в этой переписке: на срок из запроса, а без него на умолчание сервера (своему агенту надолго, остальным на 10 минут); в WhatsApp, Instagram и Facebook бот молчит ещё и пока сотрудник писал недавно. Первое сообщение клиенту в WhatsApp из карточки тоже ставит паузу.",
     off: "Ответ сотрудника бота не останавливает, выбора срока в чате нет. Остановить бота можно кнопкой паузы в переписке. Сообщения сотрудника бот видит в истории и не повторяет их.",
+  },
+  // 28.11.2026 (жалоба директора, Messenger: «у нас дом в Худжанде»): вежливый отказ вне Душанбе — выбор руководства.
+  botOutOfAreaRefusalEnabled: {
+    title: "Бот отказывает, если объект не в Душанбе",
+    on: "Клиенту, который пишет об объекте в другом городе, бот один раз отвечает «Работаем по Душанбе» и номер не просит. Если клиент сам написал номер, заявка всё равно заводится с пометкой «не в Душанбе».",
+    off: "Бот не отказывает: заявка заводится с пометкой «не в Душанбе», решает директор.",
+  },
+  // Владелец 28.11.2026: Шабнам поздравляет команду, ей нужны даты рождения.
+  birthdayPromptEnabled: {
+    title: "Спрашивать у сотрудников день рождения",
+    on: "Новичку при первом входе показывается короткая анкета, старым сотрудникам через 1–3 дня окно «Когда ваш день рождения?». «Позже» откладывает на неделю, не больше трёх раз, «Не хочу указывать» гасит вопрос насовсем.",
+    off: "Окно и анкета не показываются. Уже сохранённые даты остаются, их можно вписать в профиле или в карточке сотрудника.",
   },
   // Владелец 22.11.2026: «показы делать уведомлением с кнопками в Шабнам… можно своими словами отвечать».
   showingAgreementAskEnabled: {
@@ -400,7 +522,7 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
 };
 
 export interface AutomationSwitchGroup {
-  id: "ai" | "tasks" | "notifications" | "bot";
+  id: "ai" | "tasks" | "notifications" | "bot" | "shabnam";
   title: string;
   /** Ключи группы: свои и уже существовавшие (`dealStaleSellersEnabled`). */
   keys: ReadonlyArray<AutomationSwitchKey | "dealStaleSellersEnabled">;
@@ -411,16 +533,17 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
     id: "notifications",
     title: "Уведомления",
-    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled"],
+    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botCatchUpEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
+  { id: "shabnam", title: "Шабнам сама пишет и считает", keys: SHABNAM_ROLE_SWITCH_KEYS },
 ];
 
 /** Подпись строки по ключу — для уже существовавшего выключателя берётся его родная. */

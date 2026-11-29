@@ -3,10 +3,11 @@ import { Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { Outlet, useNavigate, useLocation, useNavigationType } from "react-router-dom";
 import { Skeleton } from "../components/Skeleton";
 import { Sidebar } from "../components/Sidebar";
-import { PullToRefresh } from "../components/PullToRefresh";
 import { Topbar } from "../components/Topbar";
+import { LessonPlayerHost } from "../components/lessons/LessonPlayerHost";
 import { BottomNav } from "../components/BottomNav";
 import { AssistantHost } from "../components/AssistantHost";
+import { BirthdayPromptHost } from "../components/BirthdayPromptDialog";
 import { OfflineBanner } from "../components/OfflineBanner";
 import { UploadIndicator } from "../components/UploadIndicator";
 import { Toaster } from "../components/ui/Toaster";
@@ -60,6 +61,9 @@ const OwnerQuestionsBanner = lazyWithReload(() =>
 );
 const OwnerQuestionsStrip = lazyWithReload(() =>
   import("../components/OwnerQuestionsBanner").then((m) => ({ default: m.OwnerQuestionsStrip }))
+);
+const LessonStartHint = lazyWithReload(() =>
+  import("../components/lessons/LessonStartHint").then((m) => ({ default: m.LessonStartHint }))
 );
 const ShowingQuestionsPanel = lazyWithReload(() =>
   import("../components/ShowingQuestionsPanel").then((m) => ({ default: m.ShowingQuestionsPanel }))
@@ -291,6 +295,7 @@ export function AppLayout() {
         {/* Загрузка файлов идёт минутами, а человек за это время уходит на другие
             экраны. Указатель липнет под верхней панелью и виден отовсюду, пока
             очередь не пуста, — иначе агент решает, что всё пропало. */}
+        <LessonPlayerHost />
         <UploadIndicator />
         <OfflineBanner />
         {/* 1600px: на больших мониторах CRM заполняет экран как десктоп-приложение, а не узкая колонка.
@@ -333,6 +338,8 @@ export function AppLayout() {
             {/* «У вас был показ?» / «Договорились о показе?» (22.11.2026): главный путь — кнопки в Шабнам,
                 здесь тот же вопрос для тех, у кого нет Telegram или кто не ответил там. Не блокирует экран. */}
             {pathname === "/" && <ShowingQuestionsPanel />}
+            {/* Строка новичка «Начните с урока 1» (28.11.2026): закрывается крестиком навсегда. */}
+            {pathname === "/" && <LessonStartHint />}
             {/* Плашки «Клиент просит звонок» здесь больше нет (владелец 24.09.2026:
                 «мне не нужна просьба позвонить и плашка» — её видели директор и
                 админ, хотя звонить должен агент). Прямая просьба о живом человеке
@@ -349,34 +356,30 @@ export function AppLayout() {
               <OwnerQuestionsStrip rh2={rh2Screen} />
             )}
           </Suspense>
-          {/* Потянуть вниз — обновить. Обёртка вокруг содержимого страницы, а не
-              вокруг всего приложения: жест должен обновлять раздел, в котором
-              человек находится, и не мешать шапке с меню. Внутри границы ошибок
-              нет смысла — она про падение экрана, а не про жест. */}
-          <PullToRefresh>
-            {/* Вторая граница ошибок — вокруг содержимого страницы, а не всего
-                приложения. Падение одного экрана больше не уносит меню и шапку:
-                человек видит ошибку в области контента и может уйти в другой
-                раздел, не перезагружая страницу. resetKey сбрасывает ошибку при
-                переходе — верхняя граница этого не умела, потому что стоит выше
-                роутера и о смене маршрута не знает. */}
-            <ErrorBoundary resetKey={pathname}>
-              {/* Разделы грузятся отдельными файлами (см. App.tsx): без этого при
-                  первом заходе в раздел React выбрасывал бы «suspended while
-                  rendering» вместо экрана. Заглушка нарочно скромная и только на
-                  месте содержимого — шапка, меню и сайдбар остаются на месте,
-                  поэтому переход между разделами не выглядит перезагрузкой. */}
-              <Suspense fallback={<SectionFallback />}>
-                <Outlet />
-              </Suspense>
-            </ErrorBoundary>
-          </PullToRefresh>
+          {/* Вторая граница ошибок — вокруг содержимого страницы, а не всего
+              приложения. Падение одного экрана больше не уносит меню и шапку:
+              человек видит ошибку в области контента и может уйти в другой
+              раздел, не перезагружая страницу. resetKey сбрасывает ошибку при
+              переходе — верхняя граница этого не умела, потому что стоит выше
+              роутера и о смене маршрута не знает. */}
+          <ErrorBoundary resetKey={pathname}>
+            {/* Разделы грузятся отдельными файлами (см. App.tsx): без этого при
+                первом заходе в раздел React выбрасывал бы «suspended while
+                rendering» вместо экрана. Заглушка нарочно скромная и только на
+                месте содержимого — шапка, меню и сайдбар остаются на месте,
+                поэтому переход между разделами не выглядит перезагрузкой. */}
+            <Suspense fallback={<SectionFallback />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
       <BottomNav royal={royal} chatOpen={chatThreadOpen} />
       {/* Панель ИИ-помощника — одна на все входы (удержание «+», кнопка в шапке,
           Ctrl+/); сам кусок панели грузится по нажатию, см. AssistantPanelLazy. */}
       <AssistantHost />
+      {/* Анкета новичка и мягкий вопрос про день рождения (28.11.2026): что спросить, решает сервер. */}
+      <BirthdayPromptHost />
       {/* UpdatePrompt переехал на уровень App.tsx (сиблинг <Routes>, монтируется
           один раз на жизнь вкладки) — см. комментарий в UpdatePrompt.tsx: здесь,
           внутри ProtectedRoute/AppLayout, компонент терял состояние при

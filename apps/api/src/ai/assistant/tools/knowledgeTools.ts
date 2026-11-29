@@ -1,6 +1,7 @@
 import { isReadOnlyRole, assistantKnowledgeArchiveSchema, assistantKnowledgeSearchSchema, type AssistantKnowledgeInput } from "@royal-home/shared";
 import { loadAgentAccess } from "../../../auth/middleware.js";
 import { prisma } from "../../../db.js";
+import { automationSwitchOn } from "../../../lib/automationSwitches.js";
 import { AssistantActionError, type AssistantActionActor, type AssistantActionExecutor } from "../../../lib/assistantActions.js";
 import { getCompanyKnowledge, searchKnowledgeForTool, saveCompanyKnowledge, validateCompanyKnowledge, knowledgeContext, KnowledgeConflict } from "../knowledge.js";
 import { loadToolActor, asPluginExecutor } from "./showingToolSupport.js";
@@ -8,8 +9,22 @@ import type { AssistantToolPlugin } from "./types.js";
 
 const fields = (label: string, text: string): Record<string, string> => Object.fromEntries(
   (text.match(/[\s\S]{1,100}/g) ?? []).map((part, i) => [`${label} ${i + 1}`, part]));
+/** Вежливый отказ агенту (женский род, «вы»): модель передаёт его человеку как есть. */
+export const KNOWLEDGE_LEADERS_ONLY_MESSAGE =
+  "Общие знания компании меняют только директор и администратор. Передайте им, что нужно поправить, и они сохранят. Найти и прочитать знания я помогу и вам.";
+const KNOWLEDGE_EDITOR_ROLES: ReadonlySet<string> = new Set(["DIRECTOR", "ADMIN"]);
+
+/**
+ * Кто правит базу знаний (владелец 28.11.2026: «агенты не могут её переписывать — запретить»). При рубильнике
+ * shabnamKnowledgeLeadersOnlyEnabled — только DIRECTOR и ADMIN (РОП — MANAGER — тоже нет: решение консервативное, база общая
+ * для всех и подмешивается в каждый ответ). Проверка на предложении карточки, на чтении и на исполнении: роль
+ * перечитывается из базы, а не берётся из момента показа. ВЫКЛ — прежнее: любой активный, кроме акционера.
+ */
 async function requireKnowledgeEditor(actor: AssistantActionActor): Promise<void> {
-  await loadToolActor(actor, prisma);
+  const { actor: tool } = await loadToolActor(actor, prisma);
+  if (!KNOWLEDGE_EDITOR_ROLES.has(tool.role) && await automationSwitchOn("shabnamKnowledgeLeadersOnlyEnabled")) {
+    throw new AssistantActionError(403, "FORBIDDEN", KNOWLEDGE_LEADERS_ONLY_MESSAGE);
+  }
 }
 
 export const saveKnowledgeExecutor: AssistantActionExecutor<AssistantKnowledgeInput> = {
