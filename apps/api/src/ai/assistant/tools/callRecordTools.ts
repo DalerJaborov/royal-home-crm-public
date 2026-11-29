@@ -24,7 +24,7 @@ import {
   filterReadable,
   findPropertyByRef,
   loadReadableCall,
-  minutesLabel,
+  callDurationLabel,
   presentCall,
   propertyCode,
   type CallRow,
@@ -376,7 +376,7 @@ export const sendCallRecordingTool: AssistantReadToolPlugin = {
         filename: `call-${call.id.slice(0, 8)}${range ? `-${Math.round(range.startSec)}s` : ""}.mp3`,
         title: `Звонок ${at}${piece}`,
         performer: who || "Royal Home",
-        caption: `Звонок ${at}${who ? `, ${who}` : ""}${call.recordingDurationSec ? `, ${minutesLabel(call.recordingDurationSec)}` : ""}${piece}`,
+        caption: `Звонок ${at}${who ? `, ${who}` : ""}${call.recordingDurationSec ? `, ${callDurationLabel(call.recordingDurationSec)}` : ""}${piece}`,
       });
     } catch (err) {
       void logSystemError("telegram", `Запись звонка не отправлена в Telegram: ${describeError(err)}`, { dedupKey: "Запись звонка не отправлена в Telegram: …" });

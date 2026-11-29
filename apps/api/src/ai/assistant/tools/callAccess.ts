@@ -109,7 +109,7 @@ export async function loadReadableCall(
   return { call };
 }
 
-export function minutesLabel(sec: number | null | undefined): string | null {
+export function callDurationLabel(sec: number | null | undefined): string | null {
   if (!sec || sec <= 0) return null;
   const m = Math.floor(sec / 60);
   const s = Math.round(sec % 60);
@@ -122,7 +122,7 @@ export function presentCall(call: CallRow) {
     at: dushanbeDateTimeString(call.createdAt),
     agent: call.agent?.fullName ?? null,
     client: call.client ? { code: formatClientCode(call.client.shortId, call.client.kind), name: call.client.fullName } : null,
-    duration: minutesLabel(call.recordingDurationSec),
+    duration: callDurationLabel(call.recordingDurationSec),
     hasRecording: Boolean(call.recordingUrl),
     noAnswer: call.outcome === "NO_ANSWER" || undefined,
     summary: call.callAnalysis?.summary ?? null,
