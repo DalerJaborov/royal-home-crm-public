@@ -9,10 +9,15 @@ vi.mock("../src/lib/systemError.js", async (importOriginal) => ({ ...(await impo
 const { query, settings, savedVoice, sendVoice, sendVoiceId, chatAction, fetchMock } = vi.hoisted(() => ({ query: vi.fn(), settings: vi.fn(), savedVoice: vi.fn(), sendVoice: vi.fn(), sendVoiceId: vi.fn(), chatAction: vi.fn(), fetchMock: vi.fn() }));
 vi.mock("../src/db.js", () => ({ prisma: { $disconnect: vi.fn(), $queryRaw: query, settings: { findUnique: settings }, assistantVoiceConfig: { findUnique: savedVoice } } }));
 // «Живой голос Шабнам» (29.11.2026): прежние тесты держат рубильник ВЫКЛ — это и есть проверка «ВЫКЛ = прежний голос».
-const warmVoice = vi.hoisted(() => ({ on: false }));
+const warmVoice = vi.hoisted(() => ({ on: false, ambient: false }));
+const { mixAmbient } = vi.hoisted(() => ({ mixAmbient: vi.fn() }));
+vi.mock("../src/telegram/assistantVoiceAmbience.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/telegram/assistantVoiceAmbience.js")>()),
+  mixAmbientVoice: mixAmbient,
+}));
 vi.mock("../src/lib/automationSwitches.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/automationSwitches.js")>()),
-  automationSwitchOn: async (key: string) => key === "shabnamWarmVoiceEnabled" ? warmVoice.on : true,
+  automationSwitchOn: async (key: string) => key === "shabnamWarmVoiceEnabled" ? warmVoice.on : key === "shabnamAmbientVoiceEnabled" ? warmVoice.ambient : true,
 }));
 vi.mock("../src/ai/liveVoiceProvider.js", () => ({ resolveElevenLabsKey: (key: string) => key }));
 vi.mock("../src/lib/audioTranscode.js", async (importOriginal) => ({
@@ -35,6 +40,8 @@ import { encryptSecret } from "../src/crypto.js";
 import { ASSISTANT_GROUP_GREETING } from "../src/telegram/assistantGroupPhrases.js";
 beforeEach(async () => {
   warmVoice.on = false;
+  warmVoice.ambient = false;
+  mixAmbient.mockReset().mockImplementation(async ({ main }: { main: Buffer }) => main);
   testCacheRoot = await fs.mkdtemp(path.join(os.tmpdir(), "assistant-voice-test-"));
   vi.stubEnv("PRIVATE_UPLOADS_DIR", testCacheRoot);
   sendVoiceId.mockReset().mockResolvedValue({});
@@ -555,4 +562,49 @@ it("живой голос: таджикский уходит с settings две�
   warmVoice.on = false;
   expect(await sendAssistantVoiceReply("test", "Табрик мекунам, офарин!")).toBe(true);
   expect(JSON.parse(fetchMock.mock.calls[1][1].body).settings).toBeUndefined();
+});
+
+it("жизнь голоса ВКЛ (таджикский): приветствие из готовых, фон и склейка; ВЫКЛ — прежний путь без сборки", async () => {
+  vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "test-voice-tg");
+  warmVoice.ambient = true;
+  expect(await sendAssistantVoiceReply("chat-amb", "Салом! Ман Шабнам, хона ёфтам.")).toBe(true);
+  // Первый раз: записать приветствие + основной ответ без «Салом!».
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const greetingText = JSON.parse(fetchMock.mock.calls[0][1].body).inputs[0].text as string;
+  expect(["Ассалому алейкум,", "Ассалом!", "[laughs] Салом-салом!", "Субҳ ба хайр,", "Рӯз ба хайр,", "Шом ба хайр,"]).toContain(greetingText);
+  const mainText = JSON.parse(fetchMock.mock.calls[1][1].body).inputs[0].text as string;
+  expect(mainText).not.toMatch(/Салом!/u);
+  expect(mainText).toContain("Ман Шабнам");
+  expect(mixAmbient).toHaveBeenCalledOnce();
+  expect(mixAmbient.mock.calls[0][0]).toMatchObject({ greeting: expect.any(Buffer), background: expect.objectContaining({ id: expect.any(String) }) });
+  // Ответ без отдельного приветствия: только фон, приветствие не записывается.
+  fetchMock.mockClear(); mixAmbient.mockClear();
+  expect(await sendAssistantVoiceReply("chat-amb", "Хона ёфтам, нархаш хуб аст.")).toBe(true);
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(mixAmbient.mock.calls[0][0].greeting).toBeUndefined();
+  // ВЫКЛ: сборки нет, «Салом!» озвучивается в ответе как раньше.
+  warmVoice.ambient = false; fetchMock.mockClear(); mixAmbient.mockClear();
+  expect(await sendAssistantVoiceReply("chat-amb", "Салом! Ман Шабнам, хона ёфтам.")).toBe(true);
+  expect(mixAmbient).not.toHaveBeenCalled();
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).inputs[0].text).toContain("Салом!");
+});
+it("жизнь голоса: записанное приветствие берётся с диска, знаки второй раз не тратятся; русский не трогается", async () => {
+  vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "test-voice-tg");
+  warmVoice.ambient = true;
+  const recorded = new Map<string, number>();
+  for (let i = 0; i < 12; i++) {
+    fetchMock.mockClear();
+    await sendAssistantVoiceReply("chat-disk", "Салом! Ман Шабнам, хона ёфтам.");
+    if (fetchMock.mock.calls.length === 2) {
+      const text = JSON.parse(fetchMock.mock.calls[0][1].body).inputs[0].text as string;
+      recorded.set(text, (recorded.get(text) ?? 0) + 1);
+    }
+  }
+  // Каждое приветствие записано ровно один раз, дальше берётся с диска; на любое время суток их не больше четырёх.
+  expect(recorded.size).toBeGreaterThan(0);
+  expect(recorded.size).toBeLessThanOrEqual(4);
+  expect([...recorded.values()].every((n) => n === 1)).toBe(true);
+  mixAmbient.mockClear();
+  await sendAssistantVoiceReply("chat-ru", "Готово, нашла квартиру.");
+  expect(mixAmbient).not.toHaveBeenCalled();
 });

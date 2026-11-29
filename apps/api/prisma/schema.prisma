@@ -7681,6 +7681,9 @@ model Settings {
   /// «Живой голос Шабнам» (29.11.2026): тон голосовых по поводу (тёплый, весёлый, поздравление, спокойный), ниже
   /// stability, быстрее, тёплое начало. ВКЛ. ВЫКЛ — прежние параметры. telegram/assistantVoiceTone.ts, telegram/assistantVoice.ts.
   shabnamWarmVoiceEnabled               Boolean @default(true)
+  /// «Голосовые Шабнам на таджикском как из жизни» (29.11.2026): темп 1,10, фон из банка, эхо комнаты, приветствие по
+  /// времени Душанбе — случайно, без повтора подряд. ВКЛ. ВЫКЛ — прежний таджикский голос. telegram/assistantVoiceAmbience.ts.
+  shabnamAmbientVoiceEnabled            Boolean @default(true)
   /// «Шабнам слышит и видит всё в группе» (28.11.2026, этап 2): голос, фото, подписи и кадр видео без обращения — в живое
   /// решение; видео по имени — облегчённой моделью; ответ видит беседу. ВКЛ. telegram/assistantGroupSenses.ts.
   shabnamGroupHearSeeEnabled            Boolean @default(true)
