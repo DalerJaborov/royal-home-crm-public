@@ -31593,6 +31593,8 @@
   - если row?.factsInputHash === inputHash
     - return "same-input";
       · дословно из кода
+  - const extract = await callAiText<FactsExtract>({ endpoint: "seller-facts", simple: true, preferModel: await r…
+    · зовёт resolveGeminiExtractModel()
   - если !extract
     - return "ai-unavailable";
       · дословно из кода

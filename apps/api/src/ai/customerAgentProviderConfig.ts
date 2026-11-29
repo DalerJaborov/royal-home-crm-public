@@ -9,15 +9,52 @@ import { GEMINI_FUNCTION_DECLARATION_PROTOCOL } from "./geminiFunctionDeclaratio
 import { GEMINI_MANAGED_MEDIA_USAGE_PROTOCOL, GEMINI_MANAGED_MEDIA_MAX_WIRE_BYTES } from "./geminiManagedMedia.js";
 
 const usd = z.string().regex(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,9})?$/);
+
+// Archived v1-v3 window/prices. NEVER edit: prod revisions are pinned to their hashes.
+const ORIGINAL_WINDOW = { validFrom: "2026-10-15T00:00:00Z", validUntil: "2027-01-01T00:00:00Z" } as const;
+const ORIGINAL_PRICING_REVISION = "google-standard-reference-20261015-through-20261231-v1";
+const ORIGINAL_RATES = { inputUsdPerMillion: "0.75", outputUsdPerMillion: "3.75", thinkingUsdPerMillion: "3.75",
+  cacheReadUsdPerMillion: "0.075" } as const;
+const ORIGINAL_RESERVE = { maxAttemptUsd: "0.032256000", maxOperationUsd: "0.129024000" } as const;
+const MEDIA_V3_REVISION = "royal-customer-g36-media-20261017-v3";
+
+/** v4 (29.11.2026): the v3 media profile byte-for-byte (model, tools, limits,
+ * protocols, modalities), only a new validity window and Google's gemini-3.6-flash
+ * standard prices effective 01.01.2027. Before 01.01 the reserve/ledger over-estimate
+ * December spend 2x: deliberate and conservative. The ONE place for these prices;
+ * changing them after a prod registration requires a NEW version/configRevision. */
+export const CUSTOMER_AGENT_RENEWED_GEMINI_FLASH_RATES = Object.freeze({
+  inputUsdPerMillion: "1.50", outputUsdPerMillion: "7.50", thinkingUsdPerMillion: "7.50",
+  // Verified 29.11.2026 on aistudio.google.com/docs/pricing: cache read 0.075 -> 0.15 from 01.01.2027.
+  cacheReadUsdPerMillion: "0.15",
+} as const);
+// validFrom is a day back in UTC on purpose: Dushanbe (UTC+5) is ahead, and a
+// registration before the window opens throws (caught by the expiry sentinel test).
+const RENEWED_WINDOW = { validFrom: "2026-11-28T00:00:00Z", validUntil: "2027-07-01T00:00:00Z" } as const;
+const RENEWED_PRICING_REVISION = "google-standard-reference-20270101-through-20270630-v1";
+const MEDIA_V4_REVISION = "royal-customer-g36-media-20261129-v4";
+const COUNTED_INPUT_TOKENS = 32768, MAX_OUTPUT_TOKENS = 2048, MAX_ATTEMPTS = 4;
+const NANO = 1_000_000_000n;
+const nanoUsd = (value: string) => { const [whole, fraction = ""] = value.split("."); return BigInt(whole) * NANO + BigInt(fraction.padEnd(9, "0")); };
+const usdString = (value: bigint) => `${value / NANO}.${(value % NANO).toString().padStart(9, "0")}`;
+/** Same derivation as the archived 0.032256/0.129024: full counted input plus the
+ * shared thinking/output budget at the higher of the two output rates, rounded up;
+ * the operation ceiling is maxAttempts such attempts. */
+export function customerAgentWorstCaseReserve(rates: { inputUsdPerMillion: string; outputUsdPerMillion: string; thinkingUsdPerMillion: string }) {
+  const out = nanoUsd(rates.outputUsdPerMillion) > nanoUsd(rates.thinkingUsdPerMillion) ? rates.outputUsdPerMillion : rates.thinkingUsdPerMillion;
+  const attempt = (BigInt(COUNTED_INPUT_TOKENS) * nanoUsd(rates.inputUsdPerMillion) + BigInt(MAX_OUTPUT_TOKENS) * nanoUsd(out) + 999_999n) / 1_000_000n;
+  return { maxAttemptUsd: usdString(attempt), maxOperationUsd: usdString(attempt * BigInt(MAX_ATTEMPTS)) };
+}
+const RENEWED_RESERVE = customerAgentWorstCaseReserve(CUSTOMER_AGENT_RENEWED_GEMINI_FLASH_RATES);
 const rate = z.object({ model: z.literal("gemini-3.6-flash"), api: z.literal("generateContent"), adapter: z.literal("tools"),
   inputUsdPerMillion: usd, outputUsdPerMillion: usd, thinkingUsdPerMillion: usd, cacheReadUsdPerMillion: usd }).strict();
 export const customerAgentProviderSnapshotSchema = z.object({
-  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-  configRevision: z.enum(["royal-customer-g36-tools-20261015-v1", "royal-customer-g36-tools-20261015-v2", "royal-customer-g36-media-20261017-v3"]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  configRevision: z.enum(["royal-customer-g36-tools-20261015-v1", "royal-customer-g36-tools-20261015-v2", MEDIA_V3_REVISION, MEDIA_V4_REVISION]),
   profile: frozenGeminiRuntimeProfileSchema,
   budget: z.object({ enabled: z.literal(true), policyKey: z.literal("royal-customer-gemini"),
     maxOperationUsd: usd, maxDailyUsd: z.null(), maxAttemptUsd: usd, maxAttempts: z.literal(4),
-    pricingRevision: z.literal("google-standard-reference-20261015-through-20261231-v1"),
+    pricingRevision: z.enum([ORIGINAL_PRICING_REVISION, RENEWED_PRICING_REVISION]),
     pricingSource: z.literal("reference"), rates: z.array(rate).length(1),
     usageProtocol: z.enum([GEMINI_MANAGED_TOOLS_USAGE_PROTOCOL, GEMINI_MANAGED_MEDIA_USAGE_PROTOCOL]).optional() }).strict(),
   wire: z.object({ api: z.literal("generateContent"), model: z.literal("gemini-3.6-flash"),
@@ -27,14 +64,21 @@ export const customerAgentProviderSnapshotSchema = z.object({
     maxCountRequests: z.literal(4), functionDeclarationProtocol: z.literal(GEMINI_FUNCTION_DECLARATION_PROTOCOL).optional(),
     explicitCache: z.literal(false),
     grounding: z.literal(false), media: z.boolean(),
-    validFrom: z.literal("2026-10-15T00:00:00Z"), validUntil: z.literal("2027-01-01T00:00:00Z") }).strict(),
+    validFrom: z.enum([ORIGINAL_WINDOW.validFrom, RENEWED_WINDOW.validFrom]), validUntil: z.enum([ORIGINAL_WINDOW.validUntil, RENEWED_WINDOW.validUntil]) }).strict(),
   turn: z.object({ maxRounds: z.literal(3), maxToolCalls: z.literal(4), maxInputChars: z.literal(64000),
     maxOutputChars: z.literal(3000), deadlineMs: z.literal(120000) }).strict(),
 }).strict().superRefine((value, ctx) => {
   const p = value.profile;
-  const v2 = value.version >= 2, media = value.version === 3;
+  const v2 = value.version >= 2, media = value.version >= 3, renewed = value.version === 4;
   const protocol = media ? GEMINI_MANAGED_MEDIA_USAGE_PROTOCOL : GEMINI_MANAGED_TOOLS_USAGE_PROTOCOL;
-  const expectedRevision = media ? "royal-customer-g36-media-20261017-v3" : `royal-customer-g36-tools-20261015-v${value.version}`;
+  const expectedRevision = renewed ? MEDIA_V4_REVISION : media ? MEDIA_V3_REVISION : `royal-customer-g36-tools-20261015-v${value.version}`;
+  // Each version is bound to exactly ONE window and price list: an archive cannot be
+  // "renewed" by editing its dates, and v4 cannot borrow the archived prices.
+  const validity = renewed ? RENEWED_WINDOW : ORIGINAL_WINDOW;
+  if (value.wire.validFrom !== validity.validFrom || value.wire.validUntil !== validity.validUntil ||
+      value.budget.pricingRevision !== (renewed ? RENEWED_PRICING_REVISION : ORIGINAL_PRICING_REVISION)) {
+    ctx.addIssue({ code: "custom", message: "Validity window/pricing revision is not the original for this version" });
+  }
   if (value.configRevision !== expectedRevision || value.wire.media !== media ||
       value.wire.maxUtf8RequestBytes !== (media ? GEMINI_MANAGED_MEDIA_MAX_WIRE_BYTES : 131072) ||
       value.wire.countTimeoutMs !== (media ? 8000 : 2000) ||
@@ -62,10 +106,13 @@ export const customerAgentProviderSnapshotSchema = z.object({
       c.tools !== "function" || c.structuredReply || c.thinking !== "level" || c.explicitCache || c.grounding || c.maxOutputTokens !== 2048) {
     ctx.addIssue({ code: "custom", message: "Unqualified customer capability" });
   }
-  const r = value.budget.rates[0];
-  if (r.inputUsdPerMillion !== "0.75" || r.outputUsdPerMillion !== "3.75" || r.thinkingUsdPerMillion !== "3.75" ||
-      r.cacheReadUsdPerMillion !== "0.075" || value.budget.maxAttemptUsd !== "0.032256000" ||
-      value.budget.maxOperationUsd !== "0.129024000") ctx.addIssue({ code: "custom", message: "Reference reserve/rate mismatch" });
+  const r = value.budget.rates[0], rates = renewed ? CUSTOMER_AGENT_RENEWED_GEMINI_FLASH_RATES : ORIGINAL_RATES;
+  const reserve = renewed ? RENEWED_RESERVE : ORIGINAL_RESERVE;
+  if (r.inputUsdPerMillion !== rates.inputUsdPerMillion || r.outputUsdPerMillion !== rates.outputUsdPerMillion ||
+      r.thinkingUsdPerMillion !== rates.thinkingUsdPerMillion || r.cacheReadUsdPerMillion !== rates.cacheReadUsdPerMillion ||
+      value.budget.maxAttemptUsd !== reserve.maxAttemptUsd || value.budget.maxOperationUsd !== reserve.maxOperationUsd) {
+    ctx.addIssue({ code: "custom", message: "Reference reserve/rate mismatch" });
+  }
 });
 export type CustomerAgentProviderSnapshot = z.infer<typeof customerAgentProviderSnapshotSchema>;
 function freezeTree<T>(value: T): T {
@@ -136,11 +183,11 @@ export function createCustomerAgentProviderSnapshot(): Readonly<CustomerAgentPro
   });
 }
 
-/** Separate explicit capability upgrade. Never mutates a previously archived
- * text profile or spends a larger per-attempt/operation budget. */
-export function createCustomerAgentMediaProviderSnapshot(): Readonly<CustomerAgentProviderSnapshot> {
+/** ARCHIVE ONLY (v3, expires 01.01.2027): exact original media snapshot, kept so
+ * its hashes and the text->media / v3->v4 predicates stay checkable. Never register it. */
+export function createCustomerAgentMediaProviderSnapshotV3(): Readonly<CustomerAgentProviderSnapshot> {
   const prior = structuredClone(createCustomerAgentProviderSnapshot());
-  const revision = "royal-customer-g36-media-20261017-v3";
+  const revision = MEDIA_V3_REVISION;
   return decodeCustomerAgentProviderSnapshot({ ...prior, version: 3, configRevision: revision,
     profile: { ...prior.profile, profileRevision: revision, usageProtocol: GEMINI_MANAGED_MEDIA_USAGE_PROTOCOL,
       capabilities: prior.profile.capabilities.map(row => ({ ...row, revision, modalities: ["text", "image", "audio", "video", "document"] })),
@@ -149,12 +196,49 @@ export function createCustomerAgentMediaProviderSnapshot(): Readonly<CustomerAge
     wire: { ...prior.wire, media: true, maxUtf8RequestBytes: GEMINI_MANAGED_MEDIA_MAX_WIRE_BYTES, countTimeoutMs: 8000 } });
 }
 
-/** Deliberately narrow owner-approved upgrade: same model/rates/budget/tools,
- * same knowledge and business permissions are checked independently by caller. */
+/** THE current customer provider factory (the only one production registers from:
+ * customerAgentOwnerPolicy.ts / customerAgentAutoRefresh.ts). v4 = v3 with a new
+ * window and the 01.01.2027 price list; nothing the model sees or may do changes. */
+export function createCustomerAgentMediaProviderSnapshot(): Readonly<CustomerAgentProviderSnapshot> {
+  const prior = structuredClone(createCustomerAgentMediaProviderSnapshotV3());
+  const revision = MEDIA_V4_REVISION;
+  return decodeCustomerAgentProviderSnapshot({ ...prior, version: 4, configRevision: revision,
+    profile: { ...prior.profile, profileRevision: revision, capabilities: prior.profile.capabilities.map(row => ({ ...row, revision })) },
+    budget: { ...prior.budget, ...RENEWED_RESERVE, pricingRevision: RENEWED_PRICING_REVISION,
+      rates: prior.budget.rates.map(row => ({ ...row, ...CUSTOMER_AGENT_RENEWED_GEMINI_FLASH_RATES })) },
+    wire: { ...prior.wire, ...RENEWED_WINDOW } });
+}
+
+/** Deliberately narrow owner-approved upgrade from the text profile to media
+ * (archived v3 or current v4): same model/tools/limits; the media acknowledgement
+ * also acknowledges the v4 price list. Knowledge/business permissions are checked
+ * independently by caller. */
 export function isCustomerAgentMediaProfileUpgrade(prior: unknown, next: unknown): boolean {
   const old = customerAgentProviderSnapshotSchema.safeParse(prior), replacement = customerAgentProviderSnapshotSchema.safeParse(next);
-  return old.success && replacement.success && canonicalJson(old.data) === canonicalJson(createCustomerAgentProviderSnapshot()) &&
-    canonicalJson(replacement.data) === canonicalJson(createCustomerAgentMediaProviderSnapshot());
+  if (!old.success || !replacement.success || canonicalJson(old.data) !== canonicalJson(createCustomerAgentProviderSnapshot())) return false;
+  const target = canonicalJson(replacement.data);
+  return target === canonicalJson(createCustomerAgentMediaProviderSnapshotV3()) || target === canonicalJson(createCustomerAgentMediaProviderSnapshot());
+}
+
+type ProviderPin = { readonly providerProfileHash: string; readonly providerPolicyHash: string };
+let renewalPins: { from: ProviderPin; to: ProviderPin } | null = null;
+/** Pure validity/price renewal v3 -> v4 (29.11.2026). Compared by the pinned hash
+ * pair: an archive row is unique per pair and schema-bound to one version, so the
+ * pair proves the exact snapshot WITHOUT loading the (possibly already expired) v3
+ * archive. Model, tools, modalities, protocols and limits are identical by
+ * construction; only window and reference prices/reserve differ. Routine refresh
+ * (button and post-deploy auto refresh) may adopt it; anything else stays manual. */
+export function isCustomerAgentProviderRenewal(prior: ProviderPin, next: ProviderPin): boolean {
+  renewalPins ??= { from: customerAgentProviderIdentities(createCustomerAgentMediaProviderSnapshotV3()),
+    to: customerAgentProviderIdentities(createCustomerAgentMediaProviderSnapshot()) };
+  return prior.providerProfileHash === renewalPins.from.providerProfileHash && prior.providerPolicyHash === renewalPins.from.providerPolicyHash &&
+    next.providerProfileHash === renewalPins.to.providerProfileHash && next.providerPolicyHash === renewalPins.to.providerPolicyHash;
+}
+
+/** Days of validity left for the factory production registers from. A test keeps
+ * this >= 30 so the next renewal is due a month BEFORE customers would go silent. */
+export function customerAgentCurrentProviderDaysLeft(nowMs: number): number {
+  return (Date.parse(createCustomerAgentMediaProviderSnapshot().wire.validUntil) - nowMs) / 86_400_000;
 }
 
 /** Archive validation only, not an execution/customer authority. The immutable
