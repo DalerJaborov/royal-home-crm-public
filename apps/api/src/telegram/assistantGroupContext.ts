@@ -287,7 +287,7 @@ export async function cleanupAssistantTelegramContext(now = new Date()): Promise
     { expiresAt: { lte: now } },
     { group: { contextEnabledAt: null } },
     // Её собственные сообщения (authorTelegramId = номер бота) — не «непривязанный человек», их не стираем (ревью 29.11.2026).
-    { authorAgentId: null, group: { contextIncludeUnlinked: false }, ...(assistantBotTelegramId() ? { NOT: { authorTelegramId: assistantBotTelegramId()! } } : {}) },
+    { authorAgentId: null, group: { contextIncludeUnlinked: false }, ...(assistantBotTelegramId() ? { OR: [{ authorTelegramId: null }, { authorTelegramId: { not: assistantBotTelegramId()! } }] } : {}) },
   ] };
   const batch = await prisma.assistantTelegramContext.findMany({
     where: stale, select: { id: true }, orderBy: [{ expiresAt: "asc" }, { id: "asc" }], take: CLEANUP_BATCH,
@@ -324,9 +324,9 @@ const ownMessage = z.object({
 });
 
 /**
- * СВОЁ СООБЩЕНИЕ В ПОДКЛЮЧЁННОЙ ГРУППЕ — В ПАМЯТЬ ГРУППЫ (29.11.2026). Любая отправка через telegram/api.ts (её
- * обычный путь, поздравления, рассылки, скрипты на сервере, альбомы — каждое фото отдельно) попадает сюда из
- * sentMessageLog.noteSentResult. Только в группы с включённой памятью; телефоны и ссылки маскируются так же.
+ * СВОЁ СООБЩЕНИЕ В ПОДКЛЮЧЁННОЙ ГРУППЕ — В ПАМЯТЬ ГРУППЫ (29.11.2026). Отправка через telegram/api.ts в процессах api и
+ * worker (её обычный путь, поздравления, рассылки, альбомы — каждое фото отдельно) попадает сюда из
+ * sentMessageLog.noteSentResult: слушатель ставят только index.ts и worker.ts. Разовый скрипт в контейнере его не ставит. Только в группы с включённой памятью; телефоны и ссылки маскируются так же.
  * Отправку мимо telegram/api.ts (curl к Bot API руками) не видит никто: так слать в группу нельзя.
  */
 export async function captureOwnGroupMessage(chatId: string, raw: unknown, now = new Date()): Promise<boolean> {

@@ -152,8 +152,9 @@ const MENTION_REPLY_NOTE = "\n\nВ последнем сообщении о те
  * Молодец.» без ответа-цитаты, и она промолчала — модель не знала, что это про неё). Короткая похвала или «спасибо»
  * сразу после её сообщения — это ей: отвечает почти всегда, живо и по смыслу.
  */
-// Таджикские «сағ бошед», «дасти шумо дард накунад», «зӯр» — показать носителю (?) (ревью 29.11.2026).
-const PRAISE = new RegExp(`${BW}(?:молодец|молодчина|умница|умничка|красава|красота|супер|класс|круто|отлично|браво|спасибо|благодарю|офарин|баракалла|баракалло|балли|аҳсан|ахсан|зӯр|зур|аъло|раҳмат|рахмат|ташаккур|сағ\\s*бошед|саг\\s*бошед|дасти\\s+шумо\\s+дард\\s+накунад)${TAIL}${EW}|👏|🔥|❤|👍|💪|🙏`, "iu");
+// Таджикские «саломат бошед» (по разговорнику), «зӯр», «аъло», «аҳсан», «балли», «дасти шумо дард накунад» —
+// показать носителю (?) (ревью 29.11.2026). 👍 и 🙏 — не похвала: это «ок» и «спасибо» на что угодно.
+const PRAISE = new RegExp(`${BW}(?:молодец|молодчина|умница|умничка|красава|красота|супер|класс|круто|отлично|браво|спасибо|благодарю|офарин|баракалла|баракалло|балли|аҳсан|ахсан|зӯр|зур|аъло|раҳмат|рахмат|ташаккур|сағ\\s*бошед|саг\\s*бошед|дасти\\s+шумо\\s+дард\\s+накунад)${TAIL}${EW}|👏|🔥|❤`, "iu");
 /** Похвала — сразу после её сообщения: 10 минут, а одним смайликом — 3 минуты (ревью 29.11.2026). */
 const PRAISE_WINDOW_MS = 10 * 60_000;
 const PRAISE_EMOJI_ONLY_WINDOW_MS = 3 * 60_000;
@@ -161,9 +162,24 @@ const PRAISE_EMOJI_ONLY_WINDOW_MS = 3 * 60_000;
 const CELEBRATION_KINDS = ["deal", "first_deal", "birthday"];
 const PRAISE_MAX_CHARS = 120;
 
+/** Рабочая реплика, а не похвала: время, цифры, показ, клиент, объект, цена (ревью 29.11.2026). */
+const WORK_WORDS = new RegExp(`${BW}(?:показ|клиент|объект|цен|сделк|задаток|звон|завтра|сегодня|время|отказ|намоиш|мизоҷ|мизоч|нарх|занг|пагоҳ|имрӯз)${TAIL}${EW}|[0-9]`, "iu");
+/** Имя коллеги после похвалы («Спасибо, Фаридун!»): слово с заглавной не в начале и не «Шабнам». */
+function addressedToSomeoneElse(text: string): boolean {
+  for (const m of text.matchAll(/[А-ЯЁҲҶҚҒӮӢ][а-яёҳҷқғӯӣ]{2,}/gu)) {
+    const at = m.index ?? 0;
+    const before = text.slice(0, at).trimEnd();
+    // Начало текста или предложения («… карди. Молодец.») — не имя; «Шабнам» — это она.
+    if (!before || /[.!?…]$/u.test(before) || /^(?:Шабнам|Шебнам|Шабнум)/u.test(m[0])) continue;
+    return true;
+  }
+  return false;
+}
+
 export function looksLikePraise(text: string): boolean {
   const t = text.trim();
-  return t.length > 0 && t.length <= PRAISE_MAX_CHARS && PRAISE.test(t);
+  if (!t || t.length > PRAISE_MAX_CHARS || !PRAISE.test(t)) return false;
+  return !WORK_WORDS.test(t) && !addressedToSomeoneElse(t);
 }
 
 /**
@@ -176,12 +192,19 @@ export async function previousIsHers(chatId: string, messageId: number, now: Dat
   const emojiOnly = !/[\p{L}\p{N}]/u.test(text);
   const windowMs = emojiOnly ? PRAISE_EMOJI_ONLY_WINDOW_MS : PRAISE_WINDOW_MS;
   const prev = await prisma.assistantTelegramContext.findFirst({
-    where: { groupChatId: chatId, threadId: threadId ?? null, messageId: { lt: messageId }, occurredAt: { gte: new Date(now.getTime() - windowMs) } },
+    // Тема: только если у сообщения она есть (форум); в обычной группе номер темы бывает у ответа-цитаты и нет у
+    // простого «Молодец» — без фильтра (ревью 29.11.2026, ОЦЕНКА по поведению Telegram).
+    where: { groupChatId: chatId, ...(threadId !== undefined ? { threadId } : {}), messageId: { lt: messageId }, occurredAt: { gte: new Date(now.getTime() - windowMs) } },
     orderBy: [{ messageId: "desc" }],
-    select: { authorTelegramId: true, messageId: true },
+    select: { authorTelegramId: true, messageId: true, text: true, transcript: true },
   });
   if (prev?.authorTelegramId !== botId) return false;
-  const congrats = await prisma.shabnamGroupPost.count({ where: { chatId, messageId: prev.messageId, kind: { in: CELEBRATION_KINDS } } });
+  // После её слов о деньгах, штрафах и т.п. «спасибо» — не похвала ей.
+  if (liveTopicBlocked(prev.text || prev.transcript || "")) return false;
+  // Поздравление коллеге — вся её серия (текст, голос, стикер): любое её поздравление за последние 10 минут.
+  const congrats = await prisma.shabnamGroupPost.count({
+    where: { chatId, kind: { in: CELEBRATION_KINDS }, OR: [{ messageId: prev.messageId }, { createdAt: { gte: new Date(now.getTime() - PRAISE_WINDOW_MS) } }] },
+  });
   return congrats === 0;
 }
 

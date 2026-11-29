@@ -158,7 +158,9 @@ describe("ревью 29.11: поздравление коллеге — не п�
 
   it("похвала в другой теме форума — не ей; смайлик через 5 минут — уже не похвала", async () => {
     await captureOwnGroupMessage(chatId, { message_id: 3100, message_thread_id: 7, date: Math.floor(now.getTime() / 1000) - 60, chat: { id: Number(chatId), type: "supergroup" }, text: "Разбор рынка Сино" }, now);
-    expect(await previousIsHers(chatId, 3101, now, undefined, "Молодец")).toBe(false);
+    // Другая тема форума — не ей; сообщение без темы (обычная группа, ответ без цитаты) — тема не сверяется.
+    expect(await previousIsHers(chatId, 3101, now, 8, "Молодец")).toBe(false);
+    expect(await previousIsHers(chatId, 3101, now, undefined, "Молодец")).toBe(true);
     expect(await previousIsHers(chatId, 3101, now, 7, "Молодец")).toBe(true);
     expect(await previousIsHers(chatId, 3101, new Date(now.getTime() + 5 * 60_000), 7, "👍")).toBe(false);
   });
@@ -184,5 +186,35 @@ describe("ревью 29.11: поздравление коллеге — не п�
 
   it("знаки ©, ®, ™ — не смайлики", () => {
     expect(moveTrailingEmoji("Добро пожаловать в Royal Home®")).toBe("Добро пожаловать в Royal Home®");
+  });
+});
+
+describe("второе ревью 29.11: серия поздравления, рабочие реплики, смайлик после знака", () => {
+  it("поздравление + голос + стикер подряд: «Молодец, Фаридун!» и «👏» — не похвала ей", async () => {
+    const at = Math.floor(now.getTime() / 1000) - 20;
+    await captureOwnGroupMessage(chatId, { message_id: 4000, date: at, chat: { id: Number(chatId), type: "supergroup" }, text: "Поздравляем Фаридуна со сделкой!" }, now);
+    await prisma.shabnamGroupPost.create({ data: { chatId, kind: "deal", dedupKey: `deal:series-${unique}`, text: "Поздравляем Фаридуна со сделкой!", messageId: 4000 } });
+    await captureOwnGroupMessage(chatId, { message_id: 4001, date: at + 5, chat: { id: Number(chatId), type: "supergroup" }, voice: { file_id: "v" } }, now);
+    await noteOwnVoiceTranscript(chatId, 4001, "Табрик, Фаридун-ҷон", now);
+    await captureOwnGroupMessage(chatId, { message_id: 4002, date: at + 6, chat: { id: Number(chatId), type: "supergroup" }, sticker: { file_id: "s", emoji: "🎉" } }, now);
+    expect(await previousIsHers(chatId, 4003, now, undefined, "Молодец, Фаридун!")).toBe(false);
+    expect(await previousIsHers(chatId, 4003, now, undefined, "👏")).toBe(false);
+    await prisma.shabnamGroupPost.deleteMany({ where: { chatId } });
+  });
+
+  it("похвала с именем коллеги, рабочие реплики и 👍 — не похвала ей", () => {
+    expect(looksLikePraise("Спасибо, Фаридун!")).toBe(false);
+    expect(looksLikePraise("Отлично, тогда завтра в 10 показ")).toBe(false);
+    expect(looksLikePraise("Супер, клиент отказался")).toBe(false);
+    expect(looksLikePraise("👍")).toBe(false);
+    expect(looksLikePraise("Ахир хисоб карди. Молодец.")).toBe(true);
+  });
+
+  it("смайлик после точки, несколько смайликов в конце, конец абзаца", () => {
+    expect(moveTrailingEmoji("Спасибо! 😊")).toBe("😊 Спасибо!");
+    expect(moveTrailingEmoji("Привет 👋 Как дела? 😊")).toBe("😊 Привет 👋 Как дела?");
+    expect(moveTrailingEmoji("Сделка закрыта 🎉🎉🔥")).toBe("🎉🎉🔥 Сделка закрыта");
+    expect(moveTrailingEmoji("Первый абзац 🏠\n\nВторой абзац. 📲")).toBe("🏠 Первый абзац\n\n📲 Второй абзац.");
+    expect(moveTrailingEmoji("• Цена ниже рынка ✅")).toBe("• ✅ Цена ниже рынка");
   });
 });

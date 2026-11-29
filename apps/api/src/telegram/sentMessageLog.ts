@@ -46,7 +46,8 @@ export function noteSentMessage(chatId: unknown, messageId: unknown, now = Date.
 /**
  * СВОИ СООБЩЕНИЯ В ГРУППАХ — В ПАМЯТЬ ГРУППЫ (29.11.2026, разбор карусели в Royal Home: её 14 фото ушли в группу,
  * а в памяти группы их не было, и «Молодец» на них она не поняла как похвалу себе). Telegram не присылает боту его же
- * сообщения, поэтому их видно только здесь, в ответе send*. Слушателя ставят index.ts и worker.ts
+ * сообщения, поэтому их видно только здесь, в ответе send*. Слушателя ставят только index.ts и worker.ts (разовый
+ * скрипт в контейнере его не ставит — такие отправки в память не попадут)
  * (telegram/assistantGroupContext.ts::captureOwnGroupMessage); здесь — только вызов, без базы.
  */
 type SentGroupListener = (chatId: string, message: unknown) => void;
