@@ -1,6 +1,6 @@
 import { handleCelebrationSticker } from "../lib/shabnamRoles/stickers.js";
 import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
-import { forgetPerson, isForgetMeRequest } from "../lib/shabnamLife/memory.js";
+import { FORGET_REPLY_RU, FORGET_REPLY_TG, forgetPerson, isForgetMeRequest } from "../lib/shabnamLife/memory.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
 import { assistantGroupClarification, sendAssistantReply } from "./assistantDelivery.js";
@@ -1076,8 +1076,7 @@ export async function handleAssistantPrivate(
       const removed = await forgetPerson({ telegramUserId: msg.from?.id ? String(msg.from.id) : null, agentId: agent.id });
       const tajik = /[ҳҷқғӯӣ]/iu.test(privateWords);
       await sendHtmlMessage(chatId, tajik
-        ? removed ? "Хуб, ҳамаашро фаромӯш кардам." : "Дар бораи шумо чизе нигоҳ надошта будам."
-        : removed ? "Хорошо, всё про вас забыла." : "Я про вас ничего и не записывала.");
+        ? FORGET_REPLY_TG(removed) : FORGET_REPLY_RU(removed));
       return;
     }
     const moneyWallet = createAssistantMoneyWallet();
@@ -2037,14 +2036,13 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       return true;
     };
     if (participation) return applyParticipation(participation, text);
-    // «Шабнам, забудь про меня» (29.11.2026, «жизнь Шабнам»): просьба о своих данных выполняется всегда, кодом, без
-    // модели и без проверки рубильников — стирается вся её память о человеке (lib/shabnamLife/memory.ts).
+    // «Шабнам, забудь про меня» (29.11.2026, «жизнь Шабнам»): выполняется всегда, кодом, без модели и рубильников.
+    // Стирается только личное (что человек сказал о себе, шутки, её дневник о нём); рабочее в CRM остаётся.
     if (addressed && !isForwarded && msg.from?.id && isForgetMeRequest(text)) {
       const removed = await forgetPerson({ telegramUserId: String(msg.from.id), agentId: sender?.id ?? null });
       const lang = assistantLanguage([{ role: "user", content: text }]);
       await reply(lang === "tg" || lang === "mixed"
-        ? removed ? "Хуб, ҳамаашро фаромӯш кардам." : "Дар бораи шумо чизе нигоҳ надошта будам."
-        : removed ? "Хорошо, всё про вас забыла." : "Я про вас ничего и не записывала.");
+        ? FORGET_REPLY_TG(removed) : FORGET_REPLY_RU(removed));
       return true;
     }
 

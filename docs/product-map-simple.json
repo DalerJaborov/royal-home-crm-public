@@ -16,9 +16,9 @@
   "paths": 813,
   "cron": 165,
   "jobs": 37,
-  "conditions": 4516,
-  "untranslatedUnique": 529,
-  "untranslatedTotal": 671,
+  "conditions": 4517,
+  "untranslatedUnique": 530,
+  "untranslatedTotal": 672,
   "partialUnique": 1205,
   "translatedShare": 85
  },
@@ -219,6 +219,7 @@
   "Object.keys(data).length === 0",
   "Object.keys(extraPostIds).length > 0",
   "Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== \"DIRECT…",
+  "[\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…",
   "accountsCache && Date.now() - accountsCache.fetchedAt < 30 * 60 * 1000",
   "action === 'facts' && properties.some(p => p.offSite || p.deletedAt || !p.publishedOnSite || !isSiteListedSta…",
   "agent.id === actor.id",
@@ -8975,6 +8976,81 @@
    "inMenu": true,
    "redirect": null,
    "eps": [
+    {
+     "i": 374,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 375,
+     "direct": false,
+     "conf": "через общую часть"
+    },
+    {
+     "i": 376,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 381,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 383,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 384,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 386,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 394,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 395,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 405,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 408,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 409,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 410,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 413,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 414,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
     {
      "i": 715,
      "direct": true,
@@ -36275,7 +36351,8 @@
     "/calendar",
     "/calls",
     "/messages",
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36357,7 +36434,8 @@
     "/calendar",
     "/calls",
     "/messages",
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36398,7 +36476,8 @@
     "upload.single(\"avatar\")"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36682,7 +36761,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36814,7 +36894,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36882,7 +36963,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -36975,7 +37057,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -37365,7 +37448,8 @@
     "есть право: dashboard.analytics"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -37433,7 +37517,8 @@
     "есть право: dashboard.analytics"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38011,7 +38096,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38106,7 +38192,8 @@
     "requireElevation"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38133,7 +38220,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38192,7 +38280,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38387,7 +38476,8 @@
    ],
    "screens": [
     "/profile",
-    "/properties/map"
+    "/properties/map",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -38440,7 +38530,8 @@
     "вход выполнен"
    ],
    "screens": [
-    "/profile"
+    "/profile",
+    "/shabnam-thoughts"
    ],
    "tree": [
     {
@@ -60012,6 +60103,20 @@
      "raw": "Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== \"DIRECT…"
     },
     {
+     "t": "если [\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: не хватает прав: «Это меняет только администратор или владелец»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "[\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…"
+    },
+    {
      "t": "если данные заполнены неправильно",
      "k": "if",
      "a": [],
@@ -60614,7 +60719,7 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "есть право: settings.manage"
+    "requireProductOwner"
    ],
    "screens": [
     "/shabnam-thoughts"
@@ -60655,7 +60760,7 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "есть право: settings.manage"
+    "requireProductOwner"
    ],
    "screens": [
     "/shabnam-thoughts"
@@ -60715,7 +60820,7 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "есть право: settings.manage"
+    "requireProductOwner"
    ],
    "screens": [
     "/shabnam-thoughts"

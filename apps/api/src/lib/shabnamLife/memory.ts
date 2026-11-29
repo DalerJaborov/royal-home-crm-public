@@ -81,16 +81,21 @@ export async function recall(chatId: string, query: string, k = 8, now = new Dat
 }
 
 /**
- * «ШАБНАМ, ЗАБУДЬ ПРО МЕНЯ» — всё, где человек автор или о нём речь, сразу и насовсем (по telegram id и по
- * сотруднику CRM, во всех группах). Возвращает, сколько стёрто.
+ * «ШАБНАМ, ЗАБУДЬ ПРО МЕНЯ» (29.11.2026, уточнение владельца: «рабочие данные удалять нельзя»). Стирается ТОЛЬКО её
+ * личная память о человеке: что он сказал о себе (вкусы, привычки, семья), внутренние шутки с ним и её дневник о нём.
+ * НИКОГДА не стираются: клиенты, объекты, сделки, звонки, переписка, задачи, обещания по работе (kind promise),
+ * события команды, журнал её сообщений — это рабочие данные CRM, и эта функция трогает только ShabnamMemory
+ * личных видов. Возвращает, сколько стёрто.
  */
+export const PERSONAL_MEMORY_KINDS = ["person", "joke", "diary"] as const;
+
 export async function forgetPerson(who: { telegramUserId?: string | null; agentId?: string | null }): Promise<number> {
   const or = [
     ...(who.telegramUserId ? [{ authorTelegramId: who.telegramUserId }, { aboutTelegramId: who.telegramUserId }] : []),
     ...(who.agentId ? [{ authorAgentId: who.agentId }, { aboutAgentId: who.agentId }] : []),
   ];
   if (!or.length) return 0;
-  return (await prisma.shabnamMemory.deleteMany({ where: { OR: or } })).count;
+  return (await prisma.shabnamMemory.deleteMany({ where: { kind: { in: [...PERSONAL_MEMORY_KINDS] }, OR: or } })).count;
 }
 
 /** Слова «забудь про меня» (рус./тадж.) — разбор кодом, без модели: просьба о данных выполняется всегда. */
@@ -102,3 +107,11 @@ export function isForgetMeRequest(text: string): boolean {
 export async function pruneExpiredMemories(now = new Date()): Promise<number> {
   return (await prisma.shabnamMemory.deleteMany({ where: { expiresAt: { lte: now } } })).count;
 }
+
+/** Честный ответ (владелец 29.11): забыто личное, рабочее остаётся в CRM. Таджикский — показать носителю (?). */
+export const FORGET_REPLY_RU = (removed: number): string => removed
+  ? "Хорошо, забыла всё личное, что знала о вас. Рабочее (клиенты, объекты, сделки, задачи) остаётся в CRM."
+  : "Личного про вас я ничего не записывала. Рабочее остаётся в CRM, его я не трогаю.";
+export const FORGET_REPLY_TG = (removed: number): string => removed
+  ? "Хуб, ҳамаи чизҳои шахсии шуморо фаромӯш кардам. Корҳо (мизоҷон, объектҳо, аҳдҳо) дар CRM мемонанд."
+  : "Дар бораи шумо чизи шахсӣ нанавишта будам. Корҳо дар CRM мемонанд.";

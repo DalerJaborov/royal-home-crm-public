@@ -15,7 +15,7 @@ import { logSystemError } from "../systemError.js";
 import { postToTeamGroup, reactInTeamGroup, resolveTeamGroupChatId, VOICE_MAX_CHARS } from "../shabnamRoles/groupDoor.js";
 import { giphyKey, gifQueryAllowed, searchGifs } from "./giphy.js";
 import { renderMeme } from "./meme.js";
-import { subscribersOf } from "../shabnamRoles/subscriptions.js";
+import { productOwnerIds } from "../productOwner.js";
 import { buildLifeFeed, type LifeFeed } from "./feed.js";
 import { recall } from "./memory.js";
 import { cleanLifeText, LIFE_REPEAT_SIMILARITY, maxSimilarity, repeatsOpening, unknownNumbers } from "./checks.js";
@@ -135,13 +135,14 @@ async function pickSticker(emoji: string | undefined): Promise<string | null> {
   return pick.fileId;
 }
 
-/** Мысль директору в личку (репетиция, владелец 29.11): что сказала / отложила / что не пустила проверка и почему. */
+/** Мысль владельцу в личку (репетиция, 29.11): что сказала / отложила / что не пустила проверка и почему. Только
+ *  владельцу продукта (Agent.isOwner), не директорам: решение владельца 29.11. */
 async function tellDirector(impulse: { action: string; text: string; why: string; reason?: string }): Promise<void> {
   if (!(await automationSwitchOn("shabnamLifeRehearsalEnabled"))) return;
   const head = impulse.action === "say" ? "Сказала в группе" : impulse.action === "note" ? "Записала себе на потом" : `Хотела сказать, но проверка не пустила (${impulse.reason ?? "?"})`;
   const html = `<b>${head}:</b>\n${escapeHtml(impulse.text || "(стикер)")}\n\n<i>Почему: ${escapeHtml(impulse.why || "не сказала")}</i>`;
-  for (const person of await subscribersOf("thoughts")) {
-    await sendStaffNotice({ agentId: person.id, kind: "shabnam_thoughts", html, subject: "Мысли Шабнам" }).catch(() => undefined);
+  for (const ownerId of await productOwnerIds()) {
+    await sendStaffNotice({ agentId: ownerId, kind: "shabnam_thoughts", html, subject: "Мысли Шабнам" }).catch(() => undefined);
   }
 }
 

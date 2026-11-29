@@ -92,6 +92,7 @@ meRouter.get("/", requireAuth, async (req, res) => {
       phone: true,
       email: true,
       role: true,
+      isOwner: true,
       avatarUrl: true,
       preferences: true,
       totpEnabled: true,

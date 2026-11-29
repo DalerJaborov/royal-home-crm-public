@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 813,
-  "forks": 4555,
+  "forks": 4556,
   "mounts": 92,
   "cron": 165,
   "jobs": 37,
@@ -77351,6 +77351,21 @@
      ]
     },
     {
+     "k": "if",
+     "t": "[\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: \"Это меняет только администратор или владелец\" });",
+       "a": [
+        "ответ 403 — «Это меняет только администратор или владелец»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "const parsed = settingsUpdateSchema.safeParse(req.body);",
      "a": [
@@ -78320,7 +78335,7 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "есть право: settings.manage"
+    "requireProductOwner"
    ],
    "handlerRef": null,
    "tree": [
@@ -78379,7 +78394,7 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "есть право: settings.manage"
+    "requireProductOwner"
    ],
    "handlerRef": null,
    "tree": [
@@ -78445,7 +78460,7 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "есть право: settings.manage"
+    "requireProductOwner"
    ],
    "handlerRef": null,
    "tree": [

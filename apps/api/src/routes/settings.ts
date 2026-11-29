@@ -21,6 +21,7 @@ import { can, requireAuth, requirePermission } from "../auth/middleware.js";
 import { verifyAccessToken } from "../auth/jwt.js";
 import { audioUpload, upload, uploadsDir } from "../upload.js";
 import { encryptSecret, decryptSecretSafe } from "../crypto.js";
+import { isProductOwner } from "../lib/productOwner.js";
 import { DEFAULT_BOT_PERSONA } from "../ai/legacyQualifyDoor.js";
 import { DEFAULT_LIVE_VOICE_PROMPT, buildLiveVoiceSystemPrompt } from "../ai/liveVoicePersona.js";
 import { withSelfGenderReminder, withSelfGenderRule } from "../ai/liveVoiceSelfGender.js";
@@ -1436,6 +1437,9 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
   // Код Authenticator для сотрудников в Telegram (23.11.2026) снимается только у директора — и
   // переключает его только директор: администратор с правом на настройки не решает за него.
   if (Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== "DIRECTOR") return res.status(403).json({ error: "Этот переключатель меняет только директор" });
+  // Ключ GIPHY и наборы стикеров Шабнам (29.11.2026, решение владельца): только администратор или владелец продукта.
+  if (["giphyApiKey", "shabnamStickerSets"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k))
+      && req.agent?.role !== "ADMIN" && !(await isProductOwner(req.agent?.id))) return res.status(403).json({ error: "Это меняет только администратор или владелец" });
   const parsed = settingsUpdateSchema.safeParse(req.body);
   if (!parsed.success) {
     /**

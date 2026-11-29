@@ -6,6 +6,8 @@ export interface MyProfile {
   phone: string;
   email: string | null;
   role: Role;
+  /** Владелец продукта (29.11.2026): видит «Мысли Шабнам». */
+  isOwner?: boolean;
   /** Server #1123: read-only actors cannot persist settings or mutate CRM data. */
   readOnly?: boolean;
   avatarUrl: string | null;

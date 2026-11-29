@@ -1,6 +1,7 @@
 import { AUTOMATION_SWITCH_GROUPS, automationSwitchLabel, isAutomationSwitchOn, type AutomationSwitchKey } from "@royal-home/shared";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { useState } from "react";
+import { useMyProfile } from "../../hooks/useMe";
 import { SwitchRow } from "../../components/Switch";
 
 /**
@@ -17,6 +18,9 @@ import { SwitchRow } from "../../components/Switch";
 export function AutomationSwitchesSection() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
+  const { data: me } = useMyProfile();
+  // Ключ GIPHY и наборы стикеров — только администратор или владелец продукта (как на сервере).
+  const canEditLife = me?.role === "ADMIN" || me?.isOwner === true;
   if (!settings) return null;
 
   return (
@@ -45,6 +49,13 @@ export function AutomationSwitchesSection() {
             );
           })}
           {group.id === "shabnam" && <TeamGroupField value={settings.shabnamTeamGroupChatId ?? null} onSave={(v) => updateSettings.mutate({ shabnamTeamGroupChatId: v })} />}
+          {group.id === "shabnam" && canEditLife && (
+            <ShabnamLifeFields
+              giphyMasked={settings.giphyApiKeyConfigured ? settings.giphyApiKeyMasked ?? "задан" : null}
+              stickerSets={settings.shabnamStickerSets ?? []}
+              onSave={(patch) => updateSettings.mutate(patch)}
+            />
+          )}
         </div>
       ))}
     </section>
@@ -55,6 +66,38 @@ export function AutomationSwitchesSection() {
  * Группа команды для поздравлений (ревью 28.11.2026). Обычно задаётся словами в самой группе: «Шабнам, это группа
  * команды». Здесь — то же поле вручную (номер чата Telegram) и сброс. Пусто — в группу Шабнам ничего не шлёт.
  */
+/**
+ * Ключ GIPHY и наборы стикеров Шабнам (29.11.2026): видят и меняют только администратор и владелец продукта
+ * (сервер проверяет то же, routes/settings.ts). Ключ наружу не возвращается — только «задан» и маска.
+ */
+function ShabnamLifeFields({ giphyMasked, stickerSets, onSave }: {
+  giphyMasked: string | null;
+  stickerSets: string[];
+  onSave: (patch: { giphyApiKey?: string; shabnamStickerSets?: string[] }) => void;
+}) {
+  const [key, setKey] = useState("");
+  const [sets, setSets] = useState(stickerSets.join("\n"));
+  const parsed = sets.split(/[\s,]+/u).map((s) => s.trim().replace(/^https?:\/\/t\.me\/addstickers\//u, "")).filter(Boolean);
+  const setsValid = parsed.every((s) => /^[A-Za-z0-9_]{1,64}$/.test(s)) && parsed.length <= 20;
+  return (
+    <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+      <label className="stack" style={{ flex: "1 1 240px" }}>
+        <span>Ключ GIPHY для гифок Шабнам</span>
+        <input className="input" type="password" autoComplete="off" value={key} placeholder={giphyMasked ?? "не задан"} onChange={(e) => setKey(e.target.value)}
+          onBlur={() => key.trim() && (onSave({ giphyApiKey: key.trim() }), setKey(""))} />
+        <span className="note">Без ключа Шабнам гифки не присылает.</span>
+      </label>
+      <label className="stack" style={{ flex: "1 1 240px" }}>
+        <span>Наборы стикеров Шабнам</span>
+        <textarea className="input" rows={3} value={sets} aria-invalid={!setsValid} placeholder="ссылка t.me/addstickers/… или имя, по одному в строке"
+          onChange={(e) => setSets(e.target.value)}
+          onBlur={() => setsValid && parsed.join(",") !== stickerSets.join(",") && onSave({ shabnamStickerSets: parsed })} />
+        <span className="note">Стикеры из этих наборов Шабнам подбирает по настроению. Обновляются раз в сутки.</span>
+      </label>
+    </div>
+  );
+}
+
 function TeamGroupField({ value, onSave }: { value: string | null; onSave: (v: string | null) => void }) {
   const [draft, setDraft] = useState(value ?? "");
   const valid = draft.trim() === "" || /^-?\d{5,20}$/.test(draft.trim());

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **813**. Развилок в самих путях: **2565**; вместе с задачами по расписанию и фоновыми заданиями — **4555**. Модулей: **92**.
+Путей: **813**. Развилок в самих путях: **2566**; вместе с задачами по расписанию и фоновыми заданиями — **4556**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -16394,6 +16394,9 @@
 - если Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== "DIRECT…
   - return res.status(403).json({ error: "Этот переключатель меняет только директор" });
     · ответ 403 — «Этот переключатель меняет только директор»
+- если ["giphyApiKey", "shabnamStickerSets"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…
+  - return res.status(403).json({ error: "Это меняет только администратор или владелец" });
+    · ответ 403 — «Это меняет только администратор или владелец»
 - const parsed = settingsUpdateSchema.safeParse(req.body);
   · проверяет данные схемой settingsUpdateSchema
 - если !parsed.success
@@ -17514,7 +17517,7 @@
 
 ### GET /api/v1/shabnam/life/impulses
 
-`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
+`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireProductOwner
 
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные параметры" });
@@ -17528,7 +17531,7 @@
 
 ### DELETE /api/v1/shabnam/life/memories/:id
 
-`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
+`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireProductOwner
 
 - если !id.success
   - return res.status(400).json({ error: "Неверный номер" });
@@ -17543,7 +17546,7 @@
 
 ### GET /api/v1/shabnam/life/memories
 
-`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
+`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireProductOwner
 
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные параметры" });

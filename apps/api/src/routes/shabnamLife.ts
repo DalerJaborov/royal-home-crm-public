@@ -1,12 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { requireAuth, requirePermission } from "../auth/middleware.js";
+import { requireAuth } from "../auth/middleware.js";
+import { requireProductOwner } from "../lib/productOwner.js";
 
 /**
  * «МЫСЛИ ШАБНАМ» (29.11.2026, «жизнь Шабнам»): журнал порывов и её память — для экрана CRM рядом с личкой директора.
- * Видят те, кто меняет настройки CRM (директор, админ): там решения о том, что ей можно. Стирать воспоминание —
- * то же право. Телефонов в журнале и памяти нет (маска при записи, lib/shabnamLife/*).
+ * Видит ТОЛЬКО владелец продукта (Agent.isOwner, решение владельца 29.11): директору и остальным 403. Телефонов в журнале и памяти нет (маска при записи, lib/shabnamLife/*).
  */
 export const shabnamLifeRouter = Router();
 
@@ -15,7 +15,7 @@ const listQuery = z.object({
   before: z.coerce.date().optional(),
 });
 
-shabnamLifeRouter.get("/impulses", requireAuth, requirePermission("settings.manage"), async (req, res) => {
+shabnamLifeRouter.get("/impulses", requireAuth, requireProductOwner, async (req, res) => {
   const parsed = listQuery.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Неверные параметры" });
   const { limit, before } = parsed.data;
@@ -34,7 +34,7 @@ const memoryQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
-shabnamLifeRouter.get("/memories", requireAuth, requirePermission("settings.manage"), async (req, res) => {
+shabnamLifeRouter.get("/memories", requireAuth, requireProductOwner, async (req, res) => {
   const parsed = memoryQuery.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Неверные параметры" });
   const items = await prisma.shabnamMemory.findMany({
@@ -46,7 +46,7 @@ shabnamLifeRouter.get("/memories", requireAuth, requirePermission("settings.mana
   res.json({ items });
 });
 
-shabnamLifeRouter.delete("/memories/:id", requireAuth, requirePermission("settings.manage"), async (req, res) => {
+shabnamLifeRouter.delete("/memories/:id", requireAuth, requireProductOwner, async (req, res) => {
   const id = z.string().uuid().safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ error: "Неверный номер" });
   const removed = await prisma.shabnamMemory.deleteMany({ where: { id: id.data } });
