@@ -9,10 +9,37 @@ import { sendHtmlMessage, type TelegramIncomingMessage } from "../../telegram/ap
 export const MAX_CELEBRATION_STICKERS = 40;
 const CAN_TEACH = new Set(["DIRECTOR", "ADMIN", "HEAD_OF_SALES"]);
 
-/** Обработать стикер в личке. true — сообщение разобрано здесь. */
+/**
+ * ДОБАВИТЬ СТИКЕР — ТОЛЬКО ПО ПРОСЬБЕ СЛОВАМИ (владелец 29.11.2026: «почему она ждёт стикеры?»). Раньше любой стикер
+ * руководителя в личку молча добавлялся в набор поздравлений. Теперь: «добавь этот стикер в поздравления» (или «убери
+ * стикер») открывает окно на 10 минут, и только стикеры в этом окне идут в набор; иначе стикер — просто стикер
+ * (реакция, telegram/assistantPrivateHuman.ts).
+ */
+const TEACH_WINDOW_MS = 10 * 60_000;
+const teachWindows = new Map<string, number>();
+
+export function stickerTeachRequest(text: string): boolean {
+  const t = text.trim();
+  if (/(?:^|\s)(?:не\s+(?:надо|нужно)|не\s+добавл)/iu.test(t)) return false;
+  return /(?:добав|запомн|сохран|возьм|убер|удал)\p{L}*\s+(?:\p{L}+\s+){0,2}стикер|стикер\p{L}*\s+(?:для|в|к)\s+поздравлен/iu.test(t);
+}
+
+export async function openStickerTeachWindow(agentId: string, now = Date.now()): Promise<boolean> {
+  const who = await prisma.agent.findUnique({ where: { id: agentId }, select: { role: true } });
+  if (!who || !CAN_TEACH.has(who.role)) return false;
+  teachWindows.set(agentId, now + TEACH_WINDOW_MS);
+  return true;
+}
+
+export function stickerTeachWindowOpen(agentId: string, now = Date.now()): boolean {
+  const until = teachWindows.get(agentId);
+  return Boolean(until && until > now);
+}
+
+/** Обработать стикер в личке. true — сообщение разобрано здесь. Только в окне после просьбы словами. */
 export async function handleCelebrationSticker(msg: TelegramIncomingMessage, agent: { id: string }): Promise<boolean> {
   const fileId = msg.sticker?.file_id;
-  if (!fileId) return false;
+  if (!fileId || !stickerTeachWindowOpen(agent.id)) return false;
   const who = await prisma.agent.findUnique({ where: { id: agent.id }, select: { role: true } });
   if (!who || !CAN_TEACH.has(who.role)) return false;
   const settings = await prisma.settings.upsert({ where: { id: "singleton" }, update: {}, create: { id: "singleton" }, select: { shabnamCelebrationStickers: true } });

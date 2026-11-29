@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import {
+  bareAudioQuestion, emojiChitChat, emojiOnly, isAnimation, isBareAudioFile, isCancelOnly, reactionFor, rememberBareAudio,
+  resetPrivateHumanForTests, takeBareAudio,
+} from "../src/telegram/assistantPrivateHuman.js";
+import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
+import { isDeleteSentRequest } from "../src/telegram/assistantChatCommands.js";
+import { handleCelebrationSticker, stickerTeachRequest, stickerTeachWindowOpen } from "../src/lib/shabnamRoles/stickers.js";
+import { handleTelegramPropertyDraft } from "../src/telegram/assistantPropertyDraft.js";
+import type { TelegramIncomingMessage } from "../src/telegram/api.js";
+
+// Переписка владельца с Шабнам 29.11.2026, 19:12–19:21: каждое сообщение воспроизведено, ожидается человеческое поведение.
+
+const msg = (extra: Partial<TelegramIncomingMessage>): TelegramIncomingMessage =>
+  ({ message_id: 10, chat: { id: 555, type: "private" }, from: { id: 555 }, date: 1, ...extra }) as TelegramIncomingMessage;
+
+describe("1) стикер в личку — не «запомнила для поздравлений»", () => {
+  it("без просьбы словами стикер не добавляется (окна нет)", async () => {
+    expect(stickerTeachWindowOpen("agent-x")).toBe(false);
+    expect(await handleCelebrationSticker(msg({ sticker: { file_id: "s1", emoji: "😂" } }), { id: "agent-x" })).toBe(false);
+  });
+  it("просьба словами открывает окно; отрицание — нет", () => {
+    expect(stickerTeachRequest("добавь этот стикер в поздравления")).toBe(true);
+    expect(stickerTeachRequest("стикер для поздравлений")).toBe(true);
+    expect(stickerTeachRequest("убери этот стикер")).toBe(true);
+    expect(stickerTeachRequest("не надо добавлять стикер")).toBe(false);
+    expect(stickerTeachRequest("какой смешной стикер")).toBe(false);
+  });
+  it("на стикер — реакция по его смыслу", () => {
+    expect(reactionFor("😂", 1)).toMatch(/🤣|😁/u);
+    expect(reactionFor("🔥", 1)).toBe("🔥");
+    expect(reactionFor("❤️", 2)).toBe("❤");
+  });
+});
+
+describe("2) гифка — не «ролик объекта»", () => {
+  it("animation распознаётся по типу, даже если рядом document video/mp4", () => {
+    expect(isAnimation(msg({ animation: { file_id: "g" }, document: { file_id: "g", mime_type: "video/mp4" } as never }))).toBe(true);
+    expect(isAnimation(msg({ video: { file_id: "v" } as never }))).toBe(false);
+  });
+});
+
+describe("3) mp3 звонка — не черновик объекта", () => {
+  it("аудиофайл без слов — запись, спрашиваем, что сделать", () => {
+    const audio = msg({ audio: { file_id: "a", file_name: "call-178-fragment-78-105.mp3" } });
+    expect(isBareAudioFile(audio)).toBe(true);
+    expect(isBareAudioFile(msg({ audio: { file_id: "a" }, caption: "разбери звонок" }))).toBe(false);
+    expect(bareAudioQuestion("ru", "call-178-fragment-78-105.mp3")).toContain("Что с ней сделать");
+  });
+  it("мастер объекта не берёт аудиофайл без просьбы «добавь объект»", async () => {
+    expect(await handleTelegramPropertyDraft(msg({ audio: { file_id: "a", file_name: "call.mp3" } }), { id: "agent-x", fullName: "Тест" }, async () => ({ text: "" }) as never)).toBe(false);
+  });
+  it("следующие слова становятся подписью записи; «не надо» — запись забыта", () => {
+    resetPrivateHumanForTests();
+    const audio = msg({ audio: { file_id: "a" } });
+    rememberBareAudio("agent-y", audio, 1_000);
+    expect(takeBareAudio("agent-y", "расшифруй", 2_000)).toEqual({ msg: audio });
+    rememberBareAudio("agent-y", audio, 1_000);
+    expect(takeBareAudio("agent-y", "не надо", 2_000)).toEqual({ cancelled: true });
+    rememberBareAudio("agent-y", audio, 1_000);
+    expect(takeBareAudio("agent-y", "расшифруй", 1_000 + 16 * 60_000)).toBeNull();
+  });
+});
+
+describe("4) тон: без дежурного позитива и напоминаний про работу", () => {
+  it("смайлик — реакция, а 👍 может быть согласием и идёт дальше", () => {
+    expect(emojiOnly("😂😂")).toBe(true);
+    expect(emojiChitChat("😂")).toBe(true);
+    expect(emojiChitChat("👍")).toBe(false);
+    expect(emojiChitChat("ок 😂")).toBe(false);
+  });
+  it("хвосты «обращайтесь», «всегда на связи», «продуктивной работы» срезаются", () => {
+    expect(humanizeAssistantText("Готово, цену поменяла. Если появится реальная задача, обращайтесь, всегда на связи")).toBe("Готово, цену поменяла.");
+    expect(humanizeAssistantText("Отправила урок. Хорошего вам дня и успехов в делах.")).toBe("Отправила урок.");
+    expect(humanizeAssistantText("Сделала. Отличного настроения и продуктивной работы!")).toBe("Сделала.");
+    expect(humanizeAssistantText("Спасибо за позитив! Ролик уже у монтажёра.")).toBe("Ролик уже у монтажёра.");
+  });
+});
+
+describe("5) «удали не надо» — отмена, а не вопрос «что удалить»", () => {
+  it("короткое отрицание — отмена", () => {
+    expect(isCancelOnly("удали не надо")).toBe(true);
+    expect(isCancelOnly("не удаляй")).toBe(true);
+    expect(isCancelOnly("не надо")).toBe(true);
+    expect(isCancelOnly("лозим нест")).toBe(true);
+    expect(isCancelOnly("не надо удалять клиента, а поменяй цену на ОБ-12")).toBe(false);
+  });
+  it("«удали сообщения не надо» не стирает переписку", () => {
+    expect(isDeleteSentRequest("удали сообщения")).toBe(true);
+    expect(isDeleteSentRequest("удали сообщения не надо")).toBe(false);
+  });
+});

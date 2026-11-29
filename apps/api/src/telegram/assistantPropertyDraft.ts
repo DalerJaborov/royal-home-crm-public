@@ -1444,6 +1444,9 @@ export async function handleTelegramPropertyDraft(
   const text = (msg.text ?? msg.caption ?? "").trim();
   const sellerCode = fromClientStart.exec(stripCourtesy(text))?.[1];
   const intent = startIntent(text);
+  // Аудиофайл (запись звонка, клиента) — не просьба: в мастер объекта только с подписью «добавь объект»
+  // (владелец 29.11.2026: mp3 звонка без слов завёл черновик объекта).
+  if (msg.audio && !msg.voice && !intent.start) return false;
   const start = intent.start || Boolean(sellerCode);
   const state = await getState(prisma, chatId, agent.id);
   if (!start && !state) return false;

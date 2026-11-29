@@ -1,4 +1,5 @@
-import { handleCelebrationSticker } from "../lib/shabnamRoles/stickers.js";
+import { handleCelebrationSticker, openStickerTeachWindow, stickerTeachRequest, stickerTeachWindowOpen } from "../lib/shabnamRoles/stickers.js";
+import { audioWithRequestPrompt, bareAudioQuestion, cancelReply, emojiChitChat, isCancelOnly, isAnimation, isBareAudioFile, reactionFor, rememberBareAudio, takeBareAudio } from "./assistantPrivateHuman.js";
 import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
@@ -1069,7 +1070,36 @@ export async function handleAssistantPrivate(
       }
       contactText = staffContactPrompt(msg.contact);
     }
-    // Стикер от руководства в личке — «запомни для поздравлений» (lib/shabnamRoles/stickers.ts, 28.11.2026).
+    // НЕ-ПРОСЬБЫ ПО-ЧЕЛОВЕЧЕСКИ (владелец 29.11.2026, telegram/assistantPrivateHuman.ts): стикер, гифка, смайлик —
+    // реакция, без текста и без модели; запись без слов — вопрос «что с ней сделать»; стикер в поздравления — только
+    // после просьбы словами. Гифка не идёт в путь «ролик объекта», запись — в черновик объекта.
+    const plainWords = isForwarded ? "" : (msg.text ?? "").trim();
+    if (!isForwarded) {
+      const reactTo = (emoji: string | undefined) => setMessageReaction(chatId, msg.message_id ?? 0, reactionFor(emoji, msg.message_id ?? Date.now())).then(() => undefined);
+      if (msg.sticker && !stickerTeachWindowOpen(agent.id)) { await reactTo(msg.sticker.emoji); return; }
+      if (isAnimation(msg)) { await reactTo(undefined); return; }
+      if (isBareAudioFile(msg)) {
+        rememberBareAudio(agent.id, msg);
+        const lang = assistantLanguage([{ role: "user", content: msg.audio?.title ?? "" }]) === "tg" ? "tg" : "ru";
+        await sendMessage(chatId, bareAudioQuestion(lang, msg.audio?.file_name ?? msg.audio?.title));
+        return;
+      }
+      if (plainWords && !plainWords.startsWith("/")) {
+        const pending = takeBareAudio(agent.id, plainWords);
+        if (pending && "cancelled" in pending) { await reactTo("👌"); return; }
+        if (isCancelOnly(plainWords)) {
+          await sendMessage(chatId, cancelReply(assistantLanguage([{ role: "user", content: plainWords }]) === "tg" ? "tg" : "ru"));
+          return;
+        }
+        if (pending) return handleAssistantPrivate({ ...pending.msg, caption: plainWords, message_id: msg.message_id }, agent);
+        if (stickerTeachRequest(plainWords) && await openStickerTeachWindow(agent.id)) {
+          await sendMessage(chatId, "Пришлите стикер, добавлю его в поздравления команды. Тот же стикер ещё раз уберёт его.");
+          return;
+        }
+        if (emojiChitChat(plainWords) && !msg.reply_to_message) { await reactTo(plainWords); return; }
+      }
+    }
+    // Стикер в окне после просьбы «добавь стикер в поздравления» (lib/shabnamRoles/stickers.ts).
     if (msg.sticker && await handleCelebrationSticker(msg, agent)) return;
     const moneyWallet = createAssistantMoneyWallet();
     if (msg.document && await handleTelegramExpenseReceipt(msg, agent.id, moneyWallet)) return;
@@ -1142,11 +1172,15 @@ export async function handleAssistantPrivate(
       }
       // «Добавь объект» голосом (21.11.2026): мастер выше видит только текст, и голосовая просьба
       // уходила в общий ответ, где помощница отвечала «не могу». Расшифровка — тот же разбор фразы.
-      if (!isForwarded && isPropertyDraftStartText(voice.text)
+      // Только голос САМОГО сотрудника (voice) может быть просьбой «добавь объект»; аудиофайл — это запись (звонок,
+      // клиент), из неё черновик объекта без просьбы не заводится (владелец 29.11.2026, mp3 звонка → черновик).
+      if (!isForwarded && msg.voice && isPropertyDraftStartText(voice.text)
         && await handleTelegramPropertyDraft({ ...msg, voice: undefined, audio: undefined, text: voice.text, caption: undefined }, agent, transcribeVoice)) return;
       const forwarded = forwardedVoicePrompt(msg, voice.text);
       forwardedEvidence = forwarded !== null;
-      text = forwarded ?? voice.text;
+      const audioRequest = msg.audio && !forwarded ? (msg.caption ?? "").trim() : "";
+      if (audioRequest) forwardedEvidence = true;
+      text = forwarded ?? (audioRequest ? audioWithRequestPrompt(audioRequest, voice.text, (t) => wrapUntrusted("document", t, 3000)) : voice.text);
     } else if (forwardedPlain) {
       text = forwardedTextPrompt(text);
     }
