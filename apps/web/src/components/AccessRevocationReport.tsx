@@ -9,7 +9,17 @@ const DOT: Record<string, string> = { done: "ok", failed: "crit", manual: "warn"
 const WORD: Record<string, string> = { done: "погашено", failed: "не вышло, повторю сам", manual: "руками", skipped: "нечего гасить", pending: "ждёт" };
 
 export function AccessRevocationReport({ agentId }: { agentId: string }) {
-  const { data } = useAccessRevocation(agentId);
+  const { data, isError } = useAccessRevocation(agentId);
+  if (isError && !data) {
+    return (
+      <div className="card" style={{ marginTop: 12 }} role="alert">
+        <div className="sec-t">
+          <h3>Доступы уволенного</h3>
+        </div>
+        <p className="quiet">Не удалось загрузить итог отключения. Откройте карточку заново через минуту.</p>
+      </div>
+    );
+  }
   if (!data || data.status === "cancelled") return null;
   return (
     <div className="card" style={{ marginTop: 12 }}>
