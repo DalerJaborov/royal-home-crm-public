@@ -26,3 +26,13 @@ export function useCanSetTrainee(): boolean {
   const role = useAuthStore((s) => s.agent?.role);
   return role === "DIRECTOR" || role === "ADMIN";
 }
+
+/** Кнопка «Стажёр» карточки сотрудника (29.11.2026): одна на все три вида карточки. */
+export interface TraineeControl {
+  label: string;
+  sub: string;
+  pressed: boolean;
+  pending: boolean;
+  error: string | null;
+  toggle: () => void;
+}

@@ -17,7 +17,7 @@ import {
   type HandoverRevertResult,
 } from "../hooks/useAgents";
 import { useTeam, type TeamMember } from "../hooks/useTeam";
-import { useCanSetTrainee, useSetTrainee } from "../hooks/useTrainee";
+import { useCanSetTrainee, useSetTrainee, type TraineeControl } from "../hooks/useTrainee";
 import { useMobileUx } from "../hooks/useMobileUx";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalAgentCard } from "../components/look/team/RoyalAgentCard";
@@ -272,16 +272,6 @@ export function TeamMemberDetail() {
   return (
     <>{mobile ? <TeamMemberDetailMobile {...shared} /> : <TeamMemberDetailDesktop {...shared} />}</>
   );
-}
-
-/** Кнопка «Стажёр» карточки сотрудника (29.11.2026): одна на все три вида карточки. */
-export interface TraineeControl {
-  label: string;
-  sub: string;
-  pressed: boolean;
-  pending: boolean;
-  error: string | null;
-  toggle: () => void;
 }
 
 interface SharedProps {

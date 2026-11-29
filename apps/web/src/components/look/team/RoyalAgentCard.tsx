@@ -64,7 +64,7 @@ export interface RoyalAgentCardProps {
   onFreeze: () => void;
   onLeadPause: () => void;
   /** Режим «Стажёр» (29.11.2026): null — кнопки нет (не директор/админ или не агент). */
-  trainee?: import("../../../pages/TeamMemberDetail").TraineeControl | null;
+  trainee?: import("../../../hooks/useTrainee").TraineeControl | null;
   onHandover: () => void;
   onRevert: () => void;
   overlays: ReactNode;
