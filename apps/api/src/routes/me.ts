@@ -92,6 +92,7 @@ meRouter.get("/", requireAuth, async (req, res) => {
       phone: true,
       email: true,
       role: true,
+      // Защищённая учётка владельца (29.11.2026, Agent.isOwner) — единственный источник признака для экранов.
       isOwner: true,
       avatarUrl: true,
       preferences: true,

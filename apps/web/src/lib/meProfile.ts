@@ -1,13 +1,13 @@
 import type { BirthDateView, BirthdayPromptKind, PermissionId, Role, UiPreferences } from "@royal-home/shared";
 
 export interface MyProfile {
+  /** Защищённая учётка владельца (29.11.2026): из GET /me, другого источника нет. */
+  isOwner?: boolean;
   id: string;
   fullName: string;
   phone: string;
   email: string | null;
   role: Role;
-  /** Владелец продукта (29.11.2026): видит «Мысли Шабнам». */
-  isOwner?: boolean;
   /** Server #1123: read-only actors cannot persist settings or mutate CRM data. */
   readOnly?: boolean;
   avatarUrl: string | null;
