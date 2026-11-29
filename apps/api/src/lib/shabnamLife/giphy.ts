@@ -4,7 +4,8 @@ import { decryptSecretSafe } from "../../crypto.js";
 /**
  * ГИФКИ GIPHY ДЛЯ ШАБНАМ (29.11.2026, решение владельца): запрос по смыслу формулирует она сама, берём первые 5
  * результатов с мягким рейтингом (pg), выбрасываем политику и взрослое по словам запроса и названию гифки.
- * Ключ — Настройки → giphyApiKey (зашифрован, SECRET_SETTINGS_FIELDS) или GIPHY_API_KEY в окружении. Нет ключа —
+ * Ключ — только Настройки → giphyApiKey (зашифрован, SECRET_SETTINGS_FIELDS; одна дверь, без запасного чтения
+ * окружения: такую переменную пришлось бы вписывать в docker-compose прода, сторож env-reaches-container). Нет ключа —
  * формы «гифка» в её выборе нет вовсе (wake.ts), а не «запрещено» в промпте.
  */
 
@@ -21,7 +22,7 @@ export function gifQueryAllowed(query: string): boolean {
 
 export async function giphyKey(): Promise<string | null> {
   const row = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { giphyApiKey: true } });
-  return decryptSecretSafe(row?.giphyApiKey ?? null) || process.env.GIPHY_API_KEY || null;
+  return decryptSecretSafe(row?.giphyApiKey ?? null) || null;
 }
 
 /** Разбор ответа GIPHY отдельно от сети — для тестов. */

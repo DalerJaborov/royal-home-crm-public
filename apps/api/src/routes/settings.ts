@@ -312,8 +312,8 @@ function toPublicSettings(settings: {
     elevenLabsApiKeyConfigured: !!decryptSecretSafe(elevenLabsApiKeyEnc ?? null) || !!process.env.ELEVENLABS_API_KEY,
     elevenLabsApiKeyMasked: maskOrNull(elevenLabsApiKeyEnc, process.env.ELEVENLABS_API_KEY),
     elevenLabsApiKeySource: keySource(elevenLabsApiKeyEnc, process.env.ELEVENLABS_API_KEY),
-    giphyApiKeyConfigured: !!decryptSecretSafe(giphyApiKeyEnc ?? null) || !!process.env.GIPHY_API_KEY,
-    giphyApiKeyMasked: maskOrNull(giphyApiKeyEnc, process.env.GIPHY_API_KEY),
+    giphyApiKeyConfigured: !!decryptSecretSafe(giphyApiKeyEnc ?? null),
+    giphyApiKeyMasked: maskOrNull(giphyApiKeyEnc, undefined),
     // Дополнительные ключи — ТОЛЬКО маски, и ни одна не выбрасывается: их порядок
     // обязан совпадать с порядком в базе один в один, потому что именно на место в
     // этом списке ссылается сохранение (см. KEEP_EXISTING_GEMINI_KEY). Пропусти мы
