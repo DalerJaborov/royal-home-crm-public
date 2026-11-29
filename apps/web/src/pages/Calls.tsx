@@ -50,6 +50,7 @@ import { pillTone, scorePillTone } from "../components/look/tileTone";
 import { CallSourceMark } from "../components/look/calls/CallSourceMark";
 import { RoyalCallsTop } from "../components/look/calls/RoyalCallsTop";
 import { clientDisplayName } from "../lib/clientFormat";
+import "../theme-look-royal-calls.css";
 
 /**
  * «Звонки» — как агентство разговаривает с клиентами.

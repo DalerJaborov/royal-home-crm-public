@@ -95,6 +95,7 @@ import { MarketBlock } from "../components/MarketBlock";
 import { MarketOnPlatforms } from "../components/MarketOnPlatforms";
 import { OwnerReportCard } from "../components/OwnerReportCard";
 import { moderationVisible, pipelineHintsVisible, sitePublishVisible, solveHasContent, tiktokVisible } from "../lib/propertySolve";
+import "../theme-look-royal-objects.css";
 
 /**
  * Что можно выбрать в селекторе статуса.

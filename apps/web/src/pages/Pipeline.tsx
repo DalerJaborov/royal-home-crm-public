@@ -26,6 +26,8 @@ import { MarketingTabs } from "../components/SectionTabs";
 import { useCleanShell } from "../hooks/useCleanShell";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalSection, useRoyalSectionName } from "../components/look/clients/RoyalSection";
+import "../theme-look-royal-objects.css";
+import "../theme-look-royal-analytics.css";
 
 /**
  * «Подготовка объектов» (до 25.09.2026 — «Конвейер объектов», переименовано

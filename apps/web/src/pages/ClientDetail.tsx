@@ -75,6 +75,7 @@ import { ClientIntentConfirmation } from "../components/ClientIntentConfirmation
 import { MarketBuyerListings } from "../components/MarketBuyerListings";
 import { ClientCardActions } from "../components/ClientCardContext";
 import "../theme-client-workspace.css";
+import "../theme-look-royal-clients.css";
 
 
 /**

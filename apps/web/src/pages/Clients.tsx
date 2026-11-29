@@ -76,6 +76,7 @@ import {
 } from "../lib/clientFormat";
 import type { Client } from "../types";
 import { budgetShort } from "../lib/budgetShort";
+import "../theme-look-royal-clients.css";
 
 /*
  * ЭКРАН «КЛИЕНТЫ» — ОДИН АДАПТИВНЫЙ ЭКРАН НА КОМПЬЮТЕР И ТЕЛЕФОН (контракт

@@ -39,6 +39,7 @@ import { Rh2Sheet } from "../components/rh2/Rh2Sheet";
 import { NewDealSheet } from "../components/NewDealSheet";
 import type { Deal } from "../types";
 import { dealSubmitCurrencyProps } from "../lib/dealSubmitCurrency";
+import "../theme-look-royal-deals.css";
 
 // Только стадии активного пайплайна — сделка сюда попадает и уходит быстро, поэтому
 // доска не растёт бесконечно. Завершённые и отменённые сделки копятся годами, для них —

@@ -11,6 +11,7 @@ import { Rh2ErrorState } from "../components/rh2/Rh2ErrorState";
 import { Rh2EmptyState } from "../components/rh2/Rh2EmptyState";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalSection, useRoyalSectionName } from "../components/look/clients/RoyalSection";
+import "../theme-look-royal-analytics.css";
 
 /**
  * «Инсайты от ИИ» — тема «Royal Home 2026», эталон `screens/insights.html`.

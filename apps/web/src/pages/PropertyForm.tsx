@@ -12,6 +12,7 @@ import { Rh2ErrorState, Rh2OfflineState, loadView } from "../components/rh2/Rh2E
 import { useLookAttribute, useRoyalLook } from "../hooks/useRoyalLook";
 import { useWizardRoyalLook } from "../components/look/wizard/useWizardRoyalLook";
 import { RoyalSection, useRoyalSectionName } from "../components/look/clients/RoyalSection";
+import "../theme-look-royal-wizard.css";
 
 /**
  * Полноэкранная форма объекта (/properties/new и /properties/:id/edit) в облике
