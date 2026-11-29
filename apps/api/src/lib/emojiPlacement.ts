@@ -6,11 +6,13 @@
  * Смайлик в середине остаётся. Строка из одних смайликов, маркер списка («• », «1. ») и знаки ©, ®, ™
  * («Royal Home®») не трогаются.
  */
-const EMOJI = String.raw`(?:(?![©®™])\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)`;
+// Флаги (пара «региональных букв») — не Extended_Pictographic, ловим отдельно (ревью 29.11.2026).
+const EMOJI = String.raw`(?:[\u{1F1E6}-\u{1F1FF}]{2}|(?![©®™])\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic}|[\u{1F3FB}-\u{1F3FF}])*)`;
 const HAS_EMOJI = new RegExp(EMOJI, "u");
 const ONLY_EMOJI = new RegExp(String.raw`^(?:${EMOJI}\s*)+$`, "u");
 const MARKER = /^(\s*(?:[•*·-]|\d+[.)])?\s*)/u;
-const TRAILING = new RegExp(String.raw`^(.*?[\p{L}\p{N}»")\]©®™.!?…][^\p{Extended_Pictographic}]*?)\s*((?:${EMOJI}\s*)+)([.!?…]*)\s*$`, "u");
+// Закрывающий тег после смайлика («Спасибо 😊</b>») остаётся на месте, смайлик уходит в начало (ревью 29.11.2026).
+const TRAILING = new RegExp(String.raw`^(.*?[\p{L}\p{N}»")\]©®™.!?…][^\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]*?)\s*((?:${EMOJI}\s*)+)((?:[.!?…]|</[a-z]+>)*)\s*$`, "u");
 
 /** Смайлики — в начало предложения (после маркера списка). */
 function prepend(sentence: string, emojis: string): string {
