@@ -41,7 +41,7 @@ export async function collectLostClients(now = new Date()): Promise<LostSummary>
     where: { assignmentRefusedAt: { gte: from, lte: now }, refusalReason: { not: null } },
     select: {
       id: true, refusalReason: true, assignmentRefusedByAgentId: true, assignedAgent: { select: { fullName: true } },
-      interactions: { where: { type: { in: ["CALL", "SHOWING"] } }, select: { type: true, completedAt: true }, take: 50 },
+      interactions: { where: { type: { in: ["CALL", "SHOWING"] }, archiveReview: false }, select: { type: true, completedAt: true }, take: 50 },
     },
     take: 1000,
   });

@@ -58,6 +58,8 @@ export const AGENT_CASCADE_NOT_HISTORY: Record<string, string> = {
   AgentHandoverBatch: "снимок раздачи создаёт сам маршрут удаления прямо перед проверкой",
   AssistantStepUpChallenge: "ожидание кода Google Authenticator у помощницы; хранится сутки, след — в AuditLog",
   StaffNotice: "журнал рассылок помощницы (что и когда ушло); хранится 90 дней, настройки — в Agent.pushMuted",
+  ShabnamPromise: "обещание из группы для мягкого напоминания (роли Шабнам); срок короткий, след остаётся в самой переписке",
+  ShabnamSubscription: "подписка сотрудника на темы Шабнам: настройка, не журнал работы",
 };
 
 export async function agentHasCascadeHistory(agentId: string): Promise<boolean> {

@@ -109,8 +109,8 @@ export function compareFromRows(rows: CompareRow[], activeBySeller: ReadonlyMap<
 /** Активные объявления каталога на каждого продавца (по ключу sellerKey) — одним проходом. */
 async function activeCountsBySeller(): Promise<Map<string, number>> {
   const [byId, byPhone] = await Promise.all([
-    prisma.marketListing.groupBy({ by: ["source", "sellerId"], where: { isActive: true, sellerId: { not: null } }, _count: { _all: true } }),
-    prisma.marketListing.groupBy({ by: ["sellerPhone"], where: { isActive: true, sellerId: null, sellerPhone: { not: null } }, _count: { _all: true } }),
+    prisma.marketListing.groupBy({ by: ["source", "sellerId"], where: { isActive: true, sellerId: { not: null }, AND: [marketCatalogWhere()] }, _count: { _all: true } }),
+    prisma.marketListing.groupBy({ by: ["sellerPhone"], where: { isActive: true, sellerId: null, sellerPhone: { not: null }, AND: [marketCatalogWhere()] }, _count: { _all: true } }),
   ]);
   const map = new Map<string, number>();
   for (const g of byId) map.set(`${g.source}:${g.sellerId}`, g._count._all);

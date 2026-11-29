@@ -57,7 +57,7 @@ export async function collectDailyRecap(now = new Date()): Promise<DailyRecapNum
       select: { property: { select: { shortId: true } }, agent: { select: { fullName: true } } },
       take: 20,
     }),
-    prisma.interaction.count({ where: { type: "CALL", createdAt: { gte: start, lte: end } } }),
+    prisma.interaction.count({ where: { type: "CALL", archiveReview: false, createdAt: { gte: start, lte: end } } }),
     prisma.callAnalysis.findMany({
       where: { createdAt: { gte: start, lte: end } },
       select: { score: true, agentId: true, greeted: true, foundNeed: true, presentedValue: true, handledObjection: true, agreedNextStep: true, agent: { select: { fullName: true } } },
