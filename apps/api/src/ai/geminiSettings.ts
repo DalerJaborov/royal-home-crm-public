@@ -181,25 +181,38 @@ const transcribeQualityWarned = new Set<string>();
 export function auxGeminiModelShutdownWarnings(
   aux: [role: string, model: string | undefined][],
   now: Date = new Date()
-): { model: string; message: string }[] {
-  const out: { model: string; message: string }[] = [];
+): { model: string; message: string; dedupKey: string }[] {
+  const out: { model: string; message: string; dedupKey: string }[] = [];
   for (const [role, raw] of aux) {
     const model = raw?.trim();
     if (!model) continue;
     const row = geminiModelShutdown(model);
     const daysLeft = daysUntilShutdown(model, now);
     if (!row || daysLeft === null || daysLeft >= SHUTDOWN_GUARD_DAYS) continue;
+    const head =
+      daysLeft > 0
+        ? `Модель Gemini «${model}» (${role}) Google отключает ${row.shutdown} (осталось дней: ${daysLeft}). `
+        : row.autoRoute
+          ? `Модель Gemini «${model}» (${role}) снята Google ${row.shutdown}: запросы молча уходят на ${row.replacement}. `
+          : `ТРЕВОГА: модель Gemini «${model}» (${role}) отключена Google ${row.shutdown}. `;
     out.push({
       model,
-      message:
-        (daysLeft <= 0
-          ? `ТРЕВОГА: модель Gemini «${model}» (${role}) отключена Google ${row.shutdown}. `
-          : `Модель Gemini «${model}» (${role}) Google отключает ${row.shutdown} (осталось дней: ${daysLeft}). `) +
-        `Замена — ${row.replacement}. Имя задано в .env.production сервера: поправить там и перезапустить api и worker.`,
+      message: head + `Замена — ${row.replacement}. Имя задано в .env.production сервера: поправить там и перезапустить api и worker.`,
+      dedupKey: shutdownDedupKey(model),
     });
   }
   return out;
 }
+
+/**
+ * Ключ дедупа тревоги о дате отключения — БЕЗ числа «осталось дней» (ревью #548): иначе каждый
+ * перезапуск api/worker (каждый выкат) и каждый новый день давали бы новую запись в «Здоровье системы».
+ */
+export function shutdownDedupKey(model: string): string {
+  return `gemini-model-shutdown:${model}`;
+}
+/** Окно повтора той же тревоги: раз в неделю, а не после каждого выката. */
+export const SHUTDOWN_WARNING_WINDOW_MS = 7 * 86_400_000;
 
 function serverAuxGeminiModels(): [string, string | undefined][] {
   return [
@@ -212,10 +225,10 @@ function serverAuxGeminiModels(): [string, string | undefined][] {
 }
 
 export function checkGeminiModelNames(models: Omit<GeminiRuntime, "keys" | "explicitCaching">): void {
-  for (const { model, message } of auxGeminiModelShutdownWarnings(serverAuxGeminiModels())) {
+  for (const { model, message, dedupKey } of auxGeminiModelShutdownWarnings(serverAuxGeminiModels())) {
     if (modelNamesReported.has(model)) continue;
     modelNamesReported.add(model);
-    void logSystemError("ai", message);
+    void logSystemError("ai", message, { dedupKey, dedupWindowMs: SHUTDOWN_WARNING_WINDOW_MS });
   }
   const named: [string, string][] = [
     ["основная модель", models.model],
@@ -228,6 +241,16 @@ export function checkGeminiModelNames(models: Omit<GeminiRuntime, "keys" | "expl
     if (!model || modelNamesReported.has(model)) continue;
     modelNamesReported.add(model);
     const retired = retiredGeminiModelReason(model);
+    if (retired && geminiModelShutdown(model)?.autoRoute) {
+      // Google не отдаёт 404, а молча отвечает другой моделью: другое качество и другая цена.
+      void logSystemError(
+        "ai",
+        `Модель Gemini «${model}» (${role}) снята Google: ${retired}. Ответы идут, но уже от другой модели — ` +
+          `задать замену явно: Настройки → ИИ или GEMINI_* в .env.production, затем перезапуск api и worker.`,
+        { dedupKey: shutdownDedupKey(model), dedupWindowMs: SHUTDOWN_WARNING_WINDOW_MS }
+      );
+      continue;
+    }
     if (retired) {
       void logSystemError(
         "ai",
@@ -243,7 +266,8 @@ export function checkGeminiModelNames(models: Omit<GeminiRuntime, "keys" | "expl
       void logSystemError(
         "ai",
         `Модель Gemini «${model}» (${role}) Google отключает ${shutdown.shutdown} (осталось дней: ${daysLeft}). ` +
-          `Замена — ${shutdown.replacement}. Сменить до даты: константа в коде или GEMINI_* в .env.production (ai/geminiDeprecations.ts).`
+          `Замена — ${shutdown.replacement}. Сменить до даты: константа в коде или GEMINI_* в .env.production (ai/geminiDeprecations.ts).`,
+        { dedupKey: shutdownDedupKey(model), dedupWindowMs: SHUTDOWN_WARNING_WINDOW_MS }
       );
       continue;
     }

@@ -224,8 +224,10 @@ describe("реестр функций и расчёт состояния", () =>
   it("пауза Telegram по порталам и справочный поиск: честные причины", () => {
     expect(item("telegram-portal-pause").state).toBe("off");
     expect(item("telegram-portal-pause", input({}, { telegramPortalAlertsPaused: false })).state).toBe("working");
-    // 29.11.2026: код справочного поиска подключён (web_reference) — включённый тумблер значит «работает».
-    expect(item("assistant-grounded-search", input({}, { groundedSearchEnabled: true })).state).toBe("working");
+    // Ревью #548: вызов web_reference всегда в отказ (assistantGroundingBudgetSupported() === false) —
+    // включённый тумблер НЕ значит «работает», это требует внимания.
+    expect(item("assistant-grounded-search", input({}, { groundedSearchEnabled: true })).attention).toBe(true);
+    expect(item("assistant-grounded-search", input({}, { groundedSearchEnabled: true })).state).toBe("off");
     expect(item("assistant-grounded-search", input({}, { groundedSearchEnabled: false })).state).toBe("off");
   });
 

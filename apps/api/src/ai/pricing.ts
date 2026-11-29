@@ -43,8 +43,9 @@ const PER_MILLION: Record<string, ModelPrice> = {
   "gemini-3.7-flash": { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 },
   "gemini-3.6-flash": { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 },
   "gemini-3.5-flash": { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 },
-  // Цены нет на странице; замена по Google — 3.6-flash, считаем по ней.
-  "gemini-3-flash-preview": { input: 0.75, output: 3.75, cacheWrite: 0, cacheRead: 0.075 },
+  // Своя ставка на странице pricing (сверено 29.11.2026, ревью #548): $0.50/$3.00, звук на входе $1.00,
+  // кэш $0.05; подорожания не объявлено.
+  "gemini-3-flash-preview": { input: 0.5, output: 3, cacheWrite: 0, cacheRead: 0.05, audioInput: 1 },
   // Закрыта для новых 22.08.2026; с 01.12.2026 Google тарифицирует её по 3.8-flash.
   // Строка остаётся: по ней пересчитываются старые записи AiLog.
   "gemini-2.5-pro": { input: 1.25, output: 10, cacheWrite: 0, cacheRead: 0.31 },
@@ -99,7 +100,6 @@ export const GEMINI_PRICE_CHANGES: Record<string, { from: string; price: ModelPr
   "gemini-3.7-flash": { from: "2027-01-01", price: FLASH_2027 },
   "gemini-3.6-flash": { from: "2027-01-01", price: FLASH_2027 },
   "gemini-3.5-flash": { from: "2027-01-01", price: FLASH_2027 },
-  "gemini-3-flash-preview": { from: "2027-01-01", price: FLASH_2027 },
   "gemini-3.8-flash-tts": { from: "2027-01-01", price: { input: 1, output: 18, cacheWrite: 0, cacheRead: 0, audioOutput: 18 } },
   "gemini-3.8-flash-lite-tts": { from: "2027-01-01", price: { input: 1, output: 12, cacheWrite: 0, cacheRead: 0, audioOutput: 12 } },
 };

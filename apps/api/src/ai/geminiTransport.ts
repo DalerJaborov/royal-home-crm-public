@@ -308,7 +308,10 @@ export function retiredGeminiModelReason(model: string, now: Date = new Date()):
   if (listed) return listed;
   const days = daysUntilShutdown(model, now);
   const row = geminiModelShutdown(model);
-  return row && days !== null && days <= 0 ? `отключена Google ${row.shutdown}, замена — ${row.replacement}` : null;
+  if (!row || days === null || days > 0) return null;
+  return row.autoRoute
+    ? `с ${row.shutdown} Google сам перенаправляет её запросы на ${row.replacement} и берёт по цене ${row.replacement}`
+    : `отключена Google ${row.shutdown}, замена — ${row.replacement}`;
 }
 
 /**
