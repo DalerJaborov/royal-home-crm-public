@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    .tile{fill:#EEF2F8}.win{fill:#EEF2F8}
+    .g0{stop-color:#FFD86B}.g1{stop-color:#E8A317}
+    .side{fill:#C98A10}.roof{fill:#F5B72E}
+    @media (prefers-color-scheme: dark){
+      /*dark*/
+      .tile{fill:#1B2433}.win{fill:#1B2433}
+      .g0{stop-color:#FFE08A}.g1{stop-color:#F0B030}
+      .side{fill:#D9971A}.roof{fill:#FFC23D}
+      /*/dark*/
+    }
+  </style>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" class="g0" stop-color="#FFD86B"/><stop offset="1" class="g1" stop-color="#E8A317"/>
+    </linearGradient>
+  </defs>
+  <rect class="tile" width="64" height="64" rx="14" fill="#EEF2F8"/>
+  <rect x="9" y="26" width="13" height="22" rx="3" fill="url(#g)"/>
+  <path d="M26 12 L40 8 L40 44 L26 48 Z" fill="url(#g)"/>
+  <path class="side" d="M40 8 L47 12 L47 46 L40 44 Z" fill="#C98A10"/>
+  <path class="roof" d="M5 49 L30 31 L55 49 Z" fill="#F5B72E"/>
+  <rect class="win" x="26" y="40" width="9" height="9" rx="1.5" fill="#EEF2F8"/>
+</svg>
