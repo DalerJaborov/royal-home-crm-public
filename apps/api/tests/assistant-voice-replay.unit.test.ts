@@ -9,6 +9,8 @@ import * as reply from "../src/telegram/assistantReply.js";
 import * as chatCommands from "../src/telegram/assistantChatCommands.js";
 import * as privateHuman from "../src/telegram/assistantPrivateHuman.js";
 import * as stickers from "../src/lib/shabnamRoles/stickers.js";
+import * as deletionRefusal from "../src/ai/assistant/deletionRefusal.js";
+import * as toolReply from "../src/ai/assistant/toolReply.js";
 import * as sentLog from "../src/telegram/sentMessageLog.js";
 import { unstubbedModule } from "./helpers/unstubbedModule.js";
 
@@ -159,6 +161,9 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     "./api.js": { sendMessage: send },
     "../ai/assistant/moneyBudget.js": { createAssistantMoneyWallet: () => ({}) },
     "../ai/assistant.js": { isAiAssistantEnabled: async () => true, runAssistantDetailed: run },
+    // Чистые правила без базы (29.11.2026): настоящие модули.
+    "../ai/assistant/deletionRefusal.js": deletionRefusal,
+    "../ai/assistant/toolReply.js": toolReply,
     "../auth/middleware.js": { loadAgentAccess: async () => ({ isActive: true }) },
     "../db.js": { prisma: { telegramDialogState: { findUnique: async () => ({
       kind: "assistant", agentId: "test-agent", expiresAt: new Date(Date.now() + 60_000),

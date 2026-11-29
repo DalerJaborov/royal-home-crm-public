@@ -222,7 +222,7 @@ describe("защита от зацикливания поиска (29.11.2026)",
     await setGrounded(true);
     callGeminiTools.mockResolvedValue(referenceTurn("налог на продажу"));
     callGeminiGrounded.mockResolvedValue(null);
-    for (let i = 0; i < 6; i++) await runAssistant([{ role: "user", content: `налог на продажу ${i}` }], actor);
+    for (let i = 0; i < 12; i++) await runAssistant([{ role: "user", content: `налог на продажу ${i}` }], actor);
     callGeminiGrounded.mockResolvedValue({ text: "13%.", sources: [{ url: "https://example.tj/t" }], searchQueries: 1 });
     const reply = await runAssistant([{ role: "user", content: "налог на продажу" }], actor);
     expect(reply).toContain("13%.");

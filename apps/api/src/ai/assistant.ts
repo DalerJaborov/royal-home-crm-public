@@ -4,6 +4,8 @@ import { createAssistantMoneyWallet, createAssistantMoneyGuard, createAssistantE
 import { assistantStyle } from "./assistant/personaStyle.js";
 import { searchAssistantCompanyKnowledge, knowledgeContext } from "./assistant/knowledge.js";
 import { tajikGlossaryFor } from "./assistant/tajikGlossary.js";
+import { DELETION_REFUSED_INSTRUCTION, DELETION_REFUSED_TOOL_ERROR, deletionRefused, isDeletionCall, isDestructiveAssistantTool } from "./assistant/deletionRefusal.js";
+import { toolReplyNotNeeded } from "./assistant/toolReply.js";
 import { LAST_ROUND_INSTRUCTION, hasFoundItems, honestStopAnswer, partialAnswerFromResults, type CollectedToolResult } from "./assistant/partialAnswer.js";
 import { assistantLimitMeasureOf, assistantLimitReasonOf, assistantTurnAttemptCap, createAssistantAttemptLimit, type AssistantLimitReason } from "./assistant/attemptLimit.js";
 import { MAX_SHRINK_RETRIES, shrinkConversation } from "./assistant/requestShrink.js";
@@ -50,7 +52,8 @@ import { loadLessonCatalog } from "../lib/lessons/catalog.js";
 import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, type AssistantTurnOutcome } from "@royal-home/shared";
 import { logSystemError } from "../lib/systemError.js";
 import { groundedExtraMicroUsd } from "./assistant/moneyPolicy.js";
-import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQueryOffLimits, GROUNDED_HOURLY_LIMIT_REPLY, GROUNDED_HOURLY_LIMIT_REPLY_TG } from "./assistant/groundedGuard.js";
+import { noteGroundedQueries, groundedDayQuotaReached } from "./assistant/groundedUsage.js";
+import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQueryOffLimits, GROUNDED_HOURLY_LIMIT_REPLY, GROUNDED_HOURLY_LIMIT_REPLY_TG, GROUNDED_DAILY_LIMIT_REPLY, GROUNDED_DAILY_LIMIT_REPLY_TG } from "./assistant/groundedGuard.js";
 import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
 import { describeError } from "../lib/describeError.js";
 import { semanticPropertySearch } from "../lib/embeddingSearch.js";
@@ -206,7 +209,7 @@ const GROUNDED_SYSTEM_PROMPT =
   "Ты отвечаешь на справочный вопрос сотрудника риелторского агентства в Душанбе (Таджикистан) о рынке " +
   "недвижимости, законах, налогах, ипотеке или процедурах сделок. Отвечай кратко на языке сотрудника, строго по " +
   "актуальным данным из поиска — не выдумывай цифры, ставки и факты. Источник называй кратко («по данным …»), у цифр " +
-  "указывай дату данных. Не нашла — так и скажи, без догадок. Обычный текст, без markdown-разметки.";
+  "указывай дату данных. Делай не больше 4–5 поисковых запросов. Не нашла — так и скажи, без догадок. Обычный текст, без markdown-разметки.";
 
 /**
  * ИСТОЧНИКИ — ОБЯЗАТЕЛЬНАЯ ЧАСТЬ ОТВЕТА, а не необязательное приложение (тот же
@@ -1344,6 +1347,11 @@ export function assistantErrorMessage(code: AssistantErrorCode, messages: readon
 }
 
 export interface RunAssistantOptions {
+  /**
+   * Собственные слова человека в этом ходе, без приклеенной справки, беседы группы и текста файла (ревью #556):
+   * по ним решается «просит не удалять». Нет — последняя реплика истории как есть.
+   */
+  ownRequest?: string;
   /** Share one reservation envelope with preceding Telegram media extraction. */
   moneyWallet?: ReturnType<typeof createAssistantMoneyWallet>;
   /** Пошаговый статус для фронта (SSE, routes/ai.ts) — перед каждым раундом и
@@ -1511,6 +1519,8 @@ export type RoundHooks = RunPluginHooks & {
   readOnly?: boolean;
   writeBudget: { left: number };
   embedding?: EmbeddingRequestOptions;
+  /** Человек в этом ходе отказался от удаления («удали не надо», «отмена»): удаляющие инструменты не исполняются. */
+  deletionRefused?: boolean;
 };
 
 /** Длина одной строки аргумента в журнале обращений: это след, а не копия переписки. */
@@ -1563,7 +1573,11 @@ export async function runAuditedTool(call: GeminiToolCall, actor: AssistantActor
   // не объявлялась, и названная моделью наугад (или из старой истории) не
   // исполняется — уровень B иначе записал бы сразу, без кнопки «Отменить».
   let result: unknown;
-  if (hooks.readOnly && isWriteTool(call.name)) {
+  // «Удали не надо» (29.11.2026): удаляющий инструмент в таком ходе не объявлялся; если модель всё же назвала
+  // его имя (старая история, выдуманный вызов) — отказ здесь, до исполнения. Объявление — подсказка, не защита.
+  if (hooks.deletionRefused && isDeletionCall(call.name, call.args)) {
+    result = { ...DELETION_REFUSED_TOOL_ERROR };
+  } else if (hooks.readOnly && isWriteTool(call.name)) {
     result = { error: "Этот запрос можно только прочитать. Для записи попросите отдельным сообщением.", code: "READ_ONLY_TURN" };
   } else if (plugin && !assistantPluginAllowed(plugin, actor)) {
     result = { error: "Нет доступа к этому действию" };
@@ -1785,6 +1799,12 @@ export async function runAssistantDetailed(
       parts: [{ text: m.content }],
     }));
     const lastUserText = [...history].reverse().find((m) => m.role === "user")?.content ?? "";
+    // «Удали не надо», «не удаляй», «отмена», «нест накун» (29.11.2026, deletionRefusal.ts): в этом ходе удалять
+    // нечего — удаляющие инструменты не объявляются и не исполняются, промпт просит коротко подтвердить.
+    // Голое «отмена»/«не надо» — отказ, только если прошлая реплика помощницы предлагала удалить.
+    const lastUserIndex = history.map((m) => m.role).lastIndexOf("user");
+    const previousAssistantReply = history.slice(0, Math.max(0, lastUserIndex)).reverse().find((m) => m.role === "assistant")?.content ?? null;
+    const refusedDeletion = deletionRefused(options.ownRequest ?? lastUserText, previousAssistantReply);
     // С этого индекса — текущий вопрос и шаги хода: сжатие их не удаляет (requestShrink.ts).
     let currentTurnFrom = Math.max(0, history.map((m) => m.role).lastIndexOf("user"));
     // Недоступный актору инструмент модели не объявляется (задача 2.5).
@@ -1796,7 +1816,8 @@ export async function runAssistantDetailed(
       ...pluginDeclarations(actor, confirmUi, options.channel ?? "crm", options.readOnly === true),
       // Справочный поиск Google (29.11.2026): только при включённом тумблере и если актору не скрыт.
       ...(settings.groundedSearchEnabled && assistantToolAllowed(actor, WEB_REFERENCE_TOOL) ? [WEB_REFERENCE_DECLARATION] : []),
-    ];
+    ].filter((t) => !refusedDeletion || !isDestructiveAssistantTool(t.name));
+    const turnSystem = refusedDeletion ? system + DELETION_REFUSED_INSTRUCTION : system;
 
     // Задача 4 (docs/ai-bots-audit-13-09.md): фиксируем состояние рубильника НА
     // СТАРТЕ диалога. runAssistant вызывается и напрямую, в обход роута — если
@@ -1848,8 +1869,8 @@ export async function runAssistantDetailed(
         // Последний шаг — и по числу шагов, и по пределу попыток хода: раньше приказ «ответь по
         // найденному» приходил на 30-м шаге, а попытки кончались на 9-й (17.11.2026).
         system: answerOnly
-          ? system + LAST_ROUND_INSTRUCTION + TOOL_FAILURES_INSTRUCTION
-          : round === maxRounds - 1 || attemptLimit.remaining() <= 1 ? system + LAST_ROUND_INSTRUCTION : system,
+          ? turnSystem + LAST_ROUND_INSTRUCTION + TOOL_FAILURES_INSTRUCTION
+          : round === maxRounds - 1 || attemptLimit.remaining() <= 1 ? turnSystem + LAST_ROUND_INSTRUCTION : turnSystem,
         contents: conversation as never,
         tools,
         maxTokens: 1500,
@@ -1898,6 +1919,14 @@ export async function runAssistantDetailed(
       // Модель закончила — отдаём текст. Пустой текст без просьбы об инструментах
       // означает, что сказать ей нечего: это отказ, а не ответ.
       if (turn.calls.length === 0) {
+        // Инструмент уже сам доставил сообщение в этот чат (карточка Академии, урок): пустой текст после него —
+        // не отказ, а «добавить нечего» (29.11.2026). Иначе человек получил бы «Не нашла, что ответить».
+        // Только если ВСЕ инструменты хода сами доставили своё (как и тишина в Telegram, assistantBot.ts): в
+        // смешанном ходе пустой текст — прежний честный отказ empty_reply.
+        if (!turn.text && collected.length > 0 && collected.every((c) => toolReplyNotNeeded(c.result))) {
+          ok = true;
+          return replied("", "answer", "delivered_by_tool");
+        }
         if (!turn.text) throw new AssistantFailure("empty_reply", "Gemini вернул пустой ответ без вызова инструментов");
         const evidence = cardEvidence.validate(turn.text);
         // Неподтверждённая ссылка на карточку становится обычным текстом (подпись без ссылки),
@@ -1947,6 +1976,12 @@ export async function runAssistantDetailed(
           options.onToolResult?.(WEB_REFERENCE_TOOL);
           return replied(formatGroundedReply(cached), "answer");
         }
+        if (await groundedDayQuotaReached()) {
+          // Одна тревога за сутки (журнал склеивает одинаковые сообщения): владелец узнает, что поиск выключен до полуночи.
+          void logSystemError("ai", "Поиск Google остановлен до конца суток: набран суточный потолок запросов (1 400 из 1 500 у Google).");
+          ok = true;
+          return replied(tajikTurn ? GROUNDED_DAILY_LIMIT_REPLY_TG : GROUNDED_DAILY_LIMIT_REPLY, "refusal", "grounded_daily_limit");
+        }
         const slot = groundedTakeHourlySlot(actor.id);
         if (!slot) {
           ok = true;
@@ -1979,6 +2014,7 @@ export async function runAssistantDetailed(
           });
         }
         groundedCachePut(cacheKey, grounded);
+        void noteGroundedQueries(grounded.searchQueries);
         ok = true;
         options.onToolResult?.(WEB_REFERENCE_TOOL);
         return replied(formatGroundedReply(grounded), "answer");
@@ -2022,6 +2058,7 @@ export async function runAssistantDetailed(
         embedding: { beforeAttempt: embeddingGuard, signal, maxAttempts: 1 },
         question: lastUserText,
         turnKey: options.turnKey,
+        deletionRefused: refusedDeletion,
       });
       const roundResults = new Map<string, unknown>();
       freshResults.forEach((result, k) => {

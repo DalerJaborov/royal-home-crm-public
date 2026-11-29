@@ -13,6 +13,8 @@
  */
 import { isCancelOnly } from "./assistantPrivateHuman.js";
 
+import { deletionRefused } from "../ai/assistant/deletionRefusal.js";
+
 const TAJIK_LETTERS: Record<string, string> = { ӣ: "и", ӯ: "у", ҳ: "х", қ: "к", ғ: "г", ҷ: "ч", ё: "е" };
 const LATIN_DIGRAPHS: [RegExp, string][] = [
   [/sh/g, "ш"], [/ch/g, "ч"], [/zh/g, "ж"], [/kh/g, "х"], [/gh/g, "г"], [/ya/g, "я"], [/yu/g, "ю"], [/yo/g, "е"],
@@ -86,6 +88,8 @@ const CRM_SUBJECT = new RegExp(String.raw`(?:^|\s)(?:клиент|объект|�
  * просьба убрать СВОИ сообщения Шабнам в этом чате. Только короткая реплика (до 10 слов).
  */
 export function isDeleteSentRequest(text: string): boolean {
+  // «Сообщения удалять не надо», «удали сообщения не надо» (29.11.2026): отрицание — это отмена, стирать нечего.
+  if (deletionRefused(text)) return false;
   const normalized = normalizeChatCommand(text);
   if (!normalized || normalized.split(" ").length > 10) return false;
   if (CRM_SUBJECT.test(normalized) || !DELETE_VERB.test(normalized)) return false;
