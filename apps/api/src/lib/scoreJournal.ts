@@ -19,6 +19,7 @@
  * каждая, кроме «уже записано», уходит в журнал ошибок через logSystemError.
  */
 
+import { isTraineeAgent } from "./trainee/eligibility.js";
 import { DEFAULT_EVENT_POINTS, EDITABLE_SCORE_EVENT_KEYS, minScoreEventPoints, type ActiveScoreEventKind, type ScoreEventKind } from "@royal-home/shared";
 import { prisma, type TxClient } from "../db.js";
 import { royalScoreEnabled } from "./royalScoreSwitch.js";
@@ -72,6 +73,17 @@ export interface ScoreEventInput {
   sourceId?: string | null;
 }
 
+/**
+ * Режим «Стажёр» (29.11.2026): стажёр учится на учебных клиентах, баллы ему не пишутся вовсе,
+ * чтобы рейтинг и итог дня не путали учёбу с работой (lib/trainee/eligibility.ts).
+ */
+async function withoutTrainees<T extends { agentId: string }>(inputs: T[]): Promise<T[]> {
+  const ids = [...new Set(inputs.map((i) => i.agentId))];
+  const trainees = new Set<string>();
+  for (const id of ids) if (await isTraineeAgent(id)) trainees.add(id);
+  return trainees.size ? inputs.filter((i) => !trainees.has(i.agentId)) : inputs;
+}
+
 /** Ошибка уникального ограничения Prisma — «такое событие уже записано». */
 const UNIQUE_VIOLATION = "P2002";
 
@@ -100,12 +112,15 @@ export async function recordScoreEventsAtomic(
   inputs: (Omit<ScoreEventInput, "kind"> & { kind: ScoreEventKind })[]
 ): Promise<void> {
   if (!(await royalScoreEnabled())) return;
+  inputs = await withoutTrainees(inputs);
+  if (!inputs.length) return;
   await prisma.$transaction(inputs.map((input) => prisma.royalScoreEvent.create({ data: scoreEventData(input) })));
 }
 
 /** Shares the caller's transaction and propagates write failures. A prior score for this source stays intact. */
 export async function recordScoreEventInTransaction(tx: TxClient, input: ScoreEventInput): Promise<void> {
   if (!(await royalScoreEnabled(tx))) return;
+  if (await isTraineeAgent(input.agentId)) return;
   await tx.royalScoreEvent.createMany({ data: [scoreEventData(input)], skipDuplicates: true });
 }
 
@@ -125,6 +140,7 @@ export async function recordScoreEvent(input: ScoreEventInput): Promise<void> {
   // properties/*, и interactions.ts, и ручная корректировка directора
   // (royalScoreEvents.ts) — другого пути записи в журнал нет.
   if (!(await royalScoreEnabled())) return;
+  if (await isTraineeAgent(input.agentId)) return;
   return prisma.royalScoreEvent
     .create({ data: scoreEventData(input) })
     /**

@@ -1,4 +1,5 @@
 import { Prisma } from "../generated/prisma/client.js";
+import { isTraineeAgent, TRAINEE_ASSIGN_REFUSAL } from "./trainee/eligibility.js";
 import { logSystemError } from "./systemError.js";
 import {
   agentCreateSchema,
@@ -725,6 +726,7 @@ export async function handoverStaffWork(actor: StaffActor, fromId: string, raw: 
   if (toAgentId) {
     const to = await prisma.agent.findUnique({ where: { id: toAgentId }, select: { isActive: true, frozenAt: true, fullName: true } });
     if (!to) return fail(404, "Получатель не найден");
+    if (await isTraineeAgent(toAgentId)) return fail(409, `${to.fullName}: ${TRAINEE_ASSIGN_REFUSAL}`);
     if (!to.isActive) return fail(409, "Получатель отключён — выберите активного сотрудника");
     // Замороженному дела не передаются (B13, решение владельца 02.10.2026).
     if (to.frozenAt) {

@@ -167,6 +167,7 @@ teamRouter.get("/", async (req, res) => {
       lastSeenAt: true,
       createdAt: true,
       frozenAt: true,
+      isTrainee: true,
       frozenReason: true,
       frozenReasonVoiceUrl: true,
       frozenReasonVoiceTranscript: true,
@@ -313,6 +314,8 @@ teamRouter.get("/", async (req, res) => {
       lastSeenAt: a.lastSeenAt,
       online: !!a.lastSeenAt && now - a.lastSeenAt.getTime() < ONLINE_WINDOW_MS,
       frozen: a.frozenAt !== null,
+      // Режим «Стажёр» (29.11.2026): живые заявки и звонки ему не идут.
+      isTrainee: a.isTrainee,
       // frozenAt — момент начала отсутствия (имя из main). Свой синоним
       // frozenSince не заводим: два имени одного значения расходятся молча.
       frozenAt: a.frozenAt,

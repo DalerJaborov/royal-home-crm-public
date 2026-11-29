@@ -17,6 +17,7 @@ import {
   type HandoverRevertResult,
 } from "../hooks/useAgents";
 import { useTeam, type TeamMember } from "../hooks/useTeam";
+import { useCanSetTrainee, useSetTrainee, type TraineeControl } from "../hooks/useTrainee";
 import { useMobileUx } from "../hooks/useMobileUx";
 import { useRoyalLook } from "../hooks/useRoyalLook";
 import { RoyalAgentCard } from "../components/look/team/RoyalAgentCard";
@@ -130,6 +131,20 @@ export function TeamMemberDetail() {
   const [showFreeze, setShowFreeze] = useState(false);
   const [showHandover, setShowHandover] = useState(false);
   const [showLeadPause, setShowLeadPause] = useState(false);
+  // Режим «Стажёр» (29.11.2026): одна кнопка для ПК и телефона, подпись по текущему положению.
+  const leaderMaySetTrainee = useCanSetTrainee();
+  const canSetTrainee = canManageAgents && leaderMaySetTrainee && member?.role === "AGENT" && member.isActive;
+  const setTrainee = useSetTrainee(id ?? "");
+  const trainee: TraineeControl | null = canSetTrainee && member
+    ? {
+        label: member.isTrainee ? "Выпустить в агенты" : "Сделать стажёром",
+        sub: member.isTrainee ? "Сразу начнёт получать заявки" : "Живые заявки и звонки не идут, учится на тренировках",
+        pressed: !!member.isTrainee,
+        pending: setTrainee.isPending,
+        error: setTrainee.isError ? (setTrainee.error instanceof Error ? setTrainee.error.message : "Не получилось") : null,
+        toggle: () => setTrainee.mutate(!member.isTrainee),
+      }
+    : null;
 
   // «Вернуть дела»: запрашиваем прошлые раздачи только для того, кто вообще
   // может ими управлять — иначе это лишний запрос на каждое открытие карточки.
@@ -177,6 +192,7 @@ export function TeamMemberDetail() {
 
   const shared: SharedProps = {
     id: id ?? "",
+    trainee,
     blocked,
     navigate,
     overview,
@@ -242,6 +258,7 @@ export function TeamMemberDetail() {
         revertNote={revertNote}
         onFreeze={() => setShowFreeze(true)}
         onLeadPause={() => setShowLeadPause(true)}
+        trainee={trainee}
         onHandover={() => setShowHandover(true)}
         onRevert={() => {
           setRevertError(null);
@@ -259,6 +276,7 @@ export function TeamMemberDetail() {
 
 interface SharedProps {
   id: string;
+  trainee: TraineeControl | null;
   /** Нет права team.viewFull или нет настоящего id — запросов не шлём, показываем причину. */
   blocked: CardBlock;
   navigate: ReturnType<typeof useNavigate>;
@@ -331,7 +349,7 @@ function CardDialogs(props: SharedProps) {
 
 function TeamMemberDetailDesktop(props: SharedProps) {
   const {
-    id, blocked, navigate, overview, live, data, liveData, canManageAgents, member, callAgent,
+    id, blocked, navigate, overview, live, data, liveData, canManageAgents, member, callAgent, trainee,
     showFreeze, setShowFreeze, showLeadPause, setShowLeadPause, showHandover, setShowHandover, problemsTotal, callInfo,
     pendingHandover, showRevertConfirm, setShowRevertConfirm, revertHandover, revertResult, setRevertResult,
     revertError, setRevertError,
@@ -402,6 +420,12 @@ function TeamMemberDetailDesktop(props: SharedProps) {
                       <button className="pill ghost" type="button" onClick={() => setShowFreeze(true)}>
                         {member.frozen ? "Вернуть в строй" : "Отпуск / больничный"}
                       </button>
+                      {trainee && (
+                        <button className="pill ghost" type="button" onClick={trainee.toggle} disabled={trainee.pending} aria-pressed={trainee.pressed} title={trainee.error ?? trainee.sub}>
+                          {trainee.label}
+                        </button>
+                      )}
+                      {trainee?.error && <span className="quiet" role="alert">{trainee.error}</span>}
                       <button className="pill ghost" type="button" onClick={() => setShowHandover(true)}>
                         Передать дела
                       </button>
@@ -946,7 +970,7 @@ function TeamMemberDetailDesktop(props: SharedProps) {
 
 function TeamMemberDetailMobile(props: SharedProps) {
   const {
-    id, blocked, navigate, overview, live, data, liveData, canManageAgents, member, callAgent,
+    id, blocked, navigate, overview, live, data, liveData, canManageAgents, member, callAgent, trainee,
     showFreeze, setShowFreeze, showLeadPause, setShowLeadPause, showHandover, setShowHandover, problemsTotal, callInfo,
     pendingHandover, showRevertConfirm, setShowRevertConfirm, revertHandover, revertResult, setRevertResult,
     revertError, setRevertError,
@@ -1049,6 +1073,12 @@ function TeamMemberDetailMobile(props: SharedProps) {
                   <button type="button" onClick={() => setShowFreeze(true)}>
                     {member.frozen ? "Вернуть в строй" : "Отпуск / больничный"}
                   </button>
+                  {trainee && (
+                    <button type="button" onClick={trainee.toggle} disabled={trainee.pending} aria-pressed={trainee.pressed}>
+                      {trainee.label}
+                    </button>
+                  )}
+                  {trainee?.error && <div className="quiet" role="alert" style={{ gridColumn: "1 / -1" }}>{trainee.error}</div>}
                   <button type="button" onClick={() => setShowHandover(true)}>
                     Передать дела
                   </button>

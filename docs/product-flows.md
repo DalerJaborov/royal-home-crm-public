@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **814**. Развилок в самих путях: **2574**; вместе с задачами по расписанию и фоновыми заданиями — **4539**. Модулей: **91**.
+Путей: **815**. Развилок в самих путях: **2580**; вместе с задачами по расписанию и фоновыми заданиями — **4548**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -776,6 +776,9 @@
     - если !to
       - return fail(404, "Получатель не найден");
         · дословно из кода
+    - если await isTraineeAgent(toAgentId)
+      - return fail(409, `${to.fullName}: ${TRAINEE_ASSIGN_REFUSAL}`);
+        · дословно из кода
     - если !to.isActive
       - return fail(409, "Получатель отключён — выберите активного сотрудника");
         · дословно из кода
@@ -1048,6 +1051,30 @@
 - если !id.success
   - return res.status(400).json({ error: "Неверный сотрудник" });
     · ответ 400 — «Неверный сотрудник»
+
+### POST /api/v1/agents/:id/trainee
+
+`apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage
+
+- если req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN"
+  - res.status(403).json({ error: "Стажёров назначает и выпускает директор или администратор" });
+    · ответ 403 — «Стажёров назначает и выпускает директор или администратор»
+  - return;
+    · дальше не идёт, ничего не меняя
+- если !body.success
+  - res.status(400).json({ error: "Нужно поле trainee: true или false" });
+    · ответ 400 — «Нужно поле trainee: true или false»
+  - return;
+    · дальше не идёт, ничего не меняя
+- const outcome = await setTraineeStatus(req.params.id, body.data.trainee, req.agent!.id);
+  · зовёт setTraineeStatus()
+- если !outcome.ok
+  - res.status(409).json({ error: outcome.error });
+    · ответ 409
+  - return;
+    · дальше не идёт, ничего не меняя
+- res.json({ ok: true, isTrainee: body.data.trainee, changed: outcome.changed });
+  · ответ 200
 
 ### POST /api/v1/agents/:id/unfreeze
 
@@ -4416,6 +4443,9 @@
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
     · ответ 400 — «Неверные данные»
+- если await isTraineeAgent(req.agent!.id)
+  - return res.status(403).json({ error: TRAINEE_REAL_CLIENT_REFUSAL, code: "TRAINEE_REAL_CLIENT" });
+    · ответ 403
 - если !canAccessAssignedAgent(req, requestedAgentId ?? req.agent!.id)
   - return res.status(403).json({ error: "Агент не может назначать клиента другому сотруднику" });
     · ответ 403 — «Агент не может назначать клиента другому сотруднику»
@@ -16483,6 +16513,9 @@
     - если agent.frozenAt
       - return `Сотрудник «${agent.fullName}» заморожен — выберите другого`;
         · дословно из кода
+    - если agent.isTrainee
+      - return `«${agent.fullName}» стажёр: живые звонки и клиенты стажёру не идут, выберите другого`;
+        · дословно из кода
   - если pair.callbackOperatorAgentId
     - если problem
       - return res.status(400).json({ error: problem });
@@ -27916,6 +27949,39 @@
       · пишет строку в журнал сервера
 - если сорвалось
   - reportCronTickError("Ошибка сводки на завтра", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### trainee-graduation-offers — 17 10 * * 1
+
+- пробует
+  - const r = await sendWeeklyGraduationOffers();
+    · зовёт sendWeeklyGraduationOffers()
+    - const { text, config } = await weeklyGraduationOffers(now);
+      · зовёт weeklyGraduationOffers()
+    - если !text
+      - return { sent: 0 };
+        · дословно из кода
+    - const directors = await prisma.agent.findMany({ where: { role: "DIRECTOR", isActive: true, telegramChatId: { …
+      · читает в базе: agent
+    - const day = dushanbeDateString(now);
+      · зовёт dushanbeDateString()
+    - для каждого: const d of directors
+      - const status = await sendStaffNotice({ agentId: d.id, kind: "oversight", dedupKey: `trainee-graduation:${day}…
+        · зовёт sendStaffNotice()
+      - если status === "sent"
+        - sent++;
+          · дословно из кода
+    - await markDigestSent(config, now);
+      · зовёт markDigestSent()
+  - если r.sent
+    - console.log(`[cron] Предложение выпуска стажёров: ${r.sent}`);
+      · пишет строку в журнал сервера
+- если сорвалось
+  - reportCronTickError("Предложение выпуска стажёров не отправлено", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runAsActor } from "./requestActor.js";
 import {
   assistantActionPreviewSchema,
   type AssistantActionOutcome,
@@ -534,7 +535,9 @@ async function confirmTransactionalAction(
       return { kind: "stale" as const };
     }
 
-    const executed = await executor.execute(args, actor, { actionId: row.id, snapshotBefore, tx });
+    // От имени сотрудника (режим «Стажёр», 29.11.2026): учебная карточка стажёра и запрет живых клиентов стажёру
+    // держатся в db.ts по currentActorId(); без этого Шабнам писала бы «от имени CRM».
+    const executed = await runAsActor(actor.agentId, async () => await executor.execute(args, actor, { actionId: row.id, snapshotBefore, tx }));
     const snapshotAfter = canUndo(executor, executed.result) ? await readSnapshot(executor, args, actor, tx) : null;
     const agent = await tx.agent.findUnique({ where: { id: actor.agentId }, select: { fullName: true } });
     await tx.auditLog.create({
@@ -632,7 +635,8 @@ export async function confirmAssistantAction(
 
   let executed: AssistantActionExecuteResult;
   try {
-    executed = await executor.execute(args, actor, { actionId: row.id, snapshotBefore });
+    // От имени сотрудника (режим «Стажёр»): дверь записи db.ts и журнал переходов видят, кто действует.
+    executed = await runAsActor(actor.agentId, async () => await executor.execute(args, actor, { actionId: row.id, snapshotBefore }));
   } catch (err) {
     await failClaimed(row.id, (err as Error).message ?? "ошибка исполнения");
     if (err instanceof AssistantActionError) throw err;
@@ -775,7 +779,16 @@ async function undoTransactionalAction(
   return { action: toView(outcome.row), replay: outcome.replay };
 }
 
+/** Откат тоже от имени сотрудника (ревью 29.11): иначе журнал переходов пишет «CRM», а дверь db.ts не видит стажёра. */
 export async function undoAssistantAction(
+  actionId: string,
+  actor: AssistantActionActor,
+  opts: { now?: Date } = {}
+): Promise<AssistantActionOutcome> {
+  return runAsActor(actor.agentId, async () => await undoAssistantActionAsActor(actionId, actor, opts));
+}
+
+async function undoAssistantActionAsActor(
   actionId: string,
   actor: AssistantActionActor,
   opts: { now?: Date } = {}

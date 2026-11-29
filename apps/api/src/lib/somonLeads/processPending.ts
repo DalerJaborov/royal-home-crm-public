@@ -25,7 +25,7 @@ export async function processSomonPending(advertId: string, pause: (ms: number) 
     return "skipped";
   }
   const configured = await prisma.somonRecipient.findMany({ where: { enabled: true }, select: { agentId: true } });
-  const eligible = await prisma.agent.count({ where: { id: { in: configured.map(x => x.agentId) }, isActive: true, role: "AGENT", telegramChatId: { not: null } } });
+  const eligible = await prisma.agent.count({ where: { id: { in: configured.map(x => x.agentId) }, isActive: true, isTrainee: false, role: "AGENT", telegramChatId: { not: null } } });
   if (!eligible) return "waiting";
   // Счёт объявлений автора в категории — по нашим записям выдачи, без запросов к сайту.
   // Карточку и телефон при счёте ≠ 1 не запрашиваем вовсе (бюджет источника не тратится).

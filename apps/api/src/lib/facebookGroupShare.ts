@@ -146,9 +146,9 @@ export type ShareStatusResult =
 
 const propertyIncludeForShare = {
   district: true,
-  intakeAgent: { select: { fullName: true, phone: true } },
-  assignedAgent: { select: { fullName: true, phone: true } },
-  createdBy: { select: { fullName: true, phone: true } },
+  intakeAgent: { select: { fullName: true, phone: true, isTrainee: true } },
+  assignedAgent: { select: { fullName: true, phone: true, isTrainee: true } },
+  createdBy: { select: { fullName: true, phone: true, isTrainee: true } },
   groupShares: true,
 } as const;
 

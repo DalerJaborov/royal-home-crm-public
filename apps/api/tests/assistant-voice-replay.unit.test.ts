@@ -148,6 +148,8 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     "./assistantExpenseCard.js": { applyExpenseFixMessage: async () => false },
     // Расходы списком и «вот фото / повтори карточку» (17.11.2026): фраза не про расходы — дальше.
     "./assistantExpenseFollowup.js": { handleExpenseTextMessage: async () => false, handleExpenseFollowupText: async () => false },
+    // Тренировка стажёра (29.11.2026): вне тренировки перехват ничего не делает.
+    "./traineeTraining.js": { handleTraineeTraining: async () => false },
     "./assistantReadResults.js": f.delivery,
     // Сотрудники и права (10.11.2026): список имён — настоящий, код Google Authenticator — инертная заглушка.
     "../ai/assistant/tools/staffToolNames.js": { STAFF_TOOL_NAMES },
