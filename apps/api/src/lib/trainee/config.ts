@@ -29,6 +29,11 @@ export const traineeConfigSchema = z.object({
       femaleTg: voiceId.optional(),
     })
     .default({}),
+  /**
+   * Месячный потолок знаков озвучки на ВСЕ тренировки компании (пакет ElevenLabs общий с помощницей
+   * и озвучкой роликов). 30 тысяч из пакета Creator 100 тысяч; кончился — клиент пишет текстом.
+   */
+  monthlyTtsChars: z.number().int().min(0).max(1_000_000).default(30_000),
   /** Когда Шабнам последний раз писала директору про стажёров (раз в неделю, не чаще). */
   lastDigestAt: z.string().nullable().default(null),
 });

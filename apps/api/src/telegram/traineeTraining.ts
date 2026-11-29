@@ -14,7 +14,7 @@ import { sendPersonaVoice } from "./assistantVoice.js";
 import { logSystemError } from "../lib/systemError.js";
 import { loadTraineeSettings, type TraineeConfig } from "../lib/trainee/config.js";
 import {
-  activeSession, addTtsChars, finishTraining, isStale, isTrainingStart, isTrainingStop, startTraining, trainingTurn,
+  activeSession, addTtsChars, trainingVoiceAllowed, finishTraining, isStale, isTrainingStart, isTrainingStop, startTraining, trainingTurn,
   type PersonaSnapshot,
 } from "../lib/trainee/session.js";
 
@@ -30,6 +30,11 @@ export function personaVoiceId(p: Pick<PersonaSnapshot, "gender" | "lang">, voic
 async function say(chatId: string, sessionId: string, persona: PersonaSnapshot, text: string, voice: boolean): Promise<void> {
   if (voice) {
     const { config } = await loadTraineeSettings();
+    // Месячный пакет знаков общий с помощницей и роликами: тренировка берёт не больше своей доли.
+    if (!(await trainingVoiceAllowed(text.length, config.monthlyTtsChars))) {
+      await sendMessage(chatId, text);
+      return;
+    }
     const spent = await sendPersonaVoice(chatId, text, persona.lang === "tj" ? "tg" : "ru", personaVoiceId(persona, config.voices));
     if (spent > 0) {
       await addTtsChars(sessionId, spent);
@@ -57,7 +62,12 @@ export async function handleTraineeTraining(msg: TelegramIncomingMessage, agent:
         await sendMessage(chatId, started.text);
         return true;
       }
-      await sendMessage(chatId, started.card);
+      let card = started.card;
+      if (started.voice) {
+        const { config } = await loadTraineeSettings();
+        if (!(await trainingVoiceAllowed(200, config.monthlyTtsChars))) card += `\nГолос на тренировки в этом месяце закончился, клиент будет писать текстом.`;
+      }
+      await sendMessage(chatId, card);
       await say(chatId, started.sessionId, started.persona, started.opener, started.voice);
       return true;
     }

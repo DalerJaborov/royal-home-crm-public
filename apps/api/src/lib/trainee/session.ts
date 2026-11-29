@@ -10,6 +10,7 @@
  * 40 ходов агента или 2 часа тишины. После конца — балл и разбор (lib/trainee/scoring.ts).
  */
 import { prisma } from "../../db.js";
+import { dushanbeDateString, dushanbeMonthRange } from "../dushanbeTime.js";
 import { callAiText } from "../../ai/client.js";
 import { claimAgentAiAction } from "../agentAiActionCap.js";
 import { loadPersonas, loadTraineeSettings } from "./config.js";
@@ -193,4 +194,17 @@ export async function finishTraining(
 /** Записать потраченные на голос клиента знаки (месячный пакет ElevenLabs). */
 export async function addTtsChars(sessionId: string, chars: number): Promise<void> {
   if (chars > 0) await prisma.traineeSession.update({ where: { id: sessionId }, data: { ttsChars: { increment: chars } } }).catch(() => {});
+}
+
+/** Сколько знаков озвучки тренировки потратили в этом месяце (по Душанбе). */
+export async function trainingTtsCharsThisMonth(now = new Date()): Promise<number> {
+  const { from, to } = dushanbeMonthRange(dushanbeDateString(now).slice(0, 7));
+  const agg = await prisma.traineeSession.aggregate({ where: { startedAt: { gte: from, lt: to } }, _sum: { ttsChars: true } });
+  return agg._sum.ttsChars ?? 0;
+}
+
+/** Хватит ли месячного потолка на реплику длиной `chars`. */
+export async function trainingVoiceAllowed(chars: number, limit: number, now = new Date()): Promise<boolean> {
+  if (limit <= 0) return false;
+  return (await trainingTtsCharsThisMonth(now)) + chars <= limit;
 }

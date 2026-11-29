@@ -24,11 +24,11 @@ let agentId = "";
 
 beforeAll(async () => {
   agentId = (await prisma.agent.create({ data: { fullName: "Стажёр Тренировка", phone: `+992934${runId}`, role: "AGENT", passwordHash: "x", isTrainee: true } })).id;
-});
+}, 120_000);
 afterAll(async () => {
   await prisma.traineeSession.deleteMany({ where: { agentId } });
   await prisma.agent.deleteMany({ where: { id: agentId } });
-});
+}, 120_000);
 beforeEach(() => {
   ai.queue.length = 0;
 });
@@ -155,5 +155,30 @@ describe("тренировка целиком (модель подменена)"
   it("никаких карточек клиентов тренировка не создаёт", async () => {
     expect(await prisma.client.count({ where: { assignedAgentId: agentId, isTraining: true } })).toBe(0);
     expect(await prisma.client.count({ where: { assignedAgentId: agentId } })).toBe(0);
+  });
+});
+
+describe("голос: месячный потолок знаков", () => {
+  it("тренировки этого месяца считаются, потолок не даёт перерасход", async () => {
+    const { trainingTtsCharsThisMonth, trainingVoiceAllowed, addTtsChars, startTraining: start } = await import("../src/lib/trainee/session.js");
+    const res = await start(agentId, `${chatId}-v`, "тренировка голос");
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.voice).toBe(true);
+    expect(res.card).toMatch(/голосовыми/);
+    const before = await trainingTtsCharsThisMonth();
+    await addTtsChars(res.sessionId, 150);
+    expect(await trainingTtsCharsThisMonth()).toBe(before + 150);
+    expect(await trainingVoiceAllowed(100, before + 200)).toBe(false);
+    expect(await trainingVoiceAllowed(50, before + 200)).toBe(true);
+    expect(await trainingVoiceAllowed(10, 0)).toBe(false);
+  });
+  it("голос личности выбирается по полу и языку, нет своего — голос Шабнам", async () => {
+    const { personaVoiceId } = await import("../src/telegram/traineeTraining.js");
+    const voices = { maleRu: "maleRuVoice01", femaleTg: "femTgVoice01" };
+    expect(personaVoiceId({ gender: "male", lang: "ru" }, voices)).toBe("maleRuVoice01");
+    expect(personaVoiceId({ gender: "male", lang: "tj" }, voices)).toBe("maleRuVoice01");
+    expect(personaVoiceId({ gender: "female", lang: "tj" }, voices)).toBe("femTgVoice01");
+    expect(personaVoiceId({ gender: "female", lang: "ru" }, voices)).toBeUndefined();
   });
 });

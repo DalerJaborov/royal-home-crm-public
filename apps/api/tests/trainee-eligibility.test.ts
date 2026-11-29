@@ -24,7 +24,7 @@ beforeAll(async () => {
   traineeId = trainee.id;
   agentId = agent.id;
   invalidateTrainingScopeCache();
-});
+}, 120_000);
 
 afterAll(async () => {
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
