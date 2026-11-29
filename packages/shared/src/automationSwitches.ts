@@ -42,6 +42,14 @@ export const AUTOMATION_SWITCH_KEYS = [
   "sendPropertiesWithoutCardEnabled",
   "shabnamGroupUnaddressedEnabled",
   "shabnamGroupByNameEnabled",
+  "shabnamGroupPrivacyStrictEnabled",
+  "shabnamKnowledgeLeadersOnlyEnabled",
+  "shabnamGroupQuietSmartEnabled",
+  "shabnamGroupMentionReplyEnabled",
+  "shabnamPersonaEnabled",
+  "shabnamHumanTextEnabled",
+  "shabnamGroupHearSeeEnabled",
+  "shabnamGroupSmartLinkEnabled",
   "telegramPhoneLinkEnabled",
   "instagramCompanyKeyEnabled",
   "showingAgreementAskEnabled",
@@ -274,6 +282,54 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "В рабочей группе Шабнам отвечает, когда её зовут по имени где угодно: «Шабнам уроки отправишь…», «Где ролик, Шабнам?», в голосовом и в подписи к фото (фото она смотрит). Когда о ней говорят («Бедная Шабнам старается»), не отвечает, а просто слышит. После ответа понимает продолжение того же человека без имени.",
     off: "Прежнее правило: Шабнам отвечает, только если имя стоит в начале со знаком или с командой («Шабнам, найди…»), через /ai или ответом на её сообщение.",
   },
+  // Владелец 28.11.2026: «РОП и директор через неё видят в группе имена и заметки клиентов — это конфиденциально».
+  shabnamGroupPrivacyStrictEnabled: {
+    title: "Номера телефонов из группы — только в личку",
+    on: "Имена клиентов, объекты, цены и статусы Шабнам спокойно пишет в группу. Номер телефона в группу не пишет никогда: спросили номер и есть право его видеть, в группе она пишет «Номер отправила вам в личку» и присылает его в личку тому, кто спросил. Лички нет, тогда просит написать ей в личку.",
+    off: "Прежнее правило: номер в группе скрыт, в личку Шабнам его сама не присылает.",
+  },
+  // Владелец 28.11.2026: «агенты не могут переписывать базу знаний — запретить».
+  shabnamKnowledgeLeadersOnlyEnabled: {
+    title: "Общие знания компании меняют только директор и администратор",
+    on: "Сохранить, исправить или убрать общее знание через Шабнам могут только директор и администратор. Агенту она вежливо откажет и подскажет, к кому обратиться.",
+    off: "Прежнее правило: общее знание через Шабнам (с кнопкой подтверждения) может сохранить любой сотрудник, кроме акционера.",
+  },
+  // Владелец 28.11.2026: «молчи, заткнись, не мешай — временно, на 15 минут; она ИИ и понимает смысл».
+  shabnamGroupQuietSmartEnabled: {
+    title: "Шабнам понимает «помолчи» любыми словами",
+    on: "Просьбу замолчать в группе Шабнам понимает по смыслу, а не по списку слов («заткнись», «не мешай», «дай поговорить»), и молчит 15 минут или столько, сколько сказали («на час», «до завтра»). По имени отвечает всё равно. На грубость не обижается.",
+    off: "Прежнее правило: молчит 30 минут только на короткие слова из списка («помолчи», «хватит», «стоп»).",
+  },
+  // Владелец 28.11.2026: «„Бедная Шабнам столько старается“ — она может ответить как человек, поприкалываться».
+  shabnamGroupMentionReplyEnabled: {
+    title: "Шабнам отвечает, когда о ней говорят",
+    on: "Когда в группе говорят о Шабнам («Бедная Шабнам старается», «Шабнам тупит»), она почти всегда отвечает одной живой фразой: тепло, с юмором, на упрёк — спокойно. Повторяться и отвечать много раз подряд не будет.",
+    off: "Прежнее правило: о ней говорят — она решает наравне с обычной беседой и чаще промолчит.",
+  },
+  // Владелец 28.11.2026: «Шабнам — девушка 24 лет, сотрудница Royal Home, любит петь, с юмором».
+  shabnamPersonaEnabled: {
+    title: "Шабнам — живая девушка-коллега",
+    on: "Шабнам говорит как сотрудница двадцати четырёх лет: о себе только в женском роде, тепло и с юмором. Сама не напоминает, что она ИИ; если всерьёз спросят, честно и с улыбкой скажет, что она цифровая сотрудница.",
+    off: "Прежний характер: «ИИ-помощница Royal Home» без биографии.",
+  },
+  // Владелец 28.11.2026: «текст без признаков ИИ — везде».
+  shabnamHumanTextEnabled: {
+    title: "Ответы Шабнам без признаков ИИ",
+    on: "Перед отправкой Шабнам убирает длинные тире, лишние восклицательные знаки и штампы вроде «Конечно!» и «Надеюсь, это поможет». Пишет короткими живыми фразами.",
+    off: "Ответ уходит так, как его написала модель.",
+  },
+  // Владелец 28.11.2026: «слышит и видит всё в группе, видео — дёшево».
+  shabnamGroupHearSeeEnabled: {
+    title: "Шабнам слышит и видит всё в группе",
+    on: "Голосовые, фото, подписи и видео без обращения Шабнам тоже понимает и может сама живо ответить; видео по имени смотрит целиком (до 20 МБ), а отвечая, видит последние сообщения беседы.",
+    off: "Прежнее правило: без обращения живая беседа слышит только текст, видео Шабнам не смотрит, отвечает по одной фразе без беседы.",
+  },
+  // Владелец 28.11.2026: «незнакомому в группе — ссылка именно этому человеку, нажал, привязался, сообщение удалить».
+  shabnamGroupSmartLinkEnabled: {
+    title: "Шабнам сама подключает новых людей в группе",
+    on: "Непривязанному коллеге Шабнам даёт кнопку «Подключиться»: она работает только у него и открывает личку, где он привязывается по номеру и коду из СМС. Подсказку Шабнам удаляет после привязки или через 10 минут. Работает, когда включена привязка по номеру.",
+    off: "Прежнее правило: общая кнопка «Написать Шабнам в личку», подсказка остаётся в группе.",
+  },
   // Ревью 25.11.2026: в привязанный Telegram приходит код входа, поэтому по умолчанию выключено.
   telegramPhoneLinkEnabled: {
     title: "Привязка Telegram по номеру",
@@ -467,7 +523,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

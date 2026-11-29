@@ -1642,6 +1642,11 @@
       "label": null
     },
     {
+      "id": "assistant-group-link-hints",
+      "expr": "*/5 * * * *",
+      "label": null
+    },
+    {
       "id": "assistant-group-sweep",
       "expr": "12 * * * *",
       "label": null

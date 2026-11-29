@@ -24,6 +24,7 @@ import { RoyalCallsTop } from "../components/look/calls/RoyalCallsTop";
 import { RoyalCallFlag, RoyalCallRow } from "../components/look/calls/RoyalCallRow";
 import { pillTone } from "../components/look/tileTone";
 import { RhAvatar, RhButton, RhCircle, RhGroup, RhRow } from "../components/look/ui";
+import "../look-lazy/calls.css";
 
 /**
  * ДАШБОРД ТЕЛЕФОНИИ — «как у настоящей АТС» (владелец 11.08.2026).

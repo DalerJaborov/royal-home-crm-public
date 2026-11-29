@@ -23,6 +23,12 @@ describe("manualChunkFor — что едет в стартовые куски", 
     expect(manualChunkFor("/x/node_modules/lucide-react/dist/esm/icons/house.js")).toBe("icons");
   });
 
+  it("тела значков нового вида — своим куском, остальной код look — нет", () => {
+    expect(manualChunkFor("D:\\CRM\\apps\\web\\src\\components\\look\\royalIconData.ts")).toBe("royal-icons");
+    expect(manualChunkFor("/repo/apps/web/src/components/look/RoyalIcon.tsx")).toBeUndefined();
+    expect(manualChunkFor("/repo/apps/web/src/components/look/objects/objectIconData.ts")).toBeUndefined();
+  });
+
   it("vite.config.ts берёт разбиение отсюда, а не держит свою копию", () => {
     const config = readFileSync(new URL("../../vite.config.ts", import.meta.url), "utf8");
     expect(config).toMatch(/manualChunks:\s*manualChunkFor/);

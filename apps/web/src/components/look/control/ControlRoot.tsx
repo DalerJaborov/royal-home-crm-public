@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { RoyalSection } from "../clients/RoyalSection";
+import "../../../look-lazy/control.css";
 
 /**
  * КОРЕНЬ ЭКРАНОВ КОНТРОЛЯ В «НОВОМ ВИДЕ» (пачка control, 19.11.2026) — одна дверь

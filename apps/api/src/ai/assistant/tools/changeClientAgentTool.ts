@@ -173,7 +173,7 @@ export const changeClientAgentExecutor: AssistantActionExecutor<Args> = {
         409,
         "AGENT_AMBIGUOUS",
         `Под «${args.agentName}» подходят несколько сотрудников: ${names.map((n) => n.fullName).join(", ")}. ` +
-          "Назовите, кому именно передать — сам я не выбираю."
+          "Назовите, кому именно передать — сама я не выбираю."
       );
     }
     const checked = await checkManualAssignTarget(snap.target.id);

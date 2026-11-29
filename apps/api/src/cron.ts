@@ -1262,6 +1262,12 @@ export function startCronJobs() {
     // Отметки «новичку уже предлагали привязку» и брошенные окна кода (ревью 25.11.2026): не дольше 90 дней.
     await cleanupTelegramLinkOffers();
   }, { timezone: "Asia/Dushanbe" });
+  // Подсказки «Подключиться» в группах (этап 3 Шабнам, 28.11.2026): срок 15 минут; таймер живёт в процессе, а после
+  // перезапуска их убирает эта уборка (свои сообщения бот удаляет до 48 часов, старше 47 — только снимает отметку).
+  scheduleTracked("assistant-group-link-hints", "*/5 * * * *", async () => {
+    const { sweepLinkHints } = await import("./telegram/assistantGroupLink.js");
+    await sweepLinkHints();
+  });
   /**
    * «Заметки без ярлыков» (Client.requirementsNotesPlain, PR #382) — ночная сверка всех карточек
    * в 03:50 по Душанбе: копию, поменянную мимо перехвата записи (сырой SQL, откат правки,

@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { BulkTrashItemResult, MatchingClient, SiteSyncItemResult, PropertyRemovalInput } from "@royal-home/shared";
 import { api, refreshAccessToken } from "../lib/api";
 import { keepWhilePaging, keepWhilePagingIndexed } from "../lib/keepWhilePaging";
+import { LIST_FALLBACK_REFETCH_MS } from "../lib/refetchIntervals";
 import { ApiError } from "../lib/apiError";
 import { compressImage } from "../lib/compressImage";
 import { getOrCreateDeviceId } from "../lib/deviceId";
@@ -81,6 +82,10 @@ export function useProperties(filters: PropertyFilters, enabled = true) {
     queryFn: () => api<Paginated<Property>>(`/properties${toQuery(filters)}`),
     placeholderData: keepWhilePaging<Paginated<Property>>(["properties", filters]),
     enabled,
+    // ЗАПАСНОЙ ПУТЬ (30.11.2026): жест «потяни для обновления» убран, а список обновляют поток
+    // событий и возврат в приложение (lib/liveEvents.ts). Если поток молчит (прокси срезал
+    // соединение, телефон спал) — тихий перезапрос раз в 5 минут, только у открытого экрана.
+    refetchInterval: LIST_FALLBACK_REFETCH_MS,
   });
 }
 

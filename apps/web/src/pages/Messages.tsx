@@ -97,6 +97,7 @@ import { chatQuickReplies } from "../lib/chatQuickReplies";
 import { Bot, Building2, Check, Flame, Info, MoreHorizontal } from "lucide-react";
 import { autoReplySourceId, chatTitle, isGroupTail, sameSide } from "../components/look/chats/chatThread";
 import { isLongPressTarget, RoyalMessageInfo, RoyalTicks, useLongPress } from "../components/look/chats/RoyalMessageInfo";
+import "../look-lazy/chats.css";
 
 /** Почему «Отправить объект» серый: отправка пишет показ объекта в карточку клиента. */
 

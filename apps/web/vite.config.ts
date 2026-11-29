@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { manualChunkFor } from "./src/lib/buildChunks";
+import { eagerCssFiles, lazyLookSectionsIn } from "./src/lib/lazyLookLayers";
 
 /**
  * Версия сборки для автообновления вкладок (задача P2, 08.09.2026).
@@ -39,6 +40,33 @@ function versionJsonPlugin(): Plugin {
   };
 }
 
+/**
+ * Ленивые слои «Нового вида» обязаны остаться в ленивых чанках (30.11.2026,
+ * src/lib/lazyLookLayers.ts). Попади такой слой в стартовый CSS — Vite поставит его
+ * в начало общего файла, до темы, и экран раздела тихо поменяет вид. Валим сборку.
+ */
+function lookLayersStayLazyPlugin(): Plugin {
+  return {
+    name: "royal-home-look-layers-stay-lazy",
+    apply: "build",
+    enforce: "post",
+    generateBundle(_options, bundle) {
+      const items = bundle as unknown as Parameters<typeof eagerCssFiles>[0];
+      for (const file of eagerCssFiles(items)) {
+        const asset = items[file];
+        if (!asset || asset.type !== "asset") continue;
+        const source = typeof asset.source === "string" ? asset.source : new TextDecoder().decode(asset.source);
+        const leaked = lazyLookSectionsIn(source);
+        if (leaked.length) {
+          this.error(`Ленивые слои нового вида попали в стартовый CSS ${file}: ${leaked.join(", ")}. ` +
+            "Модуль с импортом theme-look-royal-<пачка>.css оказался в нелениво загружаемом графе — " +
+            "либо верни ленивость, либо перенеси слой в index.css на прежнее место и убери из LAZY_LOOK_SECTIONS.");
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
@@ -50,6 +78,7 @@ export default defineConfig({
   plugins: [
     react(),
     versionJsonPlugin(),
+    lookLayersStayLazyPlugin(),
     VitePWA({
       /**
        * "prompt", а не "autoUpdate" — подтверждено 10.09.2026 при переходе на
