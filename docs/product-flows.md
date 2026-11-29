@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4515**. Модулей: **91**.
+Путей: **810**. Развилок в самих путях: **2563**; вместе с задачами по расписанию и фоновыми заданиями — **4520**. Модулей: **91**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -753,6 +753,9 @@
       · читает в базе: agent
     - если !to
       - return fail(404, "Получатель не найден");
+        · дословно из кода
+    - если await isTraineeAgent(toAgentId)
+      - return fail(409, `${to.fullName}: ${TRAINEE_ASSIGN_REFUSAL}`);
         · дословно из кода
     - если !to.isActive
       - return fail(409, "Получатель отключён — выберите активного сотрудника");
@@ -16430,6 +16433,9 @@
     - если agent.frozenAt
       - return `Сотрудник «${agent.fullName}» заморожен — выберите другого`;
         · дословно из кода
+    - если agent.isTrainee
+      - return `«${agent.fullName}» стажёр: живые звонки и клиенты стажёру не идут, выберите другого`;
+        · дословно из кода
   - если pair.callbackOperatorAgentId
     - если problem
       - return res.status(400).json({ error: problem });
@@ -27723,6 +27729,39 @@
       · пишет строку в журнал сервера
 - если сорвалось
   - reportCronTickError("Ошибка сводки на завтра", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### trainee-graduation-offers — 17 10 * * 1
+
+- пробует
+  - const r = await sendWeeklyGraduationOffers();
+    · зовёт sendWeeklyGraduationOffers()
+    - const { text, config } = await weeklyGraduationOffers(now);
+      · зовёт weeklyGraduationOffers()
+    - если !text
+      - return { sent: 0 };
+        · дословно из кода
+    - const directors = await prisma.agent.findMany({ where: { role: "DIRECTOR", isActive: true, telegramChatId: { …
+      · читает в базе: agent
+    - const day = dushanbeDateString(now);
+      · зовёт dushanbeDateString()
+    - для каждого: const d of directors
+      - const status = await sendStaffNotice({ agentId: d.id, kind: "oversight", dedupKey: `trainee-graduation:${day}…
+        · зовёт sendStaffNotice()
+      - если status === "sent"
+        - sent++;
+          · дословно из кода
+    - await markDigestSent(config, now);
+      · зовёт markDigestSent()
+  - если r.sent
+    - console.log(`[cron] Предложение выпуска стажёров: ${r.sent}`);
+      · пишет строку в журнал сервера
+- если сорвалось
+  - reportCronTickError("Предложение выпуска стажёров не отправлено", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()

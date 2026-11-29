@@ -2312,6 +2312,11 @@
       "label": "Вечером шлёт каждому агенту список его задач и встреч на завтра"
     },
     {
+      "id": "trainee-graduation-offers",
+      "expr": "17 10 * * 1",
+      "label": null
+    },
+    {
       "id": "transfer-request-tick",
       "expr": "*/5 * * * *",
       "label": null

@@ -48,6 +48,8 @@ async function say(chatId: string, sessionId: string, persona: PersonaSnapshot, 
 export async function handleTraineeTraining(msg: TelegramIncomingMessage, agent: { id: string }, transcribe: Transcribe): Promise<boolean> {
   if (msg.chat.type !== "private" || msg.forward_origin || msg.forward_from_message_id) return false;
   const chatId = String(msg.chat.id);
+  // Сбой ДО того, как стало ясно, что идёт тренировка, не должен съедать обычные просьбы помощнице.
+  let engaged = false;
   try {
     const typed = (msg.text ?? msg.caption ?? "").trim();
     let session = await activeSession(chatId);
@@ -57,6 +59,7 @@ export async function handleTraineeTraining(msg: TelegramIncomingMessage, agent:
     }
     if (!session) {
       if (!typed || !isTrainingStart(typed)) return false;
+      engaged = true;
       const started = await startTraining(agent.id, chatId, typed);
       if (!started.ok) {
         await sendMessage(chatId, started.text);
@@ -71,6 +74,7 @@ export async function handleTraineeTraining(msg: TelegramIncomingMessage, agent:
       await say(chatId, started.sessionId, started.persona, started.opener, started.voice);
       return true;
     }
+    engaged = true;
     if (typed && isTrainingStop(typed)) {
       const fin = await finishTraining(session, "stopped", "stopped");
       await sendMessage(chatId, fin.review);
@@ -103,6 +107,10 @@ export async function handleTraineeTraining(msg: TelegramIncomingMessage, agent:
     await sendMessage(chatId, turn.review);
     return true;
   } catch (err) {
+    if (!engaged) {
+      console.warn("[telegram:trainee] проверка тренировки не прошла, сообщение уходит помощнице", err instanceof Error ? err.message : err);
+      return false;
+    }
     await logSystemError("telegram", `Тренировка стажёра: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "trainee-training-turn" });
     await sendMessage(chatId, "Тренировка споткнулась, попробуйте ещё раз. «стоп» закончит.").catch(() => {});
     return true;

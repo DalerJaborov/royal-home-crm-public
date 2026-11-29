@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 810,
-  "forks": 4515,
+  "forks": 4520,
   "mounts": 91,
-  "cron": 162,
+  "cron": 163,
   "jobs": 37,
   "hidden": 0
  },
@@ -3052,6 +3052,21 @@
           {
            "k": "do",
            "t": "return fail(404, \"Получатель не найден\");",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "await isTraineeAgent(toAgentId)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return fail(409, `${to.fullName}: ${TRAINEE_ASSIGN_REFUSAL}`);",
            "a": [
             "дословно из кода"
            ],
@@ -77525,6 +77540,21 @@
            "c": []
           }
          ]
+        },
+        {
+         "k": "if",
+         "t": "agent.isTrainee",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return `«${agent.fullName}» стажёр: живые звонки и клиенты стажёру не идут, выберите другого`;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
         }
        ]
       },
@@ -125393,6 +125423,155 @@
       {
        "k": "do",
        "t": "reportCronTickError(\"Ошибка сводки на завтра\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "trainee-graduation-offers",
+   "when": "17 10 * * 1",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const r = await sendWeeklyGraduationOffers();",
+       "a": [
+        "зовёт sendWeeklyGraduationOffers()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const { text, config } = await weeklyGraduationOffers(now);",
+         "a": [
+          "зовёт weeklyGraduationOffers()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!text",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { sent: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const directors = await prisma.agent.findMany({ where: { role: \"DIRECTOR\", isActive: true, telegramChatId: { …",
+         "a": [
+          "читает в базе: agent"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const day = dushanbeDateString(now);",
+         "a": [
+          "зовёт dushanbeDateString()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const d of directors",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const status = await sendStaffNotice({ agentId: d.id, kind: \"oversight\", dedupKey: `trainee-graduation:${day}…",
+           "a": [
+            "зовёт sendStaffNotice()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status === \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await markDigestSent(config, now);",
+         "a": [
+          "зовёт markDigestSent()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "sendWeeklyGraduationOffers() — apps/api/src/lib/trainee/digest.ts"
+      },
+      {
+       "k": "if",
+       "t": "r.sent",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Предложение выпуска стажёров: ${r.sent}`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Предложение выпуска стажёров не отправлено\", err);",
        "a": [
         "зовёт reportCronTickError()"
        ],

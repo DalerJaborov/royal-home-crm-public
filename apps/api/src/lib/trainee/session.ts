@@ -185,6 +185,8 @@ export async function finishTraining(
   });
   const base = { kind: "finished" as const, persona, voice: row.channel === "voice", sessionId: row.id };
   if (closed.count === 0) return { ...base, review: "Эта тренировка уже закончена. Новая: «тренировка»." };
+  // Брошенная (2 часа тишины) в прогресс не идёт и модель на неё не тратим.
+  if (status === "expired") return { ...base, review: "Тренировка закрыта после двух часов тишины." };
   const s = await scoreTraining(persona, lines).catch(() => null);
   if (!s) return { ...base, review: "Тренировка окончена. Разбор сейчас не получился, балл не поставлен. Ещё раз: «тренировка»." };
   await prisma.traineeSession.update({ where: { id: row.id }, data: { score: s.score, scoreDetails: s as unknown as object } });
