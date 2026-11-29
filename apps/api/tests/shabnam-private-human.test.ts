@@ -90,3 +90,11 @@ describe("5) «удали не надо» — отмена, а не вопрос
     expect(isDeleteSentRequest("удали сообщения не надо")).toBe(false);
   });
 });
+
+describe("находки соседнего чата: гифка во всех путях «ролика»", () => {
+  it("гифка (animation + document video/mp4) — не ролик ни для мастера ролика, ни для пустого видео", async () => {
+    const { bareVideoReason } = await import("../src/telegram/bareVideoReply.js");
+    const gif = msg({ animation: { file_id: "g" }, document: { file_id: "g", mime_type: "video/mp4", file_name: "giphy.mp4" } as never });
+    expect(bareVideoReason(gif)).toBeNull();
+  });
+});

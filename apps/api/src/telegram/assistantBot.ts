@@ -1052,7 +1052,7 @@ export async function handleAssistantPrivate(
   const cardScope: CardScope = { chatId, agentId: agent.id, replyTo: msg.message_id };
   const send = (text: string) => sendMessage(chatId, text).then(() => undefined);
   try {
-    const videoDocument = isVideoDocument(msg.document) ? msg.document : undefined;
+    const videoDocument = !msg.animation && isVideoDocument(msg.document) ? msg.document : undefined; // гифка (animation) приходит и как document video/mp4 — это не ролик (29.11.2026)
     const video = msg.video ?? msg.video_note ?? videoDocument;
     if (!IS_LOCAL_BOT_API && video?.file_size && video.file_size > TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES) {
       await send("Это видео больше 20 МБ — в текущем подключении к Telegram я не могу его скачать. Загрузите ролик через CRM-панель объекта. Файл ещё не сохранён в CRM.");
@@ -1201,7 +1201,8 @@ export async function handleAssistantPrivate(
         await setMessageReaction(chatId, msg.message_id, "👀");
         return;
       }
-      await send(HELP_TEXT);
+      // Остальное без слов (стикер в окне, точка на карте, кубик…): не длинная справка, а реакция (29.11.2026).
+      if (msg.message_id) await setMessageReaction(chatId, msg.message_id, "👀");
       return;
     }
     const textLang = (): "ru" | "tg" => {

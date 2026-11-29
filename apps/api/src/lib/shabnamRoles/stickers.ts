@@ -1,4 +1,5 @@
 import { prisma } from "../../db.js";
+import { automationSwitchOn } from "../automationSwitches.js";
 import { sendHtmlMessage, type TelegramIncomingMessage } from "../../telegram/api.js";
 
 /**
@@ -25,6 +26,8 @@ export function stickerTeachRequest(text: string): boolean {
 }
 
 export async function openStickerTeachWindow(agentId: string, now = Date.now()): Promise<boolean> {
+  // Поздравления выключены — и набор для них не собираем (находка соседнего чата 29.11.2026).
+  if (!(await automationSwitchOn("shabnamCelebrateEnabled"))) return false;
   const who = await prisma.agent.findUnique({ where: { id: agentId }, select: { role: true } });
   if (!who || !CAN_TEACH.has(who.role)) return false;
   teachWindows.set(agentId, now + TEACH_WINDOW_MS);
@@ -39,7 +42,7 @@ export function stickerTeachWindowOpen(agentId: string, now = Date.now()): boole
 /** Обработать стикер в личке. true — сообщение разобрано здесь. Только в окне после просьбы словами. */
 export async function handleCelebrationSticker(msg: TelegramIncomingMessage, agent: { id: string }): Promise<boolean> {
   const fileId = msg.sticker?.file_id;
-  if (!fileId || !stickerTeachWindowOpen(agent.id)) return false;
+  if (!fileId || !stickerTeachWindowOpen(agent.id) || !(await automationSwitchOn("shabnamCelebrateEnabled"))) return false;
   const who = await prisma.agent.findUnique({ where: { id: agent.id }, select: { role: true } });
   if (!who || !CAN_TEACH.has(who.role)) return false;
   const settings = await prisma.settings.upsert({ where: { id: "singleton" }, update: {}, create: { id: "singleton" }, select: { shabnamCelebrationStickers: true } });

@@ -613,7 +613,7 @@ async function handleAgentTelegramMessage(msg: TelegramIncomingMessage, updateId
     return true;
   }
 
-  const isVideoDocument = isVideoDocumentAttachment(msg.document);
+  const isVideoDocument = !msg.animation && isVideoDocumentAttachment(msg.document); // гифка (animation) приходит и как document video/mp4 — это не ролик (29.11.2026)
   const video = msg.video ?? (isVideoDocument ? msg.document : undefined);
 
   // Любое другое вложение (не фото, не кружок, не видео) — явный ответ, что
