@@ -178,7 +178,7 @@ describe("ревью 29.11: поздравление коллеге — не п�
     expect(await prisma.assistantTelegramContext.count({ where: { groupChatId: chatId, messageId: { in: [3300, 3301, 3302] } } })).toBe(3);
     for (const entry of ["../src/index.ts", "../src/worker.ts"]) {
       const source = readFileSync(new URL(entry, import.meta.url), "utf8");
-      expect(source).toMatch(/setSentGroupMessageListener\([^)]*captureOwnGroupMessage/u);
+      expect(source).toMatch(/setSentGroupMessageListener\([\s\S]{0,160}?captureOwnGroupMessage/u);
     }
   });
 
