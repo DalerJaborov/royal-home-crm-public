@@ -37,6 +37,9 @@ export async function migrateAssistantGroupChat(oldChatId: string, newChatId: st
   for (let attempt = 1; ; attempt++) {
     try {
       return await prisma.$transaction(async (tx) => {
+        // Группа команды Шабнам (поздравления, lib/shabnamRoles/groupDoor.ts) переезжает вместе с группой, иначе
+        // после перехода в супергруппу Шабнам молча перестала бы туда писать.
+        await tx.settings.updateMany({ where: { id: "singleton", shabnamTeamGroupChatId: oldChatId }, data: { shabnamTeamGroupChatId: newChatId } });
         const target = await tx.assistantTelegramGroup.findUnique({ where: { chatId: newChatId }, select: { chatId: true } });
         if (target) {
           const removed = await tx.assistantTelegramGroup.deleteMany({ where: { chatId: oldChatId } });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SELLER_SWITCH_LABELS } from "./sellerAutomationSwitches.js";
+import { SHABNAM_ROLE_SWITCH_KEYS, SHABNAM_ROLE_SWITCH_LABELS } from "./shabnamRoles.js";
 
 /**
  * ВЫКЛЮЧАТЕЛИ «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026).
@@ -83,6 +84,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   "shareholderReportsEnabled",
   "telegramStaffOnlyEnabled",
   "botPauseOnStaffReplyEnabled",
+  // Роли Шабнам «мозг компании» (28.11.2026): список и подписи — shabnamRoles.ts.
+  ...SHABNAM_ROLE_SWITCH_KEYS,
   "botOutOfAreaRefusalEnabled",
   "birthdayPromptEnabled",
   "clientWaitingLongWatchEnabled",
@@ -155,6 +158,7 @@ export interface AutomationSwitchLabel {
 }
 
 export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwitchLabel> = {
+  ...SHABNAM_ROLE_SWITCH_LABELS,
   // Владелец 29.11.2026: «в СМС только ссылка на Шабнам… Шабнам даёт следующую ссылку — Академия… потом группа Royal Home».
   welcomeChainEnabled: {
     title: "Новичку: СМС со ссылкой на Шабнам и путь по группам",
@@ -521,7 +525,7 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
 };
 
 export interface AutomationSwitchGroup {
-  id: "ai" | "tasks" | "notifications" | "bot";
+  id: "ai" | "tasks" | "notifications" | "bot" | "shabnam";
   title: string;
   /** Ключи группы: свои и уже существовавшие (`dealStaleSellersEnabled`). */
   keys: ReadonlyArray<AutomationSwitchKey | "dealStaleSellersEnabled">;
@@ -542,6 +546,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
   { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled"] },
+  { id: "shabnam", title: "Шабнам сама пишет и считает", keys: SHABNAM_ROLE_SWITCH_KEYS },
 ];
 
 /** Подпись строки по ключу — для уже существовавшего выключателя берётся его родная. */
