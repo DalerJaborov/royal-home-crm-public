@@ -77,3 +77,6 @@ tsc api 0; `shabnam-private-human` (тесты сообщений со скри�
 `assistant-narration-tools`, `assistant-property-from-file`, `staff-notice-one-door`, staff-clip/montajer/bare-video —
 зелёные. `assistant-telegram` и `ai-assistant-property-tools` дают те же 25 падений и на чистом main на этой базе
 (проверено отдельной копией main) — к правке не относятся.
+- Дополнение к п.1: «не надо / лозим нест / накун» в окне «Озвучь текст» (`assistantFreeNarration.ts`) и в окне новой
+  подписи поста (`staffSocialPost.ts`) — отмена через тот же `isCancelOnly`, а не текст для платной озвучки или подпись.
+  `free-narration.test.ts` даёт 2 падения и без этой правки (среда тестовой базы).
