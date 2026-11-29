@@ -81,7 +81,8 @@ const INFORMAL_ADDRESS = new RegExp(`${BW}(?:ты|тебе|тебя|тобой|�
 /** Реплика-кандидат подходит для публикации: коротко, без ссылок, цифр-номеров и «—». */
 export function sanitizeLiveReply(raw: string): string | null {
   // Тире и штампы — общей функцией текста без признаков ИИ (assistantHumanText.ts); тире убирается и при ВЫКЛ, как раньше.
-  let text = humanizeAssistantText((raw ?? "").replace(/\s+/gu, " ").trim()).replace(/\s*[—–]\s*/gu, ", ");
+  // Вычищено всё (одни дежурные фразы) — в группе промолчать, а не слать одинокий «😁» (ревью 29.11.2026).
+  let text = humanizeAssistantText((raw ?? "").replace(/\s+/gu, " ").trim(), { emptyFallback: "" }).replace(/\s*[—–]\s*/gu, ", ");
   // Контакт в реплике — отказ целиком: проверяем ДО маскирования (маска «@•••» уже не похожа на @имя).
   if (/https?:\/\/|www\.|t\.me|@\w|`|\[|\]/iu.test(text)) return null;
   text = maskAssistantContacts(text).trim();

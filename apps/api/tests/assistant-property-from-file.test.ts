@@ -330,3 +330,22 @@ describe("создание из файла: без второго одобрен
     expect((await prisma.property.findUniqueOrThrow({ where: { id: property.id } })).status).toBe("PENDING_REVIEW");
   }, 30_000);
 });
+
+describe("аудиофайл в открытом мастере объекта (29.11.2026, mp3 звонка завёл черновик)", () => {
+  it("мастер открыт, приходит mp3 без слов — мастер его не берёт и не расшифровывает; голос сотрудника берёт", async () => {
+    await mk("audio", 77);
+    expect(await send("audio", { text: "добавь объект" })).toBe(true);
+    const before = JSON.stringify(await values("audio"));
+    const transcribe = vi.fn(async () => ({ text: "двушка в Сино, цена 500 тысяч" }));
+    const a = agents.audio;
+    const audioMsg = { message_id: messageId++, chat: { id: a.chatId, type: "private" }, from: { id: a.chatId }, audio: { file_id: "call-178", file_name: "call-178-fragment-78-105.mp3" } };
+    expect(await handleTelegramPropertyDraft(audioMsg as never, { id: a.id, fullName: a.fullName }, transcribe)).toBe(false);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(JSON.stringify(await values("audio"))).toBe(before);
+    // Голос самого сотрудника в мастере — по-прежнему ответ мастеру.
+    const voiceMsg = { message_id: messageId++, chat: { id: a.chatId, type: "private" }, from: { id: a.chatId }, voice: { file_id: "v1", duration: 4 } };
+    expect(await handleTelegramPropertyDraft(voiceMsg as never, { id: a.id, fullName: a.fullName }, transcribe)).toBe(true);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    await closeDraft("audio");
+  });
+});
