@@ -63,7 +63,7 @@ export default function CleanPropertyReviewSheet({ review, onClose, onDecided }:
           {photos.length > 0
             ? <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Фотографии объекта">
               {photos.slice(0, 12).map((photo) => <a key={photo.id} href={photo.url} target="_blank" rel="noreferrer" className="block aspect-square overflow-hidden rounded-[14px] bg-row-alt">
-                <img src={photo.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
+                <img decoding="async" src={photo.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
               </a>)}
             </div>
             : <p className="m-0 text-gray-600">Фотографий нет.</p>}

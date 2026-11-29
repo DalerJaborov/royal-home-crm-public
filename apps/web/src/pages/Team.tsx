@@ -353,7 +353,7 @@ function TeamDesktop() {
                     <div className="row" key={m.id}>
                       <span className={m.online ? "av ring" : "av ring off"} style={avatarTone(m.fullName)}>
                         {m.avatarUrl ? (
-                          <img src={m.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} />
+                          <img loading="lazy" decoding="async" src={m.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} />
                         ) : (
                           initials(m.fullName)
                         )}
@@ -575,7 +575,7 @@ function TeamDesktop() {
                               <span className="wrap">
                                 <span className={pres.avClass} style={avatarTone(m.fullName)}>
                                   {m.avatarUrl ? (
-                                    <img src={m.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} />
+                                    <img loading="lazy" decoding="async" src={m.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} />
                                   ) : (
                                     initials(m.fullName)
                                   )}
@@ -685,7 +685,7 @@ function TeamDesktop() {
                       <div className="row" key={m.id} onClick={() => openAgent(m.id)} style={NARROW_ROW}>
                         <span className={pres.avClass} style={avatarTone(m.fullName)}>
                           {m.avatarUrl ? (
-                            <img src={m.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} />
+                            <img loading="lazy" decoding="async" src={m.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }} />
                           ) : (
                             initials(m.fullName)
                           )}
