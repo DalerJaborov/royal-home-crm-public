@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { CleanPropertyItem } from "./clean/CleanPropertyItem";
 import { RoyalPropertyItem } from "./look/objects/RoyalPropertyItem";
 import { Link } from "react-router-dom";
@@ -93,7 +93,7 @@ function ownerAgentTitle(p: Property) {
   return "Ответственного агента нет, легаси-объект без интейкера";
 }
 
-export function PropertyRow({
+export const PropertyRow = memo(function PropertyRow({
   property: p,
   myId,
   selected,
@@ -258,4 +258,4 @@ export function PropertyRow({
     )}
     </>
   );
-}
+});

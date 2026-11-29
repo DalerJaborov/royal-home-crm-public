@@ -20360,6 +20360,16 @@
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
 
+### assistant-group-link-hints — */5 * * * *
+
+- await sweepLinkHints();
+  · зовёт sweepLinkHints()
+  - const rows = await prisma.assistantGroupPerson.findMany({ where: { hintDeleteAt: { lte: now }, hintMessageId:…
+    · читает в базе: assistantGroupPerson
+  - для каждого: const row of rows
+    - await deleteHintRow(row, now).catch(() => {});
+      · дословно из кода
+
 ### assistant-group-sweep — 12 * * * *
 
 - await sweepAssistantGroups();

@@ -580,7 +580,7 @@ export function AgentsSection() {
                 style={{ border: 0, cursor: locked ? "default" : "pointer", overflow: "hidden" }}
               >
                 {a.avatarUrl ? (
-                  <img src={a.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  <img loading="lazy" decoding="async" src={a.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 ) : avatarUploadingId === a.id ? (
                   "…"
                 ) : (

@@ -7554,6 +7554,30 @@ model Settings {
   /// «Шабнам отзывается на имя в любом месте фразы» (28.11.2026, владелец: по имени отвечать всегда). ВКЛ.
   /// ВЫКЛ — прежнее правило «Шабнам,» в начале. telegram/assistantName.ts, telegram/assistantBot.ts.
   shabnamGroupByNameEnabled             Boolean @default(true)
+  /// «Номера телефонов из группы — только в личку» (28.11.2026, владелец: имена, объекты, цены можно в группу). ВКЛ.
+  /// ВЫКЛ — прежнее: номер в группе под маской, в личку не уходит.
+  /// telegram/assistantGroupPrivacy.ts, telegram/assistantBot.ts.
+  shabnamGroupPrivacyStrictEnabled      Boolean @default(true)
+  /// «Общие знания компании меняют только директор и администратор» (28.11.2026). ВКЛ. ВЫКЛ — любой, кроме акционера.
+  /// ai/assistant/tools/knowledgeTools.ts.
+  shabnamKnowledgeLeadersOnlyEnabled    Boolean @default(true)
+  /// «Шабнам понимает „помолчи“ любыми словами» (28.11.2026): 15 минут или срок из фразы. ВКЛ. ВЫКЛ — список слов, 30 минут.
+  /// telegram/assistantGroupQuiet.ts, telegram/assistantGroupLive.ts.
+  shabnamGroupQuietSmartEnabled         Boolean @default(true)
+  /// «Шабнам отвечает, когда о ней говорят» (28.11.2026). ВКЛ. ВЫКЛ — решает наравне с беседой. telegram/assistantGroupLive.ts.
+  shabnamGroupMentionReplyEnabled       Boolean @default(true)
+  /// «Шабнам — живая девушка-коллега» (28.11.2026): характер 24 лет, женский род, не напоминает, что ИИ. ВКЛ.
+  /// ВЫКЛ — прежнее «ИИ-помощница». ai/assistant/personaStyle.ts, ai/assistant.ts.
+  shabnamPersonaEnabled                 Boolean @default(true)
+  /// «Ответы Шабнам без признаков ИИ» (28.11.2026): тире, «!!», штампы чистятся перед отправкой. ВКЛ.
+  /// ВЫКЛ — текст модели как есть. telegram/assistantHumanText.ts, telegram/assistantDelivery.ts.
+  shabnamHumanTextEnabled               Boolean @default(true)
+  /// «Шабнам слышит и видит всё в группе» (28.11.2026, этап 2): голос, фото, подписи и кадр видео без обращения — в живое
+  /// решение; видео по имени — облегчённой моделью; ответ видит беседу. ВКЛ. telegram/assistantGroupSenses.ts.
+  shabnamGroupHearSeeEnabled            Boolean @default(true)
+  /// «Шабнам сама подключает новых людей в группе» (28.11.2026, этап 3): кнопка «Подключиться» с личным одноразовым кодом,
+  /// подсказка удаляется. ВКЛ (работает при telegramPhoneLinkEnabled). telegram/assistantGroupLink.ts.
+  shabnamGroupSmartLinkEnabled          Boolean @default(true)
   /// «Привязка Telegram по номеру телефона» (ревью 25.11.2026). ВЫКЛ по умолчанию: контакт Telegram доказывает
   /// только, что на номер когда-то завели аккаунт. Включена — номер ещё подтверждается кодом по СМС, директора и
   /// администратора по номеру не привязываем никогда. lib/telegramAgentLink.ts.
@@ -11788,6 +11812,9 @@ model AssistantTelegramLinkOffer {
   /// Учётка, на номер которой ушёл код подтверждения, и когда (привязка по номеру, шаг 2). Без кода не привязываем.
   pendingAgentId     String?
   codeSentAt         DateTime?
+  /// Личный одноразовый код с кнопки «Подключиться» в группе (этап 3, 28.11.2026): ?start=g_<код>, 15 минут.
+  groupCode          String?   @unique
+  groupCodeExpiresAt DateTime?
 
   @@index([offeredAt])
 }
@@ -11803,6 +11830,9 @@ model AssistantGroupPerson {
   welcomedAt     DateTime?
   linkHintAt     DateTime?
   linkHintCount  Int       @default(0)
+  /// Подсказка «Подключиться» в группе (этап 3): удалить после привязки или в hintDeleteAt (10 минут).
+  hintMessageId  Int?
+  hintDeleteAt   DateTime?
 
   @@id([chatId, telegramUserId])
   @@index([linkHintAt])

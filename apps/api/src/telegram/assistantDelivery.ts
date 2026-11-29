@@ -13,6 +13,7 @@ import {
 } from "./assistantReply.js";
 import { describeError } from "../lib/describeError.js";
 import { GROUP_REMAKE_REASON_QUESTION } from "./assistantGroupParticipation.js";
+import { humanizeAssistantTextIfOn } from "./assistantHumanText.js";
 
 const MAX_CARD_BUTTONS = 5;
 const TEXT_LAYOUT = /\p{N}|^\s*[-•▪*]\s|\n\s*\n/mu;
@@ -117,6 +118,8 @@ export async function sendAssistantReply(chatId: string, text: string, ctx: {
   messageThreadId?: number;
   written: string[];
 }): Promise<boolean> {
+  // Текст без признаков ИИ (28.11.2026, assistantHumanText.ts): одна дверь для всех ответов мозга, личка и группа.
+  text = await humanizeAssistantTextIfOn(text);
   const maskPhones = ctx.scope === "group";
   const clarification = maskPhones ? assistantGroupClarification(text, ctx.requestLanguage) : null;
   const voiceRequested = ctx.mode === "voice" || (ctx.mode !== "text" && ctx.fromVoice === true

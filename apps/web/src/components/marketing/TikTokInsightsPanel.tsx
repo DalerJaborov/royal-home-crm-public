@@ -54,7 +54,7 @@ export function TikTokInsightsPanel({ data }: { data: TikTokInsights | undefined
     <>
       <div className="row" style={{ marginTop: 0 }}>
         <span className="av ring" aria-hidden="true">
-          {account.avatarUrl ? <img src={account.avatarUrl} alt="" /> : (account.displayName ?? "TT").slice(0, 2)}
+          {account.avatarUrl ? <img loading="lazy" decoding="async" src={account.avatarUrl} alt="" /> : (account.displayName ?? "TT").slice(0, 2)}
         </span>
         <div className="t">
           <b>{account.displayName ?? "TikTok"}</b>
@@ -81,7 +81,7 @@ export function TikTokInsightsPanel({ data }: { data: TikTokInsights | undefined
             <div className="row wrapt" key={v.id}>
               <span className="thumb" aria-hidden="true">
                 {v.coverImageUrl && (
-                  <img src={v.coverImageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} />
+                  <img loading="lazy" decoding="async" src={v.coverImageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} />
                 )}
               </span>
               <div className="t">
