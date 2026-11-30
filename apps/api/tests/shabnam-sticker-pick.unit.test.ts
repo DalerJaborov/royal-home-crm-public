@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { seriousTopicText } from "../src/ai/seriousTopics.js";
 import { guessStickerTone, isSeriousForSticker, pickStickerForMood, sameStem, stickerScore, type StickerCandidate } from "../src/lib/shabnamLife/stickerPick.js";
 
 /**
@@ -138,5 +139,22 @@ describe("сторож «стикер уходит только через дв�
   it("сторож видит поломку", () => {
     const bad = 'import { sendStickerById } from "../../telegram/api.js";\nawait sendStickerById(chat, id);';
     expect(/\bsendStickerById\s*\(/u.test(bad)).toBe(true);
+  });
+});
+
+describe("серьёзные темы (ревью 30.11.2026): фразы, проходившие мимо обоих фильтров", () => {
+  const phrases = [
+    "спор с клиентом", "поругались", "конфликт с хозяином", "денег нет", "премия будет", "бонус срезали",
+    "аз кор озод карданд", "его уволили", "поспорили из-за квартиры", "баҳс бо мизоҷ", "ҷанҷол дар дафтар", "музд надоданд", "поссорились с агентом",
+  ];
+  for (const text of phrases) {
+    it(`«${text}»: серьёзно для стикера (и для живых реплик: тот же список)`, () => {
+      expect(isSeriousForSticker(text)).toBe(true);
+      expect(seriousTopicText(text)).toBe(true);
+      expect(pickStickerForMood([deal], { text: "сделка скоро", contextText: text, audience: "team", recentUsed: [] })).toBeNull();
+    });
+  }
+  it("спокойные слова не блокируются («спорт» — не «спор»)", () => {
+    for (const t of ["спорт в выходные", "спасибо, всё отлично", "показ прошёл, ура", "Шабнам, доброе утро"]) expect(isSeriousForSticker(t)).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { prisma } from "../../db.js";
 import { BW, EW } from "../../ai/wordBoundary.js";
+import { seriousTopicText } from "../../ai/seriousTopics.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 
 /**
@@ -62,7 +63,8 @@ const SERIOUS_RE = new RegExp(
 );
 
 export function isSeriousForSticker(text: string): boolean {
-  return SERIOUS_RE.test(text);
+  // Спор, ссора, премия, бонус, «денег нет», «уволили» — общий список ai/seriousTopics.ts (тот же у liveTopicBlocked).
+  return SERIOUS_RE.test(text) || seriousTopicText(text);
 }
 
 const CELEBRATE_RE = new RegExp(`${BW}(?:поздрав|ура|молодц|сделк|закрыл|табрик|офарин|муборак)\\p{L}*${EW}`, "iu");
@@ -158,6 +160,11 @@ export async function loadStickerCandidates(): Promise<StickerCandidate[]> {
     (await prisma.shabnamSticker.findMany({ where: { fileId: { in: rows.map((r) => r.fileId) } }, select: { fileId: true } })).map((s) => s.fileId),
   );
   return rows.filter((r) => alive.has(r.fileId));
+}
+
+/** Есть ли свои (фирменные) стикеры со смыслом: тогда прежний выбор по эмодзи работает только при точном совпадении. */
+export async function hasOwnStickers(): Promise<boolean> {
+  return (await prisma.shabnamStickerMeaning.count({ where: { fileId: { not: "" } } })) > 0;
 }
 
 export async function recentStickerUse(chatId: string): Promise<Array<{ fileId: string; caption: string }>> {

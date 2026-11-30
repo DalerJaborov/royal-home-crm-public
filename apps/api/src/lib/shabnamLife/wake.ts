@@ -15,7 +15,7 @@ import { logSystemError } from "../systemError.js";
 import { postToTeamGroup, reactInTeamGroup, resolveTeamGroupChatId, VOICE_MAX_CHARS } from "../shabnamRoles/groupDoor.js";
 import { giphyKey, gifQueryAllowed, searchGifs } from "./giphy.js";
 import { renderMeme } from "./meme.js";
-import { isSeriousForSticker, pickOwnSticker, recordStickerUse } from "./stickerPick.js";
+import { hasOwnStickers, isSeriousForSticker, pickOwnSticker, recordStickerUse } from "./stickerPick.js";
 import { productOwnerIds } from "../productOwner.js";
 import { maskAssistantContacts } from "../assistantContacts.js";
 import { assistantBotTelegramId } from "../../telegram/assistantGroupContext.js";
@@ -140,11 +140,25 @@ async function loopGuard(chatId: string, now: Date): Promise<boolean> {
   return false;
 }
 
-async function pickSticker(emoji: string | undefined): Promise<string | null> {
+/**
+ * Прежний выбор по эмодзи (стикеры руководства и публичные наборы). Фирменные стикеры Royal Home (со своей подписью
+ * и смыслом в ShabnamStickerMeaning) сюда не попадают: их выбирает только `pickOwnSticker` по смыслу, иначе наугад
+ * мог бы уйти стикер с напечатанной фразой, в том числе саркастической (ревью 30.11.2026).
+ * `emojiOnly` — свои наборы есть, а по смыслу ничего не подошло: берём только при совпадении эмодзи, без «первого
+ * давно не использованного». Нет совпадения — null: лучше текст, чем лишь бы что.
+ */
+export async function pickSticker(emoji: string | undefined, emojiOnly = false): Promise<string | null> {
   if (!(await automationSwitchOn("shabnamLifeStickersEnabled"))) return null;
-  const pool = await prisma.shabnamSticker.findMany({ orderBy: [{ lastUsedAt: { sort: "asc", nulls: "first" } }], take: 200, select: { fileId: true, emoji: true } });
+  const own = emojiOnly ? await prisma.shabnamStickerMeaning.findMany({ where: { fileId: { not: "" } }, select: { fileId: true }, take: 600 }) : [];
+  const pool = await prisma.shabnamSticker.findMany({
+    where: own.length ? { fileId: { notIn: own.map((m) => m.fileId) } } : undefined,
+    orderBy: [{ lastUsedAt: { sort: "asc", nulls: "first" } }],
+    take: 200,
+    select: { fileId: true, emoji: true },
+  });
   if (!pool.length) return null;
   const match = emoji ? pool.filter((s) => s.emoji && emoji.includes(s.emoji)) : [];
+  if (emojiOnly && !match.length) return null;
   const pick = (match.length ? match : pool)[0]!;
   await prisma.shabnamSticker.update({ where: { fileId: pick.fileId }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
   return pick.fileId;
@@ -287,7 +301,8 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
       if (!isSeriousForSticker([mood, ...feed.lastLines].join(" "))) {
         // Свой набор Royal Home — по смыслу (рубильник shabnamOwnStickersEnabled); не подошло — прежний выбор по эмодзи.
         const own = await pickOwnSticker(chatId, { text: mood, tags: [d.topic], emoji: d.sticker_emoji, contextText: feed.lastLines.join(" "), audience: "team" }).catch(() => null);
-        sticker = own?.fileId ?? (await pickSticker(d.sticker_emoji));
+        // Свои стикеры есть (в выборе есть строки смысла), а по смыслу ничего не подошло — только совпадение по эмодзи, иначе текст.
+        sticker = own?.fileId ?? (await pickSticker(d.sticker_emoji, await hasOwnStickers()));
       }
       if (!sticker) d.form = "text";
     }

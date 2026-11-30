@@ -3,6 +3,7 @@ import { prisma } from "../db.js";
 import { callGemini } from "../ai/geminiClient.js";
 import type { ImageInput } from "../ai/shared.js";
 import { BW, EW, TAIL } from "../ai/wordBoundary.js";
+import { seriousTopicText } from "../ai/seriousTopics.js";
 import { neutralizeFence } from "../ai/untrustedContent.js";
 import { maskAssistantContacts } from "../lib/assistantContacts.js";
 import { logAssistantToolCall } from "../lib/aiAssistantAudit.js";
@@ -73,7 +74,8 @@ const SENSITIVE = [
 ];
 
 export function liveTopicBlocked(text: string): boolean {
-  return SENSITIVE.some((pattern) => pattern.test(text)) || /(?:^|\s)(?:об|ob)[-–\s]?\d{2,}/iu.test(text);
+  // Общий список серьёзных тем (спор, ссора, премия, бонус, увольнение, деньги) — ai/seriousTopics.ts, тот же, что у стикеров.
+  return seriousTopicText(text) || SENSITIVE.some((pattern) => pattern.test(text)) || /(?:^|\s)(?:об|ob)[-–\s]?\d{2,}/iu.test(text);
 }
 
 /** Обращение на «ты» (ru) и «ту» (tg) целым словом: «тут», «тысяча», «туда» сюда не попадают. */
