@@ -45,7 +45,7 @@ import {
 export const CONTACT_NUMBERS = formatTjPhone(PUBLIC_AGENCY_CONTACT.phone);
 
 /**
- * КОНЦОВКА С АГЕНТОМ ПО ОБЪЕКТУ — РЕШЕНИЕ ВЛАДЕЛЬЦА 25.09.2026 (временно):
+ * КОНЦОВКА С АГЕНТОМ ПО ОБЪЕКТУ — РЕШЕНИЕ ВЛАДЕЛЬЦА 25.09.2026 (временно); 30.11.2026: вместо «Агент <имя>» — «Специалист по недвижимости <имя>»:
  * «укажем настоящие номера наших агентов из их профиля в CRM, потом имя типа
  * Агент Ноза, а потом наш номер компании, без фамилии». Отменяет запрет
  * 17.08/23.09 на телефоны агентов под постами — до следующего решения.
@@ -92,7 +92,7 @@ export function buildContactFooter(inputAgent: CaptionAgent | null): string {
   const lines = [CONTACT_FOOTER_HEAD];
   if (agent?.phone) {
     const name = agentFirstName(agent.fullName);
-    lines.push(name ? `${formatTjPhone(agent.phone)} Агент ${name}` : formatTjPhone(agent.phone));
+    lines.push(name ? `${formatTjPhone(agent.phone)} Специалист по недвижимости ${name}` : formatTjPhone(agent.phone));
   }
   lines.push(COMPANY_CONTACT_LINE);
   return lines.join("\n");
