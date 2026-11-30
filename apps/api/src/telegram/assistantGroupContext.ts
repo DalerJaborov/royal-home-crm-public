@@ -39,11 +39,17 @@ const groupMessage = z.object({
   video_note: z.unknown().optional(),
   photo: z.unknown().optional(),
   document: z.unknown().optional(),
+  // «Жизнь Шабнам» (29.11.2026): она видит стикеры и гифки группы (рубильник shabnamLifePerceptionEnabled).
+  sticker: z.object({ emoji: z.string().max(16).optional() }).passthrough().optional(),
+  animation: z.unknown().optional(),
 });
 
 type GroupMessage = z.infer<typeof groupMessage>;
 
 function attachmentKind(message: GroupMessage): string | null {
+  if (message.sticker) return "sticker";
+  // У гифки Telegram кладёт и animation, и document: смотрим animation первой.
+  if (message.animation) return "gif";
   if (message.voice) return "voice";
   if (message.audio) return "audio";
   if (message.video || message.video_note) return "video";
@@ -64,16 +70,26 @@ function prepareEvidence(text: string) {
   };
 }
 
-function groupEvidenceSource(raw: unknown, updateId: number, now: Date) {
+/**
+ * Видит ли память стикеры, гифки и пересланное (29.11.2026). Выключено — как раньше: такие сообщения не пишутся.
+ * Пересланное пишется с пометкой «[переслано]», автор — тот, кто переслал (а не автор оригинала).
+ */
+export interface EvidenceOptions { perception?: boolean }
+
+function groupEvidenceSource(raw: unknown, updateId: number, now: Date, options: EvidenceOptions = {}) {
   if (!safeTelegramId.positive().safeParse(updateId).success) return;
   const result = groupMessage.safeParse(raw);
   if (!result.success) return;
   const message = result.data;
+  const forwarded = Boolean(message.forward_origin || message.forward_from_message_id);
   if (message.chat.is_direct_messages || message.from.is_bot || message.sender_chat
-      || message.is_automatic_forward || message.forward_origin || message.forward_from_message_id
+      || message.is_automatic_forward || (forwarded && !options.perception)
+      || ((message.sticker || message.animation) && !options.perception)
       || message.has_protected_content || message.contact || message.location) return;
 
-  const rawText = (message.text ?? message.caption ?? "").trim();
+  const ownText = (message.text ?? message.caption ?? "").trim();
+  const stickerText = message.sticker ? `стикер ${message.sticker.emoji ?? ""}`.trim() : "";
+  const rawText = forwarded && ownText ? `[переслано] ${ownText}` : ownText || stickerText;
   const isCommand = rawText.startsWith("/");
   // An edit to a command retracts earlier evidence without keeping the command.
   if (isCommand && message.edit_date === undefined) return;
@@ -91,7 +107,7 @@ function groupEvidenceSource(raw: unknown, updateId: number, now: Date) {
 
 /** Call only from a Telegram update received by the common poller/webhook dispatcher. */
 export async function captureAssistantTelegramContext(raw: unknown, updateId: number, now = new Date()): Promise<void> {
-  const source = groupEvidenceSource(raw, updateId, now);
+  const source = groupEvidenceSource(raw, updateId, now, { perception: await automationSwitchOn("shabnamLifePerceptionEnabled").catch(() => false) });
   if (!source) return;
   const { message, rawText, groupChatId, occurredAt, sourceVersion, sourceUpdateId, expiresAt } = source;
   const { text, propertyRefs } = prepareEvidence(rawText);
@@ -286,7 +302,8 @@ export async function cleanupAssistantTelegramContext(now = new Date()): Promise
   const stale = { OR: [
     { expiresAt: { lte: now } },
     { group: { contextEnabledAt: null } },
-    { authorAgentId: null, group: { contextIncludeUnlinked: false } },
+    // Её собственные сообщения (authorTelegramId = номер бота) — не «непривязанный человек», их не стираем (ревью 29.11.2026).
+    { authorAgentId: null, group: { contextIncludeUnlinked: false }, ...(assistantBotTelegramId() ? { OR: [{ authorTelegramId: null }, { authorTelegramId: { not: assistantBotTelegramId()! } }] } : {}) },
   ] };
   const batch = await prisma.assistantTelegramContext.findMany({
     where: stale, select: { id: true }, orderBy: [{ expiresAt: "asc" }, { id: "asc" }], take: CLEANUP_BATCH,
@@ -295,4 +312,79 @@ export async function cleanupAssistantTelegramContext(now = new Date()): Promise
   return (await prisma.assistantTelegramContext.deleteMany({
     where: { ...stale, id: { in: batch.map(row => row.id) } },
   })).count;
+}
+
+/**
+ * Номер бота Шабнам в Telegram — первая часть токена (до двоеточия). Им помечаются её же сообщения в памяти группы:
+ * authorTelegramId = её номер, authorAgentId = null.
+ */
+export function assistantBotTelegramId(): string | null {
+  const id = (process.env.TELEGRAM_BOT_TOKEN ?? "").split(":")[0] ?? "";
+  return /^\d{3,20}$/u.test(id) ? id : null;
+}
+
+const ownMessage = z.object({
+  message_id: messageId,
+  message_thread_id: messageId.optional(),
+  date: safeTelegramId.positive(),
+  chat: z.object({ id: z.number().int(), type: z.string().optional() }),
+  text: z.string().max(4_096).optional(),
+  caption: z.string().max(4_096).optional(),
+  photo: z.unknown().optional(),
+  video: z.unknown().optional(),
+  animation: z.unknown().optional(),
+  document: z.unknown().optional(),
+  voice: z.unknown().optional(),
+  audio: z.unknown().optional(),
+  sticker: z.object({ emoji: z.string().max(16).optional() }).passthrough().optional(),
+});
+
+/**
+ * СВОЁ СООБЩЕНИЕ В ПОДКЛЮЧЁННОЙ ГРУППЕ — В ПАМЯТЬ ГРУППЫ (29.11.2026). Отправка через telegram/api.ts в процессах api и
+ * worker (её обычный путь, поздравления, рассылки, альбомы — каждое фото отдельно) попадает сюда из
+ * sentMessageLog.noteSentResult: слушатель ставят только index.ts и worker.ts. Разовый скрипт в контейнере его не ставит. Только в группы с включённой памятью; телефоны и ссылки маскируются так же.
+ * Отправку мимо telegram/api.ts (curl к Bot API руками) не видит никто: так слать в группу нельзя.
+ */
+export async function captureOwnGroupMessage(chatId: string, raw: unknown, now = new Date()): Promise<boolean> {
+  const parsed = ownMessage.safeParse(raw);
+  const botId = assistantBotTelegramId();
+  if (!parsed.success || !botId || String(parsed.data.chat.id) !== chatId) return false;
+  const m = parsed.data;
+  const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { contextEnabledAt: true } });
+  if (!group?.contextEnabledAt) return false;
+  const kind = m.sticker ? "sticker" : m.animation ? "gif" : m.voice || m.audio ? "voice" : m.video ? "video" : m.photo ? "photo" : m.document ? "document" : null;
+  const ownText = (m.text ?? m.caption ?? "").trim() || (m.sticker ? `стикер ${m.sticker.emoji ?? ""}`.trim() : "");
+  const { text, propertyRefs } = prepareEvidence(ownText);
+  if (!text && !kind) return false;
+  const occurredAt = new Date(m.date * 1_000);
+  await prisma.assistantTelegramContext.createMany({
+    data: {
+      groupChatId: chatId, messageId: m.message_id, threadId: m.message_thread_id ?? null,
+      authorAgentId: null, authorTelegramId: botId, occurredAt, sourceVersion: occurredAt, sourceUpdateId: BigInt(0),
+      expiresAt: new Date(Math.max(occurredAt.getTime(), now.getTime()) + RETENTION_MS),
+      text, transcript: null, attachmentKind: kind, propertyRefs,
+    },
+    skipDuplicates: true,
+  });
+  return true;
+}
+
+/**
+ * Её голосовое в группе: расшифровка = то, что она произнесла (29.11.2026). Строку пишет и слушатель отправки
+ * (captureOwnGroupMessage), и этот вызов — кто первый, тот создаёт; второй только дописывает расшифровку.
+ */
+export async function noteOwnVoiceTranscript(chatId: string, messageId: number, spoken: string, now = new Date(), threadId?: number): Promise<void> {
+  const botId = assistantBotTelegramId();
+  if (!botId || !spoken.trim()) return;
+  const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { contextEnabledAt: true } });
+  if (!group?.contextEnabledAt) return;
+  const transcript = maskAssistantContacts(spoken.trim()).slice(0, TEXT_LIMIT);
+  await prisma.assistantTelegramContext.createMany({
+    data: {
+      groupChatId: chatId, messageId, threadId: threadId ?? null, authorAgentId: null, authorTelegramId: botId, occurredAt: now, sourceVersion: now,
+      sourceUpdateId: BigInt(0), expiresAt: new Date(now.getTime() + RETENTION_MS), text: "", transcript, attachmentKind: "voice", propertyRefs: [],
+    },
+    skipDuplicates: true,
+  });
+  await prisma.assistantTelegramContext.updateMany({ where: { groupChatId: chatId, messageId, authorTelegramId: botId }, data: { transcript } });
 }

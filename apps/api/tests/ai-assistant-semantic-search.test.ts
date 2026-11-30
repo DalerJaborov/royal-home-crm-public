@@ -12,7 +12,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  */
 
 const semanticPropertySearch = vi.fn();
-vi.mock("../src/lib/embeddingSearch.js", () => ({ semanticPropertySearch }));
+vi.mock("../src/lib/embeddingSearch.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/embeddingSearch.js")>()),
+  semanticPropertySearch,
+}));
 
 const { prisma } = await import("../src/db.js");
 const { runTool } = await import("../src/ai/assistant.js");
@@ -69,16 +72,18 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.settings.update({ where: { id: "singleton" }, data: { semanticSearchEnabled: savedToggle } });
+  await prisma.settings.update({ where: { id: "singleton" }, data: { semanticSearchEnabled: savedToggle, shabnamSemanticPropertiesEnabled: true } });
   resetAssistantRuntimeCache();
   await prisma.property.deleteMany({ where: { id: { in: [idOld, idMid, idNew] } } });
   await prisma.district.deleteMany({ where: { id: districtId } });
   await prisma.$disconnect();
 });
 
-describe("тумблер Settings.semanticSearchEnabled — выключен по умолчанию", () => {
-  it("semanticQuery передан, но тумблер выключен — семантику не зовём, порядок обычный", async () => {
-    await prisma.settings.update({ where: { id: "singleton" }, data: { semanticSearchEnabled: false } });
+// 29.11.2026 (журнал 2026-11-29-embeddings-stage2): владелец «включим его везде» — по умолчанию семантику включает
+// рубильник shabnamSemanticPropertiesEnabled (ВКЛ); старый тумблер включает и сам по себе. Выключено — только оба.
+describe("оба выключателя выключены (старый тумблер и рубильник shabnamSemanticPropertiesEnabled)", () => {
+  it("semanticQuery передан, но выключено — семантику не зовём, порядок обычный", async () => {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { semanticSearchEnabled: false, shabnamSemanticPropertiesEnabled: false } });
     resetAssistantRuntimeCache();
     semanticPropertySearch.mockReset();
 
@@ -90,6 +95,22 @@ describe("тумблер Settings.semanticSearchEnabled — выключен п�
 
     expect(semanticPropertySearch).not.toHaveBeenCalled();
     expect(result.map((p) => p.id)).toEqual([idNew, idMid, idOld]);
+  });
+});
+
+describe("рубильник shabnamSemanticPropertiesEnabled — по умолчанию включён", () => {
+  it("старый тумблер выключен, рубильник включён — семантика работает", async () => {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { semanticSearchEnabled: false, shabnamSemanticPropertiesEnabled: true } });
+    resetAssistantRuntimeCache();
+    semanticPropertySearch.mockReset();
+    semanticPropertySearch.mockResolvedValue([{ propertyId: idOld, score: 0.9 }]);
+    const result = (await runTool(
+      "search_properties",
+      { districtName: `Ассистент-семантика-${runId}`, semanticQuery: "светлая квартира" },
+      actor
+    )) as Array<{ id: string }>;
+    expect(semanticPropertySearch).toHaveBeenCalledTimes(1);
+    expect(result[0].id).toBe(idOld);
   });
 });
 

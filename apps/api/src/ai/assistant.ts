@@ -4,6 +4,8 @@ import { createAssistantMoneyWallet, createAssistantMoneyGuard, createAssistantE
 import { assistantStyle } from "./assistant/personaStyle.js";
 import { searchAssistantCompanyKnowledge, knowledgeContext } from "./assistant/knowledge.js";
 import { tajikGlossaryFor } from "./assistant/tajikGlossary.js";
+import { DELETION_REFUSED_INSTRUCTION, DELETION_REFUSED_TOOL_ERROR, deletionRefused, isDeletionCall, isDestructiveAssistantTool } from "./assistant/deletionRefusal.js";
+import { toolReplyNotNeeded } from "./assistant/toolReply.js";
 import { LAST_ROUND_INSTRUCTION, hasFoundItems, honestStopAnswer, partialAnswerFromResults, type CollectedToolResult } from "./assistant/partialAnswer.js";
 import { assistantLimitMeasureOf, assistantLimitReasonOf, assistantTurnAttemptCap, createAssistantAttemptLimit, type AssistantLimitReason } from "./assistant/attemptLimit.js";
 import { MAX_SHRINK_RETRIES, shrinkConversation } from "./assistant/requestShrink.js";
@@ -55,6 +57,8 @@ import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQue
 import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
 import { describeError } from "../lib/describeError.js";
 import { semanticPropertySearch } from "../lib/embeddingSearch.js";
+import { automationSwitchOn } from "../lib/automationSwitches.js";
+import { semanticClientSearch } from "../lib/semanticIndex.js";
 import { noteTaskRescheduleAndAlarmIfAnomalous } from "../lib/taskRescheduleAnomalyAlarm.js";
 import { UNTRUSTED_CONTENT_RULE, wrapUntrusted } from "./untrustedContent.js";
 import { logTimeline } from "../lib/timeline.js";
@@ -195,6 +199,9 @@ export async function isAiAssistantEnabled(): Promise<boolean> {
  */
 async function semanticSearchIsEnabled(): Promise<boolean> {
   try {
+    // Этап 2 эмбеддингов (29.11.2026, владелец: «включим его везде»): рубильник shabnamSemanticPropertiesEnabled ВКЛ
+    // по умолчанию; прежний тумблер Settings.semanticSearchEnabled по-прежнему включает и сам по себе.
+    if (await automationSwitchOn("shabnamSemanticPropertiesEnabled")) return true;
     return (await loadAssistantSettings()).semanticSearchEnabled;
   } catch {
     return false;
@@ -373,11 +380,15 @@ const TOOLS: AssistantTool[] = [
   },
   {
     name: "search_clients",
-    description: "Поиск клиентов по имени/телефону и фильтрам. Возвращает до 8 клиентов.",
+    description:
+      "Поиск клиентов по имени/телефону и фильтрам. Возвращает до 8 клиентов. Вопрос по смыслу разговоров " +
+      "(«кто спрашивал про ипотеку», «в каком звонке жаловались на шум», «кто хочет тихий двор») — передай meaning: " +
+      "ищет по переписке, расшифровкам звонков и пожеланиям; в ответе matchedIn — где нашлось.",
     parameters: {
       type: "object",
       properties: {
         q: { type: "string", description: "Подстрока имени или телефона" },
+        meaning: { type: "string", description: "Что искать по смыслу в переписке, звонках и пожеланиях клиентов. Необязательно." },
         source: { type: "string", enum: ["WEBSITE", "INSTAGRAM", "FACEBOOK", "WHATSAPP", "TELEGRAM", "REFERRAL", "PHONE_CALL", "WALK_IN", "OWN_CLIENT"] },
       },
     },
@@ -739,11 +750,21 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
   }
 
   if (name === "search_clients") {
-    const clients = await prisma.client.findMany({
+    // ПОИСК ПО СМЫСЛУ В ПЕРЕПИСКЕ И ЗВОНКАХ (29.11.2026, журнал 2026-11-29-embeddings-stage2): права — те же
+    // (агенту только свои принятые клиенты, lib/semanticIndex.ts), рубильник semanticConversationSearchEnabled.
+    const meaning = typeof input.meaning === "string" ? input.meaning.trim().slice(0, 400) : "";
+    // Рубильник выключен — параметр молча не действует (как semanticQuery у объектов), а не «никого нет».
+    const meaningMatches = meaning && (await automationSwitchOn("semanticConversationSearchEnabled"))
+      ? await semanticClientSearch(meaning, { scope: ownScope, limit: 8, embedding: embedding ?? { beforeAttempt: createAssistantEmbeddingMoneyGuard(), maxAttempts: 1 } })
+      : null;
+    if (meaningMatches && meaningMatches.length === 0 && !input.q) return [];
+    const meaningRank = new Map((meaningMatches ?? []).map((m, i) => [m.clientId, { i, matchedIn: m.matchedIn }]));
+    const found = await prisma.client.findMany({
       where: {
         // deletedAt — карточка из Корзины по REST отдаёт 404, ассистент не должен
         // быть обходным путём к удалённым данным.
         deletedAt: null,
+        ...(meaningMatches && meaningMatches.length > 0 ? { id: { in: meaningMatches.map((m) => m.clientId) } } : {}),
         ...(ownScope ? { assignedAgentId: ownScope } : {}),
         ...(input.source ? { source: input.source as never } : {}),
         ...(input.q
@@ -763,8 +784,12 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
       orderBy: { lastContactAt: "desc" },
       take: 8,
     });
+    const clients = meaningRank.size > 0
+      ? [...found].sort((a, b) => (meaningRank.get(a.id)?.i ?? 99) - (meaningRank.get(b.id)?.i ?? 99))
+      : found;
     return clients.map((c) => ({
       id: c.id,
+      ...(meaningRank.has(c.id) ? { matchedIn: meaningRank.get(c.id)!.matchedIn } : {}),
       // Роль перед именем — тем же правилом, что на экранах (formatClientName):
       // ассистент называет карточку так же, как её видит агент в CRM.
       // + маска номера внутри имени («Продавец 9929…» без права на телефон).
@@ -1345,6 +1370,11 @@ export function assistantErrorMessage(code: AssistantErrorCode, messages: readon
 }
 
 export interface RunAssistantOptions {
+  /**
+   * Собственные слова человека в этом ходе, без приклеенной справки, беседы группы и текста файла (ревью #556):
+   * по ним решается «просит не удалять». Нет — последняя реплика истории как есть.
+   */
+  ownRequest?: string;
   /** Share one reservation envelope with preceding Telegram media extraction. */
   moneyWallet?: ReturnType<typeof createAssistantMoneyWallet>;
   /** Пошаговый статус для фронта (SSE, routes/ai.ts) — перед каждым раундом и
@@ -1512,6 +1542,8 @@ export type RoundHooks = RunPluginHooks & {
   readOnly?: boolean;
   writeBudget: { left: number };
   embedding?: EmbeddingRequestOptions;
+  /** Человек в этом ходе отказался от удаления («удали не надо», «отмена»): удаляющие инструменты не исполняются. */
+  deletionRefused?: boolean;
 };
 
 /** Длина одной строки аргумента в журнале обращений: это след, а не копия переписки. */
@@ -1564,7 +1596,11 @@ export async function runAuditedTool(call: GeminiToolCall, actor: AssistantActor
   // не объявлялась, и названная моделью наугад (или из старой истории) не
   // исполняется — уровень B иначе записал бы сразу, без кнопки «Отменить».
   let result: unknown;
-  if (hooks.readOnly && isWriteTool(call.name)) {
+  // «Удали не надо» (29.11.2026): удаляющий инструмент в таком ходе не объявлялся; если модель всё же назвала
+  // его имя (старая история, выдуманный вызов) — отказ здесь, до исполнения. Объявление — подсказка, не защита.
+  if (hooks.deletionRefused && isDeletionCall(call.name, call.args)) {
+    result = { ...DELETION_REFUSED_TOOL_ERROR };
+  } else if (hooks.readOnly && isWriteTool(call.name)) {
     result = { error: "Этот запрос можно только прочитать. Для записи попросите отдельным сообщением.", code: "READ_ONLY_TURN" };
   } else if (plugin && !assistantPluginAllowed(plugin, actor)) {
     result = { error: "Нет доступа к этому действию" };
@@ -1786,6 +1822,12 @@ export async function runAssistantDetailed(
       parts: [{ text: m.content }],
     }));
     const lastUserText = [...history].reverse().find((m) => m.role === "user")?.content ?? "";
+    // «Удали не надо», «не удаляй», «отмена», «нест накун» (29.11.2026, deletionRefusal.ts): в этом ходе удалять
+    // нечего — удаляющие инструменты не объявляются и не исполняются, промпт просит коротко подтвердить.
+    // Голое «отмена»/«не надо» — отказ, только если прошлая реплика помощницы предлагала удалить.
+    const lastUserIndex = history.map((m) => m.role).lastIndexOf("user");
+    const previousAssistantReply = history.slice(0, Math.max(0, lastUserIndex)).reverse().find((m) => m.role === "assistant")?.content ?? null;
+    const refusedDeletion = deletionRefused(options.ownRequest ?? lastUserText, previousAssistantReply);
     // С этого индекса — текущий вопрос и шаги хода: сжатие их не удаляет (requestShrink.ts).
     let currentTurnFrom = Math.max(0, history.map((m) => m.role).lastIndexOf("user"));
     // Недоступный актору инструмент модели не объявляется (задача 2.5).
@@ -1797,7 +1839,8 @@ export async function runAssistantDetailed(
       ...pluginDeclarations(actor, confirmUi, options.channel ?? "crm", options.readOnly === true),
       // Справочный поиск Google (29.11.2026): только при включённом тумблере и если актору не скрыт.
       ...(settings.groundedSearchEnabled && assistantToolAllowed(actor, WEB_REFERENCE_TOOL) ? [WEB_REFERENCE_DECLARATION] : []),
-    ];
+    ].filter((t) => !refusedDeletion || !isDestructiveAssistantTool(t.name));
+    const turnSystem = refusedDeletion ? system + DELETION_REFUSED_INSTRUCTION : system;
 
     // Задача 4 (docs/ai-bots-audit-13-09.md): фиксируем состояние рубильника НА
     // СТАРТЕ диалога. runAssistant вызывается и напрямую, в обход роута — если
@@ -1849,8 +1892,8 @@ export async function runAssistantDetailed(
         // Последний шаг — и по числу шагов, и по пределу попыток хода: раньше приказ «ответь по
         // найденному» приходил на 30-м шаге, а попытки кончались на 9-й (17.11.2026).
         system: answerOnly
-          ? system + LAST_ROUND_INSTRUCTION + TOOL_FAILURES_INSTRUCTION
-          : round === maxRounds - 1 || attemptLimit.remaining() <= 1 ? system + LAST_ROUND_INSTRUCTION : system,
+          ? turnSystem + LAST_ROUND_INSTRUCTION + TOOL_FAILURES_INSTRUCTION
+          : round === maxRounds - 1 || attemptLimit.remaining() <= 1 ? turnSystem + LAST_ROUND_INSTRUCTION : turnSystem,
         contents: conversation as never,
         tools,
         maxTokens: 1500,
@@ -1899,6 +1942,14 @@ export async function runAssistantDetailed(
       // Модель закончила — отдаём текст. Пустой текст без просьбы об инструментах
       // означает, что сказать ей нечего: это отказ, а не ответ.
       if (turn.calls.length === 0) {
+        // Инструмент уже сам доставил сообщение в этот чат (карточка Академии, урок): пустой текст после него —
+        // не отказ, а «добавить нечего» (29.11.2026). Иначе человек получил бы «Не нашла, что ответить».
+        // Только если ВСЕ инструменты хода сами доставили своё (как и тишина в Telegram, assistantBot.ts): в
+        // смешанном ходе пустой текст — прежний честный отказ empty_reply.
+        if (!turn.text && collected.length > 0 && collected.every((c) => toolReplyNotNeeded(c.result))) {
+          ok = true;
+          return replied("", "answer", "delivered_by_tool");
+        }
         if (!turn.text) throw new AssistantFailure("empty_reply", "Gemini вернул пустой ответ без вызова инструментов");
         const evidence = cardEvidence.validate(turn.text);
         // Неподтверждённая ссылка на карточку становится обычным текстом (подпись без ссылки),
@@ -2030,6 +2081,7 @@ export async function runAssistantDetailed(
         embedding: { beforeAttempt: embeddingGuard, signal, maxAttempts: 1 },
         question: lastUserText,
         turnKey: options.turnKey,
+        deletionRefused: refusedDeletion,
       });
       const roundResults = new Map<string, unknown>();
       freshResults.forEach((result, k) => {

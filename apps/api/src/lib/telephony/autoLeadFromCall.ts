@@ -446,7 +446,7 @@ async function decide(call: {
   const consultantTransferAgent =
     call.routeDecision === "consultant_transfer_answered" && call.routedToId
       ? await prisma.agent.findFirst({
-          where: { id: call.routedToId, isActive: true, frozenAt: null, takesUnknownCalls: false },
+          where: { id: call.routedToId, isActive: true, frozenAt: null, isTrainee: false, takesUnknownCalls: false },
           select: { id: true },
         })
       : null;
@@ -456,7 +456,7 @@ async function decide(call: {
       ? consultantTransferAgent
     : call.answeredBy && call.answeredBy.trim()
       ? await prisma.agent.findFirst({
-          where: { sipExtension: call.answeredBy, isActive: true, takesUnknownCalls: false },
+          where: { sipExtension: call.answeredBy, isActive: true, isTrainee: false, takesUnknownCalls: false },
           select: { id: true },
         })
       : null;

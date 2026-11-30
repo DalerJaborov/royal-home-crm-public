@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import type { PermissionId, Role } from "@royal-home/shared";
 import { useAuthStore } from "../store/auth";
+import { useMyProfile } from "../hooks/useMe";
 import { useCan } from "./permissions";
 import { useCounters } from "../hooks/useCounters";
 import { useSiteNotifications } from "../hooks/useSiteNotifications";
@@ -137,11 +138,15 @@ export interface NavInputs {
   editorsLoad?: { sharedQueue: { inEditing: number; overdue: number } };
   deleteRequests?: { items: unknown[] };
   propertyDeleteRequests?: { items: unknown[] };
+  /** Владелец продукта (Agent.isOwner): пункт «Мысли Шабнам». */
+  isOwner?: boolean;
 }
 
 export function useNavigation(): Navigation {
   const can = useCan();
   const role = useAuthStore((s) => s.agent?.role);
+  // «Мысли Шабнам» видит только владелец продукта (Agent.isOwner, 29.11.2026), не роль и не право.
+  const isOwner = useMyProfile().data?.isOwner === true;
   const { data: counters } = useCounters();
   const { data: siteNotifications } = useSiteNotifications({ enabled: can("siteChanges.view") });
   const { data: oversightSummary } = useOversightSummary(can("dashboard.analytics"));
@@ -165,6 +170,7 @@ export function useNavigation(): Navigation {
     editorsLoad,
     deleteRequests,
     propertyDeleteRequests,
+    isOwner,
   };
 
   return buildNavigation(inputs);
@@ -182,7 +188,7 @@ function canSeeMarketing(inputs: Pick<NavInputs, "role" | "can">): boolean {
  * вопрос владельцу §5.3) — раздел не строится без права на сервере.
  */
 function buildNavigation(inputs: NavInputs): Navigation {
-  const { role, can, counters, siteNotifications, oversightSummary, marketingSummary, editorsLoad, deleteRequests, propertyDeleteRequests } =
+  const { role, can, counters, siteNotifications, oversightSummary, marketingSummary, editorsLoad, deleteRequests, propertyDeleteRequests, isOwner } =
     inputs;
 
   const isSalesRole = role !== "MARKETING" && role !== "EDITOR";
@@ -329,6 +335,8 @@ function buildNavigation(inputs: NavInputs): Navigation {
   /** Группа 7 — Настройки (система растворяется в эту группу, §1 spec-pult-v8). */
   const systemItems = compact<NavItem>([
     can("settings.view") && { to: "/settings", icon: Settings, label: "Настройки CRM", group: "system" },
+    // «Мысли Шабнам» (29.11.2026): что она сама сказала в группе и почему, что помнит (pages/ShabnamThoughts.tsx).
+    isOwner && { to: "/shabnam-thoughts", icon: MessageCircle, label: "Мысли Шабнам", group: "system" },
     can("auditLog.view") && { to: "/health", icon: HeartPulse, label: "Здоровье системы", group: "system" },
     // «Интеграции и каналы» / «Резервные копии» (раздел 3, п.2 плана переноса
     // 14.09.2026) — раньше в коде не было ни маршрута, ни данных вообще; шаг 5.

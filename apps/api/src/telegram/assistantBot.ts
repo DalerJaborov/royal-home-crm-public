@@ -1,9 +1,13 @@
-import { handleCelebrationSticker } from "../lib/shabnamRoles/stickers.js";
+import { handleCelebrationSticker, openStickerTeachWindow, stickerTeachRequest, stickerTeachWindowOpen } from "../lib/shabnamRoles/stickers.js";
+import { audioWithRequestPrompt, bareAudioQuestion, emojiChitChat, hasBareAudio, isBareAudioFile, isShortAnimation, reactionFor, rememberBareAudio, stickerTeachPrompt, takeBareAudio } from "./assistantPrivateHuman.js";
+import { handleTraineeTraining } from "./traineeTraining.js";
 import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
+import { FORGET_REPLY_RU, FORGET_REPLY_TG, forgetPerson, isForgetMeRequest } from "../lib/shabnamLife/memory.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
 import { assistantGroupClarification, sendAssistantReply } from "./assistantDelivery.js";
 import { editTelegramConfirmationMessage, sendTelegramPriceConfirmationPhotos } from "./assistantConfirmationPhotos.js";
+import { secondConfirmGate } from "./assistantSecondConfirm.js";
 import { ASSISTANT_GROUP_GREETING, ASSISTANT_GROUP_NOT_CONNECTED, ASSISTANT_GROUP_SKILLS, ASSISTANT_GROUP_START_PRESSED, ASSISTANT_GROUP_START_PRESSED_HINT } from "./assistantGroupPhrases.js";
 import { matchGroupPublicShellQuestion, replyGroupPublicShellQuestion, replyPublicListingQuestion } from "./assistantGroupPublicListing.js";
 import { loadAssistantTelegramContext, retainAssistantTelegramTranscript } from "./assistantGroupContext.js";
@@ -26,6 +30,8 @@ import { loadAgentAccess, type AgentAccess } from "../auth/middleware.js";
 import { actorFromAccess, type AssistantActor } from "../ai/assistant/actor.js";
 import { assistantTurnReplied, markAssistantTurnReplied } from "../lib/assistantTurnReplied.js";
 import { assistantErrorMessage, isAiAssistantEnabled, runAssistantDetailed } from "../ai/assistant.js";
+import { stripDeliveryNarration, toolReplyNotNeeded } from "../ai/assistant/toolReply.js";
+import { deletionRefusalReply, isBareDeletionRefusal } from "../ai/assistant/deletionRefusal.js";
 import { assistantLanguage } from "../ai/assistant/languageRouting.js";
 import { wrapUntrusted } from "../ai/untrustedContent.js";
 import { attachedFileHiddenTools, attachedRequest } from "./assistantAttachedRequest.js";
@@ -41,6 +47,8 @@ import { sendAssistantVoiceReply } from "./assistantVoice.js";
 import { handleTelegramPropertyDraft, handleTelegramPropertyDraftCallback, isPropertyDraftStartText } from "./assistantPropertyDraft.js";
 import { handlePropertyOfferCallback } from "./assistantPropertyOffers.js";
 import { handleNarrationCallback, handleNarrationTextReply } from "./assistantNarration.js";
+import { handleVoiceCloneCallback, handleVoiceCloneMessage } from "./voiceCloneBot.js";
+import { noteChatLang } from "./chatLanguage.js";
 import { handleNarrationPreviewCallback } from "./narrationPreviewBot.js";
 import { handleAdTextRequest, handleFreeNarrationCallback, handleFreeNarrationMessage, isBareNarrationAsk, looksLikeNarrationDictation, narrationBodyAfterCue, narrationDictationReply, offerNarrationButton, parseFreeNarrationTrigger, showVoiceNarrationDraft, startFreeNarrationFromAsk } from "./assistantFreeNarration.js";
 import { handleStaffClipCallback, handleStaffClipMessage, handleStaffClipText } from "./staffClip.js";
@@ -154,7 +162,7 @@ const DISABLED_TEXT = "Шабнам сейчас выключена в Наст�
  */
 const answerCallbackQuery = (id: string, text?: string) => answerCallbackQueryRaw(id, text).catch(() => undefined);
 
-const BUNDLE_CALLBACK = /^as:(ok|no|undo):([0-9a-f-]{36})$/;
+const BUNDLE_CALLBACK = /^as:(ok2|ok|no|undo):([0-9a-f-]{36})$/;
 
 /**
  * Кнопка «↩️ Отменить» после исполнения (10.11.2026) — только в личке и только для
@@ -242,6 +250,8 @@ const GROUP_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   // рубильники — только в личке. Буквами (не импортом): сверку с DIRECTOR_TOOL_NAMES держит
   // tests/ai-assistant-director-tools.test.ts.
   "list_pending_requests", "decide_request", "get_error_log", "resolve_error", "get_system_health", "list_switches", "set_switch",
+  // Все рубильники по смыслу (29.11.2026, tools/switchRegistryTools.ts) — только в личке.
+  "find_switch", "set_switch_by_meaning", "get_settings_changes",
   // Поправки директора к словам бота клиентов (28.11.2026, tools/botRuleTools.ts): переписки клиентов и правка бота — только
   // в личке. Буквами (не импортом): сверку с BOT_RULE_TOOL_NAMES держит tests/bot-director-rules-assistant.test.ts.
   "explain_bot_conversation", "preview_bot_rule", "list_bot_rules", "enable_bot_rule", "switch_bot_rule", "report_bot_problem",
@@ -378,7 +388,13 @@ interface TurnResult {
    * маски уходит спросившему в личку, в группу — под маской и строка «номер отправила в личку» (assistantGroupPrivacy.ts).
    */
   phoneForDm?: string;
+  /** Всё уже доставлено инструментом в этот чат: текст не отправляется (29.11.2026). */
+  silent?: true;
+  /** Что записать в историю вместо пустого ответа: модель следующего хода должна знать, что карточка ушла. */
+  historyReply?: string;
 }
+
+const SELF_DELIVERED_HISTORY_NOTE = "(Отправила сюда же: карточку или урок, человек их видит.)";
 
 interface TurnParams {
   moneyWallet?: AssistantMoneyWallet;
@@ -675,10 +691,15 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   let propertyLookup: TurnResult["propertySelection"];
   let mixedRead = false;
   let searches = 0;
+  // Инструменты хода: все ли сами доставили сообщение в этот чат (карточка Академии, урок, 29.11.2026).
+  let toolCalls = 0;
+  let selfDelivered = 0;
   const readOnly = Boolean(params.forwardedEvidence || params.readOnlyGroup);
   const typing = params.showWorking ? setInterval(params.showWorking, TYPING_REFRESH_MS) : null;
   const outcome = await runAssistantDetailed(withModelContext(params.history, params.modelContext), actor, {
     channel: "telegram",
+    // «Не удаляй» решается по словам человека, а не по склейке со справкой, беседой группы и файлом (ревью #556).
+    ownRequest: params.ownRequest ?? (last?.role === "user" ? last.content : undefined),
     liveGroupChat: params.liveGroupChat === true,
     turnKey: params.turnKey,
     moneyWallet: params.moneyWallet,
@@ -687,6 +708,8 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
     onConfirm: (action) => seen.set(action.id, action),
     onToolResult: (name, result, args) => {
       structured = true;
+      toolCalls += 1;
+      if (toolReplyNotNeeded(result)) selfDelivered += 1;
       if (!canCaptureCards) return;
       if (name === "search_properties") {
         searches += 1;
@@ -709,6 +732,14 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   // в текст она не попадает. Пересланное — чужие слова, не просьба этого человека.
   const marked = splitVoiceMarker(outcome.reply);
   const finalReply = dropVoiceAvailabilityClaims(marked.text);
+  // Ход только доставил карточку Академии или урок в этот же чат: сообщение говорит само за себя, пересказ
+  // отправки («Ссылка отправлена вам в личные сообщения!») не шлём (29.11.2026, живая находка владельца).
+  // Содержательные фразы того же ответа («как сменить пароль») остаются; ушло всё — молчим.
+  if (selfDelivered > 0 && selfDelivered === toolCalls && pending.length === 0 && done.length === 0) {
+    const rest = stripDeliveryNarration(finalReply);
+    if (!rest) return { reply: "", silent: true, historyReply: SELF_DELIVERED_HISTORY_NOTE, pending, done, structured };
+    return { reply: rest, historyReply: `${SELF_DELIVERED_HISTORY_NOTE} ${rest}`, pending, done, structured };
+  }
   return {
     reply: finalReply, voiceRequested: marked.voice && !params.forwardedEvidence, pending, done, structured,
     propertySelection: !mixedRead && searches < 2 ? searchSelection ?? propertyLookup : undefined,
@@ -761,6 +792,8 @@ async function sendTurnResult(
     /** Язык рамки карточки подтверждения (личка: язык сообщения человека). */
     cardLanguage?: ReturnType<typeof assistantLanguage> }
 ): Promise<void> {
+  // Ход сам доставил карточку или урок в этот чат — второй реплики нет (29.11.2026).
+  if (result.silent && result.pending.length === 0 && result.done.length === 0 && !result.propertyCard) return;
   const maskPhones = ctx.scope === "group";
   const split = splitReaction(result.reply);
   if (split.reaction && ctx.reactTo) void setMessageReaction(chatId, ctx.reactTo, split.reaction);
@@ -988,7 +1021,16 @@ async function clearHistory(chatId: string) {
 }
 
 /** Голосовое → текст тем же путём, что POST /transcribe (ai/transcribe.ts). */
+/** Уже расшифрованное голосовое этого хода (ключ — чат и номер сообщения): второй раз не платим (29.11.2026). */
+const heardOnce = new Map<string, string>();
+function rememberTranscript(msg: TelegramIncomingMessage, text: string): void {
+  heardOnce.set(`${msg.chat.id}:${msg.message_id}`, text);
+  if (heardOnce.size > 200) heardOnce.delete(heardOnce.keys().next().value as string);
+}
+
 async function transcribeVoice(msg: TelegramIncomingMessage, agentId: string, wallet: AssistantMoneyWallet, standalone = false): Promise<{ text: string } | { error: string }> {
+  const heard = heardOnce.get(`${msg.chat.id}:${msg.message_id}`);
+  if (heard !== undefined) { heardOnce.delete(`${msg.chat.id}:${msg.message_id}`); return { text: heard }; }
   // Платная расшифровка — только если помощник вообще включён и учётка жива.
   if (!(await isAiAssistantEnabled())) return { error: DISABLED_TEXT };
   const access = await loadAgentAccess(agentId);
@@ -1051,7 +1093,7 @@ export async function handleAssistantPrivate(
   const cardScope: CardScope = { chatId, agentId: agent.id, replyTo: msg.message_id };
   const send = (text: string) => sendMessage(chatId, text).then(() => undefined);
   try {
-    const videoDocument = isVideoDocument(msg.document) ? msg.document : undefined;
+    const videoDocument = !isShortAnimation(msg) && isVideoDocument(msg.document) ? msg.document : undefined; // гифка (animation) приходит и как document video/mp4 — это не ролик (29.11.2026)
     const video = msg.video ?? msg.video_note ?? videoDocument;
     if (!IS_LOCAL_BOT_API && video?.file_size && video.file_size > TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES) {
       await send("Это видео больше 20 МБ — в текущем подключении к Telegram я не могу его скачать. Загрузите ролик через CRM-панель объекта. Файл ещё не сохранён в CRM.");
@@ -1069,12 +1111,45 @@ export async function handleAssistantPrivate(
       }
       contactText = staffContactPrompt(msg.contact);
     }
-    // Стикер от руководства в личке — «запомни для поздравлений» (lib/shabnamRoles/stickers.ts, 28.11.2026).
+    // НЕ-ПРОСЬБЫ ПО-ЧЕЛОВЕЧЕСКИ (владелец 29.11.2026, telegram/assistantPrivateHuman.ts). ВЕРХ — только то, что не может
+    // быть ответом на ожидание: стикер и короткая гифка (реакция), запись без слов (вопрос), просьба про стикер. Отмена,
+    // смайлик и слова к записи — НИЖЕ всех обработчиков ожидания (ревью 29.11: иначе «не надо» не снимало окно правки).
+    const plainWords = isForwarded ? "" : (msg.text ?? "").trim();
+    const reactTo = (emoji: string | undefined) => setMessageReaction(chatId, msg.message_id ?? 0, reactionFor(emoji, msg.message_id ?? Date.now())).then(() => undefined);
+    if (!isForwarded) {
+      if (msg.sticker && !stickerTeachWindowOpen(agent.id)) { await reactTo(msg.sticker.emoji); return; }
+      if (isShortAnimation(msg)) { await reactTo(undefined); return; }
+      if (plainWords && !plainWords.startsWith("/") && stickerTeachRequest(plainWords)) {
+        const replied = msg.reply_to_message?.sticker?.file_id;
+        if (await openStickerTeachWindow(agent.id)) {
+          // «Добавь этот стикер» ответом на сам стикер — берём его сразу.
+          if (replied && await handleCelebrationSticker({ ...msg, sticker: { file_id: replied } }, agent)) return;
+          await sendMessage(chatId, stickerTeachPrompt(await stepUpLanguageOf(chatId, agent.id)));
+          return;
+        }
+      }
+    }
+    // Стикер в окне после просьбы «добавь стикер в поздравления» (lib/shabnamRoles/stickers.ts).
     if (msg.sticker && await handleCelebrationSticker(msg, agent)) return;
+    // «Шабнам, забудь про меня» в личке (29.11.2026) — та же дверь, что в группе: всё о человеке, кодом, без модели.
+    const privateWords = (msg.text ?? "").trim();
+    if (!isForwarded && privateWords && isForgetMeRequest(privateWords)) {
+      const removed = await forgetPerson({ telegramUserId: msg.from?.id ? String(msg.from.id) : null, agentId: agent.id });
+      const tajik = /[ҳҷқғӯӣ]/iu.test(privateWords);
+      await sendHtmlMessage(chatId, tajik
+        ? FORGET_REPLY_TG(removed) : FORGET_REPLY_RU(removed));
+      return;
+    }
     const moneyWallet = createAssistantMoneyWallet();
+    // Тренировка стажёра (29.11.2026, telegram/traineeTraining.ts): «тренировка» и все ходы до «стоп».
+    if (await handleTraineeTraining(msg, agent, (m) => transcribeVoice(m, agent.id, moneyWallet))) return;
     if (msg.document && await handleTelegramExpenseReceipt(msg, agent.id, moneyWallet)) return;
     // «Править текст» озвучки (15 минут после кнопки) — раньше мастера объекта и общего ответа.
     // Голосовое в эти 15 минут — тоже новый текст озвучки: расшифровка той же дверью, что у обычного голосового.
+    // Язык этого сообщения запоминается для готовых текстов Шабнам (карточки, образцы, напоминания); голосовое — ниже, по расшифровке.
+    if (!isForwarded && msg.text) await noteChatLang(chatId, msg.text);
+    // Запись голоса для клона (28.11.2026): ждёт её — голосовое не расшифровывается, а идёт в клон. За рубильником voiceCloneEnabled.
+    if (!isForwarded && await handleVoiceCloneMessage(msg, agent)) return;
     if (!isForwarded && await handleNarrationTextReply(msg, agent, (m) => transcribeVoice(m, agent.id, moneyWallet))) return;
     // «Озвучь текст» (16.11.2026): дословная озвучка текста сотрудника выбранным голосом — telegram/assistantFreeNarration.ts.
     if (await handleFreeNarrationMessage(msg, agent, isForwarded, (m) => transcribeVoice(m, agent.id, moneyWallet), moneyWallet)) return;
@@ -1090,6 +1165,26 @@ export async function handleAssistantPrivate(
     // «Готов к выпуску» или «Нужен монтаж». В мастере объекта видео остаётся исходником (выше).
     if (await handleStaffClipMessage(msg, agent)) return;
     if (msg.photo?.length && await handleTelegramExpenseReceipt(msg, agent.id, moneyWallet)) return;
+    // НИЖЕ ВСЕХ ОЖИДАНИЙ (ревью 29.11.2026): слова к записи без слов, отмена, смайлик.
+    if (!isForwarded && hasBareAudio(agent.id)) {
+      // Голосовой ответ — сначала расшифровать: «расшифруй» голосом тоже ответ про запись.
+      const said = plainWords || (msg.voice ? await transcribeVoice(msg, agent.id, moneyWallet).then((r) => ("text" in r ? r.text : ""), () => "") : "");
+      const pending = said ? takeBareAudio(agent.id, said) : null;
+      if (pending && "cancelled" in pending) { await reactTo("👌"); return; }
+      // Слова про запись: разбираем САМУ запись с её собственным номером (ревью 29.11.2026: с номером голосового из
+      // памяти возвращалась расшифровка «расшифруй» вместо записи).
+      if (pending) return handleAssistantPrivate({ ...pending.msg, caption: said }, agent);
+      // Не про запись: голосовое идёт обычным путём, расшифровка уже есть — второй раз не платим.
+      if (msg.voice && said) rememberTranscript(msg, said);
+    }
+    // Запись без слов — ниже ожиданий (ревью 29.11.2026): в окне правки озвучки или «Озвучь текст» аудио — их ответ.
+    if (!isForwarded && isBareAudioFile(msg)) {
+      rememberBareAudio(agent.id, msg);
+      await sendMessage(chatId, bareAudioQuestion(await stepUpLanguageOf(chatId, agent.id), msg.audio?.file_name ?? msg.audio?.title));
+      return;
+    }
+    // Отмена — одной дверью ниже (#556, ai/assistant/deletionRefusal.ts); смайлик — реакция.
+    if (plainWords && !plainWords.startsWith("/") && emojiChitChat(plainWords) && !msg.reply_to_message) { await reactTo(plainWords); return; }
     let text = (msg.text ?? msg.caption ?? "").trim() || contactText;
     const fromVoice = Boolean(msg.voice || msg.audio);
     let forwardedEvidence = forwardedPlain;
@@ -1140,13 +1235,18 @@ export async function handleAssistantPrivate(
         await send(voice.error);
         return;
       }
+      await noteChatLang(chatId, voice.text);
       // «Добавь объект» голосом (21.11.2026): мастер выше видит только текст, и голосовая просьба
       // уходила в общий ответ, где помощница отвечала «не могу». Расшифровка — тот же разбор фразы.
-      if (!isForwarded && isPropertyDraftStartText(voice.text)
+      // Только голос САМОГО сотрудника (voice) может быть просьбой «добавь объект»; аудиофайл — это запись (звонок,
+      // клиент), из неё черновик объекта без просьбы не заводится (владелец 29.11.2026, mp3 звонка → черновик).
+      if (!isForwarded && msg.voice && isPropertyDraftStartText(voice.text)
         && await handleTelegramPropertyDraft({ ...msg, voice: undefined, audio: undefined, text: voice.text, caption: undefined }, agent, transcribeVoice)) return;
       const forwarded = forwardedVoicePrompt(msg, voice.text);
       forwardedEvidence = forwarded !== null;
-      text = forwarded ?? voice.text;
+      const audioRequest = msg.audio && !forwarded ? (msg.caption ?? "").trim() : "";
+      if (audioRequest) forwardedEvidence = true;
+      text = forwarded ?? (audioRequest ? audioWithRequestPrompt(audioRequest, voice.text, (t) => wrapUntrusted("document", t, 3000)) : voice.text);
     } else if (forwardedPlain) {
       text = forwardedTextPrompt(text);
     }
@@ -1167,7 +1267,10 @@ export async function handleAssistantPrivate(
         await setMessageReaction(chatId, msg.message_id, "👀");
         return;
       }
-      await send(HELP_TEXT);
+      // Остальное без слов (стикер в окне, точка на карте, кубик…): не длинная справка, а реакция (29.11.2026).
+      // Без номера сообщения реакцию не поставить — тогда прежняя справка (в настоящем Telegram номер есть всегда).
+      if (msg.message_id) await setMessageReaction(chatId, msg.message_id, "👀");
+      else await send(HELP_TEXT);
       return;
     }
     const textLang = (): "ru" | "tg" => {
@@ -1179,6 +1282,15 @@ export async function handleAssistantPrivate(
       const language = assistantLanguage([{ role: "user", content: text.split(/[\n:]/u)[0].slice(0, 160) }]);
       return language === "tg" || language === "mixed" ? "tg" : "ru";
     };
+    // «Удали не надо», «не удаляй», «нест накун» (29.11.2026, ai/assistant/deletionRefusal.ts): это отмена, а не
+    // просьба удалить. Короткая реплика целиком про это — ответ кодом, без модели; длиннее — модель, но без
+    // инструментов удаления (ядро ai/assistant.ts). В историю — чтобы следующий ход видел отказ.
+    if (!forwardedEvidence && isBareDeletionRefusal(text)) {
+      const answer = deletionRefusalReply(textLang());
+      await send(answer);
+      await saveHistory(chatId, agent.id, [...(await loadHistory(chatId, agent.id)), { role: "user", content: text.slice(0, 4000) }, { role: "assistant", content: answer }], msg.message_id);
+      return;
+    }
     // «Удали всё, что прислала» (17.11.2026): свои сообщения этого личного чата, без модели.
     if (!forwardedEvidence && isDeleteSentRequest(text)) {
       if (!(await loadAgentAccess(agent.id))?.isActive) { await send("Ваша учётка отключена."); return; }
@@ -1259,6 +1371,7 @@ export async function handleAssistantPrivate(
       return;
     }
     const result = await runTurn({ agentId: agent.id, scope: "private", privateChatId: chatId, history, deny: send, moneyWallet, forwardedEvidence, allowPropertyCards: true,
+      ownRequest: forwardedEvidence ? undefined : text,
       attachedFile: Boolean(attachedFileText.trim()), modelContext: showingContext || undefined, capClaimed: privateCapClaimed,
       showWorking: showTyping, turnKey: privateTurnKey,
       validateQueueAudience: async () => (await findAgentByTelegramChatId(chatId))?.id === agent.id,
@@ -1276,7 +1389,7 @@ export async function handleAssistantPrivate(
       });
     }
     if (!result.failed && turnIdentified) await markAssistantTurnReplied(privateTurnKey);
-    await saveHistory(chatId, agent.id, [...history, { role: "assistant", content: result.reply.slice(0, 4000) }], msg.message_id);
+    await saveHistory(chatId, agent.id, [...history, { role: "assistant", content: (result.historyReply ?? result.reply).slice(0, 4000) }], msg.message_id);
     // Длинный набранный текст без «озвучь» (23.11.2026): после ответа предлагаем кнопку «Озвучить этот текст» (узкий признак, раз в 5 минут).
     if (ownWords && !fromVoice && !msg.contact && !msg.photo?.length && !msg.document && msg.text) {
       await offerNarrationButton(chatId, agent.id, msg.text, textLang()).catch(() => false);
@@ -1308,9 +1421,15 @@ const GREETED_BOT = new RegExp(String.raw`^(?:салом|ассалому\s+ал
 export function addressedToBot(msg: TelegramIncomingMessage, botUsername: string, options: { byName?: boolean } = {}): { addressed: boolean; text: string; mentioned?: true; notAboutHer?: true; fast?: true } {
   const raw = (msg.text ?? msg.caption ?? "").trim();
   const mentionSource = `(^|[^\\w])@${escapeRe(botUsername)}(?![\\w])`;
-  const replyToBot =
-    msg.reply_to_message?.from?.is_bot === true &&
-    msg.reply_to_message.from.username?.toLowerCase() === botUsername.toLowerCase();
+  // Ответ на любое её сообщение — обращение к ней: по имени бота или по его номеру (29.11.2026: сообщения, ушедшие
+  // мимо её обычного пути, и фото из альбома — тоже её; номер — первая часть токена).
+  const replyFrom = msg.reply_to_message?.from;
+  // Номер бота — первая часть токена (то же правило, что assistantGroupContext.assistantBotTelegramId; здесь без
+  // импорта и с проверкой process: этот разбор грузят тесты в песочнице с подменёнными модулями).
+  const tokenHead = (typeof process === "undefined" ? "" : process.env.TELEGRAM_BOT_TOKEN ?? "").split(":")[0] ?? "";
+  const ownBotId = /^[0-9]{3,20}$/u.test(tokenHead) ? tokenHead : null;
+  const replyToBot = replyFrom?.is_bot === true && (
+    replyFrom.username?.toLowerCase() === botUsername.toLowerCase() || (ownBotId !== null && String(replyFrom.id ?? "") === ownBotId));
   const command = /^\/(?:ai|помощник)(?:@(\w+))?(?:\s|$)/i.exec(raw);
   const commandForUs = command ? !command[1] || command[1].toLowerCase() === botUsername.toLowerCase() : false;
   const mentioned = new RegExp(mentionSource, "i").test(raw);
@@ -2028,6 +2147,15 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       return true;
     };
     if (participation) return applyParticipation(participation, text);
+    // «Шабнам, забудь про меня» (29.11.2026, «жизнь Шабнам»): выполняется всегда, кодом, без модели и рубильников.
+    // Стирается только личное (что человек сказал о себе, шутки, её дневник о нём); рабочее в CRM остаётся.
+    if (addressed && !isForwarded && msg.from?.id && isForgetMeRequest(text)) {
+      const removed = await forgetPerson({ telegramUserId: String(msg.from.id), agentId: sender?.id ?? null });
+      const lang = assistantLanguage([{ role: "user", content: text }]);
+      await reply(lang === "tg" || lang === "mixed"
+        ? FORGET_REPLY_TG(removed) : FORGET_REPLY_RU(removed));
+      return true;
+    }
 
     // Без обращения она молчит, когда группа попросила тишины, рубильник «без обращения» выключен или режим
     // «слушает». Голосовое без подписи — исключение (28.11.2026): имя звучит ВНУТРИ записи, поэтому его сначала
@@ -2318,7 +2446,8 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           return true;
         }
         if (cardScope && await sendSelectedPropertyCards(cardScope, result, currentWords)) return true;
-        await sendAssistantReply(chatId, splitReaction(result.reply).text, {
+        // Самодоставка сюда — второй реплики нет, но окно разговора открывается как обычно (ревью #556).
+        if (!result.silent) await sendAssistantReply(chatId, splitReaction(result.reply).text, {
           scope: "group", mode: "text", structured: result.structured, replyTo: msg.message_id,
           messageThreadId: msg.message_thread_id, written: [], requestLanguage,
         });
@@ -2433,6 +2562,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
     const currentRefs = groupPropertyRefs(words);
     const refs = currentRefs.length ? currentRefs : repliedToThisBot ? groupPropertyRefs(quoted) : [];
     const language = assistantLanguage([{ role: "user", content: words }]);
+    void noteChatLang(String(msg.chat.id), words);
     const tajik = command?.tajik || language === "tg" || language === "mixed"
       || (language === "unknown" && repliedToThisBot && assistantLanguage([{ role: "user", content: quoted }]) === "tg");
     if (continuationRef) {
@@ -2620,6 +2750,7 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
   if (await handleNarrationCallback(query)) return true;
   if (await handleNarrationPreviewCallback(query)) return true;
   if (await handleFreeNarrationCallback(query)) return true;
+  if (await handleVoiceCloneCallback(query)) return true;
   // Ролик и пост без объекта: долгое (скачать, ИИ, публикация) — в очереди этого чата, как ход
   // помощницы в личке; разбор остальных апдейтов нажатие не держит, кнопка отвечает сразу.
   const chatLane: DeferWork = async (work) => {
@@ -2755,6 +2886,15 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
       await answerCallbackQuery(query.id, undone.failed ? "Отменено не всё" : "Отменено");
       await showOnCard(chatId, messageId, undoSummary(undone, clicker.fullName), null);
       return true;
+    }
+
+    // Необратимое — только со второго нажатия (29.11.2026, telegram/assistantSecondConfirm.ts): первое меняет кнопки.
+    if ((verb === "ok" || verb === "ok2") && !tajikPrice) {
+      const gate = await secondConfirmGate({ verb, bundleId, actions, chatId, messageId });
+      if (gate === "armed") {
+        await answerCallbackQuery(query.id, "Это необратимо. Нажмите «Да, выполнить», чтобы подтвердить");
+        return true;
+      }
     }
 
     // Сотрудники, права, сброс 2FA (10.11.2026): как в CRM за подтверждением личности —

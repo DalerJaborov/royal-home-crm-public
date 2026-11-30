@@ -1334,7 +1334,9 @@ async function searchMatchingProperties(
    */
   nonClientRole = false,
   /** Public listing eligibility does not authorize an owner's exact location. */
-  scopedCustomer = false
+  scopedCustomer = false,
+  /** Последние слова клиента — для поиска по смыслу внутри подходящих (lib/propertyMatch.ts::semanticBonusFor). */
+  semanticText?: string
 ): Promise<string> {
   // Только для покупателя (или пока намерение неясно). Продавцу/работе/аренде каталог не нужен.
   if (draft.intent && draft.intent !== "buy") return "";
@@ -1357,6 +1359,7 @@ async function searchMatchingProperties(
     const props = await findMatchingProperties(draft, {
       alreadyShownShortIds: showcase.alreadyShownShortIds,
       limit: 3,
+      ...(semanticText ? { semanticText } : {}),
     });
     if (props.length === 0) return "";
     const lines = props.map((p) => {
@@ -1891,7 +1894,8 @@ export async function runQualifyTurn(
           abilities.links,
           options.channel,
           abilities.promptEconomy && isNonClientRole(effectiveWhoIsThis),
-          scopedCustomer
+          scopedCustomer,
+          recentClientText
         )
       ),
     // Часы для клиентов — один источник с голосом (ai/agencyFacts.ts::CLIENT_HOURS): по

@@ -39,7 +39,7 @@ export async function reserveSomonDelivery(advertId: string, phone: string, evid
       return { status: "known_contact" };
     }
     const recipients = await tx.somonRecipient.findMany({ orderBy: { position: "asc" } });
-    const agents = await tx.agent.findMany({ where: { id: { in: recipients.map(x => x.agentId) }, isActive: true, role: "AGENT", telegramChatId: { not: null } }, select: { id: true, telegramChatId: true } });
+    const agents = await tx.agent.findMany({ where: { id: { in: recipients.map(x => x.agentId) }, isActive: true, isTrainee: false, role: "AGENT", telegramChatId: { not: null } }, select: { id: true, telegramChatId: true } });
     const lookup = new Map(agents.map(a => [a.id, a]));
     const next = nextSomonAgent(recipients.map(r => ({ id: r.agentId, enabled: r.enabled, active: lookup.has(r.agentId), linked: !!lookup.get(r.agentId)?.telegramChatId })), state.lastAssignedAgentId);
     const agent = next ? lookup.get(next) : null;

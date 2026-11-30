@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { isCancelOnly } from "./assistantPrivateHuman.js";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { pipeline } from "node:stream/promises";
@@ -680,7 +681,7 @@ export async function handleStaffSocialText(msg: TelegramIncomingMessage, agent:
   });
   if (!post?.socialVideoPostId) return false;
   const t = textOf(replyLanguage(post.request));
-  if (/^(?:отмена|отменить|бекор|бекор кардан)$/iu.test(raw)) {
+  if (/^(?:отмена|отменить|бекор|бекор кардан)$/iu.test(raw) || isCancelOnly(raw)) {
     await sendMessage(chatId, t.captionKept);
     await showPreview(post.id);
     return true;

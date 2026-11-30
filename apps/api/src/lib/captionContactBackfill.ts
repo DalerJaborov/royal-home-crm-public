@@ -20,7 +20,7 @@ import { prisma } from "../db.js";
 import { applyContactFooter } from "./reelsCaptionTemplate.js";
 import { refreshPublishedCaptions } from "./publishedVideoFix.js";
 
-const AGENT_SELECT = { select: { fullName: true, phone: true } } as const;
+const AGENT_SELECT = { select: { fullName: true, phone: true, isTrainee: true } } as const;
 
 export interface CaptionBackfillRow {
   shortId: number;

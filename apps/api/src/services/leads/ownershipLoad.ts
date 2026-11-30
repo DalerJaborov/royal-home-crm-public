@@ -36,6 +36,7 @@ export async function loadOwnershipSnapshot(clientId: string, tx?: Tx): Promise<
       status: true,
       workStatus: true,
       deletedAt: true,
+      assignReason: true,
     },
   });
   if (!client) return null;
@@ -65,6 +66,7 @@ export async function loadOwnershipSnapshot(clientId: string, tx?: Tx): Promise<
     status: client.status,
     workStatus: client.workStatus,
     deletedAt: client.deletedAt,
+    assignReason: client.assignReason,
   };
 }
 

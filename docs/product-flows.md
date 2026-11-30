@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **810**. Развилок в самих путях: **2561**; вместе с задачами по расписанию и фоновыми заданиями — **4515**. Модулей: **91**.
+Путей: **821**. Развилок в самих путях: **2596**; вместе с задачами по расписанию и фоновыми заданиями — **4623**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -545,6 +545,9 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } …
     · читает в базе: agent
   - если !target
@@ -559,6 +562,16 @@
   - logAgentAudit(actor.id, "TOTP_RESET_BY_DIRECTOR", "Agent", target.id, { targetName: target.fullName, ...(opts…
     · зовёт logAgentAudit()
 
+### GET /api/v1/agents/:id/access-revocation
+
+`apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage
+
+- если !id.success
+  - return res.status(400).json({ error: "Неверный сотрудник" });
+    · ответ 400 — «Неверный сотрудник»
+- res.json({ revocation: await readStaffAccessRevocation(id.data) });
+  · ответ 200
+
 ### POST /api/v1/agents/:id/avatar
 
 `apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage, requireElevation, anyParams(upload.single("avatar"))
@@ -569,6 +582,9 @@
 - если await forbiddenDirectorTarget(req.agent!, req.params.id)
   - return res.status(403).json({ error: "Управлять учёткой директора может только директор" });
     · ответ 403 — «Управлять учёткой директора может только директор»
+- если await forbiddenProtectedTarget(req.agent!, req.params.id)
+  - return res.status(403).json({ error: PROTECTED_OWNER_ERROR });
+    · ответ 403
 - const before = await prisma.agent.findUnique({ where: { id: req.params.id }, select: { avatarUrl: true } });
   · читает в базе: agent
 - если !before
@@ -649,6 +665,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, agent.id)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, agent.id)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - если agent.frozenAt
     - return fail(409, "Сотрудник уже заморожен");
@@ -740,6 +759,9 @@
   - если await forbiddenPrivilegedTarget(actor, fromId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, fromId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - const from = await prisma.agent.findUnique({ where: { id: fromId }, select: { id: true, fullName: true } });
     · читает в базе: agent
   - если !from
@@ -753,6 +775,9 @@
       · читает в базе: agent
     - если !to
       - return fail(404, "Получатель не найден");
+        · дословно из кода
+    - если await isTraineeAgent(toAgentId)
+      - return fail(409, `${to.fullName}: ${TRAINEE_ASSIGN_REFUSAL}`);
         · дословно из кода
     - если !to.isActive
       - return fail(409, "Получатель отключён — выберите активного сотрудника");
@@ -891,6 +916,14 @@
   - logAgentAudit(actor.id, "LOGIN_CODE_BLOCK_RESET", "Agent", target.id, { targetName: target.fullName, removedC…
     · зовёт logAgentAudit()
 
+### POST /api/v1/agents/:id/offboard
+
+`apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage, requireElevation
+
+- если !id.success
+  - return res.status(400).json({ error: "Неверный сотрудник" });
+    · ответ 400 — «Неверный сотрудник»
+
 ### GET /api/v1/agents/:id/overview
 
 `apps/api/src/routes/team.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: team.viewFull
@@ -952,6 +985,9 @@
   - если !agent
     - return fail(404, "Агент не найден");
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, agent.id)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - если agent.role === "DIRECTOR"
     - return fail(400, "У директора всегда полный доступ — права не настраиваются");
       · дословно из кода
@@ -992,6 +1028,9 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, i…
     · читает в базе: agent
   - если !target
@@ -1013,6 +1052,30 @@
   - return res.status(400).json({ error: "Неверный сотрудник" });
     · ответ 400 — «Неверный сотрудник»
 
+### POST /api/v1/agents/:id/trainee
+
+`apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage
+
+- если req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN"
+  - res.status(403).json({ error: "Стажёров назначает и выпускает директор или администратор" });
+    · ответ 403 — «Стажёров назначает и выпускает директор или администратор»
+  - return;
+    · дальше не идёт, ничего не меняя
+- если !body.success
+  - res.status(400).json({ error: "Нужно поле trainee: true или false" });
+    · ответ 400 — «Нужно поле trainee: true или false»
+  - return;
+    · дальше не идёт, ничего не меняя
+- const outcome = await setTraineeStatus(req.params.id, body.data.trainee, req.agent!.id);
+  · зовёт setTraineeStatus()
+- если !outcome.ok
+  - res.status(409).json({ error: outcome.error });
+    · ответ 409
+  - return;
+    · дальше не идёт, ничего не меняя
+- res.json({ ok: true, isTrainee: body.data.trainee, changed: outcome.changed });
+  · ответ 200
+
 ### POST /api/v1/agents/:id/unfreeze
 
 `apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage, requireElevation
@@ -1029,6 +1092,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, agent.id)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, agent.id)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - если !agent.frozenAt
     - return fail(409, "Сотрудник не заморожен");
@@ -1056,6 +1122,9 @@
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
       · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
+      · дословно из кода
   - const handover = await handoverAgentWork(targetId, undefined, actor.id);
     · зовёт handoverAgentWork()
   - await releaseReactivationOffersOfAgent(targetId, actor.id).catch((err)
@@ -1063,6 +1132,15 @@
   - если await agentHasCascadeHistory(targetId)
     - return disableInsteadOfDelete(actor, targetId, handover, "has history", opts);
       · дословно из кода
+  - const wasActiveBeforeDelete = (await prisma.agent.findUnique({ where: { id: targetId }, select: { isActive: t…
+    · читает в базе: agent
+  - если wasActiveBeforeDelete
+    - await prisma.agent.update({ where: { id: targetId }, data: { isActive: false } });
+      · меняет в базе: agent
+  - await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.pe…
+    · зовёт revokeStaffAccess()
+  - await removeCloneOfDeactivatedAgent(targetId);
+    · зовёт removeCloneOfDeactivatedAgent()
   - пробует
     - const deleted = await prisma.agent.delete({ where: { id: targetId } });
       · удаляет в базе: agent
@@ -1101,6 +1179,9 @@
       · дословно из кода
   - если await forbiddenPrivilegedTarget(actor, targetId)
     - return fail(403, PRIVILEGED_TARGET_ERROR);
+      · дословно из кода
+  - если await forbiddenProtectedTarget(actor, targetId)
+    - return fail(403, PROTECTED_OWNER_ERROR);
       · дословно из кода
   - const roleDenied = forbiddenRoleGrant(actor, targetId, rest.role);
     · зовёт forbiddenRoleGrant()
@@ -1181,6 +1262,9 @@
   - если rest.isActive === false && wasActive
     - notice(actor, opts, "deactivated", agent, deactivation?.clientsLeft ? `Клиентов в работе за ним: ${deactivati…
       · дословно из кода
+  - если rest.isActive === true && wasInactive
+    - await markStaffAccessRestored(agent.id);
+      · зовёт markStaffAccessRestored()
   - если rest.isActive === true && wasInactive
     - notice(actor, opts, "reactivated", agent, "Снова может входить в CRM");
       · дословно из кода
@@ -1291,6 +1375,8 @@
   - если agent.sipExtension
     - void ensureExtensionRecording(agent.sipExtension).catch(()
       · зовёт ensureExtensionRecording()
+  - void import("./newcomerChain.js") .then((m)
+    · запись в журнал ошибок
   - если agent.sipExtension && (SALES_AGENT_ROLES as readonly string[]).includes(agent.role)
     - const fix = await ensureAgentsInIncomingQueue().catch(()
       · зовёт ensureAgentsInIncomingQueue()
@@ -3667,6 +3753,28 @@
 - res.json(result);
   · ответ 200
 
+### GET /api/v1/clients/:id/similar
+
+`apps/api/src/routes/clients/similar.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const client = await prisma.client.findFirst({ where: { id, deletedAt: null }, select: { id: true, assignedAg…
+  · читает в базе: client
+- если !client || (await resolveClientCardAccess(req, client)) !== "full"
+  - return res.status(404).json({ error: "Клиент не найден" });
+    · ответ 404 — «Клиент не найден»
+- const hints = await similarClients(id, scopeToOwnAgent(req));
+  · зовёт similarClients()
+- если hints.length === 0
+  - return res.json({ items: [] });
+    · ответ 200
+- const rows = await prisma.client.findMany({ where: { id: { in: hints.map((h)
+  · читает в базе: client
+- res.json({ items: hints.flatMap((h)
+  · ответ 200
+  - если !c
+    - return [];
+      · дословно из кода
+
 ### GET /api/v1/clients/:id/timeline
 
 `apps/api/src/routes/clients/card.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
@@ -4359,6 +4467,9 @@
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
     · ответ 400 — «Неверные данные»
+- если await isTraineeAgent(req.agent!.id)
+  - return res.status(403).json({ error: TRAINEE_REAL_CLIENT_REFUSAL, code: "TRAINEE_REAL_CLIENT" });
+    · ответ 403
 - если !canAccessAssignedAgent(req, requestedAgentId ?? req.agent!.id)
   - return res.status(403).json({ error: "Агент не может назначать клиента другому сотруднику" });
     · ответ 403 — «Агент не может назначать клиента другому сотруднику»
@@ -8375,7 +8486,7 @@
     · ответ 404 — «Кампания не найдена»
 - если campaign.filePath
   - await removeFile(campaign.filePath);
-    · дословно из кода
+    · зовёт removeFile()
 - const updated = await prisma.leadMagnetCampaign.update({ where: { id: campaign.id }, data: { filePath: null, …
   · меняет в базе: leadMagnetCampaign
 - res.json(present(updated, stats, leads));
@@ -8395,7 +8506,7 @@
     · ответ 404 — «Кампания не найдена»
 - если campaign.filePath
   - await removeFile(campaign.filePath);
-    · дословно из кода
+    · зовёт removeFile()
 - const updated = await prisma.leadMagnetCampaign.update({ where: { id: campaign.id }, data: { filePath: `/uplo…
   · меняет в базе: leadMagnetCampaign
 - logAudit(req, "SETTINGS_UPDATE", "LeadMagnetCampaign", campaign.id, { file: updated.fileName });
@@ -8433,7 +8544,7 @@
   · удаляет в базе: leadMagnetCampaign
 - если campaign.filePath
   - await removeFile(campaign.filePath);
-    · дословно из кода
+    · зовёт removeFile()
 - logAudit(req, "SETTINGS_UPDATE", "LeadMagnetCampaign", campaign.id, { name: campaign.name, deleted: true });
   · зовёт logAudit()
 - res.json({ ok: true });
@@ -10536,6 +10647,23 @@
 - res.json({ ok: true });
   · ответ 200
 
+### GET /api/v1/properties/:id/buyer-matches
+
+`apps/api/src/routes/properties/semanticHints.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !(await liveProperty(id))
+  - return res.status(404).json({ error: "Объект не найден" });
+    · ответ 404 — «Объект не найден»
+- const hints = await buyerMatchesForProperty(id, scopeToOwnAgent(req));
+  · зовёт buyerMatchesForProperty()
+- если hints === null
+  - return res.json({ items: [], pending: true });
+    · ответ 200
+- const rows = hints.length ? await prisma.client.findMany({ where: { id: { in: hints.map((h)
+  · читает в базе: client
+- res.json({ pending: false, items: hints.flatMap((h)
+  · ответ 200
+
 ### GET /api/v1/properties/:id/change-requests
 
 `apps/api/src/routes/properties/changeRequests.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
@@ -12335,6 +12463,23 @@
   · зовёт recordInterest()
 - res.status(201).json(presentShareLink(req, link));
   · ответ 201
+
+### GET /api/v1/properties/:id/similar-by-photo
+
+`apps/api/src/routes/properties/semanticHints.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !(await liveProperty(id))
+  - return res.status(404).json({ error: "Объект не найден" });
+    · ответ 404 — «Объект не найден»
+- const hints = await similarPropertiesByPhoto(id);
+  · зовёт similarPropertiesByPhoto()
+- если hints === null
+  - return res.json({ items: [], pending: true });
+    · ответ 200
+- const rows = hints.length ? await prisma.property.findMany({ where: { id: { in: hints.map((h)
+  · читает в базе: property
+- res.json({ pending: false, items: hints.flatMap((h)
+  · ответ 200
 
 ### POST /api/v1/properties/:id/sms-share
 
@@ -14643,6 +14788,21 @@
     - [items, total] = await Promise.all([ prisma.property.findMany({ where: fuzzyWhere, orderBy: [{ createdAt: "de…
       · читает в базе: property
       · считает в базе: property
+- если q && tokens.length >= SEMANTIC_LIST_MIN_WORDS && total === 0 && pageNum === 1 && (await automationSwitchOn("c…
+  - пробует
+    - const allowedIds = await prisma.property.findMany({ where: { ...where, AND: nonTextConditions.length > 0 ? no…
+      · читает в базе: property
+    - const ranked = allowedIds.length === 0 ? [] : await semanticPropertySearch(q, { limit: pageSize, prefilter: {…
+      · зовёт semanticPropertySearch()
+    - если ranked.length > 0
+      - const rows = await prisma.property.findMany({ where: { id: { in: ranked.map((r)
+        · читает в базе: property
+      - res.setHeader("X-Search-Mode", "semantic");
+        · ставит заголовок ответа
+  - если сорвалось
+    - если !(err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError"))
+      - void logSystemError("api", `Поиск объектов по смыслу не прошёл: ${err instanceof Error ? err.message : String…
+        · запись в журнал ошибок
 - const [result, registry] = await Promise.all([ presentPropertyListItems(items, req), loadRegistryBriefs(items…
   · запись в журнал ошибок
   - void logSystemError("api", `Реестр строек: значки списка объектов не собраны: ${err instanceof Error ? err.me…
@@ -16385,15 +16545,14 @@
 
 `apps/api/src/routes/settings.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, requireElevation
 
-- если Object.prototype.hasOwnProperty.call(req.body ?? {}, "postShowingCallEnabled") && !canReadInvestigations(req)
-  - return res.status(403).json({ error: "Недостаточно прав" });
-    · ответ 403 — «Недостаточно прав»
-- если Object.prototype.hasOwnProperty.call(req.body ?? {}, SECURITY_AUTOMATION_KEY) && !canReadInvestigations(req)
-  - return res.status(403).json({ error: "Недостаточно прав" });
-    · ответ 403 — «Недостаточно прав»
-- если Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== "DIRECT…
-  - return res.status(403).json({ error: "Этот переключатель меняет только директор" });
-    · ответ 403 — «Этот переключатель меняет только директор»
+- const lockedOut = await forbiddenRoleFields( { id: req.agent!.id, role: req.agent!.role, canReadInvestigation…
+  · зовёт forbiddenRoleFields()
+- если lockedOut.size > 0
+  - return res.status(403).json({ error: [...lockedOut.values()][0] });
+    · ответ 403
+- если ["giphyApiKey", "shabnamStickerSets"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…
+  - return res.status(403).json({ error: "Это меняет только администратор или владелец" });
+    · ответ 403 — «Это меняет только администратор или владелец»
 - const parsed = settingsUpdateSchema.safeParse(req.body);
   · проверяет данные схемой settingsUpdateSchema
 - если !parsed.success
@@ -16429,6 +16588,9 @@
         · дословно из кода
     - если agent.frozenAt
       - return `Сотрудник «${agent.fullName}» заморожен — выберите другого`;
+        · дословно из кода
+    - если agent.isTrainee
+      - return `«${agent.fullName}» стажёр: живые звонки и клиенты стажёру не идут, выберите другого`;
         · дословно из кода
   - если pair.callbackOperatorAgentId
     - если problem
@@ -17233,6 +17395,11 @@
   - для каждого: const field of Object.keys(plan.data)
     - if (isPrivateSettingsField(field)) delete plan.data[field];
       · зовёт isPrivateSettingsField()
+- const lockedOut = await forbiddenRoleFields( { id: req.agent!.id, role: req.agent!.role, canReadInvestigation…
+  · зовёт forbiddenRoleFields()
+- для каждого: const field of lockedOut.keys()
+  - delete plan.data[field];
+    · дословно из кода
 - const skippedStaff = await dropUnavailableStaffFromPlan(plan);
   · зовёт dropUnavailableStaffFromPlan()
 - если plan.changedFields.length === 0
@@ -17509,6 +17676,49 @@
 - если сорвалось
   - next(error);
     · дословно из кода
+
+## /api/v1/shabnam/life
+
+### GET /api/v1/shabnam/life/impulses
+
+`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireProductOwner
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные параметры" });
+    · ответ 400 — «Неверные параметры»
+- const items = await prisma.shabnamImpulse.findMany({ where: before ? { createdAt: { lt: before } } : {}, orde…
+  · читает в базе: shabnamImpulse
+- const mind = await prisma.shabnamMind.findFirst({ orderBy: { updatedAt: "desc" }, select: { mood: true, onMyM…
+  · читает в базе: shabnamMind
+- res.json({ items, mind });
+  · ответ 200
+
+### DELETE /api/v1/shabnam/life/memories/:id
+
+`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireProductOwner
+
+- если !id.success
+  - return res.status(400).json({ error: "Неверный номер" });
+    · ответ 400 — «Неверный номер»
+- const removed = await prisma.shabnamMemory.deleteMany({ where: { id: id.data } });
+  · удаляет в базе: shabnamMemory
+- если !removed.count
+  - return res.status(404).json({ error: "Не найдено" });
+    · ответ 404 — «Не найдено»
+- res.json({ ok: true });
+  · ответ 200
+
+### GET /api/v1/shabnam/life/memories
+
+`apps/api/src/routes/shabnamLife.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireProductOwner
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные параметры" });
+    · ответ 400 — «Неверные параметры»
+- const items = await prisma.shabnamMemory.findMany({ where: parsed.data.kind ? { kind: parsed.data.kind } : {}…
+  · читает в базе: shabnamMemory
+- res.json({ items });
+  · ответ 200
 
 ## /api/v1/showing-questions
 
@@ -19872,6 +20082,9 @@
 - если typeof update?.update_id !== "number"
   - return;
     · дальше не идёт, ничего не меняя
+- если skipPassiveTelegramUpdate(update)
+  - return;
+    · дальше не идёт, ничего не меняя
 - void trackBackgroundTask( (async ()
   · запись в журнал ошибок
   - const albumPart = isAlbumPart(update);
@@ -20113,6 +20326,38 @@
 
 - res.json({ ok: true });
   · ответ 200
+
+### GET /api/v1/public/s/:code
+
+`apps/api/src/app.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, предел частоты запросов · **вход не требуется**
+
+- const out = await resolveShortLink(String(req.params.code ?? "")).catch(()
+  · зовёт resolveShortLink()
+- res.setHeader("Cache-Control", "no-store");
+  · ставит заголовок ответа
+- если out.kind === "ok"
+  - return void res.json({ url: out.target });
+    · ответ 200
+- res.status(out.kind === "expired" ? 410 : 404).json({ error: out.kind === "expired" ? "Ссылка устарела" : "Сс…
+  · ответ (код зависит от условия)
+
+### GET /s/:code
+
+`apps/api/src/app.ts` · на входе: предел частоты запросов · **вход не требуется**
+
+- const out = await resolveShortLink(String(req.params.code ?? "")).catch(()
+  · зовёт resolveShortLink()
+- res.setHeader("Cache-Control", "no-store");
+  · ставит заголовок ответа
+- res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  · ставит заголовок ответа
+- если out.kind === "ok"
+  - res.redirect(302, out.target);
+    · ответ 302
+  - return;
+    · дальше не идёт, ничего не меняя
+- res.status(out.kind === "expired" ? 410 : 404).type("html").send(`<!doctype html><meta charset="utf-8"><meta …
+  · ответ (код зависит от условия)
 
 ## Задачи по расписанию
 
@@ -20433,6 +20678,8 @@
 
 - await cleanupAssistantTelegramContext();
   · зовёт cleanupAssistantTelegramContext()
+  - const stale = { OR: [ { expiresAt: { lte: now } }, { group: { contextEnabledAt: null } }, { authorAgentId: nu…
+    · зовёт assistantBotTelegramId()
   - const batch = await prisma.assistantTelegramContext.findMany({ where: stale, select: { id: true }, orderBy: […
     · читает в базе: assistantTelegramContext
   - если !batch.length
@@ -22100,6 +22347,84 @@
       · зовёт markCronTickFailed()
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
+
+### embedding-reindex — * * * * *
+
+- await reindexPropertyEmbeddingsV2Tick();
+  · зовёт reindexPropertyEmbeddingsV2Tick()
+  - если !(await embeddingBackgroundAllowed("property"))
+    - return result;
+      · дословно из кода
+  - пробует
+    - если now.getUTCMinutes() === 0
+      - await pruneEmbeddingFailures(now);
+        · зовёт pruneEmbeddingFailures()
+    - const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT p."id" FROM "Property" p LEFT JOIN "E…
+      · обращается к базе своим SQL
+    - если due.length === 0
+      - return result;
+        · дословно из кода
+    - const rows = await prisma.property.findMany({ where: { id: { in: due.map((r)
+      · читает в базе: property
+    - const prepared = rows.map((row)
+      - const text = propertyEmbeddingText(row);
+        · зовёт propertyEmbeddingText()
+      - return { id: row.id, text, hash: embeddingTextHash(text), storedHash: row.embeddingV2TextHash };
+        · зовёт embeddingTextHash()
+    - если unchanged.length > 0
+      - await prisma.$executeRaw(Prisma.sql` UPDATE "Property" SET "embeddingV2UpdatedAt" = ${now} WHERE "id" IN (${P…
+        · обращается к базе своим SQL
+    - если changed.length === 0
+      - return result;
+        · дословно из кода
+    - const embedded = await embedResilient(changed.length, (indices, report)
+      · зовёт embedResilient()
+    - если embedded.transient
+      - void logSystemError("ai", `Фоновый пересчёт векторов объектов: Google недоступен, повтор через минуту — ${emb…
+        · запись в журнал ошибок
+    - если embedded.rejected.length > 0
+      - await recordEmbeddingFailures("property", EMBEDDING_MODEL_V2, ids, embedded.error ?? "Google отверг запись", …
+        · зовёт recordEmbeddingFailures()
+      - void logSystemError("ai", `Google отверг ${ids.length} объект(ов) при расчёте вектора (отложено, повтор через…
+        · запись в журнал ошибок
+    - const currentRows = await prisma.property.findMany({ where: { id: { in: changed.map((row)
+      · читает в базе: property
+    - const currentText = new Map(currentRows.map((row)
+      · зовёт propertyEmbeddingText()
+    - для каждого: const [i, row] of changed.entries()
+      - если !vector
+        - continue;
+          · переходит к следующему
+      - если currentText.get(row.id) !== row.text
+        - continue;
+          · переходит к следующему
+      - await prisma.$executeRaw(Prisma.sql` UPDATE "Property" SET "embeddingV2" = ${vector}::double precision[], "em…
+        · обращается к базе своим SQL
+    - await clearEmbeddingFailures("property", EMBEDDING_MODEL_V2, stored);
+      · зовёт clearEmbeddingFailures()
+  - если сорвалось
+    - void logSystemError("ai", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError…
+      · запись в журнал ошибок
+- await reindexSemanticTick();
+  · зовёт reindexSemanticTick()
+  - const step = async (label: string, ledger: EmbeddingLedgerKind, run: ()
+    · запись в журнал ошибок
+  - const [profilesOn, buyerOn, conversationsOn, photosOn, knowledgeOn] = await Promise.all([ automationSwitchOn(…
+    · зовёт automationSwitchOn()
+  - если knowledgeOn
+    - await step("база знаний Шабнам", "knowledge", indexKnowledge, "knowledge");
+      · дословно из кода
+  - если profilesOn || buyerOn || conversationsOn
+    - await step("пожелания клиентов", "client_profile", indexClientProfiles, "profiles");
+      · дословно из кода
+  - если conversationsOn
+    - await step("переписка", "conversation", () => indexConversations(now), "conversations");
+      · дословно из кода
+    - await step("звонки", "call", indexCalls, "calls");
+      · дословно из кода
+  - если photosOn
+    - await step("фото объектов", "property_photo", indexPhotos, "photos");
+      · дословно из кода
 
 ### exchange-rate — 0 1 * * *
 
@@ -24527,7 +24852,7 @@
 
 - await runNarrationAutoFlow({ notifyAgent: notifyNarrationApproval, remindApprovals: remindPendingNarrationApp…
   · зовёт runNarrationAutoFlow()
-  - const { config, key } = await loadNarrationConfiguration();
+  - const { config, key } = await loadNarrationConfiguration({ clones: "all" });
     · зовёт loadNarrationConfiguration()
   - report.retired = await retireNarrationsOfClosedProperties();
     · зовёт retireNarrationsOfClosedProperties()
@@ -24629,6 +24954,69 @@
   - для каждого: const row of rows
     - await executeNarrationDelivery(row.id);
       · зовёт executeNarrationDelivery()
+
+### newcomer-chain-nudge — 11 * * * *
+
+- await nudgeNewcomers();
+  · зовёт nudgeNewcomers()
+  - если !(await automationSwitchOn("welcomeChainEnabled"))
+    - return { sms: 0, reminders: 0 };
+      · дословно из кода
+  - const unopened = await prisma.newcomerOnboarding.findMany({ where: { status: "sms_sent", smsCount: 1, smsSent…
+    · читает в базе: newcomerOnboarding
+  - для каждого: const row of unopened
+    - const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId, status: "sms_sent…
+      · меняет в базе: newcomerOnboarding
+    - если claimed.count !== 1
+      - continue;
+        · переходит к следующему
+    - если !agent || agent.telegramChatId
+      - continue;
+        · переходит к следующему
+    - если sent.ok
+      - await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { smsSentAt: now } });
+        · меняет в базе: newcomerOnboarding
+    - иначе
+      - await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { lastError: (sent.error ?? "…
+        · меняет в базе: newcomerOnboarding
+  - const stuck = await prisma.newcomerOnboarding.findMany({ where: { status: "in_groups", reminderSentAt: null, …
+    · читает в базе: newcomerOnboarding
+  - для каждого: const row of stuck
+    - const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId, status: "in_group…
+      · меняет в базе: newcomerOnboarding
+    - если claimed.count !== 1
+      - continue;
+        · переходит к следующему
+    - если (await advanceNewcomer(row.agentId, { now, nudge: true })) === "in_groups"
+      - reminders += 1;
+        · дословно из кода
+    - await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId }, data: { reminderSentAt: now } }…
+      · меняет в базе: newcomerOnboarding
+- await cleanupShortLinks();
+  · зовёт cleanupShortLinks()
+  - const done = await prisma.shortLink.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 30 * 24 *…
+    · удаляет в базе: shortLink
+
+### newcomer-chain-summary — 23 18 * * *
+
+- await newcomerDailySummary();
+  · зовёт newcomerDailySummary()
+  - если !(await automationSwitchOn("welcomeChainEnabled"))
+    - return 0;
+      · дословно из кода
+  - const rows = (await listNewcomers({ take: 50 })).filter((r)
+    · зовёт listNewcomers()
+  - если rows.length === 0
+    - return 0;
+      · дословно из кода
+  - const recipients = await staffNoticeRecipients("");
+    · зовёт staffNoticeRecipients()
+  - если recipients.length === 0
+    - return 0;
+      · дословно из кода
+  - await sendPushToAgents(recipients, { kind: "task", title: `Новички не подключились: ${rows.length}`, body: ro…
+    · push-уведомление
+    · запись в журнал ошибок
 
 ### operator-queue-presence — */5 * * * *
 
@@ -25968,6 +26356,206 @@
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
 
+### shabnam-life-dream — 50 6 * * *
+
+- пробует
+  - await runDream();
+    · зовёт runDream()
+    - пробует
+      - если !(await automationSwitchOn("shabnamLifeEnabled")) || !(await automationSwitchOn("shabnamLifeMemoryEnabled"))
+        - return null;
+          · дословно из кода
+      - const pruned = await pruneExpiredMemories(now);
+        · зовёт pruneExpiredMemories()
+      - await prisma.shabnamImpulse.deleteMany({ where: { createdAt: { lt: old } } });
+        · удаляет в базе: shabnamImpulse
+      - await prisma.assistantGroupReaction.deleteMany({ where: { updatedAt: { lt: old } } });
+        · удаляет в базе: assistantGroupReaction
+      - const chatId = await resolveTeamGroupChatId();
+        · зовёт resolveTeamGroupChatId()
+      - если !chatId
+        - return { saved: 0, pruned };
+          · дословно из кода
+      - const feed = await buildLifeFeed(chatId, now);
+        · зовёт buildLifeFeed()
+      - const out = await callGemini<DreamOut>({ endpoint: "assistant-life-dream", system: DREAM_SYSTEM, user: neutra…
+        · зовёт neutralizeFence()
+      - если !out
+        - return { saved: 0, pruned };
+          · дословно из кода
+      - const agents = await prisma.agent.findMany({ where: { isActive: true }, select: { id: true, fullName: true, t…
+        · читает в базе: agent
+      - const byFirstName = (name?: string)
+        - если !n
+          - return null;
+            · дословно из кода
+      - const items = (out.memories ?? []).flatMap((m)
+        - если !m.text || !(MEMORY_KINDS as readonly string[]).includes(m.kind ?? "")
+          - return [];
+            · дословно из кода
+      - const saved = await rememberMany(items, now);
+        · зовёт rememberMany()
+      - await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: (out.mood ?? "").slice(0, 160), …
+        · создаёт или меняет в базе: shabnamMind
+    - если сорвалось
+      - await logSystemError("telegram", `Шабнам: ночной разбор дня: ${describeError(err)}`, { dedupKey: "shabnam-lif…
+        · запись в журнал ошибок
+- если сорвалось
+  - reportCronTickError("Шабнам: ночной разбор дня не сделан", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-life-wake — */10 * * * *
+
+- пробует
+  - await runLifeTick();
+    · зовёт runLifeTick()
+    - пробует
+      - если !(await automationSwitchOn("shabnamLifeEnabled"))
+        - return { kind: "off" };
+          · дословно из кода
+      - если rand() > wakeChance(now)
+        - return { kind: "asleep" };
+          · дословно из кода
+      - const chatId = await resolveTeamGroupChatId();
+        · зовёт resolveTeamGroupChatId()
+      - если !chatId
+        - return { kind: "no-group" };
+          · дословно из кода
+      - const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUnt…
+        · читает в базе: assistantTelegramGroup
+      - если !group || group.chatMode?.toUpperCase() === "LISTEN" || (group.proactiveMutedUntil && group.proactiveMutedUnt…
+        - return { kind: "muted" };
+          · дословно из кода
+      - если await loopGuard(chatId, now)
+        - return { kind: "loop" };
+          · дословно из кода
+      - const feed = await buildLifeFeed(chatId, now);
+        · зовёт buildLifeFeed()
+      - если feed.humanBurst >= LIFE_BUSY_BURST
+        - return { kind: "busy" };
+          · дословно из кода
+      - если feed.lastLines.some((line) => liveTopicBlocked(line))
+        - return { kind: "dispute" };
+          · дословно из кода
+      - const night = isLifeNight(now);
+        · зовёт isLifeNight()
+      - const forms = night ? (await availableForms()).filter((f)
+        · зовёт availableForms()
+      - если !forms.length
+        - return { kind: "asleep" };
+          · дословно из кода
+      - если await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) }…
+        - await logSystemError("telegram", `Шабнам: «жизнь» упёрлась в потолок ${LIFE_MODEL_CALLS_PER_DAY} решений моде…
+          · запись в журнал ошибок
+      - const d = await decide(chatId, feed, now, forms);
+        · зовёт decide()
+      - если !d
+        - return { kind: "model-failed" };
+          · дословно из кода
+      - await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: d.mood }, update: { mood: d.mood…
+        · создаёт или меняет в базе: shabnamMind
+      - если night && d.action === "say" && d.form !== "reaction"
+        - d.action = "note";
+          · дословно из кода
+      - если d.action === "silent"
+        - return { kind: "silent", impulseId: await journal(chatId, d, "silent") };
+          · дословно из кода
+      - если d.action === "note"
+        - const mind = await prisma.shabnamMind.findUnique({ where: { chatId }, select: { notesForLater: true } });
+          · читает в базе: shabnamMind
+        - await prisma.shabnamMind.update({ where: { chatId }, data: { notesForLater: [...notes, { text: d.text, at: no…
+          · меняет в базе: shabnamMind
+      - если d.form === "reaction"
+        - если !d.reaction_emoji || !d.reaction_message || !feed.messageIds.includes(d.reaction_message)
+          - return block("reaction-target");
+            · дословно из кода
+        - const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now);
+          · зовёт reactInTeamGroup()
+        - если status !== "sent"
+          - return block(`reaction:${status}`);
+            · дословно из кода
+      - если d.form === "sticker"
+        - если !isSeriousForSticker([mood, ...feed.lastLines].join(" "))
+          - const own = await pickOwnSticker(chatId, { text: mood, tags: [d.topic], emoji: d.sticker_emoji, contextText: …
+            · зовёт pickOwnSticker()
+          - sticker = own?.fileId ?? (await pickSticker(d.sticker_emoji, await hasOwnStickers()));
+            · зовёт pickSticker()
+        - если !sticker
+          - d.form = "text";
+            · дословно из кода
+      - если d.form === "gif"
+        - const key = await giphyKey();
+          · зовёт giphyKey()
+        - если !key || !d.gif_query || !gifQueryAllowed(d.gif_query)
+          - return block("gif-query");
+            · дословно из кода
+        - const found = await searchGifs(d.gif_query, key);
+          · зовёт searchGifs()
+        - если !pick
+          - return block("gif-none");
+            · дословно из кода
+      - если d.form === "meme"
+        - если !d.meme_top && !d.meme_bottom
+          - return block("meme-empty");
+            · дословно из кода
+        - для каждого: const part of [d.meme_top ?? "", d.meme_bottom ?? ""]
+          - const clean = cleanLifeText(part || "ок");
+            · зовёт cleanLifeText()
+          - если "blocked" in clean
+            - return block(`meme:${clean.blocked}`);
+              · дословно из кода
+          - если unknownNumbers(part, shownForNumbers).length
+            - return block("meme:numbers");
+              · дословно из кода
+        - image = await renderMeme({ top: d.meme_top ?? "", bottom: d.meme_bottom ?? "", emoji: d.meme_emoji, seed: now…
+          · зовёт renderMeme()
+      - если d.text.trim() || !textFree
+        - const clean = cleanLifeText(d.text);
+          · зовёт cleanLifeText()
+        - если "blocked" in clean
+          - return block(clean.blocked);
+            · дословно из кода
+        - const unknown = unknownNumbers(clean.text, shownForNumbers);
+          · зовёт unknownNumbers()
+        - если unknown.length
+          - return block(`numbers:${unknown.slice(0, 3).join(",")}`);
+            · дословно из кода
+        - если repeatsOpening(clean.text, feed.own.map((p) => p.text))
+          - return block("opening");
+            · дословно из кода
+      - const vector = meaning ? await embedText(meaning, "RETRIEVAL_DOCUMENT").catch(()
+        · зовёт embedText()
+      - если vector
+        - const recent = await prisma.shabnamImpulse.findMany({ where: { chatId, action: "say" }, orderBy: { createdAt:…
+          · читает в базе: shabnamImpulse
+        - если maxSimilarity(vector, recent.map((r) => r.embedding)) >= LIFE_REPEAT_SIMILARITY
+          - return block("repeat", vector);
+            · дословно из кода
+      - const voiceOn = d.form === "voice" && d.text.length <= VOICE_MAX_CHARS && (await automationSwitchOn("shabnamG…
+        · зовёт automationSwitchOn()
+      - const status = await postToTeamGroup({ kind: `life_${d.form}`, dedupKey: impulseKey, html, stickerFileId: sti…
+        · зовёт postToTeamGroup()
+      - если status !== "sent"
+        - return block(`door:${status}`, vector ?? undefined);
+          · дословно из кода
+      - если sticker
+        - await recordStickerUse(chatId, sticker).catch(()
+          · зовёт recordStickerUse()
+    - если сорвалось
+      - await logSystemError("telegram", `Шабнам: «жизнь в группе»: ${describeError(err)}`, { dedupKey: "shabnam-life…
+        · запись в журнал ошибок
+- если сорвалось
+  - reportCronTickError("Шабнам: порыв не обработан", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
 ### shabnam-lost-clients — 25 10 * * 1
 
 - пробует
@@ -26150,6 +26738,41 @@
           · дословно из кода
 - если сорвалось
   - reportCronTickError("Подсказка перед показом не отправлена", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-stickers-sync — 5 5 * * *
+
+- пробует
+  - await syncShabnamStickers();
+    · зовёт syncShabnamStickers()
+    - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamStickerSets:…
+      · читает в базе: settings
+    - для каждого: const fileId of settings?.shabnamCelebrationStickers ?? []
+      - const r = await prisma.shabnamSticker.upsert({ where: { fileId }, create: { fileId, source: "director" }, upd…
+        · создаёт или меняет в базе: shabnamSticker
+      - если r.createdAt.getTime() > Date.now() - 60_000
+        - added++;
+          · дословно из кода
+    - для каждого: const name of sets.slice(0, 20)
+      - const stickers = await getStickerSetStickers(name).catch(()
+        · зовёт getStickerSetStickers()
+      - если !stickers
+        - continue;
+          · переходит к следующему
+      - для каждого: const st of stickers.slice(0, 120)
+        - await prisma.shabnamSticker.upsert({ where: { fileId: st.fileId }, create: { fileId: st.fileId, emoji: st.emo…
+          · создаёт или меняет в базе: shabnamSticker
+        - если st.fileUniqueId
+          - await prisma.shabnamStickerMeaning.updateMany({ where: { setName: name, fileUniqueId: st.fileUniqueId }, data…
+            · меняет в базе: shabnamStickerMeaning
+    - await prisma.shabnamSticker.deleteMany({ where: { fileId: { notIn: [...keep] }, NOT: failed.map((name)
+      · удаляет в базе: shabnamSticker
+- если сорвалось
+  - reportCronTickError("Шабнам: набор стикеров не обновлён", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()
@@ -26841,6 +27464,23 @@
     - await logSystemError("cron", alarm.message, { dedupKey: alarm.dedupKey, dedupWindowMs: DAY_MS });
       · запись в журнал ошибок
 
+### staff-access-revocation-retry — */30 * * * *
+
+- await retryStaffAccessRevocations();
+  · зовёт retryStaffAccessRevocations()
+  - const due = await prisma.staffAccessRevocation.findMany({ where: { status: "partial", nextRetryAt: { lte: now…
+    · читает в базе: staffAccessRevocation
+  - для каждого: const { agentId } of due
+    - const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { isActive: true } });
+      · читает в базе: agent
+    - если agent?.isActive
+      - await prisma.staffAccessRevocation.update({ where: { agentId }, data: { status: "cancelled", nextRetryAt: nul…
+        · меняет в базе: staffAccessRevocation
+      - continue;
+        · переходит к следующему
+    - await revokeStaffAccess(agentId, { now });
+      · зовёт revokeStaffAccess()
+
 ### staff-notice-cleanup — 40 3 * * *
 
 - пробует
@@ -27377,6 +28017,29 @@
   - isTelegramCommentsRunning = false;
     · дословно из кода
 
+### telegram-group-housekeeping — 41 * * * *
+
+- await expireGroupInvites();
+  · зовёт expireGroupInvites()
+  - const done = await prisma.telegramGroupInvite.updateMany({ where: { status: "pending", expiresAt: { lt: now }…
+    · меняет в базе: telegramGroupInvite
+- await cleanupGroupBotMessages();
+  · зовёт cleanupGroupBotMessages()
+  - const done = await prisma.telegramGroupBotMessage.deleteMany({ where: { sentAt: { lt: new Date(now.getTime() …
+    · удаляет в базе: telegramGroupBotMessage
+
+### telegram-group-rights — 17 9 * * *
+
+- await runTelegramGroupRightsWatch();
+  · зовёт runTelegramGroupRightsWatch()
+  - если !isTelegramEnabled()
+    - return { webhook: "polling", checked: 0, problems: 0 };
+      · дословно из кода
+  - const webhook = await ensureWebhookAllowedUpdates();
+    · зовёт ensureWebhookAllowedUpdates()
+  - const rows = await checkBotGroupRights({ notify: true, now });
+    · зовёт checkBotGroupRights()
+
 ### telephony-station-health — undefined
 
 - если isStationHealthCheckRunning
@@ -27729,6 +28392,39 @@
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
 
+### trainee-graduation-offers — 17 10 * * 1
+
+- пробует
+  - const r = await sendWeeklyGraduationOffers();
+    · зовёт sendWeeklyGraduationOffers()
+    - const { text, config } = await weeklyGraduationOffers(now);
+      · зовёт weeklyGraduationOffers()
+    - если !text
+      - return { sent: 0 };
+        · дословно из кода
+    - const directors = await prisma.agent.findMany({ where: { role: "DIRECTOR", isActive: true, telegramChatId: { …
+      · читает в базе: agent
+    - const day = dushanbeDateString(now);
+      · зовёт dushanbeDateString()
+    - для каждого: const d of directors
+      - const status = await sendStaffNotice({ agentId: d.id, kind: "oversight", dedupKey: `trainee-graduation:${day}…
+        · зовёт sendStaffNotice()
+      - если status === "sent"
+        - sent++;
+          · дословно из кода
+    - await markDigestSent(config, now);
+      · зовёт markDigestSent()
+  - если r.sent
+    - console.log(`[cron] Предложение выпуска стажёров: ${r.sent}`);
+      · пишет строку в журнал сервера
+- если сорвалось
+  - reportCronTickError("Предложение выпуска стажёров не отправлено", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
 ### transfer-request-tick — */5 * * * *
 
 - пробует
@@ -27910,6 +28606,44 @@
       · зовёт markCronTickFailed()
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
+
+### voice-clone-purge — 20 3 * * *
+
+- const { key } = await loadNarrationConfiguration();
+  · зовёт loadNarrationConfiguration()
+  - если !opts.clones || loaded.config.voiceCloneEnabled !== true
+    - return loaded;
+      · дословно из кода
+  - const rows = await prisma.agentVoiceClone.findMany({ where: { status: "READY", voiceId: { not: null }, ...(op…
+    · читает в базе: agentVoiceClone
+  - если !rows.length
+    - return loaded;
+      · дословно из кода
+- const removed = await purgeIdleClones(key);
+  · зовёт purgeIdleClones()
+  - const stale = await prisma.agentVoiceClone.findMany({ where: { status: "READY", OR: [{ lastUsedAt: { lt: idle…
+    · читает в базе: agentVoiceClone
+  - const former = await prisma.agentVoiceClone.findMany({ where: { status: { not: "DELETED" }, voiceId: { not: n…
+    · читает в базе: agentVoiceClone
+  - если former.length
+    - const active = new Set((await prisma.agent.findMany({ where: { id: { in: former.map((r)
+      · читает в базе: agent
+    - для каждого: const r of former
+      - if (!active.has(r.agentId) && await removeAgentClone(r.agentId, key, fetcher) === "DELETED") removed++;
+        · зовёт removeAgentClone()
+  - для каждого: const row of stale
+    - if (await removeAgentClone(row.agentId, key, fetcher) === "DELETED") removed++;
+      · зовёт removeAgentClone()
+  - const abandoned = await prisma.agentVoiceClone.findMany({ where: { status: { in: ["AWAITING_SAMPLE", "PENDING…
+    · читает в базе: agentVoiceClone
+  - для каждого: const row of abandoned
+    - await removeFile(row.samplePath);
+      · зовёт removeFile()
+    - await prisma.agentVoiceClone.deleteMany({ where: { id: row.id } });
+      · удаляет в базе: agentVoiceClone
+- если removed > 0
+  - console.log(`[cron] Клоны голосов: удалено неиспользуемых ${removed}`);
+    · пишет строку в журнал сервера
 
 ### voicemail-ingest — */2 * * * *
 

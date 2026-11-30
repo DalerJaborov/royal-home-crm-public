@@ -23,9 +23,9 @@ async function usableAgent(agentId: string | null | undefined): Promise<{ id: st
   if (!agentId) return null;
   const a = await prisma.agent.findUnique({
     where: { id: agentId },
-    select: { id: true, isActive: true, frozenAt: true, weeklyDaysOff: true },
+    select: { id: true, isActive: true, frozenAt: true, isTrainee: true, weeklyDaysOff: true },
   });
-  return a && a.isActive && !a.frozenAt ? { id: a.id, weeklyDaysOff: normalizeDaysOff(a.weeklyDaysOff) } : null;
+  return a && a.isActive && !a.frozenAt && !a.isTrainee ? { id: a.id, weeklyDaysOff: normalizeDaysOff(a.weeklyDaysOff) } : null;
 }
 
 export type CallbackTargetSource = "named" | "assigned" | "duty" | "management";
@@ -72,7 +72,7 @@ export async function pickCallbackAgent(input: {
   const supervisors = await findAgentsWithPermission("clients.assign");
   const working = supervisors.length
     ? await prisma.agent.findMany({
-        where: { id: { in: supervisors }, isActive: true, frozenAt: null },
+        where: { id: { in: supervisors }, isActive: true, frozenAt: null, isTrainee: false },
         select: { id: true },
       })
     : [];

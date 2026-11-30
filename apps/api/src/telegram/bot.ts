@@ -1,3 +1,4 @@
+import { isShortAnimation } from "./assistantPrivateHuman.js";
 import { GROUP_LINK_START_PREFIX, deleteLinkHintsIfLinked, startGroupLink } from "./assistantGroupLink.js";
 import { recordStaffOnlyInbound, sendStaffOnlyNotice, staffOnlyGateApplies } from "./staffOnlyNotice.js";
 import { captureExplicitClientPhone } from "../lib/clientPhoneCapture.js";
@@ -121,6 +122,7 @@ import { handleTelegramDirectMessage } from "../messengers/telegramDirectMessage
 import { migrateSettingsTelegramChat } from "../lib/settingsTelegramChatMigration.js";
 import { groupMigrationEvent } from "./assistantGroupParticipation.js";
 import { TG_PREFIX } from "../lib/conversationId.js";
+import { skipPassiveTelegramUpdate } from "./passiveUpdates.js";
 
 async function getConversation(chatId: string, username: string | undefined) {
   // lastMessageAt — по нему инбокс «Сообщения» сортирует диалоги и считает «непрочитано».
@@ -380,12 +382,26 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
 }
 
 async function dispatchTelegramUpdate(update: TelegramUpdate): Promise<TelegramUpdateAccepted | void> {
+  // Каналы, опросы, бусты, счётчики реакций и будущие типы: принять и посчитать, дальше не пускать (30.11.2026).
+  if (skipPassiveTelegramUpdate(update)) return;
+  // Состав группы (кто вошёл по ссылке, заявка, права самого бота) — не сообщение: своя дверь (29.11.2026).
+  if (update.chat_member || update.my_chat_member || update.chat_join_request) {
+    const { handleGroupMembershipUpdate } = await import("./groupMembershipUpdates.js");
+    await handleGroupMembershipUpdate(update);
+    return;
+  }
   if (update.edited_message) {
     await captureAssistantTelegramContext(update.edited_message, update.update_id);
     return;
   }
   if (update.callback_query) {
     await handleCallbackQuery(update.callback_query);
+    return;
+  }
+  if (update.message_reaction) {
+    // «Жизнь Шабнам» (29.11.2026): реакции людей в подключённой группе — в память (что зашло, что нет).
+    const { captureGroupReaction } = await import("../lib/shabnamLife/reactions.js");
+    await captureGroupReaction(update.message_reaction);
     return;
   }
   const msg = update.message;
@@ -613,7 +629,7 @@ async function handleAgentTelegramMessage(msg: TelegramIncomingMessage, updateId
     return true;
   }
 
-  const isVideoDocument = isVideoDocumentAttachment(msg.document);
+  const isVideoDocument = !isShortAnimation(msg) && isVideoDocumentAttachment(msg.document); // короткая гифка — не ролик (29.11.2026)
   const video = msg.video ?? (isVideoDocument ? msg.document : undefined);
 
   // Любое другое вложение (не фото, не кружок, не видео) — явный ответ, что

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ query: vi.fn(), execute: vi.fn(), embed: vi.fn(), reserve: vi.fn() }));
-vi.mock("../src/db.js", () => ({ prisma: { $disconnect: vi.fn(), $queryRaw: mocks.query, $executeRaw: mocks.execute } }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), execute: vi.fn(), embed: vi.fn(), reserve: vi.fn(), failFind: vi.fn(), failUpsert: vi.fn(), failDelete: vi.fn() }));
+vi.mock("../src/db.js", () => ({ prisma: { $disconnect: vi.fn(), $queryRaw: mocks.query, $executeRaw: mocks.execute,
+  embeddingFailure: { findMany: mocks.failFind, upsert: mocks.failUpsert, deleteMany: mocks.failDelete } } }));
 // Full provider boundary mock: never load keys, settings, or SEO dependencies in offline tests.
 vi.mock("../src/ai/embeddings.js", () => ({ embedText: mocks.embed,
   cosineSimilarity: (a: number[], b: number[]) => a.reduce((sum, value, i) => sum + value * b[i], 0) / (Math.hypot(...a) * Math.hypot(...b)) }));
@@ -19,11 +20,14 @@ beforeEach(() => {
   vi.stubEnv("ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED", "true");
   mocks.query.mockReset().mockResolvedValue([]); mocks.execute.mockReset().mockResolvedValue(1);
   mocks.embed.mockReset().mockResolvedValue([1, 0]); mocks.reserve.mockReset().mockResolvedValue(undefined);
+  mocks.failFind.mockReset().mockResolvedValue([]); mocks.failUpsert.mockReset().mockResolvedValue({}); mocks.failDelete.mockReset().mockResolvedValue({ count: 0 });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
-it("disabled by default and never embeds or queries index when disabled", async () => {
-  vi.stubEnv("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED", "");
-  vi.stubEnv("ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED", "");
+// 29.11.2026: по умолчанию поиск решает рубильник shabnamSemanticKnowledgeEnabled (здесь база подменена без настроек —
+// сбой чтения = выключено), а "false" в переменной сервера выключает и поиск, и индекс принудительно.
+it("never embeds or queries index when disabled on the server", async () => {
+  vi.stubEnv("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED", "false");
+  vi.stubEnv("ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED", "false");
   expect(await semanticKnowledgeSearch("property-showing", options())).toEqual([]);
   expect(await pendingKnowledgeIndex()).toEqual([]);
   await expect(indexCompanyKnowledge([{ id: row.id, revision: 1 }], options())).rejects.toThrow("выключен");
@@ -32,7 +36,7 @@ it("disabled by default and never embeds or queries index when disabled", async 
 it("uses the reservation hook and at most one physical attempt per approved document", async () => {
   mocks.query.mockResolvedValue([row]);
   expect(await indexCompanyKnowledge([{ id: row.id, revision: 1 }], options())).toEqual({ indexed: 1, skipped: 0 });
-  expect(mocks.embed).toHaveBeenCalledWith(expect.stringContaining(row.content), "RETRIEVAL_DOCUMENT", { beforeAttempt: mocks.reserve, maxAttempts: 1 });
+  expect(mocks.embed).toHaveBeenCalledWith(expect.stringContaining(row.content), "RETRIEVAL_DOCUMENT", { beforeAttempt: mocks.reserve, maxAttempts: 1, report: { state: "ok" } });
   const sql = mocks.execute.mock.calls[0][0];
   expect(sql.text).toContain('"revision" <= EXCLUDED."revision"');
   expect(sql.text).toContain('"archived" = false'); expect(sql.values).toContain(row.revision);
@@ -109,6 +113,19 @@ it("stops a partial batch after provider failure without repeating the successfu
   expect(mocks.embed).toHaveBeenCalledTimes(2);
   expect(mocks.execute).toHaveBeenCalledTimes(1);
   expect(mocks.query).toHaveBeenCalledTimes(2);
+});
+// 30.11.2026 (ревью): правило, которое Google отверг по содержимому, откладывается и не роняет остальные в пачке;
+// «Google недоступен» (отчёт не rejected) по-прежнему останавливает пачку.
+it("defers a record Google rejected and continues with the next one", async () => {
+  const second = { ...row, id: "second" };
+  mocks.query.mockResolvedValueOnce([row]).mockResolvedValueOnce([second]);
+  mocks.embed
+    .mockImplementationOnce(async (_t: string, _k: string, o: { report: { state: string; error?: string } }) => { o.report.state = "rejected"; o.report.error = "HTTP 400"; return null; })
+    .mockResolvedValueOnce([1, 0]);
+  expect(await indexCompanyKnowledge([row, second], options())).toEqual({ indexed: 1, skipped: 1 });
+  expect(mocks.failUpsert).toHaveBeenCalledTimes(1);
+  expect(mocks.failUpsert.mock.calls[0][0].create).toMatchObject({ kind: "knowledge", refId: row.id, attempts: 1 });
+  expect(mocks.failDelete).toHaveBeenCalledWith({ where: { kind: "knowledge", model: "gemini-embedding-001", refId: { in: ["second"] } } });
 });
 it("rejects duplicate approved IDs before any database or provider access", async () => {
   await expect(indexCompanyKnowledge([row, row], options())).rejects.toThrow("пакет");

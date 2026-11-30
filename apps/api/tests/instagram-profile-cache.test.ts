@@ -41,7 +41,8 @@ vi.mock("../src/crypto.js", () => ({
 vi.mock("../src/lib/describeError.js", () => ({
   describeError: (e: unknown) => String(e),
 }));
-vi.mock("../src/ai/geminiTransport.js", () => ({
+vi.mock("../src/ai/geminiTransport.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/ai/geminiTransport.js")>()),
   GEMINI_RETRY_DELAYS_MS: [],
   sleep: vi.fn(),
 }));

@@ -1,10 +1,10 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 810,
-  "forks": 4515,
-  "mounts": 91,
-  "cron": 162,
+  "endpoints": 821,
+  "forks": 4623,
+  "mounts": 92,
+  "cron": 173,
   "jobs": 37,
   "hidden": 0
  },
@@ -2119,6 +2119,21 @@
        ]
       },
       {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true } …",
        "a": [
@@ -2179,6 +2194,49 @@
    ]
   },
   {
+   "method": "GET",
+   "path": "/:id/access-revocation",
+   "mount": "/api/v1/agents",
+   "full": "/api/v1/agents/:id/access-revocation",
+   "file": "apps/api/src/routes/agents.ts",
+   "router": "agentsRouter",
+   "top": "apps/api/src/routes/agents.ts::agentsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: agents.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!id.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный сотрудник\" });",
+       "a": [
+        "ответ 400 — «Неверный сотрудник»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ revocation: await readStaffAccessRevocation(id.data) });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
    "method": "POST",
    "path": "/:id/avatar",
    "mount": "/api/v1/agents",
@@ -2223,6 +2281,21 @@
        "t": "return res.status(403).json({ error: \"Управлять учёткой директора может только директор\" });",
        "a": [
         "ответ 403 — «Управлять учёткой директора может только директор»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "await forbiddenProtectedTarget(req.agent!, req.params.id)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: PROTECTED_OWNER_ERROR });",
+       "a": [
+        "ответ 403"
        ],
        "c": []
       }
@@ -2589,6 +2662,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, agent.id)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -2994,6 +3082,21 @@
        ]
       },
       {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, fromId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const from = await prisma.agent.findUnique({ where: { id: fromId }, select: { id: true, fullName: true } });",
        "a": [
@@ -3052,6 +3155,21 @@
           {
            "k": "do",
            "t": "return fail(404, \"Получатель не найден\");",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "await isTraineeAgent(toAgentId)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return fail(409, `${to.fullName}: ${TRAINEE_ASSIGN_REFUSAL}`);",
            "a": [
             "дословно из кода"
            ],
@@ -3678,6 +3796,42 @@
    ]
   },
   {
+   "method": "POST",
+   "path": "/:id/offboard",
+   "mount": "/api/v1/agents",
+   "full": "/api/v1/agents/:id/offboard",
+   "file": "apps/api/src/routes/agents.ts",
+   "router": "agentsRouter",
+   "top": "apps/api/src/routes/agents.ts::agentsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: agents.manage",
+    "requireElevation"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!id.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный сотрудник\" });",
+       "a": [
+        "ответ 400 — «Неверный сотрудник»"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
    "method": "GET",
    "path": "/:id/overview",
    "mount": "/api/v1/agents",
@@ -3902,6 +4056,21 @@
       },
       {
        "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, agent.id)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "agent.role === \"DIRECTOR\"",
        "a": [],
        "c": [
@@ -4082,6 +4251,21 @@
        ]
       },
       {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, fullName: true, i…",
        "a": [
@@ -4178,6 +4362,111 @@
   },
   {
    "method": "POST",
+   "path": "/:id/trainee",
+   "mount": "/api/v1/agents",
+   "full": "/api/v1/agents/:id/trainee",
+   "file": "apps/api/src/routes/agents.ts",
+   "router": "agentsRouter",
+   "top": "apps/api/src/routes/agents.ts::agentsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: agents.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "req.agent!.role !== \"DIRECTOR\" && req.agent!.role !== \"ADMIN\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.status(403).json({ error: \"Стажёров назначает и выпускает директор или администратор\" });",
+       "a": [
+        "ответ 403 — «Стажёров назначает и выпускает директор или администратор»"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!body.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.status(400).json({ error: \"Нужно поле trainee: true или false\" });",
+       "a": [
+        "ответ 400 — «Нужно поле trainee: true или false»"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const outcome = await setTraineeStatus(req.params.id, body.data.trainee, req.agent!.id);",
+     "a": [
+      "зовёт setTraineeStatus()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!outcome.ok",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.status(409).json({ error: outcome.error });",
+       "a": [
+        "ответ 409"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true, isTrainee: body.data.trainee, changed: outcome.changed });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
    "path": "/:id/unfreeze",
    "mount": "/api/v1/agents",
    "full": "/api/v1/agents/:id/unfreeze",
@@ -4248,6 +4537,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, agent.id)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -4373,6 +4677,21 @@
        ]
       },
       {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
        "t": "const handover = await handoverAgentWork(targetId, undefined, actor.id);",
        "a": [
@@ -4402,6 +4721,45 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "do",
+       "t": "const wasActiveBeforeDelete = (await prisma.agent.findUnique({ where: { id: targetId }, select: { isActive: t…",
+       "a": [
+        "читает в базе: agent"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "wasActiveBeforeDelete",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await prisma.agent.update({ where: { id: targetId }, data: { isActive: false } });",
+         "a": [
+          "меняет в базе: agent"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "await revokeStaffAccess(targetId, { actorId: actor.id, restart: wasActiveBeforeDelete, permanentBan: opts?.pe…",
+       "a": [
+        "зовёт revokeStaffAccess()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await removeCloneOfDeactivatedAgent(targetId);",
+       "a": [
+        "зовёт removeCloneOfDeactivatedAgent()"
+       ],
+       "c": []
       },
       {
        "k": "try",
@@ -4579,6 +4937,21 @@
         {
          "k": "do",
          "t": "return fail(403, PRIVILEGED_TARGET_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "await forbiddenProtectedTarget(actor, targetId)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, PROTECTED_OWNER_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -4966,6 +5339,21 @@
          "t": "notice(actor, opts, \"deactivated\", agent, deactivation?.clientsLeft ? `Клиентов в работе за ним: ${deactivati…",
          "a": [
           "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "rest.isActive === true && wasInactive",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await markStaffAccessRestored(agent.id);",
+         "a": [
+          "зовёт markStaffAccessRestored()"
          ],
          "c": []
         }
@@ -5478,6 +5866,14 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "do",
+       "t": "void import(\"./newcomerChain.js\") .then((m)",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
       },
       {
        "k": "if",
@@ -16202,6 +16598,103 @@
   },
   {
    "method": "GET",
+   "path": "/:id/similar",
+   "mount": "/api/v1/clients",
+   "full": "/api/v1/clients/:id/similar",
+   "file": "apps/api/src/routes/clients/similar.ts",
+   "router": "similarClientsRouter",
+   "top": "apps/api/src/routes/clients/index.ts::clientsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const client = await prisma.client.findFirst({ where: { id, deletedAt: null }, select: { id: true, assignedAg…",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!client || (await resolveClientCardAccess(req, client)) !== \"full\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Клиент не найден\" });",
+       "a": [
+        "ответ 404 — «Клиент не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const hints = await similarClients(id, scopeToOwnAgent(req));",
+     "a": [
+      "зовёт similarClients()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "hints.length === 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: [] });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = await prisma.client.findMany({ where: { id: { in: hints.map((h)",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ items: hints.flatMap((h)",
+     "a": [
+      "ответ 200"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!c",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return [];",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/:id/timeline",
    "mount": "/api/v1/clients",
    "full": "/api/v1/clients/:id/timeline",
@@ -19248,6 +19741,21 @@
        "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
        "a": [
         "ответ 400 — «Неверные данные»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "await isTraineeAgent(req.agent!.id)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: TRAINEE_REAL_CLIENT_REFUSAL, code: \"TRAINEE_REAL_CLIENT\" });",
+       "a": [
+        "ответ 403"
        ],
        "c": []
       }
@@ -37678,7 +38186,7 @@
        "k": "do",
        "t": "await removeFile(campaign.filePath);",
        "a": [
-        "дословно из кода"
+        "зовёт removeFile()"
        ],
        "c": []
       }
@@ -37768,7 +38276,7 @@
        "k": "do",
        "t": "await removeFile(campaign.filePath);",
        "a": [
-        "дословно из кода"
+        "зовёт removeFile()"
        ],
        "c": []
       }
@@ -37932,7 +38440,7 @@
        "k": "do",
        "t": "await removeFile(campaign.filePath);",
        "a": [
-        "дословно из кода"
+        "зовёт removeFile()"
        ],
        "c": []
       }
@@ -47087,6 +47595,79 @@
   },
   {
    "method": "GET",
+   "path": "/:id/buyer-matches",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/buyer-matches",
+   "file": "apps/api/src/routes/properties/semanticHints.ts",
+   "router": "propertySemanticHintsRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!(await liveProperty(id))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден\" });",
+       "a": [
+        "ответ 404 — «Объект не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const hints = await buyerMatchesForProperty(id, scopeToOwnAgent(req));",
+     "a": [
+      "зовёт buyerMatchesForProperty()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "hints === null",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: [], pending: true });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = hints.length ? await prisma.client.findMany({ where: { id: { in: hints.map((h)",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ pending: false, items: hints.flatMap((h)",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/:id/change-requests",
    "mount": "/api/v1/properties",
    "full": "/api/v1/properties/:id/change-requests",
@@ -55030,6 +55611,79 @@
      "t": "res.status(201).json(presentShareLink(req, link));",
      "a": [
       "ответ 201"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/:id/similar-by-photo",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/similar-by-photo",
+   "file": "apps/api/src/routes/properties/semanticHints.ts",
+   "router": "propertySemanticHintsRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!(await liveProperty(id))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден\" });",
+       "a": [
+        "ответ 404 — «Объект не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const hints = await similarPropertiesByPhoto(id);",
+     "a": [
+      "зовёт similarPropertiesByPhoto()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "hints === null",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: [], pending: true });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = hints.length ? await prisma.property.findMany({ where: { id: { in: hints.map((h)",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ pending: false, items: hints.flatMap((h)",
+     "a": [
+      "ответ 200"
      ],
      "c": []
     }
@@ -65417,6 +66071,81 @@
      ]
     },
     {
+     "k": "if",
+     "t": "q && tokens.length >= SEMANTIC_LIST_MIN_WORDS && total === 0 && pageNum === 1 && (await automationSwitchOn(\"c…",
+     "a": [],
+     "c": [
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const allowedIds = await prisma.property.findMany({ where: { ...where, AND: nonTextConditions.length > 0 ? no…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const ranked = allowedIds.length === 0 ? [] : await semanticPropertySearch(q, { limit: pageSize, prefilter: {…",
+         "a": [
+          "зовёт semanticPropertySearch()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "ranked.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const rows = await prisma.property.findMany({ where: { id: { in: ranked.map((r)",
+           "a": [
+            "читает в базе: property"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "res.setHeader(\"X-Search-Mode\", \"semantic\");",
+           "a": [
+            "ставит заголовок ответа"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(err instanceof Error && (err.name === \"TimeoutError\" || err.name === \"AbortError\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"api\", `Поиск объектов по смыслу не прошёл: ${err instanceof Error ? err.message : String…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "const [result, registry] = await Promise.all([ presentPropertyListItems(items, req), loadRegistryBriefs(items…",
      "a": [
@@ -65997,6 +66726,64 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/api/v1/public/s/:code",
+   "mount": "",
+   "full": "/api/v1/public/s/:code",
+   "file": "apps/api/src/app.ts",
+   "router": "app",
+   "top": "::app",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "предел частоты запросов"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const out = await resolveShortLink(String(req.params.code ?? \"\")).catch(()",
+     "a": [
+      "зовёт resolveShortLink()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"Cache-Control\", \"no-store\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "out.kind === \"ok\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return void res.json({ url: out.target });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.status(out.kind === \"expired\" ? 410 : 404).json({ error: out.kind === \"expired\" ? \"Ссылка устарела\" : \"Сс…",
+     "a": [
+      "ответ (код зависит от условия)"
+     ],
+     "c": []
     }
    ]
   },
@@ -75691,6 +76478,29 @@
     },
     {
      "k": "do",
+     "t": "const lockedOut = await forbiddenRoleFields( { id: req.agent!.id, role: req.agent!.role, canReadInvestigation…",
+     "a": [
+      "зовёт forbiddenRoleFields()"
+     ],
+     "c": []
+    },
+    {
+     "k": "loop",
+     "t": "для каждого: const field of lockedOut.keys()",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "delete plan.data[field];",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
      "t": "const skippedStaff = await dropUnavailableStaffFromPlan(plan);",
      "a": [
       "зовёт dropUnavailableStaffFromPlan()"
@@ -77306,15 +78116,23 @@
    "handlerRef": null,
    "tree": [
     {
+     "k": "do",
+     "t": "const lockedOut = await forbiddenRoleFields( { id: req.agent!.id, role: req.agent!.role, canReadInvestigation…",
+     "a": [
+      "зовёт forbiddenRoleFields()"
+     ],
+     "c": []
+    },
+    {
      "k": "if",
-     "t": "Object.prototype.hasOwnProperty.call(req.body ?? {}, \"postShowingCallEnabled\") && !canReadInvestigations(req)",
+     "t": "lockedOut.size > 0",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
+       "t": "return res.status(403).json({ error: [...lockedOut.values()][0] });",
        "a": [
-        "ответ 403 — «Недостаточно прав»"
+        "ответ 403"
        ],
        "c": []
       }
@@ -77322,29 +78140,14 @@
     },
     {
      "k": "if",
-     "t": "Object.prototype.hasOwnProperty.call(req.body ?? {}, SECURITY_AUTOMATION_KEY) && !canReadInvestigations(req)",
+     "t": "[\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
+       "t": "return res.status(403).json({ error: \"Это меняет только администратор или владелец\" });",
        "a": [
-        "ответ 403 — «Недостаточно прав»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "Object.prototype.hasOwnProperty.call(req.body ?? {}, ASSISTANT_STAFF_TOTP_KEY) && req.agent?.role !== \"DIRECT…",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(403).json({ error: \"Этот переключатель меняет только директор\" });",
-       "a": [
-        "ответ 403 — «Этот переключатель меняет только директор»"
+        "ответ 403 — «Это меняет только администратор или владелец»"
        ],
        "c": []
       }
@@ -77519,6 +78322,21 @@
           {
            "k": "do",
            "t": "return `Сотрудник «${agent.fullName}» заморожен — выберите другого`;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "agent.isTrainee",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return `«${agent.fullName}» стажёр: живые звонки и клиенты стажёру не идут, выберите другого`;",
            "a": [
             "дословно из кода"
            ],
@@ -78299,6 +79117,182 @@
     {
      "k": "do",
      "t": "res.json(privateSettingsResponse(await publicSettingsResponse(settings), investigationViewerRole(req)));",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/impulses",
+   "mount": "/api/v1/shabnam/life",
+   "full": "/api/v1/shabnam/life/impulses",
+   "file": "apps/api/src/routes/shabnamLife.ts",
+   "router": "shabnamLifeRouter",
+   "top": "apps/api/src/routes/shabnamLife.ts::shabnamLifeRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireProductOwner"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные параметры\" });",
+       "a": [
+        "ответ 400 — «Неверные параметры»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const items = await prisma.shabnamImpulse.findMany({ where: before ? { createdAt: { lt: before } } : {}, orde…",
+     "a": [
+      "читает в базе: shabnamImpulse"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const mind = await prisma.shabnamMind.findFirst({ orderBy: { updatedAt: \"desc\" }, select: { mood: true, onMyM…",
+     "a": [
+      "читает в базе: shabnamMind"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ items, mind });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/memories/:id",
+   "mount": "/api/v1/shabnam/life",
+   "full": "/api/v1/shabnam/life/memories/:id",
+   "file": "apps/api/src/routes/shabnamLife.ts",
+   "router": "shabnamLifeRouter",
+   "top": "apps/api/src/routes/shabnamLife.ts::shabnamLifeRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireProductOwner"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!id.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный номер\" });",
+       "a": [
+        "ответ 400 — «Неверный номер»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const removed = await prisma.shabnamMemory.deleteMany({ where: { id: id.data } });",
+     "a": [
+      "удаляет в базе: shabnamMemory"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!removed.count",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Не найдено\" });",
+       "a": [
+        "ответ 404 — «Не найдено»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/memories",
+   "mount": "/api/v1/shabnam/life",
+   "full": "/api/v1/shabnam/life/memories",
+   "file": "apps/api/src/routes/shabnamLife.ts",
+   "router": "shabnamLifeRouter",
+   "top": "apps/api/src/routes/shabnamLife.ts::shabnamLifeRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireProductOwner"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные параметры\" });",
+       "a": [
+        "ответ 400 — «Неверные параметры»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const items = await prisma.shabnamMemory.findMany({ where: parsed.data.kind ? { kind: parsed.data.kind } : {}…",
+     "a": [
+      "читает в базе: shabnamMemory"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ items });",
      "a": [
       "ответ 200"
      ],
@@ -88613,6 +89607,21 @@
      ]
     },
     {
+     "k": "if",
+     "t": "skipPassiveTelegramUpdate(update)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "void trackBackgroundTask( (async ()",
      "a": [
@@ -89594,6 +90603,76 @@
        "c": []
       }
      ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/s/:code",
+   "mount": "",
+   "full": "/s/:code",
+   "file": "apps/api/src/app.ts",
+   "router": "app",
+   "top": "::app",
+   "guards": [
+    "предел частоты запросов"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const out = await resolveShortLink(String(req.params.code ?? \"\")).catch(()",
+     "a": [
+      "зовёт resolveShortLink()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"Cache-Control\", \"no-store\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.setHeader(\"X-Robots-Tag\", \"noindex, nofollow\");",
+     "a": [
+      "ставит заголовок ответа"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "out.kind === \"ok\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.redirect(302, out.target);",
+       "a": [
+        "ответ 302"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.status(out.kind === \"expired\" ? 410 : 404).type(\"html\").send(`<!doctype html><meta charset=\"utf-8\"><meta …",
+     "a": [
+      "ответ (код зависит от условия)"
+     ],
+     "c": []
     }
    ]
   },
@@ -91186,6 +92265,14 @@
       "зовёт cleanupAssistantTelegramContext()"
      ],
      "c": [
+      {
+       "k": "do",
+       "t": "const stale = { OR: [ { expiresAt: { lte: now } }, { group: { contextEnabledAt: null } }, { authorAgentId: nu…",
+       "a": [
+        "зовёт assistantBotTelegramId()"
+       ],
+       "c": []
+      },
       {
        "k": "do",
        "t": "const batch = await prisma.assistantTelegramContext.findMany({ where: stale, select: { id: true }, orderBy: […",
@@ -98999,6 +100086,368 @@
        "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
       }
      ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "embedding-reindex",
+   "when": "* * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await reindexPropertyEmbeddingsV2Tick();",
+     "a": [
+      "зовёт reindexPropertyEmbeddingsV2Tick()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!(await embeddingBackgroundAllowed(\"property\"))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return result;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "now.getUTCMinutes() === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await pruneEmbeddingFailures(now);",
+           "a": [
+            "зовёт pruneEmbeddingFailures()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT p.\"id\" FROM \"Property\" p LEFT JOIN \"E…",
+         "a": [
+          "обращается к базе своим SQL"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "due.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return result;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const rows = await prisma.property.findMany({ where: { id: { in: due.map((r)",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const prepared = rows.map((row)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const text = propertyEmbeddingText(row);",
+           "a": [
+            "зовёт propertyEmbeddingText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return { id: row.id, text, hash: embeddingTextHash(text), storedHash: row.embeddingV2TextHash };",
+           "a": [
+            "зовёт embeddingTextHash()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "unchanged.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.$executeRaw(Prisma.sql` UPDATE \"Property\" SET \"embeddingV2UpdatedAt\" = ${now} WHERE \"id\" IN (${P…",
+           "a": [
+            "обращается к базе своим SQL"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "changed.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return result;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const embedded = await embedResilient(changed.length, (indices, report)",
+         "a": [
+          "зовёт embedResilient()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "embedded.transient",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"ai\", `Фоновый пересчёт векторов объектов: Google недоступен, повтор через минуту — ${emb…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "embedded.rejected.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await recordEmbeddingFailures(\"property\", EMBEDDING_MODEL_V2, ids, embedded.error ?? \"Google отверг запись\", …",
+           "a": [
+            "зовёт recordEmbeddingFailures()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "void logSystemError(\"ai\", `Google отверг ${ids.length} объект(ов) при расчёте вектора (отложено, повтор через…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const currentRows = await prisma.property.findMany({ where: { id: { in: changed.map((row)",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const currentText = new Map(currentRows.map((row)",
+         "a": [
+          "зовёт propertyEmbeddingText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [i, row] of changed.entries()",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!vector",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "currentText.get(row.id) !== row.text",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await prisma.$executeRaw(Prisma.sql` UPDATE \"Property\" SET \"embeddingV2\" = ${vector}::double precision[], \"em…",
+           "a": [
+            "обращается к базе своим SQL"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await clearEmbeddingFailures(\"property\", EMBEDDING_MODEL_V2, stored);",
+         "a": [
+          "зовёт clearEmbeddingFailures()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError(\"ai\", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "reindexPropertyEmbeddingsV2Tick() — apps/api/src/lib/embeddingReindex.ts"
+    },
+    {
+     "k": "do",
+     "t": "await reindexSemanticTick();",
+     "a": [
+      "зовёт reindexSemanticTick()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const step = async (label: string, ledger: EmbeddingLedgerKind, run: ()",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const [profilesOn, buyerOn, conversationsOn, photosOn, knowledgeOn] = await Promise.all([ automationSwitchOn(…",
+       "a": [
+        "зовёт automationSwitchOn()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "knowledgeOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"база знаний Шабнам\", \"knowledge\", indexKnowledge, \"knowledge\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "profilesOn || buyerOn || conversationsOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"пожелания клиентов\", \"client_profile\", indexClientProfiles, \"profiles\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "conversationsOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"переписка\", \"conversation\", () => indexConversations(now), \"conversations\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "await step(\"звонки\", \"call\", indexCalls, \"calls\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "photosOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"фото объектов\", \"property_photo\", indexPhotos, \"photos\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "reindexSemanticTick() — apps/api/src/lib/semanticIndex.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"
@@ -110400,7 +111849,7 @@
      "c": [
       {
        "k": "do",
-       "t": "const { config, key } = await loadNarrationConfiguration();",
+       "t": "const { config, key } = await loadNarrationConfiguration({ clones: \"all\" });",
        "a": [
         "зовёт loadNarrationConfiguration()"
        ],
@@ -110862,6 +112311,287 @@
       }
      ],
      "from": "executeQueuedNarrationDeliveries() — apps/api/src/lib/narrationDelivery.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "newcomer-chain-nudge",
+   "when": "11 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await nudgeNewcomers();",
+     "a": [
+      "зовёт nudgeNewcomers()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { sms: 0, reminders: 0 };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const unopened = await prisma.newcomerOnboarding.findMany({ where: { status: \"sms_sent\", smsCount: 1, smsSent…",
+       "a": [
+        "читает в базе: newcomerOnboarding"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of unopened",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId, status: \"sms_sent…",
+         "a": [
+          "меняет в базе: newcomerOnboarding"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "claimed.count !== 1",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "continue;",
+           "a": [
+            "переходит к следующему"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "!agent || agent.telegramChatId",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "continue;",
+           "a": [
+            "переходит к следующему"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "sent.ok",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { smsSentAt: now } });",
+           "a": [
+            "меняет в базе: newcomerOnboarding"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "else",
+         "t": "иначе",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.newcomerOnboarding.update({ where: { agentId: row.agentId }, data: { lastError: (sent.error ?? \"…",
+           "a": [
+            "меняет в базе: newcomerOnboarding"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const stuck = await prisma.newcomerOnboarding.findMany({ where: { status: \"in_groups\", reminderSentAt: null, …",
+       "a": [
+        "читает в базе: newcomerOnboarding"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of stuck",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId, status: \"in_group…",
+         "a": [
+          "меняет в базе: newcomerOnboarding"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "claimed.count !== 1",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "continue;",
+           "a": [
+            "переходит к следующему"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "reminders += 1;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await prisma.newcomerOnboarding.updateMany({ where: { agentId: row.agentId }, data: { reminderSentAt: now } }…",
+         "a": [
+          "меняет в базе: newcomerOnboarding"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "nudgeNewcomers() — apps/api/src/lib/newcomerChain.ts"
+    },
+    {
+     "k": "do",
+     "t": "await cleanupShortLinks();",
+     "a": [
+      "зовёт cleanupShortLinks()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const done = await prisma.shortLink.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 30 * 24 *…",
+       "a": [
+        "удаляет в базе: shortLink"
+       ],
+       "c": []
+      }
+     ],
+     "from": "cleanupShortLinks() — apps/api/src/lib/shortLinks.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "newcomer-chain-summary",
+   "when": "23 18 * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await newcomerDailySummary();",
+     "a": [
+      "зовёт newcomerDailySummary()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return 0;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const rows = (await listNewcomers({ take: 50 })).filter((r)",
+       "a": [
+        "зовёт listNewcomers()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "rows.length === 0",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return 0;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const recipients = await staffNoticeRecipients(\"\");",
+       "a": [
+        "зовёт staffNoticeRecipients()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "recipients.length === 0",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return 0;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "await sendPushToAgents(recipients, { kind: \"task\", title: `Новички не подключились: ${rows.length}`, body: ro…",
+       "a": [
+        "push-уведомление",
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      }
+     ],
+     "from": "newcomerDailySummary() — apps/api/src/lib/newcomerChain.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"
@@ -117176,6 +118906,954 @@
    "file": "apps/api/src/cron.ts"
   },
   {
+   "id": "shabnam-life-dream",
+   "when": "50 6 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runDream();",
+       "a": [
+        "зовёт runDream()"
+       ],
+       "c": [
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await automationSwitchOn(\"shabnamLifeEnabled\")) || !(await automationSwitchOn(\"shabnamLifeMemoryEnabled\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return null;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const pruned = await pruneExpiredMemories(now);",
+           "a": [
+            "зовёт pruneExpiredMemories()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "await prisma.shabnamImpulse.deleteMany({ where: { createdAt: { lt: old } } });",
+           "a": [
+            "удаляет в базе: shabnamImpulse"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "await prisma.assistantGroupReaction.deleteMany({ where: { updatedAt: { lt: old } } });",
+           "a": [
+            "удаляет в базе: assistantGroupReaction"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const chatId = await resolveTeamGroupChatId();",
+           "a": [
+            "зовёт resolveTeamGroupChatId()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!chatId",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { saved: 0, pruned };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const feed = await buildLifeFeed(chatId, now);",
+           "a": [
+            "зовёт buildLifeFeed()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const out = await callGemini<DreamOut>({ endpoint: \"assistant-life-dream\", system: DREAM_SYSTEM, user: neutra…",
+           "a": [
+            "зовёт neutralizeFence()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!out",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { saved: 0, pruned };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const agents = await prisma.agent.findMany({ where: { isActive: true }, select: { id: true, fullName: true, t…",
+           "a": [
+            "читает в базе: agent"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const byFirstName = (name?: string)",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!n",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return null;",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const items = (out.memories ?? []).flatMap((m)",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!m.text || !(MEMORY_KINDS as readonly string[]).includes(m.kind ?? \"\")",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return [];",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const saved = await rememberMany(items, now);",
+           "a": [
+            "зовёт rememberMany()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: (out.mood ?? \"\").slice(0, 160), …",
+           "a": [
+            "создаёт или меняет в базе: shabnamMind"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await logSystemError(\"telegram\", `Шабнам: ночной разбор дня: ${describeError(err)}`, { dedupKey: \"shabnam-lif…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runDream() — apps/api/src/lib/shabnamLife/dream.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Шабнам: ночной разбор дня не сделан\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-life-wake",
+   "when": "*/10 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runLifeTick();",
+       "a": [
+        "зовёт runLifeTick()"
+       ],
+       "c": [
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await automationSwitchOn(\"shabnamLifeEnabled\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"off\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "rand() > wakeChance(now)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"asleep\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const chatId = await resolveTeamGroupChatId();",
+           "a": [
+            "зовёт resolveTeamGroupChatId()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!chatId",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"no-group\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUnt…",
+           "a": [
+            "читает в базе: assistantTelegramGroup"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!group || group.chatMode?.toUpperCase() === \"LISTEN\" || (group.proactiveMutedUntil && group.proactiveMutedUnt…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"muted\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "await loopGuard(chatId, now)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"loop\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const feed = await buildLifeFeed(chatId, now);",
+           "a": [
+            "зовёт buildLifeFeed()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "feed.humanBurst >= LIFE_BUSY_BURST",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"busy\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "feed.lastLines.some((line) => liveTopicBlocked(line))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"dispute\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const night = isLifeNight(now);",
+           "a": [
+            "зовёт isLifeNight()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const forms = night ? (await availableForms()).filter((f)",
+           "a": [
+            "зовёт availableForms()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!forms.length",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"asleep\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) }…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await logSystemError(\"telegram\", `Шабнам: «жизнь» упёрлась в потолок ${LIFE_MODEL_CALLS_PER_DAY} решений моде…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const d = await decide(chatId, feed, now, forms);",
+           "a": [
+            "зовёт decide()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!d",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"model-failed\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await prisma.shabnamMind.upsert({ where: { chatId }, create: { chatId, mood: d.mood }, update: { mood: d.mood…",
+           "a": [
+            "создаёт или меняет в базе: shabnamMind"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "night && d.action === \"say\" && d.form !== \"reaction\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "d.action = \"note\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.action === \"silent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"silent\", impulseId: await journal(chatId, d, \"silent\") };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.action === \"note\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const mind = await prisma.shabnamMind.findUnique({ where: { chatId }, select: { notesForLater: true } });",
+             "a": [
+              "читает в базе: shabnamMind"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await prisma.shabnamMind.update({ where: { chatId }, data: { notesForLater: [...notes, { text: d.text, at: no…",
+             "a": [
+              "меняет в базе: shabnamMind"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.form === \"reaction\"",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!d.reaction_emoji || !d.reaction_message || !feed.messageIds.includes(d.reaction_message)",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"reaction-target\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now);",
+             "a": [
+              "зовёт reactInTeamGroup()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "status !== \"sent\"",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(`reaction:${status}`);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.form === \"sticker\"",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!isSeriousForSticker([mood, ...feed.lastLines].join(\" \"))",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "const own = await pickOwnSticker(chatId, { text: mood, tags: [d.topic], emoji: d.sticker_emoji, contextText: …",
+               "a": [
+                "зовёт pickOwnSticker()"
+               ],
+               "c": []
+              },
+              {
+               "k": "do",
+               "t": "sticker = own?.fileId ?? (await pickSticker(d.sticker_emoji, await hasOwnStickers()));",
+               "a": [
+                "зовёт pickSticker()"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "!sticker",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "d.form = \"text\";",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.form === \"gif\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const key = await giphyKey();",
+             "a": [
+              "зовёт giphyKey()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "!key || !d.gif_query || !gifQueryAllowed(d.gif_query)",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"gif-query\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const found = await searchGifs(d.gif_query, key);",
+             "a": [
+              "зовёт searchGifs()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "!pick",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"gif-none\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.form === \"meme\"",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "!d.meme_top && !d.meme_bottom",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"meme-empty\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "loop",
+             "t": "для каждого: const part of [d.meme_top ?? \"\", d.meme_bottom ?? \"\"]",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "const clean = cleanLifeText(part || \"ок\");",
+               "a": [
+                "зовёт cleanLifeText()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "\"blocked\" in clean",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "return block(`meme:${clean.blocked}`);",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "unknownNumbers(part, shownForNumbers).length",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "return block(\"meme:numbers\");",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "image = await renderMeme({ top: d.meme_top ?? \"\", bottom: d.meme_bottom ?? \"\", emoji: d.meme_emoji, seed: now…",
+             "a": [
+              "зовёт renderMeme()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "d.text.trim() || !textFree",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const clean = cleanLifeText(d.text);",
+             "a": [
+              "зовёт cleanLifeText()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "\"blocked\" in clean",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(clean.blocked);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const unknown = unknownNumbers(clean.text, shownForNumbers);",
+             "a": [
+              "зовёт unknownNumbers()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "unknown.length",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(`numbers:${unknown.slice(0, 3).join(\",\")}`);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "repeatsOpening(clean.text, feed.own.map((p) => p.text))",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"opening\");",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const vector = meaning ? await embedText(meaning, \"RETRIEVAL_DOCUMENT\").catch(()",
+           "a": [
+            "зовёт embedText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "vector",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const recent = await prisma.shabnamImpulse.findMany({ where: { chatId, action: \"say\" }, orderBy: { createdAt:…",
+             "a": [
+              "читает в базе: shabnamImpulse"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "maxSimilarity(vector, recent.map((r) => r.embedding)) >= LIFE_REPEAT_SIMILARITY",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(\"repeat\", vector);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const voiceOn = d.form === \"voice\" && d.text.length <= VOICE_MAX_CHARS && (await automationSwitchOn(\"shabnamG…",
+           "a": [
+            "зовёт automationSwitchOn()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const status = await postToTeamGroup({ kind: `life_${d.form}`, dedupKey: impulseKey, html, stickerFileId: sti…",
+           "a": [
+            "зовёт postToTeamGroup()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status !== \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return block(`door:${status}`, vector ?? undefined);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "sticker",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await recordStickerUse(chatId, sticker).catch(()",
+             "a": [
+              "зовёт recordStickerUse()"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await logSystemError(\"telegram\", `Шабнам: «жизнь в группе»: ${describeError(err)}`, { dedupKey: \"shabnam-life…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runLifeTick() — apps/api/src/lib/shabnamLife/wake.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Шабнам: порыв не обработан\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
    "id": "shabnam-lost-clients",
    "when": "25 10 * * 1",
    "tree": [
@@ -118003,6 +120681,169 @@
       {
        "k": "do",
        "t": "reportCronTickError(\"Подсказка перед показом не отправлена\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-stickers-sync",
+   "when": "5 5 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await syncShabnamStickers();",
+       "a": [
+        "зовёт syncShabnamStickers()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const settings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { shabnamStickerSets:…",
+         "a": [
+          "читает в базе: settings"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const fileId of settings?.shabnamCelebrationStickers ?? []",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const r = await prisma.shabnamSticker.upsert({ where: { fileId }, create: { fileId, source: \"director\" }, upd…",
+           "a": [
+            "создаёт или меняет в базе: shabnamSticker"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "r.createdAt.getTime() > Date.now() - 60_000",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "added++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const name of sets.slice(0, 20)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const stickers = await getStickerSetStickers(name).catch(()",
+           "a": [
+            "зовёт getStickerSetStickers()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!stickers",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const st of stickers.slice(0, 120)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await prisma.shabnamSticker.upsert({ where: { fileId: st.fileId }, create: { fileId: st.fileId, emoji: st.emo…",
+             "a": [
+              "создаёт или меняет в базе: shabnamSticker"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "st.fileUniqueId",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await prisma.shabnamStickerMeaning.updateMany({ where: { setName: name, fileUniqueId: st.fileUniqueId }, data…",
+               "a": [
+                "меняет в базе: shabnamStickerMeaning"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await prisma.shabnamSticker.deleteMany({ where: { fileId: { notIn: [...keep] }, NOT: failed.map((name)",
+         "a": [
+          "удаляет в базе: shabnamSticker"
+         ],
+         "c": []
+        }
+       ],
+       "from": "syncShabnamStickers() — apps/api/src/lib/shabnamRoles/stickers.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Шабнам: набор стикеров не обновлён\", err);",
        "a": [
         "зовёт reportCronTickError()"
        ],
@@ -121245,6 +124086,77 @@
    "file": "apps/api/src/cron.ts"
   },
   {
+   "id": "staff-access-revocation-retry",
+   "when": "*/30 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await retryStaffAccessRevocations();",
+     "a": [
+      "зовёт retryStaffAccessRevocations()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const due = await prisma.staffAccessRevocation.findMany({ where: { status: \"partial\", nextRetryAt: { lte: now…",
+       "a": [
+        "читает в базе: staffAccessRevocation"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const { agentId } of due",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { isActive: true } });",
+         "a": [
+          "читает в базе: agent"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "agent?.isActive",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.staffAccessRevocation.update({ where: { agentId }, data: { status: \"cancelled\", nextRetryAt: nul…",
+           "a": [
+            "меняет в базе: staffAccessRevocation"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "continue;",
+           "a": [
+            "переходит к следующему"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await revokeStaffAccess(agentId, { now });",
+         "a": [
+          "зовёт revokeStaffAccess()"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "retryStaffAccessRevocations() — apps/api/src/lib/staffAccessRevocation.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
    "id": "staff-notice-cleanup",
    "when": "40 3 * * *",
    "tree": [
@@ -123721,6 +126633,97 @@
    "file": "apps/api/src/cron.ts"
   },
   {
+   "id": "telegram-group-housekeeping",
+   "when": "41 * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await expireGroupInvites();",
+     "a": [
+      "зовёт expireGroupInvites()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const done = await prisma.telegramGroupInvite.updateMany({ where: { status: \"pending\", expiresAt: { lt: now }…",
+       "a": [
+        "меняет в базе: telegramGroupInvite"
+       ],
+       "c": []
+      }
+     ],
+     "from": "expireGroupInvites() — apps/api/src/lib/telegramGroupInvites.ts"
+    },
+    {
+     "k": "do",
+     "t": "await cleanupGroupBotMessages();",
+     "a": [
+      "зовёт cleanupGroupBotMessages()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const done = await prisma.telegramGroupBotMessage.deleteMany({ where: { sentAt: { lt: new Date(now.getTime() …",
+       "a": [
+        "удаляет в базе: telegramGroupBotMessage"
+       ],
+       "c": []
+      }
+     ],
+     "from": "cleanupGroupBotMessages() — apps/api/src/telegram/groupSentLog.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "telegram-group-rights",
+   "when": "17 9 * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await runTelegramGroupRightsWatch();",
+     "a": [
+      "зовёт runTelegramGroupRightsWatch()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!isTelegramEnabled()",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { webhook: \"polling\", checked: 0, problems: 0 };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const webhook = await ensureWebhookAllowedUpdates();",
+       "a": [
+        "зовёт ensureWebhookAllowedUpdates()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const rows = await checkBotGroupRights({ notify: true, now });",
+       "a": [
+        "зовёт checkBotGroupRights()"
+       ],
+       "c": []
+      }
+     ],
+     "from": "runTelegramGroupRightsWatch() — apps/api/src/lib/telegramGroupRights.ts"
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
    "id": "telephony-station-health",
    "tree": [
     {
@@ -125422,6 +128425,155 @@
    "file": "apps/api/src/cron.ts"
   },
   {
+   "id": "trainee-graduation-offers",
+   "when": "17 10 * * 1",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const r = await sendWeeklyGraduationOffers();",
+       "a": [
+        "зовёт sendWeeklyGraduationOffers()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const { text, config } = await weeklyGraduationOffers(now);",
+         "a": [
+          "зовёт weeklyGraduationOffers()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!text",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { sent: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const directors = await prisma.agent.findMany({ where: { role: \"DIRECTOR\", isActive: true, telegramChatId: { …",
+         "a": [
+          "читает в базе: agent"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const day = dushanbeDateString(now);",
+         "a": [
+          "зовёт dushanbeDateString()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const d of directors",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const status = await sendStaffNotice({ agentId: d.id, kind: \"oversight\", dedupKey: `trainee-graduation:${day}…",
+           "a": [
+            "зовёт sendStaffNotice()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "status === \"sent\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "sent++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await markDigestSent(config, now);",
+         "a": [
+          "зовёт markDigestSent()"
+         ],
+         "c": []
+        }
+       ],
+       "from": "sendWeeklyGraduationOffers() — apps/api/src/lib/trainee/digest.ts"
+      },
+      {
+       "k": "if",
+       "t": "r.sent",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Предложение выпуска стажёров: ${r.sent}`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Предложение выпуска стажёров не отправлено\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
    "id": "transfer-request-tick",
    "when": "*/5 * * * *",
    "tree": [
@@ -126254,6 +129406,178 @@
         }
        ],
        "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "voice-clone-purge",
+   "when": "20 3 * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const { key } = await loadNarrationConfiguration();",
+     "a": [
+      "зовёт loadNarrationConfiguration()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!opts.clones || loaded.config.voiceCloneEnabled !== true",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return loaded;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const rows = await prisma.agentVoiceClone.findMany({ where: { status: \"READY\", voiceId: { not: null }, ...(op…",
+       "a": [
+        "читает в базе: agentVoiceClone"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!rows.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return loaded;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "loadNarrationConfiguration() — apps/api/src/lib/narrationGeneration.ts"
+    },
+    {
+     "k": "do",
+     "t": "const removed = await purgeIdleClones(key);",
+     "a": [
+      "зовёт purgeIdleClones()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const stale = await prisma.agentVoiceClone.findMany({ where: { status: \"READY\", OR: [{ lastUsedAt: { lt: idle…",
+       "a": [
+        "читает в базе: agentVoiceClone"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const former = await prisma.agentVoiceClone.findMany({ where: { status: { not: \"DELETED\" }, voiceId: { not: n…",
+       "a": [
+        "читает в базе: agentVoiceClone"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "former.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const active = new Set((await prisma.agent.findMany({ where: { id: { in: former.map((r)",
+         "a": [
+          "читает в базе: agent"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const r of former",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "if (!active.has(r.agentId) && await removeAgentClone(r.agentId, key, fetcher) === \"DELETED\") removed++;",
+           "a": [
+            "зовёт removeAgentClone()"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of stale",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "if (await removeAgentClone(row.agentId, key, fetcher) === \"DELETED\") removed++;",
+         "a": [
+          "зовёт removeAgentClone()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const abandoned = await prisma.agentVoiceClone.findMany({ where: { status: { in: [\"AWAITING_SAMPLE\", \"PENDING…",
+       "a": [
+        "читает в базе: agentVoiceClone"
+       ],
+       "c": []
+      },
+      {
+       "k": "loop",
+       "t": "для каждого: const row of abandoned",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await removeFile(row.samplePath);",
+         "a": [
+          "зовёт removeFile()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "await prisma.agentVoiceClone.deleteMany({ where: { id: row.id } });",
+         "a": [
+          "удаляет в базе: agentVoiceClone"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "purgeIdleClones() — apps/api/src/lib/narrationVoiceClone.ts"
+    },
+    {
+     "k": "if",
+     "t": "removed > 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "console.log(`[cron] Клоны голосов: удалено неиспользуемых ${removed}`);",
+       "a": [
+        "пишет строку в журнал сервера"
+       ],
+       "c": []
       }
      ]
     }

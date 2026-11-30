@@ -21,6 +21,12 @@ export type ModelSource = "settings" | "env" | "default";
 export interface Settings extends SellerAutomationSwitches, SecurityAutomationSwitch, AssistantStaffTotpSwitch, AutomationSwitches {
   /** Группа команды для поздравлений Шабнам (28.11.2026): chat_id Telegram; null — не задана, в группу ничего не шлём. */
   shabnamTeamGroupChatId?: string | null;
+  /** «Жизнь Шабнам» (29.11.2026): ключ GIPHY — наружу только признак и маска; наборы стикеров — имена. */
+  giphyApiKeyConfigured?: boolean;
+  giphyApiKeyMasked?: string | null;
+  shabnamStickerSets?: string[];
+  /** Общий рубильник «Шабнам управляет сотрудниками и настройками» (29.11.2026); менять — только администратор. */
+  directorShabnamAdminEnabled?: boolean;
   id: string;
   /** Проценты комиссии убраны из Настроек 25.11.2026 (1% компании, 1% агенту — в shared/commissionShares.ts);
    *  сервер ещё возвращает commission*Percent как историческое поле БД — не показывайте его. */
@@ -341,6 +347,8 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
    *  запятую/пробел/перевод строки, поверх основного канала выше. */
   telegramExtraChatIds: string | null;
   telegramDiscussionGroupId: string | null;
+  /** Группы цепочки новичка по порядку: Академия, затем Royal Home (29.11.2026). */
+  newcomerGroupChatIds?: string[];
   telegramDirectMessagesEnabled: boolean;
   /** YouTube Shorts (31.08.2026) — OAuth2 Google, отдельно от Meta. clientId —
    *  не секрет, показывается как есть; secret/refreshToken — только маска/признак. */

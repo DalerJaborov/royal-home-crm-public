@@ -574,6 +574,15 @@ export async function sendDirectorDigest(): Promise<number> {
 }
 
 export function startCronJobs() {
+  // Поиск по смыслу (29.11.2026, журнал 2026-11-29-embeddings-stage1): векторы gemini-embedding-2 порциями раз в минуту,
+  // рубильник embeddingReindexEnabled и дневной предел денег внутри (lib/embeddingReindex.ts).
+  scheduleTracked("embedding-reindex", "* * * * *", async () => {
+    const { reindexPropertyEmbeddingsV2Tick } = await import("./lib/embeddingReindex.js");
+    await reindexPropertyEmbeddingsV2Tick();
+    // Этап 2: пожелания клиентов, переписка, звонки, фото — тот же предел денег, свои рубильники (lib/semanticIndex.ts).
+    const { reindexSemanticTick } = await import("./lib/semanticIndex.js");
+    await reindexSemanticTick();
+  });
   scheduleTracked("somon-owner-leads", "* * * * *", async () => {
     const { runSomonMonitorTick } = await import("./lib/somonLeads/monitor.js");
     await runSomonMonitorTick();
@@ -588,6 +597,34 @@ export function startCronJobs() {
     const { sweepAssistantGroups } = await import("./lib/assistantGroupWatchdog.js");
     await sweepAssistantGroups();
   });
+  // Увольнение: повтор недоделанных шагов гашения доступов (группы без прав бота и т.п.), 29.11.2026.
+  scheduleTracked("staff-access-revocation-retry", "*/30 * * * *", async () => {
+    const { retryStaffAccessRevocations } = await import("./lib/staffAccessRevocation.js");
+    await retryStaffAccessRevocations();
+  });
+  // Группы Telegram (29.11.2026): права бота раз в сутки (руководству — только о новой проблеме), просроченные
+  // ссылки на одного и номера своих сообщений старше 48 часов.
+  scheduleTracked("telegram-group-rights", "17 9 * * *", async () => {
+    const { runTelegramGroupRightsWatch } = await import("./lib/telegramGroupRights.js");
+    await runTelegramGroupRightsWatch();
+  }, { timezone: "Asia/Dushanbe" });
+  scheduleTracked("telegram-group-housekeeping", "41 * * * *", async () => {
+    const { expireGroupInvites } = await import("./lib/telegramGroupInvites.js");
+    const { cleanupGroupBotMessages } = await import("./telegram/groupSentLog.js");
+    await expireGroupInvites();
+    await cleanupGroupBotMessages();
+  });
+  // Цепочка новичка (29.11.2026): одно повторное СМС, одно напоминание; итог руководству — 18:23 по Душанбе (пояс задан явно).
+  scheduleTracked("newcomer-chain-nudge", "11 * * * *", async () => {
+    const { nudgeNewcomers } = await import("./lib/newcomerChain.js");
+    const { cleanupShortLinks } = await import("./lib/shortLinks.js");
+    await nudgeNewcomers();
+    await cleanupShortLinks();
+  });
+  scheduleTracked("newcomer-chain-summary", "23 18 * * *", async () => {
+    const { newcomerDailySummary } = await import("./lib/newcomerChain.js");
+    await newcomerDailySummary();
+  }, { timezone: "Asia/Dushanbe" });
   scheduleTracked("owner-exposure-verification-preview", "15 * * * *", async () => {
     const { runExposureOwnerPreviewTick } = await import("./lib/ownerVerificationSources.js");
     await runExposureOwnerPreviewTick();
@@ -618,6 +655,14 @@ export function startCronJobs() {
     const { notifyNarrationApproval, remindPendingNarrationApprovals } = await import("./telegram/assistantNarration.js");
     await runNarrationAutoFlow({ notifyAgent: notifyNarrationApproval, remindApprovals: remindPendingNarrationApprovals });
   }, undefined, undefined, { timeoutMs: 170_000 });
+  // Клоны голосов (28.11.2026): раз в сутки ночью по Душанбе уходят клоны, которыми не озвучивали 30 дней, и брошенные записи.
+  scheduleTracked("voice-clone-purge", "20 3 * * *", async () => {
+    const { purgeIdleClones } = await import("./lib/narrationVoiceClone.js");
+    const { loadNarrationConfiguration } = await import("./lib/narrationGeneration.js");
+    const { key } = await loadNarrationConfiguration();
+    const removed = await purgeIdleClones(key);
+    if (removed > 0) console.log(`[cron] Клоны голосов: удалено неиспользуемых ${removed}`);
+ }, { timezone: "Asia/Dushanbe" });
   // Новая озвучка вышла (18.11.2026): старые посты снимаются в каждой сети после нового там же — дозревший
   // Instagram и повторы TikTok и Meta доводит этот обход (lib/remakeOldPosts.ts). Имя задачи прежнее («прослушать
   // перед выпуском» убран тем же числом): заодно убирает кандидатов, оставшихся от него на момент выката.
@@ -663,6 +708,17 @@ export function startCronJobs() {
       if (r.sent) console.log(`[cron] Итог дня от Шабнам: ${r.sent} из ${r.recipients}`);
     } catch (err) {
       reportCronTickError("Итог дня от Шабнам не отправлен", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  /** Режим «Стажёр» (29.11.2026, lib/trainee/digest.ts): по понедельникам Шабнам предлагает директору выпуск
+   *  готовых стажёров; готовых нет — молчит. Повтор за неделю отсекает отметка в Settings.traineeConfig. */
+  scheduleTracked("trainee-graduation-offers", "17 10 * * 1", async () => {
+    try {
+      const { sendWeeklyGraduationOffers } = await import("./lib/trainee/digest.js");
+      const r = await sendWeeklyGraduationOffers();
+      if (r.sent) console.log(`[cron] Предложение выпуска стажёров: ${r.sent}`);
+    } catch (err) {
+      reportCronTickError("Предложение выпуска стажёров не отправлено", err);
     }
   }, { timezone: "Asia/Dushanbe" });
   scheduleTracked("shabnam-call-coach", "*/10 * * * *", async () => {
@@ -720,6 +776,33 @@ export function startCronJobs() {
       await snapshotVideoStats();
     } catch (err) {
       reportCronTickError("Снимок просмотров роликов не сохранён", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  /** «Жизнь Шабнам» (29.11.2026, lib/shabnamLife/*): расписания нет — тик раз в 10 минут лишь бросает монетку,
+   *  проснулась ли она; дальше сама решает, сказать, промолчать или отложить мысль. Ночью — «сон»: разбор дня в память. */
+  scheduleTracked("shabnam-life-wake", "*/10 * * * *", async () => {
+    try {
+      const { runLifeTick } = await import("./lib/shabnamLife/wake.js");
+      await runLifeTick();
+    } catch (err) {
+      reportCronTickError("Шабнам: порыв не обработан", err);
+    }
+  });
+  scheduleTracked("shabnam-life-dream", "50 6 * * *", async () => {
+    try {
+      const { runDream } = await import("./lib/shabnamLife/dream.js");
+      await runDream();
+    } catch (err) {
+      reportCronTickError("Шабнам: ночной разбор дня не сделан", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
+  /** Набор стикеров Шабнам: присланные руководством + публичные наборы из Настроек (shabnamStickerSets). */
+  scheduleTracked("shabnam-stickers-sync", "5 5 * * *", async () => {
+    try {
+      const { syncShabnamStickers } = await import("./lib/shabnamRoles/stickers.js");
+      await syncShabnamStickers();
+    } catch (err) {
+      reportCronTickError("Шабнам: набор стикеров не обновлён", err);
     }
   }, { timezone: "Asia/Dushanbe" });
   /** Вечерняя сводка агенту — 18:00 по Душанбе, задачи и встречи на завтра одним

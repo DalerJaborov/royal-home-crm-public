@@ -18,6 +18,8 @@ import { humanizeAssistantText } from "../../src/telegram/assistantHumanText.js"
 import { matchPublicShellRequest } from "../../src/telegram/assistantPublicShellSearch.js";
 import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
 import type { TelegramIncomingMessage } from "../../src/telegram/api.js";
+import * as toolReplyModule from "../../src/ai/assistant/toolReply.js";
+import * as deletionRefusalModule from "../../src/ai/assistant/deletionRefusal.js";
 
 // Execute the actual adapter and delivery module; all external effects are inert.
 const compiled = new Map<string, string>();
@@ -162,6 +164,9 @@ export function assistantGroupFixture() {
         },
         deleteMany: async () => { registered = false; return { count: 1 }; } },
       assistantTelegramContext: { deleteMany: contextPurge } } },
+    // Клон голоса и язык по сообщению (29.11.2026): в этом тесте не участвуют.
+    "./voiceCloneBot.js": { handleVoiceCloneMessage: async () => false, handleVoiceCloneCallback: async () => false },
+    "./chatLanguage.js": { noteChatLang: async () => null },
     "./assistantGroupNewcomer.js": { offerTelegramLinkToNewcomer: offer, claimNewMemberWelcome: welcomeClaim, releaseNewMemberWelcome: welcomeRelease, sendColleagueWelcome: welcome },
     "./assistantName.js": assistantName,
     // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
@@ -169,6 +174,8 @@ export function assistantGroupFixture() {
     // Роли Шабнам (28.11.2026): запись обещаний из группы и стикеры поздравлений к проверкам группы не относятся.
     "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
     "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
+    // «Забудь про меня» (жизнь Шабнам, 29.11.2026): своя проверка в shabnam-life-owner-and-forget; здесь — не просьба.
+    "../lib/shabnamLife/memory.js": { isForgetMeRequest: () => false, forgetPerson: async () => 0, FORGET_REPLY_RU: () => "", FORGET_REPLY_TG: () => "" },
     "./assistantGroupPrivacy.js": groupPrivacy,
     "./assistantGroupQuiet.js": groupQuiet,
     "./assistantNameModel.js": { ...nameModelModule, classifyAssistantNameByModel: nameModel },
@@ -179,6 +186,9 @@ export function assistantGroupFixture() {
     "../lib/telegramAgentLink.js": { findAgentByTelegramUserId: async (id: string) => groupLinked ? { id: `test-${id}`, fullName: "Fixture" } : null },
     "../auth/middleware.js": { loadAgentAccess: async () => ({ isActive: active, role, permissions: new Set(permissions) }) },
     "../ai/assistant.js": { isAiAssistantEnabled: async () => enabled, runAssistantDetailed: run, assistantErrorMessage: (code: string) => code },
+    // Чистые правила без базы (29.11.2026): настоящие модули, а не заглушки — иначе {} отрезает их молча.
+    "../ai/assistant/toolReply.js": toolReplyModule,
+    "../ai/assistant/deletionRefusal.js": deletionRefusalModule,
     "../ai/assistant/tools/propertyPresenter.js": { trashedPropertyNoteFor: trashNote },
     "../ai/assistant/actor.js": { actorFromAccess: (id: string) => ({ id }) },
     "../ai/assistant/tools/index.js": { listAssistantToolPlugins: () => [
@@ -205,6 +215,10 @@ export function assistantGroupFixture() {
     "./assistantGroupLive.js": { resolveGroupMode: () => groupMode, parseGroupModeWord: () => null, GROUP_MODE_CONFIRMATION: {}, runLiveChime: liveChime },
     "./assistantLimits.js": assistantLimits,
     "../lib/shutdownState.js": { trackBackgroundTask: <T>(promise: Promise<T>) => promise },
+    // Админ-класс скрыт на ходе с файлом (director-control, 29.11.2026): в адаптере группы — пустой список.
+    "../lib/assistantAdminGuard.js": { ADMIN_TOOL_NAMES: [] },
+    // Вторая кнопка на необратимое (29.11.2026): своя проверка в tests/assistant-second-confirm.test.ts.
+    "./assistantSecondConfirm.js": { secondConfirmGate: async () => "pass" },
   };
   // This module is absent from the older comparison revision.
   if (existsSync(new URL("../../src/telegram/assistantGroupPhrases.ts", import.meta.url))) {

@@ -79,7 +79,7 @@ async function decide(request: DutyRosterRequest): Promise<DutyRosterOutcome> {
   const agentId = settings.dutyAgentIds[dayIndex % settings.dutyAgentIds.length];
 
   const agent = await prisma.agent.findFirst({
-    where: { id: agentId, isActive: true },
+    where: { id: agentId, isActive: true, isTrainee: false }, // стажёр — не на линии (режим «Стажёр», lib/trainee/eligibility.ts)
     select: { id: true, sipExtension: true, phone: true },
   });
   // Уволен/отключён, а из списка дежурных его не убрали — не гадаем следующим по

@@ -52,6 +52,7 @@ const agentSelect = {
   whisperLanguage: true,
   isActive: true,
   frozenAt: true,
+  isTrainee: true,
 } as const;
 
 async function usableAgent(
@@ -62,7 +63,7 @@ async function usableAgent(
     where: { id: agentId },
     select: agentSelect,
   });
-  return a && a.isActive && !a.frozenAt ? a : null;
+  return a && a.isActive && !a.frozenAt && !a.isTrainee ? a : null; // стажёр — не на линии (режим «Стажёр», lib/trainee/eligibility.ts)
 }
 
 /**

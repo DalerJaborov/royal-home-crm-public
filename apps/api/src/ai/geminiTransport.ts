@@ -155,6 +155,11 @@ export function geminiEmbedUrlFor(model: string): string {
   return geminiUrl(`/v1beta/models/${model}:embedContent`);
 }
 
+/** Адрес :batchEmbedContents — до 100 текстов одним запросом (29.11.2026, фоновый пересчёт векторов). */
+export function geminiBatchEmbedUrlFor(model: string): string {
+  return geminiUrl(`/v1beta/models/${model}:batchEmbedContents`);
+}
+
 /**
  * Полный адрес запроса к Gemini.
  * @param path путь от корня API, начиная со слэша: "/v1beta/models/...:generateContent".

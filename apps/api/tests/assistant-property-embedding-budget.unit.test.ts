@@ -8,7 +8,7 @@ it("passes spending guard, cancellation and one attempt through property search"
   const embedding = { beforeAttempt: vi.fn(), signal: new AbortController().signal, maxAttempts: 1 };
   mocks.embed.mockResolvedValue([1]); mocks.find.mockResolvedValue([]);
   await semanticPropertySearch("светлая квартира", { embedding });
-  expect(mocks.embed).toHaveBeenCalledWith("светлая квартира", "RETRIEVAL_QUERY", embedding);
+  expect(mocks.embed).toHaveBeenCalledWith("светлая квартира", "RETRIEVAL_QUERY", expect.objectContaining({ ...embedding, report: { state: "ok" } }));
 });
 it("does not scan properties after a denied paid embedding", async () => {
   const error = Object.assign(new Error("limit"), { code: "assistant_attempt_limit" });

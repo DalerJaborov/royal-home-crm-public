@@ -14,7 +14,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
  */
 const actorStorage = new AsyncLocalStorage<{ agentId: string }>();
 
-/** Выполнить продолжение запроса от имени сотрудника (зовётся из requireAuth). */
+/**
+ * Выполнить продолжение запроса от имени сотрудника (зовётся из requireAuth, двери инструментов Шабнам).
+ *
+ * ОСТОРОЖНО (29.11.2026): запрос Prisma ленивый и выполняется на `.then`. `runAsActor(id, () => prisma.x.y())`
+ * вернёт промис, который выполнится уже ВНЕ контекста, и дверь db.ts не увидит сотрудника. Писать только
+ * `runAsActor(id, async () => await prisma.x.y())`.
+ */
 export function runAsActor<T>(agentId: string, fn: () => T): T {
   return actorStorage.run({ agentId }, fn);
 }

@@ -33,13 +33,20 @@ import { describeError } from "../../../lib/describeError.js";
 import {
   createStaffMember,
   deleteStaffMember,
+  offboardStaffMember,
   forbiddenDirectorTarget,
   forbiddenPrivilegedTarget,
+  forbiddenProtectedTarget,
   forbiddenRoleGrant,
   freezeStaffMember,
   handoverStaffWork,
+  issueStaffTelegramLink,
+  logoutStaffEverywhere,
+  resetStaffLoginCodeBlock,
+  unlinkStaffTelegram,
   pauseStaffLeads,
   PRIVILEGED_TARGET_ERROR,
+  PROTECTED_OWNER_ERROR,
   resetStaffTwoFactor,
   restoreStaffRole,
   resumeStaffLeads,
@@ -100,6 +107,7 @@ const TARGET_SELECT = {
   leadsPausedById: true,
   permissions: true,
   totpEnabled: true,
+  telegramChatId: true,
 } as const;
 
 type TargetRow = NonNullable<Awaited<ReturnType<typeof loadTarget>>>;
@@ -173,6 +181,8 @@ async function assertTargetManageable(staff: StaffActor, target: TargetRow | nul
   if (!target || target.phone.includes("-deleted:")) throw new AssistantActionError(404, "NOT_FOUND", "Сотрудник не найден");
   if (await forbiddenDirectorTarget(staff, target.id)) throw new AssistantActionError(403, "FORBIDDEN", directorMessage);
   if (await forbiddenPrivilegedTarget(staff, target.id)) throw new AssistantActionError(403, "FORBIDDEN", PRIVILEGED_TARGET_ERROR);
+  // Учётка владельца (29.11.2026): отказ до карточки, чтобы директор не нажимал впустую; дверь в lib держит то же.
+  if (await forbiddenProtectedTarget(staff, target.id)) throw new AssistantActionError(403, "PROTECTED_OWNER", PROTECTED_OWNER_ERROR);
   return target;
 }
 
@@ -463,6 +473,87 @@ export const deleteStaffTool = staffTool({
     };
   },
   allowed: (actor) => has(actor, "agents.manage"),
+});
+
+// ───────────────────────────── уволить (отключить полностью) ─────────────────────────────
+
+const offboardArgs = z.object({
+  agentId: AGENT_ID,
+  handover: z.enum(["none", "agent", "team"]),
+  toAgentId: z.guid().optional(),
+  permanentBan: z.boolean().optional(),
+});
+
+const HANDOVER_LABEL = { none: "не передавать", agent: "одному коллеге", team: "по команде по KPI" } as const;
+
+export const offboardStaffTool = staffTool({
+  name: "offboard_staff",
+  statusPhrase: "Готовлю полное отключение…",
+  description:
+    "Уволить сотрудника = отключить ПОЛНОСТЬЮ одной карточкой: вход в CRM и приложение, пуши, коды входа, Шабнам, " +
+    "ВСЕ группы и каналы Telegram (включая Академию и группу Royal Home), привязка Telegram, очередь звонков. " +
+    "ПЕРЕД вызовом обязательно спроси директора про дела: передать ли клиентов, объекты и задачи — одному коллеге " +
+    "(handover=agent + toAgentId), по команде по KPI (handover=team) или не передавать (handover=none). Не угадывай. " +
+    "permanentBan=true — убрать из групп навсегда (по ссылке не вернётся); по умолчанию убираем так, что вернуть можно новой ссылкой. " +
+    "Учётку владельца и свою отключить нельзя. Повтор по уже отключённому доделывает то, что не вышло." + STEP_UP_NOTE,
+  parameters: {
+    type: "object",
+    properties: {
+      agentId: { type: "string" },
+      handover: { type: "string", enum: ["none", "agent", "team"], description: "Что делать с делами — спросить директора" },
+      toAgentId: { type: "string", description: "Кому передать, если handover=agent" },
+      permanentBan: { type: "boolean", description: "Убрать из групп навсегда" },
+    },
+    required: ["agentId", "handover"],
+  },
+  requires: ["agents.manage"],
+  stepUp: true,
+  schema: offboardArgs,
+  snapshot: async (args) => ({ ...targetSnapshot(await loadTarget(args.agentId)), activeClients: await activeClientsOf(args.agentId) }),
+  async preview(args, snap, staff) {
+    if (args.agentId === staff.id) throw new AssistantActionError(400, "SELF", "Свою учётку отключить нельзя — попросите другого руководителя");
+    const target = await assertTargetManageable(staff, await loadTarget(args.agentId), "Управлять учёткой директора может только директор");
+    if (await wouldLoseLastDirector(target.id, { isActive: false })) {
+      throw new AssistantActionError(409, "LAST_DIRECTOR", "В системе должен остаться хотя бы один активный директор");
+    }
+    let handoverLabel: string = HANDOVER_LABEL[args.handover];
+    if (args.handover === "agent") {
+      if (!args.toAgentId) throw new AssistantActionError(400, "BAD_REQUEST", "Кому передать дела? Назовите сотрудника");
+      if (args.toAgentId === target.id) throw new AssistantActionError(400, "BAD_REQUEST", "Нельзя передать дела тому же сотруднику");
+      const to = await loadTarget(args.toAgentId);
+      if (!to || !to.isActive) throw new AssistantActionError(409, "CONFLICT", "Получатель не найден или отключён — выберите активного сотрудника");
+      handoverLabel = personLabel(to);
+    }
+    return {
+      title: `⛔ Уволить и отключить всё: ${personLabel(target)}`.slice(0, 200),
+      was: { Сотрудник: personLabel(target), "Учётка": target.isActive ? "работает" : "уже отключена", "Клиентов в работе": snap.activeClients },
+      becomes: {
+        "Вход в CRM, пуши, коды": "закрыты",
+        "Группы Telegram": args.permanentBan ? "убран навсегда" : "убран (вернуть — новой ссылкой)",
+        "Шабнам": "отвязана",
+        "Дела": handoverLabel,
+      },
+      risk: "Доступы гаснут сразу и не ждут передачи дел. Где бот не админ — повторю сам и напишу директору. Внутренний номер на станции и всё вне CRM — руками.",
+      irreversible: true,
+    };
+  },
+  async execute(args, staff, actor, snap) {
+    const body = unwrap(
+      await offboardStaffMember(staff, args.agentId, { handover: args.handover, toAgentId: args.toAgentId, permanentBan: args.permanentBan }, via(actor))
+    ) as { access: { status: string; text: string } | null; handover: { clients?: number; properties?: number } | null; handoverError: string | null };
+    return {
+      result: {
+        fullName: snap.fullName,
+        accessStatus: body.access?.status ?? null,
+        accessReport: body.access?.text ?? null,
+        handoverClients: body.handover?.clients ?? 0,
+        handoverProperties: body.handover?.properties ?? 0,
+        handoverError: body.handoverError,
+      },
+      entityId: args.agentId,
+    };
+  },
+  allowed: (actor) => (actor.role === "DIRECTOR" || actor.role === "ADMIN") && has(actor, "agents.manage"),
 });
 
 // ───────────────────────────── заморозить / разморозить ─────────────────────────────
@@ -785,8 +876,9 @@ export const setStaffPermissionsTool = staffTool({
   stepUp: true,
   schema: permissionsArgs,
   snapshot: async (args) => targetSnapshot(await loadTarget(args.agentId)),
-  async preview(args, snap) {
+  async preview(args, snap, staff) {
     if (snap.exists === false || String(snap.phone ?? "").includes("-deleted:")) throw new AssistantActionError(404, "NOT_FOUND", "Агент не найден");
+    if (await forbiddenProtectedTarget(staff, args.agentId)) throw new AssistantActionError(403, "PROTECTED_OWNER", PROTECTED_OWNER_ERROR);
     const resolved = resolvePermissionArgs(args);
     const role = snap.role as Role;
     if (role === "DIRECTOR") throw new AssistantActionError(400, "DIRECTOR", "У директора всегда полный доступ — права не настраиваются");
@@ -892,11 +984,123 @@ export const resumeStaffLeadsTool = staffTool({
   allowed: (actor) => has(actor, "agents.manage"),
 });
 
+// ───────────────────────────── доступ (29.11.2026) ─────────────────────────────
+// Двери из карточки сотрудника в CRM (routes/agents.ts: login-code/reset, telegram-link,
+// telegram-unlink) + «выйти со всех устройств». Логика и отказы — в lib/staffAdmin.ts.
+
+export const resetStaffLoginBlockTool = staffTool({
+  name: "reset_staff_login_block",
+  statusPhrase: "Готовлю снятие блока входа…",
+  description:
+    "Снять сотруднику блок входа по коду из СМС («5 кодов за час» — не может войти). Только директор. Лимиты других не трогает.",
+  parameters: { type: "object", properties: { agentId: { type: "string" } }, required: ["agentId"] },
+  requires: ["agents.manage"],
+  stepUp: false,
+  schema: targetArgs,
+  snapshot: async (args) => targetSnapshot(await loadTarget(args.agentId)),
+  async preview(args, _snap, staff) {
+    if (staff.role !== "DIRECTOR") throw new AssistantActionError(403, "FORBIDDEN", "Снять блок входа по коду может только директор");
+    const target = await loadTarget(args.agentId);
+    if (!target || target.phone.includes("-deleted:")) throw new AssistantActionError(404, "NOT_FOUND", "Сотрудник не найден");
+    return {
+      title: `🔓 Снять блок входа по СМС: ${personLabel(target)}`,
+      was: { "Вход по коду": "может быть заблокирован на час" },
+      becomes: { "Вход по коду": "снова можно запросить код" },
+    };
+  },
+  async execute(args, staff, actor, snap) {
+    unwrap(await resetStaffLoginCodeBlock(staff, args.agentId, via(actor)));
+    return { result: { fullName: snap.fullName, loginBlockReset: true }, entityId: args.agentId };
+  },
+  allowed: (actor) => actor.role === "DIRECTOR" && has(actor, "agents.manage"),
+});
+
+export const issueStaffTelegramLinkTool = staffTool({
+  name: "issue_staff_telegram_link",
+  statusPhrase: "Готовлю ссылку подключения к Шабнам…",
+  description:
+    "Выдать сотруднику одноразовую ссылку подключения его Telegram к Шабнам (живёт 2 часа). После подтверждения покажи ссылку " +
+    "директору и скажи переслать её САМОМУ сотруднику: кто откроет ссылку, тот получит коды входа этой учётки.",
+  parameters: { type: "object", properties: { agentId: { type: "string" } }, required: ["agentId"] },
+  requires: ["agents.manage"],
+  stepUp: false,
+  schema: targetArgs,
+  snapshot: async (args) => targetSnapshot(await loadTarget(args.agentId)),
+  async preview(args, _snap, staff) {
+    const target = await assertTargetManageable(staff, await loadTarget(args.agentId), "Управлять учёткой директора может только директор");
+    if (!target.isActive) throw new AssistantActionError(409, "CONFLICT", "Сотрудник отключён. Сначала включите учётку");
+    return {
+      title: `🔗 Ссылка подключения к Шабнам: ${personLabel(target)}`,
+      was: { Telegram: target.telegramChatId ? "привязан" : "не привязан" },
+      becomes: { Telegram: "одноразовая ссылка на 2 часа" },
+      risk: "Ссылка — ключ к кодам входа: пересылайте только самому сотруднику. Руководство получит весть о выдаче.",
+    };
+  },
+  async execute(args, staff, actor, snap) {
+    const body = unwrap(await issueStaffTelegramLink(staff, args.agentId, via(actor)));
+    return { result: { fullName: snap.fullName, deepLink: body.deepLink, expiresInHours: body.expiresInHours }, entityId: args.agentId };
+  },
+  allowed: (actor) => (actor.role === "DIRECTOR" || actor.role === "ADMIN") && has(actor, "agents.manage"),
+});
+
+export const unlinkStaffTelegramTool = staffTool({
+  name: "unlink_staff_telegram",
+  statusPhrase: "Готовлю отвязку Telegram…",
+  description: "Отвязать Telegram сотрудника от CRM (Шабнам перестанет ему отвечать, коды входа в Telegram не придут).",
+  parameters: { type: "object", properties: { agentId: { type: "string" } }, required: ["agentId"] },
+  requires: ["agents.manage"],
+  stepUp: false,
+  schema: targetArgs,
+  snapshot: async (args) => targetSnapshot(await loadTarget(args.agentId)),
+  async preview(args, _snap, staff) {
+    const target = await assertTargetManageable(staff, await loadTarget(args.agentId), "Управлять учёткой директора может только директор");
+    if (!target.telegramChatId) throw new AssistantActionError(409, "CONFLICT", "Telegram у сотрудника и так не привязан");
+    return {
+      title: `✂️ Отвязать Telegram: ${personLabel(target)}`,
+      was: { Telegram: "привязан" },
+      becomes: { Telegram: "не привязан" },
+      risk: "Вернуть — новой ссылкой подключения. Из групп Telegram это не убирает.",
+    };
+  },
+  async execute(args, staff, actor, snap) {
+    unwrap(await unlinkStaffTelegram(staff, args.agentId, via(actor)));
+    return { result: { fullName: snap.fullName, telegramLinked: false }, entityId: args.agentId };
+  },
+  allowed: (actor) => (actor.role === "DIRECTOR" || actor.role === "ADMIN") && has(actor, "agents.manage"),
+});
+
+export const logoutStaffEverywhereTool = staffTool({
+  name: "logout_staff_everywhere",
+  statusPhrase: "Готовлю выход со всех устройств…",
+  description: "Выйти из CRM на всех устройствах сотрудника (потерял телефон, оставил открытым). Учётка остаётся включённой.",
+  parameters: { type: "object", properties: { agentId: { type: "string" } }, required: ["agentId"] },
+  requires: ["agents.manage"],
+  stepUp: false,
+  schema: targetArgs,
+  snapshot: async (args) => targetSnapshot(await loadTarget(args.agentId)),
+  async preview(args, _snap, staff, actor) {
+    if (args.agentId === actor.agentId) throw new AssistantActionError(400, "BAD_REQUEST", "Свои устройства — в профиле, раздел «Устройства»");
+    const target = await assertTargetManageable(staff, await loadTarget(args.agentId), "Управлять учёткой директора может только директор");
+    return {
+      title: `🚪 Выйти со всех устройств: ${personLabel(target)}`,
+      was: { Сессии: "открыты" },
+      becomes: { Сессии: "закрыты, войти заново по коду" },
+      irreversible: true,
+    };
+  },
+  async execute(args, staff, actor, snap) {
+    const body = unwrap(await logoutStaffEverywhere(staff, args.agentId, via(actor)));
+    return { result: { fullName: snap.fullName, sessionsClosed: body.sessionsClosed }, entityId: args.agentId };
+  },
+  allowed: (actor) => has(actor, "agents.manage"),
+});
+
 /** Группа «Команда» (уровень C). Порядок — как в разделе CRM. */
 export const staffWriteTools: readonly AssistantWriteToolPlugin[] = [
   createStaffTool,
   updateStaffTool,
   deleteStaffTool,
+  offboardStaffTool,
   freezeStaffTool,
   unfreezeStaffTool,
   handoverStaffWorkTool,
@@ -905,4 +1109,8 @@ export const staffWriteTools: readonly AssistantWriteToolPlugin[] = [
   setStaffPermissionsTool,
   pauseStaffLeadsTool,
   resumeStaffLeadsTool,
+  resetStaffLoginBlockTool,
+  issueStaffTelegramLinkTool,
+  unlinkStaffTelegramTool,
+  logoutStaffEverywhereTool,
 ];
