@@ -16,10 +16,10 @@
   "paths": 818,
   "cron": 172,
   "jobs": 37,
-  "conditions": 4558,
+  "conditions": 4561,
   "untranslatedUnique": 537,
   "untranslatedTotal": 685,
-  "partialUnique": 1214,
+  "partialUnique": 1215,
   "translatedShare": 85
  },
  "untranslated": [
@@ -79828,6 +79828,13 @@
           },
           {
            "t": "если статус не «sent»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если есть sticker",
            "k": "if",
            "a": [],
            "c": [],

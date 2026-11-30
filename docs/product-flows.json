@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 818,
-  "forks": 4597,
+  "forks": 4600,
   "mounts": 92,
   "cron": 172,
   "jobs": 37,
@@ -118797,6 +118797,29 @@
            "c": [
             {
              "k": "if",
+             "t": "!isSeriousForSticker([mood, ...feed.lastLines].join(\" \"))",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "const own = await pickOwnSticker(chatId, { text: mood, tags: [d.topic], emoji: d.sticker_emoji, contextText: …",
+               "a": [
+                "зовёт pickOwnSticker()"
+               ],
+               "c": []
+              },
+              {
+               "k": "do",
+               "t": "sticker = own?.fileId ?? (await pickSticker(d.sticker_emoji, await hasOwnStickers()));",
+               "a": [
+                "зовёт pickSticker()"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
              "t": "!sticker",
              "a": [],
              "c": [
@@ -119072,6 +119095,21 @@
              "t": "return block(`door:${status}`, vector ?? undefined);",
              "a": [
               "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "sticker",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await recordStickerUse(chatId, sticker).catch(()",
+             "a": [
+              "зовёт recordStickerUse()"
              ],
              "c": []
             }
@@ -120085,6 +120123,21 @@
               "создаёт или меняет в базе: shabnamSticker"
              ],
              "c": []
+            },
+            {
+             "k": "if",
+             "t": "st.fileUniqueId",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await prisma.shabnamStickerMeaning.updateMany({ where: { setName: name, fileUniqueId: st.fileUniqueId }, data…",
+               "a": [
+                "меняет в базе: shabnamStickerMeaning"
+               ],
+               "c": []
+              }
+             ]
             }
            ]
           }

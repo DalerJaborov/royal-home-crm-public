@@ -92,6 +92,8 @@ export async function syncShabnamStickers(): Promise<{ added: number; sets: numb
     for (const st of stickers.slice(0, 120)) {
       keep.add(st.fileId);
       await prisma.shabnamSticker.upsert({ where: { fileId: st.fileId }, create: { fileId: st.fileId, emoji: st.emoji, source: `set:${name}` }, update: { emoji: st.emoji } });
+      // Смысл фирменного набора (ShabnamStickerMeaning): file_id берём свежий, связь — по file_unique_id.
+      if (st.fileUniqueId) await prisma.shabnamStickerMeaning.updateMany({ where: { setName: name, fileUniqueId: st.fileUniqueId }, data: { fileId: st.fileId } });
     }
     added += stickers.length;
   }
