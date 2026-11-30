@@ -100122,6 +100122,21 @@
        "a": [],
        "c": [
         {
+         "k": "if",
+         "t": "now.getUTCMinutes() === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await pruneEmbeddingFailures(now);",
+           "a": [
+            "зовёт pruneEmbeddingFailures()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
          "k": "do",
          "t": "const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT p.\"id\" FROM \"Property\" p LEFT JOIN \"E…",
          "a": [
@@ -100319,21 +100334,6 @@
           "зовёт clearEmbeddingFailures()"
          ],
          "c": []
-        },
-        {
-         "k": "if",
-         "t": "now.getUTCMinutes() === 0 && now.getUTCHours() === 3",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "await pruneEmbeddingFailures(now);",
-           "a": [
-            "зовёт pruneEmbeddingFailures()"
-           ],
-           "c": []
-          }
-         ]
         }
        ]
       },

@@ -22356,6 +22356,9 @@
     - return result;
       · дословно из кода
   - пробует
+    - если now.getUTCMinutes() === 0
+      - await pruneEmbeddingFailures(now);
+        · зовёт pruneEmbeddingFailures()
     - const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT p."id" FROM "Property" p LEFT JOIN "E…
       · обращается к базе своим SQL
     - если due.length === 0
@@ -22399,9 +22402,6 @@
         · обращается к базе своим SQL
     - await clearEmbeddingFailures("property", EMBEDDING_MODEL_V2, stored);
       · зовёт clearEmbeddingFailures()
-    - если now.getUTCMinutes() === 0 && now.getUTCHours() === 3
-      - await pruneEmbeddingFailures(now);
-        · зовёт pruneEmbeddingFailures()
   - если сорвалось
     - void logSystemError("ai", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError…
       · запись в журнал ошибок

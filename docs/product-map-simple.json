@@ -433,7 +433,7 @@
   "now - lastProgressWrite < 2_000",
   "now() >= deadline",
   "now.getTime() - sentAt.getTime() < redeliveryDelayMs(p.videoHandoffDispatchAttempts)",
-  "now.getUTCMinutes() === 0 && now.getUTCHours() === 3",
+  "now.getUTCMinutes() === 0",
   "nowMs - file.mtimeMs < DISK_CLEANUP_MIN_AGE_MS",
   "ours.has(bridge.id) || !bridge.channels.some((id) => orphanIds.has(id))",
   "outcome === \"no-reply\" && capBase && await noteAiRetryNoReply(capBase)",
@@ -72258,6 +72258,13 @@
        "a": [],
        "c": [
         {
+         "t": "если now.getUTCMinutes() === 0",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "now.getUTCMinutes() === 0"
+        },
+        {
          "t": "если due количество — «0»",
          "k": "if",
          "a": [],
@@ -72322,13 +72329,6 @@
            "more": true
           }
          ]
-        },
-        {
-         "t": "если now.getUTCMinutes() === 0 && now.getUTCHours() === 3",
-         "k": "if",
-         "a": [],
-         "c": [],
-         "raw": "now.getUTCMinutes() === 0 && now.getUTCHours() === 3"
         }
        ]
       },
