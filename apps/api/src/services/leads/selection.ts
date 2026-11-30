@@ -184,13 +184,22 @@ interface KpiOrderSettings {
   startingScore: number;
 }
 
+/** Решает ли счёт порядок передач прямо сейчас — для подписей «почему ему» (lib/clientTransfer.ts). */
+export async function kpiAffectsTransferOrder(): Promise<boolean> {
+  return (await loadKpiOrderSettings()).affectsOrder;
+}
+
 async function loadKpiOrderSettings(): Promise<KpiOrderSettings> {
   const [settings, startingScore] = await Promise.all([
-    prisma.settings.findUnique({ where: { id: "singleton" }, select: { kpiQueueTierSize: true, kpiAffectsOrder: true } }),
+    prisma.settings.findUnique({
+      where: { id: "singleton" },
+      select: { kpiQueueTierSize: true, kpiAffectsOrder: true, royalScoreEnabled: true },
+    }),
     loadStartingScore(),
   ]);
   return {
-    affectsOrder: settings?.kpiAffectsOrder ?? false,
+    // Выключенный Royal Score не пересчитывает счёт — по устаревшему числу порядок не строим.
+    affectsOrder: (settings?.kpiAffectsOrder ?? false) && (settings?.royalScoreEnabled ?? true),
     tierSize: Math.max(1, settings?.kpiQueueTierSize ?? 10),
     startingScore,
   };
@@ -325,7 +334,13 @@ export async function pickStrongestAvailableAgent(excludeAgentIds: string[]): Pr
   // При РАВНОМ счёте (после включения почти у всех 100) — кому дольше не
   // назначали (30.11.2026): без этого сложный клиент всякий раз уходил первому
   // агенту из выборки базы. Рубильник «счёт не влияет на порядок» — только круг.
+  // Новичок без посчитанного KPI последний ПРИ ЛЮБОМ положении рубильника (ревью
+  // #578): у него нет ни одной заявки, давность 0, и круг поставил бы его первым —
+  // сложный клиент ушёл бы человеку в первый день.
   eligible.sort((a, b) => {
+    const newA = a.kpi === null ? 1 : 0;
+    const newB = b.kpi === null ? 1 : 0;
+    if (newA !== newB) return newA - newB;
     if (kpiOrder.affectsOrder) {
       const diff = kpiForRanking(b.kpi) - kpiForRanking(a.kpi);
       if (diff !== 0) return diff;

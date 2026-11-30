@@ -84,7 +84,7 @@ beforeAll(async () => {
   // 18.08.2026 — этот файл проверяет саму механику передачи, поэтому включаем
   // её явно на время теста, а не полагаемся на дефолт.
   // Файл проверяет очередь ПО СЧЁТУ — рубильник kpiAffectsOrder (30.11.2026, умолчание выкл) включаем явно.
-  await prisma.settings.update({ where: { id: "singleton" }, data: { autoRouteRefusedLeads: true, kpiAffectsOrder: true } });
+  await prisma.settings.update({ where: { id: "singleton" }, data: { autoRouteRefusedLeads: true, kpiAffectsOrder: true, royalScoreEnabled: true } });
 });
 
 afterAll(async () => {

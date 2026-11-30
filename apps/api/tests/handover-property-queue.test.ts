@@ -23,7 +23,7 @@ beforeAll(async () => {
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
   savedTierSize = settings?.kpiQueueTierSize ?? null;
   // Очередь ПО СЧЁТУ — рубильник kpiAffectsOrder (30.11.2026, умолчание выкл) включаем явно.
-  await prisma.settings.update({ where: { id: "singleton" }, data: { kpiQueueTierSize: 10, kpiAffectsOrder: true } });
+  await prisma.settings.update({ where: { id: "singleton" }, data: { kpiQueueTierSize: 10, kpiAffectsOrder: true, royalScoreEnabled: true } });
 
   strongId = (
     await prisma.agent.create({

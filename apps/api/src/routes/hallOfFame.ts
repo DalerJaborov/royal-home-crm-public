@@ -259,7 +259,8 @@ hallOfFameRouter.get("/top-agents", requireAuth, async (req, res) => {
   // проверки достаточно было вызвать маршрут напрямую, минуя фильтрацию в React.
   if (!req.agent) return res.status(401).json({ error: "Требуется авторизация" });
   // Полный список — тем же правом, что открывает «Команду» со счётом каждого
-  // (team.viewFull, routes/team.ts): директор, акционер, РОП, менеджер. До
+  // (team.viewFull, routes/team.ts): DIRECTOR, ADMIN, MANAGER, SECURITY,
+  // SHAREHOLDER, HEAD_OF_SALES (packages/shared/src/permissions.ts). До
   // 30.11.2026 здесь стояли роли DIRECTOR/SHAREHOLDER, и РОП видела в «Команде»
   // и /agents/:id/kpi счёт любого агента, а в рейтинге — пустоту (решение Нозы:
   // первый месяц KPI только показывает, кто как работает, — показывать ей).

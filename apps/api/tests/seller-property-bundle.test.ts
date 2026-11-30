@@ -85,7 +85,7 @@ beforeAll(async () => {
     })
   ).id;
   // Раздача портфеля ПО СЧЁТУ — рубильник kpiAffectsOrder (30.11.2026, умолчание выкл) включаем явно.
-  await prisma.settings.update({ where: { id: "singleton" }, data: { kpiAffectsOrder: true } });
+  await prisma.settings.update({ where: { id: "singleton" }, data: { kpiAffectsOrder: true, royalScoreEnabled: true } });
 });
 
 afterAll(async () => {
