@@ -4,7 +4,7 @@ import { prisma } from "../src/db.js";
 import * as gemini from "../src/ai/geminiClient.js";
 import * as tg from "../src/telegram/api.js";
 import {
-  DEFAULT_PACING, enterChatSeries, resetPacingForTests, runPacedSeries, runWithPacingYield, splitLiveSpeech,
+  DEFAULT_PACING, enterChatSeries, pacingSleep, resetPacingForTests, runPacedSeries, runWithPacingYield, splitLiveSpeech,
   splitLiveSpeechAll, stopPacedSeries, tidyPart, type SeriesStep,
 } from "../src/lib/shabnamPacing.js";
 import { sendAssistantReply } from "../src/telegram/assistantDelivery.js";
@@ -12,6 +12,7 @@ import { splitHumanMessages } from "../src/telegram/assistantReply.js";
 import { considerLiveChime, resetLiveStreaksForTests } from "../src/telegram/assistantGroupLive.js";
 import { assistantTurnSlotsForTests, ASSISTANT_CONCURRENT_TURNS, runInAssistantLane } from "../src/telegram/assistantBot.js";
 import { claimsUnperformedAction } from "../src/lib/shabnamLife/publishGuards.js";
+import { __resetShutdownStateForTests, beginShutdown } from "../src/lib/shutdownState.js";
 
 // Независимое ревью ветки fix/shabnam-life-fixes-30-11 (30.11.2026): пробы ревью (probe.mts, probe2.mts) и находки
 // B2, «стоп» посреди серии, сон в общем слоте, перемешивание серий, тире в диапазонах — живыми функциями, с настоящими
@@ -133,6 +134,18 @@ describe("нарезка: пробы ревью", () => {
     for (const part of parts.slice(0, -1)) expect(part).toMatch(/,$/u);
     expect(parts.some((p) => /а если не$/u.test(p))).toBe(false);
   });
+  it("длинное предложение без запятых не режется между разрядами числа («в 1 | 250 000 сомони»)", () => {
+    const longNum = "Хозяин готов уступить и отдать квартиру на Сино с хорошим ремонтом и всей мебелью и техникой за итоговую цену в 1 250 000 сомони если клиент внесёт задаток до конца этой недели и подпишет договор у нотариуса в понедельник утром без дополнительных условий и отсрочек по оплате остатка суммы";
+    // Проба ревью (probe3.mts): разрез сдвигается вступлением разной длины — перебираем, где он ляжет на число.
+    for (let pad = 0; pad < 60; pad += 3) {
+      const parts = splitLiveSpeech(`Слушайте ${"очень ".repeat(pad / 3)}${longNum}`);
+      expect(parts.length).toBeGreaterThan(1);
+      expect(parts.join(" ")).toContain("1 250 000 сомони");
+      for (const [i, part] of parts.slice(0, -1).entries()) {
+        expect(/\p{N}$/u.test(part.trim()) && /^\p{N}/u.test(parts[i + 1]!.trim()), `pad=${pad}`).toBe(false);
+      }
+    }
+  });
   it("ссылка-карточка `[ОБ-5](/properties/…)` в живом тексте — структура: ответ не режется", () => {
     const text = `Посмотрите [ОБ-5](/properties/abc), ${"очень светлая квартира с хорошим ремонтом и видом на парк, хозяин готов к торгу. ".repeat(4)}`;
     expect(splitLiveSpeech(text)).toEqual([text]);
@@ -166,9 +179,26 @@ describe("«стоп» и «помолчи» обрывают начатую с�
     expect(log).toEqual(["первое"]);
   });
 
-  it("ответ мозга кусками: «стоп» после первого куска — остальные не уходят", async () => {
+  // Второе ревью 30.11.2026: рабочий ответ человеку не обрезается молча — остаток уходит сразу, без пауз.
+  it("рабочий ответ кусками: «стоп» после первого куска — остаток уходит сразу, без новых пауз, ни одна мысль не потеряна", async () => {
     const held = heldSleep();
     const done = sendAssistantReply(groupChat, PROBE2, { scope: "group", written: [], pacing: DEFAULT_PACING, pacingRand: () => 0, pacingSleep: held.sleep });
+    await until(() => held.calls() > 0);
+    expect(html).toHaveBeenCalledTimes(1);
+    const sleptBeforeStop = held.calls();
+    stopPacedSeries(groupChat);
+    held.releaseAll();
+    expect(await done).toBe(true);
+    expect(html.mock.calls.length).toBeGreaterThan(1);
+    // Дотягивается только начатая пауза (не длиннее 9 с — до трёх снов по 4 с), новых пауз нет.
+    expect(held.calls()).toBeLessThanOrEqual(sleptBeforeStop + 2);
+    const all = sentTexts().join(" ");
+    for (let n = 1; n <= 3; n++) for (let i = 1; i <= 6; i++) expect(all).toContain(`Мысль ${n}.${i}:`);
+  });
+
+  it("болтовня живой беседы (dropOnStop): «стоп» после первого куска — остальные не уходят", async () => {
+    const held = heldSleep();
+    const done = sendAssistantReply(groupChat, PROBE2, { scope: "group", written: [], dropOnStop: true, pacing: DEFAULT_PACING, pacingRand: () => 0, pacingSleep: held.sleep });
     await until(() => held.calls() > 0);
     expect(html).toHaveBeenCalledTimes(1);
     stopPacedSeries(groupChat);
@@ -292,5 +322,45 @@ describe("ложное «отправила» о коллеге", () => {
     expect(claimsUnperformedAction("Я уже отправила")).toBe("отправила");
     expect(claimsUnperformedAction("Кстати, уже отправила всем урок")).toBe("отправила");
     expect(claimsUnperformedAction("Утром отправила отчёт")).toBe("отправила");
+  });
+});
+
+// Второе ревью 30.11.2026: выкат посреди серии. Ответ отмечается обработанным только после доставки, остановка
+// ждёт фон 2,5 с, серия идёт до ~45 с — недосланный ход пришёл бы снова с повтором первых кусков.
+describe("остановка процесса посреди серии: паузы не спим, остаток уходит сразу", () => {
+  afterEach(() => { __resetShutdownStateForTests(); });
+  it("серия на двери: после beginShutdown ни одной паузы, все шаги ушли", async () => {
+    const log: string[] = [];
+    const sleep = vi.fn(async () => {});
+    beginShutdown();
+    await runPacedSeries(["раз", "два", "три"].map((t) => ({ kind: "text" as const, chars: 80, send: async () => { log.push(t); } })),
+      { chatId: groupChat, cfg: DEFAULT_PACING, sleep, rand: () => 1, firstDelayMs: [2_000, 4_000] });
+    expect(log).toEqual(["раз", "два", "три"]);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+  it("ответ мозга кусками: остановка во время паузы — остальные куски без новых пауз", async () => {
+    const held = heldSleep();
+    const done = sendAssistantReply(groupChat, PROBE2, { scope: "group", written: [], pacing: DEFAULT_PACING, pacingRand: () => 0, pacingSleep: held.sleep });
+    await until(() => held.calls() > 0);
+    const slept = held.calls();
+    beginShutdown();
+    held.releaseAll();
+    expect(await done).toBe(true);
+    expect(held.calls()).toBe(slept);
+    const all = sentTexts().join(" ");
+    for (let n = 1; n <= 3; n++) for (let i = 1; i <= 6; i++) expect(all).toContain(`Мысль ${n}.${i}:`);
+  });
+  it("настоящий сон паузы обрывается остановкой (без подмены сна)", async () => {
+    const saved = globalThis.__rhPacingSleep;
+    globalThis.__rhPacingSleep = undefined;
+    try {
+      const started = Date.now();
+      const nap = pacingSleep(30_000);
+      setTimeout(() => beginShutdown(), 50);
+      await nap;
+      expect(Date.now() - started).toBeLessThan(2_000);
+    } finally {
+      globalThis.__rhPacingSleep = saved;
+    }
   });
 });

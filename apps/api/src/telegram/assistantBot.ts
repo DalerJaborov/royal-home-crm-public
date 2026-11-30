@@ -1970,7 +1970,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           replyToOtherHuman: Boolean(msg.reply_to_message) && !replyInThisConversation,
           mentionedAssistant: nameMentioned,
         }, (replyText, deliverOpts) => sendAssistantReply(chatId, replyText, {
-              urgent: deliverOpts?.urgent,
+              urgent: deliverOpts?.urgent, dropOnStop: true,
           scope: "group", mode: "text", replyTo: msg.message_id, messageThreadId: msg.message_thread_id, written: [],
         }));
       }
@@ -2364,7 +2364,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
               replyToOtherHuman: Boolean(msg.reply_to_message) && !replyInThisConversation,
               mentionedAssistant: Boolean(spoken.mentioned),
             }, (replyText, deliverOpts) => sendAssistantReply(chatId, replyText, {
-              urgent: deliverOpts?.urgent,
+              urgent: deliverOpts?.urgent, dropOnStop: true,
               scope: "group", mode: "text", replyTo: msg.message_id, messageThreadId: msg.message_thread_id, written: [],
             }));
           }

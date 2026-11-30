@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { prisma } from "../db.js";
 import { placeEmoji } from "./emojiPlacement.js";
 import { sendChatAction, setMessageReaction } from "../telegram/api.js";
+import { isShuttingDown } from "./shutdownState.js";
 
 /**
  * ЧЕЛОВЕЧЕСКИЙ ТЕМП ОТПРАВКИ ШАБНАМ (владелец 30.11.2026): «реакции ставит слишком быстро, мгновенно, человек даже не
@@ -131,14 +132,27 @@ declare global {
   // eslint-disable-next-line no-var
   var __rhPacingSleep: ((ms: number) => Promise<void>) | undefined;
 }
-const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Остановка процесса (выкат) посреди паузы: сон обрывается. Ответ помощницы отмечается обработанным только после
+ * доставки, остановка ждёт фон 2,5 с, а серия идёт до ~45 с — недосланный ход Telegram пришлёт снова, и первые
+ * куски пришли бы второй раз (ревью 30.11.2026). Поэтому при остановке паузы не спим, остаток уходит сразу.
+ */
+const SHUTDOWN_POLL_MS = 250;
+const realSleep = async (ms: number): Promise<void> => {
+  let left = ms;
+  while (left > 0 && !isShuttingDown()) {
+    const slice = Math.min(left, SHUTDOWN_POLL_MS);
+    await new Promise((resolve) => setTimeout(resolve, slice));
+    left -= slice;
+  }
+};
 /** Сон паузы. Тестам: `globalThis.__rhPacingSleep = async () => {}` в tests/setup.ts — задержка нулевая. */
 export const pacingSleep = (ms: number): Promise<void> => (globalThis.__rhPacingSleep ?? realSleep)(ms);
 
 /** «Печатает…» на время паузы: действие обновляется каждые 4 секунды, пока ждём. */
 export async function showActionFor(chatId: string, kind: SeriesKind, waitMs: number, messageThreadId?: number, sleep: (ms: number) => Promise<void> = pacingSleep): Promise<void> {
   let left = waitMs;
-  while (left > 0) {
+  while (left > 0 && !isShuttingDown()) {
     await (messageThreadId !== undefined
       ? sendChatAction(chatId, undefined, chatActionFor(kind), messageThreadId)
       : sendChatAction(chatId, undefined, chatActionFor(kind))).catch(() => undefined);
@@ -411,14 +425,26 @@ export function tidyPart(part: string): string {
   return placeEmoji(out);
 }
 
-/** Предложение длиннее цели режем по пробелу, не посреди слова. */
+/**
+ * Последний пробел не дальше `from`, который не разделяет разряды числа: «в 1 | 250 000 сомони» — уже другая цена
+ * (ревью 30.11.2026).
+ */
+function lastWordSpace(text: string, from: number): number {
+  for (let at = text.lastIndexOf(" ", from); at >= 0; at = text.lastIndexOf(" ", at - 1)) {
+    if (!(/\p{N}/u.test(text[at - 1] ?? "") && /\p{N}/u.test(text[at + 1] ?? ""))) return at;
+    if (at === 0) break;
+  }
+  return -1;
+}
+
+/** Предложение длиннее цели режем по пробелу, не посреди слова и не посреди числа. */
 function breakLong(sentence: string, target: number): string[] {
   const out: string[] = [];
   let rest = sentence;
   while (rest.length > target * 1.25) {
     // Сначала по запятой или точке с запятой (по смыслу), лишь потом по пробелу (ревью 30.11.2026: «…а если не»).
     const comma = Math.max(rest.lastIndexOf(", ", target), rest.lastIndexOf("; ", target));
-    const cut = comma >= target * 0.4 ? comma + 1 : rest.lastIndexOf(" ", target);
+    const cut = comma >= target * 0.4 ? comma + 1 : lastWordSpace(rest, target);
     if (cut < target * 0.4) break;
     out.push(rest.slice(0, cut).trim());
     rest = rest.slice(cut + 1).trim();

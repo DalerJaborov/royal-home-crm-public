@@ -140,6 +140,8 @@ export interface AssistantReplyContext {
   written: string[];
   /** Срочное («стоп», «хватит», подтверждения): без пауз и без разрезания (lib/shabnamPacing.ts, 30.11.2026). */
   urgent?: boolean;
+  /** Болтовня живой беседы: «стоп»/«помолчи» посреди серии обрывает её. Иначе остаток уходит сразу, без пауз. */
+  dropOnStop?: boolean;
   /** Человеческий темп (по умолчанию из настроек); тесты передают явно, с нулевым сном. */
   pacing?: PacingConfig;
   pacingRand?: () => number;
@@ -183,16 +185,25 @@ async function deliverAssistantReply(chatId: string, text: string, ctx: Assistan
     ? splitLiveSpeechAll(parts, REPLY_MAX_PIECES)
     : parts;
   let last: { kind: SeriesKind; chars: number } | null = null;
-  /** «Стоп» или «помолчи» посреди серии: дальше не шлём (ревью 30.11.2026). */
+  /**
+   * «Стоп» или «помолчи» посреди серии (ревью 30.11.2026). Болтовня живой беседы (`dropOnStop`) дальше не идёт.
+   * Рабочий ответ человеку не обрезается молча: тишина значит «без лишнего», а не «не дослать начатый ответ», —
+   * остаток уходит сразу, без пауз (как срочное).
+   */
   let stopped = false;
+  let hurry = false;
   const pause = async (next: SeriesKind, ms: number): Promise<boolean> => {
+    if (hurry) return true;
     await withoutAssistantSlot(() => showActionFor(chatId, next, ms, ctx.messageThreadId, pacingSleepFn));
-    if (stillWanted && !(await stillWanted())) stopped = true;
+    if (stillWanted && !(await stillWanted())) {
+      if (ctx.dropOnStop) stopped = true;
+      else hurry = true;
+    }
     return !stopped;
   };
   const gap = async (next: SeriesKind): Promise<boolean> => {
     if (stopped) return false;
-    if (!paced || !last) return true;
+    if (!paced || !last || hurry) return true;
     return pause(next, gapBetweenMs(cfg, last.kind, next, last.chars, ctx.pacingRand));
   };
   /** Голосовое: длинный текст режется на 2–3 коротких голосовых с паузой 3–7 с. */
