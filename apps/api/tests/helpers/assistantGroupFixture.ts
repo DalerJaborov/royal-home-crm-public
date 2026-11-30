@@ -255,6 +255,8 @@ export function assistantGroupFixture(options: { timerReactions?: boolean; liveS
     setGroupMode: (value: "LISTEN" | "HELP" | "LIVE") => { groupMode = value; },
     memory: () => ({ contextEnabledAt, contextOptOutAt }), plain, html, voice, reaction, indicator, buttons, confirm, run, liveChime, media, fast, workQueue, card, trashNote, create, findProperty, context, retainTranscript, publicCatalog, publicShellReply,
     setContext: (value: boolean) => { contextEnabledAt = value ? new Date(now) : null; },
+    // Тишина, записанная в базу мимо этого процесса (другой процесс, инструмент модели): только поле, без stopPacedSeries.
+    muteInDb: (milliseconds: number) => { mutedUntil = new Date(now + milliseconds); },
     setLinked: (value: boolean) => { groupLinked = value; },
     setDiscussion: (value: string) => { discussionGroupId = value; },
     message, send: (text = "", extra: Partial<TelegramIncomingMessage> = {}, updateId?: number) =>

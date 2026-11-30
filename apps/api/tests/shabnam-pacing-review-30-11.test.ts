@@ -4,7 +4,7 @@ import { prisma } from "../src/db.js";
 import * as gemini from "../src/ai/geminiClient.js";
 import * as tg from "../src/telegram/api.js";
 import {
-  DEFAULT_PACING, enterChatSeries, pacingSleep, resetPacingForTests, runPacedSeries, runWithPacingYield, splitLiveSpeech,
+  DEFAULT_PACING, enterChatSeries, pacingSleep, pendingReactionCount, reactPaced, resetPacingForTests, runPacedSeries, runWithPacingYield, splitLiveSpeech,
   splitLiveSpeechAll, stopPacedSeries, tidyPart, type SeriesStep,
 } from "../src/lib/shabnamPacing.js";
 import { sendAssistantReply } from "../src/telegram/assistantDelivery.js";
@@ -13,6 +13,8 @@ import { considerLiveChime, resetLiveStreaksForTests } from "../src/telegram/ass
 import { assistantTurnSlotsForTests, ASSISTANT_CONCURRENT_TURNS, runInAssistantLane } from "../src/telegram/assistantBot.js";
 import { claimsUnperformedAction } from "../src/lib/shabnamLife/publishGuards.js";
 import { __resetShutdownStateForTests, beginShutdown } from "../src/lib/shutdownState.js";
+import { groupQuietPlugin } from "../src/ai/assistant/tools/groupQuietTool.js";
+import type { AssistantActor } from "../src/ai/assistant/actor.js";
 
 // Независимое ревью ветки fix/shabnam-life-fixes-30-11 (30.11.2026): пробы ревью (probe.mts, probe2.mts) и находки
 // B2, «стоп» посреди серии, сон в общем слоте, перемешивание серий, тире в диапазонах — живыми функциями, с настоящими
@@ -215,6 +217,9 @@ describe("«стоп» и «помолчи» обрывают начатую с�
     const series = runPacedSeries(steps(log), { chatId: groupChat, cfg: DEFAULT_PACING, sleep: held.sleep, rand: () => 0 });
     await until(() => held.calls() > 0);
     expect(log).toEqual(["первое"]);
+    // Ждущая реакция в этой группе: тишина по базе её не видит — снимает только stopPacedSeries (N21).
+    const reacted = vi.fn(async () => "sent" as const);
+    expect(await reactPaced(groupChat, 55, "👍", { cfg: DEFAULT_PACING, send: reacted })).toBe("scheduled");
     callGemini.mockResolvedValue({ quiet: true, quietMinutes: 20 });
     const deliver = vi.fn((reply: string, opts?: { urgent?: boolean }) => sendAssistantReply(groupChat, reply, {
       scope: "group", mode: "text", written: [], urgent: opts?.urgent, pacing: DEFAULT_PACING, pacingSleep: held.sleep,
@@ -226,6 +231,7 @@ describe("«стоп» и «помолчи» обрывают начатую с�
     expect(outcome).toMatchObject({ kind: "quiet" });
     expect(deliver).toHaveBeenCalledWith(expect.any(String), { urgent: true });
     expect(html).toHaveBeenCalledTimes(1); // подтверждение ушло, пока чужая серия ещё «печатает»
+    expect(pendingReactionCount()).toBe(0);
     held.releaseAll();
     await series;
     expect(log).toEqual(["первое"]);
@@ -362,5 +368,38 @@ describe("остановка процесса посреди серии: пау�
     } finally {
       globalThis.__rhPacingSleep = saved;
     }
+  });
+});
+
+// Второе ревью 30.11.2026, N19: «помолчи» инструментом модели (set_group_quiet) обрывает серию и снимает ждущие реакции
+// в этом процессе сразу, а не только записью в базу (ждущую реакцию тишина по базе не видит).
+describe("set_group_quiet: тишина обрывает начатое в этом процессе", () => {
+  const actorFor = async (): Promise<AssistantActor> => {
+    const group = await prisma.assistantTelegramGroup.findUniqueOrThrow({ where: { chatId: groupChat }, select: { createdAt: true } });
+    return {
+      id: agentId, role: "DIRECTOR", surface: "telegram-group", canViewAllClients: true, canViewPhone: false, canViewReports: true,
+      canViewFinance: false, canViewAllDeals: true, canAssignClients: false, canEditForeignProperties: false, canModerate: false,
+      canRequestChange: false, groupChat: { chatId: groupChat, registeredAt: group.createdAt.getTime() },
+    } as AssistantActor;
+  };
+  it("тишина на 30 минут: ждущая реакция снята, серия дальше не идёт", async () => {
+    const reacted = vi.fn(async () => "sent" as const);
+    expect(await reactPaced(groupChat, 56, "👍", { cfg: DEFAULT_PACING, send: reacted })).toBe("scheduled");
+    const log: string[] = [];
+    const held = heldSleep();
+    const series = runPacedSeries(["первое", "второе"].map((t) => ({ kind: "text" as const, chars: 50, send: async () => { log.push(t); } })),
+      { chatId: groupChat, cfg: DEFAULT_PACING, sleep: held.sleep, rand: () => 0 });
+    await until(() => held.calls() > 0);
+    expect(await groupQuietPlugin.run({ minutes: 30 }, { actor: await actorFor() })).toMatchObject({ quiet: true });
+    expect(pendingReactionCount()).toBe(0);
+    held.releaseAll();
+    await series;
+    expect(log).toEqual(["первое"]);
+    expect(reacted).not.toHaveBeenCalled();
+  });
+  it("«снова отвечай» (minutes = 0) ждущую реакцию не трогает", async () => {
+    expect(await reactPaced(groupChat, 57, "👍", { cfg: DEFAULT_PACING, send: vi.fn(async () => "sent" as const) })).toBe("scheduled");
+    expect(await groupQuietPlugin.run({ minutes: 0 }, { actor: await actorFor() })).toMatchObject({ quiet: false });
+    expect(pendingReactionCount()).toBe(1);
   });
 });

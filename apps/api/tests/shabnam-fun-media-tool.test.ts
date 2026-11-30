@@ -134,3 +134,12 @@ describe("инструмент send_fun_media", () => {
     expect(vi.mocked(tg.sendStickerById).mock.calls[0]).toEqual([teamChat, stickerId, 77]);
   });
 });
+
+// Второе ревью 30.11.2026, N14: второй слой фильтра — рейтинг в ответе GIPHY (первый — `rating=pg` в запросе).
+describe("GIPHY: ответ с рейтингом выше pg отбрасывается", () => {
+  const gif = (rating: string | undefined) => ({ title: "Dance", ...(rating === undefined ? {} : { rating }), images: { original: { mp4: `https://media.giphy.com/${rating ?? "none"}.mp4` } } });
+  it("g, pg и без рейтинга проходят; pg-13, r — нет", () => {
+    const urls = giphy.parseGiphy({ data: [gif("g"), gif("pg"), gif(undefined), gif("pg-13"), gif("r")] }).map((g) => g.url);
+    expect(urls).toEqual(["https://media.giphy.com/g.mp4", "https://media.giphy.com/pg.mp4", "https://media.giphy.com/none.mp4"]);
+  });
+});

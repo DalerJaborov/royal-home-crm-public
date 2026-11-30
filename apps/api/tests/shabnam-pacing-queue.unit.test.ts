@@ -104,3 +104,23 @@ describe("N22: реакция на ответ мозга — таймером, �
     expect(f.reaction).toHaveBeenCalledExactlyOnceWith("-100", 10, "👍");
   });
 });
+
+// N18: фоновая реакция («спасибо» без обращения) перепроверяет тишину перед отправкой: группа замолчала в базе
+// (другой процесс), пока реакция ждала 2–10 с, — реакция не уходит.
+describe("N18: фоновая реакция отменяется тишиной, наступившей за время ожидания", () => {
+  it("без тишины фоновая 👍 уходит по таймеру", async () => {
+    const f = assistantGroupFixture({ timerReactions: true });
+    f.setContext(true);
+    expect(await f.send("Спасибо!")).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(f.reaction).toHaveBeenCalledExactlyOnceWith("-100", 10, "👍");
+  });
+  it("тишина записана в базу, пока реакция ждала, — реакция не уходит", async () => {
+    const f = assistantGroupFixture({ timerReactions: true });
+    f.setContext(true);
+    expect(await f.send("Спасибо!")).toBe(true);
+    f.muteInDb(30 * 60_000);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(f.reaction).not.toHaveBeenCalled();
+  });
+});
