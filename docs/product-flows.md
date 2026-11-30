@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **821**. Развилок в самих путях: **2596**; вместе с задачами по расписанию и фоновыми заданиями — **4617**. Модулей: **92**.
+Путей: **821**. Развилок в самих путях: **2596**; вместе с задачами по расписанию и фоновыми заданиями — **4620**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -22352,11 +22352,11 @@
 
 - await reindexPropertyEmbeddingsV2Tick();
   · зовёт reindexPropertyEmbeddingsV2Tick()
-  - если !(await embeddingBackgroundAllowed())
+  - если !(await embeddingBackgroundAllowed("property"))
     - return result;
       · дословно из кода
   - пробует
-    - const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT "id" FROM "Property" WHERE "deletedAt…
+    - const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT p."id" FROM "Property" p LEFT JOIN "E…
       · обращается к базе своим SQL
     - если due.length === 0
       - return result;
@@ -22369,13 +22369,21 @@
       - return { id: row.id, text, hash: embeddingTextHash(text), storedHash: row.embeddingV2TextHash };
         · зовёт embeddingTextHash()
     - если unchanged.length > 0
-      - await prisma.$executeRaw(Prisma.sql` UPDATE "Property" SET "embeddingV2UpdatedAt" = now() WHERE "id" IN (${Pr…
+      - await prisma.$executeRaw(Prisma.sql` UPDATE "Property" SET "embeddingV2UpdatedAt" = ${now} WHERE "id" IN (${P…
         · обращается к базе своим SQL
     - если changed.length === 0
       - return result;
         · дословно из кода
-    - const vectors = await embedTextsBatch(changed.map((row)
-      · зовёт embedTextsBatch()
+    - const embedded = await embedResilient(changed.length, (indices, report)
+      · зовёт embedResilient()
+    - если embedded.transient
+      - void logSystemError("ai", `Фоновый пересчёт векторов объектов: Google недоступен, повтор через минуту — ${emb…
+        · запись в журнал ошибок
+    - если embedded.rejected.length > 0
+      - await recordEmbeddingFailures("property", EMBEDDING_MODEL_V2, ids, embedded.error ?? "Google отверг запись", …
+        · зовёт recordEmbeddingFailures()
+      - void logSystemError("ai", `Google отверг ${ids.length} объект(ов) при расчёте вектора (отложено, повтор через…
+        · запись в журнал ошибок
     - const currentRows = await prisma.property.findMany({ where: { id: { in: changed.map((row)
       · читает в базе: property
     - const currentText = new Map(currentRows.map((row)
@@ -22389,28 +22397,33 @@
           · переходит к следующему
       - await prisma.$executeRaw(Prisma.sql` UPDATE "Property" SET "embeddingV2" = ${vector}::double precision[], "em…
         · обращается к базе своим SQL
+    - await clearEmbeddingFailures("property", EMBEDDING_MODEL_V2, stored);
+      · зовёт clearEmbeddingFailures()
+    - если now.getUTCMinutes() === 0 && now.getUTCHours() === 3
+      - await pruneEmbeddingFailures(now);
+        · зовёт pruneEmbeddingFailures()
   - если сорвалось
     - void logSystemError("ai", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError…
       · запись в журнал ошибок
 - await reindexSemanticTick();
   · зовёт reindexSemanticTick()
-  - const step = async (label: string, run: ()
+  - const step = async (label: string, ledger: EmbeddingLedgerKind, run: ()
     · запись в журнал ошибок
   - const [profilesOn, buyerOn, conversationsOn, photosOn, knowledgeOn] = await Promise.all([ automationSwitchOn(…
     · зовёт automationSwitchOn()
+  - если knowledgeOn
+    - await step("база знаний Шабнам", "knowledge", indexKnowledge, "knowledge");
+      · дословно из кода
   - если profilesOn || buyerOn || conversationsOn
-    - await step("пожелания клиентов", indexClientProfiles, "profiles");
+    - await step("пожелания клиентов", "client_profile", indexClientProfiles, "profiles");
       · дословно из кода
   - если conversationsOn
-    - await step("переписка", () => indexConversations(now), "conversations");
+    - await step("переписка", "conversation", () => indexConversations(now), "conversations");
       · дословно из кода
-    - await step("звонки", indexCalls, "calls");
+    - await step("звонки", "call", indexCalls, "calls");
       · дословно из кода
   - если photosOn
-    - await step("фото объектов", indexPhotos, "photos");
-      · дословно из кода
-  - если knowledgeOn
-    - await step("база знаний Шабнам", indexKnowledge, "knowledge");
+    - await step("фото объектов", "property_photo", indexPhotos, "photos");
       · дословно из кода
 
 ### exchange-rate — 0 1 * * *

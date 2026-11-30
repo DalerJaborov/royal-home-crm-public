@@ -16,10 +16,10 @@
   "paths": 821,
   "cron": 173,
   "jobs": 37,
-  "conditions": 4578,
-  "untranslatedUnique": 542,
-  "untranslatedTotal": 690,
-  "partialUnique": 1224,
+  "conditions": 4581,
+  "untranslatedUnique": 543,
+  "untranslatedTotal": 691,
+  "partialUnique": 1226,
   "translatedShare": 85
  },
  "untranslated": [
@@ -44,7 +44,7 @@
   "!(await claimRun(id))",
   "!(await deleteNarrationMusicTrack(id.data))",
   "!(await discardDraft(d.id, { expiredAt: now }))",
-  "!(await embeddingBackgroundAllowed())",
+  "!(await embeddingBackgroundAllowed(\"property\"))",
   "!(await exemptCustomerSpam(id.data))",
   "!(await filterInvestigationRecipients([agentId], payload)).length",
   "!(await loadBotCapabilities()).comments",
@@ -433,6 +433,7 @@
   "now - lastProgressWrite < 2_000",
   "now() >= deadline",
   "now.getTime() - sentAt.getTime() < redeliveryDelayMs(p.videoHandoffDispatchAttempts)",
+  "now.getUTCMinutes() === 0 && now.getUTCHours() === 3",
   "nowMs - file.mtimeMs < DISK_CLEANUP_MIN_AGE_MS",
   "ours.has(bridge.id) || !bridge.channels.some((id) => orphanIds.has(id))",
   "outcome === \"no-reply\" && capBase && await noteAiRetryNoReply(capBase)",
@@ -72245,11 +72246,11 @@
      "a": [],
      "c": [
       {
-       "t": "если !(await embeddingBackgroundAllowed())",
+       "t": "если !(await embeddingBackgroundAllowed(\"property\"))",
        "k": "if",
        "a": [],
        "c": [],
-       "raw": "!(await embeddingBackgroundAllowed())"
+       "raw": "!(await embeddingBackgroundAllowed(\"property\"))"
       },
       {
        "t": "пробует сделать",
@@ -72275,6 +72276,32 @@
          "c": []
         },
         {
+         "t": "если есть transient",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
+         "t": "если rejected количество больше 0",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
          "t": "и так по каждому",
          "k": "loop",
          "a": [],
@@ -72295,6 +72322,13 @@
            "more": true
           }
          ]
+        },
+        {
+         "t": "если now.getUTCMinutes() === 0 && now.getUTCHours() === 3",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "now.getUTCMinutes() === 0 && now.getUTCHours() === 3"
         }
        ]
       },
@@ -72325,6 +72359,12 @@
        "c": []
       },
       {
+       "t": "если есть knowledge on",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
        "t": "если есть profiles on или есть покупатель on или есть переписки on",
        "k": "if",
        "a": [],
@@ -72338,12 +72378,6 @@
       },
       {
        "t": "если есть фото on",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "если есть knowledge on",
        "k": "if",
        "a": [],
        "c": []

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 821,
-  "forks": 4617,
+  "forks": 4620,
   "mounts": 92,
   "cron": 173,
   "jobs": 37,
@@ -100103,7 +100103,7 @@
      "c": [
       {
        "k": "if",
-       "t": "!(await embeddingBackgroundAllowed())",
+       "t": "!(await embeddingBackgroundAllowed(\"property\"))",
        "a": [],
        "c": [
         {
@@ -100123,7 +100123,7 @@
        "c": [
         {
          "k": "do",
-         "t": "const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT \"id\" FROM \"Property\" WHERE \"deletedAt…",
+         "t": "const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT p.\"id\" FROM \"Property\" p LEFT JOIN \"E…",
          "a": [
           "обращается к базе своим SQL"
          ],
@@ -100182,7 +100182,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await prisma.$executeRaw(Prisma.sql` UPDATE \"Property\" SET \"embeddingV2UpdatedAt\" = now() WHERE \"id\" IN (${Pr…",
+           "t": "await prisma.$executeRaw(Prisma.sql` UPDATE \"Property\" SET \"embeddingV2UpdatedAt\" = ${now} WHERE \"id\" IN (${P…",
            "a": [
             "обращается к базе своим SQL"
            ],
@@ -100207,11 +100207,49 @@
         },
         {
          "k": "do",
-         "t": "const vectors = await embedTextsBatch(changed.map((row)",
+         "t": "const embedded = await embedResilient(changed.length, (indices, report)",
          "a": [
-          "зовёт embedTextsBatch()"
+          "зовёт embedResilient()"
          ],
          "c": []
+        },
+        {
+         "k": "if",
+         "t": "embedded.transient",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"ai\", `Фоновый пересчёт векторов объектов: Google недоступен, повтор через минуту — ${emb…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "embedded.rejected.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await recordEmbeddingFailures(\"property\", EMBEDDING_MODEL_V2, ids, embedded.error ?? \"Google отверг запись\", …",
+           "a": [
+            "зовёт recordEmbeddingFailures()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "void logSystemError(\"ai\", `Google отверг ${ids.length} объект(ов) при расчёте вектора (отложено, повтор через…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
         },
         {
          "k": "do",
@@ -100273,6 +100311,29 @@
            "c": []
           }
          ]
+        },
+        {
+         "k": "do",
+         "t": "await clearEmbeddingFailures(\"property\", EMBEDDING_MODEL_V2, stored);",
+         "a": [
+          "зовёт clearEmbeddingFailures()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "now.getUTCMinutes() === 0 && now.getUTCHours() === 3",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await pruneEmbeddingFailures(now);",
+           "a": [
+            "зовёт pruneEmbeddingFailures()"
+           ],
+           "c": []
+          }
+         ]
         }
        ]
       },
@@ -100303,7 +100364,7 @@
      "c": [
       {
        "k": "do",
-       "t": "const step = async (label: string, run: ()",
+       "t": "const step = async (label: string, ledger: EmbeddingLedgerKind, run: ()",
        "a": [
         "запись в журнал ошибок"
        ],
@@ -100319,12 +100380,27 @@
       },
       {
        "k": "if",
+       "t": "knowledgeOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"база знаний Шабнам\", \"knowledge\", indexKnowledge, \"knowledge\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
        "t": "profilesOn || buyerOn || conversationsOn",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "await step(\"пожелания клиентов\", indexClientProfiles, \"profiles\");",
+         "t": "await step(\"пожелания клиентов\", \"client_profile\", indexClientProfiles, \"profiles\");",
          "a": [
           "дословно из кода"
          ],
@@ -100339,7 +100415,7 @@
        "c": [
         {
          "k": "do",
-         "t": "await step(\"переписка\", () => indexConversations(now), \"conversations\");",
+         "t": "await step(\"переписка\", \"conversation\", () => indexConversations(now), \"conversations\");",
          "a": [
           "дословно из кода"
          ],
@@ -100347,7 +100423,7 @@
         },
         {
          "k": "do",
-         "t": "await step(\"звонки\", indexCalls, \"calls\");",
+         "t": "await step(\"звонки\", \"call\", indexCalls, \"calls\");",
          "a": [
           "дословно из кода"
          ],
@@ -100362,22 +100438,7 @@
        "c": [
         {
          "k": "do",
-         "t": "await step(\"фото объектов\", indexPhotos, \"photos\");",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
-       "t": "knowledgeOn",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "await step(\"база знаний Шабнам\", indexKnowledge, \"knowledge\");",
+         "t": "await step(\"фото объектов\", \"property_photo\", indexPhotos, \"photos\");",
          "a": [
           "дословно из кода"
          ],
