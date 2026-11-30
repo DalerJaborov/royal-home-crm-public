@@ -184,14 +184,33 @@ describe("«слабое место» не упрекает человека з�
 });
 
 describe("рейтинг недели — среднее дневного счёта, а не сумма", () => {
+  // Неделя в далёком будущем: в общей базе другие файлы пишут свои дневные счета
+  // (mission-control-phase4 кладёт 999 999), и «пятёрка недели» сегодня могла бы
+  // не включить нашего агента вовсе. Здесь в окне только наши строки.
+  const future = new Date("2099-03-10T12:00:00Z");
+  const day = 24 * 60 * 60 * 1000;
+
   it("три дня по 100 — это 100, а не 300", async () => {
-    const today = dushanbeStartOfToday();
-    const day = 24 * 60 * 60 * 1000;
+    const today = dushanbeStartOfToday(future);
     await prisma.kpiDailyScore.createMany({
       data: [0, 1, 2].map((d) => ({ agentId: boardAgentId, date: new Date(today.getTime() - d * day), score: 100 })),
     });
-    const board = await loadWeeklyLeaderboard();
-    expect(board.length).toBeGreaterThan(0);
-    for (const entry of board) expect(entry.score, entry.fullName).toBeLessThanOrEqual(100);
+    const board = await loadWeeklyLeaderboard(future);
+    const ours = board.find((e) => e.id === boardAgentId);
+    expect(ours?.score).toBe(100);
+  });
+
+  it("при равном среднем порядок постоянный: по имени", async () => {
+    const twinId = (
+      await prisma.agent.create({ data: { fullName: `Абвгд ${tag}`, phone: `+99294${tag}3`, role: "AGENT", passwordHash: "x" } })
+    ).id;
+    ids.push(twinId);
+    const today = dushanbeStartOfToday(future);
+    await prisma.kpiDailyScore.createMany({
+      data: [0, 1, 2].map((d) => ({ agentId: twinId, date: new Date(today.getTime() - d * day), score: 100 })),
+    });
+    const board = await loadWeeklyLeaderboard(future);
+    const order = board.filter((e) => e.id === twinId || e.id === boardAgentId).map((e) => e.id);
+    expect(order).toEqual([twinId, boardAgentId]);
   });
 });

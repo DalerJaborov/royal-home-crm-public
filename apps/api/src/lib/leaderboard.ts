@@ -50,7 +50,9 @@ export async function loadWeeklyLeaderboard(now: Date = new Date()): Promise<Lea
     .filter((r): r is { id: string; score: number; agent: { id: string; fullName: string; avatarUrl: string | null } } =>
       !!r.agent && r.score > 0
     )
-    .sort((a, b) => b.score - a.score)
+    // Второй ключ — имя, третий — id (30.11.2026): без штрафов почти у всех среднее
+    // 100, и при одном ключе пятёрка недели менялась от запроса к запросу.
+    .sort((a, b) => b.score - a.score || a.agent.fullName.localeCompare(b.agent.fullName, "ru") || a.id.localeCompare(b.id))
     .slice(0, LEADERBOARD_LIMIT)
     .map((r, i) => ({ place: i + 1, id: r.id, fullName: r.agent.fullName, avatarUrl: r.agent.avatarUrl, score: r.score }));
 }
