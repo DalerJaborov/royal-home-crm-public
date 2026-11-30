@@ -26333,6 +26333,8 @@
         - если !isSeriousForSticker([mood, ...feed.lastLines].join(" "))
           - const own = await pickOwnSticker(chatId, { text: mood, tags: [d.topic], emoji: d.sticker_emoji, contextText: …
             · зовёт pickOwnSticker()
+          - sticker = own?.fileId ?? (await pickSticker(d.sticker_emoji, await hasOwnStickers()));
+            · зовёт pickSticker()
         - если !sticker
           - d.form = "text";
             · дословно из кода

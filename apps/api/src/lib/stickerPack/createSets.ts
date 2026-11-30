@@ -10,8 +10,10 @@ import path from "node:path";
  * Имя в Telegram: `<slug>_by_<имя_бота>`. 20 кастомных эмодзи и отдельный набор с лицом Шабнам — НЕ делаем.
  *
  * Здесь вся логика, без прямого доступа к Telegram и базе (их подставляют: telegram/stickerSets.ts и
- * scripts/create-sticker-sets.ts), чтобы её проверял тест. Запуск — только по «да» владельца внутри контейнера API.
- * Идемпотентно: набор уже есть — дозагружаются только недостающие (по порядку: стикеры набора идут в порядке загрузки).
+ * lib/stickerPack/runCreateSets.ts), чтобы её проверял тест. Запуск — только по «да» владельца внутри контейнера API.
+ * Идемпотентно: что уже загружено, помнит БАЗА (ShabnamStickerMeaning: файл → file_unique_id), а не порядок или число в
+ * наборе. После КАЖДОГО добавления набор читается заново, новый стикер опознаётся по file_unique_id, связка сразу пишется.
+ * Дозагрузка идёт по именам файлов: порядок в set.json между запусками можно менять, смысл не съедет.
  */
 
 export type StickerFormat = "static" | "video";
@@ -57,6 +59,8 @@ export interface MeaningRow {
 export interface CreateStore {
   /** Telegram-id владельца продукта (Agent.isOwner). null — не найден. Не печатается. */
   ownerTelegramUserId(): Promise<string | null>;
+  /** Уже записанная связка «имя файла → file_unique_id» по набору (из базы): единственное, что считается «загружено». */
+  loadMapped(setName: string): Promise<Map<string, string>>;
   saveMeaning(row: MeaningRow): Promise<void>;
   addToSettingsSets(names: string[]): Promise<void>;
 }
@@ -179,6 +183,18 @@ export interface RunOptions {
   log: (line: string) => void;
   /** Не ходить в Telegram и базу: проверка и план. */
   dryRun: boolean;
+  /** Дополнительная маскировка текста ошибки (ключ бота): подставляет точка входа. */
+  mask?: (text: string) => string;
+}
+
+/** Токен бота (123456789:AA…) и «bot<токен>» в адресе: в отчёт и журнал не попадают. */
+const BOT_TOKEN_RE = /(?:bot)?\d{6,}:[A-Za-z0-9_-]{30,}/gu;
+
+/** Текст ошибки для отчёта: без ключа бота, коротко. */
+export function scrubError(err: unknown, mask?: (text: string) => string): string {
+  const raw = String((err as Error)?.message ?? err);
+  const masked = (mask ? mask(raw) : raw).replace(BOT_TOKEN_RE, "<bot-token>");
+  return masked.slice(0, 300);
 }
 
 export const DEFAULT_RUN_OPTIONS: Omit<RunOptions, "sleep" | "log"> = { addPauseMs: 1500, batchPauseMs: 20_000, dryRun: true };
@@ -186,11 +202,13 @@ export const DEFAULT_RUN_OPTIONS: Omit<RunOptions, "sleep" | "log"> = { addPause
 const MAX_429_TRIES = 8;
 const MAX_WAIT_SEC = 3600;
 
-function retryAfterOf(err: unknown): number | null {
+export function retryAfterOf(err: unknown): number | null {
   const sec = (err as { retryAfterSec?: unknown } | null)?.retryAfterSec;
   if (typeof sec === "number" && sec >= 0 && sec <= MAX_WAIT_SEC) return sec;
+  // Потолок и у текстовой формы «retry after N»: «retry after 99999» не должен усыпить скрипт на сутки.
   const m = /retry after (\d+)/iu.exec(String((err as Error)?.message ?? ""));
-  return m ? Number(m[1]) : null;
+  const fromText = m ? Number(m[1]) : null;
+  return fromText !== null && fromText <= MAX_WAIT_SEC ? fromText : null;
 }
 
 /** Вызов с повтором по 429: ждёт `retry_after` секунд (+1), до MAX_429_TRIES раз. */
@@ -230,7 +248,17 @@ function normMeaning(slugName: string, item: LoadedSticker, m: MeaningJson | und
   };
 }
 
-/** Один набор: создать или дополнить, затем связать файлы со стикерами Telegram и сохранить смысл. */
+/** Эмодзи стикера в наборе входит в список эмодзи из плана (Bot API отдаёт один эмодзи на стикер). */
+function emojiFits(item: LoadedSticker, r: RemoteSticker): boolean {
+  if (!r.emoji || !item.emojiList.length) return true;
+  return item.emojiList.some((e) => bareEmoji(e) === bareEmoji(r.emoji));
+}
+
+/**
+ * Один набор: создать или дополнить, связать файлы со стикерами Telegram и СРАЗУ сохранить смысл.
+ * Что «уже загружено», решает база (файл → file_unique_id), а не позиция и не число стикеров в наборе. Новый стикер
+ * опознаётся по file_unique_id, которого не было в наборе до добавления.
+ */
 export async function runPack(
   api: StickerSetApi,
   store: CreateStore,
@@ -242,24 +270,67 @@ export async function runPack(
 ): Promise<PackReport> {
   const name = `${pack.slug}_by_${botUsername}`;
   const report: PackReport = { slug: pack.slug, name, planned: pack.items.length, alreadyThere: 0, uploaded: 0, mapped: 0, mismatches: [], errors: [] };
+  const fail = (err: unknown) => report.errors.push(scrubError(err, opts.mask));
+  const save = async (item: LoadedSticker, r: RemoteSticker): Promise<void> => {
+    await store.saveMeaning(normMeaning(name, item, meaning.get(`${pack.slug}/${item.file}`), r));
+    report.mapped++;
+  };
   try {
     const existing = await with429(() => api.getSet(name), opts, `${pack.slug} getStickerSet`);
-    report.alreadyThere = existing?.stickers.length ?? 0;
-    if (report.alreadyThere > pack.items.length) {
-      report.errors.push(`в наборе ${report.alreadyThere} стикеров, в плане ${pack.items.length}: набор менялся руками, не дополняю`);
+    const remote = existing?.stickers ?? [];
+    report.alreadyThere = remote.length;
+    const remoteByUid = new Map(remote.map((r) => [r.fileUniqueId, r]));
+    const saved = await store.loadMapped(name);
+    // Загружено = есть запись в базе И этот стикер ещё в наборе. Остальное (в т.ч. удалённое руками) грузится заново.
+    const known = new Map<string, RemoteSticker>();
+    for (const item of pack.items) {
+      const uid = saved.get(item.file);
+      const r = uid ? remoteByUid.get(uid) : undefined;
+      if (r) known.set(item.file, r);
+    }
+    const knownUids = new Set([...known.values()].map((r) => r.fileUniqueId));
+    const orphans = remote.filter((r) => !knownUids.has(r.fileUniqueId));
+    if (orphans.length) {
+      report.errors.push(`в наборе ${orphans.length} стикеров без записи в базе (набор менялся руками или прошлый запуск оборвался между добавлением и записью): не дополняю, разберите вручную`);
       return report;
     }
-    const todo = pack.items.slice(report.alreadyThere);
+    const todo = pack.items.filter((i) => !known.has(i.file));
+    if (remote.length + todo.length > MAX_IN_SET[pack.format]) {
+      report.errors.push(`в наборе ${remote.length} и ещё ${todo.length} к загрузке: больше предела ${MAX_IN_SET[pack.format]}`);
+      return report;
+    }
     if (opts.dryRun) {
       opts.log(`${pack.slug}: план — ${existing ? "дополнить" : "создать"} ${name}, загрузить ${todo.length} из ${pack.items.length}`);
       return report;
     }
+    // Уже загруженные: освежить file_id и смысл (file_id у Telegram может смениться, meaning.json могли поправить).
+    for (const item of pack.items) {
+      const r = known.get(item.file);
+      if (!r) continue;
+      if (!emojiFits(item, r)) report.mismatches.push(`${item.file}: в наборе ${r.emoji}, в плане ${item.emojiList.join("")}`);
+      else await save(item, r);
+    }
+    let have = new Set(remote.map((r) => r.fileUniqueId));
     let pos = 0;
     if (!existing && todo.length) {
       const first = todo.slice(0, CREATE_BATCH);
-      await with429(() => api.createSet(userId, name, pack.title, first), opts, `${pack.slug} создание`);
-      pos = first.length;
+      try {
+        await with429(() => api.createSet(userId, name, pack.title, first), opts, `${pack.slug} создание`);
+      } catch (err) {
+        // Ответ мог потеряться, хотя набор создан: проверить, а не создавать второй раз.
+        if (!(await api.getSet(name).catch(() => null))) throw err;
+      }
+      const after = (await with429(() => api.getSet(name), opts, `${pack.slug} getStickerSet`))?.stickers ?? [];
       report.uploaded += first.length;
+      // Набор только что создан: порядок = порядок загрузки. Сверяем КАЖДЫЙ стикер; одно расхождение — не пишем ничего.
+      const bad = first.flatMap((item, i) => (after[i] && emojiFits(item, after[i]!) ? [] : [`${item.file}: в наборе ${after[i]?.emoji ?? "ничего"}, в плане ${item.emojiList.join("")}`]));
+      if (after.length !== first.length || bad.length) {
+        report.errors.push(`после создания набор не совпал с планом (в наборе ${after.length}, в плане ${first.length}): ${bad.slice(0, 3).join("; ")}`);
+        return report;
+      }
+      for (let i = 0; i < first.length; i++) await save(first[i]!, after[i]!);
+      have = new Set(after.map((r) => r.fileUniqueId));
+      pos = first.length;
       opts.log(`${pack.slug}: набор создан, ${first.length} стикеров`);
     }
     for (; pos < todo.length; pos++) {
@@ -268,33 +339,25 @@ export async function runPack(
       try {
         await with429(() => api.addSticker(userId, name, item), opts, `${pack.slug} ${item.file}`);
       } catch (err) {
-        // Ответ мог потеряться, хотя стикер добавлен: сверить число, чтобы не загрузить второй раз.
+        // Ответ мог потеряться, хотя стикер добавлен: если появился новый file_unique_id, считаем добавленным.
         const now = await api.getSet(name).catch(() => null);
-        if ((now?.stickers.length ?? 0) <= report.alreadyThere + pos) throw err;
+        if (!now || !now.stickers.some((r) => !have.has(r.fileUniqueId))) throw err;
+      }
+      const set = (await with429(() => api.getSet(name), opts, `${pack.slug} getStickerSet`))?.stickers ?? [];
+      const fresh = set.filter((r) => !have.has(r.fileUniqueId));
+      if (fresh.length !== 1) {
+        report.errors.push(`${item.file}: после добавления в наборе ${fresh.length} новых стикеров вместо одного: связать нельзя, остановился`);
+        return report;
       }
       report.uploaded++;
+      have.add(fresh[0]!.fileUniqueId);
+      // Связка пишется сразу, до следующего добавления: оборвавшийся запуск ничего не теряет.
+      if (!emojiFits(item, fresh[0]!)) report.mismatches.push(`${item.file}: в наборе ${fresh[0]!.emoji}, в плане ${item.emojiList.join("")}`);
+      else await save(item, fresh[0]!);
       await opts.sleep(opts.addPauseMs);
     }
   } catch (err) {
-    report.errors.push(String((err as Error)?.message ?? err).slice(0, 300));
-  }
-  if (opts.dryRun) return report;
-  // Связка файлов со стикерами: набор хранит стикеры в порядке загрузки; сверка по первому эмодзи.
-  try {
-    const set = await with429(() => api.getSet(name), opts, `${pack.slug} getStickerSet`);
-    const remote = set?.stickers ?? [];
-    for (let i = 0; i < Math.min(remote.length, pack.items.length); i++) {
-      const item = pack.items[i]!;
-      const r = remote[i]!;
-      if (r.emoji && item.emojiList.length && !item.emojiList.some((e) => bareEmoji(e) === bareEmoji(r.emoji))) {
-        report.mismatches.push(`${item.file}: в наборе ${r.emoji}, в плане ${item.emojiList[0]}`);
-        continue;
-      }
-      await store.saveMeaning(normMeaning(name, item, meaning.get(`${pack.slug}/${item.file}`), r));
-      report.mapped++;
-    }
-  } catch (err) {
-    report.errors.push(`сопоставление: ${String((err as Error)?.message ?? err).slice(0, 300)}`);
+    fail(err);
   }
   return report;
 }

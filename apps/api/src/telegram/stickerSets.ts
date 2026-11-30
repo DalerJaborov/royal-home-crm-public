@@ -4,7 +4,7 @@ import { getBotUsername, telegramCall, telegramUpload } from "./api.js";
 import type { LoadedSticker, RemoteSticker, StickerSetApi } from "../lib/stickerPack/createSets.js";
 
 /**
- * Bot API для создания стикерпаков Royal Home (30.11.2026, одноразовый запуск scripts/create-sticker-sets.ts).
+ * Bot API для создания стикерпаков Royal Home (30.11.2026, одноразовый запуск lib/stickerPack/runCreateSets.ts).
  * Методы: getStickerSet, createNewStickerSet, addStickerToSet (core.telegram.org/bots/api#createnewstickerset):
  * формат (static/video) задаётся у КАЖДОГО InputSticker, а не у набора. Ключ бота живёт только в api.ts.
  */

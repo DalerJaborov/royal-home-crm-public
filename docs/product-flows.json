@@ -118807,6 +118807,14 @@
                 "зовёт pickOwnSticker()"
                ],
                "c": []
+              },
+              {
+               "k": "do",
+               "t": "sticker = own?.fileId ?? (await pickSticker(d.sticker_emoji, await hasOwnStickers()));",
+               "a": [
+                "зовёт pickSticker()"
+               ],
+               "c": []
               }
              ]
             },
