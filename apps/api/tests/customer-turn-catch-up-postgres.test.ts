@@ -205,14 +205,14 @@ it("«Бессрочно», «не пишите мне» и выключенны
 }, 120_000);
 
 it("граница окна: сообщение старше окна бот не догоняет, а отдаёт человеку; в окне — догоняет", async () => {
-  expect(CATCH_UP_MAX_AGE_HOURS).toBe(3);
+  expect(CATCH_UP_MAX_AGE_HOURS).toBe(22);
   const { asked } = await heldDuringPause("Хонаи сеҳуҷрагӣ дар Шоҳмансур ҳаст?");
   await sleep(1_200);
-  // Окно в одну секунду (в бою — три часа): сообщение уже за границей — задания нет, переписка уходит человеку.
+  // Окно в одну секунду (в бою — 22 часа): сообщение уже за границей — задания нет, переписка уходит человеку.
   const outside = await runCustomerTurnCatchUpTick({ minAge: "0 seconds", maxAge: "1 second" });
   expect(await job(asked)).toBeNull();
   expect(outside.reported).toBeGreaterThanOrEqual(1);
-  // То же сообщение в боевом окне (три часа, без подмены) — задание ставится.
+  // То же сообщение в боевом окне (22 часа, без подмены) — задание ставится.
   await runCustomerTurnCatchUpTick({ minAge: "0 seconds" });
   expect(await job(asked)).toMatchObject({ status: "PENDING" });
 }, 120_000);
