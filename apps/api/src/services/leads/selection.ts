@@ -2,6 +2,7 @@ import { prisma } from "../../db.js";
 import { activeBuyersLoadWhere } from "../../lib/agentLoad.js";
 import { agentsOnShowingOrCall, agentsWithUncalledAcceptedLead } from "../../lib/agentOccupancyShield.js";
 import { dushanbeStartOfToday } from "../../lib/dushanbeTime.js";
+import { kpiForRanking, kpiOrStartingScore } from "../../lib/agentKpiOrder.js";
 import { LEAD_RECEIVING_ROLES, dushanbeWeekday } from "@royal-home/shared";
 
 /**
@@ -157,8 +158,8 @@ function sortByKpiTierQueue<T extends { id: string; kpi: number | null }>(
   tierOrder: "desc" | "asc" = "desc"
 ): T[] {
   return [...agents].sort((a, b) => {
-    const tierA = Math.floor((a.kpi ?? 100) / tierSize);
-    const tierB = Math.floor((b.kpi ?? 100) / tierSize);
+    const tierA = Math.floor(kpiOrStartingScore(a.kpi) / tierSize);
+    const tierB = Math.floor(kpiOrStartingScore(b.kpi) / tierSize);
     if (tierA !== tierB) return tierOrder === "asc" ? tierA - tierB : tierB - tierA;
     return (lastById.get(a.id) ?? 0) - (lastById.get(b.id) ?? 0); // внутри уровня — круговая очередь
   });
@@ -238,8 +239,8 @@ export async function receiverRingByKpi(excludeAgentIds: string[], order: "desc"
   const lastById = await lastAssignedById(agents.map((a) => a.id));
   return [...agents]
     .sort((a, b) => {
-      const kpiA = a.kpi ?? 100;
-      const kpiB = b.kpi ?? 100;
+      const kpiA = kpiOrStartingScore(a.kpi);
+      const kpiB = kpiOrStartingScore(b.kpi);
       if (kpiA !== kpiB) return order === "asc" ? kpiA - kpiB : kpiB - kpiA;
       return (lastById.get(a.id) ?? 0) - (lastById.get(b.id) ?? 0);
     })
@@ -286,7 +287,10 @@ export async function pickStrongestAvailableAgent(excludeAgentIds: string[]): Pr
   if (free.length === 0) return null;
 
   const eligible = free;
-  eligible.sort((a, b) => (b.kpi ?? 0) - (a.kpi ?? 0));
+  // «Сильному» — вопрос рейтинга, а не раздачи: новичок без посчитанного KPI
+  // последний (lib/agentKpiOrder.ts). При включённом счёте у всех 100, и с
+  // правилом «пусто = 100» сложный клиент уходил бы человеку в первый день работы.
+  eligible.sort((a, b) => kpiForRanking(b.kpi) - kpiForRanking(a.kpi));
   return eligible[0].id;
 }
 
@@ -413,7 +417,7 @@ export async function pickAgentForLead(
     const threshold = settings?.kpiMinThreshold ?? 70;
     // Отсев (спецификация, «Алгоритм распределения лидов», п. 1-2): null = ещё не
     // считался — не штрафуем новичка без истории, пропускаем порог.
-    const eligible = agents.filter((a) => (a.kpi ?? 100) >= threshold);
+    const eligible = agents.filter((a) => kpiOrStartingScore(a.kpi) >= threshold);
     if (eligible.length > 0) {
       // Сортировка по уровню Royal Score + кольцо внутри уровня (п. 2-3) — тот же
       // тай-брейк, что у передачи отказного клиента (pickNextAgentByKpiQueue),

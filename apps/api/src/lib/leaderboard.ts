@@ -26,10 +26,16 @@ export interface LeaderboardEntry {
 export async function loadWeeklyLeaderboard(now: Date = new Date()): Promise<LeaderboardEntry[]> {
   const start = new Date(dushanbeStartOfToday(now).getTime() - (WEEK_DAYS - 1) * 24 * 60 * 60 * 1000);
 
+  // СРЕДНЕЕ, А НЕ СУММА (30.11.2026). KpiDailyScore.score — это уже счёт 0–100 на
+  // конец дня (скользящее окно журнала), а не «баллы за день». Сумма за 7 дней
+  // мерила не результат, а число строк: агент со 100 три дня (новичок, после
+  // заморозки) получал 300 и шёл ниже агента с 60 семь дней (420), а на пульте
+  // висели числа вроде 700, которых в Royal Score не бывает. Среднее держит ту же
+  // шкалу 0–100, что кабинет и TOP AGENTS.
   const rows = await prisma.kpiDailyScore.groupBy({
     by: ["agentId"],
     where: { date: { gte: start } },
-    _sum: { score: true },
+    _avg: { score: true },
   });
   if (rows.length === 0) return [];
 
@@ -40,7 +46,7 @@ export async function loadWeeklyLeaderboard(now: Date = new Date()): Promise<Lea
   const byId = new Map(agents.map((a) => [a.id, a]));
 
   return rows
-    .map((r) => ({ id: r.agentId, score: r._sum.score ?? 0, agent: byId.get(r.agentId) }))
+    .map((r) => ({ id: r.agentId, score: Math.round(r._avg.score ?? 0), agent: byId.get(r.agentId) }))
     .filter((r): r is { id: string; score: number; agent: { id: string; fullName: string; avatarUrl: string | null } } =>
       !!r.agent && r.score > 0
     )

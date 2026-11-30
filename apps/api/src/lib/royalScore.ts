@@ -2,6 +2,7 @@ import { prisma } from "../db.js";
 import { dushanbeStartOfToday, dushanbeWallClock } from "./dushanbeTime.js";
 import { computeRoyalScore, computeRoyalScoreBreakdown, type RoyalScoreCategoryKey } from "./scoreJournal.js";
 import { BUYERS_IN_WORK_WHERE } from "./agentLoad.js";
+import { kpiForRanking, kpiOrStartingScore } from "./agentKpiOrder.js";
 import { RATED_ROLES } from "@royal-home/shared";
 
 /**
@@ -101,9 +102,9 @@ export async function buildRoyalScoreView(agentId: string): Promise<RoyalScoreVi
    * по-прежнему показывается 100: там это не место в рейтинге, а стартовый балл,
    * от которого счёт снижают взыскания.
    */
-  const sorted = [...agents].sort((a, b) => (b.kpi ?? -1) - (a.kpi ?? -1));
+  const sorted = [...agents].sort((a, b) => kpiForRanking(b.kpi) - kpiForRanking(a.kpi));
   const rank = Math.max(1, sorted.findIndex((a) => a.id === agentId) + 1);
-  const sortedCompany = [...companyAgents].sort((a, b) => (b.kpi ?? -1) - (a.kpi ?? -1));
+  const sortedCompany = [...companyAgents].sort((a, b) => kpiForRanking(b.kpi) - kpiForRanking(a.kpi));
   const companyRank = Math.max(1, sortedCompany.findIndex((a) => a.id === agentId) + 1);
 
   /**
@@ -130,7 +131,7 @@ export async function buildRoyalScoreView(agentId: string): Promise<RoyalScoreVi
   };
 
   return {
-    score: agent.kpi ?? 100,
+    score: kpiOrStartingScore(agent.kpi),
     liveScore,
     rank,
     totalAgents: agents.length,
