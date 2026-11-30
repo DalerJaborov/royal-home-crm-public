@@ -84,9 +84,12 @@ beforeAll(async () => {
       data: { fullName: "Руководитель связки", phone: `+992954${runId}`, role: "MANAGER", passwordHash: "x" },
     })
   ).id;
+  // Раздача портфеля ПО СЧЁТУ — рубильник kpiAffectsOrder (30.11.2026, умолчание выкл) включаем явно.
+  await prisma.settings.update({ where: { id: "singleton" }, data: { kpiAffectsOrder: true } });
 });
 
 afterAll(async () => {
+  await prisma.settings.update({ where: { id: "singleton" }, data: { kpiAffectsOrder: false } });
   await prisma.interaction.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });

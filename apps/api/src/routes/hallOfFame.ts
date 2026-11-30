@@ -1,12 +1,12 @@
 import { investigationViewerRole } from "../auth/investigations.js";
 import { Router } from "express";
 import { prisma } from "../db.js";
-import { requireAuth } from "../auth/middleware.js";
+import { can, requireAuth } from "../auth/middleware.js";
 import { dushanbeWallClock, dushanbeStartOfMonth, DUSHANBE_OFFSET_MS } from "../lib/dushanbeTime.js";
 import { COUNTED_SHOWING_WHERE } from "../lib/tasks.js";
 import { visibleInteractionWhere } from "../lib/investigationPrivacy.js";
 import { royalScoreEnabled } from "../lib/royalScoreSwitch.js";
-import { kpiForRanking } from "../lib/agentKpiOrder.js";
+import { kpiForRanking, rankingPlace } from "../lib/agentKpiOrder.js";
 import { RATED_ROLES } from "@royal-home/shared";
 
 export const hallOfFameRouter = Router();
@@ -231,13 +231,16 @@ hallOfFameRouter.get("/top-agents", requireAuth, async (req, res) => {
   // null KPI = ещё не считался (новичок) — в рейтинге он идёт последним, а не
   // первым: сотня по умолчанию поставила бы человека без единого дня работы
   // выше всех, и рейтинг перестал бы что-либо значить.
+  // Равный счёт — общее место и постоянный порядок по имени (30.11.2026): при
+  // включении у всех 100, и номер в списке иначе решал порядок строк в базе.
+  const allKpi = agents.map((a) => a.kpi);
   const ranked = [...agents]
-    .sort((a, b) => kpiForRanking(b.kpi) - kpiForRanking(a.kpi))
-    .map((a, i) => {
+    .sort((a, b) => kpiForRanking(b.kpi) - kpiForRanking(a.kpi) || a.fullName.localeCompare(b.fullName, "ru") || a.id.localeCompare(b.id))
+    .map((a) => {
       const dealsCount = dealsByAgent.get(a.id) ?? 0;
       const leads = leadsByAgent.get(a.id) ?? 0;
       return {
-        place: i + 1,
+        place: rankingPlace(a.kpi, allKpi),
         id: a.id,
         fullName: a.fullName,
         avatarUrl: a.avatarUrl,
@@ -255,9 +258,12 @@ hallOfFameRouter.get("/top-agents", requireAuth, async (req, res) => {
   // (TopAgentsBoard в HallOfFame.tsx), только теперь и на сервере: без этой
   // проверки достаточно было вызвать маршрут напрямую, минуя фильтрацию в React.
   if (!req.agent) return res.status(401).json({ error: "Требуется авторизация" });
-  // Акционер видит рейтинг целиком, как директор (спека ролей §2.4).
-  const isDirector = req.agent.role === "DIRECTOR" || req.agent.role === "SHAREHOLDER";
-  const visible = isDirector ? ranked : ranked.filter((a) => a.id === req.agent!.id);
+  // Полный список — тем же правом, что открывает «Команду» со счётом каждого
+  // (team.viewFull, routes/team.ts): директор, акционер, РОП, менеджер. До
+  // 30.11.2026 здесь стояли роли DIRECTOR/SHAREHOLDER, и РОП видела в «Команде»
+  // и /agents/:id/kpi счёт любого агента, а в рейтинге — пустоту (решение Нозы:
+  // первый месяц KPI только показывает, кто как работает, — показывать ей).
+  const visible = can(req, "team.viewFull") ? ranked : ranked.filter((a) => a.id === req.agent!.id);
 
   res.json({ agents: visible });
 });

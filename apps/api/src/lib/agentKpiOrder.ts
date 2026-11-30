@@ -1,3 +1,5 @@
+import { prisma, type TxClient } from "../db.js";
+
 /**
  * ПУСТОЙ Agent.kpi — ДВА ПРАВИЛА, ОБА ЗДЕСЬ (30.11.2026).
  *
@@ -25,7 +27,31 @@ export function kpiForRanking(kpi: number | null | undefined): number {
   return kpi ?? -1;
 }
 
-/** Счёт агента для раздачи и показа: пусто — стартовые 100 (Settings.royalScoreStartingScore по умолчанию). */
-export function kpiOrStartingScore(kpi: number | null | undefined): number {
-  return kpi ?? 100;
+/**
+ * Место в рейтинге при равных счетах — общее (1, 1, 1, 4), а не порядковый номер
+ * в списке (30.11.2026). При включении у всех 100, и «место 5 из 7» у человека с
+ * тем же счётом, что у первого, решал порядок строк в базе.
+ */
+export function rankingPlace(kpi: number | null | undefined, all: (number | null | undefined)[]): number {
+  const mine = kpiForRanking(kpi);
+  return 1 + all.filter((k) => kpiForRanking(k) > mine).length;
+}
+
+/** Стартовый счёт, если настройки ещё не прочитаны (умолчание колонки в schema.prisma). */
+export const DEFAULT_STARTING_SCORE = 100;
+
+/**
+ * Стартовый счёт из Настроек — ОДНО место чтения на весь сервер (30.11.2026).
+ * Владелец может опустить его (например до 50), чтобы счёт различал людей; до
+ * этой правки живой счёт (computeRoyalScore) брал Настройки, а пустой KPI
+ * новичка в кабинете и в раздаче — зашитые 100, и цифры расходились.
+ */
+export async function loadStartingScore(db: Pick<TxClient, "settings"> = prisma): Promise<number> {
+  const s = await db.settings.findFirst({ select: { royalScoreStartingScore: true } });
+  return s?.royalScoreStartingScore ?? DEFAULT_STARTING_SCORE;
+}
+
+/** Счёт агента для раздачи и показа: пусто — стартовый счёт (передать из loadStartingScore). */
+export function kpiOrStartingScore(kpi: number | null | undefined, startingScore: number = DEFAULT_STARTING_SCORE): number {
+  return kpi ?? startingScore;
 }

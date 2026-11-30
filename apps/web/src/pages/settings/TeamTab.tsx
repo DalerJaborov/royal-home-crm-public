@@ -1105,6 +1105,7 @@ export function RoyalScoreToggleSection() {
   const { data: settings } = useSettings();
   const save = useUpdateSettings();
   const on = settings?.royalScoreEnabled ?? true;
+  const orderOn = settings?.kpiAffectsOrder ?? false;
 
   return (
     <section className="card">
@@ -1121,6 +1122,16 @@ export function RoyalScoreToggleSection() {
             : "Новые события не записываются, уведомления о счёте не уходят, кабинет и карточка в профиле у агентов не показываются. Уже накопленный журнал сохранён — включите обратно, и счёт продолжит считаться с того же места."
         }
         onToggle={() => save.mutate({ royalScoreEnabled: !on })}
+      />
+      <SwitchRow
+        title="Счёт решает, кому передать клиента"
+        on={orderOn}
+        hint={
+          orderOn
+            ? "Отказных и сложных клиентов, портфель уходящего сотрудника получают сначала агенты с высоким счётом."
+            : "Счёт только показывается. Отказных и сложных клиентов получают по очереди, кому дольше не давали."
+        }
+        onToggle={() => save.mutate({ kpiAffectsOrder: !orderOn })}
       />
     </section>
   );

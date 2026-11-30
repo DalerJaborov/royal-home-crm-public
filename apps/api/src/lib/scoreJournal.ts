@@ -23,6 +23,7 @@ import { isTraineeAgent } from "./trainee/eligibility.js";
 import { DEFAULT_EVENT_POINTS, EDITABLE_SCORE_EVENT_KEYS, minScoreEventPoints, type ActiveScoreEventKind, type ScoreEventKind } from "@royal-home/shared";
 import { prisma, type TxClient } from "../db.js";
 import { royalScoreEnabled } from "./royalScoreSwitch.js";
+import { loadStartingScore } from "./agentKpiOrder.js";
 import { logSystemError } from "./systemError.js";
 
 /**
@@ -290,11 +291,11 @@ export function scoreEventPoints(
  * не переписывается — правится только вес, а не факт.
  */
 export async function computeRoyalScore(agentId: string, now: Date = new Date()): Promise<number> {
-  const settings = await prisma.settings.findFirst({
-    select: { royalScoreWindowDays: true, royalScoreStartingScore: true },
-  });
+  const [settings, startingScore] = await Promise.all([
+    prisma.settings.findFirst({ select: { royalScoreWindowDays: true } }),
+    loadStartingScore(),
+  ]);
   const windowDays = settings?.royalScoreWindowDays ?? 30;
-  const startingScore = settings?.royalScoreStartingScore ?? 100;
   const windowStart = new Date(now.getTime() - windowDays * 24 * 60 * 60 * 1000);
 
   const points = await loadEventPoints();

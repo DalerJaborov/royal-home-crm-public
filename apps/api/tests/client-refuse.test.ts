@@ -83,7 +83,8 @@ beforeAll(async () => {
   // Автопередача лида следующему агенту по KPI по умолчанию ВЫКЛЮЧЕНА с
   // 18.08.2026 — этот файл проверяет саму механику передачи, поэтому включаем
   // её явно на время теста, а не полагаемся на дефолт.
-  await prisma.settings.update({ where: { id: "singleton" }, data: { autoRouteRefusedLeads: true } });
+  // Файл проверяет очередь ПО СЧЁТУ — рубильник kpiAffectsOrder (30.11.2026, умолчание выкл) включаем явно.
+  await prisma.settings.update({ where: { id: "singleton" }, data: { autoRouteRefusedLeads: true, kpiAffectsOrder: true } });
 });
 
 afterAll(async () => {
@@ -91,7 +92,7 @@ afterAll(async () => {
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   await prisma.agent.deleteMany({ where: { id: { in: [weakAgentId, strongAgentId] } } });
   await prisma.district.deleteMany({ where: { id: districtId } });
-  await prisma.settings.update({ where: { id: "singleton" }, data: { autoRouteRefusedLeads: false } });
+  await prisma.settings.update({ where: { id: "singleton" }, data: { autoRouteRefusedLeads: false, kpiAffectsOrder: false } });
   await prisma.$disconnect();
 });
 
