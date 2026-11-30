@@ -8,7 +8,7 @@ import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantFor
 import { assistantGroupClarification, sendAssistantReply } from "./assistantDelivery.js";
 import { editTelegramConfirmationMessage, sendTelegramPriceConfirmationPhotos } from "./assistantConfirmationPhotos.js";
 import { secondConfirmGate } from "./assistantSecondConfirm.js";
-import { ASSISTANT_GROUP_GREETING, ASSISTANT_GROUP_NOT_CONNECTED, ASSISTANT_GROUP_SKILLS, ASSISTANT_GROUP_START_PRESSED, ASSISTANT_GROUP_START_PRESSED_HINT } from "./assistantGroupPhrases.js";
+import { ASSISTANT_GROUP_GREETING, ASSISTANT_GROUP_MENU_SHORT, ASSISTANT_GROUP_NOT_CONNECTED, ASSISTANT_GROUP_START_PRESSED, ASSISTANT_GROUP_START_PRESSED_HINT } from "./assistantGroupPhrases.js";
 import { matchGroupPublicShellQuestion, replyGroupPublicShellQuestion, replyPublicListingQuestion } from "./assistantGroupPublicListing.js";
 import { loadAssistantTelegramContext, retainAssistantTelegramTranscript } from "./assistantGroupContext.js";
 import { findPropertiesByRef } from "../lib/propertyRefLookup.js";
@@ -48,7 +48,7 @@ import { handleTelegramPropertyDraft, handleTelegramPropertyDraftCallback, isPro
 import { handlePropertyOfferCallback } from "./assistantPropertyOffers.js";
 import { handleNarrationCallback, handleNarrationTextReply } from "./assistantNarration.js";
 import { handleVoiceCloneCallback, handleVoiceCloneMessage } from "./voiceCloneBot.js";
-import { noteChatLang } from "./chatLanguage.js";
+import { chatLang, noteChatLang } from "./chatLanguage.js";
 import { handleNarrationPreviewCallback } from "./narrationPreviewBot.js";
 import { handleAdTextRequest, handleFreeNarrationCallback, handleFreeNarrationMessage, isBareNarrationAsk, looksLikeNarrationDictation, narrationBodyAfterCue, narrationDictationReply, offerNarrationButton, parseFreeNarrationTrigger, showVoiceNarrationDraft, startFreeNarrationFromAsk } from "./assistantFreeNarration.js";
 import { handleStaffClipCallback, handleStaffClipMessage, handleStaffClipText } from "./staffClip.js";
@@ -1697,7 +1697,6 @@ async function greetStartPressers(
   if (msg.message_thread_id === undefined) await sendHtmlMessage(chatId, text);
   else await sendHtmlMessage(chatId, text, undefined, undefined, msg.message_thread_id);
   await forget(opts.preClaimed ? rows : others);
-  if (skills && !opts.preClaimed) await sendGroupHint(msg, ASSISTANT_GROUP_SKILLS);
 }
 
 /**
@@ -1719,17 +1718,21 @@ async function answerGroupHelp(msg: TelegramIncomingMessage, isStart: boolean): 
     await explainGroupNotConnected(msg);
     return true;
   }
-  // Подключённая группа: подсказка умений раз в 10 минут. Кому она не досталась, тех запоминаем и
-  // отмечаем при следующей подсказке или приветствии (владелец 23.11: «все, кто нажали, пусть сработает»).
-  await rememberStartPress(msg).catch((err) => logSystemError("telegram",
-    `Шабнам: не удалось запомнить нажавшего /start: ${describeError(err)}`, { dedupKey: "assistant-group-start-press" }));
-  // Нажал /start, а CRM его не знает: та же дверь подсказки (раз в 6 часов на человека в группе).
-  if (isStart && !(await senderOf(msg))) await offerNewcomerHint(msg, "start");
+  // Подключённая (рабочая) группа, владелец 30.11.2026: на /start и `/start@бот` — тишина, без двойного текста и
+  // без «Я Шабнам из Royal Home…». Незнакомому CRM человеку — прежняя короткая подсказка привязки (одно сообщение,
+  // раз в 6 часов). «Меню» — одна короткая фраза на языке чата, раз в 10 минут на группу.
+  if (isStart) {
+    if (!(await senderOf(msg))) await offerNewcomerHint(msg, "start");
+    return true;
+  }
   if (claimGroupHint("skills", chatId)) {
-    // Сбой отметки нажавших не должен лишать запросившего самой подсказки умений.
+    // Отметка нажимавших /start ДО подключения, если приветствие при подключении не ушло (сбой Telegram): редкий хвост.
     await greetStartPressers(msg, "hint", { preClaimed: true, except: msg.from?.id ? String(msg.from.id) : undefined })
       .catch((err) => logSystemError("telegram", `Шабнам: не удалось отметить нажавших /start: ${describeError(err)}`, { dedupKey: "assistant-group-start-press" }));
-    await sendGroupHint(msg, ASSISTANT_GROUP_SKILLS);
+    const language = await chatLang(chatId, msg.text);
+    const line = ASSISTANT_GROUP_MENU_SHORT[language];
+    if (msg.message_thread_id === undefined) await sendMessage(chatId, line, msg.message_id);
+    else await sendMessage(chatId, line, msg.message_id, undefined, { messageThreadId: msg.message_thread_id });
   }
   return true;
 }

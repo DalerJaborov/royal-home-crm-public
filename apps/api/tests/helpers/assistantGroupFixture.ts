@@ -169,7 +169,7 @@ export function assistantGroupFixture(options: { timerReactions?: boolean } = {}
       assistantTelegramContext: { deleteMany: contextPurge } } },
     // Клон голоса и язык по сообщению (29.11.2026): в этом тесте не участвуют.
     "./voiceCloneBot.js": { handleVoiceCloneMessage: async () => false, handleVoiceCloneCallback: async () => false },
-    "./chatLanguage.js": { noteChatLang: async () => null },
+    "./chatLanguage.js": { noteChatLang: async () => null, chatLang: async () => (globalThis as { __fixtureChatLang?: "ru" | "tg" }).__fixtureChatLang ?? "ru" },
     "./assistantGroupNewcomer.js": { offerTelegramLinkToNewcomer: offer, claimNewMemberWelcome: welcomeClaim, releaseNewMemberWelcome: welcomeRelease, sendColleagueWelcome: welcome },
     "./assistantName.js": assistantName,
     // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
