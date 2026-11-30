@@ -85,7 +85,7 @@ export const narrationStatusPlugin: AssistantReadToolPlugin = {
   async run(raw, { actor }) {
     const { ref } = statusArgs.parse(raw);
     const { property, latest } = await loadSubject(ref, actor.id);
-    const { config } = await loadNarrationConfiguration();
+    const { config } = await loadNarrationConfiguration({ clones: { agentId: actor.id } });
     const waiting = !!latest && await narrationAwaitsHuman(property.id, property, latest);
     return {
       property: { code: codeOf(property), title: safeField(property.title, 120), href: propertyHref(property.shortId) },
@@ -151,7 +151,7 @@ export const sendNarrationAudioPlugin: AssistantReadToolPlugin = {
       return { error: "Файл присылаю только в личный чат Telegram. В CRM озвучку можно послушать в карточке объекта.", code: "NOT_TELEGRAM" };
     }
     if (args.what === "samples") {
-      const { config } = await loadNarrationConfiguration();
+      const { config } = await loadNarrationConfiguration({ clones: { agentId: actor.id } });
       let voiceId: string | undefined;
       if (args.voice) {
         const found = matchByName(config.voices, args.voice);
@@ -195,7 +195,7 @@ async function prepareRequest(args: RequestArgs, agentId: string) {
   const subject = await loadSubject(args.ref, agentId);
   const { property, latest } = subject;
   if (property.narrationOff) throw new AssistantActionError(409, "DISABLED", "Для этого объекта выбрано «Без озвучки». Включить можно в карточке объекта.");
-  const { config } = await loadNarrationConfiguration();
+  const { config } = await loadNarrationConfiguration({ clones: { agentId: agentId } });
   if (!narrationAutoEnabled(config)) throw new AssistantActionError(409, "OFF", "Автоозвучка выключена в настройках.");
   if (latest && (latest.status === "GENERATING" || latest.status === "UNKNOWN")) throw new AssistantActionError(409, "BUSY", "Предыдущая озвучка ещё готовится. Попробуйте через минуту.");
   let voiceId: string | undefined;
@@ -344,7 +344,7 @@ export const approveNarrationExecutor: AssistantActionExecutor<ApproveArgs> = {
   async buildPreview(args, _snapshot, actor) {
     const subject = await loadSubject(args.ref, actor.agentId);
     const latest = await checkApprovable(subject);
-    const { config } = await loadNarrationConfiguration();
+    const { config } = await loadNarrationConfiguration({ clones: { agentId: actor.agentId } });
     return {
       title: `✅ Одобрить озвучку ${codeOf(subject.property)}`,
       was: { Статус: "ждёт одобрения", Текст: latest.script, Голос: voiceName(config, latest.voiceId) ?? "—", Версия: latest.revision },

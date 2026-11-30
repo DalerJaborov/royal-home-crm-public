@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { scopeCloneVoices, voiceCloneEnabled } from "@royal-home/shared";
 import { prisma } from "../src/db.js";
-import { finishClone, purgeIdleClones, removeAgentClone, slotsFree } from "../src/lib/narrationVoiceClone.js";
+import { finishClone, findClonedVoiceByName, purgeIdleClones, removeAgentClone, slotsFree } from "../src/lib/narrationVoiceClone.js";
 import { parseFreeNarrationTrigger } from "../src/telegram/assistantFreeNarration.js";
 import { parseVoiceCloneCommand } from "../src/telegram/voiceCloneBot.js";
 
@@ -180,5 +180,50 @@ describe("гонки и удалённые сотрудники (ревью 29.1
     await purgeIdleClones("test-key", new Date(), eleven.fetcher);
     expect((await prisma.agentVoiceClone.findUniqueOrThrow({ where: { agentId } })).status).toBe("DELETED");
     expect(eleven.calls.some((c) => c.method === "DELETE" && c.url.endsWith("/v1/voices/voice_gone"))).toBe(true);
+  });
+});
+
+describe("хвосты клона (30.11.2026)", () => {
+  it("таймаут при создании: голос всё же создался, сверка со списком голосов его находит и записывает", async () => {
+    const agentId = await makeAgent();
+    const file = path.join(os.tmpdir(), `vclone-orphan-${runId}.mp3`);
+    await fs.writeFile(file, Buffer.from("audio"));
+    await prisma.agentVoiceClone.create({ data: { agentId, status: "CREATING", consentAt: new Date(), samplePath: file, sampleSec: 40 } });
+    const name = `RH ${agentId.slice(0, 8)}`;
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/v1/user/subscription")) return new Response(JSON.stringify({ voice_limit: 10, voice_slots_used: 1 }), { status: 200 });
+      if (url.endsWith("/v1/voices/add")) throw new Error("timeout");
+      if (url.endsWith("/v1/voices") && (init?.method ?? "GET") === "GET") {
+        return new Response(JSON.stringify({ voices: [
+          { voice_id: "old_one", name, category: "cloned", created_at_unix: 100 },
+          { voice_id: "new_one", name, category: "cloned", created_at_unix: 200 },
+          { voice_id: "other", name: "RH other", category: "cloned", created_at_unix: 300 },
+          { voice_id: "premade", name, category: "premade", created_at_unix: 400 },
+        ] }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch;
+    expect(await finishClone({ agentId, key: "test-key", audioPath: file, fetcher })).toEqual({ ok: true, voiceId: "new_one" });
+    const row = await prisma.agentVoiceClone.findUniqueOrThrow({ where: { agentId } });
+    expect(row.status).toBe("READY");
+    expect(row.voiceId).toBe("new_one");
+    await fs.rm(file, { force: true });
+  });
+
+  it("таймаут и в списке голоса нет (или список недоступен): обычный отказ, ничего не придумываем", async () => {
+    const empty = (async () => new Response(JSON.stringify({ voices: [] }), { status: 200 })) as unknown as typeof fetch;
+    const broken = (async () => { throw new Error("down"); }) as unknown as typeof fetch;
+    expect(await findClonedVoiceByName("k", "RH x", empty)).toBeNull();
+    expect(await findClonedVoiceByName("k", "RH x", broken)).toBeNull();
+  });
+
+  it("ночная очистка не смогла стереть голос у ElevenLabs: строка остаётся, тревога в журнале", async () => {
+    const agentId = await makeAgent(false);
+    await prisma.agentVoiceClone.create({ data: { agentId, status: "READY", voiceId: "voice_stuck", consentAt: new Date(), lastUsedAt: new Date() } });
+    await prisma.errorLog.deleteMany({ where: { dedupKey: "voice-clone-purge-failed" } }).catch(() => undefined);
+    await purgeIdleClones("test-key", new Date(), fakeEleven({ del: "fail" }).fetcher);
+    expect((await prisma.agentVoiceClone.findUniqueOrThrow({ where: { agentId } })).voiceId).toBe("voice_stuck");
+    const { waitFor } = await import("./helpers/waitFor.js");
+    await waitFor(async () => (await prisma.errorLog.count({ where: { dedupKey: "voice-clone-purge-failed" } })) > 0);
   });
 });
