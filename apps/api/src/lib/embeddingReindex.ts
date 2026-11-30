@@ -115,6 +115,8 @@ export async function reindexPropertyEmbeddingsV2Tick(): Promise<ReindexResult> 
   if (!(await embeddingBackgroundAllowed("property"))) return result;
   try {
     const now = new Date();
+    // Раз в час (нулевая минута) — убрать забытые записи об отказах (таблица мала, чистка копеечная).
+    if (now.getUTCMinutes() === 0) await pruneEmbeddingFailures(now);
     // Отказанные Google объекты ждут своей отсрочки (retryAfter) или правки карточки — иначе они вечно первые в очереди.
     const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
       SELECT p."id" FROM "Property" p
@@ -176,8 +178,6 @@ export async function reindexPropertyEmbeddingsV2Tick(): Promise<ReindexResult> 
       result.embedded++;
     }
     await clearEmbeddingFailures("property", EMBEDDING_MODEL_V2, stored);
-    // Раз в сутки примерно (по минуте часа) — убрать забытые записи об отказах.
-    if (now.getUTCMinutes() === 0 && now.getUTCHours() === 3) await pruneEmbeddingFailures(now);
   } catch (err) {
     void logSystemError("ai", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError(err)}`);
   }
