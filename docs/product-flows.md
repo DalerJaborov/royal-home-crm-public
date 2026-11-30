@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **818**. Развилок в самих путях: **2586**; вместе с задачами по расписанию и фоновыми заданиями — **4597**. Модулей: **92**.
+Путей: **818**. Развилок в самих путях: **2586**; вместе с задачами по расписанию и фоновыми заданиями — **4600**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -26330,6 +26330,9 @@
           - return block(`reaction:${status}`);
             · дословно из кода
       - если d.form === "sticker"
+        - если !isSeriousForSticker([mood, ...feed.lastLines].join(" "))
+          - const own = await pickOwnSticker(chatId, { text: mood, tags: [d.topic], emoji: d.sticker_emoji, contextText: …
+            · зовёт pickOwnSticker()
         - если !sticker
           - d.form = "text";
             · дословно из кода
@@ -26388,6 +26391,9 @@
       - если status !== "sent"
         - return block(`door:${status}`, vector ?? undefined);
           · дословно из кода
+      - если sticker
+        - await recordStickerUse(chatId, sticker).catch(()
+          · зовёт recordStickerUse()
     - если сорвалось
       - await logSystemError("telegram", `Шабнам: «жизнь в группе»: ${describeError(err)}`, { dedupKey: "shabnam-life…
         · запись в журнал ошибок
@@ -26609,6 +26615,9 @@
       - для каждого: const st of stickers.slice(0, 120)
         - await prisma.shabnamSticker.upsert({ where: { fileId: st.fileId }, create: { fileId: st.fileId, emoji: st.emo…
           · создаёт или меняет в базе: shabnamSticker
+        - если st.fileUniqueId
+          - await prisma.shabnamStickerMeaning.updateMany({ where: { setName: name, fileUniqueId: st.fileUniqueId }, data…
+            · меняет в базе: shabnamStickerMeaning
     - await prisma.shabnamSticker.deleteMany({ where: { fileId: { notIn: [...keep] }, NOT: failed.map((name)
       · удаляет в базе: shabnamSticker
 - если сорвалось

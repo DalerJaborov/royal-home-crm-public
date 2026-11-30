@@ -15,6 +15,7 @@ import { logSystemError } from "../systemError.js";
 import { postToTeamGroup, reactInTeamGroup, resolveTeamGroupChatId, VOICE_MAX_CHARS } from "../shabnamRoles/groupDoor.js";
 import { giphyKey, gifQueryAllowed, searchGifs } from "./giphy.js";
 import { renderMeme } from "./meme.js";
+import { isSeriousForSticker, pickOwnSticker, recordStickerUse } from "./stickerPick.js";
 import { productOwnerIds } from "../productOwner.js";
 import { maskAssistantContacts } from "../assistantContacts.js";
 import { assistantBotTelegramId } from "../../telegram/assistantGroupContext.js";
@@ -281,7 +282,13 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
     let animationUrl: string | null = null;
     let image: Buffer | null = null;
     if (d.form === "sticker") {
-      sticker = await pickSticker(d.sticker_emoji);
+      // Серьёзная тема (деньги, штрафы, увольнение, спор): стикера нет вообще, ни своего, ни старого выбора по эмодзи.
+      const mood = [d.topic, d.mood, d.text, d.why].filter(Boolean).join(" ");
+      if (!isSeriousForSticker([mood, ...feed.lastLines].join(" "))) {
+        // Свой набор Royal Home — по смыслу (рубильник shabnamOwnStickersEnabled); не подошло — прежний выбор по эмодзи.
+        const own = await pickOwnSticker(chatId, { text: mood, tags: [d.topic], emoji: d.sticker_emoji, contextText: feed.lastLines.join(" "), audience: "team" }).catch(() => null);
+        sticker = own?.fileId ?? (await pickSticker(d.sticker_emoji));
+      }
       if (!sticker) d.form = "text";
     }
     if (d.form === "gif") {
@@ -327,6 +334,7 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
       onSent: (id) => { groupPostId = id; },
     }, now);
     if (status !== "sent") return block(`door:${status}`, vector ?? undefined);
+    if (sticker) await recordStickerUse(chatId, sticker).catch(() => undefined);
     const impulseId = await journal(chatId, d, "say", { embedding: vector ?? [], groupPostId });
     await tellDirector({ action: "say", text: d.text, why: d.why });
     return { kind: "said", impulseId };
