@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as tg from "../src/telegram/api.js";
 import {
-  DEFAULT_PACING, gapBetweenMs, isLiveSpeech, normalizePacing, pauseBeforeMs, reactAfterDelay, reactPaced, reactionDelayMs,
+  DEFAULT_PACING, gapBetweenMs, isLiveSpeech, normalizePacing, pauseBeforeMs, reactPaced, reactionDelayMs,
   resetPacingForTests, runPacedSeries, splitLiveSpeech, splitVoiceSpeech, tidyPart, PACING_OFF,
 } from "../src/lib/shabnamPacing.js";
 import { sendAssistantReply } from "../src/telegram/assistantDelivery.js";
@@ -140,16 +140,20 @@ describe("реакции: через 2–10 секунд, не блокируя,
     await vi.advanceTimersByTimeAsync(11_000);
     expect(sent).toEqual([20, 21]);
   });
-  it("выключенный темп и срочное — сразу; ожидание внутри хода тоже 2–10 с", async () => {
+  it("выключенный темп и срочное — сразу; итог доставки приходит в onDelivered уже из таймера", async () => {
     const sent: number[] = [];
-    const send = async (_c: string, m: number) => { sent.push(m); };
+    const send = async (_c: string, m: number) => { sent.push(m); return "sent"; };
     expect(await reactPaced("-9", 30, "👍", { cfg: PACING_OFF, send })).toBe("immediate");
     expect(await reactPaced("-9", 31, "👍", { cfg: DEFAULT_PACING, urgent: true, send })).toBe("immediate");
     expect(sent).toEqual([30, 31]);
-    const sleeps: number[] = [];
-    await reactAfterDelay("-9", 32, "👍", { cfg: DEFAULT_PACING, rand: () => 0.5, sleep: async (ms) => { sleeps.push(ms); } });
-    expect(sleeps).toEqual([6_000]);
-    expect(react).toHaveBeenCalledWith("-9", 32, "👍");
+    vi.useFakeTimers();
+    const results: unknown[] = [];
+    expect(await reactPaced("-9", 32, "👍", { cfg: DEFAULT_PACING, rand: () => 0.5, send: async () => "unavailable", onDelivered: (d) => { results.push(d); } })).toBe("scheduled");
+    expect(results).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5_999);
+    expect(results).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(results).toEqual(["unavailable"]);
   });
 });
 

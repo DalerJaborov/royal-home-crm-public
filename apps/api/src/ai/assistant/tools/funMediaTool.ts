@@ -15,6 +15,26 @@ import type { AssistantReadToolPlugin } from "./types.js";
  * всегда сотрудник. Отправка — `lib/shabnamLife/funMedia.ts` через модуль человеческого темпа.
  */
 const LEADER_ROLES = new Set(["DIRECTOR", "ADMIN", "HEAD_OF_SALES"]);
+
+/**
+ * Своя частота (ревью 30.11.2026): раньше держали только дневные лимиты ходов, и одна шутка «ещё, ещё» тратила ключ
+ * GIPHY на всех. Не больше трёх в минуту и двадцати в час на человека; в памяти процесса — это не деньги, а вежливость.
+ */
+export const FUN_MEDIA_PER_MINUTE = 3;
+export const FUN_MEDIA_PER_HOUR = 20;
+const funMediaLog = new Map<string, number[]>();
+export function claimFunMediaSlot(actorId: string, now = Date.now()): boolean {
+  const recent = (funMediaLog.get(actorId) ?? []).filter((t) => now - t < 3_600_000);
+  if (recent.length >= FUN_MEDIA_PER_HOUR || recent.filter((t) => now - t < 60_000).length >= FUN_MEDIA_PER_MINUTE) {
+    funMediaLog.set(actorId, recent);
+    return false;
+  }
+  recent.push(now);
+  funMediaLog.set(actorId, recent);
+  if (funMediaLog.size > 1000) funMediaLog.delete(funMediaLog.keys().next().value as string);
+  return true;
+}
+export function resetFunMediaRateForTests(): void { funMediaLog.clear(); }
 const staffAllowed = (actor: AssistantActor) => Boolean(actor.id) && Boolean(actor.role);
 
 const schema = z.object({
@@ -45,6 +65,8 @@ const FAIL_NOTE: Record<Extract<FunMediaResult, { ok: false }>["reason"], string
   "no-giphy-key": "Гифки не подключены: нет ключа GIPHY в Настройках. Скажи честно; можно стикер или мем.",
   "gif-query": "Такой запрос для гифки не подходит (пусто, политика или взрослое). Предложи другое настроение.",
   "gif-none": "По запросу гифок не нашлось. Предложи другое слово или стикер.",
+  "gif-unavailable": "GIPHY сейчас не отвечает (лимит запросов или сбой). Скажи, что гифки временно недоступны, и предложи стикер или мем.",
+  "too-often": "Слишком часто: стикеры, гифки и мемы по просьбе не чаще трёх в минуту и двадцати в час на человека. Скажи это мягко.",
   "meme-empty": "Для мема нужна подпись сверху или снизу.",
   "send-failed": "Не отправилось (сбой Telegram). Скажи это коротко, без подробностей.",
 };
@@ -85,10 +107,13 @@ export const sendFunMediaTool: AssistantReadToolPlugin = {
       return { error: "Стикеры, гифки и мемы я присылаю руководству и в группе команды. Здесь не могу." };
     }
     if (ctx.signal?.aborted) return { error: "Не успела, попробуйте ещё раз" };
+    if (!claimFunMediaSlot(actor.id)) return { error: FAIL_NOTE["too-often"] };
     const teamGroup = await resolveTeamGroupChatId();
     const result = await sendFunMedia({
       chatId: chat.chatId, kind: kind as FunMediaKind, about: about ?? "", emoji: emoji ?? undefined,
       memeTop: top ?? undefined, memeBottom: bottom ?? undefined,
+      // Ответ в группе с темами — в ту же тему (ревью 30.11.2026).
+      messageThreadId: chat.here && chat.group ? actor.groupChat?.threadId : undefined,
       audience: teamGroup === chat.chatId ? "team" : "client",
     });
     if (!result.ok) return { error: FAIL_NOTE[result.reason], ownStickerSetsReady: result.ownSetsReady };

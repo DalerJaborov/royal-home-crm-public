@@ -1,7 +1,7 @@
 import { prisma } from "../../db.js";
 import { deliverFunMedia } from "../shabnamRoles/groupDoor.js";
 import type { PacingConfig } from "../shabnamPacing.js";
-import { giphyKey, gifQueryAllowed, searchGifs } from "./giphy.js";
+import { giphyKey, gifQueryAllowed, searchGifsOutcome } from "./giphy.js";
 import { renderMeme } from "./meme.js";
 import { hasOwnStickers, pickOwnSticker, recordStickerUse } from "./stickerPick.js";
 import { maskAssistantContacts } from "../assistantContacts.js";
@@ -33,6 +33,8 @@ export interface FunMediaRequest {
   memeBottom?: string;
   /** Группа команды (командные стикеры допустимы) или чужой чат (только общие). */
   audience: "team" | "client";
+  /** Тема группы с темами, где попросили. */
+  messageThreadId?: number;
   rand?: () => number;
   pacing?: PacingConfig;
   pacingSleep?: (ms: number) => Promise<void>;
@@ -40,7 +42,7 @@ export interface FunMediaRequest {
 
 export type FunMediaResult =
   | { ok: true; kind: FunMediaKind; source: "own" | "common" | "giphy" | "meme"; ownSetsReady: boolean }
-  | { ok: false; reason: "no-stickers" | "no-giphy-key" | "gif-query" | "gif-none" | "meme-empty" | "send-failed"; ownSetsReady: boolean };
+  | { ok: false; reason: "no-stickers" | "no-giphy-key" | "gif-query" | "gif-none" | "gif-unavailable" | "meme-empty" | "send-failed" | "too-often"; ownSetsReady: boolean };
 
 /** Стикер общего пула по эмодзи/давности (тот же выбор, что у «жизни» при отсутствии своих наборов). */
 async function commonSticker(emoji: string | undefined, rand: () => number): Promise<string | null> {
@@ -58,7 +60,7 @@ async function commonSticker(emoji: string | undefined, rand: () => number): Pro
 export async function sendFunMedia(req: FunMediaRequest): Promise<FunMediaResult> {
   const rand = req.rand ?? Math.random;
   const ownSetsReady = await hasOwnStickers();
-  const run = (item: Parameters<typeof deliverFunMedia>[1]) => deliverFunMedia(req.chatId, item, { pacing: req.pacing, sleep: req.pacingSleep, rand });
+  const run = (item: Parameters<typeof deliverFunMedia>[1]) => deliverFunMedia(req.chatId, item, { pacing: req.pacing, sleep: req.pacingSleep, rand, messageThreadId: req.messageThreadId });
 
   if (req.kind === "sticker") {
     const about = maskAssistantContacts(req.about).slice(0, 200);
@@ -74,11 +76,13 @@ export async function sendFunMedia(req: FunMediaRequest): Promise<FunMediaResult
   if (req.kind === "gif") {
     const key = await giphyKey();
     if (!key) return { ok: false, reason: "no-giphy-key", ownSetsReady };
-    const query = req.about.trim().slice(0, 60);
+    // Запрос уходит во внешний GIPHY: без телефонов и цифр (номера, суммы, коды объектов), как у стикера и мема.
+    const query = maskAssistantContacts(req.about).replace(/[\p{N}]+/gu, " ").replace(/\s+/gu, " ").trim().slice(0, 60);
     if (!query || !gifQueryAllowed(query)) return { ok: false, reason: "gif-query", ownSetsReady };
-    const found = await searchGifs(query, key).catch(() => []);
+    const outcome = await searchGifsOutcome(query, key).catch(() => ({ gifs: [], unavailable: true }));
+    const found = outcome.gifs;
     const pick = found.length ? found[Math.floor(rand() * found.length)]! : null;
-    if (!pick) return { ok: false, reason: "gif-none", ownSetsReady };
+    if (!pick) return { ok: false, reason: outcome.unavailable ? "gif-unavailable" : "gif-none", ownSetsReady };
     try { await run({ kind: "gif", url: pick.url }); } catch { return { ok: false, reason: "send-failed", ownSetsReady }; }
     return { ok: true, kind: "gif", source: "giphy", ownSetsReady };
   }

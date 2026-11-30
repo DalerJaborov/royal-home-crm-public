@@ -226,9 +226,9 @@ export async function availableForms(): Promise<LifeForm[]> {
 }
 
 /** Кого можно называть по имени в обращении: имена всех активных сотрудников (первое слово ФИО). */
-async function knownFirstNames(): Promise<string[]> {
+export async function knownFirstNames(): Promise<string[]> {
   const agents = await prisma.agent.findMany({ where: { isActive: true }, select: { fullName: true }, take: 500 });
-  return agents.map((a) => a.fullName.split(/s+/u)[0] ?? "").filter((n) => n.length >= 3);
+  return agents.map((a) => a.fullName.trim().split(/\s+/u)[0] ?? "").filter((n) => n.length >= 3);
 }
 
 async function decide(chatId: string, feed: LifeFeed, now: Date, forms: LifeForm[]): Promise<LifeDecision | null> {
@@ -317,10 +317,19 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
     // Реакция на сообщение коллеги — без текста и без поста в журнале группы.
     if (d.form === "reaction") {
       if (!d.reaction_emoji || !d.reaction_message || !feed.messageIds.includes(d.reaction_message)) return block("reaction-target");
-      const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now);
+      // Реакция уходит таймером через 2–10 с: журнал пишет «say» сразу, а отказ Telegram или наступившая тишина
+      // исправляют запись потом (ревью 30.11.2026: раньше в журнал попадал успех и при отказе).
+      let impulse: Promise<string> | null = null;
+      const settle = async (result: "sent" | "muted" | "failed"): Promise<void> => {
+        if (result === "sent" || !impulse) return;
+        const id = await impulse;
+        await prisma.shabnamImpulse.update({ where: { id }, data: { action: "blocked", blockedReason: `reaction:${result}` } }).catch(() => undefined);
+      };
+      const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now, settle);
       if (status !== "sent") return block(`reaction:${status}`);
       d.text = `${d.reaction_emoji} на сообщение #${d.reaction_message}`;
-      const impulseId = await journal(chatId, d, "say");
+      impulse = journal(chatId, d, "say");
+      const impulseId = await impulse;
       await tellDirector({ action: "say", text: `Поставила реакцию ${d.text}`, why: d.why });
       return { kind: "said", impulseId };
     }

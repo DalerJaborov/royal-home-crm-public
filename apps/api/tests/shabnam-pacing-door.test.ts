@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import * as tg from "../src/telegram/api.js";
 import * as voice from "../src/telegram/assistantVoice.js";
@@ -100,5 +100,56 @@ describe("серия на двери группы", () => {
     // Дверь с выключенным в тестах темпом отдаёт реакцию сразу и по-прежнему возвращает «sent».
     expect(await reactInTeamGroup(78, "👍")).toBe("sent");
     expect(tg.setMessageReaction).toHaveBeenCalledWith(chatId, 78, "👍");
+  });
+
+  describe("боевой режим: темп из настроек, как на сайте (ревью 30.11.2026, п. 5)", () => {
+    // tests/setup.ts выключает темп для всех тестов (__rhPacingSleep). Здесь он снят: дверь читает настройки сама,
+    // реакция живёт на настоящем таймере (fake timers), без параметров «cfg» и подмен модуля.
+    let saved: typeof globalThis.__rhPacingSleep;
+    // Таймер сработал — дальше настоящий запрос в базу (тишина группы): ждём его настоящим временем.
+    const until = async (cond: () => boolean) => {
+      const end = Date.now() + 5_000;
+      while (!cond() && Date.now() < end) await new Promise((resolve) => setImmediate(resolve));
+    };
+    beforeEach(async () => {
+      saved = globalThis.__rhPacingSleep;
+      globalThis.__rhPacingSleep = undefined;
+      await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamHumanPacingEnabled: true } });
+      await prisma.assistantTelegramGroup.update({ where: { chatId }, data: { proactiveMutedUntil: null } });
+      vi.mocked(tg.setMessageReaction).mockClear();
+      resetPacingForTests();
+    });
+    afterEach(async () => {
+      vi.useRealTimers();
+      globalThis.__rhPacingSleep = saved;
+      resetPacingForTests();
+      await prisma.assistantTelegramGroup.update({ where: { chatId }, data: { proactiveMutedUntil: null } });
+    });
+
+    it("реакция «жизни»: не раньше 2 с, итог доставки приходит в журнал «жизни» (успех и отказ Telegram)", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const settled: string[] = [];
+      expect(await reactInTeamGroup(90, "👍", new Date(), (r) => { settled.push(r); })).toBe("sent");
+      expect(tg.setMessageReaction).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await until(() => settled.length === 1);
+      expect(tg.setMessageReaction).toHaveBeenCalledWith(chatId, 90, "👍");
+      vi.mocked(tg.setMessageReaction).mockResolvedValueOnce("unavailable");
+      await reactInTeamGroup(91, "👍", new Date(), (r) => { settled.push(r); });
+      await vi.advanceTimersByTimeAsync(10_500);
+      await until(() => settled.length === 2);
+      expect(settled).toEqual(["sent", "failed"]);
+    });
+
+    it("группа замолчала, пока реакция ждала таймера: реакция не уходит, журнал узнаёт «muted»", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const settled: string[] = [];
+      await reactInTeamGroup(92, "🔥", new Date(), (r) => { settled.push(r); });
+      await prisma.assistantTelegramGroup.update({ where: { chatId }, data: { proactiveMutedUntil: new Date(Date.now() + 30 * 60_000) } });
+      await vi.advanceTimersByTimeAsync(10_500);
+      await until(() => settled.length === 1);
+      expect(tg.setMessageReaction).not.toHaveBeenCalled();
+      expect(settled).toEqual(["muted"]);
+    });
   });
 });

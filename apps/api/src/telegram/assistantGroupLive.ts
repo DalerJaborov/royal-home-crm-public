@@ -16,6 +16,7 @@ import { quietConfirmation, quietMsFromModel } from "./assistantGroupQuiet.js";
 import { humanizeAssistantText } from "./assistantHumanText.js";
 import { assistantBotTelegramId } from "./assistantGroupContext.js";
 import { claimsUnperformedAction, hasServiceText } from "../lib/shabnamLife/publishGuards.js";
+import { stopPacedSeries } from "../lib/shabnamPacing.js";
 
 /**
  * «ЖИВАЯ» ШАБНАМ В ГРУППАХ (владелец 23–25.11.2026).
@@ -487,8 +488,10 @@ async function applyLiveQuiet(input: LiveMessageInput, ms: number, deliver: (rep
     data: { proactiveMutedUntil: until },
   });
   if (update.count !== 1) return { kind: "skip", reason: "muted" };
+  // Начатая серия кусков в этой группе дальше не идёт (ревью 30.11.2026).
+  stopPacedSeries(input.chatId);
   const lang = /[ҳҷқғӯӣ]/iu.test(input.text) ? "tg" : "ru";
-  // «Помолчи» подтверждается сразу, без человеческих пауз (срочное, 30.11.2026).
+  // «Помолчи» подтверждается сразу: без пауз и мимо очереди серий чата (срочное, 30.11.2026).
   await deliver(quietConfirmation(lang, until), { urgent: true }).catch(() => false);
   return { kind: "quiet", until };
 }

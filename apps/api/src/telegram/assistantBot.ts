@@ -73,7 +73,7 @@ import {
 import { claimAgentAiAction } from "../lib/agentAiActionCap.js";
 import { maskAssistantContacts } from "../lib/assistantContacts.js";
 import { ASSISTANT_AUDIO_MAX_SECONDS, ASSISTANT_TG_DAILY_LIMIT, ASSISTANT_TG_STANDALONE_VOICE_DAILY_LIMIT, ASSISTANT_TG_VOICE_DAILY_LIMIT } from "./assistantLimits.js";
-import { reactAfterDelay, reactPaced } from "../lib/shabnamPacing.js";
+import { reactPaced, runWithPacingYield, stopPacedSeries } from "../lib/shabnamPacing.js";
 import { GROUP_MODE_CONFIRMATION, parseGroupModeWord, resolveGroupMode, runLiveChime } from "./assistantGroupLive.js";
 import { QUIET_SMART_DEFAULT_MS, quietConfirmation, smartGroupParticipation } from "./assistantGroupQuiet.js";
 import { GROUP_PHONE_ASK_DM, GROUP_PHONE_SENT, PRIVATE_PHONE_LEAD, asksForPhone, groupPrivacyLanguage, replyHasPhone } from "./assistantGroupPrivacy.js";
@@ -418,7 +418,7 @@ interface TurnParams {
   /** Ключ хода (`tg:<чат>:<сообщение>`): повторная доставка того же сообщения не повторяет записи. */
   turnKey?: string;
   /** Прямое обращение в группе: даёт модели инструмент set_group_quiet (ai/assistant/tools/groupQuietTool.ts). */
-  groupChat?: { chatId: string; registeredAt: number };
+  groupChat?: { chatId: string; registeredAt: number; threadId?: number };
   /**
    * Группа: собственные слова человека, без беседы и текста файла (ревью 28.11.2026). Только по ним решается «спросили
    * номер?»: «позвоню по телефону» в беседе выше не должно открывать номера. Нет — номер в личку не уходит.
@@ -467,19 +467,29 @@ export const ASSISTANT_CONCURRENT_TURNS = 8;
 let assistantTurnsRunning = 0;
 const assistantTurnWaiters: (() => void)[] = [];
 
-async function withAssistantSlot<T>(work: () => Promise<T>): Promise<T> {
+/** Занять место; `first` — вне очереди (начатая серия возвращается после паузы «печатает…»). */
+async function acquireAssistantSlot(first = false): Promise<void> {
   if (assistantTurnsRunning >= ASSISTANT_CONCURRENT_TURNS) {
-    await new Promise<void>((resolve) => assistantTurnWaiters.push(resolve));
+    await new Promise<void>((resolve) => (first ? assistantTurnWaiters.unshift(resolve) : assistantTurnWaiters.push(resolve)));
   } else {
     assistantTurnsRunning += 1;
   }
+}
+function releaseAssistantSlot(): void {
+  const next = assistantTurnWaiters.shift();
+  // Место передаётся следующему ожидающему напрямую, счётчик при этом не меняется.
+  if (next) next();
+  else assistantTurnsRunning -= 1;
+}
+
+async function withAssistantSlot<T>(work: () => Promise<T>): Promise<T> {
+  await acquireAssistantSlot();
   try {
-    return await work();
+    // Паузы человеческого темпа (2–9 с между кусками) место не держат (ревью 30.11.2026): пять длинных ответов в пик
+    // иначе занимали пять из восьми мест почти на минуту, пока ИИ простаивал. См. lib/shabnamPacing.ts withoutAssistantSlot.
+    return await runWithPacingYield({ release: releaseAssistantSlot, reacquire: () => acquireAssistantSlot(true) }, work);
   } finally {
-    const next = assistantTurnWaiters.shift();
-    // Место передаётся следующему ожидающему напрямую, счётчик при этом не меняется.
-    if (next) next();
-    else assistantTurnsRunning -= 1;
+    releaseAssistantSlot();
   }
 }
 
@@ -2138,6 +2148,8 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         where: { chatId, createdAt: registered.createdAt },
         data: { proactiveMutedUntil: kind === "quiet" ? until : null },
       });
+      // «Стоп»/«помолчи» обрывает и уже начатую серию кусков, и ждущие реакции (ревью 30.11.2026).
+      if (update.count === 1 && kind === "quiet") stopPacedSeries(chatId);
       if (update.count === 1) {
         const lang = assistantLanguage([{ role: "user", content: words }]);
         await reply(kind === "quiet"
@@ -2184,13 +2196,23 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       ]);
       if (!enabled || !access?.isActive || !current || current.createdAt.getTime() !== registeredAt
           || (ambient && (!current.contextEnabledAt || (current.proactiveMutedUntil?.getTime() ?? 0) > groupClock()))) return false;
-      const delivery = await reactAfterDelay(chatId, msg.message_id, emoji);
-      if (delivery === "unavailable" && !ambient) {
+      // Реакция через 2–10 с — ТАЙМЕРОМ (ревью 30.11.2026): ожидание внутри хода держало очередь всей группы
+      // (а в поллере — всех чатов), и «стоп» за «спасибо» ждал до 10 с. Отказ Telegram («unavailable») — словами, тоже
+      // из таймера; фоновую реакцию тишина, наступившая за время ожидания, отменяет.
+      const fallback = async (delivery: unknown): Promise<void> => {
+        if (delivery !== "unavailable" || ambient) return;
         const lang = assistantLanguage([{ role: "user", content: words }]);
         const tajik = lang === "tg" || lang === "mixed"
           || /ра[ҳх]мат|ташаккур|\p{Script=Arabic}/iu.test(words);
-        await reply(emoji === "😁" ? "😁" : tajik ? "Ҳар вақт 🙂" : "Обращайся 🙂");
-      }
+        await reply(emoji === "😁" ? "😁" : tajik ? "Ҳар вақт 🙂" : "Обращайтесь 🙂").catch((err) => logSystemError("telegram",
+          `Шабнам: ответ вместо реакции не ушёл: ${describeError(err)}`, { dedupKey: "assistant-group-ack-fallback" }));
+      };
+      const stillQuiet = async (): Promise<boolean> => {
+        if (!ambient) return true;
+        const fresh = await prisma.assistantTelegramGroup.findUnique({ where: { chatId } }).catch(() => null);
+        return Boolean(fresh?.contextEnabledAt) && (fresh?.proactiveMutedUntil?.getTime() ?? 0) <= groupClock();
+      };
+      await reactPaced(chatId, msg.message_id, emoji, { beforeSend: stillQuiet, onDelivered: fallback });
       return true;
     };
     if (typedAcknowledgment && await acknowledge(currentRequest, typedAcknowledgment)) return true;
@@ -2642,7 +2664,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         moneyWallet,
         scope: "group",
         // Продолжение разговора в окне — тот же разговор с ней: уроки «сюда» и «помолчи» работают и без имени.
-        groupChat: addressed || (byNameOn && windowText !== null) ? { chatId, registeredAt } : undefined,
+        groupChat: addressed || (byNameOn && windowText !== null) ? { chatId, registeredAt, threadId: msg.message_thread_id } : undefined,
         liveGroupChat: addressed && resolveGroupMode(registered.chatMode) === "LIVE" && await automationSwitchOn("shabnamGroupLiveEnabled"),
         allowPropertyCards: Boolean(cardScope && !continuationRef && !statusFollowUp),
         readOnlyGroup: Boolean(continuationRef),

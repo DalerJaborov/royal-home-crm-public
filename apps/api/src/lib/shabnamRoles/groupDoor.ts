@@ -163,10 +163,16 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
  * ShabnamGroupPost нет: это ответ на просьбу, а не повод. Уходит через модуль человеческого темпа.
  */
 export type FunDelivery = { kind: "sticker"; fileId: string } | { kind: "gif"; url: string } | { kind: "photo"; image: Buffer };
-export async function deliverFunMedia(chatId: string, item: FunDelivery, opts: { pacing?: PacingConfig; sleep?: (ms: number) => Promise<void>; rand?: () => number } = {}): Promise<void> {
-  const send = (): Promise<unknown> => item.kind === "sticker" ? sendStickerById(chatId, item.fileId)
-    : item.kind === "gif" ? sendAnimationByUrl(chatId, item.url) : sendPhotoBuffer(chatId, item.image, "");
-  await runPacedSeries([{ kind: item.kind, send }], { chatId, cfg: opts.pacing, sleep: opts.sleep, rand: opts.rand });
+export async function deliverFunMedia(chatId: string, item: FunDelivery, opts: {
+  pacing?: PacingConfig; sleep?: (ms: number) => Promise<void>; rand?: () => number;
+  /** Тема группы с темами: туда же, где попросили (ревью 30.11.2026: уходило в «Общее»). */
+  messageThreadId?: number;
+} = {}): Promise<void> {
+  const thread = opts.messageThreadId;
+  const send = (): Promise<unknown> => item.kind === "sticker" ? sendStickerById(chatId, item.fileId, thread)
+    : item.kind === "gif" ? sendAnimationByUrl(chatId, item.url, undefined, thread)
+    : sendPhotoBuffer(chatId, item.image, "", undefined, thread ? { messageThreadId: thread } : undefined);
+  await runPacedSeries([{ kind: item.kind, send }], { chatId, cfg: opts.pacing, sleep: opts.sleep, rand: opts.rand, messageThreadId: thread });
 }
 
 /** Повод уже отправлен (или занят параллельным тиком): рисовать картинку и слать незачем. */
@@ -178,12 +184,24 @@ export async function groupPostExists(dedupKey: string): Promise<boolean> {
  * Реакция-эмодзи Шабнам на сообщение в группе команды («жизнь Шабнам», 29.11.2026) — та же дверь: только группа
  * команды, «помолчи» уважается. Журнал — ShabnamImpulse у вызывающего.
  */
-export async function reactInTeamGroup(messageId: number, emoji: string, now = new Date()): Promise<"sent" | "no-group" | "muted" | "failed"> {
+export async function reactInTeamGroup(
+  messageId: number, emoji: string, now = new Date(),
+  /** Итог, когда реакция ушла (через 2–10 с): «failed» и «muted» — журнал «жизни» исправляет запись (ревью 30.11.2026). */
+  onSettled?: (result: "sent" | "muted" | "failed") => unknown,
+): Promise<"sent" | "no-group" | "muted" | "failed"> {
   const chatId = await resolveTeamGroupChatId();
   if (!chatId) return "no-group";
   const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUntil: true } });
   if (group?.proactiveMutedUntil && group.proactiveMutedUntil > now) return "muted";
-  // Человеческий темп: реакция уходит через 2–10 с таймером, а не мгновенно (владелец 30.11.2026).
-  await reactPaced(chatId, messageId, emoji);
+  // Человеческий темп: реакция уходит через 2–10 с таймером, а не мгновенно (владелец 30.11.2026). Пока ждёт, группа
+  // могла попросить тишины — перед отправкой проверяем заново.
+  const stillOpen = async (): Promise<boolean> => {
+    const fresh = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUntil: true } }).catch(() => null);
+    return !(fresh?.proactiveMutedUntil && fresh.proactiveMutedUntil.getTime() > Date.now());
+  };
+  await reactPaced(chatId, messageId, emoji, {
+    beforeSend: stillOpen,
+    onDelivered: (delivery) => onSettled?.(delivery === "skipped" ? "muted" : delivery === "sent" ? "sent" : "failed"),
+  });
   return "sent";
 }

@@ -73,7 +73,7 @@ async function groupLines(chatId: string, now: Date): Promise<{ lines: string[];
   });
   const humanLines = rows.flatMap((r, i) => (isHers(r) ? [] : [lines[i]!]));
   const human = rows.filter((r) => !isHers(r));
-  const othersTexts = human.map((r) => (r.transcript || r.text || "").replace(/s+/gu, " ").slice(0, 600)).filter(Boolean);
+  const othersTexts = human.map((r) => (r.transcript || r.text || "").replace(/\s+/gu, " ").slice(0, 600)).filter(Boolean);
   const freshAuthorNames = [...new Set(human
     .filter((r) => now.getTime() - r.occurredAt.getTime() <= LIFE_FRESH_MS && r.authorAgentId)
     .map((r) => names.get(r.authorAgentId!)).filter((n): n is string => Boolean(n)))];

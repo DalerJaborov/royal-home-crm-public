@@ -2,7 +2,8 @@ import { randomInt } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import * as tg from "../src/telegram/api.js";
-import { sendFunMediaTool } from "../src/ai/assistant/tools/funMediaTool.js";
+import { FUN_MEDIA_PER_MINUTE, resetFunMediaRateForTests, sendFunMediaTool } from "../src/ai/assistant/tools/funMediaTool.js";
+import * as giphy from "../src/lib/shabnamLife/giphy.js";
 import { findAssistantToolPlugin } from "../src/ai/assistant/tools/index.js";
 import { lessonsGuideFor } from "../src/ai/assistant.js";
 import type { AssistantActor } from "../src/ai/assistant/actor.js";
@@ -20,7 +21,7 @@ vi.mock("../src/telegram/api.js", async (importOriginal) => ({
 vi.mock("../src/lib/shabnamLife/giphy.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/shabnamLife/giphy.js")>()),
   giphyKey: vi.fn(async () => "KEY"),
-  searchGifs: vi.fn(async () => [{ url: "https://media.giphy.com/a.mp4", title: "Dance" }]),
+  searchGifsOutcome: vi.fn(async () => ({ gifs: [{ url: "https://media.giphy.com/a.mp4", title: "Dance" }], unavailable: false })),
 }));
 vi.mock("../src/lib/shabnamLife/meme.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/shabnamLife/meme.js")>()),
@@ -55,7 +56,7 @@ afterAll(async () => {
   if (before) await prisma.settings.update({ where: { id: "singleton" }, data: before });
   await prisma.agent.deleteMany({ where: { id: { in: Object.values(agents) } } });
 });
-beforeEach(() => { vi.mocked(tg.sendStickerById).mockClear(); vi.mocked(tg.sendAnimationByUrl).mockClear(); vi.mocked(tg.sendPhotoBuffer).mockClear(); });
+beforeEach(() => { resetFunMediaRateForTests(); vi.mocked(giphy.searchGifsOutcome).mockClear(); vi.mocked(tg.sendStickerById).mockClear(); vi.mocked(tg.sendAnimationByUrl).mockClear(); vi.mocked(tg.sendPhotoBuffer).mockClear(); });
 
 describe("инструмент send_fun_media", () => {
   it("зарегистрирован, объявляется сотруднику, и подсказка Шабнам знает, что умеет (больше нет «стикеры не умею»)", async () => {
@@ -76,7 +77,7 @@ describe("инструмент send_fun_media", () => {
 
   it("гифка по запросу и мем с подписями уходят", async () => {
     expect(await run(actor("HEAD_OF_SALES"), { kind: "gif", about: "happy dance" })).toMatchObject({ ok: true, sent: "gif" });
-    expect(tg.sendAnimationByUrl).toHaveBeenCalledWith(privateChat, "https://media.giphy.com/a.mp4");
+    expect(vi.mocked(tg.sendAnimationByUrl).mock.calls[0]!.slice(0, 2)).toEqual([privateChat, "https://media.giphy.com/a.mp4"]);
     expect(await run(actor("DIRECTOR"), { kind: "meme", top: "Клиент сказал беру", bottom: "А это был понедельник", emoji: "😂" })).toMatchObject({ ok: true, sent: "meme" });
     expect(tg.sendPhotoBuffer).toHaveBeenCalledTimes(1);
   });
@@ -98,5 +99,38 @@ describe("инструмент send_fun_media", () => {
     const none = await run(actor("DIRECTOR"), { kind: "sticker", about: "радость" });
     expect(String(none.error)).toContain("Стикеров пока нет");
     expect(tg.sendStickerById).not.toHaveBeenCalled();
+  });
+
+  it("ревью 30.11: своя частота — не больше трёх в минуту на человека, потом мягкий отказ без вызова GIPHY", async () => {
+    const director = actor("DIRECTOR");
+    for (let i = 0; i < FUN_MEDIA_PER_MINUTE; i++) expect(await run(director, { kind: "gif", about: "happy dance" })).toMatchObject({ ok: true });
+    const refused = await run(director, { kind: "gif", about: "happy dance" });
+    expect(String(refused.error)).toContain("Слишком часто");
+    expect(giphy.searchGifsOutcome).toHaveBeenCalledTimes(FUN_MEDIA_PER_MINUTE);
+    // Другой человек не страдает от чужой частоты.
+    expect(await run(actor("HEAD_OF_SALES"), { kind: "gif", about: "happy dance" })).toMatchObject({ ok: true });
+  });
+
+  it("ревью 30.11: лимит или сбой GIPHY — честное «временно недоступны», а не «ничего не нашлось»", async () => {
+    vi.mocked(giphy.searchGifsOutcome).mockResolvedValueOnce({ gifs: [], unavailable: true });
+    expect(String((await run(actor("DIRECTOR"), { kind: "gif", about: "happy dance" })).error)).toContain("не отвечает");
+    vi.mocked(giphy.searchGifsOutcome).mockResolvedValueOnce({ gifs: [], unavailable: false });
+    expect(String((await run(actor("DIRECTOR"), { kind: "gif", about: "happy dance" })).error)).toContain("не нашлось");
+  });
+
+  it("ревью 30.11: запрос гифки уходит в GIPHY без цифр и номеров", async () => {
+    await run(actor("DIRECTOR"), { kind: "gif", about: "дача 777 +992 900 12 34 56 party" });
+    const query = String(vi.mocked(giphy.searchGifsOutcome).mock.calls[0]![0]);
+    expect(query).not.toMatch(/\d/u);
+    expect(query).toContain("party");
+  });
+
+  it("ревью 30.11: в группе с темами стикер и гифка уходят в ту же тему, а не в «Общее»", async () => {
+    await prisma.shabnamSticker.upsert({ where: { fileId: stickerId }, create: { fileId: stickerId, emoji: "😂", source: "set" }, update: {} });
+    const inTopic = actor("AGENT", { surface: "telegram-group", groupChat: { chatId: teamChat, registeredAt: 1, threadId: 77 } });
+    expect(await run(inTopic, { kind: "gif", about: "party" })).toMatchObject({ ok: true });
+    expect(vi.mocked(tg.sendAnimationByUrl).mock.calls[0]).toEqual([teamChat, "https://media.giphy.com/a.mp4", undefined, 77]);
+    expect(await run(inTopic, { kind: "sticker", about: "радость", emoji: "😂" })).toMatchObject({ ok: true });
+    expect(vi.mocked(tg.sendStickerById).mock.calls[0]).toEqual([teamChat, stickerId, 77]);
   });
 });

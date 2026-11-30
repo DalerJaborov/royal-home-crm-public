@@ -20,7 +20,7 @@ import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
 import type { TelegramIncomingMessage } from "../../src/telegram/api.js";
 import * as toolReplyModule from "../../src/ai/assistant/toolReply.js";
 import * as deletionRefusalModule from "../../src/ai/assistant/deletionRefusal.js";
-import { pacingStub } from "./pacingStub.js";
+import { pacingStub, pacingTimerStub } from "./pacingStub.js";
 
 // Execute the actual adapter and delivery module; all external effects are inert.
 const compiled = new Map<string, string>();
@@ -35,7 +35,7 @@ function load(name: string, dependencies: Record<string, unknown>) {
   return exports;
 }
 
-export function assistantGroupFixture() {
+export function assistantGroupFixture(options: { timerReactions?: boolean } = {}) {
   let registered = true, enabled = true, active = true, role = "DIRECTOR", now = 1000, registeredAt = 0;
   let mutedUntil: Date | null = null, lastProactive: Date | null = null, lastWelcome: Date | null = null, contextEnabledAt: Date | null = null, groupLinked = true, discussionGroupId: string | null = null;
   // Рубильник «Шабнам отвечает в группах без обращения» и память, выключенная командой (24.11.2026).
@@ -135,7 +135,8 @@ export function assistantGroupFixture() {
     "./assistantGroupContext.js": { loadAssistantTelegramContext: context, retainAssistantTelegramTranscript: retainTranscript },
     "../lib/propertyRefLookup.js": { findPropertiesByRef: findProperty },
     "../ai/assistant/tools/getPropertyWorkStatus.js": { getPropertyWorkList: workQueue },
-    "../lib/shabnamPacing.js": pacingStub((c: unknown, m: unknown, e: unknown) => reaction(c, m, e)),
+    // timerReactions: настоящий таймер реакции 2–10 с (ревью 30.11.2026, B1: реакция не держит очередь группы).
+    "../lib/shabnamPacing.js": (options.timerReactions ? pacingTimerStub : pacingStub)((c: unknown, m: unknown, e: unknown) => reaction(c, m, e)),
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },
     // Сотрудники и права (10.11.2026): список имён — настоящий, код Google Authenticator — инертная заглушка.
     "../ai/assistant/tools/staffToolNames.js": { STAFF_TOOL_NAMES },

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { prisma } from "../db.js";
 import { placeEmoji } from "./emojiPlacement.js";
 import { sendChatAction, setMessageReaction } from "../telegram/api.js";
@@ -165,9 +166,111 @@ export interface SeriesOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+// ── общий слот помощницы: сон его не держит (ревью 30.11.2026) ──────────────────────────────────────────────
+/**
+ * Ход помощницы идёт в одном из восьми общих слотов (telegram/assistantBot.ts, withAssistantSlot). Пауза «печатает…»
+ * не работа: на время паузы слот отдаётся следующему ходу и забирается обратно вне очереди (начатая серия не стоит за
+ * новыми вопросами). Слот передаёт сам withAssistantSlot через runWithPacingYield; вне хода (крон, «жизнь») — как было.
+ */
+export interface PacingSlotYield { release(): void; reacquire(): Promise<void> }
+interface YieldState { slot: PacingSlotYield; depth: number }
+const slotYield = new AsyncLocalStorage<YieldState>();
+export function runWithPacingYield<T>(slot: PacingSlotYield, work: () => Promise<T>): Promise<T> {
+  return slotYield.run({ slot, depth: 0 }, work);
+}
+/** Ожидание (пауза, очередь серии чата) без общего слота помощницы. */
+export async function withoutAssistantSlot<T>(wait: () => Promise<T>): Promise<T> {
+  const state = slotYield.getStore();
+  if (!state) return wait();
+  if (state.depth++ === 0) state.slot.release();
+  try {
+    return await wait();
+  } finally {
+    if (--state.depth === 0) await state.slot.reacquire();
+  }
+}
+
+// ── серия одного чата: не перемешивается с чужой и останавливается по «стоп» (ревью 30.11.2026) ─────────────
+const chatSeriesTail = new Map<string, Promise<void>>();
+/** Дольше этого чужая серия не держит следующую (зависший Telegram не запирает чат). */
+export const CHAT_SERIES_WAIT_CEILING_MS = 120_000;
+
+/**
+ * Серии двух людей в одной группе идут по очереди, а не вперемешку: у них разные очереди ходов, и без этого куски
+ * ответов чередовались (ответ-цитата есть только у первого куска — не видно, чей ответ). Срочное очередь не ждёт.
+ * Возвращает функцию «серия закончилась».
+ */
+export async function enterChatSeries(chatId: string): Promise<() => void> {
+  const prior = chatSeriesTail.get(chatId);
+  const before = prior ?? Promise.resolve();
+  let done!: () => void;
+  const mine = new Promise<void>((resolve) => { done = resolve; });
+  const tail = before.then(() => mine);
+  chatSeriesTail.set(chatId, tail);
+  const leave = () => {
+    done();
+    if (chatSeriesTail.get(chatId) === tail) chatSeriesTail.delete(chatId);
+  };
+  // Чат свободен — ждать нечего, слот не отдаём.
+  if (!prior) return leave;
+  let ceiling: ReturnType<typeof setTimeout> | undefined;
+  await withoutAssistantSlot(() => Promise.race([
+    before,
+    new Promise<void>((resolve) => {
+      ceiling = setTimeout(resolve, CHAT_SERIES_WAIT_CEILING_MS);
+      (ceiling as { unref?: () => void }).unref?.();
+    }),
+  ])).finally(() => clearTimeout(ceiling));
+  return leave;
+}
+
+const chatStopGen = new Map<string, number>();
+/**
+ * «Стоп», «помолчи», «хватит» (в этом процессе): начатая серия в этом чате дальше не идёт, ждущие реакции снимаются.
+ * Другой процесс узнаёт о тишине по базе (groupMuteWatch) — перед каждым следующим куском.
+ */
+export function stopPacedSeries(chatId: string): void {
+  chatStopGen.set(chatId, (chatStopGen.get(chatId) ?? 0) + 1);
+  if (chatStopGen.size > 1024) chatStopGen.delete(chatStopGen.keys().next().value as string);
+  for (const [key, entry] of pendingReactions) {
+    if (!key.startsWith(`${chatId}:`)) continue;
+    clearTimeout(entry.timer);
+    pendingReactions.delete(key);
+  }
+}
+
+/** Тишина группы, наступившая ПОСЛЕ начала серии (другой процесс или инструмент тишины). Личку не касается. */
+async function groupMuteWatch(chatId: string): Promise<() => Promise<boolean>> {
+  if (!chatId.startsWith("-")) return async () => true;
+  const read = async (): Promise<number | null | undefined> => {
+    try {
+      const row = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUntil: true } });
+      return row?.proactiveMutedUntil?.getTime() ?? null;
+    } catch {
+      return undefined; // база недоступна — серию не рвём
+    }
+  };
+  const start = await read();
+  return async () => {
+    const current = await read();
+    return !(typeof current === "number" && current > Date.now() && current !== start);
+  };
+}
+
+/**
+ * Можно ли слать следующий кусок серии: не было «стоп» в этом процессе и группа не замолчала после начала серии.
+ * Срочное и серия без пауз не проверяются (всё уходит сразу, как раньше).
+ */
+export async function seriesGuard(chatId: string): Promise<() => Promise<boolean>> {
+  const gen = chatStopGen.get(chatId) ?? 0;
+  const muted = await groupMuteWatch(chatId);
+  return async () => (chatStopGen.get(chatId) ?? 0) === gen && await muted();
+}
+
 /**
  * Серия сообщений в одном чате (текст, голос, фото, видео, стикер, гифка вперемешку): между ними пауза с «печатает…».
  * Шаги идут строго по порядку; ошибка шага уходит вызывающему, как и раньше (дальше серия не продолжается).
+ * «Стоп» посреди серии: следующие шаги не уходят (результатов меньше, чем шагов). Серия чата не перемешивается с другой.
  */
 export async function runPacedSeries<T>(steps: ReadonlyArray<SeriesStep<T>>, opts: SeriesOptions): Promise<T[]> {
   const cfg = opts.cfg ?? await loadPacing();
@@ -175,15 +278,22 @@ export async function runPacedSeries<T>(steps: ReadonlyArray<SeriesStep<T>>, opt
   const rand = opts.rand ?? Math.random;
   const sleep = opts.sleep ?? pacingSleep;
   const results: T[] = [];
-  for (const [i, step] of steps.entries()) {
-    if (paced) {
-      const prev = steps[i - 1];
-      const wait = i === 0
-        ? (opts.firstDelayMs ? between(opts.firstDelayMs[0], opts.firstDelayMs[1], rand) : 0)
-        : gapBetweenMs(cfg, prev!.kind, step.kind, prev!.chars ?? 0, rand);
-      if (wait > 0) await showActionFor(opts.chatId, step.kind, wait, opts.messageThreadId, sleep);
+  const stillWanted = paced ? await seriesGuard(opts.chatId) : null;
+  const leave = paced ? await enterChatSeries(opts.chatId) : () => undefined;
+  try {
+    for (const [i, step] of steps.entries()) {
+      if (paced) {
+        const prev = steps[i - 1];
+        const wait = i === 0
+          ? (opts.firstDelayMs ? between(opts.firstDelayMs[0], opts.firstDelayMs[1], rand) : 0)
+          : gapBetweenMs(cfg, prev!.kind, step.kind, prev!.chars ?? 0, rand);
+        if (wait > 0) await withoutAssistantSlot(() => showActionFor(opts.chatId, step.kind, wait, opts.messageThreadId, sleep));
+        if (stillWanted && !(await stillWanted())) break;
+      }
+      results.push(await step.send());
     }
-    results.push(await step.send());
+  } finally {
+    leave();
   }
   return results;
 }
@@ -201,18 +311,33 @@ export interface ReactionOptions {
   urgent?: boolean;
   now?: () => number;
   send?: (chatId: string, messageId: number, emoji: string) => Promise<unknown>;
+  /** Перед отправкой по таймеру: false — не ставить (группа замолчала, пока реакция ждала). */
+  beforeSend?: () => Promise<boolean>;
+  /** Итог доставки (например, «unavailable» — реакции в группе запрещены, ответить словами). Ошибки здесь глотаются. */
+  onDelivered?: (delivery: ReactionDelivery | "skipped" | undefined) => unknown;
 }
 
 /**
- * Поставить реакцию через 2–10 с — таймером, поток ответа не ждёт. Порядок реакций в одном чате сохраняется
- * (следующая не раньше предыдущей). Возвращает: scheduled / duplicate (на это сообщение уже ждёт реакция,
- * заменён эмодзи) / immediate (темп выключен или срочно, ушла сразу).
+ * Поставить реакцию через 2–10 с — таймером, поток ответа не ждёт (ревью 30.11.2026: ожидание внутри хода держало
+ * очередь всей группы, а в поллере — всех чатов). Порядок реакций в одном чате сохраняется (следующая не раньше
+ * предыдущей). Возвращает: scheduled / duplicate (на это сообщение уже ждёт реакция, заменён эмодзи) / immediate
+ * (темп выключен или срочно, ушла сразу). Итог доставки — в `onDelivered`, когда реакция ушла.
  */
 export async function reactPaced(chatId: string, messageId: number, emoji: string, opts: ReactionOptions = {}): Promise<"scheduled" | "duplicate" | "immediate"> {
   const cfg = opts.cfg ?? await loadPacing();
   const send = opts.send ?? ((c: string, m: number, e: string) => setMessageReaction(c, m, e));
+  const deliver = async (finalEmoji: string): Promise<void> => {
+    let delivery: ReactionDelivery | "skipped" | undefined;
+    try {
+      if (opts.beforeSend && !(await opts.beforeSend())) delivery = "skipped";
+      else delivery = await send(chatId, messageId, finalEmoji) as ReactionDelivery | undefined;
+    } catch {
+      delivery = undefined;
+    }
+    try { await opts.onDelivered?.(delivery); } catch { /* вызывающий сам пишет в журнал */ }
+  };
   if (!cfg.enabled || opts.urgent) {
-    await send(chatId, messageId, emoji).catch(() => undefined);
+    await deliver(emoji);
     return "immediate";
   }
   const key = `${chatId}:${messageId}`;
@@ -226,8 +351,9 @@ export async function reactPaced(chatId: string, messageId: number, emoji: strin
   const entry: PendingReaction = {
     emoji,
     timer: setTimeout(() => {
+      if (pendingReactions.get(key) !== entry) return;
       pendingReactions.delete(key);
-      void send(chatId, messageId, entry.emoji).catch(() => undefined);
+      void deliver(entry.emoji);
     }, Math.max(REACTION_FLOOR_MS, due - now)),
   };
   // Тихое завершение процесса не держим таймером реакции.
@@ -237,19 +363,14 @@ export async function reactPaced(chatId: string, messageId: number, emoji: strin
   return "scheduled";
 }
 
-/** Реакция с ожиданием 2–10 с внутри хода (там, где результат доставки нужен вызывающему). */
-export async function reactAfterDelay(chatId: string, messageId: number, emoji: string, opts: ReactionOptions & { sleep?: (ms: number) => Promise<void> } = {}): Promise<ReactionDelivery> {
-  const cfg = opts.cfg ?? await loadPacing();
-  if (cfg.enabled && !opts.urgent) await (opts.sleep ?? pacingSleep)(reactionDelayMs(cfg, opts.rand));
-  return setMessageReaction(chatId, messageId, emoji);
-}
-
 /** Для тестов: сколько реакций ждёт и сброс. */
 export function pendingReactionCount(): number { return pendingReactions.size; }
 export function resetPacingForTests(): void {
   for (const entry of pendingReactions.values()) clearTimeout(entry.timer);
   pendingReactions.clear();
   lastReactionDue.clear();
+  chatSeriesTail.clear();
+  chatStopGen.clear();
 }
 
 // ── разрезание ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -279,9 +400,14 @@ function sentences(text: string): string[] {
   return [...segmenter.segment(text)].map((s) => s.segment.trim()).filter(Boolean);
 }
 
-/** Часть живой речи: смайлик в конец без точки (владелец 30.11.2026, lib/emojiPlacement.ts), длинное тире — запятая. */
+/**
+ * Часть живой речи: смайлик в конец без точки (владелец 30.11.2026, lib/emojiPlacement.ts), длинное тире — запятая.
+ * Тире между цифрами — диапазон («85 000–90 000 $», «2–3 дня», «этаж 5–6»): остаётся коротким тире, как в
+ * assistantHumanText.ts replaceDashes (ревью 30.11.2026: «85 000, 90 000» — уже другая цена).
+ */
 export function tidyPart(part: string): string {
-  const out = part.trim().replace(/\s*[—–]\s*/gu, ", ");
+  const out = part.trim().replace(/\s*[—–]\s*/gu, (dash: string, at: number, whole: string) =>
+    /\p{N}/u.test(whole[at - 1] ?? "") && /\p{N}/u.test(whole[at + dash.length] ?? "") ? "–" : ", ");
   return placeEmoji(out);
 }
 
@@ -290,7 +416,9 @@ function breakLong(sentence: string, target: number): string[] {
   const out: string[] = [];
   let rest = sentence;
   while (rest.length > target * 1.25) {
-    const cut = rest.lastIndexOf(" ", target);
+    // Сначала по запятой или точке с запятой (по смыслу), лишь потом по пробелу (ревью 30.11.2026: «…а если не»).
+    const comma = Math.max(rest.lastIndexOf(", ", target), rest.lastIndexOf("; ", target));
+    const cut = comma >= target * 0.4 ? comma + 1 : rest.lastIndexOf(" ", target);
     if (cut < target * 0.4) break;
     out.push(rest.slice(0, cut).trim());
     rest = rest.slice(cut + 1).trim();
@@ -315,7 +443,7 @@ function pack(units: string[], target: number, maxParts: number): string[] {
  * Разрезать живую речь на 2–5 коротких сообщений по смыслу: сначала абзацы, потом предложения, слова не рвём.
  * Структура, ссылки, код, списки и короткий текст возвращаются как есть одним куском.
  */
-export function splitLiveSpeech(text: string, over = SPLIT_OVER_CHARS): string[] {
+export function splitLiveSpeech(text: string, over = SPLIT_OVER_CHARS, maxParts = SPLIT_MAX_PARTS): string[] {
   const trimmed = text.trim();
   if (!trimmed || !isLiveSpeech(trimmed)) return [text];
   const paragraphs = trimmed.split(/\n\s*\n+/u).map((p) => p.trim()).filter(Boolean);
@@ -327,8 +455,34 @@ export function splitLiveSpeech(text: string, over = SPLIT_OVER_CHARS): string[]
     for (const sentence of sentences(flat)) units.push(...breakLong(sentence, PART_TARGET_CHARS));
   }
   // Абзацы — естественные границы: склеиваем только короткое.
-  const parts = pack(units, PART_TARGET_CHARS, SPLIT_MAX_PARTS).map(tidyPart).filter(Boolean);
+  const parts = pack(units, PART_TARGET_CHARS, Math.max(1, maxParts)).map(tidyPart).filter(Boolean);
+  // Разметка через границу куска («**…**», «<b>…</b>»): после нарезки остались бы голые звёздочки или разорванный
+  // тег — такой текст не режем (ревью 30.11.2026).
+  if (parts.length > 1 && !parts.every(balancedMarkup)) return [text];
   return parts.length ? parts : [text];
+}
+
+const MARK_PAIRS = ["**", "__", "~~"] as const;
+function balancedMarkup(part: string): boolean {
+  if (MARK_PAIRS.some((mark) => part.split(mark).length % 2 === 0)) return false;
+  const opened = (part.match(/<(?:b|i|u|s|em|strong|tg-spoiler)(?:\s[^>]*)?>/giu) ?? []).length;
+  const closed = (part.match(/<\/(?:b|i|u|s|em|strong|tg-spoiler)>/giu) ?? []).length;
+  return opened === closed;
+}
+
+/** Столько сообщений самое большее уходит на один ответ мозга. */
+export const REPLY_MAX_PIECES = 6;
+
+/**
+ * Нарезать все части ответа не больше чем на `max` кусков и НИЧЕГО не потерять (ревью 30.11.2026: `.slice(0, 6)`
+ * молча выбрасывал хвост — три абзаца давали 15 кусков, уходило 6). Каждой части своя доля кусков; если частей больше,
+ * чем мест, хвост склеивается в последний кусок через пустую строку. Структуру (карточки, ссылки, списки) не режет.
+ */
+export function splitLiveSpeechAll(parts: readonly string[], max = REPLY_MAX_PIECES): string[] {
+  const share = Math.max(1, Math.floor(max / Math.max(1, parts.length)));
+  const pieces = parts.flatMap((part) => splitLiveSpeech(part, SPLIT_OVER_CHARS, Math.min(SPLIT_MAX_PARTS, share)));
+  if (pieces.length <= max) return pieces;
+  return [...pieces.slice(0, max - 1), pieces.slice(max - 1).join("\n\n")];
 }
 
 /** Разрезать длинный голосовой текст на 2–3 коротких голосовых (по предложениям, ≈8–25 секунд каждое). */

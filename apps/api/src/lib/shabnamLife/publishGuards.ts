@@ -35,12 +35,27 @@ const SENTENCE_STARTERS = new Set(["всё", "все", "уже", "сегодня
   "итак", "значит", "наконец", "заодно", "пока", "ещё", "еще", "и", "а", "но", "я", "мы", "вроде", "кажется", "тихонько", "аккуратно"]);
 
 /** Перед глаголом стоит «чужой подлежащий»: имя с заглавной буквы («Ноза отправила») или «она/они/команда». */
+/**
+ * Наречия между подлежащим и глаголом: «Ноза УЖЕ отправила», «Фаридун СЕГОДНЯ сделала» — пропускаем и смотрим дальше
+ * влево (ревью 30.11.2026: «Кстати, Ноза уже отправила…» резалось как её собственное «отправила»).
+ */
+const ADVERBS_BEFORE_VERB = new Set(["уже", "тоже", "также", "сегодня", "вчера", "утром", "днём", "днем", "вечером", "ночью",
+  "давно", "недавно", "сразу", "быстро", "снова", "опять", "только", "ещё", "еще", "наконец", "заодно", "тихонько",
+  "аккуратно", "всё", "сама", "лично", "сейчас", "успешно"]);
+
 function hasOtherSubject(text: string, index: number): boolean {
-  const before = text.slice(0, index).trimEnd();
-  const prev = /([\p{L}-]+)$/u.exec(before)?.[1];
-  if (!prev) return false;
-  if (/^(?:она|они|он|кто|кто-то|коллеги?|команда|все|ребята|друзья|вы|тот|та|тем|ваша|наша)$/iu.test(prev)) return true;
-  return /^[\p{Lu}]/u.test(prev) && !SENTENCE_STARTERS.has(prev.toLowerCase());
+  let before = text.slice(0, index).trimEnd();
+  for (let hop = 0; hop < 4; hop++) {
+    const prev = /([\p{L}-]+)$/u.exec(before)?.[1];
+    if (!prev) return false;
+    if (/^(?:она|они|он|кто|кто-то|коллеги?|команда|все|ребята|друзья|вы|тот|та|тем|ваша|наша)$/iu.test(prev)) return true;
+    if (prev === prev.toLowerCase() && ADVERBS_BEFORE_VERB.has(prev)) {
+      before = before.slice(0, before.length - prev.length).trimEnd();
+      continue;
+    }
+    return /^[\p{Lu}]/u.test(prev) && !SENTENCE_STARTERS.has(prev.toLowerCase());
+  }
+  return false;
 }
 
 

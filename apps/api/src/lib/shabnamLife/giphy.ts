@@ -40,9 +40,17 @@ export function parseGiphy(json: unknown): GifCandidate[] {
 }
 
 export async function searchGifs(query: string, key: string): Promise<GifCandidate[]> {
-  if (!gifQueryAllowed(query)) return [];
+  return (await searchGifsOutcome(query, key)).gifs;
+}
+
+/**
+ * То же, но с причиной пустого ответа: «unavailable» — GIPHY не ответил (лимит 429, сбой, таймаут), а не «ничего не
+ * нашлось» (ревью 30.11.2026: человек слышал «не нашлось», когда упёрлись в лимит).
+ */
+export async function searchGifsOutcome(query: string, key: string): Promise<{ gifs: GifCandidate[]; unavailable: boolean }> {
+  if (!gifQueryAllowed(query)) return { gifs: [], unavailable: false };
   const params = new URLSearchParams({ api_key: key, q: query, limit: "5", rating: "pg", lang: "ru" });
   const res = await fetch(`${SEARCH_URL}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null);
-  if (!res?.ok) return [];
-  return parseGiphy(await res.json().catch(() => null));
+  if (!res?.ok) return { gifs: [], unavailable: true };
+  return { gifs: parseGiphy(await res.json().catch(() => null)), unavailable: false };
 }

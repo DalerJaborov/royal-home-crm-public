@@ -4,7 +4,7 @@ import { prisma } from "../src/db.js";
 import * as gemini from "../src/ai/geminiClient.js";
 import * as embeddings from "../src/ai/embeddings.js";
 import * as tg from "../src/telegram/api.js";
-import { runLifeTick } from "../src/lib/shabnamLife/wake.js";
+import { knownFirstNames, runLifeTick } from "../src/lib/shabnamLife/wake.js";
 import { buildLifeFeed } from "../src/lib/shabnamLife/feed.js";
 
 // Баг 30.11.2026, 10:50 (скрины владельца): самостоятельное сообщение «жизни» ответило на просьбу владельца
@@ -134,5 +134,29 @@ describe("баг 30.11: порыв на старой просьбе", () => {
     expect(call.system).toContain("Просьбы в ленте уже обработаны");
     expect(call.system).toContain("никогда не пиши, что ты что-то сделала");
     expect(call.user).toContain("[давно]");
+  });
+
+  it("ревью 30.11 (M17): ложное «отправила» в ДОПОЛНИТЕЛЬНОМ сообщении серии не уходит, хорошее основное — уходит", async () => {
+    callGemini.mockResolvedValue(say("Дустон, на улице солнце, пусть и у вас день будет светлым 🙂", {
+      followups: [{ form: "text", text: "Отправила всем напоминание про урок", sticker_emoji: "", gif_query: "" }],
+    }));
+    expect((await runLifeTick(noon, awake)).kind).toBe("said");
+    const texts = send.mock.calls.map((c) => String(c[1]));
+    expect(texts).toHaveLength(1);
+    expect(texts.join(" ")).not.toContain("Отправила");
+  });
+});
+
+describe("ревью 30.11: опечатки /s+/ вместо /\s+/", () => {
+  it("лента «жизни»: латиница в чужих словах не портится (проверка пересказа сравнивает настоящий текст)", async () => {
+    await groupMessage(1300, "Boss says: sales success, pass   the  news", 5, nozaId);
+    const feed = await buildLifeFeed(chatId, noon);
+    expect(feed.othersTexts).toContain("Boss says: sales success, pass the news");
+  });
+  it("имена для проверки обращения — первое слово ФИО, а не ФИО целиком", async () => {
+    const names = await knownFirstNames();
+    expect(names).toContain("Далер");
+    expect(names).toContain("Ноза");
+    expect(names).not.toContain("Далер Тест");
   });
 });
