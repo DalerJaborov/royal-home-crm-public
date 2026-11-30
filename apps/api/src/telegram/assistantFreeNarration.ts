@@ -17,7 +17,7 @@ import { pickNarrationVoice, type NarrationConfig } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { claimCallback } from "../lib/telegramCallbackClaim.js";
 import { freeNarrationAdTextEnabled, freeNarrationLimits, freeNarrationOfferEnabled, freeNarrationVoiceStepperEnabled } from "@royal-home/shared";
-import { stepperHasBothGenders, stepperStartPos, stepperVoices, stepperWrap, voiceFilterOf, type VoiceFilter } from "../lib/narrationVoiceStepper.js";
+import { stepperHasBothGenders, stepperStartPos, stepperVoices, stepperWrap, voiceFilterOf, type StepperVoice, type VoiceFilter } from "../lib/narrationVoiceStepper.js";
 import { isAiAssistantEnabled } from "../ai/assistant.js";
 import { adFactsUsable, generateAdScript, parseAdTextRequest, type AdScriptResult } from "../ai/assistant/adScript.js";
 import { createAssistantMoneyWallet, type AssistantMoneyWallet } from "../ai/assistant/moneyBudget.js";
@@ -35,7 +35,7 @@ import { trackBackgroundTask } from "../lib/shutdownState.js";
 import { answerCallbackQuery, deletePrivateMessage, editMessageText, sendChatAction, sendDocumentFile, sendMessage, sendMessageWithButtons, type TelegramCallbackQuery, type TelegramIncomingMessage, type TelegramInlineButton } from "./api.js";
 import { chatLang, sendVoiceSamples } from "./assistantNarration.js";
 import { maybeOfferVoiceClone } from "./voiceCloneBot.js";
-import { closeVoiceCard, dropVoiceCard, presentVoiceCard, type PickerEdit } from "./voicePickerCard.js";
+import { closeVoiceCard, dropVoiceCard, presentVoiceCard, swapVoiceCardButtons, type PickerEdit } from "./voicePickerCard.js";
 import { localVideoFilePath } from "../lib/localVideoStorage.js";
 
 type Lang = "ru" | "tg";
@@ -142,6 +142,8 @@ const CANCEL_WORD_LIST = /^(?:отмена|отменить|бекор|беко�
 /** «не надо», «лозим нест», «накун» в окне «Озвучь текст» — отмена, а не текст для платной озвучки (ревью 29.11.2026). */
 const CANCEL_WORDS = { test: (text: string): boolean => CANCEL_WORD_LIST.test(text) || isCancelOnly(text) };
 
+type StepCard = { name: string; gender?: "male" | "female"; n: number; total: number; hasSample: boolean };
+
 const copy = {
   ru: {
     noAccess: "У вас нет доступа к озвучке текста.",
@@ -165,14 +167,14 @@ const copy = {
     heardNothing: "Не удалось расслышать текст. Пришлите его сообщением.",
     step: {
       performer: "Образец голоса",
-      card: (p: { name: string; gender?: "male" | "female"; n: number; total: number; recommended: boolean; last: boolean; chars: number; lang: string; preview: string; hasSample: boolean }) => [
+      // Подпись карточки (30.11.2026, владелец: «карточки из 1995 года»): имя и одна строка, без инструкций и без пересказа текста.
+      card: (p: StepCard) => [
         `🎙 ${p.name}`,
-        [p.gender === "female" ? "Женский голос" : p.gender === "male" ? "Мужской голос" : "Голос", `${p.n} из ${p.total}`, p.recommended ? "рекомендуем" : "", p.last ? "вы выбирали его в прошлый раз" : ""].filter(Boolean).join(" · "),
-        "",
-        `Ваш текст (${p.chars} знаков, ${p.lang}): «${p.preview}»`,
-        p.hasSample ? "Нажмите ▶ и послушайте образец. Понравился — «Озвучить этим голосом»." : "Образца этого голоса пока нет, но выбрать его можно.",
+        `${p.gender === "female" ? "Женский голос" : p.gender === "male" ? "Мужской голос" : "Голос"} · ${p.n} из ${p.total}`,
+        ...(p.hasSample ? [] : ["Образца пока нет, но голос можно выбрать."]),
       ].join("\n"),
-      choose: "🎙 Озвучить этим голосом", prev: "◀ Предыдущий", next: "Следующий ▶", all: "Все голоса", male: "Мужские", female: "Женские", none: "Для этого фильтра голосов нет.",
+      choose: "🎙 Озвучить этим голосом", filter: "⚙ Фильтр", back: "‹ Назад", cancel: "✕ Отмена",
+      all: "Все", male: "Мужские", female: "Женские", none: "Для этого фильтра голосов нет.",
     },
     b2: { ok: "🎙 Озвучить", asIs: "🎙 Озвучить как есть", offer: "🎙 Озвучить этот текст", edit: "✏️ Править", fix: "✏️ Исправить (пришлю текстом)", rewrite: "🔄 Переписать" },
     cancelled: "Отменено.",
@@ -214,14 +216,13 @@ const copy = {
     heardNothing: "Матнро шунида натавонистам. Онро бо паём фиристед.",
     step: {
       performer: "Намунаи овоз",
-      card: (p: { name: string; gender?: "male" | "female"; n: number; total: number; recommended: boolean; last: boolean; chars: number; lang: string; preview: string; hasSample: boolean }) => [
+      card: (p: StepCard) => [
         `🎙 ${p.name}`,
-        [p.gender === "female" ? "Овози занона" : p.gender === "male" ? "Овози мардона" : "Овоз", `${p.n} аз ${p.total}`, p.recommended ? "тавсия мекунем" : "", p.last ? "бори охир интихоб кардед" : ""].filter(Boolean).join(" · "),
-        "",
-        `Матни шумо (${p.chars} аломат, ${p.lang}): «${p.preview}»`,
-        p.hasSample ? "Тугмаи ▶-ро пахш карда, намунаро гӯш кунед. Маъқул шуд — «Бо ин овоз овоз диҳед»." : "Намунаи ин овоз ҳоло нест, аммо онро интихоб кардан мумкин аст.",
+        `${p.gender === "female" ? "Овози занона" : p.gender === "male" ? "Овози мардона" : "Овоз"} · ${p.n} аз ${p.total}`,
+        ...(p.hasSample ? [] : ["Намунааш ҳоло нест, аммо интихоб кардан мумкин аст."]),
       ].join("\n"),
-      choose: "🎙 Бо ин овоз овоз диҳед", prev: "◀ Қаблӣ", next: "Баъдӣ ▶", all: "Ҳама овозҳо", male: "Мардона", female: "Занона", none: "Барои ин филтр овоз нест.",
+      choose: "🎙 Бо ҳамин овоз хонед", filter: "⚙ Филтр", back: "‹ Бозгашт", cancel: "✕ Бекор",
+      all: "Ҳама", male: "Мардона", female: "Занона", none: "Барои ин филтр овоз нест.",
     },
     b2: { ok: "🎙 Овоз додан", asIs: "🎙 Айнан овоз диҳед", offer: "🎙 Ин матнро овоз диҳед", edit: "✏️ Ислоҳ", fix: "✏️ Ислоҳ (бо матн мефиристам)", rewrite: "🔄 Аз нав навиштан" },
     cancelled: "Бекор шуд.",
@@ -263,52 +264,77 @@ function voiceButtons(row: FreeNarrationRow, config: NarrationConfig, lang: Lang
   return rows;
 }
 
-/** Начало текста для карточки: человек видит, ЧТО именно будет озвучено, и не выбирает голос вслепую. */
-function scriptPreview(script: string): string {
-  const flat = script.replace(/\s+/gu, " ").trim();
-  return flat.length > 90 ? `${flat.slice(0, 89).trimEnd()}…` : flat;
+type StepState = { filter: VoiceFilter; list: StepperVoice[]; pos: number; voice: StepperVoice };
+
+/** Какой голос показать: фильтр без голосов сбрасывается на «все», номер идёт по кругу. null — голосов нет вовсе. */
+function stepState(config: NarrationConfig, want: { pos?: number; filter: VoiceFilter }, lastVoiceId: string | undefined): StepState | null {
+  let filter = want.filter;
+  let list = stepperVoices(config, filter);
+  if (!list.length) { filter = "a"; list = stepperVoices(config, "a"); }
+  if (!list.length) return null;
+  const pos = stepperWrap(want.pos ?? stepperStartPos(list, lastVoiceId), list.length);
+  return { filter, list, pos, voice: list[pos]! };
+}
+
+const stepKey = (s: StepState, pos = s.pos) => `${stepperWrap(pos, s.list.length)}${s.filter}`;
+
+/**
+ * Кнопки карточки (30.11.2026): три строки вместо семи.
+ *   [ 🎙 Озвучить этим голосом ]
+ *   [ ◀ ] [ 2/8 ] [ ▶ ]
+ *   [ ⚙ Фильтр · RU ] [ ✕ Отмена ]
+ * Пол и язык спрятаны в «Фильтр»: он меняет только кнопки этого же сообщения (stepFilterButtons).
+ */
+function stepMainButtons(row: FreeNarrationRow, lang: Lang, s: StepState): TelegramInlineButton[][] {
+  const c = copy[lang];
+  const langMark = row.lang === "tg" ? " · TJ" : row.lang === "ru" ? " · RU" : "";
+  const filterText = `${s.filter === "a" ? c.step.filter : `⚙ ${s.filter === "f" ? c.step.female : c.step.male}`}${langMark}`;
+  return [
+    [{ text: c.step.choose, callback_data: `fnr:p:${row.id}:${s.voice.index}:${voiceHash(s.voice.id)}`, style: "primary" }],
+    ...(s.list.length > 1 ? [[
+      { text: "◀", callback_data: `fnr:v:${row.id}:${stepKey(s, s.pos - 1)}` },
+      { text: `${s.pos + 1}/${s.list.length}`, callback_data: `fnr:n:${row.id}` },
+      { text: "▶", callback_data: `fnr:v:${row.id}:${stepKey(s, s.pos + 1)}` },
+    ]] : []),
+    [{ text: filterText, callback_data: `fnr:m:${row.id}:${stepKey(s)}` }, { text: c.step.cancel, callback_data: `fnr:x:${row.id}` }],
+  ];
+}
+
+/** Подменю «Фильтр»: пол (если есть оба) и язык текста; «Назад» возвращает те же кнопки, не трогая образец. */
+function stepFilterButtons(row: FreeNarrationRow, lang: Lang, s: StepState, config: NarrationConfig): TelegramInlineButton[][] {
+  const c = copy[lang];
+  const mark = (on: boolean, text: string) => `${on ? "✓ " : ""}${text}`;
+  return [
+    ...(stepperHasBothGenders(config) ? [[
+      { text: mark(s.filter === "a", c.step.all), callback_data: `fnr:v:${row.id}:0a` },
+      { text: mark(s.filter === "f", c.step.female), callback_data: `fnr:v:${row.id}:0f` },
+      { text: mark(s.filter === "m", c.step.male), callback_data: `fnr:v:${row.id}:0m` },
+    ]] : []),
+    [
+      { text: mark(row.lang === "ru", "Русский"), callback_data: `fnr:l:${row.id}:ru` },
+      { text: mark(row.lang === "tg", "Тоҷикӣ"), callback_data: `fnr:l:${row.id}:tg` },
+    ],
+    [{ text: c.step.back, callback_data: `fnr:k:${row.id}:${stepKey(s)}` }],
+  ];
 }
 
 /**
  * Голос по одному (рубильник freeNarrationVoiceStepper, по умолчанию включён). Одна карточка = одно сообщение:
- * образец-плеер с именем голоса, под ним подпись (кто это, какой по счёту, ваш текст) и кнопки. Листание, пол и язык
- * правят это же сообщение, прежние образцы в чате не копятся (telegram/voicePickerCard.ts).
- * «Озвучить этим голосом» — та же платная кнопка `fnr:p`, что и в списке: нажатие сразу запускает озвучку, поэтому
- * кнопка так и называется.
+ * образец-плеер, короткая подпись (имя, пол, номер) и кнопки. Листание, пол и язык правят это же сообщение
+ * (editMessageMedia / editMessageReplyMarkup), прежние образцы в чате не копятся (telegram/voicePickerCard.ts).
+ * «Озвучить этим голосом» — та же платная кнопка `fnr:p`, что и в списке: нажатие сразу запускает озвучку.
  */
 async function showVoiceStep(chatId: string, row: FreeNarrationRow, lang: Lang, config: NarrationConfig, lastVoiceId: string | undefined, want: { pos?: number; filter: VoiceFilter }, edit?: PickerEdit): Promise<void> {
   const c = copy[lang];
-  let filter = want.filter;
-  let list = stepperVoices(config, filter);
-  if (!list.length) { filter = "a"; list = stepperVoices(config, "a"); }
-  if (!list.length) { await sendMessage(chatId, c.step.none); return; }
-  const pos = stepperWrap(want.pos ?? stepperStartPos(list, lastVoiceId), list.length);
-  const voice = list[pos]!;
-  const defaultId = pickNarrationVoice(config);
+  const s = stepState(config, want, lastVoiceId);
+  if (!s) { await sendMessage(chatId, c.step.none); return; }
+  const voice = s.voice;
   const stepLang = row.lang === "tg" ? "tg" : "ru";
   const found = (await readyVoiceSamples(config).catch(() => [])).find((x) => x.voiceId === voice.id && x.lang === stepLang);
   const samplePath = found ? localVideoFilePath(found.storageKey) : null;
   const sample = found && samplePath ? { key: found.storageKey, path: samplePath } : null;
-  const key = (p: number, f: VoiceFilter = filter) => `${stepperWrap(p, list.length)}${f}`;
-  const both = stepperHasBothGenders(config);
-  const rows: TelegramInlineButton[][] = [
-    [{ text: c.step.choose, callback_data: `fnr:p:${row.id}:${voice.index}:${voiceHash(voice.id)}` }],
-    ...(list.length > 1 ? [[{ text: c.step.prev, callback_data: `fnr:v:${row.id}:${key(pos - 1)}` }, { text: c.step.next, callback_data: `fnr:v:${row.id}:${key(pos + 1)}` }]] : []),
-    ...(both ? [[
-      { text: `${filter === "a" ? "✓ " : ""}${c.step.all}`, callback_data: `fnr:v:${row.id}:0a` },
-      { text: `${filter === "f" ? "✓ " : ""}${c.step.female}`, callback_data: `fnr:v:${row.id}:0f` },
-      { text: `${filter === "m" ? "✓ " : ""}${c.step.male}`, callback_data: `fnr:v:${row.id}:0m` },
-    ]] : []),
-    [
-      { text: `${row.lang === "ru" ? "✓ " : ""}Русский`, callback_data: `fnr:l:${row.id}:ru` },
-      { text: `${row.lang === "tg" ? "✓ " : ""}Тоҷикӣ`, callback_data: `fnr:l:${row.id}:tg` },
-    ],
-    [{ text: c.b.cancel, callback_data: `fnr:x:${row.id}` }],
-  ];
-  const text = c.step.card({
-    name: voice.name, gender: voice.gender, n: pos + 1, total: list.length, recommended: voice.id === defaultId, last: voice.id === lastVoiceId,
-    chars: row.script.length, lang: langLabel(lang, row.lang), preview: scriptPreview(row.script), hasSample: Boolean(sample),
-  });
+  const rows = stepMainButtons(row, lang, s);
+  const text = c.step.card({ name: voice.name, gender: voice.gender, n: s.pos + 1, total: s.list.length, hasSample: Boolean(sample) });
   const present = presentVoiceCard({ chatId, edit, sample, filename: `sample-${voice.id.replace(/[^\w-]/gu, "").slice(0, 24) || "voice"}.mp3`, title: voice.name, performer: c.step.performer, text, buttons: rows });
   if (!edit) { await present; return; }
   // Нажатие: загрузка образца (до минуты) в фоне, очередь входящих у бота одна на все чаты. Порядок нажатий держит сама карточка.
@@ -574,9 +600,9 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
   }
 }
 
-const CALLBACK = /^fnr:(p|l|x|s|o|e|r|v):([\da-f-]{36})(?::([a-z\d]{1,4}))?(?::([\da-f]{4}))?$/u;
+const CALLBACK = /^fnr:(p|l|x|s|o|e|r|v|m|k|n):([\da-f-]{36})(?::([a-z\d]{1,4}))?(?::([\da-f]{4}))?$/u;
 
-/** `fnr:p|l|x|s:<запрос>…`. true — это наша кнопка. */
+/** `fnr:<действие>:<запрос>…` (p — платный выбор голоса, v/m/k/n — листание, фильтр, назад, счётчик). true — это наша кнопка. */
 export async function handleFreeNarrationCallback(query: TelegramCallbackQuery): Promise<boolean> {
   const match = CALLBACK.exec(query.data ?? "");
   if (!match) return false;
@@ -597,12 +623,17 @@ export async function handleFreeNarrationCallback(query: TelegramCallbackQuery):
     const row = await prisma.freeNarration.findUnique({ where: { id } });
     if (!agent || !row || row.agentId !== agent.id) { await answer(c.stale); return true; }
     if (action === "o" || action === "e" || action === "r") { await handleDraftAction(action, id, agent.id, chatId, messageId, query.message?.text ?? "", lang, answer); return true; }
-    if (action === "v") {
+    // Счётчик «2/8» между стрелками: только показывает номер.
+    if (action === "n") { await answer(); return true; }
+    if (action === "v" || action === "m" || action === "k") {
       const want = voiceFilterOf(arg);
       if (!want || row.status !== "AWAITING_VOICE") { await answer(c.stale); return true; }
       await answer();
       const { config } = await loadNarrationConfiguration({ clones: { agentId: row.agentId } });
       const last = await narrationLastChoiceFor(row.agentId, config);
+      // «Фильтр» и «Назад» меняют только кнопки: образец и подпись остаются, файл не перезагружается.
+      const state = action === "v" ? null : stepState(config, want, last.voiceId);
+      if (state && edit && await swapVoiceCardButtons(chatId, edit, action === "m" ? stepFilterButtons(row, lang, state, config) : stepMainButtons(row, lang, state))) return true;
       await showVoiceStep(chatId, row, lang, config, last.voiceId, want, edit);
       return true;
     }

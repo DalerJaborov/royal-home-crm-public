@@ -328,7 +328,7 @@ describe("Шабнам в Telegram", () => {
       const shown = (tg.sendMessageWithButtons.mock.calls.at(-1) as unknown as [string, string])[1];
       expect(shown).toContain("Анна");
       expect(shown).toContain("1 из 2");
-      expect(shown).toContain("рекомендуем");
+      expect(shown).not.toContain("Нажмите"); // подпись короткая (30.11.2026)
       expect(buttons[0][0].callback_data).toMatch(/^fnr:p:/);
       expect(buttons.flat().some((x) => x.callback_data?.startsWith("fnr:v:"))).toBe(true);
       const row = (await prisma.freeNarration.findFirst({ where: { agentId: user.id } }))!;
