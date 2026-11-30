@@ -1,3 +1,4 @@
+import { skipPassiveTelegramUpdate } from "./passiveUpdates.js";
 import { getUpdates, isTelegramEnabled, telegramUpdateChatId, type TelegramUpdate } from "./api.js";
 import { telegramUpdatesMode } from "./updatesMode.js";
 import { ASSISTANT_DEADLINE_SEC } from "@royal-home/shared";
@@ -265,6 +266,8 @@ async function processBatch(updates: TelegramUpdate[], settledIds: Set<number>):
 
 /** Принять апдейт. Возвращает ответ помощницы, если он вынесен из очереди: апдейт завершится с ним. */
 async function acceptUpdate(update: TelegramUpdate): Promise<{ done: Promise<void> } | null> {
+  // Пассивные типы (каналы, опросы, бусты…) — до дедупа: запись в базу на каждое такое событие не нужна (30.11.2026).
+  if (skipPassiveTelegramUpdate(update)) return null;
   const id = String(update.update_id);
   const albumPart = isAlbumPart(update);
   // Альбом дедупится при склейке. Остальные апдейты ставят отметку до обработки.

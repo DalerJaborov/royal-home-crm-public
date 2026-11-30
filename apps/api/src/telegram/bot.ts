@@ -122,6 +122,7 @@ import { handleTelegramDirectMessage } from "../messengers/telegramDirectMessage
 import { migrateSettingsTelegramChat } from "../lib/settingsTelegramChatMigration.js";
 import { groupMigrationEvent } from "./assistantGroupParticipation.js";
 import { TG_PREFIX } from "../lib/conversationId.js";
+import { skipPassiveTelegramUpdate } from "./passiveUpdates.js";
 
 async function getConversation(chatId: string, username: string | undefined) {
   // lastMessageAt — по нему инбокс «Сообщения» сортирует диалоги и считает «непрочитано».
@@ -381,6 +382,8 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
 }
 
 async function dispatchTelegramUpdate(update: TelegramUpdate): Promise<TelegramUpdateAccepted | void> {
+  // Каналы, опросы, бусты, счётчики реакций и будущие типы: принять и посчитать, дальше не пускать (30.11.2026).
+  if (skipPassiveTelegramUpdate(update)) return;
   // Состав группы (кто вошёл по ссылке, заявка, права самого бота) — не сообщение: своя дверь (29.11.2026).
   if (update.chat_member || update.my_chat_member || update.chat_join_request) {
     const { handleGroupMembershipUpdate } = await import("./groupMembershipUpdates.js");

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 818,
-  "forks": 4596,
+  "forks": 4597,
   "mounts": 92,
   "cron": 172,
   "jobs": 37,
@@ -89276,6 +89276,21 @@
     {
      "k": "if",
      "t": "typeof update?.update_id !== \"number\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "skipPassiveTelegramUpdate(update)",
      "a": [],
      "c": [
       {
