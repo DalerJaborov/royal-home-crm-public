@@ -634,9 +634,9 @@ export async function sendAnimationByUrl(chatId: string, url: string, caption?: 
 }
 
 /** Публичный набор стикеров по имени (t.me/addstickers/<name>): file_id и эмодзи каждого стикера. */
-export async function getStickerSetStickers(name: string): Promise<Array<{ fileId: string; emoji: string }>> {
-  const set = await call<{ stickers?: Array<{ file_id?: string; emoji?: string }> }>("getStickerSet", { name }, CALL_TIMEOUT_MS, undefined, undefined, true);
-  return (set.stickers ?? []).flatMap((s) => (s.file_id ? [{ fileId: s.file_id, emoji: s.emoji ?? "" }] : []));
+export async function getStickerSetStickers(name: string): Promise<Array<{ fileId: string; emoji: string; fileUniqueId: string }>> {
+  const set = await call<{ stickers?: Array<{ file_id?: string; file_unique_id?: string; emoji?: string }> }>("getStickerSet", { name }, CALL_TIMEOUT_MS, undefined, undefined, true);
+  return (set.stickers ?? []).flatMap((s) => (s.file_id ? [{ fileId: s.file_id, emoji: s.emoji ?? "", fileUniqueId: s.file_unique_id ?? "" }] : []));
 }
 
 /** Видео файлом с диска, лениво (см. sendMediaGroupFiles) — ролик агента бывает сотни МБ.
@@ -1775,4 +1775,14 @@ export function getWebhookInfo(): Promise<TelegramWebhookInfo> {
  */
 export function telegramCall<T>(method: string, body: Record<string, unknown>, timeoutMs?: number): Promise<T> {
   return call<T>(method, body, timeoutMs);
+}
+
+/**
+ * Загрузка файлов методом Bot API (multipart), для администрирования стикерпаков (telegram/stickerSets.ts, 30.11.2026).
+ * Те же адрес и ключ, что у остальных вызовов; 429 до 60 секунд переждёт сам, дольше — бросит TelegramApiError с
+ * retryAfterSec, решает вызывающий. Ключ нигде не печатается.
+ */
+export function telegramUpload<T>(method: string, buildForm: () => FormData, timeoutMs = 120_000): Promise<T> {
+  if (!BASE_URL) return Promise.reject(new Error("TELEGRAM_BOT_TOKEN не настроен"));
+  return postMultipartWithRetry(`${BASE_URL}/${method}`, buildForm, timeoutMs, method, false, true) as Promise<T>;
 }

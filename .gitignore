@@ -146,3 +146,10 @@ docs/design/parity/*/
 !.env.example
 !.env.*.example
 node_modules
+
+# Исходники фирменных стикеров Royal Home (бинарные, репозиторий публичный): хранятся вне git, см. docs/journal/2026-11-30-стикерпак-*.md
+rh-stickers-ready/
+stickers-ready/
+**/pack1_static/
+**/pack2_static/
+**/animated_50/

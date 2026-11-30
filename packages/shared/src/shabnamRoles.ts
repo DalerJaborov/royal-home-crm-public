@@ -33,6 +33,7 @@ export const SHABNAM_ROLE_SWITCH_KEYS = [
   "shabnamLifeGifsEnabled",
   "shabnamLifeReactionsEnabled",
   "shabnamLifeMemesEnabled",
+  "shabnamOwnStickersEnabled",
 ] as const;
 
 export type ShabnamRoleSwitchKey = (typeof SHABNAM_ROLE_SWITCH_KEYS)[number];
@@ -152,6 +153,11 @@ export const SHABNAM_ROLE_SWITCH_LABELS: Record<ShabnamRoleSwitchKey, { title: s
     title: "Шабнам делает мемы на шутки группы",
     on: "Когда в группе была смешная история, Шабнам может вспомнить её мемом: подпись на фирменной картинке Royal Home. Только по-доброму, без насмешки над человеком.",
     off: "Без мемов.",
+  },
+  shabnamOwnStickersEnabled: {
+    title: "Шабнам выбирает стикер Royal Home по смыслу",
+    on: "Когда Шабнам решает ответить стикером, она берёт его из фирменных наборов Royal Home по смыслу разговора и настроению: редкие реже, без повторов подряд, командные шутки только в группе команды, про деньги, штрафы и увольнение никогда. Пока наборы не созданы, ничего не меняется.",
+    off: "Стикер выбирается по эмодзи из общего набора, как раньше.",
   },
 };
 

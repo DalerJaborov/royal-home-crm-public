@@ -7641,6 +7641,9 @@ model Settings {
   shabnamLifeReactionsEnabled           Boolean @default(true)
   /// Мемы на внутренние шутки группы: подпись на фирменной картинке Royal Home. ВКЛ.
   shabnamLifeMemesEnabled               Boolean @default(true)
+  /// Свои стикеры Royal Home: Шабнам выбирает стикер по смыслу (теги, тон, редкость) из ShabnamStickerMeaning. ВКЛ;
+  /// пока наборы не созданы (таблица пуста), ничего не меняется. lib/shabnamLife/stickerPick.ts.
+  shabnamOwnStickersEnabled             Boolean @default(true)
   /// Ключ GIPHY (шифруется, как ключи ElevenLabs; SECRET_SETTINGS_FIELDS). Кладёт владелец в Настройках.
   giphyApiKey                           String?
   /// Публичные наборы стикеров для Шабнам (имена из t.me/addstickers/<имя>), список даёт владелец.
@@ -12835,6 +12838,45 @@ model ShabnamSticker {
   source     String    @default("director")
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
+}
+
+/// Смысл каждого стикера фирменного набора Royal Home (30.11.2026): теги RU/TJ, тон, редкость, аудитория. Заполняет
+/// lib/stickerPack/runCreateSets.ts из meaning.json после создания наборов; fileId обновляется из getStickerSet.
+model ShabnamStickerMeaning {
+  id           String   @id @default(uuid())
+  /// Публичное имя набора из `Settings.shabnamStickerSets` (rh_static1_by_<бот>).
+  setName      String
+  /// Имя исходного файла в наборе (001.webp, 01_cat_boss_coffee.webm): ключ сопоставления с meaning.json.
+  file         String
+  fileUniqueId String   @default("")
+  fileId       String   @default("")
+  caption      String   @default("")
+  emoji        String[] @default([])
+  tagsRu       String[] @default([])
+  tagsTj       String[] @default([])
+  whenText     String   @default("")
+  /// work | warm | joke | celebrate | sarcasm | neutral
+  tone         String   @default("neutral")
+  /// 1 (частый) … 5 (редкий).
+  rarity       Int      @default(3)
+  /// any | team
+  audience     String   @default("any")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([setName, file])
+  @@index([fileId])
+}
+
+/// Какой стикер Шабнам прислала в какой чат (30.11.2026): «не повторять один стикер и подпись подряд» (последние 20).
+model ShabnamStickerUse {
+  id        String   @id @default(uuid())
+  chatId    String
+  fileId    String
+  caption   String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([chatId, createdAt])
 }
 
 /// Реакции людей в группе (message_reaction, 29.11.2026). Одна строка на человека и сообщение; пусто = реакцию сняли.
