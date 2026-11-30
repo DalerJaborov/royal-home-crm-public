@@ -1,8 +1,10 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../db.js";
-import { embedText, cosineSimilarity, type EmbeddingAttemptMetadata } from "../embeddings.js";
+import { embedText, cosineSimilarity, type EmbedReport, type EmbeddingAttemptMetadata } from "../embeddings.js";
+import { clearEmbeddingFailures, recordEmbeddingFailures } from "../../lib/embeddingFailures.js";
 import { GEMINI_EMBEDDING_MODEL, GEMINI_EMBEDDING_DIMENSIONS } from "../geminiTransport.js";
 import type { CompanyKnowledge } from "./knowledgeTypes.js";
+import { automationSwitchOn } from "../../lib/automationSwitches.js";
 import {
   APPROVED_COMPANY_POLICY_KEYS,
   APPROVED_COMPANY_POLICY_REVISION,
@@ -17,12 +19,39 @@ export const KNOWLEDGE_SEMANTIC_MIN_SCORE = 0.65;
 export interface KnowledgeEmbeddingOptions {
   beforeAttempt: (metadata: EmbeddingAttemptMetadata) => Promise<void>;
   signal?: AbortSignal;
+  /** Статья расходов фона (embeddings-batch:<ledger>) — чтобы индексация знаний считалась в дневной предел. */
+  ledger?: string;
 }
+/**
+ * ВКЛЮЧЕНИЕ (29.11.2026, владелец: «включим его везде», журнал 2026-11-29-embeddings-stage2). Раньше и поиск, и
+ * индекс включались только переменной сервера (по умолчанию ВЫКЛ). Теперь поиск — рубильник
+ * shabnamSemanticKnowledgeEnabled (ВКЛ), индекс — по умолчанию разрешён; переменная сервера осталась
+ * принудительным переключателем: "true" — включено всегда, "false"/"0"/"off"/"no" — выключено всегда.
+ */
+const ENV_OFF = new Set(["false", "0", "off", "no"]);
+function envFlag(name: string): boolean | null {
+  const value = process.env[name]?.trim().toLowerCase();
+  if (value === "true") return true;
+  if (value && ENV_OFF.has(value)) return false;
+  return null;
+}
+/** Переменная сервера явно включила поиск (для статуса функций; решает knowledgeSemanticOn). */
 export function knowledgeSemanticEnabled(): boolean {
-  return process.env.ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED === "true";
+  return envFlag("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED") === true;
 }
+/** Поиск по смыслу в базе знаний: переменная сервера, иначе рубильник. Сбой чтения настроек — выключено. */
+export async function knowledgeSemanticOn(): Promise<boolean> {
+  const env = envFlag("ASSISTANT_KNOWLEDGE_SEMANTIC_ENABLED");
+  if (env !== null) return env;
+  try {
+    return await automationSwitchOn("shabnamSemanticKnowledgeEnabled");
+  } catch {
+    return false;
+  }
+}
+/** Индекс знаний: по умолчанию разрешён, "false" в переменной сервера — запрет. */
 export function knowledgeSemanticIndexEnabled(): boolean {
-  return process.env.ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED === "true";
+  return envFlag("ASSISTANT_KNOWLEDGE_SEMANTIC_INDEX_ENABLED") !== false;
 }
 function validVector(vector: unknown): vector is number[] {
   return Array.isArray(vector) && vector.length === GEMINI_EMBEDDING_DIMENSIONS &&
@@ -35,10 +64,13 @@ export async function pendingKnowledgeIndex(): Promise<CompanyKnowledge[]> {
   if (!knowledgeSemanticIndexEnabled()) return [];
   const rows = await prisma.$queryRaw<CompanyKnowledge[]>(Prisma.sql`
     SELECT k.* FROM "AssistantKnowledge" k LEFT JOIN "AssistantKnowledgeEmbedding" e ON e."knowledgeId" = k."id"
+      LEFT JOIN "EmbeddingFailure" f ON f."kind" = 'knowledge' AND f."refId" = k."id" AND f."model" = ${GEMINI_EMBEDDING_MODEL}
     WHERE k."archived" = false AND (k."validUntil" IS NULL OR k."validUntil" > now())
       AND k."key" IN (${Prisma.join(APPROVED_COMPANY_POLICY_KEYS)}) AND k."revision" = ${APPROVED_COMPANY_POLICY_REVISION}
       AND (e."knowledgeId" IS NULL OR e."revision" <> k."revision" OR e."model" <> ${GEMINI_EMBEDDING_MODEL}
         OR e."dimensions" <> ${GEMINI_EMBEDDING_DIMENSIONS})
+      -- Отвергнутое Google правило ждёт отсрочки или правки (30.11.2026): не стоит первым вечно и не роняет остальные.
+      AND (f."refId" IS NULL OR f."retryAfter" <= ${new Date()} OR f."updatedAt" < k."updatedAt")
     ORDER BY k."updatedAt" ASC, k."id" ASC LIMIT ${KNOWLEDGE_INDEX_BATCH_MAX}
   `);
   return rows.filter(isApprovedCompanyPolicy);
@@ -69,14 +101,23 @@ export async function indexCompanyKnowledge(
     `);
     const row = rows[0];
     if (!row || !isApprovedCompanyPolicy(row)) { skipped++; continue; }
+    const report: EmbedReport = { state: "ok" };
     const vector = await embedText(`${row.title}\n${row.content}\nИсточник: ${row.source}`, "RETRIEVAL_DOCUMENT", {
-      ...options, maxAttempts: 1,
+      ...options, maxAttempts: 1, report,
     });
-    if (!validVector(vector)) throw new Error("Google не вернул допустимый вектор знания; пакет остановлен");
+    if (!validVector(vector)) {
+      // Google отверг именно это правило — отложить его и идти дальше; недоступность Google — стоп пачки, как раньше.
+      if (report.state === "rejected") {
+        await recordEmbeddingFailures("knowledge", GEMINI_EMBEDDING_MODEL, [row.id], report.error ?? "Google отверг запись");
+        skipped++;
+        continue;
+      }
+      throw new Error("Google не вернул допустимый вектор знания; пакет остановлен");
+    }
     // The paid response may arrive after an edit/archive. Only the approved current revision may be indexed.
     const saved = await prisma.$executeRaw(Prisma.sql`
       INSERT INTO "AssistantKnowledgeEmbedding" ("knowledgeId", "revision", "model", "dimensions", "embedding", "indexedAt")
-      SELECT "id", "revision", ${GEMINI_EMBEDDING_MODEL}, ${GEMINI_EMBEDDING_DIMENSIONS}, ${vector}::double precision[], now()
+      SELECT "id", "revision", ${GEMINI_EMBEDDING_MODEL}, ${GEMINI_EMBEDDING_DIMENSIONS}, ${vector}::double precision[], ${new Date()}
       FROM "AssistantKnowledge" WHERE "id" = ${row.id} AND "revision" = ${row.revision}
         AND "archived" = false AND ("validUntil" IS NULL OR "validUntil" > now())
         AND "key" = ${row.key} AND "title" = ${row.title} AND "content" = ${row.content} AND "source" = ${row.source}
@@ -84,7 +125,10 @@ export async function indexCompanyKnowledge(
         "dimensions" = EXCLUDED."dimensions", "embedding" = EXCLUDED."embedding", "indexedAt" = EXCLUDED."indexedAt"
       WHERE "AssistantKnowledgeEmbedding"."revision" <= EXCLUDED."revision"
     `);
-    if (saved) indexed++; else skipped++;
+    if (saved) {
+      indexed++;
+      await clearEmbeddingFailures("knowledge", GEMINI_EMBEDDING_MODEL, [row.id]);
+    } else skipped++;
   }
   return { indexed, skipped };
 }
@@ -92,7 +136,7 @@ export async function indexCompanyKnowledge(
 /** At most one query embedding with a product-owned phrase, never caller-supplied text. */
 export async function semanticKnowledgeSearch(topic: CompanyMemoryPolicyTopic, options: KnowledgeEmbeddingOptions): Promise<CompanyKnowledge[]> {
   const policy = companyMemoryPolicyForTopic(topic);
-  if (!knowledgeSemanticEnabled() || !policy) return [];
+  if (!policy || !(await knowledgeSemanticOn())) return [];
   if (typeof options?.beforeAttempt !== "function") throw new Error("Не настроен учёт стоимости эмбеддингов");
   const rows = await prisma.$queryRaw<(CompanyKnowledge & { embedding: number[] })[]>(Prisma.sql`
     SELECT k.*, e."embedding" FROM "AssistantKnowledge" k JOIN "AssistantKnowledgeEmbedding" e ON e."knowledgeId" = k."id"

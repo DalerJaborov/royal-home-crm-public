@@ -92,7 +92,7 @@ describe("умолчание и подписи (packages/shared)", () => {
     // Отказ «вне Душанбе» (28.11.2026): умолчание — решение владельца 19.11, не отказываем.
     // Новая дешёвая модель (29.11.2026): включается после проверки качества.
     // Учебный звонок стажёру (29.11.2026): платный за минуту, пока только план.
-    expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "geminiLiteSuccessorEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
+    expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "embeddingModelV2Enabled", "geminiLiteSuccessorEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
       "notifyNoVideoEnabled", "notifyOperatorTalkedPushEnabled", "notifyOwnerBeforeLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled",
       "notifyRepeatContactPushEnabled", "shabnamGroupLiveShadowEnabled", "smsShortLinksEnabled", "telegramPhoneLinkEnabled", "traineeVoiceCallsEnabled"]);
     const [first, second] = AUTOMATION_SWITCH_KEYS;

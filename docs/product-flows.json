@@ -1,10 +1,10 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 818,
-  "forks": 4600,
+  "endpoints": 821,
+  "forks": 4623,
   "mounts": 92,
-  "cron": 172,
+  "cron": 173,
   "jobs": 37,
   "hidden": 0
  },
@@ -16593,6 +16593,103 @@
       "ответ 200"
      ],
      "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/:id/similar",
+   "mount": "/api/v1/clients",
+   "full": "/api/v1/clients/:id/similar",
+   "file": "apps/api/src/routes/clients/similar.ts",
+   "router": "similarClientsRouter",
+   "top": "apps/api/src/routes/clients/index.ts::clientsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const client = await prisma.client.findFirst({ where: { id, deletedAt: null }, select: { id: true, assignedAg…",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!client || (await resolveClientCardAccess(req, client)) !== \"full\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Клиент не найден\" });",
+       "a": [
+        "ответ 404 — «Клиент не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const hints = await similarClients(id, scopeToOwnAgent(req));",
+     "a": [
+      "зовёт similarClients()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "hints.length === 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: [] });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = await prisma.client.findMany({ where: { id: { in: hints.map((h)",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ items: hints.flatMap((h)",
+     "a": [
+      "ответ 200"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!c",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return [];",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
     }
    ]
   },
@@ -47498,6 +47595,79 @@
   },
   {
    "method": "GET",
+   "path": "/:id/buyer-matches",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/buyer-matches",
+   "file": "apps/api/src/routes/properties/semanticHints.ts",
+   "router": "propertySemanticHintsRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!(await liveProperty(id))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден\" });",
+       "a": [
+        "ответ 404 — «Объект не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const hints = await buyerMatchesForProperty(id, scopeToOwnAgent(req));",
+     "a": [
+      "зовёт buyerMatchesForProperty()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "hints === null",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: [], pending: true });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = hints.length ? await prisma.client.findMany({ where: { id: { in: hints.map((h)",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ pending: false, items: hints.flatMap((h)",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/:id/change-requests",
    "mount": "/api/v1/properties",
    "full": "/api/v1/properties/:id/change-requests",
@@ -55441,6 +55611,79 @@
      "t": "res.status(201).json(presentShareLink(req, link));",
      "a": [
       "ответ 201"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/:id/similar-by-photo",
+   "mount": "/api/v1/properties",
+   "full": "/api/v1/properties/:id/similar-by-photo",
+   "file": "apps/api/src/routes/properties/semanticHints.ts",
+   "router": "propertySemanticHintsRouter",
+   "top": "apps/api/src/routes/properties/index.ts::propertiesRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!(await liveProperty(id))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Объект не найден\" });",
+       "a": [
+        "ответ 404 — «Объект не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const hints = await similarPropertiesByPhoto(id);",
+     "a": [
+      "зовёт similarPropertiesByPhoto()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "hints === null",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: [], pending: true });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const rows = hints.length ? await prisma.property.findMany({ where: { id: { in: hints.map((h)",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ pending: false, items: hints.flatMap((h)",
+     "a": [
+      "ответ 200"
      ],
      "c": []
     }
@@ -65822,6 +66065,81 @@
           "считает в базе: property"
          ],
          "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "q && tokens.length >= SEMANTIC_LIST_MIN_WORDS && total === 0 && pageNum === 1 && (await automationSwitchOn(\"c…",
+     "a": [],
+     "c": [
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const allowedIds = await prisma.property.findMany({ where: { ...where, AND: nonTextConditions.length > 0 ? no…",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const ranked = allowedIds.length === 0 ? [] : await semanticPropertySearch(q, { limit: pageSize, prefilter: {…",
+         "a": [
+          "зовёт semanticPropertySearch()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "ranked.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const rows = await prisma.property.findMany({ where: { id: { in: ranked.map((r)",
+           "a": [
+            "читает в базе: property"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "res.setHeader(\"X-Search-Mode\", \"semantic\");",
+           "a": [
+            "ставит заголовок ответа"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "!(err instanceof Error && (err.name === \"TimeoutError\" || err.name === \"AbortError\"))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"api\", `Поиск объектов по смыслу не прошёл: ${err instanceof Error ? err.message : String…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
         }
        ]
       }
@@ -99768,6 +100086,368 @@
        "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
       }
      ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "embedding-reindex",
+   "when": "* * * * *",
+   "tree": [
+    {
+     "k": "do",
+     "t": "await reindexPropertyEmbeddingsV2Tick();",
+     "a": [
+      "зовёт reindexPropertyEmbeddingsV2Tick()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!(await embeddingBackgroundAllowed(\"property\"))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return result;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "now.getUTCMinutes() === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await pruneEmbeddingFailures(now);",
+           "a": [
+            "зовёт pruneEmbeddingFailures()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT p.\"id\" FROM \"Property\" p LEFT JOIN \"E…",
+         "a": [
+          "обращается к базе своим SQL"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "due.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return result;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const rows = await prisma.property.findMany({ where: { id: { in: due.map((r)",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const prepared = rows.map((row)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const text = propertyEmbeddingText(row);",
+           "a": [
+            "зовёт propertyEmbeddingText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return { id: row.id, text, hash: embeddingTextHash(text), storedHash: row.embeddingV2TextHash };",
+           "a": [
+            "зовёт embeddingTextHash()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "unchanged.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.$executeRaw(Prisma.sql` UPDATE \"Property\" SET \"embeddingV2UpdatedAt\" = ${now} WHERE \"id\" IN (${P…",
+           "a": [
+            "обращается к базе своим SQL"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "changed.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return result;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const embedded = await embedResilient(changed.length, (indices, report)",
+         "a": [
+          "зовёт embedResilient()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "embedded.transient",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"ai\", `Фоновый пересчёт векторов объектов: Google недоступен, повтор через минуту — ${emb…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "embedded.rejected.length > 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await recordEmbeddingFailures(\"property\", EMBEDDING_MODEL_V2, ids, embedded.error ?? \"Google отверг запись\", …",
+           "a": [
+            "зовёт recordEmbeddingFailures()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "void logSystemError(\"ai\", `Google отверг ${ids.length} объект(ов) при расчёте вектора (отложено, повтор через…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const currentRows = await prisma.property.findMany({ where: { id: { in: changed.map((row)",
+         "a": [
+          "читает в базе: property"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const currentText = new Map(currentRows.map((row)",
+         "a": [
+          "зовёт propertyEmbeddingText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [i, row] of changed.entries()",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!vector",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "currentText.get(row.id) !== row.text",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await prisma.$executeRaw(Prisma.sql` UPDATE \"Property\" SET \"embeddingV2\" = ${vector}::double precision[], \"em…",
+           "a": [
+            "обращается к базе своим SQL"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await clearEmbeddingFailures(\"property\", EMBEDDING_MODEL_V2, stored);",
+         "a": [
+          "зовёт clearEmbeddingFailures()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError(\"ai\", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "reindexPropertyEmbeddingsV2Tick() — apps/api/src/lib/embeddingReindex.ts"
+    },
+    {
+     "k": "do",
+     "t": "await reindexSemanticTick();",
+     "a": [
+      "зовёт reindexSemanticTick()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const step = async (label: string, ledger: EmbeddingLedgerKind, run: ()",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const [profilesOn, buyerOn, conversationsOn, photosOn, knowledgeOn] = await Promise.all([ automationSwitchOn(…",
+       "a": [
+        "зовёт automationSwitchOn()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "knowledgeOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"база знаний Шабнам\", \"knowledge\", indexKnowledge, \"knowledge\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "profilesOn || buyerOn || conversationsOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"пожелания клиентов\", \"client_profile\", indexClientProfiles, \"profiles\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "conversationsOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"переписка\", \"conversation\", () => indexConversations(now), \"conversations\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "await step(\"звонки\", \"call\", indexCalls, \"calls\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "photosOn",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await step(\"фото объектов\", \"property_photo\", indexPhotos, \"photos\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "reindexSemanticTick() — apps/api/src/lib/semanticIndex.ts"
     }
    ],
    "file": "apps/api/src/cron.ts"

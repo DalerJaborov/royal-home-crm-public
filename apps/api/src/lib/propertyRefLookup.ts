@@ -33,7 +33,7 @@ export const PROPERTY_REF_INCLUDE = {
 
 export type PropertyRefRecord = Prisma.PropertyGetPayload<{
   include: typeof PROPERTY_REF_INCLUDE;
-  omit: { embedding: true };
+  omit: { embedding: true; embeddingV2: true };
 }>;
 
 export type PropertyRefKind = "id" | "shortId" | "instagram" | "text" | "somon" | "empty";
@@ -148,7 +148,7 @@ export async function findPropertiesByRef(
     prisma.property.findMany({
       where: { ...base, ...where },
       include: PROPERTY_REF_INCLUDE,
-      omit: { embedding: true },
+      omit: { embedding: true, embeddingV2: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take,
     });

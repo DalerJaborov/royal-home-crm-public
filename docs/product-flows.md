@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **818**. Развилок в самих путях: **2586**; вместе с задачами по расписанию и фоновыми заданиями — **4600**. Модулей: **92**.
+Путей: **821**. Развилок в самих путях: **2596**; вместе с задачами по расписанию и фоновыми заданиями — **4623**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -3752,6 +3752,28 @@
   · читает в базе: client
 - res.json(result);
   · ответ 200
+
+### GET /api/v1/clients/:id/similar
+
+`apps/api/src/routes/clients/similar.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const client = await prisma.client.findFirst({ where: { id, deletedAt: null }, select: { id: true, assignedAg…
+  · читает в базе: client
+- если !client || (await resolveClientCardAccess(req, client)) !== "full"
+  - return res.status(404).json({ error: "Клиент не найден" });
+    · ответ 404 — «Клиент не найден»
+- const hints = await similarClients(id, scopeToOwnAgent(req));
+  · зовёт similarClients()
+- если hints.length === 0
+  - return res.json({ items: [] });
+    · ответ 200
+- const rows = await prisma.client.findMany({ where: { id: { in: hints.map((h)
+  · читает в базе: client
+- res.json({ items: hints.flatMap((h)
+  · ответ 200
+  - если !c
+    - return [];
+      · дословно из кода
 
 ### GET /api/v1/clients/:id/timeline
 
@@ -10625,6 +10647,23 @@
 - res.json({ ok: true });
   · ответ 200
 
+### GET /api/v1/properties/:id/buyer-matches
+
+`apps/api/src/routes/properties/semanticHints.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !(await liveProperty(id))
+  - return res.status(404).json({ error: "Объект не найден" });
+    · ответ 404 — «Объект не найден»
+- const hints = await buyerMatchesForProperty(id, scopeToOwnAgent(req));
+  · зовёт buyerMatchesForProperty()
+- если hints === null
+  - return res.json({ items: [], pending: true });
+    · ответ 200
+- const rows = hints.length ? await prisma.client.findMany({ where: { id: { in: hints.map((h)
+  · читает в базе: client
+- res.json({ pending: false, items: hints.flatMap((h)
+  · ответ 200
+
 ### GET /api/v1/properties/:id/change-requests
 
 `apps/api/src/routes/properties/changeRequests.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
@@ -12424,6 +12463,23 @@
   · зовёт recordInterest()
 - res.status(201).json(presentShareLink(req, link));
   · ответ 201
+
+### GET /api/v1/properties/:id/similar-by-photo
+
+`apps/api/src/routes/properties/semanticHints.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !(await liveProperty(id))
+  - return res.status(404).json({ error: "Объект не найден" });
+    · ответ 404 — «Объект не найден»
+- const hints = await similarPropertiesByPhoto(id);
+  · зовёт similarPropertiesByPhoto()
+- если hints === null
+  - return res.json({ items: [], pending: true });
+    · ответ 200
+- const rows = hints.length ? await prisma.property.findMany({ where: { id: { in: hints.map((h)
+  · читает в базе: property
+- res.json({ pending: false, items: hints.flatMap((h)
+  · ответ 200
 
 ### POST /api/v1/properties/:id/sms-share
 
@@ -14732,6 +14788,21 @@
     - [items, total] = await Promise.all([ prisma.property.findMany({ where: fuzzyWhere, orderBy: [{ createdAt: "de…
       · читает в базе: property
       · считает в базе: property
+- если q && tokens.length >= SEMANTIC_LIST_MIN_WORDS && total === 0 && pageNum === 1 && (await automationSwitchOn("c…
+  - пробует
+    - const allowedIds = await prisma.property.findMany({ where: { ...where, AND: nonTextConditions.length > 0 ? no…
+      · читает в базе: property
+    - const ranked = allowedIds.length === 0 ? [] : await semanticPropertySearch(q, { limit: pageSize, prefilter: {…
+      · зовёт semanticPropertySearch()
+    - если ranked.length > 0
+      - const rows = await prisma.property.findMany({ where: { id: { in: ranked.map((r)
+        · читает в базе: property
+      - res.setHeader("X-Search-Mode", "semantic");
+        · ставит заголовок ответа
+  - если сорвалось
+    - если !(err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError"))
+      - void logSystemError("api", `Поиск объектов по смыслу не прошёл: ${err instanceof Error ? err.message : String…
+        · запись в журнал ошибок
 - const [result, registry] = await Promise.all([ presentPropertyListItems(items, req), loadRegistryBriefs(items…
   · запись в журнал ошибок
   - void logSystemError("api", `Реестр строек: значки списка объектов не собраны: ${err instanceof Error ? err.me…
@@ -22276,6 +22347,84 @@
       · зовёт markCronTickFailed()
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
+
+### embedding-reindex — * * * * *
+
+- await reindexPropertyEmbeddingsV2Tick();
+  · зовёт reindexPropertyEmbeddingsV2Tick()
+  - если !(await embeddingBackgroundAllowed("property"))
+    - return result;
+      · дословно из кода
+  - пробует
+    - если now.getUTCMinutes() === 0
+      - await pruneEmbeddingFailures(now);
+        · зовёт pruneEmbeddingFailures()
+    - const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql` SELECT p."id" FROM "Property" p LEFT JOIN "E…
+      · обращается к базе своим SQL
+    - если due.length === 0
+      - return result;
+        · дословно из кода
+    - const rows = await prisma.property.findMany({ where: { id: { in: due.map((r)
+      · читает в базе: property
+    - const prepared = rows.map((row)
+      - const text = propertyEmbeddingText(row);
+        · зовёт propertyEmbeddingText()
+      - return { id: row.id, text, hash: embeddingTextHash(text), storedHash: row.embeddingV2TextHash };
+        · зовёт embeddingTextHash()
+    - если unchanged.length > 0
+      - await prisma.$executeRaw(Prisma.sql` UPDATE "Property" SET "embeddingV2UpdatedAt" = ${now} WHERE "id" IN (${P…
+        · обращается к базе своим SQL
+    - если changed.length === 0
+      - return result;
+        · дословно из кода
+    - const embedded = await embedResilient(changed.length, (indices, report)
+      · зовёт embedResilient()
+    - если embedded.transient
+      - void logSystemError("ai", `Фоновый пересчёт векторов объектов: Google недоступен, повтор через минуту — ${emb…
+        · запись в журнал ошибок
+    - если embedded.rejected.length > 0
+      - await recordEmbeddingFailures("property", EMBEDDING_MODEL_V2, ids, embedded.error ?? "Google отверг запись", …
+        · зовёт recordEmbeddingFailures()
+      - void logSystemError("ai", `Google отверг ${ids.length} объект(ов) при расчёте вектора (отложено, повтор через…
+        · запись в журнал ошибок
+    - const currentRows = await prisma.property.findMany({ where: { id: { in: changed.map((row)
+      · читает в базе: property
+    - const currentText = new Map(currentRows.map((row)
+      · зовёт propertyEmbeddingText()
+    - для каждого: const [i, row] of changed.entries()
+      - если !vector
+        - continue;
+          · переходит к следующему
+      - если currentText.get(row.id) !== row.text
+        - continue;
+          · переходит к следующему
+      - await prisma.$executeRaw(Prisma.sql` UPDATE "Property" SET "embeddingV2" = ${vector}::double precision[], "em…
+        · обращается к базе своим SQL
+    - await clearEmbeddingFailures("property", EMBEDDING_MODEL_V2, stored);
+      · зовёт clearEmbeddingFailures()
+  - если сорвалось
+    - void logSystemError("ai", `Фоновый пересчёт векторов объектов (gemini-embedding-2) не прошёл: ${describeError…
+      · запись в журнал ошибок
+- await reindexSemanticTick();
+  · зовёт reindexSemanticTick()
+  - const step = async (label: string, ledger: EmbeddingLedgerKind, run: ()
+    · запись в журнал ошибок
+  - const [profilesOn, buyerOn, conversationsOn, photosOn, knowledgeOn] = await Promise.all([ automationSwitchOn(…
+    · зовёт automationSwitchOn()
+  - если knowledgeOn
+    - await step("база знаний Шабнам", "knowledge", indexKnowledge, "knowledge");
+      · дословно из кода
+  - если profilesOn || buyerOn || conversationsOn
+    - await step("пожелания клиентов", "client_profile", indexClientProfiles, "profiles");
+      · дословно из кода
+  - если conversationsOn
+    - await step("переписка", "conversation", () => indexConversations(now), "conversations");
+      · дословно из кода
+    - await step("звонки", "call", indexCalls, "calls");
+      · дословно из кода
+  - если photosOn
+    - await step("фото объектов", "property_photo", indexPhotos, "photos");
+      · дословно из кода
 
 ### exchange-rate — 0 1 * * *
 

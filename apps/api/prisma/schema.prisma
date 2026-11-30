@@ -2253,6 +2253,7 @@ model GeoAlias {
 }
 
 model Property {
+  semanticEmbeddings SemanticEmbedding[]
   investigationCases InvestigationCase[]
   constructionLinks ConstructionPropertyLink[]
   narrationVersions PropertyNarrationVersion[]
@@ -2769,6 +2770,14 @@ model Property {
   /// Обновляется асинхронно при создании/правке карточки (routes/properties.ts) —
   /// не блокирует ответ пользователю, отказ эмбеддинга не должен ронять сохранение.
   embeddingUpdatedAt DateTime?
+  /// ВТОРОЙ ВЕКТОР — gemini-embedding-2 (29.11.2026, журнал 2026-11-29-embeddings-stage1). Пространства 001 и 2
+  /// несовместимы, поэтому отдельная колонка, а не замена: поиск идёт по прежнему вектору, пока новый не посчитан
+  /// почти для всех (lib/embeddingSearch.ts::chooseEmbeddingSpace). Считает фон lib/embeddingReindex.ts порциями.
+  embeddingV2          Float[]   @default([])
+  /// Когда посчитан или проверен новый вектор; null — не считан. Сравнивается с updatedAt: старше — проверить снова.
+  embeddingV2UpdatedAt DateTime?
+  /// Хэш текста, по которому посчитан embeddingV2: правка без смены текста (статус, этап) не тратит вызов Google.
+  embeddingV2TextHash  String?
 
   /// Мягкое удаление — объект уходит в Корзину (Архив), не удаляясь физически.
   /// null = активен. Все обычные списки/поиск фильтруют deletedAt: null;
@@ -3721,6 +3730,7 @@ enum ClientInactiveLevel {
 /// это тот самый случай, просто вырежи DROP, как и раньше для необъявляемых
 /// сырых индексов, и не трать час на попытку объявить его снова.
 model Client {
+  semanticEmbeddings SemanticEmbedding[]
   /// УЧЕБНЫЙ КЛИЕНТ (29.11.2026, режим «Стажёр»): заведён стажёром. Не попадает в отчёты, статистику,
   /// баллы, итог дня, рекламу и сайт — фильтр по умолчанию в db.ts (lib/trainee/trainingScope.ts).
   /// После выпуска стажёра так и остаётся учебным. Сырой частичный индекс "Client_isTraining_partial_idx" (миграция trainee_mode).
@@ -7742,6 +7752,20 @@ model Settings {
   /// 29.11.2026 (ai/geminiDeprecations.ts): дешёвая ступень gemini-3.1-flash-lite → gemini-3.5-flash-lite
   /// (Google отключает 3.1-lite 07.05.2027). `false` до проверки качества, журнал 2026-11-29-embeddings-stage0.
   geminiLiteSuccessorEnabled Boolean @default(false)
+  /// 29.11.2026 (журнал 2026-11-29-embeddings-stage1): поиск по смыслу на gemini-embedding-2. `false` до замера качества
+  /// RU/TJ (apps/api/scripts/embeddings-eval.ts); реестр — automationSwitches.ts.
+  embeddingModelV2Enabled Boolean @default(false)
+  /// 29.11.2026: фоновая индексация векторов поиска по смыслу (lib/embeddingReindex.ts), порциями раз в минуту.
+  embeddingReindexEnabled Boolean @default(true)
+  /// Эмбеддинги, этап 2 (29.11.2026, журнал 2026-11-29-embeddings-stage2) — где включён поиск по смыслу. Реестр — automationSwitches.ts.
+  shabnamSemanticPropertiesEnabled  Boolean @default(true)
+  shabnamSemanticKnowledgeEnabled   Boolean @default(true)
+  botSemanticPropertiesEnabled      Boolean @default(true)
+  crmSemanticSearchEnabled          Boolean @default(true)
+  semanticConversationSearchEnabled Boolean @default(true)
+  similarClientsHintEnabled         Boolean @default(true)
+  propertyPhotoEmbeddingsEnabled    Boolean @default(true)
+  propertyBuyerMatchHintEnabled     Boolean @default(true)
   /// Дублировать уведомление сторожа «бот замолчал» директору и администратору в Telegram (27.11.2026), ВКЛ по умолчанию.
   botSilenceTelegramEnabled             Boolean @default(true)
   /// «Поправки директора для бота» (28.11.2026, docs/bot-director-control.md): ВКЛ — действуют поправки фраз
@@ -12261,6 +12285,52 @@ model AssistantKnowledgeRevision {
 }
 
 /// Derived index only. Retrieval requires the same current knowledge revision/model/dimensions.
+/// ОБЩЕЕ ХРАНИЛИЩЕ ВЕКТОРОВ ПОИСКА ПО СМЫСЛУ (29.11.2026, журнал 2026-11-29-embeddings-stage2) — один механизм на всё,
+/// что не карточка объекта: пожелания клиента (client_profile), переписка (conversation), звонок (call), фото объекта
+/// (property_photo). Модель — всегда gemini-embedding-2 (фото старая модель не понимает, прежних векторов здесь нет).
+/// Пишет только фон lib/semanticIndex.ts; читает поиск там же. В текст не попадают номера телефонов (stripPhones).
+/// Пустой embedding — «проверено, индексировать нечего» (нет пожеланий, пустая переписка): чтобы фон не возвращался.
+/// Без внешних ключей нарочно: удалённый клиент/объект отсекается фильтром поиска (deletedAt), строка — копейки.
+model SemanticEmbedding {
+  id         String   @id @default(uuid())
+  kind       String
+  refId      String
+  /// Чей клиент (права агента — по нему); у фото — null.
+  clientId   String?
+  /// Чей объект (фото); у остальных — null.
+  propertyId String?
+  model      String
+  textHash   String
+  embedding  Float[]  @default([])
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now())
+
+  /// 30.11.2026 (ревью): внешние ключи с каскадом — после окончательного удаления клиента/объекта векторы уходят сами.
+  client   Client?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  property Property? @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, refId, model])
+  @@index([kind, model])
+  @@index([clientId])
+  @@index([propertyId])
+}
+
+/// Запись, которую Google отверг (HTTP 400 и т. п.): фон не берёт её снова, пока не пройдёт retryAfter (1 ч → 4 ч → 24 ч → 72 ч → 30 дней)
+/// или пока источник не изменится (updatedAt источника новее updatedAt записи). Без неё одна плохая запись вечно
+/// первая в очереди и роняет пачку каждую минуту. kind: property | client_profile | conversation | call | property_photo | knowledge.
+model EmbeddingFailure {
+  kind       String
+  refId      String
+  model      String
+  attempts   Int      @default(1)
+  retryAfter DateTime
+  lastError  String   @default("")
+  updatedAt  DateTime @default(now())
+
+  @@id([kind, refId, model])
+  @@index([retryAfter])
+}
+
 model AssistantKnowledgeEmbedding {
   knowledgeId String @id
   knowledge AssistantKnowledge @relation(fields: [knowledgeId], references: [id], onDelete: Cascade)

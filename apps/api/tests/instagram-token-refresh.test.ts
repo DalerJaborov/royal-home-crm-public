@@ -39,7 +39,8 @@ vi.mock("../src/lib/systemError.js", async (importOriginal) => ({
 vi.mock("../src/lib/describeError.js", () => ({
   describeError: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-vi.mock("../src/ai/geminiTransport.js", () => ({
+vi.mock("../src/ai/geminiTransport.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/ai/geminiTransport.js")>()),
   GEMINI_RETRY_DELAYS_MS: [],
   sleep: vi.fn(),
 }));

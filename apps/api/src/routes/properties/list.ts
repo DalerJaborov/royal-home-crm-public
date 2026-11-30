@@ -21,6 +21,11 @@ import { loadRegistryBriefs } from "../../lib/constructionRegistry/view.js";
 import { logAudit } from "../../lib/audit.js";
 import { toSearchTokens, toTokenVariants } from "../../lib/searchTokens.js";
 import { fuzzyPropertyIds } from "../../lib/fuzzySearch.js";
+import { semanticPropertySearch } from "../../lib/embeddingSearch.js";
+import { automationSwitchOn } from "../../lib/automationSwitches.js";
+
+/** Со скольких слов строка поиска считается фразой «по смыслу», а не названием/адресом. */
+const SEMANTIC_LIST_MIN_WORDS = 3;
 import { loadMoneyContext, priceRangeBranches, toTjs } from "../../lib/money.js";
 import { cardWhereFromParam } from "../../lib/cardIdParam.js";
 import { videoHandoffCardForProperty } from "../../lib/videoHandoff.js";
@@ -333,6 +338,37 @@ listRouter.get("/", requireAuth, async (req, res) => {
         }),
         prisma.property.count({ where: fuzzyWhere }),
       ]);
+    }
+  }
+
+  // ПОИСК ПО СМЫСЛУ — последняя ступень (29.11.2026, журнал 2026-11-29-embeddings-stage2, рубильник
+  // crmSemanticSearchEnabled): фраза из трёх и больше слов («квартира с видом на парк в Сино»), по которой ни
+  // слова, ни опечатки не нашли ничего. Те же фильтры (цена/район/статус/тип), ранжирование — по близости к
+  // описанию; только первая страница (смысловой список не листается — это подсказка, а не каталог).
+  if (q && tokens.length >= SEMANTIC_LIST_MIN_WORDS && total === 0 && pageNum === 1 && (await automationSwitchOn("crmSemanticSearchEnabled"))) {
+    try {
+      const allowedIds = await prisma.property.findMany({
+        where: { ...where, AND: nonTextConditions.length > 0 ? nonTextConditions : undefined },
+        select: { id: true },
+        take: 5000,
+      });
+      const ranked = allowedIds.length === 0 ? [] : await semanticPropertySearch(q, {
+        limit: pageSize,
+        prefilter: { ids: allowedIds.map((r) => r.id) },
+        embedding: { maxAttempts: 1, signal: AbortSignal.timeout(4_000) },
+      });
+      if (ranked.length > 0) {
+        const rows = await prisma.property.findMany({ where: { id: { in: ranked.map((r) => r.propertyId) } }, include: listInclude });
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        items = ranked.map((r) => byId.get(r.propertyId)).filter((p): p is (typeof rows)[number] => p !== undefined);
+        total = items.length;
+        res.setHeader("X-Search-Mode", "semantic");
+      }
+    } catch (err) {
+      // Отказ модели или таймаут — честный пустой ответ, как до 29.11; причину embedText уже записал в журнал.
+      if (!(err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError"))) {
+        void logSystemError("api", `Поиск объектов по смыслу не прошёл: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
 

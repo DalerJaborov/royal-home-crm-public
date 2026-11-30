@@ -34,6 +34,7 @@ import { matchingRouter } from "./matching.js";
 import { sellerObjectRouter } from "./sellerObject.js";
 import { propertyActivityRouter } from "./propertyActivity.js";
 import { intentsRouter } from "./intents.js";
+import { similarClientsRouter } from "./similar.js";
 
 export const clientsRouter = Router();
 
@@ -63,3 +64,4 @@ clientsRouter.use(matchingRouter);
 clientsRouter.use(sellerObjectRouter);
 clientsRouter.use(propertyActivityRouter);
 clientsRouter.use(intentsRouter);
+clientsRouter.use(similarClientsRouter);
