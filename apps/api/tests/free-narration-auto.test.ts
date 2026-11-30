@@ -41,14 +41,14 @@ vi.mock("../src/ai/assistant/adScript.js", async (importOriginal) => {
     generateAdScript: vi.fn(async (input: Record<string, unknown>) => { gen.ad.push(input); return { status: "OK", script: "Рудаки Тауэр в районе Рудаки. Цена от 6500 сомони за метр. Звоните, расскажем подробнее.", lang: "ru" }; }),
     generateTopicScript: vi.fn(async (input: Record<string, unknown>) => {
       gen.topic.push(input);
-      return { status: "OK", script: gen.topic.length > 1 ? "Дорогие коллеги, с праздником весны! Пусть в каждом доме будет тепло и достаток." : "Дорогие коллеги, поздравляем вас с Наврузом! Пусть весна принесёт мир, здоровье и радость вашим семьям.", lang: "ru" };
+      return { status: "OK", script: gen.topic.length > 1 ? `Дорогие коллеги, с праздником весны${" и добра".repeat(gen.topic.length)}! Пусть в каждом доме будет тепло и достаток.` : "Дорогие коллеги, поздравляем вас с Наврузом! Пусть весна принесёт мир, здоровье и радость вашим семьям.", lang: "ru" };
     }),
   };
 });
 
 const { waitFor } = await import("./helpers/waitFor.js");
 const { prisma } = await import("../src/db.js");
-const { handleFreeNarrationMessage, handleFreeNarrationCallback, handleAdTextRequest, parseTopicNarrationRequest, looksLikeTopic } = await import("../src/telegram/assistantFreeNarration.js");
+const { handleFreeNarrationMessage, handleFreeNarrationCallback, handleAdTextRequest, parseTopicNarrationRequest, looksLikeTopic, classifyTopicReply } = await import("../src/telegram/assistantFreeNarration.js");
 
 const runId = Date.now().toString(36);
 const tail = String(Date.now()).slice(-6);
@@ -96,8 +96,23 @@ describe("разбор просьб (30.11.2026)", () => {
     expect(parseTopicNarrationRequest("придумай поздравление с Наврузом")).toBeNull(); // без просьбы озвучить это обычный разговор
     expect(parseTopicNarrationRequest("почему озвучка не пришла?")).toBeNull();
     expect(looksLikeTopic("про Навруз")).toBe(true);
-    expect(looksLikeTopic("Поздравление коллегам с Новым годом")).toBe(true);
     expect(looksLikeTopic("Добро пожаловать в Royal Home, квартира в Сино свободна.")).toBe(false);
+  });
+
+  it("ответ на «О чём текст?»: тема только явная, готовый текст читается как есть (ревью 30.11.2026)", () => {
+    expect(classifyTopicReply("Объявление: завтра в 9:00 общее собрание")).toBe("AS_IS");
+    expect(classifyTopicReply("Новости: открыли новый офис на Рудаки")).toBe("AS_IS");
+    expect(classifyTopicReply("Об этом знают все, но говорят не все.")).toBe("AS_IS");
+    expect(classifyTopicReply("Табрик, ҳамкорони азиз, ид муборак")).toBe("AS_IS");
+    expect(classifyTopicReply("Эълон барои ҳамаи ҳамкорон: пагоҳ вохӯрии умумӣ дар соати нӯҳ мегузарад")).toBe("AS_IS");
+    expect(classifyTopicReply("Напишите нам сегодня, мы перезвоним в течение часа")).toBe("AS_IS");
+    expect(classifyTopicReply("Пожалуйста, озвучь. Напишите нам сегодня")).toBe("AS_IS");
+    expect(classifyTopicReply("напиши объявление про собрание")).toBe("TOPIC");
+    expect(classifyTopicReply("Придумай поздравление на тему Навруза")).toBe("TOPIC");
+    expect(classifyTopicReply("про Навруз для команды")).toBe("TOPIC");
+    expect(classifyTopicReply("Поздравление коллегам с Новым годом")).toBe("ASK");
+    expect(classifyTopicReply("Объявление завтра собрание")).toBe("ASK");
+    expect(parseTopicNarrationRequest("Пожалуйста, озвучь. Напишите нам сегодня на номер агентства и мы поможем")).toBeNull();
   });
 });
 
@@ -206,5 +221,112 @@ describe("сразу результат без карточки выбора", (
       const shown = (tg.sendMessageWithButtons.mock.calls as unknown as Array<[string, string, Array<Array<{ callback_data?: string }>>]>).flatMap((c) => c[2].flat());
       expect(shown.some((b) => b.callback_data?.startsWith("fnr:o:"))).toBe(false); // черновика «Озвучить» нет
     } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe("ревью 30.11.2026: готовый текст, две кнопки, один платный повтор", () => {
+  const lastButtons = () => (tg.sendMessageWithButtons.mock.calls.at(-1) as unknown as [string, string, Array<Array<{ callback_data: string }>>])[2][0]!;
+
+  it("«Объявление: завтра в 9:00 общее собрание» после вопроса читается как есть, текст не пишется заново", async () => {
+    const user = await makeAgent();
+    const fetcher = audioFetch();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await handleFreeNarrationMessage(msg(user.chat, "озвучь текст"), user);
+      expect(await handleFreeNarrationMessage(msg(user.chat, "Объявление: завтра в 9:00 общее собрание"), user)).toBe(true);
+      expect(gen.topic).toHaveLength(0);
+      await waitFor(() => tg.sendDocumentFile.mock.calls.length === 1);
+      expect(ttsText(fetcher)).toContain("общее собрание");
+      expect(ttsText(fetcher)).toContain("Объявление");
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("сомнительный ответ: две кнопки; «Озвучить как есть» читает слово в слово, двойное нажатие даёт одну озвучку", async () => {
+    const user = await makeAgent();
+    const fetcher = audioFetch();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await handleFreeNarrationMessage(msg(user.chat, "озвучь текст"), user);
+      await handleFreeNarrationMessage(msg(user.chat, "Поздравление коллегам с Новым годом"), user);
+      expect(gen.topic).toHaveLength(0);
+      expect(fetcher).not.toHaveBeenCalled();
+      const buttons = lastButtons();
+      expect(buttons.map((b) => b.callback_data.split(":")[1])).toEqual(["t", "a"]);
+      await Promise.all([handleFreeNarrationCallback(click(user.chat, buttons[1]!.callback_data)), handleFreeNarrationCallback(click(user.chat, buttons[1]!.callback_data))]);
+      await waitFor(() => tg.sendDocumentFile.mock.calls.length === 1);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(ttsText(fetcher)).toBe("Поздравление коллегам с Новым годом");
+      expect(gen.topic).toHaveLength(0);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("«Написать сама» пишет текст по фразе один раз при двух нажатиях подряд", async () => {
+    const user = await makeAgent();
+    const fetcher = audioFetch();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await handleFreeNarrationMessage(msg(user.chat, "озвучь текст"), user);
+      await handleFreeNarrationMessage(msg(user.chat, "Поздравление коллегам с Новым годом"), user);
+      const write = lastButtons()[0]!.callback_data;
+      await Promise.all([handleFreeNarrationCallback(click(user.chat, write)), handleFreeNarrationCallback(click(user.chat, write))]);
+      await waitFor(() => tg.sendDocumentFile.mock.calls.length === 1);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(gen.topic).toHaveLength(1);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("голосовое в ожидании текста идёт в черновик на подтверждение, а не в генерацию", async () => {
+    const user = await makeAgent();
+    const fetcher = audioFetch();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await handleFreeNarrationMessage(msg(user.chat, "озвучь текст"), user);
+      const voiceMsg = { ...msg(user.chat, ""), text: undefined, voice: { file_id: "v", duration: 3 } } as any;
+      await handleFreeNarrationMessage(voiceMsg, user, false, async () => ({ text: "про Навруз для команды" }));
+      expect(gen.topic).toHaveLength(0);
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("«Переписать текст»: два нажатия подряд с разными id дают одну генерацию и одну озвучку; шестое переписывание отклоняется", async () => {
+    const user = await makeAgent();
+    const fetcher = audioFetch();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await handleAdTextRequest(String(user.chat), user.id, "придумай поздравление с Наврузом и озвучь", "ru");
+      await waitFor(() => tg.sendDocumentFile.mock.calls.length === 1);
+      let rewrite = docs()[0]![6][0]![1]!.callback_data;
+      await Promise.all([handleFreeNarrationCallback(click(user.chat, rewrite)), handleFreeNarrationCallback(click(user.chat, rewrite))]);
+      await waitFor(() => tg.sendDocumentFile.mock.calls.length === 2);
+      await new Promise((r) => setTimeout(r, 200));
+      expect(gen.topic).toHaveLength(2);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      for (let n = 3; n <= 6; n++) {
+        rewrite = docs()[n - 2]![6][0]![1]!.callback_data;
+        await handleFreeNarrationCallback(click(user.chat, rewrite));
+        await waitFor(() => tg.sendDocumentFile.mock.calls.length === n);
+      }
+      expect(gen.topic).toHaveLength(6); // первая запись и пять переписываний
+      rewrite = docs()[5]![6][0]![1]!.callback_data;
+      await handleFreeNarrationCallback(click(user.chat, rewrite));
+      await new Promise((r) => setTimeout(r, 200));
+      expect(gen.topic).toHaveLength(6);
+      expect(tg.sendDocumentFile.mock.calls.length).toBe(6);
+      expect(String(tg.answerCallbackQuery.mock.calls.at(-1)?.[1])).toContain("переписывали");
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe("сторож темы: выдуманные суммы словами", () => {
+  it("«пятьдесят сомони», «скидка двадцать процентов» отбрасываются, если в просьбе их нет; в просьбе есть: можно", async () => {
+    const { topicScriptViolation } = await vi.importActual<typeof import("../src/ai/assistant/adScript.js")>("../src/ai/assistant/adScript.js");
+    const ask = "поздравление клиентам с Наврузом";
+    expect(topicScriptViolation("Дорогие клиенты, дарим вам скидку двадцать процентов на все услуги.", ask, 900)).toMatch(/сумма или скидка/u);
+    expect(topicScriptViolation("Дорогие клиенты, консультация стоит пятьдесят сомони только сегодня.", ask, 900)).toMatch(/сумма или скидка/u);
+    expect(topicScriptViolation("Мижозони азиз, тахфиф бист фоиз барои шумо ҳаст.", ask, 900)).toMatch(/сумма или скидка/u);
+    expect(topicScriptViolation("Дорогие клиенты, пусть весна принесёт вам тепло, мир и достаток в каждый дом.", ask, 900)).toBeNull();
+    expect(topicScriptViolation("Дорогие клиенты, скидка двадцать процентов только сегодня для вас.", "напиши про скидку двадцать процентов", 900)).toBeNull();
   });
 });

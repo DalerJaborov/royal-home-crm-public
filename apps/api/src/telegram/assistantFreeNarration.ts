@@ -147,19 +147,36 @@ const NARRATE_CUE = /(?<![\p{L}\p{N}])(?:озвуч\p{L}*|овоз(?:онӣ|он
 const WRITE_CUE = /(?<![\p{L}\p{N}])(?:придума\p{L}*|напиш\p{L}*|написа\p{L}*|сочин\p{L}*|составь\p{L}*|подготовь\p{L}*|навис\p{L}*|созед|тартиб\s+диҳ\p{L}*|фикр\s+карда\s+бар\p{L}*)(?![\p{L}\p{N}])/iu;
 const SAY_ABOUT = /озвуч\p{L}*\s+(?:(?:что-?\s?(?:нибудь|то)|пару\s+слов|несколько\s+слов|текст|поздравлени\p{L}*|объявлени\p{L}*)\s+)?(?:про|о|об|обо|на\s+тему)\s+[\p{L}\d]/iu;
 
+/** После глагола «напиши» идёт человек («напишите нам», «напиши мне»), а не предмет текста: это готовый текст, а не просьба. */
+const WRITE_TO_PERSON = /^\s+(?:нам|мне|ему|ей|им|вам|нас|мен|ба\s+мо|ба\s+ман|ба\s+мо)(?![\p{L}\p{N}])/iu;
+const wordCount = (t: string): number => t.split(/\s+/u).filter(Boolean).length;
+
 export function parseTopicNarrationRequest(raw: string): string | null {
   const text = raw.trim();
-  if (!text || text.length > 600 || text.startsWith("/") || !NARRATE_CUE.test(text)) return null;
+  if (!text || text.length > 600 || wordCount(text) > 30 || text.startsWith("/") || !NARRATE_CUE.test(text)) return null;
   const write = WRITE_CUE.exec(text);
-  return (write && write.index <= 60) || SAY_ABOUT.test(text) ? text : null;
+  if (write && write.index <= 60 && !WRITE_TO_PERSON.test(text.slice(write.index + write[0].length))) return text;
+  return SAY_ABOUT.test(text) ? text : null;
 }
 
-/** Ответ на «О чём текст?»: тема, а не готовый текст («про Навруз», «поздравление коллегам», «напиши про скидки»). */
-const TOPIC_START = /^(?:про|о|об|обо|на\s+тему|тема|поздравлени\p{L}*|объявлени\p{L}*|новост\p{L}*|придума\p{L}*|напиш\p{L}*|сочин\p{L}*|дар\s+бораи|табрик\p{L}*|эълон\p{L}*|навис\p{L}*)(?![\p{L}\p{N}])/iu;
-export function looksLikeTopic(text: string): boolean {
+/**
+ * Ответ на «О чём текст?» (30.11.2026, ревью): темой считается только явная просьба («напиши объявление про собрание»,
+ * до десяти слов) либо короткая фраза «про Навруз». Всё с двоеточием, знаками, цифрами или длиннее десяти слов это готовый
+ * текст и читается как есть. Короткая фраза без знаков, но без «про/о» (поздравление коллегам с Новым годом): неясно,
+ * человек спрашивает две кнопки.
+ */
+const EXPLICIT_WRITE = /^(?:шабнам[\s,:!-]*)?(?:придума\p{L}*|напиш\p{L}*|сочин\p{L}*|составь\p{L}*|навис\p{L}*)(?![\p{L}\p{N}])(?!\s+(?:нам|мне|ему|ей|им|вам|нас|мен)(?![\p{L}\p{N}]))[^\n]*?(?<![\p{L}\p{N}])(?:про|о|об|обо|на\s+тему|дар\s+бораи|мавзӯи)\s+\p{L}/iu;
+const SHORT_TOPIC_START = /^(?:про|о|об|обо|на\s+тему|тема|дар\s+бораи|мавзӯи)(?![\p{L}\p{N}])\s*\p{L}/iu;
+export type TopicReplyKind = "TOPIC" | "AS_IS" | "ASK";
+export function classifyTopicReply(text: string): TopicReplyKind {
   const t = text.trim();
-  return t.split(/\s+/u).filter(Boolean).length <= 25 && TOPIC_START.test(t);
+  if (!t || wordCount(t) > 10 || /[\n:;\d]/u.test(t)) return "AS_IS";
+  const bare = t.replace(/[.!?]+$/u, "");
+  if (EXPLICIT_WRITE.test(bare)) return "TOPIC";
+  if (/[,.!?]/u.test(bare)) return "AS_IS";
+  return SHORT_TOPIC_START.test(bare) ? "TOPIC" : "ASK";
 }
+export const looksLikeTopic = (text: string): boolean => classifyTopicReply(text) === "TOPIC";
 
 /** «Выбери голос», «другой голос»: отдельным сообщением открывает выбор голоса для последней озвучки чата. */
 const PICK_VOICE = /^(?:шабнам[\s,:!-]*)?(?:выбер(?:и|ите)|выбрать|друг(?:ой|им)|смени(?:ть|те)?|поменя(?:й|йте|ть))\s+голос(?:ом)?[\s.!]*$|^(?:овози\s+дигар|овозро\s+интихоб\s+кун\p{L}*)[\s.!]*$/iu;
@@ -185,6 +202,9 @@ const copy = {
     topicFail: "Не получилось написать текст. Напишите тему чуть подробнее или пришлите готовый текст.",
     rewriteAsk: "Пришлите новый текст, озвучу тем же голосом.",
     result: { other: "🎙 Другой голос", rewrite: "✏️ Переписать текст" },
+    askMode: "Читать этот текст как есть или написать по нему свой?",
+    writeSelf: "✍️ Написать сама", asIs: "🎙 Озвучить как есть",
+    busy: "Уже пишу, подождите немного.",
     adAsk: "Хорошо, напишу. Пришлите факты одним сообщением: название, район, цена, главные плюсы, контакты, если нужны. Я возьму только их, ничего не добавлю от себя. Чтобы отменить, напишите «отмена».",
     adShort: "Фактов маловато для текста. Пришлите название, район, цену и главные плюсы одним сообщением.",
     adWorking: "⏳ Пишу текст из ваших фактов…",
@@ -239,6 +259,9 @@ const copy = {
     topicFail: "Матн нашуд. Мавзӯъро каме муфассалтар нависед ё матни тайёрро фиристед.",
     rewriteAsk: "Матни навро фиристед, бо ҳамон овоз мехонам.",
     result: { other: "🎙 Овози дигар", rewrite: "✏️ Матни дигар" },
+    askMode: "Ин матнро чунин мехонам ё аз рӯи он матни худамро менависам?",
+    writeSelf: "✍️ Худам менависам", asIs: "🎙 Ҳамон тавр хонед",
+    busy: "Аллакай менависам, каме интизор шавед.",
     adAsk: "Хуб, менависам. Далелҳоро бо як паём фиристед: ном, маҳалла, нарх, афзалиятҳои асосӣ ва, агар лозим бошад, тамос. Ман танҳо ҳамонҳоро мегирам, аз худам чизе илова намекунам. Барои бекор кардан «бекор» нависед.",
     adShort: "Барои матн далелҳо кам аст. Ном, маҳалла, нарх ва афзалиятҳои асосиро бо як паём фиристед.",
     adWorking: "⏳ Аз далелҳои шумо матн менависам…",
@@ -488,6 +511,22 @@ async function loadGenSource(rowId: string, agentId: string): Promise<GenSource 
   return { kind: r.errorCode === "AD" ? "AD" : "TOPIC", source: r.script, variant: r.chars };
 }
 
+/**
+ * Атомарное занятие действия записью (30.11.2026, ревью): два быстрых нажатия имеют разные query.id, и claimCallback их не
+ * склеивает. Уникальный requestKey пускает только первое; второе получает «уже пишу». Занятие снимается, если текст не вышел.
+ */
+async function takeGenClaim(row: FreeNarrationRow, kind: string): Promise<string | null> {
+  const key = `genclaim:${kind}:${row.id}`;
+  try {
+    await prisma.freeNarration.create({ data: { agentId: row.agentId, source: "TELEGRAM", chatId: row.chatId, status: "GEN_CLAIM", requestKey: key } });
+    return key;
+  } catch (err) {
+    if ((err as { code?: string }).code === "P2002") return null;
+    throw err;
+  }
+}
+const releaseGenClaim = (key: string): Promise<unknown> => prisma.freeNarration.deleteMany({ where: { requestKey: key } }).catch(() => undefined);
+
 async function writeTopic(request: string, wallet: AssistantMoneyWallet, maxChars: number, extra?: { variant: number; avoid: string }): Promise<AdScriptResult> {
   try {
     return await generateTopicScript({ request, wallet, maxChars, variant: extra?.variant, avoid: extra?.avoid });
@@ -501,10 +540,10 @@ async function writeTopic(request: string, wallet: AssistantMoneyWallet, maxChar
  * Шабнам пишет текст (тема или факты) и сразу озвучивает его одним шагом: «Пишу текст…» → «Озвучиваю…» → файл с текстом
  * в подписи и кнопками «Другой голос» / «Переписать текст». Факты не выдумываются: сторож в adScript.ts.
  */
-async function writeAndNarrate(chatId: string, agentId: string, src: GenSource, lang: Lang, wallet: AssistantMoneyWallet, opts: { avoid?: string; voiceId?: string | null } = {}): Promise<void> {
+async function writeAndNarrate(chatId: string, agentId: string, src: GenSource, lang: Lang, wallet: AssistantMoneyWallet, opts: { avoid?: string; voiceId?: string | null } = {}): Promise<boolean> {
   const c = copy[lang];
   const allowed = await adAllowed(agentId);
-  if (allowed !== "OK") { await sendMessage(chatId, allowed === "NO_ACCESS" ? c.noAccess : allowed === "OFF" ? c.off : c.notConfigured); return; }
+  if (allowed !== "OK") { await sendMessage(chatId, allowed === "NO_ACCESS" ? c.noAccess : allowed === "OFF" ? c.off : c.notConfigured); return false; }
   const statusId = (await sendMessageWithButtons(chatId, c.writing, []).catch(() => undefined))?.message_id;
   void sendChatAction(chatId).catch(() => {});
   const fail = async (text: string) => { if (statusId) await editMessageText(chatId, statusId, text, null).catch(() => sendMessage(chatId, text)); else await sendMessage(chatId, text); };
@@ -512,11 +551,12 @@ async function writeAndNarrate(chatId: string, agentId: string, src: GenSource, 
   const { maxChars } = freeNarrationLimits(config);
   const extra = opts.avoid ? { variant: src.variant, avoid: opts.avoid } : undefined;
   const result = src.kind === "AD" ? await writeAd(src.source, wallet, maxChars, extra) : await writeTopic(src.source, wallet, maxChars, extra);
-  if (result.status !== "OK") { await fail(result.status === "UNAVAILABLE" ? c.adBusy : src.kind === "AD" ? c.adUnsafe : c.topicFail); return; }
+  if (result.status !== "OK") { await fail(result.status === "UNAVAILABLE" ? c.adBusy : src.kind === "AD" ? c.adUnsafe : c.topicFail); return false; }
   const outcome = await createFreeNarrationRequest({ agentId, source: "TELEGRAM", chatId, text: result.script });
-  if (outcome.status !== "CREATED" && outcome.status !== "EXISTS") { await fail(createFailureText(outcome, lang)); return; }
+  if (outcome.status !== "CREATED" && outcome.status !== "EXISTS") { await fail(createFailureText(outcome, lang)); return false; }
   await saveGenSource(outcome.row, src);
   await proceed(chatId, outcome.row, lang, { statusId, voiceId: opts.voiceId });
+  return true;
 }
 
 /** Кнопки под готовой озвучкой: одна строка, максимум две кнопки (30.11.2026). «Озвучить» уже не нужна: файл готов. */
@@ -712,7 +752,6 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
         if (!heardText) { await sendMessage(chatId, ("error" in heard && heard.error) || c.heardNothing); return true; }
         if (CANCEL_WORDS.test(heardText)) { await clearFreeNarrationTextWait(chatId); await sendMessage(chatId, c.cancelled); return true; }
         if (waitMode === "AD") await writeAdAndShow(chatId, agent.id, heardText, lang, wallet ?? createAssistantMoneyWallet());
-        else if (looksLikeTopic(heardText) && await adAllowed(agent.id) === "OK") await writeAndNarrate(chatId, agent.id, { kind: "TOPIC", source: heardText, variant: 0 }, lang, wallet ?? createAssistantMoneyWallet());
         else await showVoiceNarrationDraft(chatId, agent.id, heardText, lang);
         return true;
       }
@@ -722,9 +761,13 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
       if (waitMode === "AD" && (COMMAND_START.test(text) || /[?？]\s*$/u.test(text))) { await clearFreeNarrationTextWait(chatId); return false; }
       if (waitMode === "AD") { await writeAdAndShow(chatId, agent.id, text, lang, wallet ?? createAssistantMoneyWallet()); return true; }
       // Ответ на «О чём текст?» темой («про Навруз»): текст пишет Шабнам; готовый текст читается как есть.
-      if (looksLikeTopic(text) && await adAllowed(agent.id) === "OK") {
+      const kind = classifyTopicReply(text);
+      if (kind !== "AS_IS" && await adAllowed(agent.id) === "OK") {
         await clearFreeNarrationTextWait(chatId);
-        await writeAndNarrate(chatId, agent.id, { kind: "TOPIC", source: text, variant: 0 }, lang, wallet ?? createAssistantMoneyWallet());
+        if (kind === "TOPIC") { await writeAndNarrate(chatId, agent.id, { kind: "TOPIC", source: text, variant: 0 }, lang, wallet ?? createAssistantMoneyWallet()); return true; }
+        const outcome = await createFreeNarrationRequest({ agentId: agent.id, source: "TELEGRAM", chatId, text });
+        if (outcome.status !== "CREATED" && outcome.status !== "EXISTS") { await sendMessage(chatId, createFailureText(outcome, lang)); return true; }
+        await sendMessageWithButtons(chatId, c.askMode, [[{ text: c.writeSelf, callback_data: `fnr:t:${outcome.row.id}` }, { text: c.asIs, callback_data: `fnr:a:${outcome.row.id}` }]]);
         return true;
       }
       await createAndShow(chatId, agent.id, text, lang);
@@ -754,7 +797,7 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
   }
 }
 
-const CALLBACK = /^fnr:(p|l|x|s|o|e|r|v|m|k|n|g|w):([\da-f-]{36})(?::([a-z\d]{1,4}))?(?::([\da-f]{4}))?$/u;
+const CALLBACK = /^fnr:(p|l|x|s|o|e|r|v|m|k|n|g|w|t|a):([\da-f-]{36})(?::([a-z\d]{1,4}))?(?::([\da-f]{4}))?$/u;
 
 /** `fnr:<действие>:<запрос>…` (p — платный выбор голоса, v/m/k/n — листание, фильтр, назад, счётчик). true — это наша кнопка. */
 export async function handleFreeNarrationCallback(query: TelegramCallbackQuery): Promise<boolean> {
@@ -794,11 +837,34 @@ export async function handleFreeNarrationCallback(query: TelegramCallbackQuery):
         await sendMessage(chatId, started === "OK" ? c.rewriteAsk : started === "OFF" ? c.off : started === "NOT_CONFIGURED" ? c.notConfigured : c.noAccess);
         return true;
       }
+      // Предел и занятие считаются по базе: номер переписывания лежит в записи источника (растёт с каждой новой записью цепочки).
       if (src.variant >= FREE_NARRATION_AD_REWRITES_MAX) { await answer(c.adRewriteLimit); return true; }
+      const claimKey = await takeGenClaim(row, "rewrite");
+      if (!claimKey) { await answer(c.busy); return true; }
       await answer(c.writing);
       // Gemini до 40 с: в фоне, очередь входящих у бота одна на все чаты.
       void trackBackgroundTask(writeAndNarrate(chatId, agent.id, { ...src, variant: src.variant + 1 }, lang, createAssistantMoneyWallet(), { avoid: row.script, voiceId: row.voiceId })
-        .catch((err) => { void logSystemError("telegram", `Озвучка, «Переписать текст»: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "free-narration-rewrite-text" }); }));
+        .then((ok) => (ok ? undefined : releaseGenClaim(claimKey)))
+        .catch(async (err) => { await releaseGenClaim(claimKey); void logSystemError("telegram", `Озвучка, «Переписать текст»: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "free-narration-rewrite-text" }); }));
+      return true;
+    }
+    // Две кнопки на сомнительный ответ: t — написать текст по нему, a — озвучить как есть.
+    if (action === "t") {
+      const claimKey = await takeGenClaim(row, "topic");
+      if (!claimKey) { await answer(c.busy); return true; }
+      await answer(c.writing);
+      if (messageId) await editMessageText(chatId, messageId, c.askMode, null).catch(() => {});
+      void trackBackgroundTask(writeAndNarrate(chatId, agent.id, { kind: "TOPIC", source: row.script, variant: 0 }, lang, createAssistantMoneyWallet())
+        .then((ok) => (ok ? undefined : releaseGenClaim(claimKey)))
+        .catch(async (err) => { await releaseGenClaim(claimKey); void logSystemError("telegram", `Озвучка, «Написать сама»: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "free-narration-write-self" }); }));
+      return true;
+    }
+    if (action === "a") {
+      const claimKey = await takeGenClaim(row, "asis");
+      if (!claimKey) { await answer(); return true; }
+      await answer();
+      if (messageId) await editMessageText(chatId, messageId, c.askMode, null).catch(() => {});
+      await proceed(chatId, row, lang);
       return true;
     }
     if (action === "v" || action === "m" || action === "k") {

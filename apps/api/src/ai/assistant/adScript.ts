@@ -171,6 +171,10 @@ export async function generateAdScript(input: { facts: string; wallet: Assistant
  * Сторож тот же, что у рекламы: числа, ссылки и контакты разрешены только те, что есть в просьбе (и в фактах, если они
  * пришли), без «—», без «брон». Числа словами здесь не запрещены: «одна семья», «сто лет счастья» в поздравлении норма.
  */
+const NUM_WORD = String.raw`(?:ноль|один|одна|одно|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|одиннадцать|двенадцать|тринадцать|четырнадцать|пятнадцать|шестнадцать|семнадцать|восемнадцать|девятнадцать|двадцать|тридцать|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят|девяносто|сто|двести|триста|четыреста|пятьсот|шестьсот|семьсот|восемьсот|девятьсот|тысяч\p{L}*|миллион\p{L}*|як|ду|се|чор|панҷ|шаш|ҳафт|ҳашт|нӯҳ|даҳ|бист|сӣ|чиҳил|панҷоҳ|шаст|ҳафтод|ҳаштод|навад|сад|ҳазор)`;
+const MONEY_UNIT = String.raw`(?:сомони\p{L}*|сомонӣ|доллар\p{L}*|процент\p{L}*|фоиз\p{L}*|дирам\p{L}*)`;
+const MONEY_WORDS = new RegExp(String.raw`(?<![\p{L}\p{N}])${NUM_WORD}(?:\s+${NUM_WORD})*\s+${MONEY_UNIT}|(?<![\p{L}\p{N}])(?:скидк\p{L}*|тахфиф\p{L}*)\s+(?:в\s+|на\s+|ба\s+)?${NUM_WORD}(?![\p{L}\p{N}])`, "iu");
+
 export function topicScriptViolation(script: string, source: string, maxChars: number): string | null {
   const text = script.trim();
   if (text.length < 20) return "слишком короткий текст";
@@ -180,6 +184,8 @@ export function topicScriptViolation(script: string, source: string, maxChars: n
   const allowed = new Set(digitRuns(source));
   const extra = digitRuns(text).filter((n) => !allowed.has(n));
   if (extra.length) return `в тексте есть числа, которых нет в просьбе: ${[...new Set(extra)].slice(0, 5).join(", ")}`;
+  // Выдуманные цены и скидки словами («пятьдесят сомони», «скидка двадцать процентов»), если в просьбе таких нет.
+  if (MONEY_WORDS.test(text) && !MONEY_WORDS.test(source)) return "в тексте есть сумма или скидка словами, которой нет в просьбе";
   if (/(?:https?:\/\/|www\.|@[\p{L}\d_]{3,}|\b[\w.-]+\.(?:com|tj|ru|org|net)\b)/iu.test(text) && !/(?:https?:\/\/|www\.|@[\p{L}\d_]{3,}|\b[\w.-]+\.(?:com|tj|ru|org|net)\b)/iu.test(source)) {
     return "в тексте есть ссылка или адрес, которого нет в просьбе";
   }
