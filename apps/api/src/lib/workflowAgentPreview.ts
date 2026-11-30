@@ -6,7 +6,7 @@ export async function previewWorkflowAgentCounts(now = new Date()) {
   const since = new Date(now.getTime() - 30 * 86400_000);
   const manual = await prisma.$queryRaw<Array<{ subjectAgentId: string; count: bigint }>>`
     SELECT c."assignedAgentId" AS "subjectAgentId", count(*) AS count FROM "Client" c
-    WHERE c."deletedAt" IS NULL AND c."assignedAgentId" IS NOT NULL AND c."assignmentCompletedAt" IS NULL AND c."assignedAt" <= ${since}
+    WHERE c."deletedAt" IS NULL AND c."isTraining" = false AND c."assignedAgentId" IS NOT NULL AND c."assignmentCompletedAt" IS NULL AND c."assignedAt" <= ${since}
       AND NOT EXISTS (SELECT 1 FROM "AuditLog" a WHERE a.action='CLIENT_AGENT_CHANGE' AND a."entityType"='Client'
         AND a."entityId"=c.id AND a."createdAt" BETWEEN ${since} AND ${now}
         AND (a.meta->>'fromAgentId' IS DISTINCT FROM a.meta->>'toAgentId'

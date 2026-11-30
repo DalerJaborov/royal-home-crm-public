@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
 import { requireElevation } from "../lib/stepUp.js";
+import { setTraineeStatus } from "../lib/trainee/progress.js";
 import { upload } from "../upload.js";
 import { removeAgentAvatarFile, saveAgentAvatarFile } from "../lib/agentAvatarFile.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -21,6 +22,8 @@ import {
   createStaffMember,
   deleteStaffMember,
   forbiddenDirectorTarget,
+  forbiddenProtectedTarget,
+  PROTECTED_OWNER_ERROR,
   freezeStaffMember,
   handoverStaffWork,
   listStaffDirectory,
@@ -31,6 +34,7 @@ import {
   resetStaffLoginCodeBlock,
   resetStaffTwoFactor,
   unlinkStaffTelegram,
+  offboardStaffMember,
   resumeStaffLeads,
   revertStaffHandover,
   setStaffPermissions,
@@ -38,6 +42,7 @@ import {
   updateStaffMember,
   type StaffOutcome,
 } from "../lib/staffAdmin.js";
+import { readStaffAccessRevocation } from "../lib/staffAccessRevocation.js";
 
 export const agentsRouter = Router();
 
@@ -281,11 +286,30 @@ agentsRouter.post("/:id/telegram-unlink", requirePermission("agents.manage"), re
   send(res, await unlinkStaffTelegram(req.agent!, id.data));
 });
 
+/**
+ * УВОЛИТЬ — ОТКЛЮЧИТЬ ПОЛНОСТЬЮ (владелец 29.11.2026): учётка, все доступы (CRM, пуши, коды, Шабнам,
+ * группы Telegram с Академией, привязка, очередь станции) и, по выбору, передача дел. Повтор по уже
+ * отключённому доделывает непрошедшие шаги. Тело — staffOffboardSchema.
+ */
+agentsRouter.post("/:id/offboard", requirePermission("agents.manage"), requireElevation, async (req, res) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: "Неверный сотрудник" });
+  send(res, await offboardStaffMember(req.agent!, id.data, req.body));
+});
+
+/** Итог гашения доступов уволенного: каждый шаг, что не вышло и что сделать руками. */
+agentsRouter.get("/:id/access-revocation", requirePermission("agents.manage"), async (req, res) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: "Неверный сотрудник" });
+  res.json({ revocation: await readStaffAccessRevocation(id.data) });
+});
+
 agentsRouter.post("/:id/avatar", requirePermission("agents.manage"), requireElevation, anyParams(upload.single("avatar")), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Файл не передан" });
   if (await forbiddenDirectorTarget(req.agent!, req.params.id)) {
     return res.status(403).json({ error: "Управлять учёткой директора может только директор" });
   }
+  if (await forbiddenProtectedTarget(req.agent!, req.params.id)) return res.status(403).json({ error: PROTECTED_OWNER_ERROR });
   // Сначала — есть ли такой сотрудник: иначе файл ложился на диск, update падал
   // P2025 → 500 и файл-сирота (G18, 02.10.2026).
   const before = await prisma.agent.findUnique({ where: { id: req.params.id }, select: { avatarUrl: true } });
@@ -391,6 +415,29 @@ agentsRouter.post("/:id/lead-pause", requirePermission("agents.manage"), async (
 agentsRouter.delete("/:id/lead-pause", requirePermission("agents.manage"), async (req, res) => {
   const outcome = await resumeStaffLeads(req.agent!, req.params.id);
   send(res, outcome);
+});
+
+/**
+ * Режим «Стажёр» (29.11.2026): сделать стажёром или выпустить в агенты. Решает директор или администратор
+ * (решение владельца); та же дверь, что у Шабнам (lib/trainee/progress.ts setTraineeStatus).
+ */
+const traineeBody = z.object({ trainee: z.boolean() });
+agentsRouter.post("/:id/trainee", requirePermission("agents.manage"), async (req, res) => {
+  if (req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN") {
+    res.status(403).json({ error: "Стажёров назначает и выпускает директор или администратор" });
+    return;
+  }
+  const body = traineeBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: "Нужно поле trainee: true или false" });
+    return;
+  }
+  const outcome = await setTraineeStatus(req.params.id, body.data.trainee, req.agent!.id);
+  if (!outcome.ok) {
+    res.status(409).json({ error: outcome.error });
+    return;
+  }
+  res.json({ ok: true, isTrainee: body.data.trainee, changed: outcome.changed });
 });
 
 /** Разморозка. Отдельным маршрутом, а не флагом в PATCH: это управленческое решение,

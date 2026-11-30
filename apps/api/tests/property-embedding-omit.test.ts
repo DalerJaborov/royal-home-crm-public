@@ -82,6 +82,9 @@ describe("сторож: `.embedding` читают только там, где в
     "ai/embeddings.ts": "ответ Gemini API (data.embedding.values), не строка объекта",
     "ai/assistant/knowledgeSemantic.ts": "сырой SQL по AssistantKnowledgeEmbedding, не Property",
     "ai/assistant.ts": "hooks.embedding — настройки запроса к Gemini (EmbeddingRequestOptions), не строка объекта",
+    // Память и журнал порывов Шабнам (29.11.2026): вектор её воспоминаний и сказанного, не строка объекта.
+    "lib/shabnamLife/memory.ts": "ShabnamMemory, select: { …, embedding: true } в recall",
+    "lib/shabnamLife/wake.ts": "ShabnamImpulse: select: { embedding: true } для проверки повтора и запись вектора сказанного",
   };
   const srcRoot = path.resolve(__dirname, "../src");
 

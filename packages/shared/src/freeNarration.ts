@@ -37,6 +37,28 @@ export function freeNarrationOfferEnabled(config: Pick<NarrationConfig, "freeNar
   return freeNarrationEnabled(config) && config.freeNarrationOfferButton === true;
 }
 
+/** Рубильник «клон голоса» (28.11.2026): по умолчанию ВЫКЛ — включает владелец после живого теста. */
+export function voiceCloneEnabled(config: Pick<NarrationConfig, "voiceCloneEnabled">): boolean {
+  return config.voiceCloneEnabled === true;
+}
+
+/** Голоса, которые этому сотруднику можно: общие и его собственный клон (чужие клоны убираются). */
+export function scopeCloneVoices<T extends Pick<NarrationConfig, "voices">>(config: T, agentId: string | null | undefined): T {
+  if (!config.voices.some((v) => v.ownerAgentId)) return config;
+  return { ...config, voices: config.voices.filter((v) => !v.ownerAgentId || v.ownerAgentId === agentId) };
+}
+
+/** Рубильник «язык по текущему сообщению» (28.11.2026): по умолчанию ВКЛ. */
+export function shabnamLangAutoEnabled(config: Pick<NarrationConfig, "shabnamLangAuto">): boolean {
+  return config.shabnamLangAuto !== false;
+}
+
+/** Образец голоса для клона: не короче 30 секунд (иначе ElevenLabs слышит мало) и не длиннее 3 минут (лишнее не нужно). */
+export const VOICE_CLONE_MIN_SEC = 30;
+export const VOICE_CLONE_MAX_SEC = 180;
+/** Неиспользуемый клон удаляется через столько дней (в тарифе ограничено число слотов). */
+export const VOICE_CLONE_IDLE_DAYS = 30;
+
 /**
  * Язык текста по буквам: таджикские ғ ӣ қ ӯ ҳ ҷ дают «tg», иная кириллица — «ru»;
  * не определился (латиница, цифры) — null: язык-подсказку модели не передаём.

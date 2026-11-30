@@ -1,3 +1,4 @@
+import { isBeforeHandover } from "./handoverQuiet.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { isWithinAlarmHours } from "./workingHours.js";
@@ -112,6 +113,8 @@ export function isUnanswered(input: {
    * законной.
    */
   assignedAt?: Date | null;
+  /** Причина назначения: «handover» — клиент пришёл передачей дел (lib/handoverQuiet.ts). */
+  assignReason?: string | null;
   agentWhere: AgentWhere;
   now: Date;
   dayStartHHMM?: string;
@@ -122,6 +125,11 @@ export function isUnanswered(input: {
   if (!msg) return { unanswered: false, workingDaysSilent: 0 };
   // Агент ответил ПОСЛЕ сообщения — вопрос закрыт, неважно в каком канале.
   if (input.lastAgentAttemptAt && input.lastAgentAttemptAt >= msg) {
+    return { unanswered: false, workingDaysSilent: 0 };
+  }
+  // Сообщение пришло прежнему агенту, до передачи дел: получателю это старый
+  // клиент, а не таймер «ответить» (владелец 29.11.2026).
+  if (isBeforeHandover({ assignReason: input.assignReason, assignedAt: input.assignedAt }, msg)) {
     return { unanswered: false, workingDaysSilent: 0 };
   }
   // Позднее из двух: сообщение клиента и момент, когда карточка стала этого агента.
@@ -207,6 +215,7 @@ export async function findUnansweredClients(now: Date = new Date()): Promise<Una
     lastClientMessageAt: true,
     lastAgentAttemptAt: true,
     assignedAt: true,
+    assignReason: true,
     assignedAgentId: true,
     assignedAgent: { select: { id: true, fullName: true, weeklyDaysOff: true } },
   } as const;
@@ -239,6 +248,7 @@ export async function findUnansweredClients(now: Date = new Date()): Promise<Una
       lastClientMessageAt: c.lastClientMessageAt,
       lastAgentAttemptAt: c.lastAgentAttemptAt,
       assignedAt: c.assignedAt,
+      assignReason: c.assignReason,
       agentWhere,
       now,
       dayStartHHMM: dayStart,

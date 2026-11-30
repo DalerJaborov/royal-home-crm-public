@@ -11,7 +11,7 @@
   Новое: `embeddingRequestContent` (тело для модели), `embedTextsBatch` (`:batchEmbedContents`, по 100 текстов,
   таймаут, перебор ключей, отказ пачки — одна запись `logSystemError`), опция `model` у `embedText`, оценка
   входных токенов в журнале расходов (раньше эмбеддинги писались с нулём — «бесплатно» в отчёте).
-- `Property.embeddingV2 / embeddingV2UpdatedAt / embeddingV2TextHash` (миграция `20261129210000_embeddings_v2_stage1`).
+- `Property.embeddingV2 / embeddingV2UpdatedAt / embeddingV2TextHash` (миграция `20261130100000_embeddings_v2_stage1`).
   Пространства 001 и 2 несовместимы (ФАКТ, та же страница) — второй вектор лежит рядом, не вместо.
 - `lib/embeddingReindex.ts` + крон `embedding-reindex` (раз в минуту): до 60 объектов на проверку, до 20 на
   пересчёт одним запросом; правка без смены текста (статус, этап) — без вызова Google (хэш текста); запись сырым

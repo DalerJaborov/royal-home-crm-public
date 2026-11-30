@@ -23,6 +23,16 @@ export const SHABNAM_ROLE_SWITCH_KEYS = [
   "shabnamLostClientsEnabled",
   "shabnamGroupVoiceEnabled",
   "shabnamPhotoAiEnabled",
+  // «Жизнь Шабнам» (29.11.2026, lib/shabnamLife/*): сама решает, что и когда сказать в группе команды.
+  "shabnamLifeEnabled",
+  "shabnamLifeRehearsalEnabled",
+  "shabnamLifeMemoryEnabled",
+  "shabnamLifeMatchmakerEnabled",
+  "shabnamLifeStickersEnabled",
+  "shabnamLifePerceptionEnabled",
+  "shabnamLifeGifsEnabled",
+  "shabnamLifeReactionsEnabled",
+  "shabnamLifeMemesEnabled",
 ] as const;
 
 export type ShabnamRoleSwitchKey = (typeof SHABNAM_ROLE_SWITCH_KEYS)[number];
@@ -98,6 +108,51 @@ export const SHABNAM_ROLE_SWITCH_LABELS: Record<ShabnamRoleSwitchKey, { title: s
     on: "Поздравления и короткие тёплые фразы в группе Шабнам иногда присылает голосовым своим голосом (до 200 знаков), не каждый раз.",
     off: "В группе Шабнам пишет только текстом.",
   },
+  shabnamLifeEnabled: {
+    title: "Шабнам живёт своей жизнью в группе команды",
+    on: "Шабнам сама, без команд, иногда пишет в группу команды: заметила что-то в данных, вспомнила, пошутила, спросила, прислала стикер. Когда и что сказать, решает сама; чаще молчит. Не влезает в спор, после «хватит» молчит, телефоны клиентов в группу не пишет.",
+    off: "В группе Шабнам говорит только в ответ: когда позвали или к слову в беседе.",
+  },
+  shabnamLifeRehearsalEnabled: {
+    title: "Мысли Шабнам владельцу в личку",
+    on: "Каждый раз, когда Шабнам что-то сказала в группе, отложила мысль на потом или проверка её не пустила, она коротко пишет владельцу в личку: что хотела сказать и почему. Тот же список есть в CRM (только владельцу).",
+    off: "Мысли видны только в CRM, в личку не приходят.",
+  },
+  shabnamLifeMemoryEnabled: {
+    title: "Шабнам помнит людей, объекты и шутки группы",
+    on: "Ночью Шабнам разбирает день группы и запоминает: кто что о себе рассказал, клиентов и объекты, шутки, обещания, события. Нужное находит по смыслу. Здоровье и семейное не запоминает. «Шабнам, забудь про меня» стирает личное, что она смогла связать с человеком (по его сообщениям и имени); рабочее в CRM остаётся.",
+    off: "Шабнам помнит только последние сообщения группы за неделю, как раньше.",
+  },
+  shabnamLifeMatchmakerEnabled: {
+    title: "Шабнам подсказывает, у кого клиент под чужой объект",
+    on: "Если у одного агента есть клиент, который подходит под объект другого, Шабнам может предложить им поговорить в группе. Ничего не меняет: клиент остаётся у своего агента, телефона в группе нет.",
+    off: "Такие подсказки не приходят.",
+  },
+  shabnamLifeStickersEnabled: {
+    title: "Шабнам отвечает стикерами",
+    on: "В своих сообщениях Шабнам иногда присылает стикер по настроению из своего набора. Набор пополняет директор: присылает стикер Шабнам в личку.",
+    off: "Без стикеров, только текст и голос.",
+  },
+  shabnamLifePerceptionEnabled: {
+    title: "Шабнам видит стикеры, гифки и пересланное в группе",
+    on: "В память группы попадают и стикеры, и гифки, и пересланные сообщения (с пометкой «переслано»), телефоны скрыты. Так Шабнам понимает, над чем смеялись и что обсуждали.",
+    off: "Память группы хранит только текст, голос, фото, видео и документы, как раньше.",
+  },
+  shabnamLifeGifsEnabled: {
+    title: "Шабнам присылает гифки",
+    on: "Иногда вместо слов Шабнам присылает гифку по настроению: сама придумывает, что искать в GIPHY, и выбирает из первых пяти, без политики и взрослого. Нужен ключ GIPHY в Настройках.",
+    off: "Без гифок.",
+  },
+  shabnamLifeReactionsEnabled: {
+    title: "Шабнам ставит реакции на сообщения коллег",
+    on: "Шабнам иногда ставит эмодзи-реакцию на сообщение коллеги: разные, по смыслу и настроению, не одно и то же сердечко.",
+    off: "Реакции Шабнам ставит только на «спасибо» и «ок», как раньше.",
+  },
+  shabnamLifeMemesEnabled: {
+    title: "Шабнам делает мемы на шутки группы",
+    on: "Когда в группе была смешная история, Шабнам может вспомнить её мемом: подпись на фирменной картинке Royal Home. Только по-доброму, без насмешки над человеком.",
+    off: "Без мемов.",
+  },
 };
 
 /** Темы подписок, которыми человек управляет словами. */
@@ -110,6 +165,7 @@ export const SHABNAM_SUBSCRIPTION_TOPICS = [
   "lost_clients",
   "showing_brief",
   "promises",
+  "thoughts",
 ] as const;
 
 export type ShabnamSubscriptionTopic = (typeof SHABNAM_SUBSCRIPTION_TOPICS)[number];
@@ -123,6 +179,7 @@ export const SHABNAM_SUBSCRIPTION_LABELS: Record<ShabnamSubscriptionTopic, strin
   lost_clients: "разбор потерянных клиентов по понедельникам",
   showing_brief: "подсказка перед показом",
   promises: "напоминания о моих обещаниях",
+  thoughts: "мысли Шабнам: что она сказала в группе сама и почему",
 };
 
 const LEADERS = new Set(["DIRECTOR", "HEAD_OF_SALES"]);
@@ -137,6 +194,9 @@ export function shabnamTopicAllowed(topic: ShabnamSubscriptionTopic, role: strin
       return LEADERS.has(role) || role === "ADMIN" || role === "SHAREHOLDER" || role === "MANAGER";
     case "ad_burn":
       return LEADERS.has(role) || role === "MARKETING" || role === "ADMIN";
+    case "thoughts":
+      // Журнал «жизни Шабнам» (29.11.2026): руководству, кто решает, что ей можно.
+      return role === "DIRECTOR" || role === "ADMIN";
     default:
       return SELLERS.has(role);
   }
@@ -150,6 +210,8 @@ export function shabnamTopicDefault(topic: ShabnamSubscriptionTopic, role: strin
       return LEADERS.has(role);
     case "ad_burn":
       return role === "DIRECTOR" || role === "MARKETING";
+    case "thoughts":
+      return role === "DIRECTOR";
     case "call_coach":
     case "price_watch":
     case "market_match":

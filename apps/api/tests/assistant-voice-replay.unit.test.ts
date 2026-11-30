@@ -7,6 +7,11 @@ import * as zod from "zod";
 import { expect, it, vi } from "vitest";
 import * as reply from "../src/telegram/assistantReply.js";
 import * as chatCommands from "../src/telegram/assistantChatCommands.js";
+import * as lifeMemory from "../src/lib/shabnamLife/memory.js";
+import * as privateHuman from "../src/telegram/assistantPrivateHuman.js";
+import * as stickers from "../src/lib/shabnamRoles/stickers.js";
+import * as deletionRefusal from "../src/ai/assistant/deletionRefusal.js";
+import * as toolReply from "../src/ai/assistant/toolReply.js";
 import * as sentLog from "../src/telegram/sentMessageLog.js";
 import { unstubbedModule } from "./helpers/unstubbedModule.js";
 
@@ -125,6 +130,9 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     "@royal-home/shared": shared,
     "./assistantPropertyDraft.js": { handleTelegramPropertyDraft: async () => false },
     // «Править текст» озвучки (11.11.2026): ожидания нет — сообщение идёт дальше обычным путём.
+    // Клон голоса и язык по сообщению (29.11.2026): в этом тесте не участвуют.
+    "./voiceCloneBot.js": { handleVoiceCloneMessage: async () => false, handleVoiceCloneCallback: async () => false },
+    "./chatLanguage.js": { noteChatLang: async () => null },
     "./assistantNarration.js": { handleNarrationTextReply: async () => false },
     // «Озвучь текст» (16.11.2026): просьбы нет — сообщение идёт дальше обычным путём.
     "./assistantFreeNarration.js": { handleFreeNarrationMessage: async () => false, handleAdTextRequest: async () => false, offerNarrationButton: async () => false, showVoiceNarrationDraft: async () => undefined, parseFreeNarrationTrigger: () => null, narrationBodyAfterCue: (t: string) => t, looksLikeNarrationDictation: () => false, isBareNarrationAsk: () => false },
@@ -132,6 +140,12 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     // Язык ответа считается до «рекламного текста» (23.11.2026): здесь русский.
     "../ai/assistant/languageRouting.js": { assistantLanguage: () => "ru" },
     "./assistantChatCommands.js": chatCommands,
+    // «Забудь про меня» (жизнь Шабнам, 29.11.2026): разбор фразы настоящий, без базы на этом тексте.
+    "../lib/shabnamLife/memory.js": lifeMemory,
+    // Не-просьбы в личке (29.11.2026) — настоящий модуль: чистые функции и окна в памяти процесса.
+    "./assistantPrivateHuman.js": privateHuman,
+    // Разбор «добавь стикер в поздравления» (29.11.2026) — настоящий: для текста он чистый, базы не трогает.
+    "../lib/shabnamRoles/stickers.js": stickers,
     "./sentMessageLog.js": sentLog,
     // Ролик от сотрудника (12.11.2026): ожидания «к какому объекту» нет, видео нет.
     "./staffClip.js": { handleStaffClipText: async () => false, handleStaffClipMessage: async () => false },
@@ -146,6 +160,8 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     "./assistantExpenseCard.js": { applyExpenseFixMessage: async () => false },
     // Расходы списком и «вот фото / повтори карточку» (17.11.2026): фраза не про расходы — дальше.
     "./assistantExpenseFollowup.js": { handleExpenseTextMessage: async () => false, handleExpenseFollowupText: async () => false },
+    // Тренировка стажёра (29.11.2026): вне тренировки перехват ничего не делает.
+    "./traineeTraining.js": { handleTraineeTraining: async () => false },
     "./assistantReadResults.js": f.delivery,
     // Сотрудники и права (10.11.2026): список имён — настоящий, код Google Authenticator — инертная заглушка.
     "../ai/assistant/tools/staffToolNames.js": { STAFF_TOOL_NAMES },
@@ -153,6 +169,9 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     "./api.js": { sendMessage: send },
     "../ai/assistant/moneyBudget.js": { createAssistantMoneyWallet: () => ({}) },
     "../ai/assistant.js": { isAiAssistantEnabled: async () => true, runAssistantDetailed: run },
+    // Чистые правила без базы (29.11.2026): настоящие модули.
+    "../ai/assistant/deletionRefusal.js": deletionRefusal,
+    "../ai/assistant/toolReply.js": toolReply,
     "../auth/middleware.js": { loadAgentAccess: async () => ({ isActive: true }) },
     "../db.js": { prisma: { telegramDialogState: { findUnique: async () => ({
       kind: "assistant", agentId: "test-agent", expiresAt: new Date(Date.now() + 60_000),

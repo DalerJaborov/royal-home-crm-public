@@ -602,8 +602,8 @@ async function showingAgent(memory: PropertyCallMemory, p: ShowingProperty): Pro
     : null;
   const agentId = client?.assignedAgentId ?? p.assignedAgentId ?? propertyOwnerAgentId(p);
   if (!agentId) return null;
-  const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, fullName: true, isActive: true, frozenAt: true } });
-  if (!agent?.isActive || agent.frozenAt) return null;
+  const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { id: true, fullName: true, isActive: true, frozenAt: true, isTrainee: true } });
+  if (!agent?.isActive || agent.frozenAt || agent.isTrainee) return null; // стажёр на показ реального клиента не едет
   return { id: agent.id, name: firstName(agent) };
 }
 

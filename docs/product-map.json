@@ -579,6 +579,18 @@
       "nav": null
     },
     {
+      "path": "/shabnam-thoughts",
+      "component": "ShabnamThoughts",
+      "file": "apps/web/src/pages/ShabnamThoughts.tsx",
+      "redirect": null,
+      "nav": {
+        "to": "/shabnam-thoughts",
+        "label": "Мысли Шабнам",
+        "group": "system",
+        "gate": ""
+      }
+    },
+    {
       "path": "/site-changes",
       "component": "SiteChanges",
       "file": "apps/web/src/pages/SiteChanges.tsx",
@@ -842,6 +854,12 @@
       "gate": ""
     },
     {
+      "to": "/shabnam-thoughts",
+      "label": "Мысли Шабнам",
+      "group": "system",
+      "gate": ""
+    },
+    {
       "to": "/health",
       "label": "Здоровье системы",
       "group": "system",
@@ -949,7 +967,7 @@
       "mount": "/api/v1/agents",
       "router": "agentsRouter",
       "file": "apps/api/src/routes/agents.ts",
-      "endpoints": 22,
+      "endpoints": 25,
       "label": "Сотрудники: карточки, права, аватары",
       "usedBy": 9
     },
@@ -1383,6 +1401,14 @@
       "file": "apps/api/src/routes/hallOfFame.ts",
       "endpoints": 2,
       "label": "Зал славы по Royal Score",
+      "usedBy": 1
+    },
+    {
+      "mount": "/api/v1/shabnam/life",
+      "router": "shabnamLifeRouter",
+      "file": "apps/api/src/routes/shabnamLife.ts",
+      "endpoints": 3,
+      "label": null,
       "usedBy": 1
     },
     {
@@ -2052,6 +2078,16 @@
       "label": null
     },
     {
+      "id": "newcomer-chain-nudge",
+      "expr": "11 * * * *",
+      "label": null
+    },
+    {
+      "id": "newcomer-chain-summary",
+      "expr": "23 18 * * *",
+      "label": null
+    },
+    {
       "id": "operator-queue-presence",
       "expr": "*/5 * * * *",
       "label": "Сверяет очередь входящих на станции с реальным статусом агентов"
@@ -2182,6 +2218,16 @@
       "label": null
     },
     {
+      "id": "shabnam-life-dream",
+      "expr": "50 6 * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-life-wake",
+      "expr": "*/10 * * * *",
+      "label": null
+    },
+    {
       "id": "shabnam-lost-clients",
       "expr": "25 10 * * 1",
       "label": null
@@ -2199,6 +2245,11 @@
     {
       "id": "shabnam-showing-brief",
       "expr": "*/5 * * * *",
+      "label": null
+    },
+    {
+      "id": "shabnam-stickers-sync",
+      "expr": "5 5 * * *",
       "label": null
     },
     {
@@ -2244,6 +2295,11 @@
     {
       "id": "somon-owner-leads-silence",
       "expr": "47 * * * *",
+      "label": null
+    },
+    {
+      "id": "staff-access-revocation-retry",
+      "expr": "*/30 * * * *",
       "label": null
     },
     {
@@ -2302,6 +2358,16 @@
       "label": "Отвечает и эскалирует комментарии в группе Telegram-канала"
     },
     {
+      "id": "telegram-group-housekeeping",
+      "expr": "41 * * * *",
+      "label": null
+    },
+    {
+      "id": "telegram-group-rights",
+      "expr": "17 9 * * *",
+      "label": null
+    },
+    {
       "id": "telephony-station-traffic",
       "expr": "17 * * * *",
       "label": null
@@ -2315,6 +2381,11 @@
       "id": "tomorrow-digest",
       "expr": "0 18 * * *",
       "label": "Вечером шлёт каждому агенту список его задач и встреч на завтра"
+    },
+    {
+      "id": "trainee-graduation-offers",
+      "expr": "17 10 * * 1",
+      "label": null
     },
     {
       "id": "transfer-request-tick",
@@ -2334,6 +2405,11 @@
     {
       "id": "video-handoff-unfinished-publish-watchdog",
       "expr": "*/5 * * * *",
+      "label": null
+    },
+    {
+      "id": "voice-clone-purge",
+      "expr": "20 3 * * *",
       "label": null
     },
     {
@@ -2494,8 +2570,8 @@
     },
     {
       "name": "Telegram",
-      "keys": 5,
-      "files": 8
+      "keys": 6,
+      "files": 11
     },
     {
       "name": "WhatsApp, Instagram Direct, Messenger (Meta)",
@@ -2535,7 +2611,7 @@
     {
       "name": "Сайт royalhome.tj",
       "keys": 6,
-      "files": 20
+      "files": 21
     },
     {
       "name": "Телефония FreePBX / Asterisk",

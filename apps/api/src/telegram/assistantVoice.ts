@@ -1,3 +1,4 @@
+import { noteOwnVoiceTranscript } from "./assistantGroupContext.js";
 import { prisma } from "../db.js";
 import { decryptSecret } from "../crypto.js";
 import { adjustTelegramVoiceTempo } from "../lib/audioTranscode.js";
@@ -51,7 +52,8 @@ function pronunciationDictionary(language: "ru" | "tg"): PronunciationDictionary
   return { pronunciation_dictionary_id: dictionaryId, version_id: versionId };
 }
 
-async function resolveSpeechConfig(language: "ru" | "tg"): Promise<SpeechConfig | null> {
+/** Голос и ключ Шабнам — экспорт для пробы пения (scripts/shabnam-song-probe.ts, 29.11.2026). */
+export async function resolveSpeechConfig(language: "ru" | "tg"): Promise<SpeechConfig | null> {
   const envVoice = (language === "tg" ? process.env.ASSISTANT_TTS_VOICE_ID_TG : process.env.ASSISTANT_TTS_VOICE_ID)?.trim();
   const saved = await prisma.assistantVoiceConfig.findUnique({ where: { id: "singleton" } });
   if (saved) {
@@ -152,6 +154,14 @@ function failureReason(err: unknown): string {
 }
 
 /** Озвучивает ответ и шлёт голосовым. Никогда не бросает. */
+/** Что она сказала голосом в группе — в память группы расшифровкой (29.11.2026): чтобы помнить свои слова. */
+function rememberOwnVoice(chatId: string, sent: unknown, speech: string): void {
+  const m = sent as { message_id?: unknown; message_thread_id?: unknown } | null;
+  if (!chatId.startsWith("-") || typeof m?.message_id !== "number") return;
+  const thread = typeof m.message_thread_id === "number" ? m.message_thread_id : undefined;
+  void noteOwnVoiceTranscript(chatId, m.message_id, speech, new Date(), thread).catch(() => undefined);
+}
+
 export async function sendAssistantVoiceReply(
   chatId: string, replyText: string, replyTo?: number, fallbackLanguage?: AssistantSpeechLanguage, messageThreadId?: number,
 ): Promise<boolean> {
@@ -201,7 +211,7 @@ export async function sendAssistantVoiceReply(
       if (!audio?.length) return unavailable();
       
       showVoiceAction("upload_voice");
-      await postAudio(audio);
+      rememberOwnVoice(chatId, await postAudio(audio), speech);
       return true;
     }
     const { voiceId } = config;
@@ -217,8 +227,9 @@ export async function sendAssistantVoiceReply(
       stage = "telegram_delivery";
       showVoiceAction("upload_voice");
       try {
-        if (messageThreadId === undefined) await sendAssistantVoiceId(chatId, entry.fileId, replyTo);
-        else await sendAssistantVoiceId(chatId, entry.fileId, replyTo, messageThreadId);
+        const viaId = messageThreadId === undefined ? await sendAssistantVoiceId(chatId, entry.fileId, replyTo)
+          : await sendAssistantVoiceId(chatId, entry.fileId, replyTo, messageThreadId);
+        rememberOwnVoice(chatId, viaId, speech);
         return true;
       }
       catch (err) {
@@ -230,6 +241,7 @@ export async function sendAssistantVoiceReply(
     }
     showVoiceAction("upload_voice");
     const sent = await postAudio(Buffer.from(entry.audio, "base64"));
+    rememberOwnVoice(chatId, sent, speech);
     const parsed = sentVoiceSchema.safeParse(sent);
     if (parsed.success) await writeAssistantVoiceCache(key, { ...entry, fileId: parsed.data.voice.file_id });
     return true;
@@ -242,5 +254,32 @@ export async function sendAssistantVoiceReply(
     void logSystemError("telegram", `Озвучка ответа помощника не вышла (этап ${stage}${code === undefined ? "" : `, код Telegram ${code}`}${reason})`,
       { dedupKey: `assistant-voice-${stage}${err instanceof AssistantTtsHttpError ? `-${err.status}` : ""}`, silent: true });
     return false;
+  }
+}
+
+/**
+ * ГОЛОС УЧЕБНОГО КЛИЕНТА (режим «Стажёр», 29.11.2026, lib/trainee/*): та же озвучка и тот же суточный
+ * предел знаков, что у помощницы, но другим голосом (по полу и языку личности) и без кэша: реплики
+ * клиента не повторяются. Возвращает число потраченных знаков; 0 — голос не вышел, пусть идёт текст.
+ * Никогда не бросает.
+ */
+export async function sendPersonaVoice(
+  chatId: string, text: string, language: AssistantSpeechLanguage, voiceIdOverride?: string, replyTo?: number,
+): Promise<number> {
+  try {
+    const plan = prepareAssistantReply(text, false, language);
+    if (plan.language === "text-only" || plan.speech.length < 3) return 0;
+    const lang = plan.language;
+    const performance = applySpokenPronunciation(plan.speech);
+    if (!performance) return 0;
+    const config = await resolveSpeechConfig(lang);
+    if (!config) return 0;
+    const audio = await synthesize(performance, lang, { ...config, voiceId: voiceIdOverride || config.voiceId }, undefined);
+    if (!audio?.length) return 0;
+    await sendVoiceFile(chatId, audio, replyTo);
+    return performance.length;
+  } catch (err) {
+    console.warn("[telegram:trainee:voice] voice failed", failureReason(err));
+    return 0;
   }
 }

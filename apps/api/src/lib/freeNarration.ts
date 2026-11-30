@@ -1,5 +1,5 @@
 import {
-  freeNarrationAdTextEnabled, freeNarrationEnabled, freeNarrationLimits, detectFreeNarrationLang, isReadOnlyRole, narrationModelSupportsTajik, narrationSpeechText, pickNarrationVoice,
+  freeNarrationAdTextEnabled, freeNarrationEnabled, freeNarrationLimits, detectFreeNarrationLang, isReadOnlyRole, narrationModelSupportsTajik, narrationSpeechText, pickNarrationVoice, scopeCloneVoices,
   type NarrationConfig, type NarrationLang,
 } from "@royal-home/shared";
 import { loadAgentAccess } from "../auth/middleware.js";
@@ -55,7 +55,7 @@ export async function createFreeNarrationRequest(input: {
   agentId: string; source: "TELEGRAM" | "API"; text: string; chatId?: string; lang?: NarrationLang | null; requestKey?: string;
 }): Promise<FreeNarrationCreateOutcome> {
   if (!await canUseFreeNarration(input.agentId)) return { status: "NO_ACCESS" };
-  const { config, key } = await loadNarrationConfiguration();
+  const { config, key } = await loadNarrationConfiguration({ clones: "all" });
   if (!freeNarrationEnabled(config)) return { status: "OFF" };
   if (!narrationProviderReady(config, key)) return { status: "NOT_CONFIGURED" };
   const text = input.text.trim();
@@ -88,7 +88,7 @@ const AD_WAIT_MARK = "AD";
  */
 export async function startFreeNarrationTextWait(agentId: string, chatId: string, mode: "PLAIN" | "AD" = "PLAIN"): Promise<"OK" | "NO_ACCESS" | "OFF" | "NOT_CONFIGURED"> {
   if (!await canUseFreeNarration(agentId)) return "NO_ACCESS";
-  const { config, key } = await loadNarrationConfiguration();
+  const { config, key } = await loadNarrationConfiguration({ clones: "all" });
   if (!freeNarrationEnabled(config)) return "OFF";
   if (mode === "AD" && !freeNarrationAdTextEnabled(config)) return "OFF";
   if (!narrationProviderReady(config, key)) return "NOT_CONFIGURED";
@@ -121,7 +121,7 @@ export type FreeNarrationDraftOutcome = { status: "CREATED"; row: FreeNarrationR
 /** Права, рубильник и пределы длины для черновика те же, что у обычной заявки. */
 export async function createFreeNarrationDraft(input: { agentId: string; chatId: string; text: string; kind: FreeNarrationDraftKind; facts?: string }): Promise<FreeNarrationDraftOutcome> {
   if (!await canUseFreeNarration(input.agentId)) return { status: "NO_ACCESS" };
-  const { config, key } = await loadNarrationConfiguration();
+  const { config, key } = await loadNarrationConfiguration({ clones: "all" });
   if (!freeNarrationEnabled(config)) return { status: "OFF" };
   if (!narrationProviderReady(config, key)) return { status: "NOT_CONFIGURED" };
   const text = input.text.trim();
@@ -150,7 +150,7 @@ export async function loadFreeNarrationDraft(id: string, agentId: string): Promi
 export async function confirmFreeNarrationDraft(id: string, agentId: string): Promise<FreeNarrationRow | null> {
   const row = await prisma.freeNarration.findUnique({ where: { id }, select: { script: true, agentId: true } });
   if (!row || row.agentId !== agentId) return null;
-  const { config } = await loadNarrationConfiguration();
+  const { config } = await loadNarrationConfiguration({ clones: "all" });
   const moved = await prisma.freeNarration.updateMany({ where: { id, agentId, status: "DRAFT", errorCode: { not: "AD_BUSY" } }, data: { status: "AWAITING_VOICE", errorCode: null, chars: 0, lang: effectiveLang(detectFreeNarrationLang(row.script), config) } });
   if (!moved.count) return null;
   await prisma.freeNarration.deleteMany({ where: { requestKey: `adfacts:${id}` } });
@@ -183,7 +183,7 @@ export async function clearFreeNarrationTextWait(chatId: string): Promise<void> 
 
 /** Язык меняет только владелец запроса и только до выбора голоса (после выбора уже заплачено). */
 export async function setFreeNarrationLang(id: string, agentId: string, lang: NarrationLang | null): Promise<boolean> {
-  const { config } = await loadNarrationConfiguration();
+  const { config } = await loadNarrationConfiguration({ clones: "all" });
   const changed = await prisma.freeNarration.updateMany({ where: { id, agentId, status: "AWAITING_VOICE" }, data: { lang: effectiveLang(lang, config) } });
   return changed.count > 0;
 }
@@ -232,7 +232,8 @@ export async function claimFreeNarration(input: { id: string; agentId: string; v
   if (row.status === "GENERATING") return { status: "ALREADY_RUNNING" };
   if (row.status !== "AWAITING_VOICE") return { status: "ALREADY_FAILED", errorCode: row.errorCode };
   if (!await canUseFreeNarration(input.agentId)) return { status: "NO_ACCESS" };
-  const { config, key } = await loadNarrationConfiguration();
+  const { config: allConfig, key } = await loadNarrationConfiguration({ clones: "all" });
+  const config = scopeCloneVoices(allConfig, input.agentId);
   if (!freeNarrationEnabled(config)) return { status: "OFF" };
   if (!key || !narrationProviderReady(config, key)) return { status: "NOT_CONFIGURED" };
   // Один источник голосов с озвучкой объектов; без выбора — голос по умолчанию из настроек.

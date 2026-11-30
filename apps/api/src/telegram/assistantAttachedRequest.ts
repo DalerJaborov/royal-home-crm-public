@@ -1,6 +1,7 @@
 import { assistantLanguage } from "../ai/assistant/languageRouting.js";
 import { wrapUntrusted } from "../ai/untrustedContent.js";
 import { listAssistantToolPlugins } from "../ai/assistant/tools/index.js";
+import { ADMIN_TOOL_NAMES } from "../lib/assistantAdminGuard.js";
 
 /**
  * Просьба сотрудника (подпись к фото/файлу) и приложенный файл (17.11.2026): слова человека доверенные,
@@ -27,5 +28,7 @@ const IMMEDIATE_BUILTIN_WRITES = ["create_task", "reschedule_task"];
  * человек. Закрытое модели не объявляется и отказывает при вызове (actor.hiddenTools).
  */
 export function attachedFileHiddenTools(): string[] {
-  return [...IMMEDIATE_BUILTIN_WRITES, ...listAssistantToolPlugins().filter(plugin => plugin.level === "B").map(plugin => plugin.name)];
+  // Админ-класс (сотрудники, права, рубильники, группы) — целиком, даже через карточку (29.11.2026):
+  // команда управления только собственными словами, «нажал не читая» по тексту PDF не должен случиться.
+  return [...IMMEDIATE_BUILTIN_WRITES, ...listAssistantToolPlugins().filter(plugin => plugin.level === "B").map(plugin => plugin.name), ...ADMIN_TOOL_NAMES];
 }

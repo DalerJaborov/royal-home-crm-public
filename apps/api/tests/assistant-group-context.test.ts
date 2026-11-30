@@ -109,6 +109,8 @@ describe("opted-in Telegram group evidence", () => {
   });
 
   it("captures only messages from an opted-in work group after enrollment and from an active linked user", async () => {
+    // Прежнее правило при выключенном «видит всё» (29.11.2026): пересланное не пишется.
+    await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton", shabnamLifePerceptionEnabled: false }, update: { shabnamLifePerceptionEnabled: false } });
     await captureAssistantTelegramContext(message(1, { date: sourceDate - 3_601 }), 1, now);
     await captureAssistantTelegramContext(message(2, { from: { id: telegramUserId + 1 } }), 2, now);
     await captureAssistantTelegramContext(message(3, { chat: { id: chatId, type: "private" } }), 3, now);
@@ -129,6 +131,24 @@ describe("opted-in Telegram group evidence", () => {
     expect(rows).toEqual([{
       messageId: 8, text: "ОБ-123. Почта [почта]. Фото [ссылка]", attachmentKind: "document",
     }]);
+    await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamLifePerceptionEnabled: true } });
+  });
+
+  it("«жизнь Шабнам»: память видит пересланное (с пометкой), стикеры и гифки", async () => {
+    await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton", shabnamLifePerceptionEnabled: true }, update: { shabnamLifePerceptionEnabled: true } });
+    await captureAssistantTelegramContext(message(21, { text: "Смотрите, что клиент пишет", forward_origin: { type: "user" } }), 21, now);
+    await captureAssistantTelegramContext(message(22, { text: undefined, sticker: { file_id: "test-sticker", emoji: "😂" } }), 22, now);
+    await captureAssistantTelegramContext(message(23, { text: undefined, caption: "пятница!", animation: { file_id: "test-gif" }, document: { file_id: "test-gif" } }), 23, now);
+    const rows = await prisma.assistantTelegramContext.findMany({
+      where: { groupChatId: String(chatId), messageId: { in: [21, 22, 23] } },
+      orderBy: { messageId: "asc" },
+      select: { messageId: true, text: true, attachmentKind: true },
+    });
+    expect(rows).toEqual([
+      { messageId: 21, text: "[переслано] Смотрите, что клиент пишет", attachmentKind: null },
+      { messageId: 22, text: "стикер 😂", attachmentKind: "sticker" },
+      { messageId: 23, text: "пятница!", attachmentKind: "gif" },
+    ]);
   });
 
   it("keeps unlinked messages only in the opted-in group and hides them immediately on opt-out", async () => {

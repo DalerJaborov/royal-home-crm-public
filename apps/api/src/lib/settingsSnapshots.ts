@@ -63,6 +63,8 @@ export const SECRET_SETTINGS_FIELDS = [
   "metaCatalogFeedKey",
   // Ключ ElevenLabs для живого голоса (02.10.2026).
   "elevenLabsApiKey",
+  // Ключ GIPHY для гифок «жизни Шабнам» (29.11.2026).
+  "giphyApiKey",
 ] as const;
 
 const SECRET_FIELD_SET: ReadonlySet<string> = new Set(SECRET_SETTINGS_FIELDS);
@@ -149,12 +151,12 @@ export async function dropUnavailableStaffFromPlan(plan: RestorePlan): Promise<s
 
   const agents = await prisma.agent.findMany({
     where: { id: { in: [...ids] } },
-    select: { id: true, isActive: true, frozenAt: true, telegramChatId: true },
+    select: { id: true, isActive: true, frozenAt: true, isTrainee: true, telegramChatId: true },
   });
   const byId = new Map(agents.map((a) => [a.id, a]));
   const usable = (id: string) => {
     const a = byId.get(id);
-    return !!a && a.isActive && !a.frozenAt;
+    return !!a && a.isActive && !a.frozenAt && !a.isTrainee;
   };
 
   const skipped: string[] = [];

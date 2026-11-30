@@ -13,7 +13,6 @@
  * запоминает chat_id. Код одноразовый: после успешной привязки обнуляется, им
  * нельзя воспользоваться дважды и нельзя перехватить, отправив тот же код позже.
  */
-import crypto from "node:crypto";
 import { prisma } from "../db.js";
 import {
   answerCallbackQuery,
@@ -36,17 +35,10 @@ import { logAgentAudit } from "./audit.js";
 import { dushanbeDateTimeString } from "./dushanbeTime.js";
 import { logSystemError } from "./systemError.js";
 
-const LINK_CODE_BYTES = 12;
 
-/**
- * СРОК ЖИЗНИ КОДА (25.11.2026). Ссылку теперь выдаёт и администратор (Настройки →
- * Сотрудники → «Подключить к Шабнам»), а он пересылает её сотруднику мессенджером:
- * вечная ссылка, утёкшая из переписки, через месяц привязала бы чужой Telegram — канал
- * кода входа. Сутки — с запасом на «открою вечером». Кодам без срока (выданы до этой
- * правки) миграция 20261126100000 дала сутки от выката; пустой срок ниже ещё принимается
- * только ради кода, который старый процесс успел выдать в минуту выката.
- */
-export const LINK_CODE_TTL_MS = 24 * 60 * 60_000;
+// Срок кода и его выдача — lib/telegramLinkCode.ts (29.11.2026: вынесено, чтобы цепочка новичка звала выдачу
+// без круга импортов с этим модулем). Здесь — переизлучение для прежних импортов.
+export { LINK_CODE_TTL_MS, createTelegramLinkCode } from "./telegramLinkCode.js";
 /**
  * Ссылка, которую выдал РУКОВОДИТЕЛЬ (Настройки → Сотрудники), живёт 2 часа (ревью 25.11.2026):
  * она уходит мессенджером через чужие руки, а чем короче окно, тем меньше шанс, что её откроет
@@ -63,20 +55,6 @@ function liveCodeWhere(now: Date) {
   return { OR: [{ telegramLinkCodeExpiresAt: null }, { telegramLinkCodeExpiresAt: { gt: now } }] };
 }
 
-/** Заводит новый код привязки для агента (или перезаписывает старый, если
- *  агент нажал кнопку второй раз, не завершив привязку первым кодом). */
-export async function createTelegramLinkCode(
-  agentId: string,
-  ttlMs: number = LINK_CODE_TTL_MS
-): Promise<{ code: string; deepLink: string | null }> {
-  const code = crypto.randomBytes(LINK_CODE_BYTES).toString("base64url");
-  await prisma.agent.update({
-    where: { id: agentId },
-    data: { telegramLinkCode: code, telegramLinkCodeExpiresAt: new Date(Date.now() + ttlMs) },
-  });
-  const username = await getBotUsername();
-  return { code, deepLink: username ? `https://t.me/${username}?start=${code}` : null };
-}
 
 /**
  * Обрабатывает `/start <код>` от личного чата в Telegram. true — код подошёл,
@@ -399,6 +377,10 @@ export async function tryConfirmStaffLinkCode(msg: TelegramIncomingMessage): Pro
  */
 async function noteTelegramLinked(agentId: string, source: "telegram" | "telegram-phone" = "telegram"): Promise<void> {
   logAgentAudit(agentId, "TELEGRAM_LINKED", "Agent", agentId, { source });
+  // Новичок из СМС (29.11.2026, lib/newcomerChain.ts): следующий шаг — Академия. Не новичок — ничего.
+  void import("./newcomerChain.js")
+    .then((m) => m.onNewcomerLinked(agentId))
+    .catch((err) => logSystemError("telegram", `Цепочка новичка после привязки: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "newcomer-chain-linked" }));
   try {
     await sendPushToAgent(agentId, {
       kind: "security",

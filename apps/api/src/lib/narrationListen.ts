@@ -1,4 +1,4 @@
-import { isReadOnlyRole, narrationListenPerPersonDaily, narrationModelSupportsTajik, type NarrationLang } from "@royal-home/shared";
+import { isReadOnlyRole, narrationListenPerPersonDaily, narrationModelSupportsTajik, scopeCloneVoices, type NarrationLang } from "@royal-home/shared";
 import { loadAgentAccess } from "../auth/middleware.js";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -48,7 +48,8 @@ async function canListen(agentId: string): Promise<boolean> {
 
 export async function listenNarration(input: { agentId: string; script: string; voiceId: string; lang: NarrationLang; now?: Date; fetcher?: typeof fetch }): Promise<NarrationListenOutcome> {
   if (!await canListen(input.agentId)) return { status: "NO_ACCESS" };
-  const { config, key } = await loadNarrationConfiguration();
+  const { config: allConfig, key } = await loadNarrationConfiguration({ clones: "all" });
+  const config = scopeCloneVoices(allConfig, input.agentId);
   // Прослушанное встаёт в версию только при автоозвучке: без неё версии из мастера нет, и платить незачем.
   if (!narrationAutoEnabled(config)) return { status: "OFF" };
   if (!key || !narrationProviderReady(config, key)) return { status: "NOT_CONFIGURED" };

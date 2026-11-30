@@ -1119,9 +1119,9 @@ async function refreshCaptionsInOrder(
       // Внутренние номера — из них собирается код агента в подвале подписи
       // (см. codesFooterFor). Агент у объекта меняется, и подпись обязана
       // догонять: иначе клиент назовёт код человека, который объект уже не ведёт.
-      assignedAgent: { select: { fullName: true, phone: true, sipExtension: true } },
-      intakeAgent: { select: { fullName: true, phone: true, sipExtension: true } },
-      createdBy: { select: { fullName: true, phone: true } },
+      assignedAgent: { select: { fullName: true, phone: true, sipExtension: true, isTrainee: true } },
+      intakeAgent: { select: { fullName: true, phone: true, sipExtension: true, isTrainee: true } },
+      createdBy: { select: { fullName: true, phone: true, isTrainee: true } },
     },
   });
   if (!property) return { caption: "", updated: [], failed: [{ channel: "—", error: "Объект не найден" }], manual: [] };

@@ -52,6 +52,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   AGENT_FREEZE: "Сотрудник заморожен",
   AGENT_UNFREEZE: "Сотрудник разморожен",
   AGENT_HANDOVER: "Передача дел сотрудника",
+  AGENT_TRAINEE_ON: "Сотрудник переведён в стажёры",
+  AGENT_TRAINEE_GRADUATED: "Стажёр выпущен в агенты",
   AGENT_DEACTIVATE_RELEASE: "Отключение сотрудника: заявки сняты",
   AGENT_PERMISSIONS_UPDATE: "Права сотрудника изменены",
   AGENT_PERMISSIONS_RESET_ON_ROLE_CHANGE: "Личные права сброшены при смене роли",
