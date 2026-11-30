@@ -6,6 +6,7 @@ import { dushanbeWallClock, dushanbeStartOfMonth, DUSHANBE_OFFSET_MS } from "../
 import { COUNTED_SHOWING_WHERE } from "../lib/tasks.js";
 import { visibleInteractionWhere } from "../lib/investigationPrivacy.js";
 import { royalScoreEnabled } from "../lib/royalScoreSwitch.js";
+import { kpiForRanking } from "../lib/agentKpiOrder.js";
 import { RATED_ROLES } from "@royal-home/shared";
 
 export const hallOfFameRouter = Router();
@@ -231,7 +232,7 @@ hallOfFameRouter.get("/top-agents", requireAuth, async (req, res) => {
   // первым: сотня по умолчанию поставила бы человека без единого дня работы
   // выше всех, и рейтинг перестал бы что-либо значить.
   const ranked = [...agents]
-    .sort((a, b) => (b.kpi ?? -1) - (a.kpi ?? -1))
+    .sort((a, b) => kpiForRanking(b.kpi) - kpiForRanking(a.kpi))
     .map((a, i) => {
       const dealsCount = dealsByAgent.get(a.id) ?? 0;
       const leads = leadsByAgent.get(a.id) ?? 0;
