@@ -76,7 +76,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const pick = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const pick = (label: string, value: string) => {
+  // Месяц — сетка кнопок-переключателей (29.11.2026), число и год — как раньше.
+  if (label === "День рождения, месяц") return fireEvent.click(document.querySelector<HTMLElement>(`[role="radio"][data-month="${value}"]`)!);
+  return fireEvent.change(screen.getByLabelText(label), { target: { value } });
+};
 
 describe("помощники поля даты", () => {
   it("год необязателен, день и месяц обязательны", () => {
@@ -134,7 +138,7 @@ describe("окно про день рождения", () => {
   it("анкета подставляет дату, уже вписанную директором", () => {
     view("onboarding", { day: 12, month: 7, year: 1995 });
     expect((screen.getByLabelText("День рождения, число") as HTMLSelectElement).value).toBe("12");
-    expect((screen.getByLabelText("День рождения, месяц") as HTMLSelectElement).value).toBe("7");
+    expect(document.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-month")).toBe("7");
     expect((screen.getByLabelText("Год, по желанию, день рождения") as HTMLInputElement).value).toBe("1995");
   });
 
@@ -154,5 +158,39 @@ describe("окно про день рождения", () => {
     pick("День рождения, число", "31");
     pick("День рождения, месяц", "2");
     expect(screen.getByRole("alert", undefined).className).toContain("err");
+  });
+
+  it("живое превью: «Поздравим вас 5 марта», пока даты нет — подсказка", () => {
+    view("reminder");
+    expect(document.querySelector(".bd-preview")?.textContent).toMatch(/Выберите месяц и число/);
+    pick("День рождения, число", "5");
+    pick("День рождения, месяц", "3");
+    expect(document.querySelector(".bd-preview")?.textContent).toMatch(/Поздравим вас 5 марта/);
+  });
+
+  it("месяцы — переключатель: стрелки двигают выбор, у выбранного tabindex 0", () => {
+    view("reminder");
+    const radios = () => [...document.querySelectorAll<HTMLElement>('[role="radio"]')];
+    expect(radios()).toHaveLength(12);
+    pick("День рождения, месяц", "3");
+    act(() => { radios()[2].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
+    expect(radios()[3].getAttribute("aria-checked")).toBe("true");
+    expect(radios()[3].tabIndex).toBe(0);
+    expect(radios()[2].tabIndex).toBe(-1);
+  });
+
+  it("после «Сохранить» показывает «Запомнили» и закрывает окно сам", async () => {
+    view("reminder");
+    pick("День рождения, число", "5");
+    pick("День рождения, месяц", "3");
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() => expect(document.querySelector(".bd-done")?.textContent).toMatch(/Запомнили/));
+    expect(document.querySelector(".bd-done")?.textContent).toMatch(/5 марта/);
+  });
+
+  it("анкета новичка: инициалы в кружке и «Шаг 1 из 1»", () => {
+    view("onboarding");
+    expect(document.querySelector(".bd-avatar")?.textContent).toBe("СТ");
+    expect(document.querySelector(".bd-step")?.textContent).toMatch(/Шаг 1 из 1/);
   });
 });
