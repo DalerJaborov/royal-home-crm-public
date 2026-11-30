@@ -399,7 +399,7 @@ export async function setMessageReaction(chatId: string, messageId: number, emoj
 export async function sendChatAction(
   chatId: string,
   directMessagesTopicId?: number,
-  action: "typing" | "record_voice" | "upload_voice" | "upload_photo" | "upload_document" = "typing",
+  action: "typing" | "record_voice" | "upload_voice" | "upload_photo" | "upload_video" | "upload_document" | "choose_sticker" = "typing",
   messageThreadId?: number,
 ): Promise<void> {
   if (!BASE_URL) return;

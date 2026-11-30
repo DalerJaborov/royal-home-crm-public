@@ -73,6 +73,7 @@ import {
 import { claimAgentAiAction } from "../lib/agentAiActionCap.js";
 import { maskAssistantContacts } from "../lib/assistantContacts.js";
 import { ASSISTANT_AUDIO_MAX_SECONDS, ASSISTANT_TG_DAILY_LIMIT, ASSISTANT_TG_STANDALONE_VOICE_DAILY_LIMIT, ASSISTANT_TG_VOICE_DAILY_LIMIT } from "./assistantLimits.js";
+import { reactAfterDelay, reactPaced } from "../lib/shabnamPacing.js";
 import { GROUP_MODE_CONFIRMATION, parseGroupModeWord, resolveGroupMode, runLiveChime } from "./assistantGroupLive.js";
 import { QUIET_SMART_DEFAULT_MS, quietConfirmation, smartGroupParticipation } from "./assistantGroupQuiet.js";
 import { GROUP_PHONE_ASK_DM, GROUP_PHONE_SENT, PRIVATE_PHONE_LEAD, asksForPhone, groupPrivacyLanguage, replyHasPhone } from "./assistantGroupPrivacy.js";
@@ -110,7 +111,6 @@ import {
   sendMessage,
   removeKeyboard,
   sendMessageWithButtons,
-  setMessageReaction,
   TelegramApiError,
   IS_LOCAL_BOT_API,
   TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES,
@@ -796,7 +796,7 @@ async function sendTurnResult(
   if (result.silent && result.pending.length === 0 && result.done.length === 0 && !result.propertyCard) return;
   const maskPhones = ctx.scope === "group";
   const split = splitReaction(result.reply);
-  if (split.reaction && ctx.reactTo) void setMessageReaction(chatId, ctx.reactTo, split.reaction);
+  if (split.reaction && ctx.reactTo) void reactPaced(chatId, ctx.reactTo, split.reaction);
   const avoidTechnicalNarration = maskPhones && (result.pending.length > 0 || result.propertyCard)
     && assistantGroupClarification(split.text, ctx.requestLanguage) !== null;
   const rendered = avoidTechnicalNarration ? "" : renderAssistantForTelegram(split.text, { maskPhones });
@@ -1115,7 +1115,7 @@ export async function handleAssistantPrivate(
     // быть ответом на ожидание: стикер и короткая гифка (реакция), запись без слов (вопрос), просьба про стикер. Отмена,
     // смайлик и слова к записи — НИЖЕ всех обработчиков ожидания (ревью 29.11: иначе «не надо» не снимало окно правки).
     const plainWords = isForwarded ? "" : (msg.text ?? "").trim();
-    const reactTo = (emoji: string | undefined) => setMessageReaction(chatId, msg.message_id ?? 0, reactionFor(emoji, msg.message_id ?? Date.now())).then(() => undefined);
+    const reactTo = (emoji: string | undefined) => reactPaced(chatId, msg.message_id ?? 0, reactionFor(emoji, msg.message_id ?? Date.now())).then(() => undefined);
     if (!isForwarded) {
       if (msg.sticker && !stickerTeachWindowOpen(agent.id)) { await reactTo(msg.sticker.emoji); return; }
       if (isShortAnimation(msg)) { await reactTo(undefined); return; }
@@ -1264,12 +1264,12 @@ export async function handleAssistantPrivate(
           await send(bareVideoReplyText(videoReason, await stepUpLanguageOf(chatId, agent.id)));
           return;
         }
-        await setMessageReaction(chatId, msg.message_id, "👀");
+        await reactPaced(chatId, msg.message_id, "👀");
         return;
       }
       // Остальное без слов (стикер в окне, точка на карте, кубик…): не длинная справка, а реакция (29.11.2026).
       // Без номера сообщения реакцию не поставить — тогда прежняя справка (в настоящем Telegram номер есть всегда).
-      if (msg.message_id) await setMessageReaction(chatId, msg.message_id, "👀");
+      if (msg.message_id) await reactPaced(chatId, msg.message_id, "👀");
       else await send(HELP_TEXT);
       return;
     }
@@ -1956,7 +1956,8 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           fromTelegramId: msg.from.id, isBot: msg.from.is_bot === true, isForwarded, senderIsChat: Boolean(msg.sender_chat),
           replyToOtherHuman: Boolean(msg.reply_to_message) && !replyInThisConversation,
           mentionedAssistant: nameMentioned,
-        }, (replyText) => sendAssistantReply(chatId, replyText, {
+        }, (replyText, deliverOpts) => sendAssistantReply(chatId, replyText, {
+              urgent: deliverOpts?.urgent,
           scope: "group", mode: "text", replyTo: msg.message_id, messageThreadId: msg.message_thread_id, written: [],
         }));
       }
@@ -2183,7 +2184,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       ]);
       if (!enabled || !access?.isActive || !current || current.createdAt.getTime() !== registeredAt
           || (ambient && (!current.contextEnabledAt || (current.proactiveMutedUntil?.getTime() ?? 0) > groupClock()))) return false;
-      const delivery = await setMessageReaction(chatId, msg.message_id, emoji);
+      const delivery = await reactAfterDelay(chatId, msg.message_id, emoji);
       if (delivery === "unavailable" && !ambient) {
         const lang = assistantLanguage([{ role: "user", content: words }]);
         const tajik = lang === "tg" || lang === "mixed"
@@ -2337,7 +2338,8 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
               fromTelegramId: msg.from.id, isBot: msg.from.is_bot === true, isForwarded, senderIsChat: Boolean(msg.sender_chat),
               replyToOtherHuman: Boolean(msg.reply_to_message) && !replyInThisConversation,
               mentionedAssistant: Boolean(spoken.mentioned),
-            }, (replyText) => sendAssistantReply(chatId, replyText, {
+            }, (replyText, deliverOpts) => sendAssistantReply(chatId, replyText, {
+              urgent: deliverOpts?.urgent,
               scope: "group", mode: "text", replyTo: msg.message_id, messageThreadId: msg.message_thread_id, written: [],
             }));
           }

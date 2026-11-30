@@ -20,6 +20,7 @@ import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
 import type { TelegramIncomingMessage } from "../../src/telegram/api.js";
 import * as toolReplyModule from "../../src/ai/assistant/toolReply.js";
 import * as deletionRefusalModule from "../../src/ai/assistant/deletionRefusal.js";
+import { pacingStub } from "./pacingStub.js";
 
 // Execute the actual adapter and delivery module; all external effects are inert.
 const compiled = new Map<string, string>();
@@ -134,6 +135,7 @@ export function assistantGroupFixture() {
     "./assistantGroupContext.js": { loadAssistantTelegramContext: context, retainAssistantTelegramTranscript: retainTranscript },
     "../lib/propertyRefLookup.js": { findPropertiesByRef: findProperty },
     "../ai/assistant/tools/getPropertyWorkStatus.js": { getPropertyWorkList: workQueue },
+    "../lib/shabnamPacing.js": pacingStub((c: unknown, m: unknown, e: unknown) => reaction(c, m, e)),
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },
     // Сотрудники и права (10.11.2026): список имён — настоящий, код Google Authenticator — инертная заглушка.
     "../ai/assistant/tools/staffToolNames.js": { STAFF_TOOL_NAMES },

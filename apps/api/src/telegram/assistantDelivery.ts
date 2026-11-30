@@ -14,6 +14,10 @@ import {
 import { describeError } from "../lib/describeError.js";
 import { GROUP_REMAKE_REASON_QUESTION } from "./assistantGroupParticipation.js";
 import { humanizeAssistantTextIfOn } from "./assistantHumanText.js";
+import {
+  gapBetweenMs, loadPacing, showActionFor, splitLiveSpeech, splitVoiceSpeech, VOICE_GAP_MAX_MS, VOICE_GAP_MIN_MS,
+  type PacingConfig, type SeriesKind,
+} from "../lib/shabnamPacing.js";
 
 const MAX_CARD_BUTTONS = 5;
 const TEXT_LAYOUT = /\p{N}|^\s*[-•▪*]\s|\n\s*\n/mu;
@@ -117,6 +121,12 @@ export async function sendAssistantReply(chatId: string, text: string, ctx: {
   replyTo?: number;
   messageThreadId?: number;
   written: string[];
+  /** Срочное («стоп», «хватит», подтверждения): без пауз и без разрезания (lib/shabnamPacing.ts, 30.11.2026). */
+  urgent?: boolean;
+  /** Человеческий темп (по умолчанию из настроек); тесты передают явно, с нулевым сном. */
+  pacing?: PacingConfig;
+  pacingRand?: () => number;
+  pacingSleep?: (ms: number) => Promise<void>;
 }): Promise<boolean> {
   // Текст без признаков ИИ (28.11.2026, assistantHumanText.ts): одна дверь для всех ответов мозга, личка и группа.
   text = await humanizeAssistantTextIfOn(text);
@@ -129,6 +139,10 @@ export async function sendAssistantReply(chatId: string, text: string, ctx: {
   const explicitConversation = ctx.mode === "voice" && !needsWrittenDetails && !clarification;
   const parts = splitHumanMessages(plan.text, explicitConversation ? ASSISTANT_VOICE_PART_CHARS : undefined);
   if (!parts.length) parts.push("");
+  // ЧЕЛОВЕЧЕСКИЙ ТЕМП (владелец 30.11.2026): длинная живая речь — несколько коротких сообщений с паузой «печатает…».
+  const cfg = ctx.pacing ?? await loadPacing();
+  const paced = cfg.enabled && !ctx.urgent;
+  const pacingSleepFn = ctx.pacingSleep;
   // Длина — у каждой реплики: две короткие реплики беседы озвучиваются, одна длинная — нет.
   const structured = needsWrittenDetails || plan.truncated || parts.length > 2
     || parts.some(part => part.length > ASSISTANT_VOICE_PART_CHARS);
@@ -140,6 +154,29 @@ export async function sendAssistantReply(chatId: string, text: string, ctx: {
   const spokenAnswerLanguage = ctx.scope === "private" && ctx.fromVoice === true && ctx.mode !== "text" && !ctx.structured
     ? requestVoiceLanguage ?? (ctx.requestLanguage === "mixed" ? undefined : "ru" as const) : undefined;
   let canSpeak = !clarification && !plan.ambiguousLanguage && voiceRequested && (ctx.mode === "voice" || !structured);
+  // Резать можно только живую речь: не структурный ответ, не с карточками-кнопками, не с припиской, не голосом.
+  const sendParts = paced && !ctx.structured && !ctx.written.length && !clarification && !plan.needsWrittenDetails && !plan.truncated && !voiceRequested
+    ? parts.flatMap((part) => assistantCardLinks(part, maskPhones).length ? [part] : splitLiveSpeech(part)).slice(0, 6)
+    : parts;
+  let last: { kind: SeriesKind; chars: number } | null = null;
+  const gap = async (next: SeriesKind): Promise<void> => {
+    if (!paced || !last) return;
+    await showActionFor(chatId, next, gapBetweenMs(cfg, last.kind, next, last.chars, ctx.pacingRand), ctx.messageThreadId, pacingSleepFn);
+  };
+  /** Голосовое: длинный текст режется на 2–3 коротких голосовых с паузой 3–7 с. */
+  const speak = async (speech: string, replyTo: number | undefined, fallback: AssistantSpeechLanguage | undefined): Promise<boolean> => {
+    const chunks = paced ? splitVoiceSpeech(speech) : [speech];
+    let any = false;
+    for (const [k, chunk] of chunks.entries()) {
+      if (k > 0) await showActionFor(chatId, "voice", VOICE_GAP_MIN_MS + Math.round((ctx.pacingRand ?? Math.random)() * (VOICE_GAP_MAX_MS - VOICE_GAP_MIN_MS)), ctx.messageThreadId, pacingSleepFn);
+      const to = k === 0 ? replyTo : undefined;
+      const ok = ctx.messageThreadId !== undefined
+        ? await sendAssistantVoiceReply(chatId, chunk, to, fallback, ctx.messageThreadId)
+        : fallback ? await sendAssistantVoiceReply(chatId, chunk, to, fallback) : await sendAssistantVoiceReply(chatId, chunk, to);
+      any = ok || any;
+    }
+    return any;
+  };
   const buttonPaths = new Set<string>();
   // Голосовой вопрос в личке получает голос, даже когда ответ длинный или с цифрами (владелец, 24.11.2026:
   // «голосовые вообще не отправляет»): коротко озвучиваем начало, полный текст идёт следом. Группу так не
@@ -152,15 +189,14 @@ export async function sendAssistantReply(chatId: string, text: string, ctx: {
   const lead = leadPlan ? voiceLead(leadPlan) : null;
   if (lead && leadPlan) {
     const fallback = leadPlan.language === "text-only" ? undefined : leadPlan.language;
-    spokenAny = ctx.messageThreadId !== undefined
-      ? await sendAssistantVoiceReply(chatId, lead, ctx.replyTo, fallback, ctx.messageThreadId)
-      : fallback ? await sendAssistantVoiceReply(chatId, lead, ctx.replyTo, fallback) : await sendAssistantVoiceReply(chatId, lead, ctx.replyTo);
+    spokenAny = await speak(lead, ctx.replyTo, fallback);
+    if (spokenAny) last = { kind: "voice", chars: lead.length };
     canSpeak = false;
   }
 
-  for (const [i, textPart] of parts.entries()) {
+  for (const [i, textPart] of sendParts.entries()) {
     const { part, fallbackLanguage } = prepareAssistantVoicePart(textPart, maskPhones, explicitConversation ? conversationLanguage : spokenAnswerLanguage);
-    const written = i === parts.length - 1 ? ctx.written.map(entry => sanitizeAssistantReply(entry, maskPhones)) : [];
+    const written = i === sendParts.length - 1 ? ctx.written.map(entry => sanitizeAssistantReply(entry, maskPhones)) : [];
     // The topic is shared by all parts; only quote the request where it helps.
     const replyTo = i === 0 || (explicitConversation && ctx.scope === "group") ? ctx.replyTo : undefined;
     const buttons: TelegramInlineButton[][] = [];
@@ -173,11 +209,9 @@ export async function sendAssistantReply(chatId: string, text: string, ctx: {
 
     const shortEnough = !explicitConversation || (!part.truncated && part.text.length <= ASSISTANT_VOICE_PART_CHARS);
     if (canSpeak && shortEnough && part.language !== "text-only" && part.speech.length >= 3) {
-      const delivered = ctx.messageThreadId !== undefined
-        ? await sendAssistantVoiceReply(chatId, part.speech, replyTo, fallbackLanguage, ctx.messageThreadId)
-        : fallbackLanguage ? await sendAssistantVoiceReply(chatId, part.speech, replyTo, fallbackLanguage)
-          : await sendAssistantVoiceReply(chatId, part.speech, replyTo);
-      if (delivered) spokenAny = true;
+      await gap("voice");
+      const delivered = await speak(part.speech, replyTo, fallbackLanguage);
+      if (delivered) { spokenAny = true; last = { kind: "voice", chars: part.speech.length }; }
       if (delivered && (explicitConversation || !structured) && !part.needsText && !buttons.length) continue;
       if (!delivered) {
         canSpeak = false;
@@ -188,6 +222,8 @@ export async function sendAssistantReply(chatId: string, text: string, ctx: {
     const notice = voiceNotice;
     voiceNotice = "";
     const html = [notice ? escapeHtml(notice) : "", renderAssistantHtml(part.text, { maskPhones }), ...written.map(escapeHtml)].filter(Boolean).join("\n");
+    await gap("text");
+    last = { kind: "text", chars: part.text.length };
     if (html && html.length <= 3900) {
       try {
         if (ctx.messageThreadId !== undefined) await sendHtmlMessage(chatId, html, replyTo, buttons.length ? buttons : undefined, ctx.messageThreadId);

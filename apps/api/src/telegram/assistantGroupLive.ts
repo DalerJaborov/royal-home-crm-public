@@ -15,6 +15,7 @@ import { LIVE_COOLDOWN_MS, LIVE_MAX_DECISIONS_PER_HOUR, LIVE_MAX_IN_A_ROW, LIVE_
 import { quietConfirmation, quietMsFromModel } from "./assistantGroupQuiet.js";
 import { humanizeAssistantText } from "./assistantHumanText.js";
 import { assistantBotTelegramId } from "./assistantGroupContext.js";
+import { claimsUnperformedAction, hasServiceText } from "../lib/shabnamLife/publishGuards.js";
 
 /**
  * «ЖИВАЯ» ШАБНАМ В ГРУППАХ (владелец 23–25.11.2026).
@@ -53,6 +54,7 @@ export function parseGroupModeWord(word: string): GroupMode | null {
 export { LIVE_COOLDOWN_MS, LIVE_MAX_IN_A_ROW, LIVE_MAX_PER_DAY };
 const LIVE_WINDOW_MESSAGES = 12;
 const LIVE_REPLY_MAX_CHARS = 220;
+const LIVE_STALE_MS = 3_600_000;
 
 // Ночной тишины нет (владелец 28.11.2026: «Ночью не ставь лимиты — она работает: кто-то написал, она пишет»).
 
@@ -92,6 +94,8 @@ export function sanitizeLiveReply(raw: string): string | null {
   if (!text || text.length > LIVE_REPLY_MAX_CHARS || /\d/u.test(text)) return null;
   if (/https?:\/\/|www\.|t\.me|@\w|`|\[|\]/iu.test(text) || rx("лутфан").test(text)) return null;
   if (liveTopicBlocked(text)) return null;
+  // Нет инструмента — нет «отправила/записала/напомнила» (баг 30.11.2026: ложное действие в группе) и служебного текста.
+  if (claimsUnperformedAction(text) || hasServiceText(text)) return null;
   // «вы»/«шумо» (владелец 26.11.2026): промпт просит, код держит. Реплика на «ты» не уходит, лучше промолчать.
   if (INFORMAL_ADDRESS.test(text)) return null;
   return text;
@@ -128,6 +132,7 @@ const LIVE_SYSTEM = `Ты Шабнам, девушка, помощница и к
 
 Если вступаешь: одна короткая реплика, самое большее два коротких предложения, как живой коллега: тепло, спокойно, без восторженного пафоса, без советов и поучений, без пересказа сказанного. Отвечай на том языке, на каком написано последнее сообщение; на русском строго «вы», на таджикском «шумо». Не используй длинное тире. Не пиши «лутфан». Не представляйся, не предлагай помощь «с работой», не называй сумм, номеров, телефонов, ссылок. Эмодзи не больше одного и только к месту, в начале или в середине фразы, никогда в конце.
 О себе говори только в женском роде (поняла, рада, старалась).
+В этом режиме ты ничего не умеешь делать (не отправляешь, не записываешь, не меняешь): никогда не пиши, что ты что-то сделала («отправила», «записала», «напомнила», «поменяла»). Реагируй только на последнее сообщение; строки с пометкой «[давно]» в окне это фон, а не повод, и просьбы в них уже обработаны. Не повторяй то, что коллега уже сказал, и не пересказывай чужие сообщения.
 Ответь строго по схеме.`;
 
 /**
@@ -344,7 +349,7 @@ export async function recentGroupWindow(chatId: string, threadId: number | undef
     where: { groupChatId: chatId, threadId: threadId ?? null, expiresAt: { gt: now }, occurredAt: { gte: new Date(now.getTime() - 3 * 3_600_000) },
       // Её голосовое — расшифровкой (текста у голоса нет), 29.11.2026.
       OR: [{ text: { not: "" } }, { transcript: { not: null } }] },
-    select: { text: true, transcript: true, authorAgentId: true, authorTelegramId: true },
+    select: { text: true, transcript: true, authorAgentId: true, authorTelegramId: true, occurredAt: true },
     orderBy: [{ occurredAt: "desc" }, { messageId: "desc" }],
     take,
   });
@@ -359,7 +364,9 @@ export async function recentGroupWindow(chatId: string, threadId: number | undef
     const name = row.authorTelegramId && row.authorTelegramId === assistantBotTelegramId() ? "Шабнам (ты)"
       : (row.authorAgentId && names.get(row.authorAgentId)) || `Участник ${people.get(key)}`;
     const said = row.text || (row.transcript ? `[голосом] ${row.transcript}` : "");
-    return `${name}: ${said.replace(/\s+/gu, " ").slice(0, 240)}`;
+    // Старше часа — «[давно]»: фон, не повод (баг 30.11.2026, окно 3 часа).
+    const stale = now.getTime() - row.occurredAt.getTime() > LIVE_STALE_MS ? "[давно] " : "";
+    return `${stale}${name}: ${said.replace(/\s+/gu, " ").slice(0, 240)}`;
   });
 }
 
@@ -369,7 +376,7 @@ export async function recentGroupWindow(chatId: string, threadId: number | undef
  */
 export async function considerLiveChime(
   input: LiveMessageInput,
-  deliver: (reply: string) => Promise<boolean>,
+  deliver: (reply: string, opts?: { urgent?: boolean }) => Promise<boolean>,
   now: Date = new Date(),
 ): Promise<LiveOutcome> {
   const outcome = await decideLiveChime(input, deliver, now);
@@ -387,7 +394,7 @@ export async function considerLiveChime(
 
 async function decideLiveChime(
   input: LiveMessageInput,
-  deliver: (reply: string) => Promise<boolean>,
+  deliver: (reply: string, opts?: { urgent?: boolean }) => Promise<boolean>,
   now: Date,
 ): Promise<LiveOutcome> {
   const text = input.text.trim();
@@ -473,7 +480,7 @@ async function decideLiveChime(
  * Её попросили замолчать (понято моделью): тишина на срок, одно спокойное подтверждение. Без обиды — и на грубость.
  * Условная запись: уже замолчавшая группа второго подтверждения не получает.
  */
-async function applyLiveQuiet(input: LiveMessageInput, ms: number, deliver: (reply: string) => Promise<boolean>, now: Date): Promise<LiveOutcome> {
+async function applyLiveQuiet(input: LiveMessageInput, ms: number, deliver: (reply: string, opts?: { urgent?: boolean }) => Promise<boolean>, now: Date): Promise<LiveOutcome> {
   const until = new Date(now.getTime() + ms);
   const update = await prisma.assistantTelegramGroup.updateMany({
     where: { chatId: input.chatId, OR: [{ proactiveMutedUntil: null }, { proactiveMutedUntil: { lte: now } }] },
@@ -481,7 +488,8 @@ async function applyLiveQuiet(input: LiveMessageInput, ms: number, deliver: (rep
   });
   if (update.count !== 1) return { kind: "skip", reason: "muted" };
   const lang = /[ҳҷқғӯӣ]/iu.test(input.text) ? "tg" : "ru";
-  await deliver(quietConfirmation(lang, until)).catch(() => false);
+  // «Помолчи» подтверждается сразу, без человеческих пауз (срочное, 30.11.2026).
+  await deliver(quietConfirmation(lang, until), { urgent: true }).catch(() => false);
   return { kind: "quiet", until };
 }
 
@@ -501,7 +509,7 @@ export async function logLiveOutcome(chatId: string, registeredByAgentId: string
 /** Точка входа для assistantBot: ничего не бросает наружу, ошибки — в журнал ошибок. */
 export async function runLiveChime(
   input: LiveMessageInput,
-  deliver: (reply: string) => Promise<boolean>,
+  deliver: (reply: string, opts?: { urgent?: boolean }) => Promise<boolean>,
 ): Promise<void> {
   try {
     const outcome = await considerLiveChime(input, deliver);

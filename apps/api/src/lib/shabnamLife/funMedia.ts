@@ -1,0 +1,93 @@
+import { prisma } from "../../db.js";
+import { deliverFunMedia } from "../shabnamRoles/groupDoor.js";
+import type { PacingConfig } from "../shabnamPacing.js";
+import { giphyKey, gifQueryAllowed, searchGifs } from "./giphy.js";
+import { renderMeme } from "./meme.js";
+import { hasOwnStickers, pickOwnSticker, recordStickerUse } from "./stickerPick.js";
+import { maskAssistantContacts } from "../assistantContacts.js";
+
+/**
+ * СТИКЕР, ГИФКА И МЕМ ПО ПРОСЬБЕ (владелец 30.11.2026: «стикеры и гифки уже работают, могу ли я попросить её отправить?»).
+ *
+ * Раньше она отвечала «Стикеры я тоже пока отправлять не умею»: умение было только у её самостоятельной «жизни» (wake.ts), а
+ * у просьбы человека инструмента не было. Это ядро: выбор материала и отправка в чат; права и текст ответа — в инструменте
+ * (ai/assistant/tools/funMediaTool.ts). Выбор:
+ *  - стикер: свои наборы Royal Home по смыслу (`pickOwnSticker`), нет подходящего или наборов ещё нет — стикер общего пула
+ *    (наборы владельца `Settings.shabnamStickerSets`, стикеры руководства); нет и его — честное «стикеров пока нет»;
+ *  - гифка: GIPHY по запросу (`searchGifs`, ключ в Настройках), запрос без политики и взрослого (`gifQueryAllowed`);
+ *  - мем: фирменная картинка Royal Home (`renderMeme`), подпись сверху и снизу.
+ * Уходит через модуль человеческого темпа (`runPacedSeries`: «печатает…», порядок), как и вся её отправка.
+ */
+
+export type FunMediaKind = "sticker" | "gif" | "meme";
+
+export interface FunMediaRequest {
+  chatId: string;
+  kind: FunMediaKind;
+  /** Про что: настроение, повод, поисковый запрос гифки (свободные слова человека). */
+  about: string;
+  /** Эмодзи-подсказка для стикера. */
+  emoji?: string;
+  /** Подписи мема. */
+  memeTop?: string;
+  memeBottom?: string;
+  /** Группа команды (командные стикеры допустимы) или чужой чат (только общие). */
+  audience: "team" | "client";
+  rand?: () => number;
+  pacing?: PacingConfig;
+  pacingSleep?: (ms: number) => Promise<void>;
+}
+
+export type FunMediaResult =
+  | { ok: true; kind: FunMediaKind; source: "own" | "common" | "giphy" | "meme"; ownSetsReady: boolean }
+  | { ok: false; reason: "no-stickers" | "no-giphy-key" | "gif-query" | "gif-none" | "meme-empty" | "send-failed"; ownSetsReady: boolean };
+
+/** Стикер общего пула по эмодзи/давности (тот же выбор, что у «жизни» при отсутствии своих наборов). */
+async function commonSticker(emoji: string | undefined, rand: () => number): Promise<string | null> {
+  // Фирменные стикеры Royal Home (со своей подписью в ShabnamStickerMeaning) сюда не попадают: их выбирает только смысл.
+  const own = await prisma.shabnamStickerMeaning.findMany({ where: { fileId: { not: "" } }, select: { fileId: true }, take: 600 });
+  const pool = await prisma.shabnamSticker.findMany({ where: own.length ? { fileId: { notIn: own.map((m) => m.fileId) } } : undefined, orderBy: [{ lastUsedAt: { sort: "asc", nulls: "first" } }], take: 200, select: { fileId: true, emoji: true } });
+  if (!pool.length) return null;
+  const match = emoji ? pool.filter((s) => s.emoji && emoji.includes(s.emoji)) : [];
+  const from = match.length ? match : pool.slice(0, 20);
+  const pick = from[Math.floor(rand() * from.length)] ?? from[0]!;
+  await prisma.shabnamSticker.update({ where: { fileId: pick.fileId }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
+  return pick.fileId;
+}
+
+export async function sendFunMedia(req: FunMediaRequest): Promise<FunMediaResult> {
+  const rand = req.rand ?? Math.random;
+  const ownSetsReady = await hasOwnStickers();
+  const run = (item: Parameters<typeof deliverFunMedia>[1]) => deliverFunMedia(req.chatId, item, { pacing: req.pacing, sleep: req.pacingSleep, rand });
+
+  if (req.kind === "sticker") {
+    const about = maskAssistantContacts(req.about).slice(0, 200);
+    // По просьбе человека серьёзные темы не гасим (он сам просит), но командные стикеры уходят только в группу команды.
+    const own = await pickOwnSticker(req.chatId, { text: about, tags: [about], emoji: req.emoji, audience: req.audience, rand }).catch(() => null);
+    const fileId = own?.fileId ?? (await commonSticker(req.emoji, rand));
+    if (!fileId) return { ok: false, reason: "no-stickers", ownSetsReady };
+    try { await run({ kind: "sticker", fileId }); } catch { return { ok: false, reason: "send-failed", ownSetsReady }; }
+    if (own?.fileId) await recordStickerUse(req.chatId, fileId).catch(() => undefined);
+    return { ok: true, kind: "sticker", source: own?.fileId ? "own" : "common", ownSetsReady };
+  }
+
+  if (req.kind === "gif") {
+    const key = await giphyKey();
+    if (!key) return { ok: false, reason: "no-giphy-key", ownSetsReady };
+    const query = req.about.trim().slice(0, 60);
+    if (!query || !gifQueryAllowed(query)) return { ok: false, reason: "gif-query", ownSetsReady };
+    const found = await searchGifs(query, key).catch(() => []);
+    const pick = found.length ? found[Math.floor(rand() * found.length)]! : null;
+    if (!pick) return { ok: false, reason: "gif-none", ownSetsReady };
+    try { await run({ kind: "gif", url: pick.url }); } catch { return { ok: false, reason: "send-failed", ownSetsReady }; }
+    return { ok: true, kind: "gif", source: "giphy", ownSetsReady };
+  }
+
+  const top = maskAssistantContacts(req.memeTop ?? "").slice(0, 120);
+  const bottom = maskAssistantContacts(req.memeBottom ?? "").slice(0, 120);
+  if (!top && !bottom) return { ok: false, reason: "meme-empty", ownSetsReady };
+  const image = await renderMeme({ top, bottom, emoji: req.emoji, seed: Date.now() }).catch(() => null);
+  if (!image) return { ok: false, reason: "send-failed", ownSetsReady };
+  try { await run({ kind: "photo", image }); } catch { return { ok: false, reason: "send-failed", ownSetsReady }; }
+  return { ok: true, kind: "meme", source: "meme", ownSetsReady };
+}

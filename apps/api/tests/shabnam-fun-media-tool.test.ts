@@ -1,0 +1,102 @@
+import { randomInt } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "../src/db.js";
+import * as tg from "../src/telegram/api.js";
+import { sendFunMediaTool } from "../src/ai/assistant/tools/funMediaTool.js";
+import { findAssistantToolPlugin } from "../src/ai/assistant/tools/index.js";
+import { lessonsGuideFor } from "../src/ai/assistant.js";
+import type { AssistantActor } from "../src/ai/assistant/actor.js";
+
+// Стикер, гифка и мем по просьбе (30.11.2026): владелец спрашивал «могу ли я попросить её отправить?», а она отвечала
+// «Стикеры я тоже пока отправлять не умею». Права, выбор из своих и общих, честные ответы, отправка через модуль темпа.
+
+vi.mock("../src/telegram/api.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/telegram/api.js")>()),
+  sendStickerById: vi.fn(async () => ({ message_id: 1 })),
+  sendAnimationByUrl: vi.fn(async () => ({ message_id: 2 })),
+  sendPhotoBuffer: vi.fn(async () => ({ message_id: 3 })),
+  sendChatAction: vi.fn(async () => undefined),
+}));
+vi.mock("../src/lib/shabnamLife/giphy.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/shabnamLife/giphy.js")>()),
+  giphyKey: vi.fn(async () => "KEY"),
+  searchGifs: vi.fn(async () => [{ url: "https://media.giphy.com/a.mp4", title: "Dance" }]),
+}));
+vi.mock("../src/lib/shabnamLife/meme.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/shabnamLife/meme.js")>()),
+  renderMeme: vi.fn(async () => Buffer.from("png")),
+}));
+
+const unique = randomInt(100_000, 900_000);
+const teamChat = String(-950_000_000 - unique);
+const otherGroup = String(-940_000_000 - unique);
+const privateChat = String(940_000_000 + unique);
+const stickerId = `STK_COMMON_${unique}`;
+let before: Record<string, unknown> | null = null;
+const agents: Record<string, string> = {};
+
+const actor = (role: string, over: Partial<AssistantActor> = {}): AssistantActor => ({
+  id: agents[role] ?? agents.DIRECTOR!, role, surface: "telegram-private", telegramChatId: privateChat,
+  canViewAllClients: false, canViewPhone: false, canViewReports: false, canViewFinance: false, canViewAllDeals: false, canAssignClients: false,
+  canEditForeignProperties: false, canModerate: false, canRequestChange: false, ...over,
+}) as AssistantActor;
+const run = (a: AssistantActor, args: Record<string, unknown>) => sendFunMediaTool.run(args, { actor: a }) as Promise<Record<string, unknown>>;
+
+beforeAll(async () => {
+  for (const role of ["DIRECTOR", "AGENT", "HEAD_OF_SALES"]) {
+    agents[role] = (await prisma.agent.create({ data: { fullName: `Медиа ${role}`, phone: `+9929${randomInt(10_000_000, 99_999_999)}`, role: role as never, telegramChatId: `${randomInt(100_000_000, 900_000_000)}` } })).id;
+  }
+  before = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamTeamGroupChatId: true } });
+  await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton" }, update: {} });
+  await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamTeamGroupChatId: teamChat } });
+});
+afterAll(async () => {
+  await prisma.shabnamSticker.deleteMany({ where: { fileId: stickerId } });
+  if (before) await prisma.settings.update({ where: { id: "singleton" }, data: before });
+  await prisma.agent.deleteMany({ where: { id: { in: Object.values(agents) } } });
+});
+beforeEach(() => { vi.mocked(tg.sendStickerById).mockClear(); vi.mocked(tg.sendAnimationByUrl).mockClear(); vi.mocked(tg.sendPhotoBuffer).mockClear(); });
+
+describe("инструмент send_fun_media", () => {
+  it("зарегистрирован, объявляется сотруднику, и подсказка Шабнам знает, что умеет (больше нет «стикеры не умею»)", async () => {
+    expect(findAssistantToolPlugin("send_fun_media")).toBeDefined();
+    const guide = await lessonsGuideFor([{ name: "send_fun_media", description: "x" }]);
+    expect(guide).toContain("Не говори «стикеры я пока не умею»");
+    for (const word of ["реакции", "стикеры", "гифки", "мемы", "фото", "видеоуроки", "карточки"]) expect(guide).toContain(word);
+    expect(await lessonsGuideFor([])).not.toContain("стикеры я пока не умею");
+  });
+
+  it("директор в личке: стикер уходит, общий набор честно называется, текст модели не нужен", async () => {
+    await prisma.shabnamSticker.create({ data: { fileId: stickerId, emoji: "😂", source: "set" } });
+    const out = await run(actor("DIRECTOR"), { kind: "sticker", about: "радость, пятница", emoji: "😂" });
+    expect(out).toMatchObject({ ok: true, sent: "sticker", deliveredHere: true, replyNotNeeded: true });
+    expect(tg.sendStickerById).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(tg.sendStickerById).mock.calls[0]![0]).toBe(privateChat);
+  });
+
+  it("гифка по запросу и мем с подписями уходят", async () => {
+    expect(await run(actor("HEAD_OF_SALES"), { kind: "gif", about: "happy dance" })).toMatchObject({ ok: true, sent: "gif" });
+    expect(tg.sendAnimationByUrl).toHaveBeenCalledWith(privateChat, "https://media.giphy.com/a.mp4");
+    expect(await run(actor("DIRECTOR"), { kind: "meme", top: "Клиент сказал беру", bottom: "А это был понедельник", emoji: "😂" })).toMatchObject({ ok: true, sent: "meme" });
+    expect(tg.sendPhotoBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("обычный сотрудник в личке — отказ с честным текстом; в группе команды — можно; в чужой группе — нет", async () => {
+    const refused = await run(actor("AGENT"), { kind: "gif", about: "party" });
+    expect(String(refused.error)).toContain("руководству и в группе команды");
+    expect(tg.sendAnimationByUrl).not.toHaveBeenCalled();
+    const inTeam = actor("AGENT", { surface: "telegram-group", groupChat: { chatId: teamChat, registeredAt: 1 } });
+    expect(await run(inTeam, { kind: "gif", about: "party" })).toMatchObject({ ok: true });
+    const inOther = actor("AGENT", { surface: "telegram-group", groupChat: { chatId: otherGroup, registeredAt: 1 } });
+    expect(String((await run(inOther, { kind: "gif", about: "party" })).error)).toContain("Здесь не могу");
+  });
+
+  it("запрос гифки про политику не ищется; пустой мем — ошибка; нет стикеров — честный ответ", async () => {
+    expect(String((await run(actor("DIRECTOR"), { kind: "gif", about: "president speech" })).error)).toContain("не подходит");
+    expect(String((await run(actor("DIRECTOR"), { kind: "meme" })).error)).toContain("подпись");
+    await prisma.shabnamSticker.deleteMany({});
+    const none = await run(actor("DIRECTOR"), { kind: "sticker", about: "радость" });
+    expect(String(none.error)).toContain("Стикеров пока нет");
+    expect(tg.sendStickerById).not.toHaveBeenCalled();
+  });
+});

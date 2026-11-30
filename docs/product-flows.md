@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **821**. Развилок в самих путях: **2596**; вместе с задачами по расписанию и фоновыми заданиями — **4623**. Модулей: **92**.
+Путей: **821**. Развилок в самих путях: **2596**; вместе с задачами по расписанию и фоновыми заданиями — **4635**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -26511,6 +26511,11 @@
           - если unknownNumbers(part, shownForNumbers).length
             - return block("meme:numbers");
               · дословно из кода
+          - const memeBlock = autonomousTextBlock(clean.text, guardCtx);
+            · зовёт autonomousTextBlock()
+          - если memeBlock
+            - return block(`meme:${memeBlock}`);
+              · дословно из кода
         - image = await renderMeme({ top: d.meme_top ?? "", bottom: d.meme_bottom ?? "", emoji: d.meme_emoji, seed: now…
           · зовёт renderMeme()
       - если d.text.trim() || !textFree
@@ -26527,6 +26532,11 @@
         - если repeatsOpening(clean.text, feed.own.map((p) => p.text))
           - return block("opening");
             · дословно из кода
+        - const publishBlock = autonomousTextBlock(clean.text, guardCtx);
+          · зовёт autonomousTextBlock()
+        - если publishBlock
+          - return block(publishBlock);
+            · дословно из кода
       - const vector = meaning ? await embedText(meaning, "RETRIEVAL_DOCUMENT").catch(()
         · зовёт embedText()
       - если vector
@@ -26537,6 +26547,42 @@
             · дословно из кода
       - const voiceOn = d.form === "voice" && d.text.length <= VOICE_MAX_CHARS && (await automationSwitchOn("shabnamG…
         · зовёт automationSwitchOn()
+      - для каждого: const f of d.followups ?? []
+        - если f.form === "text" || f.form === "voice"
+          - const cleaned = cleanLifeText(f.text);
+            · зовёт cleanLifeText()
+          - если "blocked" in cleaned || unknownNumbers(cleaned.text, shownForNumbers).length || autonomousTextBlock(cleaned.t…
+            - continue;
+              · переходит к следующему
+          - если f.form === "voice"
+            - если forms.includes("voice") && cleaned.text.length <= VOICE_MAX_CHARS
+              - followups.push({ kind: "voice", voiceText: cleaned.text });
+                · дословно из кода
+          - иначе
+            - followups.push({ kind: "text", html: escapeHtml(cleaned.text) });
+              · дословно из кода
+        - иначе если f.form === "sticker" && forms.includes("sticker")
+          - если isSeriousForSticker([mood, ...feed.lastLines].join(" "))
+            - continue;
+              · переходит к следующему
+          - const own = await pickOwnSticker(chatId, { text: mood, tags: [d.topic], emoji: f.sticker_emoji, contextText: …
+            · зовёт pickOwnSticker()
+          - const fileId = own?.fileId ?? (await pickSticker(f.sticker_emoji, await hasOwnStickers()));
+            · зовёт pickSticker()
+          - если fileId && fileId !== sticker
+            - followups.push({ kind: "sticker", stickerFileId: fileId });
+              · дословно из кода
+        - иначе если f.form === "gif" && forms.includes("gif")
+          - const key = await giphyKey();
+            · зовёт giphyKey()
+          - если !key || !f.gif_query || !gifQueryAllowed(f.gif_query)
+            - continue;
+              · переходит к следующему
+          - const found = await searchGifs(f.gif_query, key).catch(()
+            · зовёт searchGifs()
+          - если pickGif && pickGif.url !== animationUrl
+            - followups.push({ kind: "gif", animationUrl: pickGif.url });
+              · дословно из кода
       - const status = await postToTeamGroup({ kind: `life_${d.form}`, dedupKey: impulseKey, html, stickerFileId: sti…
         · зовёт postToTeamGroup()
       - если status !== "sent"
