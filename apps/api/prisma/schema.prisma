@@ -12771,7 +12771,7 @@ model ShabnamSticker {
 }
 
 /// Смысл каждого стикера фирменного набора Royal Home (30.11.2026): теги RU/TJ, тон, редкость, аудитория. Заполняет
-/// scripts/create-sticker-sets.ts из meaning.json после создания наборов; fileId обновляется из getStickerSet.
+/// lib/stickerPack/runCreateSets.ts из meaning.json после создания наборов; fileId обновляется из getStickerSet.
 model ShabnamStickerMeaning {
   id           String   @id @default(uuid())
   /// Публичное имя набора из `Settings.shabnamStickerSets` (rh_static1_by_<бот>).
