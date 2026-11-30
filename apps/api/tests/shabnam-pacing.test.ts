@@ -156,19 +156,19 @@ describe("реакции: через 2–10 секунд, не блокируя,
 const CHATTY = "Ой, дустон, какой сегодня насыщенный день получился. Утром столько всего навалилось, а к обеду всё как-то само собой встало на свои места, и это очень радует. Кажется, команда наконец поймала хороший ритм, и это видно по настроению в группе.\n\nА вечером, пожалуй, стоит всем вместе выдохнуть и отметить маленькие победы. 🎉";
 
 describe("разрезание живой речи", () => {
-  it("длинная живая речь режется на 2–5 коротких частей; слова целые; смайлик в начале, не в конце; «—» нет", () => {
+  it("длинная живая речь режется на 2–5 коротких частей; слова целые; смайлик короткой части в конце без точки (30.11.2026); «—» нет", () => {
     const parts = splitLiveSpeech(`${CHATTY} Потрудились — молодцы 😊`);
     expect(parts.length).toBeGreaterThanOrEqual(2);
     expect(parts.length).toBeLessThanOrEqual(5);
     const original = CHATTY.replace(/\s+/gu, " ");
     for (const part of parts) {
       expect(part).not.toContain("—");
-      expect(/[\p{Extended_Pictographic}]\s*$/u.test(part)).toBe(false);
+      expect(/[.]\s*[\p{Extended_Pictographic}]$|[\p{Extended_Pictographic}]\s*[.]$/u.test(part)).toBe(false);
       for (const word of part.replace(/[\p{Extended_Pictographic}]/gu, "").split(/\s+/u).filter(Boolean)) {
         if (!word.includes(",")) expect(`${original} Потрудились молодцы`).toContain(word.replace(/[.,!?]+$/u, ""));
       }
     }
-    expect(parts.some((p) => /^[\p{Extended_Pictographic}]/u.test(p))).toBe(true);
+    expect(parts.some((p) => /[\p{Extended_Pictographic}]$/u.test(p))).toBe(true);
   });
   it("короткое сообщение не режется", () => {
     expect(splitLiveSpeech("Дустон, всем хорошего дня 🙂")).toEqual(["Дустон, всем хорошего дня 🙂"]);
@@ -189,8 +189,9 @@ describe("разрезание живой речи", () => {
       expect(splitLiveSpeech(text)).toEqual([text]);
     }
   });
-  it("tidyPart переносит смайлик из конца в начало", () => {
-    expect(tidyPart("Всё получилось 🎉")).toBe("🎉 Всё получилось");
+  it("tidyPart: в короткой части смайлик в конце, без точки", () => {
+    expect(tidyPart("🎉 Всё получилось.")).toBe("Всё получилось 🎉");
+    expect(tidyPart("Всё получилось 🎉")).toBe("Всё получилось 🎉");
   });
   it("длинный голосовой текст режется на 2–3 коротких, короткий — нет", () => {
     const long = "Сегодня мы закрыли три показа, и клиенты остались довольны. ".repeat(8).trim();

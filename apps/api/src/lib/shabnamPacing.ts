@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { placeEmoji } from "./emojiPlacement.js";
 import { sendChatAction, setMessageReaction } from "../telegram/api.js";
 
 /**
@@ -278,12 +279,10 @@ function sentences(text: string): string[] {
   return [...segmenter.segment(text)].map((s) => s.segment.trim()).filter(Boolean);
 }
 
-/** Эмодзи в конце части переносим в начало (правило владельца: смайлик не в конце), длинное тире — запятая. */
+/** Часть живой речи: смайлик в конец без точки (владелец 30.11.2026, lib/emojiPlacement.ts), длинное тире — запятая. */
 export function tidyPart(part: string): string {
-  let out = part.trim().replace(/\s*[—–]\s*/gu, ", ");
-  const tail = /^(.*?[\p{L}\p{N}.,!?…)])\s*((?:[\p{Extended_Pictographic}‍️]\s*)+)$/su.exec(out);
-  if (tail) out = `${tail[2]!.replace(/\s+/gu, "")} ${tail[1]!}`.trim();
-  return out;
+  const out = part.trim().replace(/\s*[—–]\s*/gu, ", ");
+  return placeEmoji(out);
 }
 
 /** Предложение длиннее цели режем по пробелу, не посреди слова. */
