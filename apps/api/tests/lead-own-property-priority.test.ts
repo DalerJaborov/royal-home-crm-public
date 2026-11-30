@@ -40,6 +40,8 @@ const TOUCHED = [
   "leadActiveLimit",
   "ownPropertyOverLimitEnabled",
   "ownPropertyLeadCap",
+  "kpiAffectsOrder",
+  "royalScoreEnabled",
 ] as const;
 
 async function setRules(patch: Record<string, unknown>) {
@@ -119,6 +121,10 @@ beforeAll(async () => {
     ownPropertyShownExceptionEnabled: true,
     ownPropertyShownWindowDays: 30,
     leadDistributionStrategy: "fair",
+    // Ничью хозяев решает очередь ПО СЧЁТУ — рубильник kpiAffectsOrder (30.11.2026,
+    // умолчание выкл) и Royal Score включаем явно.
+    kpiAffectsOrder: true,
+    royalScoreEnabled: true,
   });
 });
 
@@ -312,13 +318,16 @@ describe("Совпадение запроса с объектом", () => {
   it("при равном совпадении спор решает очередь по KPI, а не порядок в базе", async () => {
     // У соперника точно такой же объект — баллы равны, решает уровень KPI.
     const twin = await makeProperty({ rooms: 3, price: 300_000, intakeAgentId: rivalId });
-
-    const assignment = await assignAgentForLead({ clientId }, outsiders);
-    expect(assignment.reason).toBe("own_property_match");
-    // KPI 50 против 20 — соперник выше уровнем и забирает ничью.
-    expect(assignment.agentId).toBe(rivalId);
-
-    await prisma.property.deleteMany({ where: { id: twin.id } });
+    // Двойник убирается и при упавшей проверке: иначе он оставался в базе и ронял три
+    // теста лимита ниже (там тоже ничья хозяев) — красное приходило каскадом.
+    try {
+      const assignment = await assignAgentForLead({ clientId }, outsiders);
+      expect(assignment.reason).toBe("own_property_match");
+      // KPI 50 против 20 — соперник выше уровнем и забирает ничью.
+      expect(assignment.agentId).toBe(rivalId);
+    } finally {
+      await prisma.property.deleteMany({ where: { id: twin.id } });
+    }
   });
 });
 
