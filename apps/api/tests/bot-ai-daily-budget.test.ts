@@ -29,8 +29,11 @@ vi.mock("../src/push.js", async (importOriginal) => ({
 // 10.10.2026 цепочка переспрашивает модель (replyChain.ts::finalizeBotReply), что
 // добавило бы вызов, не относящийся к бюджету ходов.
 const REPLIES = ["Ҳа, албатта. Дар кадом тараф?", "Хуб, чанд ҳуҷра лозим?", "Нархи тахминӣ чанд аст?", "Кадом ошёна беҳтар?"];
-let replyNo = 0;
-const callAi = vi.fn(async () => ({ reply: [REPLIES[replyNo++ % REPLIES.length]], ready: false, confident: true, topic: "other", openQuestion: "", clientAnsweredOpenQuestion: false }));
+// vi.hoisted: фабрика подмены ниже запускается при первом импорте ai/client.js (его тянет цепочка
+// embeddings → seoGenerator), то есть раньше обычного `const` — иначе «Cannot access 'callAi' before initialization».
+const state = vi.hoisted(() => ({ replyNo: 0 }));
+const callAi = vi.hoisted(() => vi.fn());
+callAi.mockImplementation(async () => ({ reply: [REPLIES[state.replyNo++ % REPLIES.length]], ready: false, confident: true, topic: "other", openQuestion: "", clientAnsweredOpenQuestion: false }));
 vi.mock("../src/ai/client.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/ai/client.js")>()),
   callAiText: callAi,

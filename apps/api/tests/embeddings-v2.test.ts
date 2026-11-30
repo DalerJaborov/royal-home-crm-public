@@ -24,6 +24,7 @@ const { scoreByLanguage, scoreRetrieval } = await import("../src/lib/embeddingEv
 const { reindexPropertyEmbeddingsV2Tick, embeddingTextHash, EMBEDDING_BACKGROUND_DAILY_USD } = await import("../src/lib/embeddingReindex.js");
 const { logSystemError } = await import("../src/lib/systemError.js");
 const { prisma } = await import("../src/db.js");
+const { leaveOnlyOwnInEmbeddingQueue } = await import("./helpers/embeddingQueue.js");
 
 /** Детерминированная «модель»: триграммы букв → 256 корзин. */
 function fakeVector(text: string): number[] {
@@ -180,6 +181,7 @@ describe("фоновый пересчёт на gemini-embedding-2 (база)", (
     expect(fetchMock).not.toHaveBeenCalled();
 
     await setSwitches({ embeddingReindexEnabled: true });
+    await leaveOnlyOwnInEmbeddingQueue(prisma, ids);
     const before = await prisma.property.findUniqueOrThrow({ where: { id }, select: { updatedAt: true } });
     const res = await reindexPropertyEmbeddingsV2Tick();
     expect(res.embedded).toBeGreaterThanOrEqual(1);
@@ -194,6 +196,7 @@ describe("фоновый пересчёт на gemini-embedding-2 (база)", (
   it("правка без смены текста (статус) — без вызова Google; правка описания — пересчёт", async () => {
     const id = await makeProperty("Свой колодец, сад");
     await setSwitches({ embeddingReindexEnabled: true });
+    await leaveOnlyOwnInEmbeddingQueue(prisma, ids);
     for (let i = 0; i < 5 && (await prisma.property.findUniqueOrThrow({ where: { id }, select: { embeddingV2TextHash: true } })).embeddingV2TextHash === null; i++) {
       await reindexPropertyEmbeddingsV2Tick();
     }

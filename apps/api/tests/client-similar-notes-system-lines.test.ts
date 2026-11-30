@@ -148,6 +148,8 @@ const PLAIN_COLUMN_FILES = new Set([
   "lib/fuzzySearch.ts",
   // Только в типе строки списка (omit, как у клиента базы), не запись.
   "routes/clients/list.ts",
+  // Только читает (select для расчёта вектора профиля), не пишет колонку.
+  "lib/semanticIndex.ts",
 ]);
 
 beforeAll(async () => {

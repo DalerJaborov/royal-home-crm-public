@@ -37,6 +37,7 @@ const { semanticPropertySearch, resetEmbeddingSearchMemory, embeddingProviderPau
 const { uploadsDir } = await import("../src/upload.js");
 const { EMBEDDING_MODEL_V2 } = await import("../src/ai/embeddings.js");
 const { prisma } = await import("../src/db.js");
+const { leaveOnlyOwnInEmbeddingQueue } = await import("./helpers/embeddingQueue.js");
 
 const runId = `ef${Date.now().toString(36)}`;
 const ids = { props: [] as string[], clients: [] as string[], district: "" };
@@ -53,6 +54,7 @@ async function makeProperty(description: string) {
   ids.props.push(p.id);
   return p.id;
 }
+const leaveOnlyOwnInQueue = () => leaveOnlyOwnInEmbeddingQueue(prisma, ids.props);
 const failureOf = (refId: string) => prisma.embeddingFailure.findUnique({ where: { kind_refId_model: { kind: "property", refId, model: EMBEDDING_MODEL_V2 } } });
 const v2Of = (id: string) => prisma.property.findUniqueOrThrow({ where: { id }, select: { embeddingV2UpdatedAt: true, embeddingV2TextHash: true } });
 
@@ -117,6 +119,7 @@ describe("фон объектов: плохая запись не губит п�
     const good1 = await makeProperty("Тихий двор, окна на парк");
     const poison = await makeProperty(`Описание ${POISON}`);
     const good2 = await makeProperty("Свой колодец, сад");
+    await leaveOnlyOwnInQueue();
 
     const first = await reindexPropertyEmbeddingsV2Tick();
     expect(first.deferred).toBe(1);
@@ -151,6 +154,7 @@ describe("фон объектов: плохая запись не губит п�
   it("Google недоступен — записи не портятся (нет записи об отказе), объект ждёт следующей минуты", async () => {
     await setSwitches({ embeddingReindexEnabled: true });
     const id = await makeProperty("Объект при недоступном Google");
+    await leaveOnlyOwnInQueue();
     mode = "down";
     const res = await reindexPropertyEmbeddingsV2Tick();
     expect(res.deferred).toBe(0);
