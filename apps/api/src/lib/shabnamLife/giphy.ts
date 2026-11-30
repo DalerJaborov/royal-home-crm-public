@@ -34,7 +34,7 @@ export function parseGiphy(json: unknown): GifCandidate[] {
     const url = typeof item.images?.original?.mp4 === "string" ? item.images.original.mp4 : typeof item.images?.original?.url === "string" ? item.images.original.url : "";
     const title = typeof item.title === "string" ? item.title : "";
     const rating = typeof item.rating === "string" ? item.rating : "";
-    if (!url.startsWith("https://") || GIF_STOP.test(title) || !["g", "pg", "", "r"].includes(rating)) return [];
+    if (!url.startsWith("https://") || GIF_STOP.test(title) || !["g", "pg", ""].includes(rating)) return [];
     return [{ url, title }];
   });
 }
