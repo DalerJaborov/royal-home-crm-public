@@ -31,9 +31,11 @@ import { maskClientPhone, maskPhoneRun } from "./clientPhone.js";
 // С 17.11.2026 вектор скрыт ещё и глобальным omit (src/db.ts), поэтому у строк из базы поля
 // обычно нет вовсе — функция принимает любой объект и остаётся второй стеной (сырой SQL,
 // явный select, объект, собранный руками).
-export function stripEmbedding<T extends object>(property: T): Omit<T, "embedding"> {
+// 30.11.2026: убирает и второй вектор (embeddingV2, gemini-embedding-2, тоже ~15 КБ на объект).
+export function stripEmbedding<T extends object>(property: T): Omit<T, "embedding" | "embeddingV2"> {
   const rest = { ...property };
   Reflect.deleteProperty(rest, "embedding");
+  Reflect.deleteProperty(rest, "embeddingV2");
   return rest;
 }
 

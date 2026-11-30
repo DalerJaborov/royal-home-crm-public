@@ -77,7 +77,7 @@ const TRACKED = {
  * Главной, карточка, подбор) тащил его из базы и разбирал в массив, а presentProperty
  * потом выбрасывал. Теперь поле скрыто по умолчанию; кому вектор нужен, просит его
  * явно: `select: { embedding: true }` (lib/embeddingSearch.ts) или
- * `omit: { embedding: false }`. Запись (`data: { embedding }`) это не затрагивает.
+ * `omit: { embedding: false }`. Второй вектор `embeddingV2` (gemini-embedding-2, 29.11.2026) скрыт так же. Запись (`data: { embedding }`) это не затрагивает.
  *
  * Типы: `PropertyRecord` — строка объекта так, как её возвращает этот клиент; в
  * `Prisma.PropertyGetPayload<{ include: …; omit: PropertyDefaultOmit }>` то же правило
@@ -86,8 +86,8 @@ const TRACKED = {
  * Поэтому чтение `.embedding` вне разрешённых мест ловит сторож
  * tests/property-embedding-omit.test.ts, а не только компилятор.
  */
-export type PropertyDefaultOmit = { embedding: true };
-const PROPERTY_DEFAULT_OMIT: PropertyDefaultOmit = { embedding: true };
+export type PropertyDefaultOmit = { embedding: true; embeddingV2: true };
+const PROPERTY_DEFAULT_OMIT: PropertyDefaultOmit = { embedding: true, embeddingV2: true };
 export type PropertyRecord = Prisma.PropertyGetPayload<{ omit: PropertyDefaultOmit }>;
 
 /**
