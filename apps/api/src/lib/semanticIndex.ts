@@ -15,7 +15,8 @@ import {
 import { TYPE_RU, formatPrice } from "../ai/seoGenerator.js";
 import { uploadsDir } from "../upload.js";
 import { automationSwitchOn } from "./automationSwitches.js";
-import { embeddingBackgroundAllowed, embeddingTextHash } from "./embeddingReindex.js";
+import { EmbeddingBudgetExhausted, embeddingBackgroundAllowed, embeddingTextHash, type EmbeddingLedgerKind } from "./embeddingReindex.js";
+import { clearEmbeddingFailures, embedResilient, recordEmbeddingFailures, type ResilientEmbedResult } from "./embeddingFailures.js";
 import { logSystemError } from "./systemError.js";
 import { describeError } from "./describeError.js";
 
@@ -34,12 +35,25 @@ import { describeError } from "./describeError.js";
  * принятых клиентов (тот же предел, что карточка «full», lib/clientCardAccess.ts), руководство — всех.
  *
  * Скорость: косинус в Node (pgvector не вводим, замер 10 000 × 768 — доли секунды, tests/embeddings-v2.test.ts);
- * проход ограничен SEMANTIC_SCAN_MAX самых свежих записей вида.
+ * проход ограничен SEMANTIC_SCAN_PER_KIND самых свежих записей КАЖДОГО вида.
  */
 export type SemanticKind = "client_profile" | "conversation" | "call" | "property_photo";
 export const SEMANTIC_MODEL = EMBEDDING_MODEL_V2;
-/** Записей вида на один проход поиска (самые свежие). Больше — сначала сужать правами/фильтром. */
-export const SEMANTIC_SCAN_MAX = 8000;
+/**
+ * Записей ВИДА на один проход поиска (самые свежие). Лимит у каждого вида свой (30.11.2026, ревью): раньше был один на
+ * все виды, и у директора, которому видны все клиенты, поток переписок вытеснял профили и звонки. Больше — сначала
+ * сужать правами/фильтром. Память: ~6 КБ на вектор в Node, максимум по всем видам — порядка 100 МБ на один проход.
+ */
+export const SEMANTIC_SCAN_PER_KIND: Record<SemanticKind, number> = {
+  client_profile: 4000,
+  conversation: 4000,
+  call: 4000,
+  property_photo: 8000,
+};
+/** Сумма лимитов трёх видов клиентского поиска (для обратной совместимости имени). */
+export const SEMANTIC_SCAN_MAX = SEMANTIC_SCAN_PER_KIND.client_profile + SEMANTIC_SCAN_PER_KIND.conversation + SEMANTIC_SCAN_PER_KIND.call;
+/** Через сколько дней снова пробуем фото, которого не нашли на диске (файл мог вернуться из бэкапа). */
+export const PHOTO_RETRY_SKIPPED_DAYS = 7;
 /** Сколько записей фон берёт на вид за минуту. */
 export const SEMANTIC_TICK_TEXTS = 20;
 export const SEMANTIC_TICK_PHOTOS = 12;
@@ -91,25 +105,57 @@ export function conversationClientText(messages: unknown): string {
 
 // ─────────────────────────────── запись ───────────────────────────────
 
+// Время пишется параметром (new Date() — UTC), а не now(): колонки без часового пояса, now() положил бы местное время сервера.
 async function saveRow(kind: SemanticKind, refId: string, owner: { clientId?: string | null; propertyId?: string | null }, hash: string, vector: number[]) {
+  const now = new Date();
   await prisma.$executeRaw(Prisma.sql`
     INSERT INTO "SemanticEmbedding" ("id", "kind", "refId", "clientId", "propertyId", "model", "textHash", "embedding", "createdAt", "updatedAt")
     VALUES (gen_random_uuid()::text, ${kind}, ${refId}, ${owner.clientId ?? null}, ${owner.propertyId ?? null}, ${SEMANTIC_MODEL}, ${hash},
-      ${vector}::double precision[], now(), now())
+      ${vector}::double precision[], ${now}, ${now})
     ON CONFLICT ("kind", "refId", "model") DO UPDATE SET "textHash" = EXCLUDED."textHash", "embedding" = EXCLUDED."embedding",
-      "clientId" = EXCLUDED."clientId", "propertyId" = EXCLUDED."propertyId", "updatedAt" = now()
+      "clientId" = EXCLUDED."clientId", "propertyId" = EXCLUDED."propertyId", "updatedAt" = ${now}
   `);
 }
 
+/**
+ * Итог пачки одного вида: недоступность Google — одна строка в журнал и ничего не портим; отвергнутые записи — отсрочка
+ * (EmbeddingFailure) и строка в журнал; полученные — записать и забыть прошлые отказы. Возвращает число записанных.
+ */
+async function settleBatch(
+  kind: SemanticKind,
+  label: string,
+  refIds: readonly string[],
+  embedded: ResilientEmbedResult,
+  save: (index: number, vector: number[]) => Promise<void>
+): Promise<number> {
+  if (embedded.transient) {
+    void logSystemError("ai", `Поиск по смыслу (${label}): Google недоступен, повтор через минуту — ${embedded.error ?? "причина не названа"}`, { dedupKey: `embeddings-transient:${kind}` });
+    return 0;
+  }
+  if (embedded.rejected.length > 0) {
+    const ids = embedded.rejected.map((i) => refIds[i]);
+    await recordEmbeddingFailures(kind, SEMANTIC_MODEL, ids, embedded.error ?? "Google отверг запись");
+    void logSystemError("ai", `Поиск по смыслу (${label}): Google отверг ${ids.length} запис(ь/ей), отложено на час и дольше: ${ids.slice(0, 5).join(", ")} — ${embedded.error ?? ""}`, { dedupKey: `embeddings-rejected:${kind}` });
+  }
+  const savedIds: string[] = [];
+  for (const [i, vector] of embedded.vectors.entries()) {
+    if (!vector) continue;
+    await save(i, vector);
+    savedIds.push(refIds[i]);
+  }
+  await clearEmbeddingFailures(kind, SEMANTIC_MODEL, savedIds);
+  return savedIds.length;
+}
+
 /** Тексты одного вида: неизменённые — только отметка, пустые — пустой вектор, остальные — одной пачкой. */
-async function indexTexts(kind: SemanticKind, rows: { refId: string; clientId: string | null; text: string; storedHash: string | null }[]) {
+async function indexTexts(kind: Exclude<SemanticKind, "property_photo">, rows: { refId: string; clientId: string | null; text: string; storedHash: string | null }[]) {
   const toEmbed: typeof rows = [];
   for (const row of rows) {
     const hash = row.text ? embeddingTextHash(row.text) : "";
     if (row.storedHash === hash || !row.text) {
       // Пусто или не изменилось — отметить «проверено» без вызова Google (пустой вектор поиск пропускает).
       if (row.storedHash === hash) {
-        await prisma.$executeRaw(Prisma.sql`UPDATE "SemanticEmbedding" SET "updatedAt" = now() WHERE "kind" = ${kind} AND "refId" = ${row.refId} AND "model" = ${SEMANTIC_MODEL}`);
+        await prisma.$executeRaw(Prisma.sql`UPDATE "SemanticEmbedding" SET "updatedAt" = ${new Date()} WHERE "kind" = ${kind} AND "refId" = ${row.refId} AND "model" = ${SEMANTIC_MODEL}`);
       } else {
         await saveRow(kind, row.refId, { clientId: row.clientId }, "", []);
       }
@@ -118,22 +164,23 @@ async function indexTexts(kind: SemanticKind, rows: { refId: string; clientId: s
     toEmbed.push(row);
   }
   if (toEmbed.length === 0) return 0;
-  const vectors = await embedTextsBatch(toEmbed.map((r) => r.text), "RETRIEVAL_DOCUMENT", { model: SEMANTIC_MODEL });
-  let saved = 0;
-  for (const [i, row] of toEmbed.entries()) {
-    const vector = vectors[i];
-    if (!vector) continue;
-    await saveRow(kind, row.refId, { clientId: row.clientId }, embeddingTextHash(row.text), vector);
-    saved++;
-  }
-  return saved;
+  const embedded = await embedResilient(toEmbed.length, (indices, report) =>
+    embedTextsBatch(indices.map((i) => toEmbed[i].text), "RETRIEVAL_DOCUMENT", { model: SEMANTIC_MODEL, ledger: kind, report, quiet: true })
+  );
+  return settleBatch(kind, kind, toEmbed.map((r) => r.refId), embedded, (i, vector) =>
+    saveRow(kind, toEmbed[i].refId, { clientId: toEmbed[i].clientId }, embeddingTextHash(toEmbed[i].text), vector)
+  );
 }
 
 async function indexClientProfiles(): Promise<number> {
+  const now = new Date();
+  // Отвергнутые Google клиенты ждут отсрочки (retryAfter) или правки карточки (lib/embeddingFailures.ts) — не стоят первыми вечно.
   const due = await prisma.$queryRaw<{ id: string; textHash: string | null }[]>(Prisma.sql`
     SELECT c."id", e."textHash" FROM "Client" c
     LEFT JOIN "SemanticEmbedding" e ON e."kind" = 'client_profile' AND e."refId" = c."id" AND e."model" = ${SEMANTIC_MODEL}
+    LEFT JOIN "EmbeddingFailure" f ON f."kind" = 'client_profile' AND f."refId" = c."id" AND f."model" = ${SEMANTIC_MODEL}
     WHERE c."deletedAt" IS NULL AND (e."id" IS NULL OR e."updatedAt" < c."updatedAt")
+      AND (f."refId" IS NULL OR f."retryAfter" <= ${now} OR f."updatedAt" < c."updatedAt")
     ORDER BY (e."id" IS NULL) DESC, c."updatedAt" DESC, c."id" ASC LIMIT ${SEMANTIC_TICK_TEXTS}
   `);
   if (due.length === 0) return 0;
@@ -151,7 +198,9 @@ async function indexConversations(now: Date): Promise<number> {
   const due = await prisma.$queryRaw<{ id: string; textHash: string | null }[]>(Prisma.sql`
     SELECT b."id", e."textHash" FROM "BotConversation" b
     LEFT JOIN "SemanticEmbedding" e ON e."kind" = 'conversation' AND e."refId" = b."id" AND e."model" = ${SEMANTIC_MODEL}
+    LEFT JOIN "EmbeddingFailure" f ON f."kind" = 'conversation' AND f."refId" = b."id" AND f."model" = ${SEMANTIC_MODEL}
     WHERE b."clientId" IS NOT NULL AND b."updatedAt" < ${settledBefore} AND (e."id" IS NULL OR e."updatedAt" < b."updatedAt")
+      AND (f."refId" IS NULL OR f."retryAfter" <= ${now} OR f."updatedAt" < b."updatedAt")
     ORDER BY (e."id" IS NULL) DESC, b."updatedAt" DESC, b."id" ASC LIMIT ${SEMANTIC_TICK_TEXTS}
   `);
   if (due.length === 0) return 0;
@@ -165,7 +214,9 @@ async function indexCalls(): Promise<number> {
   const due = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT i."id" FROM "Interaction" i
     LEFT JOIN "SemanticEmbedding" e ON e."kind" = 'call' AND e."refId" = i."id" AND e."model" = ${SEMANTIC_MODEL}
+    LEFT JOIN "EmbeddingFailure" f ON f."kind" = 'call' AND f."refId" = i."id" AND f."model" = ${SEMANTIC_MODEL}
     WHERE i."type" = 'CALL' AND (i."transcriptRu" IS NOT NULL OR i."transcript" IS NOT NULL) AND e."id" IS NULL
+      AND (f."refId" IS NULL OR f."retryAfter" <= ${new Date()})
     ORDER BY i."createdAt" DESC, i."id" ASC LIMIT ${SEMANTIC_TICK_TEXTS}
   `);
   if (due.length === 0) return 0;
@@ -173,47 +224,76 @@ async function indexCalls(): Promise<number> {
   return indexTexts("call", rows.map((r) => ({ refId: r.id, clientId: r.clientId, text: stripPhones((r.transcriptRu ?? r.transcript ?? "").trim()).slice(0, 6000), storedHash: null })));
 }
 
-/** Фото с диска (uploadsDir/<имя из url>), приведённое к JPEG 512 px: дёшево по сети, принимается моделью. */
-async function photoJpeg(url: string): Promise<Buffer | null> {
-  const file = path.basename(url);
-  if (!file || file === "." || file === "..") return null;
+/**
+ * Путь файла на диске по адресу из базы (30.11.2026, ревью): `/uploads/<имя>` и `/uploads/thumbs/<имя>` — подпапка
+ * сохраняется (раньше бралось только имя файла, и миниатюра из thumbs/ не находилась никогда). Выход за uploadsDir
+ * (../) — отказ.
+ */
+export function photoDiskPath(url: string): string | null {
+  let clean = url.split("?")[0].split("#")[0];
+  try { clean = decodeURIComponent(clean); } catch { /* оставляем как есть */ }
+  const marker = "/uploads/";
+  const at = clean.lastIndexOf(marker);
+  const relative = at >= 0 ? clean.slice(at + marker.length) : path.basename(clean);
+  if (!relative || relative.endsWith("/")) return null;
+  const full = path.resolve(uploadsDir, relative);
+  return full.startsWith(uploadsDir + path.sep) ? full : null;
+}
+
+type PhotoLoad = { status: "ok"; data: Buffer } | { status: "missing" | "too-large" | "unreadable" };
+
+/** Фото с диска, приведённое к JPEG 512 px: дёшево по сети, принимается моделью. */
+async function photoJpeg(url: string): Promise<PhotoLoad> {
+  const file = photoDiskPath(url);
+  if (!file) return { status: "missing" };
+  let size: number;
   try {
-    const stat = await fs.stat(path.join(uploadsDir, file));
-    if (!stat.isFile() || stat.size > PHOTO_MAX_BYTES) return null;
-    return await sharp(path.join(uploadsDir, file)).rotate().resize(512, 512, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+    const stat = await fs.stat(file);
+    if (!stat.isFile()) return { status: "missing" };
+    size = stat.size;
   } catch {
-    return null;
+    return { status: "missing" };
+  }
+  if (size > PHOTO_MAX_BYTES) return { status: "too-large" };
+  try {
+    return { status: "ok", data: await sharp(file).rotate().resize(512, 512, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer() };
+  } catch {
+    return { status: "unreadable" };
   }
 }
 
 async function indexPhotos(): Promise<number> {
+  const now = new Date();
+  const retrySkippedBefore = new Date(now.getTime() - PHOTO_RETRY_SKIPPED_DAYS * 86_400_000);
   const due = await prisma.$queryRaw<{ id: string; propertyId: string; url: string; thumbUrl: string }[]>(Prisma.sql`
     SELECT p."id", p."propertyId", p."url", p."thumbUrl" FROM (
       SELECT ph.*, row_number() OVER (PARTITION BY ph."propertyId" ORDER BY ph."order" ASC, ph."id" ASC) AS rn
       FROM "PropertyPhoto" ph JOIN "Property" pr ON pr."id" = ph."propertyId" AND pr."deletedAt" IS NULL
     ) p
     LEFT JOIN "SemanticEmbedding" e ON e."kind" = 'property_photo' AND e."refId" = p."id" AND e."model" = ${SEMANTIC_MODEL}
-    WHERE p.rn <= ${PHOTOS_PER_PROPERTY} AND e."id" IS NULL
+    LEFT JOIN "EmbeddingFailure" f ON f."kind" = 'property_photo' AND f."refId" = p."id" AND f."model" = ${SEMANTIC_MODEL}
+    WHERE p.rn <= ${PHOTOS_PER_PROPERTY}
+      AND (e."id" IS NULL OR (e."textHash" LIKE 'skip:%' AND e."updatedAt" < ${retrySkippedBefore}))
+      AND (f."refId" IS NULL OR f."retryAfter" <= ${now})
     ORDER BY p."propertyId" ASC, p.rn ASC LIMIT ${SEMANTIC_TICK_PHOTOS}
   `);
   if (due.length === 0) return 0;
   const images: { row: (typeof due)[number]; data: Buffer }[] = [];
   for (const row of due) {
-    // Миниатюра легче и для смысла её хватает; нет файла — оригинал; нет и его — «проверено», без вызова.
-    const data = (await photoJpeg(row.thumbUrl)) ?? (await photoJpeg(row.url));
-    if (data) images.push({ row, data });
-    else await saveRow("property_photo", row.id, { propertyId: row.propertyId }, "", []);
+    // Миниатюра легче и для смысла её хватает; нет файла — оригинал. Не вышло ни там, ни там — запись с ПОМЕТКОЙ причины
+    // («skip:…», вектор пустой, поиск её пропускает) и новая попытка через неделю, а не вечное «проверено».
+    const thumb = await photoJpeg(row.thumbUrl);
+    const loaded = thumb.status === "ok" ? thumb : await photoJpeg(row.url);
+    if (loaded.status === "ok") images.push({ row, data: loaded.data });
+    else await saveRow("property_photo", row.id, { propertyId: row.propertyId }, `skip:${loaded.status === "missing" && thumb.status === "too-large" ? "too-large" : loaded.status}`, []);
   }
   if (images.length === 0) return 0;
-  const vectors = await embedImagesBatch(images.map((i) => ({ data: i.data, mimeType: "image/jpeg" as const })));
-  let saved = 0;
-  for (const [i, image] of images.entries()) {
-    const vector = vectors[i];
-    if (!vector) continue;
-    await saveRow("property_photo", image.row.id, { propertyId: image.row.propertyId }, embeddingTextHash(image.row.url), vector);
-    saved++;
-  }
-  return saved;
+  const embedded = await embedResilient(images.length, (indices, report) =>
+    embedImagesBatch(indices.map((i) => ({ data: images[i].data, mimeType: "image/jpeg" as const })), { ledger: "property_photo", report, quiet: true })
+  );
+  return settleBatch("property_photo", "фото объектов", images.map((i) => i.row.id), embedded, (i, vector) =>
+    saveRow("property_photo", images[i].row.id, { propertyId: images[i].row.propertyId }, embeddingTextHash(images[i].row.url), vector)
+  );
 }
 
 export interface SemanticTickResult {
@@ -235,22 +315,29 @@ async function indexKnowledge(): Promise<number> {
   const rows = await pendingKnowledgeIndex();
   if (rows.length === 0) return 0;
   const result = await indexCompanyKnowledge(rows.map((r) => ({ id: r.id, revision: r.revision })), {
+    // Расходы базы знаний идут в дневной предел отдельной статьёй `embeddings-batch:knowledge` (раньше — `embeddings:…`, мимо предела).
+    ledger: "knowledge",
     beforeAttempt: async () => {
-      if (!(await embeddingBackgroundAllowed())) throw new Error("Дневной предел фоновых векторов выбран");
+      if (!(await embeddingBackgroundAllowed("knowledge"))) throw new EmbeddingBudgetExhausted("Дневной предел фоновых векторов выбран");
     },
   });
   return result.indexed;
 }
 
-/** Один шаг фона на все виды (крон embedding-reindex, после объектов). Каждый вид — за своим рубильником. */
+/**
+ * Один шаг фона на все виды (крон embedding-reindex, после объектов). Каждый вид — за своим рубильником и со своей долей
+ * дневного предела (embeddingReindex.ts::EMBEDDING_KIND_SHARE): порядок — база знаний (мала, но нужна Шабнам), пожелания,
+ * переписка, звонки, фото; вид, выбравший свою долю, не мешает остальным.
+ */
 export async function reindexSemanticTick(now: Date = new Date()): Promise<SemanticTickResult> {
   const result: SemanticTickResult = { profiles: 0, conversations: 0, calls: 0, photos: 0, knowledge: 0 };
-  const step = async (label: string, run: () => Promise<number>, key: keyof SemanticTickResult) => {
-    // Предел денег проверяется перед каждым видом: упёрлись посреди шага — остальные ждут завтра.
-    if (!(await embeddingBackgroundAllowed())) return;
+  const step = async (label: string, ledger: EmbeddingLedgerKind, run: () => Promise<number>, key: keyof SemanticTickResult) => {
+    // Предел денег проверяется перед каждым видом: упёрлись посреди шага — остальные ждут завтра (или своей доли).
+    if (!(await embeddingBackgroundAllowed(ledger))) return;
     try {
       result[key] = await run();
     } catch (err) {
+      if (err instanceof EmbeddingBudgetExhausted) return;
       void logSystemError("ai", `Поиск по смыслу: индексация «${label}» не прошла: ${describeError(err)}`);
     }
   };
@@ -261,14 +348,14 @@ export async function reindexSemanticTick(now: Date = new Date()): Promise<Seman
     automationSwitchOn("propertyPhotoEmbeddingsEnabled"),
     automationSwitchOn("shabnamSemanticKnowledgeEnabled"),
   ]);
+  if (knowledgeOn) await step("база знаний Шабнам", "knowledge", indexKnowledge, "knowledge");
   // Пожелания нужны и поиску по переписке (ищем «по клиенту» целиком), и подсказкам.
-  if (profilesOn || buyerOn || conversationsOn) await step("пожелания клиентов", indexClientProfiles, "profiles");
+  if (profilesOn || buyerOn || conversationsOn) await step("пожелания клиентов", "client_profile", indexClientProfiles, "profiles");
   if (conversationsOn) {
-    await step("переписка", () => indexConversations(now), "conversations");
-    await step("звонки", indexCalls, "calls");
+    await step("переписка", "conversation", () => indexConversations(now), "conversations");
+    await step("звонки", "call", indexCalls, "calls");
   }
-  if (photosOn) await step("фото объектов", indexPhotos, "photos");
-  if (knowledgeOn) await step("база знаний Шабнам", indexKnowledge, "knowledge");
+  if (photosOn) await step("фото объектов", "property_photo", indexPhotos, "photos");
   return result;
 }
 
@@ -281,12 +368,18 @@ interface StoredRow {
   embedding: number[];
 }
 
+/** Самые свежие записи каждого вида — со своим лимитом на вид (SEMANTIC_SCAN_PER_KIND): один вид не вытесняет другой. */
 async function loadRows(kinds: SemanticKind[], where: Prisma.Sql = Prisma.empty): Promise<(StoredRow & { kind: SemanticKind })[]> {
-  return prisma.$queryRaw<(StoredRow & { kind: SemanticKind })[]>(Prisma.sql`
-    SELECT "kind", "refId", "clientId", "propertyId", "embedding" FROM "SemanticEmbedding"
-    WHERE "kind" IN (${Prisma.join(kinds)}) AND "model" = ${SEMANTIC_MODEL} AND cardinality("embedding") > 0 ${where}
-    ORDER BY "updatedAt" DESC LIMIT ${SEMANTIC_SCAN_MAX}
-  `);
+  const perKind = await Promise.all(
+    kinds.map((kind) =>
+      prisma.$queryRaw<(StoredRow & { kind: SemanticKind })[]>(Prisma.sql`
+        SELECT "kind", "refId", "clientId", "propertyId", "embedding" FROM "SemanticEmbedding"
+        WHERE "kind" = ${kind} AND "model" = ${SEMANTIC_MODEL} AND cardinality("embedding") > 0 ${where}
+        ORDER BY "updatedAt" DESC LIMIT ${SEMANTIC_SCAN_PER_KIND[kind]}
+      `)
+    )
+  );
+  return perKind.flat();
 }
 
 /** Чьих клиентов можно показывать: undefined — всех (руководство); id агента — только его принятых. */

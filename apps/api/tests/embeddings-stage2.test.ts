@@ -15,6 +15,7 @@ vi.mock("../src/ai/geminiSettings.js", async (importOriginal) => ({
 
 const { stripPhones } = await import("../src/ai/embeddings.js");
 const idx = await import("../src/lib/semanticIndex.js");
+const { resetEmbeddingSearchMemory } = await import("../src/lib/embeddingSearch.js");
 const { semanticBonusFor } = await import("../src/lib/propertyMatch.js");
 const { uploadsDir } = await import("../src/upload.js");
 const { prisma } = await import("../src/db.js");
@@ -50,6 +51,7 @@ const SWITCHES = ["similarClientsHintEnabled", "propertyBuyerMatchHintEnabled", 
   "propertyPhotoEmbeddingsEnabled", "botSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "embeddingReindexEnabled"] as const;
 async function setSwitches(data: Partial<Record<(typeof SWITCHES)[number], boolean>>) {
   await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton", ...data }, update: data });
+  resetEmbeddingSearchMemory(); // выбор модели и «Google лежит» помнятся минуту (30.11.2026)
 }
 const ids = { agents: [] as string[], clients: [] as string[], props: [] as string[], convs: [] as string[], district: "", files: [] as string[] };
 let agentA = "", agentB = "";
@@ -118,7 +120,7 @@ describe("фон и поиск (база)", () => {
       messages: [{ role: "user", content: "Можно ли взять квартиру в ипотеку? Мой номер 93 555 12 34" }] } });
     ids.convs.push(conv.id);
     // «Клиент замолчал» — переписка старше CONVERSATION_SETTLE_MS.
-    await prisma.$executeRaw`UPDATE "BotConversation" SET "updatedAt" = now() - interval '1 hour' WHERE "id" = ${conv.id}`;
+    await prisma.$executeRaw`UPDATE "BotConversation" SET "updatedAt" = ${new Date(Date.now() - 3_600_000)} WHERE "id" = ${conv.id}`;
     const call = await prisma.interaction.create({ data: { clientId: other, agentId: agentB, type: "CALL", notes: "звонок",
       transcriptRu: "Клиентка жаловалась на шум от дороги под окнами" } });
 
@@ -139,7 +141,7 @@ describe("фон и поиск (база)", () => {
     const conv = await prisma.botConversation.create({ data: { channel: "whatsapp", subscriberId: `sub2-${runId}`, clientId: c,
       messages: [{ role: "user", content: "Нужна квартира у метро" }] } });
     ids.convs.push(conv.id);
-    await prisma.$executeRaw`UPDATE "BotConversation" SET "updatedAt" = now() - interval '1 hour' WHERE "id" = ${conv.id}`;
+    await prisma.$executeRaw`UPDATE "BotConversation" SET "updatedAt" = ${new Date(Date.now() - 3_600_000)} WHERE "id" = ${conv.id}`;
     await setSwitches({ semanticConversationSearchEnabled: false, similarClientsHintEnabled: false, propertyBuyerMatchHintEnabled: false });
     for (let i = 0; i < 3; i++) await idx.reindexSemanticTick(new Date());
     expect(await rowOf("conversation", conv.id)).toBeNull();

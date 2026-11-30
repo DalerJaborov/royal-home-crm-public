@@ -4,6 +4,7 @@ import {
   EMBEDDING_MODEL_V2,
   cosineSimilarity,
   embedText,
+  type EmbedReport,
   type EmbeddingRequestOptions,
 } from "../ai/embeddings.js";
 import { automationSwitchOn } from "./automationSwitches.js";
@@ -42,15 +43,43 @@ export function chooseEmbeddingSpace(v2Enabled: boolean, legacyCount: number, v2
   return v2Count / legacyCount >= V2_SEARCH_COVERAGE_MIN ? "v2" : "legacy";
 }
 
+/**
+ * ПАМЯТЬ НА МИНУТУ (30.11.2026, ревью, п. 10): бот зовёт поиск на каждом ходе разговора. Без памяти каждый ход платил
+ * два подсчёта по Property (выбор пространства) и, когда Google недоступен, до 2,5 с ожидания вектора. Теперь выбор
+ * пространства помнится минуту, а после сбоя Google («лежит»: таймаут, 5xx, лимит, нет ключа) поиск по смыслу минуту
+ * молча возвращает пусто — подбор идёт как до 29.11, без задержки. Цена: переключение рубильника «модель 2» заметно
+ * не сразу, а в пределах минуты.
+ */
+export const EMBEDDING_SEARCH_MEMORY_MS = 60_000;
+let spaceMemory: { space: PropertyEmbeddingSpace; at: number } | null = null;
+let googleDownUntil = 0;
+
+/** Забыть память (тесты, смена настроек в одном процессе). */
+export function resetEmbeddingSearchMemory(): void {
+  spaceMemory = null;
+  googleDownUntil = 0;
+}
+
+/** Google недоступен по последнему вызову (до `googleDownUntil`)? */
+export function embeddingProviderPaused(now: number = Date.now()): boolean {
+  return now < googleDownUntil;
+}
+
 /** Сбой чтения настроек или счёта — прежнее пространство: поиск не должен падать из-за выбора модели. */
 export async function propertyEmbeddingSpace(): Promise<PropertyEmbeddingSpace> {
+  const now = Date.now();
+  if (spaceMemory && now - spaceMemory.at < EMBEDDING_SEARCH_MEMORY_MS) return spaceMemory.space;
   try {
-    if (!(await automationSwitchOn("embeddingModelV2Enabled"))) return "legacy";
-    const [legacyCount, v2Count] = await Promise.all([
-      prisma.property.count({ where: { deletedAt: null, embeddingUpdatedAt: { not: null } } }),
-      prisma.property.count({ where: { deletedAt: null, embeddingV2UpdatedAt: { not: null } } }),
-    ]);
-    return chooseEmbeddingSpace(true, legacyCount, v2Count);
+    let space: PropertyEmbeddingSpace = "legacy";
+    if (await automationSwitchOn("embeddingModelV2Enabled")) {
+      const [legacyCount, v2Count] = await Promise.all([
+        prisma.property.count({ where: { deletedAt: null, embeddingUpdatedAt: { not: null } } }),
+        prisma.property.count({ where: { deletedAt: null, embeddingV2UpdatedAt: { not: null } } }),
+      ]);
+      space = chooseEmbeddingSpace(true, legacyCount, v2Count);
+    }
+    spaceMemory = { space, at: now };
+    return space;
   } catch {
     return "legacy";
   }
@@ -113,12 +142,26 @@ export async function semanticPropertySearch(
   const trimmed = queryText.trim();
   if (!trimmed) return [];
 
+  // Google «лежит» по последнему вызову — минуту не ждём его вовсе (см. EMBEDDING_SEARCH_MEMORY_MS).
+  if (embeddingProviderPaused()) return [];
+
   const space = await propertyEmbeddingSpace();
   // Прежнее пространство — опции как есть (модель по умолчанию — прежняя), новое — с явной моделью.
-  const queryVector = await embedText(trimmed, "RETRIEVAL_QUERY", space === "v2" ? { ...options.embedding, model: EMBEDDING_MODEL_V2 } : options.embedding);
+  const report: EmbedReport = { state: "ok" };
+  let queryVector: number[] | null;
+  try {
+    queryVector = await embedText(trimmed, "RETRIEVAL_QUERY", { ...options.embedding, report, ...(space === "v2" ? { model: EMBEDDING_MODEL_V2 } : {}) });
+  } catch (err) {
+    // Таймаут ожидания вектора (бот ждёт не дольше 2,5 с) — тоже «Google лежит»; отмену и отказ резервирования не считаем.
+    if (err instanceof Error && err.name === "TimeoutError") googleDownUntil = Date.now() + EMBEDDING_SEARCH_MEMORY_MS;
+    throw err;
+  }
   // Эмбеддинг запроса не получен (ключ не настроен, сеть, лимит) — embedText уже
   // залогировал причину; здесь просто нет результата, а не ошибка поиска.
-  if (!queryVector) return [];
+  if (!queryVector) {
+    if (report.state === "transient") googleDownUntil = Date.now() + EMBEDDING_SEARCH_MEMORY_MS;
+    return [];
+  }
 
   const base: Prisma.PropertyWhereInput = {
     deletedAt: null,

@@ -2253,6 +2253,7 @@ model GeoAlias {
 }
 
 model Property {
+  semanticEmbeddings SemanticEmbedding[]
   investigationCases InvestigationCase[]
   constructionLinks ConstructionPropertyLink[]
   narrationVersions PropertyNarrationVersion[]
@@ -3729,6 +3730,7 @@ enum ClientInactiveLevel {
 /// это тот самый случай, просто вырежи DROP, как и раньше для необъявляемых
 /// сырых индексов, и не трать час на попытку объявить его снова.
 model Client {
+  semanticEmbeddings SemanticEmbedding[]
   /// УЧЕБНЫЙ КЛИЕНТ (29.11.2026, режим «Стажёр»): заведён стажёром. Не попадает в отчёты, статистику,
   /// баллы, итог дня, рекламу и сайт — фильтр по умолчанию в db.ts (lib/trainee/trainingScope.ts).
   /// После выпуска стажёра так и остаётся учебным. Сырой частичный индекс "Client_isTraining_partial_idx" (миграция trainee_mode).
@@ -12300,10 +12302,30 @@ model SemanticEmbedding {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @default(now())
 
+  /// 30.11.2026 (ревью): внешние ключи с каскадом — после окончательного удаления клиента/объекта векторы уходят сами.
+  client   Client?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  property Property? @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
   @@unique([kind, refId, model])
   @@index([kind, model])
   @@index([clientId])
   @@index([propertyId])
+}
+
+/// Запись, которую Google отверг (HTTP 400 и т. п.): фон не берёт её снова, пока не пройдёт retryAfter (1 ч → 4 ч → 24 ч → 72 ч → 30 дней)
+/// или пока источник не изменится (updatedAt источника новее updatedAt записи). Без неё одна плохая запись вечно
+/// первая в очереди и роняет пачку каждую минуту. kind: property | client_profile | conversation | call | property_photo | knowledge.
+model EmbeddingFailure {
+  kind       String
+  refId      String
+  model      String
+  attempts   Int      @default(1)
+  retryAfter DateTime
+  lastError  String   @default("")
+  updatedAt  DateTime @default(now())
+
+  @@id([kind, refId, model])
+  @@index([retryAfter])
 }
 
 model AssistantKnowledgeEmbedding {

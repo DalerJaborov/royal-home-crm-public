@@ -94,9 +94,9 @@ export function maskOwnerContact(raw: string | null | undefined): string | null 
  * вовсе, а не `false`). Новые точки, отдающие Property целиком, обязаны звать
  * ИМЕННО эту функцию, а не заново собирать пару — тот же урок, что в шапке файла.
  */
-export function presentProperty<T extends { embedding?: unknown; ownerContact?: string | null }>(
+export function presentProperty<T extends { embedding?: unknown; embeddingV2?: unknown; ownerContact?: string | null }>(
   property: T,
   req: Pick<Request, "agent">
-): Omit<T, "embedding"> & { ownerContactHidden: boolean } {
+): Omit<T, "embedding" | "embeddingV2"> & { ownerContactHidden: boolean } {
   return stripEmbedding(stripOwnerContact(property, can(req, "properties.viewOwners")));
 }

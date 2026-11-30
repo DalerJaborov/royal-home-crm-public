@@ -19,7 +19,7 @@ vi.mock("../src/lib/systemError.js", async (importOriginal) => ({
 
 const { embeddingRequestContent, embedTextsBatch, embedText, EMBEDDING_MODEL_LEGACY, EMBEDDING_MODEL_V2, EMBED_BATCH_MAX } =
   await import("../src/ai/embeddings.js");
-const { chooseEmbeddingSpace, rankByCosine, propertyEmbeddingSpace, V2_SEARCH_COVERAGE_MIN } = await import("../src/lib/embeddingSearch.js");
+const { chooseEmbeddingSpace, rankByCosine, propertyEmbeddingSpace, resetEmbeddingSearchMemory, V2_SEARCH_COVERAGE_MIN } = await import("../src/lib/embeddingSearch.js");
 const { scoreByLanguage, scoreRetrieval } = await import("../src/lib/embeddingEval.js");
 const { reindexPropertyEmbeddingsV2Tick, embeddingTextHash, EMBEDDING_BACKGROUND_DAILY_USD } = await import("../src/lib/embeddingReindex.js");
 const { logSystemError } = await import("../src/lib/systemError.js");
@@ -158,6 +158,7 @@ describe("фоновый пересчёт на gemini-embedding-2 (база)", (
 
   async function setSwitches(data: { embeddingModelV2Enabled?: boolean; embeddingReindexEnabled?: boolean }) {
     await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton", ...data }, update: data });
+    resetEmbeddingSearchMemory(); // выбор модели помнится минуту (30.11.2026)
   }
 
   async function makeProperty(description: string) {

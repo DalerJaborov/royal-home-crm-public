@@ -87,7 +87,31 @@ export interface EmbeddingAttemptMetadata {
   taskType: EmbeddingTaskType;
   outputDimensions: number;
 }
+/**
+ * Чем кончился вызов (30.11.2026, ревью): «rejected» — Google отверг САМО содержимое (HTTP 400/413/422, ответ без
+ * вектора): повтор того же не поможет, запись надо отложить; «transient» — ключ не настроен, лимит, 5xx, сеть,
+ * таймаут: виновата не запись, ждать и пробовать позже. Фон по этому решает, делить ли пачку пополам.
+ */
+export type EmbedFailureState = "ok" | "rejected" | "transient";
+export interface EmbedReport {
+  state: EmbedFailureState;
+  error?: string;
+}
+export function embedFailureStateForStatus(status: number): Exclude<EmbedFailureState, "ok"> {
+  return status === 400 || status === 413 || status === 422 ? "rejected" : "transient";
+}
+function reportFailure(report: EmbedReport | undefined, state: Exclude<EmbedFailureState, "ok">, error: string) {
+  if (!report) return;
+  // transient сильнее rejected: в одной пачке из нескольких кусков главное — «Google сейчас недоступен».
+  if (report.state !== "transient") report.state = state;
+  report.error = error;
+}
+
 export interface EmbeddingRequestOptions {
+  /** Куда записать итог вызова (см. EmbedFailureState). */
+  report?: EmbedReport;
+  /** Статья расходов фона: запись AiLog получает endpoint `embeddings-batch:<ledger>` (дневной предел по видам, lib/embeddingReindex.ts). */
+  ledger?: string;
   beforeAttempt?: (metadata: EmbeddingAttemptMetadata) => Promise<void>;
   signal?: AbortSignal;
   /** Explicit consumers may limit physical attempts without changing existing property indexing. */
@@ -105,7 +129,10 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
 
   const started = Date.now();
   const runtime = await resolveGeminiRuntime();
-  if (runtime.keys.length === 0) return null;
+  if (runtime.keys.length === 0) {
+    reportFailure(options.report, "transient", "ключ Gemini не настроен");
+    return null;
+  }
 
   const model = options.model ?? EMBEDDING_MODEL_LEGACY;
   const body = JSON.stringify(embeddingRequestContent(model, trimmed, taskType));
@@ -128,6 +155,7 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
       if (!res.ok) {
         const detail = (await res.text()).replace(/\s+/g, " ").slice(0, 300);
         lastError = `HTTP ${res.status}: ${detail}`;
+        reportFailure(options.report, embedFailureStateForStatus(res.status), lastError);
         if (res.status !== 401 && res.status !== 403) break;
         continue;
       }
@@ -135,10 +163,11 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
       const values = data.embedding?.values;
       if (!values || values.length === 0) {
         lastError = "Ответ без вектора";
+        reportFailure(options.report, "rejected", lastError);
         break;
       }
       void logAiCall({
-        endpoint: `embeddings:${taskType.toLowerCase()}`,
+        endpoint: options.ledger ? `embeddings-batch:${options.ledger}` : `embeddings:${taskType.toLowerCase()}`,
         model,
         spent: spentFor(trimmed.length),
         ms: Date.now() - started,
@@ -148,6 +177,7 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
     } catch (err) {
       options.signal?.throwIfAborted();
       lastError = describeError(err);
+      reportFailure(options.report, "transient", lastError);
     }
   }
 
@@ -160,8 +190,11 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
  * текст, без телефонов»): цепочка от 9 цифр (местный номер Таджикистана — 9) с пробелами, скобками, дефисами и «+». Короткие числа (цена до 99 999 999, этаж,
  * площадь, «2-комнатная») не трогаются.
  */
+// TODO(эмбеддинги, ревью 30.11.2026, п. 11): заменить на общую маску `phoneTextMask` из ветки fix/shabnam-phone-holes-29-11
+// (lib/phoneTextMask.ts: цифры словами, полумаска, переносы) — как только она будет влита в main. Пока здесь добавлена только
+// запись через точку («93.123.45.67»); номера словами («девять три один…») эта функция НЕ ловит.
 export function stripPhones(text: string): string {
-  return text.replace(/\+?\d[\d\s()\-]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 9 ? "[номер]" : m));
+  return text.replace(/\+?\d[\d\s().\-]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 9 ? "[номер]" : m));
 }
 
 /** Не больше стольких текстов в одном :batchEmbedContents (предел Google). */
@@ -175,7 +208,7 @@ export const EMBED_BATCH_MAX = 100;
 export async function embedTextsBatch(
   texts: readonly string[],
   taskType: EmbeddingTaskType,
-  options: { model?: EmbeddingModelId; signal?: AbortSignal } = {}
+  options: BatchEmbedOptions & { model?: EmbeddingModelId } = {}
 ): Promise<(number[] | null)[]> {
   const model = options.model ?? EMBEDDING_MODEL_LEGACY;
   const prepared = texts.map((text, index) => ({ index, text: text.trim().slice(0, MAX_INPUT_CHARS) })).filter((row) => row.text);
@@ -183,7 +216,15 @@ export async function embedTextsBatch(
     index: row.index,
     request: embeddingRequestContent(model, row.text, taskType),
     tokens: estimateEmbeddingTokens(row.text.length),
-  })), model, `${taskType.toLowerCase()}`, options.signal);
+  })), model, options.ledger ?? `${taskType.toLowerCase()}`, options);
+}
+
+/** Общие настройки пачечных вызовов: отмена, статья расходов (ledger), отчёт об отказе, тишина в журнале ошибок (её ведёт вызывающий). */
+export interface BatchEmbedOptions {
+  signal?: AbortSignal;
+  ledger?: string;
+  report?: EmbedReport;
+  quiet?: boolean;
 }
 
 /**
@@ -199,7 +240,7 @@ export const EMBEDDING_IMAGE_TOKEN_EQUIVALENT = 600;
  */
 export async function embedImagesBatch(
   images: readonly { data: Buffer; mimeType: "image/jpeg" | "image/png" }[],
-  options: { signal?: AbortSignal } = {}
+  options: BatchEmbedOptions = {}
 ): Promise<(number[] | null)[]> {
   return runEmbedBatches(images.length, images.map((image, index) => ({
     index,
@@ -209,7 +250,7 @@ export async function embedImagesBatch(
       outputDimensionality: GEMINI_EMBEDDING_DIMENSIONS,
     },
     tokens: EMBEDDING_IMAGE_TOKEN_EQUIVALENT,
-  })), EMBEDDING_MODEL_V2, "image", options.signal);
+  })), EMBEDDING_MODEL_V2, options.ledger ?? "image", options);
 }
 
 /** Общий ход пачек для текстов и фото: по EMBED_BATCH_MAX, перебор ключей, учёт расходов, отказ — в журнал. */
@@ -218,13 +259,15 @@ async function runEmbedBatches(
   prepared: readonly { index: number; request: unknown; tokens: number }[],
   model: EmbeddingModelId,
   label: string,
-  signal?: AbortSignal
+  options: BatchEmbedOptions
 ): Promise<(number[] | null)[]> {
   const out: (number[] | null)[] = Array.from({ length: total }, () => null);
   if (prepared.length === 0) return out;
   const runtime = await resolveGeminiRuntime();
-  if (runtime.keys.length === 0) return out;
-  const options = { signal };
+  if (runtime.keys.length === 0) {
+    reportFailure(options.report, "transient", "ключ Gemini не настроен");
+    return out;
+  }
   for (let start = 0; start < prepared.length; start += EMBED_BATCH_MAX) {
     options.signal?.throwIfAborted();
     const chunk = prepared.slice(start, start + EMBED_BATCH_MAX);
@@ -242,12 +285,14 @@ async function runEmbedBatches(
         });
         if (!res.ok) {
           lastError = `HTTP ${res.status}: ${(await res.text()).replace(/\s+/g, " ").slice(0, 300)}`;
+          reportFailure(options.report, embedFailureStateForStatus(res.status), lastError);
           if (res.status !== 401 && res.status !== 403) break;
           continue;
         }
         const data = (await res.json()) as { embeddings?: { values?: number[] }[] };
         if (!Array.isArray(data.embeddings) || data.embeddings.length !== chunk.length) {
           lastError = `Ответ пачки без векторов (${data.embeddings?.length ?? 0} из ${chunk.length})`;
+          reportFailure(options.report, "rejected", lastError);
           break;
         }
         chunk.forEach((row, i) => {
@@ -266,9 +311,10 @@ async function runEmbedBatches(
       } catch (err) {
         options.signal?.throwIfAborted();
         lastError = describeError(err);
+        reportFailure(options.report, "transient", lastError);
       }
     }
-    if (!done) void logSystemError("ai", `Пачка эмбеддингов не получена (${model}, ${label}, ${chunk.length} шт.): ${lastError}`);
+    if (!done && !options.quiet) void logSystemError("ai", `Пачка эмбеддингов не получена (${model}, ${label}, ${chunk.length} шт.): ${lastError}`);
   }
   return out;
 }
