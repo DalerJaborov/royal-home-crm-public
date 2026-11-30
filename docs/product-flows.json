@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 821,
-  "forks": 4635,
+  "forks": 4636,
   "mounts": 92,
   "cron": 173,
   "jobs": 37,
@@ -119426,6 +119426,14 @@
            ]
           },
           {
+           "k": "do",
+           "t": "const guardCtx: AutonomousTextContext = { othersTexts: feed.othersTexts, freshAuthorNames: feed.freshAuthorNa…",
+           "a": [
+            "зовёт knownFirstNames()"
+           ],
+           "c": []
+          },
+          {
            "k": "if",
            "t": "d.form === \"reaction\"",
            "a": [],
@@ -119447,7 +119455,39 @@
             },
             {
              "k": "do",
-             "t": "const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now);",
+             "t": "const settle = async (result: \"sent\" | \"muted\" | \"failed\"): Promise<void>",
+             "a": [
+              "меняет в базе: shabnamImpulse"
+             ],
+             "c": [
+              {
+               "k": "if",
+               "t": "result === \"sent\" || !impulse",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "return;",
+                 "a": [
+                  "дальше не идёт, ничего не меняя"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "do",
+               "t": "await prisma.shabnamImpulse.update({ where: { id }, data: { action: \"blocked\", blockedReason: `reaction:${res…",
+               "a": [
+                "меняет в базе: shabnamImpulse"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now, settle);",
              "a": [
               "зовёт reactInTeamGroup()"
              ],

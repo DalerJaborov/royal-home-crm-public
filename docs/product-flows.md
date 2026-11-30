@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **821**. Развилок в самих путях: **2596**; вместе с задачами по расписанию и фоновыми заданиями — **4635**. Модулей: **92**.
+Путей: **821**. Развилок в самих путях: **2596**; вместе с задачами по расписанию и фоновыми заданиями — **4636**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -26469,11 +26469,20 @@
           · читает в базе: shabnamMind
         - await prisma.shabnamMind.update({ where: { chatId }, data: { notesForLater: [...notes, { text: d.text, at: no…
           · меняет в базе: shabnamMind
+      - const guardCtx: AutonomousTextContext = { othersTexts: feed.othersTexts, freshAuthorNames: feed.freshAuthorNa…
+        · зовёт knownFirstNames()
       - если d.form === "reaction"
         - если !d.reaction_emoji || !d.reaction_message || !feed.messageIds.includes(d.reaction_message)
           - return block("reaction-target");
             · дословно из кода
-        - const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now);
+        - const settle = async (result: "sent" | "muted" | "failed"): Promise<void>
+          · меняет в базе: shabnamImpulse
+          - если result === "sent" || !impulse
+            - return;
+              · дальше не идёт, ничего не меняя
+          - await prisma.shabnamImpulse.update({ where: { id }, data: { action: "blocked", blockedReason: `reaction:${res…
+            · меняет в базе: shabnamImpulse
+        - const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now, settle);
           · зовёт reactInTeamGroup()
         - если status !== "sent"
           - return block(`reaction:${status}`);
