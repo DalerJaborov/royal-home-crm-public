@@ -471,6 +471,8 @@ export function MobileChatView({ id, onBack, onPromoteToClient }: { id: string; 
   }, [search.activeAbsoluteIndex, search.matches.length, visibleCount]);
 
   async function handleSend() {
+    // Окно 24 часа закрыто: свободный текст не дойдёт (30.11.2026) — см. плашку над полем.
+    if (windowClosed) return;
     const value = text.trim();
     if (readOnly || !replyTargetId || !value || reply.isPending) return;
     try {
@@ -1009,8 +1011,8 @@ export function MobileChatView({ id, onBack, onPromoteToClient }: { id: string; 
             rows={1}
             // Переписка не загрузилась — писать в неё нельзя: иначе человек
             // отправляет вслепую в диалог, содержимого которого он не видел.
-            disabled={loadFailed || !replyTargetId}
-            placeholder={loadFailed ? "Переписка не загрузилась" : isGrouped && !replyTargetId ? "Выберите канал" : "Сообщение"}
+            disabled={loadFailed || !replyTargetId || windowClosed}
+            placeholder={windowClosed ? "Окно закрыто: нужен шаблон или звонок" : loadFailed ? "Переписка не загрузилась" : isGrouped && !replyTargetId ? "Выберите канал" : "Сообщение"}
             aria-label="Текст ответа"
           />
           {/* «Предложить ответ» убрана целиком (владелец 06.09.2026: «зачем
