@@ -16,10 +16,10 @@ import { createHash } from "node:crypto";
 import { pickNarrationVoice, type NarrationConfig } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { claimCallback } from "../lib/telegramCallbackClaim.js";
-import { freeNarrationAdTextEnabled, freeNarrationLimits, freeNarrationOfferEnabled, freeNarrationVoiceStepperEnabled } from "@royal-home/shared";
+import { freeNarrationAdTextEnabled, freeNarrationAutoVoiceEnabled, freeNarrationLimits, freeNarrationOfferEnabled, freeNarrationVoiceStepperEnabled } from "@royal-home/shared";
 import { stepperHasBothGenders, stepperStartPos, stepperVoices, stepperWrap, voiceFilterOf, type StepperVoice, type VoiceFilter } from "../lib/narrationVoiceStepper.js";
 import { isAiAssistantEnabled } from "../ai/assistant.js";
-import { adFactsUsable, generateAdScript, parseAdTextRequest, type AdScriptResult } from "../ai/assistant/adScript.js";
+import { adFactsUsable, generateAdScript, generateTopicScript, parseAdTextRequest, type AdScriptResult } from "../ai/assistant/adScript.js";
 import { createAssistantMoneyWallet, type AssistantMoneyWallet } from "../ai/assistant/moneyBudget.js";
 import {
   cancelFreeNarration, claimFreeNarration, clearFreeNarrationTextWait, confirmFreeNarrationDraft, createFreeNarrationDraft, createFreeNarrationRequest, dropFreeNarrationDraft, executeFreeNarration,
@@ -138,6 +138,32 @@ export async function startFreeNarrationFromAsk(agentId: string, chatId: string,
   return started === "OK" ? c.ask : started === "OFF" ? c.off : started === "NOT_CONFIGURED" ? c.notConfigured : c.noAccess;
 }
 
+/**
+ * «ПРИДУМАЙ ТЕКСТ ПРО X И ОЗВУЧЬ» (30.11.2026, владелец: «озвучка на любую тему, Шабнам сама пишет текст»).
+ * Просьба озвучить плюс просьба написать («придумай», «напиши», «сочини», «навис») в начале, либо «озвучь что-нибудь про X».
+ * Готовый текст после «озвучь:» сюда не попадает: его ловит parseFreeNarrationTrigger раньше и читает как есть.
+ */
+const NARRATE_CUE = /(?<![\p{L}\p{N}])(?:озвуч\p{L}*|овоз(?:онӣ|они)?\s+(?:кун(?:ед)?|деҳ|дех|диҳед|дихед)|хонда\s+(?:деҳ|диҳед))(?![\p{L}\p{N}])/iu;
+const WRITE_CUE = /(?<![\p{L}\p{N}])(?:придума\p{L}*|напиш\p{L}*|написа\p{L}*|сочин\p{L}*|составь\p{L}*|подготовь\p{L}*|навис\p{L}*|созед|тартиб\s+диҳ\p{L}*|фикр\s+карда\s+бар\p{L}*)(?![\p{L}\p{N}])/iu;
+const SAY_ABOUT = /озвуч\p{L}*\s+(?:(?:что-?\s?(?:нибудь|то)|пару\s+слов|несколько\s+слов|текст|поздравлени\p{L}*|объявлени\p{L}*)\s+)?(?:про|о|об|обо|на\s+тему)\s+[\p{L}\d]/iu;
+
+export function parseTopicNarrationRequest(raw: string): string | null {
+  const text = raw.trim();
+  if (!text || text.length > 600 || text.startsWith("/") || !NARRATE_CUE.test(text)) return null;
+  const write = WRITE_CUE.exec(text);
+  return (write && write.index <= 60) || SAY_ABOUT.test(text) ? text : null;
+}
+
+/** Ответ на «О чём текст?»: тема, а не готовый текст («про Навруз», «поздравление коллегам», «напиши про скидки»). */
+const TOPIC_START = /^(?:про|о|об|обо|на\s+тему|тема|поздравлени\p{L}*|объявлени\p{L}*|новост\p{L}*|придума\p{L}*|напиш\p{L}*|сочин\p{L}*|дар\s+бораи|табрик\p{L}*|эълон\p{L}*|навис\p{L}*)(?![\p{L}\p{N}])/iu;
+export function looksLikeTopic(text: string): boolean {
+  const t = text.trim();
+  return t.split(/\s+/u).filter(Boolean).length <= 25 && TOPIC_START.test(t);
+}
+
+/** «Выбери голос», «другой голос»: отдельным сообщением открывает выбор голоса для последней озвучки чата. */
+const PICK_VOICE = /^(?:шабнам[\s,:!-]*)?(?:выбер(?:и|ите)|выбрать|друг(?:ой|им)|смени(?:ть|те)?|поменя(?:й|йте|ть))\s+голос(?:ом)?[\s.!]*$|^(?:овози\s+дигар|овозро\s+интихоб\s+кун\p{L}*)[\s.!]*$/iu;
+
 const CANCEL_WORD_LIST = /^(?:отмена|отменить|бекор|бекор кун)[.!]?$/iu;
 /** «не надо», «лозим нест», «накун» в окне «Озвучь текст» — отмена, а не текст для платной озвучки (ревью 29.11.2026). */
 const CANCEL_WORDS = { test: (text: string): boolean => CANCEL_WORD_LIST.test(text) || isCancelOnly(text) };
@@ -151,8 +177,14 @@ const copy = {
     notConfigured: "Озвучка пока не настроена: нет голосов или ключа. Напишите руководителю.",
     tooShort: "Текст слишком короткий.",
     tooLong: (max: number, len: number) => `Текст длиннее ${max} знаков (у вас ${len}). Сократите его или пришлите частями.`,
-    ask: "Хорошо. Пришлите текст одним сообщением (можно и голосом: я покажу, что расслышала, и вы поправите). Чтобы отменить, напишите «отмена».",
+    // 30.11.2026, владелец: «Шабнам сама придумывает текст»; готовый текст читается как есть, тему пишет сама.
+    ask: "О чём текст? Пришлите готовый текст или просто тему, остальное сделаю сама.",
     voiceOnly: "Пришлите, пожалуйста, текст сообщением, а не голосом.",
+    writing: "⏳ Пишу текст…",
+    voicing: (voice: string) => `⏳ Озвучиваю, голос ${voice}…`,
+    topicFail: "Не получилось написать текст. Напишите тему чуть подробнее или пришлите готовый текст.",
+    rewriteAsk: "Пришлите новый текст, озвучу тем же голосом.",
+    result: { other: "🎙 Другой голос", rewrite: "✏️ Переписать текст" },
     adAsk: "Хорошо, напишу. Пришлите факты одним сообщением: название, район, цена, главные плюсы, контакты, если нужны. Я возьму только их, ничего не добавлю от себя. Чтобы отменить, напишите «отмена».",
     adShort: "Фактов маловато для текста. Пришлите название, район, цену и главные плюсы одним сообщением.",
     adWorking: "⏳ Пишу текст из ваших фактов…",
@@ -200,8 +232,13 @@ const copy = {
     notConfigured: "Овозонӣ ҳоло танзим нашудааст: овоз ё калид нест. Ба роҳбар нависед.",
     tooShort: "Матн хеле кӯтоҳ аст.",
     tooLong: (max: number, len: number) => `Матн аз ${max} аломат дарозтар аст, шумо ${len} аломат навиштед. Онро кӯтоҳ кунед ё қисм-қисм фиристед.`,
-    ask: "Хуб. Матнро бо як паём фиристед (бо овоз ҳам мешавад: ман он чи шунидамро нишон медиҳам, шумо ислоҳ мекунед). Барои бекор кардан «бекор» нависед.",
+    ask: "Матн дар бораи чӣ бошад? Матни тайёр ё танҳо мавзӯъро фиристед, боқиашро худам мекунам.",
     voiceOnly: "Матнро, лутфан, бо паём фиристед, на бо овоз.",
+    writing: "⏳ Матн навишта истодаам…",
+    voicing: (voice: string) => `⏳ Бо овози ${voice} хонда истодаам…`,
+    topicFail: "Матн нашуд. Мавзӯъро каме муфассалтар нависед ё матни тайёрро фиристед.",
+    rewriteAsk: "Матни навро фиристед, бо ҳамон овоз мехонам.",
+    result: { other: "🎙 Овози дигар", rewrite: "✏️ Матни дигар" },
     adAsk: "Хуб, менависам. Далелҳоро бо як паём фиристед: ном, маҳалла, нарх, афзалиятҳои асосӣ ва, агар лозим бошад, тамос. Ман танҳо ҳамонҳоро мегирам, аз худам чизе илова намекунам. Барои бекор кардан «бекор» нависед.",
     adShort: "Барои матн далелҳо кам аст. Ном, маҳалла, нарх ва афзалиятҳои асосиро бо як паём фиристед.",
     adWorking: "⏳ Аз далелҳои шумо матн менависам…",
@@ -392,13 +429,111 @@ async function runWithNamedVoice(chatId: string, row: FreeNarrationRow, voiceQue
   void trackBackgroundTask(finishFreeNarration(chatId, claimed.claim, lang, undefined, `fnr:p:${row.id}:${index}:${voiceHash(found.item.id)}`));
 }
 
-async function createAndShow(chatId: string, agentId: string, text: string, lang: Lang, voiceQuery?: string): Promise<void> {
+function createFailureText(outcome: Exclude<Awaited<ReturnType<typeof createFreeNarrationRequest>>, { status: "CREATED" | "EXISTS" }>, lang: Lang): string {
   const c = copy[lang];
+  return outcome.status === "NO_ACCESS" ? c.noAccess : outcome.status === "OFF" ? c.off : outcome.status === "NOT_CONFIGURED" ? c.notConfigured
+    : outcome.status === "TOO_SHORT" ? c.tooShort : outcome.status === "TOO_LONG" ? c.tooLong(outcome.max, outcome.length) : c.failed;
+}
+
+async function createAndShow(chatId: string, agentId: string, text: string, lang: Lang, voiceQuery?: string): Promise<void> {
   const outcome = await createFreeNarrationRequest({ agentId, source: "TELEGRAM", chatId, text });
   if ((outcome.status === "CREATED" || outcome.status === "EXISTS") && voiceQuery) { await runWithNamedVoice(chatId, outcome.row, voiceQuery, lang); return; }
-  if (outcome.status === "CREATED" || outcome.status === "EXISTS") { await showChoices(chatId, outcome.row, lang); return; }
-  await sendMessage(chatId, outcome.status === "NO_ACCESS" ? c.noAccess : outcome.status === "OFF" ? c.off : outcome.status === "NOT_CONFIGURED" ? c.notConfigured
-    : outcome.status === "TOO_SHORT" ? c.tooShort : outcome.status === "TOO_LONG" ? c.tooLong(outcome.max, outcome.length) : c.failed);
+  if (outcome.status === "CREATED" || outcome.status === "EXISTS") { await proceed(chatId, outcome.row, lang); return; }
+  await sendMessage(chatId, createFailureText(outcome, lang));
+}
+
+/**
+ * СРАЗУ РЕЗУЛЬТАТ (30.11.2026, владелец: «по умолчанию без карточки выбора»). Рубильник freeNarrationAutoVoice включён:
+ * голос последнего выбора человека (иначе голос по умолчанию из настроек), запись занимается тем же платным шагом, что и
+ * кнопка `fnr:p` (claimFreeNarration: потолки, бюджет, один платёж на запись), дальше фоном. Выключен: прежний выбор голоса.
+ */
+async function proceed(chatId: string, row: FreeNarrationRow, lang: Lang, opts: { statusId?: number; voiceId?: string | null } = {}): Promise<void> {
+  const { config } = await loadNarrationConfiguration({ clones: { agentId: row.agentId } });
+  if (freeNarrationAutoVoiceEnabled(config)) { await narrateNow(chatId, row, lang, config, opts); return; }
+  if (opts.statusId) await deletePrivateMessage(chatId, opts.statusId).catch(() => false);
+  await showChoices(chatId, row, lang);
+}
+
+async function narrateNow(chatId: string, row: FreeNarrationRow, lang: Lang, config: NarrationConfig, opts: { statusId?: number; voiceId?: string | null }): Promise<void> {
+  const c = copy[lang];
+  const dropStatus = async () => { if (opts.statusId) await deletePrivateMessage(chatId, opts.statusId).catch(() => false); };
+  const last = await narrationLastChoiceFor(row.agentId, config);
+  const voiceId = pickNarrationVoice(config, opts.voiceId ?? last.voiceId);
+  const index = config.voices.findIndex((v) => v.id === voiceId);
+  const voice = config.voices[index];
+  if (!voice) { await dropStatus(); await showChoices(chatId, row, lang); return; }
+  const retryData = `fnr:p:${row.id}:${index}:${voiceHash(voice.id)}`;
+  const claimed = await claimFreeNarration({ id: row.id, agentId: row.agentId, voiceId: voice.id });
+  if (claimed.status === "ALREADY_READY") { await dropStatus(); await deliver(chatId, claimed.row, voice.name, lang, undefined, retryData); return; }
+  if (claimed.status !== "CLAIMED") { await dropStatus(); await sendMessage(chatId, failureText(claimed, lang) ?? c.failed); return; }
+  let statusId = opts.statusId;
+  if (statusId) await editMessageText(chatId, statusId, c.voicing(voice.name), null).catch(() => {});
+  else statusId = (await sendMessageWithButtons(chatId, c.voicing(voice.name), []).catch(() => undefined))?.message_id;
+  void trackBackgroundTask(finishFreeNarration(chatId, claimed.claim, lang, statusId, retryData, true));
+}
+
+/**
+ * Откуда текст: тема или факты, по которым его написала Шабнам (нужно для «Переписать текст»). Отдельная строка
+ * GEN_SOURCE рядом с озвучкой (как AD_FACTS у черновика), уборка через сутки. Нет строки — текст человека.
+ */
+type GenSource = { kind: "TOPIC" | "AD"; source: string; variant: number };
+const genKey = (rowId: string) => `gensrc:${rowId}`;
+async function saveGenSource(row: FreeNarrationRow, src: GenSource): Promise<void> {
+  await prisma.freeNarration.create({ data: { agentId: row.agentId, source: "TELEGRAM", chatId: row.chatId, status: "GEN_SOURCE", script: src.source, errorCode: src.kind, chars: src.variant, requestKey: genKey(row.id) } })
+    .catch((err) => { void logSystemError("telegram", `Озвучка: источник текста не сохранён: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "free-narration-gen-source" }); });
+}
+async function loadGenSource(rowId: string, agentId: string): Promise<GenSource | null> {
+  const r = await prisma.freeNarration.findUnique({ where: { requestKey: genKey(rowId) } });
+  if (!r || r.agentId !== agentId || r.status !== "GEN_SOURCE" || !r.script) return null;
+  return { kind: r.errorCode === "AD" ? "AD" : "TOPIC", source: r.script, variant: r.chars };
+}
+
+async function writeTopic(request: string, wallet: AssistantMoneyWallet, maxChars: number, extra?: { variant: number; avoid: string }): Promise<AdScriptResult> {
+  try {
+    return await generateTopicScript({ request, wallet, maxChars, variant: extra?.variant, avoid: extra?.avoid });
+  } catch (err) {
+    void logSystemError("telegram", `Текст на тему для озвучки не написан: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "free-narration-topic-script" });
+    return { status: "UNAVAILABLE" };
+  }
+}
+
+/**
+ * Шабнам пишет текст (тема или факты) и сразу озвучивает его одним шагом: «Пишу текст…» → «Озвучиваю…» → файл с текстом
+ * в подписи и кнопками «Другой голос» / «Переписать текст». Факты не выдумываются: сторож в adScript.ts.
+ */
+async function writeAndNarrate(chatId: string, agentId: string, src: GenSource, lang: Lang, wallet: AssistantMoneyWallet, opts: { avoid?: string; voiceId?: string | null } = {}): Promise<void> {
+  const c = copy[lang];
+  const allowed = await adAllowed(agentId);
+  if (allowed !== "OK") { await sendMessage(chatId, allowed === "NO_ACCESS" ? c.noAccess : allowed === "OFF" ? c.off : c.notConfigured); return; }
+  const statusId = (await sendMessageWithButtons(chatId, c.writing, []).catch(() => undefined))?.message_id;
+  void sendChatAction(chatId).catch(() => {});
+  const fail = async (text: string) => { if (statusId) await editMessageText(chatId, statusId, text, null).catch(() => sendMessage(chatId, text)); else await sendMessage(chatId, text); };
+  const { config } = await loadNarrationConfiguration();
+  const { maxChars } = freeNarrationLimits(config);
+  const extra = opts.avoid ? { variant: src.variant, avoid: opts.avoid } : undefined;
+  const result = src.kind === "AD" ? await writeAd(src.source, wallet, maxChars, extra) : await writeTopic(src.source, wallet, maxChars, extra);
+  if (result.status !== "OK") { await fail(result.status === "UNAVAILABLE" ? c.adBusy : src.kind === "AD" ? c.adUnsafe : c.topicFail); return; }
+  const outcome = await createFreeNarrationRequest({ agentId, source: "TELEGRAM", chatId, text: result.script });
+  if (outcome.status !== "CREATED" && outcome.status !== "EXISTS") { await fail(createFailureText(outcome, lang)); return; }
+  await saveGenSource(outcome.row, src);
+  await proceed(chatId, outcome.row, lang, { statusId, voiceId: opts.voiceId });
+}
+
+/** Кнопки под готовой озвучкой: одна строка, максимум две кнопки (30.11.2026). «Озвучить» уже не нужна: файл готов. */
+function resultButtons(rowId: string, lang: Lang): TelegramInlineButton[][] {
+  const c = copy[lang];
+  return [[{ text: c.result.other, callback_data: `fnr:g:${rowId}` }, { text: c.result.rewrite, callback_data: `fnr:w:${rowId}` }]];
+}
+
+/** «Другой голос»: тот же текст новой заявкой и выбор голоса с образцами. Прежний файл остаётся в чате. */
+async function pickAnotherVoice(chatId: string, row: FreeNarrationRow, lang: Lang): Promise<boolean> {
+  if (!row.script) return false;
+  const outcome = await createFreeNarrationRequest({ agentId: row.agentId, source: "TELEGRAM", chatId, text: row.script, lang: row.lang === "tg" || row.lang === "ru" ? row.lang : undefined });
+  if (outcome.status !== "CREATED" && outcome.status !== "EXISTS") { await sendMessage(chatId, createFailureText(outcome, lang)); return true; }
+  const src = await loadGenSource(row.id, row.agentId);
+  if (src) await saveGenSource(outcome.row, src);
+  await showChoices(chatId, outcome.row, lang);
+  return true;
 }
 
 const DRAFT_PREVIEW_MAX = 3500;
@@ -482,6 +617,8 @@ async function adAllowed(agentId: string): Promise<"OK" | "NO_ACCESS" | "OFF" | 
 async function writeAdAndShow(chatId: string, agentId: string, facts: string, lang: Lang, wallet: AssistantMoneyWallet): Promise<void> {
   const c = copy[lang];
   if (!adFactsUsable(facts)) { await sendMessage(chatId, c.adShort); return; }
+  // Сразу результат (30.11.2026): текст из фактов и озвучка одним шагом, без черновика.
+  if (freeNarrationAutoVoiceEnabled((await loadNarrationConfiguration()).config)) { await writeAndNarrate(chatId, agentId, { kind: "AD", source: facts, variant: 0 }, lang, wallet); return; }
   // Права, рубильники и ключ проверяются ДО Gemini (ожидание фактов могло пережить смену настроек).
   const allowed = await adAllowed(agentId);
   if (allowed !== "OK") { await sendMessage(chatId, allowed === "NO_ACCESS" ? c.noAccess : allowed === "OFF" ? c.off : c.notConfigured); return; }
@@ -499,12 +636,16 @@ async function writeAdAndShow(chatId: string, agentId: string, facts: string, la
  */
 export async function handleAdTextRequest(chatId: string, agentId: string, text: string, lang: Lang, wallet: AssistantMoneyWallet = createAssistantMoneyWallet()): Promise<boolean> {
   const request = parseAdTextRequest(text);
-  if (!request) return false;
+  // «Придумай поздравление с Наврузом и озвучь» (30.11.2026): тема любая, текст пишет Шабнам.
+  const topic = request ? null : parseTopicNarrationRequest(text);
+  if (!request && !topic) return false;
   const allowed = await adAllowed(agentId);
   const c = copy[lang];
   if (allowed === "OFF") return false;
   if (allowed !== "OK") { await sendMessage(chatId, allowed === "NO_ACCESS" ? c.noAccess : c.notConfigured); return true; }
   try {
+    if (topic) { await writeAndNarrate(chatId, agentId, { kind: "TOPIC", source: topic, variant: 0 }, lang, wallet); return true; }
+    if (!request) return false;
     if (!request.facts) {
       const started = await startFreeNarrationTextWait(agentId, chatId, "AD");
       await sendMessage(chatId, started === "OK" ? c.adAsk : started === "OFF" ? c.off : started === "NOT_CONFIGURED" ? c.notConfigured : c.noAccess);
@@ -571,6 +712,7 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
         if (!heardText) { await sendMessage(chatId, ("error" in heard && heard.error) || c.heardNothing); return true; }
         if (CANCEL_WORDS.test(heardText)) { await clearFreeNarrationTextWait(chatId); await sendMessage(chatId, c.cancelled); return true; }
         if (waitMode === "AD") await writeAdAndShow(chatId, agent.id, heardText, lang, wallet ?? createAssistantMoneyWallet());
+        else if (looksLikeTopic(heardText) && await adAllowed(agent.id) === "OK") await writeAndNarrate(chatId, agent.id, { kind: "TOPIC", source: heardText, variant: 0 }, lang, wallet ?? createAssistantMoneyWallet());
         else await showVoiceNarrationDraft(chatId, agent.id, heardText, lang);
         return true;
       }
@@ -579,8 +721,20 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
       // Ожидание фактов не забирает обычные вопросы и команды помощнице: они идут дальше как всегда.
       if (waitMode === "AD" && (COMMAND_START.test(text) || /[?？]\s*$/u.test(text))) { await clearFreeNarrationTextWait(chatId); return false; }
       if (waitMode === "AD") { await writeAdAndShow(chatId, agent.id, text, lang, wallet ?? createAssistantMoneyWallet()); return true; }
+      // Ответ на «О чём текст?» темой («про Навруз»): текст пишет Шабнам; готовый текст читается как есть.
+      if (looksLikeTopic(text) && await adAllowed(agent.id) === "OK") {
+        await clearFreeNarrationTextWait(chatId);
+        await writeAndNarrate(chatId, agent.id, { kind: "TOPIC", source: text, variant: 0 }, lang, wallet ?? createAssistantMoneyWallet());
+        return true;
+      }
       await createAndShow(chatId, agent.id, text, lang);
       return true;
+    }
+    // «Выбери голос» / «другой голос» отдельным сообщением: выбор голоса для последней озвучки этого чата (за сутки).
+    if (!forwarded && PICK_VOICE.test(text)) {
+      const lastRow = await prisma.freeNarration.findFirst({ where: { agentId: agent.id, chatId, status: "READY", script: { not: "" }, createdAt: { gte: new Date(Date.now() - 24 * 3_600_000) } }, orderBy: { createdAt: "desc" } });
+      if (!lastRow) return false;
+      return pickAnotherVoice(chatId, lastRow, lang);
     }
     if (!trigger) return false;
     if (trigger.kind === "text") { await createAndShow(chatId, agent.id, trigger.text, lang, trigger.voice); return true; }
@@ -600,7 +754,7 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
   }
 }
 
-const CALLBACK = /^fnr:(p|l|x|s|o|e|r|v|m|k|n):([\da-f-]{36})(?::([a-z\d]{1,4}))?(?::([\da-f]{4}))?$/u;
+const CALLBACK = /^fnr:(p|l|x|s|o|e|r|v|m|k|n|g|w):([\da-f-]{36})(?::([a-z\d]{1,4}))?(?::([\da-f]{4}))?$/u;
 
 /** `fnr:<действие>:<запрос>…` (p — платный выбор голоса, v/m/k/n — листание, фильтр, назад, счётчик). true — это наша кнопка. */
 export async function handleFreeNarrationCallback(query: TelegramCallbackQuery): Promise<boolean> {
@@ -625,6 +779,28 @@ export async function handleFreeNarrationCallback(query: TelegramCallbackQuery):
     if (action === "o" || action === "e" || action === "r") { await handleDraftAction(action, id, agent.id, chatId, messageId, query.message?.text ?? "", lang, answer); return true; }
     // Счётчик «2/8» между стрелками: только показывает номер.
     if (action === "n") { await answer(); return true; }
+    // Кнопки под готовой озвучкой (30.11.2026): g — «Другой голос», w — «Переписать текст».
+    if (action === "g") {
+      await answer();
+      if (!await pickAnotherVoice(chatId, row, lang)) await sendMessage(chatId, c.stale);
+      return true;
+    }
+    if (action === "w") {
+      const src = await loadGenSource(row.id, agent.id);
+      if (!src) {
+        // Текст человека: ждём новый текст, озвучка пойдёт тем же голосом (он запомнен как последний выбор).
+        const started = await startFreeNarrationTextWait(agent.id, chatId);
+        await answer();
+        await sendMessage(chatId, started === "OK" ? c.rewriteAsk : started === "OFF" ? c.off : started === "NOT_CONFIGURED" ? c.notConfigured : c.noAccess);
+        return true;
+      }
+      if (src.variant >= FREE_NARRATION_AD_REWRITES_MAX) { await answer(c.adRewriteLimit); return true; }
+      await answer(c.writing);
+      // Gemini до 40 с: в фоне, очередь входящих у бота одна на все чаты.
+      void trackBackgroundTask(writeAndNarrate(chatId, agent.id, { ...src, variant: src.variant + 1 }, lang, createAssistantMoneyWallet(), { avoid: row.script, voiceId: row.voiceId })
+        .catch((err) => { void logSystemError("telegram", `Озвучка, «Переписать текст»: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "free-narration-rewrite-text" }); }));
+      return true;
+    }
     if (action === "v" || action === "m" || action === "k") {
       const want = voiceFilterOf(arg);
       if (!want || row.status !== "AWAITING_VOICE") { await answer(c.stale); return true; }
@@ -704,7 +880,7 @@ async function handleDraftAction(action: "o" | "e" | "r", id: string, agentId: s
     await answer();
     // Текст черновика остаётся в чате (он нужен для проверки), с него только снимаются кнопки.
     if (messageId && shownText) await editMessageText(chatId, messageId, `${shownText}\n\n✓`, null).catch(() => {});
-    await showChoices(chatId, row, lang);
+    await proceed(chatId, row, lang);
     return;
   }
   if (action === "e") {
@@ -773,6 +949,9 @@ async function finishFreeNarration(chatId: string, claim: FreeNarrationClaim, la
   }
 }
 
+/** Подпись к файлу в Telegram до 1024 знаков; с запасом под строку голоса. */
+const RESULT_CAPTION_TEXT_MAX = 950;
+
 /** Файл документом: из хранилища, а если сохранить не удалось, то прямо из памяти. Не вышло: кнопка «Прислать файл» (без новой оплаты). */
 async function deliver(chatId: string, row: FreeNarrationRow, voiceName: string, lang: Lang, audio?: Buffer, retryData?: string): Promise<void> {
   const c = copy[lang];
@@ -784,7 +963,12 @@ async function deliver(chatId: string, row: FreeNarrationRow, voiceName: string,
   const file = path ? { path } : audio;
   if (!file) { await lost(); return; }
   try {
-    await sendDocumentFile(chatId, file, `ozvuchka-${row.id.slice(0, 8)}.mp3`, c.caption(voiceName, row.chars), 60_000, true);
+    // Результат с текстом (30.11.2026): текст в подписи к файлу, длинный текст отдельным сообщением перед файлом.
+    const script = row.script.trim();
+    const fits = script.length > 0 && script.length <= RESULT_CAPTION_TEXT_MAX;
+    if (script && !fits) for (const part of script.match(/[\s\S]{1,3500}/gu) ?? []) await sendMessage(chatId, part);
+    const caption = fits ? `${script}\n\n🎙 ${voiceName}` : `🎙 ${voiceName}`;
+    await sendDocumentFile(chatId, file, `ozvuchka-${row.id.slice(0, 8)}.mp3`, caption, 60_000, true, resultButtons(row.id, lang));
   } catch (err) {
     void logSystemError("telegram", `Озвучка текста: файл не ушёл в Шабнам: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "free-narration-send" });
     await lost();

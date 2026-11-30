@@ -53,7 +53,7 @@ const { handleFreeNarrationMessage, handleFreeNarrationCallback } = await import
 const runId = Date.now().toString(36);
 const tail = String(Date.now()).slice(-6);
 const voices = [{ id: `vA-${runId}`, name: "Мадина", gender: "female" as const }, { id: `vB-${runId}`, name: "Анна", gender: "female" as const }];
-const baseConfig = { modelId: "eleven_v4", voices, defaultVoiceId: voices[1].id, dailyCharLimit: 1_000_000, dailyGenerationLimit: 1000, freeNarrationPerPersonDaily: 50, freeNarrationBudgetPercent: 100 };
+const baseConfig = { modelId: "eleven_v4", voices, defaultVoiceId: voices[1].id, dailyCharLimit: 1_000_000, dailyGenerationLimit: 1000, freeNarrationPerPersonDaily: 50, freeNarrationBudgetPercent: 100, /* прежний шаг «выберите голос»; сразу результат — tests/free-narration-auto.test.ts */ freeNarrationAutoVoice: false };
 let configBefore: unknown = null;
 const created: string[] = [];
 const agentIds: string[] = [];
@@ -343,7 +343,9 @@ describe("Шабнам в Telegram", () => {
       const call = tg.sendDocumentFile.mock.calls[0] as unknown as [string, { path: string }, string, string];
       expect(call[0]).toBe(String(user.chat));
       expect(call[2]).toMatch(/\.mp3$/u);
-      expect(call[3]).toBe("Озвучка для монтажа, голос Анна, 29 знаков");
+      // 30.11.2026: текст в подписи, под файлом одна строка «Другой голос» / «Переписать текст».
+      expect(call[3]).toBe("Добро пожаловать в Royal Home\n\n🎙 Анна");
+      expect((call as unknown as unknown[])[6]).toEqual([[expect.objectContaining({ callback_data: expect.stringMatching(/^fnr:g:/u) }), expect.objectContaining({ callback_data: expect.stringMatching(/^fnr:w:/u) })]]);
 
       // Та же доставка нажатия и новое нажатие на ту же кнопку: второй генерации нет.
       expect(await handleFreeNarrationCallback(click(user.chat, pick, clickId))).toBe(true);
@@ -392,7 +394,7 @@ describe("Шабнам в Telegram", () => {
   it("«озвучь текст» без текста: ждём текст; голосом не принимаем; «отмена» снимает ожидание", async () => {
     const user = await makeAgent();
     expect(await handleFreeNarrationMessage(msg(user.chat, "озвучь текст"), user)).toBe(true);
-    expect(String(tg.sendMessage.mock.calls.at(-1)?.[1])).toContain("Пришлите текст");
+    expect(String(tg.sendMessage.mock.calls.at(-1)?.[1])).toContain("О чём текст?");
     expect(await handleFreeNarrationMessage(msg(user.chat, "", { voice: { file_id: "v", duration: 3 }, text: undefined }), user)).toBe(true);
     expect(String(tg.sendMessage.mock.calls.at(-1)?.[1])).toContain("текст сообщением");
     expect(await handleFreeNarrationMessage(msg(user.chat, "отмена"), user)).toBe(true);
@@ -526,7 +528,7 @@ describe("правки после ревью (16.11.2026)", () => {
     expect(await prisma.freeNarration.count({ where: { agentId: user.id } })).toBe(0);
     await setConfig();
     expect(await handleFreeNarrationMessage(msg(user.chat, "матнро овоз кунед"), user)).toBe(true);
-    expect(String(tg.sendMessage.mock.calls.at(-1)?.[1])).toContain("Пришлите текст");
+    expect(String(tg.sendMessage.mock.calls.at(-1)?.[1])).toContain("О чём текст?");
   });
 
   it("пока ждём текст, пересланное сообщение принимается как текст для озвучки; без ожидания не перехватывается", async () => {

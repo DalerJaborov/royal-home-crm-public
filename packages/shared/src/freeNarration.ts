@@ -32,6 +32,11 @@ export function freeNarrationVoiceStepperEnabled(config: Pick<NarrationConfig, "
   return freeNarrationEnabled(config) && config.freeNarrationVoiceStepper !== false;
 }
 
+/** Сразу результат последним выбранным голосом, выбор голоса только по «Другой голос» (30.11.2026). По умолчанию ВКЛ. */
+export function freeNarrationAutoVoiceEnabled(config: Pick<NarrationConfig, "freeNarrationEnabled" | "freeNarrationAutoVoice">): boolean {
+  return freeNarrationEnabled(config) && config.freeNarrationAutoVoice !== false;
+}
+
 /** Рубильник кнопки «Озвучить этот текст» под длинным сообщением (23.11.2026). По умолчанию ВЫКЛ (ревью: «редко беспокоить»): владелец включает в Настройках. */
 export function freeNarrationOfferEnabled(config: Pick<NarrationConfig, "freeNarrationEnabled" | "freeNarrationOfferButton">): boolean {
   return freeNarrationEnabled(config) && config.freeNarrationOfferButton === true;

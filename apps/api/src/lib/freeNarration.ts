@@ -306,6 +306,6 @@ export async function purgeFreeNarrations(now = new Date()): Promise<{ files: nu
   // Текст любой законченной записи (в том числе готовой, но без файла) не живёт дольше суток.
   await prisma.freeNarration.updateMany({ where: { createdAt: { lt: old }, status: { in: ["READY", "FAILED", "UNKNOWN"] }, storageKey: null, script: { not: "" } }, data: { script: "" } });
   const stale = await prisma.freeNarration.updateMany({ where: { status: "GENERATING", generationStartedAt: { lt: new Date(now.getTime() - STALE_GENERATING_MS) } }, data: { status: "UNKNOWN", errorCode: "STALE_GENERATING" } });
-  const dropped = await prisma.freeNarration.deleteMany({ where: { status: { in: ["AWAITING_TEXT", "AWAITING_VOICE", "DRAFT", "AD_FACTS"] }, createdAt: { lt: old } } });
+  const dropped = await prisma.freeNarration.deleteMany({ where: { status: { in: ["AWAITING_TEXT", "AWAITING_VOICE", "DRAFT", "AD_FACTS", "GEN_SOURCE"] }, createdAt: { lt: old } } });
   return { files: withFiles.length, stale: stale.count, dropped: dropped.count };
 }

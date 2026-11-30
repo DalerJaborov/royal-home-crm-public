@@ -49,7 +49,7 @@ const { createFreeNarrationDraft, loadFreeNarrationDraft, purgeFreeNarrations } 
 const runId = Date.now().toString(36);
 const tail = String(Date.now()).slice(-6);
 const voices = [{ id: `vA-${runId}`, name: "Мадина", gender: "female" as const }, { id: `vB-${runId}`, name: "Анна", gender: "female" as const }];
-const baseConfig = { modelId: "eleven_v4", voices, defaultVoiceId: voices[1].id, dailyCharLimit: 1_000_000, dailyGenerationLimit: 1000, freeNarrationPerPersonDaily: 50, freeNarrationBudgetPercent: 100 };
+const baseConfig = { modelId: "eleven_v4", voices, defaultVoiceId: voices[1].id, dailyCharLimit: 1_000_000, dailyGenerationLimit: 1000, freeNarrationPerPersonDaily: 50, freeNarrationBudgetPercent: 100, /* прежний шаг «выберите голос»; сразу результат — tests/free-narration-auto.test.ts */ freeNarrationAutoVoice: false };
 let configBefore: unknown = null;
 const agentIds: string[] = [];
 let chatSeq = 0;
