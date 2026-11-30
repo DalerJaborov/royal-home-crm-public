@@ -2,6 +2,7 @@ import { prisma } from "../db.js";
 import { dushanbeStartOfToday, dushanbeWallClock } from "./dushanbeTime.js";
 import { computeRoyalScore, computeRoyalScoreBreakdown, type RoyalScoreCategoryKey } from "./scoreJournal.js";
 import { BUYERS_IN_WORK_WHERE } from "./agentLoad.js";
+import { kpiOrStartingScore, loadStartingScore, rankingPlace } from "./agentKpiOrder.js";
 import { RATED_ROLES } from "@royal-home/shared";
 
 /**
@@ -61,7 +62,7 @@ export async function buildRoyalScoreView(agentId: string): Promise<RoyalScoreVi
   });
   if (!agent) return null;
 
-  const [agents, companyAgents, activeClients, liveScore, categoryBreakdown, history] = await Promise.all([
+  const [agents, companyAgents, activeClients, liveScore, categoryBreakdown, history, startingScore] = await Promise.all([
     // Место считается среди агентов: у руководителя личного портфеля нет, и место
     // в рейтинге ему не принадлежит.
     prisma.agent.findMany({ where: { role: { in: [...RATED_ROLES] }, isActive: true }, select: { id: true, kpi: true } }),
@@ -87,6 +88,8 @@ export async function buildRoyalScoreView(agentId: string): Promise<RoyalScoreVi
       take: 30,
       select: { date: true, score: true },
     }),
+    // Пустой KPI новичка — тот же стартовый счёт, что у живого счёта (computeRoyalScore).
+    loadStartingScore(),
   ]);
 
   /**
@@ -101,10 +104,8 @@ export async function buildRoyalScoreView(agentId: string): Promise<RoyalScoreVi
    * по-прежнему показывается 100: там это не место в рейтинге, а стартовый балл,
    * от которого счёт снижают взыскания.
    */
-  const sorted = [...agents].sort((a, b) => (b.kpi ?? -1) - (a.kpi ?? -1));
-  const rank = Math.max(1, sorted.findIndex((a) => a.id === agentId) + 1);
-  const sortedCompany = [...companyAgents].sort((a, b) => (b.kpi ?? -1) - (a.kpi ?? -1));
-  const companyRank = Math.max(1, sortedCompany.findIndex((a) => a.id === agentId) + 1);
+  const rank = rankingPlace(agent.kpi, agents.filter((a) => a.id !== agentId).map((a) => a.kpi));
+  const companyRank = rankingPlace(agent.kpi, companyAgents.filter((a) => a.id !== agentId).map((a) => a.kpi));
 
   /**
    * Динамика за день/неделю/месяц (спецификация владельца, «Личный кабинет
@@ -130,7 +131,7 @@ export async function buildRoyalScoreView(agentId: string): Promise<RoyalScoreVi
   };
 
   return {
-    score: agent.kpi ?? 100,
+    score: kpiOrStartingScore(agent.kpi, startingScore),
     liveScore,
     rank,
     totalAgents: agents.length,

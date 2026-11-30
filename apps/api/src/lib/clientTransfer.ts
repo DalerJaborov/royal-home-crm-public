@@ -2,6 +2,7 @@ import { TRANSFER_REASON_LABELS, type TransferReason } from "@royal-home/shared"
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { pickNextAgentByKpiQueue, isAgentAvailableForLead, pickStrongestAvailableAgent } from "../leads.js";
+import { kpiAffectsTransferOrder } from "../services/leads/selection.js";
 import { findMatchingPropertiesForClient } from "../routes/matching.js";
 import { loadMaxTransfers, transfersExhausted } from "./leadTransfers.js";
 import { sendPushToAgent, closeLeadPushNotification } from "../push.js";
@@ -169,7 +170,8 @@ async function pickAgentByPropertyMatch(
  *    AT_LEAD_LIMIT, BETTER_FIT, OTHER без признаков конфликта) — без изменений,
  *    обычная очередь по KPI.
  */
-async function routeTransferTarget(
+/** Экспорт ради теста подписи «почему ему» (tests/kpi-enable-audit.test.ts). */
+export async function routeTransferTarget(
   reason: TransferReason,
   clientId: string,
   excludeAgentId: string,
@@ -191,7 +193,16 @@ async function routeTransferTarget(
 
   if (reason === "NEEDS_DIFFERENT_APPROACH") {
     const strongest = await pickStrongestAvailableAgent([excludeAgentId]);
-    if (strongest) return { kind: "agent", agentId: strongest, explain: "агент с наивысшим текущим Royal Score" };
+    // Подпись — правда о том, как выбрали: при выключенном рубильнике
+    // kpiAffectsOrder (первый месяц после включения Royal Score) счёт порядок не решает.
+    if (strongest) {
+      const byScore = await kpiAffectsTransferOrder();
+      return {
+        kind: "agent",
+        agentId: strongest,
+        explain: byScore ? "агент с наивысшим текущим Royal Score" : "следующий агент по очереди",
+      };
+    }
     return { kind: "queue" };
   }
 

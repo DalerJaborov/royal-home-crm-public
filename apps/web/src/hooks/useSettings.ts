@@ -172,6 +172,8 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
    *  выключен: начисления не пишутся, push не уходит, кабинет и карточка в
    *  профиле агента не показываются. */
   royalScoreEnabled: boolean;
+  /** Влияет ли счёт на порядок передач (30.11.2026); нет поля — не влияет. */
+  kpiAffectsOrder?: boolean;
   /** Веса показателей KPI ({response: 20, ...}); null — зашитые значения. */
   kpiWeights: Record<string, number> | null;
   /** «Что бот умеет» — каждая способность выключается отдельно и убирает

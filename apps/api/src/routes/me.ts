@@ -408,6 +408,8 @@ meRouter.put("/preferences", requireAuth, async (req, res) => {
  * Лежит в /me нарочно: агент видит только СВОЙ разбор. Чужие счета живут в
  * рейтинге (TOP AGENTS) и на экране «Команда» — там без построчного разбора.
  */
+const SCORE_ADVICE_GET_TIMEOUT_MS = 8_000;
+
 meRouter.get("/royal-score", requireAuth, async (req, res) => {
   // Рубильник модуля (Настройки → Команда, владелец 15.09.2026): выключен —
   // кабинета нет вовсе, а не «пустой/нулевой». Фронт по этому маркеру не
@@ -436,11 +438,15 @@ meRouter.get("/royal-score", requireAuth, async (req, res) => {
     cachedAdvice ??
     (isReadOnlyRole(req.agent!.role)
       ? null
-      : await generateScoreAdvice(
+      : // Кабинет не ждёт модель дольше 8 секунд (до 30.11.2026 — до 75 с общего
+        // срока Gemini): не успела — счёт и журнал уходят без совета, а после
+        // неудачи автоматический запрос молчит полчаса (lib/scoreRecommendation.ts).
+        await generateScoreAdvice(
           req.agent!.id,
           view.liveScore,
           view.categoryBreakdown,
-          events.map((e) => ({ reason: e.reason, delta: e.delta }))
+          events.map((e) => ({ reason: e.reason, delta: e.delta })),
+          { signal: AbortSignal.timeout(SCORE_ADVICE_GET_TIMEOUT_MS) }
         ).catch(() => null));
   res.json({ ...view, events, advice, pointsGuide });
 });
@@ -464,7 +470,8 @@ meRouter.post("/royal-score/advice", requireAuth, async (req, res) => {
     req.agent!.id,
     view.liveScore,
     view.categoryBreakdown,
-    events.map((e) => ({ reason: e.reason, delta: e.delta }))
+    events.map((e) => ({ reason: e.reason, delta: e.delta })),
+    { manual: true }
   );
   if (!advice) return res.status(502).json({ error: "Не удалось получить рекомендацию, попробуйте позже" });
   res.json(advice);
