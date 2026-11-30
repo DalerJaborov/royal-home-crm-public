@@ -3660,10 +3660,19 @@ export async function notifyVideoHandoffPublishResult(
   if (!property) return; // объект удалили, пока публикация ждала своей очереди — сообщать некому
 
   const responsibleId = property.assignedAgentId ?? property.intakeAgentId ?? property.createdById;
-  // Получатели — модераторы, не любой DIRECTOR/ADMIN по роли (25.09.2026,
-  // задание G, владелец: «пуш должен идти модератору, то есть админу») —
-  // см. докстринг montageNotificationRecipients.
-  const recipients = await montageNotificationRecipients(responsibleId);
+  // Получатели итога публикации (30.11.2026, владелец-администратор: «эти уведомления не должны приходить мне;
+  // они приходили хозяину объекта, маркетологу и монтажёру»): хозяин объекта, маркетолог (роль MARKETING)
+  // и текущий монтажёр. Администраторы-модераторы больше не получают успех и «частично»; об ОТКАЗЕ
+  // (CRITICAL, нужен администратор) модераторы по-прежнему узнают (решение 25.09.2026 про модератора).
+  const critical = !summary || handoffPublishOutcomeIsFailure(summary) || (summary.attempted && !summary.wentAvailable && summary.blockers.length > 0 && summary.failedChannels.length > 0);
+  const settingsRow = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { videoMontajerAgentId: true } });
+  const marketers = await prisma.agent.findMany({ where: { isActive: true, role: "MARKETING" }, select: { id: true } });
+  const recipients = Array.from(new Set([
+    ...(responsibleId ? [responsibleId] : []),
+    ...marketers.map((m) => m.id),
+    ...(settingsRow?.videoMontajerAgentId ? [settingsRow.videoMontajerAgentId] : []),
+    ...(critical ? await montageNotificationRecipients() : []),
+  ]));
   if (recipients.length === 0) return;
 
   const url = `/properties/${property.shortId}`;
