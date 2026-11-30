@@ -2400,8 +2400,10 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       if (claim.count !== 1) return false;
       if (automatic && property) {
         void logAssistantToolCall({ agentId: sender.id, tool: "telegram.proactive.property", argsSummary: JSON.stringify({ propertyId: property.id }), resultCount: 1 });
+        // Одно структурное сообщение в ОЧЕРЕДИ группы: темпу резать нечего, а очередь серий чата держала бы всю группу
+        // (и «стоп») до 120 с за чужой серией (ревью 30.11.2026, N-B1) — срочно, мимо очереди.
         await sendAssistantReply(chatId, proactivePropertyReply(property, automatic.lang), {
-          scope: "group", mode: "text", structured: true, replyTo: msg.message_id,
+          urgent: true, scope: "group", mode: "text", structured: true, replyTo: msg.message_id,
           messageThreadId: msg.message_thread_id, written: [],
         });
         if (!isForwarded) openWindow(false, formatPropertyCode(property.shortId));

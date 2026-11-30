@@ -41,6 +41,18 @@ export function pacingTimerStub(react: (...args: any[]) => unknown): Record<stri
     ...pacingStub(react),
     stopPacedSeries: real.stopPacedSeries,
     reactPaced: (c: string, m: number, e: string, opts: real.ReactionOptions = {}) =>
-      real.reactPaced(c, m, e, { ...opts, cfg: { ...real.DEFAULT_PACING }, send: async (...args) => react(...args) }),
+      real.reactPaced(c, m, e, { ...opts, cfg: opts.cfg ?? { ...real.DEFAULT_PACING }, send: async (...args) => react(...args) }),
+  };
+}
+
+/**
+ * Темп ВКЛЮЧЁН для доставки, очередь серий чата — НАСТОЯЩАЯ (enterChatSeries), паузы нулевые, тишина по базе не
+ * читается. Для проверки «одиночный ответ в очереди группы не ждёт чужую серию» (ревью 30.11.2026, N-B1).
+ */
+export function pacingSeriesStub(react?: (...args: any[]) => unknown): Record<string, unknown> {
+  return {
+    ...pacingStub(react),
+    loadPacing: async () => ({ ...real.DEFAULT_PACING }),
+    enterChatSeries: real.enterChatSeries,
   };
 }

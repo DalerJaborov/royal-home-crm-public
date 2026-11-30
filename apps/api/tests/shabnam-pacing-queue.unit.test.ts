@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramIncomingMessage } from "../src/telegram/api.js";
-import { resetPacingForTests } from "../src/lib/shabnamPacing.js";
+import { enterChatSeries, resetPacingForTests } from "../src/lib/shabnamPacing.js";
 import { assistantGroupFixture } from "./helpers/assistantGroupFixture.js";
 
 // Ревью 30.11.2026, блокер B1: «спасибо» в группе ждало реакцию 2–10 с ВНУТРИ разбора сообщения (цепочка чата), и
@@ -68,5 +68,39 @@ describe("B1: реакция в группе не держит очередь", 
     await vi.advanceTimersByTimeAsync(10_000);
     expect(f.reaction).toHaveBeenCalledOnce();
     expect(f.plain).not.toHaveBeenCalled();
+  });
+});
+
+// Повторное ревью 30.11.2026, N-B1: автоответ по объекту («ОБ-1234 сколько?» без обращения) идёт В ОЧЕРЕДИ группы.
+// С темпом он входил в очередь серий чата и ждал чужую серию до 120 с — вместе с ним стояла вся группа, и «стоп» тоже.
+// Здесь очередь серий НАСТОЯЩАЯ (pacingSeriesStub), чужая серия держит чат, часы почти не двигаются.
+describe("N-B1: одиночный автоответ по объекту не ждёт чужую серию", () => {
+  it("серия чата занята — ответ по объекту уходит сразу, разбор не стоит", async () => {
+    const leave = await enterChatSeries("-100");
+    try {
+      const f = assistantGroupFixture({ liveSeries: true });
+      let handled: boolean | undefined;
+      void f.send("Какая цена у ОБ-123?").then((value) => { handled = value; });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(handled).toBe(true);
+      expect(f.html).toHaveBeenCalledOnce();
+    } finally {
+      leave();
+    }
+  });
+});
+
+// N22: реакция на ответ мозга (sendTurnResult) ставится таймером 2–10 с и не идёт раньше текста ответа.
+describe("N22: реакция на ответ мозга — таймером, не сразу", () => {
+  it("ответ с [реакция: 👍] — текст уходит, реакция ждёт 2–10 с", async () => {
+    const f = assistantGroupFixture({ timerReactions: true });
+    f.run.mockResolvedValue({ ok: true, reply: "[реакция: 👍] Готово, записала." });
+    expect(await f.send("@fixture_bot запиши, что показ перенесли")).toBe(true);
+    expect(f.html.mock.calls.length + f.plain.mock.calls.length).toBeGreaterThan(0);
+    expect(f.reaction).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(f.reaction).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(8_001);
+    expect(f.reaction).toHaveBeenCalledExactlyOnceWith("-100", 10, "👍");
   });
 });
