@@ -98,7 +98,7 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "../lib/automationSwitches.js": { automationSwitchOn: async () => true },
     "./assistantLimits.js": assistantLimits,
     "./assistantGroupPublicListing.js": publicListings,
-    "./assistantPropertyPages.js": { propertyPageRequest: () => null },
+    "./assistantPropertyPages.js": { propertyPageRequest: () => null, handlePropertyMoreCallback: async () => false },
     "./assistantGroupPhrases.js": { ASSISTANT_GROUP_GREETING: { ru: "Fixture greeting" } },
     "../ai/assistant/languageRouting.js": { assistantLanguage: () => "unknown" },
     "../lib/systemError.js": { logSystemError: noop },

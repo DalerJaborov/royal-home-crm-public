@@ -1,23 +1,39 @@
 import { z } from "zod";
-import { parseShortCode } from "@royal-home/shared";
+import { numberToWords, parseShortCode } from "@royal-home/shared";
 import { loadAgentAccess } from "../auth/middleware.js";
 import { actorFromAccess } from "../ai/assistant/actor.js";
-import { runTool } from "../ai/assistant.js";
+import { isAiAssistantEnabled, runTool } from "../ai/assistant.js";
 import { prisma } from "../db.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import { describeError } from "../lib/describeError.js";
+import { logSystemError } from "../lib/systemError.js";
 import { findAgentByTelegramChatId, findAgentByTelegramUserId } from "../lib/telegramAgentLink.js";
 import { propertyPublicationQuestion } from "./assistantGroupParticipation.js";
-import { sendStaffPropertyCard } from "./assistantStaffPropertyCard.js";
+import { automationSwitchOn } from "../lib/automationSwitches.js";
+import { answerCallbackQuery, deleteBotMessage, sendMessage, sendMessageWithButtons, type TelegramCallbackQuery } from "./api.js";
+import { sendAssistantVoiceReply } from "./assistantVoice.js";
+import { sendStaffPropertyCard, type StaffCardSendOptions } from "./assistantStaffPropertyCard.js";
 
 type Language = "ru" | "tg";
 type Scope = { chatId: string; agentId: string; telegramUserId?: string; threadId?: number; replyTo?: number; group?: { registeredAt: Date; contextEnabledAt: Date; addressed: boolean } };
 type Candidate = { id: string; status: string };
-type Selection = { candidates: Candidate[]; filters?: Record<string, unknown> };
-type Page = { filters: Record<string, unknown>; shown: Set<string>; messageId?: number; expiresAt: number };
-const ttl = 15 * 60_000;
-const pages = new Map<string, Page>();
+type Selection = { candidates: Candidate[]; filters?: Record<string, unknown>; capped?: boolean };
+/** Поиск отдаёт не больше этого: ровно столько строк = вариантов может быть больше. */
+const SEARCH_CAP = 8;
+/** find_properties_by_place отдаёт до стольких строк (его limit) — берём все, хвост не теряем. */
+const PLACE_CAP = 20;
+/** Столько действует словесное «ещё»; кнопка под карточками не протухает. */
+const VERBAL_TTL_MS = 15 * 60_000;
+/** Захват, брошенный перезапуском сервера: через это время страницу можно взять снова. */
+const CLAIM_STALE_MS = 3 * 60_000;
+const SHOWN_LIMIT = 100;
 const inFlight = new Set<string>();
 const keyOf = ({ chatId, agentId, threadId, group }: Scope) =>
   JSON.stringify([chatId, agentId, threadId ?? null, group?.registeredAt.getTime() ?? null, group?.contextEnabledAt.getTime() ?? null]);
+
+function enabledAtOf(scopeKey: string): unknown {
+  try { return (JSON.parse(scopeKey) as unknown[])[4]; } catch { return null; }
+}
 
 const candidate = z.object({ id: z.string().uuid(), status: z.string().min(1).max(32) });
 const filters = z.object({
@@ -38,26 +54,65 @@ const filters = z.object({
   semanticQuery: z.string().max(400).optional(),
 });
 
-function parseCandidates(rows: unknown): Candidate[] {
+function parseCandidates(rows: unknown, limit = SEARCH_CAP): Candidate[] {
   if (!Array.isArray(rows)) return [];
   const found = new Map<string, Candidate>();
-  for (const row of rows.slice(0, 8)) {
+  for (const row of rows.slice(0, limit)) {
+    // Удалённые из Корзины (find_properties_by_place, scope both) карточкой не показываем: справка о них идёт текстом.
+    if (row && typeof row === "object" && "inTrash" in row && row.inTrash === true) continue;
     const parsed = candidate.safeParse(row);
     if (parsed.success) found.set(parsed.data.id, parsed.data);
   }
   return [...found.values()];
 }
 
+const placeResult = z.object({
+  items: z.array(z.object({ inTrash: z.boolean().optional() })),
+  total: z.number().optional(),
+  searched: z.object({
+    liveFound: z.number().optional(), zoneOnly: z.unknown().optional(), districtIgnored: z.unknown().optional(),
+    placeOutsideDistrict: z.unknown().optional(), corridor: z.object({ missing: z.array(z.unknown()).optional() }).optional(),
+  }).optional(),
+});
+
+/** Нашлось больше живых объектов, чем поиск вернул. */
+function placeHasMore(result: unknown): boolean {
+  const parsed = placeResult.safeParse(result);
+  if (!parsed.success) return false;
+  const live = parsed.data.items.filter(item => !item.inTrash).length;
+  return (parsed.data.searched?.liveFound ?? parsed.data.total ?? 0) > live;
+}
+
+// «Продаётся», «на продажу» — слова самого поиска, поэтому только продавец, хозяин и «кто продаёт».
+const sellerQuestion = /продавец|продавц|кто (?:\S+ ){0,2}прода[её]т|собственник|хозя(?:ин|йк|ев)|владел(?:ец|ьц)|фурӯшанда|соҳиб(?!кор)|хӯҷаин|кӣ (?:\S+ )?мефурӯш/iu;
+const distanceQuestion = /расстоян|далек[оиа]|как близко|сколько (?:\S+ ){0,2}(?:метр|километр|минут)|чанд (?:\S+ )?(?:метр|километр|дақиқа)|масофа|чӣ қадар дур/iu;
+
+/**
+ * Нужен ли вместе с карточками текст: в ответе поиска есть удалённые объекты или оговорки (район отброшен,
+ * ориентира нет на карте) либо человек сам спросил о продавце или расстоянии. Продавец в данных без вопроса о нём
+ * текста не требует: иначе руководству при каждом поиске приходил бы длинный список (владелец 29.11.2026).
+ */
+export function placeResultNeedsText(result: unknown, question: string): boolean {
+  const parsed = placeResult.safeParse(result);
+  if (!parsed.success) return false;
+  const { items, searched } = parsed.data;
+  return items.some(item => item.inTrash)
+    || Boolean(searched?.zoneOnly || searched?.districtIgnored || searched?.placeOutsideDistrict || searched?.corridor?.missing?.length)
+    || sellerQuestion.test(question) || distanceQuestion.test(question);
+}
+
 /** No output ID or URL can come from the model's narrative. */
 export function propertySelection(name: string, result: unknown, args?: Record<string, unknown>): Selection | null {
   const rows = name === "search_properties" ? result
-    : name === "find_property" && result && typeof result === "object" && "items" in result ? result.items
+    : (name === "find_property" || name === "find_properties_by_place") && result && typeof result === "object" && "items" in result ? result.items
       : null;
-  const candidates = parseCandidates(rows);
+  const byPlace = name === "find_properties_by_place";
+  const candidates = parseCandidates(rows, byPlace ? PLACE_CAP : SEARCH_CAP);
   if (!candidates.length) return null;
   const exactQuery = typeof args?.query === "string" && parseShortCode(args.query) !== null;
   const parsed = name === "search_properties" && args && args.shortId === undefined && !exactQuery ? filters.safeParse(args) : null;
-  return { candidates, ...(parsed?.success ? { filters: parsed.data } : {}) };
+  const capped = byPlace ? placeHasMore(result) : Array.isArray(rows) && rows.length >= SEARCH_CAP;
+  return { candidates, ...(parsed?.success ? { filters: parsed.data } : {}), ...(capped ? { capped } : {}) };
 }
 
 const PAGE_COUNTS: Record<string, number> = { "2": 2, два: 2, две: 2, ду: 2, "3": 3, три: 3, се: 3, "4": 4, четыре: 4, чор: 4 };
@@ -73,17 +128,19 @@ export function propertyPageRequest(text: string): number | null {
   return match ? PAGE_COUNTS[match[1]?.toLowerCase() ?? ""] ?? 3 : null;
 }
 
-export function propertyPageSize(text: string): number {
-  const match = requestedCount.exec(text);
-  return PAGE_COUNTS[match?.[1]?.toLowerCase() ?? ""] ?? 3;
+/** Число, которое человек назвал сам («два варианта», «ещё 4»), иначе null — тогда берётся настройка «карточек за раз». */
+export function explicitPageCount(text: string): number | null {
+  const word = moreRequest.exec(text.trim())?.[1] ?? requestedCount.exec(text)?.[1];
+  return word ? PAGE_COUNTS[word.toLowerCase()] ?? null : null;
 }
 
 export function propertyWorkflowRequest(text: string): boolean {
   return propertyPublicationQuestion(text) || /монтаж|перемонтаж|где\s+(?:видео|ролик)|статус\s+(?:видео|ролика)|навор.{0,24}дар ку[ҷч]о|дар ку[ҷч]о.{0,24}навор/iu.test(text);
 }
 
-export function clearStaffPropertyPage(scope: Scope) {
-  pages.delete(keyOf(scope));
+/** /new: словесное «ещё» забывается; уже присланные кнопки продолжают работать. */
+export async function clearStaffPropertyPage(scope: Scope): Promise<void> {
+  await prisma.shabnamPropertyPage.updateMany({ where: { scopeKey: keyOf(scope) }, data: { verbalUntil: null } });
 }
 
 async function staffAccess(scope: Scope) {
@@ -107,15 +164,75 @@ async function staffAccess(scope: Scope) {
   return actorFromAccess(scope.agentId, access, scope.group ? "telegram-group" : "telegram-private");
 }
 
-async function deliver(scope: Scope, candidates: Candidate[], count: number, lang: Language) {
+const PAUSE_BETWEEN_CARDS_MS = 350;
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const DEFAULT_CARDS = 2;
+/** Прежнее число за раз для вида без карточек (рубильник выключен). */
+const ALBUM_COUNT = 3;
+
+/** Рубильник карточек и число за раз (Settings.shabnamPropertyCardsEnabled/Count). Нет строки: включено, 2. */
+export async function propertyCardsMode(): Promise<{ enabled: boolean; count: number }> {
+  const enabled = await automationSwitchOn("shabnamPropertyCardsEnabled").catch(() => true);
+  if (!enabled) return { enabled: false, count: ALBUM_COUNT };
+  const row = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamPropertyCardsCount: true } }).catch(() => null);
+  const count = row?.shabnamPropertyCardsCount;
+  return { enabled: true, count: typeof count === "number" && count >= 1 && count <= 5 ? count : DEFAULT_CARDS };
+}
+
+// ───────────── короткое голосовое перед карточками ─────────────
+
+const russianVariants = (n: number) => {
+  const tail = n % 10;
+  const teen = n % 100 >= 11 && n % 100 <= 14;
+  return tail === 1 && !teen ? "вариант" : tail >= 2 && tail <= 4 && !teen ? "варианта" : "вариантов";
+};
+
+/** Фраза только из шаблона кода, числа словами: ни адресов, ни цен, ни номеров голосом. */
+export function propertyVoiceIntroText(lang: Language, found: number, shown: number, capped: boolean): string {
+  const part = shown < found || capped;
+  if (lang === "tg") {
+    const head = capped ? "Якчанд вариант ёфтам" : `${numberToWords(found, "tg")} вариант ёфтам`;
+    const text = part ? `${head}, ${numberToWords(shown, "tg")}тоашро нишон медиҳам.` : `${head}, нишон медиҳам.`;
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+  const head = capped ? "Нашла несколько вариантов" : `Нашла ${numberToWords(found, "ru")} ${russianVariants(found)}`;
+  return part ? `${head}, показываю ${numberToWords(shown, "ru")}.` : `${head}, показываю.`;
+}
+
+export function propertyVoiceMoreText(lang: Language, shown: number): string {
+  return lang === "tg" ? `Боз ${numberToWords(shown, "tg")}то нишон медиҳам.` : `Показываю ещё ${numberToWords(shown, "ru")}.`;
+}
+
+/** Голосовое перед карточками. Выключено или не вышло — false, карточки идут всё равно. */
+async function sendPropertyVoiceIntro(scope: Scope, text: string, lang: Language): Promise<boolean> {
+  try {
+    if (!(await automationSwitchOn("shabnamPropertyVoiceIntroEnabled"))) return false;
+    if (scope.group && !(await automationSwitchOn("shabnamGroupVoiceEnabled"))) return false;
+    return await sendAssistantVoiceReply(scope.chatId, text, scope.replyTo, lang, scope.threadId);
+  } catch (error) {
+    console.warn("[telegram:assistant] голос перед карточками не вышел:", describeError(error));
+    return false;
+  }
+}
+
+// ───────────── доставка ─────────────
+
+type CardsMode = { enabled: boolean; crmBase?: string | null; voice?: boolean; onVoice?: () => void };
+const cardOptions = (cards?: CardsMode): StaffCardSendOptions => cards?.enabled ? { variant: "card", crmBase: cards.crmBase ?? null } : {};
+
+async function deliver(scope: Scope, candidates: Candidate[], count: number, lang: Language, card: StaffCardSendOptions,
+  progress?: (consumed: string[], rest: Candidate[]) => Promise<void>) {
   const consumed: string[] = [];
+  let retry = false;
   let uncertain = false;
   let changed = false;
   let hadEligible = false;
+  let next = 0;
   for (const { id, status } of candidates) {
+    next += 1;
     // Each album can take seconds to deliver. Its authorization cannot be reused for the next one.
     const actor = await staffAccess(scope);
-    if (!actor) return { consumed, uncertain, changed, hadEligible, denied: true };
+    if (!actor) return { consumed, retry, uncertain, changed, hadEligible, denied: true, next };
     const canDelete = actor.permissions?.has("properties.delete") ?? false;
     const current = await prisma.property.findUnique({
       where: {
@@ -129,67 +246,305 @@ async function deliver(scope: Scope, candidates: Candidate[], count: number, lan
       continue;
     }
     hadEligible = true;
-    const outcome = await sendStaffPropertyCard(scope.chatId, id, lang, scope.replyTo, scope.threadId);
-    if (outcome !== "unavailable") consumed.push(id);
+    // Лимит Telegram (20 сообщений в минуту в группу): карточки идут с паузой, а не залпом.
+    if (card.variant === "card" && consumed.length > 0) await sleep(PAUSE_BETWEEN_CARDS_MS);
+    const outcome = await sendStaffPropertyCard(scope.chatId, id, lang, scope.replyTo, scope.threadId, card);
+    // Telegram сейчас не принимает: эта карточка и все следующие остаются в очереди.
+    if (outcome === "retry") {
+      retry = true;
+      next -= 1;
+      break;
+    }
+    if (outcome !== "unavailable") {
+      consumed.push(id);
+      await progress?.(consumed, candidates.slice(next));
+    }
     if (outcome === "uncertain") {
       uncertain = true;
       break;
     }
     if (consumed.length >= count) break;
   }
-  return { consumed, uncertain, changed, hadEligible, denied: false };
+  return { consumed, retry, uncertain, changed, hadEligible, denied: false, next };
 }
 
+// ───────────── кнопка «Ещё» ─────────────
+
+const MORE_TEXT = {
+  ru: {
+    label: (n: number, left: number, more: boolean) => left > n || more ? `Ещё ${n} · осталось ${left}${more ? "+" : ""}` : `Ещё ${n}`,
+    partial: "Это не все варианты по запросу. Уточните район или цену, и я покажу остальные.",
+    unknown: "Показать ещё", note: (n: number) => `Ещё вариантов: ${n}. Показать?`, noteUnknown: "Есть ещё варианты. Показать?",
+    exhausted: "По этим условиям больше вариантов не нашла.", gone: "Остальные варианты уже недоступны.",
+    stranger: "Кнопка только для сотрудников", busy: "Уже отправляю", stale: "Эти уже показала",
+    lost: "Этот список не нашла, спросите заново", off: "Помощник сейчас выключен", failed: "Не получилось, нажмите ещё раз",
+  },
+  tg: {
+    label: (n: number, left: number, more: boolean) => left > n || more ? `Боз ${n} · боқӣ ${left}${more ? "+" : ""}` : `Боз ${n}`,
+    partial: "Ин ҳамаи вариантҳо нестанд. Ноҳия ё нархро аниқтар гӯед, боқимондаро нишон медиҳам.",
+    unknown: "Боз нишон деҳ", note: (n: number) => `Боз ${n} вариант ҳаст. Нишон диҳам?`, noteUnknown: "Боз вариантҳо ҳастанд. Нишон диҳам?",
+    exhausted: "Бо ҳамин шартҳо дигар хона наёфтам.", gone: "Вариантҳои боқимонда дигар дастрас нестанд.",
+    stranger: "Ин тугма танҳо барои кормандон аст", busy: "Ҳозир фиристода истодаам", stale: "Инҳоро аллакай нишон додам",
+    lost: "Ин рӯйхатро наёфтам, аз нав пурсед", off: "Ёрдамчӣ ҳоло хомӯш аст", failed: "Нашуд, боз як бор пахш кунед",
+  },
+};
+
+type PageView = { id: string; step: number; rest: number; refill: boolean; partial: boolean; portion: number };
+
+const sendNote = (scope: Scope, text: string) => scope.threadId === undefined
+  ? sendMessage(scope.chatId, text)
+  : sendMessage(scope.chatId, text, undefined, undefined, { messageThreadId: scope.threadId });
+
+/**
+ * Кнопка одним сообщением под карточками, в личке и в группе команды. Нечего показывать — кнопки нет.
+ * refill — следующую порцию доищем по тем же условиям; partial — нашлось больше, чем есть в очереди, а доискать
+ * нечем («+» в счётчике и честная строка в конце). false — кнопку отправить не вышло.
+ */
+async function sendMoreButton(scope: Scope, lang: Language, page: PageView): Promise<boolean> {
+  const w = MORE_TEXT[lang];
+  if (!page.rest && !page.refill) {
+    if (page.partial) await sendNote(scope, w.partial).catch(() => undefined);
+    return true;
+  }
+  const more = page.refill || page.partial;
+  const text = page.rest && !more ? w.note(page.rest) : w.noteUnknown;
+  const label = page.rest ? w.label(Math.min(page.portion, page.rest), page.rest, more) : w.unknown;
+  const buttons = [[{ text: label, callback_data: `shp:more:${page.id}:${page.step}` }]];
+  return (scope.threadId === undefined
+    ? sendMessageWithButtons(scope.chatId, text, buttons)
+    : sendMessageWithButtons(scope.chatId, text, buttons, undefined, scope.threadId)).then(() => true, () => false);
+}
+
+const storedCandidates = z.array(candidate);
+
 export type FirstPropertyDelivery = "handled" | "fallback" | "changed" | "denied";
-export async function sendStaffPropertySelection(scope: Scope, selection: Selection, count: number, lang: Language): Promise<FirstPropertyDelivery> {
+export async function sendStaffPropertySelection(scope: Scope, selection: Selection, count: number, lang: Language, cards?: CardsMode): Promise<FirstPropertyDelivery> {
   const key = keyOf(scope);
   if (inFlight.has(key)) return "handled";
-  const previous = pages.get(key);
-  if (scope.replyTo !== undefined && previous?.messageId !== undefined && scope.replyTo <= previous.messageId) return "handled";
   inFlight.add(key);
   try {
-    const result = await deliver(scope, selection.candidates, count, lang);
-    if (result.denied && !result.consumed.length) return "denied";
-    pages.delete(key);
-    if (selection.filters && result.consumed.length) {
-      pages.set(key, { filters: selection.filters, shown: new Set(result.consumed), messageId: scope.replyTo, expiresAt: Date.now() + ttl });
-      if (pages.size > 512) pages.delete(pages.keys().next().value!);
+    const previous = await prisma.shabnamPropertyPage.findFirst({
+      where: { scopeKey: key, verbalUntil: { gt: new Date() } }, orderBy: { createdAt: "desc" }, select: { requestMessageId: true },
+    });
+    if (scope.replyTo !== undefined && previous?.requestMessageId != null && scope.replyTo <= previous.requestMessageId) return "handled";
+    const card = cardOptions(cards);
+    if (cards?.voice && selection.candidates.length && await staffAccess(scope)) {
+      const spoken = propertyVoiceIntroText(lang, selection.candidates.length, Math.min(count, selection.candidates.length), selection.capped === true);
+      if (await sendPropertyVoiceIntro(scope, spoken, lang)) cards.onVoice?.();
     }
-    if (result.consumed.length || result.uncertain) return "handled";
+    const result = await deliver(scope, selection.candidates, count, lang, card);
+    if (result.denied && !result.consumed.length) return "denied";
+    await clearStaffPropertyPage(scope);
+    const rest = selection.candidates.slice(result.next);
+    const refill = Boolean(selection.filters && selection.capped);
+    let offered = false;
+    if ((selection.filters || selection.capped || rest.length) && (result.consumed.length || result.retry)) {
+      const page = await prisma.shabnamPropertyPage.create({
+        data: {
+          scopeKey: key, chatId: scope.chatId, agentId: scope.agentId, threadId: scope.threadId ?? null,
+          groupRegisteredAt: scope.group?.registeredAt ?? null, lang, portion: count, rest, shownIds: result.consumed,
+          ...(selection.filters ? { filters: selection.filters as Prisma.InputJsonValue } : {}), capped: selection.capped === true,
+          requestMessageId: scope.replyTo ?? null, verbalUntil: new Date(Date.now() + VERBAL_TTL_MS),
+        },
+        select: { id: true },
+      }).catch(async (error) => {
+        await logSystemError("telegram", `Карточки объектов: страницу «ещё» не сохранила: ${describeError(error)}`);
+        return null;
+      });
+      if (page && card.variant === "card") {
+        offered = await sendMoreButton(scope, lang, {
+          id: page.id, step: 0, rest: rest.length, refill, partial: !selection.filters && selection.capped === true, portion: count,
+        });
+      }
+    }
+    // Ни одной карточки из-за временного отказа, но кнопка дошла — этого достаточно; не дошла и она — ответ текстом.
+    if (result.consumed.length || result.uncertain || (result.retry && offered)) return "handled";
     return result.changed ? "changed" : "fallback";
   } finally {
     inFlight.delete(key);
   }
 }
 
-export type MorePropertyDelivery = "handled" | "empty" | "missing" | "denied" | "unavailable";
-export async function sendMoreStaffProperties(scope: Scope, count: number, lang: Language): Promise<MorePropertyDelivery> {
-  const key = keyOf(scope);
-  if (inFlight.has(key)) return "handled";
-  const page = pages.get(key);
-  if (!page || page.expiresAt <= Date.now()) {
-    pages.delete(key);
-    return "missing";
-  }
-  if (scope.replyTo !== undefined && page.messageId !== undefined && scope.replyTo <= page.messageId) return "handled";
-  inFlight.add(key);
+type PageRow = NonNullable<Awaited<ReturnType<typeof prisma.shabnamPropertyPage.findUnique>>>;
+/** kept — карточки ушли, но прежняя кнопка остаётся рабочей: удалять её нельзя. */
+export type MorePropertyDelivery = "handled" | "kept" | "empty" | "gone" | "partial" | "missing" | "denied" | "unavailable";
+
+/**
+ * Следующая порция из сохранённой страницы. Вызывающий проверил, что страница принадлежит этому чату. Захват атомарный
+ * (claimedAt + step), прогресс пишется после каждой карточки: повторное и одновременное нажатие, а также перезапуск
+ * сервера посреди отправки не шлют карточки дважды. Права и объект перепроверяются на каждую карточку.
+ */
+async function deliverPage(scope: Scope, row: PageRow, count: number, lang: Language, cards?: CardsMode): Promise<MorePropertyDelivery | "busy"> {
+  const claimedAt = new Date();
+  const claim = await prisma.shabnamPropertyPage.updateMany({
+    where: { id: row.id, step: row.step, OR: [{ claimedAt: null }, { claimedAt: { lt: new Date(claimedAt.getTime() - CLAIM_STALE_MS) } }] },
+    data: { claimedAt },
+  });
+  if (claim.count !== 1) return "busy";
+  const finish = (data: Prisma.ShabnamPropertyPageUpdateManyMutationInput) =>
+    prisma.shabnamPropertyPage.updateMany({ where: { id: row.id, claimedAt }, data: { claimedAt: null, ...data } });
   try {
     const actor = await staffAccess(scope);
-    if (!actor) return "denied";
-    page.messageId = scope.replyTo ?? page.messageId;
-    if (page.shown.size >= 100) return "empty";
-    const result = await runTool("search_properties", page.filters, actor, undefined, { excludeIds: [...page.shown] });
-    const current = await staffAccess(scope);
-    if (!current) return "denied";
-    const candidates = parseCandidates(result).filter(item => !page.shown.has(item.id));
-    if (!candidates.length) return "empty";
-    const delivery = await deliver(scope, candidates, count, lang);
-    for (const id of delivery.consumed) page.shown.add(id);
-    page.expiresAt = Date.now() + ttl;
-    if (delivery.consumed.length || delivery.uncertain) return "handled";
-    if (delivery.denied) return "denied";
-    return delivery.hadEligible ? "unavailable" : "empty";
+    if (!actor) { await finish({}); return "denied"; }
+    // Перечитываем под захватом: прерванная отправка уже могла сдвинуть очередь.
+    const fresh = await prisma.shabnamPropertyPage.findUniqueOrThrow({ where: { id: row.id } });
+    const shown = new Set(fresh.shownIds);
+    let queue = storedCandidates.catch([]).parse(fresh.rest).filter(item => !shown.has(item.id));
+    const savedFilters = filters.safeParse(fresh.filters);
+    let capped = fresh.capped;
+    let refilled = false;
+    const search = async (): Promise<Candidate[] | null> => {
+      if (!savedFilters.success) return [];
+      const result = await runTool("search_properties", savedFilters.data, actor, undefined, { excludeIds: [...shown] });
+      if (!(await staffAccess(scope))) return null;
+      capped = Array.isArray(result) && result.length >= SEARCH_CAP;
+      refilled = true;
+      return parseCandidates(result).filter(item => !shown.has(item.id));
+    };
+    if (shown.size >= SHOWN_LIMIT) { await finish({ step: row.step + 1, rest: [] }); return "empty"; }
+    if (!queue.length) {
+      const found = await search();
+      if (!found) { await finish({}); return "denied"; }
+      queue = found;
+    }
+    const card = cardOptions(cards);
+    if (cards?.voice && queue.length) {
+      // Голос не обещает того, что уже продано или удалено.
+      const alive = await prisma.property.findMany({
+        where: { id: { in: queue.map(item => item.id) }, deletedAt: null }, select: { id: true, status: true },
+      });
+      const ready = queue.filter(item => alive.some(row => row.id === item.id && row.status === item.status)).length;
+      if (ready && await sendPropertyVoiceIntro(scope, propertyVoiceMoreText(lang, Math.min(count, ready)), lang)) cards.onVoice?.();
+    }
+    const progress = async (consumed: string[], rest: Candidate[]) => {
+      await prisma.shabnamPropertyPage.updateMany({ where: { id: row.id, claimedAt }, data: { shownIds: [...shown, ...consumed], rest } });
+    };
+    let delivery = await deliver(scope, queue, count, lang, card, progress);
+    let stale = delivery.changed;
+    // Всё из очереди успели продать или снять: ищем свежие по тем же условиям.
+    if (!delivery.consumed.length && !delivery.denied && !delivery.hadEligible && !refilled && savedFilters.success) {
+      for (const item of queue) shown.add(item.id);
+      const found = await search();
+      if (!found) { await finish({}); return "denied"; }
+      queue = found;
+      delivery = await deliver(scope, queue, count, lang, card, progress);
+      stale ||= delivery.changed;
+    }
+    const rest = queue.slice(delivery.next);
+    const verbalUntil = new Date(Date.now() + VERBAL_TTL_MS);
+    if (delivery.consumed.length || delivery.uncertain) {
+      const sentNow = { rest, capped, shownIds: [...shown, ...delivery.consumed], verbalUntil };
+      // Telegram не принимает: новую кнопку не шлём и шаг не двигаем — прежняя дошлёт остаток.
+      if (delivery.retry) { await finish(sentNow); return "kept"; }
+      await finish({ ...sentNow, step: row.step + 1 });
+      if (card.variant !== "card" || await sendMoreButton(scope, lang, {
+        id: row.id, step: row.step + 1, rest: rest.length, refill: savedFilters.success && capped,
+        partial: !savedFilters.success && capped, portion: fresh.portion,
+      })) return "handled";
+      // Новая кнопка не дошла: возвращаем шаг, чтобы прежняя осталась рабочей.
+      await prisma.shabnamPropertyPage.updateMany({ where: { id: row.id, step: row.step + 1 }, data: { step: row.step } });
+      return "kept";
+    }
+    // Ничего не ушло: прав нет или Telegram отказал — шаг не сдвигаем, кнопка остаётся рабочей.
+    if (delivery.denied) { await finish({}); return "denied"; }
+    if (delivery.hadEligible) { await finish({}); return "unavailable"; }
+    await finish({ step: row.step + 1, rest: [], capped: !savedFilters.success && capped, verbalUntil });
+    if (!savedFilters.success && capped) return "partial";
+    return stale ? "gone" : "empty";
+  } catch (error) {
+    await finish({}).catch(() => undefined);
+    throw error;
+  }
+}
+
+export function propertyNoMoreText(outcome: "empty" | "gone" | "partial", lang: Language): string {
+  return MORE_TEXT[lang][outcome === "empty" ? "exhausted" : outcome];
+}
+
+/** Словесное «ещё»: последняя страница этого разговора, пока не прошло 15 минут. */
+export async function sendMoreStaffProperties(scope: Scope, count: number, lang: Language, cards?: CardsMode): Promise<MorePropertyDelivery> {
+  const key = keyOf(scope);
+  if (inFlight.has(key)) return "handled";
+  inFlight.add(key);
+  try {
+    const page = await prisma.shabnamPropertyPage.findFirst({
+      where: { scopeKey: key, verbalUntil: { gt: new Date() } }, orderBy: { createdAt: "desc" },
+    });
+    if (!page) return "missing";
+    if (scope.replyTo !== undefined && page.requestMessageId != null && scope.replyTo <= page.requestMessageId) return "handled";
+    if (!(await staffAccess(scope))) return "denied";
+    if (scope.replyTo !== undefined) {
+      await prisma.shabnamPropertyPage.update({ where: { id: page.id }, data: { requestMessageId: scope.replyTo } });
+    }
+    const outcome = await deliverPage(scope, page, count, lang, cards);
+    return outcome === "busy" ? "handled" : outcome;
   } finally {
     inFlight.delete(key);
   }
+}
+
+const MORE_CALLBACK = /^shp:more:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,4})$/u;
+
+/** Кто нажал и в каком чате: личка — тот самый привязанный сотрудник; группа команды — любой привязанный активный. */
+async function moreClickScope(query: TelegramCallbackQuery, page: PageRow): Promise<Scope | null> {
+  const chat = query.message?.chat;
+  if (!chat || !query.from?.id || String(chat.id) !== page.chatId) return null;
+  const chatId = page.chatId;
+  const threadId = page.threadId ?? undefined;
+  if (chat.type === "private") {
+    if (page.groupRegisteredAt || String(query.from.id) !== chatId) return null;
+    const agent = await findAgentByTelegramChatId(chatId);
+    return agent && agent.id === page.agentId ? { chatId, agentId: agent.id, threadId } : null;
+  }
+  if ((chat.type !== "group" && chat.type !== "supergroup") || !page.groupRegisteredAt) return null;
+  const [agent, group] = await Promise.all([
+    findAgentByTelegramUserId(String(query.from.id)),
+    prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { createdAt: true, contextEnabledAt: true } }),
+  ]);
+  // Группу подключили заново или память выключили и включили снова — прежние кнопки не оживают. Время включения
+  // на момент выдачи лежит в ключе страницы (keyOf, пятый элемент).
+  if (!agent || !group?.contextEnabledAt || group.createdAt.getTime() !== page.groupRegisteredAt.getTime()
+    || group.contextEnabledAt.getTime() !== enabledAtOf(page.scopeKey)) return null;
+  return {
+    chatId, agentId: agent.id, telegramUserId: String(query.from.id), threadId,
+    group: { registeredAt: group.createdAt, contextEnabledAt: group.contextEnabledAt, addressed: true },
+  };
+}
+
+/**
+ * Кнопка «Ещё» под карточками (callback shp:more:<страница>:<шаг>). Не протухает ни по времени, ни после перезапуска.
+ * Права перепроверяются на каждую карточку; постороннему — только короткий ответ на нажатие.
+ */
+export async function handlePropertyMoreCallback(query: TelegramCallbackQuery): Promise<boolean> {
+  if (!query.data?.startsWith("shp:")) return false;
+  const answer = (text?: string) => answerCallbackQuery(query.id, text).catch(() => undefined);
+  const match = MORE_CALLBACK.exec(query.data);
+  if (!match) { await answer(); return true; }
+  try {
+    const page = await prisma.shabnamPropertyPage.findUnique({ where: { id: match[1] } });
+    const lang: Language = page?.lang === "tg" ? "tg" : "ru";
+    const w = MORE_TEXT[lang];
+    if (!page) { await answer(w.lost); return true; }
+    const scope = await moreClickScope(query, page);
+    if (!scope || !(await staffAccess(scope))) { await answer(w.stranger); return true; }
+    if (!(await isAiAssistantEnabled())) { await answer(w.off); return true; }
+    if (page.step !== Number(match[2])) { await answer(w.stale); return true; }
+    if (page.claimedAt && page.claimedAt.getTime() > Date.now() - CLAIM_STALE_MS) { await answer(w.busy); return true; }
+    await answer();
+    const mode = await propertyCardsMode();
+    const outcome = await deliverPage(scope, page, mode.enabled ? page.portion : mode.count, lang,
+      { enabled: mode.enabled, crmBase: process.env.CRM_PUBLIC_URL });
+    const over = outcome === "empty" || outcome === "gone" || outcome === "partial";
+    if (outcome === "handled" || over) {
+      if (query.message?.message_id) await deleteBotMessage(page.chatId, query.message.message_id);
+    }
+    if (over || outcome === "unavailable") {
+      const text = outcome === "unavailable" ? w.failed : propertyNoMoreText(outcome as "empty" | "gone" | "partial", lang);
+      await sendNote(scope, text).catch(() => undefined);
+    }
+  } catch (error) {
+    await logSystemError("telegram", `Кнопка «Ещё» под карточками объектов: ${describeError(error)}`);
+    await answer(MORE_TEXT.ru.failed);
+  }
+  return true;
 }

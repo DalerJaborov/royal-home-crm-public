@@ -7676,6 +7676,12 @@ model Settings {
   /// «Шабнам сама подключает новых людей в группе» (28.11.2026, этап 3): кнопка «Подключиться» с личным одноразовым кодом,
   /// подсказка удаляется. ВКЛ (работает при telegramPhoneLinkEnabled). telegram/assistantGroupLink.ts.
   shabnamGroupSmartLinkEnabled          Boolean @default(true)
+  /// «Шабнам присылает объекты карточками» (владелец 29.11.2026). ВКЛ; ВЫКЛ — прежний текстовый список/альбом.
+  shabnamPropertyCardsEnabled           Boolean @default(true)
+  /// Сколько карточек объектов Шабнам шлёт за раз (1-5, по умолчанию 2).
+  shabnamPropertyCardsCount             Int     @default(2)
+  /// Короткое голосовое перед карточками, когда объекты спросили голосом (владелец 05.12.2026). ВКЛ.
+  shabnamPropertyVoiceIntroEnabled      Boolean @default(true)
   /// «Привязка Telegram по номеру телефона» (ревью 25.11.2026). ВЫКЛ по умолчанию: контакт Telegram доказывает
   /// только, что на номер когда-то завели аккаунт. Включена — номер ещё подтверждается кодом по СМС, директора и
   /// администратора по номеру не привязываем никогда. lib/telegramAgentLink.ts.
@@ -8156,6 +8162,11 @@ model Settings {
   /// с KPI в пределах одного уровня идут по круговой очереди, уровень выше — приоритет
   /// выше. По умолчанию 10 (91 и 97 — один уровень, 89 — соседний).
   kpiQueueTierSize                  Int       @default(10)
+  /// Влияет ли Royal Score на ПОРЯДОК передач (30.11.2026, решение Нозы РОП: первый
+  /// месяц KPI только показывает). false — отказ клиента, передача, «сильному»,
+  /// раздача портфеля и спор хозяев объектов идут по кругу; true — по уровню счёта.
+  /// Стратегию раздачи "kpi" не гасит. См. services/leads/selection.ts.
+  kpiAffectsOrder                   Boolean   @default(false)
   /// Курс USD→TJS для конвертации цен объектов, указанных в долларах, при публикации
   /// на сайт (сайт всегда показывает только сомони — см. lib/exchangeRate.ts,
   /// lib/siteSync.ts). Правится вручную в Настройках в любой момент; ночной cron
@@ -11040,6 +11051,31 @@ model TelegramDialogState {
   payload   Json
   expiresAt DateTime
   updatedAt DateTime @updatedAt
+}
+
+/// Очередь «ещё» под карточками объектов Шабнам (05.12.2026): кнопка не протухает и переживает перезапуск.
+/// claimedAt + step — атомарный захват нажатия; verbalUntil — сколько ещё действует словесное «ещё».
+model ShabnamPropertyPage {
+  id                String    @id @default(uuid())
+  scopeKey          String
+  chatId            String
+  agentId           String
+  threadId          Int?
+  /// Регистрация группы на момент поиска; null — личка.
+  groupRegisteredAt DateTime?
+  lang              String
+  portion           Int
+  rest              Json
+  filters           Json?
+  capped            Boolean   @default(false)
+  shownIds          String[]
+  step              Int       @default(0)
+  claimedAt         DateTime?
+  requestMessageId  Int?
+  verbalUntil       DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@index([scopeKey, createdAt])
 }
 
 /// Обработанные нажатия кнопок — повторная доставка того же callback_query

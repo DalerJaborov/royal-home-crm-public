@@ -2,6 +2,7 @@ import { prisma } from "../../db.js";
 import { activeBuyersLoadWhere } from "../../lib/agentLoad.js";
 import { agentsOnShowingOrCall, agentsWithUncalledAcceptedLead } from "../../lib/agentOccupancyShield.js";
 import { dushanbeStartOfToday } from "../../lib/dushanbeTime.js";
+import { kpiForRanking, kpiOrStartingScore, loadStartingScore } from "../../lib/agentKpiOrder.js";
 import { LEAD_RECEIVING_ROLES, dushanbeWeekday } from "@royal-home/shared";
 
 /**
@@ -152,16 +153,56 @@ async function lastAssignedById(ids: string[]): Promise<Map<string, number>> {
  */
 function sortByKpiTierQueue<T extends { id: string; kpi: number | null }>(
   agents: T[],
-  tierSize: number,
+  order: KpiOrderSettings,
   lastById: Map<string, number>,
   tierOrder: "desc" | "asc" = "desc"
 ): T[] {
   return [...agents].sort((a, b) => {
-    const tierA = Math.floor((a.kpi ?? 100) / tierSize);
-    const tierB = Math.floor((b.kpi ?? 100) / tierSize);
-    if (tierA !== tierB) return tierOrder === "asc" ? tierA - tierB : tierB - tierA;
+    if (order.affectsOrder) {
+      const tierA = Math.floor(kpiOrStartingScore(a.kpi, order.startingScore) / order.tierSize);
+      const tierB = Math.floor(kpiOrStartingScore(b.kpi, order.startingScore) / order.tierSize);
+      if (tierA !== tierB) return tierOrder === "asc" ? tierA - tierB : tierB - tierA;
+    }
     return (lastById.get(a.id) ?? 0) - (lastById.get(b.id) ?? 0); // внутри уровня — круговая очередь
   });
+}
+
+/**
+ * ВЛИЯЕТ ЛИ СЧЁТ НА ПОРЯДОК (Settings.kpiAffectsOrder, 30.11.2026).
+ *
+ * Решение Нозы РОП при включении Royal Score: первый месяц KPI только показывает,
+ * кто как работает, — ни раздачу, ни передачи не трогает. Выключено (умолчание) —
+ * отказ клиента, передача по причине, «сильному агенту», раздача портфеля
+ * уходящего и спор хозяев объектов идут по кругу (кому дольше не назначали), как
+ * при равном счёте у всех. Включено — прежние очереди по уровню Royal Score.
+ * Стратегия раздачи «kpi» (выбирается в Настройках отдельно) этим рубильником не
+ * гасится: её выбирают именно ради счёта.
+ */
+interface KpiOrderSettings {
+  affectsOrder: boolean;
+  tierSize: number;
+  startingScore: number;
+}
+
+/** Решает ли счёт порядок передач прямо сейчас — для подписей «почему ему» (lib/clientTransfer.ts). */
+export async function kpiAffectsTransferOrder(): Promise<boolean> {
+  return (await loadKpiOrderSettings()).affectsOrder;
+}
+
+async function loadKpiOrderSettings(): Promise<KpiOrderSettings> {
+  const [settings, startingScore] = await Promise.all([
+    prisma.settings.findUnique({
+      where: { id: "singleton" },
+      select: { kpiQueueTierSize: true, kpiAffectsOrder: true, royalScoreEnabled: true },
+    }),
+    loadStartingScore(),
+  ]);
+  return {
+    // Выключенный Royal Score не пересчитывает счёт — по устаревшему числу порядок не строим.
+    affectsOrder: (settings?.kpiAffectsOrder ?? false) && (settings?.royalScoreEnabled ?? true),
+    tierSize: Math.max(1, settings?.kpiQueueTierSize ?? 10),
+    startingScore,
+  };
 }
 
 /**
@@ -179,10 +220,9 @@ export async function orderByKpiQueue(agentIds: string[]): Promise<string[]> {
     where: { id: { in: agentIds } },
     select: { id: true, kpi: true },
   });
-  const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
-  const tierSize = Math.max(1, settings?.kpiQueueTierSize ?? 10);
+  const order = await loadKpiOrderSettings();
   const lastById = await lastAssignedById(agentIds);
-  return sortByKpiTierQueue(agents, tierSize, lastById).map((a) => a.id);
+  return sortByKpiTierQueue(agents, order, lastById).map((a) => a.id);
 }
 
 /**
@@ -204,10 +244,9 @@ async function pickByKpiQueue(
   const free = [...agents];
   if (free.length === 0) return null;
 
-  const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
-  const tierSize = Math.max(1, settings?.kpiQueueTierSize ?? 10);
+  const order = await loadKpiOrderSettings();
   const lastById = await lastAssignedById(free.map((a) => a.id));
-  return sortByKpiTierQueue(free, tierSize, lastById, tierOrder)[0].id;
+  return sortByKpiTierQueue(free, order, lastById, tierOrder)[0].id;
 }
 
 /**
@@ -235,12 +274,14 @@ export async function receiverRingByKpi(excludeAgentIds: string[], order: "desc"
     select: { id: true, kpi: true },
   });
   if (agents.length === 0) return [];
-  const lastById = await lastAssignedById(agents.map((a) => a.id));
+  const [lastById, kpiOrder] = await Promise.all([lastAssignedById(agents.map((a) => a.id)), loadKpiOrderSettings()]);
   return [...agents]
     .sort((a, b) => {
-      const kpiA = a.kpi ?? 100;
-      const kpiB = b.kpi ?? 100;
-      if (kpiA !== kpiB) return order === "asc" ? kpiA - kpiB : kpiB - kpiA;
+      if (kpiOrder.affectsOrder) {
+        const kpiA = kpiOrStartingScore(a.kpi, kpiOrder.startingScore);
+        const kpiB = kpiOrStartingScore(b.kpi, kpiOrder.startingScore);
+        if (kpiA !== kpiB) return order === "asc" ? kpiA - kpiB : kpiB - kpiA;
+      }
       return (lastById.get(a.id) ?? 0) - (lastById.get(b.id) ?? 0);
     })
     .map((a) => a.id);
@@ -286,7 +327,26 @@ export async function pickStrongestAvailableAgent(excludeAgentIds: string[]): Pr
   if (free.length === 0) return null;
 
   const eligible = free;
-  eligible.sort((a, b) => (b.kpi ?? 0) - (a.kpi ?? 0));
+  const [lastById, kpiOrder] = await Promise.all([lastAssignedById(eligible.map((a) => a.id)), loadKpiOrderSettings()]);
+  // «Сильному» — вопрос рейтинга, а не раздачи: новичок без посчитанного KPI
+  // последний (lib/agentKpiOrder.ts). При включённом счёте у всех 100, и с
+  // правилом «пусто = 100» сложный клиент уходил бы человеку в первый день работы.
+  // При РАВНОМ счёте (после включения почти у всех 100) — кому дольше не
+  // назначали (30.11.2026): без этого сложный клиент всякий раз уходил первому
+  // агенту из выборки базы. Рубильник «счёт не влияет на порядок» — только круг.
+  // Новичок без посчитанного KPI последний ПРИ ЛЮБОМ положении рубильника (ревью
+  // #578): у него нет ни одной заявки, давность 0, и круг поставил бы его первым —
+  // сложный клиент ушёл бы человеку в первый день.
+  eligible.sort((a, b) => {
+    const newA = a.kpi === null ? 1 : 0;
+    const newB = b.kpi === null ? 1 : 0;
+    if (newA !== newB) return newA - newB;
+    if (kpiOrder.affectsOrder) {
+      const diff = kpiForRanking(b.kpi) - kpiForRanking(a.kpi);
+      if (diff !== 0) return diff;
+    }
+    return (lastById.get(a.id) ?? 0) - (lastById.get(b.id) ?? 0);
+  });
   return eligible[0].id;
 }
 
@@ -413,14 +473,15 @@ export async function pickAgentForLead(
     const threshold = settings?.kpiMinThreshold ?? 70;
     // Отсев (спецификация, «Алгоритм распределения лидов», п. 1-2): null = ещё не
     // считался — не штрафуем новичка без истории, пропускаем порог.
-    const eligible = agents.filter((a) => (a.kpi ?? 100) >= threshold);
+    const order = await loadKpiOrderSettings();
+    const eligible = agents.filter((a) => kpiOrStartingScore(a.kpi, order.startingScore) >= threshold);
     if (eligible.length > 0) {
       // Сортировка по уровню Royal Score + кольцо внутри уровня (п. 2-3) — тот же
       // тай-брейк, что у передачи отказного клиента (pickNextAgentByKpiQueue),
       // а не отдельная взвешенно-случайная реализация, разошедшаяся бы с ним.
-      const tierSize = Math.max(1, settings?.kpiQueueTierSize ?? 10);
+      // Стратегию «kpi» выбирают ради счёта — рубильник порядка её не гасит.
       const lastById = await lastAssignedById(eligible.map((a) => a.id));
-      return sortByKpiTierQueue(eligible, tierSize, lastById)[0].id;
+      return sortByKpiTierQueue(eligible, { ...order, affectsOrder: true }, lastById)[0].id;
     }
     // Никто не прошёл порог KPI — не блокируем распределение, откатываемся на fair.
   }

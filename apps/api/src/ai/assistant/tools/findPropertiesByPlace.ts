@@ -153,6 +153,8 @@ export const findPropertiesByPlaceTool: AssistantReadToolPlugin = {
       const seller =
         sellerRaw && (sellerRaw.deletedAt === null || canSeeTrashedClient(trashActor, sellerRaw)) ? sellerRaw : undefined;
       return {
+        // id нужен боту для карточек Telegram (assistantPropertyPages.propertySelection); для модели это служебное поле.
+        id: p.id,
         code: formatPropertyCode(p.shortId),
         // Страница удалённого объекта открыта только с правом «Архив» (REST, lib/trashAccess.ts):
         // остальным ссылка вела бы на «Объект не найден» — справка без ссылки (пачка 2).

@@ -158,7 +158,7 @@ function RoyalTeamBody(p: RoyalTeamProps) {
           </div>
           {p.showStages && p.stagesNode}
           {/* Что такое «Баллы» и «Место» — одной строкой рядом с таблицей, а не сноской под ней (главные руководителей, 20.11.2026). */}
-          {list.length > 0 && <p className="ry-meta">Баллы — оценка работы агента в рейтинге: растут за дела вовремя, сделки и показы, падают за пропуски. Место — среди агентов по баллам.</p>}
+          {list.length > 0 && <p className="ry-meta">Баллы — оценка работы агента в рейтинге: растут за дела вовремя, сделки и показы; за пропуски не снимаются. Место — среди агентов по баллам.</p>}
           {p.team.view !== "ready" ? <RhBlockState kind={p.team.view} onRetry={p.team.retry} />
             : list.length === 0 ? <div className="ry-state">В команде пока никого нет</div> : (
               <div className="ry-group ry-members" role="list" aria-label="Сотрудники">

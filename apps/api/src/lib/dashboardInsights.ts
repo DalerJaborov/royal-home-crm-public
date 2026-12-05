@@ -36,13 +36,31 @@ export async function computeWeakLink(): Promise<WeakLinkInsight | null> {
   // настроек и запрос событий дублировались на каждого). Батч ниже делает два запроса
   // на весь список — тот же приём, что у соседних виджетов этого файла.
   const breakdownByAgent = await computeRoyalScoreBreakdownBatch(agents.map((a) => a.id));
+  return pickWeakLink(agents, breakdownByAgent);
+}
+
+/** Выбор «слабого места» по готовой разбивке — чистая функция, без базы. */
+export function pickWeakLink(
+  agents: { id: string; fullName: string }[],
+  breakdownByAgent: Map<string, Record<RoyalScoreCategoryKey, number>>
+): WeakLinkInsight | null {
+  // КАТЕГОРИЯ, В КОТОРОЙ У ВСЕЙ КОМАНДЫ НОЛЬ, — НЕ «СЛАБОЕ МЕСТО», А ОТСУТСТВИЕ
+  // ДАННЫХ (30.11.2026). Пустой журнал (счёт выключен или только что включён) давал
+  // «слабое место: у <первый агент в выборке> меньше всего баллов» с суммой 0 —
+  // упрёк человеку, выбранному порядком строк в базе. То же с категорией, баллы в
+  // которую больше не начисляет никто («Дисциплина»: светофор, писавший
+  // client_revived_*, удалён 16.11.2026). Сравнивать есть смысл только там, где
+  // кто-то из команды баллы набрал; нет таких категорий — null, виджет скрыт.
+  const comparable = ROYAL_SCORE_CATEGORIES.filter((c) =>
+    agents.some((a) => (breakdownByAgent.get(a.id)?.[c.key] ?? 0) !== 0)
+  );
 
   let worst: WeakLinkInsight | null = null;
   for (const agent of agents) {
     // Батч возвращает запись на каждый переданный id, даже с нулями, — список тот же.
-    const breakdown = breakdownByAgent.get(agent.id)!;
-    for (const c of ROYAL_SCORE_CATEGORIES) {
-      const sum = breakdown[c.key];
+    const breakdown = breakdownByAgent.get(agent.id);
+    for (const c of comparable) {
+      const sum = breakdown?.[c.key] ?? 0;
       if (worst === null || sum < worst.sum) {
         worst = { agentId: agent.id, agentName: agent.fullName, category: c.key, categoryLabel: c.label, sum };
       }

@@ -277,8 +277,8 @@ async function publishVerifiedCustomerAgentForOwner(actorId:string|null,body:Pub
           !isDeepStrictEqual(customerAgentOwnerStateSchema.shape.capabilities.parse(current.capabilities),body.capabilities)) fail(409,"media_profile_upgrade_not_qualified");
       } else if(body.confirmMediaProfileUpgrade) fail(409,"media_profile_upgrade_not_required");
       const roots=await tx.$queryRaw<Array<{candidateRevisionId:string;cohortId:string}>>`SELECT DISTINCT "candidateRevisionId","cohortId"
-        FROM "CustomerAgentRolloutAssignment" WHERE "lane"='CORE' LIMIT 101`;
-      if(roots.length>100) fail(409,"revision_advance_unbounded");
+        FROM "CustomerAgentRolloutAssignment" WHERE "lane"='CORE' LIMIT 1001`;
+      if(roots.length>1000) fail(409,"revision_advance_unbounded");
       for(const root of roots) if(!await customerAgentRevisionReachable(tx,root,before.data.candidateRevisionId,before.data.cohortId)) fail(409,"revision_advance_unrelated_subject");
       await tx.$executeRaw`INSERT INTO "CustomerAgentRevisionAdvance" ("id","fromRevisionId","fromCohortId","toRevisionId","toCohortId","policyRevision","approvedAt")
         VALUES (${randomUUID()},${before.data.candidateRevisionId},${before.data.cohortId},${body.rollout.candidateRevisionId},${body.rollout.cohortId},${current.policyRevision+1n},now())`;

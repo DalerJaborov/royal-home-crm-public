@@ -982,6 +982,8 @@ const settingsUpdateSchema = z.object({
    *  список (CLAUDE.md — undefined в PATCH ничего не стирает). */
   telegramExtraChatIds: z.string().trim().max(2000).nullable().optional(),
   telegramDiscussionGroupId: z.string().max(100).optional(),
+  /** Сколько карточек объектов Шабнам шлёт за раз (29.11.2026, рубильник shabnamPropertyCardsEnabled). */
+  shabnamPropertyCardsCount: z.number().int().min(1).max(5).optional(),
   /** Группы цепочки новичка по порядку: Академия, затем Royal Home (29.11.2026, lib/newcomerChain.ts). */
   newcomerGroupChatIds: z.array(z.string().trim().regex(/^-\d{5,20}$/, "Номер группы вида -1001234567890")).max(5).optional(),
   telegramDirectMessagesEnabled: z.boolean().optional(),
@@ -1405,6 +1407,8 @@ const settingsUpdateSchema = z.object({
    *  события не пишутся (recordScoreEvent), push о счёте не уходит, кабинет и
    *  карточка в профиле агента не показываются. Журнал не стирается. */
   royalScoreEnabled: z.boolean().optional(),
+  /** Влияет ли счёт на порядок передач (30.11.2026, services/leads/selection.ts). */
+  kpiAffectsOrder: z.boolean().optional(),
   // Минус — только у компенсаций уже начисленного плюса (minScoreEventPoints из
   // общего каталога, то же правило, что у поля на экране): автоматических штрафов
   // нет с 16.11.2026, и вернуть их «через цену» в Настройках нельзя.
@@ -2066,6 +2070,8 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
     // Рубильник модуля целиком — событие уровня «остановили начисления и показ
     // счёта всем агентам», обязано быть видно поимённо в журнале.
     ...(rest.royalScoreEnabled !== undefined ? { royalScoreEnabled: rest.royalScoreEnabled } : {}),
+    // Счёт снова решает, кому уходят отказные и сложные клиенты, — кто и когда включил, видно в журнале.
+    ...(rest.kpiAffectsOrder !== undefined ? { kpiAffectsOrder: rest.kpiAffectsOrder } : {}),
     ...(rest.royalScoreEventPoints !== undefined ? { royalScoreEventPoints: rest.royalScoreEventPoints } : {}),
     ...(rest.royalScoreWindowDays !== undefined ? { royalScoreWindowDays: rest.royalScoreWindowDays } : {}),
     ...(rest.royalScoreStartingScore !== undefined ? { royalScoreStartingScore: rest.royalScoreStartingScore } : {}),
