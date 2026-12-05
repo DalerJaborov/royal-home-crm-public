@@ -14,6 +14,7 @@ vi.mock("../src/db.js", async importOriginal => ({
 }));
 
 import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
+import { casualizeChatText } from "../src/telegram/assistantCasualText.js";
 import { pacingStub } from "./helpers/pacingStub.js";
 
 const deliverySource = ts.transpileModule(
@@ -46,6 +47,7 @@ function fixture() {
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },
     // Текст без признаков ИИ (28.11.2026): настоящая чистка, рубильник ВКЛ.
     "./assistantHumanText.js": { humanizeAssistantTextIfOn: async (text: string) => humanizeAssistantText(text) },
+    "./assistantCasualText.js": { casualizeChatTextIfOn: async (text: string, ctx: Parameters<typeof casualizeChatText>[1]) => casualizeChatText(text, ctx) },
   };
   const delivery = {} as typeof import("../src/telegram/assistantDelivery.js");
   runInNewContext(deliverySource, { exports: delivery, require: (name: string) => dependencies[name] ?? {} });
@@ -104,5 +106,32 @@ describe("Telegram forum delivery", () => {
       ["-1", "Уточни время.", 42, undefined, { messageThreadId: 41 }],
       ["-1", "Проверь адрес.", undefined, undefined, { messageThreadId: 41 }],
     ]);
+  });
+});
+
+describe("Переписка как у человека (06.12.2026)", () => {
+  it("письменная беседа без «ха-ха» и дежурной вежливости; приписка о записи и срочное не трогаются", async () => {
+    const { delivery, html } = fixture();
+    await delivery.sendAssistantReply("1", "Ха-ха, рада, что вам весело 😄", { scope: "private", mode: "text", request: "как дела?", written: [] });
+    expect(html).toHaveBeenLastCalledWith("1", "ахаха 😄", undefined);
+    await delivery.sendAssistantReply("1", "Ха-ха, это точно.", { scope: "private", mode: "text", request: "как дела?", urgent: true, written: [] });
+    expect(html).toHaveBeenLastCalledWith("1", "Ха-ха, это точно.", undefined);
+    await delivery.sendAssistantReply("1", "Хорошо.", { scope: "private", mode: "text", request: "как дела?", written: ["Записано: позвонить"] });
+    expect(html).toHaveBeenLastCalledWith("1", "Хорошо.\nЗаписано: позвонить", undefined);
+  });
+
+  it("ревью: просьба о тексте и сорванный ход не переписываются; история получает то, что реально ушло", async () => {
+    const { delivery, html } = fixture();
+    const sent: string[] = [];
+    const base = { scope: "private" as const, mode: "text" as const, written: [], onRewrite: (text: string) => sent.push(text) };
+    const thanks = "Спасибо за доверие! Обращайтесь в любое время.";
+    await delivery.sendAssistantReply("1", thanks, { ...base, request: "Напиши клиенту благодарность" });
+    expect(html).toHaveBeenLastCalledWith("1", thanks, undefined);
+    await delivery.sendAssistantReply("1", "Ха-ха, это точно.", { ...base, failed: true });
+    expect(html).toHaveBeenLastCalledWith("1", "Ха-ха, это точно.", undefined);
+    expect(sent).toEqual([]);
+    await delivery.sendAssistantReply("1", "Ха-ха, это точно.", { ...base, request: "ты смешная" });
+    expect(html).toHaveBeenLastCalledWith("1", "ахаха, это точно", undefined);
+    expect(sent).toEqual(["ахаха, это точно"]);
   });
 });

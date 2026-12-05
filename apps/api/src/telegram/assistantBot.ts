@@ -806,7 +806,9 @@ async function sendTurnResult(
   result: TurnResult,
   ctx: { agentId: string; authorName: string; scope: "private" | "group"; replyTo?: number; messageThreadId?: number; source?: string; fromVoice?: boolean; addressedGroupVoice?: boolean; mode?: AssistantReplyMode; reactTo?: number; requestLanguage?: ReturnType<typeof assistantLanguage>; voiceLanguage?: AssistantSpeechLanguage;
     /** Язык рамки карточки подтверждения (личка: язык сообщения человека). */
-    cardLanguage?: ReturnType<typeof assistantLanguage> }
+    cardLanguage?: ReturnType<typeof assistantLanguage>;
+    /** Для переписки (assistantDelivery.ts): слова человека и обратный вызов с реально отправленным текстом. */
+    request?: string; onRewrite?: (sent: string) => void }
 ): Promise<void> {
   // Голосовое перед карточками уже ушло, а карточки не дошли: второй голос не нужен, остаток текстом.
   if (result.voiceIntroSent) ctx = { ...ctx, mode: "text", fromVoice: false };
@@ -830,6 +832,7 @@ async function sendTurnResult(
       addressedGroupVoice: ctx.addressedGroupVoice,
       requestLanguage: ctx.requestLanguage, voiceLanguage: ctx.voiceLanguage,
       mode: result.failed ? "text" : ctx.mode, replyTo: ctx.replyTo, messageThreadId: ctx.messageThreadId, written,
+      failed: result.failed, request: ctx.request, chatLanguage: ctx.cardLanguage, onRewrite: ctx.onRewrite,
     });
     return;
   }
@@ -1400,6 +1403,7 @@ export async function handleAssistantPrivate(
       validateQueueAudience: async () => (await findAgentByTelegramChatId(chatId))?.id === agent.id,
     });
     if (!result) return;
+    let sentText: string | undefined;
     if (!await sendSelectedPropertyCards(cardScope, result, text, fromVoice)) {
       const preference = replyPreference(result, forwardedEvidence ? undefined : requestedAssistantReplyPreference(text));
       await sendTurnResult(chatId, result, {
@@ -1409,10 +1413,11 @@ export async function handleAssistantPrivate(
         requestLanguage: preference?.mode === "voice" || fromVoice ? assistantLanguage([{ role: "user", content: text }]) : undefined,
         // Язык разговора, а не одного сообщения: «5000» или «ҳа» не сбивают на русский.
         cardLanguage: assistantLanguage(history.slice(-6)),
+        request: text, onRewrite: (sent) => { sentText = sent; },
       });
     }
     if (!result.failed && turnIdentified) await markAssistantTurnReplied(privateTurnKey);
-    await saveHistory(chatId, agent.id, [...history, { role: "assistant", content: (result.historyReply ?? result.reply).slice(0, 4000) }], msg.message_id);
+    await saveHistory(chatId, agent.id, [...history, { role: "assistant", content: (result.historyReply ?? sentText ?? result.reply).slice(0, 4000) }], msg.message_id);
     // Длинный набранный текст без «озвучь» (23.11.2026): после ответа предлагаем кнопку «Озвучить этот текст» (узкий признак, раз в 5 минут).
     if (ownWords && !fromVoice && !msg.contact && !msg.photo?.length && !msg.document && msg.text) {
       await offerNarrationButton(chatId, agent.id, msg.text, textLang()).catch(() => false);
@@ -1983,7 +1988,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           replyToOtherHuman: Boolean(msg.reply_to_message) && !replyInThisConversation,
           mentionedAssistant: nameMentioned,
         }, (replyText, deliverOpts) => sendAssistantReply(chatId, replyText, {
-              urgent: deliverOpts?.urgent, dropOnStop: true,
+              urgent: deliverOpts?.urgent, dropOnStop: true, request: liveText,
           scope: "group", mode: "text", replyTo: msg.message_id, messageThreadId: msg.message_thread_id, written: [],
         }));
       }
@@ -2220,7 +2225,9 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         const lang = assistantLanguage([{ role: "user", content: words }]);
         const tajik = lang === "tg" || lang === "mixed"
           || /ра[ҳх]мат|ташаккур|\p{Script=Arabic}/iu.test(words);
-        await reply(emoji === "😁" ? "😁" : tajik ? "Ҳар вақт 🙂" : "Обращайтесь 🙂").catch((err) => logSystemError("telegram",
+        const casual = await automationSwitchOn("shabnamCasualChatEnabled").catch(() => false);
+        const thanks = casual ? (tajik ? "марҳамат 🙂" : "не за что 🙂") : tajik ? "Ҳар вақт 🙂" : "Обращайтесь 🙂";
+        await reply(emoji === "😁" ? "😁" : thanks).catch((err) => logSystemError("telegram",
           `Шабнам: ответ вместо реакции не ушёл: ${describeError(err)}`, { dedupKey: "assistant-group-ack-fallback" }));
       };
       const stillQuiet = async (): Promise<boolean> => {
@@ -2377,7 +2384,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
               replyToOtherHuman: Boolean(msg.reply_to_message) && !replyInThisConversation,
               mentionedAssistant: Boolean(spoken.mentioned),
             }, (replyText, deliverOpts) => sendAssistantReply(chatId, replyText, {
-              urgent: deliverOpts?.urgent, dropOnStop: true,
+              urgent: deliverOpts?.urgent, dropOnStop: true, request: raw,
               scope: "group", mode: "text", replyTo: msg.message_id, messageThreadId: msg.message_thread_id, written: [],
             }));
           }
@@ -2483,7 +2490,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         if (automaticAction && !historySelector) {
           await sendTurnResult(chatId, result, {
             agentId: sender.id, authorName: sender.fullName, scope: "group", mode: "text", replyTo: msg.message_id,
-            messageThreadId: msg.message_thread_id, requestLanguage,
+            messageThreadId: msg.message_thread_id, requestLanguage, request: currentWords,
           });
           return true;
         }
@@ -2491,7 +2498,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         // Самодоставка сюда — второй реплики нет, но окно разговора открывается как обычно (ревью #556).
         if (!result.silent) await sendAssistantReply(chatId, splitReaction(result.reply).text, {
           scope: "group", mode: "text", structured: result.structured, replyTo: msg.message_id,
-          messageThreadId: msg.message_thread_id, written: [], requestLanguage,
+          messageThreadId: msg.message_thread_id, written: [], requestLanguage, request: currentWords, failed: result.failed,
         });
         const refs = groupPropertyRefs(historySelector ? currentWords : statusFollowUp ? quoted : raw);
         if (!isForwarded) openWindow(false, refs.length === 1 ? refs[0] : undefined);
@@ -2721,6 +2728,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         messageThreadId: msg.message_thread_id,
         source,
         requestLanguage: language === "mixed" ? language : tajik ? "tg" : language,
+        request: words,
       });
     });
   } catch (err) {

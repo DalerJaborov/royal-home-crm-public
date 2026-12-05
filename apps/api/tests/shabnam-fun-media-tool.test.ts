@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { prisma } from "../src/db.js";
 import * as tg from "../src/telegram/api.js";
 import { FUN_MEDIA_PER_MINUTE, resetFunMediaRateForTests, sendFunMediaTool } from "../src/ai/assistant/tools/funMediaTool.js";
+import { pickAnyStickerFrom } from "../src/lib/shabnamLife/stickerPick.js";
 import * as giphy from "../src/lib/shabnamLife/giphy.js";
 import { findAssistantToolPlugin } from "../src/ai/assistant/tools/index.js";
 import { lessonsGuideFor } from "../src/ai/assistant.js";
@@ -99,6 +100,50 @@ describe("инструмент send_fun_media", () => {
     const none = await run(actor("DIRECTOR"), { kind: "sticker", about: "радость" });
     expect(String(none.error)).toContain("Стикеров пока нет");
     expect(tg.sendStickerById).not.toHaveBeenCalled();
+  });
+
+  it("06.12: «стикер отправь» без темы — уходит свой, даже если общий пул пуст и все свои недавние", async () => {
+    const own = `STK_OWN_${unique}`;
+    await prisma.shabnamSticker.deleteMany({});
+    await prisma.shabnamSticker.create({ data: { fileId: own, emoji: "🙂", source: "set:rh_static1" } });
+    await prisma.shabnamStickerMeaning.create({ data: { setName: `rh_test_${unique}`, file: "a.webp", fileId: own, caption: "Привет", audience: "team", tone: "warm" } });
+    const inTeam = actor("DIRECTOR", { surface: "telegram-group", groupChat: { chatId: teamChat, registeredAt: 1 } });
+    for (let i = 0; i < 2; i++) expect(await run(inTeam, { kind: "sticker" })).toMatchObject({ ok: true, source: "own" });
+    expect(vi.mocked(tg.sendStickerById).mock.calls.map((c) => c[1])).toEqual([own, own]);
+    // Командный стикер в личку (аудитория client) не уходит, но и «стикеров нет» не говорим.
+    const refused = await run(actor("DIRECTOR"), { kind: "sticker" });
+    expect(String(refused.error)).toContain("Фирменные стикеры загружены");
+    expect(String(refused.error)).not.toContain("Стикеров пока нет");
+    await prisma.shabnamStickerUse.deleteMany({ where: { fileId: own } });
+    await prisma.shabnamStickerMeaning.deleteMany({ where: { setName: `rh_test_${unique}` } });
+    await prisma.shabnamSticker.deleteMany({ where: { fileId: own } });
+  });
+
+  it("ревью 06.12: названа тема, а по ней ничего нет — случайный не уходит, модели сказано topicMatched:false", async () => {
+    const own = `STK_TOPIC_${unique}`;
+    await prisma.shabnamSticker.deleteMany({});
+    await prisma.shabnamSticker.create({ data: { fileId: own, emoji: "🙂", source: "set:rh_static1" } });
+    await prisma.shabnamStickerMeaning.create({ data: { setName: `rh_topic_${unique}`, file: "a.webp", fileId: own, caption: "Привет", audience: "all", tone: "warm" } });
+    const result = await run(actor("DIRECTOR"), { kind: "sticker", about: "день рождения крокодила" });
+    expect(result).toMatchObject({ topicMatched: false });
+    expect(result.ok).toBeUndefined();
+    expect(result.replyNotNeeded).toBeUndefined();
+    expect(tg.sendStickerById).not.toHaveBeenCalled();
+    expect(await run(actor("DIRECTOR"), { kind: "sticker", about: "любой стикер" })).toMatchObject({ ok: true, source: "own" });
+    await prisma.shabnamStickerUse.deleteMany({ where: { fileId: own } });
+    await prisma.shabnamStickerMeaning.deleteMany({ where: { setName: `rh_topic_${unique}` } });
+    await prisma.shabnamSticker.deleteMany({ where: { fileId: own } });
+  });
+
+  it("06.12: наугад — аудитория соблюдается, сначала не из недавних, потом самый давний, сарказм не берётся", () => {
+    const c = (fileId: string, audience = "all", tone = "warm") => ({ fileId, caption: fileId, emoji: [], tagsRu: [], tagsTj: [], tone, rarity: 1, audience });
+    const all = [c("a"), c("b"), c("team", "team"), c("sarc", "all", "sarcasm")];
+    const pick = (audience: "team" | "client", used: string[]) =>
+      pickAnyStickerFrom(all, { audience, recentUsed: used.map((fileId) => ({ fileId })), rand: () => 0 })?.fileId;
+    expect(pick("client", ["a"])).toBe("b");
+    expect(pick("client", ["b", "a"])).toBe("a");
+    expect(pick("team", ["a", "b"])).toBe("team");
+    expect(pickAnyStickerFrom([c("team", "team")], { audience: "client", recentUsed: [] })).toBeNull();
   });
 
   it("ревью 30.11: своя частота — не больше трёх в минуту на человека, потом мягкий отказ без вызова GIPHY", async () => {

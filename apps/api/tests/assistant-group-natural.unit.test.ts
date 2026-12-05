@@ -936,7 +936,7 @@ describe("group acknowledgments", () => {
     const f = fixture();
     f.reaction.mockResolvedValue(delivery);
     await f.send("Раҳмат!", { reply_to_message: botReply });
-    expect(f.plain.mock.calls).toEqual(delivery === "unavailable" ? [["-100", "Ҳар вақт 🙂", 10]] : []);
+    expect(f.plain.mock.calls).toEqual(delivery === "unavailable" ? [["-100", "марҳамат 🙂", 10]] : []);
     expect(f.run).not.toHaveBeenCalled();
   });
 

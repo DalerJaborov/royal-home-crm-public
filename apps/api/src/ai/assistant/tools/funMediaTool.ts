@@ -62,6 +62,8 @@ async function resolveChat(actor: AssistantActor, target: "here" | "me"): Promis
 
 const FAIL_NOTE: Record<Extract<FunMediaResult, { ok: false }>["reason"], string> = {
   "no-stickers": "Стикеров пока нет: ни фирменных наборов Royal Home, ни чужих наборов владельца (Настройки). Скажи это честно и предложи гифку или мем.",
+  "no-suitable-sticker": "Фирменные стикеры загружены, но сейчас ни один сюда не отправить: свои выключены в Настройках или в этот чат они не для того. Не говори, что стикеров нет или коллекция пуста. Скажи коротко, что сюда сейчас не получается, и предложи гифку или мем.",
+  "no-topic-match": "Стикера на эту тему сейчас не нашлось, ничего не отправлено. Скажи это коротко и предложи любой другой стикер, гифку или мем. Не говори, что стикеров нет вообще.",
   "no-giphy-key": "Гифки не подключены: нет ключа GIPHY в Настройках. Скажи честно; можно стикер или мем.",
   "gif-query": "Такой запрос для гифки не подходит (пусто, политика или взрослое). Предложи другое настроение.",
   "gif-none": "По запросу гифок не нашлось. Предложи другое слово или стикер.",
@@ -85,7 +87,7 @@ export const sendFunMediaTool: AssistantReadToolPlugin = {
     type: "object",
     properties: {
       kind: { type: "string", enum: ["sticker", "gif", "meme"] },
-      about: { type: "string", description: "Про что: настроение, повод или поисковый запрос гифки." },
+      about: { type: "string", description: "Про что: настроение, повод или поисковый запрос гифки. Для стикера — только то, что назвал человек; не назвал тему — не заполняй." },
       emoji: { type: "string", description: "Эмодзи-подсказка (стикер, образ мема)." },
       top: { type: "string", description: "Подпись мема сверху." },
       bottom: { type: "string", description: "Подпись мема снизу." },
@@ -116,7 +118,7 @@ export const sendFunMediaTool: AssistantReadToolPlugin = {
       messageThreadId: chat.here && chat.group ? actor.groupChat?.threadId : undefined,
       audience: teamGroup === chat.chatId ? "team" : "client",
     });
-    if (!result.ok) return { error: FAIL_NOTE[result.reason], ownStickerSetsReady: result.ownSetsReady };
+    if (!result.ok) return { error: FAIL_NOTE[result.reason], ownStickerSetsReady: result.ownSetsReady, ...(result.reason === "no-topic-match" ? { topicMatched: false } : {}) };
     return {
       ok: true, done: true, sent: result.kind, source: result.source, ownStickerSetsReady: result.ownSetsReady,
       deliveredHere: chat.here,

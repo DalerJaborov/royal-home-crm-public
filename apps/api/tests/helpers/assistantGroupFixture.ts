@@ -15,6 +15,7 @@ import * as groupQuiet from "../../src/telegram/assistantGroupQuiet.js";
 import * as nameModelModule from "../../src/telegram/assistantNameModel.js";
 import { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel } from "../../src/telegram/assistantGroupSenses.js";
 import { humanizeAssistantText } from "../../src/telegram/assistantHumanText.js";
+import { casualizeChatText } from "../../src/telegram/assistantCasualText.js";
 import { matchPublicShellRequest } from "../../src/telegram/assistantPublicShellSearch.js";
 import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
 import type { TelegramIncomingMessage } from "../../src/telegram/api.js";
@@ -186,6 +187,7 @@ export function assistantGroupFixture(options: { timerReactions?: boolean; liveS
     "./assistantGroupSenses.js": { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel, livePictureOf: livePicture, describeGroupVideo: describeVideo, groupConversationBlock: conversationBlock },
     // Текст без признаков ИИ (28.11.2026): рубильник по умолчанию ВКЛ, как в базе.
     "./assistantHumanText.js": { humanizeAssistantText, humanizeAssistantTextIfOn: async (text: string) => switchesOff.has("shabnamHumanTextEnabled") ? text : humanizeAssistantText(text) },
+    "./assistantCasualText.js": { casualizeChatTextIfOn: async (text: string, ctx: Parameters<typeof casualizeChatText>[1]) => switchesOff.has("shabnamCasualChatEnabled") ? text : casualizeChatText(text, ctx) },
     "../lib/automationSwitches.js": { automationSwitchOn: async (key: string) => switchesOff.has(key) ? false : key === "shabnamGroupLiveEnabled" ? false : key !== "shabnamGroupUnaddressedEnabled" || unaddressedOn },
     "../lib/telegramAgentLink.js": { findAgentByTelegramUserId: async (id: string) => groupLinked ? { id: `test-${id}`, fullName: "Fixture" } : null },
     "../auth/middleware.js": { loadAgentAccess: async () => ({ isActive: active, role, permissions: new Set(permissions) }) },

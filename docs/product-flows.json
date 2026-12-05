@@ -119707,6 +119707,22 @@
            ]
           },
           {
+           "k": "do",
+           "t": "const casual = await automationSwitchOn(\"shabnamCasualChatEnabled\");",
+           "a": [
+            "зовёт automationSwitchOn()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const chatText = (value: string)",
+           "a": [
+            "зовёт casualizeChatText()"
+           ],
+           "c": []
+          },
+          {
            "k": "if",
            "t": "d.text.trim() || !textFree",
            "a": [],
@@ -119905,7 +119921,7 @@
                "c": [
                 {
                  "k": "do",
-                 "t": "followups.push({ kind: \"text\", html: escapeHtml(cleaned.text) });",
+                 "t": "followups.push({ kind: \"text\", html: escapeHtml(chatText(cleaned.text)) });",
                  "a": [
                   "дословно из кода"
                  ],
