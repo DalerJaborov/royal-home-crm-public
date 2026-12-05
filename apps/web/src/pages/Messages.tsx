@@ -1427,6 +1427,8 @@ export function ConversationView({ id, onBack, clean = false, royal = false, onP
   }, [search.activeAbsoluteIndex, search.matches.length, visibleCount]);
 
   async function handleSend() {
+    // Окно 24 часа закрыто: свободный текст не дойдёт (30.11.2026, владелец) — поле заблокировано, остались «Шаблон» и звонок.
+    if (windowClosed) return;
     const value = text.trim();
     if (readOnly || !value || reply.isPending || !replyTargetId || (clean && !conversation)) return;
     try {
@@ -2162,7 +2164,8 @@ export function ConversationView({ id, onBack, clean = false, royal = false, onP
               }
             }}
             rows={1}
-            placeholder={replySource && replyableSources.length > 1 ? `Сообщение в ${channelMeta(replySource.channel).label}` : "Сообщение"}
+            disabled={windowClosed}
+            placeholder={windowClosed ? "Окно закрыто: нужен шаблон или звонок" : replySource && replyableSources.length > 1 ? `Сообщение в ${channelMeta(replySource.channel).label}` : "Сообщение"}
             aria-label="Текст ответа"
           />
           <input
@@ -2276,7 +2279,8 @@ export function ConversationView({ id, onBack, clean = false, royal = false, onP
             handlePickMedia(files, { confirmBatch: true });
           }}
           rows={1}
-          placeholder={royal
+          disabled={windowClosed}
+          placeholder={windowClosed ? "Окно закрыто: нужен шаблон или звонок" : royal
             // Короче: поле в строке ввода нового вида узкое на телефоне, а канал виден выше.
             ? (isGroupedEntry && !replySource ? "Выберите канал" : "Сообщение")
             : isGroupedEntry ? (replySource ? `Ответить в ${replySource.channel ?? "выбранный канал"}` : "Сначала выберите канал") : "Ответ клиенту"}
