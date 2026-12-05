@@ -69,6 +69,7 @@ export const findPropertiesByPlaceTool: AssistantReadToolPlugin = {
     "Радиус расширяется сам; можно задать radiusM. Тип: APARTMENT/HOUSE (хавли, дом)/COMMERCIAL/LAND. shell=true — «коробка» (без ремонта). " +
     "Цена: minPrice/maxPrice + currency (TJS или USD; «2,5 млн» без слова — сомони, а малая сумма без валюты — спроси валюту). " +
     "scope: live — живые, trash — удалённые (Корзина), both — оба; по умолчанию both. Корзина объектов — справка для всех сотрудников. " +
+    "near=false — объект НЕ у ориентира (дальше или просто тот же район): не говори, что он рядом; сначала идут near=true. " +
     "В ответе у каждого объекта inTrash/deletedAt/deletedBy/distanceM; у удалённого canRestore — может ли спросивший вернуть его " +
     "(тогда предложи restore_property, передав его code). Живые идут первыми, удалённых в выдаче не больше пяти (всего — searched.trashFound). " +
     "districtName ставь, только если район назвал сам человек. Если searched.zoneOnly, districtIgnored или placeOutsideDistrict — скажи это одной фразой. " +
@@ -148,7 +149,7 @@ export const findPropertiesByPlaceTool: AssistantReadToolPlugin = {
         })
       : [];
     const sellerById = new Map(sellers.map((s) => [s.id, s]));
-    const items = result.hits.map(({ property: p, distanceM }) => {
+    const items = result.hits.map(({ property: p, distanceM, near }) => {
       const sellerRaw = p.sellerClientId ? sellerById.get(p.sellerClientId) : undefined;
       const seller =
         sellerRaw && (sellerRaw.deletedAt === null || canSeeTrashedClient(trashActor, sellerRaw)) ? sellerRaw : undefined;
@@ -184,6 +185,7 @@ export const findPropertiesByPlaceTool: AssistantReadToolPlugin = {
         status: p.status,
         agent: p.assignedAgent?.fullName ?? null,
         distanceM,
+        ...(result.nearKnown ? { near } : {}),
         ...(seller
           ? {
               seller: {

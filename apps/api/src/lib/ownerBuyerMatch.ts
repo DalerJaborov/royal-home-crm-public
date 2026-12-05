@@ -23,7 +23,7 @@ import { formatClientCode } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { findMatchingClientsForProperty } from "../routes/matching.js";
 import { placesMentioned } from "../ai/geoMentions.js";
-import { FOLK_PLACES } from "../ai/folkPlaces.js";
+import { FOLK_PLACES, folkNames } from "../ai/folkPlaces.js";
 import { BW, TAIL } from "../ai/wordBoundary.js";
 import { findDistrictIdByName } from "./districtLookup.js";
 import { parseListingFacts } from "./listingAd.js";
@@ -62,7 +62,7 @@ async function locate(text: string): Promise<{ districtId: string | null; lat: n
     return { districtId, lat: place.lat, lng: place.lng, where: place.name };
   }
   const key = ` ${geoMatchKey(text)} `;
-  const folk = FOLK_PLACES.find((f) => key.includes(` ${geoMatchKey(f.name)} `));
+  const folk = FOLK_PLACES.find((f) => folkNames(f).some((name) => key.includes(` ${geoMatchKey(name)} `)));
   if (folk) return { districtId: (await findDistrictIdByName(folk.district)) ?? null, lat: null, lng: null, where: folk.name };
   const official = OFFICIAL_DISTRICTS.find((d) => key.includes(` ${geoMatchKey(d)} `));
   if (official) return { districtId: (await findDistrictIdByName(official)) ?? null, lat: null, lng: null, where: official };
