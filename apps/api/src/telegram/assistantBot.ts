@@ -42,7 +42,7 @@ import { findTelegramAgentClients, replayTelegramAssistantVoice, sendTelegramPro
 import { clearAssistantDialog, lastUserTurnMessageId, mergeAssistantDialog, patchLiveAssistantDialog, userTurnRecord } from "./assistantDialogState.js";
 import { deleteSentAsk, deleteSentReply, deleteSentScope, isDeleteSentRequest, isVoiceReplayRequest } from "./assistantChatCommands.js";
 import { deletableSentMessages, forgetSentMessages, mergeSentEntries } from "./sentMessageLog.js";
-import { clearStaffPropertyPage, propertyPageRequest, propertyPageSize, propertySelection, propertyWorkflowRequest, sendMoreStaffProperties, sendStaffPropertySelection } from "./assistantPropertyPages.js";
+import { clearStaffPropertyPage, explicitPageCount, handlePropertyMoreCallback, propertyCardsMode, propertyNoMoreText, propertyPageRequest, propertySelection, propertyWorkflowRequest, sendMoreStaffProperties, sendStaffPropertySelection } from "./assistantPropertyPages.js";
 import { sendAssistantVoiceReply } from "./assistantVoice.js";
 import { handleTelegramPropertyDraft, handleTelegramPropertyDraftCallback, isPropertyDraftStartText } from "./assistantPropertyDraft.js";
 import { handlePropertyOfferCallback } from "./assistantPropertyOffers.js";
@@ -378,6 +378,8 @@ interface TurnResult {
   structured?: boolean;
   /** Модель поняла просьбу ответить голосом (метка `[голос]`, уже вырезанная из reply). */
   voiceRequested?: boolean;
+  /** Короткое голосовое перед карточками уже ушло (assistantPropertyPages). */
+  voiceIntroSent?: boolean;
   propertySelection?: NonNullable<ReturnType<typeof propertySelection>>;
   /** Карточки, ждущие «Подтвердить» (уровень C). */
   pending: AssistantActionView[];
@@ -711,7 +713,7 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
       toolCalls += 1;
       if (toolReplyNotNeeded(result)) selfDelivered += 1;
       if (!canCaptureCards) return;
-      if (name === "search_properties") {
+      if (name === "search_properties" || name === "find_properties_by_place") {
         searches += 1;
         searchSelection = propertySelection(name, result, args) ?? undefined;
       } else if (name === "find_property") {
@@ -792,6 +794,8 @@ async function sendTurnResult(
     /** Язык рамки карточки подтверждения (личка: язык сообщения человека). */
     cardLanguage?: ReturnType<typeof assistantLanguage> }
 ): Promise<void> {
+  // Голосовое перед карточками уже ушло, а карточки не дошли: второй голос не нужен, остаток текстом.
+  if (result.voiceIntroSent) ctx = { ...ctx, mode: "text", fromVoice: false };
   // Ход сам доставил карточку или урок в этот чат — второй реплики нет (29.11.2026).
   if (result.silent && result.pending.length === 0 && result.done.length === 0 && !result.propertyCard) return;
   const maskPhones = ctx.scope === "group";
@@ -904,31 +908,35 @@ async function deliverPhoneToDm(
 type CardScope = Parameters<typeof sendStaffPropertySelection>[0];
 const propertyLanguage = (language: ReturnType<typeof assistantLanguage>) => language === "tg" || language === "mixed" ? "tg" : "ru";
 
-async function sendSelectedPropertyCards(scope: CardScope, result: TurnResult, request: string): Promise<boolean> {
+async function sendSelectedPropertyCards(scope: CardScope, result: TurnResult, request: string, fromVoice = false): Promise<boolean> {
   if (!result.propertySelection || result.pending.length || result.done.length || result.failed) return false;
   const lang = propertyLanguage(assistantLanguage([{ role: "user", content: request }]));
-  const outcome = await sendStaffPropertySelection(scope, result.propertySelection, propertyPageSize(request), lang);
+  const mode = await propertyCardsMode();
+  const outcome = await sendStaffPropertySelection(scope, result.propertySelection, explicitPageCount(request) ?? mode.count, lang,
+    { enabled: mode.enabled, crmBase: process.env.CRM_PUBLIC_URL, voice: mode.enabled && fromVoice,
+      onVoice: () => { result.voiceIntroSent = true; } });
   if (outcome === "changed") {
     await sendMessage(scope.chatId, lang === "tg" ? "Рӯйхат дигар шуд. Боз як бор пурсед." : "Список изменился. Повторите поиск.", scope.replyTo);
   }
   return outcome !== "fallback";
 }
 
-async function replyWithMoreProperties(scope: CardScope, count: number, request: string, quietIfMissing = false): Promise<boolean> {
+async function replyWithMoreProperties(scope: CardScope, count: number, request: string, quietIfMissing = false, fromVoice = false): Promise<boolean> {
   if (!(await isAiAssistantEnabled())) return quietIfMissing;
   const lang = /^боз(?!\p{L})/iu.test(request.trim()) ? "tg" : propertyLanguage(assistantLanguage([{ role: "user", content: request }]));
-  const outcome = await sendMoreStaffProperties(scope, count, lang);
+  const mode = await propertyCardsMode();
+  const outcome = await sendMoreStaffProperties(scope, mode.enabled ? explicitPageCount(request) ?? mode.count : count, lang,
+    { enabled: mode.enabled, crmBase: process.env.CRM_PUBLIC_URL, voice: mode.enabled && fromVoice });
   if (outcome === "missing" && quietIfMissing) return false;
   if (outcome === "unavailable") {
     await sendMessage(scope.chatId, lang === "tg"
       ? "Хонаҳо ёфтам, лекин кортҳоро фиристода натавонистам. Як бори дигар «боз» нависед."
       : "Варианты нашла, но карточки не отправились. Напишите «ещё» повторно.", scope.replyTo);
   }
-  if (outcome === "missing" || outcome === "empty") {
-    await sendMessage(scope.chatId, outcome === "missing"
-      ? lang === "tg" ? "Аввал гӯед, чӣ хел хона меҷӯед." : "Сначала скажите, какие объекты подобрать."
-      : lang === "tg" ? "Бо ҳамин шартҳо дигар хона наёфтам." : "По этим условиям больше вариантов не нашла.", scope.replyTo);
+  if (outcome === "missing") {
+    await sendMessage(scope.chatId, lang === "tg" ? "Аввал гӯед, чӣ хел хона меҷӯед." : "Сначала скажите, какие объекты подобрать.", scope.replyTo);
   }
+  if (outcome === "empty" || outcome === "gone") await sendMessage(scope.chatId, propertyNoMoreText(outcome, lang), scope.replyTo);
   return true;
 }
 
@@ -1192,7 +1200,7 @@ export async function handleAssistantPrivate(
     let privateCapClaimed = false;
     if (!forwardedPlain && (text === "/new" || text === "/reset")) {
       await clearHistory(chatId);
-      clearStaffPropertyPage(cardScope);
+      await clearStaffPropertyPage(cardScope);
       // remove_keyboard: у давно привязанных кнопка клиентского бота исчезает при первом /new.
       await removeKeyboard(chatId, "Начали заново.");
       return;
@@ -1325,7 +1333,7 @@ export async function handleAssistantPrivate(
     const ownWords = !forwardedEvidence && !attachedFileText.trim();
     if (ownWords && await applyExpenseFixMessage(chatId, agent.id, text, msg.message_id)) return;
     const more = ownWords && propertyPageRequest(text);
-    if (more && await replyWithMoreProperties(cardScope, more, text)) return;
+    if (more && await replyWithMoreProperties(cardScope, more, text, false, fromVoice)) return;
     // «Не присылай мне такое», «что у меня выключено», «включи обратно уведомления …» —
     // личные отключения. ПОСЛЕ карточек (правка строки расходов, «ещё варианты»): рабочий
     // ответ на карточку важнее; разбор узкий и чужую фразу пропускает дальше (staffNotice.ts).
@@ -1377,7 +1385,7 @@ export async function handleAssistantPrivate(
       validateQueueAudience: async () => (await findAgentByTelegramChatId(chatId))?.id === agent.id,
     });
     if (!result) return;
-    if (!await sendSelectedPropertyCards(cardScope, result, text)) {
+    if (!await sendSelectedPropertyCards(cardScope, result, text, fromVoice)) {
       const preference = replyPreference(result, forwardedEvidence ? undefined : requestedAssistantReplyPreference(text));
       await sendTurnResult(chatId, result, {
         agentId: agent.id, authorName: agent.fullName, scope: "private", fromVoice,
@@ -2312,7 +2320,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
       if (audioDuration <= 12 && await acknowledge(raw)) return true;
       if (await replyWithInstagram(groupInstagramLinkRequest(raw, ownBotQuestion ?? ""))) return true;
       const spokenMore = !isForwarded && propertyPageRequest(raw);
-      if (spokenMore && cardScope && await replyWithMoreProperties(cardScope, spokenMore, raw, true)) return true;
+      if (spokenMore && cardScope && await replyWithMoreProperties(cardScope, spokenMore, raw, true, true)) return true;
       historySelector = historyQuestion(raw);
       continuationRef = entry?.registeredAt === registeredAt ? continuation(raw) : undefined;
       statusFollowUp = Boolean(quoted && groupStatusFollowUp(raw, quoted));
@@ -2445,7 +2453,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           });
           return true;
         }
-        if (cardScope && await sendSelectedPropertyCards(cardScope, result, currentWords)) return true;
+        if (cardScope && await sendSelectedPropertyCards(cardScope, result, currentWords, fromVoice)) return true;
         // Самодоставка сюда — второй реплики нет, но окно разговора открывается как обычно (ревью #556).
         if (!result.silent) await sendAssistantReply(chatId, splitReaction(result.reply).text, {
           scope: "group", mode: "text", structured: result.structured, replyTo: msg.message_id,
@@ -2555,7 +2563,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
     // Deterministic intents only use the current message, before quoted context was added.
     const words = audioWords ?? windowText ?? text;
     const spokenMore = fromVoice && !forwardedEvidence && propertyPageRequest(words);
-    if (spokenMore && cardScope && await replyWithMoreProperties(cardScope, spokenMore, words)) return true;
+    if (spokenMore && cardScope && await replyWithMoreProperties(cardScope, spokenMore, words, false, true)) return true;
     const command = forwardedEvidence ? null : groupMontageCommand(words);
     const reasonReply = !forwardedEvidence && repliedToThisBot && isGroupRemakeReasonQuestion(quoted)
       && words.length <= 280 && !/^(?:спасибо|рахмат|раҳмат|стоп|отмена)[.!]?$/iu.test(words);
@@ -2663,7 +2671,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         phoneLine = await deliverPhoneToDm(chatId, sender.id, result.phoneForDm, language === "mixed" ? "tg" : tajik ? "tg" : language);
       }
       if (!phoneLine && cardScope?.group && await sendSelectedPropertyCards({ ...cardScope,
-        group: { ...cardScope.group, addressed } }, result, words)) return true;
+        group: { ...cardScope.group, addressed } }, result, words, fromVoice && !forwardedEvidence)) return true;
       const preference = replyPreference(result, forwardedEvidence ? undefined : requestedAssistantReplyPreference(words));
       // Номер ушёл в личку: в группу тот же ответ под маской и строка о личке, только текстом (голос номер не читает).
       await sendTurnResult(chatId, phoneLine ? { ...result, reply: `${result.reply}\n\n${phoneLine}`, propertyCard: undefined } : result, {
@@ -2734,6 +2742,8 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
   if (await handlePaymentReminderCallback(query)) return true;
   // «Подключиться» под подсказкой непривязанному в группе (этап 3, 28.11.2026, assistantGroupLink.ts).
   if (await handleGroupLinkCallback(query)) return true;
+  // «Ещё N» под карточками объектов (29.11.2026, assistantPropertyPages.ts).
+  if (await handlePropertyMoreCallback(query)) return true;
   if (query.data?.startsWith("ef:")) return handleTelegramExpenseReceiptCallback(query);
   if (query.data?.startsWith("ay:")) {
     if (!(await claimCallback(query.id))) { await answerCallbackQuery(query.id); return true; }

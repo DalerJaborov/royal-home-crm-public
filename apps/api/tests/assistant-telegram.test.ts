@@ -381,21 +381,21 @@ describe("живые сценарии чтения Мадины", () => {
     });
   }
 
-  it("показывает три карточки без текста, затем две по тем же условиям и пропускает снятую", async () => {
+  it("показывает две карточки без текста, затем две по тем же условиям и пропускает снятую", async () => {
     const { ids, district } = await propertyBatch();
     try {
       mockPropertySearch(district.name);
       await handleTelegramUpdate(privateMsg("author", { message_id: 13001, text: `Подбери квартиры, район ${district.name}` }));
-      expect(sendStaffCard.mock.calls.map(call => call[1])).toEqual(ids.slice(0, 3));
+      expect(sendStaffCard.mock.calls.map(call => call[1])).toEqual(ids.slice(0, 2));
       expect(sentTexts()).toEqual([]);
-      await prisma.property.update({ where: { id: ids[3] }, data: { status: "WITHDRAWN" } });
+      await prisma.property.update({ where: { id: ids[2] }, data: { status: "WITHDRAWN" } });
       await handleTelegramUpdate(privateMsg("author", { message_id: 13002, text: "ещё две квартиры" }));
-      expect(sendStaffCard.mock.calls.map(call => call[1])).toEqual([ids[0], ids[1], ids[2], ids[4], ids[5]]);
+      expect(sendStaffCard.mock.calls.map(call => call[1])).toEqual([ids[0], ids[1], ids[3], ids[4]]);
       expect(sentTexts()).toEqual([]);
       expect(runner).toHaveBeenCalledTimes(1);
       await handleTelegramUpdate(privateMsg("author", { message_id: 13003, text: "/new" }));
       await handleTelegramUpdate(privateMsg("author", { message_id: 13004, text: "ещё" }));
-      expect(sendStaffCard).toHaveBeenCalledTimes(5);
+      expect(sendStaffCard).toHaveBeenCalledTimes(4);
       expect(sentTexts().at(-1)).toBe("Сначала скажите, какие объекты подобрать.");
     } finally {
       await prisma.property.deleteMany({ where: { id: { in: ids } } });
@@ -410,12 +410,12 @@ describe("живые сценарии чтения Мадины", () => {
       await handleTelegramUpdate(privateMsg("author", { message_id: 13011, text: `Подбери 4 квартиры, район ${district.name}` }));
       expect(sendStaffCard.mock.calls.map(call => call[1])).toEqual(ids.slice(0, 4));
       sendStaffCard.mockClear().mockResolvedValue("unavailable");
-      await handleTelegramUpdate(privateMsg("author", { message_id: 13012, text: "ещё" }));
+      await handleTelegramUpdate(privateMsg("author", { message_id: 13012, text: "ещё три" }));
       expect(sendStaffCard.mock.calls.map(call => call[1])).toEqual(ids.slice(4));
       expect(sentTexts()).toEqual(["Варианты нашла, но карточки не отправились. Напишите «ещё» повторно."]);
       sendStaffCard.mockClear().mockResolvedValue("sent");
       sendMessage.mockClear();
-      await handleTelegramUpdate(privateMsg("author", { message_id: 13013, text: "ещё" }));
+      await handleTelegramUpdate(privateMsg("author", { message_id: 13013, text: "ещё три" }));
       expect(sendStaffCard.mock.calls.map(call => call[1])).toEqual(ids.slice(4));
       expect(sentTexts()).toEqual([]);
       expect(runner).toHaveBeenCalledTimes(1);
@@ -470,7 +470,7 @@ describe("живые сценарии чтения Мадины", () => {
       await handleTelegramUpdate(groupMsg("author", `Шабнам, подбери 2 квартиры, район ${district.name}`, {
         message_thread_id: 41, message_id: 13102,
       }));
-      expect(sendStaffCard.mock.calls).toEqual([[String(GROUP), ids[0], "ru", 13102, 41]]);
+      expect(sendStaffCard.mock.calls).toEqual([[String(GROUP), ids[0], "ru", 13102, 41, expect.objectContaining({ variant: "card" })]]);
       expect(sentTexts()).toEqual([]);
       await handleTelegramUpdate(groupMsg(null, "ещё 2", { message_thread_id: 41, message_id: 13103 }));
       await handleTelegramUpdate(groupMsg("stranger", "ещё 2", { message_thread_id: 41, message_id: 13104 }));
@@ -478,11 +478,61 @@ describe("живые сценарии чтения Мадины", () => {
       expect(sendStaffCard).toHaveBeenCalledTimes(1);
       await handleTelegramUpdate(groupMsg("author", "боз 2 то", { message_thread_id: 41, message_id: 13106 }));
       expect(sendStaffCard.mock.calls.slice(1)).toEqual([
-        [String(GROUP), ids[1], "tg", 13106, 41], [String(GROUP), ids[2], "tg", 13106, 41],
+        [String(GROUP), ids[1], "tg", 13106, 41, expect.objectContaining({ variant: "card" })], [String(GROUP), ids[2], "tg", 13106, 41, expect.objectContaining({ variant: "card" })],
       ]);
       expect(runner).toHaveBeenCalledTimes(2);
       expect(sentTexts()).toEqual([]);
     } finally {
+      await prisma.assistantTelegramGroup.deleteMany({ where: { chatId: group.chatId } });
+      await prisma.property.deleteMany({ where: { id: { in: ids } } });
+      await prisma.district.delete({ where: { id: district.id } });
+    }
+  });
+
+  // Владелец 05.12.2026: объекты спросили голосом — сначала короткое голосовое из шаблона, потом карточки, без второго ответа.
+  it.each([["личка", false], ["группа", true]])("%s: на голосовую просьбу об объектах — одно короткое голосовое, затем две карточки", async (_name, inGroup) => {
+    const { ids, district } = await propertyBatch();
+    const group = { chatId: String(GROUP), registeredByAgentId: agents.director.id };
+    try {
+      await prisma.assistantTelegramGroup.upsert({ where: { chatId: group.chatId },
+        create: { ...group, contextEnabledAt: new Date() }, update: { contextEnabledAt: new Date(), proactiveMutedUntil: null } });
+      const order: string[] = [];
+      synthVoice.mockImplementation(async () => { order.push("voice"); return true; });
+      sendStaffCard.mockImplementation(async () => { order.push("card"); return "sent"; });
+      const ask = async (messageId: number) => {
+        transcribe.mockResolvedValue(`Шабнам, подбери квартиры, район ${district.name}`);
+        mockPropertySearch(district.name);
+        const voice = { voice: { file_id: `cards-voice-${inGroup}-${messageId}`, duration: 5 } };
+        await handleTelegramUpdate(inGroup
+          ? groupMsg("author", "", { ...voice, text: undefined, message_id: messageId })
+          : privateMsg("author", { ...voice, message_id: messageId }));
+        await vi.waitFor(() => expect(order.filter(step => step === "card")).toHaveLength(2));
+      };
+      await ask(inGroup ? 13201 : 13301);
+      expect(order).toEqual(["voice", "card", "card"]);
+      expect(synthVoice.mock.calls[0][1]).toBe("Нашла семь вариантов, показываю два.");
+      expect(sendHtmlMessage).not.toHaveBeenCalled();
+
+      // Кнопка «Ещё» доходит через общий разбор нажатий бота (as:-фильтр её не трогает).
+      const buttons = sendMessageWithButtons.mock.calls.at(-1)![2] as Array<Array<{ text: string; callback_data: string }>>;
+      expect(buttons[0]![0]!.text).toBe("Ещё 2 · осталось 5");
+      order.length = 0;
+      await handleTelegramUpdate({ update_id: nextUpdateId++, callback_query: {
+        id: `more-${runId}-${inGroup}`, data: buttons[0]![0]!.callback_data, from: { id: Number(agents.author.userId) },
+        message: { message_id: 1, chat: inGroup ? { id: GROUP, type: "supergroup" } : { id: Number(agents.author.userId), type: "private" } },
+      } });
+      expect(order).toEqual(["card", "card"]);
+
+      // Озвучка не удалась — карточки всё равно приходят, длинного ответа модели нет.
+      order.length = 0;
+      synthVoice.mockImplementation(async () => false);
+      await handleTelegramUpdate(privateMsg("author", { text: "/new" }));
+      await ask(inGroup ? 13202 : 13302);
+      expect(order).toEqual(["card", "card"]);
+      expect(sendHtmlMessage).not.toHaveBeenCalled();
+    } finally {
+      sendStaffCard.mockImplementation(async () => "sent");
+      synthVoice.mockImplementation(async () => false);
       await prisma.assistantTelegramGroup.deleteMany({ where: { chatId: group.chatId } });
       await prisma.property.deleteMany({ where: { id: { in: ids } } });
       await prisma.district.delete({ where: { id: district.id } });
@@ -541,7 +591,7 @@ describe("живые сценарии чтения Мадины", () => {
     } });
     try {
       await handleTelegramUpdate(privateMsg("director", { message_id: 905, text: `найди объект ${property.shortId}` }));
-      expect(sendStaffCard.mock.calls).toEqual([[agents.director.userId, property.id, "ru", 905, undefined]]);
+      expect(sendStaffCard.mock.calls).toEqual([[agents.director.userId, property.id, "ru", 905, undefined, expect.objectContaining({ variant: "card" })]]);
       expect(sentTexts()).toEqual([]);
       expect(runner).not.toHaveBeenCalled();
     } finally {
