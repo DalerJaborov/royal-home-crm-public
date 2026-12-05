@@ -3,7 +3,7 @@ import { deliverFunMedia } from "../shabnamRoles/groupDoor.js";
 import type { PacingConfig } from "../shabnamPacing.js";
 import { giphyKey, gifQueryAllowed, searchGifsOutcome } from "./giphy.js";
 import { renderMeme } from "./meme.js";
-import { hasOwnStickers, pickOwnSticker, recordStickerUse } from "./stickerPick.js";
+import { hasOwnStickers, pickAnyOwnSticker, pickOwnSticker, recordStickerUse } from "./stickerPick.js";
 import { maskAssistantContacts } from "../assistantContacts.js";
 
 /**
@@ -12,8 +12,9 @@ import { maskAssistantContacts } from "../assistantContacts.js";
  * Раньше она отвечала «Стикеры я тоже пока отправлять не умею»: умение было только у её самостоятельной «жизни» (wake.ts), а
  * у просьбы человека инструмента не было. Это ядро: выбор материала и отправка в чат; права и текст ответа — в инструменте
  * (ai/assistant/tools/funMediaTool.ts). Выбор:
- *  - стикер: свои наборы Royal Home по смыслу (`pickOwnSticker`), нет подходящего или наборов ещё нет — стикер общего пула
- *    (наборы владельца `Settings.shabnamStickerSets`, стикеры руководства); нет и его — честное «стикеров пока нет»;
+ *  - стикер: свои наборы Royal Home по смыслу (`pickOwnSticker`); по смыслу ничего не подошло — любой свой подходящий
+ *    (`pickAnyOwnSticker`, 06.12.2026); наборов нет — стикер общего пула (`Settings.shabnamStickerSets`, стикеры
+ *    руководства). «Стикеров пока нет» — только когда своих правда нет; есть, но не для этого чата — так и сказать;
  *  - гифка: GIPHY по запросу (`searchGifs`, ключ в Настройках), запрос без политики и взрослого (`gifQueryAllowed`);
  *  - мем: фирменная картинка Royal Home (`renderMeme`), подпись сверху и снизу.
  * Уходит через модуль человеческого темпа (`runPacedSeries`: «печатает…», порядок), как и вся её отправка.
@@ -42,7 +43,7 @@ export interface FunMediaRequest {
 
 export type FunMediaResult =
   | { ok: true; kind: FunMediaKind; source: "own" | "common" | "giphy" | "meme"; ownSetsReady: boolean }
-  | { ok: false; reason: "no-stickers" | "no-giphy-key" | "gif-query" | "gif-none" | "gif-unavailable" | "meme-empty" | "send-failed" | "too-often"; ownSetsReady: boolean };
+  | { ok: false; reason: "no-stickers" | "no-suitable-sticker" | "no-giphy-key" | "gif-query" | "gif-none" | "gif-unavailable" | "meme-empty" | "send-failed" | "too-often"; ownSetsReady: boolean };
 
 /** Стикер общего пула по эмодзи/давности (тот же выбор, что у «жизни» при отсутствии своих наборов). */
 async function commonSticker(emoji: string | undefined, rand: () => number): Promise<string | null> {
@@ -65,9 +66,10 @@ export async function sendFunMedia(req: FunMediaRequest): Promise<FunMediaResult
   if (req.kind === "sticker") {
     const about = maskAssistantContacts(req.about).slice(0, 200);
     // По просьбе человека серьёзные темы не гасим (он сам просит), но командные стикеры уходят только в группу команды.
-    const own = await pickOwnSticker(req.chatId, { text: about, tags: [about], emoji: req.emoji, audience: req.audience, rand }).catch(() => null);
+    const own = (await pickOwnSticker(req.chatId, { text: about, tags: [about], emoji: req.emoji, audience: req.audience, rand }).catch(() => null))
+      ?? (await pickAnyOwnSticker(req.chatId, req.audience, rand).catch(() => null));
     const fileId = own?.fileId ?? (await commonSticker(req.emoji, rand));
-    if (!fileId) return { ok: false, reason: "no-stickers", ownSetsReady };
+    if (!fileId) return { ok: false, reason: ownSetsReady ? "no-suitable-sticker" : "no-stickers", ownSetsReady };
     try { await run({ kind: "sticker", fileId }); } catch { return { ok: false, reason: "send-failed", ownSetsReady }; }
     if (own?.fileId) await recordStickerUse(req.chatId, fileId).catch(() => undefined);
     return { ok: true, kind: "sticker", source: own?.fileId ? "own" : "common", ownSetsReady };
