@@ -67,7 +67,7 @@ function parseCandidates(rows: unknown, limit = SEARCH_CAP): Candidate[] {
 }
 
 const placeResult = z.object({
-  items: z.array(z.object({ inTrash: z.boolean().optional(), seller: z.unknown().optional() })),
+  items: z.array(z.object({ inTrash: z.boolean().optional() })),
   total: z.number().optional(),
   searched: z.object({
     liveFound: z.number().optional(), zoneOnly: z.unknown().optional(), districtIgnored: z.unknown().optional(),
@@ -83,19 +83,22 @@ function placeHasMore(result: unknown): boolean {
   return (parsed.data.searched?.liveFound ?? parsed.data.total ?? 0) > live;
 }
 
+// «Продаётся», «на продажу» — слова самого поиска, поэтому только продавец, хозяин и «кто продаёт».
+const sellerQuestion = /продавец|продавц|кто (?:\S+ ){0,2}прода[её]т|собственник|хозя(?:ин|йк|ев)|владел(?:ец|ьц)|фурӯшанда|соҳиб(?!кор)|хӯҷаин|кӣ (?:\S+ )?мефурӯш/iu;
 const distanceQuestion = /расстоян|далек[оиа]|как близко|сколько (?:\S+ ){0,2}(?:метр|километр|минут)|чанд (?:\S+ )?(?:метр|километр|дақиқа)|масофа|чӣ қадар дур/iu;
 
 /**
- * В ответе поиска по месту есть то, чего на карточке нет: удалённые объекты, продавец, оговорки поиска (район
- * отброшен, ориентира нет на карте) или расстояния, о которых спросили. Тогда вместе с карточками идёт текст.
+ * Нужен ли вместе с карточками текст: в ответе поиска есть удалённые объекты или оговорки (район отброшен,
+ * ориентира нет на карте) либо человек сам спросил о продавце или расстоянии. Продавец в данных без вопроса о нём
+ * текста не требует: иначе руководству при каждом поиске приходил бы длинный список (владелец 29.11.2026).
  */
 export function placeResultNeedsText(result: unknown, question: string): boolean {
   const parsed = placeResult.safeParse(result);
   if (!parsed.success) return false;
   const { items, searched } = parsed.data;
-  return items.some(item => item.inTrash || item.seller)
+  return items.some(item => item.inTrash)
     || Boolean(searched?.zoneOnly || searched?.districtIgnored || searched?.placeOutsideDistrict || searched?.corridor?.missing?.length)
-    || distanceQuestion.test(question);
+    || sellerQuestion.test(question) || distanceQuestion.test(question);
 }
 
 /** No output ID or URL can come from the model's narrative. */
@@ -363,7 +366,8 @@ export async function sendStaffPropertySelection(scope: Scope, selection: Select
 }
 
 type PageRow = NonNullable<Awaited<ReturnType<typeof prisma.shabnamPropertyPage.findUnique>>>;
-export type MorePropertyDelivery = "handled" | "empty" | "gone" | "partial" | "missing" | "denied" | "unavailable";
+/** kept — карточки ушли, но прежняя кнопка остаётся рабочей: удалять её нельзя. */
+export type MorePropertyDelivery = "handled" | "kept" | "empty" | "gone" | "partial" | "missing" | "denied" | "unavailable";
 
 /**
  * Следующая порция из сохранённой страницы. Вызывающий проверил, что страница принадлежит этому чату. Захват атомарный
@@ -429,14 +433,17 @@ async function deliverPage(scope: Scope, row: PageRow, count: number, lang: Lang
     const rest = queue.slice(delivery.next);
     const verbalUntil = new Date(Date.now() + VERBAL_TTL_MS);
     if (delivery.consumed.length || delivery.uncertain) {
-      await finish({ step: row.step + 1, rest, capped, shownIds: [...shown, ...delivery.consumed], verbalUntil });
-      if (card.variant === "card") {
-        await sendMoreButton(scope, lang, {
-          id: row.id, step: row.step + 1, rest: rest.length, refill: savedFilters.success && capped,
-          partial: !savedFilters.success && capped, portion: fresh.portion,
-        });
-      }
-      return "handled";
+      const sentNow = { rest, capped, shownIds: [...shown, ...delivery.consumed], verbalUntil };
+      // Telegram не принимает: новую кнопку не шлём и шаг не двигаем — прежняя дошлёт остаток.
+      if (delivery.retry) { await finish(sentNow); return "kept"; }
+      await finish({ ...sentNow, step: row.step + 1 });
+      if (card.variant !== "card" || await sendMoreButton(scope, lang, {
+        id: row.id, step: row.step + 1, rest: rest.length, refill: savedFilters.success && capped,
+        partial: !savedFilters.success && capped, portion: fresh.portion,
+      })) return "handled";
+      // Новая кнопка не дошла: возвращаем шаг, чтобы прежняя осталась рабочей.
+      await prisma.shabnamPropertyPage.updateMany({ where: { id: row.id, step: row.step + 1 }, data: { step: row.step } });
+      return "kept";
     }
     // Ничего не ушло: прав нет или Telegram отказал — шаг не сдвигаем, кнопка остаётся рабочей.
     if (delivery.denied) { await finish({}); return "denied"; }

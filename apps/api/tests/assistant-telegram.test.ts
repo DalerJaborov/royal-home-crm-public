@@ -494,7 +494,8 @@ describe("живые сценарии чтения Мадины", () => {
     ["рубильник выключен", { cards: false, trash: false, seller: false }, 0, true],
     ["обычная выдача", { cards: true, trash: false, seller: false }, 2, false],
     ["есть удалённый объект", { cards: true, trash: true, seller: false }, 2, true],
-    ["есть продавец", { cards: true, trash: false, seller: true }, 2, true],
+    ["есть продавец, о нём не спрашивали", { cards: true, trash: false, seller: true }, 2, false],
+    ["спросили продавца", { cards: true, trash: false, seller: true, ask: ", и кто продавец?" }, 2, true],
   ])("поиск по месту, %s", async (_name, setup, cardCount, withText) => {
     const { ids, district } = await propertyBatch();
     const before = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamPropertyCardsEnabled: true } });
@@ -517,7 +518,7 @@ describe("живые сценарии чтения Мадины", () => {
         options.onToolResult("find_properties_by_place", found, args);
         return { ok: true, reply: "Список по месту от модели." };
       });
-      await handleTelegramUpdate(privateMsg("director", { text: `Найди квартиры, район ${district.name}` }));
+      await handleTelegramUpdate(privateMsg("director", { text: `Найди квартиры, район ${district.name}${"ask" in setup ? setup.ask : ""}` }));
       expect(JSON.stringify(found)).toContain(setup.trash ? '"inTrash":true' : '"inTrash":false');
       if (seller) expect(JSON.stringify(found)).toContain('"seller"');
       expect(sendStaffCard).toHaveBeenCalledTimes(cardCount);

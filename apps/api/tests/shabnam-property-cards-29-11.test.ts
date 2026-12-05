@@ -581,6 +581,36 @@ describe("Telegram временно не принимает: карточка н
     expect(sent().map(c => captionOf(c).includes(formatPropertyCode(props[1]!.shortId)))).toEqual([true, false]);
   });
 
+  /** 429 на N-й карточке и (или) на самой кнопке «Ещё». */
+  const refuseAfterPress = (card: number | null) => {
+    let cards = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const body = typeof init?.body === "string" ? init.body : String((init?.body as FormData | undefined)?.get("caption") ?? "");
+      if (body.includes("shp:more:") || (body.includes("💰") && (cards += 1) === card)) return refusal(429, "Too Many Requests")();
+      return respond(String(input), init);
+    });
+  };
+
+  it.each([
+    ["429 на второй карточке и на кнопке", 2, 1],
+    ["карточки ушли, а новая кнопка нет", null, 2],
+  ])("после нажатия «Ещё», %s: прежняя кнопка не пропадает и дошлёт остаток без повторов", async (_name, failing, delivered) => {
+    const props = await many(6);
+    await sendStaffPropertySelection(privateScope(), select(props), 2, "ru", { enabled: true });
+    const data = buttonOf()!.callback_data!;
+    calls.length = 0;
+    refuseAfterPress(failing);
+    await press(data);
+    expect(sent()).toHaveLength(delivered);
+    expect(calls.map(c => c.method)).not.toContain("deleteMessage");
+    calls.length = 0;
+    fetchMock.mockImplementation(async (input, init) => respond(String(input), init));
+    await press(data);
+    expect(answerText()).toEqual([undefined]);
+    expect(captionOf(sent()[0]!)).toContain(formatPropertyCode(props[2 + delivered]!.shortId));
+    expect(calls.map(c => c.method)).toContain("deleteMessage");
+  });
+
   it("отказ на первой же карточке после «Ещё»: прежняя кнопка остаётся рабочей, ничего не пропущено", async () => {
     const props = await many(4);
     await sendStaffPropertySelection(privateScope(), select(props), 2, "ru", { enabled: true });
@@ -691,7 +721,13 @@ describe("поиск по месту: хвост не теряется, лишн
   });
 
   it.each([
-    ["продавец", { items: [{ seller: { code: "КЛ-1" } }] }, "найди у Ашана", true],
+    ["продавец есть, но о нём не спрашивали", { items: [{ seller: { code: "КЛ-1" } }] }, "найди квартиры на продажу у Ашана", false],
+    ["спросили продавца", { items: [] }, "кто продавец этих квартир?", true],
+    ["спросили, кто продаёт", { items: [] }, "кто их продаёт?", true],
+    ["спросили собственника", { items: [] }, "а хозяин кто?", true],
+    ["продавец по-таджикски", { items: [] }, "соҳиби хона кист?", true],
+    ["кто продаёт по-таджикски", { items: [] }, "инро кӣ мефурӯшад?", true],
+    ["просто продаётся", { items: [] }, "хона мефурӯшанд, что продаётся у Ашана", false],
     ["удалённый объект", { items: [{ inTrash: true }] }, "найди у Ашана", true],
     ["район отброшен", { items: [], searched: { districtIgnored: "Район не совпадает" } }, "найди у Ашана", true],
     ["ориентира нет на карте", { items: [], searched: { corridor: { missing: ["Цирк"] } } }, "от цирка до базара", true],
