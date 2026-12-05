@@ -104,7 +104,9 @@ test("completed result is recorded explicitly and closes its existing showing", 
   const record = page.getByRole("dialog", { name: "Записать разговор с клиентом", exact: true });
   await record.getByRole("textbox", { name: "Что было", exact: true }).fill("Тестовый проведённый показ квартиры. Клиент осмотрел объект.");
   await record.getByRole("button", { name: "Далее", exact: true }).click();
-  await record.getByRole("combobox", { name: "Тип", exact: true }).selectOption("SHOWING");
+  // «Тип» — выбор из списка нового вида (RoyalPicker, 06.12.2026): кнопка со значением, варианты в шторке-радиогруппе.
+  await record.getByRole("button", { name: /^Тип:/ }).click();
+  await page.getByRole("radio", { name: "Показ", exact: true }).click();
   const object = record.getByRole("listbox", { name: "Объект", exact: true });
   const value = await object.getByRole("option").filter({ hasText: "Тестовая квартира 1" }).getAttribute("value");
   expect(value).toBeTruthy(); await object.selectOption(value!);

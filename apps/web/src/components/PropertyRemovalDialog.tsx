@@ -2,6 +2,7 @@ import { PropertyRemovalDossier } from "./PropertyRemovalDossier";
 import { useState } from "react";
 import { PROPERTY_DELETE_REQUEST_REASONS, PROPERTY_DELETE_REQUEST_REASON_LABELS, propertyDeleteRequestSchema, type PropertyRemovalInput } from "@royal-home/shared";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 
 export function parseRemovalChoice(reason: string, comment: string): PropertyRemovalInput | null {
   const parsed = propertyDeleteRequestSchema.safeParse({ reason, comment });
@@ -27,7 +28,7 @@ export function PropertyRemovalDialog({ title, description, confirmLabel, onConf
       finally { setBusy(false); }
     }}>
     <PropertyRemovalDossier propertyIds={propertyIds} />
-    <label className="fld"><span className="lab">Причина</span><select className="inp" value={reason} disabled={busy} onChange={event => setReason(event.target.value)}><option value="">Выберите причину</option>{PROPERTY_DELETE_REQUEST_REASONS.map(value => <option key={value} value={value}>{PROPERTY_DELETE_REQUEST_REASON_LABELS[value]}</option>)}</select></label>
+    <label className="fld"><span className="lab">Причина</span><RoyalPicker label="Причина" value={reason} disabled={busy} placeholder="Выберите причину" onChange={setReason} options={[{ value: "", label: "Выберите причину" }, ...PROPERTY_DELETE_REQUEST_REASONS.map(value => ({ value, label: PROPERTY_DELETE_REQUEST_REASON_LABELS[value] }))]} /></label>
     <label className="fld"><span className="lab">Комментарий{reason === "OTHER" || reason === "SOLD_ELSEWHERE" ? " · обязательно" : ""}</span><textarea className="inp" rows={3} maxLength={1000} value={comment} disabled={busy} onChange={event => setComment(event.target.value)} /></label>
     {error && <p role="alert">{error}</p>}
   </ConfirmDialog>;

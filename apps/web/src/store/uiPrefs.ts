@@ -106,6 +106,11 @@ function computeDefaultGlass(): boolean {
   if (typeof navigator !== "undefined" && typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency <= 4) {
     return false;
   }
+  // Память устройства в ГБ (только Chromium; в Safari и Firefox поля нет — тогда не судим).
+  // Стекло шапки и бокового меню (theme-look-royal-glass.css) размывает целый экран на каждом кадре
+  // прокрутки: на 4 ГБ и меньше это рывки, поэтому по умолчанию там сплошной фон (решение 06.12.2026).
+  const memory = typeof navigator !== "undefined" ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined;
+  if (typeof memory === "number" && memory <= 4) return false;
   if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
     try {
       if (window.matchMedia("(prefers-reduced-transparency: reduce)").matches) return false;

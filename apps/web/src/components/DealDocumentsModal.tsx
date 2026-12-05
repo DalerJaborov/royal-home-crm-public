@@ -10,6 +10,7 @@ import {
   useDeleteDealDocument,
   useUploadDealDocument,
 } from "../hooks/useDealDocuments";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 
 /**
  * «Документы» сделки + «Выплачено» (Пачка 14, 11.09.2026) — один компонент на ПК
@@ -104,13 +105,12 @@ export function DealDocumentsModal({
       {!readOnly && <><div className="sec-t">Добавить документ</div>
       <label className="fld">
         <span className="lab">Вид документа</span>
-        <select value={kind} onChange={(e) => setKind(e.target.value as DealDocumentKind)}>
-          {DEAL_DOCUMENT_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {DEAL_DOCUMENT_KIND_LABELS[k]}
-            </option>
-          ))}
-        </select>
+        <RoyalPicker
+          label="Вид документа"
+          value={kind}
+          onChange={(value) => setKind(value as DealDocumentKind)}
+          options={DEAL_DOCUMENT_KINDS.map((k) => ({ value: k, label: DEAL_DOCUMENT_KIND_LABELS[k] }))}
+        />
       </label>
       <label className="fld">
         <span className="lab">Файл (изображение или PDF)</span>

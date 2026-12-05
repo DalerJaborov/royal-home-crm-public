@@ -22,6 +22,7 @@ import {
 import { useAgents } from "../../hooks/useAgents";
 import { Rh2Money } from "../rh2/Rh2Money";
 import { Rh2Sheet } from "../rh2/Rh2Sheet";
+import { RoyalPicker } from "../look/shell/RoyalPicker";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useCleanShell } from "../../hooks/useCleanShell";
 import { CleanExpenseWizard } from "./CleanExpenseWizard";
@@ -524,33 +525,24 @@ function NewExpenseSheet({ open, onClose, month }: { open: boolean; onClose: () 
       {needsSource && (
         <label className="field" style={{ marginTop: 12 }}>
           <span className="lab">Канал рекламы</span>
-          <select
-            className="inp"
-            style={{ maxWidth: "none" }}
+          <RoyalPicker
+            label="Канал рекламы"
             value={source}
-            onChange={(e) => setSource(e.target.value as ClientSource)}
-          >
-            <option value="">Выберите канал</option>
-            {CLIENT_SOURCES.map((s) => (
-              <option key={s} value={s}>
-                {CLIENT_SOURCE_LABELS[s]}
-              </option>
-            ))}
-          </select>
+            onChange={(value) => setSource(value as ClientSource)}
+            options={[{ value: "", label: "Выберите канал" }, ...CLIENT_SOURCES.map((s) => ({ value: s, label: CLIENT_SOURCE_LABELS[s] }))]}
+          />
         </label>
       )}
 
       {needsAgent && (
         <label className="field" style={{ marginTop: 12 }}>
           <span className="lab">Сотрудник</span>
-          <select className="inp" style={{ maxWidth: "none" }} value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-            <option value="">Выберите сотрудника</option>
-            {agents?.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.fullName}
-              </option>
-            ))}
-          </select>
+          <RoyalPicker
+            label="Сотрудник"
+            value={agentId}
+            onChange={setAgentId}
+            options={[{ value: "", label: "Выберите сотрудника" }, ...(agents ?? []).map((a) => ({ value: a.id, label: a.fullName }))]}
+          />
         </label>
       )}
 

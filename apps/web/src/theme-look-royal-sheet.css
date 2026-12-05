@@ -1,0 +1,67 @@
+/* «НОВЫЙ ВИД»: ОБЩИЙ ОБЛИК ОКОН (Rh2Sheet) БЕЗ ПРИВЯЗКИ К РАЗДЕЛУ — 06.12.2026, пачка C.
+ *
+ * Корень: почти все окна — Rh2Sheet → Rh2Portal (портал в document.body с меткой раздела
+ * data-ry-section). Облик окон нового вида написан ПО РАЗДЕЛАМ (.rh2[data-ry-section="records"] .sheet …),
+ * а в разделах без таких правил (главная, home2, director, calendar, chats) и вне любого раздела
+ * («+» в шапке, «Быстрые действия») окно рисовал старый прототип: серые поля, родной select,
+ * таблетки-шаги. «Новый клиент» открывался именно так.
+ *
+ * Одно исправление на класс: здесь общий облик окна, значения перенесены из эталона —
+ * theme-look-royal-records.css (блоки «поля» и «шторки»), а не придуманы. Правила раздела остаются и
+ * выигрывают по весу (у них лишний атрибут метки): раздел-специфичное здесь не повторяется.
+ * Тяжелее `:root[data-ui-look="royal"] .rh2 .sheet X` селекторы писать нельзя, иначе общий облик
+ * перебьёт раздел. Ничего вне :root[data-ui-look="royal"] не меняется, метки раздела в файле нет
+ * (сторож royalSheetGlobal.test.ts). Нижние отступы .sheet-f/.sheet-b (запас под полоску iPhone)
+ * не трогаем. Подключён в index.css после всех theme-look-royal-*. */
+
+/* ================================== окно ================================== */
+:root[data-ui-look="royal"] .rh2 .sheet { border-radius: var(--rh-r-lg); background: var(--rh-ui-card); color: var(--rh-ui-text); }
+:root[data-ui-look="royal"] .rh2 .sheet.bottom { border-radius: var(--rh-r-lg) var(--rh-r-lg) 0 0; }
+:root[data-ui-look="royal"] .rh2 .sheet .sheet-h :is(h2, h3) { font-size: var(--rh-fs-xl); font-weight: 700; letter-spacing: -.025em; color: var(--rh-ui-text); }
+:root[data-ui-look="royal"] .rh2 .sheet .sheet-b { color: var(--rh-ui-text); font-size: var(--rh-fs-md); line-height: 1.5; overflow-wrap: anywhere; }
+:root[data-ui-look="royal"] .rh2 .sheet .sec-t { margin: 16px 0 8px; font-size: var(--rh-fs-md); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--rh-ui-text); }
+:root[data-ui-look="royal"] .rh2 .sheet p.sub { font-size: var(--rh-fs-md); line-height: 1.5; color: var(--rh-ui-hint); }
+
+/* ================================== поля ================================== */
+:root[data-ui-look="royal"] .rh2 .sheet :is(.inp, select, textarea, input:is([type="date"], [type="text"], [type="search"], [type="tel"], [type="number"], [type="email"], [type="time"], :not([type]))) {
+  min-height: 48px; padding: 10px 16px; border: 0; border-radius: var(--rh-r-md); background: var(--rh-ui-raised); color: var(--rh-ui-text);
+  box-shadow: inset 0 0 0 1px var(--rh-ui-field-line); font: inherit; font-size: var(--rh-fs-md); line-height: 1.4; max-width: 100%;
+}
+:root[data-ui-look="royal"] .rh2 .sheet textarea { min-height: 96px; }
+:root[data-ui-look="royal"] .rh2 .sheet :is(.inp, select, textarea, input)::placeholder { color: var(--rh-ui-hint); }
+:root[data-ui-look="royal"] .rh2 .sheet :is(.inp, select, textarea, input):focus-visible { outline: 2px solid var(--rh-ui-primary); outline-offset: 1px; }
+:root[data-ui-look="royal"] .rh2 .sheet input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--rh-ui-primary); }
+:root[data-ui-look="royal"] .rh2 .sheet :is(.fld, .field) > .lab { font-size: var(--rh-fs-sm); font-weight: 600; color: var(--rh-ui-hint); }
+:root[data-ui-look="royal"] .rh2 .sheet .fld .msg { font-size: var(--rh-fs-sm); color: var(--rh-ui-hint); }
+:root[data-ui-look="royal"] .rh2 .sheet .fld.bad .msg { color: var(--rh-ui-crit-text); }
+:root[data-ui-look="royal"] .rh2 .sheet .fld.bad :is(input, select, textarea) { box-shadow: inset 0 0 0 2px var(--rh-ui-crit); }
+
+/* Выбор из списка в окне (RoyalPicker вместо родного select): на всю ширину поля и того же вида,
+   что соседние поля — иначе таблетка 44 px среди полей 48 px читается чужой. */
+:root[data-ui-look="royal"] .rh2 .sheet .ry-picker {
+  display: flex; width: 100%; min-height: 48px; justify-content: space-between; padding: 10px 14px 10px 16px;
+  border-radius: var(--rh-r-md); background: var(--rh-ui-raised); box-shadow: inset 0 0 0 1px var(--rh-ui-field-line);
+  font-size: var(--rh-fs-md); font-weight: 500;
+}
+:root[data-ui-look="royal"] .rh2 .sheet .ry-picker:hover { background: var(--rh-ui-raised); }
+
+/* ================================== кнопки футера ================================== */
+/* Главная — синяя, тихая (ghost) — на нажатом фоне; смысловые варианты старой темы
+   (.danger, .crit, .warn, .ok, .gold, .hot, звонок) не перекрашиваем, кроме красной .danger.
+   Вес нарочно ниже правил раздела (:where в исключениях, без .rh2): раздел-специфичная кнопка выигрывает. */
+:root[data-ui-look="royal"] .sheet .sheet-f .pill:not(:where(.danger, .crit, .warn, .ok, .gold, .hot, .btn-call, .btn-fab, .soft, .icon)) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; height: auto; padding: 0 20px;
+  border: 0; border-radius: var(--rh-r-full); background: var(--rh-ui-primary); color: var(--rh-ui-primary-fg);
+  font: inherit; font-size: var(--rh-fs-md); font-weight: 600; line-height: 1.25; text-decoration: none; white-space: normal; box-shadow: none; cursor: pointer;
+}
+:root[data-ui-look="royal"] .sheet .sheet-f .pill.ghost:not(:where(.danger, .crit, .warn, .ok, .gold, .hot, .btn-call, .btn-fab)) {
+  background: var(--rh-ui-press); color: var(--rh-ui-text); box-shadow: none;
+}
+:root[data-ui-look="royal"] .sheet .sheet-f .pill:not(:where(.danger, .crit, .warn, .ok, .gold, .hot, .btn-call, .btn-fab, .ghost, .soft, .icon)):hover:not(:disabled) { background: var(--rh-ui-primary-hover); }
+:root[data-ui-look="royal"] .sheet .sheet-f .pill.ghost:not(:where(.danger, .crit, .warn, .ok, .gold, .hot, .btn-call, .btn-fab)):hover:not(:disabled) { background: var(--rh-ui-hover); }
+:root[data-ui-look="royal"] .sheet .sheet-f .pill.danger { min-height: 48px; border: 0; background: var(--rh-ui-crit); color: var(--rh-ui-crit-fg); }
+:root[data-ui-look="royal"] .sheet .sheet-f .pill:focus-visible { outline: 2px solid var(--rh-ui-primary); outline-offset: 2px; }
+/* Выключенная кнопка приглушена всегда: те же селекторы, что у перекраски выше, плюс «выключена». */
+:root[data-ui-look="royal"] .sheet .sheet-f .pill:not(:where(.danger, .crit, .warn, .ok, .gold, .hot, .btn-call, .btn-fab, .soft, .icon)):is(:disabled, [disabled], [aria-disabled="true"]),
+:root[data-ui-look="royal"] .sheet .sheet-f .pill.ghost:not(:where(.danger, .crit, .warn, .ok, .gold, .hot, .btn-call, .btn-fab)):is(:disabled, [disabled], [aria-disabled="true"]),
+:root[data-ui-look="royal"] .sheet .sheet-f .pill.danger:is(:disabled, [disabled], [aria-disabled="true"]) { opacity: .5; cursor: not-allowed; }

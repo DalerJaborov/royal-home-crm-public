@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { useAgents, useRevertHandover, type HandoverRevertResult } from "../hooks/useAgents";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
 import { AccessRevocationReport } from "./AccessRevocationReport";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 
 interface HandoverResult {
   clients: number;
@@ -223,14 +224,12 @@ export function HandoverModal({
 
           <label className="fld">
             <span className="lab">Кому передать</span>
-            <select value={toAgentId} onChange={(e) => setToAgentId(e.target.value)}>
-              <option value="">Распределить по команде</option>
-              {candidates.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.fullName}
-                </option>
-              ))}
-            </select>
+            <RoyalPicker
+              label="Кому передать"
+              value={toAgentId}
+              onChange={setToAgentId}
+              options={[{ value: "", label: "Распределить по команде" }, ...candidates.map((a) => ({ value: a.id, label: a.fullName }))]}
+            />
             <span className="msg">
               «Распределить по команде» раздаёт клиентов и объекты по разным правилам: клиентов отдаёт агентам с высоким
               Royal Score, горячих первыми (разговор уже начат, его нельзя ставить на паузу), а объекты отдаёт агентам с

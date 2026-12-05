@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { RecruitmentPosition } from "@royal-home/shared";
 import { useCreateVacancy } from "../hooks/useVacancies";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 import { MutationError } from "./MutationError";
 import { candidateCreateBody, duplicateCandidateId, EMPTY_CANDIDATE_DRAFT, type CandidateDraft } from "../lib/vacancyQueue";
 
@@ -32,10 +33,8 @@ export function VacancyCreateSheet({ positions, defaultPositionKey, onClose, onC
     <div className="grid gap-3">
       <p className="text-[14px] text-gray-500">Анкета появится в ленте со статусом «Новый отклик». Кандидату ничего не отправляется.</p>
       <label className="fld"><span className="lab">Имя и фамилия *</span><input value={draft.name} onChange={set("name")} maxLength={120} required autoComplete="off" /></label>
-      <label className="fld"><span className="lab">Вакансия *</span><select value={draft.positionKey} onChange={set("positionKey")} required>
-        <option value="">Выберите вакансию</option>
-        {positions?.map(position => <option key={position.key} value={position.key}>{position.titleRu}{position.isOpen ? "" : " · набор закрыт"}</option>)}
-      </select></label>
+      <label className="fld"><span className="lab">Вакансия *</span><RoyalPicker label="Вакансия" value={draft.positionKey} placeholder="Выберите вакансию" onChange={value => set("positionKey")({ target: { value } })}
+        options={[{ value: "", label: "Выберите вакансию" }, ...(positions ?? []).map(position => ({ value: position.key, label: `${position.titleRu}${position.isOpen ? "" : " · набор закрыт"}` }))]} /></label>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="fld"><span className="lab">Телефон</span><input type="tel" value={draft.phone} onChange={set("phone")} maxLength={40} autoComplete="off" /></label>
         <label className="fld"><span className="lab">Город</span><input value={draft.city} onChange={set("city")} maxLength={80} /></label>

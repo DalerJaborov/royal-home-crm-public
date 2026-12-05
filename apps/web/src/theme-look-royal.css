@@ -410,7 +410,9 @@
    шапка была прозрачной, и при прокрутке текст и поля проходили под поиском, колокольчиком
    и именем. Теперь сплошной фон страницы (выше) и тонкая линия с мягкой тенью снизу.
    Линия проявляется при прокрутке (scroll-driven, только opacity); где браузер так не
-   умеет — видна всегда. Никакого backdrop-filter: шапка во всю ширину. */
+   умеет — видна всегда. С 06.12.2026 шапка и боковое меню — матовое стекло: решение владельца и
+   правила (фильтр только на ::before, запасные режимы) — theme-look-royal-glass.css; прежнее
+   «никакого backdrop-filter» отменено. Сплошной фон выше остаётся запасным режимом. */
 :root[data-ui-look="royal"] .clean-shell .clean-header::after {
   content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 1px; pointer-events: none;
   background: var(--rh-ui-sep); box-shadow: var(--rh-ui-shadow-sm);

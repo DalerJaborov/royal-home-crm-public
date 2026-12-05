@@ -131,9 +131,9 @@ describe("résumé content and action safety", () => {
     const positions = [{ key: "smm", titleRu: "SMM-специалист", isOpen: true }] as RecruitmentPosition[];
     const legacy = renderToStaticMarkup(<VacancyStageActions item={candidate({ customerInquiryId: null, positionKey: null })} positions={positions} />);
     expect(legacy).toContain("Укажите вакансию"); expect(legacy).toContain("Сохранить вакансию");
-    expect(legacy).toMatch(/<option value="" selected="">Выберите вакансию/);
+    // Выбор вакансии — RoyalPicker (06.12.2026): в закрытом виде это кнопка «Вакансия: <выбрано>», варианты в шторке.
+    expect(legacy).toContain('aria-label="Вакансия: Выберите вакансию"');
     expect(legacy).toMatch(/<button[^>]*disabled=""[^>]*>Сохранить вакансию/);
-    expect(legacy).toContain("SMM-специалист");
     const core = renderToStaticMarkup(<VacancyStageActions item={candidate({ customerInquiryId: "core-inquiry", positionKey: "smm" })} positions={positions} />);
     expect(core).not.toContain("Сохранить вакансию"); expect(core).not.toContain("Изменить вакансию");
   });
