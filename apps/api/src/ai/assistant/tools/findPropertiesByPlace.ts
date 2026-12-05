@@ -103,7 +103,7 @@ export const findPropertiesByPlaceTool: AssistantReadToolPlugin = {
     },
   },
   statusPhrase: "Ищу объекты по ориентиру…",
-  async run(rawArgs, { actor, question }) {
+  async run(rawArgs, { actor, question, ownedOnly }) {
     const parsed = argsSchema.safeParse(rawArgs);
     if (!parsed.success) return { error: "Неверные параметры поиска по ориентиру" };
     const args = parsed.data;
@@ -117,6 +117,7 @@ export const findPropertiesByPlaceTool: AssistantReadToolPlugin = {
       ...args,
       // Слова человека: назвал ли он район сам или район додумала модель.
       ...(question ? { humanText: question } : {}),
+      ...(ownedOnly ? { ownedById: actor.id } : {}),
       scope,
       hideOwnPendingDeleteFor: canDelete ? undefined : actor.id,
     });

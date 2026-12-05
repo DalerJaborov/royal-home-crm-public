@@ -67,6 +67,7 @@ import { assertClientWritable, assistantInvestigationRole, assistantToolAllowed,
 import { ASSISTANT_ACADEMY_GUIDE, ASSISTANT_FUN_MEDIA_GUIDE, ASSISTANT_LESSONS_GUIDE, assistantChannelGuide, assistantSectionsGuide } from "./assistant/promptSections.js";
 import { assistantPluginAllowed, findAssistantToolPlugin, listAssistantToolPlugins, pluginWrites } from "./assistant/tools/index.js";
 import { runAssistantToolPlugin, type RunPluginHooks } from "./assistant/tools/run.js";
+import { ownPropertyWhere } from "../lib/ownProperty.js";
 import { safeField } from "./assistant/tools/safeField.js";
 import { canonicalJson } from "../lib/canonicalJson.js";
 import type { AssistantActionView } from "../lib/assistantActions.js";
@@ -592,7 +593,7 @@ export function resolveStatsPeriod(rawFrom: unknown, rawTo: unknown): StatsPerio
 /** Экспортирован ради точечных тестов (apps/api/tests/ai-assistant-tools.test.ts):
  *  проверка ownScope/прав каждого инструмента без похода в Gemini. */
 export async function runTool(name: string, input: Record<string, unknown>, actor: AssistantActor, embedding?: EmbeddingRequestOptions,
-  propertyPage?: { excludeIds: string[] }, turnKey?: string): Promise<unknown> {
+  propertyPage?: { excludeIds: string[]; ownedBy?: string }, turnKey?: string): Promise<unknown> {
   if (actor.hiddenTools?.has(name)) return { error: "Этот инструмент недоступен в этом чате" };
   const ownScope = actor.canViewAllClients ? undefined : actor.id;
   // Непринятая заявка и карточка из Корзины — не для агента (REST отдаёт ему 404 /
@@ -678,7 +679,8 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
       ...(filters.minAreaSqm !== undefined || filters.maxAreaSqm !== undefined
         ? { areaSqm: { gte: filters.minAreaSqm, lte: filters.maxAreaSqm } } : {}),
       ...(filters.withVideo ? { OR: [{ videos: { some: {} } }, { instagramUrl: { not: null, notIn: [""] } }] } : {}),
-      ...(textFilter.length || locationFilter.length ? { AND: [...textFilter, ...locationFilter] } : {}),
+      ...(textFilter.length || locationFilter.length || propertyPage?.ownedBy
+        ? { AND: [...textFilter, ...locationFilter, ...(propertyPage?.ownedBy ? [ownPropertyWhere(propertyPage.ownedBy)] : [])] } : {}),
     };
     const propertyInclude = { district: { select: { name: true } }, videos: { select: { id: true }, take: 1 } } as const;
     const found = await prisma.property.findMany({
@@ -698,7 +700,8 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
       shortIdMatch !== null
         ? (found.find((p) => p.shortId === shortIdMatch) ??
           (await prisma.property.findFirst({
-            where: { ...propertyWhere, AND: [...locationFilter, { shortId: shortIdMatch }] },
+            where: { ...propertyWhere, AND: [...locationFilter, { shortId: shortIdMatch },
+              ...(propertyPage?.ownedBy ? [ownPropertyWhere(propertyPage.ownedBy)] : [])] },
             include: propertyInclude,
           })))
         : null;

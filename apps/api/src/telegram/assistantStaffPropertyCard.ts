@@ -7,8 +7,9 @@ import { uploadsDir } from "../upload.js";
 import { isTelegramEnabled, sendHtmlMessage, sendMediaGroupFiles, sendPhotoFromDisk, TelegramApiError, type TelegramDiskPhotoOptions, type TelegramInlineButton } from "./api.js";
 import {
   cardAgent, cardField, linkableTelegramId, propertySelect, renderPropertyCard, visibleCaptionLength,
-  type CardLanguage, type CardProperty, type CardVariant,
+  type CardDistance, type CardLanguage, type CardProperty, type CardVariant,
 } from "./assistantPropertyCardText.js";
+import { loadUsdRateInfo } from "../lib/money.js";
 
 const PHOTO_LIMIT = 4;
 const PHOTO_MAX_BYTES = 10_000_000;
@@ -26,8 +27,8 @@ export type CardDelivery = "sent" | "unavailable" | "uncertain" | "retry";
 export type StaffCardButtonOptions = { crmBase?: string | null };
 
 const buttonWords = {
-  ru: { open: "Открыть", agent: "Агент объекта" },
-  tg: { open: "Кушодан", agent: "Агенти объект" },
+  ru: { open: "Открыть в CRM", agent: "Агент объекта" },
+  tg: { open: "Дар CRM кушодан", agent: "Агенти объект" },
 };
 
 function crmOrigin(raw: string | null | undefined): string | null {
@@ -84,7 +85,7 @@ function confirmedMessage(value: unknown): boolean {
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0;
 }
 
-export type StaffCardSendOptions = { variant?: CardVariant } & StaffCardButtonOptions;
+export type StaffCardSendOptions = { variant?: CardVariant; distance?: CardDistance } & StaffCardButtonOptions;
 
 /** Уменьшенная копия во временной папке; не вышло или фото и так лёгкое — null, уйдёт оригинал. */
 async function shrunkPhoto(file: string): Promise<{ path: string; dispose: () => Promise<void> } | null> {
@@ -139,7 +140,9 @@ export async function sendStaffPropertyCard(
     .catch(() => null);
   if (!property) return "unavailable";
   const variant = card.variant ?? "album";
-  const html = renderPropertyCard(property, language, variant);
+  // Вторая валюта — только по заданному курсу из Настроек, без запасного.
+  const usdToTjs = variant === "card" ? await loadUsdRateInfo().then(info => info.rate, () => null) : null;
+  const html = renderPropertyCard(property, language, variant, { usdToTjs, distance: card.distance });
   const fits = visibleCaptionLength(html) <= CAPTION_MAX_CHARS;
   const [first, ...others] = fits ? await localPropertyPhotos(property.photos, variant === "card" ? 1 : PHOTO_LIMIT) : [];
   const options = { singleAttempt: true, replyTo, messageThreadId, parseMode: "HTML" } as const;
