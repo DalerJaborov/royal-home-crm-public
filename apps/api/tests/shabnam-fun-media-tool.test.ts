@@ -138,8 +138,33 @@ describe("инструмент send_fun_media", () => {
 // Второе ревью 30.11.2026, N14: второй слой фильтра — рейтинг в ответе GIPHY (первый — `rating=pg` в запросе).
 describe("GIPHY: ответ с рейтингом выше pg отбрасывается", () => {
   const gif = (rating: string | undefined) => ({ title: "Dance", ...(rating === undefined ? {} : { rating }), images: { original: { mp4: `https://media.giphy.com/${rating ?? "none"}.mp4` } } });
-  it("g, pg и без рейтинга проходят; pg-13, r — нет", () => {
-    const urls = giphy.parseGiphy({ data: [gif("g"), gif("pg"), gif(undefined), gif("pg-13"), gif("r")] }).map((g) => g.url);
-    expect(urls).toEqual(["https://media.giphy.com/g.mp4", "https://media.giphy.com/pg.mp4", "https://media.giphy.com/none.mp4"]);
+  // Пред-релизное ревью 06.12.2026: без рейтинга или с неизвестным — не берём (защита по умолчанию), регистр не важен.
+  it("только g и pg проходят; без рейтинга, пустой, pg-13, r, неизвестный — нет", () => {
+    const urls = giphy.parseGiphy({ data: [gif("g"), gif("PG"), gif(undefined), gif(""), gif("pg-13"), gif("r"), gif("y")] }).map((g) => g.url);
+    expect(urls).toEqual(["https://media.giphy.com/g.mp4", "https://media.giphy.com/PG.mp4"]);
+  });
+  it("стоп-слова ищутся и в slug гифки, не только в названии", () => {
+    const item = (title: string, slug: string) => ({ title, slug, rating: "g", images: { original: { mp4: `https://media.giphy.com/${slug}.mp4` } } });
+    const urls = giphy.parseGiphy({ data: [item("Dance GIF", "twerk-dance-abc1"), item("Happy GIF", "happy-friday-abc2")] }).map((g) => g.url);
+    expect(urls).toEqual(["https://media.giphy.com/happy-friday-abc2.mp4"]);
+  });
+});
+
+// Пред-релизное ревью 06.12.2026: неприличное не уходит в рабочую группу ни запросом, ни ответом GIPHY.
+describe("GIPHY: откровенное, мат, азарт — не ищем", () => {
+  it.each(["twerk", "booty dance", "sexy girl", "porn", "kiss", "bikini", "бикини", "поцелуй", "стриптиз", "casino", "fuck you", "кальян"])("«%s» — запрос не уходит", (q) => {
+    expect(giphy.gifQueryAllowed(q)).toBe(false);
+  });
+  it.each(["happy dance", "ура пятница", "thank you", "coffee break", "молодец", "classic party"])("«%s» — можно", (q) => {
+    expect(giphy.gifQueryAllowed(q)).toBe(true);
+  });
+  it("инструмент в группе команды: неприличный запрос — честный отказ, GIPHY не зовётся, в группу ничего не уходит", async () => {
+    resetFunMediaRateForTests();
+    vi.mocked(giphy.searchGifsOutcome).mockClear();
+    vi.mocked(tg.sendAnimationByUrl).mockClear();
+    const inTeam = actor("AGENT", { surface: "telegram-group", groupChat: { chatId: teamChat, registeredAt: 1 } });
+    expect(String((await run(inTeam, { kind: "gif", about: "twerk" })).error)).toContain("не подходит");
+    expect(giphy.searchGifsOutcome).not.toHaveBeenCalled();
+    expect(tg.sendAnimationByUrl).not.toHaveBeenCalled();
   });
 });
