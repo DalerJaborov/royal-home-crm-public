@@ -489,13 +489,14 @@ describe("живые сценарии чтения Мадины", () => {
     }
   });
 
-  // Поиск по месту: выключенный рубильник — ответ модели как раньше; включённый не прячет то, чего нет на карточке.
+  // Поиск по месту: выключенный рубильник — ответ модели как раньше; включённый — либо карточки, либо текст.
   it.each([
     ["рубильник выключен", { cards: false, trash: false, seller: false }, 0, true],
     ["обычная выдача", { cards: true, trash: false, seller: false }, 2, false],
-    ["есть удалённый объект", { cards: true, trash: true, seller: false }, 2, true],
+    ["есть удалённый объект, о нём не спрашивали", { cards: true, trash: true, seller: false }, 2, false],
+    ["спросили удалённые", { cards: true, trash: true, seller: false, ask: ", и что удалено?" }, 0, true],
     ["есть продавец, о нём не спрашивали", { cards: true, trash: false, seller: true }, 2, false],
-    ["спросили продавца", { cards: true, trash: false, seller: true, ask: ", и кто продавец?" }, 2, true],
+    ["спросили продавца", { cards: true, trash: false, seller: true, ask: ", и кто продавец?" }, 0, true],
   ])("поиск по месту, %s", async (_name, setup, cardCount, withText) => {
     const { ids, district } = await propertyBatch();
     const before = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamPropertyCardsEnabled: true } });
@@ -516,16 +517,16 @@ describe("живые сценарии чтения Мадины", () => {
         const { findPropertiesByPlaceTool } = await import("../src/ai/assistant/tools/findPropertiesByPlace.js");
         found = await findPropertiesByPlaceTool.run(args, { actor, question: `Найди квартиры, район ${district.name}` } as never);
         options.onToolResult("find_properties_by_place", found, args);
-        return { ok: true, reply: "Список по месту от модели." };
+        return { ok: true, reply: "Список по месту от модели: https://crm.example.test/properties/1" };
       });
       await handleTelegramUpdate(privateMsg("director", { text: `Найди квартиры, район ${district.name}${"ask" in setup ? setup.ask : ""}` }));
       expect(JSON.stringify(found)).toContain(setup.trash ? '"inTrash":true' : '"inTrash":false');
       if (seller) expect(JSON.stringify(found)).toContain('"seller"');
       expect(sendStaffCard).toHaveBeenCalledTimes(cardCount);
       if (setup.trash) expect(sendStaffCard.mock.calls.map(call => call[1])).not.toContain(ids[0]);
-      expect(sentTexts().filter(text => text.includes("Список по месту"))).toHaveLength(withText ? 1 : 0);
-      const output = JSON.stringify([sentTexts(), sendMessageWithButtons.mock.calls, found]).replace(/[\s-]/gu, "");
-      expect(output).not.toContain("937654321");
+      const everything = JSON.stringify([sentTexts(), sendMessageWithButtons.mock.calls]);
+      expect(everything.includes("Список по месту")).toBe(withText);
+      expect(JSON.stringify([everything, found]).replace(/[\s-]/gu, "")).not.toContain("937654321");
     } finally {
       await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamPropertyCardsEnabled: before?.shabnamPropertyCardsEnabled ?? true } });
       await prisma.property.deleteMany({ where: { id: { in: ids } } });
@@ -533,6 +534,57 @@ describe("живые сценарии чтения Мадины", () => {
       await prisma.district.delete({ where: { id: district.id } });
     }
   });
+
+  // Владелец 06.12.2026: после карточек ни списка модели, ни кнопок-ссылок — каким бы путём ни искали.
+  const PATHS: Array<[string, string[], boolean]> = [
+    ["search_properties", ["search_properties"], true],
+    ["поиск по месту с оговоркой", ["find_properties_by_place"], true],
+    ["find_property", ["find_property"], true],
+    ["поиск по месту и карточка объекта", ["find_properties_by_place", "get_property_card"], true],
+    ["find_property и поиск по месту", ["find_property", "find_properties_by_place"], true],
+    ["два поиска подряд", ["search_properties", "find_properties_by_place"], false],
+    ["поиск и чтение клиентов", ["find_properties_by_place", "find_clients"], false],
+  ];
+  // Номер сообщения растёт: повторный или старый номер страница считает уже отвеченным.
+  let pathMessage = 12500;
+  it.each(PATHS.flatMap(([name, tools, cards]) => [[name, "личка", tools, cards], [name, "группа", tools, cards]] as const))(
+    "%s (%s): карточки или текст, не оба", async (_name, where, tools, cards) => {
+      const { ids, district } = await propertyBatch();
+      const group = { chatId: String(GROUP), registeredByAgentId: agents.director.id };
+      const inGroup = where === "группа";
+      try {
+        await prisma.assistantTelegramGroup.upsert({ where: { chatId: group.chatId },
+          create: { ...group, contextEnabledAt: new Date() }, update: { contextEnabledAt: new Date(), proactiveMutedUntil: null } });
+        const rows = ids.slice(0, 5).map(id => ({ id, status: "AVAILABLE" }));
+        const place = { total: 5, items: rows.map((row, i) => ({ ...row, inTrash: false, near: i === 0 })), searched: { liveFound: 5, place: null, zoneOnly: "нет точки" } };
+        runner.mockImplementationOnce(async (_history, _actor, options) => {
+          for (const tool of tools) {
+            options.onToolResult(tool, tool === "search_properties" ? rows : tool === "find_properties_by_place" ? place
+              : tool === "find_property" ? { items: rows.slice(0, 1) } : { ok: true }, {});
+          }
+          return { ok: true, reply: "СПИСОК МОДЕЛИ https://crm.example.test/properties/1" };
+        });
+        const text = "Шабнам, скинь мне дома рядом с вода насос";
+        await handleTelegramUpdate(inGroup ? groupMsg("author", text, { message_id: ++pathMessage }) : privateMsg("author", { text, message_id: ++pathMessage }));
+        await vi.waitFor(() => expect(runner).toHaveBeenCalled());
+        const everything = () => JSON.stringify([sentTexts(), sendMessageWithButtons.mock.calls]);
+        if (cards) {
+          await vi.waitFor(() => expect(sendStaffCard).toHaveBeenCalled());
+          await new Promise(resolve => setTimeout(resolve, 900));
+          expect(everything()).not.toContain("СПИСОК МОДЕЛИ");
+          // Не больше одной фразы перед карточками.
+          expect(sentTexts().length).toBeLessThanOrEqual(1);
+          if (sentTexts().length) expect(sendMessage.mock.invocationCallOrder[0]).toBeLessThan(sendStaffCard.mock.invocationCallOrder[0]);
+        } else {
+          await vi.waitFor(() => expect(everything()).toContain("СПИСОК МОДЕЛИ"));
+          expect(sendStaffCard).not.toHaveBeenCalled();
+        }
+      } finally {
+        await prisma.assistantTelegramGroup.deleteMany({ where: { chatId: group.chatId } });
+        await prisma.property.deleteMany({ where: { id: { in: ids } } });
+        await prisma.district.delete({ where: { id: district.id } });
+      }
+    });
 
   // Владелец 05.12.2026: объекты спросили голосом — сначала короткое голосовое из шаблона, потом карточки, без второго ответа.
   it.each([["личка", false], ["группа", true]])("%s: на голосовую просьбу об объектах — одно короткое голосовое, затем две карточки", async (_name, inGroup) => {

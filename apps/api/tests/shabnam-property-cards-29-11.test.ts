@@ -42,7 +42,7 @@ import { uploadsDir } from "../src/upload.js";
 import { sendStaffPropertyCard } from "../src/telegram/assistantStaffPropertyCard.js";
 import { renderPropertyCard, stripPhoneRuns, visibleCaptionLength, propertySelect } from "../src/telegram/assistantPropertyCardText.js";
 import {
-  explicitPageCount, handlePropertyMoreCallback, placeResultNeedsText, propertyCardsMode, propertySelection, propertyVoiceIntroText,
+  explicitPageCount, handlePropertyMoreCallback, propertyCardsMode, propertySelection, propertyVoiceIntroText,
   propertyVoiceMoreText, sendMoreStaffProperties, sendStaffPropertySelection,
 } from "../src/telegram/assistantPropertyPages.js";
 
@@ -699,6 +699,34 @@ describe("кнопка агента, таймаут и тяжёлое фото",
   });
 });
 
+describe("оговорка о месте перед карточками: одна фраза, до карточек", () => {
+  const phrase = "Рядом только один, остальные в том же районе.";
+  const noted = async () => ({ ...select(await many(2)), notice: "one-district" as const });
+  const messages = () => calls.filter(c => c.method === "sendMessage" && captionOf(c) === phrase);
+
+  it("текстом — до первой карточки, ровно один раз", async () => {
+    expect(await sendStaffPropertySelection(privateScope(), await noted(), 2, "ru", { enabled: true })).toBe("handled");
+    expect(messages()).toHaveLength(1);
+    expect(calls.indexOf(messages()[0])).toBeLessThan(calls.indexOf(sent()[0]));
+  });
+
+  it("на голосовую просьбу та же фраза голосом, без второго текста и без «нашла …»", async () => {
+    await sendStaffPropertySelection(privateScope(), await noted(), 2, "ru", { enabled: true, voice: true });
+    expect(voice.mock.calls.map(call => call[1])).toEqual([phrase]);
+    expect(messages()).toHaveLength(0);
+  });
+
+  it("голос не вышел — фраза уходит текстом; рубильник карточек выключен — фразы нет", async () => {
+    voice.mockResolvedValueOnce(false);
+    await sendStaffPropertySelection(privateScope(), await noted(), 2, "ru", { enabled: true, voice: true });
+    expect(messages()).toHaveLength(1);
+    calls.length = 0;
+    await prisma.shabnamPropertyPage.deleteMany({ where: { agentId } });
+    await sendStaffPropertySelection(privateScope(), await noted(), 2, "ru", { enabled: false });
+    expect(messages()).toHaveLength(0);
+  });
+});
+
 describe("поиск по месту: хвост не теряется, лишнее идёт текстом", () => {
   const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const result = (n: number, liveFound = n) => ({
@@ -724,23 +752,5 @@ describe("поиск по месту: хвост не теряется, лишн
     expect(buttonOf()).toBeNull();
     calls.length = 0;
     expect(await sendMoreStaffProperties(privateScope(), 2, "ru", { enabled: true })).toBe("partial");
-  });
-
-  it.each([
-    ["продавец есть, но о нём не спрашивали", { items: [{ seller: { code: "КЛ-1" } }] }, "найди квартиры на продажу у Ашана", false],
-    ["спросили продавца", { items: [] }, "кто продавец этих квартир?", true],
-    ["спросили, кто продаёт", { items: [] }, "кто их продаёт?", true],
-    ["спросили собственника", { items: [] }, "а хозяин кто?", true],
-    ["продавец по-таджикски", { items: [] }, "соҳиби хона кист?", true],
-    ["кто продаёт по-таджикски", { items: [] }, "инро кӣ мефурӯшад?", true],
-    ["просто продаётся", { items: [] }, "хона мефурӯшанд, что продаётся у Ашана", false],
-    ["удалённый объект", { items: [{ inTrash: true }] }, "найди у Ашана", true],
-    ["район отброшен", { items: [], searched: { districtIgnored: "Район не совпадает" } }, "найди у Ашана", true],
-    ["ориентира нет на карте", { items: [], searched: { corridor: { missing: ["Цирк"] } } }, "от цирка до базара", true],
-    ["спросили расстояние", { items: [{ inTrash: false }] }, "как далеко они от Ашана?", true],
-    ["расстояние по-таджикски", { items: [] }, "аз Ашан чанд метр аст?", true],
-    ["обычный поиск", { items: [{ inTrash: false }], searched: { corridor: { missing: [] } } }, "квартира 60 квадратов у Ашана", false],
-  ])("%s", (_name, value, question, expected) => {
-    expect(placeResultNeedsText(value, question)).toBe(expected);
   });
 });

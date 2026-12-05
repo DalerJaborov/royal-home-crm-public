@@ -17,7 +17,9 @@ import { sendStaffPropertyCard, type StaffCardSendOptions } from "./assistantSta
 type Language = "ru" | "tg";
 type Scope = { chatId: string; agentId: string; telegramUserId?: string; threadId?: number; replyTo?: number; group?: { registeredAt: Date; contextEnabledAt: Date; addressed: boolean } };
 type Candidate = { id: string; status: string };
-type Selection = { candidates: Candidate[]; filters?: Record<string, unknown>; capped?: boolean };
+/** Оговорка перед карточками: что из найденного на самом деле не там, где просили. */
+export type PlaceNotice = "none-district" | "none-farther" | "one-district" | "one-farther" | "some-district" | "some-farther" | "outside-district" | "corridor-missing";
+type Selection = { candidates: Candidate[]; filters?: Record<string, unknown>; capped?: boolean; notice?: PlaceNotice };
 /** Поиск отдаёт не больше этого: ровно столько строк = вариантов может быть больше. */
 const SEARCH_CAP = 8;
 /** find_properties_by_place отдаёт до стольких строк (его limit) — берём все, хвост не теряем. */
@@ -67,11 +69,11 @@ function parseCandidates(rows: unknown, limit = SEARCH_CAP): Candidate[] {
 }
 
 const placeResult = z.object({
-  items: z.array(z.object({ inTrash: z.boolean().optional() })),
+  items: z.array(z.object({ inTrash: z.boolean().optional(), near: z.boolean().optional() })),
   total: z.number().optional(),
   searched: z.object({
-    liveFound: z.number().optional(), zoneOnly: z.unknown().optional(), districtIgnored: z.unknown().optional(),
-    placeOutsideDistrict: z.unknown().optional(), corridor: z.object({ missing: z.array(z.unknown()).optional() }).optional(),
+    liveFound: z.number().optional(), place: z.string().nullish(), placeOutsideDistrict: z.unknown().optional(),
+    corridor: z.object({ missing: z.array(z.unknown()).optional() }).optional(),
   }).optional(),
 });
 
@@ -85,21 +87,56 @@ function placeHasMore(result: unknown): boolean {
 
 // «Продаётся», «на продажу» — слова самого поиска, поэтому только продавец, хозяин и «кто продаёт».
 const sellerQuestion = /продавец|продавц|кто (?:\S+ ){0,2}прода[её]т|собственник|хозя(?:ин|йк|ев)|владел(?:ец|ьц)|фурӯшанда|соҳиб(?!кор)|хӯҷаин|кӣ (?:\S+ )?мефурӯш/iu;
-const distanceQuestion = /расстоян|далек[оиа]|как близко|сколько (?:\S+ ){0,2}(?:метр|километр|минут)|чанд (?:\S+ )?(?:метр|километр|дақиқа)|масофа|чӣ қадар дур/iu;
+// «Недалеко от…» — сам запрос поиска, а не вопрос о расстоянии.
+const distanceQuestion = /расстоян|(?<!\p{L})далек[оиа]|как близко|сколько (?:\S+ ){0,2}(?:метр|километр|минут)|чанд (?:\S+ )?(?:метр|километр|дақиқа)|масофа|чӣ қадар дур/iu;
+const deletedQuestion = /удал[её]н|удалил|удаляли|корзин|нест ?(?:шуда|карда)|(?<!\p{L})сабад/iu;
 
 /**
- * Нужен ли вместе с карточками текст: в ответе поиска есть удалённые объекты или оговорки (район отброшен,
- * ориентира нет на карте) либо человек сам спросил о продавце или расстоянии. Продавец в данных без вопроса о нём
- * текста не требует: иначе руководству при каждом поиске приходил бы длинный список (владелец 29.11.2026).
+ * Карточки на такой вопрос не отвечают: удалённые объекты, продавец, расстояние. Тогда ответ только текстом.
+ * Либо карточки, либо текст — списка вслед за карточками не бывает (владелец 06.12.2026).
  */
-export function placeResultNeedsText(result: unknown, question: string): boolean {
-  const parsed = placeResult.safeParse(result);
-  if (!parsed.success) return false;
-  const { items, searched } = parsed.data;
-  return items.some(item => item.inTrash)
-    || Boolean(searched?.zoneOnly || searched?.districtIgnored || searched?.placeOutsideDistrict || searched?.corridor?.missing?.length)
-    || sellerQuestion.test(question) || distanceQuestion.test(question);
+export function cardsCannotAnswer(question: string): boolean {
+  return deletedQuestion.test(question) || sellerQuestion.test(question) || distanceQuestion.test(question);
 }
+
+function placeNotice(result: unknown): PlaceNotice | undefined {
+  const parsed = placeResult.safeParse(result);
+  if (!parsed.success) return undefined;
+  const { items, searched } = parsed.data;
+  if (searched?.placeOutsideDistrict) return "outside-district";
+  if (searched?.corridor?.missing?.length) return "corridor-missing";
+  const live = items.filter(item => !item.inTrash);
+  if (!live.some(item => item.near !== undefined)) return undefined;
+  const near = live.filter(item => item.near).length;
+  if (near === live.length) return undefined;
+  return `${near === 0 ? "none" : near === 1 ? "one" : "some"}-${searched?.place ? "farther" : "district"}`;
+}
+
+/** Одна короткая фраза перед карточками: только шаблон кода, без адресов, цен и номеров. */
+const NOTICE_TEXT: Record<"ru" | "tg", Record<PlaceNotice, string>> = {
+  ru: {
+    "none-district": "Прямо у этого места ничего не нашла, это варианты из того же района.",
+    "none-farther": "Совсем рядом ничего не нашла, это ближайшие варианты.",
+    "one-district": "Рядом только один, остальные в том же районе.",
+    "one-farther": "Рядом только один, остальные чуть дальше.",
+    "some-district": "Сначала те, что рядом, остальные в том же районе.",
+    "some-farther": "Сначала те, что рядом, остальные чуть дальше.",
+    "outside-district": "Это место в другом районе, показываю по названному району.",
+    "corridor-missing": "Один ориентир на карте не нашла, показываю вокруг другого.",
+  },
+  tg: {
+    "none-district": "Дар худи ҳамон ҷо чизе наёфтам, инҳо аз ҳамон ноҳияанд.",
+    "none-farther": "Дар наздикии худаш чизе наёфтам, инҳо наздиктаринанд.",
+    "one-district": "Дар наздикӣ танҳо якто, боқимонда дар ҳамон ноҳия.",
+    "one-farther": "Дар наздикӣ танҳо якто, боқимонда каме дуртар.",
+    "some-district": "Аввал наздикҳо, боқимонда дар ҳамон ноҳия.",
+    "some-farther": "Аввал наздикҳо, боқимонда каме дуртар.",
+    "outside-district": "Ин ҷой дар ноҳияи дигар аст, аз рӯи ноҳияи гуфтаатон нишон медиҳам.",
+    "corridor-missing": "Як ориентирро дар харита наёфтам, атрофи дигарашро нишон медиҳам.",
+  },
+};
+
+export const propertyPlaceNoticeText = (notice: PlaceNotice, lang: "ru" | "tg"): string => NOTICE_TEXT[lang][notice];
 
 /** No output ID or URL can come from the model's narrative. */
 export function propertySelection(name: string, result: unknown, args?: Record<string, unknown>): Selection | null {
@@ -112,7 +149,8 @@ export function propertySelection(name: string, result: unknown, args?: Record<s
   const exactQuery = typeof args?.query === "string" && parseShortCode(args.query) !== null;
   const parsed = name === "search_properties" && args && args.shortId === undefined && !exactQuery ? filters.safeParse(args) : null;
   const capped = byPlace ? placeHasMore(result) : Array.isArray(rows) && rows.length >= SEARCH_CAP;
-  return { candidates, ...(parsed?.success ? { filters: parsed.data } : {}), ...(capped ? { capped } : {}) };
+  const notice = byPlace ? placeNotice(result) : undefined;
+  return { candidates, ...(parsed?.success ? { filters: parsed.data } : {}), ...(capped ? { capped } : {}), ...(notice ? { notice } : {}) };
 }
 
 const PAGE_COUNTS: Record<string, number> = { "2": 2, два: 2, две: 2, ду: 2, "3": 3, три: 3, се: 3, "4": 4, четыре: 4, чор: 4 };
@@ -328,9 +366,16 @@ export async function sendStaffPropertySelection(scope: Scope, selection: Select
     });
     if (scope.replyTo !== undefined && previous?.requestMessageId != null && scope.replyTo <= previous.requestMessageId) return "handled";
     const card = cardOptions(cards);
-    if (cards?.voice && selection.candidates.length && await staffAccess(scope)) {
-      const spoken = propertyVoiceIntroText(lang, selection.candidates.length, Math.min(count, selection.candidates.length), selection.capped === true);
-      if (await sendPropertyVoiceIntro(scope, spoken, lang)) cards.onVoice?.();
+    // Перед карточками — не больше одной фразы: оговорка о месте (голосом или текстом) либо голосовое «нашла».
+    const notice = cards?.enabled && selection.notice ? propertyPlaceNoticeText(selection.notice, lang) : null;
+    if ((cards?.voice || notice) && selection.candidates.length && await staffAccess(scope)) {
+      let spoken = false;
+      if (cards?.voice) {
+        const intro = notice ?? propertyVoiceIntroText(lang, selection.candidates.length, Math.min(count, selection.candidates.length), selection.capped === true);
+        spoken = await sendPropertyVoiceIntro(scope, intro, lang);
+        if (spoken) cards.onVoice?.();
+      }
+      if (notice && !spoken) await sendNote(scope, notice).catch(() => undefined);
     }
     const result = await deliver(scope, selection.candidates, count, lang, card);
     if (result.denied && !result.consumed.length) return "denied";
