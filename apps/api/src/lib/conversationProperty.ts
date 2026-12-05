@@ -27,11 +27,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Объявление снято навсегда — о каком объекте пишет клиент, оно уже не говорит. */
 const DEAD_AD_STATUSES: ReadonlySet<string> = new Set(["ARCHIVED", "DELETED"]);
 /**
- * Признаки, которыми клиент САМ указывает на объект: набранная ссылка, номер объекта, ссылка чужого сайта, пересланный
- * пост или ролик. Реклама — не его указание (метка Meta), цитата сообщения бота — не указание на объект: неопознанная
- * цитата нейтральна (lib/customerPropertyResolver.ts).
+ * Признаки, которыми клиент САМ указывает на объект: набранная ссылка на наш сайт или Instagram, номер объекта, пересланный
+ * пост или ролик, кнопка с объектом. Не его указание: реклама и ролик рекламы (метка Meta), ответ на историю, цитата
+ * сообщения бота (неопознанная нейтральна, lib/customerPropertyResolver.ts) и ссылка на чужой сайт — по ним клиента не
+ * переспрашиваем и объект рекламы не гасим (ревью 05.12.2026: «здравствуйте» под постом и смайлик на историю).
  */
-const EXPLICIT_EVIDENCE_KINDS: ReadonlySet<string> = new Set(["url", "public_selector", "untrusted_reference", "media"]);
+const EXPLICIT_EVIDENCE_KINDS: ReadonlySet<string> = new Set(["url", "public_selector", "media"]);
+const EXPLICIT_EVIDENCE_ORIGINS: ReadonlySet<string> = new Set(["message", "shared_media", "postback_payload"]);
 
 /** Чистое правило: объект рекламы — только покупателю и только с рекламы объекта (второе ревью 13.11.2026, находка №3). */
 export function adPropertyForLead(input: { kind: string | null | undefined; adPropertyId: string | null | undefined;
@@ -52,8 +54,8 @@ export function adStillNamesProperty(ad: { status?: string | null; stopTime?: Da
 }
 
 /** Среди признаков фокуса есть указание самого клиента (ссылка, номер, пост), а не только метка рекламы или цитата. */
-export function focusHasExplicitSign(evidence: readonly { kind: string }[]): boolean {
-  return evidence.some(item => EXPLICIT_EVIDENCE_KINDS.has(item.kind));
+export function focusHasExplicitSign(evidence: readonly { kind: string; origin?: string }[]): boolean {
+  return evidence.some(item => EXPLICIT_EVIDENCE_KINDS.has(item.kind) && !!item.origin && EXPLICIT_EVIDENCE_ORIGINS.has(item.origin));
 }
 
 /** Явный признак клиента в фокусе есть, а объект по нему не определён (не найден, несколько, чужой сайт). */
@@ -92,6 +94,18 @@ export async function adExternalIdStillNamesProperty(externalId: string | null |
   }
 }
 
+/**
+ * Фокус узнан ТОЛЬКО по рекламе (слов клиента о объекте нет), а реклама уже просрочена на момент `at` (время сообщения
+ * клиента): такой фокус объект разговора не называет — иначе первое касание с живой рекламы держало бы объект вечно.
+ */
+export async function focusAdOnlyStale(focus: Pick<CustomerPropertyFocus, "status" | "evidence"> | null | undefined, at: Date = new Date()): Promise<boolean> {
+  if (!focus || focus.status !== "resolved" || focusHasExplicitSign(focus.evidence)) return false;
+  for (const item of focus.evidence) {
+    if (item.kind === "ad" && !await adExternalIdStillNamesProperty(item.reference, at)) return true;
+  }
+  return false;
+}
+
 /** Объект рекламы ЭТОГО хода (метка Meta во входящем, старый путь): тот же срок годности. */
 export async function turnAdPropertyId(input: { adExternalId?: string | null; adPropertyId?: string | null }, now: Date = new Date()): Promise<string | null> {
   if (!input.adPropertyId) return null;
@@ -119,6 +133,8 @@ async function usableAdProperty(basis: ConversationAdBasis, now: Date): Promise<
 }
 
 export interface ConversationPropertyChoice {
+  /** Явный признак клиента (этого или прошлого сообщения) не узнан: память оператора об объекте до заявки недействительна. */
+  memoryVoid: boolean;
   /** Объект разговора на этот ход. */
   propertyId: string | null;
   /** Объект рекламы, которым ещё можно пользоваться (живая реклама, клиент не указал на другое). */
@@ -143,13 +159,24 @@ export async function resolveConversationProperty(input: { conversationId: strin
   const basis = await readBasis(input.conversationId);
   const adTopic = basis?.adTopic ?? null;
   const ad = basis ? await usableAdProperty(basis, now) : null;
-  if (input.turnPropertyId) return { propertyId: input.turnPropertyId, adProperty: ad, adTopic, source: "turn", referenceUnknown: false };
-  if (focusExplicitSignUnresolved(basis?.focus)) {
-    const thisTurn = !!input.turnEventKey && basis?.focus?.eventKey === input.turnEventKey;
-    return { propertyId: null, adProperty: null, adTopic, source: null, referenceUnknown: thisTurn };
+  // Объект, который держится только на просроченной рекламе (фокус по одной рекламе, память о нём, объект рекламы
+  // разговора) — не объект разговора. Объект, на который клиент указал сам, остаётся.
+  const focus = basis?.focus ?? null;
+  const stale = new Set<string>();
+  if (focus?.propertyId && await focusAdOnlyStale(focus, now)) stale.add(focus.propertyId);
+  const explicitTo = focus?.status === "resolved" && focusHasExplicitSign(focus.evidence) ? focus.propertyId : null;
+  if (basis?.adPropertyId && !ad && basis.adPropertyId !== explicitTo &&
+    !await adExternalIdStillNamesProperty(basis.adExternalId, now)) stale.add(basis.adPropertyId);
+  const turn = input.turnPropertyId && !stale.has(input.turnPropertyId) ? input.turnPropertyId : null;
+  const remembered = input.rememberedPropertyId && !stale.has(input.rememberedPropertyId) ? input.rememberedPropertyId : null;
+  const base = { adTopic, memoryVoid: false };
+  if (turn) return { ...base, propertyId: turn, adProperty: ad, source: "turn", referenceUnknown: false };
+  if (focusExplicitSignUnresolved(focus)) {
+    const thisTurn = !!input.turnEventKey && focus?.eventKey === input.turnEventKey;
+    return { ...base, memoryVoid: true, propertyId: null, adProperty: null, source: null, referenceUnknown: thisTurn };
   }
-  if (input.rememberedPropertyId) return { propertyId: input.rememberedPropertyId, adProperty: ad, adTopic, source: "memory", referenceUnknown: false };
-  return { propertyId: ad, adProperty: ad, adTopic, source: ad ? "ad" : null, referenceUnknown: false };
+  if (remembered) return { ...base, propertyId: remembered, adProperty: ad, source: "memory", referenceUnknown: false };
+  return { ...base, memoryVoid: !!input.rememberedPropertyId, propertyId: ad, adProperty: ad, source: ad ? "ad" : null, referenceUnknown: false };
 }
 
 /**
@@ -169,19 +196,24 @@ export async function conversationAdPropertyForLead(conversationId: string | nul
  * Объект рекламы из свежей переписки клиента — для его звонка (lib/telephony/callAdProperty.ts): самая свежая переписка
  * с объектом рекламы, писавшая не раньше `since`. Те же правила, что у переписки.
  */
-export async function latestClientAdPropertyForLead(clientId: string, kind: string | null | undefined, since: Date,
-  now: Date = new Date()): Promise<string | null> {
+/**
+ * Объект, с рекламы которого пришла переписка (атрибуция, без срока годности): поправка заявки
+ * (lib/leadPropertyCorrection.ts) двигает только заявку, заведённую по объекту рекламы, а не по объекту, который клиент
+ * назвал сам. Срок годности здесь не применяется: важен не «называет ли реклама объект сейчас», а «откуда взялась заявка».
+ */
+export async function conversationAdOriginPropertyId(conversationId: string): Promise<string | null> {
+  const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { adPropertyId: true } });
+  return row?.adPropertyId ?? null;
+}
+
+export async function latestClientAdPropertyForLead(clientId: string, kind: string | null | undefined, since: Date): Promise<string | null> {
   const conversation = await prisma.botConversation.findFirst({
     where: { clientId, adPropertyId: { not: null },
       OR: [{ lastMessageAt: { gte: since } }, { lastMessageAt: null, createdAt: { gte: since } }] },
-    select: { id: true },
+    select: { id: true, lastMessageAt: true, createdAt: true },
     orderBy: [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
   });
-  return conversation ? conversationAdPropertyForLead(conversation.id, kind, now) : null;
-}
-
-/** Объект рекламы разговора для подсказки модели старого пути: те же правила, без проверки роли. */
-export async function conversationAdPropertyHintId(conversationId: string, now: Date = new Date()): Promise<string | null> {
-  const basis = await readBasis(conversationId);
-  return basis ? usableAdProperty(basis, now) : null;
+  // Срок рекламы — на момент, когда клиент писал в переписке, а не на момент звонка (ревью 05.12.2026): клиент, написавший
+  // по живой рекламе, звонит через неделю «по объявлению», и его объект не теряется из-за того, что рекламу остановили.
+  return conversation ? conversationAdPropertyForLead(conversation.id, kind, conversation.lastMessageAt ?? conversation.createdAt) : null;
 }

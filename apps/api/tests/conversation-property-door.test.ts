@@ -17,7 +17,7 @@ const SRC = path.resolve(__dirname, "../src");
 const WORD = /\badPropertyId\b/g;
 
 const ALLOWED: Readonly<Record<string, { max: number; why: string }>> = {
-  "lib/conversationProperty.ts": { max: 15, why: "сама дверь: срок рекламы, «клиент указал на другое», правило покупателя" },
+  "lib/conversationProperty.ts": { max: 20, why: "сама дверь: срок рекламы, «клиент указал на другое», правило покупателя" },
   "lib/adAttribution.ts": { max: 12, why: "запись факта первого касания (реклама была про объект X), без решений" },
   "lib/ads/adLeadAttribution.ts": { max: 5, why: "отчёт по рекламе: какие заявки пришли по объекту объявления (статистика)" },
   "lib/propertyVoice/backfill.ts": { max: 4, why: "разовая дозапись связи «диалог ↔ объект» для статистики" },

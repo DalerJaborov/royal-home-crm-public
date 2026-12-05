@@ -27,6 +27,9 @@ async function resolveOnce(
   if (!evidence.length) return result("missing", [], "not_found");
   try {
     const groups: string[][] = [];
+    /** Объекты из цитаты сообщения бота: слабее того, что клиент набрал или прислал в этом же сообщении (ниже). */
+    const replyGroups: string[][] = [];
+    let typed = false;
     /** Признаки, которые ничего не назвали, но и не указывали на объект сами (см. ниже): нейтральны. */
     let neutralReply = false;
     for (const item of evidence) {
@@ -80,11 +83,21 @@ async function resolveOnce(
       // не перечёркивает узнанный признак. Явная ссылка, номер или пост, которые не узнались, — по-прежнему «не найден»:
       // молча взять вместо них объект A нельзя.
       if (!ids.length && (item.kind === "reply" || item.kind === "ad")) { if (item.kind === "reply") neutralReply = true; continue; }
+      // ЦИТАТА — ЗАПАСНОЙ ПРИЗНАК (ревью 05.12.2026): клиент свайпом ответил на «Это объект №A» и набрал «#B» — набранный
+      // номер сильнее цитаты, иначе «A и B вместе» дало бы «несколько похожих» и вопрос вместо объекта B.
+      if (item.kind === "reply") {
+        if (ids.length > 8) return result("ambiguous", ids, "conflict");
+        replyGroups.push(ids);
+        continue;
+      }
+      if (item.kind !== "ad") typed = true;
       // An unidentified explicit reference cannot be silently ignored in favour of A.
       if (!ids.length) return result("missing", [], "not_found");
       if (ids.length > 8) return result("ambiguous", ids, "conflict");
       groups.push(ids);
     }
+    // Набранное или присланное клиентом есть — цитата не участвует; нет — цитата вместе с рекламой, как прежде.
+    if (!typed) groups.push(...replyGroups);
     if (!groups.length) return result("missing", [], neutralReply ? "untrusted_reply" : "not_found");
     const common = groups.reduce((left, right) => left.filter((id) => right.includes(id)));
     if (common.length === 1) return result("resolved", common, "unique");

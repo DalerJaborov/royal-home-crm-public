@@ -287,6 +287,10 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     s.leadAccepted = false; s.step = "start"; s.asked = { role: 0, details: 0, phone: 0 };
     delete s.spoken.note_added; delete s.spoken.no_agent_noted;
   }
+  // Клиент указал на объект, которого мы не узнали (этим или прошлым сообщением), а заявки ещё нет: прежний объект в памяти
+  // (обычно объект рекламы) больше не объект разговора, иначе следующий номер клиента увёл бы заявку его хозяину (ревью 05.12.2026).
+  const memoryVoided = !!ctx.propertyMemoryVoid && !s.leadAccepted && !ctx.leadExists && !ctx.leadPending;
+  if (memoryVoided) { s.propertyId = null; s.flags.propertyLineFor = null; }
   const newCallback = !!u.callback.when && u.callback.when !== s.callback.when;
   const newTextOnly = u.callback.textOnly && !s.callback.textOnly;
   if (u.callback.when) s.callback.when = u.callback.when;
@@ -341,18 +345,22 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // заявку его хозяину. Теперь ни реклама, ни память объект не подставляют (контекст уже пуст), а бот просит номер объекта
   // или ссылку: не больше двух раз за разговор. После заявки агенту уходит пометка, что клиент показывает на другой объект.
   // Чужой пост, продавец (говорит о своём), вакансия, аренда и «не по теме» идут своим путём.
+  // Роль не меняем (ревью 05.12.2026): ссылка ещё не значит «покупатель». На рекламе для собственников и вакансии не спрашиваем.
+  /** После заявки вопрос уже задан дважды: пометка агенту уходит обычной полкой ответа после заявки, а не тишиной. */
+  let unknownRefAfterLead = false;
   if (ctx.propertyRefUnknown && !u.attachments.foreignPost && !u.offTopic && !u.rude && !u.complaint &&
+    ctx.ad.topic !== "seller" && ctx.ad.topic !== "job" &&
     u.role !== "seller" && u.role !== "job" && u.role !== "rent" && s.role !== "seller" && s.role !== "job" && s.role !== "rent") {
     const canAsk = (s.spoken.ask_property_ref ?? 0) < 2 && !u.phone;
     if (s.leadAccepted) {
-      actions.push({ type: "append_note", note: `Клиент указал на объект, который бот не узнал${u.quote ? `: «${u.quote}»` : ""}. Уточните объект`,
-        phone: u.phone });
-      if (canAsk && !ctx.staffActive) answers.push(draft("ask_property_ref"));
-      if (ctx.staffActive) yielded = true;
-      return finish();
-    }
-    if (canAsk) {
-      if (s.role === "unknown") switchRole(s, "buyer_property");
+      if (canAsk && !ctx.staffActive) {
+        actions.push({ type: "append_note", note: `Клиент указал на объект, который бот не узнал${u.quote ? `: «${u.quote}»` : ""}. Уточните объект`,
+          phone: u.phone });
+        answers.push(draft("ask_property_ref"));
+        return finish();
+      }
+      unknownRefAfterLead = true;
+    } else if (canAsk) {
       if (u.greeting && !said("greet") && !said("greet_assalom") && !ctx.staffThread) flow.push(draft(u.greeting === "assalom" ? "greet_assalom" : "greet"));
       answers.push(draft("ask_property_ref"));
       return finish();
@@ -548,6 +556,10 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     } else if (extra && goalRole && !newGoal) {
       // Клиент повторил то, что уже в заявке («хочу продать»): напоминаем, что заявка у агента, один раз в сутки.
       if (!said("lead_reminder") && !said("no_agent_noted")) flow.push(noPromise ? draft("no_agent_noted") : draft("lead_reminder"));
+    } else if (unknownRefAfterLead && answers.length === 0) {
+      // Объект не узнан, а вопрос «номер или ссылку» уже звучал дважды: агенту пометка, клиенту — обычное «передал агенту».
+      note(`Клиент указал на объект, который бот не узнал${u.quote ? `: «${u.quote}»` : ""}. Уточните объект`);
+      noted("note_added");
     } else if (extra && answers.length === 0 && substantive) {
       // Вопрос по делу — «передал ваш вопрос»; сообщение без вопроса — «передал агенту». Оба — заметкой в карточку.
       const asked = u.question !== "none" || /[?]/u.test(u.quote);
@@ -853,7 +865,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     greetBack();
     const decision = finish();
     // Строку объекта вытеснил ответ на вопрос клиента (не больше двух шагов): объект ещё не назван.
-    if (!decision.steps.some(step => step.key.startsWith("property_"))) decision.state.flags.propertyLineFor = prev.flags.propertyLineFor;
+    if (!decision.steps.some(step => step.key.startsWith("property_"))) decision.state.flags.propertyLineFor = memoryVoided ? null : prev.flags.propertyLineFor;
     return decision;
   }
 

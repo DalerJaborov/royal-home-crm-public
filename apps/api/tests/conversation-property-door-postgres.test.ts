@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
 import { LEAD_ONLY_DEFAULTS } from "../src/ai/leadOnlyMode.js";
-import { conversationAdPropertyForLead, resolveConversationProperty } from "../src/lib/conversationProperty.js";
+import { conversationAdPropertyForLead, latestClientAdPropertyForLead, resolveConversationProperty } from "../src/lib/conversationProperty.js";
 import { customerPropertyRegistry } from "../src/lib/customerPropertyRegistry.js";
 import { loadOperatorTurnSetup } from "../src/lib/operatorTurn.js";
 import { correctLeadOwnerForFocus, LEAD_PROPERTY_CORRECTION_SOURCE } from "../src/lib/leadPropertyCorrection.js";
@@ -35,38 +35,43 @@ async function ad(label: string, data: { status?: string; stopTime?: Date | null
   return externalId;
 }
 
-function focusWith(status: "resolved" | "missing", kinds: Array<"url" | "public_selector" | "ad" | "reply">, eventKey: string, propertyId: string | null = null) {
+function focusWith(status: "resolved" | "missing", kinds: Array<"url" | "public_selector" | "ad" | "reply" | "story_media">, eventKey: string,
+  propertyId: string | null = null, adRef = "x") {
   return { version: 1, scopeKey, generation: randomUUID(), lastEvidenceOrder: "7", eventKey, status, propertyId,
-    evidence: kinds.map(kind => ({ kind, origin: kind === "ad" ? "referral" : kind === "reply" ? "reply_to" : "message",
-      reference: kind === "url" ? "https://www.instagram.com/reel/UNKNOWN1234/" : kind === "public_selector" ? `short:${propB.shortId}` : "x" })) };
+    evidence: kinds.map(kind => kind === "story_media" ? { kind: "media", origin: "story", reference: "storymedia1" }
+      : ({ kind, origin: kind === "ad" ? "referral" : kind === "reply" ? "reply_to" : "message",
+        reference: kind === "url" ? "https://www.instagram.com/reel/UNKNOWN1234/" : kind === "public_selector" ? `short:${propB.shortId}` : kind === "ad" ? adRef : "x" })) };
 }
 
-async function conversation(data: { adExternalId?: string | null; focus?: unknown; clientId?: string | null }) {
+async function conversation(data: { adExternalId?: string | null; focus?: unknown; clientId?: string | null; adPropertyId?: string | null;
+  lastMessageAt?: Date }) {
   const conv = await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: `door-${runId}-${n++}`, messages: [],
-    adPropertyId: propA.id, adTopic: "property", adExternalId: data.adExternalId ?? null,
+    adPropertyId: data.adPropertyId === undefined ? propA.id : data.adPropertyId, adTopic: "property", adExternalId: data.adExternalId ?? null,
+    ...(data.lastMessageAt ? { lastMessageAt: data.lastMessageAt } : {}),
     ...(data.focus ? { customerPropertyFocus: data.focus as never } : {}), ...(data.clientId ? { clientId: data.clientId } : {}) } });
   conversationIds.push(conv.id);
   return conv;
 }
 
-async function setSettings(data: { botStaleAdPropertyDays?: number; botLeadOwnerCorrectionEnabled?: boolean }) {
+async function setSettings(data: { botStaleAdPropertyDays?: number; botLeadOwnerCorrectionEnabled?: boolean; chatObjectToOwnerEnabled?: boolean }) {
   await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton", ...data }, update: data });
 }
 
-async function leadOnA(over: { acceptedAt?: Date | null; lastAgentAttemptAt?: Date | null; assignReason?: string | null } = {}) {
+async function leadOnA(over: { acceptedAt?: Date | null; lastAgentAttemptAt?: Date | null; assignReason?: string | null; assignedAt?: Date;
+  conversationAd?: string | null } = {}) {
   const client = await prisma.client.create({ data: { fullName: `Поправка объекта ${runId} ${clientIds.length}`, phone: `+99299${tail}${clientIds.length}`,
     source: "WHATSAPP", kind: "BUYER", assignedAgentId: ownerA, matchedPropertyId: propA.id, ownPropertyLead: true,
     assignReason: over.assignReason === undefined ? "own_property_explicit" : over.assignReason,
-    acceptedAt: over.acceptedAt ?? null, lastAgentAttemptAt: over.lastAgentAttemptAt ?? null } });
+    acceptedAt: over.acceptedAt ?? null, lastAgentAttemptAt: over.lastAgentAttemptAt ?? null, ...(over.assignedAt ? { assignedAt: over.assignedAt } : {}) } });
   clientIds.push(client.id);
-  const conv = await conversation({ clientId: client.id });
+  const conv = await conversation({ clientId: client.id, ...(over.conversationAd !== undefined ? { adPropertyId: over.conversationAd } : {}) });
   return { client, conv };
 }
 
-const focusB = () => ({ status: "resolved", propertyId: propB.id, evidence: [{ kind: "public_selector" }] });
+const focusB = () => ({ status: "resolved", propertyId: propB.id, evidence: [{ kind: "public_selector", origin: "message" }] });
 
 beforeAll(async () => {
-  await setSettings({ botStaleAdPropertyDays: 7, botLeadOwnerCorrectionEnabled: true });
+  await setSettings({ botStaleAdPropertyDays: 7, botLeadOwnerCorrectionEnabled: true, chatObjectToOwnerEnabled: true });
   districtId = (await prisma.district.create({ data: { name: `Район-дверь-объекта-${runId}` } })).id;
   const mk = (fullName: string, i: number, role: "AGENT" | "DIRECTOR" = "AGENT") =>
     prisma.agent.create({ data: { fullName, role, phone: `+99296${tail}${i}`, passwordHash: "x" } });
@@ -206,10 +211,84 @@ describe("(г) заявка ушла хозяину А, клиент назва�
 
   it("реклама — не поправка; заявка не «по объекту» — не трогаем", async () => {
     const byAd = await leadOnA();
-    expect(await correctLeadOwnerForFocus(byAd.conv.id, { status: "resolved", propertyId: propB.id, evidence: [{ kind: "ad" }] }))
+    expect(await correctLeadOwnerForFocus(byAd.conv.id, { status: "resolved", propertyId: propB.id, evidence: [{ kind: "ad", origin: "referral" }] }))
       .toMatchObject({ status: "skipped", reason: "no_explicit_sign" });
     const queued = await leadOnA({ assignReason: null });
     expect(await correctLeadOwnerForFocus(queued.conv.id, focusB())).toMatchObject({ status: "skipped", reason: "not_own_property" });
     expect((await prisma.client.findUniqueOrThrow({ where: { id: queued.client.id } })).assignedAgentId).toBe(ownerA);
+  });
+});
+
+describe("ревью 05.12.2026: дыры первой версии", () => {
+  it("4: ответ на историю — не указание на объект: не переспрашиваем, живая реклама остаётся", async () => {
+    const live = await ad("story", { status: "ACTIVE" });
+    const conv = await conversation({ adExternalId: live, focus: focusWith("missing", ["story_media"], "e".repeat(64)) });
+    expect(await resolveConversationProperty({ conversationId: conv.id, turnPropertyId: null, rememberedPropertyId: null, turnEventKey: "e".repeat(64) }))
+      .toMatchObject({ propertyId: propA.id, referenceUnknown: false, memoryVoid: false });
+  });
+
+  it("3: неузнанная ссылка гасит и память оператора об объекте рекламы (memoryVoid)", async () => {
+    const live = await ad("void", { status: "ACTIVE" });
+    const conv = await conversation({ adExternalId: live, focus: focusWith("missing", ["url"], "e".repeat(64)) });
+    expect(await resolveConversationProperty({ conversationId: conv.id, turnPropertyId: null, rememberedPropertyId: propA.id }))
+      .toMatchObject({ propertyId: null, memoryVoid: true });
+  });
+
+  it("6: фокус только по рекламе, которая с тех пор просрочена, объект не называет; память о нём тоже", async () => {
+    const old = await ad("focus-old", { status: "PAUSED", stopTime: new Date(Date.now() - 30 * DAY) });
+    const conv = await conversation({ adExternalId: old, focus: focusWith("resolved", ["ad"], "e".repeat(64), propA.id, old) });
+    expect(await resolveConversationProperty({ conversationId: conv.id, turnPropertyId: propA.id, rememberedPropertyId: propA.id }))
+      .toMatchObject({ propertyId: null, adProperty: null, memoryVoid: true });
+    // Фокус по рекламе из памяти собеседника (другой разговор): у этого разговора своей атрибуции нет, срок сверяется по фокусу.
+    const remembered = await conversation({ adExternalId: null, adPropertyId: null, focus: focusWith("resolved", ["ad"], "e".repeat(64), propA.id, old) });
+    expect(await resolveConversationProperty({ conversationId: remembered.id, turnPropertyId: propA.id, rememberedPropertyId: propA.id }))
+      .toMatchObject({ propertyId: null, memoryVoid: true });
+    // Клиент сам назвал этот же объект — он остаётся, даже если реклама просрочена.
+    const named = await conversation({ adExternalId: old, focus: { ...focusWith("resolved", ["ad"], "e".repeat(64), propA.id, old),
+      evidence: [{ kind: "ad", origin: "referral", reference: old }, { kind: "public_selector", origin: "message", reference: `short:${propA.shortId}` }] } });
+    expect(await resolveConversationProperty({ conversationId: named.id, turnPropertyId: propA.id, rememberedPropertyId: null }))
+      .toMatchObject({ propertyId: propA.id });
+  });
+
+  it("7: для звонка срок рекламы — на момент, когда клиент писал в переписке", async () => {
+    const stopped = await ad("call", { status: "PAUSED", stopTime: new Date(Date.now() - 10 * DAY) });
+    const wroteWhileLive = await prisma.client.create({ data: { fullName: `Звонок ${runId} a`, phone: `+99299${tail}71`, source: "WHATSAPP", kind: "BUYER" } });
+    const wroteAfter = await prisma.client.create({ data: { fullName: `Звонок ${runId} b`, phone: `+99299${tail}72`, source: "WHATSAPP", kind: "BUYER" } });
+    clientIds.push(wroteWhileLive.id, wroteAfter.id);
+    await conversation({ adExternalId: stopped, clientId: wroteWhileLive.id, lastMessageAt: new Date(Date.now() - 12 * DAY) });
+    await conversation({ adExternalId: stopped, clientId: wroteAfter.id, lastMessageAt: new Date(Date.now() - 1 * DAY) });
+    const since = new Date(Date.now() - 14 * DAY);
+    expect(await latestClientAdPropertyForLead(wroteWhileLive.id, "BUYER", since)).toBe(propA.id);
+    expect(await latestClientAdPropertyForLead(wroteAfter.id, "BUYER", since)).toBeNull();
+  });
+
+  it("1: одна поправка на заявку — без пинг-понга; объект, названный клиентом, не поправляется; вне окна — руководителю", async () => {
+    const { client, conv } = await leadOnA();
+    expect(await correctLeadOwnerForFocus(conv.id, focusB())).toMatchObject({ status: "moved" });
+    // Теперь заявка по объекту, который клиент назвал сам: следующий объект — только строка в истории.
+    expect(await correctLeadOwnerForFocus(conv.id, { status: "resolved", propertyId: propA.id, evidence: [{ kind: "url", origin: "message" }] }))
+      .toEqual({ status: "noted", reason: "named_by_client" });
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).assignedAgentId).toBe(ownerB);
+    // Руководитель вернул заявку на объект рекламы — повторная поправка уже не двигает её сама.
+    const { changeClientAgent } = await import("../src/lib/changeClientAgent.js");
+    await changeClientAgent({ clientId: client.id, toAgentId: ownerA, actorId: supervisor, source: "lifecycle.assign", reason: "тест",
+      data: { matchedPropertyId: propA.id, assignReason: "own_property_explicit" } });
+    expect(await correctLeadOwnerForFocus(conv.id, focusB())).toEqual({ status: "notified", reason: "already_corrected" });
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).assignedAgentId).toBe(ownerA);
+    const old = await leadOnA({ assignedAt: new Date(Date.now() - 30 * 60 * 60 * 1000) });
+    expect(await correctLeadOwnerForFocus(old.conv.id, focusB())).toEqual({ status: "notified", reason: "window" });
+    const named = await leadOnA({ conversationAd: null });
+    expect(await correctLeadOwnerForFocus(named.conv.id, focusB())).toEqual({ status: "noted", reason: "named_by_client" });
+  });
+
+  it("5: «Переписка по объекту: заявка хозяину» выключена — поправки нет", async () => {
+    const { client, conv } = await leadOnA();
+    try {
+      await setSettings({ chatObjectToOwnerEnabled: false });
+      expect(await correctLeadOwnerForFocus(conv.id, focusB())).toMatchObject({ status: "skipped", reason: "chat_switch_off" });
+    } finally {
+      await setSettings({ chatObjectToOwnerEnabled: true });
+    }
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).assignedAgentId).toBe(ownerA);
   });
 });

@@ -65,7 +65,7 @@ describe("(а) реклама А и ссылка на неизвестный р�
   });
 
   it("номер в словах — заявка всё равно, но без объекта рекламы", () => {
-    const t = turn(ctx({ propertyRefUnknown: true }), u({ quote: LINK, phone: "+992935551234", role: "buyer" }));
+    const t = turn(ctx({ propertyRefUnknown: true }), u({ quote: LINK, phone: "+992900000001", role: "buyer" }));
     expect(t.leads).toHaveLength(1);
     expect(t.leads[0]).toMatchObject({ propertyId: null });
   });
@@ -75,6 +75,29 @@ describe("(а) реклама А и ссылка на неизвестный р�
       flags: { ...initialOperatorState().flags, leadHere: true } };
     const t = turn(ctx({ propertyRefUnknown: true, leadExists: true }), u({ quote: LINK }), start);
     expect(t.keys).toEqual(["ask_property_ref"]);
+    expect(t.actions.some(action => action.type === "append_note" && /не узнал/u.test(action.note))).toBe(true);
+  });
+
+  it("4: роль не меняется вопросом; на рекламе для собственников и вакансии не спрашиваем", () => {
+    expect(turn(ctx({ propertyRefUnknown: true }), u({ quote: LINK })).state.role).toBe("unknown");
+    expect(turn(ctx({ propertyRefUnknown: true, ad: { topic: "seller", propertyId: null } }), u({ quote: LINK })).keys).not.toContain("ask_property_ref");
+    expect(turn(ctx({ propertyRefUnknown: true, ad: { topic: "job", propertyId: null } }), u({ quote: LINK })).keys).not.toContain("ask_property_ref");
+  });
+
+  it("3: после неузнанной ссылки объект рекламы в памяти до заявки забыт — номер клиента не уводит заявку его хозяину", () => {
+    const start = { ...initialOperatorState(), role: "buyer_property" as const, propertyId: A, flags: { ...initialOperatorState().flags, propertyLineFor: A } };
+    const t = turn(ctx({ propertyMemoryVoid: true }), u({ quote: "+992900000001", phone: "+992900000001", role: "buyer" }), start);
+    expect(t.leads).toHaveLength(1);
+    expect(t.leads[0]).toMatchObject({ propertyId: null });
+    expect(t.state.flags.propertyLineFor).toBeNull();
+  });
+
+  it("9: после заявки вопрос уже звучал дважды — не тишина, а обычное «передал агенту» и пометка", () => {
+    const start = { ...initialOperatorState(), role: "buyer_property" as const, step: "done" as const, leadAccepted: true, propertyId: A,
+      spoken: { ask_property_ref: 2 }, flags: { ...initialOperatorState().flags, leadHere: true } };
+    const t = turn(ctx({ propertyRefUnknown: true, leadExists: true }), u({ quote: LINK }), start);
+    expect(t.silent).toBe(false);
+    expect(t.keys).toEqual(["note_added"]);
     expect(t.actions.some(action => action.type === "append_note" && /не узнал/u.test(action.note))).toBe(true);
   });
 
@@ -97,6 +120,14 @@ describe("(в) «#377» цитатой на сообщение бота — об
   };
   const ev = (kind: CustomerPropertyEvidence["kind"], reference: string): CustomerPropertyEvidence =>
     ({ kind, origin: kind === "reply" ? "reply_to" : kind === "ad" ? "referral" : "message", reference });
+
+  it("2: цитата узнана (ответ бота «Это объект A» с отметкой), а клиент набрал «#B» — набранный номер сильнее цитаты", async () => {
+    const marked: CustomerPropertyRegistry = { ...registry, reply: async () => [A] };
+    expect(await resolveCustomerPropertyEvidence([ev("reply", "wamid.BOT1"), ev("public_selector", "short:377")], scope, marked))
+      .toMatchObject({ status: "resolved", propertyId: B });
+    // Одна цитата без набранного — объект цитаты, как прежде.
+    expect(await resolveCustomerPropertyEvidence([ev("reply", "wamid.BOT1")], scope, marked)).toMatchObject({ status: "resolved", propertyId: A });
+  });
 
   it("неопознанная цитата нейтральна и не перечёркивает узнанный номер", async () => {
     const r = await resolveCustomerPropertyEvidence([ev("reply", "wamid.BOT1"), ev("public_selector", "short:377")], scope, registry);
@@ -171,6 +202,11 @@ describe("правила двери (чистые)", () => {
     expect(focusExplicitSignUnresolved(focus("resolved", ["url"]))).toBe(false);
     expect(focusExplicitSignUnresolved(focus("pending", ["url"]))).toBe(false);
     expect(focusExplicitSignUnresolved(null)).toBe(false);
+    // 4: ролик рекламы, ответ на историю и ссылка на чужой сайт — не указание клиента на объект.
+    expect(focusExplicitSignUnresolved({ status: "missing", evidence: [{ kind: "media", origin: "story", reference: "x" }] })).toBe(false);
+    expect(focusExplicitSignUnresolved({ status: "missing", evidence: [{ kind: "media", origin: "referral", reference: "x" }] })).toBe(false);
+    expect(focusExplicitSignUnresolved({ status: "denied", evidence: [{ kind: "untrusted_reference", origin: "message", reference: "x" }] })).toBe(false);
+    expect(focusExplicitSignUnresolved({ status: "missing", evidence: [{ kind: "media", origin: "shared_media", reference: "x" }] })).toBe(true);
   });
 
   it("объект рекламы — только покупателю и только с рекламы объекта", () => {

@@ -4,6 +4,7 @@ import { prisma } from "../db.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { describeError } from "./describeError.js";
 import { correctLeadOwnerForFocus } from "./leadPropertyCorrection.js";
+import { focusAdOnlyStale } from "./conversationProperty.js";
 import { linkConversationProperty } from "./propertyVoice/linkConversation.js";
 import { logSystemError } from "./systemError.js";
 
@@ -41,7 +42,7 @@ export function focusInterestSource(evidence: readonly Pick<CustomerPropertyEvid
 
 /** Никогда не бросает: ответ клиенту уже ушёл, связь — след для хозяина и раздачи. */
 export async function linkResolvedCustomerFocus(conversationId: string,
-  focus: { status: string; propertyId: string | null; evidence: readonly Pick<CustomerPropertyEvidence, "kind">[] }): Promise<void> {
+  focus: { status: string; propertyId: string | null; evidence: readonly Pick<CustomerPropertyEvidence, "kind" | "origin">[] }): Promise<void> {
   if (focus.status !== "resolved" || !focus.propertyId) return;
   try {
     if (await automationSwitchOn("chatObjectToOwnerEnabled")) {
@@ -69,6 +70,8 @@ export async function customerFocusPropertyForLead(nativeId: string | null | und
     // заявку не направляет — человек мог давно искать другое.
     const owner = await prisma.customerPropertyIngressTicket.findUnique({ where: { eventKey: parsed.data.eventKey }, select: { receivedAt: true } });
     if (!owner || owner.receivedAt.getTime() < Date.now() - FOCUS_FRESH_DAYS * 24 * 60 * 60 * 1000) return null;
+    // Фокус держится только на рекламе, а она уже просрочена (одна дверь срока рекламы, lib/conversationProperty.ts).
+    if (await focusAdOnlyStale(parsed.data)) return null;
     return parsed.data.propertyId;
   } catch (err) {
     // Не прочитали фокус — заявка всё равно создаётся (обычной раздачей), но молча терять нельзя.

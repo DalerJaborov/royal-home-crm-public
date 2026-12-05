@@ -150,6 +150,7 @@ export async function loadOperatorTurnSetup(input: {
     ad: { topic: topic ?? (choice.adProperty ? "property" : null), propertyId: choice.adProperty },
     focus,
     ...(choice.referenceUnknown ? { propertyRefUnknown: true } : {}),
+    ...(choice.memoryVoid ? { propertyMemoryVoid: true } : {}),
     ...(input.focusFresh && focus && focus.propertyId === input.focusPropertyId ? { focusFresh: true } : {}),
     callbackWhen: operatorWhenText(leadOnlyWhen(input.config, now)),
     maxPhoneAsks: input.config.maxPhoneAsks,

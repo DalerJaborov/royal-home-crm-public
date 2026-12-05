@@ -6,30 +6,37 @@
  * будило хозяина нового объекта, а перекинуть заявку не было пути вовсе: напоминание, эскалация, и никто не переназначил.
  *
  * Правило: объект узнан ЯВНЫМ признаком клиента (ссылка, номер, пост — не реклама), заявка покупателя ушла хозяину
- * ДРУГОГО объекта по причине «свой объект» (own_property_* / пост), хозяин нового объекта может принять заявку (те же
- * ступени, что у раздачи: services/leads/assignment.ts::explicitPropertyOwnerAssignment) —
+ * ДРУГОГО объекта по причине «свой объект» (own_property_* / пост), и этот прежний объект взят НЕ из слов клиента, а из
+ * рекламы разговора (или из памяти о ней); заявка назначена не раньше CORRECTION_WINDOW_MS назад и ещё ни разу так не
+ * поправлялась (без «пинг-понга» между агентами); оба рубильника ВКЛ (`chatObjectToOwnerEnabled` и свой); хозяин нового
+ * объекта может принять заявку (те же ступени, что у раздачи: services/leads/assignment.ts::explicitPropertyOwnerAssignment) —
  *  • заявка ещё не принята или принята меньше CORRECTION_FRESH_ACCEPT_MS назад, и рубильник ВКЛ: передать хозяину через
  *    единственную дверь смены агента (changeClientAgent: закон П-3 там же — принят и был контакт, значит не передаём, а
  *    эскалируем руководителю), с записью в истории карточки и пушем новому агенту;
- *  • иначе (рубильник ВЫКЛ, заявка давно принята, хозяин недоступен) — одно уведомление руководителю, решает человек.
+ *  • иначе (рубильник ВЫКЛ, заявка давно принята или уже поправлялась, вышло окно, хозяин недоступен) — одно уведомление
+ *    руководителю, решает человек; заявка по объекту, который клиент назвал сам, — только запись в истории карточки.
  * Никогда не бросает: ответ клиенту уже ушёл, это след для людей и раздачи.
  */
 import { prisma } from "../db.js";
 import { automationSwitchOn } from "./automationSwitches.js";
-import { focusHasExplicitSign } from "./conversationProperty.js";
+import { conversationAdOriginPropertyId, focusHasExplicitSign } from "./conversationProperty.js";
 import { describeError } from "./describeError.js";
 import { notifyFeedOnly } from "./notifications.js";
 import { OWN_PROPERTY_ASSIGN_REASONS } from "./propertyOwner.js";
 import { findAgentsWithPermission } from "./recipients.js";
 import { logSystemError } from "./systemError.js";
+import { logTimeline } from "./timeline.js";
 
 /** «Только что принята»: агент успел нажать «Принять», но ещё не говорил с клиентом. */
 export const CORRECTION_FRESH_ACCEPT_MS = 2 * 60 * 60 * 1000;
 export const LEAD_PROPERTY_CORRECTION_SOURCE = "bot.property_correction";
+/** Поправка — о только что заведённой заявке: дальше клиент просто спрашивает о втором объекте. */
+export const CORRECTION_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export type LeadPropertyCorrectionResult =
   | { status: "moved"; toAgentId: string }
-  | { status: "notified"; reason: "switch_off" | "accepted" | "owner_unavailable" | "policy" | "race" }
+  | { status: "notified"; reason: "switch_off" | "accepted" | "owner_unavailable" | "policy" | "race" | "already_corrected" | "window" }
+  | { status: "noted"; reason: "named_by_client" }
   | { status: "skipped"; reason: string };
 
 async function notifyManagersOnce(input: { clientId: string; clientShortId: number; newShortId: number | null; oldShortId: number | null }): Promise<void> {
@@ -46,15 +53,17 @@ async function notifyManagersOnce(input: { clientId: string; clientShortId: numb
 }
 
 export async function correctLeadOwnerForFocus(conversationId: string,
-  focus: { status: string; propertyId: string | null; evidence: readonly { kind: string }[] }, now: Date = new Date()): Promise<LeadPropertyCorrectionResult> {
+  focus: { status: string; propertyId: string | null; evidence: readonly { kind: string; origin?: string }[] }, now: Date = new Date()): Promise<LeadPropertyCorrectionResult> {
   try {
     if (focus.status !== "resolved" || !focus.propertyId) return { status: "skipped", reason: "not_resolved" };
     // Реклама — не слова клиента: первое касание не «поправляет» заявку, заведённую по нему же.
     if (!focusHasExplicitSign(focus.evidence)) return { status: "skipped", reason: "no_explicit_sign" };
+    // «Переписка по объекту: заявка хозяину» выключена — объект из переписки заявку не направляет вовсе (как до 27.11).
+    if (!await automationSwitchOn("chatObjectToOwnerEnabled")) return { status: "skipped", reason: "chat_switch_off" };
     const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { clientId: true } });
     if (!conversation?.clientId) return { status: "skipped", reason: "no_card" };
     const client = await prisma.client.findUnique({ where: { id: conversation.clientId }, select: {
-      id: true, shortId: true, kind: true, deletedAt: true, assignedAgentId: true, acceptedAt: true, assignReason: true,
+      id: true, shortId: true, kind: true, deletedAt: true, assignedAgentId: true, acceptedAt: true, assignReason: true, assignedAt: true,
       matchedPropertyId: true, assignmentRefusedAt: true, assignmentCompletedAt: true,
       matchedProperty: { select: { shortId: true } } } });
     if (!client || client.deletedAt || client.kind !== "BUYER" || !client.assignedAgentId) return { status: "skipped", reason: "not_buyer_lead" };
@@ -63,6 +72,25 @@ export async function correctLeadOwnerForFocus(conversationId: string,
     if (client.matchedPropertyId === focus.propertyId) return { status: "skipped", reason: "same_property" };
     const target = await prisma.property.findUnique({ where: { id: focus.propertyId }, select: { shortId: true } });
     const ids = { clientId: client.id, clientShortId: client.shortId, newShortId: target?.shortId ?? null, oldShortId: client.matchedProperty?.shortId ?? null };
+    // Прежний объект клиент назвал сам (не реклама разговора): второй объект — это интерес, а не поправка. Заявку не
+    // двигаем и руководителя не зовём, агенту — строка в истории карточки.
+    const adOrigin = await conversationAdOriginPropertyId(conversationId);
+    if (!adOrigin || adOrigin !== client.matchedPropertyId) {
+      await logTimeline({ clientId: client.id, actor: { kind: "system", source: LEAD_PROPERTY_CORRECTION_SOURCE, subjectAgentId: client.assignedAgentId },
+        type: "SYSTEM", notes: `Клиент в переписке назвал ещё объект${ids.newShortId ? ` №${ids.newShortId}` : ""}` });
+      return { status: "noted", reason: "named_by_client" };
+    }
+    // Одна поправка на заявку: «#B», потом «#C», потом снова «#B» не гоняют клиента между агентами.
+    const corrected = await prisma.auditLog.findFirst({ where: { entityType: "Client", entityId: client.id, action: "CLIENT_AGENT_CHANGE",
+      meta: { path: ["source"], equals: LEAD_PROPERTY_CORRECTION_SOURCE } }, select: { id: true } });
+    if (corrected) {
+      await notifyManagersOnce(ids);
+      return { status: "notified", reason: "already_corrected" };
+    }
+    if (now.getTime() - client.assignedAt.getTime() > CORRECTION_WINDOW_MS) {
+      await notifyManagersOnce(ids);
+      return { status: "notified", reason: "window" };
+    }
     // services/leads → lib → services: цикл импортов, поэтому раздачу и дверь смены агента берём динамически.
     const { explicitPropertyOwnerAssignment, recordAssignReasonTx } = await import("../services/leads/assignment.js");
     const assignment = await explicitPropertyOwnerAssignment(focus.propertyId);
