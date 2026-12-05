@@ -20,6 +20,7 @@ import { assistantLanguage } from "../../src/ai/assistant/languageRouting.js";
 import type { TelegramIncomingMessage } from "../../src/telegram/api.js";
 import * as toolReplyModule from "../../src/ai/assistant/toolReply.js";
 import * as deletionRefusalModule from "../../src/ai/assistant/deletionRefusal.js";
+import { pacingSeriesStub, pacingStub, pacingTimerStub } from "./pacingStub.js";
 
 // Execute the actual adapter and delivery module; all external effects are inert.
 const compiled = new Map<string, string>();
@@ -34,7 +35,7 @@ function load(name: string, dependencies: Record<string, unknown>) {
   return exports;
 }
 
-export function assistantGroupFixture() {
+export function assistantGroupFixture(options: { timerReactions?: boolean; liveSeries?: boolean } = {}) {
   let registered = true, enabled = true, active = true, role = "DIRECTOR", now = 1000, registeredAt = 0;
   let mutedUntil: Date | null = null, lastProactive: Date | null = null, lastWelcome: Date | null = null, contextEnabledAt: Date | null = null, groupLinked = true, discussionGroupId: string | null = null;
   // Рубильник «Шабнам отвечает в группах без обращения» и память, выключенная командой (24.11.2026).
@@ -134,6 +135,9 @@ export function assistantGroupFixture() {
     "./assistantGroupContext.js": { loadAssistantTelegramContext: context, retainAssistantTelegramTranscript: retainTranscript },
     "../lib/propertyRefLookup.js": { findPropertiesByRef: findProperty },
     "../ai/assistant/tools/getPropertyWorkStatus.js": { getPropertyWorkList: workQueue },
+    // timerReactions: настоящий таймер реакции 2–10 с (ревью 30.11.2026, B1: реакция не держит очередь группы).
+    // liveSeries: темп доставки ВКЛ и настоящая очередь серий чата (N-B1: одиночный ответ не ждёт чужую серию).
+    "../lib/shabnamPacing.js": (options.timerReactions ? pacingTimerStub : options.liveSeries ? pacingSeriesStub : pacingStub)((c: unknown, m: unknown, e: unknown) => reaction(c, m, e)),
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },
     // Сотрудники и права (10.11.2026): список имён — настоящий, код Google Authenticator — инертная заглушка.
     "../ai/assistant/tools/staffToolNames.js": { STAFF_TOOL_NAMES },
@@ -166,7 +170,7 @@ export function assistantGroupFixture() {
       assistantTelegramContext: { deleteMany: contextPurge } } },
     // Клон голоса и язык по сообщению (29.11.2026): в этом тесте не участвуют.
     "./voiceCloneBot.js": { handleVoiceCloneMessage: async () => false, handleVoiceCloneCallback: async () => false },
-    "./chatLanguage.js": { noteChatLang: async () => null },
+    "./chatLanguage.js": { noteChatLang: async () => null, chatLang: async () => (globalThis as { __fixtureChatLang?: "ru" | "tg" }).__fixtureChatLang ?? "ru" },
     "./assistantGroupNewcomer.js": { offerTelegramLinkToNewcomer: offer, claimNewMemberWelcome: welcomeClaim, releaseNewMemberWelcome: welcomeRelease, sendColleagueWelcome: welcome },
     "./assistantName.js": assistantName,
     // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
@@ -251,6 +255,8 @@ export function assistantGroupFixture() {
     setGroupMode: (value: "LISTEN" | "HELP" | "LIVE") => { groupMode = value; },
     memory: () => ({ contextEnabledAt, contextOptOutAt }), plain, html, voice, reaction, indicator, buttons, confirm, run, liveChime, media, fast, workQueue, card, trashNote, create, findProperty, context, retainTranscript, publicCatalog, publicShellReply,
     setContext: (value: boolean) => { contextEnabledAt = value ? new Date(now) : null; },
+    // Тишина, записанная в базу мимо этого процесса (другой процесс, инструмент модели): только поле, без stopPacedSeries.
+    muteInDb: (milliseconds: number) => { mutedUntil = new Date(now + milliseconds); },
     setLinked: (value: boolean) => { groupLinked = value; },
     setDiscussion: (value: string) => { discussionGroupId = value; },
     message, send: (text = "", extra: Partial<TelegramIncomingMessage> = {}, updateId?: number) =>

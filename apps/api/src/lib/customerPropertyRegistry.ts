@@ -10,6 +10,7 @@ import { resolvePropertyFromPageUrl } from "./resolvePropertyFromPageUrl.js";
 import type { CustomerPropertyRegistry } from "./customerPropertyResolver.js";
 import { botMayOffer, botPublicVisibility, BOT_OFFER_SELECT } from "./propertyMatch.js";
 import { customerOwnSiteListingId, reconcileCustomerOwnSiteIdentity, type CustomerOwnSiteIdentity } from "./customerOwnSiteIdentity.js";
+import { adStillNamesProperty, staleAdPropertyDays } from "./conversationProperty.js";
 
 /** Same CRM_MEDIA full/tail convention. DISTINCT+LIMIT9 preserves ambiguity. */
 async function mediaCandidates(reference: string): Promise<string[]> {
@@ -54,9 +55,13 @@ export const customerPropertyRegistry: CustomerPropertyRegistry = {
   async ad(id) {
     const ad = await prisma.ad.findUnique({
       where: { platform_externalId: { platform: "META", externalId: id } },
-      select: { propertyId: true, properties: { select: { propertyId: true }, take: 9 } },
+      select: { propertyId: true, status: true, stopTime: true, properties: { select: { propertyId: true }, take: 9 } },
     });
-    return ad ? { ids: [...new Set([ad.propertyId, ...ad.properties.map((item) => item.propertyId)].filter((item): item is string => !!item))] } : null;
+    if (!ad) return null;
+    // Срок годности рекламы — одна дверь (lib/conversationProperty.ts, 05.12.2026): снятое или давно остановленное
+    // объявление объект разговора не называет (метка остаётся статистике), признак становится нейтральным.
+    if (!adStillNamesProperty(ad, await staleAdPropertyDays())) return { ids: [] };
+    return { ids: [...new Set([ad.propertyId, ...ad.properties.map((item) => item.propertyId)].filter((item): item is string => !!item))] };
   },
   media: mediaCandidates,
   expandShare: (share) => expandCustomerShareLink(share),

@@ -1102,6 +1102,8 @@ const settingsUpdateSchema = z.object({
   botHotIntentHandover: z.boolean().optional(),
   /** Бот клиентов по-человечески (20.11.2026): тишина после ответа сотрудника, слова модели, номера проверяющих. */
   botStaffQuietMinutes: z.number().int().min(5).max(240).optional(),
+  /** Срок годности рекламы для объекта разговора (05.12.2026, lib/conversationProperty.ts), дней; 0 — по дате не судим. */
+  botStaleAdPropertyDays: z.number().int().min(0).max(365).optional(),
   botOwnWords: z.boolean().optional(),
   botReviewerPhones: z.array(z.string().trim().max(32)).max(20)
     .transform((list) => [...new Set(list.map((phone) => phone.replace(/\D/g, "")).filter((digits) => digits.length >= 9 && digits.length <= 15))])
@@ -1383,6 +1385,12 @@ const settingsUpdateSchema = z.object({
   shabnamTeamGroupChatId: z.string().trim().regex(/^-?\d{5,20}$/).nullable().optional(),
   /** Публичные наборы стикеров Шабнам (29.11.2026): имена из t.me/addstickers/<имя>. */
   shabnamStickerSets: z.array(z.string().trim().regex(/^[A-Za-z0-9_]{1,64}$/)).max(20).optional(),
+  /** Человеческий темп Шабнам (30.11.2026, lib/shabnamPacing.ts): границы в секундах. Реакция не быстрее 2 с, пауза серии не дольше 30 с. */
+  shabnamPacingReactionMinSec: z.number().int().min(2).max(60).optional(),
+  shabnamPacingReactionMaxSec: z.number().int().min(2).max(120).optional(),
+  shabnamPacingPauseMinSec: z.number().int().min(1).max(30).optional(),
+  shabnamPacingPauseMaxSec: z.number().int().min(1).max(30).optional(),
+  shabnamPacingPauseCapSec: z.number().int().min(1).max(60).optional(),
   /** Ответ бота клиенту вне рабочих часов. */
   /** Алгоритм назначения нового лида агенту. */
   leadDistributionStrategy: z.enum(["fair", "round_robin", "random", "manual", "kpi"]).optional(),
