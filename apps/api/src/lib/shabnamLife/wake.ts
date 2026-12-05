@@ -371,7 +371,7 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
     }
     // Переписка как у человека (06.12.2026): письменные сообщения; голос озвучивает текст как есть.
     const casual = await automationSwitchOn("shabnamCasualChatEnabled");
-    const chatText = (value: string) => (casual ? casualizeChatText(value) : value);
+    const chatText = (value: string) => (casual ? casualizeChatText(value, { ownInitiative: true }) : value);
     const textFree = d.form === "sticker" || d.form === "gif" || d.form === "meme";
     if (d.text.trim() || !textFree) {
       const clean = cleanLifeText(d.text);

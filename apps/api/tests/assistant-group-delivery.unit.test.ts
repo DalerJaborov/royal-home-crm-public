@@ -112,11 +112,11 @@ describe("Telegram forum delivery", () => {
 describe("Переписка как у человека (06.12.2026)", () => {
   it("письменная беседа без «ха-ха» и дежурной вежливости; приписка о записи и срочное не трогаются", async () => {
     const { delivery, html } = fixture();
-    await delivery.sendAssistantReply("1", "Ха-ха, рада, что вам весело 😄", { scope: "private", mode: "text", written: [] });
+    await delivery.sendAssistantReply("1", "Ха-ха, рада, что вам весело 😄", { scope: "private", mode: "text", request: "как дела?", written: [] });
     expect(html).toHaveBeenLastCalledWith("1", "ахаха 😄", undefined);
-    await delivery.sendAssistantReply("1", "Ха-ха, это точно.", { scope: "private", mode: "text", urgent: true, written: [] });
+    await delivery.sendAssistantReply("1", "Ха-ха, это точно.", { scope: "private", mode: "text", request: "как дела?", urgent: true, written: [] });
     expect(html).toHaveBeenLastCalledWith("1", "Ха-ха, это точно.", undefined);
-    await delivery.sendAssistantReply("1", "Хорошо.", { scope: "private", mode: "text", written: ["Записано: позвонить"] });
+    await delivery.sendAssistantReply("1", "Хорошо.", { scope: "private", mode: "text", request: "как дела?", written: ["Записано: позвонить"] });
     expect(html).toHaveBeenLastCalledWith("1", "Хорошо.\nЗаписано: позвонить", undefined);
   });
 
@@ -130,7 +130,7 @@ describe("Переписка как у человека (06.12.2026)", () => {
     await delivery.sendAssistantReply("1", "Ха-ха, это точно.", { ...base, failed: true });
     expect(html).toHaveBeenLastCalledWith("1", "Ха-ха, это точно.", undefined);
     expect(sent).toEqual([]);
-    await delivery.sendAssistantReply("1", "Ха-ха, это точно.", { ...base, request: "ну вы шутник" });
+    await delivery.sendAssistantReply("1", "Ха-ха, это точно.", { ...base, request: "ты смешная" });
     expect(html).toHaveBeenLastCalledWith("1", "ахаха, это точно", undefined);
     expect(sent).toEqual(["ахаха, это точно"]);
   });

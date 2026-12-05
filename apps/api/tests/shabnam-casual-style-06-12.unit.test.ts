@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { casualizeChatText } from "../src/telegram/assistantCasualText.js";
+import { casualizeChatText, isChitChatRequest } from "../src/telegram/assistantCasualText.js";
 import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
 import { directAssistantVoice } from "../src/telegram/assistantVoiceDirection.js";
 import { assistantStyle, CASUAL_CHAT_RULE } from "../src/ai/assistant/personaStyle.js";
@@ -8,7 +8,9 @@ import { assistantStyle, CASUAL_CHAT_RULE } from "../src/ai/assistant/personaSty
  * ШАБНАМ ПЕРЕПИСЫВАЕТСЯ КАК ОБЫЧНЫЙ ЧЕЛОВЕК (владелец 06.12.2026): «ха-ха и подобные слишком пунктуальные правильные
  * убери все. Пусть будет ахаха». Класс: беседа меняется, всё рабочее остаётся байт в байт.
  */
-const send = (raw: string) => casualizeChatText(humanizeAssistantText(raw));
+/** Просьба-болтовня: только на неё фильтр вообще работает. */
+const CHAT = { request: "как дела?" };
+const send = (raw: string) => casualizeChatText(humanizeAssistantText(raw), CHAT);
 
 describe("беседа", () => {
   it.each([
@@ -33,9 +35,9 @@ describe("беседа", () => {
 
   it("смысл не меняется: таджикское «ха-ха» (да-да), многоточие, сокращения, имя с большой буквы", () => {
     for (const text of ["Ха-ха, ман омадам", "ҳа-ҳа, майлаш", "Фрукты, овощи и т.д.", "Фаридун, молодец", "Если что, обращайтесь"]) {
-      expect(casualizeChatText(text)).toBe(text);
+      expect(casualizeChatText(text, CHAT)).toBe(text);
     }
-    expect(casualizeChatText("Рада, что вам нравится наш новый офис.")).toBe("Рада, что вам нравится наш новый офис");
+    expect(casualizeChatText("Рада, что вам нравится наш новый офис.", CHAT)).toBe("Рада, что вам нравится наш новый офис");
   });
 });
 
@@ -62,7 +64,7 @@ describe("рабочее и черновики не трогаются", () => {
     "Клиент написал «ха-ха».",
     "Первый абзац длинного рабочего ответа, где объясняется порядок действий для всей команды.\n\nВторой абзац того же ответа, где перечислено, что делать дальше и кому именно это поручить сегодня.",
   ])("«%s» байт в байт", (text) => {
-    expect(casualizeChatText(text)).toBe(text);
+    expect(casualizeChatText(text, CHAT)).toBe(text);
   });
 });
 
@@ -77,18 +79,42 @@ describe("ревью 06.12: черновики для людей и таджик
   });
 
   it("дежурное «Обращайтесь…» отдельной фразой больше не режется", () => {
-    expect(casualizeChatText("Пожалуйста! Обращайтесь в любое время")).toBe("Пожалуйста! Обращайтесь в любое время");
+    expect(casualizeChatText("Пожалуйста! Обращайтесь в любое время", CHAT)).toBe("Пожалуйста! Обращайтесь в любое время");
   });
 
   it.each([
-    { requestLanguage: "tg" as const }, { requestLanguage: "mixed" as const }, { chatLanguage: "tg" as const },
-    { request: "Шумо хубед? Ман омадам" },
+    { ...CHAT, requestLanguage: "tg" as const }, { ...CHAT, requestLanguage: "mixed" as const }, { ...CHAT, chatLanguage: "tg" as const },
+    { request: "Шумо чӣ хел? Хуб?" },
   ])("смех не трогаем: %o", (ctx) => {
     expect(casualizeChatText("Ха-ха, это точно", ctx)).toBe("Ха-ха, это точно");
   });
 
   it("русский разговор по-прежнему «ахаха»", () => {
     expect(casualizeChatText("Ха-ха, это точно", { request: "ну вы даёте", requestLanguage: "ru" })).toBe("ахаха, это точно");
+  });
+});
+
+describe("повторное ревью 06.12: фильтр только на явную болтовню", () => {
+  const draft = "Спасибо за доверие. Хорошего вам вечера.";
+
+  it.each([
+    "поблагодари клиента коротко", "что сказать покупателю?", "скажи хозяину спасибо", "поблагодари её от меня",
+    "ответь Нозиме что я опоздаю", "передай спасибо", "спасибо, а теперь поблагодари продавца", "ба соҳибхона раҳмат гӯ",
+    "как дела у объекта 5", "что-нибудь совсем незнакомое", "", undefined,
+  ])("просьба «%s» — ответ байт в байт", (request) => {
+    expect(isChitChatRequest(request)).toBe(false);
+    for (const text of [draft, "Ха-ха, это точно."]) expect(casualizeChatText(text, { request })).toBe(text);
+  });
+
+  it.each([
+    "как дела?", "ты смешная", "спасибо", "ахаха", "Шабнам, привет!", "ну вы даёте 😂", "😂", "раҳмат",
+  ])("болтовня «%s» — фильтр работает", (request) => {
+    expect(isChitChatRequest(request)).toBe(true);
+    expect(casualizeChatText("Хорошо, поняла.", { request })).toBe("Хорошо, поняла");
+  });
+
+  it("её собственная реплика без просьбы тоже переписывается", () => {
+    expect(casualizeChatText("Ха-ха, это точно.", { ownInitiative: true })).toBe("ахаха, это точно");
   });
 });
 
