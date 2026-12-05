@@ -82,6 +82,10 @@ export interface CustomerLeadOnlyTurnInput {
   inputText: string;
   /** Объект в фокусе ядра (ссылка, пост, реклама, картинка этого или прошлых ходов). */
   focusPropertyId: string | null;
+  /** Объект фокуса определён именно этим сообщением (а не остался с прошлых ходов). */
+  focusFresh?: boolean;
+  /** Ключ события, от которого ядро держит фокус этого хода (неузнанная ссылка ЭТОГО сообщения — вопрос клиенту). */
+  focusEventKey?: string;
   turns: ReadonlyArray<{ role: "user" | "assistant"; text: string }>;
   /**
    * Канал ядра этого разговора: по нему читаются ответы бота, отправленные И стоящие в очереди (`readCustomerLeadOnlySentTexts`),
@@ -174,7 +178,8 @@ export async function planCustomerLeadOnlyTurn(input: CustomerLeadOnlyTurnInput)
   const own = clientOwnWords(input.inputText);
   const wa = input.channel === "WHATSAPP" && input.config.useWhatsappNumber ? await resolveWhatsAppLeadIdentity(input.channel, input.peer) : null;
   const setup = await loadOperatorTurnSetup({ channel: input.channel, conversationId: input.conversationId, config: input.config,
-    focusPropertyId: input.focusPropertyId, phoneKnownByChannel: !!wa?.leadPhone, peerPhone: input.channel === "WHATSAPP" ? input.peer : null, now });
+    focusPropertyId: input.focusPropertyId, ...(input.focusFresh ? { focusFresh: true } : {}),
+    ...(input.focusEventKey ? { turnEventKey: input.focusEventKey } : {}), phoneKnownByChannel: !!wa?.leadPhone, peerPhone: input.channel === "WHATSAPP" ? input.peer : null, now });
   // Сбой чтения — прежняя сверка по одной доставленной памяти (не причина ронять ход).
   const sentBotTexts = input.endpointScopeId ? await readCustomerLeadOnlySentTexts({ conversationId: input.conversationId,
     endpointScopeId: input.endpointScopeId, before: now }).catch(() => [] as string[]) : [];

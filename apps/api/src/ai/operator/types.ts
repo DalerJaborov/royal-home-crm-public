@@ -65,6 +65,9 @@ export const OPERATOR_PHRASE_KEYS = [
   "callback_time_noted", "lead_callback_time", "property_details", "property_details_price", "property_details_other",
   // Только проверяющему из Настроек: «сброс» — разговор с нуля (lib/botReviewers.ts).
   "reviewer_reset",
+  // Клиент указал на объект (ссылка, номер, пост), а сервер его не узнал (05.12.2026, lib/conversationProperty.ts): просим
+  // номер объекта или ссылку, а не подставляем объект рекламы.
+  "ask_property_ref",
 ] as const;
 /**
  * Ключи, которых больше нет (20.11.2026: «напишите одним сообщением» убрано), но которые лежат в памяти диалогов на проде
@@ -335,6 +338,19 @@ export interface OperatorContext {
   ad: { topic: "property" | "seller" | "job" | null; propertyId: string | null };
   /** Объект в фокусе (факты из базы) — его номер и цена в ответе только отсюда. */
   focus: OperatorPropertyFocus | null;
+  /**
+   * Клиент указал на объект (набранная ссылка, номер объекта, пересланный пост), а сервер объект не узнал или признаки
+   * противоречат друг другу (lib/conversationProperty.ts, 05.12.2026). Тогда `focus` и `ad.propertyId` пусты, а оператор
+   * просит номер объекта или ссылку. Нет поля — признак узнан или его не было.
+   */
+  propertyRefUnknown?: boolean;
+  /**
+   * Явный признак клиента (этого или прошлого сообщения) не узнан: объект в памяти оператора до заявки больше не объект
+   * разговора (обычно это объект рекламы). Нет поля — память в силе.
+   */
+  propertyMemoryVoid?: boolean;
+  /** Объект `focus` определён ИМЕННО этим сообщением клиента (а не остался с прошлых ходов): поправка «вот этот объект». */
+  focusFresh?: boolean;
   /** «Когда позвонит агент» словами (phrases.ts::operatorWhenText из рабочих часов Настроек). */
   callbackWhen: { ru: string; tg: string };
   maxPhoneAsks: number;

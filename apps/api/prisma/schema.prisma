@@ -7789,6 +7789,9 @@ model Settings {
   /// chat — переписка (новый бот, скриншоты, Telegram, каталог WhatsApp); callAd — звонок клиента с рекламы объекта;
   /// objectInterestPullsQueueLead — непринятая заявка из очереди переезжает к хозяину (раньше env OBJECT_INTEREST_PULLS_QUEUE_LEAD).
   chatObjectToOwnerEnabled              Boolean @default(true)
+  /// Клиент после заявки назвал другой объект (05.12.2026, lib/leadPropertyCorrection.ts): ВКЛ — непринятая или только что
+  /// принятая заявка «по объекту» переходит хозяину названного объекта; ВЫКЛ — одно уведомление руководителю.
+  botLeadOwnerCorrectionEnabled         Boolean @default(true)
   callAdObjectToOwnerEnabled            Boolean @default(true)
   objectInterestPullsQueueLeadEnabled   Boolean @default(true)
   /// Пуш хозяину объекта, когда объектом интересуется клиент ДРУГОГО агента. ВЫКЛ (владелец 27.11: «пусть ничего не получает»).
@@ -7948,6 +7951,9 @@ model Settings {
   /// ЭСТАФЕТА (владелец 20.11.2026, «да» на замену правил 18.08 и 28.09): в режиме «только заявки» ответ сотрудника глушит
   /// бота на N минут (180 = 3 часа), а не на 10 лет / 12 часов; ручная кнопка паузы — бессрочно, как была. Читает lib/leadOnlyConfig.ts.
   botStaffQuietMinutes              Int       @default(180)
+  /// Срок годности рекламы для объекта разговора (05.12.2026, lib/conversationProperty.ts): объявление остановлено больше
+  /// N дней назад (или ARCHIVED/DELETED) — его объект бот не подставляет; метка рекламы для статистики остаётся. 0 — по дате не судим.
+  botStaleAdPropertyDays            Int       @default(7)
   /// «Бот пишет своими словами» (SPEC, этап 1.4): шаг выбирает код, слова пишет модель, готовая фраза — страховка.
   /// ВЫКЛЮЧЕН по умолчанию до прогона на живых диалогах. Читает lib/leadOnlyConfig.ts.
   botOwnWords                       Boolean   @default(false)

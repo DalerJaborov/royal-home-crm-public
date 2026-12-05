@@ -30752,7 +30752,7 @@
       · всё внутри — одной транзакцией
     - return;
       · дальше не идёт, ничего не меняя
-  - const [bound] = await prisma.$queryRaw<{ present: boolean; adPropertyId: string | null; adExternalId: string …
+  - const [bound] = await prisma.$queryRaw<{ present: boolean; adExternalId: string | null }[]>`SELECT TRUE AS pr…
     · обращается к базе своим SQL
   - если !bound?.present
     - throw new Error("Customer intake policy native binding changed");
@@ -30760,8 +30760,8 @@
   - если bound.adExternalId
     - await prisma.client.updateMany({ where: { id: client.id, sourceAdId: null }, data: { sourceAdId: bound.adExte…
       · меняет в базе: client
-  - const adProperty = progress.intakeContext.propertyId ? null : adPropertyForLead({ kind: client.kind, adProper…
-    · зовёт adPropertyForLead()
+  - const adProperty = progress.intakeContext.propertyId ? null : await conversationAdPropertyForLead(action.nati…
+    · зовёт conversationAdPropertyForLead()
 - когда попытки кончились
   - await logSystemError("background-jobs", "Новая заявка сохранена, но её правило назначения не завершилось; про…
     · запись в журнал ошибок

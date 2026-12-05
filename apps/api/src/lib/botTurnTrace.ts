@@ -217,7 +217,9 @@ function coreReason(raw: unknown): NonNullable<TraceCustomerCore["heldReason"]> 
   if (["needs_review", "phone_required"].includes(raw)) return "needs_review";
   return "other";
 }
-/** Safe diagnostic only: a snake_case reason / error class name. Anything else is dropped (a bad value must never drop the whole trace). */
+/** Safe diagnostic only: a snake_case reason / error class name. Anything else is dropped (a bad value must never drop the whole trace).
+ *  A held turn without its own cause keeps the RAW reason code here (05.12.2026): the closed bucket `heldReason` folds dozens of
+ *  reasons into «other», and the silence of a real customer could not be explained from the trace. */
 function causeCode(raw: unknown): { causeCode: string } | Record<string, never> {
   return typeof raw === "string" && /^[A-Za-z][A-Za-z0-9_]{1,47}$/.test(raw) ? { causeCode: raw } : {};
 }
@@ -253,7 +255,7 @@ export function traceCustomerCoreResult(result: { status: "ready" | "held"; deci
           ? { rejectedDecisionKind: result.rejectedDecisionKind,
               ...(result.rejectedDecisionKind === "skip" && ["no_reply_needed", "duplicate", "unsupported"].includes(String(result.skipReason))
                 ? { skipReason: result.skipReason } : {}) } : {}),
-        ...(coreReason(result.reason) === "protocol_invalid" ? { protocolReason: result.reason } : {}), ...causeCode(result.cause) } : {}),
+        ...(coreReason(result.reason) === "protocol_invalid" ? { protocolReason: result.reason } : {}), ...causeCode(result.cause ?? result.reason) } : {}),
       ...(result.status === "ready" && result.rounds > 0 ? { decisionSource: result.fallbackReason === "receipt_confirmation" ? "receipt_confirmation"
           : result.fallbackReason ? "verified_public_fallback" : "model",
         ...(result.fallbackReason === "invalid_model_decision" ? { protocolReason: result.fallbackReason } : {}), ...causeCode(result.fallbackCause) } : {}) });
@@ -273,7 +275,7 @@ export function traceCustomerCoreDisposition(status: "planned" | "unchanged" | "
     const previous = ctx.payload.customerCore;
     ctx.payload.customerCore = traceCustomerCoreSchema.parse({ ...previous, status,
       rounds: previous?.rounds ?? 0, toolCalls: previous?.toolCalls ?? 0, receiptOutcomes: previous?.receiptOutcomes ?? [],
-      ...(status === "held" ? { heldReason: coreReason(reason), ...stopCode(reason), ...causeCode(cause) } : {}) });
+      ...(status === "held" ? { heldReason: coreReason(reason), ...stopCode(reason), ...causeCode(cause ?? reason) } : {}) });
   }); traceCheckpoint();
 }
 /** Actual dispatcher result only; no text/resource/MID arguments. The existing

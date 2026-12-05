@@ -382,6 +382,17 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
     const leadOnlyFocusId = focus?.snapshot.focus.status === "resolved" ? focus.snapshot.focus.propertyId ?? null : null;
     // Объект определён именно этим сообщением, а не остался в фокусе с прошлых ходов (ревью: «залипший» объект).
     const leadOnlyFocusFresh = !!leadOnlyFocusId && focus?.snapshot.focus.eventKey === lane.ticket.eventKey;
+    // Ответ назвал объект, узнанный ИМЕННО этим сообщением (05.12.2026): сообщение несёт отметку объекта, и цитата клиента
+    // на него потом узнаётся (lib/customerPropertyRegistry.ts::reply). Отметка — только у такого объекта: часть с ней перед
+    // отправкой сверяется со свежим фокусом, как ответ о видео.
+    const leadOnlyPropertyMark = (plan: CustomerLeadOnlyTurnPlan) => {
+      const namedShortId = leadOnlyFocusFresh && focus?.snapshot.focus.status === "resolved" ? focus.facts?.shortId ?? null : null;
+      const named = namedShortId !== null &&
+        plan.operator.steps.some(step => step.key.startsWith("property_") && Number(step.vars.id) === namedShortId);
+      return plan.text && named ? managedCustomerPropertyReply({ id: planningPrincipal.scope.conversationId,
+        channel: planningPrincipal.scope.channel, subscriberId: planningPrincipal.scope.peer, accountId: planningPrincipal.scope.accountId,
+        endpointScopeId: planningPrincipal.scope.endpointScopeId }, focus, plan.text, { status: "admitted", ticket: lane.ticket }).delivery : null;
+    };
     const planLeadOnly = async (decided: CustomerLeadOnlyTurnPlan): Promise<CustomerDmAgentTurnResult> => {
       // CRM-36: ответ, который щит исходящих вырежет как повтор, не идёт в очередь (там он пропал бы молча) — другие слова
       // того же шага, а если и они звучали — тишина с сигналом человеку (lib/leadOnlyShieldRepeat.ts).
@@ -391,8 +402,9 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
       const partIds = await prisma.$transaction(async tx => {
         // Параллельный ход того же разговора успел записать память, пока этот ждал модель (Р14): решение устарело.
         await assertOperatorStateCurrentTx(tx, lane.ticket.conversationId, plan.baseUpdatedAt);
+        const property = leadOnlyPropertyMark(plan);
         const ids = plan.text ? await createCustomerOutboxPartsTx(tx, { principal: mutations.principal, agentClaim: claim,
-          parts: [{ payload: { kind: "text" as const, text: plan.text } }] }) : [];
+          parts: [{ payload: { kind: "text" as const, text: plan.text }, ...(property ? { property } : {}) }] }) : [];
         for (const intake of plan.intakes) await enqueueCustomerLeadOnlyIntakeTx(tx, intake);
         // Память оператора — в той же транзакции, что и ответ, но за точкой сохранения: сбой памяти ответ не откатывает.
         stateError = await saveOperatorStateIsolatedTx(tx, lane.ticket.conversationId, plan.operator.state, now);
@@ -504,6 +516,7 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         focus: focus?.snapshot.focus, eventKey: lane.ticket.eventKey, text: fullInput(), captions: prepared.captions });
       const operatorTurn = () => planCustomerLeadOnlyTurn({ config: leadOnly, channel: planningPrincipal.scope.channel, peer: planningPrincipal.scope.peer,
         conversationId: lane.ticket.conversationId, eventKey: claim.eventKey, inputText: fullInput(), focusPropertyId: leadOnlyFocusId,
+        focusFresh: leadOnlyFocusFresh, focusEventKey: lane.ticket.eventKey,
         turns: remembered.context.turns, endpointScopeId: planningPrincipal.scope.endpointScopeId, attachments: {
           voice: kinds.includes("audio") ? (mediaPerception?.transcript?.trim() ? "transcribed" : "failed") : "none",
           ownPost, foreignPost, foreignQuiet, files: customerFileCounts([kinds, ...burst.inputs.map(input => input.kinds)]),

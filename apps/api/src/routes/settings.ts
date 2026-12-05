@@ -1102,6 +1102,8 @@ const settingsUpdateSchema = z.object({
   botHotIntentHandover: z.boolean().optional(),
   /** Бот клиентов по-человечески (20.11.2026): тишина после ответа сотрудника, слова модели, номера проверяющих. */
   botStaffQuietMinutes: z.number().int().min(5).max(240).optional(),
+  /** Срок годности рекламы для объекта разговора (05.12.2026, lib/conversationProperty.ts), дней; 0 — по дате не судим. */
+  botStaleAdPropertyDays: z.number().int().min(0).max(365).optional(),
   botOwnWords: z.boolean().optional(),
   botReviewerPhones: z.array(z.string().trim().max(32)).max(20)
     .transform((list) => [...new Set(list.map((phone) => phone.replace(/\D/g, "")).filter((digits) => digits.length >= 9 && digits.length <= 15))])
