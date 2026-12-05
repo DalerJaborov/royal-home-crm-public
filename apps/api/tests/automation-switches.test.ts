@@ -217,13 +217,17 @@ describe("«Много удалений у агента» (lib/clientTrashAnomal
       switchesOff.delete("notifyTrashAnomalyEnabled");
     }
 
+    const headId = await createTestAgent(`РОП автоматики ${runId}`, "HEAD_OF_SALES");
+    agentIds.push(headId);
+
     await noteClientTrashedAndAlarmIfAnomalous(input);
     const row = await waitFor(() => prisma.notification.findFirst({ where: tagOf() }));
     expect(row).not.toBeNull();
     expect(sendPushToAgents).toHaveBeenCalledTimes(1);
-    // 30.11.2026: только директору, администраторам эта тревога не приходит.
+    // 30.11.2026: директору и РОПу, администраторам эта тревога не приходит.
     const recipients = (sendPushToAgents.mock.calls[0]?.[0] ?? []) as string[];
     expect(recipients).toContain(directorId);
+    expect(recipients).toContain(headId);
     expect(await prisma.agent.count({ where: { id: { in: recipients }, role: "ADMIN" } })).toBe(0);
   });
 });
