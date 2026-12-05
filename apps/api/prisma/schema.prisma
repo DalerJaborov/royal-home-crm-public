@@ -7644,6 +7644,14 @@ model Settings {
   /// Свои стикеры Royal Home: Шабнам выбирает стикер по смыслу (теги, тон, редкость) из ShabnamStickerMeaning. ВКЛ;
   /// пока наборы не созданы (таблица пуста), ничего не меняется. lib/shabnamLife/stickerPick.ts.
   shabnamOwnStickersEnabled             Boolean @default(true)
+  /// Человеческий темп отправки Шабнам (30.11.2026, lib/shabnamPacing.ts): реакции с задержкой, паузы между сообщениями серии,
+  /// длинная живая речь режется на короткие. ВКЛ по умолчанию; границы в секундах ниже.
+  shabnamHumanPacingEnabled             Boolean @default(true)
+  shabnamPacingReactionMinSec           Int     @default(2)
+  shabnamPacingReactionMaxSec           Int     @default(10)
+  shabnamPacingPauseMinSec              Int     @default(2)
+  shabnamPacingPauseMaxSec              Int     @default(7)
+  shabnamPacingPauseCapSec              Int     @default(9)
   /// Ключ GIPHY (шифруется, как ключи ElevenLabs; SECRET_SETTINGS_FIELDS). Кладёт владелец в Настройках.
   giphyApiKey                           String?
   /// Публичные наборы стикеров для Шабнам (имена из t.me/addstickers/<имя>), список даёт владелец.

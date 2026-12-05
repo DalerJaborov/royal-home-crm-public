@@ -1287,7 +1287,7 @@ describe("/start and «меню» in a group: a short hint instead of silence or
     expect(f.presses).toHaveLength(3);
   });
 
-  it("registration greets all three pressers in ONE message with id mentions, then the skills hint; never twice", async () => {
+  it("registration greets all three pressers in ONE message with id mentions, no extra skills text; never twice", async () => {
     const f = fixture(); f.setRegistered(false);
     await f.send("/start@fixture_bot crm", person(11, "Химматой"));
     await f.send("/start", person(12, "Tohirzoda <Sh>"));
@@ -1300,7 +1300,8 @@ describe("/start and «меню» in a group: a short hint instead of silence or
     for (const id of [11, 12, 13]) expect(mention).toContain(`<a href="tg://user?id=${id}">`);
     expect(mention).toContain("Tohirzoda &lt;Sh&gt;");
     expect(mention).toContain("Вы нажимали /start, теперь я здесь");
-    expect(texts(f.plain.mock.calls)).toEqual([expect.stringContaining("Я Шабнам из Royal Home"), expect.stringContaining("Ман Шабнам аз Royal Home")]);
+    // Владелец 30.11.2026: длинное «Я Шабнам из Royal Home. Напишите номер объекта…» в группу не уходит — хватает приветствия.
+    expect(f.plain).not.toHaveBeenCalled();
     expect(f.presses).toHaveLength(0);
     await f.send("/assistant_on");
     await f.send("", { left_chat_member: { id: 99, is_bot: true, username: "fixture_bot" } });
@@ -1308,35 +1309,47 @@ describe("/start and «меню» in a group: a short hint instead of silence or
     expect(f.html).toHaveBeenCalledTimes(1);
   });
 
-  it("registered group: skills hint (not the model) once per 10 minutes; the ones left out are tagged next time", async () => {
+  // Владелец 30.11.2026: на /start и `/start@бот` в рабочей группе Шабнам не отвечает двойным текстом, длинное
+  // «Я Шабнам из Royal Home. Напишите номер объекта…» в группу не отправляет.
+  it("registered group: /start and /start@bot (with or without «crm») — silence, not the model, nobody remembered", async () => {
     const f = fixture();
-    expect(await f.send("/start@fixture_bot", person(21, "Сотрудник"))).toBe(true);
-    expect(texts(f.plain.mock.calls)).toEqual([expect.stringContaining("Я Шабнам из Royal Home"), expect.stringContaining("Ман Шабнам")]);
-    expect(await f.send("меню", person(22, "Ученик"))).toBe(true);
-    expect(await f.send("/start", person(23, "Ещё ученик"))).toBe(true);
-    expect(f.plain).toHaveBeenCalledTimes(2);
-    expect(f.run).not.toHaveBeenCalled();
-    expect(f.html).not.toHaveBeenCalled();
+    expect(await f.send("/start", person(21, "Сотрудник"))).toBe(true);
+    expect(await f.send("/start@fixture_bot", person(22, "Ученик"))).toBe(true);
+    expect(await f.send("/start@fixture_bot crm", person(23, "Ещё ученик"))).toBe(true);
     f.advance(TEN_MINUTES + 1);
-    await f.send("Меню!", person(24, "Третий"));
-    expect(f.html).toHaveBeenCalledTimes(1);
-    const mention = String(f.html.mock.calls[0]?.[1]);
-    expect(mention).toContain("tg://user?id=22");
-    expect(mention).toContain("tg://user?id=23");
-    expect(mention).not.toContain("tg://user?id=24");
-    expect(f.plain).toHaveBeenCalledTimes(4);
+    expect(await f.send("/START@Fixture_Bot", person(24, "Третий"))).toBe(true);
+    expect(f.plain).not.toHaveBeenCalled();
+    expect(f.html).not.toHaveBeenCalled();
+    expect(f.voice).not.toHaveBeenCalled();
+    expect(f.run).not.toHaveBeenCalled();
     expect(f.presses).toHaveLength(0);
   });
 
-  it("a people-joined greeting tags those who pressed /start while the hint was on cooldown", async () => {
+  it("registered group: «меню» — ONE short line in the chat language, once per 10 minutes, never the long intro", async () => {
     const f = fixture();
-    await f.send("/start", person(31, "Первый"));
-    await f.send("/start", person(32, "Второй"));
-    f.advance(Math.max(TEN_MINUTES, participation.GROUP_WELCOME_INTERVAL_MS) + 1);
-    await f.send("", { new_chat_members: [{ id: 33, is_bot: false }] });
-    expect(f.welcome).toHaveBeenCalledTimes(1);
-    expect(f.html).toHaveBeenCalledTimes(1);
-    expect(String(f.html.mock.calls[0]?.[1])).toContain("tg://user?id=32");
+    expect(await f.send("меню", person(21, "Сотрудник"))).toBe(true);
+    expect(await f.send("Меню!", person(22, "Ученик"))).toBe(true);
+    expect(f.plain).toHaveBeenCalledTimes(1);
+    expect(texts(f.plain.mock.calls)[0]).toMatch(/^Позовите меня по имени/);
+    f.advance(TEN_MINUTES + 1);
+    await f.send("/menu@fixture_bot", person(23, "Ҷамшед"));
+    f.advance(TEN_MINUTES + 1);
+    // Чат говорит по-таджикски (язык чата из chatLanguage.ts) — таджикская строка, одна.
+    (globalThis as { __fixtureChatLang?: string }).__fixtureChatLang = "tg";
+    try { expect(await f.send("меню", person(24, "Ҳимматой"))).toBe(true); } finally { delete (globalThis as { __fixtureChatLang?: string }).__fixtureChatLang; }
+    const all = texts(f.plain.mock.calls);
+    expect(all[2]).toMatch(/^Маро бо ном/);
+    expect(all).toHaveLength(3);
+    expect(all.join(" ")).not.toMatch(/Я Шабнам из Royal Home|Ман Шабнам аз Royal Home|Напишите номер объекта|—/u);
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.html).not.toHaveBeenCalled();
+  });
+
+  it("an unknown person pressing /start in a registered group gets at most the single link hint, not the intro", async () => {
+    const f = fixture();
+    await f.send("/start@fixture_bot", { from: { id: 4242, first_name: "Незнакомец" } });
+    expect(f.plain).not.toHaveBeenCalled();
+    expect(f.offer.mock.calls.length).toBeLessThanOrEqual(1);
   });
 
   it("ignores /start for another bot, forwarded /start and «меню» in the channel discussion group", async () => {
@@ -1362,7 +1375,7 @@ describe("/start and «меню» in a group: a short hint instead of silence or
     expect(f.presses).toHaveLength(0);
   });
 
-  it("a failed send keeps the pressers: they are tagged by the next hint, and the presser still gets the skills", async () => {
+  it("a failed send keeps the pressers: they are tagged by the next «меню», and the asker still gets the short line", async () => {
     const f = fixture(); f.setRegistered(false);
     await f.send("/start", person(11, "Первый"));
     await f.send("/start", person(12, "Второй"));
@@ -1373,12 +1386,14 @@ describe("/start and «меню» in a group: a short hint instead of silence or
     f.advance(TEN_MINUTES + 1);
     f.html.mockRejectedValueOnce(new Error("timeout"));
     await f.send("меню", person(13, "Третий"));
-    expect(texts(f.plain.mock.calls)).toEqual([expect.stringContaining("Я Шабнам из Royal Home"), expect.stringContaining("Ман Шабнам")]);
-    expect(f.presses.map(p => p.telegramUserId).sort()).toEqual(["11", "12", "13"]);
+    expect(texts(f.plain.mock.calls)).toEqual([expect.stringMatching(/^Позовите меня по имени/)]);
+    // Спросивший в рабочей группе ответ получил: в список нажимавших его не пишем.
+    expect(f.presses.map(p => p.telegramUserId).sort()).toEqual(["11", "12"]);
     f.advance(TEN_MINUTES + 1);
     await f.send("меню", person(14, "Четвёртый"));
     const mention = String(f.html.mock.calls.at(-1)?.[1]);
-    for (const id of [11, 12, 13]) expect(mention).toContain(`tg://user?id=${id}`);
+    for (const id of [11, 12]) expect(mention).toContain(`tg://user?id=${id}`);
+    expect(mention).not.toContain("tg://user?id=13");
     expect(mention).not.toContain("tg://user?id=14");
     expect(f.presses.map(p => p.telegramUserId)).toEqual([]);
   });

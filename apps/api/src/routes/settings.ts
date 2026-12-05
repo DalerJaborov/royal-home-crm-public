@@ -1383,6 +1383,12 @@ const settingsUpdateSchema = z.object({
   shabnamTeamGroupChatId: z.string().trim().regex(/^-?\d{5,20}$/).nullable().optional(),
   /** Публичные наборы стикеров Шабнам (29.11.2026): имена из t.me/addstickers/<имя>. */
   shabnamStickerSets: z.array(z.string().trim().regex(/^[A-Za-z0-9_]{1,64}$/)).max(20).optional(),
+  /** Человеческий темп Шабнам (30.11.2026, lib/shabnamPacing.ts): границы в секундах. Реакция не быстрее 2 с, пауза серии не дольше 30 с. */
+  shabnamPacingReactionMinSec: z.number().int().min(2).max(60).optional(),
+  shabnamPacingReactionMaxSec: z.number().int().min(2).max(120).optional(),
+  shabnamPacingPauseMinSec: z.number().int().min(1).max(30).optional(),
+  shabnamPacingPauseMaxSec: z.number().int().min(1).max(30).optional(),
+  shabnamPacingPauseCapSec: z.number().int().min(1).max(60).optional(),
   /** Ответ бота клиенту вне рабочих часов. */
   /** Алгоритм назначения нового лида агенту. */
   leadDistributionStrategy: z.enum(["fair", "round_robin", "random", "manual", "kpi"]).optional(),
