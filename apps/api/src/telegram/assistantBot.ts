@@ -7,6 +7,10 @@ import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantFor
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
 import { assistantGroupClarification, sendAssistantReply } from "./assistantDelivery.js";
 import { editTelegramConfirmationMessage, sendTelegramPriceConfirmationPhotos } from "./assistantConfirmationPhotos.js";
+import { rememberAssistantCard } from "./assistantCardTrail.js";
+import { checkPromises } from "./assistantPromiseGuard.js";
+import { handleBirthdayCheckCallback, handleBirthdayDenial } from "../lib/shabnamRoles/birthdayCheck.js";
+import { pressButtonReply } from "./assistantCardExpiry.js";
 import { secondConfirmGate } from "./assistantSecondConfirm.js";
 import { ASSISTANT_GROUP_GREETING, ASSISTANT_GROUP_MENU_SHORT, ASSISTANT_GROUP_NOT_CONNECTED, ASSISTANT_GROUP_START_PRESSED, ASSISTANT_GROUP_START_PRESSED_HINT } from "./assistantGroupPhrases.js";
 import { matchGroupPublicShellQuestion, replyGroupPublicShellQuestion, replyPublicListingQuestion } from "./assistantGroupPublicListing.js";
@@ -69,6 +73,7 @@ import {
   getAssistantActionExecutor,
   type AssistantActionActor,
   type AssistantActionView,
+  createPendingAssistantAction,
 } from "../lib/assistantActions.js";
 import { claimAgentAiAction } from "../lib/agentAiActionCap.js";
 import { maskAssistantContacts } from "../lib/assistantContacts.js";
@@ -162,7 +167,7 @@ const DISABLED_TEXT = "Шабнам сейчас выключена в Наст�
  */
 const answerCallbackQuery = (id: string, text?: string) => answerCallbackQueryRaw(id, text).catch(() => undefined);
 
-const BUNDLE_CALLBACK = /^as:(ok2|ok|no|undo):([0-9a-f-]{36})$/;
+const BUNDLE_CALLBACK = /^as:(ok2|ok|no|undo|re):([0-9a-f-]{36})$/;
 
 /**
  * Кнопка «↩️ Отменить» после исполнения (10.11.2026) — только в личке и только для
@@ -394,6 +399,8 @@ interface TurnResult {
   phoneForDm?: string;
   /** Всё уже доставлено инструментом в этот чат: текст не отправляется (29.11.2026). */
   silent?: true;
+  /** Пообещала молчать без инструмента: в группе тишину включает код (06.12.2026). */
+  quietPromised?: true;
   /** Что записать в историю вместо пустого ответа: модель следующего хода должна знать, что карточка ушла. */
   historyReply?: string;
 }
@@ -709,6 +716,8 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   let toolCalls = 0;
   let selfDelivered = 0;
   const readOnly = Boolean(params.forwardedEvidence || params.readOnlyGroup);
+  // Что модель на самом деле сделала в этом ходе — с этим сверяются её обещания (assistantPromiseGuard.ts).
+  const toolsUsed = new Set<string>();
   // Поиск по месту идёт карточками только при включённом рубильнике; выключен — ответ модели текстом, как раньше.
   const placeCards = canCaptureCards && (await propertyCardsMode()).enabled;
   let textWithCards = false;
@@ -726,6 +735,7 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
     onToolResult: (name, result, args) => {
       structured = true;
       toolCalls += 1;
+      toolsUsed.add(name);
       if (toolReplyNotNeeded(result)) selfDelivered += 1;
       if (!canCaptureCards) return;
       if (name === "search_properties" || (name === "find_properties_by_place" && placeCards)) {
@@ -751,7 +761,10 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   // Метку `[голос]` (модель поняла просьбу ответить голосом) снимаем здесь же — в историю и
   // в текст она не попадает. Пересланное — чужие слова, не просьба этого человека.
   const marked = splitVoiceMarker(outcome.reply);
-  const finalReply = dropVoiceAvailabilityClaims(marked.text);
+  const spoken = dropVoiceAvailabilityClaims(marked.text);
+  const promises = !params.forwardedEvidence && await automationSwitchOn("shabnamPromiseGuardEnabled")
+    ? checkPromises(spoken, { tools: toolsUsed, cards: all.length }) : { reply: spoken, quietPromised: false };
+  const finalReply = promises.reply;
   // Ход только доставил карточку Академии или урок в этот же чат: сообщение говорит само за себя, пересказ
   // отправки («Ссылка отправлена вам в личные сообщения!») не шлём (29.11.2026, живая находка владельца).
   // Содержательные фразы того же ответа («как сменить пароль») остаются; ушло всё — молчим.
@@ -761,6 +774,7 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
     return { reply: rest, historyReply: `${SELF_DELIVERED_HISTORY_NOTE} ${rest}`, pending, done, structured };
   }
   return {
+    ...(promises.quietPromised ? { quietPromised: true as const } : {}),
     reply: finalReply, voiceRequested: marked.voice && !params.forwardedEvidence, pending, done, structured,
     propertySelection: !mixedRead && searches < 2 ? searchSelection ?? propertyLookup : undefined,
     textWithCards,
@@ -818,6 +832,9 @@ async function sendTurnResult(
   // Ход сам доставил карточку или урок в этот чат — второй реплики нет (29.11.2026).
   if (result.silent && result.pending.length === 0 && result.done.length === 0 && !result.propertyCard) return;
   const maskPhones = ctx.scope === "group";
+  if (result.quietPromised && maskPhones) {
+    await prisma.assistantTelegramGroup.updateMany({ where: { chatId }, data: { proactiveMutedUntil: new Date(Date.now() + QUIET_SMART_DEFAULT_MS) } }).catch(() => undefined);
+  }
   const split = splitReaction(result.reply);
   if (split.reaction && ctx.reactTo) void reactPaced(chatId, ctx.reactTo, split.reaction);
   const avoidTechnicalNarration = maskPhones && (result.pending.length > 0 || result.propertyCard)
@@ -894,8 +911,10 @@ async function sendTurnResult(
     { text: tajikPrice ? "Бекор" : maskPhones ? frame.cancelPlain : frame.cancel, callback_data: `as:no:${bundleId}` },
   ]];
   if (priceOnlyInGroup && result.pending.length === 1
-      && await sendTelegramPriceConfirmationPhotos(chatId, result.pending[0], text, buttons, ctx.replyTo)) return;
-  await sendMessageWithButtons(chatId, text, buttons, ctx.replyTo);
+      && await sendTelegramPriceConfirmationPhotos(chatId, result.pending[0], text, buttons, ctx.replyTo,
+        (messageId) => rememberAssistantCard(bundleId, chatId, messageId, true))) return;
+  const sent = await sendMessageWithButtons(chatId, text, buttons, ctx.replyTo);
+  await rememberAssistantCard(bundleId, chatId, sent?.message_id);
 }
 
 /**
@@ -1359,6 +1378,9 @@ export async function handleAssistantPrivate(
     // личные отключения. ПОСЛЕ карточек (правка строки расходов, «ещё варианты»): рабочий
     // ответ на карточку важнее; разбор узкий и чужую фразу пропускает дальше (staffNotice.ts).
     if (ownWords && await handleNoticePreferenceText(msg, agent, text)) return;
+    // «Да» / «ҳа» словами при живой карточке: новую не заводим, просим нажать кнопку.
+    const pressButton = ownWords ? await pressButtonReply(chatId, agent.id, text) : null;
+    if (pressButton) { await send(pressButton); return; }
     const dialog = await loadDialog(chatId, agent.id);
     const previous = dialog.messages;
     // Расходы списком в этом сообщении — одна карточка кодом; «вот фото / внеси эти / повтори карточку»
@@ -1961,6 +1983,8 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
   const standaloneVoice = !addressed && !groupCommand && !membership && !raw
     && typeof audioDuration === "number" && audioDuration > 0 && audioDuration <= GROUP_AUDIO_MAX_SECONDS
     && Boolean(msg.from?.id && !msg.from.is_bot && !msg.sender_chat);
+  if (!groupCommand && !membership && !isForwarded && raw
+    && await handleBirthdayDenial(chatId, raw, msg.message_id, async () => (await senderOf(msg))?.id ?? null)) return true;
   if (!addressed && !groupCommand && !membership) {
     if (!continuationRef && !isForwarded) windowText = windowRequest(msg, key, byNameOn);
     // Имя есть, но не о ней (клиентка Шабнам, «покажите Шабнам объект»): самостоятельных ответов нет (28.11.2026).
@@ -2782,6 +2806,8 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
   if (await handlePaymentReminderCallback(query)) return true;
   // «Подключиться» под подсказкой непривязанному в группе (этап 3, 28.11.2026, assistantGroupLink.ts).
   if (await handleGroupLinkCallback(query)) return true;
+  // «Это правда сегодня?» о дне рождения (06.12.2026, lib/shabnamRoles/birthdayCheck.ts).
+  if (query.data?.startsWith("bd:")) return handleBirthdayCheckCallback(query, (await clickerOf(query))?.id ?? null);
   // «Ещё N» под карточками объектов (29.11.2026, assistantPropertyPages.ts).
   if (await handlePropertyMoreCallback(query)) return true;
   if (query.data?.startsWith("ef:")) return handleTelegramExpenseReceiptCallback(query);
@@ -2884,6 +2910,37 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
       return true;
     };
     const actor = actionActorOf(clicker.id, access, callbackChat?.type === "private", chatId ?? undefined);
+
+    // «Показать снова» под карточкой, у которой вышло время: те же действия, права и данные проверяются заново.
+    if (verb === "re") {
+      if (!chatId || !(await groupRegistrationAllows())) return true;
+      if (actions.some((a) => a.status === "EXECUTED" || a.status === "CONFIRMED")) {
+        await answerCallbackQuery(query.id, "Уже выполнено");
+        return true;
+      }
+      let pending: AssistantActionView[];
+      try {
+        pending = [];
+        for (const a of actions) {
+          pending.push(await createPendingAssistantAction(actor, a.tool, a.args, { recordedSourceText: a.sourceText ?? undefined }));
+        }
+      } catch (err) {
+        if (!(err instanceof AssistantActionError)) throw err;
+        await answerCallbackQuery(query.id, "Не получилось показать снова");
+        await sendMessage(chatId, sanitizeAssistantReply(err.message, chatId.startsWith("-"))).catch(() => {});
+        return true;
+      }
+      await answerCallbackQuery(query.id, "Показываю");
+      if (messageId && query.message) {
+        const old = query.message.caption ?? query.message.text ?? "";
+        await editTelegramConfirmationMessage(query.message, old || "Не выполнено.").catch(() => {});
+      }
+      await sendTurnResult(chatId, { reply: "", pending, done: [] }, {
+        agentId: clicker.id, authorName: clicker.fullName,
+        scope: callbackChat?.type === "private" ? "private" : "group",
+      });
+      return true;
+    }
 
     // «Записать» под пачкой расходов, у которой вышло время: честно «ничего не записала» на языке
     // карточки и «Показать снова» с теми же строками (17.11.2026: 10–11.11 две карточки истекли молча).

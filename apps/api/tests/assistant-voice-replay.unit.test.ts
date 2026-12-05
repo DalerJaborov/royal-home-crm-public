@@ -165,6 +165,8 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     // Тренировка стажёра (29.11.2026): вне тренировки перехват ничего не делает.
     "./traineeTraining.js": { handleTraineeTraining: async () => false },
     "./assistantReadResults.js": f.delivery,
+    // «Да» словами при живой карточке (06.12.2026): карточек здесь нет.
+    "./assistantCardExpiry.js": { pressButtonReply: async () => null },
     // Сотрудники и права (10.11.2026): список имён — настоящий, код Google Authenticator — инертная заглушка.
     "../ai/assistant/tools/staffToolNames.js": { STAFF_TOOL_NAMES },
     "./assistantStepUp.js": { bundleNeedsStepUp: async () => false, bundleNeedsStepUpByIds: async () => false, cancelStepUpForBundle: async () => {} },

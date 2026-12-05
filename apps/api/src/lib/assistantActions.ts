@@ -66,6 +66,12 @@ async function assertAdminActionAllowed(tool: string, actor: { agentId: string; 
 }
 
 export const ASSISTANT_ACTION_TTL_MS = 10 * 60_000;
+/** Удаление и сообщение сотруднику ждут нажатия час: за 10 минут карточку просто не успевали увидеть (06.12.2026). */
+export const ASSISTANT_LONG_ACTION_TTL_MS = 60 * 60_000;
+const LONG_CARD_TOOLS = /^(delete_|send_staff_message$)/;
+export const assistantActionTtlMs = (tool: string): number => (LONG_CARD_TOOLS.test(tool) ? ASSISTANT_LONG_ACTION_TTL_MS : ASSISTANT_ACTION_TTL_MS);
+/** Инструменты-«изменения»: карточка, где «было» равно «станет», не создаётся вовсе. */
+const CHANGE_TOOLS = /^(update_|change_|set_)/;
 export const ASSISTANT_ACTION_UNDO_WINDOW_MS = 15 * 60_000;
 /** Окно идемпотентности: та же просьба над тем же состоянием в эти 10 минут — то же действие. */
 const IDEMPOTENCY_WINDOW_MS = 10 * 60_000;
@@ -193,7 +199,7 @@ export interface AssistantActionExecutor<A = unknown> {
   };
   undoWindowMs?: number;
   /**
-   * Сколько карточка ждёт нажатия; по умолчанию ASSISTANT_ACTION_TTL_MS (10 минут). Длиннее — только
+   * Сколько карточка ждёт нажатия; по умолчанию assistantActionTtlMs (10 минут, удаление и сообщение сотруднику — час). Длиннее — только
    * там, где человек подтверждает позже и повтор безопасен своими ключами (пачка расходов: директор
    * проверяет строки, а двойную запись держит ключ строки, 17.11.2026).
    */
@@ -407,7 +413,11 @@ export async function createPendingAssistantAction(
   actor: AssistantActionActor,
   tool: string,
   rawArgs: unknown,
-  opts: { now?: Date } = {}
+  opts: {
+    now?: Date;
+    /** Повторный показ той же карточки: слова человека только в журнал, повторно по ним ничего не спрашивается. */
+    recordedSourceText?: string;
+  } = {}
 ): Promise<AssistantActionView> {
   const now = opts.now ?? new Date();
   const executor = requireExecutor(tool);
@@ -419,6 +429,9 @@ export async function createPendingAssistantAction(
   await assertStepUpPossible(executor, actor, args);
   const snapshot = await readSnapshot(executor, args, actor);
   const preview = assistantActionPreviewSchema.parse(await executor.buildPreview(args, snapshot, actor));
+  if (CHANGE_TOOLS.test(tool) && Object.keys(preview.was).length > 0 && canonicalJson(toPlainJson(preview.was)) === canonicalJson(toPlainJson(preview.becomes))) {
+    throw new AssistantActionError(409, "NO_CHANGE", "Менять нечего: всё уже так и есть. Скажите, что это уже сделано.");
+  }
 
   const argsHash = sha256(canonicalJson(args));
   const windowBucket = Math.floor(now.getTime() / IDEMPOTENCY_WINDOW_MS);
@@ -446,9 +459,9 @@ export async function createPendingAssistantAction(
           argsHash,
           preview: asJson(preview),
           snapshotBefore: asJson(snapshot),
-          sourceText: sourceTextForAudit(actor.sourceText) ?? null,
+          sourceText: sourceTextForAudit(opts.recordedSourceText ?? actor.sourceText) ?? null,
           idempotencyKey,
-          expiresAt: new Date(now.getTime() + (executor.ttlMs ?? ASSISTANT_ACTION_TTL_MS)),
+          expiresAt: new Date(now.getTime() + (executor.ttlMs ?? assistantActionTtlMs(tool))),
         },
       });
       return toView(row);
