@@ -925,12 +925,14 @@ async function deliverPhoneToDm(
 type CardScope = Parameters<typeof sendStaffPropertySelection>[0];
 const propertyLanguage = (language: ReturnType<typeof assistantLanguage>) => language === "tg" || language === "mixed" ? "tg" : "ru";
 
-async function sendSelectedPropertyCards(scope: CardScope, result: TurnResult, request: string, fromVoice = false): Promise<boolean> {
+async function sendSelectedPropertyCards(scope: CardScope, result: TurnResult, request: string, fromVoice = false,
+  /** Слова самого человека; пусто — пересланное: «только мои» и «рядом» по чужим словам не решаются. */
+  ownWords = request): Promise<boolean> {
   if (!result.propertySelection || result.pending.length || result.done.length || result.failed) return false;
   const lang = propertyLanguage(assistantLanguage([{ role: "user", content: request }]));
   const mode = await propertyCardsMode();
   const outcome = await sendStaffPropertySelection(scope, result.propertySelection, explicitPageCount(request) ?? mode.count, lang,
-    { enabled: mode.enabled, crmBase: process.env.CRM_PUBLIC_URL, voice: mode.enabled && fromVoice,
+    { enabled: mode.enabled, crmBase: process.env.CRM_PUBLIC_URL, voice: mode.enabled && fromVoice, ownWords,
       onVoice: () => { result.voiceIntroSent = true; } });
   // false (карточек не вышло) — вызывающий отправит ответ модели. true — после карточек ни текста, ни кнопок-ссылок.
   if (outcome === "changed") {
@@ -1404,7 +1406,7 @@ export async function handleAssistantPrivate(
     });
     if (!result) return;
     let sentText: string | undefined;
-    if (!await sendSelectedPropertyCards(cardScope, result, text, fromVoice)) {
+    if (!await sendSelectedPropertyCards(cardScope, result, text, fromVoice, forwardedEvidence ? "" : text)) {
       const preference = replyPreference(result, forwardedEvidence ? undefined : requestedAssistantReplyPreference(text));
       await sendTurnResult(chatId, result, {
         agentId: agent.id, authorName: agent.fullName, scope: "private", fromVoice,
@@ -2494,7 +2496,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
           });
           return true;
         }
-        if (cardScope && await sendSelectedPropertyCards(cardScope, result, currentWords, fromVoice)) return true;
+        if (cardScope && await sendSelectedPropertyCards(cardScope, result, currentWords, fromVoice, isForwarded ? "" : currentWords)) return true;
         // Самодоставка сюда — второй реплики нет, но окно разговора открывается как обычно (ревью #556).
         if (!result.silent) await sendAssistantReply(chatId, splitReaction(result.reply).text, {
           scope: "group", mode: "text", structured: result.structured, replyTo: msg.message_id,
@@ -2712,7 +2714,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         phoneLine = await deliverPhoneToDm(chatId, sender.id, result.phoneForDm, language === "mixed" ? "tg" : tajik ? "tg" : language);
       }
       if (!phoneLine && cardScope?.group && await sendSelectedPropertyCards({ ...cardScope,
-        group: { ...cardScope.group, addressed } }, result, words, fromVoice && !forwardedEvidence)) return true;
+        group: { ...cardScope.group, addressed } }, result, words, fromVoice && !forwardedEvidence, forwardedEvidence ? "" : words)) return true;
       const preference = replyPreference(result, forwardedEvidence ? undefined : requestedAssistantReplyPreference(words));
       // Номер ушёл в личку: в группу тот же ответ под маской и строка о личке, только текстом (голос номер не читает).
       await sendTurnResult(chatId, phoneLine ? { ...result, reply: `${result.reply}\n\n${phoneLine}`, propertyCard: undefined } : result, {

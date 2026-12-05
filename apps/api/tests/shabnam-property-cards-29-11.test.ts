@@ -147,7 +147,7 @@ describe("подпись карточки", () => {
     const lines = text.split("\n");
     expect(lines[0]).toMatch(/^💰 <b>895.000 сомони<\/b>$/u);
     expect(lines[1]).toMatch(/^🏠 <b>2-комн · 82,8 м² · 8\/14 этаж<\/b>$/u);
-    expect(text).toContain(`📍 Душанбе, район ${districtName}, ул. Д. Икроми, 24. Ориентир рядом с цирком.`);
+    expect(text.replace(/<[^>]+>/gu, "")).toContain(`📍 район ${districtName}, ул. Д. Икроми, 24. Ориентир рядом с цирком.`);
     expect(text).toContain("🏗 Новостройка · Дом строится");
     expect(lines.at(-1)).toBe(`👤 <a href="tg://user?id=${linkedTelegramId}">Умед Рахимов</a> · ${formatPropertyCode(p.shortId)}`);
     expect(text.toLowerCase()).not.toContain("ремонт");
@@ -192,7 +192,7 @@ describe("кнопки и доставка одной карточки", () => {
     expect(calls[0].method).toBe("sendPhoto");
     const rows = markup(calls[0])!.inline_keyboard;
     expect(rows).toHaveLength(2);
-    expect(rows[0].map(b => b.text)).toEqual(["🔗 Открыть"]);
+    expect(rows[0].map(b => b.text)).toEqual(["🔗 Открыть в CRM"]);
     expect(rows[0][0].url).toBe(`${CRM}/properties/${p.id}`);
     expect(wholeCall(calls[0])).not.toMatch(/t\.me\/share|Клиенту/u);
     expect(rows[1]).toEqual([{ text: "👤 Агент объекта: Умед Рахимов", url: `tg://user?id=${linkedTelegramId}` }]);
@@ -204,7 +204,7 @@ describe("кнопки и доставка одной карточки", () => {
     expect(await sendStaffPropertyCard("5000001", p.id, "ru", undefined, undefined, card)).toBe("sent");
     expect(calls[0].method).toBe("sendMessage");
     expect(captionOf(calls[0])).toContain("💰 <b>895");
-    expect(markup(calls[0])!.inline_keyboard[0][0].text).toBe("🔗 Открыть");
+    expect(markup(calls[0])!.inline_keyboard[0][0].text).toBe("🔗 Открыть в CRM");
   });
 
   it("агент не привязан к Telegram: кнопки агента нет, имя остаётся в подписи", async () => {
@@ -214,7 +214,7 @@ describe("кнопки и доставка одной карточки", () => {
       await sendStaffPropertyCard("5000001", p.id, "tg", undefined, undefined, card);
       const rows = markup(calls[0])!.inline_keyboard;
       expect(rows).toHaveLength(1);
-      expect(rows[0].map(b => b.text)).toEqual(["🔗 Кушодан"]);
+      expect(rows[0].map(b => b.text)).toEqual(["🔗 Дар CRM кушодан"]);
       expect(captionOf(calls[0])).toContain("Фарҳод Без Телеграма");
     } finally {
       await prisma.property.deleteMany({ where: { assignedAgentId: other.id } });
@@ -661,7 +661,7 @@ describe("кнопка агента, таймаут и тяжёлое фото",
     });
     expect(await sendStaffPropertyCard("5000001", p.id, "ru", undefined, undefined, card)).toBe("sent");
     expect(calls).toHaveLength(2);
-    expect(markup(calls[1]!)!.inline_keyboard.flat().map(b => b.text)).toEqual(["🔗 Открыть"]);
+    expect(markup(calls[1]!)!.inline_keyboard.flat().map(b => b.text)).toEqual(["🔗 Открыть в CRM"]);
     expect(wholeCall(calls[1]!).replace(/\D/gu, "")).not.toContain(OWNER_DIGITS);
   });
 
