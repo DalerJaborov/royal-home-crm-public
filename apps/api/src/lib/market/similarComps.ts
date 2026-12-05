@@ -13,7 +13,7 @@
 import { prisma } from "../../db.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { MARKET_REPAIR_LABEL } from "@royal-home/shared";
-import { MIN_SAMPLE, VERDICT_THRESHOLD_PERCENT } from "./comps.js";
+import { MIN_SAMPLE, SUSPECT_THRESHOLD_PERCENT, VERDICT_THRESHOLD_PERCENT } from "./comps.js";
 import { marketCatalogWhere } from "./somonRubrics.js";
 
 export type Repair = "SHELL" | "WHITE" | "PARTIAL" | "RENOVATED" | "DESIGNER";
@@ -314,19 +314,27 @@ export function pickSimilar(rows: SimilarRow[], subject: Subject): SimilarResult
 }
 
 /**
- * Вердикт по объекту: порог ±VERDICT_THRESHOLD_PERCENT к середине рынка. Единственное место
+ * Вердикт по объекту: порог ±VERDICT_THRESHOLD_PERCENT к середине рынка; дальше ±SUSPECT_THRESHOLD_PERCENT — «suspect». Единственное место
  * вердикта (одна дверь). Решает ОКРУГЛЁННАЯ разница — ту же цифру агент видит в подписи,
  * иначе «+10%» рядом со словом «выше» выглядит ошибкой.
  */
 export function verdictFor(
   askingTjs: number | null,
   estimatedTjs: number | null
-): { verdict: "below" | "market" | "above" | "unknown"; diffPercent: number | null } {
+): { verdict: "below" | "market" | "above" | "suspect" | "unknown"; diffPercent: number | null } {
   if (!askingTjs || !estimatedTjs) return { verdict: "unknown", diffPercent: null };
   const raw = ((askingTjs - estimatedTjs) * 100) / estimatedTjs;
   // Math.round(-10.5) = -10, а Math.round(10.5) = 11: округляем по модулю, чтобы граница была симметричной.
   const diff = Math.sign(raw) * Math.round(Math.abs(raw)) + 0;
-  const verdict = diff < -VERDICT_THRESHOLD_PERCENT ? "below" : diff > VERDICT_THRESHOLD_PERCENT ? "above" : "market";
+  // Дальше ±SUSPECT_THRESHOLD_PERCENT — «suspect» (похоже на ошибку в карточке), а не «дорого»/«дёшево».
+  const verdict =
+    Math.abs(diff) > SUSPECT_THRESHOLD_PERCENT
+      ? "suspect"
+      : diff < -VERDICT_THRESHOLD_PERCENT
+        ? "below"
+        : diff > VERDICT_THRESHOLD_PERCENT
+          ? "above"
+          : "market";
   return { verdict, diffPercent: diff };
 }
 

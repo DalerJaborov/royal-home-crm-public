@@ -258,6 +258,7 @@ function ClientMatchPanel({
   const activeQuery = source === "match" ? matchQuery : catalogQuery;
   const items: (Property & { match?: ClientPropertyMatchEvidence })[] = source === "match" ? matchQuery.data?.properties ?? [] : catalogQuery.data?.items ?? [];
   const visibleItems = source === "match" && overviewLimit && !expanded ? items.slice(0, overviewLimit) : items;
+  const overviewOnly = !!overviewLimit && !expanded && source === "match";
   const commonGaps = source === "match" ? commonMatchGaps(visibleItems) : commonMatchGaps([]);
   const total = source === "match" ? matchQuery.data?.total ?? 0 : catalogQuery.data?.total ?? 0;
   const currentPage = source === "match" ? page : filters.page ?? 1;
@@ -410,9 +411,9 @@ function ClientMatchPanel({
         {!previewFingerprint && <p role="status">Для отправки через CRM нужно обновить предпросмотр. <button type="button" className="lnk" disabled={busy} onClick={() => void prepare([...selected])}>Обновить предпросмотр</button></p>}
       </div> : <p role="alert" className="quiet crit">{failure.message}</p>)}
       {sendResult && <p className="quiet" role="status">{sendResult}</p>}
-      <MatchCommonGaps gaps={commonGaps} />
+      <MatchCommonGaps gaps={commonGaps} hideAsk={overviewOnly} />
       <div className="client-match-grid">
-        {visibleItems.map(p => <MatchPropertyCard key={p.id} property={p} hideCommon={commonGaps.hide} selected={selected.has(p.id)}
+        {visibleItems.map(p => <MatchPropertyCard key={p.id} property={p} hideCommon={commonGaps.hide} hideAsk={overviewOnly} selected={selected.has(p.id)}
           onToggleSelect={readOnly ? undefined : () => toggleSelected(p.id, `№${p.shortId} · ${p.title}`)}
           selectionDisabled={busy || (!selected.has(p.id) && selected.size >= MAX_TO_SEND)}
           offered={(p.match?.sentCount ?? 0) > 0 || justOffered.has(p.id)}

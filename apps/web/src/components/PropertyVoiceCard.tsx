@@ -11,6 +11,7 @@ import {
 import { api } from "../lib/api";
 import { dushanbeDate } from "../lib/date";
 import { formatMoney } from "../lib/format";
+import { nonBlank } from "../lib/nonBlank";
 import { channelMeta } from "../lib/channelMeta";
 import {
   buildVoiceFunnel,
@@ -142,11 +143,11 @@ function DiagnosisSection({ items }: { items: PropertyDiagnosis[] }) {
                   <h3>{d.title}</h3>
                 </div>
                 <p>{d.text}</p>
-                {d.evidence.length > 0 && (
+                {nonBlank(d.evidence).length > 0 && (
                   <details className="pvc-ev">
                     <summary>Цифры, на которых это основано</summary>
                     <ul>
-                      {d.evidence.map((e, i) => (
+                      {nonBlank(d.evidence).map((e, i) => (
                         <li key={`${i}-${e}`}>{e}</li>
                       ))}
                     </ul>

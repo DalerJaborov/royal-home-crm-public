@@ -142,6 +142,7 @@ const TAB_ICONS: Record<CleanClientTab, RoyalIconName> = {
   props: "building-2",
   chat: "message-circle",
   calls: "phone",
+  market: "trend-up",
   hist: "clock",
 };
 

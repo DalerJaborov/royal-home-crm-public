@@ -33,20 +33,22 @@ export function commonMatchGaps(items: ReadonlyArray<{ match?: Evidence }>): Com
 }
 
 /** Общий блок над списком подбора: один раз, а не на каждой карточке. */
-export function MatchCommonGaps({ gaps }: { gaps: CommonMatchGaps }) {
-  if (!gaps.unknowns.length && !gaps.ask.length) return null;
+export function MatchCommonGaps({ gaps, hideAsk = false }: { gaps: CommonMatchGaps; hideAsk?: boolean }) {
+  const ask = hideAsk ? [] : gaps.ask;
+  if (!gaps.unknowns.length && !ask.length) return null;
   return (
     <div className="client-match-evidence client-match-common" data-testid="match-common-gaps">
       {gaps.unknowns.length > 0 && <p>Чего мы не знаем о клиенте: {gaps.unknowns.join(" · ")}</p>}
-      {gaps.ask.length > 0 && <p>Спросить у клиента: {gaps.ask.join(" · ")}</p>}
+      {ask.length > 0 && <p>Спросить у клиента: {ask.join(" · ")}</p>}
     </div>
   );
 }
 
 /** Что совпало, где уступка, чего не знаем и что спросить — четыре короткие строки. `hide` — общее, уже показанное над списком. */
-export function MatchEvidenceLines({ match, hide }: { match: Evidence; hide?: ReadonlySet<string> }) {
+export function MatchEvidenceLines({ match, hide, hideAsk = false }: { match: Evidence; hide?: ReadonlySet<string>; hideAsk?: boolean }) {
   const unknowns = hide ? match.unknowns.filter((t) => !hide.has(t)) : match.unknowns;
-  const ask = hide ? match.ask.filter((t) => !hide.has(t)) : match.ask;
+  // В обзоре карточки клиента «Спросить: …» не показываем (владелец 06.12.2026): полный список — в развёрнутом подборе.
+  const ask = hideAsk ? [] : hide ? match.ask.filter((t) => !hide.has(t)) : match.ask;
   if (!match.reasons.length && !match.tradeoffs.length && !unknowns.length && !ask.length) return null;
   return (
     <div className="client-match-evidence">

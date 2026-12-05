@@ -15,8 +15,8 @@ describe("current role presentation", () => {
   });
   it("shows automatic dual role without a confirmation action", () => {
     const html = render({ ...client, dualIntent: true, dualIntentDecisionSource: "AUTO" });
-    expect(html).toContain("Покупает и продаёт");
-    expect(html).toContain("Определено автоматически");
+    expect(html).not.toContain("Покупает и продаёт");
+    expect(html).toContain("Роли определены автоматически");
     expect(html).not.toContain("<button");
   });
   it("offers clarification only for ambiguity and manual correction in edit", () => {

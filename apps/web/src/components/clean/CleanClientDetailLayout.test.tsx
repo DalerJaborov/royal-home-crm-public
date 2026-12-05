@@ -4,17 +4,17 @@ import { CleanClientDetailHeader, CleanClientDetailSkeleton, CleanClientDetailTa
 
 describe("clean client detail navigation", () => {
   it("keeps one active mobile panel in Clean and the legacy phone stack", () => {
-    const panels = ["short", "chat", "calls", "props", "hist"] as const;
+    const panels = ["short", "chat", "calls", "props", "market", "hist"] as const;
     expect(panels.filter(panel => cleanClientShowsPanel(true, true, "chat", panel))).toEqual(["chat"]);
     expect(panels.filter(panel => cleanClientShowsPanel(false, true, "chat", panel))).toEqual(panels);
     expect(panels.filter(panel => cleanClientShowsPanel(true, false, "props", panel))).toEqual(["props"]);
   });
   it("exposes every real section with one selected keyboard stop linked to its panel", () => {
     const html = renderToStaticMarkup(<CleanClientDetailTabs value="chat" onChange={() => {}} />);
-    expect(html.match(/role="tab"/g)).toHaveLength(5);
+    expect(html.match(/role="tab"/g)).toHaveLength(6);
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
-    for (const label of ["Обзор", "Переписка", "Звонки", "Объекты", "История"]) expect(html).toContain(label);
+    for (const label of ["Обзор", "Переписка", "Звонки", "Объекты", "Рынок", "История"]) expect(html).toContain(label);
     const panel = renderToStaticMarkup(<div {...cleanClientPanelProps("chat")}>Existing conversation content</div>);
     expect(html).toContain('aria-controls="clean-client-panel-chat"');
     expect(panel).toContain('aria-labelledby="clean-client-tab-chat"');

@@ -223,9 +223,9 @@ function ClientDetailCard() {
    *  карточки сотрудника (TeamMemberDetail.tsx) открывает карточку клиента сразу
    *  на нужной вкладке, а не всегда на «Коротко». Незнакомое значение — как без
    *  параметра. */
-  const [tab, setTab] = useState<"short" | "chat" | "calls" | "props" | "hist">(() => {
+  const [tab, setTab] = useState<"short" | "chat" | "calls" | "props" | "market" | "hist">(() => {
     const fromUrl = new URLSearchParams(location.search).get("tab");
-    return fromUrl === "short" || fromUrl === "chat" || fromUrl === "calls" || fromUrl === "props" || fromUrl === "hist"
+    return fromUrl === "short" || fromUrl === "chat" || fromUrl === "calls" || fromUrl === "props" || fromUrl === "market" || fromUrl === "hist"
       ? fromUrl
       : "short";
   });
@@ -248,6 +248,7 @@ function ClientDetailCard() {
     chat: null,
     calls: null,
     props: null,
+    market: null,
     hist: null,
   });
   const jumpToTab = (id: typeof tab) => {
@@ -1128,6 +1129,7 @@ function ClientDetailCard() {
     { id: "chat" as const, label: "Переписка" },
     { id: "calls" as const, label: "Звонки" },
     { id: "props" as const, label: buys ? "Отправки и показы" : "Показы" },
+    { id: "market" as const, label: "Рынок" },
     { id: "hist" as const, label: "История" },
   ];
 
@@ -1791,11 +1793,7 @@ function ClientDetailCard() {
 
               {clientIntentConfirmation}
               {overviewProperties}
-              {/* «С площадок» под покупателем — свой узел у каждой карточки (телефон агента рисует его в
-                  MobileClientCard), сторож cardActionParity сверяет обе. */}
-              {buys && !(pending && locked) && (
-                <div className="client-overview-properties"><MarketBuyerListings key={`market:${client.id}`} clientId={client.id} /></div>
-              )}
+              {/* «С площадок» перенесено во вкладку «Рынок» (06.12.2026): обзор не растягивается чужими объявлениями. */}
               {!royal && overviewNextStep}
 
               {pending && locked ? (
@@ -1904,6 +1902,30 @@ function ClientDetailCard() {
             >
               {mobile && <div className="sec-t">{buys ? "Отправки и показы" : "Показы"}</div>}
               {propertyWorkspace}
+            </div>
+          )}
+
+          {/* Рынок: объявления с сайтов под запрос покупателя — свой узел у каждой карточки (телефон агента рисует его в
+              MobileClientCard), сторож cardActionParity сверяет обе. */}
+          {cleanClientShowsPanel(clean, mobile, tab, "market") && (
+            <div
+              {...(clean ? cleanClientPanelProps("market") : {})}
+              style={{ paddingTop: 20 }}
+              ref={(el) => {
+                sectionRefs.current.market = el;
+              }}
+            >
+              {mobile && <div className="sec-t">Рынок</div>}
+              {pending && locked ? (
+                <p className="state">Объявления с площадок откроются, когда вы примете заявку.</p>
+              ) : buys ? (
+                <div className="client-overview-properties"><MarketBuyerListings key={`market:${client.id}`} clientId={client.id} /></div>
+              ) : (
+                <div className="empty">
+                  <p>Объявления с площадок подбираются покупателям.</p>
+                  <span className="sub">У этого клиента нет запроса на покупку.</span>
+                </div>
+              )}
             </div>
           )}
 
