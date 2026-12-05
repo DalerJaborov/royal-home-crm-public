@@ -8,7 +8,7 @@ import { applyContactFooter, formatTjPhone, withPostFooter } from "../src/lib/re
  * копиться) и старые формы строки с номером, которые уже лежат в базе.
  */
 const NOZA = { fullName: "Ноза", phone: "+992777070100" };
-const FOOTER_NOZA = "📲 Звоните или пишите в директ:\n+992 77 707-01-00 Агент Ноза\n+992 44 650-14-14 Royal Home";
+const FOOTER_NOZA = "📲 Звоните или пишите в директ:\n+992 77 707-01-00 Специалист по недвижимости Ноза\n+992 44 650-14-14 Royal Home";
 
 describe("applyContactFooter", () => {
   it("формат номера как у агентства; чужую длину печатает как есть", () => {
@@ -18,7 +18,7 @@ describe("applyContactFooter", () => {
 
   it("имя без фамилии", () => {
     const out = applyContactFooter("Текст\n📲 +992 44 650-14-14", { fullName: "Сурайё Каримова", phone: "+992930001020" });
-    expect(out).toContain("+992 93 000-10-20 Агент Сурайё\n");
+    expect(out).toContain("+992 93 000-10-20 Специалист по недвижимости Сурайё\n");
     expect(out).not.toContain("Каримова");
   });
 
@@ -36,7 +36,7 @@ describe("applyContactFooter", () => {
     const first = withPostFooter(applyContactFooter("Текст\n📲 +992 44 650-14-14", NOZA), 112);
     expect(applyContactFooter(first, NOZA)).toBe(first);
     const other = applyContactFooter(first, { fullName: "Умед", phone: "+992000001017" });
-    expect(other).toContain("+992 00 000-10-17 Агент Умед");
+    expect(other).toContain("+992 00 000-10-17 Специалист по недвижимости Умед");
     expect(other).not.toContain("Ноза");
     expect(other.endsWith("\n\nОбъект №112")).toBe(true);
   });
