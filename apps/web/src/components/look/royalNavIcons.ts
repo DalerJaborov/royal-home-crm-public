@@ -17,7 +17,6 @@ const BY_PATH: Record<string, RoyalIconName> = {
   "/properties": "building-2",
   "/properties/map": "map-pin",
   "/market": "trend-up",
-  "/site-changes": "globe",
   "/team": "users-round",
   "/activity": "list-checks",
   "/oversight": "eye",

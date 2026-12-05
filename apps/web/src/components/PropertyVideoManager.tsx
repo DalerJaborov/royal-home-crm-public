@@ -246,6 +246,9 @@ export function PropertyVideoManager({
   const handoffMoved = handoffStatus === "SENT_TO_EDITOR" || handoffStatus === "RECEIVED";
   const narration = withNarration ? <PropertyNarrationManager propertyId={propertyId} /> : null;
   if (handoffMoved && !videos?.length) return narration;
+  // Готовый ролик уже получен — исходники больше не нужны на экране, а надпись «ждать нечего» была единственным
+  // содержанием блока (владелец 06.12.2026). Сами файлы остаются на сервере.
+  if (handoffStatus === "RECEIVED") return narration;
 
   return (
     <>{narration}
@@ -332,9 +335,7 @@ export function PropertyVideoManager({
         <div className="quiet">
           <span className="dot ok" />
           <span className="txt">
-            {handoffStatus === "RECEIVED"
-              ? "Монтажёр прислал готовый ролик. Эти файлы — исходники, ждать по ним нечего."
-              : "Ролик у монтажёра. Эти файлы — исходники, ждать по ним нечего."}
+            Ролик у монтажёра. Эти файлы — исходники, ждать по ним нечего.
           </span>
         </div>
       )}

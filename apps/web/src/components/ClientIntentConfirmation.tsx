@@ -24,8 +24,8 @@ export function ClientIntentConfirmation({ client, locked, mode = "overview" }: 
   const needsReview = client.dualIntentNeedsReview === true;
   const start = () => { setBoth(!!client.dualIntent); setResolution("MANUAL"); save.reset(); setOpen(true); };
   return <div className="client-intent-confirmation">
-    {mode === "overview" && client.dualIntent && <span className="chip">Покупает и продаёт</span>}
-    {mode === "overview" && client.dualIntent && client.dualIntentDecisionSource === "AUTO" && <span className="sub"> Определено автоматически</span>}
+    {/* Чип роли («Продавец и покупатель») стоит в шапке карточки; здесь его не повторяем (06.12.2026). */}
+    {mode === "overview" && client.dualIntent && client.dualIntentDecisionSource === "AUTO" && <span className="sub">Роли определены автоматически</span>}
     {mode === "overview" && needsReview && <p className="sub">Неясно, актуальны ли покупка и продажа одновременно.</p>}
     {!locked && (mode === "edit" || needsReview) && <button type="button" className="pill ghost sm" onClick={start}>{mode === "edit" ? "Изменить роли клиента" : "Уточнить роли клиента"}</button>}
     {open && !locked && <Rh2Sheet title="Актуальные роли клиента" onClose={() => { if (!save.isPending) setOpen(false); }} onSubmit={event => { event.preventDefault(); event.stopPropagation(); if (!save.isPending) save.mutate(); }}

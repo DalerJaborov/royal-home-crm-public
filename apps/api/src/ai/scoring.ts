@@ -5,6 +5,7 @@ import { wrapUntrusted } from "./untrustedContent.js";
 import { callAiText } from "./client.js";
 import { dushanbeWallClock } from "../lib/dushanbeTime.js";
 import { maskPhonesInFreeText } from "../lib/clientPhone.js";
+import { groundInsightDates } from "./insightDates.js";
 
 /** Сколько последних реплик переписки уходит в модель — тот же потолок, что в
  *  ai/cardFill.ts: диалог короткий, а полная лента росла бы вместе со стоимостью. */
@@ -335,7 +336,8 @@ export async function scoreClient(clientId: string): Promise<{ aiScore: number; 
       "своими словами», «О карточке» больше нет, агент и руководитель узнают всё отсюда. Пиши короткими " +
       "строками, каждая с новой строки и со своей подписью, пропуская строку, если сказать нечего:\n" +
       "Ищет: что, комнаты, район/ориентир, бюджет, пожелания своими словами клиента.\n" +
-      "Откуда: источник и когда обратился.\n" +
+      "Откуда: источник и когда обратился (дата — из «обратился» в фактах, код всё равно подставит её сам).\n" +
+      "Любые даты бери ТОЛЬКО из фактов, хронологии и переписки, свои не придумывай.\n" +
       "Ведёт: кто ведёт сейчас; если по хронологии карточку передавали — кто вёл раньше и почему передали.\n" +
       "Что было: главное из звонков, встреч, показов и переписки по порядку — до чего договорились, какие " +
       "объекты смотрели, что клиент сказал о цене и сроках.\n" +
@@ -379,7 +381,12 @@ export async function scoreClient(clientId: string): Promise<{ aiScore: number; 
   // сводку не пишем поверх прежней: модель могла не вернуть поле вовсе, и затирать
   // этим живой текст — потерять то, что уже помогало агенту.
   const reason = asText(result.reason, MAX_REASON_CHARS);
-  const insight = asText(result.insight, MAX_INSIGHT_CHARS);
+  const rawInsight = asText(result.insight, MAX_INSIGHT_CHARS);
+  // Даты — из базы, не от модели (06.12.2026, «Откуда: WhatsApp, 20.12.2026» у клиента, пришедшего 05.12): строка
+  // «Откуда» собирается кодом из Client.createdAt по Душанбе, чужие даты вырезаются (ai/insightDates.ts).
+  const insight = rawInsight
+    ? groundInsightDates({ insight: rawInsight, sourceLabel: CLIENT_SOURCE_LABELS[client.source], createdAt: client.createdAt, input: user })
+    : null;
 
   const updated = await prisma.client.update({
     where: { id: client.id },

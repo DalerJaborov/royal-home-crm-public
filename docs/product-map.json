@@ -591,18 +591,6 @@
       }
     },
     {
-      "path": "/site-changes",
-      "component": "SiteChanges",
-      "file": "apps/web/src/pages/SiteChanges.tsx",
-      "redirect": null,
-      "nav": {
-        "to": "/site-changes",
-        "label": "Изменения на сайте",
-        "group": "objects",
-        "gate": ""
-      }
-    },
-    {
       "path": "/social-videos",
       "component": "SocialVideos",
       "file": "apps/web/src/pages/SocialVideos.tsx",
@@ -760,12 +748,6 @@
     {
       "to": "/market",
       "label": "Рынок: цены",
-      "group": "objects",
-      "gate": ""
-    },
-    {
-      "to": "/site-changes",
-      "label": "Изменения на сайте",
       "group": "objects",
       "gate": ""
     },

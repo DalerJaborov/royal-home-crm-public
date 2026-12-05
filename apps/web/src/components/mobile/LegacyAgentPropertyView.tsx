@@ -4,8 +4,8 @@ import { propertyParams } from "../../lib/propertyParams";
 import { MutationError } from "../MutationError";
 import { formatPropertyCode } from "../../lib/clientFormat";
 import { PropertyPhotoManager } from "../PropertyPhotoManager";
-import { PropertyClipVideoCard } from "../PropertyClipVideoCard";
 import { PropertyHistoryCard } from "../PropertyHistoryCard";
+import { PropertyMediaCollapse } from "../PropertyMediaCollapse";
 import { AgentVideoStatus, PropertyVideoFixCard, FacebookGroupShareBlock, RepostBlock, SocialExtrasBlock } from "../PropertyVideoFixCard";
 import { PropertyCoverStatus } from "../PropertyCoverStatus";
 import { PropertyStatsCard } from "../PropertyStatsCard";
@@ -153,11 +153,13 @@ export function LegacyAgentPropertyView({ property, can, updateProperty, isTrash
             </>
           ) : (
             <>
-            <PropertyVideoFixCard property={property} readOnly={isTrashed} canEdit={canEnterEdit} />
+            <PropertyMediaCollapse property={property}>
+              <PropertyVideoFixCard property={property} readOnly={isTrashed} canEdit={canEnterEdit} />
+              <RepostBlock property={property} readOnly={isTrashed} canEdit={canEnterEdit} />
+              <SocialExtrasBlock property={property} readOnly={isTrashed} />
+              <PropertyCoverStatus property={property} readOnly={isTrashed} />
+            </PropertyMediaCollapse>
             <FacebookGroupShareBlock property={property} readOnly={isTrashed} canEdit={canMarkGroupShare} />
-            <RepostBlock property={property} readOnly={isTrashed} canEdit={canEnterEdit} />
-            <SocialExtrasBlock property={property} readOnly={isTrashed} />
-            <PropertyCoverStatus property={property} readOnly={isTrashed} />
             </>
           )}
           {changeRequestBlock}
@@ -187,7 +189,6 @@ export function LegacyAgentPropertyView({ property, can, updateProperty, isTrash
               <h2>Видео</h2>
             </div>
             {sourcesBlock}
-            <PropertyClipVideoCard property={property} readOnly={!canInlineEdit} />
           </div>
 
           {slots.shareOpensBlock}

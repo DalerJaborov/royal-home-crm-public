@@ -53,7 +53,8 @@ export function pickOverpriced(
     }
     const estimated = Math.round(hit.stat.medianPerSqmTjs * c.areaSqm);
     const { verdict, diffPercent } = verdictFor(c.askingPriceTjs, estimated);
-    if (verdict !== "above" || diffPercent == null) continue;
+    // «suspect» сверху (цена выше рынка больше чем на 25%) — самый завышенный край того же списка, а не «не в списке».
+    if ((verdict !== "above" && !(verdict === "suspect" && (diffPercent ?? 0) > 0)) || diffPercent == null) continue;
     items.push({
       propertyId: c.id,
       shortId: c.shortId,

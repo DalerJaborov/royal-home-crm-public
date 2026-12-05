@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
  */
 
 const aiCalls: { user: string }[] = [];
-let aiReply: { score: number; reason: string } | null = null;
+let aiReply: { score: number; reason: string; insight?: string } | null = null;
 vi.mock("../src/ai/client.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/ai/client.js")>()),
   callAiText: async (params: { user?: string }) => {
@@ -101,6 +101,20 @@ describe("Скоринг видит живую переписку, а не то�
     expect(aiCalls[0].user).not.toContain("ПЕРЕПИСКА");
 
     await prisma.interaction.deleteMany({ where: { clientId } });
+  });
+
+  it("сводка: «Откуда» и дата прихода берутся из базы, выдуманная дата модели не доезжает до карточки (06.12.2026)", async () => {
+    aiReply = {
+      score: 50,
+      reason: "Присматривается",
+      insight: ["Ищет: 2-комнатную.", "Откуда: WhatsApp, 20.12.2026.", "Дальше: показ 25 декабря."].join("\n"),
+    };
+    await scoreClient(clientId);
+    const client = await prisma.client.findUnique({ where: { id: clientId } });
+    const createdLabel = new Date(client!.createdAt.getTime() + 5 * 3600_000).toISOString().slice(0, 10).split("-").reverse().join(".");
+    expect(client?.aiInsight).toContain(`Откуда: WhatsApp, ${createdLabel}`);
+    expect(client?.aiInsight).not.toContain("20.12.2026");
+    expect(client?.aiInsight).not.toContain("25 декабря");
   });
 
   it("нет ни хронологии, ни переписки — модель всё равно вызывается честным текстом", async () => {

@@ -10,7 +10,6 @@ import {
   Compass,
   Filter,
   Gauge,
-  Globe,
   Grip,
   HeartPulse,
   GraduationCap,
@@ -40,7 +39,6 @@ import { useAuthStore } from "../store/auth";
 import { useMyProfile } from "../hooks/useMe";
 import { useCan } from "./permissions";
 import { useCounters } from "../hooks/useCounters";
-import { useSiteNotifications } from "../hooks/useSiteNotifications";
 import { useOversightSummary } from "../hooks/useOversight";
 import { useMarketingSummary, useEditorsLoad } from "../hooks/useMarketing";
 import { useDeleteRequests, usePropertyDeleteRequests } from "../hooks/useDeleteRequests";
@@ -130,9 +128,6 @@ export interface NavInputs {
   role: Role | undefined;
   can: (permission: PermissionId) => boolean;
   counters?: { clients?: number; deals?: number; calendar?: number; messages?: number; comments?: number; calls?: number; vacancies?: number };
-  /** `total` — честное число ВСЕХ неразобранных, не длина обрезанного пределом
-   *  списка (см. hooks/useSiteNotifications.ts). */
-  siteNotifications?: { total?: number };
   oversightSummary?: { overdueTasks?: number };
   marketingSummary?: { overdue?: number };
   editorsLoad?: { sharedQueue: { inEditing: number; overdue: number } };
@@ -148,7 +143,6 @@ export function useNavigation(): Navigation {
   // «Мысли Шабнам» видит только владелец продукта (Agent.isOwner, 29.11.2026), не роль и не право.
   const isOwner = useMyProfile().data?.isOwner === true;
   const { data: counters } = useCounters();
-  const { data: siteNotifications } = useSiteNotifications({ enabled: can("siteChanges.view") });
   const { data: oversightSummary } = useOversightSummary(can("dashboard.analytics"));
   const { data: marketingSummary } = useMarketingSummary(
     can("marketing.access")
@@ -164,7 +158,6 @@ export function useNavigation(): Navigation {
     role,
     can,
     counters,
-    siteNotifications,
     oversightSummary,
     marketingSummary,
     editorsLoad,
@@ -188,7 +181,7 @@ function canSeeMarketing(inputs: Pick<NavInputs, "role" | "can">): boolean {
  * вопрос владельцу §5.3) — раздел не строится без права на сервере.
  */
 function buildNavigation(inputs: NavInputs): Navigation {
-  const { role, can, counters, siteNotifications, oversightSummary, marketingSummary, editorsLoad, deleteRequests, propertyDeleteRequests, isOwner } =
+  const { role, can, counters, oversightSummary, marketingSummary, editorsLoad, deleteRequests, propertyDeleteRequests, isOwner } =
     inputs;
 
   const isSalesRole = role !== "MARKETING" && role !== "EDITOR";
@@ -253,13 +246,6 @@ function buildNavigation(inputs: NavInputs): Navigation {
     { to: "/properties/map", icon: MapIcon, label: "Карта объектов", group: "objects" },
     // «Рынок — цены по сегментам» (10.11.2026): доступ как у блока «Рынок» в карточке объекта — любой вошедший.
     { to: "/market", icon: TrendingUp, label: "Рынок: цены", group: "objects" },
-    can("siteChanges.view") && {
-      to: "/site-changes",
-      icon: Globe,
-      label: "Изменения на сайте",
-      badge: siteNotifications?.total ?? 0,
-      group: "objects",
-    },
   ]);
 
   /** Группа 4 — Команда. */

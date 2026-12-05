@@ -43,7 +43,6 @@ import { useMobileUx } from "../hooks/useMobileUx";
 import { MobilePropertiesList } from "../components/mobile/MobilePropertiesList";
 import { useAccumulatedPages } from "../hooks/useAccumulatedPages";
 import type { Property } from "../types";
-import { useSiteNotifications } from "../hooks/useSiteNotifications";
 import { ObjectsTabs } from "../components/SectionTabs";
 import "../look-lazy/objects.css";
 
@@ -79,10 +78,6 @@ export function Properties() {
   // A12 (владелец 02.10.2026): СБ объекты не заводит — кнопки «Объект» у неё нет.
   const canCreateProperty = useCanCreateProperty();
   const canPublish = can("properties.publish");
-  // Вкладка «Изменения на сайте» (перенос меню 15.09.2026) — тот же счётчик и
-  // право, что в lib/navigation.ts.
-  const siteQuery = useSiteNotifications({ enabled: can("siteChanges.view") });
-  const siteNotifications = siteQuery.data;
   // Удаление партией — то же право, что у одиночной корзины на карточке
   // (properties.delete). Галочки в списке нужны обеим кнопкам, поэтому выбор
   // показывается тому, у кого есть хотя бы одна из них.
@@ -270,9 +265,9 @@ export function Properties() {
   const districts = districtsQuery.data;
   // Побочные запросы каталога (счётчики, сводка, районы, первая страница): упали — одна строка словами и «Повторить»,
   // сам список работает. Есть данные — их не трогаем (loadView даёт error только когда данных нет).
-  const sideViews = [loadView(siteQuery), loadView(pendingQuery), loadView(summaryQuery), loadView(handoverQuery), loadView(headQuery), loadView(districtsQuery)];
+  const sideViews = [loadView(pendingQuery), loadView(summaryQuery), loadView(handoverQuery), loadView(headQuery), loadView(districtsQuery)];
   const retrySide = () => {
-    for (const q of [siteQuery, pendingQuery, summaryQuery, handoverQuery, headQuery, districtsQuery]) if (loadView(q) === "error") void q.refetch();
+    for (const q of [pendingQuery, summaryQuery, handoverQuery, headQuery, districtsQuery]) if (loadView(q) === "error") void q.refetch();
   };
   const syncToSite = useSyncToSite();
   const bulkTrash = useBulkTrashProperties();
@@ -1105,7 +1100,6 @@ export function Properties() {
               </div>
               <div className="wrap">
                 <Link className="pill ghost sm" to="/properties/map">Объекты на карте</Link>
-                {can("siteChanges.view") && <Link className="pill ghost sm" to="/site-changes">Изменения на сайте{siteNotifications?.total ? ` (${siteNotifications.total})` : ""}</Link>}
               </div>
             </>
           )}

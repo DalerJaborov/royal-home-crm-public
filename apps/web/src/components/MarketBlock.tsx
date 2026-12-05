@@ -31,7 +31,12 @@ const VERDICT_VIEW = {
   above: { label: "Дорого", cls: "text-red bg-red-bg", mark: "bg-red" },
   below: { label: "Дёшево", cls: "text-green bg-green-bg", mark: "bg-green" },
   market: { label: "В рынке", cls: "text-green bg-green-bg", mark: "bg-green" },
+  // Цена дальше ±25% от середины рынка: не «дорого/дёшево», а подозрение на ошибку в карточке (06.12.2026).
+  suspect: { label: "Проверьте карточку", cls: "text-amber bg-amber-bg", mark: "bg-amber" },
 } as const;
+
+/** Подпись под заголовком для вердикта «suspect» (дословно по просьбе владельца). */
+export const SUSPECT_NOTE = "Похоже на ошибку в карточке — проверьте ремонт, площадь, цену и валюту";
 
 /** Положение отметки на шкале в процентах: середина рынка = 50%, ±10% («в рынке») ≈ ±16 п.п. */
 export function scalePosition(diffPercent: number): number {
@@ -111,7 +116,7 @@ export function MarketBlockView({ data, propertyId }: { data: MarketPropertyEsti
   const view = verdict === "unknown" ? null : VERDICT_VIEW[verdict];
   const asking = data.subject.askingPriceTjs;
   const diff = data.comparison?.diffPercent ?? (asking ? Math.round((asking / data.estimatedPriceTjs - 1) * 100) : null);
-  const diffLabel = diff == null || verdict === "market" ? "" : ` ${diff > 0 ? "+" : ""}${diff}%`;
+  const diffLabel = diff == null || verdict === "market" || verdict === "suspect" ? "" : ` ${diff > 0 ? "+" : ""}${diff}%`;
   const hasRange = data.rangeLowTjs != null && data.rangeHighTjs != null;
   const mobileVisible = 3;
   // Кнопка раскрывает только показанные строки; «остальные в выборке» (moreCount) — отдельной строкой без кнопки.
@@ -131,11 +136,17 @@ export function MarketBlockView({ data, propertyId }: { data: MarketPropertyEsti
         {view && (
           <span className={`rounded-badge px-2.5 sm:px-3 py-1 text-[13px] sm:text-[14px] font-semibold shrink-0 ${view.cls}`}>
             {view.label}
-            {verdict === "market" ? "" : <span className="hidden sm:inline">{diffLabel ? ` ·${diffLabel} к рынку` : ""}</span>}
+            {verdict === "market" || verdict === "suspect" ? "" : <span className="hidden sm:inline">{diffLabel ? ` ·${diffLabel} к рынку` : ""}</span>}
             <span className="sm:hidden">{diffLabel}</span>
           </span>
         )}
       </div>
+
+      {verdict === "suspect" && (
+        <p role="status" className="mb-3 rounded-badge bg-amber-bg px-3 py-2 text-[14px] font-medium text-amber">
+          {SUSPECT_NOTE}
+        </p>
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3">
         {asking != null && <Stat label="Просит владелец">{formatMoney(asking, "TJS")}</Stat>}
