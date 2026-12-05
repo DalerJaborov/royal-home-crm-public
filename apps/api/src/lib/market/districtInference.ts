@@ -24,7 +24,7 @@
  */
 
 import { BW, EW } from "../../ai/wordBoundary.js";
-import { FOLK_PLACES } from "../../ai/folkPlaces.js";
+import { FOLK_PLACES, folkNames } from "../../ai/folkPlaces.js";
 import { geoMatchKey } from "../geoNormalize.js";
 import { districtByAddress, districtByPoint } from "../propertyDistrict.js";
 import { canonicalDistrict, normalizeDistrictName, type CanonicalDistrict } from "./districtName.js";
@@ -116,7 +116,10 @@ let placeIndex: PlaceNeedle[] | null = null;
 
 function places(): PlaceNeedle[] {
   if (placeIndex) return placeIndex;
-  const list: Array<{ name: string; district: CanonicalDistrict }> = [...FOLK_PLACES, ...PLACE_ALIASES];
+  const list: Array<{ name: string; district: CanonicalDistrict }> = [
+    ...FOLK_PLACES.flatMap((f) => folkNames(f).map((name) => ({ name, district: f.district }))),
+    ...PLACE_ALIASES,
+  ];
   placeIndex = [];
   for (const p of list) {
     const key = geoMatchKey(p.name);
