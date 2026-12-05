@@ -4,7 +4,8 @@ import { prisma } from "../../db.js";
 import { callGemini } from "../../ai/geminiClient.js";
 import { embedText } from "../../ai/embeddings.js";
 import { neutralizeFence } from "../../ai/untrustedContent.js";
-import { SHABNAM_PERSONA } from "../../ai/assistant/personaStyle.js";
+import { CASUAL_CHAT_RULE, SHABNAM_PERSONA } from "../../ai/assistant/personaStyle.js";
+import { casualizeChatText } from "../../telegram/assistantCasualText.js";
 import { liveTopicBlocked } from "../../telegram/assistantGroupLive.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
 import { sendStaffNotice } from "../../telegram/staffNotice.js";
@@ -247,7 +248,7 @@ async function decide(chatId: string, feed: LifeFeed, now: Date, forms: LifeForm
   ].filter(Boolean).join("\n\n");
   const raw = await callGemini<unknown>({
     endpoint: "assistant-life",
-    system: LIFE_SYSTEM,
+    system: (await automationSwitchOn("shabnamCasualChatEnabled")) ? `${LIFE_SYSTEM}\n${CASUAL_CHAT_RULE}` : LIFE_SYSTEM,
     user,
     signal: AbortSignal.timeout(20_000),
     maxTokens: 700,
@@ -368,6 +369,9 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
       }
       image = await renderMeme({ top: d.meme_top ?? "", bottom: d.meme_bottom ?? "", emoji: d.meme_emoji, seed: now.getTime() });
     }
+    // Переписка как у человека (06.12.2026): письменные сообщения; голос озвучивает текст как есть.
+    const casual = await automationSwitchOn("shabnamCasualChatEnabled");
+    const chatText = (value: string) => (casual ? casualizeChatText(value, { ownInitiative: true }) : value);
     const textFree = d.form === "sticker" || d.form === "gif" || d.form === "meme";
     if (d.text.trim() || !textFree) {
       const clean = cleanLifeText(d.text);
@@ -378,8 +382,8 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
       // Ложное «отправила», служебное, ответ в пустоту по имени, пересказ чужого (баг 30.11.2026).
       const publishBlock = autonomousTextBlock(clean.text, guardCtx);
       if (publishBlock) return block(publishBlock);
-      d.text = clean.text;
-      html = escapeHtml(clean.text);
+      d.text = d.form === "voice" ? clean.text : chatText(clean.text);
+      html = escapeHtml(chatText(clean.text));
     }
     const meaning = [d.text, d.meme_top, d.meme_bottom, d.gif_query].filter(Boolean).join(" ");
     const vector = meaning ? await embedText(meaning, "RETRIEVAL_DOCUMENT").catch(() => null) : null;
@@ -397,7 +401,7 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
         if ("blocked" in cleaned || unknownNumbers(cleaned.text, shownForNumbers).length || autonomousTextBlock(cleaned.text, guardCtx)) continue;
         if (f.form === "voice") {
           if (forms.includes("voice") && cleaned.text.length <= VOICE_MAX_CHARS) followups.push({ kind: "voice", voiceText: cleaned.text });
-        } else followups.push({ kind: "text", html: escapeHtml(cleaned.text) });
+        } else followups.push({ kind: "text", html: escapeHtml(chatText(cleaned.text)) });
       } else if (f.form === "sticker" && forms.includes("sticker")) {
         const mood = [d.topic, d.mood, f.text].filter(Boolean).join(" ");
         if (isSeriousForSticker([mood, ...feed.lastLines].join(" "))) continue;

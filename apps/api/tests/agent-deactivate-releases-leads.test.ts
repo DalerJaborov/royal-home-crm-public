@@ -76,7 +76,7 @@ afterAll(async () => {
 });
 
 describe("PATCH /agents/:id isActive=false", () => {
-  it("непринятый лид уходит в очередь, клиент в работе остаётся, руководитель узнаёт о нём", async () => {
+  it("непринятый лид уходит в очередь, клиент в работе остаётся, пуш руководству называет остаток", async () => {
     const agent = await makeAgent("Отключаемый");
     const lead = await makeClient(agent.id, false);
     const working = await makeClient(agent.id, true);
@@ -96,7 +96,7 @@ describe("PATCH /agents/:id isActive=false", () => {
     const pushed = sendPushToAgents.mock.calls.find(
       (c) => (c as unknown as [string[], { tag?: string }])[1]?.tag === `agent-deactivate-${agent.id}`
     ) as unknown as [string[], { body: string }] | undefined;
-    expect(pushed?.[0]).toContain(directorId);
+    expect(pushed?.[0]).not.toContain(directorId);
     expect(pushed?.[1].body).toContain("передайте дела");
   });
 
@@ -129,6 +129,29 @@ describe("PATCH /agents/:id isActive=false", () => {
     for (const c of [lost, closed]) {
       expect((await prisma.client.findUniqueOrThrow({ where: { id: c.id } })).assignedAgentId).toBe(agent.id);
     }
+  });
+
+  /** 30.11.2026: пуш «передайте дела» не идёт тому, кто сам отключил; РОП узнаёт наравне с директором. */
+  it("пуш об отключении: РОПу приходит, самому отключившему нет", async () => {
+    const head = await prisma.agent.create({
+      data: { fullName: `РОП отключения ${runId}`, phone: phone(), role: "HEAD_OF_SALES", passwordHash: "x" },
+    });
+    agentIds.push(head.id);
+    const agent = await makeAgent("Отключаемый при РОП");
+    await makeClient(agent.id, true);
+    sendPushToAgents.mockClear();
+
+    const res = await request(app)
+      .patch(`/api/v1/agents/${agent.id}`)
+      .set("Authorization", `Bearer ${directorToken}`)
+      .send({ isActive: false });
+    expect(res.status).toBe(200);
+
+    const pushed = sendPushToAgents.mock.calls.find(
+      (c) => (c as unknown as [string[], { tag?: string }])[1]?.tag === `agent-deactivate-${agent.id}`
+    ) as unknown as [string[]] | undefined;
+    expect(pushed?.[0]).toContain(head.id);
+    expect(pushed?.[0]).not.toContain(directorId);
   });
 
   it("повторное «отключить» уже отключённого ничего не снимает", async () => {

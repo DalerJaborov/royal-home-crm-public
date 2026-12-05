@@ -68,7 +68,7 @@ export function isSeriousForSticker(text: string): boolean {
 }
 
 const CELEBRATE_RE = new RegExp(`${BW}(?:поздрав|ура|молодц|сделк|закрыл|табрик|офарин|муборак)\\p{L}*${EW}`, "iu");
-const JOKE_RE = new RegExp(`${BW}(?:шут|хах|смешн|ржач|прикол|мем|хандаовар|масхар)\\p{L}*${EW}|[😂🤣😆]`, "iu");
+const JOKE_RE = new RegExp(`${BW}(?:шут|хах|ахах|смешн|ржач|прикол|мем|хандаовар|масхар)\\p{L}*${EW}|[😂🤣😆]`, "iu");
 const WARM_RE = new RegExp(`${BW}(?:спасиб|класс|умниц|держимся|поддерж|молодц|ташаккур|раҳмат|хуб)\\p{L}*${EW}|[🙏❤💛]`, "iu");
 
 export function guessStickerTone(text: string): string | null {
@@ -148,6 +148,29 @@ export function pickStickerForMood<C extends StickerCandidate>(candidates: C[], 
   return pool[pool.length - 1]!.c;
 }
 
+/**
+ * ПО ПРЯМОЙ ПРОСЬБЕ, КОГДА ПО СМЫСЛУ НИЧЕГО НЕ ПОДОШЛО (владелец 06.12.2026: «Стикер отправь», а она ответила, что
+ * стикеров нет, хотя своих загружено сотни): любой подходящий свой. Аудитория соблюдается всегда. Сначала не из
+ * недавних; все недавние — тот, что слали раньше всех. Саркастические наугад не берём. Серьёзную тему здесь не гасим:
+ * человек сам просит.
+ */
+export function pickAnyStickerFrom<C extends StickerCandidate>(candidates: C[], input: Pick<PickStickerInput, "audience" | "recentUsed" | "rand">): C | null {
+  const rand = input.rand ?? Math.random;
+  const allowed = candidates.filter((c) => c.fileId && (c.audience !== "team" || input.audience === "team"));
+  const plain = allowed.filter((c) => c.tone !== "sarcasm");
+  const pool = plain.length ? plain : allowed;
+  if (!pool.length) return null;
+  // recentUsed — новые первыми: чем дальше в списке, тем давнее.
+  const recent = input.recentUsed.slice(0, STICKER_RECENT_WINDOW);
+  const age = (c: C) => {
+    const at = recent.findIndex((r) => r.fileId === c.fileId || (Boolean(c.caption) && r.caption?.trim().toLowerCase() === c.caption.trim().toLowerCase()));
+    return at < 0 ? Number.POSITIVE_INFINITY : at;
+  };
+  const oldest = pool.reduce((best, c) => Math.max(best, age(c)), 0);
+  const from = pool.filter((c) => age(c) === oldest);
+  return from[Math.floor(rand() * from.length)] ?? from[0]!;
+}
+
 /** Кандидаты из базы: только стикеры, которые сейчас есть в её выборе (набор не убран из Настроек). */
 export async function loadStickerCandidates(): Promise<StickerCandidate[]> {
   const rows = await prisma.shabnamStickerMeaning.findMany({
@@ -191,5 +214,14 @@ export async function pickOwnSticker(chatId: string, input: Omit<PickStickerInpu
   const candidates = await loadStickerCandidates();
   if (!candidates.length) return null;
   const pick = pickStickerForMood(candidates, { ...input, audience: input.audience ?? "team", recentUsed: await recentStickerUse(chatId) });
+  return pick ? { fileId: pick.fileId, caption: pick.caption } : null;
+}
+
+/** Любой свой стикер для прямой просьбы; null — рубильник своих выключен, наборов нет или для этой аудитории ни одного. */
+export async function pickAnyOwnSticker(chatId: string, audience: StickerAudience, rand?: () => number): Promise<OwnStickerPick | null> {
+  if (!(await automationSwitchOn("shabnamOwnStickersEnabled"))) return null;
+  const candidates = await loadStickerCandidates();
+  if (!candidates.length) return null;
+  const pick = pickAnyStickerFrom(candidates, { audience, recentUsed: await recentStickerUse(chatId), rand });
   return pick ? { fileId: pick.fileId, caption: pick.caption } : null;
 }
