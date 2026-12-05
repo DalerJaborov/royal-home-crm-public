@@ -14,6 +14,7 @@ vi.mock("../src/db.js", async importOriginal => ({
 }));
 
 import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
+import { casualizeChatText } from "../src/telegram/assistantCasualText.js";
 import { pacingStub } from "./helpers/pacingStub.js";
 
 const deliverySource = ts.transpileModule(
@@ -46,6 +47,7 @@ function fixture() {
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },
     // Текст без признаков ИИ (28.11.2026): настоящая чистка, рубильник ВКЛ.
     "./assistantHumanText.js": { humanizeAssistantTextIfOn: async (text: string) => humanizeAssistantText(text) },
+    "./assistantCasualText.js": { casualizeChatTextIfOn: async (text: string) => casualizeChatText(text) },
   };
   const delivery = {} as typeof import("../src/telegram/assistantDelivery.js");
   runInNewContext(deliverySource, { exports: delivery, require: (name: string) => dependencies[name] ?? {} });
@@ -104,5 +106,17 @@ describe("Telegram forum delivery", () => {
       ["-1", "Уточни время.", 42, undefined, { messageThreadId: 41 }],
       ["-1", "Проверь адрес.", undefined, undefined, { messageThreadId: 41 }],
     ]);
+  });
+});
+
+describe("Переписка как у человека (06.12.2026)", () => {
+  it("письменная беседа без «ха-ха» и дежурной вежливости; приписка о записи и срочное не трогаются", async () => {
+    const { delivery, html } = fixture();
+    await delivery.sendAssistantReply("1", "Ха-ха, рада, что вам весело 😄", { scope: "private", mode: "text", written: [] });
+    expect(html).toHaveBeenLastCalledWith("1", "ахаха 😄", undefined);
+    await delivery.sendAssistantReply("1", "Ха-ха, это точно.", { scope: "private", mode: "text", urgent: true, written: [] });
+    expect(html).toHaveBeenLastCalledWith("1", "Ха-ха, это точно.", undefined);
+    await delivery.sendAssistantReply("1", "Хорошо.", { scope: "private", mode: "text", written: ["Записано: позвонить"] });
+    expect(html).toHaveBeenLastCalledWith("1", "Хорошо.\nЗаписано: позвонить", undefined);
   });
 });

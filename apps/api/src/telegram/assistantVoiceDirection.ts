@@ -12,7 +12,7 @@ type Cue = "[warmly]" | "[laughs]" | "[giggling]" | "[delighted]" | "[exhales]" 
 function cueFor(text: string): { cue: Cue; text: string } | null {
   if (text.length > 145) return null;
   if (/^(?:вот это смешно|рассмешил(?:а|и)?|ин бисёр хандаовар аст|маро хандонд[ӣе]д?)(?!\p{L})/iu.test(text)) return { cue: "[laughs]", text };
-  const chuckle = /^(?:ха[ -]ха|хе[ -]хе)[,!.— ]*\s+(.+)$/iu.exec(text);
+  const chuckle = /^(?:а?х(?:ах)+а?|ха(?:[ -]ха)+|хе[ -]хе)[,!.— ]*\s+(.+)$/iu.exec(text);
   if (chuckle) return { cue: "[giggling]", text: chuckle[1] };
   if (/^(?:ну и шутка|хорошая шутка|вот это шутка|чӣ шӯхии хуб|шӯхии хуб)(?!\p{L})/iu.test(text)) return { cue: "[giggling]", text };
   if (/^(?:ура|поздравляю|вот это здорово|офарин|табрик(?: мекунам)?|муборак|хабари хуш)(?!\p{L})/iu.test(text)) return { cue: "[delighted]", text };

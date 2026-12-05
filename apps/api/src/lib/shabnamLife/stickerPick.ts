@@ -68,7 +68,7 @@ export function isSeriousForSticker(text: string): boolean {
 }
 
 const CELEBRATE_RE = new RegExp(`${BW}(?:поздрав|ура|молодц|сделк|закрыл|табрик|офарин|муборак)\\p{L}*${EW}`, "iu");
-const JOKE_RE = new RegExp(`${BW}(?:шут|хах|смешн|ржач|прикол|мем|хандаовар|масхар)\\p{L}*${EW}|[😂🤣😆]`, "iu");
+const JOKE_RE = new RegExp(`${BW}(?:шут|хах|ахах|смешн|ржач|прикол|мем|хандаовар|масхар)\\p{L}*${EW}|[😂🤣😆]`, "iu");
 const WARM_RE = new RegExp(`${BW}(?:спасиб|класс|умниц|держимся|поддерж|молодц|ташаккур|раҳмат|хуб)\\p{L}*${EW}|[🙏❤💛]`, "iu");
 
 export function guessStickerTone(text: string): string | null {

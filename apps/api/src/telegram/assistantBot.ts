@@ -2226,7 +2226,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         const lang = assistantLanguage([{ role: "user", content: words }]);
         const tajik = lang === "tg" || lang === "mixed"
           || /ра[ҳх]мат|ташаккур|\p{Script=Arabic}/iu.test(words);
-        await reply(emoji === "😁" ? "😁" : tajik ? "Ҳар вақт 🙂" : "Обращайтесь 🙂").catch((err) => logSystemError("telegram",
+        await reply(emoji === "😁" ? "😁" : tajik ? "марҳамат 🙂" : "не за что 🙂").catch((err) => logSystemError("telegram",
           `Шабнам: ответ вместо реакции не ушёл: ${describeError(err)}`, { dedupKey: "assistant-group-ack-fallback" }));
       };
       const stillQuiet = async (): Promise<boolean> => {
