@@ -20,6 +20,8 @@ type Candidate = { id: string; status: string };
 type Selection = { candidates: Candidate[]; filters?: Record<string, unknown>; capped?: boolean };
 /** Поиск отдаёт не больше этого: ровно столько строк = вариантов может быть больше. */
 const SEARCH_CAP = 8;
+/** find_properties_by_place отдаёт до стольких строк (его limit) — берём все, хвост не теряем. */
+const PLACE_CAP = 20;
 /** Столько действует словесное «ещё»; кнопка под карточками не протухает. */
 const VERBAL_TTL_MS = 15 * 60_000;
 /** Захват, брошенный перезапуском сервера: через это время страницу можно взять снова. */
@@ -28,6 +30,10 @@ const SHOWN_LIMIT = 100;
 const inFlight = new Set<string>();
 const keyOf = ({ chatId, agentId, threadId, group }: Scope) =>
   JSON.stringify([chatId, agentId, threadId ?? null, group?.registeredAt.getTime() ?? null, group?.contextEnabledAt.getTime() ?? null]);
+
+function enabledAtOf(scopeKey: string): unknown {
+  try { return (JSON.parse(scopeKey) as unknown[])[4]; } catch { return null; }
+}
 
 const candidate = z.object({ id: z.string().uuid(), status: z.string().min(1).max(32) });
 const filters = z.object({
@@ -48,10 +54,10 @@ const filters = z.object({
   semanticQuery: z.string().max(400).optional(),
 });
 
-function parseCandidates(rows: unknown): Candidate[] {
+function parseCandidates(rows: unknown, limit = SEARCH_CAP): Candidate[] {
   if (!Array.isArray(rows)) return [];
   const found = new Map<string, Candidate>();
-  for (const row of rows.slice(0, SEARCH_CAP)) {
+  for (const row of rows.slice(0, limit)) {
     // Удалённые из Корзины (find_properties_by_place, scope both) карточкой не показываем: справка о них идёт текстом.
     if (row && typeof row === "object" && "inTrash" in row && row.inTrash === true) continue;
     const parsed = candidate.safeParse(row);
@@ -60,16 +66,49 @@ function parseCandidates(rows: unknown): Candidate[] {
   return [...found.values()];
 }
 
+const placeResult = z.object({
+  items: z.array(z.object({ inTrash: z.boolean().optional(), seller: z.unknown().optional() })),
+  total: z.number().optional(),
+  searched: z.object({
+    liveFound: z.number().optional(), zoneOnly: z.unknown().optional(), districtIgnored: z.unknown().optional(),
+    placeOutsideDistrict: z.unknown().optional(), corridor: z.object({ missing: z.array(z.unknown()).optional() }).optional(),
+  }).optional(),
+});
+
+/** Нашлось больше живых объектов, чем поиск вернул. */
+function placeHasMore(result: unknown): boolean {
+  const parsed = placeResult.safeParse(result);
+  if (!parsed.success) return false;
+  const live = parsed.data.items.filter(item => !item.inTrash).length;
+  return (parsed.data.searched?.liveFound ?? parsed.data.total ?? 0) > live;
+}
+
+const distanceQuestion = /расстоян|далек[оиа]|как близко|сколько (?:\S+ ){0,2}(?:метр|километр|минут)|чанд (?:\S+ )?(?:метр|километр|дақиқа)|масофа|чӣ қадар дур/iu;
+
+/**
+ * В ответе поиска по месту есть то, чего на карточке нет: удалённые объекты, продавец, оговорки поиска (район
+ * отброшен, ориентира нет на карте) или расстояния, о которых спросили. Тогда вместе с карточками идёт текст.
+ */
+export function placeResultNeedsText(result: unknown, question: string): boolean {
+  const parsed = placeResult.safeParse(result);
+  if (!parsed.success) return false;
+  const { items, searched } = parsed.data;
+  return items.some(item => item.inTrash || item.seller)
+    || Boolean(searched?.zoneOnly || searched?.districtIgnored || searched?.placeOutsideDistrict || searched?.corridor?.missing?.length)
+    || distanceQuestion.test(question);
+}
+
 /** No output ID or URL can come from the model's narrative. */
 export function propertySelection(name: string, result: unknown, args?: Record<string, unknown>): Selection | null {
   const rows = name === "search_properties" ? result
     : (name === "find_property" || name === "find_properties_by_place") && result && typeof result === "object" && "items" in result ? result.items
       : null;
-  const candidates = parseCandidates(rows);
+  const byPlace = name === "find_properties_by_place";
+  const candidates = parseCandidates(rows, byPlace ? PLACE_CAP : SEARCH_CAP);
   if (!candidates.length) return null;
   const exactQuery = typeof args?.query === "string" && parseShortCode(args.query) !== null;
   const parsed = name === "search_properties" && args && args.shortId === undefined && !exactQuery ? filters.safeParse(args) : null;
-  const capped = Array.isArray(rows) && rows.length >= SEARCH_CAP;
+  const capped = byPlace ? placeHasMore(result) : Array.isArray(rows) && rows.length >= SEARCH_CAP;
   return { candidates, ...(parsed?.success ? { filters: parsed.data } : {}), ...(capped ? { capped } : {}) };
 }
 
@@ -181,6 +220,7 @@ const cardOptions = (cards?: CardsMode): StaffCardSendOptions => cards?.enabled 
 async function deliver(scope: Scope, candidates: Candidate[], count: number, lang: Language, card: StaffCardSendOptions,
   progress?: (consumed: string[], rest: Candidate[]) => Promise<void>) {
   const consumed: string[] = [];
+  let retry = false;
   let uncertain = false;
   let changed = false;
   let hadEligible = false;
@@ -189,7 +229,7 @@ async function deliver(scope: Scope, candidates: Candidate[], count: number, lan
     next += 1;
     // Each album can take seconds to deliver. Its authorization cannot be reused for the next one.
     const actor = await staffAccess(scope);
-    if (!actor) return { consumed, uncertain, changed, hadEligible, denied: true, next };
+    if (!actor) return { consumed, retry, uncertain, changed, hadEligible, denied: true, next };
     const canDelete = actor.permissions?.has("properties.delete") ?? false;
     const current = await prisma.property.findUnique({
       where: {
@@ -206,6 +246,12 @@ async function deliver(scope: Scope, candidates: Candidate[], count: number, lan
     // Лимит Telegram (20 сообщений в минуту в группу): карточки идут с паузой, а не залпом.
     if (card.variant === "card" && consumed.length > 0) await sleep(PAUSE_BETWEEN_CARDS_MS);
     const outcome = await sendStaffPropertyCard(scope.chatId, id, lang, scope.replyTo, scope.threadId, card);
+    // Telegram сейчас не принимает: эта карточка и все следующие остаются в очереди.
+    if (outcome === "retry") {
+      retry = true;
+      next -= 1;
+      break;
+    }
     if (outcome !== "unavailable") {
       consumed.push(id);
       await progress?.(consumed, candidates.slice(next));
@@ -216,7 +262,7 @@ async function deliver(scope: Scope, candidates: Candidate[], count: number, lan
     }
     if (consumed.length >= count) break;
   }
-  return { consumed, uncertain, changed, hadEligible, denied: false, next };
+  return { consumed, retry, uncertain, changed, hadEligible, denied: false, next };
 }
 
 // ───────────── кнопка «Ещё» ─────────────
@@ -224,6 +270,7 @@ async function deliver(scope: Scope, candidates: Candidate[], count: number, lan
 const MORE_TEXT = {
   ru: {
     label: (n: number, left: number, more: boolean) => left > n || more ? `Ещё ${n} · осталось ${left}${more ? "+" : ""}` : `Ещё ${n}`,
+    partial: "Это не все варианты по запросу. Уточните район или цену, и я покажу остальные.",
     unknown: "Показать ещё", note: (n: number) => `Ещё вариантов: ${n}. Показать?`, noteUnknown: "Есть ещё варианты. Показать?",
     exhausted: "По этим условиям больше вариантов не нашла.", gone: "Остальные варианты уже недоступны.",
     stranger: "Кнопка только для сотрудников", busy: "Уже отправляю", stale: "Эти уже показала",
@@ -231,6 +278,7 @@ const MORE_TEXT = {
   },
   tg: {
     label: (n: number, left: number, more: boolean) => left > n || more ? `Боз ${n} · боқӣ ${left}${more ? "+" : ""}` : `Боз ${n}`,
+    partial: "Ин ҳамаи вариантҳо нестанд. Ноҳия ё нархро аниқтар гӯед, боқимондаро нишон медиҳам.",
     unknown: "Боз нишон деҳ", note: (n: number) => `Боз ${n} вариант ҳаст. Нишон диҳам?`, noteUnknown: "Боз вариантҳо ҳастанд. Нишон диҳам?",
     exhausted: "Бо ҳамин шартҳо дигар хона наёфтам.", gone: "Вариантҳои боқимонда дигар дастрас нестанд.",
     stranger: "Ин тугма танҳо барои кормандон аст", busy: "Ҳозир фиристода истодаам", stale: "Инҳоро аллакай нишон додам",
@@ -238,18 +286,30 @@ const MORE_TEXT = {
   },
 };
 
-type PageView = { id: string; step: number; rest: number; refill: boolean; portion: number };
+type PageView = { id: string; step: number; rest: number; refill: boolean; partial: boolean; portion: number };
 
-/** Кнопка одним сообщением под карточками, в личке и в группе команды. Нечего показывать — кнопки нет. */
-async function sendMoreButton(scope: Scope, lang: Language, page: PageView): Promise<void> {
-  if (!page.rest && !page.refill) return;
+const sendNote = (scope: Scope, text: string) => scope.threadId === undefined
+  ? sendMessage(scope.chatId, text)
+  : sendMessage(scope.chatId, text, undefined, undefined, { messageThreadId: scope.threadId });
+
+/**
+ * Кнопка одним сообщением под карточками, в личке и в группе команды. Нечего показывать — кнопки нет.
+ * refill — следующую порцию доищем по тем же условиям; partial — нашлось больше, чем есть в очереди, а доискать
+ * нечем («+» в счётчике и честная строка в конце). false — кнопку отправить не вышло.
+ */
+async function sendMoreButton(scope: Scope, lang: Language, page: PageView): Promise<boolean> {
   const w = MORE_TEXT[lang];
-  const text = page.rest && !page.refill ? w.note(page.rest) : w.noteUnknown;
-  const label = page.rest ? w.label(Math.min(page.portion, page.rest), page.rest, page.refill) : w.unknown;
+  if (!page.rest && !page.refill) {
+    if (page.partial) await sendNote(scope, w.partial).catch(() => undefined);
+    return true;
+  }
+  const more = page.refill || page.partial;
+  const text = page.rest && !more ? w.note(page.rest) : w.noteUnknown;
+  const label = page.rest ? w.label(Math.min(page.portion, page.rest), page.rest, more) : w.unknown;
   const buttons = [[{ text: label, callback_data: `shp:more:${page.id}:${page.step}` }]];
-  await (scope.threadId === undefined
+  return (scope.threadId === undefined
     ? sendMessageWithButtons(scope.chatId, text, buttons)
-    : sendMessageWithButtons(scope.chatId, text, buttons, undefined, scope.threadId)).catch(() => undefined);
+    : sendMessageWithButtons(scope.chatId, text, buttons, undefined, scope.threadId)).then(() => true, () => false);
 }
 
 const storedCandidates = z.array(candidate);
@@ -274,7 +334,8 @@ export async function sendStaffPropertySelection(scope: Scope, selection: Select
     await clearStaffPropertyPage(scope);
     const rest = selection.candidates.slice(result.next);
     const refill = Boolean(selection.filters && selection.capped);
-    if ((selection.filters || rest.length) && result.consumed.length) {
+    let offered = false;
+    if ((selection.filters || selection.capped || rest.length) && (result.consumed.length || result.retry)) {
       const page = await prisma.shabnamPropertyPage.create({
         data: {
           scopeKey: key, chatId: scope.chatId, agentId: scope.agentId, threadId: scope.threadId ?? null,
@@ -287,11 +348,14 @@ export async function sendStaffPropertySelection(scope: Scope, selection: Select
         await logSystemError("telegram", `Карточки объектов: страницу «ещё» не сохранила: ${describeError(error)}`);
         return null;
       });
-      if (page && card.variant === "card" && !result.uncertain) {
-        await sendMoreButton(scope, lang, { id: page.id, step: 0, rest: rest.length, refill, portion: count });
+      if (page && card.variant === "card") {
+        offered = await sendMoreButton(scope, lang, {
+          id: page.id, step: 0, rest: rest.length, refill, partial: !selection.filters && selection.capped === true, portion: count,
+        });
       }
     }
-    if (result.consumed.length || result.uncertain) return "handled";
+    // Ни одной карточки из-за временного отказа, но кнопка дошла — этого достаточно; не дошла и она — ответ текстом.
+    if (result.consumed.length || result.uncertain || (result.retry && offered)) return "handled";
     return result.changed ? "changed" : "fallback";
   } finally {
     inFlight.delete(key);
@@ -299,7 +363,7 @@ export async function sendStaffPropertySelection(scope: Scope, selection: Select
 }
 
 type PageRow = NonNullable<Awaited<ReturnType<typeof prisma.shabnamPropertyPage.findUnique>>>;
-export type MorePropertyDelivery = "handled" | "empty" | "gone" | "missing" | "denied" | "unavailable";
+export type MorePropertyDelivery = "handled" | "empty" | "gone" | "partial" | "missing" | "denied" | "unavailable";
 
 /**
  * Следующая порция из сохранённой страницы. Вызывающий проверил, что страница принадлежит этому чату. Захват атомарный
@@ -366,9 +430,10 @@ async function deliverPage(scope: Scope, row: PageRow, count: number, lang: Lang
     const verbalUntil = new Date(Date.now() + VERBAL_TTL_MS);
     if (delivery.consumed.length || delivery.uncertain) {
       await finish({ step: row.step + 1, rest, capped, shownIds: [...shown, ...delivery.consumed], verbalUntil });
-      if (card.variant === "card" && !delivery.uncertain) {
+      if (card.variant === "card") {
         await sendMoreButton(scope, lang, {
-          id: row.id, step: row.step + 1, rest: rest.length, refill: savedFilters.success && capped, portion: fresh.portion,
+          id: row.id, step: row.step + 1, rest: rest.length, refill: savedFilters.success && capped,
+          partial: !savedFilters.success && capped, portion: fresh.portion,
         });
       }
       return "handled";
@@ -376,7 +441,8 @@ async function deliverPage(scope: Scope, row: PageRow, count: number, lang: Lang
     // Ничего не ушло: прав нет или Telegram отказал — шаг не сдвигаем, кнопка остаётся рабочей.
     if (delivery.denied) { await finish({}); return "denied"; }
     if (delivery.hadEligible) { await finish({}); return "unavailable"; }
-    await finish({ step: row.step + 1, rest: [], capped: false, verbalUntil });
+    await finish({ step: row.step + 1, rest: [], capped: !savedFilters.success && capped, verbalUntil });
+    if (!savedFilters.success && capped) return "partial";
     return stale ? "gone" : "empty";
   } catch (error) {
     await finish({}).catch(() => undefined);
@@ -384,8 +450,8 @@ async function deliverPage(scope: Scope, row: PageRow, count: number, lang: Lang
   }
 }
 
-export function propertyNoMoreText(outcome: "empty" | "gone", lang: Language): string {
-  return outcome === "gone" ? MORE_TEXT[lang].gone : MORE_TEXT[lang].exhausted;
+export function propertyNoMoreText(outcome: "empty" | "gone" | "partial", lang: Language): string {
+  return MORE_TEXT[lang][outcome === "empty" ? "exhausted" : outcome];
 }
 
 /** Словесное «ещё»: последняя страница этого разговора, пока не прошло 15 минут. */
@@ -428,8 +494,10 @@ async function moreClickScope(query: TelegramCallbackQuery, page: PageRow): Prom
     findAgentByTelegramUserId(String(query.from.id)),
     prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { createdAt: true, contextEnabledAt: true } }),
   ]);
-  // Группу отключали и подключили заново — прежние кнопки не оживают (как кнопки подтверждения).
-  if (!agent || !group?.contextEnabledAt || group.createdAt.getTime() !== page.groupRegisteredAt.getTime()) return null;
+  // Группу подключили заново или память выключили и включили снова — прежние кнопки не оживают. Время включения
+  // на момент выдачи лежит в ключе страницы (keyOf, пятый элемент).
+  if (!agent || !group?.contextEnabledAt || group.createdAt.getTime() !== page.groupRegisteredAt.getTime()
+    || group.contextEnabledAt.getTime() !== enabledAtOf(page.scopeKey)) return null;
   return {
     chatId, agentId: agent.id, telegramUserId: String(query.from.id), threadId,
     group: { registeredAt: group.createdAt, contextEnabledAt: group.contextEnabledAt, addressed: true },
@@ -459,13 +527,13 @@ export async function handlePropertyMoreCallback(query: TelegramCallbackQuery): 
     const mode = await propertyCardsMode();
     const outcome = await deliverPage(scope, page, mode.enabled ? page.portion : mode.count, lang,
       { enabled: mode.enabled, crmBase: process.env.CRM_PUBLIC_URL });
-    if (outcome === "handled" || outcome === "empty" || outcome === "gone") {
+    const over = outcome === "empty" || outcome === "gone" || outcome === "partial";
+    if (outcome === "handled" || over) {
       if (query.message?.message_id) await deleteBotMessage(page.chatId, query.message.message_id);
     }
-    if (outcome === "empty" || outcome === "gone" || outcome === "unavailable") {
-      const text = outcome === "unavailable" ? w.failed : propertyNoMoreText(outcome, lang);
-      await (scope.threadId === undefined ? sendMessage(scope.chatId, text)
-        : sendMessage(scope.chatId, text, undefined, undefined, { messageThreadId: scope.threadId })).catch(() => undefined);
+    if (over || outcome === "unavailable") {
+      const text = outcome === "unavailable" ? w.failed : propertyNoMoreText(outcome as "empty" | "gone" | "partial", lang);
+      await sendNote(scope, text).catch(() => undefined);
     }
   } catch (error) {
     await logSystemError("telegram", `Кнопка «Ещё» под карточками объектов: ${describeError(error)}`);

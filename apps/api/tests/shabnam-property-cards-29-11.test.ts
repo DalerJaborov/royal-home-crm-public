@@ -42,7 +42,7 @@ import { uploadsDir } from "../src/upload.js";
 import { sendStaffPropertyCard } from "../src/telegram/assistantStaffPropertyCard.js";
 import { renderPropertyCard, stripPhoneRuns, visibleCaptionLength, propertySelect } from "../src/telegram/assistantPropertyCardText.js";
 import {
-  explicitPageCount, handlePropertyMoreCallback, propertyCardsMode, propertySelection, propertyVoiceIntroText,
+  explicitPageCount, handlePropertyMoreCallback, placeResultNeedsText, propertyCardsMode, propertySelection, propertyVoiceIntroText,
   propertyVoiceMoreText, sendMoreStaffProperties, sendStaffPropertySelection,
 } from "../src/telegram/assistantPropertyPages.js";
 
@@ -57,6 +57,17 @@ let districtId: string;
 let counter = 0;
 const stamp = String(Date.now()).slice(-6);
 const linkedTelegramId = `51${stamp}7`;
+// Имя района своё на каждый прогон; буквами, чтобы не походить на номер телефона.
+const tag = [...stamp].map(digit => "абвгдежзик"[Number(digit)]).join("");
+const districtName = `Альфемо-${tag}`;
+const districtNameTj = `Алфемо-${tag}`;
+
+/** Строка настроек общая для всех файлов: меняем только эти поля и возвращаем как было. */
+const SETTINGS_FIELDS = {
+  shabnamPropertyCardsEnabled: true, shabnamPropertyCardsCount: true, shabnamPropertyVoiceIntroEnabled: true,
+  shabnamGroupVoiceEnabled: true, telegramDiscussionGroupId: true,
+} as const;
+let settingsBefore: Record<string, unknown> | null = null;
 
 type Call = { method: string; body: FormData | Record<string, unknown> };
 const calls: Call[] = [];
@@ -96,8 +107,9 @@ beforeAll(async () => {
   process.env.CRM_PUBLIC_URL = CRM;
   agentId = (await prisma.agent.create({ data: { fullName: "Умед Рахимов", phone: `+992901${stamp}`, passwordHash: "x", role: "DIRECTOR",
     telegramChatId: linkedTelegramId, telegramUserId: linkedTelegramId } })).id;
-  districtId = (await prisma.district.create({ data: { name: "Альфемо", nameTj: "Алфемо", city: "Душанбе" } })).id;
+  districtId = (await prisma.district.create({ data: { name: districtName, nameTj: districtNameTj, city: "Душанбе" } })).id;
   await prisma.settings.upsert({ where: { id: "singleton" }, update: {}, create: { id: "singleton" } });
+  settingsBefore = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: SETTINGS_FIELDS });
   await sharp({ create: { width: 60, height: 40, channels: 3, background: { r: 30, g: 25, b: 50 } } }).webp().toFile(path.join(uploadsDir, photoName));
 });
 beforeEach(async () => {
@@ -108,12 +120,13 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", fetchMock);
   await prisma.settings.update({ where: { id: "singleton" }, data: {
     shabnamPropertyCardsEnabled: true, shabnamPropertyCardsCount: 2, shabnamPropertyVoiceIntroEnabled: true,
-    shabnamGroupVoiceEnabled: true, telegramDiscussionGroupId: null,
+    shabnamGroupVoiceEnabled: true,
   } });
   await prisma.shabnamPropertyPage.deleteMany({ where: { agentId } });
 });
 afterEach(() => vi.unstubAllGlobals());
 afterAll(async () => {
+  if (settingsBefore) await prisma.settings.update({ where: { id: "singleton" }, data: settingsBefore });
   await prisma.shabnamPropertyPage.deleteMany({ where: { agentId } });
   await prisma.property.deleteMany({ where: { id: { in: ids } } });
   await prisma.agent.deleteMany({ where: { id: agentId } });
@@ -134,7 +147,7 @@ describe("подпись карточки", () => {
     const lines = text.split("\n");
     expect(lines[0]).toMatch(/^💰 <b>895.000 сомони<\/b>$/u);
     expect(lines[1]).toMatch(/^🏠 <b>2-комн · 82,8 м² · 8\/14 этаж<\/b>$/u);
-    expect(text).toContain("📍 Душанбе, район Альфемо, ул. Д. Икроми, 24. Ориентир рядом с цирком.");
+    expect(text).toContain(`📍 Душанбе, район ${districtName}, ул. Д. Икроми, 24. Ориентир рядом с цирком.`);
     expect(text).toContain("🏗 Новостройка · Дом строится");
     expect(lines.at(-1)).toBe(`👤 <a href="tg://user?id=${linkedTelegramId}">Умед Рахимов</a> · ${formatPropertyCode(p.shortId)}`);
     expect(text.toLowerCase()).not.toContain("ремонт");
@@ -158,7 +171,7 @@ describe("подпись карточки", () => {
     const text = renderPropertyCard(row, "tg", "card");
     expect(text).toContain("2-ҳуҷра");
     expect(text).toContain("8/14 ошёна");
-    expect(text).toContain("ноҳияи Алфемо");
+    expect(text).toContain(`ноҳияи ${districtNameTj}`);
     expect(text).toContain("Нишона рядом с цирком");
   });
 
@@ -299,11 +312,13 @@ describe("выбор объектов, настройка и рубильник"
   });
 
   it("число карточек за раз: по умолчанию 2 (и в схеме); своё число человека важнее; рубильник ВЫКЛ читается", async () => {
-    await prisma.settings.delete({ where: { id: "singleton" } });
-    await prisma.settings.create({ data: { id: "singleton" } });
-    const row = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" } });
+    // Умолчания колонок проверяем на отдельной строке: общую "singleton" не удаляем.
+    const probeId = `cards-defaults-${stamp}`;
+    const row = await prisma.settings.create({ data: { id: probeId } });
+    await prisma.settings.delete({ where: { id: probeId } });
     expect(row.shabnamPropertyCardsCount).toBe(2);
     expect(row.shabnamPropertyVoiceIntroEnabled).toBe(true);
+    await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamPropertyCardsCount: row.shabnamPropertyCardsCount } });
     expect(await propertyCardsMode()).toEqual({ enabled: true, count: 2 });
     await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamPropertyCardsCount: 4 } });
     expect(await propertyCardsMode()).toEqual({ enabled: true, count: 4 });
@@ -454,10 +469,14 @@ describe("кнопка «Ещё»: подпись, повторы, срок, п�
         await refused({ from: 424242 });
         await refused({ from: Number(inactive.telegramUserId) });
         await refused({ chat: -100999 });
+        const { telegramDiscussionGroupId } = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" } });
         await prisma.settings.update({ where: { id: "singleton" }, data: { telegramDiscussionGroupId: chatId } });
         await refused();
-        await prisma.settings.update({ where: { id: "singleton" }, data: { telegramDiscussionGroupId: null } });
+        await prisma.settings.update({ where: { id: "singleton" }, data: { telegramDiscussionGroupId } });
         await prisma.assistantTelegramGroup.update({ where: { chatId }, data: { contextEnabledAt: null } });
+        await refused();
+        // Память выключили и включили снова: время включения другое, прежняя кнопка не оживает.
+        await prisma.assistantTelegramGroup.update({ where: { chatId }, data: { contextEnabledAt: new Date(Date.now() + 500) } });
         await refused();
         await prisma.assistantTelegramGroup.update({ where: { chatId }, data: { contextEnabledAt: new Date(), createdAt: new Date(Date.now() + 1000) } });
         await refused();
@@ -528,5 +547,158 @@ describe("короткое голосовое перед карточками", 
     });
     await voiceOn(privateScope(), await many(3));
     expect(voice).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Отказ Telegram на N-й по счёту отправке карточки; остальные вызовы проходят. */
+function failCard(nth: number, failure: () => Response | never, method = /send(?:Photo|Message)$/u) {
+  let cards = 0;
+  fetchMock.mockImplementation(async (input, init) => {
+    const body = typeof init?.body === "string" ? init.body : String((init?.body as FormData | undefined)?.get("caption") ?? "");
+    if (method.test(String(input)) && body.includes("💰") && (cards += 1) === nth) return failure();
+    return respond(String(input), init);
+  });
+}
+const refusal = (code: number, description: string) => () => Response.json({ ok: false, error_code: code, description });
+
+describe("Telegram временно не принимает: карточка не теряется", () => {
+  const failures: Array<[string, () => Response]> = [
+    ["429", refusal(429, "Too Many Requests: retry after 30")],
+    ["502", refusal(502, "Bad Gateway")],
+    ["страница ошибки шлюза", () => new Response("<html>502</html>", { status: 502 })],
+    ["нет связи", () => { throw new TypeError("fetch failed"); }],
+  ];
+  it.each(failures)("%s на второй карточке: стоп, она и остальные в очереди, кнопка «Ещё» есть", async (_name, failure) => {
+    const props = await many(4);
+    failCard(2, failure);
+    expect(await sendStaffPropertySelection(privateScope(), select(props), 2, "ru", { enabled: true })).toBe("handled");
+    expect(sent()).toHaveLength(1);
+    expect(buttonOf()!.text).toBe("Ещё 2 · осталось 3");
+    const data = buttonOf()!.callback_data!;
+    calls.length = 0;
+    fetchMock.mockImplementation(async (input, init) => respond(String(input), init));
+    await press(data);
+    expect(sent().map(c => captionOf(c).includes(formatPropertyCode(props[1]!.shortId)))).toEqual([true, false]);
+  });
+
+  it("отказ на первой же карточке после «Ещё»: прежняя кнопка остаётся рабочей, ничего не пропущено", async () => {
+    const props = await many(4);
+    await sendStaffPropertySelection(privateScope(), select(props), 2, "ru", { enabled: true });
+    const data = buttonOf()!.callback_data!;
+    calls.length = 0;
+    failCard(1, refusal(429, "Too Many Requests"));
+    await press(data);
+    expect(calls.map(c => c.method)).not.toContain("deleteMessage");
+    calls.length = 0;
+    fetchMock.mockImplementation(async (input, init) => respond(String(input), init));
+    await press(data);
+    expect(sent()).toHaveLength(2);
+    expect(captionOf(sent()[0]!)).toContain(formatPropertyCode(props[2]!.shortId));
+  });
+
+  it("не ушла ни одна: кнопка предлагается; не дошла и кнопка — ответ текстом (fallback)", async () => {
+    failCard(1, refusal(429, "Too Many Requests"));
+    expect(await sendStaffPropertySelection(privateScope(), select(await many(3)), 2, "ru", { enabled: true })).toBe("handled");
+    expect(buttonOf()!.text).toBe("Ещё 2 · осталось 3");
+    fetchMock.mockImplementation(async () => refusal(403, "Forbidden")());
+    await prisma.shabnamPropertyPage.deleteMany({ where: { agentId } });
+    const p = await createProperty([]);
+    fetchMock.mockImplementation(async () => { throw new TypeError("fetch failed"); });
+    expect(await sendStaffPropertySelection(privateScope(), select([p]), 2, "ru", { enabled: true })).toBe("fallback");
+  });
+
+  it("прежний вид (альбом) на 429 по-прежнему unavailable", async () => {
+    const p = await createProperty([]);
+    fetchMock.mockImplementation(async () => refusal(429, "Too Many Requests")());
+    expect(await sendStaffPropertyCard("5000001", p.id, "ru")).toBe("unavailable");
+    expect(await sendStaffPropertyCard("5000001", p.id, "ru", undefined, undefined, card)).toBe("retry");
+  });
+});
+
+describe("кнопка агента, таймаут и тяжёлое фото", () => {
+  it.each([["с фото", [`/uploads/${photoName}`]], ["без фото", [] as string[]]])("%s: Telegram отверг tg://user — та же карточка уходит без кнопки агента", async (_name, urls) => {
+    const p = await createProperty(urls);
+    fetchMock.mockImplementation(async (input, init) => {
+      const response = respond(String(input), init);
+      return wholeCall(calls.at(-1)!).includes("Агент объекта")
+        ? refusal(400, "Bad Request: BUTTON_USER_PRIVACY_RESTRICTED")() : response;
+    });
+    expect(await sendStaffPropertyCard("5000001", p.id, "ru", undefined, undefined, card)).toBe("sent");
+    expect(calls).toHaveLength(2);
+    expect(markup(calls[1]!)!.inline_keyboard.flat().map(b => b.text)).toEqual(["🔗 Открыть"]);
+    expect(wholeCall(calls[1]!).replace(/\D/gu, "")).not.toContain(OWNER_DIGITS);
+  });
+
+  it("ответа на отправку нет (таймаут): карточка не повторяется, а кнопка «Ещё» всё равно приходит — и с первой порции, и после нажатия", async () => {
+    const timeout = () => { throw new DOMException("timeout", "TimeoutError"); };
+    const props = await many(6);
+    failCard(1, timeout);
+    expect(await sendStaffPropertySelection(privateScope(), select(props), 2, "ru", { enabled: true })).toBe("handled");
+    expect(buttonOf()!.text).toBe("Ещё 2 · осталось 5");
+    const data = buttonOf()!.callback_data!;
+    calls.length = 0;
+    failCard(1, timeout);
+    await press(data);
+    expect(buttonOf()!.text).toBe("Ещё 2 · осталось 4");
+  });
+
+  it("большое фото уходит уменьшенным, оригинал на диске не меняется", async () => {
+    const big = `cards-big-${stamp}.jpg`;
+    const file = path.join(uploadsDir, big);
+    await sharp({ create: { width: 3200, height: 2400, channels: 3, background: { r: 90, g: 80, b: 70 } } }).jpeg().toFile(file);
+    try {
+      // Читаем в момент отправки: временную копию код убирает сразу после неё.
+      let uploaded: Buffer | null = null;
+      fetchMock.mockImplementation(async (input, init) => {
+        uploaded = Buffer.from(await ((init!.body as FormData).get("photo") as Blob).arrayBuffer());
+        return respond(String(input), init);
+      });
+      await sendStaffPropertyCard("5000001", (await createProperty([`/uploads/${big}`])).id, "ru", undefined, undefined, card);
+      const meta = await sharp(uploaded!).metadata();
+      expect([meta.width, meta.height]).toEqual([1600, 1200]);
+      expect((await sharp(file).metadata()).width).toBe(3200);
+    } finally {
+      await unlink(file).catch(() => undefined);
+    }
+  });
+});
+
+describe("поиск по месту: хвост не теряется, лишнее идёт текстом", () => {
+  const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const result = (n: number, liveFound = n) => ({
+    total: liveFound, searched: { liveFound },
+    items: Array.from({ length: n }, (_, i) => ({ id: uuid(i), status: "AVAILABLE", inTrash: false })),
+  });
+
+  it("берутся все двадцать, а не восемь; нашлось больше, чем вернули, — список помечен неполным", () => {
+    expect(propertySelection("find_properties_by_place", result(20))!.candidates).toHaveLength(20);
+    expect(propertySelection("find_properties_by_place", result(20))!.capped).toBeUndefined();
+    expect(propertySelection("find_properties_by_place", result(10, 27))!.capped).toBe(true);
+    expect(propertySelection("search_properties", result(20).items)!.candidates).toHaveLength(8);
+  });
+
+  it("«+» в счётчике и честная строка в конце, когда доискать нечем", async () => {
+    const props = await many(3);
+    await sendStaffPropertySelection(privateScope(), { ...select(props), capped: true }, 2, "ru", { enabled: true });
+    expect(buttonOf()!.text).toBe("Ещё 1 · осталось 1+");
+    const data = buttonOf()!.callback_data!;
+    calls.length = 0;
+    await press(data);
+    expect(calls.filter(c => c.method === "sendMessage").map(captionOf).at(-1)).toContain("Это не все варианты");
+    expect(buttonOf()).toBeNull();
+    calls.length = 0;
+    expect(await sendMoreStaffProperties(privateScope(), 2, "ru", { enabled: true })).toBe("partial");
+  });
+
+  it.each([
+    ["продавец", { items: [{ seller: { code: "КЛ-1" } }] }, "найди у Ашана", true],
+    ["удалённый объект", { items: [{ inTrash: true }] }, "найди у Ашана", true],
+    ["район отброшен", { items: [], searched: { districtIgnored: "Район не совпадает" } }, "найди у Ашана", true],
+    ["ориентира нет на карте", { items: [], searched: { corridor: { missing: ["Цирк"] } } }, "от цирка до базара", true],
+    ["спросили расстояние", { items: [{ inTrash: false }] }, "как далеко они от Ашана?", true],
+    ["расстояние по-таджикски", { items: [] }, "аз Ашан чанд метр аст?", true],
+    ["обычный поиск", { items: [{ inTrash: false }], searched: { corridor: { missing: [] } } }, "квартира 60 квадратов у Ашана", false],
+  ])("%s", (_name, value, question, expected) => {
+    expect(placeResultNeedsText(value, question)).toBe(expected);
   });
 });

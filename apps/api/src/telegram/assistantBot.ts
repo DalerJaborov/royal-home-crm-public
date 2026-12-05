@@ -42,7 +42,7 @@ import { findTelegramAgentClients, replayTelegramAssistantVoice, sendTelegramPro
 import { clearAssistantDialog, lastUserTurnMessageId, mergeAssistantDialog, patchLiveAssistantDialog, userTurnRecord } from "./assistantDialogState.js";
 import { deleteSentAsk, deleteSentReply, deleteSentScope, isDeleteSentRequest, isVoiceReplayRequest } from "./assistantChatCommands.js";
 import { deletableSentMessages, forgetSentMessages, mergeSentEntries } from "./sentMessageLog.js";
-import { clearStaffPropertyPage, explicitPageCount, handlePropertyMoreCallback, propertyCardsMode, propertyNoMoreText, propertyPageRequest, propertySelection, propertyWorkflowRequest, sendMoreStaffProperties, sendStaffPropertySelection } from "./assistantPropertyPages.js";
+import { clearStaffPropertyPage, explicitPageCount, handlePropertyMoreCallback, propertyCardsMode, propertyNoMoreText, propertyPageRequest, placeResultNeedsText, propertySelection, propertyWorkflowRequest, sendMoreStaffProperties, sendStaffPropertySelection } from "./assistantPropertyPages.js";
 import { sendAssistantVoiceReply } from "./assistantVoice.js";
 import { handleTelegramPropertyDraft, handleTelegramPropertyDraftCallback, isPropertyDraftStartText } from "./assistantPropertyDraft.js";
 import { handlePropertyOfferCallback } from "./assistantPropertyOffers.js";
@@ -381,6 +381,8 @@ interface TurnResult {
   /** Короткое голосовое перед карточками уже ушло (assistantPropertyPages). */
   voiceIntroSent?: boolean;
   propertySelection?: NonNullable<ReturnType<typeof propertySelection>>;
+  /** Кроме карточек нужен и текст модели: на карточке не всё из найденного (placeResultNeedsText). */
+  textWithCards?: boolean;
   /** Карточки, ждущие «Подтвердить» (уровень C). */
   pending: AssistantActionView[];
   /** Уже выполненные записи уровня B (заметки, задачи). */
@@ -697,6 +699,9 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   let toolCalls = 0;
   let selfDelivered = 0;
   const readOnly = Boolean(params.forwardedEvidence || params.readOnlyGroup);
+  // Поиск по месту идёт карточками только при включённом рубильнике; выключен — ответ модели текстом, как раньше.
+  const placeCards = canCaptureCards && (await propertyCardsMode()).enabled;
+  let textWithCards = false;
   const typing = params.showWorking ? setInterval(params.showWorking, TYPING_REFRESH_MS) : null;
   const outcome = await runAssistantDetailed(withModelContext(params.history, params.modelContext), actor, {
     channel: "telegram",
@@ -713,8 +718,11 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
       toolCalls += 1;
       if (toolReplyNotNeeded(result)) selfDelivered += 1;
       if (!canCaptureCards) return;
-      if (name === "search_properties" || name === "find_properties_by_place") {
+      if (name === "search_properties" || (name === "find_properties_by_place" && placeCards)) {
         searches += 1;
+        if (name === "find_properties_by_place") {
+          textWithCards ||= placeResultNeedsText(result, params.ownRequest ?? last?.content ?? "");
+        }
         searchSelection = propertySelection(name, result, args) ?? undefined;
       } else if (name === "find_property") {
         propertyLookup ??= propertySelection(name, result, args) ?? undefined;
@@ -745,6 +753,7 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   return {
     reply: finalReply, voiceRequested: marked.voice && !params.forwardedEvidence, pending, done, structured,
     propertySelection: !mixedRead && searches < 2 ? searchSelection ?? propertyLookup : undefined,
+    textWithCards,
     ...(phoneToDm && replyHasPhone(finalReply) ? { phoneForDm: finalReply } : {}),
   };
 }
@@ -915,6 +924,8 @@ async function sendSelectedPropertyCards(scope: CardScope, result: TurnResult, r
   const outcome = await sendStaffPropertySelection(scope, result.propertySelection, explicitPageCount(request) ?? mode.count, lang,
     { enabled: mode.enabled, crmBase: process.env.CRM_PUBLIC_URL, voice: mode.enabled && fromVoice,
       onVoice: () => { result.voiceIntroSent = true; } });
+  // false — вызывающий отправит ответ модели: карточек не вышло или (textWithCards) на них не всё найденное.
+  if (result.textWithCards) return outcome === "denied";
   if (outcome === "changed") {
     await sendMessage(scope.chatId, lang === "tg" ? "Рӯйхат дигар шуд. Боз як бор пурсед." : "Список изменился. Повторите поиск.", scope.replyTo);
   }
@@ -936,7 +947,7 @@ async function replyWithMoreProperties(scope: CardScope, count: number, request:
   if (outcome === "missing") {
     await sendMessage(scope.chatId, lang === "tg" ? "Аввал гӯед, чӣ хел хона меҷӯед." : "Сначала скажите, какие объекты подобрать.", scope.replyTo);
   }
-  if (outcome === "empty" || outcome === "gone") await sendMessage(scope.chatId, propertyNoMoreText(outcome, lang), scope.replyTo);
+  if (outcome === "empty" || outcome === "gone" || outcome === "partial") await sendMessage(scope.chatId, propertyNoMoreText(outcome, lang), scope.replyTo);
   return true;
 }
 

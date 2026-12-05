@@ -489,6 +489,50 @@ describe("живые сценарии чтения Мадины", () => {
     }
   });
 
+  // Поиск по месту: выключенный рубильник — ответ модели как раньше; включённый не прячет то, чего нет на карточке.
+  it.each([
+    ["рубильник выключен", { cards: false, trash: false, seller: false }, 0, true],
+    ["обычная выдача", { cards: true, trash: false, seller: false }, 2, false],
+    ["есть удалённый объект", { cards: true, trash: true, seller: false }, 2, true],
+    ["есть продавец", { cards: true, trash: false, seller: true }, 2, true],
+  ])("поиск по месту, %s", async (_name, setup, cardCount, withText) => {
+    const { ids, district } = await propertyBatch();
+    const before = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamPropertyCardsEnabled: true } });
+    const ownerContact = "+992 93 765 43 21";
+    const seller = setup.seller
+      ? await prisma.client.create({ data: { kind: "SELLER", fullName: `Продавец ${runId}`, phone: `+99293${String(Date.now()).slice(-7)}`, source: "WALK_IN" } })
+      : null;
+    try {
+      await prisma.settings.upsert({ where: { id: "singleton" },
+        update: { shabnamPropertyCardsEnabled: setup.cards }, create: { id: "singleton", shabnamPropertyCardsEnabled: setup.cards } });
+      await prisma.property.updateMany({ where: { id: { in: ids } }, data: { ownerContact } });
+      if (setup.trash) await prisma.property.update({ where: { id: ids[0] }, data: { deletedAt: new Date() } });
+      if (seller) await prisma.property.update({ where: { id: ids[1] }, data: { sellerClientId: seller.id } });
+      let found: unknown;
+      runner.mockImplementationOnce(async (_history, actor, options) => {
+        const args = { districtName: district.name, scope: "both" };
+        // Инструмент-плагин: runTool его не знает, ядро зовёт run напрямую.
+        const { findPropertiesByPlaceTool } = await import("../src/ai/assistant/tools/findPropertiesByPlace.js");
+        found = await findPropertiesByPlaceTool.run(args, { actor, question: `Найди квартиры, район ${district.name}` } as never);
+        options.onToolResult("find_properties_by_place", found, args);
+        return { ok: true, reply: "Список по месту от модели." };
+      });
+      await handleTelegramUpdate(privateMsg("director", { text: `Найди квартиры, район ${district.name}` }));
+      expect(JSON.stringify(found)).toContain(setup.trash ? '"inTrash":true' : '"inTrash":false');
+      if (seller) expect(JSON.stringify(found)).toContain('"seller"');
+      expect(sendStaffCard).toHaveBeenCalledTimes(cardCount);
+      if (setup.trash) expect(sendStaffCard.mock.calls.map(call => call[1])).not.toContain(ids[0]);
+      expect(sentTexts().filter(text => text.includes("Список по месту"))).toHaveLength(withText ? 1 : 0);
+      const output = JSON.stringify([sentTexts(), sendMessageWithButtons.mock.calls, found]).replace(/[\s-]/gu, "");
+      expect(output).not.toContain("937654321");
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamPropertyCardsEnabled: before?.shabnamPropertyCardsEnabled ?? true } });
+      await prisma.property.deleteMany({ where: { id: { in: ids } } });
+      if (seller) await prisma.client.delete({ where: { id: seller.id } });
+      await prisma.district.delete({ where: { id: district.id } });
+    }
+  });
+
   // Владелец 05.12.2026: объекты спросили голосом — сначала короткое голосовое из шаблона, потом карточки, без второго ответа.
   it.each([["личка", false], ["группа", true]])("%s: на голосовую просьбу об объектах — одно короткое голосовое, затем две карточки", async (_name, inGroup) => {
     const { ids, district } = await propertyBatch();
