@@ -36,6 +36,9 @@ import { currentWorkerIndex, isParallelDbEnabled, workerDatabaseUrl } from "./db
 // любого прикладного импорта — иначе четыре теста красят ship при зелёном коде (09.10.2026,
 // tests/testEnvPin.ts). Выключить для прогона против своего стенда: TEST_ENV_PIN=0.
 pinTestEnv(process.env);
+// Человеческий темп Шабнам (30.11.2026, lib/shabnamPacing.ts): в тестах пауза нулевая и темп по умолчанию выключен (прежнее
+// поведение); тест темпа включает его явным параметром. Подмена живёт на globalThis, а не в окружении: resetModules её не стирает.
+(globalThis as { __rhPacingSleep?: (ms: number) => Promise<void> }).__rhPacingSleep = async () => undefined;
 // resetModules can import prismaAdapter -> loadEnv again. The initial load above
 // already preserved DB/JWT/encryption; keep later imports from restoring external
 // credentials. doMock is registered after that load and survives resetModules.

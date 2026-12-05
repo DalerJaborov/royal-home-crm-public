@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "../../../db.js";
 import { GROUP_QUIET_MS } from "../../../telegram/assistantGroupParticipation.js";
+import { stopPacedSeries } from "../../../lib/shabnamPacing.js";
 import type { AssistantActor } from "../actor.js";
 import type { AssistantReadToolPlugin } from "./types.js";
 
@@ -69,6 +70,8 @@ export const groupQuietPlugin: AssistantReadToolPlugin = {
       data: { proactiveMutedUntil: until },
     });
     if (update.count !== 1) return { error: "Группа сейчас не подключена к помощнице" };
+    // Начатая серия кусков и ждущие реакции в этой группе дальше не идут (ревью 30.11.2026).
+    if (until) stopPacedSeries(group.chatId);
     return until
       ? { quiet: true, minutes, until: until.toISOString(), message: `Молчу ${minutes} мин: отвечаю только на прямые обращения` }
       : { quiet: false, message: "Снова отвечаю сама на ясные вопросы по объектам" };

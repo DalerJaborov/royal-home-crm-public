@@ -34,15 +34,23 @@ export function parseGiphy(json: unknown): GifCandidate[] {
     const url = typeof item.images?.original?.mp4 === "string" ? item.images.original.mp4 : typeof item.images?.original?.url === "string" ? item.images.original.url : "";
     const title = typeof item.title === "string" ? item.title : "";
     const rating = typeof item.rating === "string" ? item.rating : "";
-    if (!url.startsWith("https://") || GIF_STOP.test(title) || !["g", "pg", ""].includes(rating)) return [];
+    if (!url.startsWith("https://") || GIF_STOP.test(title) || !["g", "pg", "", "r"].includes(rating)) return [];
     return [{ url, title }];
   });
 }
 
 export async function searchGifs(query: string, key: string): Promise<GifCandidate[]> {
-  if (!gifQueryAllowed(query)) return [];
+  return (await searchGifsOutcome(query, key)).gifs;
+}
+
+/**
+ * То же, но с причиной пустого ответа: «unavailable» — GIPHY не ответил (лимит 429, сбой, таймаут), а не «ничего не
+ * нашлось» (ревью 30.11.2026: человек слышал «не нашлось», когда упёрлись в лимит).
+ */
+export async function searchGifsOutcome(query: string, key: string): Promise<{ gifs: GifCandidate[]; unavailable: boolean }> {
+  if (!gifQueryAllowed(query)) return { gifs: [], unavailable: false };
   const params = new URLSearchParams({ api_key: key, q: query, limit: "5", rating: "pg", lang: "ru" });
   const res = await fetch(`${SEARCH_URL}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null);
-  if (!res?.ok) return [];
-  return parseGiphy(await res.json().catch(() => null));
+  if (!res?.ok) return { gifs: [], unavailable: true };
+  return { gifs: parseGiphy(await res.json().catch(() => null)), unavailable: false };
 }

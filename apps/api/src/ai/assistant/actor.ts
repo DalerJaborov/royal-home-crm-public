@@ -72,7 +72,8 @@ export interface AssistantActor {
    * автоответ): `registeredAt` — createdAt строки группы на момент хода, как у «помолчи» без модели.
    * Нужна инструменту set_group_quiet; без неё он не объявляется и отказывает.
    */
-  groupChat?: { chatId: string; registeredAt: number };
+  /** threadId — тема группы с темами: ответные стикер и гифка уходят туда же, а не в «Общее» (30.11.2026). */
+  groupChat?: { chatId: string; registeredAt: number; threadId?: number };
   /**
    * Общая группа, спросили номер телефона, право есть (рубильник shabnamGroupPrivacyStrictEnabled, 28.11.2026): номер
    * адаптер отправит спросившему в личку, в группе скроет (telegram/assistantGroupPrivacy.ts). Промту — чтобы модель

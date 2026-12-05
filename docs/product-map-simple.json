@@ -16,7 +16,7 @@
   "paths": 821,
   "cron": 173,
   "jobs": 37,
-  "conditions": 4584,
+  "conditions": 4597,
   "untranslatedUnique": 543,
   "untranslatedTotal": 691,
   "partialUnique": 1227,
@@ -80182,6 +80182,13 @@
           {
            "t": "если есть vector",
            "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "и так по каждому",
+           "k": "loop",
            "a": [],
            "c": [],
            "more": true

@@ -14,6 +14,7 @@ import * as deletionRefusal from "../src/ai/assistant/deletionRefusal.js";
 import * as toolReply from "../src/ai/assistant/toolReply.js";
 import * as sentLog from "../src/telegram/sentMessageLog.js";
 import { unstubbedModule } from "./helpers/unstubbedModule.js";
+import { pacingStub } from "./helpers/pacingStub.js";
 
 const source = readFileSync(new URL("../src/telegram/assistantReadResults.ts", import.meta.url), "utf8");
 const compiled = ts.transpileModule(source, {
@@ -34,6 +35,7 @@ function fixture(failOnCall = 0) {
   const dependencies: Record<string, unknown> = {
     zod,
     "./assistantReply.js": reply,
+    "../lib/shabnamPacing.js": pacingStub(),
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },
   };
   runInNewContext(compiled, { exports: delivery, require: (name: string) => dependencies[name] ?? {} });
