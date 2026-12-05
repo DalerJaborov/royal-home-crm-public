@@ -687,7 +687,7 @@ async function releaseWorkOfDeactivatedAgent(
 
   if (leads.length > 0 || clientsLeft > 0) {
     // 30.11.2026, владелец-администратор: пуш «сотрудник отключён» не шлём тому, кто сам отключил (он знает; при
-    // увольнении через Шабнам дела передаются тут же, а пуш просил «передайте дела»).
+    // отключении он видит число оставшихся клиентов в подтверждении).
     const directors = await prisma.agent.findMany({
       where: { role: { in: ["DIRECTOR", "ADMIN", "HEAD_OF_SALES"] }, isActive: true, id: { not: actor.id } },
       select: { id: true },
