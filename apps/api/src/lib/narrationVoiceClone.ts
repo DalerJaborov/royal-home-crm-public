@@ -92,17 +92,18 @@ export async function createElevenLabsVoice(input: { key: string; name: string; 
 
 /**
  * Сверка после таймаута создания (30.11.2026): запрос мог дойти, голос создался, а ответ не вернулся. Ищем свой клон по
- * имени `RH <8 знаков id сотрудника>` в GET /v1/voices (кредиты не тратит) и берём самый свежий из «cloned».
+ * имени `RH <8 знаков id сотрудника>` в GET /v1/voices (кредиты не тратит) и берём самый свежий из «cloned», созданный не раньше
+ * notBeforeUnix (06.12.2026): старый голос с тем же именем — прежняя запись, а не эта.
  * Не нашли или список недоступен: null, обычный отказ «не вышло».
  */
-export async function findClonedVoiceByName(key: string, name: string, fetcher: typeof fetch = fetch): Promise<string | null> {
+export async function findClonedVoiceByName(key: string, name: string, fetcher: typeof fetch = fetch, notBeforeUnix = 0): Promise<string | null> {
   try {
     const res = await fetcher(`${base()}/v1/voices`, { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(SMALL_TIMEOUT_MS), redirect: "error" });
     if (!res.ok) return null;
     const data = await res.json().catch(() => null) as { voices?: unknown } | null;
     if (!Array.isArray(data?.voices)) return null;
     const found = (data.voices as Array<{ voice_id?: unknown; name?: unknown; category?: unknown; created_at_unix?: unknown }>)
-      .filter((v) => v.name === name && v.category === "cloned" && typeof v.voice_id === "string" && /^[A-Za-z0-9_-]{1,100}$/u.test(v.voice_id))
+      .filter((v) => v.name === name && v.category === "cloned" && Number(v.created_at_unix ?? 0) >= notBeforeUnix && typeof v.voice_id === "string" && /^[A-Za-z0-9_-]{1,100}$/u.test(v.voice_id))
       .sort((a, b) => Number(b.created_at_unix ?? 0) - Number(a.created_at_unix ?? 0));
     return found.length ? (found[0].voice_id as string) : null;
   } catch { return null; }
@@ -128,9 +129,11 @@ export async function finishClone(input: { agentId: string; key: string; audioPa
     if (!slotsFree(await voiceSlots(input.key, input.fetcher))) return { ok: false, failure: "SLOTS_FULL" };
   }
   const cloneName = `RH ${input.agentId.slice(0, 8)}`;
+  // Минута запаса на расхождение часов с ElevenLabs.
+  const notBeforeUnix = Math.floor(Date.now() / 1000) - 60;
   let created = await createElevenLabsVoice({ key: input.key, name: cloneName, audioPath: input.audioPath, fetcher: input.fetcher });
   if (!created.ok && created.code === "OUTCOME_UNKNOWN") {
-    const adopted = await findClonedVoiceByName(input.key, cloneName, input.fetcher);
+    const adopted = await findClonedVoiceByName(input.key, cloneName, input.fetcher, notBeforeUnix);
     if (adopted) created = { ok: true, voiceId: adopted };
   }
   if (!created.ok) {

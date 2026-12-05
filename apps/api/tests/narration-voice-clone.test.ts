@@ -195,10 +195,10 @@ describe("хвосты клона (30.11.2026)", () => {
       if (url.endsWith("/v1/voices/add")) throw new Error("timeout");
       if (url.endsWith("/v1/voices") && (init?.method ?? "GET") === "GET") {
         return new Response(JSON.stringify({ voices: [
-          { voice_id: "old_one", name, category: "cloned", created_at_unix: 100 },
-          { voice_id: "new_one", name, category: "cloned", created_at_unix: 200 },
-          { voice_id: "other", name: "RH other", category: "cloned", created_at_unix: 300 },
-          { voice_id: "premade", name, category: "premade", created_at_unix: 400 },
+          { voice_id: "old_one", name, category: "cloned", created_at_unix: Math.floor(Date.now() / 1000) - 3600 },
+          { voice_id: "new_one", name, category: "cloned", created_at_unix: Math.floor(Date.now() / 1000) + 1 },
+          { voice_id: "other", name: "RH other", category: "cloned", created_at_unix: Math.floor(Date.now() / 1000) + 2 },
+          { voice_id: "premade", name, category: "premade", created_at_unix: Math.floor(Date.now() / 1000) + 3 },
         ] }), { status: 200 });
       }
       return new Response("{}", { status: 200 });
@@ -208,6 +208,12 @@ describe("хвосты клона (30.11.2026)", () => {
     expect(row.status).toBe("READY");
     expect(row.voiceId).toBe("new_one");
     await fs.rm(file, { force: true });
+  });
+
+  it("таймаут, а в списке только старый голос с тем же именем: он не берётся", async () => {
+    const stale = (async () => new Response(JSON.stringify({ voices: [{ voice_id: "stale_one", name: "RH x", category: "cloned", created_at_unix: 100 }] }), { status: 200 })) as unknown as typeof fetch;
+    expect(await findClonedVoiceByName("k", "RH x", stale, 1000)).toBeNull();
+    expect(await findClonedVoiceByName("k", "RH x", stale, 100)).toBe("stale_one");
   });
 
   it("таймаут и в списке голоса нет (или список недоступен): обычный отказ, ничего не придумываем", async () => {

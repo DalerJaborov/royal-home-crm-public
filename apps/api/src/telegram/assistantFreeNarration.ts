@@ -117,6 +117,10 @@ export function narrationDictationReply(lang: Lang, fromVoice: boolean): string 
  * помощнице, а не просьба озвучить свой текст; длинное — уже разбор диктовки выше.
  */
 const SHORT_ASK = /(?<![\p{L}\p{N}])(?:озвуч(?:ь|ьте|и|ить|ите)|(?:нужн[аоы]|сделай(?:те)?|хочу|надо|можешь\s+сделать|можете\s+сделать)\s+(?:мне\s+)?(?:рекламн\p{L}*\s+)?озвучк\p{L}*|овоз(?:онӣ|они)?\s+(?:кун(?:ед)?|деҳ|дех|диҳед|дихед)|овоз(?:онӣ|они)?\s+(?:лозим|даркор)|мехоҳам\s+овоз\p{L}*)(?![\p{L}\p{N}])/iu;
+/** «Объект/квартира + номер»: это карточка CRM, вопрос помощнице, а не свой текст и не тема. Площадь и цена номером не считаются. */
+const CRM_REF = /(?<![\p{L}\p{N}])(?:ОБ\s*-?\s*\d|объект\p{L}*\s*(?:№|#|номер\p{L}*|рақами)?\s*\d|(?:квартир|хона)\p{L}*\s*(?:№|#|номер\p{L}*|рақами)\s*\d|(?:квартир|хона)\p{L}*\s+\d{2,}(?![\p{N}\s]*(?:кв|м²|м2|метр|сомон|тыс|ҳазор)))/iu;
+/** «озвучь о чём этот ролик» это вопрос, а не просьба прочитать или написать текст. */
+const ABOUT_WHAT = /(?<![\p{L}\p{N}])(?:о|об|про)\s+(?:ч[её]м|что|ком)(?![\p{L}\p{N}])/iu;
 const NOT_A_BARE_ASK = /ОБ-?\s?\d|\d{3,}|объект|объявлени|ответ|шаблон|образц|статус|не\s+(?:работает|делает|могу|получается)|почему|ошибк|сбой|мушкил|чаро/iu;
 
 // «озвучь это», «озвучь, пожалуйста» — нечего озвучивать, кроме прошлого ответа помощницы.
@@ -128,7 +132,10 @@ export function isBareNarrationAsk(text: string): boolean {
   const words = t.split(/\s+/u).filter(Boolean).length;
   // Одно слово («озвучь») — «озвучь последний ответ» помощницы, а не просьба про свой текст.
   if (!t || t.length > 200 || words < 2 || words >= 15) return false;
-  return SHORT_ASK.test(t) && !NOT_A_BARE_ASK.test(t);
+  // «напиши клиенту … и озвучь» — поручение про другого человека, а не просьба прочитать свой текст.
+  const write = WRITE_CUE.exec(t);
+  if (write && WRITE_TO_PERSON.test(t.slice(write.index + write[0].length))) return false;
+  return SHORT_ASK.test(t) && !NOT_A_BARE_ASK.test(t) && !CRM_REF.test(t) && !ABOUT_WHAT.test(t);
 }
 
 /** Открывает ожидание текста и отдаёт ответ человеку: «пришлите текст» либо честная причина отказа (права, рубильник, настройка). */
@@ -143,17 +150,19 @@ export async function startFreeNarrationFromAsk(agentId: string, chatId: string,
  * Просьба озвучить плюс просьба написать («придумай», «напиши», «сочини», «навис») в начале, либо «озвучь что-нибудь про X».
  * Готовый текст после «озвучь:» сюда не попадает: его ловит parseFreeNarrationTrigger раньше и читает как есть.
  */
-const NARRATE_CUE = /(?<![\p{L}\p{N}])(?:озвуч\p{L}*|овоз(?:онӣ|они)?\s+(?:кун(?:ед)?|деҳ|дех|диҳед|дихед)|хонда\s+(?:деҳ|диҳед))(?![\p{L}\p{N}])/iu;
+// Только глагол или «сделай озвучку»: «напиши клиенту, что озвучка готова» просьбой озвучить не является.
+const NARRATE_CUE = /(?<![\p{L}\p{N}])(?:озвуч(?:ь|ьте|и|им|ишь|ить|ите|ивай|ивайте)|(?:сделай(?:те)?|нужн[аоы]|хочу|надо)\s+(?:мне\s+)?(?:рекламн\p{L}*\s+)?озвучк\p{L}*|овоз(?:онӣ|они)?\s+(?:кун(?:ед)?|деҳ|дех|диҳед|дихед)|хонда\s+(?:деҳ|диҳед))(?![\p{L}\p{N}])/iu;
 const WRITE_CUE = /(?<![\p{L}\p{N}])(?:придума\p{L}*|напиш\p{L}*|написа\p{L}*|сочин\p{L}*|составь\p{L}*|подготовь\p{L}*|навис\p{L}*|созед|тартиб\s+диҳ\p{L}*|фикр\s+карда\s+бар\p{L}*)(?![\p{L}\p{N}])/iu;
-const SAY_ABOUT = /озвуч\p{L}*\s+(?:(?:что-?\s?(?:нибудь|то)|пару\s+слов|несколько\s+слов|текст|поздравлени\p{L}*|объявлени\p{L}*)\s+)?(?:про|о|об|обо|на\s+тему)\s+[\p{L}\d]/iu;
+const SAY_ABOUT = /озвуч(?:ь|ьте|и|ить|ите)\s+(?:(?:что-?\s?(?:нибудь|то)|пару\s+слов|несколько\s+слов|текст|поздравлени\p{L}*|объявлени\p{L}*)\s+)?(?:про|о|об|обо|на\s+тему)\s+[\p{L}\d]/iu;
 
-/** После глагола «напиши» идёт человек («напишите нам», «напиши мне»), а не предмет текста: это готовый текст, а не просьба. */
-const WRITE_TO_PERSON = /^\s+(?:нам|мне|ему|ей|им|вам|нас|мен|ба\s+мо|ба\s+ман|ба\s+мо)(?![\p{L}\p{N}])/iu;
+/** После глагола «напиши» идёт адресат («напишите нам», «напиши клиенту …»), а не предмет текста: это не просьба написать текст для озвучки. */
+const ADDRESSEE = "нам|мне|ему|ей|им|вам|нас|мен|ба\\s+мо|ба\\s+ман|клиенту|клиентке|директору|ропу|агенту|менеджеру|продавцу|покупателю|собственнику|хозяину|хозяйке|монтаж[её]ру|сотруднику|сотруднице|руководителю";
+const WRITE_TO_PERSON = new RegExp(`^\\s+(?:${ADDRESSEE})(?![\\p{L}\\p{N}])`, "iu");
 const wordCount = (t: string): number => t.split(/\s+/u).filter(Boolean).length;
 
 export function parseTopicNarrationRequest(raw: string): string | null {
   const text = raw.trim();
-  if (!text || text.length > 600 || wordCount(text) > 30 || text.startsWith("/") || !NARRATE_CUE.test(text)) return null;
+  if (!text || text.length > 600 || wordCount(text) > 30 || text.startsWith("/") || !NARRATE_CUE.test(text) || CRM_REF.test(text) || ABOUT_WHAT.test(text)) return null;
   const write = WRITE_CUE.exec(text);
   if (write && write.index <= 60 && !WRITE_TO_PERSON.test(text.slice(write.index + write[0].length))) return text;
   return SAY_ABOUT.test(text) ? text : null;
@@ -165,7 +174,7 @@ export function parseTopicNarrationRequest(raw: string): string | null {
  * текст и читается как есть. Короткая фраза без знаков, но без «про/о» (поздравление коллегам с Новым годом): неясно,
  * человек спрашивает две кнопки.
  */
-const EXPLICIT_WRITE = /^(?:шабнам[\s,:!-]*)?(?:придума\p{L}*|напиш\p{L}*|сочин\p{L}*|составь\p{L}*|навис\p{L}*)(?![\p{L}\p{N}])(?!\s+(?:нам|мне|ему|ей|им|вам|нас|мен)(?![\p{L}\p{N}]))[^\n]*?(?<![\p{L}\p{N}])(?:про|о|об|обо|на\s+тему|дар\s+бораи|мавзӯи)\s+\p{L}/iu;
+const EXPLICIT_WRITE = new RegExp(`^(?:шабнам[\\s,:!-]*)?(?:придума\\p{L}*|напиш\\p{L}*|сочин\\p{L}*|составь\\p{L}*|навис\\p{L}*)(?![\\p{L}\\p{N}])(?!\\s+(?:${ADDRESSEE})(?![\\p{L}\\p{N}]))[^\\n]*?(?<![\\p{L}\\p{N}])(?:про|о|об|обо|на\\s+тему|дар\\s+бораи|мавзӯи)\\s+\\p{L}`, "iu");
 const SHORT_TOPIC_START = /^(?:про|о|об|обо|на\s+тему|тема|дар\s+бораи|мавзӯи)(?![\p{L}\p{N}])\s*\p{L}/iu;
 export type TopicReplyKind = "TOPIC" | "AS_IS" | "ASK";
 export function classifyTopicReply(text: string): TopicReplyKind {
@@ -493,9 +502,9 @@ async function narrateNow(chatId: string, row: FreeNarrationRow, lang: Lang, con
   if (statusId) await editMessageText(chatId, statusId, c.voicing(voice.name), null).catch(() => {});
   else statusId = (await sendMessageWithButtons(chatId, c.voicing(voice.name), []).catch(() => undefined))?.message_id;
   // Предложение «озвучивать вашим голосом» жило только рядом с выбором голоса, а здесь выбора нет: шлём после файла
-  // (06.12.2026). Само предложение проверяет рубильник клона, свой голос и «не чаще раза в сутки».
+  // (06.12.2026), и только если озвучка вышла. Само предложение проверяет рубильник клона, свой голос и «не чаще раза в сутки».
   void trackBackgroundTask(finishFreeNarration(chatId, claimed.claim, lang, statusId, retryData, true)
-    .then(() => maybeOfferVoiceClone(chatId, row.agentId, lang)));
+    .then((ready) => (ready ? maybeOfferVoiceClone(chatId, row.agentId, lang) : false)));
 }
 
 /**
@@ -749,6 +758,18 @@ export async function offerNarrationButton(chatId: string, agentId: string, text
 
 export type FreeNarrationTranscriber = (msg: TelegramIncomingMessage) => Promise<{ text: string } | { error: string }>;
 
+/** Две кнопки на сомнительный текст: написать свой или прочитать как есть. Денег не тратит. */
+async function askAsIsOrWrite(chatId: string, agentId: string, text: string, lang: Lang): Promise<void> {
+  const c = copy[lang];
+  const outcome = await createFreeNarrationRequest({ agentId, source: "TELEGRAM", chatId, text });
+  if (outcome.status !== "CREATED" && outcome.status !== "EXISTS") { await sendMessage(chatId, createFailureText(outcome, lang)); return; }
+  const canWrite = await adAllowed(agentId) === "OK";
+  await sendMessageWithButtons(chatId, c.askMode, [[...(canWrite ? [{ text: c.writeSelf, callback_data: `fnr:t:${outcome.row.id}` }] : []), { text: c.asIs, callback_data: `fnr:a:${outcome.row.id}` }]]);
+}
+
+/** Короче этого сообщение, начатое с команды помощнице, считается командой; длиннее — спрашиваем, не озвучить ли. */
+const COMMAND_MAX_WORDS = 15;
+
 /**
  * Личный чат: true — сообщение наше (просьба «озвучь» или текст после неё). false — обычное сообщение,
  * дальше работает помощник. Пересланное сообщение принимается только как текст, которого мы уже ждём.
@@ -780,17 +801,32 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
       }
       if (text.startsWith("/")) { await clearFreeNarrationTextWait(chatId); return false; }
       if (CANCEL_WORDS.test(text)) { await clearFreeNarrationTextWait(chatId); await sendMessage(chatId, c.cancelled); return true; }
+      const command = COMMAND_START.test(text);
+      const question = /[?？]\s*$/u.test(text);
       // Ожидание фактов не забирает обычные вопросы и команды помощнице: они идут дальше как всегда.
-      if (waitMode === "AD" && (COMMAND_START.test(text) || /[?？]\s*$/u.test(text))) { await clearFreeNarrationTextWait(chatId); return false; }
+      if (waitMode === "AD" && (command || question)) { await clearFreeNarrationTextWait(chatId); return false; }
       if (waitMode === "AD") { await writeAdAndShow(chatId, agent.id, text, lang, wallet ?? createAssistantMoneyWallet()); return true; }
+      // «Сразу результат» платит без подтверждения (06.12.2026): пересланное и длинное с командой в начале сначала спрашиваем.
+      const auto = freeNarrationAutoVoiceEnabled((await loadNarrationConfiguration()).config);
+      if (forwarded) {
+        await clearFreeNarrationTextWait(chatId);
+        if (auto) await askAsIsOrWrite(chatId, agent.id, text, lang); else await createAndShow(chatId, agent.id, text, lang);
+        return true;
+      }
+      // Вопрос — помощнице, тем же сторожем, что у ожидания фактов.
+      if (question) { await clearFreeNarrationTextWait(chatId); return false; }
       // Ответ на «О чём текст?» темой («про Навруз»): текст пишет Шабнам; готовый текст читается как есть.
       const kind = classifyTopicReply(text);
+      if (kind !== "TOPIC" && command) {
+        await clearFreeNarrationTextWait(chatId);
+        if (wordCount(text) < COMMAND_MAX_WORDS) return false;
+        if (auto) await askAsIsOrWrite(chatId, agent.id, text, lang); else await createAndShow(chatId, agent.id, text, lang);
+        return true;
+      }
       if (kind !== "AS_IS" && await adAllowed(agent.id) === "OK") {
         await clearFreeNarrationTextWait(chatId);
         if (kind === "TOPIC") { await writeInBackground(chatId, lang, () => writeAndNarrate(chatId, agent.id, { kind: "TOPIC", source: text, variant: 0 }, lang, wallet ?? createAssistantMoneyWallet())); return true; }
-        const outcome = await createFreeNarrationRequest({ agentId: agent.id, source: "TELEGRAM", chatId, text });
-        if (outcome.status !== "CREATED" && outcome.status !== "EXISTS") { await sendMessage(chatId, createFailureText(outcome, lang)); return true; }
-        await sendMessageWithButtons(chatId, c.askMode, [[{ text: c.writeSelf, callback_data: `fnr:t:${outcome.row.id}` }, { text: c.asIs, callback_data: `fnr:a:${outcome.row.id}` }]]);
+        await askAsIsOrWrite(chatId, agent.id, text, lang);
         return true;
       }
       await createAndShow(chatId, agent.id, text, lang);
@@ -1017,7 +1053,7 @@ async function rewriteAd(id: string, agentId: string, chatId: string, messageId:
 }
 
 /** Фон: вызов ElevenLabs, отправка файла, итог в сообщении. Ошибки не уходят наружу: запись уже занята, итог должен дойти до человека. */
-async function finishFreeNarration(chatId: string, claim: FreeNarrationClaim, lang: Lang, messageId: number | undefined, retryData: string, statusIsOwn = false): Promise<void> {
+async function finishFreeNarration(chatId: string, claim: FreeNarrationClaim, lang: Lang, messageId: number | undefined, retryData: string, statusIsOwn = false): Promise<boolean> {
   const c = copy[lang];
   // Строка «готовлю» отдельное сообщение (карточка с образцом уже убрана): когда файл пришёл или не пришёл, она не нужна.
   const dropStatus = async () => { if (statusIsOwn && messageId) await deletePrivateMessage(chatId, messageId); };
@@ -1027,7 +1063,7 @@ async function finishFreeNarration(chatId: string, claim: FreeNarrationClaim, la
       await deliver(chatId, outcome.row, outcome.voiceName ?? claim.voiceName ?? "", lang, outcome.audio, retryData);
       if (statusIsOwn) await dropStatus();
       else if (messageId) await editMessageText(chatId, messageId, `✅ ${c.caption(outcome.voiceName ?? claim.voiceName ?? "", outcome.row.chars)}`, null).catch(() => {});
-      return;
+      return true;
     }
     await dropStatus();
     await sendMessage(chatId, failureText(outcome, lang) ?? c.failed);
@@ -1036,6 +1072,7 @@ async function finishFreeNarration(chatId: string, claim: FreeNarrationClaim, la
     await dropStatus().catch(() => {});
     await sendMessage(chatId, c.failed).catch(() => {});
   }
+  return false;
 }
 
 /** Подпись к файлу в Telegram до 1024 знаков; с запасом под строку голоса. */

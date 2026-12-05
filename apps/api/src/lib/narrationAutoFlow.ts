@@ -1132,6 +1132,8 @@ async function approvedNotMixedPropertyIds(now = new Date()): Promise<string[]> 
 const DAY_MS = 86_400_000;
 /** Код версии «текст длиннее ролика, озвучка не заказана» (18.11.2026): денег не потрачено. */
 export const NARRATION_TEXT_TOO_LONG = "TEXT_LONGER_THAN_CLIP";
+/** Голоса версии больше нет и заменить нечем. */
+export const NARRATION_VOICE_MISSING = "VOICE_MISSING";
 const GENERATION_WINDOW_MS = 60_000;
 const RETRY_429_LIMIT = 3;
 
@@ -1319,8 +1321,14 @@ async function generateDueNarrations(config: NarrationConfig, key: string, now: 
     // Голос убран (клон удалён, голос выведен из настроек, 30.11.2026): без замены версия три дня молча ждала бы «Занято»
     // (REJECTED). Берём голос по умолчанию, как и при выключенном рубильнике клонов, и пишем об этом в журнал.
     if (row.voiceId && !config.voices.some((v) => v.id === row.voiceId)) {
-      const fallback = pickNarrationVoice(config, undefined);
-      if (!fallback) { await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { generateAfter: null } }); continue; }
+      // Чужой клон голосом по умолчанию не бывает: выбираем из общих голосов и своего.
+      const fallback = pickNarrationVoice(scopeCloneVoices(config, row.createdById ?? undefined), undefined);
+      if (!fallback) {
+        // Версия «не получилась» (06.12.2026): карточка объекта говорит человеку проверить голос и нажать «Озвучить».
+        await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { status: "FAILED", errorCode: NARRATION_VOICE_MISSING, generateAfter: null } });
+        void logSystemError("ai", "Озвучка объекта: выбранного голоса больше нет, а голос по умолчанию не настроен. Добавьте голос в настройках озвучки", { dedupKey: `narration-voice-missing:${row.id}` });
+        continue;
+      }
       await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { voiceId: fallback } });
       void logSystemError("ai", "Озвучка объекта: выбранного голоса больше нет (клон удалён или голос убран), озвучиваем голосом по умолчанию", { dedupKey: `narration-voice-gone:${row.id}` });
     }

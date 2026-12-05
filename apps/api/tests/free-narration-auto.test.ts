@@ -426,3 +426,53 @@ describe("очередь входящих и сбой чтения клонов"
     }
   });
 });
+
+/** 06.12.2026, ревью: в обычном ожидании текста без подтверждения платится только за сам текст. */
+describe("ожидание текста: вопрос, команда и пересланное не озвучиваются сразу", () => {
+  async function waitingAgent() {
+    const user = await makeAgent();
+    await handleFreeNarrationMessage(msg(user.chat, "озвучь текст"), user);
+    return user;
+  }
+  const open = (agentId: string) => prisma.freeNarration.count({ where: { agentId, status: "AWAITING_TEXT" } });
+
+  it.each(["сколько у меня заявок сегодня", "покажи мои объекты", "а когда выйдет мой ролик?", "Клиент уже перезвонил?"])("«%s» уходит помощнице", async (text) => {
+    const user = await waitingAgent();
+    const fetcher = audioFetch();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      expect(await handleFreeNarrationMessage(msg(user.chat, text), user)).toBe(false);
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(await open(user.id)).toBe(0);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each([
+    ["пересланное", "Уютная квартира в самом центре города ждёт своих новых хозяев уже сегодня.", true],
+    ["длинное с командой в начале", "Как приятно возвращаться домой, где светло и тепло, где рядом парк, школа, магазины и остановка, а соседи спокойные.", false],
+  ])("%s: две кнопки, без платной озвучки", async (_name, text, forwarded) => {
+    const user = await waitingAgent();
+    const fetcher = audioFetch();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      expect(await handleFreeNarrationMessage(msg(user.chat, text), user, forwarded)).toBe(true);
+      expect(fetcher).not.toHaveBeenCalled();
+      const [, , buttons] = tg.sendMessageWithButtons.mock.calls.at(-1) as unknown as [string, string, Array<Array<{ callback_data: string }>>];
+      expect(buttons[0]!.map((b) => b.callback_data.slice(0, 5))).toEqual(["fnr:t", "fnr:a"]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("озвучка не вышла: «вашим голосом» не предлагается", async () => {
+    const user = await makeAgent();
+    await prisma.settings.update({ where: { id: "singleton" }, data: { propertyNarrationConfig: { ...baseConfig, voiceCloneEnabled: true } } });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    try {
+      await handleFreeNarrationMessage(msg(user.chat, "озвучь: Этот текст озвучить не получится"), user);
+      await drainBackgroundTasks(15_000);
+      expect(tg.sendMessageWithButtons.mock.calls.some((call) => JSON.stringify(call).includes("vcl:s"))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      await prisma.settings.update({ where: { id: "singleton" }, data: { propertyNarrationConfig: baseConfig } });
+    }
+  });
+});
