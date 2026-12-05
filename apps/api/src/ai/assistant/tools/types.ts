@@ -34,6 +34,8 @@ export interface AssistantToolContext {
    * где важно, что сказал человек, а что додумала модель (район в поиске по ориентиру).
    */
   question?: string;
+  /** Только свои объекты: ставит код карточек Telegram (assistantPropertyPages), модель этого не передаёт. */
+  ownedOnly?: boolean;
 }
 
 interface AssistantToolBase {

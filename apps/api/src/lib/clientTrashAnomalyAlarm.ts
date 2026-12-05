@@ -59,8 +59,10 @@ export async function noteClientTrashedAndAlarmIfAnomalous(input: {
     if (!(await isWithinWorkingHours(now))) return;
 
     const agent = await prisma.agent.findUnique({ where: { id: input.agentId }, select: { fullName: true } });
+    // 30.11.2026, владелец-администратор: «мне это больше не должно приходить» — тревога об удалениях идёт
+    // директору (DIRECTOR) и РОПу (HEAD_OF_SALES: «это её отдел»), не администраторам.
     const directorIds = (
-      await prisma.agent.findMany({ where: { role: { in: ["DIRECTOR", "ADMIN"] }, isActive: true }, select: { id: true } })
+      await prisma.agent.findMany({ where: { role: { in: ["DIRECTOR", "HEAD_OF_SALES"] }, isActive: true }, select: { id: true } })
     ).map((d) => d.id);
     if (directorIds.length === 0) return;
 

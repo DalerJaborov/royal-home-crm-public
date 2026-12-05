@@ -1,5 +1,5 @@
 import { placesMentioned, sameWord } from "../ai/geoMentions.js";
-import { FOLK_PLACES, type OfficialDistrict } from "../ai/folkPlaces.js";
+import { FOLK_PLACES, folkNames, type OfficialDistrict } from "../ai/folkPlaces.js";
 import { geoMatchKey } from "./geoNormalize.js";
 import { resolveBuildingByText } from "./geoResolve.js";
 import { districtByPoint } from "./propertyDistrict.js";
@@ -37,6 +37,8 @@ export interface ResolvedSearchPlace {
   placeDistrictName: string | null;
   place: MatchPlace | null;
   suburban: boolean;
+  /** Все написания названного народного места — когда их несколько, по ним сверяются слова карточек. */
+  spellings?: string[];
 }
 
 /** Все слова названия встречаются подряд, с точностью до падежного окончания. */
@@ -116,19 +118,26 @@ export async function resolveSearchPlace(text: string | null | undefined): Promi
   }
 
   // «Школа», «Рынок» без имени — не место: таких по городу сотни (P2-4).
-  const [found] = (key.trim() ? await placesMentioned(key, { loose: true }) : []).filter((p) => !isGenericPlaceName(p.name));
+  const onMap = async (words: string) =>
+    (words.trim() ? await placesMentioned(words, { loose: true }) : []).filter((p) => !isGenericPlaceName(p.name))[0];
+  const words = key.split(" ").filter(Boolean);
+  const folk = FOLK_PLACES.find((f) => folkNames(f).some((name) => looseHas(words, name)));
+  let found = await onMap(key);
+  // Карта знает место под другим написанием («вода насос» — «Водонасос»): спрашиваем каждое.
+  if (!found && folk?.spellings) {
+    for (const name of folkNames(folk)) {
+      found = await onMap(geoMatchKey(name));
+      if (found) break;
+    }
+  }
   let place: MatchPlace | null = null;
   let placeDistrictName: string | null = null;
   if (found) {
     place = { name: found.name, lat: found.lat, lng: found.lng, radiusM: radiusFor(found) };
     placeDistrictName = found.districtName ?? (await districtByPoint(found.lat, found.lng))?.name ?? null;
   }
-  if (!placeDistrictName) {
-    const words = key.split(" ").filter(Boolean);
-    const folk = FOLK_PLACES.find((f) => looseHas(words, f.name));
-    if (folk) placeDistrictName = folk.district;
-  }
-  return { districtName: official, placeDistrictName, place, suburban };
+  if (!placeDistrictName && folk) placeDistrictName = folk.district;
+  return { districtName: official, placeDistrictName, place, suburban, ...(folk?.spellings ? { spellings: folkNames(folk) } : {}) };
 }
 
 /** Комнаты словами клиента: «двушка», «2-комн», «дуҳуҷра», «3 хонага». */

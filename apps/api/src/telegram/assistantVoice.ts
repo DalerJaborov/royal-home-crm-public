@@ -4,6 +4,7 @@ import { decryptSecret } from "../crypto.js";
 import { adjustTelegramVoiceTempo } from "../lib/audioTranscode.js";
 import { resolveElevenLabsKey } from "../ai/liveVoiceProvider.js";
 import { directAssistantVoice } from "./assistantVoiceDirection.js";
+import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { prepareAssistantReply, type AssistantSpeechLanguage } from "./assistantReply.js";
 import { claimAssistantTtsChars } from "./assistantVoiceBudget.js";
 import {
@@ -179,7 +180,11 @@ export async function sendAssistantVoiceReply(
     const speech = plan.speech;
     if (speech.length < 3) return false;
     // CRM → «сиарэм» ПОСЛЕ разметки интонации (она узнаёт рабочие факты по слову CRM) и ДО ключа кэша и синтеза.
-    const performance = applySpokenPronunciation(directAssistantVoice(speech));
+    // Выключатель читаем, только когда от него зависит разметка («ахаха» в начале): иначе лишнего чтения настроек нет.
+    const plainCue = directAssistantVoice(speech);
+    const casualCue = directAssistantVoice(speech, true);
+    const performance = applySpokenPronunciation(casualCue !== plainCue
+      && await automationSwitchOn("shabnamCasualChatEnabled").catch(() => false) ? casualCue : plainCue);
     if (!performance) return false;
     const config = await resolveSpeechConfig(language);
     if (!config) {

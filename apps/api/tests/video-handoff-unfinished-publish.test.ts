@@ -309,7 +309,9 @@ describe("Задание публикации (jobs/videoHandoffPublish.ts)", ()
     expect(after.publishedChannels).toEqual(["TELEGRAM"]);
     expect(sendPushToAgents).toHaveBeenCalledTimes(1);
     const [recipients, payload] = sendPushToAgents.mock.calls[0] as [string[], { title: string; body: string }];
-    expect(recipients).toEqual(expect.arrayContaining([montajerId, directorId]));
+    expect(recipients).toContain(montajerId);
+    // 30.11.2026: успех публикации директору/модератору не шлётся — только хозяину, маркетологу и монтажёру.
+    expect(recipients).not.toContain(directorId);
     expect(payload.body).toContain("Ушло: TELEGRAM");
   });
 

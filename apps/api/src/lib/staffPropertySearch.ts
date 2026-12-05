@@ -5,6 +5,7 @@ import { MIN_REAL_PURCHASE_TJS } from "../ai/moneyThresholds.js";
 import { boundingBoxAround, MAX_DESIRED_PLACE_RADIUS_M, ADAPTIVE_RADIUS_STEPS, MIN_ADAPTIVE_CANDIDATES } from "./geoDistance.js";
 import { findDistrictIdByName } from "./districtLookup.js";
 import { loadMoneyContext, priceCeilingFilter } from "./money.js";
+import { ownPropertyWhere } from "./ownProperty.js";
 import { officialDistrictIn, resolveSearchPlace, type ResolvedSearchPlace } from "./searchPlace.js";
 import { similarPlaceNames } from "../ai/geoMentions.js";
 import {
@@ -69,6 +70,8 @@ export interface StaffPropertySearchInput {
   condition?: "NEEDS_REPAIR" | "GOOD" | "EXCELLENT" | "NEW_BUILDING";
   status?: "AVAILABLE" | "RESERVED" | "SOLD" | "WITHDRAWN";
   scope: StaffSearchScope;
+  /** Только свои объекты этого сотрудника (lib/ownProperty.ts) — для карточек «свой первым». */
+  ownedById?: string;
   /**
    * Слова самого человека (его вопрос). По ним видно, назвал ли район он сам или район
    * додумала модель (`districtName` приходит от модели). Пусто — смотрим на `landmark`.
@@ -121,6 +124,8 @@ export interface StaffPropertyHit {
   distanceM: number | null;
   /** Совпало по словам ориентира в тексте карточки. */
   byText: boolean;
+  /** Действительно у ориентира: в исходном радиусе, а без точки — названо в карточке. Не «где-то в районе». */
+  near: boolean;
 }
 
 export interface StaffPropertySearchResult {
@@ -133,6 +138,8 @@ export interface StaffPropertySearchResult {
   radiusM: number | null;
   /** Радиус пришлось расширить — найденное дальше исходного круга. */
   widened: boolean;
+  /** Назван ориентир, а не просто район: тогда `near` у объекта значит «действительно рядом». */
+  nearKnown?: boolean;
   scopeSearched: StaffSearchScope;
   /** Точки места на карте нет — искали по его району (народное название, например «Воданасос»). */
   zoneOnly?: string;
@@ -174,7 +181,20 @@ function hayHas(hay: string, variant: string): boolean {
   return hay.includes(variant);
 }
 
-function textMatches(tokens: string[], values: (string | null | undefined)[]): boolean {
+/** Любое из написаний места целой фразой: «вода» и «насос» порознь («горячая вода») — не оно. */
+function spellingClause(spellings: string[]): Prisma.PropertyWhereInput {
+  return {
+    OR: spellings.flatMap((name) =>
+      TEXT_FIELDS.map((f) => ({ [f]: { contains: name, mode: "insensitive" as const } }) as Prisma.PropertyWhereInput),
+    ),
+  };
+}
+
+function textMatches(tokens: string[], values: (string | null | undefined)[], spellings?: string[]): boolean {
+  if (spellings) {
+    const text = values.filter(Boolean).join(" \n ").toLowerCase();
+    return spellings.some((name) => text.includes(name.toLowerCase()));
+  }
   if (tokens.length === 0) return false;
   const hay = values.filter(Boolean).join(" ").toLowerCase();
   return tokens.every((t) => variantsOf(t).some((v) => hayHas(hay, v.toLowerCase())));
@@ -274,6 +294,7 @@ export async function searchPropertiesForStaff(input: StaffPropertySearchInput):
   if (input.hideOwnPendingDeleteFor) {
     and.push({ deleteRequests: { none: { status: "PENDING", requestedById: input.hideOwnPendingDeleteFor } } });
   }
+  if (input.ownedById) and.push(ownPropertyWhere(input.ownedById));
   if (input.status) and.push({ status: input.status });
   if (input.type) and.push({ type: input.type });
   if (input.condition) and.push({ condition: input.condition });
@@ -326,7 +347,7 @@ export async function searchPropertiesForStaff(input: StaffPropertySearchInput):
           const lng = p.lng != null ? Number(p.lng) : NaN;
           if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0) return [];
           const d = Math.round(distanceToSegmentM({ lat, lng }, a, b));
-          return d <= width ? [{ property: p, distanceM: d, byText: false }] : [];
+          return d <= width ? [{ property: p, distanceM: d, byText: false, near: true }] : [];
         })
         .sort((x, y) => (x.distanceM ?? 0) - (y.distanceM ?? 0) || y.property.createdAt.getTime() - x.property.createdAt.getTime());
       if (found.length >= MIN_ADAPTIVE_CANDIDATES || width >= CORRIDOR_MAX_WIDTH_M) break;
@@ -361,7 +382,8 @@ export async function searchPropertiesForStaff(input: StaffPropertySearchInput):
       const box = boundingBoxAround(point.lat, point.lng, radius);
       placeOr.push({ lat: { gte: box.minLat, lte: box.maxLat }, lng: { gte: box.minLng, lte: box.maxLng } });
     }
-    if (tokens.length) placeOr.push(textVariantsClause(tokens));
+    if (place?.spellings) placeOr.push(spellingClause(place.spellings));
+    else if (tokens.length) placeOr.push(textVariantsClause(tokens));
     if (hasPlaceQuery && (districtId ?? zoneDistrictId)) placeOr.push({ districtId: (districtId ?? zoneDistrictId)! });
     const rows = await prisma.property.findMany({
       where: { AND: hasPlaceQuery && placeOr.length ? [...and, { OR: placeOr }] : and },
@@ -377,7 +399,9 @@ export async function searchPropertiesForStaff(input: StaffPropertySearchInput):
           point && Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0
             ? Math.round(distanceMeters(point.lat, point.lng, lat, lng))
             : null;
-        return { property: p, distanceM, byText: textMatches(tokens, [p.address, p.landmark, p.title, p.description]) };
+        const byText = textMatches(tokens, [p.address, p.landmark, p.title, p.description], place?.spellings);
+        const near = distanceM !== null ? distanceM <= baseRadius : byText;
+        return { property: p, distanceM, byText, near };
       })
       .filter((h) => {
         if (!hasPlaceQuery) return true;
@@ -390,8 +414,8 @@ export async function searchPropertiesForStaff(input: StaffPropertySearchInput):
   }
 
   hits.sort((a, b) => {
-    // Есть точка на карте — ближе выше; нет точки — совпавшие словами выше.
-    if (!point && a.byText !== b.byText) return a.byText ? -1 : 1;
+    // Сначала то, что действительно у ориентира, затем по расстоянию.
+    if (a.near !== b.near) return a.near ? -1 : 1;
     const da = a.distanceM ?? Number.MAX_SAFE_INTEGER;
     const db = b.distanceM ?? Number.MAX_SAFE_INTEGER;
     return da - db || b.property.createdAt.getTime() - a.property.createdAt.getTime();
@@ -410,6 +434,7 @@ export async function searchPropertiesForStaff(input: StaffPropertySearchInput):
     trashCount: trashHits.length,
     placeResolved: Boolean(point) || Boolean(zoneDistrictId),
     placeName: point?.name ?? null,
+    nearKnown: hasPlaceQuery && (Boolean(point) || !officialDistrictIn(input.landmark) || tokens.length > 2),
     radiusM: point ? radius : null,
     widened: Boolean(point) && radius > baseRadius,
     scopeSearched: input.scope,

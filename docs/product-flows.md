@@ -26589,6 +26589,10 @@
               · дословно из кода
         - image = await renderMeme({ top: d.meme_top ?? "", bottom: d.meme_bottom ?? "", emoji: d.meme_emoji, seed: now…
           · зовёт renderMeme()
+      - const casual = await automationSwitchOn("shabnamCasualChatEnabled");
+        · зовёт automationSwitchOn()
+      - const chatText = (value: string)
+        · зовёт casualizeChatText()
       - если d.text.trim() || !textFree
         - const clean = cleanLifeText(d.text);
           · зовёт cleanLifeText()
@@ -26630,7 +26634,7 @@
               - followups.push({ kind: "voice", voiceText: cleaned.text });
                 · дословно из кода
           - иначе
-            - followups.push({ kind: "text", html: escapeHtml(cleaned.text) });
+            - followups.push({ kind: "text", html: escapeHtml(chatText(cleaned.text)) });
               · дословно из кода
         - иначе если f.form === "sticker" && forms.includes("sticker")
           - если isSeriousForSticker([mood, ...feed.lastLines].join(" "))

@@ -513,6 +513,42 @@ describe("Отложенный контейнер Instagram — честная �
     expect(String(call?.[1]?.body ?? "")).not.toContain("Не ушло");
   });
 
+  it("итог публикации (успех/частично) не идёт администратору-модератору, только хозяину, маркетологу и монтажёру (30.11.2026)", async () => {
+    const admin = await prisma.agent.create({ data: { fullName: `Админ-${runId}`, phone: `+9929${String(Date.now()).slice(-8)}`, role: "ADMIN", passwordHash: "x" } });
+    try {
+      const property = await seedProperty();
+      await setHandoffSettings(true, montajerId);
+      await queueVideoHandoff(property.id);
+      publishApprovedPost.mockResolvedValueOnce([
+        { channel: "FACEBOOK", ok: true, postId: "fb-post-admin" },
+        { channel: "INSTAGRAM", ok: false, pending: true, error: "Видео не обработалось за отведённое время ожидания" },
+      ]);
+      await receiveAndPublish(property.id, Buffer.from("готовый ролик"), "final.mp4");
+      const call = sendPushToAgents.mock.calls.at(-1);
+      const ids = (call?.[0] ?? []) as string[];
+      expect(ids).toContain(montajerId);
+      expect(ids).not.toContain(admin.id);
+    } finally {
+      await prisma.agent.deleteMany({ where: { id: admin.id } });
+    }
+  });
+
+  it("об отказе публикации администратор-модератор узнаёт", async () => {
+    const admin = await prisma.agent.create({ data: { fullName: `Админ-отказ-${runId}`, phone: `+9928${String(Date.now()).slice(-8)}`, role: "ADMIN", passwordHash: "x" } });
+    try {
+      const property = await seedProperty();
+      await setHandoffSettings(true, montajerId);
+      await queueVideoHandoff(property.id);
+      publishApprovedPost.mockResolvedValueOnce([{ channel: "FACEBOOK", ok: false, error: "Отказ площадки" }]);
+      await receiveAndPublish(property.id, Buffer.from("готовый ролик"), "final.mp4");
+      const call = sendPushToAgents.mock.calls.at(-1);
+      expect((call?.[1] as { level?: string } | undefined)?.level).toBe("CRITICAL");
+      expect((call?.[0] ?? []) as string[]).toContain(admin.id);
+    } finally {
+      await prisma.agent.deleteMany({ where: { id: admin.id } });
+    }
+  });
+
   it("Facebook succeeded + Instagram pending — Facebook дописан в карточку, Instagram ни там, ни в отказах", async () => {
     const property = await seedProperty();
     await setHandoffSettings(true, montajerId);

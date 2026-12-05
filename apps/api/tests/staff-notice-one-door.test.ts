@@ -70,7 +70,7 @@ const DIRECT_TELEGRAM_SENDS: Record<string, { calls: number; why: string }> = {
   "telegram/traineeTraining.ts": { calls: 10, why: "тренировка стажёра: карточка, реплики учебного клиента и разбор только в ответ на сообщение самого стажёра в личке, не по почину Шабнам (29.11.2026)" },
   "telegram/assistantReadResults.ts": { calls: 3, why: "карточка/список в ответ на просьбу" },
   "telegram/assistantStaffPropertyCard.ts": { calls: 5, why: "карточка объекта по просьбе" },
-  "telegram/assistantPropertyPages.ts": { calls: 4, why: "кнопка «Ещё» под карточками и ответы на её нажатие — только по просьбе самого человека, без напоминаний (05.12.2026)" },
+  "telegram/assistantPropertyPages.ts": { calls: 6, why: "кнопка «Ещё» под карточками, «Показать остальные», когда своих нет (06.12.2026), и ответы на нажатие — только по просьбе самого человека, без напоминаний (05.12.2026)" },
   "telegram/assistantPropertyDraft.ts": { calls: 39, why: "мастер объекта — ответы на шаги человека, в том числе на присланный файл с описанием и на «готово / создавай» словами (21.11); сбой ролика из пачки сразу, итог пачки одной карточкой (26.11)" },
   "telegram/assistantPhotoQuality.ts": { calls: 2, why: "мастер объекта — ответ на присланное человеком сжатое фото (вопрос раз на черновик, #148)" },
   "telegram/assistantConfirmationPhotos.ts": { calls: 2, why: "фото к подтверждению, которое человек запросил" },

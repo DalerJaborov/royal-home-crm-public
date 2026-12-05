@@ -48,7 +48,7 @@ describe("хуки и панель передают выбранный диал�
     expect(mobile).toContain("useGroupedConversation(isGrouped ? id : null)");
     expect(mobile).toContain("const replyTargetId = isGrouped ? selectedReplySource?.id ?? null : id");
     expect(mobile).toContain("useReplyToConversation(replyTargetId)");
-    expect(mobile).toContain("disabled={loadFailed || !replyTargetId}");
+    expect(mobile).toContain("disabled={loadFailed || !replyTargetId || windowClosed}");
     expect(mobile).toContain('m.sourceChannel === "TELEGRAM_DIRECT" ? content');
   });
 

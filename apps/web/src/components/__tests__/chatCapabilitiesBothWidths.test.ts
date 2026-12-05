@@ -115,3 +115,22 @@ describe("срок паузы бота при ответе: выбора нет 
     expect(mobile).not.toMatch(/mutateAsync\(\{\s*text: value,\s*pausedUntil/);
   });
 });
+
+/**
+ * ЗАКРЫТОЕ ОКНО 24 ЧАСА (30.11.2026): поле ответа выключено на обеих ширинах. Класс — каждое поле «Текст ответа»,
+ * а не одно: на ПК их два (узкая и широкая раскладка).
+ */
+describe("при закрытом окне 24 часа поле ответа выключено на ПК и на телефоне", () => {
+  for (const [name, file] of [["ПК", DESKTOP_CHAT], ["телефон", MOBILE_CHAT]] as const) {
+    it(`${name}: каждое поле «Текст ответа» смотрит на windowClosed, отправка тоже`, () => {
+      const source = fs.readFileSync(file, "utf8");
+      const fields = source.split('aria-label="Текст ответа"').slice(0, -1);
+      expect(fields.length).toBeGreaterThan(0);
+      for (const before of fields) {
+        const field = before.slice(before.lastIndexOf("<textarea"));
+        expect(field).toMatch(/disabled=\{[^}]*windowClosed[^}]*\}/);
+      }
+      expect(source).toMatch(/async function handleSend\(\) \{\s*(\/\/[^\n]*\s*)?if \(windowClosed\) return;/);
+    });
+  }
+});
