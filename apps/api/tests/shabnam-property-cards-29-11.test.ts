@@ -603,6 +603,8 @@ describe("Telegram временно не принимает: карточка н
     await press(data);
     expect(sent()).toHaveLength(delivered);
     expect(calls.map(c => c.method)).not.toContain("deleteMessage");
+    // Telegram отказал на карточке — новую кнопку даже не пробуем: прежняя остаётся.
+    if (failing !== null) expect(buttonOf()).toBeNull();
     calls.length = 0;
     fetchMock.mockImplementation(async (input, init) => respond(String(input), init));
     await press(data);
