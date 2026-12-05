@@ -336,6 +336,29 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // Сотрудник писал раньше срока: бот снова ведёт разговор, а сотруднику — «клиент пишет в вашу переписку» раз в сутки.
   if (!s.leadAccepted && ctx.staffThread) signalDaily("staff_thread");
 
+  // ── клиент указал на объект (ссылка, номер, пост), а сервер его не узнал (05.12.2026, lib/conversationProperty.ts) ─────
+  // ФАКТ (прод 03.12.2026): ссылка на ролик объекта другого агента не узналась, бот назвал объект старой рекламы и отдал
+  // заявку его хозяину. Теперь ни реклама, ни память объект не подставляют (контекст уже пуст), а бот просит номер объекта
+  // или ссылку: не больше двух раз за разговор. После заявки агенту уходит пометка, что клиент показывает на другой объект.
+  // Чужой пост, продавец (говорит о своём), вакансия, аренда и «не по теме» идут своим путём.
+  if (ctx.propertyRefUnknown && !u.attachments.foreignPost && !u.offTopic && !u.rude && !u.complaint &&
+    u.role !== "seller" && u.role !== "job" && u.role !== "rent" && s.role !== "seller" && s.role !== "job" && s.role !== "rent") {
+    const canAsk = (s.spoken.ask_property_ref ?? 0) < 2 && !u.phone;
+    if (s.leadAccepted) {
+      actions.push({ type: "append_note", note: `Клиент указал на объект, который бот не узнал${u.quote ? `: «${u.quote}»` : ""}. Уточните объект`,
+        phone: u.phone });
+      if (canAsk && !ctx.staffActive) answers.push(draft("ask_property_ref"));
+      if (ctx.staffActive) yielded = true;
+      return finish();
+    }
+    if (canAsk) {
+      if (s.role === "unknown") switchRole(s, "buyer_property");
+      if (u.greeting && !said("greet") && !said("greet_assalom") && !ctx.staffThread) flow.push(draft(u.greeting === "assalom" ? "greet_assalom" : "greet"));
+      answers.push(draft("ask_property_ref"));
+      return finish();
+    }
+  }
+
   // ── реакция-эмодзи без слов и вложений (прод 23.11.2026: «😍» на ролик) ─────────────────────────────────────────────
   // Не вложение («Спасибо, получил» — неправда), не ответ на вопрос и не заявка. Первым словом разговора — короткое спасибо и
   // приглашение написать, без вопроса «купить или продать?» (вопрос — когда клиент заговорит). Посреди разговора и повтором —
@@ -462,7 +485,11 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // Объект, номер и цену которого уже назвали, второй раз не называем, пока клиент снова не спросит цену словами (живая находка 33,
     // 25.11.2026: «Пагоҳ ба соатои 13:00 занг зананд» и «Ҳамин вариантро» после заявки получили ту же цену дважды).
     const lineSaid = !!ctx.focus && s.flags.propertyLineFor === ctx.focus.propertyId;
-    const askedProperty = !!ctx.focus && (u.attachments.ownPost || (u.aboutThisProperty && !u.adOpener) || u.question === "property_price" ||
+    // Поправка после заявки (05.12.2026): этим сообщением клиент назвал ДРУГОЙ объект («#377» в ответ на «Это объект №519»).
+    // Бот не молчит: называет новый объект, агенту пометка; переход заявки к хозяину — lib/leadPropertyCorrection.ts.
+    const newObject = !!ctx.focusFresh && !!ctx.focus && ctx.focus.propertyId !== s.propertyId && s.role !== "seller" && u.role !== "seller";
+    if (newObject && ctx.focus && s.role === "buyer_property") s.propertyId = ctx.focus.propertyId;
+    const askedProperty = !!ctx.focus && (newObject || u.attachments.ownPost || (u.aboutThisProperty && !u.adOpener) || u.question === "property_price" ||
       (u.adOpener && ctx.ad.topic === "property")) && (!lineSaid || u.priceAsked === true);
     // «Конкретней», «сколько комнат?» — факты карточки (живая находка 34); кнопка рекламы «поподробнее» — только после строки объекта.
     const factsStep = propertyFactsStep(s, u, ctx.focus, language, lineSaid);
@@ -590,6 +617,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // Модель и слабая находка кода назвали разные стороны (слепое ревью #345): роль не угадываем — вопрос «купить или продать?».
   else if (u.roleConflict && s.role === "unknown") candidate = null;
   else if (propertyRef) candidate = "buyer_property";
+  // Объект назван этим сообщением («#377», ссылка), а роль ещё не ясна: это интерес к объекту (05.12.2026).
+  else if (s.role === "unknown" && ctx.focusFresh && ctx.focus && !u.greetingOnly && !u.roleConflict) candidate = "buyer_property";
   // РОЛЬ — ПО СЛОВАМ КЛИЕНТА (владелец 20.11.2026: «чтобы покупатели не путались с продавцами»). Тема рекламы роль не
   // даёт: на рекламе «для собственников» пишут и покупатели (прод 20.11: «Салом» → заявка продавца; таджикская кнопка →
   // заявка покупателя). Без слов о роли — приветствие и вопрос «купить или продать?». Исключение одно: реклама КОНКРЕТНОГО
@@ -607,7 +636,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   }
   for (const field of OPERATOR_DETAIL_FIELDS) { const value = u.details[field]; if (value) s.details[field] = value; }
   if (s.role === "buyer_property") {
-    if (propertyRef && ctx.focus) s.propertyId = ctx.focus.propertyId;
+    // Объект, названный ЭТИМ сообщением, сменяет прежний (реклама, память): клиент показал на другой (05.12.2026).
+    if ((propertyRef || ctx.focusFresh) && ctx.focus) s.propertyId = ctx.focus.propertyId;
     s.propertyId ??= ctx.focus?.propertyId ?? ctx.ad.propertyId ?? null;
   }
   const facts = s.role === "buyer_property" && ctx.focus && ctx.focus.propertyId === s.propertyId ? ctx.focus : null;

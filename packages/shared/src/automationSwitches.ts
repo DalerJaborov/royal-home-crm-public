@@ -72,6 +72,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botSilenceTelegramEnabled",
   "botDirectorRulesEnabled",
   "chatObjectToOwnerEnabled",
+  // 05.12.2026: клиент уточнил объект после заявки — заявка хозяину уточнённого объекта (lib/leadPropertyCorrection.ts).
+  "botLeadOwnerCorrectionEnabled",
   "callAdObjectToOwnerEnabled",
   "objectInterestPullsQueueLeadEnabled",
   "notifyOwnerOfOtherAgentClientEnabled",
@@ -478,6 +480,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Объект, который бот узнал в переписке WhatsApp, Instagram и Facebook (номер, ссылка, пересланный пост или ролик, скриншот карточки), уходит вместе с заявкой покупателя, и заявка достаётся агенту этого объекта; хозяин объекта видит переписку. Скриншот без нашего логотипа узнаётся по цене и площади, только если подходит ровно один объект. В Telegram номер объекта в словах клиента тоже ведёт заявку к хозяину. Заказ из каталога WhatsApp читается как номер объекта.",
     off: "Как до 27.11.2026: новый бот передаёт хозяину объекта только клиентов с рекламы, узнанный в переписке объект заявку не направляет, скриншот без логотипа не узнаётся, в личке Telegram номер объекта не учитывается.",
   },
+  // 05.12.2026 (разбор заявки, отданной не тому агенту): бот подставил объект старой рекламы, клиент сразу назвал свой.
+  botLeadOwnerCorrectionEnabled: {
+    title: "Клиент уточнил объект — заявка хозяину этого объекта",
+    on: "Если после заявки клиент в переписке назвал другой объект (номер, ссылка, пост), а заявка ушла хозяину прежнего объекта и ещё не принята или принята меньше двух часов назад без звонка, заявка переходит хозяину названного объекта. В истории карточки остаётся запись. В остальных случаях руководителю приходит одно уведомление.",
+    off: "Заявка остаётся у прежнего агента. Руководителю приходит одно уведомление, что клиент назвал другой объект.",
+  },
   callAdObjectToOwnerEnabled: {
     title: "Звонок клиента с рекламы объекта — хозяину объекта",
     on: "Покупатель, который за последние 30 дней писал нам с рекламы одного объекта, а потом позвонил в офис и не назвал другой объект, попадает к агенту этого объекта (как при сильном совпадении по приметам).",
@@ -634,7 +642,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

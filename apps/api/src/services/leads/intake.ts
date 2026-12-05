@@ -1,7 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 // Строка клиента без служебной копии заметок (скрыта по умолчанию, db.ts, PR #382).
 import type { ClientRecord as Client } from "../../db.js";
-import { adPropertyForLead } from "../../lib/adPropertyRule.js";
+import { conversationAdPropertyForLead } from "../../lib/conversationProperty.js";
 import { prisma, type TxClient } from "../../db.js";
 import { changeClientAgent, ClientOwnerRaceError } from "../../lib/changeClientAgent.js";
 import { reactivationResetData } from "../../lib/clientLifecycle.js";
@@ -1783,8 +1783,8 @@ export async function processNewCustomerLeadPolicy(actionId: string): Promise<vo
     await prisma.$transaction(tx => finishCustomerLeadPolicyTx(tx, client.id, actionId, { mode: "staff_owned" }));
     return;
   }
-  const [bound] = await prisma.$queryRaw<{ present: boolean; adPropertyId: string | null; adExternalId: string | null; adTopic: string | null }[]>`SELECT TRUE AS present,
-    "adPropertyId","adExternalId","adTopic" FROM "BotConversation" WHERE "id"=${action.nativeId}
+  const [bound] = await prisma.$queryRaw<{ present: boolean; adExternalId: string | null }[]>`SELECT TRUE AS present,
+    "adExternalId" FROM "BotConversation" WHERE "id"=${action.nativeId}
     AND "endpointScopeId"=${action.endpointScopeId} AND "clientId"=${client.id} AND "subscriberId"=${action.peerId}`;
   if (!bound?.present) throw new Error("Customer intake policy native binding changed");
   // The ad that brought the customer (first touch, lib/adAttribution.ts): its property goes to the
@@ -1792,10 +1792,9 @@ export async function processNewCustomerLeadPolicy(actionId: string): Promise<vo
   if (bound.adExternalId) {
     await prisma.client.updateMany({ where: { id: client.id, sourceAdId: null }, data: { sourceAdId: bound.adExternalId } });
   }
-  // Только покупателю и только с рекламы объекта: продавец или кандидат, пришедший когда-то с рекламы квартиры,
-  // не должен уехать агенту той квартиры (ревью 13.11.2026; режим выключен — тоже). Одно правило со старым путём.
-  const adProperty = progress.intakeContext.propertyId ? null
-    : adPropertyForLead({ kind: client.kind, adPropertyId: bound.adPropertyId, adTopic: bound.adTopic });
+  // Объект рекламы — одна дверь (lib/conversationProperty.ts, 05.12.2026): только покупателю с рекламы объекта, только
+  // живая реклама, и не когда клиент указал на объект, которого мы не узнали. Одно правило со старым путём.
+  const adProperty = progress.intakeContext.propertyId ? null : await conversationAdPropertyForLead(action.nativeId, client.kind);
   const context = { ...progress.intakeContext, ...(adProperty ? { propertyId: adProperty } : {}) };
   await createNewChannelLead({ ...context, fullName: client.fullName, phone: client.phone, source: client.source,
     kind: client.kind, budgetMin: finiteNumber(client.budgetMin), budgetMax: finiteNumber(client.budgetMax),

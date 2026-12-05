@@ -1,9 +1,10 @@
 /**
  * ОПЕРАТОР ПРИЁМА ЗАЯВОК В ЖИВОМ ПУТИ — ОДНО МЕСТО, ГДЕ СОБИРАЕТСЯ КОНТЕКСТ И ГДЕ ДЕЙСТВИЕ СТАНОВИТСЯ ЧЕРНОВИКОМ ЗАЯВКИ
  * (PLAN.md, этап 1.2). Оба маршрута бота — ядро (lib/customerLeadOnlyCore.ts) и старый путь (messengers/conversation.ts) —
- * берут контекст и черновик отсюда, чтобы оператор в обоих видел одно и то же: объект в фокусе ИЛИ объект рекламы
- * (`BotConversation.adPropertyId` — запасной фокус, которого у ядра прежде не было), тему рекламы, «когда позвонит» из
- * рабочих часов Настроек, открытые вакансии, имя бренда аккаунта, номер офиса, комиссию продавца.
+ * берут контекст и черновик отсюда, чтобы оператор в обоих видел одно и то же: объект разговора (одна дверь
+ * lib/conversationProperty.ts: объект хода, иначе прежний, иначе живая реклама; неузнанная ссылка клиента — вопрос, а не
+ * объект рекламы), тему рекламы, «когда позвонит» из рабочих часов Настроек, открытые вакансии, имя бренда аккаунта,
+ * номер офиса, комиссию продавца.
  *
  * Объект вне Душанбе сервер по объекту не определяет: в наших карточках только зона работы, а «вне зоны» приходит словами
  * клиента (понимание оператора). Поэтому `ctx.outOfArea` здесь всегда false.
@@ -25,6 +26,7 @@ import { leadOnlyCardAgentActive } from "./leadOnlyHandover.js";
 import { contactWhenWithoutAgent } from "./handoffPromise.js";
 import { isReviewerConversation } from "./botReviewers.js";
 import { contactPromiseUnkept } from "./contactPromiseUnkept.js";
+import { resolveConversationProperty } from "./conversationProperty.js";
 
 
 const AD_TOPICS = new Set(["property", "seller", "job"]);
@@ -98,6 +100,10 @@ export async function loadOperatorTurnSetup(input: {
   channel: string; conversationId: string; config: LeadOnlyConfig;
   /** Объект, определённый сервером в этом или прошлых ходах (ссылка, пост, реклама, картинка). */
   focusPropertyId: string | null;
+  /** Объект определён именно этим сообщением клиента (ссылка, номер, пост), а не остался с прошлых ходов. */
+  focusFresh?: boolean;
+  /** Ключ события этого хода (фокус ядра): неузнанный признак ЭТОГО сообщения — вопрос «номер или ссылка». */
+  turnEventKey?: string | null;
   /** Номер для звонка известен по каналу (WhatsApp и рубильник «номер WhatsApp»). */
   phoneKnownByChannel: boolean;
   /** Номер отправителя в WhatsApp (для проверяющего из Настроек). */
@@ -106,11 +112,14 @@ export async function loadOperatorTurnSetup(input: {
 }): Promise<OperatorTurnSetup> {
   const now = input.now ?? new Date();
   const row = await prisma.botConversation.findUnique({ where: { id: input.conversationId }, select: {
-    clientId: true, leadOnlyPending: true, adPropertyId: true, adTopic: true, account: { select: { brandName: true } },
+    clientId: true, leadOnlyPending: true, account: { select: { brandName: true } },
     messages: true, client: { select: { lastAgentAttemptAt: true } } } });
   const state = readOperatorState(row?.leadOnlyPending ?? null, now);
-  // Объект разговора: этого хода, иначе тот, о котором уже говорили, иначе объект рекламы.
-  const propertyId = input.focusPropertyId ?? state.propertyId ?? row?.adPropertyId ?? null;
+  // Объект разговора — одна дверь (lib/conversationProperty.ts): этого хода, иначе тот, о котором уже говорили, иначе
+  // живая реклама. Клиент указал на объект, которого мы не узнали, — ни памяти, ни рекламы: оператор спросит номер или ссылку.
+  const choice = await resolveConversationProperty({ conversationId: input.conversationId, turnPropertyId: input.focusPropertyId,
+    rememberedPropertyId: state.propertyId, turnEventKey: input.turnEventKey ?? null, now });
+  const propertyId = choice.propertyId;
   const clientId = row?.clientId ?? null;
   const [focus, jobs, leadPending, cardAgentActive, noAgentWhen, staffActive] = await Promise.all([focusOf(propertyId, input.channel), vacancies(),
     clientId ? Promise.resolve(false) : leadIntakePending(input.conversationId),
@@ -128,7 +137,7 @@ export async function loadOperatorTurnSetup(input: {
   const reviewer = await isReviewerConversation(input.conversationId, input.peerPhone ?? null);
   const staffThread = await staffWroteEver(input.conversationId);
   const previousAt = Date.parse(String((row?.leadOnlyPending as { updatedAt?: unknown } | null)?.updatedAt ?? ""));
-  const topic = row?.adTopic && AD_TOPICS.has(row.adTopic) ? row.adTopic as "property" | "seller" | "job" : null;
+  const topic = choice.adTopic && AD_TOPICS.has(choice.adTopic) ? choice.adTopic as "property" | "seller" | "job" : null;
   const ctx: OperatorContext = {
     channel: input.channel as OperatorChannel,
     phoneKnown: input.phoneKnownByChannel,
@@ -138,8 +147,10 @@ export async function loadOperatorTurnSetup(input: {
     cardAgentActive,
     noAgentWhen,
     recruiterPath: jobs.collecting,
-    ad: { topic: topic ?? (row?.adPropertyId ? "property" : null), propertyId: row?.adPropertyId ?? null },
+    ad: { topic: topic ?? (choice.adProperty ? "property" : null), propertyId: choice.adProperty },
     focus,
+    ...(choice.referenceUnknown ? { propertyRefUnknown: true } : {}),
+    ...(input.focusFresh && focus && focus.propertyId === input.focusPropertyId ? { focusFresh: true } : {}),
     callbackWhen: operatorWhenText(leadOnlyWhen(input.config, now)),
     maxPhoneAsks: input.config.maxPhoneAsks,
     vacancies: { open: jobs.open, contactPhone: RECRUITMENT_CONTACT.phone },

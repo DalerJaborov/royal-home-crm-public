@@ -126,6 +126,7 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   property_details_price: "факты объекта и цена",
   property_details_other: "факты объекта, другие подберёт агент",
   reviewer_reset: "служебная строка проверки",
+  ask_property_ref: "просьба прислать номер объекта или ссылку",
 };
 
 export function isDirectorRuleStepKey(key: string): key is PhraseKey {

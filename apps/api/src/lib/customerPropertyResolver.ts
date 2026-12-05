@@ -27,6 +27,8 @@ async function resolveOnce(
   if (!evidence.length) return result("missing", [], "not_found");
   try {
     const groups: string[][] = [];
+    /** Признаки, которые ничего не назвали, но и не указывали на объект сами (см. ниже): нейтральны. */
+    let neutralReply = false;
     for (const item of evidence) {
       let ids: string[];
       if (item.kind === "untrusted_reference") return result("denied", [], item.reference === "untrusted_origin" ? "untrusted_origin" : "unsupported");
@@ -72,11 +74,18 @@ async function resolveOnce(
           ids = common;
         }
       }
+      // НЕЙТРАЛЬНЫ (05.12.2026, прод: «#N» ответом на сообщение бота давал «объект не найден»): цитата сообщения, у
+      // которого нет отметки объекта, — это не указание на объект, а только «отвечаю вам»; реклама без объекта (реклама
+      // агентства, просроченная, lib/customerPropertyRegistry.ts::ad) — метка Meta, а не слова клиента. Ни та, ни другая
+      // не перечёркивает узнанный признак. Явная ссылка, номер или пост, которые не узнались, — по-прежнему «не найден»:
+      // молча взять вместо них объект A нельзя.
+      if (!ids.length && (item.kind === "reply" || item.kind === "ad")) { if (item.kind === "reply") neutralReply = true; continue; }
       // An unidentified explicit reference cannot be silently ignored in favour of A.
-      if (!ids.length) return result("missing", [], item.kind === "reply" ? "untrusted_reply" : "not_found");
+      if (!ids.length) return result("missing", [], "not_found");
       if (ids.length > 8) return result("ambiguous", ids, "conflict");
       groups.push(ids);
     }
+    if (!groups.length) return result("missing", [], neutralReply ? "untrusted_reply" : "not_found");
     const common = groups.reduce((left, right) => left.filter((id) => right.includes(id)));
     if (common.length === 1) return result("resolved", common, "unique");
     return result("ambiguous", groups.flat(), "conflict");

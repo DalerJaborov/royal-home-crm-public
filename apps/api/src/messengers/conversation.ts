@@ -73,7 +73,7 @@ import { customerSpamTurn } from "../ai/customerSpamMute.js";
 import { recordCustomerSpamTurn } from "../lib/customerSpamMuteStore.js";
 import { saveOperatorStateTx } from "../ai/operator/state.js";
 import { loadOperatorTurnSetup, operatorLeadDraft } from "../lib/operatorTurn.js";
-import { adPropertyForLead } from "../lib/adPropertyRule.js";
+import { conversationAdPropertyForLead as doorAdPropertyForLead, turnAdPropertyId } from "../lib/conversationProperty.js";
 import { type LeadDraft } from "../ai/leadDraft.js";
 import { type ShowcaseAbility } from "../ai/botContract.js";
 import { looksLikeRentRequest, rentRefusalReply } from "../ai/rentGuard.js";
@@ -1435,8 +1435,9 @@ export async function acceptLead(
     // тоже назван — пальцем, а не словами (24.09.2026, решение владельца). Номер
     // или описание в разговоре сильнее: человек мог прийти по одной рекламе и
     // спросить про другой объект. Только покупателю с рекламы объекта — одно правило
-    // с приёмом ядра (lib/adPropertyRule.ts, второе ревью 13.11): продавец с рекламы
-    // квартиры не уезжает агенту той квартиры.
+    // с приёмом ядра (lib/conversationProperty.ts, второе ревью 13.11): продавец с рекламы
+    // квартиры не уезжает агенту той квартиры; просроченная реклама и неузнанная ссылка
+    // клиента объект рекламы не подставляют (05.12.2026).
     propertyId: handledPropertyId ?? draft.requestedPropertyId ?? (await conversationAdPropertyForLead(conversationId, kind)),
     // Номер, С КОТОРОГО пишут, хранится отдельно от того, по которому просят
     // перезвонить: это разные вещи, и адрес переписки терять нельзя.
@@ -2063,7 +2064,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
       ? vacancyTurnHint(channelLabel)
       : sellerTopic
         ? sellerTurnHint(channelLabel)
-        : (input.turnHint?.trim() ?? "") || (await adPropertyHint(resolved.adPropertyId));
+        : (input.turnHint?.trim() ?? "") || (await adPropertyHint(await turnAdPropertyId({ adExternalId: resolved.adExternalId, adPropertyId: resolved.adPropertyId })));
   if (turnHint) rememberTurnHint(resolved.id, turnHint);
   /**
    * Подсказку берём ИЗ ОБЩЕЙ КОПИЛКИ пачки, а не только из своего вызова.
@@ -3148,8 +3149,9 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
       return { reply: "", ready: false, accepted: !!conversation.clientId, shouldReply: false };
     }
     // Объект ЭТОГО сообщения (пост, реклама, ссылка), иначе фокус разговора, иначе объект чата агента; объект рекламы
-    // разговора (adPropertyId) оператор берёт сам запасным фокусом.
-    let focusPropertyId: string | null = input.sharedPropertyId ?? input.adPropertyId ?? null;
+    // разговора оператор берёт сам запасным фокусом — через дверь lib/conversationProperty.ts.
+    // Объект рекламы — только живой рекламы (lib/conversationProperty.ts, 05.12.2026).
+    let focusPropertyId: string | null = input.sharedPropertyId ?? (await turnAdPropertyId({ adExternalId: input.adExternalId, adPropertyId: input.adPropertyId }));
     if (!focusPropertyId && propertyAdmission && customerPropertyContextEnabled()) {
       const context = await resolveCustomerPropertyTurnContext(propertyAdmission, propertyTickets).catch(() => null);
       if (context?.snapshot.focus.status === "resolved" && context.facts) focusPropertyId = context.facts.propertyId;
@@ -4393,16 +4395,7 @@ async function describedPropertyIn(text: string, draft: LeadDraft): Promise<stri
   }
 }
 
+/** Объект рекламы для заявки — через одну дверь (lib/conversationProperty.ts). Сбой чтения — заявка обычной раздачей. */
 async function conversationAdPropertyForLead(conversationId: string, kind: string): Promise<string | undefined> {
-  const row = await prisma.botConversation
-    .findUnique({ where: { id: conversationId }, select: { adPropertyId: true, adTopic: true } })
-    .catch(() => null);
-  return adPropertyForLead({ kind, adPropertyId: row?.adPropertyId, adTopic: row?.adTopic }) ?? undefined;
-}
-
-async function conversationAdPropertyId(conversationId: string): Promise<string | undefined> {
-  const row = await prisma.botConversation
-    .findUnique({ where: { id: conversationId }, select: { adPropertyId: true } })
-    .catch(() => null);
-  return row?.adPropertyId ?? undefined;
+  return (await doorAdPropertyForLead(conversationId, kind).catch(() => null)) ?? undefined;
 }

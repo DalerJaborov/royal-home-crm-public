@@ -3,6 +3,7 @@ import type { ConversationPropertySource } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { describeError } from "./describeError.js";
+import { correctLeadOwnerForFocus } from "./leadPropertyCorrection.js";
 import { linkConversationProperty } from "./propertyVoice/linkConversation.js";
 import { logSystemError } from "./systemError.js";
 
@@ -16,12 +17,14 @@ import { logSystemError } from "./systemError.js";
  * (lib/propertyVoice/linkConversation.ts), которая будит хозяина объекта, новым ботом не писалась вовсе.
  *
  * Здесь две точки, обе за рубильником `chatObjectToOwnerEnabled` (ВЫКЛ — поведение до 27.11):
- *  • `linkResolvedCustomerFocus` — после записи узнанного фокуса: связь «диалог ↔ объект» и уведомление хозяину;
+ *  • `linkResolvedCustomerFocus` — после записи узнанного фокуса: связь «диалог ↔ объект» и уведомление хозяину; там же
+ *    (свой рубильник, 05.12.2026) поправка заявки, если клиент после неё назвал объект другого агента
+ *    (lib/leadPropertyCorrection.ts);
  *  • `customerFocusPropertyForLead` — при оформлении заявки покупателя: объект фокуса идёт в заявку как «назван явно»
  *    (services/leads/assignment.ts::pickByExplicitProperty — там же проверка «продан/снят» и «хозяин отключён»).
  *
  * Продавцу объект фокуса заявку не направляет: он описывает СВОЁ жильё, и похожий наш объект — чужой агент
- * (то же правило, что у рекламы, lib/adPropertyRule.ts, и у звонка).
+ * (то же правило, что у рекламы, lib/conversationProperty.ts, и у звонка).
  */
 
 /** Сколько дней объект, узнанный в переписке, ещё направляет заявку покупателя. */
@@ -39,13 +42,16 @@ export function focusInterestSource(evidence: readonly Pick<CustomerPropertyEvid
 /** Никогда не бросает: ответ клиенту уже ушёл, связь — след для хозяина и раздачи. */
 export async function linkResolvedCustomerFocus(conversationId: string,
   focus: { status: string; propertyId: string | null; evidence: readonly Pick<CustomerPropertyEvidence, "kind">[] }): Promise<void> {
+  if (focus.status !== "resolved" || !focus.propertyId) return;
   try {
-    if (focus.status !== "resolved" || !focus.propertyId) return;
-    if (!await automationSwitchOn("chatObjectToOwnerEnabled")) return;
-    await linkConversationProperty({ conversationId, propertyId: focus.propertyId, source: focusInterestSource(focus.evidence) });
+    if (await automationSwitchOn("chatObjectToOwnerEnabled")) {
+      await linkConversationProperty({ conversationId, propertyId: focus.propertyId, source: focusInterestSource(focus.evidence) });
+    }
   } catch (err) {
     void logSystemError("api", `Объект, узнанный ботом, не связан с перепиской: ${describeError(err)}`, { dedupKey: "customer-focus-owner-link" });
   }
+  // Заявка уже ушла хозяину другого объекта, а клиент назвал этот: поправка (сама не бросает, свой рубильник внутри).
+  await correctLeadOwnerForFocus(conversationId, focus);
 }
 
 /**

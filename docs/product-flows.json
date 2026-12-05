@@ -139152,7 +139152,7 @@
       },
       {
        "k": "do",
-       "t": "const [bound] = await prisma.$queryRaw<{ present: boolean; adPropertyId: string | null; adExternalId: string …",
+       "t": "const [bound] = await prisma.$queryRaw<{ present: boolean; adExternalId: string | null }[]>`SELECT TRUE AS pr…",
        "a": [
         "обращается к базе своим SQL"
        ],
@@ -139190,9 +139190,9 @@
       },
       {
        "k": "do",
-       "t": "const adProperty = progress.intakeContext.propertyId ? null : adPropertyForLead({ kind: client.kind, adProper…",
+       "t": "const adProperty = progress.intakeContext.propertyId ? null : await conversationAdPropertyForLead(action.nati…",
        "a": [
-        "зовёт adPropertyForLead()"
+        "зовёт conversationAdPropertyForLead()"
        ],
        "c": []
       }
