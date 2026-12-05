@@ -1,3 +1,4 @@
+import { detectClientLanguage, type ClientLanguage } from "../ai/clientLanguage.js";
 import { seriousTopicText } from "../ai/seriousTopics.js";
 import { BW, EW } from "../ai/wordBoundary.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
@@ -11,7 +12,8 @@ import { NOT_OWN_REPLY } from "../lib/emojiPlacement.js";
  * только то, что не меняет смысла: «ха-ха» → «ахаха», срезает дежурную вежливость («рада поднять вам настроение»),
  * точку в конце строки и заглавную у междометия. Работает ТОЛЬКО на короткой беседе: цифры (цены, коды ОБ-, телефоны,
  * даты), ссылки, списки, двоеточия, кавычки, черновики, подтверждения действий, рабочие слова и серьёзные темы
- * оставляют весь текст как есть. Сомнение = не трогать.
+ * оставляют весь текст как есть. Просил человек написать, составить, перевести или ответить клиенту — это черновик,
+ * фильтр не работает вовсе, как бы ответ ни выглядел. Сомнение = не трогать.
  */
 
 const CASUAL_MAX_CHARS = 200;
@@ -34,6 +36,27 @@ const WORK_STEMS = word(
 const SOLEMN_STEMS = word("соболезн|сочувств|жаль|умер|смерт|похорон|извин|прости|ошиб|не\\s+(?:получилось|удалось|смогла)|таслият|ҳамдард|бубахш|мебахш");
 /** «Дом» целым словом: «домой» и «домашний» — беседа. */
 const HOUSE = new RegExp(`${BW}(?:дом|дома|доме|домов|дому)${EW}`, "iu");
+
+/** Просьба самого человека о тексте (ru и tg): ответ на неё — черновик, перевод или слова для клиента. */
+const WRITING_REQUEST = word(
+  "напиш|напис|состав|переве|перевод|текст|клиенту|клиентам|клиентк|сочини|придума|набросай|сформулиру|перепиши|переделай|"
+  + `исправь|поправь|вариант|покороче|короче|поздрав|подпись|объявлени|сообщени|письм|пост(?:а|ы|у|ом)?${EW}|`
+  + "ответь\\s+(?:ему|ей|им)|(?:ему|ей|им)\\s+ответ|что\\s+(?:(?:ему|ей|им)\\s+)?ответить|как\\s+(?:сказать|будет)|"
+  + "навис|тарҷум|тарчум|матн|паём|эълон|мизоҷ|мизоч|ҷавоб\\s+де",
+);
+
+export interface CasualTextContext {
+  /** Слова самого человека, на которые это ответ. */
+  request?: string;
+  requestLanguage?: ClientLanguage;
+  /** Язык разговора целиком: короткое «ҳа» само по себе таджикским не распознаётся. */
+  chatLanguage?: ClientLanguage;
+}
+
+function tajikTalk(ctx: CasualTextContext): boolean {
+  return [ctx.requestLanguage, ctx.chatLanguage, ctx.request ? detectClientLanguage(ctx.request) : undefined]
+    .some((language) => language === "tg" || language === "mixed");
+}
 
 function isCasualChat(text: string): boolean {
   const t = text.replace(/\|\|\|/gu, "\n").trim();
@@ -69,11 +92,8 @@ const CANNED_GLAD = new RegExp(
   + String.raw`помочь(?:\s+вам)?|стараться(?:\s+для\s+вас)?))${PHRASE_END}`,
   "giu",
 );
-/** «Обращайтесь» — только отдельным предложением: «если что, обращайтесь» не режем, иначе остаётся обрубок. */
-const CANNED_CALL = new RegExp(String.raw`(^|[.!?…]\s*)(?:всегда\s+)?обращайтесь(?:\s+в\s+любое\s+время|\s+ещё|\s+еще)?${PHRASE_END}`, "giu");
-
 function dropCanned(line: string): string {
-  const out = line.replace(CANNED_GLAD, "$1").replace(CANNED_CALL, "$1");
+  const out = line.replace(CANNED_GLAD, "$1");
   if (out === line) return line;
   return out
     // Осиротевшие знаки на месте вырезанной фразы.
@@ -92,10 +112,11 @@ const dropFinalDot = (line: string) => (ABBREVIATION.test(line) ? line : line.re
 /** С маленькой буквы начинаем только междометие: имя или название так не заденет. */
 const INTERJECTION = /^(?:Ахах[ах]*|Хах[ах]*|Ой|Ага|Угу|Ну|Ок|Окей|Ого|Эх|Ух|Да|Неа|Спасибо|Привет)(?![\p{L}])/u;
 
-/** Чистая функция без рубильника: не беседа — вернёт текст байт в байт. */
-export function casualizeChatText(text: string): string {
-  if (!isCasualChat(text)) return text;
-  const pieces = laughLikePeople(text).split(/(\n|\|\|\|)/u);
+/** Чистая функция без рубильника: не беседа или просили текст — вернёт байт в байт. */
+export function casualizeChatText(text: string, ctx: CasualTextContext = {}): string {
+  if ((ctx.request && WRITING_REQUEST.test(ctx.request)) || !isCasualChat(text)) return text;
+  // В таджикском и смешанном разговоре смех не переписываем.
+  const pieces = (tajikTalk(ctx) ? text : laughLikePeople(text)).split(/(\n|\|\|\|)/u);
   let removed = false;
   const out = pieces.map((piece) => {
     if (piece === "\n" || piece === "|||" || !piece.trim()) return piece;
@@ -112,7 +133,7 @@ export function casualizeChatText(text: string): string {
 }
 
 /** Дверь для отправки: рубильник ВЫКЛ или сбой чтения настроек — текст как был. */
-export async function casualizeChatTextIfOn(text: string): Promise<string> {
+export async function casualizeChatTextIfOn(text: string, ctx: CasualTextContext = {}): Promise<string> {
   const on = await automationSwitchOn("shabnamCasualChatEnabled").catch(() => false);
-  return on ? casualizeChatText(text) : text;
+  return on ? casualizeChatText(text, ctx) : text;
 }

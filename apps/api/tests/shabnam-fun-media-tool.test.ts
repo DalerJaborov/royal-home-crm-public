@@ -119,6 +119,22 @@ describe("инструмент send_fun_media", () => {
     await prisma.shabnamSticker.deleteMany({ where: { fileId: own } });
   });
 
+  it("ревью 06.12: названа тема, а по ней ничего нет — случайный не уходит, модели сказано topicMatched:false", async () => {
+    const own = `STK_TOPIC_${unique}`;
+    await prisma.shabnamSticker.deleteMany({});
+    await prisma.shabnamSticker.create({ data: { fileId: own, emoji: "🙂", source: "set:rh_static1" } });
+    await prisma.shabnamStickerMeaning.create({ data: { setName: `rh_topic_${unique}`, file: "a.webp", fileId: own, caption: "Привет", audience: "all", tone: "warm" } });
+    const result = await run(actor("DIRECTOR"), { kind: "sticker", about: "день рождения крокодила" });
+    expect(result).toMatchObject({ topicMatched: false });
+    expect(result.ok).toBeUndefined();
+    expect(result.replyNotNeeded).toBeUndefined();
+    expect(tg.sendStickerById).not.toHaveBeenCalled();
+    expect(await run(actor("DIRECTOR"), { kind: "sticker", about: "любой стикер" })).toMatchObject({ ok: true, source: "own" });
+    await prisma.shabnamStickerUse.deleteMany({ where: { fileId: own } });
+    await prisma.shabnamStickerMeaning.deleteMany({ where: { setName: `rh_topic_${unique}` } });
+    await prisma.shabnamSticker.deleteMany({ where: { fileId: own } });
+  });
+
   it("06.12: наугад — аудитория соблюдается, сначала не из недавних, потом самый давний, сарказм не берётся", () => {
     const c = (fileId: string, audience = "all", tone = "warm") => ({ fileId, caption: fileId, emoji: [], tagsRu: [], tagsTj: [], tone, rarity: 1, audience });
     const all = [c("a"), c("b"), c("team", "team"), c("sarc", "all", "sarcasm")];

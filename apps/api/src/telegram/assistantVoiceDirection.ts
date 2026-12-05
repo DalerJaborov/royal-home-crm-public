@@ -9,10 +9,14 @@ const MAX_CUES = 2;
 
 type Cue = "[warmly]" | "[laughs]" | "[giggling]" | "[delighted]" | "[exhales]" | "[curious]";
 
-function cueFor(text: string): { cue: Cue; text: string } | null {
+/** Смех в начале реплики: прежние написания и, при переписке «как у человека», «ахах», «ахаха», «хаха». */
+const CHUCKLE = /^(?:ха[ -]ха|хе[ -]хе)[,!.— ]*\s+(.+)$/iu;
+const CASUAL_CHUCKLE = /^(?:а?х(?:ах)+а?|ха(?:[ -]ха)+|хе[ -]хе)[,!.— ]*\s+(.+)$/iu;
+
+function cueFor(text: string, casualLaugh: boolean): { cue: Cue; text: string } | null {
   if (text.length > 145) return null;
   if (/^(?:вот это смешно|рассмешил(?:а|и)?|ин бисёр хандаовар аст|маро хандонд[ӣе]д?)(?!\p{L})/iu.test(text)) return { cue: "[laughs]", text };
-  const chuckle = /^(?:а?х(?:ах)+а?|ха(?:[ -]ха)+|хе[ -]хе)[,!.— ]*\s+(.+)$/iu.exec(text);
+  const chuckle = (casualLaugh ? CASUAL_CHUCKLE : CHUCKLE).exec(text);
   if (chuckle) return { cue: "[giggling]", text: chuckle[1] };
   if (/^(?:ну и шутка|хорошая шутка|вот это шутка|чӣ шӯхии хуб|шӯхии хуб)(?!\p{L})/iu.test(text)) return { cue: "[giggling]", text };
   if (/^(?:ура|поздравляю|вот это здорово|офарин|табрик(?: мекунам)?|муборак|хабари хуш)(?!\p{L})/iu.test(text)) return { cue: "[delighted]", text };
@@ -23,7 +27,7 @@ function cueFor(text: string): { cue: Cue; text: string } | null {
 }
 
 /** Select short, allowlisted cues in speech only. Literal tags from the reply are never forwarded. */
-export function directAssistantVoice(speech: string): string {
+export function directAssistantVoice(speech: string, casualLaugh = false): string {
   const plain = speech
     .replace(/\[(?:[a-z][a-z ,'-]{0,65}|смех|улыбается|плачет|грустно|вздыхает|ханда|гиря|ғамгин)\]/giu, " ")
     .replace(/[[\]]/gu, "")
@@ -47,7 +51,7 @@ export function directAssistantVoice(speech: string): string {
       used++;
       return `[neutral tone] ${part}`;
     }
-    const direction = cueFor(part);
+    const direction = cueFor(part, casualLaugh);
     // If facts follow, leave room to reset the delivery before reading them.
     const available = MAX_CUES - (i < lastFact ? 1 : 0);
     if (direction && direction.cue !== activeCue && used < available) {
