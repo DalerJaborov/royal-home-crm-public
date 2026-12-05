@@ -12,6 +12,7 @@ export const SHABNAM_ROLE_SWITCH_KEYS = [
   "shabnamBrainAccessEnabled",
   "shabnamDailyRecapEnabled",
   "shabnamCallCoachEnabled",
+  "shabnamPromiseGuardEnabled",
   "shabnamPropertyWatchEnabled",
   "shabnamMarketMatchEnabled",
   "shabnamAdBurnEnabled",
@@ -53,8 +54,13 @@ export const SHABNAM_ROLE_SWITCH_LABELS: Record<ShabnamRoleSwitchKey, { title: s
   },
   shabnamCallCoachEnabled: {
     title: "Шабнам разбирает слабые звонки",
-    on: "Если ИИ поставил звонку низкий балл, Шабнам коротко пишет агенту в личку: что получилось, где ошибка и что сказать в следующий раз. Несколько звонков подряд складывает в одно сообщение.",
+    on: "Если ИИ поставил звонку низкий балл, Шабнам коротко пишет агенту в личку: что получилось, где ошибка и что сказать в следующий раз. «Раз в день» присылает одну сводку в 18:00, «Сразу» пишет после звонка.",
     off: "Разбор звонков не приходит сам. Агент может спросить Шабнам про свои звонки, директор и РОП про все.",
+  },
+  shabnamPromiseGuardEnabled: {
+    title: "Шабнам не обещает впустую",
+    on: "Если Шабнам пишет «напомню», «учту в оценке» или «молчу», а на деле ничего не сделала, CRM меняет фразу на честную, а в группе действительно включает тишину.",
+    off: "Ответы Шабнам уходят как есть.",
   },
   shabnamPropertyWatchEnabled: {
     title: "Шабнам следит за ценой объекта против рынка",
