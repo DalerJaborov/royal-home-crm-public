@@ -165,6 +165,14 @@ describe("one paid door: generation", () => {
     expect(s.audio).toHaveBeenCalledTimes(1);
     expect(notify).toHaveBeenCalledTimes(1);
   });
+  it("голос убран из настроек (клон удалён) после черновика: озвучка идёт голосом по умолчанию, а не ждёт три дня молча (30.11.2026)", async () => {
+    await requestAutoNarration({ propertyId, actorId: "agent", source: "WIZARD", debounceMs: 0, now });
+    s.versions[0].voiceId = "clone-deleted-voice";
+    await runNarrationAutoFlow({ now });
+    expect(s.audio).toHaveBeenCalledTimes(1);
+    expect(s.versions[0]).toMatchObject({ status: "READY" });
+    expect(s.versions[0].voiceId).not.toBe("clone-deleted-voice");
+  });
   it("debounce: several quick fact changes collapse into one pending version and one generation", async () => {
     await requestAutoNarration({ propertyId, actorId: "agent", source: "WIZARD", debounceMs: 0, now });
     await runNarrationAutoFlow({ now });

@@ -50,7 +50,7 @@ let montajerId = "";
 let savedSettings: { videoMontajerAgentId: string | null; propertyNarrationConfig: unknown } | null = null;
 
 const voices = [{ id: `mv-${runId}`, name: "Анна", gender: "female" as const }];
-const narrationConfig = { modelId: "eleven_v4", voices, defaultVoiceId: voices[0].id, dailyCharLimit: 1_000_000, dailyGenerationLimit: 1000, freeNarrationPerPersonDaily: 50, freeNarrationBudgetPercent: 100 };
+const narrationConfig = { modelId: "eleven_v4", voices, defaultVoiceId: voices[0].id, dailyCharLimit: 1_000_000, dailyGenerationLimit: 1000, freeNarrationPerPersonDaily: 50, freeNarrationBudgetPercent: 100, /* прежний шаг «выберите голос»; сразу результат — tests/free-narration-auto.test.ts */ freeNarrationAutoVoice: false };
 
 const OWNER_TEXT = `Озвучь вот этот текст "Дар шаҳраки Сомониён, воқеъ дар ноҳияи Рӯдакӣ, дар наздикии Қасри фарҳанг ва маркази шаҳр, имконияти хуби хариди манзили нав фароҳам шудааст!
 
@@ -128,7 +128,7 @@ describe("озвучка текста в боте монтажёра", () => {
 
   it("«мне нужна озвучка» просит текст, следующее сообщение читается как текст озвучки", async () => {
     await text("мне нужна озвучка");
-    expect(replies().join("\n")).toMatch(/Пришлите текст/u);
+    expect(replies().join("\n")).toMatch(/О чём текст/u);
     expect(await prisma.freeNarration.count({ where: { agentId: montajerId, status: "AWAITING_TEXT" } })).toBe(1);
 
     await text("Салом, ин матни озмоишӣ барои овозонӣ аст.");
@@ -161,7 +161,7 @@ describe("озвучка текста в боте монтажёра", () => {
     tg.sendMessage.mockClear();
     tg.sendMessageWithButtons.mockClear();
     await press("mj:nar");
-    expect(replies().join("\n")).toMatch(/Пришлите текст/u);
+    expect(replies().join("\n")).toMatch(/О чём текст/u);
     expect(await prisma.freeNarration.count({ where: { agentId: montajerId, status: "AWAITING_TEXT" } })).toBe(1);
   });
 

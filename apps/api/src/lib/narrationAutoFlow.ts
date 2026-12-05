@@ -1316,6 +1316,14 @@ async function generateDueNarrations(config: NarrationConfig, key: string, now: 
     }
     // Владелец сменил модель после черновика: берём текущую, иначе версия застряла бы навсегда.
     if (row.modelId !== config.modelId) await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { modelId: config.modelId } });
+    // Голос убран (клон удалён, голос выведен из настроек, 30.11.2026): без замены версия три дня молча ждала бы «Занято»
+    // (REJECTED). Берём голос по умолчанию, как и при выключенном рубильнике клонов, и пишем об этом в журнал.
+    if (row.voiceId && !config.voices.some((v) => v.id === row.voiceId)) {
+      const fallback = pickNarrationVoice(config, undefined);
+      if (!fallback) { await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { generateAfter: null } }); continue; }
+      await prisma.propertyNarrationVersion.updateMany({ where: { id: row.id, status: "DRAFT" }, data: { voiceId: fallback } });
+      void logSystemError("ai", "Озвучка объекта: выбранного голоса больше нет (клон удалён или голос убран), озвучиваем голосом по умолчанию", { dedupKey: `narration-voice-gone:${row.id}` });
+    }
     const outcome = await generateNarrationVersion({ propertyId: row.propertyId, versionId: row.id, expectedRevision: row.revision, requireApproval: false, config, key, now });
     if (outcome.status === "READY") {
       generated++;
