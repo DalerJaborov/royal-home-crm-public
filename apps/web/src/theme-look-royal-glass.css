@@ -20,20 +20,12 @@
  * <html>, store/uiPrefs.ts; на слабом железе он выключен по умолчанию) → сплошной; повышенная контрастность
  * (prefers-contrast: more) → сплошной с кольцом. Ничего не анимируется на прокрутке, will-change не ставим. */
 :root[data-ui-look="royal"] {
-  --rh-ui-glass-bg: rgba(255, 255, 255, .66);
-  --rh-ui-glass-edge: rgba(255, 255, 255, .75);   /* внутренняя светлая кромка */
-  --rh-ui-glass-line: rgba(14, 15, 18, .08);      /* наружная тонкая линия */
-  --rh-ui-glass-shadow: 0 10px 30px -14px rgba(20, 24, 40, .22);
   --rh-ui-glass-filter: blur(20px) saturate(160%);
   /* Что реально рисуется: без поддержки/разрешения — сплошной фон карточки и без фильтра. */
   --rh-ui-glass-fill: var(--rh-ui-card);
   --rh-ui-glass-blur: none;
 }
 :root[data-ui-look="royal"][data-theme="royal-home-2026-night"] {
-  --rh-ui-glass-bg: rgba(22, 25, 32, .66);
-  --rh-ui-glass-edge: rgba(255, 255, 255, .08);
-  --rh-ui-glass-line: rgba(0, 0, 0, .4);
-  --rh-ui-glass-shadow: 0 10px 30px -14px rgba(0, 0, 0, .6);
 }
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   :root[data-ui-look="royal"] {
@@ -65,7 +57,7 @@
 /* ---- ПК 1024+: шапка-островок и панель бокового меню ---- */
 @media (min-width: 1024px) {
   :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header {
-    top: 12px; margin: 12px auto 0; padding: 8px 16px; border-radius: 20px;
+    top: 12px; margin: 12px auto 0; padding: 8px 16px; border-radius: var(--rh-r-lg);
   }
   :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::before {
     inset: 0; border-radius: inherit;
@@ -79,7 +71,7 @@
   /* Панель меню рисует корень оболочки, а не шапка: бренд и вкладки остаются fixed поверх. */
   :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell::before {
     content: ""; position: fixed; z-index: 30; left: 12px; top: 12px; bottom: 12px;
-    width: calc(var(--rh-ui-side-w) - 24px); border-radius: 24px; pointer-events: none;
+    width: calc(var(--rh-ui-side-w) - 24px); border-radius: var(--rh-r-lg); pointer-events: none;
     background: var(--rh-ui-glass-fill);
     -webkit-backdrop-filter: var(--rh-ui-glass-blur); backdrop-filter: var(--rh-ui-glass-blur);
     box-shadow: inset 0 1px 0 var(--rh-ui-glass-edge), 0 0 0 1px var(--rh-ui-glass-line), var(--rh-ui-glass-shadow);
@@ -89,7 +81,7 @@
   }
   :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-tabs {
     top: 88px; bottom: 12px; left: 12px; width: calc(var(--rh-ui-side-w) - 24px);
-    padding: 0 12px 16px; border-radius: 0 0 24px 24px;
+    padding: 0 12px 16px; border-radius: 0 0 var(--rh-r-lg) var(--rh-r-lg);
   }
 }
 

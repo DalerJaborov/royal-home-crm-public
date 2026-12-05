@@ -9,3 +9,10 @@
 - Почему: решение владельца 06.12.2026 (стекло хочет; «Новый клиент» открывался серыми полями и родным select).
 - Чем проверено: сторожа `shellGlass.test.ts`, `royalSheetGlobal.test.ts`, `uiPrefsGlassDefault.test.ts`, `theme-look-royal.test.ts`; тесты `RoyalPicker`, `MatchPanel`, `ClaudeFounders`, `vacanciesResumeRendering`, `navigation`; сборка, lint, `gen:typeset`, `audit:typeset`, `map`, `precheck` (коды в описании PR). Кадры и e2e не гонялись.
 - Что осталось: кадры ПК/телефон обе темы; e2e (`one-shell`, `client-card-workspace` обновлены, не запускались); select в страничных экранах и окнах со своим оверлеем (`RecurringSection`, `ClientChatPanel`, `ClaudeExpenseTable`, `PropertyFormModal`, `ClaudeExpenseSheet`, `mobile/*`); чистка дублей общих правил в файлах разделов отдельным коммитом; `PropertyDetail`, `ClientDetail`, `MarketBlock`, `SiteChanges`, `Dashboard`, Рынок не трогались по условию задачи.
+
+## Свод с уборкой карточек (06.12.2026)
+
+После слияния с `feat/crm-cleanup-cards-06-12` `audit:look` краснел на `theme-look-royal-glass.css`
+(13 литералов: цвета и тени стекла, радиусы 20 и 24). Цвета и тень материала стекла перенесены токенами в
+`theme-look-royal.css` (день и ночь), радиусы шапки и панели меню: `var(--rh-r-lg)` (шапка-островок 20 -> 24 px,
+шкала радиусов закрытая: sm/md/lg/full). Тест `shellGlass.test.ts` читает токены из файла токенов.

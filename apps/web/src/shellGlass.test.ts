@@ -57,7 +57,7 @@ describe("шапка и меню: стекло только на псевдоэ�
     const panel = rules(glass).find((r) => /\.app-shell\.clean-shell::before$/.test(r.selector))!.body;
     expect(panel).toMatch(/position:\s*fixed/);
     expect(panel).toMatch(/z-index:\s*30\b/);
-    expect(panel).toMatch(/border-radius:\s*24px/);
+    expect(panel).toMatch(/border-radius:\s*var\(--rh-r-lg\)/);
   });
 
   it("прежний запрет «никакого backdrop-filter» в основе заменён ссылкой на решение 06.12.2026", () => {
@@ -87,8 +87,8 @@ describe("шапка и меню: запасные режимы", () => {
     expect(glass.indexOf("prefers-contrast")).toBeGreaterThan(supports);
   });
   it("токены дня и ночи заданы, ночь — тёмное стекло", () => {
-    expect(glass).toMatch(/--rh-ui-glass-bg:\s*rgba\(255, 255, 255, \.66\)/);
-    expect(glass).toMatch(/\[data-theme="royal-home-2026-night"\]\s*\{[^}]*--rh-ui-glass-bg:\s*rgba\(22, 25, 32, \.66\)/);
+    expect(base).toMatch(/--rh-ui-glass-bg:\s*rgba\(255, 255, 255, \.66\)/);
+    expect(base).toMatch(/\[data-theme="royal-home-2026-night"\]\s*\{[^}]*--rh-ui-glass-bg:\s*rgba\(22, 25, 32, \.66\)/);
   });
   it("на прокрутке ничего не анимируется и will-change не ставится", () => {
     expect(glass).not.toMatch(/will-change|animation\s*:|transition\s*:/);
