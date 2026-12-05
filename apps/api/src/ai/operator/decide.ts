@@ -347,7 +347,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // Чужой пост, продавец (говорит о своём), вакансия, аренда и «не по теме» идут своим путём.
   // Роль не меняем (ревью 05.12.2026): ссылка ещё не значит «покупатель». На рекламе для собственников и вакансии не спрашиваем.
   /** После заявки вопрос уже задан дважды: пометка агенту уходит обычной полкой ответа после заявки, а не тишиной. */
-  let unknownRefAfterLead = false;
+  let unknownRefAfterLead = false, unknownRefNoted = false;
   if (ctx.propertyRefUnknown && !u.attachments.foreignPost && !u.offTopic && !u.rude && !u.complaint &&
     ctx.ad.topic !== "seller" && ctx.ad.topic !== "job" &&
     u.role !== "seller" && u.role !== "job" && u.role !== "rent" && s.role !== "seller" && s.role !== "job" && s.role !== "rent") {
@@ -558,6 +558,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       if (!said("lead_reminder") && !said("no_agent_noted")) flow.push(noPromise ? draft("no_agent_noted") : draft("lead_reminder"));
     } else if (unknownRefAfterLead && answers.length === 0) {
       // Объект не узнан, а вопрос «номер или ссылку» уже звучал дважды: агенту пометка, клиенту — обычное «передал агенту».
+      unknownRefNoted = true;
       note(`Клиент указал на объект, который бот не узнал${u.quote ? `: «${u.quote}»` : ""}. Уточните объект`);
       noted("note_added");
     } else if (extra && answers.length === 0 && substantive) {
@@ -571,6 +572,11 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
         flow.push(noPromise ? draft("no_agent_noted") : draft("lead_reminder"));
       }
     } else if (u.thanksOnly && !said("welcome")) flow.push(draft("welcome"));
+    // Ветка выше (номер, время звонка, «не звоните», детали) взяла ход, а в том же сообщении — ссылка на объект, которого
+    // бот не узнал: агент узнаёт и о ней (повторное ревью 05.12.2026), иначе ссылка терялась за номером.
+    if (unknownRefAfterLead && !unknownRefNoted) {
+      note(`Клиент указал ещё на объект, который бот не узнал${u.quote ? `: «${u.quote}»` : ""}. Уточните объект`);
+    }
     // Бот ответил сам (условия, ипотека, «что делать?»): вопрос всё равно уходит агенту заметкой, без второй фразы «передал».
     if (answers.length && substantive && !actions.some(action => action.type === "append_note")) note(`Вопрос клиента: «${u.quote}»`);
     if (noAgent && actions.some(action => action.type === "append_note")) actions.push({ type: "follow_up" });

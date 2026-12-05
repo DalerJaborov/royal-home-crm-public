@@ -29,8 +29,10 @@ const DEAD_AD_STATUSES: ReadonlySet<string> = new Set(["ARCHIVED", "DELETED"]);
 /**
  * Признаки, которыми клиент САМ указывает на объект: набранная ссылка на наш сайт или Instagram, номер объекта, пересланный
  * пост или ролик, кнопка с объектом. Не его указание: реклама и ролик рекламы (метка Meta), ответ на историю, цитата
- * сообщения бота (неопознанная нейтральна, lib/customerPropertyResolver.ts) и ссылка на чужой сайт — по ним клиента не
- * переспрашиваем и объект рекламы не гасим (ревью 05.12.2026: «здравствуйте» под постом и смайлик на историю).
+ * сообщения бота (неопознанная нейтральна, lib/customerPropertyResolver.ts) — по ним клиента не переспрашиваем и объект
+ * рекламы не гасим (ревью 05.12.2026: «здравствуйте» под постом и смайлик на историю).
+ * Ссылка, которую клиент НАБРАЛ сам (TikTok, YouTube, неразобранный Instagram — `untrusted_reference` из сообщения), объекта
+ * не называет, но показывает на «не тот, что в рекламе»: это неузнанный явный признак (повторное ревью 05.12.2026).
  */
 const EXPLICIT_EVIDENCE_KINDS: ReadonlySet<string> = new Set(["url", "public_selector", "media"]);
 const EXPLICIT_EVIDENCE_ORIGINS: ReadonlySet<string> = new Set(["message", "shared_media", "postback_payload"]);
@@ -61,7 +63,8 @@ export function focusHasExplicitSign(evidence: readonly { kind: string; origin?:
 /** Явный признак клиента в фокусе есть, а объект по нему не определён (не найден, несколько, чужой сайт). */
 export function focusExplicitSignUnresolved(focus: Pick<CustomerPropertyFocus, "status" | "evidence"> | null | undefined): boolean {
   if (!focus || focus.status === "resolved" || focus.status === "pending") return false;
-  return focusHasExplicitSign(focus.evidence);
+  return focusHasExplicitSign(focus.evidence) ||
+    focus.evidence.some(item => item.kind === "untrusted_reference" && item.origin === "message");
 }
 
 /** Настройка «срок годности рекламы» (дни). Сбой чтения — умолчание, а не «вечная реклама». */

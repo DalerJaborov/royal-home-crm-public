@@ -101,6 +101,15 @@ describe("(а) реклама А и ссылка на неизвестный р�
     expect(t.actions.some(action => action.type === "append_note" && /не узнал/u.test(action.note))).toBe(true);
   });
 
+  it("после заявки ссылка и номер одним сообщением: агенту и номер, и «объект не узнан»", () => {
+    const start = { ...initialOperatorState(), role: "buyer_property" as const, step: "done" as const, leadAccepted: true, propertyId: A,
+      flags: { ...initialOperatorState().flags, leadHere: true } };
+    const t = turn(ctx({ propertyRefUnknown: true, leadExists: true }), u({ quote: `${LINK} +992900000001`, phone: "+992900000001" }), start);
+    const notes = t.actions.filter(action => action.type === "append_note").map(action => action.type === "append_note" ? action.note : "");
+    expect(notes.some(text => /номер для звонка/u.test(text))).toBe(true);
+    expect(notes.some(text => /не узнал/u.test(text))).toBe(true);
+  });
+
   it("чужой пост и продавец идут своим путём", () => {
     expect(turn(ctx({ propertyRefUnknown: true }), u({ attachments: { voice: "none", ownPost: false, foreignPost: true, media: false }, hasText: false }))
       .keys).not.toContain("ask_property_ref");
@@ -205,7 +214,9 @@ describe("правила двери (чистые)", () => {
     // 4: ролик рекламы, ответ на историю и ссылка на чужой сайт — не указание клиента на объект.
     expect(focusExplicitSignUnresolved({ status: "missing", evidence: [{ kind: "media", origin: "story", reference: "x" }] })).toBe(false);
     expect(focusExplicitSignUnresolved({ status: "missing", evidence: [{ kind: "media", origin: "referral", reference: "x" }] })).toBe(false);
-    expect(focusExplicitSignUnresolved({ status: "denied", evidence: [{ kind: "untrusted_reference", origin: "message", reference: "x" }] })).toBe(false);
+    // Ссылку на TikTok/YouTube клиент набрал сам — неузнанный явный признак: объект рекламы её не подменяет.
+    expect(focusExplicitSignUnresolved({ status: "denied", evidence: [{ kind: "untrusted_reference", origin: "message", reference: "x" }] })).toBe(true);
+    expect(focusExplicitSignUnresolved({ status: "denied", evidence: [{ kind: "untrusted_reference", origin: "story", reference: "x" }] })).toBe(false);
     expect(focusExplicitSignUnresolved({ status: "missing", evidence: [{ kind: "media", origin: "shared_media", reference: "x" }] })).toBe(true);
   });
 

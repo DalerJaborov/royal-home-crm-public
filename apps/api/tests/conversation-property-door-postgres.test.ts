@@ -227,6 +227,15 @@ describe("ревью 05.12.2026: дыры первой версии", () => {
       .toMatchObject({ propertyId: propA.id, referenceUnknown: false, memoryVoid: false });
   });
 
+  it("ссылка на TikTok, набранная клиентом, — объект рекламы её не подменяет, бот спрашивает номер", async () => {
+    const live = await ad("tiktok", { status: "ACTIVE" });
+    const conv = await conversation({ adExternalId: live, focus: { version: 1, scopeKey, generation: randomUUID(), lastEvidenceOrder: "7",
+      eventKey: "e".repeat(64), status: "denied", propertyId: null,
+      evidence: [{ kind: "untrusted_reference", origin: "message", reference: "https://www.tiktok.com/@someone/video/1" }] } });
+    expect(await resolveConversationProperty({ conversationId: conv.id, turnPropertyId: null, rememberedPropertyId: null, turnEventKey: "e".repeat(64) }))
+      .toMatchObject({ propertyId: null, adProperty: null, referenceUnknown: true });
+  });
+
   it("3: неузнанная ссылка гасит и память оператора об объекте рекламы (memoryVoid)", async () => {
     const live = await ad("void", { status: "ACTIVE" });
     const conv = await conversation({ adExternalId: live, focus: focusWith("missing", ["url"], "e".repeat(64)) });
