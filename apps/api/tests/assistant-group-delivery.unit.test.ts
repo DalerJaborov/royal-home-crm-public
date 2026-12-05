@@ -14,6 +14,7 @@ vi.mock("../src/db.js", async importOriginal => ({
 }));
 
 import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
+import { pacingStub } from "./helpers/pacingStub.js";
 
 const deliverySource = ts.transpileModule(
   readFileSync(new URL("../src/telegram/assistantDelivery.ts", import.meta.url), "utf8"),
@@ -41,6 +42,7 @@ function fixture() {
     "./assistantReply.js": assistantReply,
     "./assistantGroupParticipation.js": participation,
     "./assistantName.js": assistantName,
+    "../lib/shabnamPacing.js": pacingStub(),
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },
     // Текст без признаков ИИ (28.11.2026): настоящая чистка, рубильник ВКЛ.
     "./assistantHumanText.js": { humanizeAssistantTextIfOn: async (text: string) => humanizeAssistantText(text) },

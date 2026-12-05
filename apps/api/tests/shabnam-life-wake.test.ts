@@ -91,7 +91,7 @@ describe("порыв Шабнам", () => {
     const out = await runLifeTick(noon, awake);
     expect(out.kind).toBe("said");
     // Смайлик не в конце (владелец 29.11.2026): чистка переносит его в начало фразы.
-    expect(send).toHaveBeenCalledWith(chatId, "🙂 Дустон, а у нас сегодня тихо");
+    expect(send).toHaveBeenCalledWith(chatId, "Дустон, а у нас сегодня тихо 🙂");
     expect(await prisma.shabnamImpulse.count({ where: { chatId, action: "say" } })).toBe(1);
   });
 

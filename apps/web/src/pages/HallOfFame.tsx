@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useMyProfile } from "../hooks/useMe";
+import { useCan } from "../lib/permissions";
 import { pluralizeRu } from "../lib/format";
 import { Rh2Inline } from "../components/rh2/Rh2Scope";
 
@@ -176,13 +177,13 @@ export function HallOfFameBoard() {
 export function TopAgentsBoard() {
   const { data } = useTopAgents();
   const { data: me } = useMyProfile();
+  const can = useCan();
   if (!data || data.agents.length === 0) return null;
 
-  // Колонка «место N из 8» (полный рейтинг) только директору (штурм 2.7,
-  // layer-3-plan §5 C4.1: «место N из 8 только директору»). Остальные роли
-  // (включая ADMIN/MANAGER) видят в этом блоке только свою строку, без
-  // сравнения с коллегами по позиции в списке.
-  const isDirector = me?.role === "DIRECTOR";
+  // Полный рейтинг — тем же правом, что «Команда» со счётом каждого
+  // (team.viewFull: директор, акционер, РОП, менеджер), то же правило, что на
+  // сервере (routes/hallOfFame.ts). Остальные видят только свою строку.
+  const isDirector = can("team.viewFull");
   const rows = isDirector ? data.agents : data.agents.filter((a) => a.id === me?.id);
   if (rows.length === 0) return null;
 
@@ -196,8 +197,8 @@ export function TopAgentsBoard() {
         <div className="card tight">
           <p className="state">
             {isDirector
-              ? "Полный список открыт директору. Разбор по показателям виден только самому агенту в его профиле."
-              : `Ваш текущий счёт${data.agents.length > 1 ? `, из ${data.agents.length}` : ""}. Место и счёт коллег видит только директор.`}
+              ? "Полный список открыт руководству. Разбор по показателям виден только самому агенту в его профиле."
+              : `Ваш текущий счёт${data.agents.length > 1 ? `, из ${data.agents.length}` : ""}. Место и счёт коллег видит руководство.`}
           </p>
           {rows.map((a) => (
             <div className={a.id === me?.id ? "rank me" : "rank"} key={a.id}>

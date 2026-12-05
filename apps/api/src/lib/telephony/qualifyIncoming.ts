@@ -294,12 +294,12 @@ export async function qualifyIncomingCall(input: {
      * направляет заявку хозяину. Снявшего трубку перебивает, только если клиент сказал «по объявлению / рекламе».
      * Только покупатель; названный в звонке объект сильнее рекламы.
      */
-    const adPropertyId = !spoken.propertyId ? await recentCallerAdPropertyId(client.id, kind) : null;
-    const adProperty = adPropertyId
-      ? await prisma.property.findUnique({ where: { id: adPropertyId }, select: { shortId: true } })
+    const callerAdPropertyId = !spoken.propertyId ? await recentCallerAdPropertyId(client.id, kind) : null;
+    const adProperty = callerAdPropertyId
+      ? await prisma.property.findUnique({ where: { id: callerAdPropertyId }, select: { shortId: true } })
       : null;
     const byAdFound = adProperty ? await identifyProperty({ text: String(adProperty.shortId) }) : null;
-    const byAd = !!byAdFound?.propertyId && byAdFound.propertyId === adPropertyId;
+    const byAd = !!byAdFound?.propertyId && byAdFound.propertyId === callerAdPropertyId;
     const identified = byAd && byAdFound ? byAdFound : spoken;
     /**
      * СИЛЬНОЕ СОВПАДЕНИЕ, ПЕРЕБИВАЮЩЕЕ СНЯВШЕГО ТРУБКУ, — ТОЛЬКО ПО ПРИМЕТАМ

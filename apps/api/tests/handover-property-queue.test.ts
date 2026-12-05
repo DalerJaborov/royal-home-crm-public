@@ -22,7 +22,8 @@ const clientIds: string[] = [];
 beforeAll(async () => {
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
   savedTierSize = settings?.kpiQueueTierSize ?? null;
-  await prisma.settings.update({ where: { id: "singleton" }, data: { kpiQueueTierSize: 10 } });
+  // Очередь ПО СЧЁТУ — рубильник kpiAffectsOrder (30.11.2026, умолчание выкл) включаем явно.
+  await prisma.settings.update({ where: { id: "singleton" }, data: { kpiQueueTierSize: 10, kpiAffectsOrder: true, royalScoreEnabled: true } });
 
   strongId = (
     await prisma.agent.create({
@@ -45,7 +46,7 @@ afterAll(async () => {
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   await prisma.settings.update({
     where: { id: "singleton" },
-    data: { kpiQueueTierSize: savedTierSize ?? 10 },
+    data: { kpiQueueTierSize: savedTierSize ?? 10, kpiAffectsOrder: false },
   });
   await prisma.agent.deleteMany({ where: { id: { in: [strongId, strongId2, weakId] } } });
   await prisma.$disconnect();

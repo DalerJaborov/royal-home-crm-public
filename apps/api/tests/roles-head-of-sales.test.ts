@@ -155,6 +155,31 @@ describe("Руководитель продаж: сделки, деньги, р�
     expect(res.status).toBe(200);
     expect((res.body.agents as Array<{ id: string }>).map((a) => a.id)).toContain(agentId);
   });
+
+  // Решение Нозы (30.11.2026): первый месяц KPI только показывает, кто как работает, —
+  // РОП (team.viewFull) обязана видеть счёт всех агентов, как в «Команде».
+  it("РОП видит полный рейтинг: счёт и место каждого агента", async () => {
+    const res = await request(app).get("/api/v1/hall-of-fame/top-agents").set("Authorization", `Bearer ${hosToken}`);
+    expect(res.status).toBe(200);
+    const agents = res.body.agents as Array<{ id: string; score: number | null; place: number }>;
+    // До 30.11.2026 РОП получала только «свою строку» — а в рейтинге её нет, то есть пусто.
+    expect(agents.map((a) => a.id)).toContain(agentId);
+  });
+
+  it("рядовой агент видит только свою строку", async () => {
+    const res = await request(app).get("/api/v1/hall-of-fame/top-agents").set("Authorization", `Bearer ${agentToken}`);
+    expect(res.status).toBe(200);
+    expect((res.body.agents as Array<{ id: string }>).map((a) => a.id)).toEqual([agentId]);
+  });
+
+  it("равный счёт — общее место, а не номер строки в базе", async () => {
+    await prisma.agent.update({ where: { id: agentId }, data: { kpi: 100 } });
+    const res = await request(app).get("/api/v1/hall-of-fame/top-agents").set("Authorization", `Bearer ${directorToken}`);
+    const agents = res.body.agents as Array<{ id: string; score: number | null; place: number }>;
+    const hundred = agents.filter((x) => x.score === 100);
+    expect(hundred.map((a) => a.id)).toContain(agentId);
+    expect(new Set(hundred.map((a) => a.place)).size).toBe(1);
+  });
 });
 
 describe("Акционер", () => {
