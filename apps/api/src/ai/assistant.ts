@@ -1575,6 +1575,12 @@ function toolFailure(result: unknown): string | null {
   return typeof code === "string" ? code : "error";
 }
 
+/** Причина отказа словами — в журнал: по одному коду «REFUSED» разобрать отказ нельзя (06.12.2026). */
+function toolFailureReason(result: unknown): string {
+  const text = (result as { error?: unknown } | null)?.error;
+  return typeof text === "string" && text.trim() ? ` ${phoneSafeText(text.replace(/\s+/g, " ").trim(), false).slice(0, 250)} |` : "";
+}
+
 /**
  * Сколько записей вернул инструмент. Встроенные списки — длина массива; плагины
  * отвечают объектом: список — `items`/`tasks`, действие — 1 (подготовлено/исполнено),
@@ -1622,7 +1628,7 @@ export async function runAuditedTool(call: GeminiToolCall, actor: AssistantActor
   void logAssistantToolCall({
     agentId: actor.id,
     tool: call.name,
-    argsSummary: `${failed ? `[отказ: ${failed}] ` : ""}${auditArgsSummary(call.args)}`,
+    argsSummary: `${failed ? `[отказ: ${failed}]${toolFailureReason(result)} ` : ""}${auditArgsSummary(call.args)}`,
     resultCount: failed ? null : toolResultCount(result, Boolean(plugin)),
     question: hooks.question ?? null,
   }).catch((err: unknown) => {

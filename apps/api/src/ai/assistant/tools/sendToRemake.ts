@@ -118,7 +118,8 @@ export const sendToRemakeExecutor = {
       guard: { videoRemakeCount: snap.videoRemakeCount },
       dryRun: true,
     });
-    if (!dry.ok) throw new AssistantActionError(dry.status, dry.stale ? "STALE" : "REFUSED", dry.error);
+    // С отказом — сразу ссылка на карточку: там «Вернуть монтажёру» с новым исходником, а не тупик.
+    if (!dry.ok) throw new AssistantActionError(dry.status, dry.stale ? "STALE" : "REFUSED", `${dry.error} Карточка объекта: [${code}](/properties/${property.id})`);
 
     // Текст, который прочитает монтажёр, — собирает та же функция, что и настоящая отправка.
     const message = await buildMontajerMessageText(property.id, { reason: body.reason, comment: body.comment ?? null });
