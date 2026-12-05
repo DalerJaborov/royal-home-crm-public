@@ -492,7 +492,10 @@ async function narrateNow(chatId: string, row: FreeNarrationRow, lang: Lang, con
   let statusId = opts.statusId;
   if (statusId) await editMessageText(chatId, statusId, c.voicing(voice.name), null).catch(() => {});
   else statusId = (await sendMessageWithButtons(chatId, c.voicing(voice.name), []).catch(() => undefined))?.message_id;
-  void trackBackgroundTask(finishFreeNarration(chatId, claimed.claim, lang, statusId, retryData, true));
+  // Предложение «озвучивать вашим голосом» жило только рядом с выбором голоса, а здесь выбора нет: шлём после файла
+  // (06.12.2026). Само предложение проверяет рубильник клона, свой голос и «не чаще раза в сутки».
+  void trackBackgroundTask(finishFreeNarration(chatId, claimed.claim, lang, statusId, retryData, true)
+    .then(() => maybeOfferVoiceClone(chatId, row.agentId, lang)));
 }
 
 /**

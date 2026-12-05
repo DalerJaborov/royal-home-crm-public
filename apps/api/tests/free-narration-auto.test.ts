@@ -330,3 +330,47 @@ describe("сторож темы: выдуманные суммы словами"
     expect(topicScriptViolation("Дорогие клиенты, скидка двадцать процентов только сегодня для вас.", "напиши про скидку двадцать процентов", 900)).toBeNull();
   });
 });
+
+/** 06.12.2026: клон голоса на проде включён, а в режиме «сразу результат» окна выбора нет. */
+describe("клон голоса в режиме «сразу результат»", () => {
+  const withClone = () => prisma.settings.update({ where: { id: "singleton" }, data: { propertyNarrationConfig: { ...baseConfig, voiceCloneEnabled: true } } });
+  const restore = () => prisma.settings.update({ where: { id: "singleton" }, data: { propertyNarrationConfig: baseConfig } });
+  const offers = () => (tg.sendMessageWithButtons.mock.calls as unknown as Array<[string, string, Array<Array<{ callback_data?: string }>>]>)
+    .filter((c) => c[2].flat().some((b) => b.callback_data === "vcl:s"));
+
+  it("предложение записать свой голос приходит после файла, не чаще раза в сутки", async () => {
+    const user = await makeAgent();
+    await withClone();
+    vi.stubGlobal("fetch", audioFetch());
+    try {
+      await handleFreeNarrationMessage(msg(user.chat, "озвучь: Первая озвучка без своего голоса"), user);
+      await waitFor(() => offers().length === 1);
+      expect(docs()).toHaveLength(1);
+      await handleFreeNarrationMessage(msg(user.chat, "озвучь: Вторая озвучка без своего голоса"), user);
+      await waitFor(() => docs().length === 2);
+      expect(offers()).toHaveLength(1);
+    } finally {
+      await restore();
+      await prisma.voiceCloneOffer.deleteMany({ where: { agentId: user.id } });
+    }
+  });
+
+  it("свой голос, запомненный как последний выбор, озвучивает сразу; предложение не шлётся", async () => {
+    const user = await makeAgent();
+    const cloneId = `clone-${runId}`;
+    await withClone();
+    await prisma.agentVoiceClone.create({ data: { agentId: user.id, status: "READY", voiceId: cloneId, name: "Мой голос", lastUsedAt: new Date() } });
+    await prisma.agent.update({ where: { id: user.id }, data: { narrationLastChoice: { voiceId: cloneId } } });
+    const fetcher = audioFetch();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await handleFreeNarrationMessage(msg(user.chat, "озвучь: Это читает мой собственный голос"), user);
+      await waitFor(() => docs().length === 1);
+      expect(ttsVoice(fetcher)).toContain(cloneId);
+      expect(offers()).toHaveLength(0);
+    } finally {
+      await restore();
+      await prisma.agentVoiceClone.deleteMany({ where: { agentId: user.id } });
+    }
+  });
+});
