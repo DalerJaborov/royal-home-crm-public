@@ -57,6 +57,17 @@ export function AutomationSwitchesSection() {
               ? (settings.dealStaleSellersEnabled ?? true)
               : isAutomationSwitchOn(settings as Partial<Record<AutomationSwitchKey, boolean>>, key);
             const label = automationSwitchLabel(key);
+            if (key === "shabnamCallCoachEnabled") {
+              return (
+                <CallCoachField
+                  key={key}
+                  title={label.title}
+                  hint={on ? label.on : label.off}
+                  value={!on ? "off" : settings.shabnamCallCoachMode ?? "daily"}
+                  onPick={(v) => updateSettings.mutate(v === "off" ? { shabnamCallCoachEnabled: false } : { shabnamCallCoachEnabled: true, shabnamCallCoachMode: v })}
+                />
+              );
+            }
             return (
               <SwitchRow
                 key={key}
@@ -78,6 +89,36 @@ export function AutomationSwitchesSection() {
         </div>
       ))}
     </section>
+  );
+}
+
+const CALL_COACH_MODES = [
+  { value: "instant", label: "Сразу" },
+  { value: "daily", label: "Раз в день" },
+  { value: "off", label: "Выкл" },
+] as const;
+
+/** Разбор слабых звонков — три положения вместо тумблера: когда присылать и присылать ли вообще. */
+function CallCoachField({ title, hint, value, onPick }: {
+  title: string;
+  hint: string;
+  value: (typeof CALL_COACH_MODES)[number]["value"];
+  onPick: (v: (typeof CALL_COACH_MODES)[number]["value"]) => void;
+}) {
+  return (
+    <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+      <span className="stack" style={{ flex: "1 1 240px" }}>
+        <span>{title}</span>
+        <span className="note">{hint}</span>
+      </span>
+      <div className="seg" role="group" aria-label={title}>
+        {CALL_COACH_MODES.map((mode) => (
+          <button key={mode.value} type="button" aria-pressed={value === mode.value} aria-selected={value === mode.value} onClick={() => value !== mode.value && onPick(mode.value)}>
+            {mode.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
