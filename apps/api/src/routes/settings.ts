@@ -982,6 +982,8 @@ const settingsUpdateSchema = z.object({
    *  список (CLAUDE.md — undefined в PATCH ничего не стирает). */
   telegramExtraChatIds: z.string().trim().max(2000).nullable().optional(),
   telegramDiscussionGroupId: z.string().max(100).optional(),
+  /** Сколько карточек объектов Шабнам шлёт за раз (29.11.2026, рубильник shabnamPropertyCardsEnabled). */
+  shabnamPropertyCardsCount: z.number().int().min(1).max(5).optional(),
   /** Группы цепочки новичка по порядку: Академия, затем Royal Home (29.11.2026, lib/newcomerChain.ts). */
   newcomerGroupChatIds: z.array(z.string().trim().regex(/^-\d{5,20}$/, "Номер группы вида -1001234567890")).max(5).optional(),
   telegramDirectMessagesEnabled: z.boolean().optional(),

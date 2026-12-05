@@ -52,6 +52,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   "shabnamHumanTextEnabled",
   "shabnamGroupHearSeeEnabled",
   "shabnamGroupSmartLinkEnabled",
+  "shabnamPropertyCardsEnabled",
+  "shabnamPropertyVoiceIntroEnabled",
   "telegramPhoneLinkEnabled",
   "instagramCompanyKeyEnabled",
   "showingAgreementAskEnabled",
@@ -426,6 +428,18 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Непривязанному коллеге Шабнам даёт кнопку «Подключиться»: она работает только у него и открывает личку, где он привязывается по номеру и коду из СМС. Подсказку Шабнам удаляет после привязки или через 10 минут. Работает, когда включена привязка по номеру.",
     off: "Прежнее правило: общая кнопка «Написать Шабнам в личку», подсказка остаётся в группе.",
   },
+  // Владелец 29.11.2026: «длинный текстовый список как из 95-го года, нужны красивые карточки».
+  shabnamPropertyCardsEnabled: {
+    title: "Шабнам присылает объекты карточками",
+    on: "Найденные объекты приходят отдельными карточками: фото, цена, этаж, район, кнопки «Открыть» и агент объекта, внизу «Ещё». Сразу приходит две; другое число можно назвать прямо в просьбе, например «три варианта». Телефона собственника в карточке нет никогда.",
+    off: "Прежний вид: список объектов одним текстом или альбом фото без кнопок.",
+  },
+  // Владелец 05.12.2026: на голосовую просьбу — короткий голос, потом карточки.
+  shabnamPropertyVoiceIntroEnabled: {
+    title: "Короткий голос перед карточками объектов",
+    on: "Спросили объекты голосовым: Шабнам сначала коротко отвечает голосом, сколько нашла и сколько показывает, затем присылает карточки. Адреса, цены и номера голосом не называет. В группе работает, только если включено «Шабнам иногда отвечает в группе голосом».",
+    off: "На голосовую просьбу приходят только карточки, без голосового.",
+  },
   // Ревью 25.11.2026: в привязанный Telegram приходит код входа, поэтому по умолчанию выключено.
   telegramPhoneLinkEnabled: {
     title: "Привязка Telegram по номеру",
@@ -634,7 +648,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
+    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
