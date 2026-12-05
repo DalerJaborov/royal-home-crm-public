@@ -53,11 +53,51 @@ export async function loadCachedScoreAdvice(agentId: string): Promise<ScoreAdvic
  * не нужно. Кэширует результат в БД. При отказе модели возвращает null —
  * вызывающий должен показать нейтральный fallback, не пустоту.
  */
+/**
+ * ЗАЩИТА ОТ ЛАВИНЫ ПЛАТНЫХ ВЫЗОВОВ (30.11.2026, аудит перед включением Royal Score).
+ * Кэш пишется только при удаче: без ключа, при отказе или таймауте Gemini каждое
+ * открытие кабинета (и каждое возвращение на вкладку) снова шло в модель и снова
+ * ждало до 75 секунд. Теперь после неудачи агент полчаса совет не запрашивает
+ * автоматически, а кнопка «Обновить» — не чаще раза в минуту. Память процесса, а
+ * не база: после перезапуска худшее — одна лишняя попытка на агента.
+ */
+const FAILURE_COOLDOWN_MS = 30 * 60_000;
+const MANUAL_MIN_INTERVAL_MS = 60_000;
+const lastFailureAt = new Map<string, number>();
+const lastAttemptAt = new Map<string, number>();
+
+/** Только для тестов: сбросить память о неудачах. */
+export function resetScoreAdviceThrottle(): void {
+  lastFailureAt.clear();
+  lastAttemptAt.clear();
+}
+
 export async function generateScoreAdvice(
   agentId: string,
   score: number,
   breakdown: Record<RoyalScoreCategoryKey, number>,
-  recentEvents: { reason: string; delta: number }[]
+  recentEvents: { reason: string; delta: number }[],
+  opts: { signal?: AbortSignal; manual?: boolean } = {}
+): Promise<ScoreAdvice | null> {
+  const now = Date.now();
+  if (opts.manual) {
+    if (now - (lastAttemptAt.get(agentId) ?? 0) < MANUAL_MIN_INTERVAL_MS) return null;
+  } else if (now - (lastFailureAt.get(agentId) ?? 0) < FAILURE_COOLDOWN_MS) {
+    return null;
+  }
+  lastAttemptAt.set(agentId, now);
+  const advice = await requestScoreAdvice(agentId, score, breakdown, recentEvents, opts.signal).catch(() => null);
+  if (advice) lastFailureAt.delete(agentId);
+  else lastFailureAt.set(agentId, Date.now());
+  return advice;
+}
+
+async function requestScoreAdvice(
+  agentId: string,
+  score: number,
+  breakdown: Record<RoyalScoreCategoryKey, number>,
+  recentEvents: { reason: string; delta: number }[],
+  signal: AbortSignal | undefined
 ): Promise<ScoreAdvice | null> {
   const weak = weakestCategory(breakdown);
   const eventsList = recentEvents
@@ -85,6 +125,7 @@ ${eventsList || "событий за окно ещё не было"}`;
     system,
     user,
     maxTokens: 300,
+    signal,
     schema: {
       type: "object",
       properties: { advice: { type: "string" } },

@@ -1,5 +1,5 @@
 import { automationSwitchOn } from "../lib/automationSwitches.js";
-import { moveTrailingEmoji } from "../lib/emojiPlacement.js";
+import { NOT_OWN_REPLY, moveTrailingEmoji, placeEmoji } from "../lib/emojiPlacement.js";
 
 /**
  * ТЕКСТ ШАБНАМ БЕЗ ПРИЗНАКОВ ИИ — ОДНО МЕСТО (владелец 28.11.2026, рубильник shabnamHumanTextEnabled).
@@ -50,7 +50,6 @@ const WORK_TAILS = [
  * или сообщения клиенту, и если в хвосте цифры, @, ссылка или «обращайтесь:» — не трогаем (это контакты объявления).
  */
 /** Черновик или текст для клиента, поздравление — чистку хвостов не применяем (ревью 29.11.2026). */
-const NOT_OWN_REPLY = /(?:^|\n)\s*(?:текст\s+(?:клиенту|для\s+клиента|поста)|пост|черновик|объявление|сообщение\s+клиенту|подпись|реклама)\s*:|поздравля|поздравление|табрик|муборак/iu;
 function cutWorkTails(text: string): string {
   if (NOT_OWN_REPLY.test(text)) return text;
   // Разные мысли через пустую строку — норма (владелец 29.11): смотрим только последний короткий абзац.
@@ -114,7 +113,7 @@ function calmExclamations(text: string): string {
   return text.replace(/!{2,}/gu, "!").replace(/!/gu, () => (seen++ === 0 ? "!" : "."));
 }
 
-export { moveTrailingEmoji } from "../lib/emojiPlacement.js";
+export { moveTrailingEmoji, placeEmoji } from "../lib/emojiPlacement.js";
 
 /** Готовый текст Шабнам → без признаков ИИ. Чистая функция, без рубильника (его проверяет вызывающий). */
 export function humanizeAssistantText(text: string, options: { emptyFallback?: string } = {}): string {
@@ -130,7 +129,7 @@ export function humanizeAssistantText(text: string, options: { emptyFallback?: s
   out = out.replace(AS_AI, (m) => (/^[\s,(]/u.test(m) ? m[0]! : ""));
   out = replaceDashes(out);
   out = calmExclamations(out);
-  out = moveTrailingEmoji(out);
+  out = placeEmoji(out);
   out = out.replace(/[ \t]{2,}/gu, " ").trim();
   // Срезали вступление — первая буква снова заглавная.
   if (cutOpener) out = out.replace(/^(\p{Ll})/u, (c) => c.toUpperCase());

@@ -204,6 +204,15 @@ type OwnPropertySettings = {
 } | null;
 
 /**
+ * Хозяин явно названного объекта по тем же ступеням, что у шага −1 ниже (статус объекта, доступность хозяина), без
+ * остальной лесенки. Для поправки объекта после заявки (lib/leadPropertyCorrection.ts, 05.12.2026): решать «чей это
+ * объект» вторым правилом рядом нельзя.
+ */
+export async function explicitPropertyOwnerAssignment(propertyId: string, exclude: string[] = []): Promise<LeadAssignment | null> {
+  return pickByExplicitProperty({ propertyId }, exclude);
+}
+
+/**
  * Шаг −1: объект назван явно, до входа сюда (Пачка 1 п.5) — ссылка с сайта
  * (`pageUrl`) или объект, распознанный в расшифровке звонка. Выше и поста
  * Instagram, и показа боту: там объект узнаём по следу переписки, здесь он уже

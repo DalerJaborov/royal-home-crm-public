@@ -7644,6 +7644,14 @@ model Settings {
   /// Свои стикеры Royal Home: Шабнам выбирает стикер по смыслу (теги, тон, редкость) из ShabnamStickerMeaning. ВКЛ;
   /// пока наборы не созданы (таблица пуста), ничего не меняется. lib/shabnamLife/stickerPick.ts.
   shabnamOwnStickersEnabled             Boolean @default(true)
+  /// Человеческий темп отправки Шабнам (30.11.2026, lib/shabnamPacing.ts): реакции с задержкой, паузы между сообщениями серии,
+  /// длинная живая речь режется на короткие. ВКЛ по умолчанию; границы в секундах ниже.
+  shabnamHumanPacingEnabled             Boolean @default(true)
+  shabnamPacingReactionMinSec           Int     @default(2)
+  shabnamPacingReactionMaxSec           Int     @default(10)
+  shabnamPacingPauseMinSec              Int     @default(2)
+  shabnamPacingPauseMaxSec              Int     @default(7)
+  shabnamPacingPauseCapSec              Int     @default(9)
   /// Ключ GIPHY (шифруется, как ключи ElevenLabs; SECRET_SETTINGS_FIELDS). Кладёт владелец в Настройках.
   giphyApiKey                           String?
   /// Публичные наборы стикеров для Шабнам (имена из t.me/addstickers/<имя>), список даёт владелец.
@@ -7668,6 +7676,12 @@ model Settings {
   /// «Шабнам сама подключает новых людей в группе» (28.11.2026, этап 3): кнопка «Подключиться» с личным одноразовым кодом,
   /// подсказка удаляется. ВКЛ (работает при telegramPhoneLinkEnabled). telegram/assistantGroupLink.ts.
   shabnamGroupSmartLinkEnabled          Boolean @default(true)
+  /// «Шабнам присылает объекты карточками» (владелец 29.11.2026). ВКЛ; ВЫКЛ — прежний текстовый список/альбом.
+  shabnamPropertyCardsEnabled           Boolean @default(true)
+  /// Сколько карточек объектов Шабнам шлёт за раз (1-5, по умолчанию 2).
+  shabnamPropertyCardsCount             Int     @default(2)
+  /// Короткое голосовое перед карточками, когда объекты спросили голосом (владелец 05.12.2026). ВКЛ.
+  shabnamPropertyVoiceIntroEnabled      Boolean @default(true)
   /// «Привязка Telegram по номеру телефона» (ревью 25.11.2026). ВЫКЛ по умолчанию: контакт Telegram доказывает
   /// только, что на номер когда-то завели аккаунт. Включена — номер ещё подтверждается кодом по СМС, директора и
   /// администратора по номеру не привязываем никогда. lib/telegramAgentLink.ts.
@@ -7775,6 +7789,9 @@ model Settings {
   /// chat — переписка (новый бот, скриншоты, Telegram, каталог WhatsApp); callAd — звонок клиента с рекламы объекта;
   /// objectInterestPullsQueueLead — непринятая заявка из очереди переезжает к хозяину (раньше env OBJECT_INTEREST_PULLS_QUEUE_LEAD).
   chatObjectToOwnerEnabled              Boolean @default(true)
+  /// Клиент после заявки назвал другой объект (05.12.2026, lib/leadPropertyCorrection.ts): ВКЛ — непринятая или только что
+  /// принятая заявка «по объекту» переходит хозяину названного объекта; ВЫКЛ — одно уведомление руководителю.
+  botLeadOwnerCorrectionEnabled         Boolean @default(true)
   callAdObjectToOwnerEnabled            Boolean @default(true)
   objectInterestPullsQueueLeadEnabled   Boolean @default(true)
   /// Пуш хозяину объекта, когда объектом интересуется клиент ДРУГОГО агента. ВЫКЛ (владелец 27.11: «пусть ничего не получает»).
@@ -7934,6 +7951,9 @@ model Settings {
   /// ЭСТАФЕТА (владелец 20.11.2026, «да» на замену правил 18.08 и 28.09): в режиме «только заявки» ответ сотрудника глушит
   /// бота на N минут (180 = 3 часа), а не на 10 лет / 12 часов; ручная кнопка паузы — бессрочно, как была. Читает lib/leadOnlyConfig.ts.
   botStaffQuietMinutes              Int       @default(180)
+  /// Срок годности рекламы для объекта разговора (05.12.2026, lib/conversationProperty.ts): объявление остановлено больше
+  /// N дней назад (или ARCHIVED/DELETED) — его объект бот не подставляет; метка рекламы для статистики остаётся. 0 — по дате не судим.
+  botStaleAdPropertyDays            Int       @default(7)
   /// «Бот пишет своими словами» (SPEC, этап 1.4): шаг выбирает код, слова пишет модель, готовая фраза — страховка.
   /// ВЫКЛЮЧЕН по умолчанию до прогона на живых диалогах. Читает lib/leadOnlyConfig.ts.
   botOwnWords                       Boolean   @default(false)
@@ -8148,6 +8168,11 @@ model Settings {
   /// с KPI в пределах одного уровня идут по круговой очереди, уровень выше — приоритет
   /// выше. По умолчанию 10 (91 и 97 — один уровень, 89 — соседний).
   kpiQueueTierSize                  Int       @default(10)
+  /// Влияет ли Royal Score на ПОРЯДОК передач (30.11.2026, решение Нозы РОП: первый
+  /// месяц KPI только показывает). false — отказ клиента, передача, «сильному»,
+  /// раздача портфеля и спор хозяев объектов идут по кругу; true — по уровню счёта.
+  /// Стратегию раздачи "kpi" не гасит. См. services/leads/selection.ts.
+  kpiAffectsOrder                   Boolean   @default(false)
   /// Курс USD→TJS для конвертации цен объектов, указанных в долларах, при публикации
   /// на сайт (сайт всегда показывает только сомони — см. lib/exchangeRate.ts,
   /// lib/siteSync.ts). Правится вручную в Настройках в любой момент; ночной cron
@@ -11032,6 +11057,31 @@ model TelegramDialogState {
   payload   Json
   expiresAt DateTime
   updatedAt DateTime @updatedAt
+}
+
+/// Очередь «ещё» под карточками объектов Шабнам (05.12.2026): кнопка не протухает и переживает перезапуск.
+/// claimedAt + step — атомарный захват нажатия; verbalUntil — сколько ещё действует словесное «ещё».
+model ShabnamPropertyPage {
+  id                String    @id @default(uuid())
+  scopeKey          String
+  chatId            String
+  agentId           String
+  threadId          Int?
+  /// Регистрация группы на момент поиска; null — личка.
+  groupRegisteredAt DateTime?
+  lang              String
+  portion           Int
+  rest              Json
+  filters           Json?
+  capped            Boolean   @default(false)
+  shownIds          String[]
+  step              Int       @default(0)
+  claimedAt         DateTime?
+  requestMessageId  Int?
+  verbalUntil       DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@index([scopeKey, createdAt])
 }
 
 /// Обработанные нажатия кнопок — повторная доставка того же callback_query

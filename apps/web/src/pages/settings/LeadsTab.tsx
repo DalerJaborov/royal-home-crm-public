@@ -114,6 +114,9 @@ export function LeadsTab() {
   const pushActionsOn = settings.pushLeadActionsEnabled;
   const shieldOn = settings.agentOccupancyShieldEnabled;
   const reactivationOn = settings.reactivationEnabled;
+  // Тот же признак, что на сервере (services/leads/selection.ts): счёт решает порядок
+  // только при включённых Royal Score и рубильнике «Счёт решает, кому передать клиента».
+  const scoreOrders = (settings.kpiAffectsOrder ?? false) && settings.royalScoreEnabled;
 
   async function handleSaveNumbers(e: React.FormEvent) {
     e.preventDefault();
@@ -382,9 +385,11 @@ export function LeadsTab() {
           on={settings.handoverClientsToHighKpi}
           onToggle={() => updateSettings.mutate({ handoverClientsToHighKpi: !settings.handoverClientsToHighKpi })}
           hint={
-            settings.handoverClientsToHighKpi
-              ? "Клиенты уходят агентам с высоким KPI, горячие — первыми. Клиента нельзя ставить на паузу, пока новичок разбирается."
-              : "Клиенты раздаются обычной очередью, наравне с новыми заявками."
+            !settings.handoverClientsToHighKpi
+              ? "Клиенты раздаются обычной очередью, наравне с новыми заявками."
+              : scoreOrders
+                ? "Клиенты уходят агентам с высоким KPI, горячие — первыми. Клиента нельзя ставить на паузу, пока новичок разбирается."
+                : "Клиенты раздаются по кругу, по одному каждому. KPI на порядок сейчас не влияет: рубильник «Счёт решает, кому передать клиента» выключен."
           }
         />
 
@@ -397,9 +402,11 @@ export function LeadsTab() {
             })
           }
           hint={
-            settings.handoverPropertiesToLowKpi
-              ? "Объекты уходят агентам с низким KPI: это не горящий разговор, а материал, и он нужнее тому, у кого работы мало."
-              : "Объекты раздаются обычной очередью, как и клиенты."
+            !settings.handoverPropertiesToLowKpi
+              ? "Объекты раздаются обычной очередью, как и клиенты."
+              : scoreOrders
+                ? "Объекты уходят агентам с низким KPI: это не горящий разговор, а материал, и он нужнее тому, у кого работы мало."
+                : "Объекты раздаются по кругу, по одному каждому. KPI на порядок сейчас не влияет: рубильник «Счёт решает, кому передать клиента» выключен."
           }
         />
       </section>

@@ -982,6 +982,8 @@ const settingsUpdateSchema = z.object({
    *  список (CLAUDE.md — undefined в PATCH ничего не стирает). */
   telegramExtraChatIds: z.string().trim().max(2000).nullable().optional(),
   telegramDiscussionGroupId: z.string().max(100).optional(),
+  /** Сколько карточек объектов Шабнам шлёт за раз (29.11.2026, рубильник shabnamPropertyCardsEnabled). */
+  shabnamPropertyCardsCount: z.number().int().min(1).max(5).optional(),
   /** Группы цепочки новичка по порядку: Академия, затем Royal Home (29.11.2026, lib/newcomerChain.ts). */
   newcomerGroupChatIds: z.array(z.string().trim().regex(/^-\d{5,20}$/, "Номер группы вида -1001234567890")).max(5).optional(),
   telegramDirectMessagesEnabled: z.boolean().optional(),
@@ -1100,6 +1102,8 @@ const settingsUpdateSchema = z.object({
   botHotIntentHandover: z.boolean().optional(),
   /** Бот клиентов по-человечески (20.11.2026): тишина после ответа сотрудника, слова модели, номера проверяющих. */
   botStaffQuietMinutes: z.number().int().min(5).max(240).optional(),
+  /** Срок годности рекламы для объекта разговора (05.12.2026, lib/conversationProperty.ts), дней; 0 — по дате не судим. */
+  botStaleAdPropertyDays: z.number().int().min(0).max(365).optional(),
   botOwnWords: z.boolean().optional(),
   botReviewerPhones: z.array(z.string().trim().max(32)).max(20)
     .transform((list) => [...new Set(list.map((phone) => phone.replace(/\D/g, "")).filter((digits) => digits.length >= 9 && digits.length <= 15))])
@@ -1381,6 +1385,12 @@ const settingsUpdateSchema = z.object({
   shabnamTeamGroupChatId: z.string().trim().regex(/^-?\d{5,20}$/).nullable().optional(),
   /** Публичные наборы стикеров Шабнам (29.11.2026): имена из t.me/addstickers/<имя>. */
   shabnamStickerSets: z.array(z.string().trim().regex(/^[A-Za-z0-9_]{1,64}$/)).max(20).optional(),
+  /** Человеческий темп Шабнам (30.11.2026, lib/shabnamPacing.ts): границы в секундах. Реакция не быстрее 2 с, пауза серии не дольше 30 с. */
+  shabnamPacingReactionMinSec: z.number().int().min(2).max(60).optional(),
+  shabnamPacingReactionMaxSec: z.number().int().min(2).max(120).optional(),
+  shabnamPacingPauseMinSec: z.number().int().min(1).max(30).optional(),
+  shabnamPacingPauseMaxSec: z.number().int().min(1).max(30).optional(),
+  shabnamPacingPauseCapSec: z.number().int().min(1).max(60).optional(),
   /** Ответ бота клиенту вне рабочих часов. */
   /** Алгоритм назначения нового лида агенту. */
   leadDistributionStrategy: z.enum(["fair", "round_robin", "random", "manual", "kpi"]).optional(),
@@ -1399,6 +1409,8 @@ const settingsUpdateSchema = z.object({
    *  события не пишутся (recordScoreEvent), push о счёте не уходит, кабинет и
    *  карточка в профиле агента не показываются. Журнал не стирается. */
   royalScoreEnabled: z.boolean().optional(),
+  /** Влияет ли счёт на порядок передач (30.11.2026, services/leads/selection.ts). */
+  kpiAffectsOrder: z.boolean().optional(),
   // Минус — только у компенсаций уже начисленного плюса (minScoreEventPoints из
   // общего каталога, то же правило, что у поля на экране): автоматических штрафов
   // нет с 16.11.2026, и вернуть их «через цену» в Настройках нельзя.
@@ -2060,6 +2072,8 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
     // Рубильник модуля целиком — событие уровня «остановили начисления и показ
     // счёта всем агентам», обязано быть видно поимённо в журнале.
     ...(rest.royalScoreEnabled !== undefined ? { royalScoreEnabled: rest.royalScoreEnabled } : {}),
+    // Счёт снова решает, кому уходят отказные и сложные клиенты, — кто и когда включил, видно в журнале.
+    ...(rest.kpiAffectsOrder !== undefined ? { kpiAffectsOrder: rest.kpiAffectsOrder } : {}),
     ...(rest.royalScoreEventPoints !== undefined ? { royalScoreEventPoints: rest.royalScoreEventPoints } : {}),
     ...(rest.royalScoreWindowDays !== undefined ? { royalScoreWindowDays: rest.royalScoreWindowDays } : {}),
     ...(rest.royalScoreStartingScore !== undefined ? { royalScoreStartingScore: rest.royalScoreStartingScore } : {}),

@@ -54,7 +54,7 @@ const { TelegramApiError } = await import("../src/telegram/api.js");
 const { __resetShutdownStateForTests, beginShutdown } = await import("../src/lib/shutdownState.js");
 const { lessonsGuideFor } = await import("../src/ai/assistant.js");
 const { resetAcademyLinkLimits } = await import("../src/ai/assistant/tools/lessonTools.js");
-const { ASSISTANT_LESSON_TOPIC_MAP, ASSISTANT_LESSONS_GUIDE, ASSISTANT_ACADEMY_GUIDE } = await import("../src/ai/assistant/promptSections.js");
+const { ASSISTANT_LESSON_TOPIC_MAP, ASSISTANT_LESSONS_GUIDE, ASSISTANT_ACADEMY_GUIDE, ASSISTANT_FUN_MEDIA_GUIDE } = await import("../src/ai/assistant/promptSections.js");
 const { BUILTIN_ASSISTANT_TOOL_NAMES } = await import("../src/ai/assistant.js");
 const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
 const { waitFor } = await import("./helpers/waitFor.js");
@@ -614,10 +614,10 @@ describe("блок промпта про уроки", () => {
     expect(await lessonsGuideFor(pluginDeclarations(viewer, true, "telegram", true))).toBe("");
     const staff = await actorOf(agentId, "telegram-private");
     const staffDecl = pluginDeclarations(staff, true, "telegram");
-    expect(await lessonsGuideFor(staffDecl)).toBe(ASSISTANT_ACADEMY_GUIDE + ASSISTANT_LESSONS_GUIDE);
+    expect(await lessonsGuideFor(staffDecl)).toBe(ASSISTANT_ACADEMY_GUIDE + ASSISTANT_FUN_MEDIA_GUIDE + ASSISTANT_LESSONS_GUIDE);
     fs.rmSync(path.join(dir, "manifest.json"));
     resetLessonCatalogCache();
     // Каталога видео нет, а ссылка на Академию от него не зависит.
-    expect(await lessonsGuideFor(staffDecl)).toBe(ASSISTANT_ACADEMY_GUIDE);
+    expect(await lessonsGuideFor(staffDecl)).toBe(ASSISTANT_ACADEMY_GUIDE + ASSISTANT_FUN_MEDIA_GUIDE);
   });
 });

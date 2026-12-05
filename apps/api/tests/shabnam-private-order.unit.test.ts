@@ -19,6 +19,7 @@ import * as videoExt from "../src/lib/videoFileExtension.js";
 import * as untrusted from "../src/ai/untrustedContent.js";
 import { STAFF_TOOL_NAMES } from "../src/ai/assistant/tools/staffToolNames.js";
 import { unstubbedModule } from "./helpers/unstubbedModule.js";
+import { pacingStub } from "./helpers/pacingStub.js";
 
 const send = vi.fn(async () => ({}));
 const react = vi.fn(async () => true);
@@ -66,6 +67,7 @@ function load() {
     "./assistantExpenseReceipt.js": { handleTelegramExpenseReceipt: async () => false },
     "../ai/assistant/tools/staffToolNames.js": { STAFF_TOOL_NAMES },
     "./assistantStepUp.js": { bundleNeedsStepUp: async () => false, bundleNeedsStepUpByIds: async () => false, cancelStepUpForBundle: async () => {}, stepUpLanguageOf: async () => "ru" },
+    "../lib/shabnamPacing.js": pacingStub((...a: unknown[]) => react(...(a as []))),
     "./api.js": { sendMessage: send, setMessageReaction: react, sendHtmlMessage: send },
     "../ai/assistant/moneyBudget.js": { createAssistantMoneyWallet: () => ({}) },
     "../ai/assistant.js": { isAiAssistantEnabled: async () => true, runAssistantDetailed: run },
