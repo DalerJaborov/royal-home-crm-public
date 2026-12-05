@@ -85,6 +85,11 @@ export interface NavItem {
   /** Счётчик справочный, а не «требует действия»: в сумму группы не входит
    *  (например, кандидаты в «Вакансиях» — их 64, и они не горят). */
   badgeQuiet?: boolean;
+  /** Строка-сумма: в `badge` сложены счётчики РАЗНЫХ разделов (у «Обращений» — чаты, звонки, комментарии).
+   *  Число из такой суммы ничего не значит («99+»), поэтому боковое меню рисует точку «есть новое», а в
+   *  подсказку для чтения с экрана кладёт названия этих разделов. Поле ставит только `entry()`, и только когда
+   *  счётчик горит у двух и более разделов: у одного число честное и остаётся числом. */
+  badgeSources?: string[];
   group: NavGroupKey;
 }
 
@@ -364,8 +369,9 @@ function buildNavigation(inputs: NavInputs): Navigation {
   function entry(items: NavItem[], title: string, icon: typeof LayoutGrid): NavItem | undefined {
     const first = items[0];
     if (!first) return undefined;
-    const badge = items.reduce((sum, i) => sum + (i.badgeQuiet ? 0 : (i.badge ?? 0)), 0);
-    return { ...first, label: title, icon, badge: badge || undefined };
+    const lit = items.filter((i) => !i.badgeQuiet && (i.badge ?? 0) > 0);
+    const badge = lit.reduce((sum, i) => sum + (i.badge ?? 0), 0);
+    return { ...first, label: title, icon, badge: badge || undefined, badgeSources: lit.length > 1 ? lit.map((i) => i.label) : undefined };
   }
 
   const dealsItem = peopleItems.find((i) => i.to === "/deals");

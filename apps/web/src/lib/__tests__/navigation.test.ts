@@ -81,6 +81,19 @@ describe("buildNavigation — плоское меню из девяти стро
     expect(nav.main.find((i) => i.label === "Обращения")?.badge).toBe(9);
   });
 
+  it("строка-сумма называет разделы, где горит (меню рисует точку вместо числа); один источник — число остаётся числом", () => {
+    const nav = buildNavigation(makeInputs("DIRECTOR"));
+    // Обращения: сообщения 5 + звонки 4 → два источника → точка с названиями.
+    const inbox = nav.main.find((i) => i.label === "Обращения");
+    expect(inbox?.badgeSources).toHaveLength(2);
+    // Команда: горит один раздел (2) — честное число, источников-суммы нет.
+    const team = nav.main.find((i) => i.label === "Команда");
+    expect(team?.badge).toBe(2);
+    expect(team?.badgeSources).toBeUndefined();
+    // Без непрочитанного — ни числа, ни источников.
+    expect(nav.main.find((i) => i.label === "Объекты")?.badgeSources).toBeUndefined();
+  });
+
   it("справочный счётчик в сумму НЕ входит (кандидаты в «Вакансиях» не горят)", () => {
     const nav = buildNavigation(makeInputs("DIRECTOR"));
     // Команда = только «Контроль руководителя» 2; вакансий 1, но они badgeQuiet.

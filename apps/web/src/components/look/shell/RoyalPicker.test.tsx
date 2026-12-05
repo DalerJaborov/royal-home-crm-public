@@ -62,4 +62,44 @@ describe("RoyalPicker", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /Бот молчит/ }));
   });
+  // Выбор стоит внутри окон (Rh2Sheet, 06.12.2026): у окна свой Esc на document и своя ловушка Tab.
+  it("Escape в открытом списке не долетает до окна под ним (одно нажатие — один слой)", () => {
+    const parentEscape = vi.fn();
+    document.addEventListener("keydown", parentEscape);
+    try {
+      open("1");
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(parentEscape).not.toHaveBeenCalled();
+      // Список закрыт — Escape снова доходит до окна.
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(parentEscape).toHaveBeenCalledTimes(1);
+    } finally { document.removeEventListener("keydown", parentEscape); }
+  });
+
+  it("Tab ходит по кругу внутри списка и не уходит в ловушку фокуса окна под ним", () => {
+    const parentKeys = vi.fn();
+    document.addEventListener("keydown", parentKeys);
+    try {
+      open("1");
+      const radios = screen.getAllByRole("radio");
+      fireEvent.keyDown(radios[1], { key: "Tab" });
+      expect(document.activeElement).toBe(radios[2]);
+      fireEvent.keyDown(radios[2], { key: "Tab" });
+      expect(document.activeElement).toBe(radios[0]);
+      fireEvent.keyDown(radios[0], { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(radios[2]);
+      expect(parentKeys).not.toHaveBeenCalled();
+    } finally { document.removeEventListener("keydown", parentKeys); }
+  });
+
+  it("disabled и buttonProps доходят до кнопки; служебные атрибуты пикера не перебиваются", () => {
+    render(<RoyalPicker label="Канал" value="" options={OPTIONS} onChange={vi.fn()} disabled
+      buttonProps={{ "data-expense-field": "source", "aria-invalid": true, "aria-label": "чужая подпись" }} />);
+    const button = screen.getByRole("button", { name: /Канал/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("data-expense-field")).toBe("source");
+    expect(button.getAttribute("aria-invalid")).toBe("true");
+    expect(button.getAttribute("aria-label")).toBe("Канал: Выберите");
+  });
 });
