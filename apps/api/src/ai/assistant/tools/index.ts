@@ -12,6 +12,7 @@ import { brainReadTools } from "./brainReadTools.js";
 import { shabnamBrainTools } from "./shabnamBrainTools.js";
 import { shabnamSubscriptionTool } from "./shabnamSubscriptionTool.js";
 import { setTeamGroupTool } from "./teamGroupTool.js";
+import { sendFunMediaTool } from "./funMediaTool.js";
 import { getClientBaseOverviewTool } from "./clientBaseOverviewTool.js";
 import { getConstructionRegistryTool } from "./registryReadTool.js";
 import { linkPropertyRegistryTool } from "./registryLinkTool.js";
@@ -62,7 +63,7 @@ function add(plugin: AssistantToolPlugin): () => void {
   };
 }
 
-for (const plugin of [...createKnowledgeSemanticTools(() => ({ beforeAttempt: createAssistantEmbeddingMoneyGuard() })), ...knowledgeTools, ...readTools, ...clientOwnershipTools, ...propertyTools, ...showingNoteTools, completeTaskTool, ...expenseTools, ...dealReadTools, ...dealWriteTools, ...marketTools, ...staffReadTools, ...staffWriteTools, transferPropertyTool, notificationPrefPlugin, groupQuietPlugin, startPropertyDraftTool, ...brainReadTools, getConstructionRegistryTool, linkPropertyRegistryTool, getClientBaseOverviewTool, sendStaffMessagePlugin, ...directorTools, ...switchRegistryTools, ...telegramGroupTools, ...newcomerTools, ...botRuleTools, sendFinanceReportPdfTool, ...lessonTools, ...traineeTools, ...shabnamBrainTools, shabnamSubscriptionTool, setTeamGroupTool]) add(plugin);
+for (const plugin of [...createKnowledgeSemanticTools(() => ({ beforeAttempt: createAssistantEmbeddingMoneyGuard() })), ...knowledgeTools, ...readTools, ...clientOwnershipTools, ...propertyTools, ...showingNoteTools, completeTaskTool, ...expenseTools, ...dealReadTools, ...dealWriteTools, ...marketTools, ...staffReadTools, ...staffWriteTools, transferPropertyTool, notificationPrefPlugin, groupQuietPlugin, startPropertyDraftTool, ...brainReadTools, getConstructionRegistryTool, linkPropertyRegistryTool, getClientBaseOverviewTool, sendStaffMessagePlugin, ...directorTools, ...switchRegistryTools, ...telegramGroupTools, ...newcomerTools, ...botRuleTools, sendFinanceReportPdfTool, ...lessonTools, ...traineeTools, ...shabnamBrainTools, shabnamSubscriptionTool, setTeamGroupTool, sendFunMediaTool]) add(plugin);
 
 /** Для тестов: добавить плагин на время теста; возвращает функцию снятия. */
 export function registerAssistantToolPlugin(plugin: AssistantToolPlugin): () => void {

@@ -399,7 +399,7 @@ export async function setMessageReaction(chatId: string, messageId: number, emoj
 export async function sendChatAction(
   chatId: string,
   directMessagesTopicId?: number,
-  action: "typing" | "record_voice" | "upload_voice" | "upload_photo" | "upload_document" = "typing",
+  action: "typing" | "record_voice" | "upload_voice" | "upload_photo" | "upload_video" | "upload_document" | "choose_sticker" = "typing",
   messageThreadId?: number,
 ): Promise<void> {
   if (!BASE_URL) return;
@@ -629,8 +629,11 @@ export async function sendStickerById(chatId: string, fileId: string, messageThr
 }
 
 /** Гифка по ссылке (GIPHY, «жизнь Шабнам» 29.11.2026): Telegram сам скачивает mp4/gif по URL. */
-export async function sendAnimationByUrl(chatId: string, url: string, caption?: string): Promise<unknown> {
-  return call("sendAnimation", { chat_id: chatId, animation: url, ...(caption ? { caption, parse_mode: "HTML" } : {}) }, CALL_TIMEOUT_MS, undefined, undefined, true);
+export async function sendAnimationByUrl(chatId: string, url: string, caption?: string, messageThreadId?: number): Promise<unknown> {
+  return call("sendAnimation", {
+    chat_id: chatId, animation: url, ...(caption ? { caption, parse_mode: "HTML" } : {}),
+    ...(messageThreadId ? { message_thread_id: messageThreadId } : {}),
+  }, CALL_TIMEOUT_MS, undefined, undefined, true);
 }
 
 /** Публичный набор стикеров по имени (t.me/addstickers/<name>): file_id и эмодзи каждого стикера. */

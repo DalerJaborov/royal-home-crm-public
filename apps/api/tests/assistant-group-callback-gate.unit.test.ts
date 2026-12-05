@@ -9,6 +9,7 @@ import ts from "typescript";
 import * as shared from "@royal-home/shared";
 import { describe, expect, it, vi } from "vitest";
 import { unstubbedModule } from "./helpers/unstubbedModule.js";
+import { pacingStub } from "./helpers/pacingStub.js";
 
 vi.mock("../src/db.js", () => ({ prisma: { $disconnect: async () => {} } }));
 
@@ -91,12 +92,13 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
     // Имя по смыслу и текст без признаков ИИ (28.11.2026): модель имени не зовётся — нажатия кнопок имени не содержат.
     "./assistantNameModel.js": { assistantNameNeedsModel: () => false, assistantNameFastOther: () => false, classifyAssistantNameByModel: async () => "address", stripAssistantName: (t: string) => t },
+    "../lib/shabnamPacing.js": pacingStub(),
     "./assistantHumanText.js": { humanizeAssistantText: (t: string) => t, humanizeAssistantTextIfOn: async (t: string) => t },
     // Рубильник «отзывается на имя в любом месте фразы» (28.11.2026) читается на каждом сообщении группы.
     "../lib/automationSwitches.js": { automationSwitchOn: async () => true },
     "./assistantLimits.js": assistantLimits,
     "./assistantGroupPublicListing.js": publicListings,
-    "./assistantPropertyPages.js": { propertyPageRequest: () => null },
+    "./assistantPropertyPages.js": { propertyPageRequest: () => null, handlePropertyMoreCallback: async () => false },
     "./assistantGroupPhrases.js": { ASSISTANT_GROUP_GREETING: { ru: "Fixture greeting" } },
     "../ai/assistant/languageRouting.js": { assistantLanguage: () => "unknown" },
     "../lib/systemError.js": { logSystemError: noop },

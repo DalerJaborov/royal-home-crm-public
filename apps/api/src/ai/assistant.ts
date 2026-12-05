@@ -64,7 +64,7 @@ import { UNTRUSTED_CONTENT_RULE, wrapUntrusted } from "./untrustedContent.js";
 import { logTimeline } from "../lib/timeline.js";
 import { findDistrictIdByName } from "../lib/districtLookup.js";
 import { assertClientWritable, assistantInvestigationRole, assistantToolAllowed, type AssistantActor } from "./assistant/actor.js";
-import { ASSISTANT_ACADEMY_GUIDE, ASSISTANT_LESSONS_GUIDE, assistantChannelGuide, assistantSectionsGuide } from "./assistant/promptSections.js";
+import { ASSISTANT_ACADEMY_GUIDE, ASSISTANT_FUN_MEDIA_GUIDE, ASSISTANT_LESSONS_GUIDE, assistantChannelGuide, assistantSectionsGuide } from "./assistant/promptSections.js";
 import { assistantPluginAllowed, findAssistantToolPlugin, listAssistantToolPlugins, pluginWrites } from "./assistant/tools/index.js";
 import { runAssistantToolPlugin, type RunPluginHooks } from "./assistant/tools/run.js";
 import { safeField } from "./assistant/tools/safeField.js";
@@ -1263,7 +1263,8 @@ export const BUILTIN_ASSISTANT_TOOL_NAMES: readonly string[] = [...TOOLS.map((t)
 
 /** Блок промпта про видеоуроки: пустая строка, пока send_lesson не объявлен актору или каталог не загружен. */
 export async function lessonsGuideFor(declarations: GeminiToolDefinition[]): Promise<string> {
-  const academy = declarations.some((d) => d.name === "send_academy_link") ? ASSISTANT_ACADEMY_GUIDE : "";
+  const fun = declarations.some((d) => d.name === "send_fun_media") ? ASSISTANT_FUN_MEDIA_GUIDE : "";
+  const academy = (declarations.some((d) => d.name === "send_academy_link") ? ASSISTANT_ACADEMY_GUIDE : "") + fun;
   if (!declarations.some((d) => d.name === "send_lesson")) return academy;
   try {
     return academy + ((await loadLessonCatalog()).status === "ok" ? ASSISTANT_LESSONS_GUIDE : "");

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 821,
-  "forks": 4623,
+  "forks": 4636,
   "mounts": 92,
   "cron": 173,
   "jobs": 37,
@@ -119426,6 +119426,14 @@
            ]
           },
           {
+           "k": "do",
+           "t": "const guardCtx: AutonomousTextContext = { othersTexts: feed.othersTexts, freshAuthorNames: feed.freshAuthorNa…",
+           "a": [
+            "зовёт knownFirstNames()"
+           ],
+           "c": []
+          },
+          {
            "k": "if",
            "t": "d.form === \"reaction\"",
            "a": [],
@@ -119447,7 +119455,39 @@
             },
             {
              "k": "do",
-             "t": "const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now);",
+             "t": "const settle = async (result: \"sent\" | \"muted\" | \"failed\"): Promise<void>",
+             "a": [
+              "меняет в базе: shabnamImpulse"
+             ],
+             "c": [
+              {
+               "k": "if",
+               "t": "result === \"sent\" || !impulse",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "return;",
+                 "a": [
+                  "дальше не идёт, ничего не меняя"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "do",
+               "t": "await prisma.shabnamImpulse.update({ where: { id }, data: { action: \"blocked\", blockedReason: `reaction:${res…",
+               "a": [
+                "меняет в базе: shabnamImpulse"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const status = await reactInTeamGroup(d.reaction_message, d.reaction_emoji, now, settle);",
              "a": [
               "зовёт reactInTeamGroup()"
              ],
@@ -119630,6 +119670,29 @@
                  "c": []
                 }
                ]
+              },
+              {
+               "k": "do",
+               "t": "const memeBlock = autonomousTextBlock(clean.text, guardCtx);",
+               "a": [
+                "зовёт autonomousTextBlock()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "memeBlock",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "return block(`meme:${memeBlock}`);",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
               }
              ]
             },
@@ -119708,6 +119771,29 @@
                "c": []
               }
              ]
+            },
+            {
+             "k": "do",
+             "t": "const publishBlock = autonomousTextBlock(clean.text, guardCtx);",
+             "a": [
+              "зовёт autonomousTextBlock()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "publishBlock",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return block(publishBlock);",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
             }
            ]
           },
@@ -119756,6 +119842,186 @@
             "зовёт automationSwitchOn()"
            ],
            "c": []
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: const f of d.followups ?? []",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "f.form === \"text\" || f.form === \"voice\"",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "const cleaned = cleanLifeText(f.text);",
+               "a": [
+                "зовёт cleanLifeText()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "\"blocked\" in cleaned || unknownNumbers(cleaned.text, shownForNumbers).length || autonomousTextBlock(cleaned.t…",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "continue;",
+                 "a": [
+                  "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "if",
+               "t": "f.form === \"voice\"",
+               "a": [],
+               "c": [
+                {
+                 "k": "if",
+                 "t": "forms.includes(\"voice\") && cleaned.text.length <= VOICE_MAX_CHARS",
+                 "a": [],
+                 "c": [
+                  {
+                   "k": "do",
+                   "t": "followups.push({ kind: \"voice\", voiceText: cleaned.text });",
+                   "a": [
+                    "дословно из кода"
+                   ],
+                   "c": []
+                  }
+                 ]
+                }
+               ]
+              },
+              {
+               "k": "else",
+               "t": "иначе",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "followups.push({ kind: \"text\", html: escapeHtml(cleaned.text) });",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "k": "elseif",
+             "t": "f.form === \"sticker\" && forms.includes(\"sticker\")",
+             "a": [],
+             "c": [
+              {
+               "k": "if",
+               "t": "isSeriousForSticker([mood, ...feed.lastLines].join(\" \"))",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "continue;",
+                 "a": [
+                  "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "do",
+               "t": "const own = await pickOwnSticker(chatId, { text: mood, tags: [d.topic], emoji: f.sticker_emoji, contextText: …",
+               "a": [
+                "зовёт pickOwnSticker()"
+               ],
+               "c": []
+              },
+              {
+               "k": "do",
+               "t": "const fileId = own?.fileId ?? (await pickSticker(f.sticker_emoji, await hasOwnStickers()));",
+               "a": [
+                "зовёт pickSticker()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "fileId && fileId !== sticker",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "followups.push({ kind: \"sticker\", stickerFileId: fileId });",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "k": "elseif",
+             "t": "f.form === \"gif\" && forms.includes(\"gif\")",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "const key = await giphyKey();",
+               "a": [
+                "зовёт giphyKey()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "!key || !f.gif_query || !gifQueryAllowed(f.gif_query)",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "continue;",
+                 "a": [
+                  "переходит к следующему"
+                 ],
+                 "c": []
+                }
+               ]
+              },
+              {
+               "k": "do",
+               "t": "const found = await searchGifs(f.gif_query, key).catch(()",
+               "a": [
+                "зовёт searchGifs()"
+               ],
+               "c": []
+              },
+              {
+               "k": "if",
+               "t": "pickGif && pickGif.url !== animationUrl",
+               "a": [],
+               "c": [
+                {
+                 "k": "do",
+                 "t": "followups.push({ kind: \"gif\", animationUrl: pickGif.url });",
+                 "a": [
+                  "дословно из кода"
+                 ],
+                 "c": []
+                }
+               ]
+              }
+             ]
+            }
+           ]
           },
           {
            "k": "do",

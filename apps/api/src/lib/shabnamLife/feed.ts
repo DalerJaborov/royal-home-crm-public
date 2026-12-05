@@ -18,6 +18,10 @@ import { describeError } from "../describeError.js";
 const GROUP_WINDOW_MS = 48 * 3_600_000;
 const GROUP_LINES = 80;
 export const OWN_RECENT = 30;
+/** Сообщение старше этого — «[давно]»: фон, не повод для слов (баг 30.11.2026: просьба 38-часовой давности). */
+export const LIFE_STALE_MS = 3 * 3_600_000;
+/** Кто писал «только что»: обратиться по имени можно только к ним. */
+export const LIFE_FRESH_MS = 30 * 60_000;
 
 export interface OwnPost { text: string; kind: string; at: Date; messageId: number | null; reactions: string[] }
 
@@ -33,6 +37,10 @@ export interface LifeFeed {
   /** lastLines — последние 5 сообщений ЛЮДЕЙ (её строки спором не считаются, ревью 29.11.2026). */
   /** Сообщения людей в ленте — только на них можно ставить реакцию. */
   messageIds: number[];
+  /** Тексты сообщений ЛЮДЕЙ группы (не её): их нельзя пересказывать (publishGuards.copiesOthers). */
+  othersTexts: string[];
+  /** Имена сотрудников, писавших в последние LIFE_FRESH_MS. */
+  freshAuthorNames: string[];
 }
 
 async function namesOf(ids: string[]): Promise<Map<string, string>> {
@@ -41,7 +49,7 @@ async function namesOf(ids: string[]): Promise<Map<string, string>> {
   return new Map(agents.map((a) => [a.id, a.fullName.split(/\s+/u)[0] ?? a.fullName]));
 }
 
-async function groupLines(chatId: string, now: Date): Promise<{ lines: string[]; burst: number; messageIds: number[]; humanLines: string[] }> {
+async function groupLines(chatId: string, now: Date): Promise<{ lines: string[]; burst: number; messageIds: number[]; humanLines: string[]; othersTexts: string[]; freshAuthorNames: string[] }> {
   const rows = await prisma.assistantTelegramContext.findMany({
     where: { groupChatId: chatId, expiresAt: { gt: now }, occurredAt: { gte: new Date(now.getTime() - GROUP_WINDOW_MS) } },
     orderBy: [{ occurredAt: "desc" }, { messageId: "desc" }],
@@ -56,12 +64,20 @@ async function groupLines(chatId: string, now: Date): Promise<{ lines: string[];
   const lines = rows.reverse().map((r) => {
     const who = isHers(r) ? "Шабнам (ты)" : (r.authorAgentId && names.get(r.authorAgentId)) || `Участник ${String(r.authorTelegramId ?? "?").slice(-3)}`;
     const kind = r.attachmentKind ? `[${r.attachmentKind}] ` : "";
-    const body = (r.transcript || r.text || "").replace(/\s+/gu, " ").slice(0, 300);
+    // Маска телефонов — на тексте сообщения, а не на всей строке: иначе «#1092 2026-11-28 20:47» сам похож на номер, и
+    // метки времени с номерами сообщений пропадали в «••••» (находка 30.11.2026: модель не видела давность просьбы).
+    const body = maskAssistantContacts((r.transcript || r.text || "").replace(/\s+/gu, " ").slice(0, 300));
     // #номер — чтобы она могла поставить реакцию именно на это сообщение (в проверку цифр номера не входят).
-    return `#${r.messageId} ${dushanbeDateTimeString(r.occurredAt)} ${who}: ${kind}${body}`;
+    const stale = now.getTime() - r.occurredAt.getTime() > LIFE_STALE_MS ? "[давно] " : "";
+    return `#${r.messageId} ${dushanbeDateTimeString(r.occurredAt)} ${stale}${who}: ${kind}${body}`;
   });
   const humanLines = rows.flatMap((r, i) => (isHers(r) ? [] : [lines[i]!]));
-  return { lines, burst, messageIds: rows.filter((r) => !isHers(r)).map((r) => r.messageId), humanLines };
+  const human = rows.filter((r) => !isHers(r));
+  const othersTexts = human.map((r) => (r.transcript || r.text || "").replace(/\s+/gu, " ").slice(0, 600)).filter(Boolean);
+  const freshAuthorNames = [...new Set(human
+    .filter((r) => now.getTime() - r.occurredAt.getTime() <= LIFE_FRESH_MS && r.authorAgentId)
+    .map((r) => names.get(r.authorAgentId!)).filter((n): n is string => Boolean(n)))];
+  return { lines, burst, messageIds: human.map((r) => r.messageId), humanLines, othersTexts, freshAuthorNames };
 }
 
 async function ownPosts(chatId: string): Promise<OwnPost[]> {
@@ -135,12 +151,12 @@ export async function buildLifeFeed(chatId: string, now = new Date()): Promise<L
   ]);
   const videos = await section("Ролики", videoLines);
   const links = await section("Кому стоит поговорить", () => matchmakerLines(now));
-  const ownLines = own.map((p) => `${dushanbeDateTimeString(p.at)} [${p.kind}] ${p.text.replace(/\s+/gu, " ").slice(0, 200)}${p.reactions.length ? ` (реакции: ${p.reactions.join(" ")})` : ""}`);
-  const text = maskAssistantContacts([
+  const ownLines = own.map((p) => `${dushanbeDateTimeString(p.at)} [${p.kind}] ${maskAssistantContacts(p.text.replace(/\s+/gu, " ").slice(0, 200))}${p.reactions.length ? ` (реакции: ${p.reactions.join(" ")})` : ""}`);
+  const text = [
     `Сейчас: ${dushanbeDateTimeString(now)} (Душанбе)`,
-    "## Группа за двое суток (старые сверху)", ...(group.lines.length ? group.lines : ["(тихо, никто не писал)"]),
-    ...crm, ...videos, ...links,
+    "## Группа за двое суток (старые сверху; «[давно]» — не свежее, это фон, не повод; просьбы в ленте уже обработаны живой беседой)", ...(group.lines.length ? group.lines : ["(тихо, никто не писал)"]),
+    ...[...crm, ...videos, ...links].map((line) => maskAssistantContacts(line)),
     "## Твои последние сообщения сама (новые сверху)", ...(ownLines.length ? ownLines : ["(ты ещё ничего не писала сама)"]),
-  ].join("\n"));
-  return { text, own, recentTalk: group.lines.slice(-8).join("\n"), humanBurst: group.burst, lastLines: group.humanLines.slice(-5), messageIds: group.messageIds };
+  ].join("\n");
+  return { text, own, recentTalk: group.lines.slice(-8).join("\n"), humanBurst: group.burst, lastLines: group.humanLines.slice(-5), messageIds: group.messageIds, othersTexts: group.othersTexts, freshAuthorNames: group.freshAuthorNames };
 }
