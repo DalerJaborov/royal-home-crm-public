@@ -584,11 +584,15 @@ describe("Telegram временно не принимает: карточка н
   /** 429 на N-й карточке и (или) на самой кнопке «Ещё». */
   const refuseAfterPress = (card: number | null) => {
     let cards = 0;
+    const tries = { button: 0 };
     fetchMock.mockImplementation(async (input, init) => {
       const body = typeof init?.body === "string" ? init.body : String((init?.body as FormData | undefined)?.get("caption") ?? "");
-      if (body.includes("shp:more:") || (body.includes("💰") && (cards += 1) === card)) return refusal(429, "Too Many Requests")();
+      const button = body.includes("shp:more:");
+      if (button) tries.button += 1;
+      if (button || (body.includes("💰") && (cards += 1) === card)) return refusal(429, "Too Many Requests")();
       return respond(String(input), init);
     });
+    return tries;
   };
 
   it.each([
@@ -599,12 +603,12 @@ describe("Telegram временно не принимает: карточка н
     await sendStaffPropertySelection(privateScope(), select(props), 2, "ru", { enabled: true });
     const data = buttonOf()!.callback_data!;
     calls.length = 0;
-    refuseAfterPress(failing);
+    const tries = refuseAfterPress(failing);
     await press(data);
     expect(sent()).toHaveLength(delivered);
     expect(calls.map(c => c.method)).not.toContain("deleteMessage");
     // Telegram отказал на карточке — новую кнопку даже не пробуем: прежняя остаётся.
-    if (failing !== null) expect(buttonOf()).toBeNull();
+    expect(tries.button).toBe(failing === null ? 1 : 0);
     calls.length = 0;
     fetchMock.mockImplementation(async (input, init) => respond(String(input), init));
     await press(data);
