@@ -118,7 +118,7 @@ describe("слова «только мои» и «рядом с …»", () => {
   it.each([
     "покажи мои квартиры в Сино", "мои объекты", "есть квартира моя на Айни", "объекты мои покажи", "покажи только мои",
     "что есть из моих", "а мои?", "мои новые двухкомнатные квартиры", "хонаҳои ман дар Сино", "объекти маро нишон деҳ",
-    "хонахои 2-хучрагии ман", "хонаҳоям куҷост", "мой дом на продажу",
+    "хонахои 2-хучрагии ман", "хонаҳоям куҷост", "мой дом на продажу", "квартираи нави ман", "хонаҳои калони дуҳуҷрагии ман",
   ])("ясно про свои: %s", text => expect(asksOnlyOwn(text)).toBe(true));
 
   it.each([
@@ -126,6 +126,7 @@ describe("слова «только мои» и «рядом с …»", () => {
     "из моих клиентов кто ищет дом", "ман хона меҷӯям", "маро хонаҳо нишон деҳ", "ба ман квартира лозим",
     "квартиры рядом с моим домом", "хона дар наздикии хонаи ман", "мой клиент хочет дом", "что есть у Ашана",
     "по объектам в Сино", "квартира для моего клиента",
+    "хонаи мизоҷи ман", "хонаи бародари ман", "хонаи модари ман", "квартираи дӯсти ман", "хонаи нави падари ман",
   ])("неясно или не про свои: %s", text => expect(asksOnlyOwn(text)).toBe(false));
 
   it("«рядом с», «у …», «наздики» — да; район и «у меня клиент» — нет", () => {
@@ -167,6 +168,12 @@ describe("новая подпись: цена в двух валютах, кар
     expect(line.length).toBeLessThanOrEqual(110);
     expect(decodeURIComponent(html).replace(/\D/gu, "")).not.toContain(OWNER_DIGITS);
     expect(visibleCaptionLength(html)).toBeLessThanOrEqual(1024);
+  });
+
+  it("длинный адрес в ссылке на карту обрезается", async () => {
+    const row = await load((await create(asker, { address: `ул. Айни, ${"очень длинное пояснение 🏠 ".repeat(30)}` })).id);
+    const query = /query=([^"&]+)"/u.exec(renderPropertyCard(row, "ru", "card"))![1]!;
+    expect(Array.from(decodeURIComponent(query)).length).toBeLessThanOrEqual(150);
   });
 
   it("расстояние: «Рядом с» для близкого, «От» для дальнего, на двух языках", async () => {
@@ -221,8 +228,8 @@ describe("свой объект первым", () => {
   });
 
   it.each([
-    ["ru", "покажи мои квартиры", "Ещё рядом: 2"],
-    ["tg", "хонаҳои ман", "Боз дар наздикӣ: 2"],
+    ["ru", "покажи мои квартиры", "Других вариантов: 2"],
+    ["tg", "хонаҳои ман", "Вариантҳои дигар: 2"],
   ] as const)("«только мои» (%s): чужих карточек нет, одна строка про остальные", async (lang, words, line) => {
     const { all, mine, taken } = await mixed();
     await sendStaffPropertySelection(privateScope(), select(all), 2, lang, mode(words));
@@ -236,7 +243,7 @@ describe("свой объект первым", () => {
     const props = [await create(asker), await create(colleague), await create(asker), await create(asker)];
     await sendStaffPropertySelection(privateScope(), select(props), 2, "ru", mode("мои объекты"));
     expect(notes()).toHaveLength(1);
-    expect(notes()[0]!.split("\n")[0]).toBe("Ещё рядом: 1");
+    expect(notes()[0]!.split("\n")[0]).toBe("Других вариантов: 1");
     const data = button()!.callback_data!;
     calls.length = 0;
     await press(data);
@@ -247,7 +254,13 @@ describe("свой объект первым", () => {
     const props = [await create(colleague), await create(colleague)];
     expect(await sendStaffPropertySelection(privateScope(), select(props), 2, "ru", mode("мои квартиры"))).toBe("handled");
     expect(cardsSent()).toHaveLength(0);
-    expect(notes()).toEqual(["Ваших среди найденного нет.\nЕщё рядом: 2"]);
+    expect(notes()).toEqual(["Ваших среди найденного нет.\nДругих вариантов: 2"]);
+    expect(button()!.text).toBe("Показать остальные");
+    const data = button()!.callback_data!;
+    calls.length = 0;
+    await press(data);
+    expect(codes()).toEqual([code(props[0]!), code(props[1]!)]);
+    noOwnerPhone();
   });
 
   it("группа: «свой» — тот, кто спросил, а не тот, кто регистрировал группу", async () => {
@@ -259,6 +272,51 @@ describe("свой объект первым", () => {
       await sendStaffPropertySelection({ chatId, agentId: colleague, telegramUserId: colleagueTelegramId, group }, select(all), 2, "ru", mode("квартиры"));
       expect(codes()).not.toContain(code(mine));
       expect(codes()).toHaveLength(2);
+      noOwnerPhone();
+    } finally {
+      await prisma.assistantTelegramGroup.delete({ where: { chatId } });
+    }
+  });
+
+  it.each([
+    ["ru", "мои квартиры у Ашана", "Ещё рядом: 1"],
+    ["tg", "хонаҳои ман назди Ашан", "Боз дар наздикӣ: 1"],
+  ] as const)("поиск вокруг места на карте (%s): строка про остальных говорит «рядом»", async (lang, words, line) => {
+    const mine = await create(asker);
+    const other = await create(colleague);
+    const result = { total: 2, searched: { liveFound: 2, place: "Ашан" }, items: [mine, other].map(p => ({ id: p.id, status: p.status, distanceM: 100, near: true })) };
+    await sendStaffPropertySelection(privateScope(), propertySelection("find_properties_by_place", result, { landmark: "Ашан" })!, 2, lang, mode(words));
+    expect(codes()).toEqual([code(mine)]);
+    expect(notes()).toEqual([line]);
+  });
+
+  it("название места длиннее двухсот знаков не ломает разбор выдачи", async () => {
+    const p = await create(asker);
+    const place = `${"Очень длинное место 🏠 ".repeat(20)}конец`;
+    const result = { total: 9, searched: { liveFound: 9, place }, items: [{ id: p.id, status: p.status, distanceM: 100, near: true }] };
+    const found = propertySelection("find_properties_by_place", result, { landmark: place })!;
+    expect(found.capped).toBe(true);
+    expect(Array.from(found.place!)).toHaveLength(100);
+    expect(found.place).not.toMatch(/\p{Surrogate}/u);
+  });
+
+  it("группа: «Ещё» нажал другой сотрудник — первыми идут объекты того, кто спрашивал", async () => {
+    const chatId = `-1009${stamp}`;
+    const registered = await prisma.assistantTelegramGroup.create({ data: { chatId, registeredByAgentId: asker, contextEnabledAt: new Date() } });
+    try {
+      const first = [await create(colleague), await create(colleague)];
+      const group = { registeredAt: registered.createdAt, contextEnabledAt: registered.contextEnabledAt!, addressed: true };
+      await sendStaffPropertySelection({ chatId, agentId: asker, telegramUserId: askerTelegramId, group },
+        { ...select(first), filters: { districtName }, capped: true }, 2, "ru", mode("квартиры в этом районе"));
+      const data = button()!.callback_data!;
+      const mine = await create(asker, { createdAt: new Date(Date.now() - 86_400_000) });
+      const theirs = await create(colleague);
+      calls.length = 0;
+      await handlePropertyMoreCallback({
+        id: `cb-v2-group-${stamp}`, data, from: { id: Number(colleagueTelegramId) },
+        message: { chat: { id: Number(chatId), type: "supergroup" }, message_id: 6 },
+      });
+      expect(codes()).toEqual([code(mine), code(theirs)]);
       noOwnerPhone();
     } finally {
       await prisma.assistantTelegramGroup.delete({ where: { chatId } });
@@ -287,7 +345,7 @@ describe("свой объект первым", () => {
     await prisma.shabnamPropertyPage.deleteMany({ where: { agentId: asker } });
     await sendStaffPropertySelection(privateScope(), found, 2, "ru", mode("мои квартиры"));
     expect(codes()).toEqual([code(mine)]);
-    expect(notes()).toEqual(["Ещё рядом: 8+"]);
+    expect(notes()).toEqual(["Других вариантов: 8+"]);
   });
 
   it("поиск по месту: свой за обрезанной выдачей доискивается тем же инструментом", async () => {

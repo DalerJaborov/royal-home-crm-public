@@ -82,11 +82,14 @@ function parseCandidates(rows: unknown, limit = SEARCH_CAP): Candidate[] {
   return [...found.values()];
 }
 
+/** Длинное название места режем (по целым символам), а не роняем из-за него разбор всей выдачи. */
+const clipPlace = (name: string): string => Array.from(name).slice(0, 100).join("");
+
 const placeResult = z.object({
   items: z.array(z.object({ inTrash: z.boolean().optional(), near: z.boolean().optional() })),
   total: z.number().optional(),
   searched: z.object({
-    liveFound: z.number().optional(), place: z.string().max(200).nullish(), placeOutsideDistrict: z.unknown().optional(),
+    liveFound: z.number().optional(), place: z.string().transform(clipPlace).nullish(), placeOutsideDistrict: z.unknown().optional(),
     corridor: z.object({ missing: z.array(z.unknown()).optional() }).optional(),
   }).optional(),
 });
@@ -196,7 +199,8 @@ async function ownBeyondCut(selection: Selection, ownWords: string, actor: Assis
   return { candidates: [], capped: false };
 }
 
-type OwnArrangement = { selection: Selection; others: { count: number; more: boolean } | null };
+/** candidates — чужие из найденного (их листает кнопка, когда своих нет), count — сколько из них у места. */
+type OwnArrangement = { selection: Selection; others: { candidates: Candidate[]; count: number; more: boolean } | null };
 
 /**
  * Свой объект (ведёт или принял) идёт первым; сказано «мои» — только свои, а про остальные одна строка.
@@ -216,7 +220,7 @@ async function arrangeOwnFirst(scope: Scope, selection: Selection, ownWords: str
   const ordered = ids.map(id => byId.get(id)!).sort((a, b) => rank(a) - rank(b)).map(({ distanceM, place: _place, ...item }) =>
     withDistance && distanceM != null ? { ...item, distanceM, place: selection.place! } : item);
   if (!asksOnlyOwn(ownWords)) return { selection: { ...selection, candidates: ordered }, others: null };
-  const rest = ordered.filter(item => !own.has(item.id) && item.near !== false);
+  const foreign = ordered.filter(item => !own.has(item.id));
   // Оговорки «рядом только один» считались по всем найденным, к своим они не относятся.
   const notice = selection.notice === "outside-district" || selection.notice === "corridor-missing" ? selection.notice : undefined;
   return {
@@ -224,7 +228,7 @@ async function arrangeOwnFirst(scope: Scope, selection: Selection, ownWords: str
       ...selection, candidates: ordered.filter(item => own.has(item.id)), capped: extra.capped, notice,
       ...(selection.filters ? { filters: { ...selection.filters, ownOnly: true } } : {}),
     },
-    others: { count: rest.length, more: selection.capped === true },
+    others: { candidates: foreign, count: foreign.filter(item => item.near !== false).length, more: selection.capped === true },
   };
 }
 
@@ -391,7 +395,8 @@ const MORE_TEXT = {
     partial: "Это не все варианты по запросу. Уточните район или цену, и я покажу остальные.",
     unknown: "Показать ещё", note: (n: number) => `Ещё вариантов: ${n}. Показать?`, noteUnknown: "Есть ещё варианты. Показать?",
     exhausted: "По этим условиям больше вариантов не нашла.", gone: "Остальные варианты уже недоступны.",
-    nearby: (n: number, more: boolean) => `Ещё рядом: ${n}${more ? "+" : ""}`, mine: "Показать остальные ваши?", noneOwn: "Ваших среди найденного нет.",
+    nearby: (n: number, more: boolean) => `Ещё рядом: ${n}${more ? "+" : ""}`, other: (n: number, more: boolean) => `Других вариантов: ${n}${more ? "+" : ""}`,
+    showRest: "Показать остальные", mine: "Показать остальные ваши?", noneOwn: "Ваших среди найденного нет.",
     stranger: "Кнопка только для сотрудников", busy: "Уже отправляю", stale: "Эти уже показала",
     lost: "Этот список не нашла, спросите заново", off: "Помощник сейчас выключен", failed: "Не получилось, нажмите ещё раз",
   },
@@ -400,7 +405,8 @@ const MORE_TEXT = {
     partial: "Ин ҳамаи вариантҳо нестанд. Ноҳия ё нархро аниқтар гӯед, боқимондаро нишон медиҳам.",
     unknown: "Боз нишон деҳ", note: (n: number) => `Боз ${n} вариант ҳаст. Нишон диҳам?`, noteUnknown: "Боз вариантҳо ҳастанд. Нишон диҳам?",
     exhausted: "Бо ҳамин шартҳо дигар хона наёфтам.", gone: "Вариантҳои боқимонда дигар дастрас нестанд.",
-    nearby: (n: number, more: boolean) => `Боз дар наздикӣ: ${n}${more ? "+" : ""}`, mine: "Боқимондаи вариантҳои худатонро нишон диҳам?", noneOwn: "Дар байни ёфтаҳо аз они шумо нест.",
+    nearby: (n: number, more: boolean) => `Боз дар наздикӣ: ${n}${more ? "+" : ""}`, other: (n: number, more: boolean) => `Вариантҳои дигар: ${n}${more ? "+" : ""}`,
+    showRest: "Дигаронашро нишон деҳ", mine: "Боқимондаи вариантҳои худатонро нишон диҳам?", noneOwn: "Дар байни ёфтаҳо аз они шумо нест.",
     stranger: "Ин тугма танҳо барои кормандон аст", busy: "Ҳозир фиристода истодаам", stale: "Инҳоро аллакай нишон додам",
     lost: "Ин рӯйхатро наёфтам, аз нав пурсед", off: "Ёрдамчӣ ҳоло хомӯш аст", failed: "Нашуд, боз як бор пахш кунед",
   },
@@ -438,6 +444,38 @@ async function sendMoreButton(scope: Scope, lang: Language, page: PageView, lead
 
 const storedCandidates = z.array(candidate);
 
+/** Очередь «ещё» этого разговора: её листают кнопка под карточками и словесное «ещё». null — не сохранилась. */
+async function savePage(scope: Scope, data: { lang: Language; portion: number; rest: Candidate[]; shownIds: string[]; filters?: Record<string, unknown>; capped: boolean }) {
+  const { filters: conditions, ...page } = data;
+  return prisma.shabnamPropertyPage.create({
+    data: {
+      scopeKey: keyOf(scope), chatId: scope.chatId, agentId: scope.agentId, threadId: scope.threadId ?? null,
+      groupRegisteredAt: scope.group?.registeredAt ?? null, ...page,
+      ...(conditions ? { filters: conditions as Prisma.InputJsonValue } : {}),
+      requestMessageId: scope.replyTo ?? null, verbalUntil: new Date(Date.now() + VERBAL_TTL_MS),
+    },
+    select: { id: true },
+  }).catch(async (error) => {
+    await logSystemError("telegram", `Карточки объектов: страницу «ещё» не сохранила: ${describeError(error)}`);
+    return null;
+  });
+}
+
+/** Своих среди найденного нет: честная строка и кнопка посмотреть остальное. Чужие карточки сами не идут. */
+async function sendNoneOwn(scope: Scope, lang: Language, text: string, found: Selection, foreign: Candidate[], portion: number): Promise<void> {
+  const page = foreign.length ? await savePage(scope, {
+    lang, portion, rest: foreign, shownIds: [], filters: found.filters, capped: found.capped === true,
+  }) : null;
+  if (page) {
+    const buttons = [[{ text: MORE_TEXT[lang].showRest, callback_data: `shp:more:${page.id}:0` }]];
+    const sent = await (scope.threadId === undefined
+      ? sendMessageWithButtons(scope.chatId, text, buttons)
+      : sendMessageWithButtons(scope.chatId, text, buttons, undefined, scope.threadId)).then(() => true, () => false);
+    if (sent) return;
+  }
+  await sendNote(scope, text);
+}
+
 export type FirstPropertyDelivery = "handled" | "fallback" | "changed" | "denied";
 export async function sendStaffPropertySelection(scope: Scope, found: Selection, count: number, lang: Language, cards?: CardsMode): Promise<FirstPropertyDelivery> {
   const key = keyOf(scope);
@@ -455,11 +493,13 @@ export async function sendStaffPropertySelection(scope: Scope, found: Selection,
     if (actor) {
       const arranged = await arrangeOwnFirst(scope, found, cards?.ownWords ?? "", actor);
       selection = arranged.selection;
-      if (arranged.others?.count) lead = MORE_TEXT[lang].nearby(arranged.others.count, arranged.others.more);
+      // «Рядом» говорим, только когда искали вокруг найденного на карте места.
+      const line = found.place === undefined ? MORE_TEXT[lang].other : MORE_TEXT[lang].nearby;
+      if (arranged.others?.count) lead = line(arranged.others.count, arranged.others.more);
       if (!selection.candidates.length) {
         // Просили свои, а их среди найденного нет: так и говорим, чужие под видом своих не показываем.
         await clearStaffPropertyPage(scope);
-        await sendNote(scope, [MORE_TEXT[lang].noneOwn, lead].filter(Boolean).join("\n"));
+        await sendNoneOwn(scope, lang, [MORE_TEXT[lang].noneOwn, lead].filter(Boolean).join("\n"), found, arranged.others?.candidates ?? [], count);
         return "handled";
       }
     }
@@ -481,17 +521,8 @@ export async function sendStaffPropertySelection(scope: Scope, found: Selection,
     const refill = Boolean(selection.filters && selection.capped);
     let offered = false;
     if ((selection.filters || selection.capped || rest.length) && (result.consumed.length || result.retry)) {
-      const page = await prisma.shabnamPropertyPage.create({
-        data: {
-          scopeKey: key, chatId: scope.chatId, agentId: scope.agentId, threadId: scope.threadId ?? null,
-          groupRegisteredAt: scope.group?.registeredAt ?? null, lang, portion: count, rest, shownIds: result.consumed,
-          ...(selection.filters ? { filters: selection.filters as Prisma.InputJsonValue } : {}), capped: selection.capped === true,
-          requestMessageId: scope.replyTo ?? null, verbalUntil: new Date(Date.now() + VERBAL_TTL_MS),
-        },
-        select: { id: true },
-      }).catch(async (error) => {
-        await logSystemError("telegram", `Карточки объектов: страницу «ещё» не сохранила: ${describeError(error)}`);
-        return null;
+      const page = await savePage(scope, {
+        lang, portion: count, rest, shownIds: result.consumed, filters: selection.filters, capped: selection.capped === true,
       });
       if (page && card.variant === "card") {
         offered = await sendMoreButton(scope, lang, {
@@ -542,9 +573,10 @@ async function deliverPage(scope: Scope, row: PageRow, count: number, lang: Lang
       const { ownOnly, ...conditions } = savedFilters.data;
       const { semanticQuery: _semantic, ...structural } = conditions;
       const excludeIds = [...shown];
-      // Свои — первыми и при доиске; при «только мои» чужие не ищем вовсе.
+      // Свои — первыми и при доиске; при «только мои» чужие не ищем вовсе. «Свой» — того, кто спрашивал (row.agentId):
+      // в группе кнопку может нажать другой сотрудник, а список остаётся тем же.
       const mine = cards?.enabled || ownOnly
-        ? await runTool("search_properties", structural, actor, undefined, { excludeIds, ownedBy: scope.agentId }) : [];
+        ? await runTool("search_properties", structural, actor, undefined, { excludeIds, ownedBy: row.agentId }) : [];
       const others = ownOnly ? [] : await runTool("search_properties", conditions, actor, undefined, { excludeIds });
       if (!(await staffAccess(scope))) return null;
       capped = [mine, others].some(rows => Array.isArray(rows) && rows.length >= SEARCH_CAP);

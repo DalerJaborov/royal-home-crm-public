@@ -136,6 +136,9 @@ const PLACE_CHARS = 100;
 const STREET_CHARS = 70;
 const LANDMARK_MIN_CHARS = 12;
 
+/** Запрос поиска по адресу в ссылке — не длиннее этого: кириллица в URL занимает по шесть знаков на букву. */
+const MAP_QUERY_CHARS = 150;
+
 /** Точка объекта, иначе поиск по адресу. В ссылку идёт только очищенный текст: номера туда не попадают. */
 function mapLink(property: CardProperty, address: string): string | null {
   const lat = Number(property.lat ?? NaN);
@@ -145,7 +148,7 @@ function mapLink(property: CardProperty, address: string): string | null {
   const query = hasPoint ? `${lat},${lng}`
     : address ? [cardField(property.district?.city, 40) || "Душанбе", address].join(", ") : "";
   // Обрезанный посередине эмодзи не должен ронять отправку карточки (encodeURIComponent бросает на половинке).
-  return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query.replace(/\p{Surrogate}/gu, ""))}` : null;
+  return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(Array.from(query).slice(0, MAP_QUERY_CHARS).join("").replace(/\p{Surrogate}/gu, ""))}` : null;
 }
 
 /** Строка места отдельной карточки: «район, улица» ссылкой на карту и ориентир, без «Душанбе» в начале. */
