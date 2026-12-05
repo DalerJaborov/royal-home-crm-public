@@ -48,6 +48,8 @@ export interface AssistantSettingsSnapshot {
    * Значение по правилу одной двери рубильников (isAutomationSwitchOn): нет колонки или строки — умолчание из списка.
    */
   personaEnabled: boolean;
+  /** Переписка как у обычного человека (06.12.2026, personaStyle.ts::CASUAL_CHAT_RULE). */
+  casualChatEnabled: boolean;
 }
 
 interface CacheEntry<T> {
@@ -89,12 +91,12 @@ async function readAssistantSettings(): Promise<AssistantSettingsSnapshot> {
   let row: {
     aiAssistantEnabled: boolean; groundedSearchEnabled: boolean; semanticSearchEnabled: boolean;
     aiAssistantMaxRounds?: number; aiAssistantDeadlineSec?: number; constructionRegistryEnabled?: boolean;
-    shabnamPersonaEnabled?: boolean;
+    shabnamPersonaEnabled?: boolean; shabnamCasualChatEnabled?: boolean;
   } | null;
   try {
     row = await prisma.settings.findUnique({
       where: { id: "singleton" },
-      select: { ...base, aiAssistantMaxRounds: true, aiAssistantDeadlineSec: true, constructionRegistryEnabled: true, shabnamPersonaEnabled: true },
+      select: { ...base, aiAssistantMaxRounds: true, aiAssistantDeadlineSec: true, constructionRegistryEnabled: true, shabnamPersonaEnabled: true, shabnamCasualChatEnabled: true },
     });
   } catch (err) {
     // Код выкачен раньше миграции (или она не дошла): ответ не роняем — шаги и срок по умолчанию,
@@ -116,6 +118,7 @@ async function readAssistantSettings(): Promise<AssistantSettingsSnapshot> {
     deadlineMs: clampAssistantLimit(row?.aiAssistantDeadlineSec, ASSISTANT_DEADLINE_SEC) * 1000,
     registryEnabled: row?.constructionRegistryEnabled !== false,
     personaEnabled: isAutomationSwitchOn(row, "shabnamPersonaEnabled"),
+    casualChatEnabled: isAutomationSwitchOn(row, "shabnamCasualChatEnabled"),
   };
 }
 

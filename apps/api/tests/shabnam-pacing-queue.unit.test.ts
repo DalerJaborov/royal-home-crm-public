@@ -58,8 +58,18 @@ describe("B1: реакция в группе не держит очередь", 
     await f.send("Раҳмат!", { reply_to_message: botReply });
     expect(f.plain).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(f.plain.mock.calls).toEqual([["-100", "Ҳар вақт 🙂", 10]]);
+    expect(f.plain.mock.calls).toEqual([["-100", "марҳамат 🙂", 10]]);
   });
+
+  it.each([["Раҳмат!", "Ҳар вақт 🙂"], ["Спасибо!", "Обращайтесь 🙂"]])(
+    "переписка выключена: ответ вместо реакции прежний (%s)", async (words, expected) => {
+      const f = assistantGroupFixture({ timerReactions: true });
+      f.setSwitch("shabnamCasualChatEnabled", false);
+      f.reaction.mockResolvedValue("unavailable");
+      await f.send(words, { reply_to_message: botReply });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(f.plain.mock.calls).toEqual([["-100", expected, 10]]);
+    });
 
   it("«uncertain» — без словесного ответа (как раньше)", async () => {
     const f = assistantGroupFixture({ timerReactions: true });
