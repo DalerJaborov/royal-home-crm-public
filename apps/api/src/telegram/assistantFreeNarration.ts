@@ -562,6 +562,24 @@ async function writeAndNarrate(chatId: string, agentId: string, src: GenSource, 
   return true;
 }
 
+/** Чаты, где текст сейчас пишется по сообщению: второй запрос не копится, а получает «уже пишу». */
+const writingChats = new Set<string>();
+
+/**
+ * ТЕКСТ ПО СООБЩЕНИЮ — ТОЛЬКО В ФОНЕ (06.12.2026). Gemini отвечает до 40 с, а приём входящих ждёт всю пачку: пока один
+ * ждал свой текст, молчали все. Кнопки «Переписать» и «Написать сама» уже так делают.
+ */
+async function writeInBackground(chatId: string, lang: Lang, work: () => Promise<unknown>): Promise<void> {
+  if (writingChats.has(chatId)) { await sendMessage(chatId, copy[lang].busy); return; }
+  writingChats.add(chatId);
+  void trackBackgroundTask(work()
+    .catch(async (err) => {
+      void logSystemError("telegram", `Озвучка, текст по сообщению: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "free-narration-write-message" });
+      await sendMessage(chatId, copy[lang].failed).catch(() => {});
+    })
+    .finally(() => writingChats.delete(chatId)));
+}
+
 /** Кнопки под готовой озвучкой: одна строка, максимум две кнопки (30.11.2026). «Озвучить» уже не нужна: файл готов. */
 function resultButtons(rowId: string, lang: Lang): TelegramInlineButton[][] {
   const c = copy[lang];
@@ -661,16 +679,18 @@ async function writeAdAndShow(chatId: string, agentId: string, facts: string, la
   const c = copy[lang];
   if (!adFactsUsable(facts)) { await sendMessage(chatId, c.adShort); return; }
   // Сразу результат (30.11.2026): текст из фактов и озвучка одним шагом, без черновика.
-  if (freeNarrationAutoVoiceEnabled((await loadNarrationConfiguration()).config)) { await writeAndNarrate(chatId, agentId, { kind: "AD", source: facts, variant: 0 }, lang, wallet); return; }
+  if (freeNarrationAutoVoiceEnabled((await loadNarrationConfiguration()).config)) { await writeInBackground(chatId, lang, () => writeAndNarrate(chatId, agentId, { kind: "AD", source: facts, variant: 0 }, lang, wallet)); return; }
   // Права, рубильники и ключ проверяются ДО Gemini (ожидание фактов могло пережить смену настроек).
   const allowed = await adAllowed(agentId);
   if (allowed !== "OK") { await sendMessage(chatId, allowed === "NO_ACCESS" ? c.noAccess : allowed === "OFF" ? c.off : c.notConfigured); return; }
-  await sendMessage(chatId, c.adWorking);
-  void sendChatAction(chatId).catch(() => {});
-  const { config } = await loadNarrationConfiguration();
-  const result = await writeAd(facts, wallet, freeNarrationLimits(config).maxChars);
-  if (result.status !== "OK") { await sendMessage(chatId, adFailureText(result, lang)); return; }
-  await createDraftAndShow(chatId, agentId, result.script, "AD", lang, facts);
+  await writeInBackground(chatId, lang, async () => {
+    await sendMessage(chatId, c.adWorking);
+    void sendChatAction(chatId).catch(() => {});
+    const { config } = await loadNarrationConfiguration();
+    const result = await writeAd(facts, wallet, freeNarrationLimits(config).maxChars);
+    if (result.status !== "OK") { await sendMessage(chatId, adFailureText(result, lang)); return; }
+    await createDraftAndShow(chatId, agentId, result.script, "AD", lang, facts);
+  });
 }
 
 /**
@@ -687,7 +707,7 @@ export async function handleAdTextRequest(chatId: string, agentId: string, text:
   if (allowed === "OFF") return false;
   if (allowed !== "OK") { await sendMessage(chatId, allowed === "NO_ACCESS" ? c.noAccess : c.notConfigured); return true; }
   try {
-    if (topic) { await writeAndNarrate(chatId, agentId, { kind: "TOPIC", source: topic, variant: 0 }, lang, wallet); return true; }
+    if (topic) { await writeInBackground(chatId, lang, () => writeAndNarrate(chatId, agentId, { kind: "TOPIC", source: topic, variant: 0 }, lang, wallet)); return true; }
     if (!request) return false;
     if (!request.facts) {
       const started = await startFreeNarrationTextWait(agentId, chatId, "AD");
@@ -767,7 +787,7 @@ export async function handleFreeNarrationMessage(msg: TelegramIncomingMessage, a
       const kind = classifyTopicReply(text);
       if (kind !== "AS_IS" && await adAllowed(agent.id) === "OK") {
         await clearFreeNarrationTextWait(chatId);
-        if (kind === "TOPIC") { await writeAndNarrate(chatId, agent.id, { kind: "TOPIC", source: text, variant: 0 }, lang, wallet ?? createAssistantMoneyWallet()); return true; }
+        if (kind === "TOPIC") { await writeInBackground(chatId, lang, () => writeAndNarrate(chatId, agent.id, { kind: "TOPIC", source: text, variant: 0 }, lang, wallet ?? createAssistantMoneyWallet())); return true; }
         const outcome = await createFreeNarrationRequest({ agentId: agent.id, source: "TELEGRAM", chatId, text });
         if (outcome.status !== "CREATED" && outcome.status !== "EXISTS") { await sendMessage(chatId, createFailureText(outcome, lang)); return true; }
         await sendMessageWithButtons(chatId, c.askMode, [[{ text: c.writeSelf, callback_data: `fnr:t:${outcome.row.id}` }, { text: c.asIs, callback_data: `fnr:a:${outcome.row.id}` }]]);

@@ -44,6 +44,7 @@ vi.mock("../src/ai/assistant/adScript.js", async (importOriginal) => {
 const { waitFor } = await import("./helpers/waitFor.js");
 const { prisma } = await import("../src/db.js");
 const { handleFreeNarrationMessage, handleFreeNarrationCallback, handleAdTextRequest, offerNarrationButton } = await import("../src/telegram/assistantFreeNarration.js");
+const { drainBackgroundTasks } = await import("../src/lib/shutdownState.js");
 const { createFreeNarrationDraft, loadFreeNarrationDraft, purgeFreeNarrations } = await import("../src/lib/freeNarration.js");
 
 const runId = Date.now().toString(36);
@@ -152,6 +153,7 @@ describe("рекламный текст из фактов", () => {
     vi.stubGlobal("fetch", fetcher);
     try {
       expect(await handleAdTextRequest(String(user.chat), user.id, `сделай рекламный текст и озвучь: ${FACTS}`, "ru")).toBe(true);
+      await drainBackgroundTasks(15_000);
       expect(ad.calls).toHaveLength(1);
       expect(String(ad.calls[0].facts)).toContain("RUDAKI TOWER");
       expect(lastText()).toContain("Рудаки Тауэр в районе Рудаки");
@@ -170,9 +172,11 @@ describe("рекламный текст из фактов", () => {
   it("просьба без фактов: ждём факты, следующее сообщение пишется как факты, а не читается слово в слово", async () => {
     const user = await makeAgent();
     expect(await handleAdTextRequest(String(user.chat), user.id, "сделай рекламный текст и озвучь", "ru")).toBe(true);
+    await drainBackgroundTasks(15_000);
     expect(ad.calls).toHaveLength(0);
     expect(await prisma.freeNarration.findFirst({ where: { agentId: user.id, status: "AWAITING_TEXT" } })).toMatchObject({ errorCode: "AD" });
     expect(await handleFreeNarrationMessage(msg(user.chat, FACTS), user)).toBe(true);
+    await drainBackgroundTasks(15_000);
     expect(ad.calls).toHaveLength(1);
     expect(await prisma.freeNarration.count({ where: { agentId: user.id, status: "AWAITING_VOICE" } })).toBe(0);
     expect(await prisma.freeNarration.count({ where: { agentId: user.id, status: "DRAFT" } })).toBe(1);
@@ -181,6 +185,7 @@ describe("рекламный текст из фактов", () => {
   it("«Переписать»: новый вариант в том же черновике, счётчик растёт, предел пять", async () => {
     const user = await makeAgent();
     await handleAdTextRequest(String(user.chat), user.id, `сделай рекламный текст и озвучь: ${FACTS}`, "ru");
+    await drainBackgroundTasks(15_000);
     const draft = (await prisma.freeNarration.findFirst({ where: { agentId: user.id, status: "DRAFT" } }))!;
     ad.next.push({ status: "OK", script: "Другой заход: Рудаки Тауэр ждёт вас в районе Рудаки. Парковка и детский двор.", lang: "ru" });
     await handleFreeNarrationCallback(click(user.chat, `fnr:r:${draft.id}`));
@@ -198,6 +203,7 @@ describe("рекламный текст из фактов", () => {
     const user = await makeAgent();
     ad.next.push({ status: "UNSAFE", reason: "числа" });
     expect(await handleAdTextRequest(String(user.chat), user.id, `сделай рекламный текст: ${FACTS}`, "ru")).toBe(true);
+    await drainBackgroundTasks(15_000);
     expect(await prisma.freeNarration.count({ where: { agentId: user.id } })).toBe(0);
     expect(String((tg.sendMessage.mock.calls.at(-1) as unknown as [string, string])[1])).toContain("только ваши факты");
   });
@@ -214,6 +220,7 @@ describe("рекламный текст из фактов", () => {
   it("пока идёт «Переписать», «Озвучить» не пропускается, второе нажатие не запускает вторую генерацию", async () => {
     const user = await makeAgent();
     await handleAdTextRequest(String(user.chat), user.id, `сделай рекламный текст и озвучь: ${FACTS}`, "ru");
+    await drainBackgroundTasks(15_000);
     const draft = (await prisma.freeNarration.findFirst({ where: { agentId: user.id, status: "DRAFT" } }))!;
     await prisma.freeNarration.update({ where: { id: draft.id }, data: { errorCode: "AD_BUSY" } });
     const before = ad.calls.length;
@@ -226,6 +233,7 @@ describe("рекламный текст из фактов", () => {
   it("в ожидании фактов обычный вопрос помощнице не забирается и не тратит Gemini", async () => {
     const user = await makeAgent();
     await handleAdTextRequest(String(user.chat), user.id, "сделай рекламный текст и озвучь", "ru");
+    await drainBackgroundTasks(15_000);
     expect(await handleFreeNarrationMessage(msg(user.chat, "покажи мои заявки за сегодня"), user)).toBe(false);
     expect(ad.calls).toHaveLength(0);
     expect(await prisma.freeNarration.count({ where: { agentId: user.id, status: "AWAITING_TEXT" } })).toBe(0);
@@ -234,6 +242,7 @@ describe("рекламный текст из фактов", () => {
   it("мало фактов: просим больше, модель не зовём", async () => {
     const user = await makeAgent();
     await handleAdTextRequest(String(user.chat), user.id, "сделай рекламный текст и озвучь", "ru");
+    await drainBackgroundTasks(15_000);
     await handleFreeNarrationMessage(msg(user.chat, "Рудаки Тауэр"), user);
     expect(ad.calls).toHaveLength(0);
     expect(String((tg.sendMessage.mock.calls.at(-1) as unknown as [string, string])[1])).toContain("Фактов маловато");

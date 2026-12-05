@@ -47,6 +47,9 @@ vi.mock("../src/ai/assistant/adScript.js", async (importOriginal) => {
 });
 
 const { waitFor } = await import("./helpers/waitFor.js");
+const { generateTopicScript } = await import("../src/ai/assistant/adScript.js");
+const { loadNarrationConfiguration } = await import("../src/lib/narrationGeneration.js");
+const { drainBackgroundTasks } = await import("../src/lib/shutdownState.js");
 const { prisma } = await import("../src/db.js");
 const { handleFreeNarrationMessage, handleFreeNarrationCallback, handleAdTextRequest, parseTopicNarrationRequest, looksLikeTopic, classifyTopicReply } = await import("../src/telegram/assistantFreeNarration.js");
 
@@ -174,6 +177,7 @@ describe("сразу результат без карточки выбора", (
     vi.stubGlobal("fetch", fetcher);
     try {
       expect(await handleAdTextRequest(String(user.chat), user.id, "придумай поздравление с Наврузом и озвучь", "ru")).toBe(true);
+      await drainBackgroundTasks(15_000);
       expect(gen.topic).toHaveLength(1);
       expect(gen.topic[0]!.request).toBe("придумай поздравление с Наврузом и озвучь");
       await waitFor(() => tg.sendDocumentFile.mock.calls.length === 1);
@@ -200,6 +204,7 @@ describe("сразу результат без карточки выбора", (
       expect(String(tg.sendMessage.mock.calls.at(-1)?.[1])).toBe("О чём текст? Пришлите готовый текст или просто тему, остальное сделаю сама.");
       expect(fetcher).not.toHaveBeenCalled();
       expect(await handleFreeNarrationMessage(msg(user.chat, "про Навруз для команды"), user)).toBe(true);
+      await drainBackgroundTasks(15_000);
       expect(gen.topic).toHaveLength(1);
       await waitFor(() => tg.sendDocumentFile.mock.calls.length === 1);
       expect(ttsText(fetcher)).not.toContain("про Навруз для команды");
@@ -213,6 +218,7 @@ describe("сразу результат без карточки выбора", (
     try {
       const facts = "Рудаки Тауэр, район Рудаки, цена от 6500 сомони за метр, парковка, детский двор";
       expect(await handleAdTextRequest(String(user.chat), user.id, `сделай рекламный текст и озвучь: ${facts}`, "ru")).toBe(true);
+      await drainBackgroundTasks(15_000);
       expect(gen.ad).toHaveLength(1);
       expect(gen.ad[0]!.facts).toBe(facts);
       await waitFor(() => tg.sendDocumentFile.mock.calls.length === 1);
@@ -296,6 +302,7 @@ describe("ревью 30.11.2026: готовый текст, две кнопки,
     vi.stubGlobal("fetch", fetcher);
     try {
       await handleAdTextRequest(String(user.chat), user.id, "придумай поздравление с Наврузом и озвучь", "ru");
+      await drainBackgroundTasks(15_000);
       await waitFor(() => tg.sendDocumentFile.mock.calls.length === 1);
       let rewrite = docs()[0]![6][0]![1]!.callback_data;
       await Promise.all([handleFreeNarrationCallback(click(user.chat, rewrite)), handleFreeNarrationCallback(click(user.chat, rewrite))]);
@@ -371,6 +378,51 @@ describe("клон голоса в режиме «сразу результат�
     } finally {
       await restore();
       await prisma.agentVoiceClone.deleteMany({ where: { agentId: user.id } });
+    }
+  });
+});
+
+/** 06.12.2026: приём входящих не ждёт Gemini, а сбой чтения клонов не переписывает выбор человека. */
+describe("очередь входящих и сбой чтения клонов", () => {
+  it("«придумай и озвучь»: приём возвращается, пока текст ещё пишется; второй запрос получает «уже пишу»", async () => {
+    const user = await makeAgent();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.mocked(generateTopicScript).mockImplementationOnce(async (input) => {
+      await gate;
+      gen.topic.push(input as unknown as Record<string, unknown>);
+      return { status: "OK", script: "Дорогие коллеги, поздравляем вас с праздником весны и желаем добра.", lang: "ru" };
+    });
+    vi.stubGlobal("fetch", audioFetch());
+    try {
+      expect(await handleAdTextRequest(String(user.chat), user.id, "придумай поздравление с Наврузом и озвучь", "ru")).toBe(true);
+      expect(docs()).toHaveLength(0);
+      expect(await handleAdTextRequest(String(user.chat), user.id, "придумай поздравление с Наврузом и озвучь", "ru")).toBe(true);
+      expect(String(tg.sendMessage.mock.calls.at(-1)?.[1])).toContain("Уже пишу");
+      release();
+      await waitFor(() => docs().length === 1);
+      expect(gen.topic).toHaveLength(1);
+    } finally { release(); vi.unstubAllGlobals(); }
+  });
+
+  it("клоны не прочитались: настройки не отдаются без них, озвучка не идёт другим голосом, последний выбор цел", async () => {
+    const user = await makeAgent();
+    const cloneId = `clone-fail-${runId}`;
+    await prisma.settings.update({ where: { id: "singleton" }, data: { propertyNarrationConfig: { ...baseConfig, voiceCloneEnabled: true } } });
+    await prisma.agent.update({ where: { id: user.id }, data: { narrationLastChoice: { voiceId: cloneId } } });
+    const broken = vi.spyOn(prisma.agentVoiceClone, "findMany").mockRejectedValue(new Error("база не ответила"));
+    const fetcher = audioFetch();
+    vi.stubGlobal("fetch", fetcher);
+    try {
+      await expect(loadNarrationConfiguration({ clones: "all" })).rejects.toThrow("база не ответила");
+      await handleFreeNarrationMessage(msg(user.chat, "озвучь: Этот текст нельзя читать чужим голосом"), user);
+      expect(fetcher).not.toHaveBeenCalled();
+      const agent = await prisma.agent.findUniqueOrThrow({ where: { id: user.id }, select: { narrationLastChoice: true } });
+      expect(agent.narrationLastChoice).toMatchObject({ voiceId: cloneId });
+    } finally {
+      broken.mockRestore();
+      vi.unstubAllGlobals();
+      await prisma.settings.update({ where: { id: "singleton" }, data: { propertyNarrationConfig: baseConfig } });
     }
   });
 });
