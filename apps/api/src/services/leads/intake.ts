@@ -1769,19 +1769,24 @@ function finiteNumber(value: Prisma.Decimal | number | null | undefined): number
 
 /** Existing post-create policy for a resource this journal actually created.
  * No arbitrary Client id, resumeExisting or foreign phone match is accepted. */
-export async function processNewCustomerLeadPolicy(actionId: string): Promise<void> {
+/**
+ * Возвращает переписку, по которой только что заведена и раздана заявка (или null, если ничего не заводилось): вызывающий
+ * задание (jobs/customerIntakePolicy.ts) сверяет её с текущим объектом переписки — гонка поправки с заведением заявки,
+ * 06.12.2026. Сверка не здесь: lib/customerFocusOwner.ts зависит от раздачи, а раздача — от этого файла (цикл импортов).
+ */
+export async function processNewCustomerLeadPolicy(actionId: string): Promise<{ conversationId: string | null } | null> {
   const [action] = await prisma.$queryRaw<{ resourceId: string; policyResult: unknown; channel: string; peerId: string;
     endpointScopeId: string; nativeId: string | null }[]>`SELECT a."resourceId",a."policyResult",s."channel",i."peerId",i."endpointScopeId",i."conversationId" AS "nativeId"
     FROM "CustomerAction" a JOIN "CustomerInquiry" i ON i."id"=a."inquiryId" JOIN "CustomerEndpointScope" s ON s."id"=i."endpointScopeId"
     WHERE a."id"=${actionId} AND a."kind"='new_lead' AND a."status"='COMMITTED' AND a."resourceType"='Client' AND a."receiptVersion"=1`;
   if (!action) throw new Error("Customer intake policy has no committed resource");
   const progress = customerIntakeProgressSchema.parse(action.policyResult);
-  if (progress.intakeOutcome) return;
+  if (progress.intakeOutcome) return null;
   const client = await prisma.client.findUnique({ where: { id: action.resourceId } });
   if (!client || client.customerIntakeActionId !== actionId || client.deletedAt) throw new Error("Customer intake resource is not pending/available");
   if (client.assignedAgentId) {
     await prisma.$transaction(tx => finishCustomerLeadPolicyTx(tx, client.id, actionId, { mode: "staff_owned" }));
-    return;
+    return null;
   }
   const [bound] = await prisma.$queryRaw<{ present: boolean; adExternalId: string | null }[]>`SELECT TRUE AS present,
     "adExternalId" FROM "BotConversation" WHERE "id"=${action.nativeId}
@@ -1804,10 +1809,7 @@ export async function processNewCustomerLeadPolicy(actionId: string): Promise<vo
     channel: action.channel, recipientId: action.peerId, endpointScopeId: action.endpointScopeId,
     ...(context.requestedAgentId ? { requestedAgentNote: "Клиент назвал конкретного сотрудника" } : {}),
   }, client);
-  // Раздача шла по объекту, взятому при заведении заявки; клиент мог уже назвать другой (гонка поправки с заведением
-  // заявки, 06.12.2026): сверить с текущим фокусом переписки. lib → services цикл, поэтому динамически. Не бросает.
-  const { reconcileLeadOwnerWithFocus } = await import("../../lib/customerFocusOwner.js");
-  await reconcileLeadOwnerWithFocus(action.nativeId);
+  return { conversationId: action.nativeId };
 }
 
 /**

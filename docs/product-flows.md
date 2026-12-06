@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **823**. Развилок в самих путях: **2603**; вместе с задачами по расписанию и фоновыми заданиями — **4657**. Модулей: **92**.
+Путей: **823**. Развилок в самих путях: **2603**; вместе с задачами по расписанию и фоновыми заданиями — **4660**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -30857,7 +30857,7 @@
 
 `apps/api/src/jobs/customerIntakePolicy.ts`
 
-- await processNewCustomerLeadPolicy(payload.actionId);
+- const done = await processNewCustomerLeadPolicy(payload.actionId);
   · зовёт processNewCustomerLeadPolicy()
   - const [action] = await prisma.$queryRaw<{ resourceId: string; policyResult: unknown; channel: string; peerId:…
     · обращается к базе своим SQL
@@ -30867,8 +30867,8 @@
   - const progress = customerIntakeProgressSchema.parse(action.policyResult);
     · проверяет данные схемой customerIntakeProgressSchema
   - если progress.intakeOutcome
-    - return;
-      · дальше не идёт, ничего не меняя
+    - return null;
+      · дословно из кода
   - const client = await prisma.client.findUnique({ where: { id: action.resourceId } });
     · читает в базе: client
   - если !client || client.customerIntakeActionId !== actionId || client.deletedAt
@@ -30877,8 +30877,6 @@
   - если client.assignedAgentId
     - await prisma.$transaction(tx
       · всё внутри — одной транзакцией
-    - return;
-      · дальше не идёт, ничего не меняя
   - const [bound] = await prisma.$queryRaw<{ present: boolean; adExternalId: string | null }[]>`SELECT TRUE AS pr…
     · обращается к базе своим SQL
   - если !bound?.present
@@ -30889,8 +30887,25 @@
       · меняет в базе: client
   - const adProperty = progress.intakeContext.propertyId ? null : await conversationAdPropertyForLead(action.nati…
     · зовёт conversationAdPropertyForLead()
-  - await reconcileLeadOwnerWithFocus(action.nativeId);
+- если done?.conversationId
+  - await reconcileLeadOwnerWithFocus(done.conversationId);
     · зовёт reconcileLeadOwnerWithFocus()
+    - если !conversationId
+      - return;
+        · дальше не идёт, ничего не меняя
+    - пробует
+      - const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { customerProper…
+        · читает в базе: botConversation
+      - const parsed = customerPropertyFocusSchema.safeParse(row?.customerPropertyFocus);
+        · проверяет данные схемой customerPropertyFocusSchema
+      - если !parsed.success || parsed.data.status !== "resolved" || !parsed.data.propertyId
+        - return;
+          · дальше не идёт, ничего не меняя
+      - await correctLeadOwnerForFocus(conversationId, parsed.data);
+        · зовёт correctLeadOwnerForFocus()
+    - если сорвалось
+      - void logSystemError("api", `Сверка заявки с объектом переписки не выполнена: ${describeError(err)}`, { dedupK…
+        · запись в журнал ошибок
 - когда попытки кончились
   - await logSystemError("background-jobs", "Новая заявка сохранена, но её правило назначения не завершилось; про…
     · запись в журнал ошибок

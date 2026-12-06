@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 823,
-  "forks": 4657,
+  "forks": 4660,
   "mounts": 92,
   "cron": 174,
   "jobs": 37,
@@ -139897,7 +139897,7 @@
    "tree": [
     {
      "k": "do",
-     "t": "await processNewCustomerLeadPolicy(payload.actionId);",
+     "t": "const done = await processNewCustomerLeadPolicy(payload.actionId);",
      "a": [
       "зовёт processNewCustomerLeadPolicy()"
      ],
@@ -139940,9 +139940,9 @@
        "c": [
         {
          "k": "do",
-         "t": "return;",
+         "t": "return null;",
          "a": [
-          "дальше не идёт, ничего не меняя"
+          "дословно из кода"
          ],
          "c": []
         }
@@ -139981,14 +139981,6 @@
          "t": "await prisma.$transaction(tx",
          "a": [
           "всё внутри — одной транзакцией"
-         ],
-         "c": []
-        },
-        {
-         "k": "do",
-         "t": "return;",
-         "a": [
-          "дальше не идёт, ничего не меняя"
          ],
          "c": []
         }
@@ -140039,17 +140031,102 @@
         "зовёт conversationAdPropertyForLead()"
        ],
        "c": []
-      },
-      {
-       "k": "do",
-       "t": "await reconcileLeadOwnerWithFocus(action.nativeId);",
-       "a": [
-        "зовёт reconcileLeadOwnerWithFocus()"
-       ],
-       "c": []
       }
      ],
      "from": "processNewCustomerLeadPolicy() — apps/api/src/services/leads/intake.ts"
+    },
+    {
+     "k": "if",
+     "t": "done?.conversationId",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await reconcileLeadOwnerWithFocus(done.conversationId);",
+       "a": [
+        "зовёт reconcileLeadOwnerWithFocus()"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "!conversationId",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return;",
+           "a": [
+            "дальше не идёт, ничего не меняя"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { customerProper…",
+           "a": [
+            "читает в базе: botConversation"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const parsed = customerPropertyFocusSchema.safeParse(row?.customerPropertyFocus);",
+           "a": [
+            "проверяет данные схемой customerPropertyFocusSchema"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!parsed.success || parsed.data.status !== \"resolved\" || !parsed.data.propertyId",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return;",
+             "a": [
+              "дальше не идёт, ничего не меняя"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await correctLeadOwnerForFocus(conversationId, parsed.data);",
+           "a": [
+            "зовёт correctLeadOwnerForFocus()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"api\", `Сверка заявки с объектом переписки не выполнена: ${describeError(err)}`, { dedupK…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "reconcileLeadOwnerWithFocus() — apps/api/src/lib/customerFocusOwner.ts"
+      }
+     ]
     },
     {
      "k": "catch",
