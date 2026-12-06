@@ -1915,7 +1915,7 @@ function ClientDetailCard() {
                 sectionRefs.current.market = el;
               }}
             >
-              {mobile && <div className="sec-t">Рынок</div>}
+              {mobile && !clean && <div className="sec-t">Рынок</div>}
               {pending && locked ? (
                 <p className="state">Объявления с площадок откроются, когда вы примете заявку.</p>
               ) : buys ? (

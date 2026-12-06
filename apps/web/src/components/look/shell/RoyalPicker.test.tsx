@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RoyalPicker } from "./RoyalPicker";
+import { useFocusTrap } from "../../../hooks/useFocusTrap";
 
 /**
  * Шторка выбора «Нового вида» вместо серого <select> (пачка shell2, 27.11.2026): клавиатура как у
@@ -77,20 +78,42 @@ describe("RoyalPicker", () => {
     } finally { document.removeEventListener("keydown", parentEscape); }
   });
 
-  it("Tab ходит по кругу внутри списка и не уходит в ловушку фокуса окна под ним", () => {
-    const parentKeys = vi.fn();
-    document.addEventListener("keydown", parentKeys);
+  it("Tab в списке внутри окна с ловушкой фокуса ходит по кругу списка, а не уходит в окно под ним", () => {
+    // jsdom не считает раскладку: у ловушки фокуса фильтр по offsetParent, поэтому «показываем» все элементы.
+    const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetParent");
+    Object.defineProperty(HTMLElement.prototype, "offsetParent", { configurable: true, get() { return this.parentNode; } });
+    function Window() {
+      const trap = useFocusTrap<HTMLDivElement>(true);
+      return (
+        <div ref={trap} tabIndex={-1} role="dialog" aria-label="Окно">
+          <button type="button">Назад</button>
+          <RoyalPicker label="Бот молчит" value="1" options={OPTIONS} onChange={vi.fn()} />
+          <button type="button">Дальше</button>
+        </div>
+      );
+    }
     try {
-      open("1");
+      render(<Window />);
+      fireEvent.click(screen.getByRole("button", { name: /Бот молчит/ }));
       const radios = screen.getAllByRole("radio");
-      fireEvent.keyDown(radios[1], { key: "Tab" });
-      expect(document.activeElement).toBe(radios[2]);
+      expect(document.activeElement).toBe(radios[1]);
+      // Последний вариант → первый (круг по списку); фокус не попадает на кнопки окна.
+      radios[2].focus();
       fireEvent.keyDown(radios[2], { key: "Tab" });
       expect(document.activeElement).toBe(radios[0]);
       fireEvent.keyDown(radios[0], { key: "Tab", shiftKey: true });
       expect(document.activeElement).toBe(radios[2]);
-      expect(parentKeys).not.toHaveBeenCalled();
-    } finally { document.removeEventListener("keydown", parentKeys); }
+      expect(screen.getByRole("button", { name: "Дальше" })).not.toBe(document.activeElement);
+    } finally {
+      if (desc) Object.defineProperty(HTMLElement.prototype, "offsetParent", desc);
+      else delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetParent;
+    }
+  });
+
+  it("пустой список — строка «Пока нет вариантов», а не пустая шторка", () => {
+    render(<RoyalPicker label="Район" value="" options={[]} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Район/ }));
+    expect(screen.getByText("Пока нет вариантов")).toBeTruthy();
   });
 
   it("disabled и buttonProps доходят до кнопки; служебные атрибуты пикера не перебиваются", () => {

@@ -119,7 +119,7 @@ export const INBOX_QUEUES: InboxQueueMeta[] = [
   { id: "videos", group: "social", label: "Ролик не вышел в соцсети", href: "/social-videos" },
   { id: "stuckConversations", group: "system", label: "Диалоги без ответа бота", href: "/health" },
   { id: "stuckWork", group: "system", label: "Что не доехало", href: "/stuck-work" },
-  { id: "siteChanges", group: "system", label: "Изменения на сайте", href: "/properties" },
+  { id: "siteChanges", group: "system", label: "Изменения на сайте", href: "/site-changes" },
 ];
 
 const MIN = 60_000;

@@ -73,7 +73,9 @@ export function buildOriginLine(sourceLabel: string, createdAt: Date): string {
   return `Откуда: ${sourceLabel}, ${formatDushanbeDate(createdAt)}`;
 }
 
-const ORIGIN_LINE = /^\s*Откуда\s*:/iu;
+// Модель иногда пишет «**Откуда:** …» или «- Откуда: …»: разметка перед словом и вокруг двоеточия не мешает узнать строку.
+const ORIGIN_LINE = /^[\s*_`>#-]*Откуда\s*[*_`]*\s*:/iu;
+const SEARCH_LINE = /^[\s*_`>#-]*Ищет\s*[*_`]*\s*:/iu;
 
 /**
  * Подставляет строку «Откуда» из базы (заменяет строку модели, а если её нет — ставит второй строкой после
@@ -87,7 +89,7 @@ export function withOriginLine(insight: string, originLine: string): string {
     return lines.join("\n");
   }
   const first = lines.findIndex((l) => l.trim() !== "");
-  if (first >= 0 && /^\s*Ищет\s*:/iu.test(lines[first])) {
+  if (first >= 0 && SEARCH_LINE.test(lines[first])) {
     lines.splice(first + 1, 0, originLine);
     return lines.join("\n");
   }

@@ -293,6 +293,8 @@ export interface MarketOverpricedItem {
   sampleSize: number;
   /** Сегмент: район и комнаты, плюс ремонт, если считали по нему. */
   basis: string;
+  /** Вердикт «suspect» (цена выше рынка больше чем на 25%): похоже на ошибку в карточке, а не на завышенную цену. */
+  suspect?: boolean;
 }
 
 export interface MarketOverpricedResponse {

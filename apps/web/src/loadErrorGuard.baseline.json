@@ -226,6 +226,7 @@
   "pages/SecurityCenter.tsx::propertiesQuery=useLostProperties",
   "pages/SecurityCenter.tsx::{ data: oversightSummary }=useOversightSummary",
   "pages/SecurityCenter.tsx::{ data: sectionCounters }=useCounters",
+  "pages/SiteChanges.tsx::{ data: headPage }=useSiteNotifications",
   "pages/Sources.tsx::insights=useMarketingInsights",
   "pages/Sources.tsx::{ data: funnel }=useMarketingFunnel",
   "pages/Sources.tsx::{ data: heatChannels }=useDashboardHeatmapChannels",

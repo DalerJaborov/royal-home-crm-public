@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type Key
 import { Check, ChevronDown } from "lucide-react";
 import { Rh2Portal } from "../../rh2/Rh2Scope";
 import { hapticTap } from "../../../lib/haptics";
+import { useFocusTrap } from "../../../hooks/useFocusTrap";
 
 /**
  * ВЫБОР ИЗ СПИСКА В «НОВОМ ВИДЕ» — вместо серого списка браузера (<select>), 27.11.2026, пачка shell2.
@@ -43,7 +44,9 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const sheet = useRef<HTMLDivElement>(null);
+  // Ловушка фокуса на самой шторке списка (06.12.2026): ловушка окна под ней стоит на document в фазе перехвата и
+  // раньше собственного Tab-обработчика шторки утаскивала фокус в окно. Верхняя ловушка по очереди открытия — эта.
+  const sheet = useFocusTrap<HTMLDivElement>(open);
   const headingId = useId();
   const current = options.find((option) => option.value === value);
 
@@ -63,22 +66,15 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
     const radios = sheet.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
     (sheet.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]') ?? radios?.[0])?.focus();
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [open]);
+  }, [open, sheet]);
 
   const close = () => { setOpen(false); button.current?.focus(); };
   // Стрелки внутри группы — по кругу; выбор по-прежнему Enter/пробелом (кнопка), а не самим переходом.
   const onListKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Tab здесь не обрабатываем: круг по шторке держит useFocusTrap.
     const radios = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
     if (!radios.length) return;
     const at = radios.indexOf(document.activeElement as HTMLButtonElement);
-    // Tab ходит по кругу внутри списка: у окна под ним своя ловушка фокуса, и без этого Tab утаскивал бы фокус
-    // из открытого списка в окно позади. Шторка списка модальна, так что и круг по ней — верное поведение.
-    if (event.key === "Tab") {
-      event.stopPropagation();
-      event.preventDefault();
-      radios[event.shiftKey ? (at <= 0 ? radios.length - 1 : at - 1) : (at + 1) % radios.length].focus();
-      return;
-    }
     const to = event.key === "ArrowDown" || event.key === "ArrowRight" ? (at + 1) % radios.length
       : event.key === "ArrowUp" || event.key === "ArrowLeft" ? (at <= 0 ? radios.length - 1 : at - 1)
       : event.key === "Home" ? 0 : event.key === "End" ? radios.length - 1 : -1;
@@ -109,6 +105,7 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
             <div className="sheet-b">
               <h2 id={headingId} className="ry-picker-title">{title ?? label}</h2>
               <div className="ry-picker-list" role="radiogroup" aria-labelledby={headingId} onKeyDown={onListKey}>
+                {options.length === 0 && <p className="ry-picker-empty">Пока нет вариантов</p>}
                 {options.map((option) => {
                   const selected = option.value === value;
                   return (

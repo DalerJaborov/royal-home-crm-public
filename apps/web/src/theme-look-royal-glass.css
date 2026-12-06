@@ -23,23 +23,24 @@
   --rh-ui-glass-filter: blur(20px) saturate(160%);
   /* Что реально рисуется: без поддержки/разрешения — сплошной фон карточки и без фильтра. */
   --rh-ui-glass-fill: var(--rh-ui-card);
+  /* Полоса шапки на телефоне и планшете без стекла — фон страницы, а не белая карточка (ревью 06.12.2026). */
+  --rh-ui-glass-fill-bar: var(--rh-ui-bg);
   --rh-ui-glass-blur: none;
-}
-:root[data-ui-look="royal"][data-theme="royal-home-2026-night"] {
 }
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   :root[data-ui-look="royal"] {
     --rh-ui-glass-fill: var(--rh-ui-glass-bg);
+    --rh-ui-glass-fill-bar: var(--rh-ui-glass-bg);
     --rh-ui-glass-blur: var(--rh-ui-glass-filter);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-ui-look="royal"] { --rh-ui-glass-fill: var(--rh-ui-card); --rh-ui-glass-blur: none; }
+  :root[data-ui-look="royal"] { --rh-ui-glass-fill: var(--rh-ui-card); --rh-ui-glass-fill-bar: var(--rh-ui-bg); --rh-ui-glass-blur: none; }
 }
-:root[data-ui-look="royal"].fx-no-glass { --rh-ui-glass-fill: var(--rh-ui-card); --rh-ui-glass-blur: none; }
+:root[data-ui-look="royal"].fx-no-glass { --rh-ui-glass-fill: var(--rh-ui-card); --rh-ui-glass-fill-bar: var(--rh-ui-bg); --rh-ui-glass-blur: none; }
 @media (prefers-contrast: more) {
   :root[data-ui-look="royal"] {
-    --rh-ui-glass-fill: var(--rh-ui-card); --rh-ui-glass-blur: none;
+    --rh-ui-glass-fill: var(--rh-ui-card); --rh-ui-glass-fill-bar: var(--rh-ui-bg); --rh-ui-glass-blur: none;
     --rh-ui-glass-line: var(--rh-ui-ring); --rh-ui-glass-edge: transparent;
   }
 }
@@ -47,11 +48,17 @@
 /* ---- Шапка: стекло на псевдоэлементе, сам .clean-header прозрачный ---- */
 :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header {
   background: transparent; isolation: isolate;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::before {
   content: ""; position: absolute; inset: 0 0 -1px 0; z-index: -1; pointer-events: none;
-  background: var(--rh-ui-glass-fill);
+  background: var(--rh-ui-glass-fill-bar);
   -webkit-backdrop-filter: var(--rh-ui-glass-blur); backdrop-filter: var(--rh-ui-glass-blur);
+}
+/* Телефон и планшет: старая линия под шапкой (::after) спрятана, граница — одна, на самом стекле (двойной линии нет). */
+@media (max-width: 1023.98px) {
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::after { display: none; }
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::before { box-shadow: inset 0 -1px 0 var(--rh-ui-glass-line); }
 }
 
 /* ---- ПК 1024+: шапка-островок и панель бокового меню ---- */
@@ -60,7 +67,7 @@
     top: 12px; margin: 12px auto 0; padding: 8px 16px; border-radius: var(--rh-r-lg);
   }
   :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::before {
-    inset: 0; border-radius: inherit;
+    inset: 0; border-radius: inherit; background: var(--rh-ui-glass-fill);
     box-shadow: inset 0 1px 0 var(--rh-ui-glass-edge), 0 0 0 1px var(--rh-ui-glass-line), var(--rh-ui-glass-shadow);
   }
   /* У островка своя кромка и тень: тонкая линия под шапкой не нужна. */

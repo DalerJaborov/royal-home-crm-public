@@ -49,6 +49,7 @@ import { VoiceNoteButton, type VoiceNote } from "../components/VoiceNoteButton";
 import { VoiceNotePlayer } from "../components/VoiceNotePlayer";
 import { PropertyAdBadge } from "../components/ads/PropertyAdBadge";
 import { PropertyPhotoManager } from "../components/PropertyPhotoManager";
+import { PropertyMediaCollapse } from "../components/PropertyMediaCollapse";
 import { PropertyVideoManager } from "../components/PropertyVideoManager";
 import { NarrationApprovalNudge, PropertyNarrationManager } from "../components/PropertyNarrationManager";
 import { PropertyCardSkeleton } from "../components/rh2/Skeleton";
@@ -82,7 +83,6 @@ import { AgentVideoStatus, PropertyVideoFixCard, FacebookGroupShareBlock, Repost
 import { canMarkFacebookGroupShare } from "../lib/groupShareAccess";
 import { acceptedDateToSave } from "../lib/acceptedDate";
 import { PropertyCoverStatus } from "../components/PropertyCoverStatus";
-import { PropertyMediaCollapse } from "../components/PropertyMediaCollapse";
 import { PropertyPeople } from "../components/PropertyPeople";
 import { PropertyOwnerCard } from "../components/PropertyOwnerCard";
 import { PropertyDocumentsCard, PropertyDocumentsField } from "../components/PropertyDocuments";
@@ -1015,11 +1015,14 @@ function PropertyViewCard({
                 </>
               ) : (
                 <>
-                  <PropertyVideoFixCard property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
+                  {/* Монтаж и соцсети свёрнуты в одну строку «Ролик: вышел в N сетях» (владелец 06.12.2026). */}
+                  <PropertyMediaCollapse property={property}>
+                    <PropertyVideoFixCard property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
+                    <RepostBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
+                    <SocialExtrasBlock property={property} readOnly={accountReadOnly || isTrashed} />
+                    <PropertyCoverStatus property={property} readOnly={accountReadOnly || isTrashed} />
+                  </PropertyMediaCollapse>
                   <FacebookGroupShareBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canMarkGroupShare} />
-                  <RepostBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
-                  <SocialExtrasBlock property={property} readOnly={accountReadOnly || isTrashed} />
-                  <PropertyCoverStatus property={property} readOnly={accountReadOnly || isTrashed} />
                 </>
               )}
               {/* Фото правятся на месте (пункт 17 разбора): редактор открывается пунктом

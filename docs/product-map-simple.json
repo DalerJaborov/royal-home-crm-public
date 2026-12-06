@@ -12,11 +12,11 @@
   "other": "Прочие экраны, открываются изнутри"
  },
  "totals": {
-  "screens": 51,
+  "screens": 52,
   "paths": 821,
   "cron": 173,
   "jobs": 37,
-  "conditions": 4597,
+  "conditions": 4598,
   "untranslatedUnique": 543,
   "untranslatedTotal": 691,
   "partialUnique": 1227,
@@ -9093,6 +9093,32 @@
      "i": 724,
      "direct": true,
      "conf": "точно"
+    }
+   ]
+  },
+  {
+   "path": "/site-changes",
+   "title": "Сайт changes",
+   "group": "other",
+   "parent": null,
+   "file": "apps/web/src/pages/SiteChanges.tsx",
+   "inMenu": false,
+   "redirect": null,
+   "eps": [
+    {
+     "i": 727,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 728,
+     "direct": false,
+     "conf": "через часть экрана"
+    },
+    {
+     "i": 729,
+     "direct": false,
+     "conf": "через часть экрана"
     }
    ]
   },
@@ -61479,7 +61505,9 @@
     "вход выполнен",
     "есть право: siteChanges.resolve"
    ],
-   "screens": [],
+   "screens": [
+    "/site-changes"
+   ],
    "tree": [
     {
      "t": "если данные заполнены неправильно",
@@ -61531,7 +61559,9 @@
     "вход выполнен",
     "есть право: siteChanges.resolve"
    ],
-   "screens": [],
+   "screens": [
+    "/site-changes"
+   ],
    "tree": [
     {
      "t": "всё хорошо, отвечает данными",
@@ -61617,7 +61647,9 @@
     "вход выполнен",
     "есть право: siteChanges.view"
    ],
-   "screens": [],
+   "screens": [
+    "/site-changes"
+   ],
    "tree": [
     {
      "t": "если данные заполнены неправильно",

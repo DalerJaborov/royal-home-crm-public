@@ -45,6 +45,24 @@ describe("шапка и меню: стекло только на псевдоэ�
     expect(bad).toEqual([":root[data-ui-look=\"royal\"] .clean-header"]);
   });
 
+  it("прежний backdrop-filter из theme-2026-clean.css (820+) на самом .clean-header перебит на none во всех ширинах", () => {
+    const legacy = readFileSync(new URL("./theme-2026-clean.css", import.meta.url), "utf8");
+    // Если в прежнем файле фильтр на .clean-header ещё есть, то общее правило без медиазапроса его обязано гасить.
+    const legacyHasFilter = /\.clean-shell \.clean-header\s*\{[^}]*backdrop-filter\s*:\s*(?!none)/.test(legacy);
+    const header = rules(glass).filter((r) => /\.clean-header$/.test(r.selector)).map((r) => r.body).join("\n");
+    if (legacyHasFilter) expect(header).toMatch(/(?:^|[;\s])backdrop-filter:\s*none/);
+    expect(header).toMatch(/-webkit-backdrop-filter:\s*none/);
+  });
+
+  it("телефон и планшет: без стекла полоса шапки — фон страницы, старая линия ::after скрыта (одна граница)", () => {
+    expect(glass).toMatch(/--rh-ui-glass-fill-bar:\s*var\(--rh-ui-bg\)/);
+    const bar = rules(glass).find((r) => /\.clean-header::before$/.test(r.selector) && /glass-fill-bar/.test(r.body));
+    expect(bar, "::before шапки берёт --rh-ui-glass-fill-bar").toBeTruthy();
+    const hidden = rules(glass).find((r) => /\.clean-header::after$/.test(r.selector) && /display:\s*none/.test(r.body));
+    expect(hidden).toBeTruthy();
+    expect(glass).toMatch(/@media \(max-width: 1023\.98px\)\s*\{[^@]*clean-header::after\s*\{\s*display:\s*none/);
+  });
+
   it("стекло рисуют именно ::before шапки и ::before оболочки", () => {
     const filtered = rules(glass).filter((r) => /backdrop-filter:\s*var\(--rh-ui-glass-blur\)/.test(r.body)).map((r) => r.selector);
     expect(filtered.some((s) => /\.clean-header::before$/.test(s))).toBe(true);

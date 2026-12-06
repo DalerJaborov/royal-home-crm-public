@@ -751,6 +751,11 @@ export const HIDING_ALLOWED = new Set<string>([
   `${R}[data-mobile-ux] .ry-admin[data-ry-section="admin"] .pg-h h1[data-dup]`,
   // Единые вкладки (RhTabs, пачка C): полоса прокрутки ленты вкладок — прокрутка пальцем остаётся.
   `${R} :is(.ry-tabs, .seg.rh-tabs)::-webkit-scrollbar`,
+  // Свод стекла и окон 06.12.2026: старая линия под шапкой на узких ширинах (граница одна, у шапки), ручка шторки
+  // в окне по центру на ПК, полоса прокрутки ленты шагов формы — всё декор без текста.
+  `${R}[data-shell="clean"] .app-shell.clean-shell .clean-header::after`,
+  `${R} .rh2 .scr .sheet.bottom.ry-picker-sheet > .grab`,
+  `${R} .rh2 .sheet .seg[aria-label="Шаги формы"]::-webkit-scrollbar`,
 ]);
 export function hiddenTextSelectors(css: string): string[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");

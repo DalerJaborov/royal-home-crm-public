@@ -67,10 +67,12 @@ export function pickOverpriced(
       diffPercent,
       sampleSize: hit.stat.count,
       basis: `${c.districtName}, ${c.rooms}-комнатные${hit.byRepair && repair ? `, ${MARKET_REPAIR_LABEL[repair]}` : ""}`,
+      ...(verdict === "suspect" ? { suspect: true } : {}),
     });
   }
   // Сначала самые завышенные; при равенстве — свежий номер выше, чтобы порядок был стабильным.
-  items.sort((a, b) => b.diffPercent - a.diffPercent || b.shortId - a.shortId);
+  // «Похоже на ошибку в карточке» (suspect) — в конец: это повод проверить данные, а не говорить с собственником о цене.
+  items.sort((a, b) => Number(a.suspect === true) - Number(b.suspect === true) || b.diffPercent - a.diffPercent || b.shortId - a.shortId);
   return { items, withoutData };
 }
 

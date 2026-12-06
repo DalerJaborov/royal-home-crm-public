@@ -10,7 +10,7 @@
 
 | Что | Сколько |
 |---|---|
-| Экранов (адресов в интерфейсе) | 74 |
+| Экранов (адресов в интерфейсе) | 75 |
 | Из них видно в меню | 33 |
 | Модулей сервера | 90 |
 | Адресов сервера всего | 813 |
@@ -90,6 +90,7 @@
 | `/settings/functions` | FunctionStatus | только по ссылке | `apps/web/src/pages/settings/FunctionStatus.tsx` |
 | `/settings/roles` | RolesMatrix | только по ссылке | `apps/web/src/pages/settings/RolesMatrix.tsx` |
 | `/shabnam-thoughts` | ShabnamThoughts | **Мысли Шабнам** | `apps/web/src/pages/ShabnamThoughts.tsx` |
+| `/site-changes` | SiteChanges | только по ссылке | `apps/web/src/pages/SiteChanges.tsx` |
 | `/social-videos` | SocialVideos | **Публикации в соцсети** | `apps/web/src/pages/SocialVideos.tsx` |
 | `/sources` | Sources | **Источники заявок** | `apps/web/src/pages/Sources.tsx` |
 | `/stuck-work` | StuckWork | **Что не доехало** | `apps/web/src/pages/StuckWork.tsx` |

@@ -33,6 +33,15 @@ describe("MarketOverpricedView (наши объекты дороже рынка)
     expect(html).not.toContain("—");
   });
 
+  it("suspect: подпись «Похоже на ошибку в карточке», вместо процента; группа «Проверьте карточку» после обычных строк", () => {
+    const html = render(data([item(1, { suspect: true, diffPercent: 160 }), item(2, { diffPercent: 20 })]));
+    expect(html).toContain("Похоже на ошибку в карточке — проверьте");
+    expect(html).not.toContain("+160%");
+    expect(html).toContain("Проверьте карточку");
+    expect(html.indexOf("Квартира 2")).toBeLessThan(html.indexOf("Квартира 1"));
+    expect(html.indexOf("+20%")).toBeGreaterThan(-1);
+  });
+
   it("порция «Показать ещё» и пометка о пределе выборки", () => {
     const many = Array.from({ length: 12 }, (_, i) => item(i));
     expect(render(data(many), 10)).toContain("Показать ещё · 2");

@@ -591,6 +591,13 @@
       }
     },
     {
+      "path": "/site-changes",
+      "component": "SiteChanges",
+      "file": "apps/web/src/pages/SiteChanges.tsx",
+      "redirect": null,
+      "nav": null
+    },
+    {
       "path": "/social-videos",
       "component": "SocialVideos",
       "file": "apps/web/src/pages/SocialVideos.tsx",

@@ -59,3 +59,20 @@ describe("чужие даты вырезаются, свои остаются", 
     expect(stripForeignDates(text, input)).toBe(text);
   });
 });
+
+describe("withOriginLine: разметка вокруг «Откуда»", () => {
+  const origin = "Откуда: WhatsApp, 05.12.2026";
+  it("«**Откуда:** …» с жирным заменяется, а не даёт вторую строку «Откуда»", () => {
+    const out = withOriginLine("Ищет: 2-комнатную.\n**Откуда:** Instagram, 20.12.2026\nСейчас: ждёт ответа.", origin);
+    expect(out.split("\n").filter((l) => /Откуда/u.test(l))).toEqual([origin]);
+  });
+  it("«- Откуда: …» и «**Откуда**: …» тоже заменяются", () => {
+    for (const line of ["- Откуда: Сайт", "**Откуда**: Сайт", "_Откуда:_ Сайт"]) {
+      const out = withOriginLine(`Ищет: 2к.\n${line}`, origin);
+      expect(out.split("\n").filter((l) => /Откуда/u.test(l))).toEqual([origin]);
+    }
+  });
+  it("«**Ищет:**» с жирным — строка «Откуда» встаёт второй, а не первой", () => {
+    expect(withOriginLine("**Ищет:** 2к.\nСейчас: ждёт.", origin).split("\n")[1]).toBe(origin);
+  });
+});
