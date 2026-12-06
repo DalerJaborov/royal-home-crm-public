@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **821**. Развилок в самих путях: **2597**; вместе с задачами по расписанию и фоновыми заданиями — **4643**. Модулей: **92**.
+Путей: **823**. Развилок в самих путях: **2601**; вместе с задачами по расписанию и фоновыми заданиями — **4647**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -8879,6 +8879,20 @@
 
 ## /api/v1/market
 
+### GET /api/v1/market/history/segments
+
+`apps/api/src/routes/market.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const parsed = marketHistorySegmentsQuerySchema.safeParse(req.query);
+  · проверяет данные схемой marketHistorySegmentsQuerySchema
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные параметры", details: parsed.error.flatten() });
+    · ответ 400 — «Неверные параметры»
+- const series = await readSegmentSeriesCached({ city: q.city, building: q.building === "new" ? "NEW" : q.build…
+  · зовёт readSegmentSeriesCached()
+- res.json(body);
+  · ответ 200
+
 ### GET /api/v1/market/history
 
 `apps/api/src/routes/market.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
@@ -8942,6 +8956,26 @@
     · запись в журнал ошибок
   - return res.status(502).json({ error: "Не удалось получить номер — откройте объявление на сайте" });
     · ответ 502 — «Не удалось получить номер — откройте объявление на сайте»
+
+### POST /api/v1/market/overpriced/:propertyId/price-review
+
+`apps/api/src/routes/market.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: properties.editForeign
+
+- const parsed = marketPriceReviewParamsSchema.safeParse(req.params);
+  · проверяет данные схемой marketPriceReviewParamsSchema
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверный объект" });
+    · ответ 400 — «Неверный объект»
+- const result = await requestPriceReview(parsed.data.propertyId, req.agent!.id);
+  · зовёт requestPriceReview()
+- если !result.ok
+  - return res.status(result.status).json({ error: result.error });
+    · ответ (код зависит от условия)
+- если !result.body.alreadySent
+  - logAudit(req, "PRICE_REVIEW_REQUEST", "Property", parsed.data.propertyId, { recipientAgentId: result.recipien…
+    · зовёт logAudit()
+- res.json(result.body);
+  · ответ 200
 
 ### GET /api/v1/market/overpriced
 

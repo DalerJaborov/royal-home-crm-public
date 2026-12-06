@@ -35,6 +35,9 @@ export interface OverpricedCandidate {
   askingPriceTjs: number;
   condition: string | null;
   districtName: string;
+  /** Первое фото (миниатюра) и ответственный агент — для карточки на экране «Рынок» (06.12.2026). */
+  coverThumbUrl?: string | null;
+  assignedAgentId?: string | null;
 }
 
 /** Чистая часть: кандидаты + индекс рынка → строки списка. Без БД — тестируется отдельно. */
@@ -68,6 +71,8 @@ export function pickOverpriced(
       sampleSize: hit.stat.count,
       basis: `${c.districtName}, ${c.rooms}-комнатные${hit.byRepair && repair ? `, ${MARKET_REPAIR_LABEL[repair]}` : ""}`,
       ...(verdict === "suspect" ? { suspect: true } : {}),
+      coverThumbUrl: c.coverThumbUrl ?? null,
+      assignedAgentId: c.assignedAgentId ?? null,
     });
   }
   // Сначала самые завышенные; при равенстве — свежий номер выше, чтобы порядок был стабильным.
@@ -77,14 +82,21 @@ export function pickOverpriced(
 }
 
 export function toOverpricedCandidate(
-  p: { id: string; shortId: number; title: string; rooms: number | null; areaSqm: unknown; price: unknown; currency: string | null; condition: string | null; district: { name: string } | null },
+  p: {
+    id: string; shortId: number; title: string; rooms: number | null; areaSqm: unknown; price: unknown; currency: string | null;
+    condition: string | null; district: { name: string } | null;
+    assignedAgentId?: string | null; photos?: { thumbUrl: string }[];
+  },
   money: MoneyContext
 ): OverpricedCandidate | null {
   const area = Number(p.areaSqm);
   if (p.rooms == null || p.rooms < 1 || !(area > 0) || p.price == null || !p.district) return null;
   const asking = Math.round(toTjs(p.price as never, p.currency, money));
   if (!(asking > 0)) return null;
-  return { id: p.id, shortId: p.shortId, title: p.title, rooms: p.rooms, areaSqm: area, askingPriceTjs: asking, condition: p.condition, districtName: p.district.name };
+  return {
+    id: p.id, shortId: p.shortId, title: p.title, rooms: p.rooms, areaSqm: area, askingPriceTjs: asking, condition: p.condition,
+    districtName: p.district.name, coverThumbUrl: p.photos?.[0]?.thumbUrl ?? null, assignedAgentId: p.assignedAgentId ?? null,
+  };
 }
 
 export async function findOverpricedProperties(): Promise<MarketOverpricedResponse> {
@@ -93,6 +105,8 @@ export async function findOverpricedProperties(): Promise<MarketOverpricedRespon
       where: { status: "AVAILABLE", deletedAt: null, type: "APARTMENT" },
       select: {
         id: true, shortId: true, title: true, rooms: true, areaSqm: true, price: true, currency: true, condition: true,
+        assignedAgentId: true,
+        photos: { select: { thumbUrl: true }, orderBy: { order: "asc" }, take: 1 },
         district: { select: { name: true, city: true } },
       },
       orderBy: { createdAt: "desc" },

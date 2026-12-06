@@ -236,3 +236,76 @@ export async function readMedianHistory(q: MedianHistoryQuery, now: Date = new D
   });
   return rows.reverse();
 }
+
+/** Предел строк одного ответа рядов по сегментам: ~8 районов × 6 «комнат» × 120 суток помещаются с запасом. */
+export const SEGMENT_SERIES_ROW_LIMIT = 6000;
+/** Кэш рядов на процесс: ночная запись меняет их раз в сутки, а страницу открывают все. */
+export const SEGMENT_SERIES_CACHE_MS = 10 * 60_000;
+
+export interface SegmentSeriesPoint {
+  day: string;
+  v: number;
+}
+
+export interface SegmentSeriesQuery {
+  city: string;
+  building: HistoryBuilding;
+  days: number;
+}
+
+/**
+ * Ряды цены за м² по ВСЕМ сегментам «район × комнаты» одним запросом (для карточек страницы «Рынок»; 06.12.2026).
+ * Ремонта в ряду нет (запись копится по району, комнатам и типу дома), поэтому ключ — «район|комнаты».
+ * Берём САМЫЕ СВЕЖИЕ строки (desc), и только потом разворачиваем: упёрлись в предел — теряется старый край ряда,
+ * а не сегодняшний день. Строки без медианы пропускаем: точки без цены графику не нужны.
+ */
+export async function readSegmentSeries(q: SegmentSeriesQuery, now: Date = new Date()): Promise<Record<string, SegmentSeriesPoint[]>> {
+  const since = dushanbeDateString(new Date(now.getTime() - q.days * 24 * 3600_000));
+  const rows = await prisma.marketMedianDaily.findMany({
+    where: {
+      city: q.city,
+      audience: "ALL",
+      building: q.building,
+      rooms: { gt: 0 },
+      districtName: { not: ALL_DISTRICTS },
+      day: { gte: since },
+    },
+    select: { day: true, districtName: true, rooms: true, medianPerSqmTjs: true },
+    orderBy: { day: "desc" },
+    take: SEGMENT_SERIES_ROW_LIMIT,
+  });
+  const series: Record<string, SegmentSeriesPoint[]> = {};
+  for (const r of rows.reverse()) {
+    if (r.medianPerSqmTjs == null) continue;
+    (series[`${r.districtName}|${r.rooms}`] ??= []).push({ day: r.day, v: r.medianPerSqmTjs });
+  }
+  return series;
+}
+
+const seriesCache = new Map<string, { at: number; body: Record<string, SegmentSeriesPoint[]> }>();
+const seriesInflight = new Map<string, Promise<Record<string, SegmentSeriesPoint[]>>>();
+
+export function resetSegmentSeriesCache(): void {
+  seriesCache.clear();
+  seriesInflight.clear();
+}
+
+/** Тот же ряд с кэшем на SEGMENT_SERIES_CACHE_MS и общим расчётом при одновременных запросах (как findSegmentsCached). */
+export async function readSegmentSeriesCached(q: SegmentSeriesQuery, nowMs: number = Date.now()): Promise<Record<string, SegmentSeriesPoint[]>> {
+  const key = `${q.city}|${q.building}|${q.days}`;
+  const hit = seriesCache.get(key);
+  if (hit && nowMs - hit.at < SEGMENT_SERIES_CACHE_MS) return hit.body;
+  let pending = seriesInflight.get(key);
+  if (!pending) {
+    pending = readSegmentSeries(q, new Date(nowMs))
+      .then((body) => {
+        seriesCache.set(key, { at: nowMs, body });
+        return body;
+      })
+      .finally(() => {
+        seriesInflight.delete(key);
+      });
+    seriesInflight.set(key, pending);
+  }
+  return pending;
+}

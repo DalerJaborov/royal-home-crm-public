@@ -1,7 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MarketSegmentsResponse, MarketSegmentStat } from "@royal-home/shared";
-import { MarketSegmentsView } from "./MarketSegments";
+
+const segmentsState: { data: MarketSegmentsResponse | undefined } = { data: undefined };
+
+vi.mock("../hooks/useMarket", () => ({
+  useMarketSegments: () => ({ data: segmentsState.data, isError: false, fetchStatus: "idle", refetch: () => {} }),
+  useMarketSegmentSeries: () => ({
+    data: { series: { "Сино|2": [{ day: "2026-11-20", v: 8000 }, { day: "2026-12-04", v: 8320 }] } },
+  }),
+  useMarketOverpriced: () => ({ data: undefined, isError: false, fetchStatus: "fetching", refetch: () => {} }),
+  useMarketPriceReview: () => ({ mutate: () => {}, isPending: false, data: undefined }),
+}));
+vi.mock("../hooks/useDistricts", () => ({
+  useDistricts: () => ({
+    data: [
+      { id: "1", name: "Сино", city: "Душанбе" },
+      { id: "2", name: "Фирдавси", city: "Душанбе" },
+      { id: "3", name: "Худжанд-центр", city: "Худжанд" },
+    ],
+  }),
+}));
+
+const { MarketSegments, MarketSegmentsView } = await import("./MarketSegments");
 
 const seg = (over: Partial<MarketSegmentStat>): MarketSegmentStat => ({
   key: "Сино|2|RENOVATED", districtName: "Сино", rooms: 2, repair: "RENOVATED", count: 12, enough: true,
@@ -14,47 +37,94 @@ const data = (segments: MarketSegmentStat[], over: Partial<MarketSegmentsRespons
   sources: [{ source: "somon.tj", count: 30 }, { source: "paydo.tj", count: 10 }], segments, ...over,
 });
 
+const renderPage = () =>
+  renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <MarketSegments />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+
+describe("страница «Цены рынка»", () => {
+  it("нет слова «средняя» и звёздочки, нет родных <select>, «Как считаем» свёрнуто", () => {
+    segmentsState.data = data([seg({}), seg({ key: "k2", rooms: 3, repair: null })]);
+    const html = renderPage();
+    expect(html).not.toMatch(/средняя|средней цен|средние цен/i);
+    expect(html).not.toContain("*");
+    expect(html).not.toContain("<select");
+    expect(html).toMatch(/<details class="ry-mk-how"><summary>Как считаем<\/summary>/);
+    expect(html).not.toMatch(/<details[^>]*\sopen/);
+  });
+
+  it("фильтры: кнопки на ПК (район, комнаты, дом, ремонт) и выборы из списка на телефоне; Худжанд в районах не нужен", () => {
+    segmentsState.data = data([seg({})]);
+    const html = renderPage();
+    expect(html).toContain("ry-mk-filters");
+    expect(html.match(/role="radiogroup"/g)?.length).toBe(4);
+    expect(html).toContain("Фирдавси");
+    expect(html).not.toContain("Худжанд-центр");
+    // Телефонный набор — четыре выбора из списка.
+    expect(html.match(/class="ry-picker"/g)?.length).toBe(4);
+  });
+
+  it("карточки сегментов: цена за м², «обычно», линия динамики из общего ряда; один запрос рядов на всю страницу", () => {
+    segmentsState.data = data([seg({}), seg({ key: "k3", rooms: 3 })]);
+    const html = renderPage();
+    expect(html.match(/market-segment-card/g)?.length).toBe(2);
+    expect(html).toMatch(/13[\s  ]500/);
+    expect(html).toMatch(/обычно 810[\s  ]000/);
+    // Сино|2 — линия с +4%; Сино|3 ряда нет — «динамика копится».
+    expect(html).toContain("+4%");
+    expect(html).toContain("динамика копится");
+  });
+});
+
 describe("MarketSegmentsView", () => {
-  it("сегмент с достаточной выборкой показывает типичную и среднюю цену, число объявлений и свежесть", () => {
-    const html = renderToStaticMarkup(<MarketSegmentsView data={data([seg({})])} shown={30} onMore={() => {}} />);
-    expect(html).toContain("Сино · 2 комн. · с ремонтом");
+  const render = (d: MarketSegmentsResponse, shown = 30, extra: Partial<Parameters<typeof MarketSegmentsView>[0]> = {}) =>
+    renderToStaticMarkup(<MarketSegmentsView data={d} shown={shown} onMore={() => {}} {...extra} />);
+
+  it("сегмент с достаточной выборкой: заголовок, район, цена за м², «обычно», число объявлений и новые за неделю", () => {
+    const html = render(data([seg({})]));
+    expect(html).toContain("2 комн. · с ремонтом");
+    expect(html).toContain("Сино");
     expect(html).toContain("12 объявл.");
-    expect(html).toContain("новых за неделю: 3");
-    expect(html).toMatch(/13[\s\u00a0\u202f]500/);
-    expect(html).toMatch(/810[\s\u00a0\u202f]000/);
+    expect(html).toContain("+3 за неделю");
+    expect(html).toContain('data-enough="true"');
     expect(html).not.toContain("Данных мало");
     expect(html).toContain("Somon 30 · Paydo 10");
   });
 
-  it("сегмент меньше порога — «Данных мало» и никаких цифр цены", () => {
-    const html = renderToStaticMarkup(
-      <MarketSegmentsView
-        data={data([seg({ count: 5, enough: false, repair: null, medianPerSqmTjs: null, averagePerSqmTjs: null, medianPriceTjs: null, averagePriceTjs: null })])}
-        shown={30}
-        onMore={() => {}}
-      />
+  it("сегмент меньше порога — «Данных мало: 5 из 8 нужных» и никаких цифр цены", () => {
+    const html = render(
+      data([seg({ count: 5, enough: false, repair: null, medianPerSqmTjs: null, averagePerSqmTjs: null, medianPriceTjs: null, averagePriceTjs: null })])
     );
-    expect(html).toContain("Данных мало");
-    expect(html).toContain("5 объявл.");
+    expect(html).toContain("Данных мало: 5 из 8 нужных");
+    expect(html).toContain('data-enough="false"');
     expect(html).toContain("ремонт не указан");
-    expect(html).toContain("нужно от 8");
     expect(html).not.toContain("/м²");
-    expect(html).not.toContain("средняя");
   });
 
-  it("при фильтре дома объясняет, что у Somon признака нет; средняя подписана как усечённая", () => {
-    const html = renderToStaticMarkup(<MarketSegmentsView data={data([seg({})])} shown={30} onMore={() => {}} buildingFilter />);
-    expect(html).toContain("У Somon нет признака");
-    expect(html).toContain("средняя*");
-    expect(html).toContain("без 10% самых дешёвых и 10% самых");
-    expect(renderToStaticMarkup(<MarketSegmentsView data={data([seg({})])} shown={30} onMore={() => {}} />)).not.toContain("У Somon нет признака");
+  it("нет цены за м² — «цена за м² указана не везде», крупно цена объекта", () => {
+    const html = render(data([seg({ medianPerSqmTjs: null })]));
+    expect(html).toContain("цена за м² указана не везде");
+    expect(html).toMatch(/810[\s  ]000/);
   });
 
-  it("список ограничен: лишнее прячется за «Показать ещё», пусто — понятная фраза", () => {
+  it("при фильтре дома объяснение про Somon лежит внутри «Как считаем», а не отдельным абзацем", () => {
+    const withFilter = render(data([seg({})]), 30, { buildingFilter: true });
+    expect(withFilter).toContain("У Somon нет признака");
+    expect(withFilter.indexOf("У Somon нет признака")).toBeGreaterThan(withFilter.indexOf("Как считаем"));
+    expect(render(data([seg({})]))).not.toContain("У Somon нет признака");
+  });
+
+  it("список ограничен: лишнее за «Показать ещё»; пусто — понятная фраза и «Сбросить»", () => {
     const many = Array.from({ length: 5 }, (_, i) => seg({ key: `k${i}`, rooms: i + 1 }));
-    const html = renderToStaticMarkup(<MarketSegmentsView data={data(many)} shown={3} onMore={() => {}} />);
-    expect((html.match(/market-segment-row/g) ?? []).length).toBe(3);
+    const html = render(data(many), 3);
+    expect(html.match(/market-segment-card/g)?.length).toBe(3);
     expect(html).toContain("Показать ещё · 2");
-    expect(renderToStaticMarkup(<MarketSegmentsView data={data([])} shown={30} onMore={() => {}} />)).toContain("активных объявлений нет");
+    const empty = render(data([]), 30, { onReset: () => {} });
+    expect(empty).toContain("По этим условиям объявлений нет");
+    expect(empty).toContain("Сбросить");
   });
 });
