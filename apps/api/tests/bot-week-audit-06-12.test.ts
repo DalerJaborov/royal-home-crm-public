@@ -37,20 +37,25 @@ const propertyAd = () => ctx({ ad: { topic: "property", propertyId: focus.proper
 const keys = (steps: { key: string }[]) => steps.map((step) => step.key);
 
 describe("К3. Вопрос об услугах и записи на рекламе объекта — сначала свой ответ", () => {
-  it("«Какие услуги вы предлагаете?» на рекламе объекта: ответ об услугах раньше строки объекта", async () => {
-    const result = await runOperatorTurn({ storedState: null, input: { current: "Здравствуйте, какие услуги вы предлагаете?" }, ctx: propertyAd(),
+  /**
+   * В ответе не больше двух шагов (OPERATOR_MAX_STEPS, SPEC «одна мысль»): ответ на вопрос и предложение звонка. Строка объекта
+   * этим ходом не звучит вместо ответа — она ещё не «сказана» (propertyLineFor пуст) и идёт следующим ходом.
+   */
+  it("«Какие услуги вы предлагаете?» на рекламе объекта: этим ходом ответ об услугах, строка объекта — следующим", async () => {
+    const first = await runOperatorTurn({ storedState: null, input: { current: "Здравствуйте, какие услуги вы предлагаете?" }, ctx: propertyAd(),
       model: async () => answer({ question: "services", language: "ru" }) });
-    const order = keys(result.steps);
-    expect(order).toContain("services_intro");
-    if (order.includes("property_price")) expect(order.indexOf("services_intro")).toBeLessThan(order.indexOf("property_price"));
+    expect(keys(first.steps)).toEqual(["greet", "services_intro", "offer_call"]);
+    expect(first.state.flags.propertyLineFor).toBeNull();
+    const next = await runOperatorTurn({ storedState: JSON.parse(JSON.stringify(first.stored)), input: { current: "Расскажите про эту квартиру" },
+      ctx: propertyAd(), model: async () => answer({ question: "property_other", aboutThisProperty: true, language: "ru" }) });
+    expect(keys(next.steps)[0]).toBe("property_price");
   });
 
-  it("«Можно записаться на приём?»: ответ про встречу по телефону, строка объекта — только после", async () => {
+  it("«Можно записаться на приём?»: ответ про встречу по телефону, а не цена объекта вместо него", async () => {
     const result = await runOperatorTurn({ storedState: null, input: { current: "Можно к вам записаться на приём?" }, ctx: propertyAd(),
       model: async () => answer({ question: "none", language: "ru" }) });
-    const order = keys(result.steps);
-    expect(order).toContain("appointment_by_phone");
-    if (order.includes("property_price")) expect(order.indexOf("appointment_by_phone")).toBeLessThan(order.indexOf("property_price"));
+    expect(keys(result.steps)).toEqual(["appointment_by_phone", "offer_call"]);
+    expect(result.state.flags.propertyLineFor).toBeNull();
     expect(result.text).toMatch(/по телефону/u);
   });
 
@@ -60,14 +65,15 @@ describe("К3. Вопрос об услугах и записи на рекла�
   });
 
   it("метка модели «где работаете» без вопроса о городе отбрасывается: «Какой район?», «Сколько стоят услуги?»", () => {
-    for (const current of ["Какой район?", "Сколько стоят услуги?", "Квадрат чанд аст?"]) {
+    for (const current of ["Какой район?", "Сколько стоят услуги?", "Квадрат чанд аст?", "Где находится квартира?", "Хона дар кучо?"]) {
       const checked = understandingFromModel(answer({ question: "area", language: "ru" }), { current }, initialOperatorState(), ctx())!;
       expect(checked.understanding.question, current).not.toBe("area");
     }
   });
 
   it("настоящий вопрос о городе метку сохраняет: «Вы только в Душанбе работаете?», «Дар Хучанд кор мекунед?»", () => {
-    for (const current of ["Вы только в Душанбе работаете?", "Дар Хучанд ҳам кор мекунед?", "А где вы работаете?"]) {
+    for (const current of ["Вы только в Душанбе работаете?", "Дар Хучанд ҳам кор мекунед?", "А где вы работаете?", "Шумо дар куҷо?",
+      "Вы где находитесь?", "Где ваш офис?", "Шумо аз куҷо?", "Вы в каком районе работаете?"]) {
       const checked = understandingFromModel(answer({ question: "area", language: "ru" }), { current }, initialOperatorState(), ctx())!;
       expect(checked.understanding.question, current).toBe("area");
     }
@@ -106,6 +112,26 @@ describe("К4. Под постом торг не обещаем", () => {
       expect(stripPublicBargainPromise(text)).toBe(text);
     }
     expect(promisesBargain("Торг есть!")).toBe(true);
+  });
+
+  it("место, а не торг: «торговый центр», «маркази савдо» не трогаются", () => {
+    for (const text of ["Рядом торговый центр, всё есть.", "Дар назди маркази савдо, ҳама шароит ҳаст.", "Рядом торговая улица, магазины есть."]) {
+      expect(stripPublicBargainPromise(text), text).toBe(text);
+    }
+  });
+
+  it("«Да, торг есть» не оставляет голое «Да.»; «торг есть, нет проблем» — обещание, хоть «нет» и рядом", () => {
+    expect(stripPublicBargainPromise("Да, торг есть.")).toBe(PUBLIC_BARGAIN_FALLBACK.ru);
+    expect(stripPublicBargainPromise("Цена 650 000 сомони. Да, торг есть!")).toBe("Цена 650 000 сомони.");
+    expect(stripPublicBargainPromise("Конечно, торг, конечно, будет.")).toBe(PUBLIC_BARGAIN_FALLBACK.ru);
+    expect(promisesBargain("Торг есть, нет проблем")).toBe(true);
+    expect(promisesBargain("Скидок нет")).toBe(false);
+    expect(promisesBargain("Без торга, цена окончательная")).toBe(false);
+  });
+
+  it("запасная фраза на таджикском и без особых букв: «Савдо хаст»", () => {
+    expect(stripPublicBargainPromise("Ха, савдо хаст.")).toBe(PUBLIC_BARGAIN_FALLBACK.tg);
+    expect(stripPublicBargainPromise("Савдо мешавад")).toBe(PUBLIC_BARGAIN_FALLBACK.tg);
   });
 
   it("дверь публичного ответа (cleanPublicCommentReply) режет обещание", () => {
