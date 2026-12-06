@@ -10,6 +10,7 @@ import { findOverpricedPropertiesCached } from "../market/overpriced.js";
 import { hasExactTime } from "../meetingReminders.js";
 import { plainHumanText } from "./plainText.js";
 import { isSubscribed } from "./subscriptions.js";
+import { hidePhonesCompletely } from "../phoneTextMask.js";
 
 /**
  * ПОДСКАЗКА АГЕНТУ ПЕРЕД ПОКАЗОМ (28.11.2026, бриф E п.5). Примерно за час до показа (окно 45–75 минут) Шабнам
@@ -48,7 +49,7 @@ export async function runShowingBriefs(now = new Date()): Promise<number> {
     if (!client) continue;
     const wants = describeBuyerCriteria(await buyerWantsFromCriteria(currentBuyerMatchingCriteria(client))).join(", ");
     const lines = [
-      `<b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client.shortId, client.kind)}${property ? `, ${formatPropertyCode(property.shortId)} «${escapeHtml(property.title)}»` : ""}.`,
+      `<b>Через час показ</b>, в ${dushanbeTimeString(s.nextActionDate)}: ${formatClientCode(client.shortId, client.kind)}${property ? `, ${formatPropertyCode(property.shortId)} «${escapeHtml(hidePhonesCompletely(property.title))}»` : ""}.`,
     ];
     if (wants) lines.push(`Хотел(а): ${escapeHtml(wants)}.`);
     const seenCodes = seen.map((x) => (x.property ? formatPropertyCode(x.property.shortId) : null)).filter(Boolean);

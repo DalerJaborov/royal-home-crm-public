@@ -119,6 +119,11 @@ describe("однократность поздравления", () => {
   it("телефон в тексте группы не проходит", async () => {
     expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-p`, html: "Звоните 93 123 45 67" })).toBe("blocked");
   });
+
+  it("ревью 5: телефон только в голосе (текст чистый) — тоже не проходит", async () => {
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-v`, html: "Сделка", voiceText: "звоните 93 000 12 34" })).toBe("blocked");
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-w`, html: "Сделка", voiceText: "девять три пять пять пять один два три четыре" })).toBe("blocked");
+  });
 });
 
 describe("обещания: слова автора, а не чужие", () => {

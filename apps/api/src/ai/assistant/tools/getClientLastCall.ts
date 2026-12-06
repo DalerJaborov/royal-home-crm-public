@@ -2,7 +2,7 @@ import { formatClientCode, parseShortCode } from "@royal-home/shared";
 import { z } from "zod";
 import { prisma } from "../../../db.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
-import { maskAssistantContacts } from "../../../lib/assistantContacts.js";
+import { maskPhonesForUnprivileged, maskPhonesForViewer, phoneMaskContextOf } from "../../../lib/phoneTextMask.js";
 import { canReadCall, transcriptAccess, type TranscriptAccess } from "../../../lib/callTranscripts.js";
 import { cardWhereFromParam } from "../../../lib/cardIdParam.js";
 import { dushanbeDateTimeString } from "../../../lib/dushanbeTime.js";
@@ -31,7 +31,7 @@ function allowsPrivateTranscript(actor: AssistantActor): boolean {
 
 function findMatchingCustomerSpeech(transcript: string | null, query: string) {
   for (const line of clientLinesOf((transcript ?? "").split(/\r?\n/u))) {
-    const safeLine = maskAssistantContacts(line);
+    const safeLine = maskPhonesForUnprivileged(line);
     const offset = normalizeQuery(safeLine).indexOf(query);
     if (offset >= 0) {
       const start = Math.max(0, Math.min(offset, safeLine.length) - 120);
@@ -185,7 +185,12 @@ export const getClientLastCallTool: AssistantReadToolPlugin = {
     const original = evidence?.transcript?.trim();
     const transcript = original || evidence?.transcriptRu?.trim();
     if (!transcript) return { ...result, note: "Текст последнего звонка пока недоступен" };
-    const customerText = maskAssistantContacts(clientLinesOf(transcript.split(/\r?\n/u)).join("\n"));
+    // Номер в расшифровке закрыт всегда (так было и раньше), но единой маской: в личке видны не больше трёх
+    // последних цифр (раньше 7 из 9), в группе — ни одной (ревью 30.11.2026, дыра C).
+    const customerText = maskPhonesForViewer(clientLinesOf(transcript.split(/\r?\n/u)).join("\n"), {
+      context: phoneMaskContextOf(actor.surface),
+      viewerCanSee: false,
+    });
     if (!customerText) return { ...result, note: "В расшифровке нет отдельно размеченных реплик клиента" };
     return {
       ...result,

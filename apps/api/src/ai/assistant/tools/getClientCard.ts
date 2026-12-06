@@ -11,6 +11,7 @@ import { assistantInvestigationRole, FOREIGN_CLIENT_SCOPE_MESSAGE } from "../act
 import { propertyHref } from "./propertyPresenter.js";
 import { safeField } from "./safeField.js";
 import type { AssistantReadToolPlugin } from "./types.js";
+import { propertyField } from "./propertyText.js";
 
 /**
  * get_client_card — КАРТОЧКА КЛИЕНТА ЦЕЛИКОМ С МАСКАМИ (П3, группа «read»).
@@ -144,7 +145,7 @@ export const getClientCardTool: AssistantReadToolPlugin = {
             interactionId: nextShowing.id,
             at: nextShowing.nextActionDate ? dushanbeDateTimeString(nextShowing.nextActionDate) : null,
             property: nextShowing.property
-              ? { title: safeField(nextShowing.property.title), href: propertyHref(nextShowing.property.shortId) }
+              ? { title: propertyField(actor, nextShowing.property.title), href: propertyHref(nextShowing.property.shortId) }
               : null,
           }
         : null,

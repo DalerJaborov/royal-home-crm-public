@@ -122,7 +122,8 @@ async function mk(key: string, n: number, role: string, extra: Record<string, un
   const userId = uid(n);
   const agent = await prisma.agent.create({
     data: {
-      fullName: `Тг-${key} ${runId}`,
+      // «№»: семь цифр подряд без метки единый детектор номера (30.11.2026) в группе закрыл бы.
+      fullName: `Тг-${key} №${runId}`,
       phone: `+992${Math.floor(Math.random() * 900_000_000) + 100_000_000}`,
       role: role as "AGENT",
       passwordHash: await bcrypt.hash("testpass123", 10),
@@ -863,8 +864,9 @@ describe("группа: одна карточка и кнопка только �
     const { call, ok } = await askChain();
     expect(sendMessageWithButtons).toHaveBeenCalledTimes(1);
     const text = String(call?.[1]);
-    expect(text).toContain("1) Цена объекта p1");
-    expect(text).toContain("2) Цена объекта p1");
+    // Тестовый инструмент показывает голые цены «price: 100000» без валюты: в группе цифры без валюты
+    // закрываются (единый детектор, 30.11.2026: лучше лишнее, чем утечка). Структура карточки — та же.
+    expect(text.match(/\) Цена объекта p/g)).toHaveLength(2);
     expect(text).toContain("Было:");
     expect(text).toContain("Станет:");
     expect(text).toContain(agents.author.id ? "Подтвердить может только Тг-author" : "");
@@ -1389,7 +1391,7 @@ describe("ревью П5: утечки и обрезка", () => {
     const text = String(sendMessageWithButtons.mock.calls.at(-1)?.[1]);
     expect(text.length).toBeLessThanOrEqual(4096);
     expect(text).toContain("Станет:");
-    expect(text.endsWith("Подтвердить может только Тг-author " + runId + ".")).toBe(true);
+    expect(text.endsWith("Подтвердить может только Тг-author №" + runId + ".")).toBe(true);
   });
 
   it("отвязка Telegram снимает и user id: из группы сотрудник больше не опознаётся", async () => {
@@ -1553,7 +1555,7 @@ describe("новая доставка ответа помощника", () => {
   it("из голоса на русском и таджикском готовит клиента и выбранную задачу, пишет только после кнопки", async () => {
     const agent = agents.author;
     const phone = `+992${uid(61)}`;
-    const taskText = `Позвонить по договору ${runId}`;
+    const taskText = `Позвонить по договору №${runId}`;
     let clientId: string | null = null;
     try {
       const prepare = (name: string, args: Record<string, unknown>, transcript: string, reply: string) => {

@@ -7,8 +7,9 @@ import { publishPropertyUpdated } from "../../../lib/livePublish.js";
 import { trashProperty } from "../../../lib/trashProperty.js";
 import { notifyTrashRemoval } from "../../../telegram/trashRestoreNotice.js";
 import { loadWriterRole, resolveRefOrThrow } from "./propertyToolSupport.js";
-import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
+import { hidePhonesCompletely } from "../../../lib/phoneTextMask.js";
 
 /**
  * delete_property — УДАЛЕНИЕ В КОРЗИНУ СВОЕГО ОБЪЕКТА (владелец 03.11.2026: «дай все
@@ -59,7 +60,7 @@ export const deletePropertyExecutor: AssistantActionExecutor<Args> = {
 
   async snapshot(args, actor): Promise<Snap> {
     const p = await load(actor, args.ref);
-    return { propertyId: p.id, shortId: p.shortId, title: p.title, status: p.status, publishedOnSite: p.publishedOnSite, deleted: false };
+    return { propertyId: p.id, shortId: p.shortId, title: hidePhonesCompletely(p.title), status: p.status, publishedOnSite: p.publishedOnSite, deleted: false };
   },
 
   buildPreview(args, raw) {
@@ -68,7 +69,7 @@ export const deletePropertyExecutor: AssistantActionExecutor<Args> = {
     return {
       title: `Удалить объект ${code} в Корзину`,
       was: {
-        Объект: `${code} · ${plainField(snap.title, 80) ?? ""}`.trim(),
+        Объект: `${code} · ${previewPropertyField(snap.title, 80) ?? ""}`.trim(),
         "На сайте": snap.publishedOnSite ? "опубликован" : "не опубликован",
       },
       becomes: {
@@ -96,7 +97,7 @@ export const deletePropertyExecutor: AssistantActionExecutor<Args> = {
     void notifyTrashRemoval({
       kind: "property",
       entityId: result.property.id,
-      label: `${formatPropertyCode(result.property.shortId)} · ${plainField(result.property.title, 80) ?? ""}`.trim(),
+      label: `${formatPropertyCode(result.property.shortId)} · ${previewPropertyField(result.property.title, 80) ?? ""}`.trim(),
       byAgentId: actor.agentId,
     });
     return {

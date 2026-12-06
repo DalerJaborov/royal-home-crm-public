@@ -3,6 +3,8 @@ import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { describeError } from "../lib/describeError.js";
 import { isKindMuted, kindLabel, mutedKindsOf, setKindMuted } from "../lib/notificationPrefs.js";
+import { maskPhonesForViewer, maskPhonesInHtmlForViewer, textHasPhone } from "../lib/phoneTextMask.js";
+import { partitionByPermission } from "../lib/recipients.js";
 import { logSystemError } from "../lib/systemError.js";
 import { findAgentByTelegramChatId, findAgentByTelegramUserId } from "../lib/telegramAgentLink.js";
 import { claimCallback } from "../lib/telegramCallbackClaim.js";
@@ -49,10 +51,11 @@ export interface StaffNoticeInput {
   html?: string | string[];
   /**
    * Свой способ отправки (фото с подписью, обычный текст): дверь отдаёт ему
-   * чат и ряды кнопок с «🔕 Не присылать такое» и ждёт отправленное сообщение.
+   * чат, ряды кнопок с «🔕 Не присылать такое» и МАСКУ номеров по праву получателя — свой текст
+   * (подпись, сообщение) обязан пройти через неё (ревью 3, 30.11.2026: своя отправка шла мимо маски).
    * Отбор по отключениям, журнал и ключ повода остаются за дверью.
    */
-  deliver?: (chatId: string, rows: TelegramInlineButton[][]) => Promise<unknown>;
+  deliver?: (chatId: string, rows: TelegramInlineButton[][], mask: (text: string) => string) => Promise<unknown>;
   buttons?: TelegramInlineButton[][];
   /** Один повод = одно сообщение. */
   dedupKey?: string;
@@ -60,6 +63,15 @@ export interface StaffNoticeInput {
   /** Ключи, уже занятые вызывающим (claimNoticeKeys): при успехе к ним
    *  пишется номер сообщения, при сбое — отдаются обратно. */
   attachKeys?: string[];
+}
+
+/** Получатель видит номера в сообщении: и номер собственника (properties.viewOwners), и клиента (clients.viewPhone). */
+export async function recipientSeesPhones(agentId: string): Promise<boolean> {
+  const [owners, clients] = await Promise.all([
+    partitionByPermission([agentId], "properties.viewOwners"),
+    partitionByPermission([agentId], "clients.viewPhone"),
+  ]);
+  return owners.granted.length > 0 && clients.granted.length > 0;
 }
 
 function messageIdOf(result: unknown): number | null {
@@ -100,12 +112,22 @@ export async function sendStaffNotice(input: StaffNoticeInput): Promise<StaffNot
   if (input.dedupKey && own.length === 0) return "duplicate";
   const keys = [...own, ...(input.attachKeys ?? [])];
 
-  const pages = (Array.isArray(input.html) ? input.html : [input.html ?? ""]).filter((p) => p.trim());
-  const rows = [...(input.buttons ?? [])];
+  const rawPages = (Array.isArray(input.html) ? input.html : [input.html ?? ""]).filter((p) => p.trim());
+  // Номер в тексте и в подписях кнопок — по праву получателя (lib/phoneTextMask.ts, 30.11.2026). Сообщение
+  // несёт и текст объекта (номер собственника — право properties.viewOwners), и имя клиента (clients.viewPhone);
+  // чей номер в строке, не известно, поэтому открыт он только при ОБОИХ правах (ревью 30.11.2026, п. 7).
+  // В базу за правами ходим, только если номер правда есть.
+  const buttonTexts = (input.buttons ?? []).flat().map((b) => b.text);
+  const hasPhone = rawPages.some((p) => textHasPhone(p)) || buttonTexts.some((t) => textHasPhone(t));
+  // Свой способ отправки (deliver) несёт свой текст, которого дверь не видит: право смотрим всегда.
+  const canSeePhone = hasPhone || input.deliver ? await recipientSeesPhones(input.agentId) : true;
+  const view = { context: "private", viewerCanSee: canSeePhone } as const;
+  const pages = rawPages.map((p) => maskPhonesInHtmlForViewer(p, view));
+  const rows = (input.buttons ?? []).map((row) => row.map((b) => ({ ...b, text: maskPhonesForViewer(b.text, view) })));
   if (isMutablePushKind(input.kind)) rows.push(muteButton(input.kind));
   try {
     let lastId: number | null = null;
-    if (input.deliver) lastId = messageIdOf(await input.deliver(chatId, rows));
+    if (input.deliver) lastId = messageIdOf(await input.deliver(chatId, rows, (text) => maskPhonesInHtmlForViewer(text, view)));
     else for (const [i, page] of pages.entries()) {
       const last = i === pages.length - 1;
       lastId = messageIdOf(await sendHtmlMessage(chatId, page, undefined, last && rows.length ? rows : undefined));

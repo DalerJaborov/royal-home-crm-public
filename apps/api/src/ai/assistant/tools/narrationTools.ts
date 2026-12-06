@@ -15,6 +15,7 @@ import { propertyHref } from "./propertyPresenter.js";
 import { resolveRefOrThrow } from "./propertyToolSupport.js";
 import { safeField } from "./safeField.js";
 import type { AssistantReadToolPlugin, AssistantWriteToolPlugin } from "./types.js";
+import { propertyField } from "./propertyText.js";
 
 /**
  * ОЗВУЧКА ОБЪЕКТА СЛОВАМИ (18.11.2026, владелец: «всё, что сотрудник делает в CRM, он делает через Шабнам —
@@ -88,7 +89,7 @@ export const narrationStatusPlugin: AssistantReadToolPlugin = {
     const { config } = await loadNarrationConfiguration({ clones: { agentId: actor.id } });
     const waiting = !!latest && await narrationAwaitsHuman(property.id, property, latest);
     return {
-      property: { code: codeOf(property), title: safeField(property.title, 120), href: propertyHref(property.shortId) },
+      property: { code: codeOf(property), title: propertyField(actor, property.title, 120), href: propertyHref(property.shortId) },
       narrationOff: property.narrationOff,
       autoGenerate: narrationAutoEnabled(config),
       clipAlreadyPublished: await clipCountsAsPublished(property.id, property),

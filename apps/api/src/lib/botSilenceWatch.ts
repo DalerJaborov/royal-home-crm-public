@@ -471,8 +471,8 @@ ${text.body}`;
         // Через общую дверь сообщений сотрудникам (telegram/staffNotice.ts): уважает «Не присылать такое» (вид
         // «Контроль руководителя») и пишет журнал StaffNotice; доставка своя — без звука ночью и с таймаутом.
         const status = await sendStaffNotice({ agentId: agent.id, kind: "oversight", subject: text.title,
-          deliver: (chatId) => Promise.race([
-            sendTelegramMessage(chatId, message, undefined, undefined, { origin: "staff", singleAttempt: true, silent }),
+          deliver: (chatId, _rows, mask) => Promise.race([
+            sendTelegramMessage(chatId, mask(message), undefined, undefined, { origin: "staff", singleAttempt: true, silent }),
             new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Telegram не ответил за 20 секунд")), TELEGRAM_TIMEOUT_MS); }),
           ]) });
         if (status === "sent") sent++;

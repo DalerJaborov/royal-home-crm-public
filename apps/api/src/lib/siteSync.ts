@@ -8,6 +8,7 @@ import { PermanentJobError } from "../jobs/registry.js";
 import { enqueueSiteResyncInTransaction } from "./siteResyncQueue.js";
 import { sitePropertyFacts } from './sitePropertyFacts.js';
 import { propertyPublicVideoUrl } from "./propertyPublicVideo.js";
+import { stripPhonesForPublic } from "./publicPropertyText.js";
 
 /**
  * Pushes property publish/unpublish/sold state to the royalhome.tj website
@@ -107,14 +108,17 @@ const siteResponseSchema = z.object({
 
 /** usdToTjsRate — курс продажи 1 USD в TJS (см. lib/exchangeRate.ts). Обязателен
  * только для объектов в долларах; для объектов в TJS игнорируется. */
-function toSitePayload(property: SyncableProperty, usdToTjsRate: number | null) {
+export function toSitePayload(property: SyncableProperty, usdToTjsRate: number | null) {
   const priceInTjs =
     property.currency === "USD"
       ? Math.round(Number(property.price) * (usdToTjsRate as number))
       : Math.round(Number(property.price));
   return {
     ...sitePropertyFacts(property),
-    title: property.title,
+    // Название и описание пишет агент — там бывает номер собственника; публичный сайт видит любой
+    // (ревью 3, 30.11.2026): номер, ник, t.me/wa.me — вон целиком, как в каталоге Meta. Маска ДО обрезки.
+    // Ревью 7: и известный номер собственника из карточки — при любых разделителях (вторая сетка).
+    title: stripPhonesForPublic(property.title, { ownerContact: property.ownerContact }),
     // Сюда попадают только объекты на публикацию сайту — offSite (у которого
     // район может отсутствовать) publishedOnSite не бывает никогда (см.
     // routes/properties/moderation.ts), район здесь гарантирован.
@@ -123,7 +127,7 @@ function toSitePayload(property: SyncableProperty, usdToTjsRate: number | null) 
     rooms: property.rooms ?? 1,
     area: Math.round(Number(property.areaSqm)),
     category: property.type,
-    description: property.description?.slice(0, SITE_MAX_DESCRIPTION_LENGTH) ?? undefined,
+    description: property.description ? stripPhonesForPublic(property.description, { ownerContact: property.ownerContact }).slice(0, SITE_MAX_DESCRIPTION_LENGTH) : undefined,
     // Уже проданный объект можно публиковать (плашка «Продано» на сайте) —
     // без этого флага upsert создал бы его как продающийся.
     sold: property.status === "SOLD",

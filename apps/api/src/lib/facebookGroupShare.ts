@@ -20,7 +20,7 @@ import { prisma } from "../db.js";
 import {
   generateReelsCaptionFromTemplates,
   reelsCaptionValuesFromProperty,
-  applyContactFooter,
+  publicCaption,
   type CaptionAgent,
 } from "./reelsCaptionTemplate.js";
 import { siteListingUrl, type LinkableProperty } from "./siteListingUrl.js";
@@ -85,6 +85,8 @@ export interface GroupShareProperty extends LinkableProperty {
   landAreaSotka?: number | string | { toString(): string } | null;
   amenities?: string[] | null;
   districtName: string;
+  /** Контакт собственника — только чтобы вырезать его цифры из текста (publicCaption), наружу не идёт. */
+  ownerContact?: string | null;
 }
 
 /**
@@ -121,11 +123,13 @@ export function groupShareText(property: GroupShareProperty, agent: CaptionAgent
         address: property.address,
         landAreaSotka: property.landAreaSotka,
         amenities: property.amenities,
+        ownerContact: property.ownerContact,
       }),
       null,
       `${property.id}-group-${groupIndex}`
     );
-  const caption = applyContactFooter(base, agent);
+  // Ревью 7: сохранённая подпись (старая или правленная руками) — через одну дверь маски, не как есть.
+  const caption = publicCaption(base, agent, { ownerContact: property.ownerContact });
   const link = siteListingUrl(property);
   const lines = [hook, "", caption];
   if (link) lines.push("", link);
@@ -181,6 +185,7 @@ function toGroupShareProperty(property: PropertyWithShareContext): GroupSharePro
     landAreaSotka: property.landAreaSotka,
     amenities: property.amenities,
     districtName: property.district?.name ?? "",
+    ownerContact: property.ownerContact,
   };
 }
 

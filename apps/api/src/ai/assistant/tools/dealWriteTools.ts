@@ -33,6 +33,7 @@ import {
   type DealLang,
 } from "./dealToolSupport.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * ЗАПИСЬ В РАЗДЕЛ «СДЕЛКИ» ИЗ ЛИЧКИ ШАБНАМ (10.11.2026). Уровень C: инструмент
@@ -293,7 +294,7 @@ const createExecutor: AssistantActionExecutor<CreateArgs> = {
     return {
       title: (lang === "tg" ? `🤝 Муомилаи нав: ${clientCode} · ${propertyCode}` : `🤝 Новая сделка: ${clientCode} · ${propertyCode}`),
       was: {
-        [w.property]: `${propertyCode} ${plainField(property!.title, 80) ?? ""}`.trim(),
+        [w.property]: `${propertyCode} ${previewPropertyField(property!.title, 80) ?? ""}`.trim(),
         [w.deal]: lang === "tg" ? "нест" : "нет",
       },
       becomes: {

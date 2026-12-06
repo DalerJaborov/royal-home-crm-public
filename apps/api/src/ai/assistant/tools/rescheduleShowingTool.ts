@@ -18,6 +18,7 @@ import {
 } from "./showingToolSupport.js";
 import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * reschedule_showing — перенести назначенный показ на другое время (уровень C, П3 группа show).
@@ -70,7 +71,7 @@ export const rescheduleShowingExecutor: AssistantActionExecutor<Args> = {
       title: "Перенести показ",
       was: {
         Клиент: plainField(clientNamePhoneSafe(showing.client.fullName, actor.canViewPhone)),
-        Объект: plainField(showing.property?.title) || "не указан",
+        Объект: previewPropertyField(showing.property?.title) || "не указан",
         Время: showingTimeText(String(snapshot.at)),
       },
       becomes: {

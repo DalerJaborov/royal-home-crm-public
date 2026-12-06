@@ -21,6 +21,8 @@ import { TYPE_RU, CONDITION_RU, formatPrice } from "../ai/seoGenerator.js";
 import { MARKET_TYPE_LABELS, meaningfulPropertyAddress, propertyHasCondition, propertyPriceTjs, visiblePropertyFacts } from "@royal-home/shared";
 import type { MoneyContext } from "./money.js";
 import { PUBLIC_AGENCY_CONTACT } from "./publicAgencyContact.js";
+import { stripPhonesForPublic, type PublicTextOptions } from "./publicPropertyText.js";
+import { knownPhoneRanges, replaceKnownOwnerPhones, replaceKnownPhones } from "./phoneTextMask.js";
 import {
   NEW_BUILD_PHASES,
   marketSideOf,
@@ -130,6 +132,88 @@ export function applyContactFooter(caption: string, agent: CaptionAgent | null):
   const prefix = lines[idx]!.replace(/(📲\s*|📞\s*)?((Звоните|Пишите)[^:+]*:)?\s*📞?\s*\+\s?992.*$/u, "").trim();
   lines.splice(idx, 1, ...(prefix ? [prefix, footer] : [footer]));
   return lines.join("\n").trim();
+}
+
+/**
+ * ПОДПИСЬ НАРУЖУ — ОДНА ДВЕРЬ МАСКИ (ревью 7, блокер 1). Сохранённая подпись (`reelsCaption`) — свободный
+ * текст: собранная до ревью 6 несёт адрес с номером собственника, правленная руками (PATCH) — что угодно.
+ * Раньше она уходила в Instagram, Facebook, Telegram, группы Facebook и агенту «поделиться» как есть.
+ *
+ * Номер в подписи бывает намеренно в двух местах — концовка с номером АГЕНТА (applyContactFooter) и номер
+ * АГЕНТСТВА (CONTACT_NUMBERS) в строке шаблона. Они защищены, весь остальной текст проходит
+ * stripPhonesForPublic (детектор + известный номер собственника). Защита концовки:
+ *   - `footer` передан (publicCaption — концовка только что собрана из профиля агента) — ровно эта строка;
+ *   - не передан (сохранённый текст) — блок «📲 Звоните…» … «<агентство> Royal Home», и строка агента в нём —
+ *     только в каноническом виде «+992 XX XXX-XX-XX Специалист по недвижимости Имя» (до 30.11.2026 — «Агент Имя»;
+ *     иначе это не наша концовка, а правка руками).
+ * Подпись без номера возвращается до символа той же.
+ */
+// Ревью 8: номер агента в профиле бывает в любой записи («93 777 66 55», «+7 912 345-67-89») — строка концовки
+// «<номер> Специалист по недвижимости Имя» (вышедшие до 30.11.2026 — «<номер> Агент Имя») или голый номер узнаётся
+// по форме; её цифры сверяются только с известным номером собственника.
+const AGENT_FOOTER_LINE_RE = /^\+?\d[\d ()\-]{5,22}\d(?: (?:Специалист по недвижимости|Агент) [^\d\n]{1,40})?$/u;
+
+/** [начало, конец, только известный номер] — третье: строка агента, из неё вырезается лишь номер собственника. */
+type Protected = [number, number, boolean];
+
+function protectedCaptionRanges(text: string, footer: string | undefined): Protected[] {
+  const ranges: Protected[] = [];
+  const exactAt = footer ? text.lastIndexOf(footer) : -1;
+  if (footer && exactAt >= 0) {
+    ranges.push([exactAt, exactAt + footer.length, false]);
+  } else {
+    // Строки без «\r» (подпись из формы бывает с CRLF) — иначе своя концовка не узнаётся и номер агента пропадёт.
+    const raw = text.split("\n");
+    const lines = raw.map((l) => l.replace(/\r$/u, ""));
+    let offset = 0;
+    const starts = raw.map((l) => { const s = offset; offset += l.length + 1; return s; });
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i] !== CONTACT_FOOTER_HEAD) continue;
+      for (let j = i + 1; j <= i + 2 && j < lines.length; j++) {
+        if (lines[j] !== COMPANY_CONTACT_LINE) continue;
+        ranges.push([starts[i]!, starts[i]! + lines[i]!.length, false], [starts[j]!, starts[j]! + lines[j]!.length, false]);
+        if (j === i + 2 && AGENT_FOOTER_LINE_RE.test(lines[i + 1]!)) {
+          ranges.push([starts[i + 1]!, starts[i + 1]! + lines[i + 1]!.length, true]);
+        }
+        break;
+      }
+    }
+  }
+  // Номер агентства — в любой записи («+992 44 650-14-14», «+992 44 650 14 14», «446501414»): он публичный.
+  for (const [a, b] of knownPhoneRanges(text, PUBLIC_AGENCY_CONTACT.phone)) ranges.push([a, b, false]);
+  ranges.sort((a, b) => a[0] - b[0]);
+  return ranges;
+}
+
+/** Кусок между защищёнными местами: пробелы и переносы по краям сохраняются, маскируется середина. */
+function maskCaptionPiece(piece: string, opts: PublicTextOptions): string {
+  const lead = /^\s*/u.exec(piece)![0];
+  const rest = piece.slice(lead.length);
+  const trail = /\s*$/u.exec(rest)![0];
+  const core = rest.slice(0, rest.length - trail.length);
+  return core ? lead + stripPhonesForPublic(core, opts) + trail : piece;
+}
+
+/** Маска сохранённой подписи без пересборки концовки: для записи в базу и отправки уже собранного текста. */
+export function maskCaptionBody(caption: string, opts: PublicTextOptions & { footer?: string } = {}): string {
+  if (!caption) return caption;
+  let out = "";
+  let at = 0;
+  for (const [a, b, knownOnly] of protectedCaptionRanges(caption, opts.footer)) {
+    if (a < at) { at = Math.max(at, b); continue; }
+    const kept = caption.slice(a, b);
+    out += maskCaptionPiece(caption.slice(at, a), opts) + (knownOnly ? replaceKnownOwnerPhones(replaceKnownPhones(kept, opts.ownerContact, ""), "") : kept);
+    at = b;
+  }
+  return out + maskCaptionPiece(caption.slice(at), opts);
+}
+
+/**
+ * ЕДИНСТВЕННЫЙ ВЫХОД ПОДПИСИ ОБЪЕКТА НАРУЖУ: концовка с агентом пересобирается из профиля (подделанная руками
+ * строка «агента» заменяется), остальной текст — без номеров. Подвал «Объект №…» ставит вызывающий.
+ */
+export function publicCaption(caption: string, agent: CaptionAgent | null, opts: PublicTextOptions = {}): string {
+  return maskCaptionBody(applyContactFooter(caption, agent), { ...opts, footer: buildContactFooter(agent) });
 }
 
 /**
@@ -417,7 +501,10 @@ export function reelsCaptionValuesFromProperty(p: {
   details?: unknown;
   /** Курс USD→TJS — задайте для публичных текстов (соцсети), см. buildPriceDisplay. */
   money?: MoneyContext;
+  /** Контакт собственника (Property.ownerContact): его цифры вырезаются из адреса и документов (ревью 7). */
+  ownerContact?: string | null;
 }): ReelsCaptionValues {
+  const known = { ownerContact: p.ownerContact };
   // Поля, которых у типа нет (этаж у дома, «новостройка» у дома и участка,
   // комнаты у участка), в подпись не попадают даже у старых карточек, где они
   // заполнены (propertyTypeFields.ts, владелец 08.10.2026). Строка шаблона с
@@ -436,8 +523,11 @@ export function reelsCaptionValuesFromProperty(p: {
     phone: p.phone,
     agentName: p.agentName ?? null,
     // «улица» одним словом — не адрес: строка «Адрес:» выпадает (21.11.2026, объект 213).
-    address: meaningfulPropertyAddress(p.address),
-    documents: p.documents ?? null,
+    // Адрес и документы пишет агент — туда попадает номер собственника; подпись уходит в Instagram,
+    // Facebook и группы, поэтому номер вырезается здесь, в единой двери значений подписи (ревью 6).
+    // Номер агента в подписи — отдельное поле phone и концовка applyContactFooter, его не трогаем.
+    address: meaningfulPropertyAddress(stripPhonesForPublic(p.address ?? "", known)),
+    documents: p.documents ? stripPhonesForPublic(p.documents, known) || null : null,
     windowCount: p.windowCount != null ? String(p.windowCount) : null,
     bathroom: bathroomFromDetails(p.details),
     landAreaSotka: p.landAreaSotka != null ? p.landAreaSotka.toString() : null,
@@ -445,6 +535,15 @@ export function reelsCaptionValuesFromProperty(p: {
     amenities: p.amenities && p.amenities.length > 0 ? p.amenities.join(", ") : null,
     hashtags: buildReelsHashtags(p.districtName, p.type),
   };
+}
+
+/**
+ * Адрес и документы в том виде, в каком они стояли в подписях ДО ревью 6 (без вырезания номера). Нужны только
+ * для ПОИСКА блока фактов в уже вышедшей подписи (rewriteCaptionFacts, ревью 7, блокер 3): в тексте наружу
+ * не идут — результат переписывания проходит maskCaptionBody.
+ */
+export function legacyCaptionValues(p: { address?: string | null; documents?: string | null }): Pick<ReelsCaptionValues, "address" | "documents"> {
+  return { address: meaningfulPropertyAddress(p.address ?? ""), documents: p.documents || null };
 }
 
 /**
@@ -561,12 +660,17 @@ function escapeRegExp(s: string): string {
  *
  * null — блок не найден (подпись правили руками): лучше не трогать чужую
  * правку вслепую, чем испортить текст.
+ *
+ * РЕВЬЮ 7, БЛОКЕР 3: с ревью 6 адрес в значениях вычищен от номера, а подписи, вышедшие раньше, несут его
+ * как есть — блок не находился, правка этажа давала null. `legacyOld` (legacyCaptionValues) — старые адрес
+ * и документы: блок ищется и по ним. Результат проходит maskCaptionBody: номер не возвращается в базу.
  */
 export function rewriteCaptionFacts(
   caption: string,
   oldValues: ReelsCaptionValues,
   newValues: ReelsCaptionValues,
-  templatesRaw: string | null | undefined
+  templatesRaw: string | null | undefined,
+  opts: PublicTextOptions & { legacyOld?: Partial<ReelsCaptionValues> } = {}
 ): string | null {
   const candidates = [
     ...parseReelsCaptionTemplates(templatesRaw),
@@ -578,9 +682,10 @@ export function rewriteCaptionFacts(
     REELS_FACTS_TEMPLATE,
     REELS_FACTS_TEMPLATE_BEFORE_23_09,
   ];
+  const oldVariants = opts.legacyOld ? [oldValues, { ...oldValues, ...opts.legacyOld }] : [oldValues];
   let best: { template: string; index: number; length: number; price: string | null } | null = null;
-  for (const template of candidates) {
-    const oldBlock = fillReelsCaptionTemplate(template, { ...oldValues, price: PRICE_MARK });
+  for (const template of candidates) for (const old of oldVariants) {
+    const oldBlock = fillReelsCaptionTemplate(template, { ...old, price: PRICE_MARK });
     if (!oldBlock) continue;
     const hasPrice = oldBlock.includes(PRICE_MARK);
     // Цена в конце блока — жадно до конца строки, иначе ленивое «+?» съело бы
@@ -594,5 +699,5 @@ export function rewriteCaptionFacts(
   }
   if (!best) return null;
   const newBlock = fillReelsCaptionTemplate(best.template, { ...newValues, price: best.price ?? newValues.price });
-  return caption.slice(0, best.index) + newBlock + caption.slice(best.index + best.length);
+  return maskCaptionBody(caption.slice(0, best.index) + newBlock + caption.slice(best.index + best.length), { ownerContact: opts.ownerContact });
 }

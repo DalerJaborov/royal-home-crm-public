@@ -4,6 +4,7 @@ import { prisma } from "../db.js";
 import { metadataCoverPath } from "./publicationMetadataCover.js";
 import { metadataHash, metadataPayloadSchema, planPublicationMetadata, performMetadataTargets } from "./publicationMetadataPolicy.js";
 import { applyPublicationMetadata } from "./publicationMetadataAdapter.js";
+import { maskCaptionBody } from "./reelsCaptionTemplate.js";
 
 async function snapshot(propertyId: string) {
   const [property, settings] = await Promise.all([
@@ -16,7 +17,7 @@ async function snapshot(propertyId: string) {
   let coverDigest: string | null = null;
   if (file) { try { coverDigest = metadataHash(await fs.readFile(file)); } catch { /* Unavailable local cover becomes manual, never fetched externally. */ } }
   const input = { caption: property.reelsCaption ?? "", coverKey: key, coverDigest, channels: property.publishedChannels, postIds: property.publishedPostIds, telegramChatId: settings?.telegramChannelId ?? null };
-  return { updatedAt: property.updatedAt, hash: metadataHash({ ...input, price: String(property.price), currency: property.currency }), plans: planPublicationMetadata(input) };
+  return { updatedAt: property.updatedAt, hash: metadataHash({ ...input, price: String(property.price), currency: property.currency }), plans: planPublicationMetadata({ ...input, caption: maskCaptionBody(input.caption, { ownerContact: property.ownerContact }) }) };
 }
 /** Default previews cannot be drained when a future runtime enables LIVE. */
 export async function preparePublicationMetadataPreview(propertyId: string, executionMode: "PREVIEW" | "LIVE" = "PREVIEW") {
@@ -64,7 +65,10 @@ export async function executePublicationMetadataSync(id: string, attemptedById: 
     return claim.count === 1;
   });
   if (!claimed) return { status: "NOT_CLAIMABLE" };
-  const result = await performMetadataTargets({ channel: row.channel, operation: row.operation, payload: parsed.data }, deps.adapter);
+  // Ревью 8: строка, поставленная до маски подписи, уходит без номера собственника — с известным контактом.
+  const owner = await prisma.property.findUnique({ where: { id: row.propertyId }, select: { ownerContact: true } });
+  const payload = { ...parsed.data, caption: maskCaptionBody(parsed.data.caption, { ownerContact: owner?.ownerContact ?? null }) };
+  const result = await performMetadataTargets({ channel: row.channel, operation: row.operation, payload }, deps.adapter);
   const recorded = await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "PublicationMetadataSync" WHERE id = ${id} FOR UPDATE`;
     const current = await tx.publicationMetadataSync.findUnique({ where: { id } });

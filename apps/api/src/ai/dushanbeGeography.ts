@@ -1,6 +1,7 @@
 import { prisma } from "../db.js";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../lib/describeError.js";
+import { stripPhonesForPublic } from "../lib/publicPropertyText.js";
 
 /**
  * География Душанбе для бота: карта народных названий и жилые комплексы.
@@ -185,7 +186,8 @@ export function geographyAddressLines(
     // строке в справочнике ориентиров взяться неоткуда, пропускаем её здесь же.
     if (!r.address || !r.district) continue;
     const key = r.address.trim().toLowerCase();
-    if (key && !seen.has(key)) seen.set(key, `${r.address.trim()} — ${r.district.name}`);
+    // Справочник ориентиров слышат боты для клиентов: номер собственника в адресе убран (ревью 30.11.2026).
+    if (key && !seen.has(key)) seen.set(key, `${stripPhonesForPublic(r.address.trim())} — ${r.district.name}`);
     if (seen.size >= max) break;
   }
   return [...seen.values()];

@@ -8,6 +8,7 @@ import { sendStaffNotice } from "../telegram/staffNotice.js";
 import { isKindMuted } from "./notificationPrefs.js";
 import { describeError } from "./describeError.js";
 import { siteListingUrl } from "./siteListingUrl.js";
+import { maskCaptionBody } from "./reelsCaptionTemplate.js";
 import { publishedPostLink, channelLabel } from "@royal-home/shared";
 
 /**
@@ -61,6 +62,7 @@ export async function sendAgentSharePost(propertyId: string, summary: AgentShare
       instagramUrl: true,
       publishedPostIds: true,
       reelsCaption: true,
+      ownerContact: true,
       socialCoverSquareUrl: true,
       publishedOnSite: true,
       siteListingId: true,
@@ -110,7 +112,8 @@ export async function sendAgentSharePost(propertyId: string, summary: AgentShare
   // в telegramModeration.ts) — несколько ссылок в одном ряду не помещаются на телефоне.
   const buttonRows = buttons.map((b) => [b]);
 
-  const caption = property.reelsCaption?.trim() || "(подпись не задана)";
+  // Ревью 7: агент копирует этот текст к себе в соцсети — номер собственника вырезан, как в самом посте.
+  const caption = maskCaptionBody(property.reelsCaption?.trim() ?? "", { ownerContact: property.ownerContact }) || "(подпись не задана)";
   const text = `🎬 Ваш объект №${property.shortId} опубликован\n${caption}\n\nПоделитесь у себя: откройте пост кнопкой ниже и нажмите «Поделиться».`;
 
   const coverPath = property.socialCoverSquareUrl
@@ -126,15 +129,17 @@ export async function sendAgentSharePost(propertyId: string, summary: AgentShare
     agentId: responsibleId,
     kind: "publication",
     dedupKey: `agent-share-post:${property.id}`,
-    deliver: async (_chat, extraRows) => {
+    deliver: async (_chat, extraRows, mask) => {
       const rows = [...buttonRows, ...extraRows];
+      // Подпись — публичный пост, но номер в ней (если агент вписал) — по праву получателя.
+      const masked = mask(text);
       if (coverExists && coverPath) {
-        if (text.length <= 1024) return sendPhotoFromDisk(chatId, coverPath, text, rows);
+        if (masked.length <= 1024) return sendPhotoFromDisk(chatId, coverPath, masked, rows);
         // Подпись не влезает в лимит подписи фото (1024) — фото без подписи,
         // текст с кнопками отдельным сообщением следом (см. задание, п.2).
         await sendPhotoFromDisk(chatId, coverPath);
       }
-      return sendMessageWithButtons(chatId, text, rows);
+      return sendMessageWithButtons(chatId, masked, rows);
     },
   });
 }
@@ -146,8 +151,9 @@ export async function sendAgentSharePost(propertyId: string, summary: AgentShare
  * не даёт копировать текст вместе с ними одним жестом на телефоне).
  */
 export async function sendShareTextMessage(chatId: string, propertyId: string): Promise<void> {
-  const property = await prisma.property.findUnique({ where: { id: propertyId }, select: { reelsCaption: true, shortId: true } });
-  const text = property?.reelsCaption?.trim() || `Подпись объекта №${property?.shortId ?? "?"} не задана.`;
+  const property = await prisma.property.findUnique({ where: { id: propertyId }, select: { reelsCaption: true, shortId: true, ownerContact: true } });
+  // Ревью 7: текст «поделиться» уходит в соцсети агента — та же маска подписи, что у самого поста.
+  const text = maskCaptionBody(property?.reelsCaption?.trim() ?? "", { ownerContact: property?.ownerContact ?? null }) || `Подпись объекта №${property?.shortId ?? "?"} не задана.`;
   await sendMessage(chatId, text).catch((err) => {
     void logSystemError("telegram", `Текст поста не отправлен (share-text, объект ${propertyId}): ${describeError(err)}`);
   });

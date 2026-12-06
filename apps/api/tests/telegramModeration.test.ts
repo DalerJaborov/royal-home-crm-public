@@ -207,7 +207,7 @@ describe("модерация в Telegram", () => {
   // здесь до Telegram его не пускает отсутствующий на диске файл, ветка ссылки та же.
   it("6+8. видео не дошло — ссылка в CRM, карточка всё равно уходит; телефон собственника скрыт", async () => {
     const p = await makePendingProperty({ videoBytes: 60 * 1024 * 1024 });
-    tg.sendPhotoFromDisk.mockRejectedValueOnce(new Error(`Forbidden: bot was blocked by the user ${runId}`));
+    tg.sendPhotoFromDisk.mockRejectedValueOnce(new Error(`Forbidden: bot was blocked by the user №${runId}`));
     await mod.notifyTelegramReview(p.id);
     const texts = allTexts();
     expect(texts.some((t) => t.includes("Видео не удалось прислать"))).toBe(true);
@@ -217,7 +217,7 @@ describe("модерация в Telegram", () => {
     const rows = await prisma.telegramModerationMessage.count({ where: { propertyId: p.id } });
     expect(rows).toBeGreaterThanOrEqual(2);
     // Бот заблокирован — в журнал ошибок, рассылка при этом дошла до конца.
-    await waitFor(() => prisma.errorLog.findFirst({ where: { message: { contains: `bot was blocked by the user ${runId}` } } }));
+    await waitFor(() => prisma.errorLog.findFirst({ where: { message: { contains: `bot was blocked by the user №${runId}` } } }));
   });
 
   it("Вернуть: причина кнопкой + комментарий текстом, аудит с source telegram", async () => {

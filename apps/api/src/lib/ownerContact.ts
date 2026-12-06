@@ -19,7 +19,8 @@
 
 import type { Request } from "express";
 import { can } from "../auth/middleware.js";
-import { maskClientPhone, maskPhoneRun } from "./clientPhone.js";
+import { CLIENT_PHONE_MASK_CHAR } from "@royal-home/shared";
+import { findPhoneSpans, HIDDEN_TEXT, PRIVATE_VISIBLE_DIGITS, textHasPhone } from "./phoneTextMask.js";
 
 /**
  * Семантический вектор карточки (Property.embedding, 768 float ≈ 15 КБ JSON) —
@@ -53,29 +54,83 @@ export function stripOwnerContact<T extends { ownerContact?: string | null }>(
   canViewOwners: boolean
 ): T & { ownerContactHidden: boolean } {
   if (canViewOwners) return { ...property, ownerContactHidden: false };
-  return { ...property, ownerContact: null, ownerContactHidden: true };
+  return { ...hidePropertyFreeText(property), ownerContact: null, ownerContactHidden: true };
 }
+
+/**
+ * СВОБОДНЫЙ ТЕКСТ ОБЪЕКТА ТОМУ, КТО НЕ ВИДИТ СОБСТВЕННИКА (30.11.2026, слой 1 «не пускать источник»).
+ * Номер собственника агенты вписывают в название, адрес, ориентир, описание — и поле `ownerContact`
+ * обходилось соседним полем. Без `properties.viewOwners` поле с номером (детектор
+ * lib/phoneTextMask.ts) отдаётся «[текст скрыт]» ЦЕЛИКОМ, не по кускам; чистое — как есть.
+ * Форма, получив «[текст скрыт]», шлёт его обратно — PATCH такое значение не пишет (routes/properties/crud.ts).
+ */
+export const PROPERTY_FREE_TEXT_FIELDS = [
+  // reelsCaption сюда не входит: это публичная подпись с номером АГЕНТСТВА (lib/reelsCaptionTemplate.ts).
+  "title", "address", "canonicalAddress", "landmark", "description", "handoverReason",
+  "reviewRejectionReason", "reviewRejectionVoiceTranscript", "videoHandoffRemakeComment",
+  "videoHandoffRoundRemakeComment", "videoHandoffLastFactsText", "videoHandoffLastMessageText",
+] as const;
+
+export function hidePropertyFreeText<T extends object>(property: T): T {
+  const out = { ...property } as Record<string, unknown>;
+  for (const key of PROPERTY_FREE_TEXT_FIELDS) {
+    const value = out[key];
+    if (typeof value === "string" && textHasPhone(value)) out[key] = HIDDEN_TEXT;
+  }
+  return out as T;
+}
+
+/**
+ * Одно поле свободного текста объекта (название, адрес…) зрителю по праву `properties.viewOwners`:
+ * с правом — как есть, без права — «[текст скрыт]», если в тексте номер (ревью 3, 30.11.2026: REST вне
+ * routes/properties — подбор, календарь, карточка клиента, передача, похожие по фото — отдавали как есть).
+ */
+export function maskPropertyTextForViewer<T extends string | null | undefined>(text: T, canViewOwners: boolean): T {
+  if (canViewOwners || typeof text !== "string" || !textHasPhone(text)) return text;
+  return HIDDEN_TEXT as T;
+}
+
+/** Значение, которое форма вернула без изменений после скрытия, — не правка. */
+export function isHiddenTextEcho(value: unknown): boolean {
+  return value === HIDDEN_TEXT;
+}
+
+/** Остаток маски в тексте: «[текст скрыт]» или «•••» (закрытый номер). */
+const MASK_MARKER = /\[текст скрыт\]|•{3,}/u;
+
+/**
+ * Поле свободного текста, которое несёт маркер маски, но не равно ему целиком («[текст скрыт] + балкон»,
+ * «тел ••••••234»): запись такого текста затёрла бы исходный — с номером — текстом-обрубком (ревью 3,
+ * 30.11.2026, п.8). Возвращает имя первого такого поля или null.
+ */
+export function maskedTextField(data: Record<string, unknown>): string | null {
+  for (const key of PROPERTY_FREE_TEXT_FIELDS) {
+    const value = data[key];
+    if (typeof value === "string" && !isHiddenTextEcho(value) && MASK_MARKER.test(value)) return key;
+  }
+  return null;
+}
+
+/** Понятный ответ 400 на такую запись. */
+export const MASKED_TEXT_ERROR = "В тексте остался скрытый кусок («[текст скрыт]» или «•••»): сохранить его нельзя — исходный текст с номером собственника пропал бы. Сотрите скрытый кусок и напишите текст заново или попросите того, кто ведёт объект.";
 
 /**
  * КОНТАКТ ВЛАДЕЛЬЦА МАСКОЙ — тому, кто ведёт объект, но номера не видит (18.11.2026).
  *
  * Агенту на своём объекте нужно видеть, что номер у продавца есть и какой из
- * них (хвост), и звонить кнопкой — набирает станция. Сам номер — нет. Каждый
- * номер из поля приводим к `+9929300••456`: «как записан» маскировать нельзя —
- * у номера без плюса маска клиента оставила бы начало («9000••057»).
+ * них (хвост), и звонить кнопкой — набирает станция. Сам номер — нет. С 30.11.2026
+ * видны только последние три цифры (`••••••567`): прежняя маска «кроме середины»
+ * оставляла 7 цифр из 9 — сто вариантов, по сути номер (ревью безопасности 30.11.2026).
  */
 export function maskOwnerContact(raw: string | null | undefined): string | null {
   if (!raw?.trim()) return null;
-  const masked: string[] = [];
-  for (const chunk of raw.split(/(?=\+)|[^\d\s\-().+]+/u)) {
-    const digits = chunk.replace(/\D/g, "");
-    if (digits.length < 9) continue;
-    // Границы номера известны только у трёх записей: девять цифр, ноль и девять, 992 и
-    // девять. Всё прочее (за номером дописаны цифры, другая страна) — осторожной маской:
-    // иначе «две цифры в середине» закрыли бы не те цифры (lib/clientPhone.ts, maskPhoneRun).
-    const local = digits.length === 9 || (digits.length === 10 && digits.startsWith("0")) || (digits.length === 12 && digits.startsWith("992"));
-    masked.push(local ? maskClientPhone(`+992${digits.slice(-9)}`) : maskPhoneRun(digits, chunk.trimStart().startsWith("+")));
-  }
+  // Обрывок без номера («1234», «звонить вечером») — подпись «номер записан», а не цифры.
+  // В поле номера через запятую — каждый своей маской (детектор склеил бы соседние в один кусок).
+  const runs = raw.split(/[,;\n]+/u).flatMap((chunk) => {
+    const spans = findPhoneSpans(chunk);
+    return spans.map((s) => s.digits);
+  });
+  const masked = runs.map((digits) => CLIENT_PHONE_MASK_CHAR.repeat(Math.max(digits.length - PRIVATE_VISIBLE_DIGITS, 6)) + digits.slice(-PRIVATE_VISIBLE_DIGITS));
   return masked.length > 0 ? [...new Set(masked)].join(", ") : "номер записан";
 }
 

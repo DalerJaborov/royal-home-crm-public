@@ -1,6 +1,6 @@
 import { clientLanguageScores, detectClientLanguage } from "../ai/clientLanguage.js";
 import { unwrapUntrusted } from "../ai/untrustedContent.js";
-import { maskAssistantContacts } from "../lib/assistantContacts.js";
+import { hidePhonesCompletely, textHasPhone } from "../lib/phoneTextMask.js";
 import { tajikSpeechNumbers } from "./tajikSpeechNumbers.js";
 import { russianSpeechNumbers, ruPlural } from "@royal-home/shared";
 function publicBase(): string | null {
@@ -316,16 +316,20 @@ export function sanitizeAssistantReply(text: string, maskContacts: boolean): str
   });
   if (!maskContacts)
     return safeLinks;
-  // Preserve approved IDs and financial/date literals while masking free text.
+  // Ссылки CRM (/clients/<id>) прячем от маски; даты, время, суммы с валютой, ОБ-номера маска
+  // держит сама — исключения живут в одном месте, lib/phoneTextMask.ts (30.11.2026).
   const saved: string[] = [];
-  const hold = (value: string) => { saved.push(value); return `\u0001${saved.length - 1}\u0001`; };
-  const protectedText = safeLinks.replace(/\]\((\/(?:clients|properties)\/[^)]+)\)/g, (_m, path: string) => `](${hold(path)})`)
-    .replace(DOLLAR_PREFIX, hold)
-    .replace(/(?<![\d+])(?:\d{1,2}[-./]\d{1,2}[-./]\d{4}|\d{4}-\d{2}-\d{2})(?![\d-])/g, hold)
-    .replace(moneyAmountPattern(), hold);
+  const hold = (value: string) => { saved.push(value); return `\u0001${String.fromCharCode(0xe000 + saved.length - 1)}\u0001`; }; // метка без цифр: цифра в ней считалась бы частью номера рядом
+  const protectedText = safeLinks.replace(/\]\((\/(?:clients|properties)\/[^)]+)\)/g, (_m, path: string) => `](${hold(path)})`);
   // eslint-disable-next-line no-control-regex
-  return maskAssistantContacts(protectedText).replace(/\u0001(\d+)\u0001/g, (_m, i: string) => saved[Number(i)] ?? "");
+  // Номер закрывается ЦЕЛИКОМ (владелец 29.11.2026: в группе номеров ноль).
+  const masked = hidePhonesCompletely(protectedText).replace(/\u0001([-])\u0001/g, (_m, i: string) => saved[i.charCodeAt(0) - 0xe000] ?? "");
+  // Слой 3: готовый текст (без адресов ссылок CRM) проверяется ещё раз — видит детектор номер, текст не уходит.
+  return textHasPhone(masked.replace(/\]\([^)]*\)/g, "]")) ? PHONE_BLOCKED_REPLY : masked;
 }
+
+/** Что уходит вместо ответа, в котором после маски всё ещё виден номер (слой 3, 30.11.2026). */
+export const PHONE_BLOCKED_REPLY = "Номер здесь не показываю — он в карточке CRM.";
 // Номер из цифр через дефисы или точки («900-12-34-5») вслух не читаем, даже если он короче полного телефона.
 const PHONE_LIKE_NUMBER = /(?<![\d-])\d{1,4}(?:[-.‑]\d{1,4}){3,}(?![\d-])/u;
 export const VOICE_MAX_CHARS = 320;

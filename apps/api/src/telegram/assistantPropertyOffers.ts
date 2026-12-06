@@ -198,7 +198,7 @@ async function deliverOffer(offerId: string, fromName: string, toAgent: { id: st
     agentId: toAgent.id,
     kind: "look",
     dedupKey: `property-offer:${offerId}`,
-    deliver: (chatId, rows) => sendMessageWithButtons(chatId, text, [
+    deliver: (chatId, rows, mask) => sendMessageWithButtons(chatId, mask(text), [
       [{ text: "📤 Отправлю клиенту", callback_data: `pdr:s:${offerId}` }, { text: "🙅 Не подходит", callback_data: `pdr:n:${offerId}` }],
       [{ text: `Открыть ${propertyCode}`, url: `${base}/properties/${property.id}` }],
       ...rows,

@@ -351,11 +351,14 @@ describe("весть руководству о выдаче ссылки и от
   it("директор выдал ссылку и отключил Шабнам — администратор получает обе вести, без кода", async () => {
     const { waitFor } = await import("./helpers/waitFor.js");
     const target = await mk("Цель вести", "AGENT");
+    // В имени цели 7 цифр runId — маска уведомлений закрывает их как номер (lib/phoneTextMask.ts,
+    // порог 7 цифр), поэтому весть ищем по времени, а не по цифрам имени.
+    const since = new Date(Date.now() - 1000);
     const issued = await request(app).post(`/api/v1/agents/${target.id}/telegram-link`).set("Authorization", `Bearer ${tokenOf(director)}`);
     expect(issued.status).toBe(200);
     const linkNote = await waitFor(() =>
       prisma.notification.findFirst({
-        where: { agentId: admin.id, title: { contains: "ссылка подключения к Шабнам" }, body: { contains: `Цель вести ${runId}` } },
+        where: { agentId: admin.id, title: { contains: "ссылка подключения к Шабнам" }, body: { contains: "Цель вести" }, createdAt: { gte: since } },
       })
     );
     expect(linkNote?.kind).toBe("security");
@@ -364,7 +367,7 @@ describe("весть руководству о выдаче ссылки и от
     expect(off.status).toBe(200);
     const offNote = await waitFor(() =>
       prisma.notification.findFirst({
-        where: { agentId: admin.id, title: { contains: "Шабнам отключена" }, body: { contains: `Цель вести ${runId}` } },
+        where: { agentId: admin.id, title: { contains: "Шабнам отключена" }, body: { contains: "Цель вести" }, createdAt: { gte: since } },
       })
     );
     expect(offNote).not.toBeNull();

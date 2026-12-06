@@ -11,6 +11,7 @@ import {
 } from "@royal-home/shared";
 import type { ShowingQuestion } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
+import { hidePhonesCompletely } from "./phoneTextMask.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { bookShowing, cancelShowingById, findActiveShowing, rescheduleShowingById, showingTimeLabel, type BookingProblem, type ShowingActor } from "./showingBooking.js";
 import { afterInteractionTaskCompleted, completeInteractionTask } from "./taskCompletion.js";
@@ -259,7 +260,8 @@ export function questionTimeLabel(at: Date | null): string | null {
 }
 
 export function propertyLabel(p: ShowingQuestionPropertyOption): string {
-  return `${formatPropertyCode(p.shortId)} · ${p.title}`;
+  // Подпись в сообщении и кнопке сотруднику: номер собственника в названии закрыт целиком (ревью 30.11.2026, п. 6).
+  return `${formatPropertyCode(p.shortId)} · ${hidePhonesCompletely(p.title)}`;
 }
 
 // ───────────────────────── ответ ─────────────────────────

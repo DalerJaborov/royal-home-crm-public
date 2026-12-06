@@ -45,6 +45,7 @@ import {
 } from "../lib/dushanbeTime.js";
 import type { ChatMessage } from "./client.js";
 import { clientNamePhoneSafe, clientPhoneFor, phoneSafeText } from "../lib/clientPhone.js";
+import { hidePhonesDeep } from "../lib/phoneTextMask.js";
 import { logAssistantToolCall, logAssistantTurn } from "../lib/aiAssistantAudit.js";
 import { findTurnWrite, recordTurnWrite } from "../lib/assistantTurnWrites.js";
 import { isShuttingDown } from "../lib/shutdownState.js";
@@ -69,6 +70,7 @@ import { assistantPluginAllowed, findAssistantToolPlugin, listAssistantToolPlugi
 import { runAssistantToolPlugin, type RunPluginHooks } from "./assistant/tools/run.js";
 import { ownPropertyWhere } from "../lib/ownProperty.js";
 import { safeField } from "./assistant/tools/safeField.js";
+import { propertyField } from "./assistant/tools/propertyText.js";
 import { canonicalJson } from "../lib/canonicalJson.js";
 import type { AssistantActionView } from "../lib/assistantActions.js";
 
@@ -736,7 +738,7 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
     return shown.map((p) => ({
       id: p.id,
       shortId: p.shortId,
-      title: safeField(p.title),
+      title: propertyField(actor, p.title),
       type: p.type,
       rooms: p.rooms,
       areaSqm: Number(p.areaSqm),
@@ -1078,7 +1080,7 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
       id: d.id,
       client: safeField(clientNamePhoneSafe(d.client.fullName, actor.canViewPhone)),
       clientShortId: d.client.shortId,
-      property: safeField(d.property.title),
+      property: propertyField(actor, d.property.title),
       propertyShortId: d.property.shortId,
       stage: d.stage,
       // Комиссия — по праву на финансы или по своей сделке (как seesDealMoney в REST).
@@ -1177,7 +1179,7 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
     });
     return showings.map((s) => ({
       client: safeField(clientNamePhoneSafe(s.client.fullName, actor.canViewPhone)),
-      property: safeField(s.property?.title),
+      property: propertyField(actor, s.property?.title),
       propertyShortId: s.property?.shortId ?? null,
       agent: s.agent?.fullName ?? "Система",
       // Время — по Душанбе, а не сырой UTC (аудит №4): модель зачитывала агенту
@@ -1637,7 +1639,9 @@ export async function runAuditedTool(call: GeminiToolCall, actor: AssistantActor
   }).catch((err: unknown) => {
     void logSystemError("ai", `Журнал обращений ИИ-ассистента не записан (${call.name}): ${describeError(err)}`);
   });
-  return result;
+  // Общая группа: номеров ноль даже в том, что видит модель, — ни полумаски клиента «9312••567», ни номера
+  // из текста объекта (блокер ревью 30.11.2026). Одна точка на все инструменты, встроенные и плагины.
+  return actor.surface === "telegram-group" ? hidePhonesDeep(result) : result;
 }
 
 /**

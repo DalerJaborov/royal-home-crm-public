@@ -21,6 +21,7 @@ import { describeError } from "../lib/describeError.js";
 import { checkAgentPhoneAsk } from "../lib/agentPhoneAskDetector.js";
 import { resolveCallPropertyId } from "../lib/propertyVoice/callProperty.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
+import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
 
 /**
  * Разбор телефонного разговора: что получилось, что нет, о чём договорились.
@@ -598,12 +599,12 @@ export async function analyzeCall(interactionId: string): Promise<{ ok: boolean;
           agentId: interaction.agentId!,
           propertyId: property.id,
           showingAt: showingAt!,
-          note: `Показ назначен автоматически по разговору: ${property.title}`,
+          note: `Показ назначен автоматически по разговору: ${hidePhonesCompletely(property.title)}`,
         });
         if (booked.ok) {
           void sendPushToAgent(interaction.agentId!, {
             title: "✅ Показ назначен автоматически",
-            body: `${client.fullName} — ${property.title}, ${showingAt!.toLocaleString("ru-RU", { timeZone: "Asia/Dushanbe" })}`,
+            body: `${client.fullName} — ${hidePhonesCompletely(property.title)}, ${showingAt!.toLocaleString("ru-RU", { timeZone: "Asia/Dushanbe" })}`,
             tag: `showing-auto-${interactionId}`,
           }).catch(() => {});
         }

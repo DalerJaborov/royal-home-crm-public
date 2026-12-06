@@ -62,7 +62,7 @@ import { prepareClipForTelegram } from "./clipReviewPreview.js";
 import { probeMediaInfo } from "./ffmpeg.js";
 import { formatDurationShort } from "./rawVideoFacts.js";
 import { publicAppUrl } from "./crmPublicUrl.js";
-import { buildPriceDisplay, generateReelsCaptionFromTemplates, reelsCaptionValuesFromProperty } from "./reelsCaptionTemplate.js";
+import { buildPriceDisplay, generateReelsCaptionFromTemplates, maskCaptionBody, reelsCaptionValuesFromProperty } from "./reelsCaptionTemplate.js";
 import { loadMoneyContext } from "./money.js";
 import { dushanbeDateTimeString as formatDushanbe } from "./dushanbeTime.js";
 import {
@@ -167,7 +167,8 @@ export function crmPropertyUrl(shortId: number): string {
 }
 
 async function captionPreview(p: CardProperty): Promise<string> {
-  if (p.reelsCaption?.trim()) return p.reelsCaption.trim();
+  // Ревью 7: модератор видит подпись так, как она выйдет, — без номера собственника (маска подписи).
+  if (p.reelsCaption?.trim()) return maskCaptionBody(p.reelsCaption.trim(), { ownerContact: p.ownerContact });
   const [settings, responsible, money] = await Promise.all([
     prisma.settings.findUnique({ where: { id: "singleton" }, select: { reelsCaptionTemplates: true } }),
     prisma.agent.findUnique({
@@ -197,6 +198,7 @@ async function captionPreview(p: CardProperty): Promise<string> {
       landAreaSotka: p.landAreaSotka,
       amenities: p.amenities,
       money,
+      ownerContact: p.ownerContact,
     }),
     settings?.reelsCaptionTemplates
   );
@@ -222,7 +224,8 @@ export async function buildReviewCardText(p: CardProperty): Promise<string> {
     `🏠 Объект №${p.shortId} на проверке`,
     `Тип: ${PROPERTY_TYPE_LABELS[p.type] ?? p.type}`,
     `Район: ${p.district?.name ?? "—"}`,
-    `Адрес: ${p.address?.trim() || "—"}`,
+    // Номер в адресе — ни одной цифрой: карточка уходит в Telegram (lib/phoneTextMask.ts, 30.11.2026).
+    `Адрес: ${hidePhonesCompletely(p.address?.trim() ?? "") || "—"}`,
     `Цена: ${buildPriceDisplay(p.price, p.currency, money)}`,
     `Площадь: ${Number(p.areaSqm)} м²`,
     propertyFieldShown(p.type, "rooms") ? `Комнат: ${p.rooms ?? "—"}` : null,
@@ -514,6 +517,7 @@ export async function clearDialog(chatId: string): Promise<void> {
 
 /** Первое ли это нажатие с таким id — одна реализация в lib/telegramCallbackClaim.ts. */
 import { claimCallback } from "./telegramCallbackClaim.js";
+import { hidePhonesCompletely } from "./phoneTextMask.js";
 export { claimCallback };
 
 async function alreadyDecidedText(propertyId: string): Promise<string> {

@@ -30,6 +30,7 @@ import { propertyHref } from "./propertyPresenter.js";
 import { loadWriterRole } from "./propertyToolSupport.js";
 import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * change_property_status — смена статуса объекта (17.11.2026, класс «ответила — не сделала»).
@@ -130,7 +131,7 @@ async function loadProperty(propertyId: string): Promise<PropertyRecord> {
 
 function whereLine(property: PropertyRecord): string {
   const code = formatPropertyCode(property.shortId);
-  return `${code} · ${plainField(property.address, 80) ?? plainField(property.title, 80) ?? ""}`.trim();
+  return `${code} · ${previewPropertyField(property.address, 80) ?? previewPropertyField(property.title, 80) ?? ""}`.trim();
 }
 
 /** Заявка руководителю: проверки карточки — сейчас, право на шаг маркетинга — у того, кто примет. */

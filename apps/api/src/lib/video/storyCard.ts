@@ -540,6 +540,8 @@ async function loadStoryCardData(propertyId: string, options: GenerateStoryCardO
     windowCount: property.windowCount,
     details: property.details,
     money,
+    // Ревью 7: карточка-история публичная — известный номер собственника вырезается из адреса и документов.
+    ownerContact: property.ownerContact,
   });
   // Цена числом в сомони — курс только из Настроек, без запасного (как у обложек); нет курса — прежний текст цены.
   const usdRate = property.currency === "USD" ? (await loadUsdRateInfo()).rate : null;

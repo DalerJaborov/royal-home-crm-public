@@ -51,7 +51,7 @@ import {
   reelsCaptionValuesFromProperty,
   generateReelsCaptionFromTemplates,
   withPostFooter,
-  applyContactFooter,
+  publicCaption,
   buildPriceDisplay,
 } from "./reelsCaptionTemplate.js";
 import { replaceCaptionPriceLines } from "./captionPriceLine.js";
@@ -3358,6 +3358,7 @@ export async function publishHandoffResult(propertyId: string, localVideoPath: s
       landAreaSotka: property.landAreaSotka,
       amenities: property.amenities,
       money,
+      ownerContact: property.ownerContact,
     }),
     null
   );
@@ -3382,7 +3383,8 @@ export async function publishHandoffResult(propertyId: string, localVideoPath: s
   if (priceSynced !== captionBase) {
     console.info(`[публикация] объект ${property.shortId}: цена в подписи отставала от карточки, исправлена перед публикацией`);
   }
-  const caption = withPostFooter(applyContactFooter(priceSynced, captionAgent), property.shortId);
+  // Ревью 7: подпись наружу и в базу — через одну дверь маски (номер собственника вырезан, агент на месте).
+  const caption = withPostFooter(publicCaption(priceSynced, captionAgent, { ownerContact: property.ownerContact }), property.shortId);
 
   let updated = await prisma.property.update({
     where: { id: property.id, version: property.version, reelsCaption: property.reelsCaption, deletedAt: null },

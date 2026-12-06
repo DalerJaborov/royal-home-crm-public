@@ -6,11 +6,39 @@
  * идёт собранное название (тип, район) и описание без телефонов, почты, @-имён, адреса и контакта.
  */
 import { PROPERTY_TYPE_LABELS } from "../ai/agencyVoice.js";
-import { maskPhonesInFreeText } from "./clientPhone.js";
+import { GROUP_PHONE_PLACEHOLDER, hidePhonesCompletely, replaceKnownPhones } from "./phoneTextMask.js";
+
+/** Что известно о номере собственника этого объекта (вторая сетка, ревью 7). */
+export interface PublicTextOptions {
+  /** Контакт собственника из карточки (Property.ownerContact): его цифры убираются при любых разделителях. */
+  ownerContact?: string | null;
+}
 
 export function publicPropertyTitle(p: { rooms: number | null; type: string; district?: { name: string } | null }): string {
   const kind = p.rooms ? `${p.rooms}-комн` : PROPERTY_TYPE_LABELS[p.type] ?? "Объект";
   return p.district?.name ? `${kind}, ${p.district.name}` : kind;
+}
+
+/**
+ * ТЕКСТ НАРУЖУ (страница /l/<токен>, каталог рекламы Meta): номеров НОЛЬ, ни одной цифры (30.11.2026).
+ * Номер, ник и ссылка t.me / wa.me
+ * находятся тем же разбором, что в группе (lib/phoneTextMask.ts), и убираются целиком, без заглушки.
+ *
+ * ОДНА ФУНКЦИЯ НА ВСЕ ВЫХОДЫ НАРУЖУ (сайт, /l/, подписи соцсетей и групп, каталог Meta). Ревью 7: с контактом
+ * собственника (`ownerContact`) его цифры убираются ВТОРОЙ СЕТКОЙ при любых разделителях — даже если вид номера
+ * детектор сам не отнёс к номерам. Текст без номера возвращается как есть, до символа.
+ */
+export function stripPhonesForPublic(text: string, opts: PublicTextOptions = {}): string {
+  if (!text) return text;
+  const masked = hidePhonesCompletely(replaceKnownPhones(text, opts.ownerContact, GROUP_PHONE_PLACEHOLDER));
+  if (masked === text) return text;
+  const placeholder = escapeRe(GROUP_PHONE_PLACEHOLDER);
+  return masked
+    .replace(new RegExp(String.raw`(?:(?:https?:\/\/)?(?:t(?:elegram)?|wa)\.me\/|@)?${placeholder}`, "gu"), "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+([,.;:])/g, "$1")
+    .replace(/[(\[]\s*[)\]]/g, "")
+    .trim();
 }
 
 function escapeRe(s: string): string {
@@ -33,7 +61,7 @@ export function publicPropertyDescription(
       out = out.replace(new RegExp(String.raw`(?<![\p{L}])${escapeRe(word)}[\p{L}]{0,3}(?![\p{L}])`, "giu"), "");
     }
   }
-  out = maskPhonesInFreeText(out)
+  out = stripPhonesForPublic(out, { ownerContact: p.ownerContact })
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "")
     .replace(/@[\w.]{3,}/g, "")
     .replace(STREET_RE, "");

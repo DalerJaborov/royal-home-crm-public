@@ -83,7 +83,7 @@ async function mkAgent(key: keyof typeof agents, role: "AGENT" | "HEAD_OF_SALES"
 async function mkClient(agentId: string) {
   const client = await prisma.client.create({
     data: {
-      fullName: `Покупатель вопроса ${runId}-${clientIds.length}`,
+      fullName: `Покупатель вопроса №${runId}, клиент ${clientIds.length}`, // «№1234567-22» — 9 цифр, метка их уже не прикрывает (ревью 3)
       phone: `+992${Math.floor(Math.random() * 900_000_000) + 100_000_000}`,
       source: "PHONE_CALL",
       kind: "BUYER",

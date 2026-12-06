@@ -126,6 +126,7 @@ import { guideOfferPromptRule, guideOfferSchemaField, parseGuideOffer } from "./
 import { mediaApologyDirective, stripRepeatedMediaApology } from "./mediaApology.js";
 import { contactProfileBlock, type ContactProfileForPrompt } from "./contactProfileBlock.js";
 import { selectQualifierPromptMemory, type ScopedCustomerQualifierContext } from "./customerPromptMemory.js";
+import { stripPhonesForPublic } from "../lib/publicPropertyText.js";
 import {
   asksKnownSellerFact,
   collectSellerFacts,
@@ -1373,7 +1374,8 @@ async function searchMatchingProperties(
       // не было этих слов. Адрес в карточке агенты пишут живым языком, с названиями
       // комплексов и ориентирами, и это ровно тот словарь, которым говорит город.
       const districtName = p.district?.name ?? "Без района";
-      const shownAddress = scopedCustomer ? null : meaningfulPropertyAddress(p.address);
+      // Адрес и ориентир идут КЛИЕНТУ: номер собственника в них закрыт целиком (ревью 30.11.2026, тот же класс).
+      const shownAddress = scopedCustomer ? null : meaningfulPropertyAddress(stripPhonesForPublic(p.address ?? ""));
       const place = shownAddress ? `${districtName}, ${shownAddress.trim()}` : districtName;
       // Номер объекта (Property.shortId) — тот же, что видит агент в CRM. Модель
       // называет его в ДВУХ служебных полях: showing.propertyCode (назначить показ
@@ -1386,7 +1388,8 @@ async function searchMatchingProperties(
       const link = url ? ` — ${url}` : "";
       // Ориентир карточки — тот же, что слышит робот (аудит поиска P1-5), и честная
       // пометка подбора («комнат на 1 больше», «чуть дороже бюджета») — matchFitNote.
-      const landmark = !scopedCustomer && p.landmark?.trim() ? `, ориентир: ${p.landmark.trim()}` : "";
+      const landmarkText = stripPhonesForPublic(p.landmark?.trim() ?? "");
+      const landmark = !scopedCustomer && landmarkText ? `, ориентир: ${landmarkText}` : "";
       const fit = matchFitNote(p.match);
       // Состояние карточки (16.11.2026, аудит Ф3): без него модель говорила «бо ремонти нав»
       // про коробку — взять правду ей было неоткуда (ai/objectFactsGuard.ts).

@@ -24,6 +24,7 @@ import {
   type DealLang,
 } from "./dealToolSupport.js";
 import type { AssistantReadToolPlugin } from "./types.js";
+import { propertyField } from "./propertyText.js";
 
 /**
  * ЧТЕНИЕ РАЗДЕЛА «СДЕЛКИ» ДЛЯ ШАБНАМ (10.11.2026): карточка сделки, «сколько я
@@ -178,7 +179,7 @@ export const getDealCardTool: AssistantReadToolPlugin = {
       id: deal.id,
       client: safeField(clientNamePhoneSafe(deal.client.fullName, actor.canViewPhone)),
       clientCode,
-      property: safeField(deal.property.title),
+      property: propertyField(actor, deal.property.title),
       propertyCode,
       agent: deal.agent.fullName,
       stage: deal.stage,

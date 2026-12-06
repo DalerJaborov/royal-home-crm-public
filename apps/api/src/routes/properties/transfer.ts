@@ -19,6 +19,7 @@ import { logAudit } from "../../lib/audit.js";
 import { acceptPropertyHandover } from "../../lib/propertyHandover.js";
 import { transferPropertyByManager } from "../../lib/propertyManualTransfer.js";
 import { propertyOwnerAgentId } from "../../lib/propertyOwner.js";
+import { hidePropertyFreeText } from "../../lib/ownerContact.js";
 
 export const propertyTransferRouter = Router();
 
@@ -43,7 +44,8 @@ propertyTransferRouter.get("/handover/pending", requireAuth, async (req, res) =>
       photos: { orderBy: { order: "asc" }, take: 1, select: { url: true } },
     },
   });
-  res.json(rows);
+  // Название, адрес, причина передачи — свободный текст: номер собственника по праву properties.viewOwners (ревью 3).
+  res.json(can(req, "properties.viewOwners") ? rows : rows.map((row) => hidePropertyFreeText(row)));
 });
 
 /**

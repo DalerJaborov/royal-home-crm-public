@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as assistantReply from "../src/telegram/assistantReply.js";
 import * as participation from "../src/telegram/assistantGroupParticipation.js";
 import * as assistantName from "../src/telegram/assistantName.js";
+import * as phoneTextMask from "../src/lib/phoneTextMask.js";
 
 vi.mock("../src/db.js", async importOriginal => ({
   ...(await importOriginal<typeof import("../src/db.js")>()),
@@ -45,6 +46,10 @@ function fixture() {
     "./assistantName.js": assistantName,
     "../lib/shabnamPacing.js": pacingStub(),
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },
+    // Слой 3 в личке (ревью 3, 30.11.2026): настоящий детектор; права — «не видит» (номера в этих текстах нет).
+    "../lib/phoneTextMask.js": phoneTextMask,
+    "./staffNotice.js": { recipientSeesPhones: async () => false },
+    "../db.js": { prisma: { agent: { findFirst: async () => null } } },
     // Текст без признаков ИИ (28.11.2026): настоящая чистка, рубильник ВКЛ.
     "./assistantHumanText.js": { humanizeAssistantTextIfOn: async (text: string) => humanizeAssistantText(text) },
     "./assistantCasualText.js": { casualizeChatTextIfOn: async (text: string, ctx: Parameters<typeof casualizeChatText>[1]) => casualizeChatText(text, ctx) },

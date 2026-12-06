@@ -163,6 +163,24 @@ describe("ревью 29.11: защита от зацикливания, её с�
     expect(feed.humanBurst).toBe(1);
   });
 
+  it("номер в тексте сообщения закрыт, а номера сообщений, даты и переносы строк ленты целы (30.11.2026)", async () => {
+    await groupMessage(5300, "звоните 93 123 45 67", 4);
+    await groupMessage(5301, "ок 0", 3);
+    const feed = await buildLifeFeed(chatId, noon);
+    expect(feed.text).toContain("#5300 ");
+    expect(feed.text).toContain("звоните •••");
+    expect(feed.text).not.toMatch(/123\s?45\s?67/u);
+    expect(feed.text).toMatch(/\n#5301 /u);
+  });
+
+  it("ревью 3: номер на краю обрезки (300 знаков) не проходит — маска ДО обрезки", async () => {
+    await groupMessage(5310, `${"а".repeat(291)} 93 555 12 34`, 2);
+    const feed = await buildLifeFeed(chatId, noon);
+    const line = feed.text.split("\n").find((l) => l.includes("#5310")) ?? "";
+    expect(line).not.toMatch(/9\s?3\s?5\s?5\s?5/u);
+    expect(line).not.toMatch(/93 5/u);
+  });
+
   it("ночью сама — без звука: текст становится мыслью на потом, в группу ничего", async () => {
     const night = new Date("2026-11-29T22:00:00Z"); // 03:00 Душанбе
     expect(isLifeNight(night)).toBe(true);

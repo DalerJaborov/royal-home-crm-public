@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { BotTurnTracePayload } from "@royal-home/shared";
+import { replacePhonesInText } from "./phoneTextMask.js";
 
 type Redaction = BotTurnTracePayload["redactedKinds"][number];
 export function tracePseudonym(secret: string, domain: "event" | "conversation" | "account" | "mid" | "property" | "operation", channel: string, account: string | null, value: string | null | undefined): string | null {
@@ -26,7 +27,8 @@ export function sanitizeTraceText(raw: string, knownContacts: readonly string[] 
   replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "email", "[EMAIL]");
   replace(/@[\p{L}\p{N}_.-]+/gu, "handle", "[HANDLE]");
   // Nine or more digits are phone-like, including international/separated forms.
-  replace(/(?<!\d)\+?\d(?:[\s().\-–—]*\d){8,17}(?!\d)/g, "phone", "[PHONE]");
+  // Номер — единым детектором (lib/phoneTextMask.ts, 30.11.2026): любые разделители, приставки 00/810, теги.
+  { const before = text; text = replacePhonesInText(text, "[PHONE]"); if (text !== before) kinds.add("phone"); }
   for (const name of knownContacts.slice(0, 12)) {
     if (name.length < 2 || name.length > 100) continue;
     replace(new RegExp(name.normalize("NFC").replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu"), "known_contact", "[CONTACT]");

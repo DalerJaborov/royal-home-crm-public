@@ -8,6 +8,7 @@ import { loadMoneyContext } from "../money.js";
 import { pickVariant, renderCard } from "./card.js";
 import { fmtNum, plainHumanText } from "./plainText.js";
 import { PRICE_ALERT_PERCENT, priceCard, segmentPosition } from "./priceWatch.js";
+import { hidePhonesCompletely } from "../phoneTextMask.js";
 
 /**
  * «ПОЧЕМУ НЕ ПРОДАЁТСЯ» ДЛЯ СОБСТВЕННИКА (28.11.2026, бриф E п.3). Агент просит — Шабнам собирает две карточки:
@@ -58,7 +59,8 @@ export async function collectWhyNotSelling(propertyId: string, now = new Date())
     price,
     facts: {
       code: formatPropertyCode(p.shortId),
-      title: p.title,
+      // В подсказку модели и в текст сотруднику: номер собственника закрыт целиком (ревью 30.11.2026, п. 6).
+      title: hidePhonesCompletely(p.title),
       daysListed: Math.max(0, Math.floor((now.getTime() - p.createdAt.getTime()) / 86_400_000)),
       views30: site._sum.views ?? 0,
       contactClicks30: (site._sum.phoneClicks ?? 0) + (site._sum.whatsappClicks ?? 0) + (site._sum.telegramClicks ?? 0),

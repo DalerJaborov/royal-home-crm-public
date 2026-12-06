@@ -18,12 +18,12 @@ import { giphyKey, gifQueryAllowed, searchGifs } from "./giphy.js";
 import { renderMeme } from "./meme.js";
 import { hasOwnStickers, isSeriousForSticker, pickOwnSticker, recordStickerUse } from "./stickerPick.js";
 import { productOwnerIds } from "../productOwner.js";
-import { maskAssistantContacts } from "../assistantContacts.js";
 import { assistantBotTelegramId } from "../../telegram/assistantGroupContext.js";
 import { buildLifeFeed, type LifeFeed } from "./feed.js";
 import { recall } from "./memory.js";
 import { cleanLifeText, LIFE_REPEAT_SIMILARITY, maxSimilarity, repeatsOpening, unknownNumbers } from "./checks.js";
 import { autonomousTextBlock, type AutonomousTextContext } from "./publishGuards.js";
+import { hidePhonesCompletely } from "../phoneTextMask.js";
 
 /**
  * «ЖИЗНЬ ШАБНАМ»: ПОРЫВ (владелец 29.11.2026: «как во сне: что-то новое придумает и скажет в группе, как человек»;
@@ -195,7 +195,7 @@ export async function pickSticker(emoji: string | undefined, emojiOnly = false):
 async function tellDirector(impulse: { action: string; text: string; why: string; reason?: string }): Promise<void> {
   if (!(await automationSwitchOn("shabnamLifeRehearsalEnabled"))) return;
   const head = impulse.action === "say" ? "Сказала в группе" : impulse.action === "note" ? "Записала себе на потом" : `Хотела сказать, но проверка не пустила (${impulse.reason ?? "?"})`;
-  const html = `<b>${head}:</b>\n${escapeHtml(maskAssistantContacts(impulse.text) || "(стикер)")}\n\n<i>Почему: ${escapeHtml(impulse.why || "не сказала")}</i>`;
+  const html = `<b>${head}:</b>\n${escapeHtml(hidePhonesCompletely(impulse.text) || "(стикер)")}\n\n<i>Почему: ${escapeHtml(impulse.why || "не сказала")}</i>`;
   for (const ownerId of await productOwnerIds()) {
     await sendStaffNotice({ agentId: ownerId, kind: "shabnam_thoughts", html, subject: "Мысли Шабнам" }).catch(() => undefined);
   }
@@ -205,7 +205,7 @@ async function journal(chatId: string, d: LifeDecision | null, action: string, e
   const row = await prisma.shabnamImpulse.create({
     data: {
       // Телефон и почта в журнал не попадают, даже если проверка не пустила именно их (ревью 29.11.2026).
-      chatId, action, form: d?.form ?? null, text: maskAssistantContacts(d?.text ?? ""), why: maskAssistantContacts(d?.why ?? ""), topic: d?.topic ?? "",
+      chatId, action, form: d?.form ?? null, text: hidePhonesCompletely(d?.text ?? ""), why: hidePhonesCompletely(d?.why ?? ""), topic: d?.topic ?? "",
       blockedReason: extra.reason ?? null, embedding: extra.embedding ?? [], groupPostId: extra.groupPostId ?? null,
     },
   });

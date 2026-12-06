@@ -148,7 +148,7 @@ export async function runPriceWatch(now = new Date()): Promise<{ alerts: number;
       kind: "shabnam_price_watch",
       dedupKey: `shabnam-price:${a.candidate.id}:${now.getTime()}`,
       subject: formatPropertyCode(a.candidate.shortId),
-      ...(image ? { deliver: (chatId: string, rows) => sendPhotoBuffer(chatId, image!, html, rows, { parseMode: "HTML" }) } : { html }),
+      ...(image ? { deliver: (chatId: string, rows, mask) => sendPhotoBuffer(chatId, image!, mask(html), rows, { parseMode: "HTML" }) } : { html }),
     });
     if (status === "sent") sent++;
   }

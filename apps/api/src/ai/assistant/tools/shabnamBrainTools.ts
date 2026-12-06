@@ -10,6 +10,7 @@ import { WEAK_CALL_SCORE } from "../../../lib/shabnamRoles/callCoach.js";
 import { compareMarket, type OwnerMethod } from "../../../lib/shabnamRoles/marketCompare.js";
 import { sendMarketCards } from "../../../lib/shabnamRoles/marketCards.js";
 import { sendWhyNotSelling, whyAdvice } from "../../../lib/shabnamRoles/whyNotSelling.js";
+import { maskPhonesForViewer, phoneMaskContextOf, propertyTextFor } from "../../../lib/phoneTextMask.js";
 import type { AssistantActor } from "../actor.js";
 import type { AssistantReadToolPlugin } from "./types.js";
 
@@ -24,6 +25,9 @@ import type { AssistantReadToolPlugin } from "./types.js";
  */
 
 const has = (actor: AssistantActor, p: string) => actor.permissions?.has(p as never) ?? false;
+/** Текст про клиента (цитата, сводка звонка): номер по праву clients.viewPhone, в группе — ноль. */
+const clientText = <T extends string | null | undefined>(actor: AssistantActor, text: T): T =>
+  maskPhonesForViewer(text, { context: phoneMaskContextOf(actor.surface), viewerCanSee: actor.canViewPhone });
 const isLeader = (actor: AssistantActor) => actor.role === "DIRECTOR" || actor.role === "ADMIN";
 const OFF = { error: "Директор выключил это в Настройках (Шабнам видит всю CRM)." };
 
@@ -119,7 +123,7 @@ export const getCallCoachingTool: AssistantReadToolPlugin = {
         client: r.interaction?.client ? formatClientCode(r.interaction.client.shortId, r.interaction.client.kind) : null,
         score: r.score,
         coaching: r.coaching,
-        summary: r.summary.slice(0, 300),
+        summary: clientText(actor, r.summary.slice(0, 300)),
       })),
     };
   },
@@ -148,7 +152,7 @@ export const getAdPerformanceTool: AssistantReadToolPlugin = {
       to: report.to,
       totals: report.totals,
       rows: report.rows.slice(0, 15).map((r) => ({
-        property: r.property ? `${formatPropertyCode(r.property.shortId)} ${r.property.title}` : "без объекта",
+        property: r.property ? `${formatPropertyCode(r.property.shortId)} ${propertyTextFor(r.property.title, actor)}` : "без объекта",
         spendTjs: Math.round(r.spendTjs),
         impressions: r.impressions,
         clicks: r.clicks,
@@ -200,7 +204,7 @@ export const getPropertyInterestTool: AssistantReadToolPlugin = {
     return {
       days,
       top: grouped.map((g) => ({
-        property: byId.get(g.propertyId) ? `${formatPropertyCode(byId.get(g.propertyId)!.shortId)} ${byId.get(g.propertyId)!.title}` : g.propertyId,
+        property: byId.get(g.propertyId) ? `${formatPropertyCode(byId.get(g.propertyId)!.shortId)} ${propertyTextFor(byId.get(g.propertyId)!.title, actor)}` : g.propertyId,
         views: g._sum.views ?? 0,
         contactClicks: (g._sum.phoneClicks ?? 0) + (g._sum.whatsappClicks ?? 0) + (g._sum.telegramClicks ?? 0),
       })),
@@ -249,8 +253,8 @@ export const getPostShowingResultsTool: AssistantReadToolPlugin = {
         at: r.talkedAt ? dushanbeDateTimeString(r.talkedAt) : null,
         agent: r.agent.fullName,
         client: formatClientCode(r.client.shortId, r.client.kind),
-        property: r.property ? `${formatPropertyCode(r.property.shortId)} ${r.property.title}` : null,
-        outcome: r.outcome, quote: r.quote, redFlags: r.redFlags, summary: r.summary,
+        property: r.property ? `${formatPropertyCode(r.property.shortId)} ${propertyTextFor(r.property.title, actor)}` : null,
+        outcome: r.outcome, quote: clientText(actor, r.quote), redFlags: r.redFlags, summary: clientText(actor, r.summary),
       })),
     };
   },
@@ -328,7 +332,7 @@ export const getMarketWatchTool: AssistantReadToolPlugin = {
     }
     return {
       onPlatforms: matches.map((m) => ({
-        property: `${formatPropertyCode(m.property.shortId)} ${m.property.title}`,
+        property: `${formatPropertyCode(m.property.shortId)} ${propertyTextFor(m.property.title, actor)}`,
         site: platformName(m.listing.source),
         url: m.listing.sourceUrl,
         priceTjs: m.listing.priceTjs != null ? Math.round(Number(m.listing.priceTjs)) : null,
@@ -336,7 +340,7 @@ export const getMarketWatchTool: AssistantReadToolPlugin = {
         foundAt: dushanbeDateString(m.foundAt),
       })),
       aboveMarket: ownOverpriced.slice(0, 10).map((i) => ({
-        property: `${formatPropertyCode(i.shortId)} ${i.title}`,
+        property: `${formatPropertyCode(i.shortId)} ${propertyTextFor(i.title, actor)}`,
         askingTjs: i.askingPriceTjs, marketTjs: i.estimatedPriceTjs, diffPercent: i.diffPercent, segment: i.basis, n: i.sampleSize,
       })),
       note: "Цены объявлений, не сделок. Сегмент меньше 8 объявлений не сравниваем.",
@@ -355,7 +359,7 @@ export const getVideoStatsTool: AssistantReadToolPlugin = {
     "«какие ролики смотрят».",
   parameters: { type: "object", properties: { propertyId: { type: "string" }, days: { type: "number" } } },
   statusPhrase: "Смотрю просмотры роликов…",
-  async run(raw) {
+  async run(raw, { actor }) {
     if (!(await automationSwitchOn("shabnamBrainAccessEnabled"))) return OFF;
     const args = periodArgs.parse(raw ?? {});
     const p = args.propertyId ? await propertyIdOf(args.propertyId) : null;
@@ -373,7 +377,7 @@ export const getVideoStatsTool: AssistantReadToolPlugin = {
       const first = s[0]!;
       const last = s[s.length - 1]!;
       return {
-        title: last.title, channel: last.channel, property: last.shortId != null ? formatPropertyCode(last.shortId) : null,
+        title: propertyTextFor(last.title, actor), channel: last.channel, property: last.shortId != null ? formatPropertyCode(last.shortId) : null,
         views: last.views, gainedViews: last.views != null && first.views != null ? last.views - first.views : null,
         likes: last.likes, comments: last.comments, lastDay: last.day,
       };

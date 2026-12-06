@@ -48,6 +48,7 @@ import type { ClipWorkMarker } from "../lib/staffSocialPostSweep.js";
 import { handoffReceiptText } from "./montajerReceive.js";
 import { clipCountsAsPublished } from "../lib/publishedClip.js";
 import { cancelPreviousClipRetries, openReplacement, undoReplacement } from "../lib/remakeRequests.js";
+import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
 import {
   answerCallbackQuery, resolveTelegramFileMaterialization, sendChatAction, sendMessage, sendMessageWithButtons, TELEGRAM_BOT_DOWNLOAD_LIMIT_BYTES,
   type TelegramCallbackQuery, type TelegramIncomingMessage, type TelegramInlineButton,
@@ -108,7 +109,8 @@ async function recentCandidates(actor: Actor, excluded: string[]): Promise<Prope
 }
 
 function shortLabel(p: PropertyRef): string {
-  const address = p.address?.trim();
+  // Подпись кнопки и строка про объект: номер в адресе закрыт целиком (ревью 30.11.2026, п. 6) — зритель здесь не известен.
+  const address = hidePhonesCompletely(p.address?.trim() ?? "");
   return address ? `${formatPropertyCode(p.shortId)} · ${address.slice(0, 40)}` : formatPropertyCode(p.shortId);
 }
 const jsonList = (v: Prisma.JsonValue | null | undefined): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
@@ -142,7 +144,7 @@ async function askRecognized(chatId: string, intakeId: string, actor: Actor, rec
   const byId = new Map(rows.map((r) => [r.id, r]));
   const lines = recognition.candidates.map((c, i) => {
     const p = byId.get(c.propertyId);
-    const where = p?.address?.trim() ? ` (${p.address.trim().slice(0, 40)})` : "";
+    const where = p?.address?.trim() ? ` (${hidePhonesCompletely(p.address.trim()).slice(0, 40)})` : "";
     return `${i + 1}. ${describeCandidate(c)}${where}`;
   });
   await prisma.staffClipIntake.update({ where: { id: intakeId }, data: { status: "ASKING", propertyId: null, candidates: recognition.candidates.map((c) => c.propertyId) } });

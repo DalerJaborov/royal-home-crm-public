@@ -88,6 +88,16 @@ describe("opted-in Telegram group evidence", () => {
     }
   });
 
+  it("ревью 5: строка, записанная без маски (старая или чужим путём), уходит модели без номера", async () => {
+    await captureAssistantTelegramContext(message(13, { text: "По ОБ-123 сдали ключи." }), 3, now);
+    await prisma.assistantTelegramContext.updateMany({
+      where: { groupChatId: String(chatId), text: "По ОБ-123 сдали ключи." },
+      data: { text: "По ОБ-123 сдали ключи, хозяин 93 000 12 34" },
+    });
+    const found = await lookup();
+    expect(found.map(row => row.text)).toEqual(["По ОБ-123 сдали ключи, хозяин •••"]);
+  });
+
   it("indexes the same visible object code variants that a history question accepts", async () => {
     await captureAssistantTelegramContext(message(11, { text: "ОБ №123. Исходники готовы." }), 1, now);
     await captureAssistantTelegramContext(message(12, { text: "ОБ 123. Монтажёр подтвердил." }), 2, now);
