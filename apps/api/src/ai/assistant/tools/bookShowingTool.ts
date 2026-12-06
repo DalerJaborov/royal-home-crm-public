@@ -19,6 +19,7 @@ import { assertClientWritable } from "../actor.js";
 import { asPluginExecutor, loadToolActor, requireShowingInstant, showingTimeText, TIME_PARAM_DESCRIPTION } from "./showingToolSupport.js";
 import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * book_showing — назначить клиенту показ объекта (уровень C, П3 группа show).
@@ -187,7 +188,7 @@ export const bookShowingExecutor: AssistantActionExecutor<Args> = {
       },
       becomes: {
         Клиент: plainField(clientNamePhoneSafe(client.fullName, actor.canViewPhone)),
-        Объект: plainField(property.title),
+        Объект: previewPropertyField(property.title),
         Время: showingTimeText(at),
         "Ведёт показ": plainField(agent?.fullName) || "—",
       },

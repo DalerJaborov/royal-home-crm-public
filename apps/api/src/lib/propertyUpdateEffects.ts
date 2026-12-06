@@ -16,6 +16,7 @@
 import type { PropertyRecord } from "../db.js";
 import { generateSeoFields, type SeoFields } from "../ai/seoGenerator.js";
 import { notifyWaitingBuyersOfNewProperty } from "./propertyMatchFilter.js";
+import { addKnownOwnerPhone } from "./phoneTextMask.js";
 import { loadMoneyContext, toTjs } from "./money.js";
 import { resyncPhotosIfPublished } from "./siteSync.js";
 import { reportPublishedPriceChange, type PriceCaptionStage, type PriceSyncResult } from "./publishedListingSync.js";
@@ -167,6 +168,9 @@ export async function runPostUpdateEffects(input: PostUpdateEffectsInput): Promi
   // Ждём (это одна запись в базу): ответ на правку возвращается, когда черновик уже есть, и карточка его видит.
   await import("./narrationAutoFlow.js").then((m) => m.requestNarrationAfterEdit(updated.id, new Date(), input.actorId)).catch((err) =>
     console.error("[озвучка] черновик после правки:", err instanceof Error ? err.message : err));
+
+  // новый контакт собственника — сразу во вторую сетку маски номеров (не ждать обновления списка).
+  if (updated.ownerContact && updated.ownerContact !== existing.ownerContact) addKnownOwnerPhone(updated.ownerContact);
 
   let captionRewritten = input.priceCaptionStage?.captionRewritten ?? null;
   if (!input.priceCaptionStage && changedFields.some((f) => (CAPTION_FACT_FIELDS as readonly string[]).includes(f))) {

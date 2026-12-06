@@ -19,8 +19,8 @@ import {
 import { saleBlockerCodes } from "../../../lib/propertyPipeline.js";
 import { propertyHref } from "./propertyPresenter.js";
 import { loadWriterRole, resolveRefOrThrow } from "./propertyToolSupport.js";
-import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * complete_property_editing — «МОНТАЖ ГОТОВ, ВЫВЕДИ ОБЪЕКТ В ПРОДАЖУ» (17.11.2026, класс
@@ -136,7 +136,7 @@ function refusal(failure: CompleteEditingFailure, property: LoadedProperty | nul
 }
 
 function whereLine(property: LoadedProperty): string {
-  return `${formatPropertyCode(property.shortId)} · ${plainField(property.address, 80) ?? plainField(property.title, 80) ?? ""}`.trim();
+  return `${formatPropertyCode(property.shortId)} · ${previewPropertyField(property.address, 80) ?? previewPropertyField(property.title, 80) ?? ""}`.trim();
 }
 
 export const completePropertyEditingExecutor: AssistantActionExecutor<Args> = {

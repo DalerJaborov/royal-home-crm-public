@@ -4,7 +4,7 @@ import { prisma } from "../db.js";
 import { notificationLevelOf, type NotificationLevel } from "@royal-home/shared";
 import { logSystemError } from "./systemError.js";
 import { publishNotificationNew } from "./livePublish.js";
-import { maskPhonesInText } from "./clientPhone.js";
+import { maskPhonesForUnprivileged } from "./phoneTextMask.js";
 import { partitionByPermission } from "./recipients.js";
 
 /**
@@ -42,12 +42,10 @@ import { partitionByPermission } from "./recipients.js";
  * администратор (право `clients.viewPhone`) видят номер и могут позвонить
  * прямо из уведомления, а остальные получают маску.
  *
- * УЗКИЙ РАЗБОР, А НЕ maskPhonesInFreeText: тело уведомления — собранная нами
- * строка, где рядом стоят дата и время («Показ 22.09.2026 14:30» — десять цифр
- * с разделителями), и добивка по цепочке превратила бы её в «2209••••14:30».
- * Свободный текст внутри уведомления (расшифровка голосового, тема заявки,
- * написанная моделью) закрывает вызывающий через phoneSafeText — см.
- * lib/callbackRequests.ts и lib/telephony/voicemailIngest.ts.
+ * ШИРОКИЙ РАЗБОР С ДАТАМИ В СТОРОНЕ (30.11.2026, lib/phoneTextMask.ts): прежний узкий
+ * пропускал номера без плюса (88 123 45 67, 931-234-567), а «Показ 22.09.2026 14:30»
+ * теперь не портится — дата и время держатся в стороне от разбора. Свободный текст
+ * внутри уведомления закрывает вызывающий через phoneSafeText.
  */
 async function splitByPhoneRight<T extends { title: string; body: string }>(
   agentIds: string[],
@@ -60,8 +58,8 @@ async function splitByPhoneRight<T extends { title: string; body: string }>(
   // решает. Это важно не только ради скорости — createNotification зовут из
   // горячих путей, часто без await, и лишний поход в базу перед вставкой
   // растягивает окно, в котором строки ещё нет.
-  const title = maskPhonesInText(payload.title);
-  const body = maskPhonesInText(payload.body);
+  const title = maskPhonesForUnprivileged(payload.title);
+  const body = maskPhonesForUnprivileged(payload.body);
   if (title === payload.title && body === payload.body) return [{ agentIds, payload }];
 
   const { granted, denied } = await partitionByPermission(agentIds, "clients.viewPhone");

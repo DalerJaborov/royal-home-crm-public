@@ -6,10 +6,13 @@ import { editMessageCaption, isTelegramEnabled } from "../telegram/api.js";
 import { metadataCoverPath } from "./publicationMetadataCover.js";
 import { updateFacebookVideoDescription, updateYouTubeDescription, setFacebookVideoThumbnail, setYouTubeThumbnail } from "./socialPublish.js";
 import { metadataHash, type MetadataPayload, type MetadataResult } from "./publicationMetadataPolicy.js";
+import { maskCaptionBody } from "./reelsCaptionTemplate.js";
 
 /** No scheduler or UI activates this adapter. Caller must own the durable LIVE claim. */
 export async function applyPublicationMetadata(channel: string, operation: string, payload: MetadataPayload, target: MetadataPayload["targets"][number]): Promise<MetadataResult> {
   if (process.env.PUBLICATION_METADATA_EXECUTION !== "LIVE") return { status: "FAILED", code: "EXECUTION_DISABLED" };
+  // строки, поставленные до маски подписи, тоже уходят без номера собственника.
+  payload = { ...payload, caption: maskCaptionBody(payload.caption) };
   let coverPath: string | null = null;
   if (operation === "COVER") {
     coverPath = payload.coverKey ? metadataCoverPath(payload.coverKey) : null;

@@ -24,6 +24,7 @@
  */
 
 import { CLIENT_PHONE_MASK_CHAR } from "@royal-home/shared";
+import { findPhoneSpans, maskPhonesForUnprivileged, PHONE_SCAN_LIMIT } from "./phoneTextMask.js";
 
 /** Признак руководителя: право видеть чужих клиентов целиком. Роль не годится —
  *  директор может закрыть чужие карточки конкретному сотруднику, и тогда телефоны
@@ -118,37 +119,13 @@ export function clientPhoneFor(phone: string, canSeeFull: CanSeeFullPhone): stri
  * заведённые ДО этого живут в базе с открытым номером — эта функция закрывает
  * их на выдаче, и заодно ловит номер, вписанный в имя руками.
  *
- * ЧТО СЧИТАЕМ НОМЕРОМ — УЗКО, А НЕ «ЛЮБЫЕ ЦИФРЫ ПОДРЯД». Первая версия ловила
- * 7+ цифр в любом виде и на пробном прогоне (scripts/mask-phone-in-client-names.ts)
- * испортила бы имена вроде «Клиент ветвления показа 1786815047512» — это не
- * телефон, а метка времени. Портить настоящие подписи ради мнимой утечки нельзя,
- * поэтому берём два точных признака:
- *   · ведущий «+» — в этой CRM телефон ВСЕГДА хранится так (см. toCrmPhone
- *     в lib/telephony/incomingCalls.ts: любой вход нормализуется к +992…);
- *   · либо код страны 992 + 9 цифр — на случай номера, вписанного в имя руками
- *     без плюса.
- *
- * ТРЕТИЙ ПРИЗНАК — ГОЛЫЕ ДЕВЯТЬ ЦИФР, НАЧИНАЮЩИЕСЯ С 9 (30.08.2026).
- *
- * Живой пример с прода: «900001016». Ни плюса, ни кода страны — двух признаков
- * выше не хватало вовсе, и такой номер проходил насквозь везде, где текст
- * маскируется. В Таджикистане мобильный — ровно 9 цифр и начинается с 9, так что
- * признак узкий: суммы («450000», «1 200 000») и площади короче, а год, дата или
- * метка времени не начинаются с девятки при длине ровно 9.
+ * ЧТО СЧИТАЕМ НОМЕРОМ — с 30.11.2026 решает ОДИН детектор, lib/phoneTextMask.ts (окно из 40 знаков,
+ * 7 цифр, любые разделители и письменности, libphonenumber вторым мнением). Прежние узкие регулярки
+ * (ведущий «+», 992 и девять, голые девять с девятки, цепочка из 9+ цифр) обходились приставкой
+ * 00/810, редким разделителем и тегом — их больше нет. Здесь остаётся только ВИД маски для CRM
+ * («кроме середины», решение владельца 19.11.2026), границы номера дают findPhoneSpans.
  */
-const PHONE_IN_TEXT_RE = /\+\d[\d\s()-]{5,}\d|\b992\d{9}\b|(?<![\d+])9\d{8}(?!\d)/g;
 
-/**
- * ЦЕПОЧКА ЦИФР С РАЗДЕЛИТЕЛЯМИ — добивка для СВОБОДНОГО текста (см.
- * maskPhonesInFreeText ниже). Та же мысль, что была у чистки образцов стиля
- * старого обучения бота (удалено 13.11.2026): узкий разбор пропускает «910 00 10 03», а в пересказе
- * разговора номер недопустим.
- *
- * Порог — 9 цифр, а не 7 как у образцов стиля: сводка ИИ по решению владельца от
- * 25.08.2026 обязана нести бюджет («1 200 000 сомони» — семь цифр), и замазать
- * его ради мнимой утечки нельзя. Таджикский номер короче девяти не бывает.
- */
-const DIGIT_RUN_IN_TEXT_RE = /(?<!\d)(?:\d[\s.()-]?){8,}\d(?!\d)/g;
 
 /**
  * ССЫЛКИ И НИКИ — ТА ЖЕ ЛАЗЕЙКА, ЧТО И НОМЕР В ТЕКСТЕ (владелец 01.09.2026).
@@ -191,11 +168,24 @@ export function maskPhonesInText(text: string): string {
  * сервиса, по которому ищут поломку, а номер клиента — личные данные.
  */
 export function maskPhoneNumbersInText(text: string): string {
-  return text.replace(PHONE_IN_TEXT_RE, (match) => {
-    const digits = match.replace(/\D/g, "");
-    if (digits.length < 9) return match;
-    return maskPhoneRun(digits, match.trim().startsWith("+"));
-  });
+  // Имя и журнал ошибок: только то, что само похоже на номер — id и метки времени остаются (findPhoneSpans).
+  return maskPhoneSpans(text, true);
+}
+
+function maskPhoneSpans(text: string, likelyOnly: boolean): string {
+  if (!text) return text;
+  let out = "";
+  let pos = 0;
+  for (const span of findPhoneSpans(text, { likelyOnly })) {
+    const raw = text.slice(span.start, span.end);
+    // Уже закрытый номер («+9929300••456») второй раз не маскируем: маска не сдвигается при повторе.
+    if (raw.includes(CLIENT_PHONE_MASK_CHAR)) continue;
+    const tags = raw.match(/<[a-zA-Z/!][^<>]{0,300}>/g)?.join("") ?? "";
+    out += text.slice(pos, span.start) + maskPhoneRun(span.digits, /^[+＋]/u.test(raw)) + tags;
+    pos = span.end;
+  }
+  // Хвост сверх предела детектора (PHONE_SCAN_LIMIT) — та же маска, что у единой функции.
+  return out + (text.length > PHONE_SCAN_LIMIT ? maskPhonesForUnprivileged(text.slice(pos)) : text.slice(pos));
 }
 
 /**
@@ -212,11 +202,9 @@ export function maskPhoneNumbersInText(text: string): string {
  * добивка по цепочке из 9+ цифр с разделителями.
  */
 export function maskPhonesInFreeText(text: string): string {
-  // Порядок важен: узкий разбор оставляет после себя «•», и добивка уже не видит
-  // в замаскированном номере длинную цепочку цифр.
-  return maskPhonesInText(text).replace(DIGIT_RUN_IN_TEXT_RE, (match) =>
-    maskPhoneRun(match.replace(/\D/g, ""), false)
-  );
+  // Детектор один (lib/phoneTextMask.ts); свободный текст — без поблажки имени: любая цепочка от 7 цифр,
+  // не похожая на сумму, дату или площадь, закрыта.
+  return maskPhoneSpans(maskContactsInText(text), false);
 }
 
 /** Свободный текст в том виде, в каком его можно показать этому сотруднику.

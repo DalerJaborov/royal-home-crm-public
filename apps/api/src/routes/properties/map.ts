@@ -37,6 +37,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { propertyQuerySchema } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { can, requireAuth } from "../../auth/middleware.js";
+import { hidePropertyFreeText } from "../../lib/ownerContact.js";
 import { loadMoneyContext, priceRangeBranches, toTjs } from "../../lib/money.js";
 import { isPointInPolygon, parseWktPolygonRing } from "../../lib/geo.js";
 import { describePlace, loadPlaceContext } from "../../lib/landmarkPick.js";
@@ -326,6 +327,7 @@ propertiesMapRouter.get("/map", requireAuth, async (req, res) => {
 
   // ---- Сборка ответа ----
   const clusterAgg = new Map<string, { kind: "microdistrict" | "district"; name: string; lat: number; lng: number; prices: number[]; ppsqm: number[] }>();
+  const canViewOwners = can(req, "properties.viewOwners");
   const properties: MapProperty[] = [];
   const bounds = { minLat: Infinity, maxLat: -Infinity, minLng: Infinity, maxLng: -Infinity };
   let hasBounds = false;
@@ -396,7 +398,8 @@ propertiesMapRouter.get("/map", requireAuth, async (req, res) => {
     properties.push({
       id: p.id,
       shortId: p.shortId,
-      title: p.title,
+      // Название с номером собственника — «[текст скрыт]» без права (lib/ownerContact.ts, 30.11.2026).
+      title: canViewOwners ? p.title : hidePropertyFreeText({ title: p.title }).title,
       lat,
       lng,
       price: Number(p.price),

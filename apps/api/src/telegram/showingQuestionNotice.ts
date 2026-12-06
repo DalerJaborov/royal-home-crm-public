@@ -24,6 +24,7 @@ import { sendPushToAgent } from "../push.js";
 import { answerCallbackQuery, editHtmlMessage, type TelegramCallbackQuery, type TelegramInlineButton } from "./api.js";
 import { escapeHtml } from "./assistantReply.js";
 import { clickerOf, sendStaffNotice } from "./staffNotice.js";
+import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
 
 /**
  * ВОПРОСЫ О ПОКАЗЕ В ШАБНАМ (владелец 22.11.2026: «лучше показы делать уведомлением с
@@ -90,7 +91,7 @@ export function renderShowingQuestion(d: ShowingQuestionDetails): { html: string
   if (canBook) lines.push("Если время или объект другие — напишите мне словами.");
   const buttons: TelegramInlineButton[][] = canBook
     ? choices.map((p) => [{
-      text: d.property ? "✅ Да, записать показ" : `✅ ${clip(`${formatPropertyCode(p.shortId)} · ${p.title}`, 40)}`,
+      text: d.property ? "✅ Да, записать показ" : `✅ ${clip(`${formatPropertyCode(p.shortId)} · ${hidePhonesCompletely(p.title)}`, 40)}`,
       callback_data: `${PREFIX}b:${id}:${p.shortId}`,
     }])
     : [];

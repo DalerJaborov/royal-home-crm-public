@@ -1,0 +1,1462 @@
+{
+  "_about": "Сторож scripts/audit-property-text-mask.mjs: число мест на файл, где title («count») или description/notes/address/landmark/ownerNote/sellerName/ownerName/spread объекта («danger») доходят до вывода БЕЗ маски номеров. Причина обязательна, числа только убывают. Пересобрать: node scripts/audit-property-text-mask.mjs --write-baseline",
+  "files": {
+    "apps/api/src/ai/assistant.ts": {
+      "count": 1,
+      "danger": 4,
+      "reason": "Заголовки источников веб-поиска и описания инструментов в объявлении модели, не объект"
+    },
+    "apps/api/src/ai/assistant/knowledge.ts": {
+      "count": 3,
+      "reason": "Заголовки статей базы знаний агентства (правила, инструкции), не объект"
+    },
+    "apps/api/src/ai/assistant/knowledgePolicyQuery.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/knowledgeSemantic.ts": {
+      "count": 1,
+      "reason": "Заголовки статей базы знаний для смыслового поиска, не объект"
+    },
+    "apps/api/src/ai/assistant/mediaUnderstanding.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/partialAnswer.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/tools/bookShowingTool.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/tools/changeRequestTool.ts": {
+      "count": 1,
+      "danger": 4,
+      "reason": "Заголовок превью заявки руководителю, собранный самим инструментом, не текст объекта"
+    },
+    "apps/api/src/ai/assistant/tools/completePropertyEditing.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/tools/dealWriteTools.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/tools/expenseBatchTool.ts": {
+      "count": 14,
+      "danger": 1,
+      "reason": "Название статьи расхода компании (CompanyExpense), не объект и не текст агента о собственнике"
+    },
+    "apps/api/src/ai/assistant/tools/expenseReadTools.ts": {
+      "count": 4,
+      "danger": 1,
+      "reason": "Названия статей и разделов расходов компании; инструменты только для права finance.view, не объект"
+    },
+    "apps/api/src/ai/assistant/tools/expenseWriteTools.ts": {
+      "count": 23,
+      "danger": 6,
+      "reason": "Название и описание платежа/раздела расходов из аргументов самого сотрудника (args.title, spec.description), не текст объекта"
+    },
+    "apps/api/src/ai/assistant/tools/findClients.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/tools/getClientCard.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/tools/getClientLastCall.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/tools/knowledgeSemanticTools.ts": {
+      "count": 2,
+      "reason": "Заголовок статьи базы знаний в выдаче смыслового поиска, не объект"
+    },
+    "apps/api/src/ai/assistant/tools/knowledgeTools.ts": {
+      "count": 6,
+      "reason": "Заголовок статьи базы знаний (запись и чтение), не объект"
+    },
+    "apps/api/src/ai/assistant/tools/lessonTools.ts": {
+      "count": 1,
+      "reason": "Название урока академии для стажёров, не объект"
+    },
+    "apps/api/src/ai/assistant/tools/propertyPresenter.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/tools/registryBrief.ts": {
+      "count": 4,
+      "danger": 2,
+      "reason": "Название, адрес и описание проекта из публичного реестра строек (застройщик), не карточка объекта с собственником"
+    },
+    "apps/api/src/ai/assistant/tools/registryLinkTool.ts": {
+      "count": 6,
+      "danger": 1,
+      "reason": "Название и адрес проекта из публичного реестра строек и застройщика, не объект агента"
+    },
+    "apps/api/src/ai/assistant/tools/registryReadTool.ts": {
+      "count": 6,
+      "danger": 1,
+      "reason": "Название проекта реестра строек (публичные данные застройщика), не объект"
+    },
+    "apps/api/src/ai/assistant/tools/requestPropertyChange.ts": {
+      "danger": 1,
+      "reason": "assertAddressIsNotDistrict: проверка адреса из аргументов (не название района), не вывод"
+    },
+    "apps/api/src/ai/assistant/tools/shabnamBrainTools.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/assistant/tools/staffReadTools.ts": {
+      "count": 1,
+      "reason": "Заголовок ближайшей задачи сотрудника (сводка «кто чем занят»), не поле объекта"
+    },
+    "apps/api/src/ai/assistant/tools/staffWriteTools.ts": {
+      "danger": 1,
+      "reason": "Описание инструмента (spec.description) в объявлении модели, не данные"
+    },
+    "apps/api/src/ai/assistant/tools/telegramGroupTools.ts": {
+      "count": 5,
+      "danger": 2,
+      "reason": "Название группы Telegram (chat title) в списке групп, не объект"
+    },
+    "apps/api/src/ai/assistantFastPath.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/callAnalysis.ts": {
+      "count": 1,
+      "danger": 8,
+      "reason": "Расшифровка звонка — в модель разбора и в разбор отказа; итог пишется в запись разговора, не текст объекта"
+    },
+    "apps/api/src/ai/cardFill.ts": {
+      "danger": 19,
+      "reason": "учтено при вводе сторожа: текст модели; расшифровка также сверяется с именами сотрудников (dropStaffName), не вывод"
+    },
+    "apps/api/src/ai/customerAgentCore.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/customerAgentMediaPerception.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/customerAgentProviderConfig.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/customerAgentRenderer.ts": {
+      "danger": 8,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/dushanbeGeography.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/elevenLabsAgentSync.ts": {
+      "danger": 4,
+      "reason": "Описания инструментов и параметров голосового агента ElevenLabs (объявления), не данные объекта"
+    },
+    "apps/api/src/ai/geminiClient.ts": {
+      "count": 1,
+      "reason": "Заголовок веб-источника из ответа Gemini (grounding chunk), не объект"
+    },
+    "apps/api/src/ai/geminiFunctionDeclarations.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/interviewInviteCallPersona.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/jobSeekerCall.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/leadQualifier.ts": {
+      "danger": 7,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/offCrmPauseCheck.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/operator/state.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/propertyDraft.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/scoring.ts": {
+      "count": 2,
+      "danger": 2,
+      "reason": "Подсказка модели оценки лида (название объекта сделки, ориентир поиска самого клиента); вывод — только балл и причина, людям текст объекта не показывается"
+    },
+    "apps/api/src/ai/sellerFactsExtract.ts": {
+      "count": 1,
+      "danger": 8,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/sellerProbeCallPersona.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: текст модели"
+    },
+    "apps/api/src/ai/seoGenerator.ts": {
+      "danger": 6,
+      "reason": "Запасное SEO-описание, собранное генератором из шаблона, не сырое поле объекта"
+    },
+    "apps/api/src/ai/shownPropertyGuess.ts": {
+      "count": 1,
+      "danger": 1,
+      "reason": "Список кандидатов для модели-классификатора «какой объект показали»; ответ — только id объекта и цитата из переписки, текст объекта людям не уходит"
+    },
+    "apps/api/src/ai/vacancyFacts.ts": {
+      "danger": 1,
+      "reason": "Адрес офиса агентства для вакансий (константа), не объект"
+    },
+    "apps/api/src/jobs/geocode.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: фоновая задача"
+    },
+    "apps/api/src/jobs/siteResync.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: фоновая задача"
+    },
+    "apps/api/src/jobs/socialPublishRetry.ts": {
+      "danger": 1,
+      "reason": "Сохранённая подпись reelsCaption идёт в publishApprovedPost — маска подписи внутри (lib/socialPublish.ts::maskPropertyCaptionForPublish): номер собственника вырезан, концовка агента цела"
+    },
+    "apps/api/src/jobs/tiktokPublishRetry.ts": {
+      "danger": 1,
+      "reason": "Сохранённая подпись reelsCaption идёт в publishApprovedPost — маска подписи внутри (lib/socialPublish.ts::maskPropertyCaptionForPublish): номер собственника вырезан, концовка агента цела"
+    },
+    "apps/api/src/lib/ads/adAlerts.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ads/adAssets.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ads/adCreativeRank.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ads/adMatching.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ads/adSpendReport.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ads/metaAdsApi.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/agentGlance.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/autoTasks.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/botPauseWatch.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/botSilenceWatch.ts": {
+      "count": 3,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/buyerShowingCandidates.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/callTranscripts.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/captionContactBackfill.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/cardSuggestions.ts": {
+      "danger": 27,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/changeClientAgent.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/channelKeyAlarm.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clientAutopilot.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clientDisplayLabel.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clientIntentResolution.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clientNotesPlainSweep.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clientPhones.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clientPropertyMatching.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clientPropertyMatchingCatalog.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clientWorkflowObservations.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clipPropertyRecognition.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/clipReview.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/constructionRegistry/link.ts": {
+      "count": 2,
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/constructionRegistry/parse.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/constructionRegistry/search.ts": {
+      "count": 4,
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/constructionRegistry/sync.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/constructionRegistry/view.ts": {
+      "count": 1,
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/contactLinkSweep.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/conversationPropertySend.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerActionJournal.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerAgentMediaFocus.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerAgentPublicReads.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerAgentRevision.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerAgentVerifiedContext.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerDeferredInput.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerDeliveryAdapters.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerDeliveryDispatcher.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerDmAgentTurn.ts": {
+      "danger": 10,
+      "reason": "учтено при вводе сторожа: служебная библиотека; расшифровка ролика — условие выбора языка ответа, не вывод"
+    },
+    "apps/api/src/lib/customerDmMediaContent.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerHeldMessage.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerPropertyEvidence.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerPropertyMedia.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerPropertyRegistry.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerPublicCommentStore.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerPublicationCatalog.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/customerShowing.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/dealReservation.ts": {
+      "count": 6,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/dealWrites.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/demandSupply.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/directorAlertQueue.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/exchangeRateWatch.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/expenseQueries.ts": {
+      "count": 2,
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/expenseWorkspace.ts": {
+      "count": 2,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/explicitRefusalDetector.ts": {
+      "danger": 1,
+      "reason": "Расшифровка звонка — поиск слов клиента «уже купил»; цитата в историю и пуш проходит hidePhonesCompletely"
+    },
+    "apps/api/src/lib/facebookGroupShare.ts": {
+      "danger": 3,
+      "reason": "toGroupShareProperty — внутренний объект для groupShareText (подпись, адрес, контакт собственника); наружу текст идёт только через publicCaption, адрес — через reelsCaptionValuesFromProperty"
+    },
+    "apps/api/src/lib/firstSeconds.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/functionStatus.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/importantOtherInquiries.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/insightDigest.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/insightDigestRunner.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/instagramAccountAccess.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/instagramIdentityGuard.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/instagramWebhookSubscription.ts": {
+      "count": 3,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/integrationHealth.ts": {
+      "count": 23,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/interviewInviteCall.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/investigationCases.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/investigationRecommendation.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/knownOwnerPhones.ts": {
+      "danger": 1,
+      "reason": "Контакты собственников собираются в список ДЛЯ МАСКИ (setKnownOwnerPhones): наружу не выводятся, только сверка цифр"
+    },
+    "apps/api/src/lib/leadReason.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/lessons/catalog.ts": {
+      "count": 2,
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/lessons/sender.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/liveVoiceSpend.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/managerRequestDecisions.ts": {
+      "count": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/buyerAlerts.ts": {
+      "count": 1,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/buyerMatch.ts": {
+      "count": 1,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/districtInference.ts": {
+      "count": 3,
+      "danger": 7,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/dynamics.ts": {
+      "count": 2,
+      "danger": 7,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/listingDedupe.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/marketStore.ts": {
+      "count": 1,
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/medianHistory.ts": {
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/overpriced.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/ownMatch.ts": {
+      "count": 2,
+      "danger": 8,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/parseListingText.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/paydoParser.ts": {
+      "count": 2,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/purgeMarketRent.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/purgeSomonJunk.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/segments.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/similarComps.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/market/somonParser.ts": {
+      "count": 4,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/meetingReminders.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/metaCatalogFeed.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/metaEternalTokens.ts": {
+      "count": 10,
+      "danger": 8,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/metaInboxReconcile.ts": {
+      "count": 7,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/metaProductVideoFeed.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/metaSendBlock.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/metaWhatsappConnect.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/missionControlGaps.ts": {
+      "count": 6,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/montajerViews.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/narrationMusic.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/newcomerChain.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/notifications.ts": {
+      "count": 2,
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: уведомление"
+    },
+    "apps/api/src/lib/outboundShield.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ownerContact.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ownerQuestions.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ownerReport/delivery.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ownerReport/load.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ownerVerificationSources.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/ownershipTransferRecord.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/paymentReminders.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/postAnalysis.ts": {
+      "count": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/postShowingCall.ts": {
+      "count": 3,
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/postShowingCallFeed.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/postShowingSilencePattern.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/postStats.ts": {
+      "count": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/priceCaptionDelivery.ts": {
+      "danger": 5,
+      "reason": "Подпись в очередь — из плана (maskCaptionBody с контактом собственника), при отправке — ещё раз с контактом из карточки (claimCaption → sendCaption); сторож видит передачу контакта в маску и чтение строки объекта для сравнения цены"
+    },
+    "apps/api/src/lib/priceWaitlist.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/problemReport.ts": {
+      "count": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyAutoStatus.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyChangeRequestService.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyClientOffers.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyCompleteEditing.ts": {
+      "count": 1,
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyDistrict.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyDuplicates.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyEditNotify.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyHandover.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyHotAlert.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyInterest.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyMatch.ts": {
+      "count": 1,
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyMatchFilter.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyOfferText.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyOwnerRelink.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyPhotoRemoval.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyPipeline.ts": {
+      "count": 15,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyRefLookup.ts": {
+      "count": 1,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyReview.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertySendCommon.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyStats.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyStatusChange.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/propertyUpdateEffects.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/publicationMetadataSync.ts": {
+      "danger": 3,
+      "reason": "Подпись в план и при исполнении — maskCaptionBody с контактом собственника; сырая подпись — только в хеше версии; остаток — разбор строки очереди"
+    },
+    "apps/api/src/lib/publishedListingSync.ts": {
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/publishedVideoFix.ts": {
+      "count": 2,
+      "danger": 10,
+      "reason": "Подпись наружу — publicCaption, значения — reelsCaptionValuesFromProperty. Остаток: id постов и ссылки площадок (удаление постов) и title в служебных журналах"
+    },
+    "apps/api/src/lib/recruitmentCommunicationContent.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/recruitmentCommunications.ts": {
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/reelsCaptionTemplate.ts": {
+      "danger": 2,
+      "reason": "legacyCaptionValues: сырые адрес и документы — только для ПОИСКА блока фактов в подписи, вышедшей в прежнем формате (rewriteCaptionFacts); результат переписывания проходит maskCaptionBody, наружу сырой текст не идёт"
+    },
+    "apps/api/src/lib/remakeOldPosts.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/robotCallPolicy.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/safeFetch.ts": {
+      "danger": 7,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/searchConsole.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/sellerBypassProbe.ts": {
+      "count": 5,
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/sellerMedia.ts": {
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/sellerProbeCall.ts": {
+      "count": 6,
+      "danger": 8,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/sellerPropertyAnchor.ts": {
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/sellerRefusalReview.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/sellerSaleNotice.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/shabnamLife/feed.ts": {
+      "danger": 1,
+      "reason": "Тексты людей группы — только для проверки «не пересказывать чужое» (publishGuards.copiesOthers), наружу не идут; в ленту текст идёт через hidePhonesCompletely"
+    },
+    "apps/api/src/lib/shabnamLife/giphy.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/shabnamRoles/adBurn.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/shabnamRoles/card.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/shabnamRoles/groupDoor.ts": {
+      "danger": 4,
+      "reason": "Голос поста и дополнительные сообщения серии: перед отправкой каждое проверяет textHasPhone в этой же двери, пост с номером не уходит"
+    },
+    "apps/api/src/lib/shabnamRoles/marketCompare.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/shabnamRoles/priceWatch.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/shabnamRoles/videoStatsSnapshot.ts": {
+      "count": 1,
+      "reason": "Заголовок свободного ролика (VideoPost без объекта) в снимке статистики; вывод модели идёт через propertyTextFor в shabnamBrainTools"
+    },
+    "apps/api/src/lib/showingBooking.ts": {
+      "count": 12,
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/showingMutation.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/showingQuestions.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/siteSync.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/socialDigests.ts": {
+      "count": 7,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/socialVideoAi.ts": {
+      "count": 4,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/socialVideoChannels.ts": {
+      "count": 9,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/socialVideoPosts.ts": {
+      "count": 6,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/socialVideoTrends.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/somonLeads/card.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/somonLeads/detail.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/somonLeads/listingParser.ts": {
+      "count": 2,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/somonLeads/processPending.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/staffAdmin.ts": {
+      "danger": 9,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/staffPropertySearch.ts": {
+      "count": 1,
+      "danger": 52,
+      "reason": "Поиск объектов: поля карточки только сравниваются со словами запроса и идут в условия Prisma; текст наружу собирают вызывающие через маску"
+    },
+    "apps/api/src/lib/stickerPack/createSets.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/stuckBeforeSale.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/stuckWork.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/suburbanProperty.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/switchRegistry.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/telegramGroupRights.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/telephony/agentMobileFallback.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/telephony/autoLeadFromCall.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/telephony/liveVoiceBridge.ts": {
+      "danger": 7,
+      "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/telephony/liveVoiceClientTools.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/telephony/liveVoiceConsultant.ts": {
+      "danger": 9,
+      "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/telephony/liveVoicePropertyTools.ts": {
+      "danger": 8,
+      "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/telephony/propertyWhisper.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/telephony/qualifyIncoming.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/telephony/telephonyBaseline.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/tiktokInsights.ts": {
+      "count": 1,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/timeline.ts": {
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/trainee/scoring.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/trainee/session.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/trashProperty.ts": {
+      "count": 5,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/video/coverOpenAi.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/video/coverPoster.ts": {
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/video/coverTemplate.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/videoHandoff.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/videoHandoffStaleAlarm.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/weeklyOperationalPreview.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/whatsappFirstContact.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/whatsappOwnNumberLookup.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/messengers/accounts.ts": {
+      "count": 5,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/comments.ts": {
+      "danger": 8,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/conversation.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/meta.ts": {
+      "count": 8,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/propertyShowcase.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/sharedMedia.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/sharedPostCard.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/telegramDirectMessages.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/telegramGroupComments.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/whatsappCommands.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/messengers/youtubeComments.ts": {
+      "count": 1,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ бота в мессенджере"
+    },
+    "apps/api/src/push.ts": {
+      "count": 2,
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: уведомление"
+    },
+    "apps/api/src/routes/ads.ts": {
+      "count": 3,
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/adsReelsAutoBoost.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/ai.ts": {
+      "count": 3,
+      "danger": 6,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/auditLog.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/calendar.ts": {
+      "danger": 1,
+      "reason": "Spread {...masked.property} — select только id/shortId/title, title сразу перекрыт maskPropertyTextForViewer"
+    },
+    "apps/api/src/routes/calls.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/clients/card.ts": {
+      "danger": 11,
+      "reason": "Spread {...d.property} сделки — select только title, title сразу перекрыт maskPropertyTextForViewer"
+    },
+    "apps/api/src/routes/clients/interactions.ts": {
+      "count": 1,
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/clients/matching.ts": {
+      "count": 4,
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/clients/propertyActivity.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/clients/suggestions.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/constructionRegistry.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/conversations.ts": {
+      "count": 3,
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/dashboardMissionControl.ts": {
+      "count": 4,
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/expenseWorkspace.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/expenses.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/import.ts": {
+      "danger": 10,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/instagramComments.ts": {
+      "count": 1,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/interactions.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/landmarks.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/lessons.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/market.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/marketContact.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/marketMatches.ts": {
+      "count": 1,
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/marketing.ts": {
+      "count": 6,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/me.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/notifications.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/oversight.ts": {
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/changeRequestExecutor.ts": {
+      "count": 2,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/crud.ts": {
+      "count": 10,
+      "danger": 37,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/deleteRequests.ts": {
+      "count": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/list.ts": {
+      "count": 1,
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/map.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/moderation.ts": {
+      "count": 1,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/narration.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/narrationMusic.ts": {
+      "count": 4,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/photos.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/smsShare.ts": {
+      "count": 1,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/properties/videos.ts": {
+      "danger": 1,
+      "reason": "Сохранённая подпись reelsCaption идёт в publishApprovedPost — маска подписи внутри (lib/socialPublish.ts::maskPropertyCaptionForPublish): номер собственника вырезан, концовка агента цела"
+    },
+    "apps/api/src/routes/propertyShare.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/reports.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/security.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/settings.ts": {
+      "count": 4,
+      "danger": 36,
+      "reason": "Настройки компании: «...» — разбор тела запроса настроек, поля объекта сюда не попадают"
+    },
+    "apps/api/src/routes/siteNotifications.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/socialVideos.ts": {
+      "count": 3,
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/stuckWork.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/team.ts": {
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/routes/webhooks.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: ответ REST"
+    },
+    "apps/api/src/services/leads/assignment.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: сервис"
+    },
+    "apps/api/src/services/leads/intake.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: сервис"
+    },
+    "apps/api/src/telegram/api.ts": {
+      "count": 2,
+      "danger": 3,
+      "reason": "Описание бота и заголовок аудиокарточки Telegram API, не объект"
+    },
+    "apps/api/src/telegram/assistantBot.ts": {
+      "count": 8,
+      "danger": 2,
+      "reason": "Заголовок превью действия (preview.title), его собирает инструмент через previewPropertyField, не сырое поле объекта"
+    },
+    "apps/api/src/telegram/assistantCardExpiry.ts": {
+      "count": 1,
+      "reason": "Заголовок превью действия (preview.title) собран инструментом через previewPropertyField; текст карточки ещё раз проходит sanitizeAssistantReply (в группе — маска группы)"
+    },
+    "apps/api/src/telegram/assistantConfirmationPhotos.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/assistantExpenseBatchIntake.ts": {
+      "count": 2,
+      "danger": 5,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/assistantExpenseCard.ts": {
+      "count": 3,
+      "danger": 9,
+      "reason": "Название платежа в карточке расхода, не объект"
+    },
+    "apps/api/src/telegram/assistantExpenseFollowup.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/assistantExpenseTextList.ts": {
+      "count": 2,
+      "danger": 1,
+      "reason": "Название платежа из разобранного списка расходов, не объект"
+    },
+    "apps/api/src/telegram/assistantGroupLive.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/assistantList.ts": {
+      "count": 3,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/assistantMedia.ts": {
+      "danger": 3,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/assistantPropertyCardText.ts": {
+      "danger": 2,
+      "reason": "Подпись «Ориентир» из словаря карточки (words[язык].landmark), не поле объекта; поля объекта идут через cardField"
+    },
+    "apps/api/src/telegram/assistantPropertyDraft.ts": {
+      "count": 1,
+      "danger": 12,
+      "reason": "Адрес, который сотрудник сам вводит в черновик объекта (тело формы), уходит ему же и в сохранение, не наружу"
+    },
+    "apps/api/src/telegram/assistantPropertyPages.ts": {
+      "danger": 6,
+      "reason": "Аргументы поиска (условия, ориентир из вопроса сотрудника) и расстояние до места; текст самой карточки собирает assistantPropertyCardText.cardField с маской"
+    },
+    "apps/api/src/telegram/assistantReadResults.ts": {
+      "count": 1,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/bot.ts": {
+      "danger": 2,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/staffClip.ts": {
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/staffClipSpeech.ts": {
+      "danger": 1,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/staffSocialPost.ts": {
+      "count": 3,
+      "danger": 4,
+      "reason": "учтено при вводе сторожа: сообщение Telegram"
+    },
+    "apps/api/src/telegram/voicePickerCard.ts": {
+      "count": 2,
+      "reason": "Название голоса озвучки в карточке выбора, не объект"
+    }
+  }
+}

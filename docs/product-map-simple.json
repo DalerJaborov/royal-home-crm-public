@@ -16,10 +16,10 @@
   "paths": 823,
   "cron": 174,
   "jobs": 37,
-  "conditions": 4626,
+  "conditions": 4629,
   "untranslatedUnique": 549,
   "untranslatedTotal": 697,
-  "partialUnique": 1230,
+  "partialUnique": 1232,
   "translatedShare": 85
  },
  "untranslated": [
@@ -48313,6 +48313,19 @@
      ]
     },
     {
+     "t": "если есть masked field",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: данные неверные",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
      "t": "если есть этаж ошибка",
      "k": "if",
      "a": [],
@@ -48428,6 +48441,19 @@
      "a": [],
      "c": [],
      "raw": "data.ownerContact !== undefined && stripOwnerContact(existing, can(req, \"properties.viewOwners\")).ownerContac…"
+    },
+    {
+     "t": "и так по каждому",
+     "k": "loop",
+     "a": [],
+     "c": [
+      {
+       "t": "если это hidden text echo",
+       "k": "if",
+       "a": [],
+       "c": []
+      }
+     ]
     },
     {
      "t": "если data.ownerContact?.trim() && phoneTail(data.ownerContact) !== phoneTail(existing.ownerContact ?? \"\")",
@@ -93599,6 +93625,12 @@
         }
        ],
        "raw": "Boolean(params.propertyId) === Boolean(params.freeVideoId)"
+      },
+      {
+       "t": "если вид (владелец) — «property»",
+       "k": "if",
+       "a": [],
+       "c": []
       },
       {
        "t": "запись в журнал ошибок",

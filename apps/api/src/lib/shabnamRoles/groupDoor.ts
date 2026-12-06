@@ -7,6 +7,7 @@ import { logSystemError } from "../systemError.js";
 import { sendStaffNotice } from "../../telegram/staffNotice.js";
 import { doorTextBlock } from "../shabnamLife/publishGuards.js";
 import { reactPaced, runPacedSeries, type PacingConfig, type SeriesKind, type SeriesStep } from "../shabnamPacing.js";
+import { textHasPhone } from "../phoneTextMask.js";
 
 /**
  * СООБЩЕНИЕ ШАБНАМ В ГРУППУ КОМАНДЫ ПО ЕЁ ПОЧИНУ — ОДНА ДВЕРЬ (28.11.2026). Поздравления и карточки, которые
@@ -15,7 +16,6 @@ import { reactPaced, runPacedSeries, type PacingConfig, type SeriesKind, type Se
  * нет никогда (проверка ниже — последняя линия, а не основная).
  */
 
-const PHONE_RE = /(?:\+?992[\s-]?)?\b\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}\b/;
 
 /**
  * Группа команды — ТОЛЬКО из Настроек (ревью 28.11.2026): угадывать «самую раннюю подключённую» нельзя, там может
@@ -98,7 +98,9 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
   // Все тексты серии (основной, голос, дополнительные) проходят одни и те же проверки.
   const extraTexts = (input.followups ?? []).flatMap((f) => (f.kind === "text" ? [f.html] : f.kind === "gif" ? [f.html ?? ""] : f.kind === "voice" ? [f.voiceText] : []))
     .map((t) => t.replace(/<[^>]+>/g, ""));
-  if ([plain, ...extraTexts].some((t) => PHONE_RE.test(t))) return "blocked";
+  // Последняя линия: номер в любой записи — пост не уходит. Голос проверяется тоже: озвучка читает номер вслух
+  // так же, как текст его показывает.
+  if (textHasPhone(plain) || [input.voiceText ?? "", ...extraTexts].some((t) => textHasPhone(t))) return "blocked";
   // Последняя линия (баг 30.11.2026): самостоятельное сообщение «жизни» не утверждает выполненное действие, служебный
   // текст («Почему:», метки порыва) не публикуется ни от кого. Голос и подпись гифки проверяются тем же текстом.
   if (doorTextBlock(input.kind, [plain, input.voiceText ?? "", ...extraTexts].join("\n"))) return "blocked";

@@ -1,9 +1,9 @@
 import { prisma } from "../../db.js";
 import { cosineSimilarity, embedText } from "../../ai/embeddings.js";
 import { GEMINI_EMBEDDING_MODEL } from "../../ai/geminiTransport.js";
-import { maskAssistantContacts } from "../assistantContacts.js";
 import { memoryBlocked } from "./checks.js";
 import { BW, EW } from "../../ai/wordBoundary.js";
+import { hidePhonesCompletely } from "../phoneTextMask.js";
 
 /**
  * ВЕЧНАЯ ПАМЯТЬ ШАБНАМ (29.11.2026, владелец: «будет вечная память, грамотно сделанная… всегда помнит и использует,
@@ -37,8 +37,8 @@ export interface NewMemory {
 export async function rememberMany(items: NewMemory[], now = new Date()): Promise<number> {
   let saved = 0;
   for (const item of items.slice(0, 30)) {
-    const text = maskAssistantContacts(item.text.trim()).slice(0, 500);
-    const quote = item.quote ? maskAssistantContacts(item.quote.trim()).slice(0, 300) : null;
+    const text = hidePhonesCompletely(item.text.trim()).slice(0, 500);
+    const quote = item.quote ? hidePhonesCompletely(item.quote.trim()).slice(0, 300) : null;
     if (!text || memoryBlocked(text, item.kind) || (quote && memoryBlocked(quote, item.kind))) continue;
     const vector = await embedText(text, "RETRIEVAL_DOCUMENT").catch(() => null);
     await prisma.shabnamMemory.create({

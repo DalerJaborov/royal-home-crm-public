@@ -18,6 +18,7 @@ import { trashActorOf } from "../actor.js";
 import { propertyHref } from "./propertyPresenter.js";
 import { safeField } from "./safeField.js";
 import type { AssistantReadToolPlugin } from "./types.js";
+import { propertyField } from "./propertyText.js";
 
 /**
  * find_properties_by_place — ОБЪЕКТЫ ПО ОРИЕНТИРУ, АДРЕСУ И ПРИЗНАКАМ, В ТОМ ЧИСЛЕ В КОРЗИНЕ
@@ -169,7 +170,7 @@ export const findPropertiesByPlaceTool: AssistantReadToolPlugin = {
               canRestore: canRestorePropertyAs(trashActor, p),
             }
           : {}),
-        title: safeField(p.title),
+        title: propertyField(actor, p.title),
         type: PROPERTY_TYPE_LABELS[p.type] ?? p.type,
         rooms: p.rooms,
         areaSqm: Number(p.areaSqm),
@@ -178,8 +179,8 @@ export const findPropertiesByPlaceTool: AssistantReadToolPlugin = {
         stage: p.stage,
         condition: PROPERTY_CONDITION_LABELS[p.condition] ?? p.condition,
         district: p.district?.name ?? null,
-        address: safeField(p.address, 200),
-        landmark: safeField(p.landmark, 200),
+        address: propertyField(actor, p.address, 200),
+        landmark: propertyField(actor, p.landmark, 200),
         price: Number(p.price),
         currency: p.currency,
         priceTjs: Math.round(toTjs(p.price, p.currency, money)),
@@ -198,7 +199,7 @@ export const findPropertiesByPlaceTool: AssistantReadToolPlugin = {
               },
             }
           : {}),
-        description: safeField(p.description, 160),
+        description: propertyField(actor, p.description, 160),
       };
     });
     return {

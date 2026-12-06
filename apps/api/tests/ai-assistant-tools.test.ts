@@ -377,11 +377,14 @@ describe("AiAssistantAuditLog — одна точка записи на все �
     // Классификатора больше нет (31.10.2026, пачка П1 задача 1.3) — callGemini
     // помощник не зовёт вовсе. Первый ход: модель просит search_clients. Второй ход (после результата
     // инструмента): модель отвечает текстом, инструментов больше не просит.
+    // Запрос похож на мобильный номер (9 цифр с 93): 13-значная метка времени runId номером не считается
+    // (lib/phoneTextMask.ts, исключение «stamp») и под маску не попадает — проверялось бы не то.
+    const phoneLikeQuery = `93${String(runId).slice(-7)}`;
     callGeminiTools
       .mockResolvedValueOnce({
         text: "",
-        calls: [{ name: "search_clients", args: { q: String(runId) } }],
-        modelParts: [{ functionCall: { name: "search_clients", args: { q: String(runId) } } }],
+        calls: [{ name: "search_clients", args: { q: phoneLikeQuery } }],
+        modelParts: [{ functionCall: { name: "search_clients", args: { q: phoneLikeQuery } } }],
         tokens: 10,
       })
       .mockResolvedValueOnce({ text: "Готово.", calls: [], modelParts: [{ text: "Готово." }], tokens: 5 });
@@ -402,7 +405,7 @@ describe("AiAssistantAuditLog — одна точка записи на все �
     // Строка поиска в журнале — под маской телефона (ревью П3, п.8): длинный ряд цифр
     // похож на номер, поэтому виден только хвост; сам вызов при этом опознаётся.
     expect(last.argsSummary).toContain('"q"');
-    expect(last.argsSummary).toContain(String(runId).slice(-2));
-    expect(last.argsSummary).not.toContain(String(runId));
+    expect(last.argsSummary).toContain(phoneLikeQuery.slice(-2));
+    expect(last.argsSummary).not.toContain(phoneLikeQuery);
   });
 });

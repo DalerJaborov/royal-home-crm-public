@@ -28,6 +28,8 @@ import { catalogRaw } from "./helpers/somonPage.js";
  */
 
 const runId = Date.now().toString().slice(-8);
+// В названии — буквы вперемешку с цифрами: восемь цифр подряд единый детектор номера (30.11.2026) закрыл бы.
+const titleId = Date.now().toString(36);
 const password = "testpass123";
 const DISTRICT = `Тест-совпадение-${runId}`;
 /** Свой номер владельца на каждый сценарий: одинаковые параметры в разных тестах не должны склеиваться между собой. */
@@ -258,7 +260,7 @@ afterAll(async () => {
 
 describe("runOwnMatching (стенд)", () => {
   it("находит объект на площадке, пуш агенту уходит ровно один раз даже при параллельном запуске", async () => {
-    const title = `Совпадение-${runId}-а`;
+    const title = `Совпадение-${titleId}-а`;
     const prop = await makeProperty(1, title);
     const same = await makeListing(1);
     await makeListing(1, { floor: 7, totalFloors: 9 }); // соседняя квартира: этаж другой
@@ -288,7 +290,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("повторный пуш — только при сдвиге цены на 3% и больше, и ровно один", async () => {
-    const title = `Совпадение-${runId}-цена`;
+    const title = `Совпадение-${titleId}-цена`;
     const prop = await makeProperty(2, title);
     const listing = await makeListing(2);
     await runOwnMatching();
@@ -308,7 +310,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("объявление сняли — один пуш «больше не виден»", async () => {
-    const title = `Совпадение-${runId}-снято`;
+    const title = `Совпадение-${titleId}-снято`;
     await makeProperty(3, title);
     const listing = await makeListing(3);
     await runOwnMatching();
@@ -321,7 +323,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("DISMISSED не возвращается и не пушится", async () => {
-    const title = `Совпадение-${runId}-нет`;
+    const title = `Совпадение-${titleId}-нет`;
     const prop = await makeProperty(4, title);
     const listing = await makeListing(4);
     await runOwnMatching();
@@ -340,7 +342,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("у объекта нет агента — пуша нет, метка не ставится (уведомим, когда назначат)", async () => {
-    const title = `Совпадение-${runId}-безагента`;
+    const title = `Совпадение-${titleId}-безагента`;
     const prop = await makeProperty(5, title, { assignedAgentId: null });
     await makeListing(5);
     await runOwnMatching();
@@ -352,7 +354,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("новое совпадение доходит до агента, даже когда 501 прежних пар уже уведомлены (потолок 500 не вытесняет новые)", async () => {
-    const title = `Совпадение-${runId}-501`;
+    const title = `Совпадение-${titleId}-501`;
     const prop = await makeProperty(12, title, { ownerContact: null });
     const k0 = listingIds.length;
     await prisma.marketListing.createMany({
@@ -387,7 +389,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("пуш не ушёл (sendPushToAgent бросил) — метка снимается, следующий прогон повторяет", async () => {
-    const title = `Совпадение-${runId}-сбой`;
+    const title = `Совпадение-${titleId}-сбой`;
     const prop = await makeProperty(13, title);
     await makeListing(13);
     sendPushToAgent.mockImplementation(async (_to: string, payload: unknown) => {
@@ -406,7 +408,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("сбой пуша о снятии и о цене тоже снимает метку", async () => {
-    const title = `Совпадение-${runId}-сбой2`;
+    const title = `Совпадение-${titleId}-сбой2`;
     const prop = await makeProperty(14, title);
     const listing = await makeListing(14);
     await runOwnMatching();
@@ -432,7 +434,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("объявление пропало, вернулось и пропало снова — второй пуш «сняли» уходит", async () => {
-    const title = `Совпадение-${runId}-вернулось`;
+    const title = `Совпадение-${titleId}-вернулось`;
     const prop = await makeProperty(15, title);
     const listing = await makeListing(15);
     await runOwnMatching();
@@ -452,7 +454,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("пуши идут своим видом «market», а не «hot» (отключённое «Объект загорелся» их не глушит)", async () => {
-    const title = `Совпадение-${runId}-вид`;
+    const title = `Совпадение-${titleId}-вид`;
     await makeProperty(16, title);
     await makeListing(16);
     await runOwnMatching();
@@ -462,13 +464,13 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("номер агентства и номер на 3+ объявлениях совпадения не создают", async () => {
-    const agencyProp = await makeProperty(17, `Совпадение-${runId}-агентство`);
+    const agencyProp = await makeProperty(17, `Совпадение-${titleId}-агентство`);
     await makeListing(17, { isAgency: true });
-    const manyProp = await makeProperty(18, `Совпадение-${runId}-много`);
+    const manyProp = await makeProperty(18, `Совпадение-${titleId}-много`);
     await makeListing(18);
     await makeListing(18);
     await makeListing(18);
-    const twoProp = await makeProperty(19, `Совпадение-${runId}-два`);
+    const twoProp = await makeProperty(19, `Совпадение-${titleId}-два`);
     await makeListing(19);
     await makeListing(19, { floor: 7 }); // тот же номер, другой этаж — отброшено по параметрам
     await runOwnMatching();
@@ -478,7 +480,7 @@ describe("runOwnMatching (стенд)", () => {
   });
 
   it("объявление с другим названием района находится по телефону (район в выборку не входит)", async () => {
-    const prop = await makeProperty(20, `Совпадение-${runId}-район`);
+    const prop = await makeProperty(20, `Совпадение-${titleId}-район`);
     await makeListing(20, { districtName: "Совсем другой район" });
     await runOwnMatching();
     expect(await prisma.propertyMarketMatch.count({ where: { propertyId: prop.id } })).toBe(1);
@@ -487,7 +489,7 @@ describe("runOwnMatching (стенд)", () => {
   it("по точке: дом-близнец без этажа не совпадает, тот же этаж в 20 м — совпадает", async () => {
     const lat = 38.9 + Number(runId.slice(-4)) / 1_000_000;
     const lng = 68.9;
-    const prop = await makeProperty(21, `Совпадение-${runId}-точка`, { ownerContact: null, lat, lng });
+    const prop = await makeProperty(21, `Совпадение-${titleId}-точка`, { ownerContact: null, lat, lng });
     await makeListing(21, { sellerPhone: null, latitude: lat + 0.0001, longitude: lng, floor: null }); // близнец без этажа
     const same = await makeListing(21, { sellerPhone: null, latitude: lat + 0.00018, longitude: lng }); // 20 м, этаж 4
     await makeListing(21, { sellerPhone: null, latitude: lat + 0.0009, longitude: lng }); // 100 м
@@ -501,7 +503,7 @@ describe("совпадения с площадками по умолчанию �
   it("рубильник ВЫКЛ: пуша нет, в колокольчике агента ровно одна запись", async () => {
     await setMarketPush(false);
     try {
-      const title = `Совпадение-${runId}-тихо`;
+      const title = `Совпадение-${titleId}-тихо`;
       const prop = await makeProperty(31, title);
       await makeListing(31);
       await Promise.all([runOwnMatching(), runOwnMatching()]);
@@ -526,7 +528,7 @@ describe("маршруты /market/matches", () => {
   let matchId: string;
 
   beforeAll(async () => {
-    const prop = await makeProperty(6, `Совпадение-${runId}-маршрут`);
+    const prop = await makeProperty(6, `Совпадение-${titleId}-маршрут`);
     propertyId = prop.id;
     shortId = prop.shortId;
     await makeListing(6);
@@ -582,7 +584,7 @@ describe("маршруты /market/matches", () => {
   });
 
   it("телефон владельца не утекает, даже если причина «phone» не записана (номер у объявления появился позже)", async () => {
-    const prop = await makeProperty(22, `Совпадение-${runId}-утечка`);
+    const prop = await makeProperty(22, `Совпадение-${titleId}-утечка`);
     const listing = await makeListing(22, { sellerPhone: null });
     await prisma.propertyMarketMatch.create({
       data: { propertyId: prop.id, listingId: listing.id, score: 80, reasons: [{ code: "rooms", label: "2 комн." }] },
@@ -641,7 +643,7 @@ describe("POST /market/listing-contact", () => {
   afterAll(() => vi.restoreAllMocks());
 
   it("номер совпал с контактом владельца объекта — 403 и постороннему, и ответственному (18.11.2026), 200 директору", async () => {
-    await makeProperty(23, `Совпадение-${runId}-контакт`);
+    await makeProperty(23, `Совпадение-${titleId}-контакт`);
     const listing = await makeListing(23);
     const outsider = await click(outsiderToken, listing.sourceUrl);
     expect(outsider.status).toBe(403);
@@ -671,7 +673,7 @@ describe("POST /market/listing-contact", () => {
     expect(bad.status).toBe(400);
     expect(await prisma.marketListingContact.count({ where: { listingId: listing.id } })).toBe(1);
     // Номер совпал с закрытым контактом владельца: 403 и никакой отметки.
-    await makeProperty(27, `Совпадение-${runId}-контакт3`);
+    await makeProperty(27, `Совпадение-${titleId}-контакт3`);
     const closed = await makeListing(27);
     expect((await click(outsiderToken, closed.sourceUrl)).status).toBe(403);
     expect(await prisma.marketListingContact.count({ where: { listingId: closed.id } })).toBe(0);
@@ -686,7 +688,7 @@ describe("POST /market/listing-contact", () => {
   });
 
   it("номер из сайта приводится к +992XXXXXXXXX, сохраняется и сверяется с владельцами (403 постороннему)", async () => {
-    await makeProperty(25, `Совпадение-${runId}-контакт2`);
+    await makeProperty(25, `Совпадение-${titleId}-контакт2`);
     const listing = await makeListing(25, { sellerPhone: null });
     const t = tailFor(25);
     fetchSomonPhone.mockImplementation(async () => `+992 (${t.slice(0, 2)}) ${t.slice(2, 5)}-${t.slice(5, 7)}-${t.slice(7)}`);

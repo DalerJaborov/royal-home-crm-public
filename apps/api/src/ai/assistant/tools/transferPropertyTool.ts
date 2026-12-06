@@ -15,6 +15,7 @@ import { runAsActor } from "../../../lib/requestActor.js";
 import { resolveRefOrThrow } from "./propertyToolSupport.js";
 import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * transfer_property — «передай ОБ-123 Сайфуллоеву» (10.11.2026). Раньше у помощницы
@@ -93,7 +94,7 @@ export const transferPropertyExecutor: AssistantActionExecutor<Args> = {
     const code = formatPropertyCode(property.shortId);
     return {
       title: `🏠 Передать ${code}: ${plainField(from?.fullName, 60) ?? "без агента"} → ${plainField(to?.fullName, 60)}`.slice(0, 200),
-      was: { Объект: `${code} · ${plainField(property.title, 80)}`, href: `/properties/${snap.propertyId}`, Агент: plainField(from?.fullName, 80) ?? "—" },
+      was: { Объект: `${code} · ${previewPropertyField(property.title, 80)}`, href: `/properties/${snap.propertyId}`, Агент: plainField(from?.fullName, 80) ?? "—" },
       becomes: { Агент: `${plainField(to?.fullName, 80)} (${ROLE_LABELS[to?.role as Role] ?? to?.role})`, Причина: plainField(args.reason, 200) },
       risk: "Продавец переедет вместе с объектом. Новый агент получит уведомление и примет объект в CRM. Отката нет — только новая передача.",
     };

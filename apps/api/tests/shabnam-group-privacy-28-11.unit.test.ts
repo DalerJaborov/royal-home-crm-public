@@ -24,7 +24,9 @@ function phoneTurn(f: ReturnType<typeof fixture>, reply = PHONE_REPLY) {
 describe("номер из группы — только в личку (28.11.2026)", () => {
   it("спросили номер, право есть: в группе имя есть, номера нет, «отправила в личку»; в личке номер", async () => {
     const f = fixture();
-    f.setPermissions(["clients.viewPhone", "clients.viewAll"]);
+    // Последняя проверка лички (assistantDelivery) открывает номер при ОБОИХ правах — клиента и собственника:
+    // по тексту не отличить, чей это номер. Оба права у директора (directorOnly).
+    f.setPermissions(["clients.viewPhone", "clients.viewAll", "properties.viewOwners"]);
     phoneTurn(f);
     expect(await f.send("Шабнам, дай номер клиента Мадины")).toBe(true);
     const sent = sentMessages(f);
@@ -39,6 +41,15 @@ describe("номер из группы — только в личку (28.11.202
     const actor = f.run.mock.calls[0]?.[1] as { groupPhoneToDm?: boolean; permissions?: ReadonlySet<string> };
     expect(actor.groupPhoneToDm).toBe(true);
     expect(actor.permissions?.has("clients.viewPhone")).toBe(true);
+  });
+
+  it("в личке без права на номера собственников номер закрыт последней проверкой", async () => {
+    const f = fixture();
+    f.setPermissions(["clients.viewPhone", "clients.viewAll"]);
+    phoneTurn(f);
+    expect(await f.send("Шабнам, дай номер клиента Мадины")).toBe(true);
+    const sent = sentMessages(f);
+    expect(sent.map((m) => m.text).join(" ")).not.toMatch(PHONE_DIGITS);
   });
 
   it("по-таджикски — строка в группе по-таджикски", async () => {

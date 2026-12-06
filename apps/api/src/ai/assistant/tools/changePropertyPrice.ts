@@ -4,9 +4,9 @@ import { CURRENCIES, PROPERTY_CHANGE_KIND_HINTS, formatPropertyCode } from "@roy
 import { formatPrice } from "../../seoGenerator.js";
 import { roundMoney } from "../../../lib/money.js";
 import { makeChangeRequestExecutor } from "./changeRequestTool.js";
-import { plainField } from "./safeField.js";
 import { parseSpokenAmount } from "./spokenAmount.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * change_property_price — ФАЗА 1 (док. §3): цена опубликованного объекта меняется
@@ -40,7 +40,7 @@ export const changePropertyPriceExecutor = makeChangeRequestExecutor<z.infer<typ
     return {
       title: `Цена объекта ${code}: заявка руководителю`,
       was: {
-        Объект: `${code} · ${plainField(property.address, 80) ?? plainField(property.title, 80) ?? ""}`.trim(),
+        Объект: `${code} · ${previewPropertyField(property.address, 80) ?? previewPropertyField(property.title, 80) ?? ""}`.trim(),
         Цена: formatPrice(Number(property.price), property.currency),
         "На сайте": property.publishedOnSite ? "опубликован" : "не опубликован",
         "В соцсетях": channels || "нигде",

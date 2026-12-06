@@ -42,7 +42,8 @@ async function mkAgent(key: string, n: number, role: string, permissions?: objec
 }
 async function mkTemplate(title: string, due: string, extra: Record<string, unknown> = {}) {
   const t = await prisma.recurringExpense.create({ data: {
-    title: `${title} ${runId}`, category: "OFFICE", amount: 100, currency: "TJS", period: "MONTH",
+    // «№»: семь цифр подряд без метки единый детектор номера (30.11.2026) закрыл бы.
+    title: `${title} №${runId}`, category: "OFFICE", amount: 100, currency: "TJS", period: "MONTH",
     dayOfMonth: Number(due.slice(8, 10)), startsOn: today, ...extra,
   } as never });
   templates.push(t.id);
@@ -122,7 +123,8 @@ describe("напоминания", () => {
 
   it("колокольчик CRM — всем: и с Telegram, и без него; выключившему — только он, как история", async () => {
     await prisma.agent.update({ where: { id: ag.viewer.id }, data: { pushMuted: ["payment"] } });
-    const t = await mkTemplate(`Домен ${Date.now() % 100000}`, addDays(today, 2));
+    // Без цифр подряд перед runId: «12345 1234567» — двенадцать цифр, широкая маска номеров (lib/phoneTextMask.ts) примет их за телефон.
+    const t = await mkTemplate(`Домен №${Date.now() % 100000} годовой`, addDays(today, 2));
     await run();
     expect(sentTo("viewer")).toHaveLength(0);
     expect(await bell("viewer", t.title)).toBe(1);

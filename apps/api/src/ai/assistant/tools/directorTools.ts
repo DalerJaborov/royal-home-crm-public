@@ -58,6 +58,7 @@ import { approvePropertyChangeRequest } from "../../../routes/properties/changeR
 import { assistantInvestigationRole, type AssistantActor } from "../actor.js";
 import { plainField, safeField } from "./safeField.js";
 import type { AssistantReadToolPlugin, AssistantToolPlugin, AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField, propertyField } from "./propertyText.js";
 
 /**
  * «РЕЖИМ ДИРЕКТОРА» ШАБНАМ (17.11.2026, владелец: «дай любые права боту… чтобы он был
@@ -175,7 +176,7 @@ async function pendingChangeRequests(actor: AssistantActor) {
       type: "change",
       requestId: r.id,
       what: PROPERTY_CHANGE_KIND_LABELS[r.kind],
-      property: `${formatPropertyCode(r.property.shortId)} · ${safeField(r.property.title, 120) ?? "—"}`,
+      property: `${formatPropertyCode(r.property.shortId)} · ${propertyField(actor, r.property.title, 120) ?? "—"}`,
       propertyHref: propertyPath(r.property.shortId),
       summary: safeField(summarizeChangeRequest(r.kind, r.payload, r.property), 300),
       comment: safeField(phoneSafeText(r.comment, actor.canViewPhone), 300),
@@ -185,7 +186,7 @@ async function pendingChangeRequests(actor: AssistantActor) {
   };
 }
 
-async function pendingPropertyDeleteRequests() {
+async function pendingPropertyDeleteRequests(actor: AssistantActor) {
   const where = { status: "PENDING" };
   const [total, rows] = await Promise.all([
     prisma.propertyDeleteRequest.count({ where }),
@@ -205,7 +206,7 @@ async function pendingPropertyDeleteRequests() {
     items: rows.map((r) => ({
       type: "property_delete",
       requestId: r.id,
-      property: `${formatPropertyCode(r.property.shortId)} · ${safeField(r.property.title, 120) ?? "—"}`,
+      property: `${formatPropertyCode(r.property.shortId)} · ${propertyField(actor, r.property.title, 120) ?? "—"}`,
       propertyHref: propertyPath(r.property.shortId),
       alreadyInTrash: r.property.deletedAt !== null,
       reason: propertyReasonLabel(r.reason),
@@ -248,7 +249,7 @@ async function pendingClientDeleteRequests(actor: AssistantActor) {
 }
 
 /** Объекты, ждущие проверки фото и видео (этап «На проверке», решает право properties.moderate). */
-async function pendingModeration() {
+async function pendingModeration(actor: AssistantActor) {
   const where = { status: "PENDING_REVIEW" as const, deletedAt: null };
   const [total, rows] = await Promise.all([
     prisma.property.count({ where }),
@@ -263,7 +264,7 @@ async function pendingModeration() {
     total,
     more: more(total, rows.length),
     items: rows.map((r) => ({
-      property: `${formatPropertyCode(r.shortId)} · ${safeField(r.title, 120) ?? "—"}`,
+      property: `${formatPropertyCode(r.shortId)} · ${propertyField(actor, r.title, 120) ?? "—"}`,
       propertyHref: propertyPath(r.shortId),
       createdAt: when(r.createdAt),
     })),
@@ -304,9 +305,9 @@ export const listPendingRequestsTool: AssistantReadToolPlugin = {
     }
     const [change, propertyDelete, clientDelete, moderation] = await Promise.all([
       want("change") && canProperty ? pendingChangeRequests(actor) : null,
-      want("property_delete") && canProperty ? pendingPropertyDeleteRequests() : null,
+      want("property_delete") && canProperty ? pendingPropertyDeleteRequests(actor) : null,
       want("client_delete") && canClient ? pendingClientDeleteRequests(actor) : null,
-      want("moderation") && canModerate ? pendingModeration() : null,
+      want("moderation") && canModerate ? pendingModeration(actor) : null,
     ]);
     return {
       ...(change ? { changeRequests: change } : {}),
@@ -381,7 +382,7 @@ async function requestSnapshot(args: DecideArgs, access: AgentAccess): Promise<A
       status: r.status,
       kind: r.kind,
       what: PROPERTY_CHANGE_KIND_LABELS[r.kind],
-      subject: `${formatPropertyCode(r.property.shortId)} · ${plainField(r.property.title, 80) ?? "—"}`,
+      subject: `${formatPropertyCode(r.property.shortId)} · ${previewPropertyField(r.property.title, 80) ?? "—"}`,
       summary: plainField(summarizeChangeRequest(r.kind, r.payload, r.property), 200),
       author: plainField(r.author.fullName, 60),
     };
@@ -396,7 +397,7 @@ async function requestSnapshot(args: DecideArgs, access: AgentAccess): Promise<A
     return {
       status: r.status,
       what: "Удалить объект",
-      subject: `${formatPropertyCode(r.property.shortId)} · ${plainField(r.property.title, 80) ?? "—"}`,
+      subject: `${formatPropertyCode(r.property.shortId)} · ${previewPropertyField(r.property.title, 80) ?? "—"}`,
       summary: propertyReasonLabel(r.reason),
       inTrash: r.property.deletedAt !== null,
       author: plainField(r.requestedBy.fullName, 60),

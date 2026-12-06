@@ -52,7 +52,8 @@ import {
   generateReelsCaptionFromTemplates,
   rewriteCaptionFacts,
   withPostFooter,
-  applyContactFooter,
+  publicCaption,
+  legacyCaptionValues,
   type ReelsCaptionValues,
 } from "./reelsCaptionTemplate.js";
 import type { MoneyContext } from "./money.js";
@@ -1151,7 +1152,8 @@ async function refreshCaptionsInOrder(
   // сохранённая подпись с подвалом не получит второй.
   // Концовка с агентом (25.09.2026) ставится и на сохранённую подпись: так
   // «Обновить подписи» доносит смену агента или его номера до вышедших постов.
-  const caption = withPostFooter(applyContactFooter(captionBase, captionAgent), property.shortId);
+  // сохранённая подпись уходит в посты через одну дверь маски (номер агента в концовке остаётся).
+  const caption = withPostFooter(publicCaption(captionBase, captionAgent, { ownerContact: property.ownerContact }), property.shortId);
   const stored = await prisma.property.updateMany({
     where: { id: propertyId, version: property.version, reelsCaption: property.reelsCaption, deletedAt: null },
     data: { reelsCaption: caption },
@@ -1291,6 +1293,8 @@ type CaptionSource = {
   stage?: string | null;
   landAreaSotka?: number | string | { toString(): string } | null;
   amenities?: string[] | null;
+  /** Контакт собственника: его цифры вырезаются из адреса и документов в подписи. */
+  ownerContact?: string | null;
 };
 
 /** Все поля подписи из строки объекта — одна сборка на «Обновить подписи» и на
@@ -1317,6 +1321,7 @@ function captionValuesOf(p: CaptionSource, districtName: string, money: MoneyCon
     landAreaSotka: p.landAreaSotka ?? null,
     amenities: p.amenities ?? null,
     money,
+    ownerContact: p.ownerContact ?? null,
   });
 }
 
@@ -1366,7 +1371,9 @@ export async function rewriteStoredCaptionAfterEdit(
     before.reelsCaption,
     captionValuesOf(before, name(before.districtId), money),
     captionValuesOf(after, name(after.districtId), money),
-    settings?.reelsCaptionTemplates
+    settings?.reelsCaptionTemplates,
+    // подпись, вышедшая раньше, несёт адрес с номером — блок ищется и по нему; результат без номера.
+    { legacyOld: legacyCaptionValues(before), ownerContact: after.ownerContact ?? before.ownerContact ?? null }
   );
   if (rewritten === null) return false;
   if (rewritten !== before.reelsCaption) {

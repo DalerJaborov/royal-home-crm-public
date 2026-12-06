@@ -1,6 +1,7 @@
 import { formatPropertyCode, marketSideOf, propertyHasCondition, propertyHasMarket, propertyPriceTjs, propertyPriceUsd, PROPERTY_TYPE_LABELS } from "@royal-home/shared";
 import type { Prisma } from "../generated/prisma/client.js";
 import { maskAssistantContacts } from "../lib/assistantContacts.js";
+import { removePhonesFromText } from "../lib/phoneTextMask.js";
 import { assistantInstagramLink, escapeHtml } from "./assistantReply.js";
 
 /**
@@ -70,9 +71,13 @@ const words = {
   },
 };
 
-/** Номер телефона в свободном тексте карточки вырезается целиком: ≥ 9 цифр подряд с обычными разделителями; «ул. Пулоди 92, кв 5» не задето. */
+/**
+ * Номер телефона в свободном тексте карточки вырезается целиком, без заглушки: тот же разбор, что у всей CRM
+ * (lib/phoneTextMask.ts — любая запись, известные номера собственников) вместе с пустой меткой «хозяин»;
+ * «ул. Пулоди 92, кв 5» не задето.
+ */
 export function stripPhoneRuns(value: string): string {
-  return value.replace(/(?<![\d])\+?\(?\d[\d\s().\-–]{6,}\d(?!\d)/gu, run => run.replace(/\D/gu, "").length >= 9 ? " " : run);
+  return removePhonesFromText(value);
 }
 
 /** Keep readable CRM facts, without giving free-form fields Telegram links, mentions or phone numbers. */

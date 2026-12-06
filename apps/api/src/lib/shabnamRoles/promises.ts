@@ -9,6 +9,7 @@ import { findAgentByTelegramUserId } from "../telegramAgentLink.js";
 import { BW, EW } from "../../ai/wordBoundary.js";
 import { plainHumanText } from "./plainText.js";
 import { isSubscribed } from "./subscriptions.js";
+import { replacePhonesInText } from "../phoneTextMask.js";
 
 /**
  * «КТО ЧТО ОБЕЩАЛ» (28.11.2026, бриф E п.4). Сотрудник пишет в подключённой группе «завтра скину документы»,
@@ -66,7 +67,7 @@ export function isDoneMessage(msg: Pick<TelegramIncomingMessage, "text" | "capti
 
 /** Что обещано — короткой цитатой, без телефонов. */
 function quoteOf(text: string): string {
-  return text.replace(/\+?\d[\d\s-]{7,}\d/g, "[номер]").replace(/\s+/g, " ").trim().slice(0, 160);
+  return replacePhonesInText(text, "[номер]").replace(/\s+/g, " ").trim().slice(0, 160);
 }
 
 /** Сообщение группы: обещание — записать; «сделал» — закрыть свои открытые. Сбои не мешают группе. */

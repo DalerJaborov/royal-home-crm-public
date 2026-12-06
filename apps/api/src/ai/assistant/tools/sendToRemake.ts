@@ -15,6 +15,7 @@ import { loadWriterRole, resolveRefOrThrow } from "./propertyToolSupport.js";
 import { propertyHref } from "./propertyPresenter.js";
 import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * send_to_remake — «Вернуть монтажёру» (перемонтаж ролика), НЕОБРАТИМО.
@@ -127,7 +128,7 @@ export const sendToRemakeExecutor = {
     return {
       title: `Перемонтаж ролика ${code}`,
       was: {
-        Объект: `${code} · ${plainField(property.address, 80) ?? plainField(property.title, 80) ?? ""}`.trim(),
+        Объект: `${code} · ${previewPropertyField(property.address, 80) ?? previewPropertyField(property.title, 80) ?? ""}`.trim(),
         "Ролик вышел в": channels || "нигде не отмечен",
         "Возвратов на перемонтаж": snap.videoRemakeCount,
       },

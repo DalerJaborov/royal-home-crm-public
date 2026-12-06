@@ -2,6 +2,7 @@ import { prisma } from "../../db.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeDateString } from "../dushanbeTime.js";
 import { loadPostStats, type PostStatsResult } from "../postStats.js";
+import { hidePhonesCompletely } from "../phoneTextMask.js";
 
 /**
  * ЕЖЕДНЕВНЫЙ СНИМОК ПРОСМОТРОВ РОЛИКОВ (28.11.2026). Владелец был уверен, что CRM «получает просмотры по API» —
@@ -14,7 +15,7 @@ export function snapshotRows(result: PostStatsResult, day: string) {
   for (const p of result.posts) {
     for (const s of p.stats) {
       if (s.views == null && s.likes == null && s.comments == null) continue;
-      rows.push({ day, postKey: `property:${p.propertyId}`, propertyId: p.propertyId, shortId: p.shortId, title: p.title, channel: s.channel, views: s.views, likes: s.likes, comments: s.comments });
+      rows.push({ day, postKey: `property:${p.propertyId}`, propertyId: p.propertyId, shortId: p.shortId, title: hidePhonesCompletely(p.title), channel: s.channel, views: s.views, likes: s.likes, comments: s.comments });
     }
   }
   for (const v of result.freeVideos) {

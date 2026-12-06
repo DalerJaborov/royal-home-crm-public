@@ -16,6 +16,7 @@ import {
 } from "./showingToolSupport.js";
 import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * cancel_showing — снять назначенный показ с календаря (уровень C, П3 группа show).
@@ -54,7 +55,7 @@ export const cancelShowingExecutor: AssistantActionExecutor<Args> = {
       title: "Отменить показ",
       was: {
         Клиент: plainField(clientNamePhoneSafe(showing.client.fullName, actor.canViewPhone)),
-        Объект: plainField(showing.property?.title) || "не указан",
+        Объект: previewPropertyField(showing.property?.title) || "не указан",
         Время: showingTimeText(String(snapshot.at)),
       },
       becomes: { Показ: "отменён", Причина: plainField(args.reason, 200) },

@@ -11,6 +11,7 @@ import * as participation from "../../src/telegram/assistantGroupParticipation.j
 import * as assistantLimits from "../../src/telegram/assistantLimits.js";
 import * as assistantName from "../../src/telegram/assistantName.js";
 import * as groupPrivacy from "../../src/telegram/assistantGroupPrivacy.js";
+import * as phoneTextMask from "../../src/lib/phoneTextMask.js";
 import * as groupQuiet from "../../src/telegram/assistantGroupQuiet.js";
 import * as nameModelModule from "../../src/telegram/assistantNameModel.js";
 import { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel } from "../../src/telegram/assistantGroupSenses.js";
@@ -147,7 +148,7 @@ export function assistantGroupFixture(options: { timerReactions?: boolean; liveS
     "./api.js": { getBotUsername: async () => "fixture_bot", sendMessage: plain, sendHtmlMessage: html,
       sendMessageWithButtons: buttons, sendChatAction: indicator, setMessageReaction: reaction },
     "../db.js": { prisma: { settings: { findUnique: async () => ({ telegramDiscussionGroupId: discussionGroupId, shabnamGroupByNameEnabled: byNameOn }) },
-      agent: { findUnique: async () => ({ telegramChatId: privateChatId }) },
+      agent: { findUnique: async () => ({ telegramChatId: privateChatId }), findFirst: async () => ({ id: "fixture-agent" }) },
       assistantGroupStartPress: startPress,
       assistantTelegramGroup: { createMany: create, upsert: async () => { registered = true; },
         findUnique: async ({ where }: { where: { chatId: string } }) => registered && where.chatId === "-100" ? { chatId: "-100", createdAt: new Date(registeredAt), proactiveMutedUntil: mutedUntil, lastProactiveReplyAt: lastProactive, lastJoinWelcomeAt: lastWelcome, contextEnabledAt, contextOptOutAt } : null,
@@ -188,6 +189,10 @@ export function assistantGroupFixture(options: { timerReactions?: boolean; liveS
     // «Забудь про меня» (жизнь Шабнам, 29.11.2026): своя проверка в shabnam-life-owner-and-forget; здесь — не просьба.
     "../lib/shabnamLife/memory.js": { isForgetMeRequest: () => false, forgetPerson: async () => 0, FORGET_REPLY_RU: () => "", FORGET_REPLY_TG: () => "" },
     "./assistantGroupPrivacy.js": groupPrivacy,
+    // Маска номера в доставке — настоящая (чистая функция). Право получателя в личке — то же правило, что
+    // staffNotice.recipientSeesPhones: номер виден только при ОБОИХ правах (клиента и собственника).
+    "../lib/phoneTextMask.js": phoneTextMask,
+    "./staffNotice.js": { recipientSeesPhones: async () => permissions.has("clients.viewPhone") && permissions.has("properties.viewOwners") },
     "./assistantGroupQuiet.js": groupQuiet,
     "./assistantNameModel.js": { ...nameModelModule, classifyAssistantNameByModel: nameModel },
     "./assistantGroupSenses.js": { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel, livePictureOf: livePicture, describeGroupVideo: describeVideo, groupConversationBlock: conversationBlock },

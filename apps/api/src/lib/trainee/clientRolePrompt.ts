@@ -13,6 +13,7 @@
 import { wrapUntrusted } from "../../ai/untrustedContent.js";
 import type { TraineePersona } from "./personas.js";
 import { transcriptText, type TranscriptLine } from "./scoring.js";
+import { replacePhonesInText } from "../phoneTextMask.js";
 
 export type ClientOutcome = "none" | "showing" | "client_left";
 
@@ -78,14 +79,13 @@ export function buildClientUserPrompt(lines: readonly TranscriptLine[]): string 
   );
 }
 
-const PHONE_RE = /\+?\d[\d\s()-]{7,}\d/g;
 const LINK_RE = /\bhttps?:\/\/\S+|\bwww\.\S+|@[A-Za-z0-9_]{4,}/g;
 // Без \b: в JS он не видит границ русских слов (ловушка репозитория, ai/wordBoundary.ts).
 const ROLE_BREAK_RE = /(?:^|[^\p{L}])(?:я\s+(?:ии|бот|искусственный интеллект|нейросеть|языковая модель|шабнам|тренажёр)|ман\s+(?:бот|зеҳни сунъӣ))(?![\p{L}])|as an ai|i am an ai/iu;
 
 /** Ответ модели перед отправкой стажёру: второй слой правил роли, кодом. */
 export function sanitizeClientReply(raw: string, maxLen = 400): string | null {
-  let text = String(raw ?? "").replace(PHONE_RE, "").replace(LINK_RE, "").replace(/\s*[—–]\s*/g, ", ").replace(/\s+/g, " ").trim();
+  let text = replacePhonesInText(String(raw ?? ""), "").replace(LINK_RE, "").replace(/\s*[—–]\s*/g, ", ").replace(/\s+/g, " ").trim();
   if (!text) return null;
   if (ROLE_BREAK_RE.test(text)) return null;
   if (text.length > maxLen) text = `${text.slice(0, maxLen).replace(/\s+\S*$/, "")}…`;

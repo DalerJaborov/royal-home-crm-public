@@ -27,6 +27,7 @@ import { assistantInvestigationRole, type AssistantActor } from "../actor.js";
 import { dealLang, money, type DealLang } from "./dealToolSupport.js";
 import { listMyTasksTool } from "./listMyTasks.js";
 import { safeField } from "./safeField.js";
+import { propertyField } from "./propertyText.js";
 import type { AssistantReadToolPlugin } from "./types.js";
 
 /**
@@ -836,7 +837,7 @@ export const getStuckWorkTool: AssistantReadToolPlugin = {
         items: beforeSale.items.slice(0, LIST_LIMIT).map((i) => ({
           code: i.code,
           href: `/properties/${i.shortId}`,
-          title: safeField(i.title, 100),
+          title: propertyField(actor, i.title, 100),
           stage: i.stageLabel,
           since: i.since,
           days: i.days,

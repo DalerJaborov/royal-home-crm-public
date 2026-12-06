@@ -75,6 +75,7 @@ moderationRouter.post(
         amenities: property.amenities,
         // Цена в сомони рядом с долларами (владелец, 17.09.2026).
         money,
+        ownerContact: property.ownerContact,
       }),
       settings?.reelsCaptionTemplates
     );

@@ -71,6 +71,8 @@ export function backgroundEnabled(): boolean {
  * очередь повторов персистентная (jobs/transcriptionRetry.ts).
  */
 export function startBackgroundWork(): void {
+  // Известные номера собственников — вторая сетка маски номеров: публикации и группы идут и из worker.
+  void import("./lib/knownOwnerPhones.js").then((m) => m.startKnownOwnerPhones()).catch(() => {});
   if (devCronsMuted()) {
     console.log("[cron] dev: плановые задачи НЕ запущены (предохранитель от реальных рассылок); включить: DEV_CRONS=1");
   } else {

@@ -4,7 +4,7 @@
  * The trace keeps only the verdict of the model's words (used / dropped + reason), never the text. Before switching live
  * answers on, the owner reads real pairs «customer → template that went out → what the model would have said». This table
  * holds them, nothing else does:
- *  - phones (lib/clientPhone.ts maskPhonesInFreeText) and links are masked before the row is written;
+ *  - phones (lib/phoneTextMask.ts replacePhonesInText) and links are masked before the row is written;
  *  - a row lives 72 hours; expired rows are removed on write (at most once a minute) — no cron needed;
  *  - every text is cut to SAMPLE_TEXT_MAX chars; at most SAMPLE_DAILY_CAP rows per channel per Dushanbe day (one channel
  *    cannot crowd out another); one row per customer turn (eventKey), a retried turn is not written twice;
@@ -15,9 +15,9 @@
  *  - detached from the turn: the caller never awaits it, every failure goes to the error journal and the turn goes on.
  */
 import { prisma } from "../db.js";
-import { maskPhonesInFreeText } from "./clientPhone.js";
 import { logSystemError } from "./systemError.js";
 import { dushanbeDateString } from "./dushanbeTime.js";
+import { replacePhonesInText } from "./phoneTextMask.js";
 
 export const SAMPLE_TTL_MS = 72 * 60 * 60 * 1000;
 export const SAMPLE_TEXT_MAX = 1500;
@@ -46,15 +46,13 @@ const LINK_RE = /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|ru|tj|
 
 const EMAIL_RE = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/giu;
 /** 7+ digits with separators: a phone (local 9 digits, +992…, a 7-digit city line) is replaced whole. Prices («900 000») stay. */
-const DIGIT_RUN_RE = /\+?\(?\d(?:[\s().-]{0,2}\d){6,}/gu;
 
 /** Pure: what may be stored. Phones, e-mails and links masked, length bounded. */
 export function sampleSafeText(text: string): string {
-  const masked = maskPhonesInFreeText(text.replace(LINK_RE, "[ссылка]").replace(EMAIL_RE, "[почта]"))
-    // Сначала уже закрытый номер целиком: у маски «кроме середины» по обе стороны от точек
-    // стоят цифры, и счёт цепочек раньше маски рвал её на два «[номер]». Потом остальные цепочки.
-    .replace(/\+?[\d•]*•[\d•]*(?: •{7,})?/gu, "[номер]")
-    .replace(DIGIT_RUN_RE, run => /^\d{1,3}(?: \d{3})+$/u.test(run.trim()) ? run : "[номер]");
+  // Номер — единым детектором (lib/phoneTextMask.ts, 30.11.2026; цена «900 000» им не считается),
+  // потом остатки уже закрытого номера («+992•••••••») — тоже «[номер]».
+  const masked = replacePhonesInText(text.replace(LINK_RE, "[ссылка]").replace(EMAIL_RE, "[почта]"), "[номер]")
+    .replace(/\+?[\d•]*•[\d•]*(?: •{7,})?/gu, "[номер]");
   return masked.length > SAMPLE_TEXT_MAX ? `${masked.slice(0, SAMPLE_TEXT_MAX - 1)}…` : masked;
 }
 

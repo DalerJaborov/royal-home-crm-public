@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **823**. Развилок в самих путях: **2603**; вместе с задачами по расписанию и фоновыми заданиями — **4665**. Модулей: **92**.
+Путей: **823**. Развилок в самих путях: **2605**; вместе с задачами по расписанию и фоновыми заданиями — **4668**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -2266,6 +2266,10 @@
   · зовёт transcriptAccess()
 - res.json(presentInteractions(tasks, access).map((task)
   · ответ 200
+  - const masked = withMaskedClient(task, canSeeFull);
+    · зовёт withMaskedClient()
+  - return masked.property ? { ...masked, property: { ...masked.property, title: maskPropertyTextForViewer(masked…
+    · зовёт maskPropertyTextForViewer()
 
 ## /api/v1/calls
 
@@ -12518,6 +12522,8 @@
   · читает в базе: property
 - res.json({ pending: false, items: hints.flatMap((h)
   · ответ 200
+  - return p ? [{ id: p.id, shortId: p.shortId, title: maskPropertyTextForViewer(p.title, canViewOwners), status:…
+    · зовёт maskPropertyTextForViewer()
 
 ### POST /api/v1/properties/:id/sms-share
 
@@ -13524,6 +13530,11 @@
 - если !canManageProperty(req, existing)
   - return res.status(403).json({ error: "Недостаточно прав" });
     · ответ 403 — «Недостаточно прав»
+- const maskedField = maskedTextField(parsed.data as Record<string, unknown>, existing as unknown as Record<str…
+  · зовёт maskedTextField()
+- если maskedField
+  - return res.status(400).json({ error: MASKED_TEXT_ERROR, field: maskedField, code: "MASKED_TEXT" });
+    · ответ 400
 - если floorError
   - return res.status(400).json({ error: floorError, details: { formErrors: [], fieldErrors: { floor: [floorError…
     · ответ 400
@@ -13558,6 +13569,10 @@
 - если data.ownerContact !== undefined && stripOwnerContact(existing, can(req, "properties.viewOwners")).ownerContac…
   - delete data.ownerContact;
     · дословно из кода
+- для каждого: const key of PROPERTY_FREE_TEXT_FIELDS
+  - если isHiddenTextEcho((data as Record<string, unknown>)[key])
+    - delete (data as Record<string, unknown>)[key];
+      · дословно из кода
 - если data.ownerContact?.trim() && phoneTail(data.ownerContact) !== phoneTail(existing.ownerContact ?? "")
   - const staffMatch = await findStaffPhone([data.ownerContact]);
     · зовёт findStaffPhone()
@@ -14168,7 +14183,7 @@
 
 - const rows = await prisma.property.findMany({ where: { deletedAt: null, handoverPendingSince: { not: null }, …
   · читает в базе: property
-- res.json(rows);
+- res.json(can(req, "properties.viewOwners") ? rows : rows.map((row)
   · ответ 200
 
 ### GET /api/v1/properties/health
@@ -31562,6 +31577,8 @@
     - если usdInDescription
       - return { ok: false, error: `Объект «${usdInDescription.title}» — в описании упоминаются доллары, перепишите т…
         · дословно из кода
+  - const items = properties.map((p)
+    · зовёт toSitePayload()
   - пробует
     - const res = await fetch(`${SITE_SYNC_URL}/listings`, { method: "POST", headers: { "Content-Type": "applicatio…
       · запрос наружу (fetch)
@@ -33513,6 +33530,9 @@
   - если Boolean(params.propertyId) === Boolean(params.freeVideoId)
     - throw new Error("publishApprovedPost: нужно передать ровно одно из propertyId / freeVideoId");
       · ошибка Error — «publishApprovedPost: нужно передать ровно одно из propertyId / freeVid»
+  - если owner.kind === "property"
+    - params = { ...params, caption: await maskPropertyCaptionForPublish(owner.id, params.caption) };
+      · дословно из кода
   - function metaFailureText(label: string, result: PublishResult): string { if (!result.retriable) return `Публи…
     · запись в журнал ошибок
   - const coverUrl = params.localCoverPath ? publicUploadUrl(params.localCoverPath) : null;

@@ -4,6 +4,7 @@ import { callGemini } from "../../ai/geminiClient.js";
 import { neutralizeFence } from "../../ai/untrustedContent.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { describeError } from "../describeError.js";
+import { hidePhonesCompletely } from "../phoneTextMask.js";
 import { logSystemError } from "../systemError.js";
 import { resolveTeamGroupChatId } from "../shabnamRoles/groupDoor.js";
 import { buildLifeFeed } from "./feed.js";
@@ -72,7 +73,8 @@ async function peopleOfDay(chatId: string, now: Date): Promise<{ legend: string;
   const lines = rows.map((r) => {
     const key = r.authorTelegramId ?? r.authorAgentId ?? "?";
     if (!byKey.has(key)) { const tag = `u${byKey.size + 1}`; byKey.set(key, tag); byTag.set(tag, { telegramId: r.authorTelegramId, agentId: r.authorAgentId }); }
-    return `${byKey.get(key)}: ${(r.text || r.transcript || "").replace(/\s+/gu, " ").slice(0, 300)}`;
+    // текст и расшифровка уходят модели — только без номеров (маска до обрезки).
+    return `${byKey.get(key)}: ${hidePhonesCompletely((r.text || r.transcript || "").replace(/\s+/gu, " ")).slice(0, 300)}`;
   });
   return { legend: "Участники (метки для author_tag и about_tag): " + [...byTag.keys()].join(", "), lines: lines.join("\n"), byTag };
 }

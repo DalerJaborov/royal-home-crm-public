@@ -20,6 +20,9 @@ import {
   VOICE_GAP_MAX_MS, VOICE_GAP_MIN_MS, withoutAssistantSlot,
   type PacingConfig, type SeriesKind,
 } from "../lib/shabnamPacing.js";
+import { prisma } from "../db.js";
+import { maskPhonesInText, textHasPhone } from "../lib/phoneTextMask.js";
+import { recipientSeesPhones } from "./staffNotice.js";
 
 const MAX_CARD_BUTTONS = 5;
 const TEXT_LAYOUT = /\p{N}|^\s*[-•▪*]\s|\n\s*\n/mu;
@@ -110,6 +113,16 @@ function voiceLead(plan: ReturnType<typeof prepareAssistantReply>): string | nul
   return space >= 40 ? `${cut.slice(0, space).replace(/[,;:\s]+$/u, "")}…` : null;
 }
 
+/** Личка: привязанный сотрудник с ОБОИМИ правами на номер (собственника и клиента); неизвестный чат — нет. */
+async function privateChatSeesPhones(chatId: string): Promise<boolean> {
+  try {
+    const agent = await prisma.agent.findFirst({ where: { telegramChatId: chatId, isActive: true }, select: { id: true } });
+    return agent ? await recipientSeesPhones(agent.id) : false;
+  } catch {
+    return false; // не узнали право — номер закрыт (лучше лишнее, чем утечка)
+  }
+}
+
 /**
  * Send the useful format first. Automatic audio is reserved for short conversation.
  * Человеческий темп (ревью 30.11.2026): серия одного чата не перемешивается с чужой (enterChatSeries), «стоп» и
@@ -171,6 +184,13 @@ async function deliverAssistantReply(chatId: string, text: string, ctx: Assistan
     text = casual;
   }
   const maskPhones = ctx.scope === "group";
+  // Последняя проверка в личке: номер в готовом ответе (в том числе словами) — по праву получателя.
+  // Группу закрывает prepareAssistantReply ниже. Стоит ПОСЛЕ переписки: она меняет текст.
+  if (!maskPhones && (textHasPhone(text) || ctx.written.some((w) => textHasPhone(w))) && !(await privateChatSeesPhones(chatId))) {
+    const hide = (t: string) => maskPhonesInText(t, { context: "private", viewerCanSee: false });
+    text = hide(text);
+    ctx = { ...ctx, written: ctx.written.map(hide) };
+  }
   const clarification = maskPhones ? assistantGroupClarification(text, ctx.requestLanguage) : null;
   const plan = prepareAssistantReply(clarification ?? (voiceRequested ? conversationParagraphsAsReplies(text) : text), maskPhones);
   const needsWrittenDetails = Boolean(ctx.structured || plan.needsWrittenDetails || ctx.written.length || TEXT_LAYOUT.test(plan.text));

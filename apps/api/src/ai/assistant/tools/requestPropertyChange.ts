@@ -12,6 +12,7 @@ import { plainField } from "./safeField.js";
 import type { CAPTION_FACT_FIELDS } from "../../../lib/publishedVideoFix.js";
 import { assertAddressIsNotDistrict, districtPatch } from "./districtPatch.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * request_property_change — изменение ОПУБЛИКОВАННОГО объекта в трёх видах: данные карточки
@@ -68,7 +69,7 @@ export const requestPropertyChangeExecutor = makeChangeRequestExecutor<z.infer<t
   },
   describe(args, property, payload) {
     const code = formatPropertyCode(property.shortId);
-    const where = `${code} · ${plainField(property.address, 80) ?? plainField(property.title, 80) ?? ""}`.trim();
+    const where = `${code} · ${previewPropertyField(property.address, 80) ?? previewPropertyField(property.title, 80) ?? ""}`.trim();
     const label = PROPERTY_CHANGE_KIND_LABELS[args.kind];
     const patch = (payload as { patch?: Record<string, unknown> }).patch;
     const existing = property as unknown as Record<string, unknown>;

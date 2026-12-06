@@ -23,6 +23,29 @@ import { tryRunFfmpeg, runFfmpeg, probeVideoDimensions, probeImageDimensions, pr
 import { propertyOwnerAgentId } from "./propertyOwner.js";
 import { readOwnerMarks, updateOwnerMarks, type MarksOwner } from "./publishedMarks.js";
 import { instagramCollaboratorsFor } from "./instagramCollaborators.js";
+import { buildContactFooter, maskCaptionBody } from "./reelsCaptionTemplate.js";
+
+/**
+ * подпись ОБЪЕКТА, кто бы её ни передал (публикация, повтор после отказа, ручная кнопка TikTok —
+ * они берут сохранённую reelsCaption как есть), уходит в каналы только через маску подписи: номер собственника
+ * вырезан (детектор + известный контакт из карточки), концовка с номером агента цела. Структура текста не
+ * меняется (концовку здесь не пересобираем). Не удалось прочитать карточку — маска без известного номера,
+ * но не публикация как есть.
+ */
+async function maskPropertyCaptionForPublish(propertyId: string, caption: string): Promise<string> {
+  if (!caption.trim()) return caption;
+  try {
+    const agent = { select: { fullName: true, phone: true, isTrainee: true } } as const;
+    const p = await prisma.property.findUnique({
+      where: { id: propertyId },
+      select: { ownerContact: true, intakeAgent: agent, assignedAgent: agent, createdBy: agent },
+    });
+    const footer = buildContactFooter(p?.intakeAgent ?? p?.assignedAgent ?? p?.createdBy ?? null);
+    return maskCaptionBody(caption, { ownerContact: p?.ownerContact ?? null, footer: caption.includes(footer) ? footer : undefined });
+  } catch {
+    return maskCaptionBody(caption);
+  }
+}
 
 /**
  * Публикация готового поста в Instagram/Facebook — docs/publishing-hub-plan-22-08-2026.md.
@@ -3175,6 +3198,7 @@ export async function publishApprovedPost(params: {
   const owner: MarksOwner = params.propertyId
     ? { kind: "property", id: params.propertyId }
     : { kind: "freeVideo", id: params.freeVideoId as string };
+  if (owner.kind === "property") params = { ...params, caption: await maskPropertyCaptionForPublish(owner.id, params.caption) };
   // Как назвать хозяина в журнале. Для объекта тексты ровно прежние - по ним карточка
   // объекта находит ошибки каналов (routes/properties/list.ts::loadPublishErrorsByChannel).
   const ownerText = owner.kind === "property" ? `объект ${owner.id}` : `свободный ролик ${owner.id}`;

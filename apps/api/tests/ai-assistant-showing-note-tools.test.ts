@@ -70,7 +70,7 @@ async function makeClient(name: string, extra: Record<string, unknown> = {}): Pr
 async function makeProperty(title: string, extra: Record<string, unknown> = {}) {
   const property = await prisma.property.create({
     data: {
-      title: `${title} ${runId}`,
+      title: `${title} №${runId}`, // «№»: 8 цифр без метки — номер по детектору (lib/phoneTextMask.ts)
       type: "APARTMENT",
       areaSqm: 60,
       price: 350000,

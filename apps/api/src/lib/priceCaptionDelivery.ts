@@ -5,7 +5,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { loadCredentials } from "../messengers/meta.js";
 import { editMessageCaption, isTelegramEnabled, TelegramApiError } from "../telegram/api.js";
 import { metadataHash, planPublicationMetadata } from "./publicationMetadataPolicy.js";
-import { buildPriceDisplay } from "./reelsCaptionTemplate.js";
+import { buildPriceDisplay, maskCaptionBody } from "./reelsCaptionTemplate.js";
 import { loadMoneyContext } from "./money.js";
 import { updateFacebookVideoDescription, updateYouTubeDescription } from "./socialPublish.js";
 import { logSystemError } from "./systemError.js";
@@ -24,12 +24,13 @@ type Target = z.infer<typeof targetSchema>;
 type Payload = z.infer<typeof payloadSchema>;
 type Delivery = { status: "APPLIED" | "REJECTED" | "RETRYABLE" | "UNKNOWN"; code: string };
 
-type Publication = { publishedChannels: string[]; publishedPostIds: unknown };
+type Publication = { publishedChannels: string[]; publishedPostIds: unknown; ownerContact?: string | null };
 type VersionedPublication = Publication & { id: string; version: number };
 
 function captionPlans(property: Publication, caption: string, telegramChatId: string | null) {
   return planPublicationMetadata({
-    caption, coverKey: null, coverDigest: null,
+    // с известным номером собственника из карточки (вторая сетка маски подписи).
+    caption: maskCaptionBody(caption, { ownerContact: property.ownerContact ?? null }), coverKey: null, coverDigest: null,
     channels: property.publishedChannels, postIds: property.publishedPostIds, telegramChatId,
   }).filter(({ operation }) => operation === OPERATION);
 }
@@ -78,7 +79,8 @@ async function appendCaptionTargets(tx: TxClient, property: VersionedPublication
         executionMode: MODE,
         status: send ? "PENDING" : "MANUAL_REQUIRED",
         reason: send ? "Подпись ожидает отправки" : reason,
-        payload: target ? { caption: caption ?? "", target } : undefined,
+        // в очередь — подпись ИЗ ПЛАНА (уже без номера собственника), а не сырой текст.
+        payload: target ? { caption: payload.caption, target } : undefined,
       });
     }
   }
@@ -106,7 +108,11 @@ function providerResult(result: Awaited<ReturnType<typeof updateFacebookVideoDes
   return { status: result.delivery ?? "UNKNOWN", code: "PROVIDER_WRITE_UNCONFIRMED" };
 }
 
-async function sendCaption(channel: string, { caption, target }: Payload): Promise<Delivery> {
+async function sendCaption(channel: string, payload: Payload, ownerContact: string | null): Promise<Delivery> {
+  // –8: строки очереди, поставленные до маски подписи, тоже уходят без номера собственника — с известным
+  // контактом из карточки (вторая сетка), прочитанным при захвате строки.
+  const caption = maskCaptionBody(payload.caption, { ownerContact });
+  const { target } = payload;
   if (channel === "FACEBOOK") {
     const creds = await loadCredentials().catch(() => null);
     if (!creds) return { status: "RETRYABLE", code: "CREDENTIALS_READ_FAILED" };
@@ -198,14 +204,14 @@ async function claimCaption(id: string, propertyId: string, now: Date) {
       where: { id },
       data: { status: "EXECUTING", startedAt: now, finishedAt: null, reason: "Подпись отправляется", result: { attempts } },
     });
-    return { channel: row.channel, payload: parsed.data, attempts };
+    return { channel: row.channel, payload: parsed.data, attempts, ownerContact: property?.ownerContact ?? null };
   });
 }
 
 async function processCaption(id: string, propertyId: string, now: Date): Promise<void> {
   const claim = await claimCaption(id, propertyId, now);
   if (!claim) return;
-  const outcome = await sendCaption(claim.channel, claim.payload).catch((): Delivery => ({
+  const outcome = await sendCaption(claim.channel, claim.payload, claim.ownerContact).catch((): Delivery => ({
     status: "UNKNOWN", code: "PROVIDER_OUTCOME_UNCONFIRMED",
   }));
   const finishedAt = new Date(Math.max(Date.now(), now.getTime()));

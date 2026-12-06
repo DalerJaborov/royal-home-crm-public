@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { maskClientPhone } from "../src/lib/clientPhone.js";
 
 /**
  * СТОРОЖ «НОМЕРА ВИДИТ ТОЛЬКО ДИРЕКТОР» (владелец 18.11.2026, дословно: «Номера
@@ -92,7 +91,7 @@ beforeAll(async () => {
 
   const property = await prisma.property.create({
     data: {
-      title: `Объект сторожа номеров ${runId}`,
+      title: `Объект сторожа номеров №${runId}`,
       type: "APARTMENT",
       rooms: 2,
       areaSqm: 60,
@@ -218,7 +217,8 @@ describe.each(["AGENT", "HEAD_OF_SALES"] as const)("%s не получает н�
     if (role !== "AGENT") return;
     const res = await SURFACES[0].call(tokens.AGENT);
     expect(res.body.ownerContactHidden).toBe(true);
-    expect(res.body.ownerContactMasked).toBe(maskClientPhone(phone(SELLER_MAIN)));
+    // С 30.11.2026 — только последние три цифры (lib/ownerContact.ts, maskOwnerContact).
+    expect(res.body.ownerContactMasked).toBe(`•••••••••${tail(SELLER_MAIN).slice(-3)}`);
     expect(res.body.sellerClient?.id).toBe(clientIds[0]);
     expect(res.body.sellerClient?.canOpen).toBe(true);
   });
