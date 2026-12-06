@@ -1,4 +1,4 @@
-import { SALES_AGENT_ROLES } from "@royal-home/shared";
+import { isAssignableSalesAgent, isSalesAgentRole } from "@royal-home/shared";
 import { prisma } from "../db.js";
 
 /**
@@ -17,8 +17,8 @@ export async function assignableAgentError(agentId: string): Promise<string | nu
     select: { role: true, isActive: true, frozenAt: true },
   });
   if (!agent) return "Сотрудник не найден";
-  if (!(SALES_AGENT_ROLES as readonly string[]).includes(agent.role)) return "Указанный сотрудник не может вести объекты (не агент)";
+  if (!isSalesAgentRole(agent.role)) return "Указанный сотрудник не может вести объекты (не агент)";
   if (!agent.isActive) return "Сотрудник уволен или деактивирован";
   if (agent.frozenAt) return "Сотрудник заморожен — назначьте другого";
-  return null;
+  return isAssignableSalesAgent(agent) ? null : "Сотрудник не может вести объекты";
 }

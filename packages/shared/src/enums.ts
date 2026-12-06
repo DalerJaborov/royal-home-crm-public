@@ -13,6 +13,14 @@ export type Role = (typeof ROLES)[number];
 export const SALES_AGENT_ROLES = ["AGENT", "HEAD_OF_SALES"] as const;
 export type SalesAgentRole = (typeof SALES_AGENT_ROLES)[number];
 
+export const isSalesAgentRole = (role: string): boolean => (SALES_AGENT_ROLES as readonly string[]).includes(role);
+
+/** Одно правило «кого можно назначить принявшим/ответственным по объекту»: роль агента или РОП, работает, не заморожен.
+ *  Его зовут сервер (`lib/propertyAssignableAgent.ts`) и веб (`lib/intakeAgents.ts`), чтобы список и проверка не расходились. */
+export function isAssignableSalesAgent(agent: { role: string; isActive: boolean; frozenAt?: string | Date | null }): boolean {
+  return isSalesAgentRole(agent.role) && agent.isActive && !agent.frozenAt;
+}
+
 /** Роли, которые получают лиды по лесенке автоматически (РОП — только вручную). */
 export const LEAD_RECEIVING_ROLES = ["AGENT"] as const;
 export type LeadReceivingRole = (typeof LEAD_RECEIVING_ROLES)[number];
