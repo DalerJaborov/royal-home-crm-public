@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { createCustomerCoreGoldenFixture, reply } from "./helpers/customerCoreGoldenFixture.js";
 import { consumeCustomerInboxTicket } from "../src/lib/customerIngressProducer.js";
-import { runCustomerTurnCatchUpTick, resumeHeldCustomerTurn, runCustomerCatchUpTurn, CATCH_UP_MAX_AGE_HOURS, CATCH_UP_MAX_ATTEMPTS,
+import { runCustomerTurnCatchUpTick, resumeHeldCustomerTurn, runCustomerCatchUpTurn, CATCH_UP_MAX_AGE_HOURS, CATCH_UP_MAX_ATTEMPTS, CATCH_UP_PER_TICK,
   CATCH_UP_REPORTED_MARK } from "../src/lib/customerTurnCatchUp.js";
 import { customerInboxConsumeJob } from "../src/jobs/customerInboxConsume.js";
 import { findStuckConversations } from "../src/lib/stuckConversations.js";
@@ -242,7 +242,11 @@ it("сбой базы при возобновлении — не «услови�
   const { asked } = await heldDuringPause("Нархаш чанд аст?");
   await prisma.errorLog.deleteMany({ where: { dedupKey: "customer-turn-catch-up-resume-failed" } });
   // До CATCH_UP_PER_TICK заданий за тик, старшие сообщения — первыми (удержанные ходы соседних тестов стоят в очереди раньше).
-  for (let i = 0; i < 10 && !(await job(asked)); i++) expect((await runCustomerTurnCatchUpTick({ minAge: "0 seconds" })).queued).toBeGreaterThanOrEqual(1);
+  for (let i = 0; i < 10 && !(await job(asked)); i++) {
+    const { queued } = await runCustomerTurnCatchUpTick({ minAge: "0 seconds" });
+    expect(queued).toBeGreaterThanOrEqual(1);
+    expect(queued).toBeLessThanOrEqual(CATCH_UP_PER_TICK);
+  }
   const queued = await job(asked);
   expect(queued).toMatchObject({ status: "PENDING", maxAttempts: CATCH_UP_MAX_ATTEMPTS });
   const payload = customerInboxConsumeJob.schema.parse(queued!.payload);

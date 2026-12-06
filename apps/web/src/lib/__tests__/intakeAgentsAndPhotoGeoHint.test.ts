@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adoptTestDraftSession } from "./draftSessionFixture";
-import { intakeAgentCandidates, type IntakeAgentLike } from "../intakeAgents";
+import { intakeAgentCandidates, intakeAgentOptions, type IntakeAgentLike } from "../intakeAgents";
 import { photoGeoHint } from "../photoGeoHint";
 
 /**
@@ -62,6 +62,17 @@ describe("кто может быть «Кто принял объект»", () =
       agent({ id: "ok-2" }),
     ];
     expect(intakeAgentCandidates(list).map((a) => a.id)).toEqual(["ok-1", "ok-2"]);
+  });
+
+  it("РОП принимает объект, как и на сервере (одно правило из packages/shared)", () => {
+    const list = [agent({ id: "rop", role: "HEAD_OF_SALES" }), agent({ id: "rop-frozen", role: "HEAD_OF_SALES", frozenAt: "2026-11-20T00:00:00Z" })];
+    expect(intakeAgentCandidates(list).map((a) => a.id)).toEqual(["rop"]);
+  });
+
+  it("при правке текущий принявший в отпуске остаётся в списке с пометкой; чужой замороженный не появляется", () => {
+    const list = [agent({ id: "away", fullName: "Имя", frozenAt: "2026-11-20T00:00:00Z" }), agent({ id: "other", frozenAt: "2026-11-20T00:00:00Z" }), agent({ id: "ok" })];
+    expect(intakeAgentOptions(list, "away")).toEqual([{ value: "away", label: "Имя (в отпуске)" }, { value: "ok", label: "ok" }]);
+    expect(intakeAgentOptions(list, null).map((o) => o.value)).toEqual(["ok"]);
   });
 
   it("список ещё не загружен — пусто, а не падение", () => {

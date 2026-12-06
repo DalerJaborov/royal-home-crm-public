@@ -33,7 +33,7 @@ import { useDistricts } from "../hooks/useDistricts";
 import { useCreateProperty, useUpdateProperty } from "../hooks/useProperties";
 import { usePropertyDraftFromClient } from "../hooks/useAi";
 import { compressImage } from "../lib/compressImage";
-import { intakeAgentCandidates } from "../lib/intakeAgents";
+import { intakeAgentOptions } from "../lib/intakeAgents";
 import { propertyPhotosNote } from "../lib/propertyPhotosNote";
 import { hasLandArea, landAreaFormValue, landAreaPayload } from "../lib/propertyLandArea";
 import { enqueuePhotos } from "../lib/uploadQueue";
@@ -884,7 +884,7 @@ export function PropertyFormModal({
                 value={form.intakeAgentId}
                 onChange={(v) => set("intakeAgentId", v)}
                 placeholder="Выберите агента..."
-                options={intakeAgentCandidates(agents).map((a) => ({ value: a.id, label: a.fullName }))}
+                options={intakeAgentOptions(agents, isEdit ? initialForm.intakeAgentId : null)}
               />
             </div>
           )}

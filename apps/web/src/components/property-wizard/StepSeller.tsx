@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useIsFetching, useQueries } from "@tanstack/react-query";
 import type { SellerObjectSummary } from "@royal-home/shared";
 import { useAgents } from "../../hooks/useAgents";
 import { useClient, useClients } from "../../hooks/useClients";
@@ -131,6 +131,7 @@ export function StepSeller({
   onSellerPicked?: (clientId: string) => void;
 }) {
   const { data: agents } = useAgents({ enabled: requireIntakeAgent });
+  const agentsFetching = useIsFetching({ queryKey: ["agents"] }) > 0;
   const intakeCandidates = useMemo(() => intakeAgentCandidates(agents), [agents]);
   const myAgentId = useAuthStore((s) => s.agent?.id);
 
@@ -138,12 +139,13 @@ export function StepSeller({
   // черновик, ссылка `?intake=`) — сбрасываем: сервер такого отвергнет, а
   // директор в строке не должен выглядеть «принявшим» (27.11.2026).
   useEffect(() => {
-    if (!requireIntakeAgent || !agents || !values.intakeAgentId) return;
+    // Список из кэша мог устареть: сбрасываем только по свежему ответу сервера.
+    if (!requireIntakeAgent || !agents || agentsFetching || !values.intakeAgentId) return;
     if (intakeCandidates.some((a) => a.id === values.intakeAgentId)) return;
     onChange({ intakeAgentId: "" });
     // onChange приходит новым на каждый рендер родителя — в deps не нужен.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requireIntakeAgent, agents, intakeCandidates, values.intakeAgentId]);
+  }, [requireIntakeAgent, agents, agentsFetching, intakeCandidates, values.intakeAgentId]);
 
   const digits = phoneDigits(values.sellerPhone);
   const lookupEnabled = !values.sellerClientId && digits.length >= 9;

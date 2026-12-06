@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { createCustomerCoreGoldenFixture, reply } from "./helpers/customerCoreGoldenFixture.js";
 import { consumeCustomerInboxTicket } from "../src/lib/customerIngressProducer.js";
-import { runCustomerTurnCatchUpTick, runCustomerCatchUpTurn, CATCH_UP_REPORTED_MARK } from "../src/lib/customerTurnCatchUp.js";
+import { runCustomerTurnCatchUpTick, runCustomerCatchUpTurn, CATCH_UP_REPORTED_MARK, CATCH_UP_FINAL_STALE_MAX_AGE_HOURS } from "../src/lib/customerTurnCatchUp.js";
 import { dispatchCustomerOutboxPart } from "../src/lib/customerDeliveryDispatcher.js";
 import * as recovery from "../src/lib/customerIngressRecovery.js";
 
@@ -100,4 +100,24 @@ it("клиент написал снова и получил ответ — ст
   expect(await job(asked)).toBeNull();
   expect(await runCustomerCatchUpTurn(asked)).toBeNull();
   expect(f.physical.length).toBe(before);
+}, 120_000);
+
+/** receivedAt неизменяем по триггеру базы; в тесте отключаем пользовательские триггеры только на одну транзакцию; время наблюдения отправителя сдвигаем вместе (check-ограничение). */
+const backdate = (eventKey: string, hours: number) => prisma.$transaction(async (tx) => {
+  await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+  await tx.$executeRaw`UPDATE "CustomerPropertyIngressTicket" SET "receivedAt" = now() - make_interval(hours => ${hours}::int),
+      "senderObservedAt" = "senderObservedAt" - "receivedAt" + now() - make_interval(hours => ${hours}::int) WHERE "eventKey" = ${eventKey}`;
+});
+
+it("сбой чтения входа старше двух часов — бот не догоняет (после выката не уходит пачка старых ответов)", async () => {
+  const { asked } = await technicallyHeld("Хона дар Рӯдакӣ ҳаст?");
+  const before = f.physical.length;
+  await backdate(asked, 3);
+  for (let i = 0; i < 5; i++) await runCustomerTurnCatchUpTick({ minAge: "0 seconds" });
+  expect(await job(asked)).toBeNull();
+  expect(f.physical.length).toBe(before);
+  // Моложе двух часов — догоняется.
+  await backdate(asked, CATCH_UP_FINAL_STALE_MAX_AGE_HOURS - 1);
+  for (let i = 0; i < 10 && !(await job(asked)); i++) await runCustomerTurnCatchUpTick({ minAge: "0 seconds" });
+  expect(await job(asked)).not.toBeNull();
 }, 120_000);
