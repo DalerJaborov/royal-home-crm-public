@@ -23,7 +23,6 @@ import {
   callGeminiTools,
   callGeminiToolsStream,
   type GeminiStreamInterruptedError,
-  type GeminiGroundedResult,
   type GeminiToolCall,
   type GeminiToolDefinition,
 } from "./geminiClient.js";
@@ -53,6 +52,7 @@ import { loadLessonCatalog } from "../lib/lessons/catalog.js";
 import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, type AssistantTurnOutcome } from "@royal-home/shared";
 import { logSystemError } from "../lib/systemError.js";
 import { groundedExtraMicroUsd } from "./assistant/moneyPolicy.js";
+import { formatGroundedReply } from "./assistant/groundedReply.js";
 import { noteGroundedQueries, groundedDayQuotaReached } from "./assistant/groundedUsage.js";
 import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQueryOffLimits, GROUNDED_HOURLY_LIMIT_REPLY, GROUNDED_HOURLY_LIMIT_REPLY_TG, GROUNDED_DAILY_LIMIT_REPLY, GROUNDED_DAILY_LIMIT_REPLY_TG } from "./assistant/groundedGuard.js";
 import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
@@ -217,21 +217,10 @@ const GROUNDED_SYSTEM_PROMPT =
   "Ты отвечаешь на справочный вопрос сотрудника риелторского агентства в Душанбе (Таджикистан) о рынке " +
   "недвижимости, законах, налогах, ипотеке или процедурах сделок. Отвечай кратко на языке сотрудника, строго по " +
   "актуальным данным из поиска — не выдумывай цифры, ставки и факты. Источник называй кратко («по данным …»), у цифр " +
-  "указывай дату данных. Делай не больше 4–5 поисковых запросов. Не нашла — так и скажи, без догадок. Обычный текст, без markdown-разметки.";
-
-/**
- * ИСТОЧНИКИ — ОБЯЗАТЕЛЬНАЯ ЧАСТЬ ОТВЕТА, а не необязательное приложение (тот же
- * принцип прозрачности, что и у рыночных данных проекта: цифре без источника не
- * верят). Пустой список источников не прячем — явно говорим об этом, а не отдаём
- * текст, неотличимый от обычного ответа по своим знаниям модели.
- */
-function formatGroundedReply(result: GeminiGroundedResult): string {
-  if (result.sources.length === 0) {
-    return `${result.text}\n\n(Источники не приложены Google — возможно, ответ дан без обращения к поиску.)`;
-  }
-  const lines = result.sources.map((s) => (s.title ? `- ${s.title} — ${s.url}` : `- ${s.url}`));
-  return `${result.text}\n\nИсточники:\n${lines.join("\n")}`;
-}
+  "указывай дату данных. Делай не больше 4–5 поисковых запросов. Не нашла — так и скажи, без догадок. Обычный текст, без markdown-разметки. "
+  "Ответ — как живая коллега в переписке: самое важное, не больше 5–6 коротких предложений (около 700 знаков), без нумерованных простыней. "
+  "Номера законов, постановлений и даты принятия называй только если они написаны в найденных источниках дословно, иначе не называй; "
+  "про закон добавь «проверьте точный текст на adlia.tj». Адреса сайтов и ссылки в текст не вставляй: источники приложатся сами.";
 
 /**
  * ВЕРСИЯ СИСТЕМНОГО ПРОМТА (13.09.2026, задача «экспорт переписки + версия
@@ -2011,7 +2000,7 @@ export async function runAssistantDetailed(
         if (cached) {
           ok = true;
           options.onToolResult?.(WEB_REFERENCE_TOOL);
-          return replied(formatGroundedReply(cached), "answer");
+          return replied(formatGroundedReply(cached, tajikTurn), "answer");
         }
         if (await groundedDayQuotaReached()) {
           // Одна тревога за сутки (журнал склеивает одинаковые сообщения): владелец узнает, что поиск выключен до полуночи.
@@ -2054,7 +2043,7 @@ export async function runAssistantDetailed(
         void noteGroundedQueries(grounded.searchQueries);
         ok = true;
         options.onToolResult?.(WEB_REFERENCE_TOOL);
-        return replied(formatGroundedReply(grounded), "answer");
+        return replied(formatGroundedReply(grounded, tajikTurn), "answer");
       }
 
       // Шаг «только ответ» после серии отказов, а модель опять зовёт инструменты: честная остановка.
