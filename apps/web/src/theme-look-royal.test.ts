@@ -741,6 +741,14 @@ export const HIDING_ALLOWED = new Set<string>([
   // marketing: значок-картинка у комментария на телефоне — украшение (aria-hidden), публикация
   // открывается ссылкой «Открыть публикацию» в той же карточке.
   `${R}[data-mobile-ux] .rh2.screens[data-ry-section="marketing"] .scr .cmt > .thumb`,
+  // marketing, «Цены рынка» (06.12.2026): два набора фильтров в разметке (кнопки для ПК и выбор из списка для телефона),
+  // нужный показывает ширина экрана; лишний выключается целиком (display: none), а не режется. Полосы прокрутки
+  // рядов фильтров и ленты карточек скрыты, прокрутка пальцем и колесом остаётся, ряд гаснет у края.
+  `${R} .rh2.screens[data-ry-section="marketing"] .ry-mk-fl-desk`,
+  `${R} .rh2.screens[data-ry-section="marketing"] .ry-mk-fl-mob`,
+  `${R} .rh2.screens[data-ry-section="marketing"] .ry-mk-seg-row::-webkit-scrollbar`,
+  `${R} .rh2.screens[data-ry-section="marketing"] .ry-mk-fl-mob::-webkit-scrollbar`,
+  `${R} .rh2.screens[data-ry-section="marketing"] .ry-mk-ov-grid::-webkit-scrollbar`,
   // control: тот же значок искр у «Разобрать сейчас» в шапке «Обучения бота» — украшение, подпись рядом.
   `${R} .ry-control[data-ry-section="control"] .pg-h .acts svg.lucide-sparkles`,
   // analytics: полосы прокрутки лент вкладок и переключателей (прокрутка пальцем остаётся).

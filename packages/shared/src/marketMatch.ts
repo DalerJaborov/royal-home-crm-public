@@ -295,6 +295,13 @@ export interface MarketOverpricedItem {
   basis: string;
   /** Вердикт «suspect» (цена выше рынка больше чем на 25%): похоже на ошибку в карточке, а не на завышенную цену. */
   suspect?: boolean;
+  /** Первое фото карточки (миниатюра) для карточки на экране «Рынок»; null — фото нет. */
+  coverThumbUrl: string | null;
+  /**
+   * Кому уйдёт просьба о цене: ответственный агент, а если его нет, принимавший (assignedAgentId ?? intakeAgentId).
+   * Это id агента, не личное поле: ответ кэшируется на всех, «мой ли это объект» экран решает сам по этому id.
+   */
+  reviewRecipientId: string | null;
 }
 
 export interface MarketOverpricedResponse {
@@ -307,4 +314,52 @@ export interface MarketOverpricedResponse {
   /** true — объектов больше предела выборки: список по самым свежим. */
   truncated: boolean;
   items: MarketOverpricedItem[];
+}
+
+/**
+ * Ряды цены за м² для карточек сегментов (GET /market/history/segments, 06.12.2026): ОДИН запрос на страницу
+ * вместо запроса на каждую карточку. Ряд копится по «район × комнаты × тип дома», ремонта в нём нет,
+ * поэтому линия на карточке сегмента — по всем объявлениям района с этим числом комнат.
+ */
+export const marketHistorySegmentsQuerySchema = z
+  .object({
+    city: z.string().trim().min(1).max(60).default("Душанбе"),
+    /** new — новостройка, secondary — вторичка; без параметра — любой дом. */
+    building: z.enum(["new", "secondary"]).optional(),
+    /** Окно в сутках от сегодня (по Душанбе). */
+    days: z.coerce.number().int().min(7).max(180).default(90),
+  })
+  .strict();
+export type MarketHistorySegmentsQuery = z.infer<typeof marketHistorySegmentsQuerySchema>;
+
+/** Ключ ряда в ответе: «район|комнаты». Одно место на сервер и экран. */
+export const marketSeriesKey = (districtName: string, rooms: number): string => `${districtName}|${rooms}`;
+
+export interface MarketSeriesPoint {
+  /** Сутки по Душанбе, ГГГГ-ММ-ДД. */
+  day: string;
+  /** Медиана цены за м² в сомони. */
+  v: number;
+}
+
+export interface MarketHistorySegmentsResponse {
+  city: string;
+  building: "new" | "secondary" | null;
+  days: number;
+  /** true — строк истории больше предела выборки: в ответе самые свежие, старые края рядов обрезаны. */
+  truncated: boolean;
+  /** Старые сутки первыми; ряда нет — района с такими комнатами в истории ещё нет. */
+  series: Record<string, MarketSeriesPoint[]>;
+}
+
+/** «Предложить снизить цену» (POST /market/overpriced/:propertyId/price-review). */
+export const marketPriceReviewParamsSchema = z.object({ propertyId: z.string().trim().min(1).max(64) }).strict();
+
+export interface MarketPriceReviewResponse {
+  /** true — повтор за 24 часа: уведомление второй раз не отправляли. */
+  alreadySent: boolean;
+  /** false — агент отключил уведомления этого вида (или тихие часы): ничего не доставлено, отметку повтора не ставили. */
+  delivered: boolean;
+  /** Кому ушло (имя ответственного агента), чтобы кнопка могла написать «Отправлено …». */
+  recipientName: string;
 }
