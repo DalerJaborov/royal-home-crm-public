@@ -587,7 +587,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
    * разбивку по районам, ни число всех объектов — только свои. Дорогой подсчёт
    * портфеля для него не выполняется вовсе (результат всё равно обнулялся).
    */
-  const ownScopeOnly = ownAgentId !== undefined && !seesMoney;
+  const ownScopeOnly = !seesMoney;
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   // Сутки и месяц — по Душанбе. На сервере в UTC «задачи на сегодня» переключались
   // в 05:00 утра, а месячные показатели теряли первые пять часов 1-го числа.
@@ -611,7 +611,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     topProperties,
   ] = await Promise.all([
     prisma.property.count({
-      where: { status: "AVAILABLE", deletedAt: null, ...(ownScopeOnly ? { assignedAgentId: ownAgentId } : {}) },
+      where: { status: "AVAILABLE", deletedAt: null, ...(ownAgentId ? { assignedAgentId: ownAgentId } : {}) },
     }),
     prisma.client.count({ where: { status: "HOT", deletedAt: null, ...(ownAgentId ? { assignedAgentId: ownAgentId } : {}) } }),
     prisma.interaction.count({
@@ -889,11 +889,13 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
   // Параллельно, не четырьмя последовательными await (26.08.2026): districtGroups
   // и money независимы, а это горячий роут — каждый показ Главной у всех ролей.
   const [districtGroups, money] = await Promise.all([
-    prisma.property.groupBy({
-      by: ["districtId"],
-      where: { status: "AVAILABLE", deletedAt: null },
-      _count: { _all: true },
-    }),
+    ownScopeOnly
+      ? Promise.resolve([] as { districtId: string | null; _count: { _all: number } }[])
+      : prisma.property.groupBy({
+          by: ["districtId"],
+          where: { status: "AVAILABLE", deletedAt: null },
+          _count: { _all: true },
+        }),
     loadMoneyContext(),
   ]);
   // Закрытый объект (offSite) может остаться без района вовсе — такая группа

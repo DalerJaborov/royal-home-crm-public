@@ -38,8 +38,11 @@ export function AgentTiles() {
   const { pendingPage, pendingTotal } = usePending();
   // Три нуля подряд — не три серые плитки, а одна спокойная строка (волна D, 06.12.2026).
   // Только когда данные ПРИШЛИ: пока грузится или упало, это не «спокойно», а «не знаем».
+  const firstCallDue = Array.isArray(summary.data?.firstCallDue) ? summary.data.firstCallDue : [];
+  const assignedBySupervisor = Array.isArray(summary.data?.assignedBySupervisor) ? summary.data.assignedBySupervisor : [];
   if (summary.data && pendingPage.data
-    && pendingTotal === 0 && buildShowings(tasks).length === 0 && tasks.length === 0) {
+    && pendingTotal === 0 && buildShowings(tasks).length === 0 && tasks.length === 0
+    && firstCallDue.length === 0 && assignedBySupervisor.length === 0) {
     return <p className="ry-quiet ry-agent-calm" role="status">На сегодня всё спокойно</p>;
   }
   return (

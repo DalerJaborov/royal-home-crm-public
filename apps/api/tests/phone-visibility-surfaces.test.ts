@@ -201,26 +201,18 @@ afterAll(async () => {
 });
 
 describe("Главная: виджет «Топ объектов» и право properties.viewOwners", () => {
-  it("рядовому агенту контакт собственника не приходит ни по одному объекту виджета", async () => {
+  it("рядовому агенту (без finance.view) топ объектов компании не приходит вовсе — контакту собственника просто нечему утечь", async () => {
     const res = await request(app).get("/api/v1/dashboard/summary").set("Authorization", `Bearer ${agentToken}`);
     expect(res.status).toBe(200);
-    // Свой объект в выборке есть всегда (создан выше и он AVAILABLE), поэтому
-    // список непустой — проверка не может оказаться пустой формальностью.
-    expect(res.body.topProperties.length).toBeGreaterThan(0);
-    for (const p of res.body.topProperties) {
-      expect(p.ownerContact).toBeFalsy();
-      expect(p.ownerContactHidden).toBe(true);
-    }
+    // Волна D (06.12.2026): виджет «Топ объектов» — данные компании, агенту без денег пуст.
+    expect(res.body.topProperties).toEqual([]);
   });
 
-  it("менеджеру контакт НЕ приходит (16.11.2026: контакты собственников — только директору), признак «скрыто» true", async () => {
+  it("менеджеру без finance.view топ объектов компании тоже не приходит (16.11.2026 контакты собственников — только директору)", async () => {
     const res = await request(app).get("/api/v1/dashboard/summary").set("Authorization", `Bearer ${managerToken}`);
     expect(res.status).toBe(200);
-    expect(res.body.topProperties.length).toBeGreaterThan(0);
-    for (const p of res.body.topProperties) {
-      expect(p.ownerContact).toBeFalsy();
-      expect(p.ownerContactHidden).toBe(true);
-    }
+    expect(res.body.topProperties).toEqual([]);
+    expect(JSON.stringify(res.body)).not.toContain(OWNER_CONTACT);
   });
 
   it("директору контакт приходит, и признак «скрыто» честно false — значит правило вообще применяется, а не поле просто отсутствует", async () => {

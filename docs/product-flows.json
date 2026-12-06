@@ -24583,7 +24583,7 @@
     },
     {
      "k": "do",
-     "t": "const [districtGroups, money] = await Promise.all([ prisma.property.groupBy({ by: [\"districtId\"], where: { st…",
+     "t": "const [districtGroups, money] = await Promise.all([ ownScopeOnly ? Promise.resolve([] as { districtId: string…",
      "a": [
       "считает в базе: property"
      ],

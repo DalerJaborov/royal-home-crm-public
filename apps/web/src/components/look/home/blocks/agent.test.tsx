@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /** «Позвонить сейчас»: клиент из «первого звонка» и «назначил руководитель» — одной строкой (ревью #326). */
-const day = vi.hoisted(() => ({ tasks: [] as unknown[], pending: 0 }));
+const day = vi.hoisted(() => ({ tasks: [] as unknown[], pending: 0, calls: true }));
 vi.mock("../../../../hooks/useClients", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../../hooks/useClients")>(),
   useClients: () => ({ data: { items: [], total: day.pending }, isError: false, isPending: false }),
@@ -16,8 +16,8 @@ vi.mock("../../../../hooks/useDashboard", async (importOriginal) => ({
   useDashboardSummary: () => ({
     data: {
       tasksToday: day.tasks,
-      firstCallDue: [{ id: "c1", shortId: 11, fullName: "Фарход Каримов", phone: "x", dueAt: new Date(Date.now() + 3_600_000).toISOString() }],
-      assignedBySupervisor: [
+      firstCallDue: !day.calls ? [] : [{ id: "c1", shortId: 11, fullName: "Фарход Каримов", phone: "x", dueAt: new Date(Date.now() + 3_600_000).toISOString() }],
+      assignedBySupervisor: !day.calls ? [] : [
         { id: "c1", shortId: 11, fullName: "Фарход Каримов", phone: "x", assignedAt: new Date().toISOString(), byName: "РОП" },
         { id: "c2", shortId: 12, fullName: "Мадина Рахимова", phone: "x", assignedAt: new Date().toISOString(), byName: "РОП" },
       ],
@@ -28,7 +28,7 @@ vi.mock("../../../../hooks/useDashboard", async (importOriginal) => ({
 
 import { AgentFirstCalls, AgentFollowUps, AgentTiles } from "./agent";
 
-afterEach(() => { cleanup(); day.tasks = []; day.pending = 0; });
+afterEach(() => { cleanup(); day.tasks = []; day.pending = 0; day.calls = true; });
 const wrap = (node: ReactElement) => <QueryClientProvider client={new QueryClient()}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider>;
 
 describe("«Позвонить сейчас»", () => {
@@ -62,10 +62,16 @@ const task = (id: string, type: string, shortId: number, name: string, over: Rec
 });
 
 describe("«На сегодня всё спокойно» (волна D, 06.12.2026)", () => {
-  it("три нуля — одна спокойная строка, а не три серые плитки", () => {
+  it("три нуля и нет срочных звонков — одна спокойная строка, а не три серые плитки", () => {
+    day.calls = false;
     const { container } = render(wrap(<AgentTiles />));
     expect(screen.getByText("На сегодня всё спокойно")).toBeTruthy();
     expect(container.querySelector(".ry-strip-tiles")).toBeNull();
+  });
+  it("три нуля, но есть первый звонок или «назначил руководитель» — не «спокойно», плитки остаются", () => {
+    const { container } = render(wrap(<AgentTiles />));
+    expect(screen.queryByText("На сегодня всё спокойно")).toBeNull();
+    expect(container.querySelector(".ry-strip-tiles")).toBeTruthy();
   });
   it("есть хотя бы одно дело — плитки как раньше", () => {
     day.tasks = [task("t1", "CALL", 1, "Фарход")];

@@ -132,6 +132,8 @@ export function MobileAgentHome() {
   // следующего срока (свой `setTimeout` внутри хука).
   const pendingAlert = usePendingAcceptAlert(pending, settings?.leadAcceptMinutes ?? null);
   const monthName = new Date().toLocaleDateString("ru-RU", { month: "long", timeZone: "Asia/Dushanbe" });
+  // null — план скрыт правами (нет finance.view), 0 — план не задан: это разные случаи.
+  const planHidden = data?.kpis.commissionPlan === null;
   const plan = data?.kpis.commissionPlan ?? 0;
   const commission = data?.kpis.commissionMonth ?? 0;
   const ownScope = data?.kpis.commissionScope === "own";
@@ -457,7 +459,7 @@ export function MobileAgentHome() {
             amount={formatMoney(commission, "TJS")}
             sub={
               plan <= 0
-                ? ownScope
+                ? ownScope || planHidden
                   ? "комиссия за месяц"
                   : "комиссия агентства за месяц · план не задан"
                 : ownScope
