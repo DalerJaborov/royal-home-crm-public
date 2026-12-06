@@ -18,6 +18,7 @@ import { useAcceptLead, useAssignLead, useClient, useClientToCandidate, useDecli
 import { CallPhoneChooser, type CallPhoneOption } from "../components/CallPhoneChooser";
 import { MatchPanel } from "../components/match/MatchPanel";
 import { CloseDealChoiceModal } from "../components/CloseDealChoiceModal";
+import { RefuseClientModal } from "../components/RefuseClientModal";
 import { NewDealSheet } from "../components/NewDealSheet";
 import { MergeClientModal } from "../components/MergeClientModal";
 import { useSimilarNotes, useDismissSimilarClient, type SimilarNotesClient } from "../hooks/useDuplicates";
@@ -205,6 +206,8 @@ function ClientDetailCard() {
   // Подбор объекта: одна панель (components/match/MatchPanel.tsx), одна кнопка
   // «Подбор · N» везде (владелец 17.09.2026 вечер) — открыта/закрыта, без режимов.
   const [showCloseDeal, setShowCloseDeal] = useState(false);
+  // «Клиент купил сам» до показа (06.12.2026, рубильник boughtSelfCloseEnabled): отказ, а не заявка на удаление.
+  const [showBoughtSelf, setShowBoughtSelf] = useState(false);
   const [showNewDeal, setShowNewDeal] = useState(false);
   const [showMerge, setShowMerge] = useState<SimilarNotesClient | true | false>(false);
   /** Предупреждение перед повторным созданием объекта — «Создать объект из заявки»
@@ -552,6 +555,11 @@ function ClientDetailCard() {
   const locked = !clientCardCanWrite({ viewerId: me?.id, assignedAgentId: client.assignedAgentId,
     canAssign: canAssignClients, readOnly, pending: pending && !canDo("clients.viewAll"), deleted: !!client.deletedAt,
     assignmentCompletedAt: client.assignmentCompletedAt, canManageCompleted: canViewInvestigations(me?.role) });
+  // Покупатель купил сам или через другое агентство ещё до показа: «Без сделки» с этими двумя причинами доступна и без
+  // показа (сервер — lib/clientRefuse.ts, тот же рубильник). После показа то же самое — в «Завершить сделку».
+  const boughtSelfBeforeShowing =
+    !locked && !isSeller && !isOther && !hadShowing && !!client.assignedAgent && !client.assignmentRefusedAt &&
+    settings?.boughtSelfCloseEnabled !== false;
   const scheduleShowing = (propertyId?: string) => {
     if (locked) return;
     setShowingMode("schedule"); setShowingPropertyId(propertyId); setShowInteraction(true);
@@ -606,6 +614,7 @@ function ClientDetailCard() {
     !locked, // Показ / встреча
     !locked, // Изменить
     !locked && !isSeller && !isOther && hadShowing, // Завершить сделку
+    boughtSelfBeforeShowing, // Клиент купил сам (до показа)
     !locked && !isSeller && !isOther && hadRealContact, // Передать агенту
     !locked && canMerge, // Объединить с карточкой
     !pending && canAssignClients && !isOther && !!client.assignedAgent && !showReassign, // Переназначить
@@ -951,6 +960,15 @@ function ClientDetailCard() {
       label: "Изменить данные",
       icon: Pencil,
       onSelect: () => setShowEditForm(true),
+    });
+  }
+  if (boughtSelfBeforeShowing) {
+    mainItems.push({
+      key: "bought-self",
+      label: "Клиент купил сам",
+      icon: Home,
+      hint: "Завершить работу: клиент уже купил",
+      onSelect: () => setShowBoughtSelf(true),
     });
   }
   if (!locked && !isSeller && !isOther && hadShowing) {
@@ -1367,6 +1385,7 @@ function ClientDetailCard() {
       )}
       {showEditForm && !locked && <ClientFormModal client={client} onClose={() => setShowEditForm(false)} />}
       {!locked && showCloseDeal && <CloseDealChoiceModal client={client} onClose={() => setShowCloseDeal(false)} />}
+      {!locked && showBoughtSelf && <RefuseClientModal client={client} boughtOnly onClose={() => setShowBoughtSelf(false)} />}
       {!locked && showNewDeal && <NewDealSheet client={client} onClose={() => setShowNewDeal(false)} />}
       {!locked && canMerge && showMerge && (
         <MergeClientModal

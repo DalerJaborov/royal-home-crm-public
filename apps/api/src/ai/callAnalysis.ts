@@ -19,6 +19,7 @@ import { logSystemError } from "../lib/systemError.js";
 import { logTimeline } from "../lib/timeline.js";
 import { describeError } from "../lib/describeError.js";
 import { checkAgentPhoneAsk } from "../lib/agentPhoneAskDetector.js";
+import { checkBoughtOnCall } from "../lib/explicitRefusalDetector.js";
 import { resolveCallPropertyId } from "../lib/propertyVoice/callProperty.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
 
@@ -571,6 +572,13 @@ async function applyCallAnalysis(
           });
         }
       }
+    }
+
+    // Итог «отказ», и клиент сам сказал «уже купил» (06.12.2026, разбор заявки 03.12, рубильник boughtSelfCloseEnabled):
+    // подсказка агенту закрыть карточку отказом и тишина автоподбора, пока он не решит. Карточку сам не закрываем (Р-6).
+    if (extract.outcome === "NEGATIVE") {
+      void checkBoughtOnCall({ clientId: interaction.clientId, transcript: interaction.transcript }).catch((err) =>
+        console.error("[call-analysis] подсказка «уже купил»:", err instanceof Error ? err.message : err));
     }
 
     /**

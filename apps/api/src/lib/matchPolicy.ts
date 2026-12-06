@@ -43,6 +43,9 @@ export interface MatchPolicy {
   radiusMaxMultiplier: number;
   /** Минимум кандидатов, при котором адаптивное расширение радиуса останавливается. */
   minCandidates: number;
+  /** «Клиент купил сам» (рубильник boughtSelfCloseEnabled, 06.12.2026): автоподбор молчит при открытой подсказке
+   *  «уже купил» и при ждущей заявке на удаление (lib/boughtHint.ts::autopickQuietWhere). Определение «ждущего» не меняет. */
+  skipClosingClients: boolean;
 }
 
 /** Умолчания — те самые числа, что раньше были зашиты в код по трём файлам. Тесты и
@@ -60,6 +63,7 @@ export const DEFAULT_MATCH_POLICY: MatchPolicy = {
   defaultRadiusM: 1500,
   radiusMaxMultiplier: 3,
   minCandidates: 3,
+  skipClosingClients: true,
 };
 
 /**
@@ -101,6 +105,7 @@ export async function loadMatchPolicy(): Promise<MatchPolicy> {
       matchAreaTolerancePct: true,
       matchRoomsTolerance: true,
       matchDefaultRadiusM: true,
+      boughtSelfCloseEnabled: true,
     },
   });
   return {
@@ -119,6 +124,7 @@ export async function loadMatchPolicy(): Promise<MatchPolicy> {
     defaultRadiusM: s?.matchDefaultRadiusM ?? DEFAULT_MATCH_POLICY.defaultRadiusM,
     radiusMaxMultiplier: MATCH_RADIUS_MAX_MULTIPLIER,
     minCandidates: MATCH_MIN_CANDIDATES,
+    skipClosingClients: s?.boughtSelfCloseEnabled ?? DEFAULT_MATCH_POLICY.skipClosingClients,
   };
 }
 

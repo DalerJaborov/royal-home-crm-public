@@ -23,6 +23,7 @@ import { resolveWhatsAppLeadIdentity } from "./whatsappPhone.js";
 import { decodeCustomerOutboxPayload } from "./customerOutboxCodec.js";
 import { alarmLeadOnlyIntake, noteLeadOnlyNewPhone, noteLeadOnlyOnCard } from "./leadOnlyHandover.js";
 import { loadOperatorTurnSetup } from "./operatorTurn.js";
+import { reconcileLeadOwnerWithFocus } from "./customerFocusOwner.js";
 import { isWithinWorkingHours } from "./workingHours.js";
 import { logSystemError } from "./systemError.js";
 import { applyDirectorRulesToTurn, type ActiveDirectorRule } from "./botDirectorRules.js";
@@ -97,6 +98,8 @@ export interface CustomerLeadOnlyTurnInput {
   /** Вложения хода, как их видит ядро: голосовое расшифровано или нет, наш пост, чужой пост, фото/видео. */
   attachments?: Partial<{ voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet: boolean; media: boolean; files: OperatorFileCounts }>;
   now?: Date;
+  /** Когда пришло сообщение клиента этого хода: срок рекламы меряется на него, а не на момент разбора очереди (06.12.2026). */
+  adAt?: Date;
   /** Только для тестов: подмена модели понимания оператора. */
   model?: LeadOnlyIntentModel;
   /** Только для тестов: подмена модели «своими словами». */
@@ -181,7 +184,8 @@ export async function planCustomerLeadOnlyTurn(input: CustomerLeadOnlyTurnInput)
   const wa = input.channel === "WHATSAPP" && input.config.useWhatsappNumber ? await resolveWhatsAppLeadIdentity(input.channel, input.peer) : null;
   const setup = await loadOperatorTurnSetup({ channel: input.channel, conversationId: input.conversationId, config: input.config,
     focusPropertyId: input.focusPropertyId, ...(input.focusFresh ? { focusFresh: true } : {}),
-    ...(input.focusEventKey ? { turnEventKey: input.focusEventKey } : {}), phoneKnownByChannel: !!wa?.leadPhone, peerPhone: input.channel === "WHATSAPP" ? input.peer : null, now });
+    ...(input.focusEventKey ? { turnEventKey: input.focusEventKey } : {}), phoneKnownByChannel: !!wa?.leadPhone, peerPhone: input.channel === "WHATSAPP" ? input.peer : null, now,
+    ...(input.adAt ? { adAt: input.adAt } : {}) });
   // Сбой чтения — прежняя сверка по одной доставленной памяти (не причина ронять ход).
   const sentBotTexts = input.endpointScopeId ? await readCustomerLeadOnlySentTexts({ conversationId: input.conversationId,
     endpointScopeId: input.endpointScopeId, before: now }).catch(() => [] as string[]) : [];
@@ -365,5 +369,8 @@ export async function runCustomerLeadOnlyIntake(raw: unknown, options: { force?:
       `(диалог ${conversation.id}). Позвоните клиенту или напишите ему.`, { dedupKey: `lead-only-other-promised:${conversation.id}` });
     await alarmLeadOnlyIntake({ conversationId: conversation.id, propertyId: intake.propertyId, reason: "no_agent" });
   }
+  // Пока задание ждало, клиент мог назвать другой объект: заявка заведена по объекту ПЕРВОГО хода — сверить с текущим
+  // фокусом переписки (гонка поправки с заведением заявки, lib/customerFocusOwner.ts). Не бросает.
+  await reconcileLeadOwnerWithFocus(conversation.id);
   return { status: "accepted" };
 }

@@ -271,6 +271,44 @@ describe("ревью 05.12.2026: дыры первой версии", () => {
     expect(await latestClientAdPropertyForLead(wroteAfter.id, "BUYER", since)).toBeNull();
   });
 
+  it("7б (06.12.2026): снятая (ARCHIVED) реклама для звонка судится по дате остановки на момент сообщения", async () => {
+    const archived = await ad("call-archived", { status: "ARCHIVED", stopTime: new Date(Date.now() - 10 * DAY) });
+    const noDate = await ad("call-archived-nodate", { status: "ARCHIVED", stopTime: null });
+    const mk = async (suffix: string) => {
+      const c = await prisma.client.create({ data: { fullName: `Звонок ${runId} ${suffix}`, phone: `+99299${tail}7${suffix}`, source: "WHATSAPP", kind: "BUYER" } });
+      clientIds.push(c.id);
+      return c;
+    };
+    const wroteWhileLive = await mk("3");
+    const wroteAfter = await mk("4");
+    const unknownStop = await mk("5");
+    await conversation({ adExternalId: archived, clientId: wroteWhileLive.id, lastMessageAt: new Date(Date.now() - 12 * DAY) });
+    await conversation({ adExternalId: archived, clientId: wroteAfter.id, lastMessageAt: new Date(Date.now() - 1 * DAY) });
+    await conversation({ adExternalId: noDate, clientId: unknownStop.id, lastMessageAt: new Date(Date.now() - 12 * DAY) });
+    const since = new Date(Date.now() - 14 * DAY);
+    expect(await latestClientAdPropertyForLead(wroteWhileLive.id, "BUYER", since)).toBe(propA.id);
+    expect(await latestClientAdPropertyForLead(wroteAfter.id, "BUYER", since)).toBeNull();
+    expect(await latestClientAdPropertyForLead(unknownStop.id, "BUYER", since)).toBeNull();
+  });
+
+  it("гонка (06.12.2026): объект узнан раньше, чем завели заявку, — заявку сверяет тот, кто её завёл", async () => {
+    const { reconcileLeadOwnerWithFocus } = await import("../src/lib/customerFocusOwner.js");
+    const { client, conv } = await leadOnA();
+    // Фокус уже указывает на Б (поправка в момент узнавания карточки не видела).
+    await prisma.botConversation.update({ where: { id: conv.id },
+      data: { customerPropertyFocus: focusWith("resolved", ["public_selector"], "f".repeat(64), propB.id) as never } });
+    await reconcileLeadOwnerWithFocus(conv.id);
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).assignedAgentId).toBe(ownerB);
+
+    // Фокус не узнан — заявку не трогаем; пустой id и битый фокус не бросают.
+    const other = await leadOnA();
+    await prisma.botConversation.update({ where: { id: other.conv.id },
+      data: { customerPropertyFocus: focusWith("missing", ["url"], "f".repeat(64)) as never } });
+    await reconcileLeadOwnerWithFocus(other.conv.id);
+    await reconcileLeadOwnerWithFocus(null);
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: other.client.id } })).assignedAgentId).toBe(ownerA);
+  });
+
   it("1: одна поправка на заявку — без пинг-понга; объект, названный клиентом, не поправляется; вне окна — руководителю", async () => {
     const { client, conv } = await leadOnA();
     expect(await correctLeadOwnerForFocus(conv.id, focusB())).toMatchObject({ status: "moved" });

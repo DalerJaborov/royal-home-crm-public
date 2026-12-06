@@ -22,6 +22,7 @@ import {
   REFUSAL_INITIATOR_LABELS,
   REASONS_REQUIRING_SECURITY_REVIEW,
   REASONS_REQUIRING_COMPETITOR,
+  REFUSAL_REASONS_BEFORE_SHOWING,
   isClientCardFilled,
   type RefusalReason,
   type RefusalInitiator,
@@ -42,6 +43,7 @@ import { publishClientUpdated } from "./livePublish.js";
 import { lastConductedShowingPropertyId } from "./propertyVoice/showingProperty.js";
 import { fileEndOfWorkDeleteRequest } from "./clientDeleteRequest.js";
 import { reportSecuritySignal, securityAutomationOn } from "./securityAutomation.js";
+import { automationSwitchOn } from "./automationSwitches.js";
 
 export interface RefuseClientInput {
   clientId: string;
@@ -161,7 +163,11 @@ export async function checkRefusalPreconditions(
     // «Завершить сделку» доступна только после первого проведённого показа (ТЗ п. 16) —
     // до этого используется «Передача»/«Неактивный». Детектор явного отказа снимает
     // это ограничение (см. bypassPreCloseGates выше).
-    if (!hadShowing && !input.bypassPreCloseGates) {
+    // «Клиент купил сам / через другое агентство» — и до показа (06.12.2026, рубильник boughtSelfCloseEnabled): эти
+    // причины всё равно идут на проверку СБ, а без этого агент «закрывал» такого клиента заявкой на удаление.
+    const boughtBeforeShowing = REFUSAL_REASONS_BEFORE_SHOWING.includes(input.reason) &&
+      await automationSwitchOn("boughtSelfCloseEnabled");
+    if (!hadShowing && !input.bypassPreCloseGates && !boughtBeforeShowing) {
       return { ok: false, status: 409, error: "«Завершить сделку» доступна после первого проведённого показа" };
     }
   } else {

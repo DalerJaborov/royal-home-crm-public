@@ -520,7 +520,7 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         // 06.12.2026, К6: русская фраза к ролику с таджикской озвучкой получала ответ по-таджикски).
         ...(mediaPerception?.transcript?.trim() && !kinds.includes("audio")
           ? { typedText: carried ? [carried, ownText].filter(part => part.trim()).join("\n") : ownText } : {}),
-        focusFresh: leadOnlyFocusFresh, focusEventKey: lane.ticket.eventKey,
+        focusFresh: leadOnlyFocusFresh, focusEventKey: lane.ticket.eventKey, adAt: new Date(claim.pin.receivedAt),
         turns: remembered.context.turns, endpointScopeId: planningPrincipal.scope.endpointScopeId, attachments: {
           voice: kinds.includes("audio") ? (mediaPerception?.transcript?.trim() ? "transcribed" : "failed") : "none",
           ownPost, foreignPost, foreignQuiet, files: customerFileCounts([kinds, ...burst.inputs.map(input => input.kinds)]),

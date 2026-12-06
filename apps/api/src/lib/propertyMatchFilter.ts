@@ -8,6 +8,7 @@
  * тем же самым, иначе агент увидит расхождение между «Подбором» на карточке
  * клиента и автопушем на новый объект.
  */
+import { autopickQuietWhere } from "./boughtHint.js";
 import { clientPropertyEligible, type MatchingPropertyFacts } from "./clientPropertyMatching.js";
 import { propertyTypesWithoutField } from "@royal-home/shared";
 import type { Prisma } from "../generated/prisma/client.js";
@@ -316,6 +317,9 @@ export async function notifyWaitingBuyersOfNewProperty(property: NewlyAvailableP
       OR: districtOrRadiusOr,
       AND: [
         ...(Array.isArray(waiting.AND) ? waiting.AND : []),
+        // Клиент, похоже, уже купил или агент попросил удалить карточку — пока человек не решил, автоподбор молчит
+        // (lib/boughtHint.ts::autopickQuietWhere, рубильник boughtSelfCloseEnabled).
+        ...(policy.skipClosingClients ? autopickQuietWhere() : []),
         // Тип, комнаты, площадь, этаж и бюджет — в запросе, ДО среза take ниже
         // (О4, 02.10.2026), с допусками политики, а не числами в коде.
         ...clientRequirementsForPropertyWhere(property, money.usdToTjs, policy),

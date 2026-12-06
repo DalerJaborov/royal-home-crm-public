@@ -76,6 +76,10 @@ export const AUTOMATION_SWITCH_KEYS = [
   "chatObjectToOwnerEnabled",
   // 05.12.2026: клиент уточнил объект после заявки — заявка хозяину уточнённого объекта (lib/leadPropertyCorrection.ts).
   "botLeadOwnerCorrectionEnabled",
+  // 06.12.2026 (тот же разбор): имя сотрудника из разговора не пишется клиенту (ai/staffNameGuard.ts).
+  "cardFillStaffNameGuardEnabled",
+  // 06.12.2026 (тот же разбор): «клиент купил сам» закрывается отказом, а не удалением, и автоподбор молчит.
+  "boughtSelfCloseEnabled",
   "callAdObjectToOwnerEnabled",
   "objectInterestPullsQueueLeadEnabled",
   "notifyOwnerOfOtherAgentClientEnabled",
@@ -513,6 +517,18 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Если после заявки клиент в переписке назвал другой объект (номер, ссылка, пост), а заявка ушла хозяину прежнего объекта и ещё не принята или принята меньше двух часов назад без звонка, заявка переходит хозяину названного объекта. В истории карточки остаётся запись. В остальных случаях руководителю приходит одно уведомление.",
     off: "Заявка остаётся у прежнего агента. Руководителю приходит одно уведомление, что клиент назвал другой объект.",
   },
+  // 06.12.2026: на звонке клиент сказал «я говорил с вашим представителем …», и ИИ записал ему имя сотрудника.
+  cardFillStaffNameGuardEnabled: {
+    title: "Имя сотрудника не записывать клиенту",
+    on: "Если в разговоре имя совпадает с именем сотрудника и звучит рядом со словами «ваш представитель», «сотрудник», «агент», «коргари шумо», «говорил с …» или агент так представился сам, ИИ не записывает это имя клиенту. В карточке остаётся «Покупатель №…», пока клиент не назовётся сам.",
+    off: "ИИ записывает имя, которое услышал в разговоре, даже если это имя сотрудника.",
+  },
+  // 06.12.2026: клиент сказал «уже купил», агенту оставалось только «направить на удаление», автоподбор писал дальше.
+  boughtSelfCloseEnabled: {
+    title: "Клиент купил сам — завершить работу, объекты не предлагать",
+    on: "Кнопка «Клиент купил сам» есть и до показа (дальше карточку проверяет руководство, как при любом «купил сам»). Если на звонке с итогом «отказ» клиент сказал «уже купил», агенту приходит подсказка. Автоподбор не пишет клиентам, у которых есть такая подсказка или ждущая заявка на удаление.",
+    off: "Как до 06.12.2026: «Без сделки» только после показа, на звонке «уже купил» ничего не подсказывает, автоподбор пишет и таким клиентам.",
+  },
   callAdObjectToOwnerEnabled: {
     title: "Звонок клиента с рекламы объекта — хозяину объекта",
     on: "Покупатель, который за последние 30 дней писал нам с рекламы одного объекта, а потом позвонил в офис и не назвал другой объект, попадает к агенту этого объекта (как при сильном совпадении по приметам).",
@@ -669,7 +685,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
+    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
