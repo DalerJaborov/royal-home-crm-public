@@ -23,13 +23,13 @@ export function CleanPropertyDetailHeader({ code, place }: { code: string; place
 /** One controller and gallery; Clean layouts adapt on both phone and desktop. */
 export function CleanPropertyDetailLayout({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   if (!enabled) return <div className="rh-pcard" data-testid="property-card">{children}</div>;
-  return <div className="clean-property-detail grid grid-cols-1 gap-5 min-[1180px]:grid-cols-[minmax(0,1.2fr)_minmax(320px,.8fr)]" style={cleanClientDetailScale} data-testid="property-card">{children}</div>;
+  return <div className="clean-property-detail grid grid-cols-1 gap-5 min-[1100px]:grid-cols-[minmax(0,1.2fr)_minmax(320px,.8fr)]" style={cleanClientDetailScale} data-testid="property-card">{children}</div>;
 }
 
 export function CleanPropertySlot({ enabled, area, children }: { enabled: boolean; area: "gallery" | "description" | "people" | "work" | "tabs"; children: ReactNode }) {
   if (!children) return null;
   if (!enabled) return <>{children}</>;
-  const placement = area === "gallery" ? "[&_.rh-gallery-track]:max-h-[420px] min-[1180px]:col-start-1 min-[1180px]:row-start-1" : area === "description" ? "min-[1180px]:col-start-1 min-[1180px]:row-start-2" : area === "people" ? "min-[1180px]:col-start-2 min-[1180px]:row-start-2" : "min-[1180px]:col-span-2";
+  const placement = area === "gallery" ? "[&_.rh-gallery-track]:max-h-[420px] min-[1100px]:col-start-1 min-[1100px]:row-start-1" : area === "description" ? "min-[1100px]:col-start-1 min-[1100px]:row-start-2" : area === "people" ? "min-[1100px]:col-start-2 min-[1100px]:row-start-2" : "min-[1100px]:col-span-2";
   return <div className={`clean-property-slot min-w-0 ${placement}`} data-record-area={area}>{children}</div>;
 }
 
@@ -40,7 +40,7 @@ export function CleanPropertySummary({ property, onSchedule, onEdit, onMore, chi
   const chips = propertyParamChips(property);
   const sub = [Number(property.areaSqm) > 0 ? formatPricePerSqm(property.price, property.areaSqm, property.currency) : null, property.district?.name].filter(Boolean).join(" · ");
   return (
-    <CCard className="clean-property-summary border-0 min-[1180px]:col-start-2 min-[1180px]:row-start-1" data-testid="property-price">
+    <CCard className="clean-property-summary border-0 min-[1100px]:col-start-2 min-[1100px]:row-start-1" data-testid="property-price">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><span className="text-[14px] text-gray-500">Стоимость объекта</span><Chip tone={stage.tone} data-testid="property-stage">{stage.label}</Chip></div>
       <p className="font-semibold tracking-[-.03em] text-ink" style={{ margin: 0, fontSize: 34, lineHeight: 1.2 }}>{formatMoney(property.price, property.currency)}</p>
       {sub && <p className="text-gray-500" style={{ margin: "8px 0 0", fontSize: 14 }}>{sub}</p>}
@@ -57,5 +57,5 @@ export function CleanPropertySummary({ property, onSchedule, onEdit, onMore, chi
 }
 
 export function CleanPropertyDetailSkeleton() {
-  return <div className="grid gap-5 min-[1180px]:grid-cols-[1.2fr_.8fr]" role="status" aria-busy="true" aria-label="Загружаем карточку объекта"><div className="aspect-[4/3] max-h-[420px] rounded-[20px] bg-row-alt" /><CCard className="border-0"><div className="h-8 w-2/3 rounded-lg bg-row-alt" /><div className="mt-5 h-7 w-3/4 rounded-lg bg-row-alt" /><div className="mt-6 h-12 w-48 rounded-full bg-row-alt" /></CCard></div>;
+  return <div className="grid gap-5 min-[1100px]:grid-cols-[1.2fr_.8fr]" role="status" aria-busy="true" aria-label="Загружаем карточку объекта"><div className="aspect-[4/3] max-h-[420px] rounded-[20px] bg-row-alt" /><CCard className="border-0"><div className="h-8 w-2/3 rounded-lg bg-row-alt" /><div className="mt-5 h-7 w-3/4 rounded-lg bg-row-alt" /><div className="mt-6 h-12 w-48 rounded-full bg-row-alt" /></CCard></div>;
 }

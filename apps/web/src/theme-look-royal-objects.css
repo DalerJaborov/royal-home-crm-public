@@ -357,11 +357,11 @@
 
 /* Две колонки БЕЗ общих строк (06.12.2026, пачка F): раньше галерея и сводка делили строку 1, а вкладки стояли после всей сетки, и под
    галереей оставалась пустота высотой «сводка минус галерея». Теперь вкладки — слот сетки под галереей, сводка занимает обе строки и
-   липнет при прокрутке. Один порог 1180 (раньше Tailwind включал колонки с 1180, а слой вида — с 1440). Вторая строка — 1fr: лишняя
+   липнет при прокрутке. Один порог 1100 (раньше Tailwind включал колонки с 1100, а слой вида — с 1440). Вторая строка — 1fr: лишняя
    высота высокой сводки уходит в неё, а не растягивает строку галереи. Телефон: одна колонка, порядок галерея → сводка → вкладки. */
 :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-detail { gap: 20px 28px; align-items: start; }
 :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-slot[data-record-area="tabs"] > .rh-pcard-tabs { margin-top: 8px; }
-@media (min-width: 1180px) {
+@media (min-width: 1100px) {
   :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-detail {
     grid-template-columns: minmax(0, 1.3fr) minmax(340px, 1fr);
     grid-template-rows: auto 1fr;
