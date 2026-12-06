@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { STRIP_CLASSES, stripMore } from "../scrollStrip";
+import { STRIP_CLASSES, revealInStrip, stripMore, stripScrollTarget } from "../scrollStrip";
 
 describe("stripMore: ряд листается вбок — где ещё есть (аудит К20)", () => {
   it("всё поместилось — признака нет", () => {
@@ -29,5 +29,29 @@ describe("список рядов в JS совпадает со списком �
     expect(rule, "в theme-look-royal.css нет правила затухания рядов").not.toBeNull();
     const inCss = [...rule![1].matchAll(/\.([\w-]+)/g)].map((m) => m[1]).sort();
     expect([...STRIP_CLASSES].sort()).toEqual(inCss);
+  });
+});
+
+describe("stripScrollTarget: выбранная вкладка не остаётся за краем ряда", () => {
+  const strip = { clientWidth: 390, scrollWidth: 620 };
+  it("видна целиком — ряд не двигаем", () => {
+    expect(stripScrollTarget({ ...strip, scrollLeft: 0, itemLeft: 100, itemWidth: 90 })).toBeNull();
+  });
+  it("«Рынок» за правым краем (?tab=market) — докручиваем так, чтобы вкладка была видна", () => {
+    const t = stripScrollTarget({ ...strip, scrollLeft: 0, itemLeft: 440, itemWidth: 100 });
+    expect(t).not.toBeNull();
+    expect(t!).toBeGreaterThan(0);
+    expect(440).toBeGreaterThanOrEqual(t!);
+    expect(540).toBeLessThanOrEqual(t! + 390);
+  });
+  it("не уходит за конец ряда и за начало", () => {
+    expect(stripScrollTarget({ ...strip, scrollLeft: 0, itemLeft: 560, itemWidth: 60 })).toBe(230);
+    expect(stripScrollTarget({ ...strip, scrollLeft: 200, itemLeft: 4, itemWidth: 60 })).toBe(0);
+  });
+  it("revealInStrip выставляет scrollLeft у ряда", () => {
+    const stripEl = { clientWidth: 390, scrollWidth: 620, scrollLeft: 0, getBoundingClientRect: () => ({ left: 0, width: 390 }) } as unknown as HTMLElement;
+    const item = { getBoundingClientRect: () => ({ left: 440, width: 100 }) } as unknown as HTMLElement;
+    revealInStrip(stripEl, item);
+    expect(stripEl.scrollLeft).toBeGreaterThan(0);
   });
 });

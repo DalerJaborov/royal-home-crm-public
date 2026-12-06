@@ -519,9 +519,10 @@
   position: sticky; top: var(--clean-header-height, 72px); z-index: 20; margin: 0 0 16px; padding: 8px 0;
   background: var(--rh-ui-bg); box-shadow: 0 1px 0 var(--rh-ui-sep);
 }
-:root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-fl-desk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; min-width: 0; }
-:root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-fl-row { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
-:root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-fl-l { flex: none; font-size: var(--rh-fs-sm); font-weight: 600; color: var(--rh-ui-hint); }
+/* Фильтры на ПК: сетка 2×2, у каждой группы подпись одной ширины слева и выбор справа, всё по одной линии. */
+:root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-fl-desk { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 8px 32px; min-width: 0; }
+:root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-fl-row { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; }
+:root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-fl-l { flex: none; display: flex; align-items: center; min-height: 44px; line-height: 1.2; font-size: var(--rh-fs-sm); font-weight: 600; color: var(--rh-ui-hint); }
 /* Длинные ряды (районы, ремонт) листаются вбок без полосы прокрутки. */
 :root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-seg-row { overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
 :root[data-ui-look="royal"] .rh2.screens[data-ry-section="marketing"] .ry-mk-seg-row::-webkit-scrollbar { display: none; }

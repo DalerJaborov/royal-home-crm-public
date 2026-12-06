@@ -35,6 +35,8 @@
 }
 
 .rh2 .client-overview-properties { margin-top:24px; min-width:0; scroll-margin-top:24px; }
+/* «Рынок»: раздел уже стоит под своим заголовком/вкладкой с отступом, второй верхний отступ давал пустую полосу над «С сайтов объявлений». */
+.rh2 .client-overview-properties.client-market-flat { margin-top:0; }
 .rh2 .client-overview-properties > .card { padding:0; border:0; box-shadow:none; background:transparent; }
 .rh2 .client-overview-properties > .client-property-workspace { margin-top:28px; }
 .rh2 .client-overview-properties > .client-property-workspace:first-child { margin-top:0; }

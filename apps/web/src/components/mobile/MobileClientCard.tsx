@@ -298,7 +298,7 @@ export function MobileClientCard({
                 <h2>Рынок</h2>
               </div>
               <div className="card-s" style={{ padding: "12px 16px" }}>
-                <div className="client-overview-properties"><MarketBuyerListings key={`market:${client.id}`} clientId={client.id} /></div>
+                <div className="client-overview-properties client-market-flat"><MarketBuyerListings key={`market:${client.id}`} clientId={client.id} /></div>
               </div>
             </section>
           )}
