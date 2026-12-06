@@ -8,6 +8,7 @@ import { can, requireAuth, scopeToOwnAgent } from "../auth/middleware.js";
 import { TASK_WHERE } from "../lib/tasks.js";
 import { withMaskedClient } from "../lib/clientPhone.js";
 import { presentInteractions, transcriptAccess } from "../lib/callTranscripts.js";
+import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 
 export const calendarRouter = Router();
 
@@ -94,5 +95,10 @@ calendarRouter.get("/tasks", requireAuth, async (req, res) => {
    * Общая точка выдачи записи хронологии — lib/callTranscripts.ts.
    */
   const access = transcriptAccess(req.agent);
-  res.json(presentInteractions(tasks, access).map((task) => withMaskedClient(task, canSeeFull)));
+  // Название объекта задачи — свободный текст агента: номер в нём по праву properties.viewOwners.
+  const canViewOwners = can(req, "properties.viewOwners");
+  res.json(presentInteractions(tasks, access).map((task) => {
+    const masked = withMaskedClient(task, canSeeFull);
+    return masked.property ? { ...masked, property: { ...masked.property, title: maskPropertyTextForViewer(masked.property.title, canViewOwners) } } : masked;
+  }));
 });

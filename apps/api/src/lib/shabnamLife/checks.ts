@@ -1,6 +1,6 @@
 import { BW, EW } from "../../ai/wordBoundary.js";
 import { cosineSimilarity } from "../../ai/embeddings.js";
-import { maskAssistantContacts } from "../assistantContacts.js";
+import { textHasPhone } from "../phoneTextMask.js";
 import { humanizeAssistantText } from "../../telegram/assistantHumanText.js";
 
 /**
@@ -171,7 +171,9 @@ export function numbersInWords(text: string): string[] {
 
 /** Телефон в группу — никогда (последняя линия; дверь проверяет ещё раз). */
 export function hasPhone(text: string): boolean {
-  return /(?:\+?992[\s-]?)?\b\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}\b/u.test(text) || maskAssistantContacts(text) !== text;
+  // Одна проверка с маской группы (lib/phoneTextMask.ts.11.2026): любые разделители, полумаска «9312••567»,
+  // два номера вплотную, номер перед валютой, ник и ссылка t.me / wa.me.
+  return textHasPhone(text);
 }
 
 const INFORMAL = new RegExp(`${BW}(?:ты|тебе|тебя|тобой|твой|твоя|твоё|твое|твои|твоего|твоей|твоих|ту|туро)${EW}`, "iu");

@@ -24,6 +24,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { formatPrice } from "../ai/seoGenerator.js";
 import { CAPTION_FACT_FIELDS } from "./publishedVideoFix.js";
 import { changedPropertyFields } from "./propertyChanges.js";
+import { isHiddenTextEcho, MASKED_TEXT_ERROR, maskedTextField } from "./ownerContact.js";
 
 /**
  * ОБЪЕКТ «ОПУБЛИКОВАН» — вышел из конвейера подготовки (его карточку уже не правит сам агент).
@@ -157,9 +158,14 @@ export type CardPatchResult =
  * «разобранный» объект иначе нёс бы лишнее — а оно легло бы в карточку.
  */
 export function parseCardPatch(
-  raw: Record<string, unknown>,
+  input: Record<string, unknown>,
   existing: Record<string, unknown> & { floor?: number | null; totalFloors?: number | null }
 ): CardPatchResult {
+  // Та же защита исходного текста, что у PATCH карточки (routes/properties/crud.ts): «[текст скрыт]» целиком —
+  // эхо скрытого поля, не правка (адрес с номером собственника не затирается заглушкой); изменённое поле
+  // с остатком маски («[текст скрыт], кв 5», «•••») — отказ.
+  const raw = Object.fromEntries(Object.entries(input).filter(([, v]) => !isHiddenTextEcho(v)));
+  if (maskedTextField(raw, existing)) return { ok: false, error: MASKED_TEXT_ERROR };
   const allowed = CAPTION_FACT_FIELDS as readonly string[];
   const foreign = Object.keys(raw).filter((k) => !allowed.includes(k));
   if (foreign.length > 0) {

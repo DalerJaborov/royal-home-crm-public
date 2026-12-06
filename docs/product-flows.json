@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 821,
-  "forks": 4653,
+  "forks": 4656,
   "mounts": 92,
   "cron": 174,
   "jobs": 37,
@@ -10042,7 +10042,24 @@
      "a": [
       "ответ 200"
      ],
-     "c": []
+     "c": [
+      {
+       "k": "do",
+       "t": "const masked = withMaskedClient(task, canSeeFull);",
+       "a": [
+        "зовёт withMaskedClient()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return masked.property ? { ...masked, property: { ...masked.property, title: maskPropertyTextForViewer(masked…",
+       "a": [
+        "зовёт maskPropertyTextForViewer()"
+       ],
+       "c": []
+      }
+     ]
     }
    ]
   },
@@ -55707,7 +55724,16 @@
      "a": [
       "ответ 200"
      ],
-     "c": []
+     "c": [
+      {
+       "k": "do",
+       "t": "return p ? [{ id: p.id, shortId: p.shortId, title: maskPropertyTextForViewer(p.title, canViewOwners), status:…",
+       "a": [
+        "зовёт maskPropertyTextForViewer()"
+       ],
+       "c": []
+      }
+     ]
     }
    ]
   },
@@ -60233,6 +60259,29 @@
      ]
     },
     {
+     "k": "do",
+     "t": "const maskedField = maskedTextField(parsed.data as Record<string, unknown>, existing as unknown as Record<str…",
+     "a": [
+      "зовёт maskedTextField()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "maskedField",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: MASKED_TEXT_ERROR, field: maskedField, code: \"MASKED_TEXT\" });",
+       "a": [
+        "ответ 400"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "if",
      "t": "floorError",
      "a": [],
@@ -60395,6 +60444,28 @@
         "дословно из кода"
        ],
        "c": []
+      }
+     ]
+    },
+    {
+     "k": "loop",
+     "t": "для каждого: const key of PROPERTY_FREE_TEXT_FIELDS",
+     "a": [],
+     "c": [
+      {
+       "k": "if",
+       "t": "isHiddenTextEcho((data as Record<string, unknown>)[key])",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "delete (data as Record<string, unknown>)[key];",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
       }
      ]
     },
@@ -63089,7 +63160,7 @@
     },
     {
      "k": "do",
-     "t": "res.json(rows);",
+     "t": "res.json(can(req, \"properties.viewOwners\") ? rows : rows.map((row)",
      "a": [
       "ответ 200"
      ],
@@ -142828,6 +142899,14 @@
        ]
       },
       {
+       "k": "do",
+       "t": "const items = properties.map((p)",
+       "a": [
+        "зовёт toSitePayload()"
+       ],
+       "c": []
+      },
+      {
        "k": "try",
        "t": "пробует",
        "a": [],
@@ -151871,6 +151950,21 @@
          "t": "throw new Error(\"publishApprovedPost: нужно передать ровно одно из propertyId / freeVideoId\");",
          "a": [
           "ошибка Error — «publishApprovedPost: нужно передать ровно одно из propertyId / freeVid»"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "owner.kind === \"property\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "params = { ...params, caption: await maskPropertyCaptionForPublish(owner.id, params.caption) };",
+         "a": [
+          "дословно из кода"
          ],
          "c": []
         }

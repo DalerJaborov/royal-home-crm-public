@@ -4,6 +4,7 @@ import type { PropertyType } from "../generated/prisma/enums.js";
 import { prisma } from "../db.js";
 import { loadMoneyContext, type MoneyContext } from "../lib/money.js";
 import { propertyOwnerAgentId } from "../lib/propertyOwner.js";
+import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 import { matchingPropertySellers } from "../lib/matchingOwnership.js";
 import type { MatchLang } from "@royal-home/shared";
 import {
@@ -362,7 +363,9 @@ export async function findMatchingPropertiesForClient(
       return [{
         propertyId: p.id,
         shortId: p.shortId,
-        title: p.title,
+        // Зритель здесь неизвестен (задание, разбор звонка, вопрос о показе): название с номером
+        // собственника — «[текст скрыт]» всем, номер остаётся в карточке объекта.
+        title: maskPropertyTextForViewer(p.title, false),
         intakeAgentId: propertyOwnerAgentId(p) as string,
         score: match.points,
         reasons: match.reasons,

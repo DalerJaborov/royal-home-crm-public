@@ -4,6 +4,7 @@ import { loadMoneyContext } from "./money.js";
 import { crmPublicBase } from "./crmPublicUrl.js";
 import { siteHomeUrl } from "./siteListingUrl.js";
 import { logSystemError } from "./systemError.js";
+import { stripPhonesForPublic } from "./publicPropertyText.js";
 
 /**
  * ФИД КАТАЛОГА META ДЛЯ РЕКЛАМЫ (Advantage+ catalog ads, вертикаль `home_listings`,
@@ -234,8 +235,10 @@ export function buildHomeListingRows(
       // DalerJaborov/royal-home-website-public, функция metaContentId) — по совпадению Meta
       // связывает просмотры с объявлением. Менять оба места сразу или ни одно.
       home_listing_id: String(property.shortId),
-      name: property.title,
-      description: property.description ?? "",
+      // Название и описание набирают агенты, номер собственника там бывает — в рекламу Meta номеров ноль.
+      // плюс известный номер собственника из карточки — при любых разделителях (вторая сетка).
+      name: stripPhonesForPublic(property.title, { ownerContact: property.ownerContact }),
+      description: stripPhonesForPublic(property.description ?? "", { ownerContact: property.ownerContact }),
       availability,
       addr1: districtName,
       city,

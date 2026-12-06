@@ -1,5 +1,6 @@
 import { maskAssistantContacts } from "../lib/assistantContacts.js";
 import { BW } from "../ai/wordBoundary.js";
+import { textHasPhone } from "../lib/phoneTextMask.js";
 
 /**
  * НОМЕРА ТЕЛЕФОНОВ ИЗ РАБОЧЕЙ ГРУППЫ — ТОЛЬКО В ЛИЧКУ (владелец 28.11.2026, рубильник shabnamGroupPrivacyStrictEnabled).
@@ -31,7 +32,7 @@ export function asksForPhone(text: string): boolean {
 
 /** В ответе есть номер, который маска группы скрыла бы. */
 export function replyHasPhone(text: string): boolean {
-  return maskAssistantContacts(text) !== text;
+  return textHasPhone(text) || maskAssistantContacts(text) !== text;
 }
 
 export type GroupPrivacyLanguage = "ru" | "tg";

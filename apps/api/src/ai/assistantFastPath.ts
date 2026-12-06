@@ -2,6 +2,7 @@ import { formatClientCode, formatClientName, formatPropertyCode, normalizeInstag
 import type { AssistantCard, AssistantClientCard, AssistantPropertyCard } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { clientNamePhoneSafe, clientPhoneFor } from "../lib/clientPhone.js";
+import { GROUP_PHONE_PLACEHOLDER, hidePhonesCompletely, propertyTextFor } from "../lib/phoneTextMask.js";
 import type { AssistantActor } from "./assistant.js";
 import { trashActorOf } from "./assistant/actor.js";
 import { trashedPropertyNoteFor } from "./assistant/tools/propertyPresenter.js";
@@ -144,12 +145,13 @@ function propertyCard(p: {
   areaSqm: unknown;
   district: { name: string } | null;
   assignedAgent: { fullName: string } | null;
-}): AssistantPropertyCard {
+}, actor: AssistantActor): AssistantPropertyCard {
   return {
     kind: "property",
     id: p.id,
     code: formatPropertyCode(p.shortId),
-    title: p.title,
+    // Название идёт и в ответ, и в подпись кнопки: номер в нём — по праву зрителя (lib/phoneTextMask.ts).
+    title: propertyTextFor(p.title, actor),
     price: Number(p.price),
     currency: p.currency === "USD" ? "USD" : "TJS",
     status: p.status,
@@ -176,13 +178,15 @@ function clientCard(
   },
   actor: AssistantActor
 ): AssistantClientCard {
+  const inGroup = actor.surface === "telegram-group";
   return {
     kind: "client",
     id: c.id,
     code: formatClientCode(c.shortId, c.kind),
-    name: clientNamePhoneSafe(formatClientName(c), actor.canViewPhone),
+    // Общая группа: номеров ноль, ни полумаски.
+    name: inGroup ? hidePhonesCompletely(formatClientName(c)) : clientNamePhoneSafe(formatClientName(c), actor.canViewPhone),
     // Тот же запрет, что в search_clients: непринятая заявка номера не раскрывает даже тому, у кого есть право.
-    phone: clientPhoneFor(c.phone, actor.canViewPhone && c.acceptedAt !== null),
+    phone: inGroup ? GROUP_PHONE_PLACEHOLDER : clientPhoneFor(c.phone, actor.canViewPhone && c.acceptedAt !== null),
     agent: c.assignedAgent?.fullName ?? null,
     lastContactAt: c.lastContactAt ? c.lastContactAt.toISOString() : null,
     href: `/clients/${c.id}`,
@@ -208,7 +212,7 @@ async function findByIntent(intent: Intent, actor: AssistantActor): Promise<Assi
         where: { shortId: intent.shortId, deletedAt: null },
         include: propertyInclude,
       });
-      return p ? [propertyCard(p)] : [];
+      return p ? [propertyCard(p, actor)] : [];
     }
     case "instagram": {
       // Одна дверь с find_property (lib/propertyRefLookup.ts): точный код поста, ролик и фото-посты.
@@ -220,7 +224,7 @@ async function findByIntent(intent: Intent, actor: AssistantActor): Promise<Assi
         orderBy: { createdAt: "desc" },
         take: MAX_CARDS,
       });
-      return rows.map(propertyCard);
+      return rows.map((row) => propertyCard(row, actor));
     }
     case "client-code": {
       const rows = await prisma.client.findMany({

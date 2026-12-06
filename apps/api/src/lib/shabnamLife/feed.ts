@@ -2,16 +2,16 @@ import { prisma } from "../../db.js";
 import { assistantBotTelegramId } from "../../telegram/assistantGroupContext.js";
 import { dushanbeDateTimeString } from "../dushanbeTime.js";
 import { automationSwitchOn } from "../automationSwitches.js";
-import { clientNamePhoneSafe } from "../clientPhone.js";
-import { maskAssistantContacts } from "../assistantContacts.js";
 import { collectDailyRecap, type DailyRecapNumbers } from "../shabnamRoles/dailyRecap.js";
 import { findMatchingClients } from "../../routes/matching.js";
 import { describeError } from "../describeError.js";
+import { hidePhonesCompletely } from "../phoneTextMask.js";
 
 /**
  * «СЫРЬЁ» ДЛЯ ПОРЫВА ШАБНАМ (29.11.2026). Код собирает, что происходит, — модель сама выбирает, что заметить.
  * Каждая строка с числом — то, что потом сверяет проверка цифр (checks.unknownNumbers): «цифры только из базы».
- * Телефонов здесь нет: память группы уже маскирована, имена клиентов — clientNamePhoneSafe, текст — ещё одна маска.
+ * Телефонов здесь нет: текст каждого сообщения, свои посты, имена клиентов и названия объектов — маской группы
+ * (hidePhonesCompletely) по месту; собранная лента целиком маской не идёт (номера сообщений и даты склеились бы в «номер»).
  * Плохого про конкретного сотрудника («у Тимура меньше всех») сюда не кладём: в группу это не должно попасть.
  */
 
@@ -64,9 +64,10 @@ async function groupLines(chatId: string, now: Date): Promise<{ lines: string[];
   const lines = rows.reverse().map((r) => {
     const who = isHers(r) ? "Шабнам (ты)" : (r.authorAgentId && names.get(r.authorAgentId)) || `Участник ${String(r.authorTelegramId ?? "?").slice(-3)}`;
     const kind = r.attachmentKind ? `[${r.attachmentKind}] ` : "";
-    // Маска телефонов — на тексте сообщения, а не на всей строке: иначе «#1092 2026-11-28 20:47» сам похож на номер, и
-    // метки времени с номерами сообщений пропадали в «••••» (находка 30.11.2026: модель не видела давность просьбы).
-    const body = maskAssistantContacts((r.transcript || r.text || "").replace(/\s+/gu, " ").slice(0, 300));
+    // Маска — на текст КАЖДОГО сообщения отдельно: на собранной ленте «#5201 2026-11-28 20:47 …» номера
+    // сообщений, даты и цифры соседних строк детектор склеил бы в «телефон» (и пропала бы давность просьбы).
+    // Маска ДО обрезки: иначе номер на краю обрезался бы раньше, чем его узнали.
+    const body = hidePhonesCompletely((r.transcript || r.text || "").replace(/\s+/gu, " ")).slice(0, 300);
     // #номер — чтобы она могла поставить реакцию именно на это сообщение (в проверку цифр номера не входят).
     const stale = now.getTime() - r.occurredAt.getTime() > LIFE_STALE_MS ? "[давно] " : "";
     return `#${r.messageId} ${dushanbeDateTimeString(r.occurredAt)} ${stale}${who}: ${kind}${body}`;
@@ -109,7 +110,7 @@ async function videoLines(): Promise<string[]> {
     where: { day: last.day, views: { not: null } }, orderBy: { views: "desc" }, take: 3,
     select: { title: true, channel: true, views: true, shortId: true },
   });
-  return top.map((v) => `Ролик${v.shortId ? ` ОБ-${v.shortId}` : ""} «${v.title.slice(0, 60)}» (${v.channel}): всего просмотров ${v.views} на ${last.day}`);
+  return top.map((v) => `Ролик${v.shortId ? ` ОБ-${v.shortId}` : ""} «${hidePhonesCompletely(v.title).slice(0, 60)}» (${v.channel}): всего просмотров ${v.views} на ${last.day}`);
 }
 
 /**
@@ -129,8 +130,8 @@ async function matchmakerLines(now: Date): Promise<string[]> {
     const other = matches?.items.find((c) => c.assignedAgentId && c.assignedAgentId !== p.assignedAgentId);
     if (!other) continue;
     const owner = p.assignedAgent?.fullName.split(/\s+/u)[0] ?? "агент";
-    const name = clientNamePhoneSafe(other.fullName, false);
-    out.push(`Связь: клиент ${other.assignedAgentName?.split(/\s+/u)[0] ?? "коллеги"} ${name} (ПК-${other.shortId}) подходит под новый ОБ-${p.shortId} «${p.title.slice(0, 50)}» агента ${owner}`);
+    const name = hidePhonesCompletely(other.fullName);
+    out.push(`Связь: клиент ${other.assignedAgentName?.split(/\s+/u)[0] ?? "коллеги"} ${name} (ПК-${other.shortId}) подходит под новый ОБ-${p.shortId} «${hidePhonesCompletely(p.title).slice(0, 50)}» агента ${owner}`);
   }
   return out;
 }
@@ -151,11 +152,13 @@ export async function buildLifeFeed(chatId: string, now = new Date()): Promise<L
   ]);
   const videos = await section("Ролики", videoLines);
   const links = await section("Кому стоит поговорить", () => matchmakerLines(now));
-  const ownLines = own.map((p) => `${dushanbeDateTimeString(p.at)} [${p.kind}] ${maskAssistantContacts(p.text.replace(/\s+/gu, " ").slice(0, 200))}${p.reactions.length ? ` (реакции: ${p.reactions.join(" ")})` : ""}`);
+  const ownLines = own.map((p) => `${dushanbeDateTimeString(p.at)} [${p.kind}] ${hidePhonesCompletely(p.text.replace(/\s+/gu, " ")).slice(0, 200)}${p.reactions.length ? ` (реакции: ${p.reactions.join(" ")})` : ""}`);
+  // Свободный текст (сообщения, свои посты, имена, названия) закрыт по месту выше; цифры, собранные
+  // кодом (номера сообщений, даты, счётчики), номером не являются и общей маской не проходят.
   const text = [
     `Сейчас: ${dushanbeDateTimeString(now)} (Душанбе)`,
     "## Группа за двое суток (старые сверху; «[давно]» — не свежее, это фон, не повод; просьбы в ленте уже обработаны живой беседой)", ...(group.lines.length ? group.lines : ["(тихо, никто не писал)"]),
-    ...[...crm, ...videos, ...links].map((line) => maskAssistantContacts(line)),
+    ...crm, ...videos, ...links,
     "## Твои последние сообщения сама (новые сверху)", ...(ownLines.length ? ownLines : ["(ты ещё ничего не писала сама)"]),
   ].join("\n");
   return { text, own, recentTalk: group.lines.slice(-8).join("\n"), humanBurst: group.burst, lastLines: group.humanLines.slice(-5), messageIds: group.messageIds, othersTexts: group.othersTexts, freshAuthorNames: group.freshAuthorNames };

@@ -10,6 +10,7 @@ import {
 import { logAiCall } from "./shared.js";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../lib/describeError.js";
+import { hidePhonesCompletely, replacePhonesInText } from "../lib/phoneTextMask.js";
 import { TYPE_RU, CONDITION_RU, formatPrice } from "./seoGenerator.js";
 
 /**
@@ -124,7 +125,8 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
   if (options.maxAttempts !== undefined && (!Number.isSafeInteger(options.maxAttempts) || options.maxAttempts < 1 || options.maxAttempts > 10)) {
     throw new Error("Embedding maxAttempts must be an integer between 1 and 10");
   }
-  const trimmed = text.trim().slice(0, MAX_INPUT_CHARS);
+  // Номер вон ДО отправки в Google — для любого вызывающего.
+  const trimmed = stripPhones(text).trim().slice(0, MAX_INPUT_CHARS);
   if (!trimmed) return null;
 
   const started = Date.now();
@@ -187,14 +189,12 @@ export async function embedText(text: string, taskType: EmbeddingTaskType, optio
 
 /**
  * Номера телефонов вон из текста, который уходит в Google и в индекс (29.11.2026, бриф «индексировать только
- * текст, без телефонов»): цепочка от 9 цифр (местный номер Таджикистана — 9) с пробелами, скобками, дефисами и «+». Короткие числа (цена до 99 999 999, этаж,
- * площадь, «2-комнатная») не трогаются.
+ * текст, без телефонов»). С 30.11.2026 — общим детектором lib/phoneTextMask.ts (номер любой страны, любые
+ * разделители, переносы, цифры других письменностей); цена с валютой, этаж, площадь не трогаются.
  */
-// TODO(эмбеддинги, ревью 30.11.2026, п. 11): заменить на общую маску `phoneTextMask` из ветки fix/shabnam-phone-holes-29-11
-// (lib/phoneTextMask.ts: цифры словами, полумаска, переносы) — как только она будет влита в main. Пока здесь добавлена только
-// запись через точку («93.123.45.67»); номера словами («девять три один…») эта функция НЕ ловит.
 export function stripPhones(text: string): string {
-  return text.replace(/\+?\d[\d\s().\-]{5,}\d/g, (m) => (m.replace(/\D/g, "").length >= 9 ? "[номер]" : m));
+  // Номер — меткой «[номер]» (смысл текста цел), ник и ссылка-контакт — заглушкой группы.
+  return hidePhonesCompletely(replacePhonesInText(text, "[номер]"));
 }
 
 /** Не больше стольких текстов в одном :batchEmbedContents (предел Google). */
@@ -211,7 +211,8 @@ export async function embedTextsBatch(
   options: BatchEmbedOptions & { model?: EmbeddingModelId } = {}
 ): Promise<(number[] | null)[]> {
   const model = options.model ?? EMBEDDING_MODEL_LEGACY;
-  const prepared = texts.map((text, index) => ({ index, text: text.trim().slice(0, MAX_INPUT_CHARS) })).filter((row) => row.text);
+  // Номер вон ДО отправки в Google, как и в embedText.
+  const prepared = texts.map((text, index) => ({ index, text: stripPhones(text).trim().slice(0, MAX_INPUT_CHARS) })).filter((row) => row.text);
   return runEmbedBatches(texts.length, prepared.map((row) => ({
     index: row.index,
     request: embeddingRequestContent(model, row.text, taskType),
@@ -385,7 +386,8 @@ export function propertyEmbeddingText(property: PropertyForEmbedding): string {
     property.amenities.length > 0 ? property.amenities.join(", ") : "",
     property.description ?? "",
   ];
-  return parts.filter((p) => p.trim().length > 0).join(". ");
+  // Название, адрес, описание — свободный текст агента, там бывает номер собственника: вон до Google.
+  return stripPhones(parts.filter((p) => p.trim().length > 0).join(". "));
 }
 
 /** Выбор колонок для embedAndSaveProperty — используется и здесь, и в бэкафилл-скрипте,

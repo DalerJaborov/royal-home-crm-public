@@ -1,11 +1,10 @@
-import { maskPhonesInFreeText } from "./clientPhone.js";
+import { maskPhonesForUnprivileged } from "./phoneTextMask.js";
 
-// These separators and decimal digits also appear in pasted contact details.
-const PHONE_CANDIDATE = /(?<!\p{Nd})(?:[+＋][\p{Zs}\t]*)?\p{Nd}(?:[\p{Zs}\t.()/\p{Pd}\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069]*\p{Nd}){8,}(?!\p{Nd})/gu;
-const NON_STANDARD_PHONE_CHAR = /[^\d+\s.()-]/u;
-
+/**
+ * Контакты (номер, ник, ссылка t.me / wa.me) в тексте для помощника — тот же широкий разбор, что у
+ * единой маски (lib/phoneTextMask.ts, 30.11.2026): любые разделители, перенос строки, полумаска «9312••567»,
+ * два номера вплотную; видны не больше трёх последних цифр (раньше маска «кроме середины» — 7 из 9).
+ */
 export function maskAssistantContacts(text: string): string {
-  return maskPhonesInFreeText(text.replace(PHONE_CANDIDATE, (candidate) =>
-    NON_STANDARD_PHONE_CHAR.test(candidate) ? "•••••" : candidate,
-  ));
+  return maskPhonesForUnprivileged(text);
 }

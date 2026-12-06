@@ -166,7 +166,7 @@ export async function sendDailyRecap(now = new Date()): Promise<{ sent: number; 
       dedupKey: `shabnam-daily-recap:${n.day}:${r.id}`,
       subject: `Итог дня ${n.day}`,
       ...(image
-        ? { deliver: (chatId: string, rows) => deliverWithCaptionLimit(chatId, image!, text, rows) }
+        ? { deliver: (chatId: string, rows, mask) => deliverWithCaptionLimit(chatId, image!, mask(text), rows) }
         : { html: text }),
     });
     if (status === "sent") sent++;

@@ -9,9 +9,9 @@ import { propertyOwnerWhere } from "../../../lib/propertyOwner.js";
 import { findPropertiesByRef } from "../../../lib/propertyRefLookup.js";
 import { videoHandoffPublishDedupeKey } from "../../../lib/videoHandoff.js";
 import { propertyHref } from "./propertyPresenter.js";
-import { safeField } from "./safeField.js";
 import type { AssistantActor } from "../actor.js";
 import type { AssistantReadToolPlugin } from "./types.js";
+import { propertyField } from "./propertyText.js";
 
 const argsSchema = z.object({
   ref: z.string().trim().min(1).max(300).optional(),
@@ -182,8 +182,8 @@ export function describeSaleReadiness(
   };
 }
 
-function identity(row: Pick<WorkRow, "shortId" | "title">) {
-  return { code: formatPropertyCode(row.shortId), href: propertyHref(row.shortId), title: safeField(row.title, 100) };
+function identity(row: Pick<WorkRow, "shortId" | "title">, actor: AssistantActor) {
+  return { code: formatPropertyCode(row.shortId), href: propertyHref(row.shortId), title: propertyField(actor, row.title, 100) };
 }
 
 export async function getPropertyWorkList(actor: AssistantActor, scope: "mine" | "queue", now = new Date()) {
@@ -229,7 +229,7 @@ export async function getPropertyWorkList(actor: AssistantActor, scope: "mine" |
     total,
     shown: rows.length,
     ...(isQueue ? { withEditor, waitingForEditor } : {}),
-    items: rows.map(row => ({ ...identity(row), ...summarizePropertyWork(row, now) })),
+    items: rows.map(row => ({ ...identity(row, actor), ...summarizePropertyWork(row, now) })),
   };
 }
 
@@ -263,7 +263,7 @@ export const getPropertyWorkStatusTool: AssistantReadToolPlugin = {
       const [row] = found.properties;
       if (!row) return { total: 0, items: [] };
       if (found.properties.length > 1 && found.kind !== "id" && found.kind !== "shortId") {
-        return { needsClarification: true, items: found.properties.map(identity) };
+        return { needsClarification: true, items: found.properties.map((row) => identity(row, actor)) };
       }
       const receivedAt = row.status === "EDITING" && row.videoHandoffStatus === "RECEIVED" && row.videoHandoffFinalPath
         ? row.videoHandoffReceivedAt
@@ -282,7 +282,7 @@ export const getPropertyWorkStatusTool: AssistantReadToolPlugin = {
         ? await prisma.propertyPhoto.count({ where: { propertyId: row.id } })
         : 0;
       const saleReadiness = describeSaleReadiness(row, photoCount, work);
-      return { ...identity(row), ...work, ...(saleReadiness ? { saleReadiness } : {}) };
+      return { ...identity(row, actor), ...work, ...(saleReadiness ? { saleReadiness } : {}) };
     }
     return getPropertyWorkList(actor, scope ?? "mine", now);
   },

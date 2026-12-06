@@ -1,3 +1,4 @@
+import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
 import { meaningfulPropertyAddress } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import type { ShowcaseResult } from "../ai/showcaseResult.js";
@@ -354,7 +355,8 @@ function toPropertyCard(property: NonNullable<Awaited<ReturnType<typeof findCard
     areaSqm: property.areaSqm ? Number(property.areaSqm) : undefined,
     district: property.district?.name ?? "",
     // Адрес-заготовка («улица») клиенту не показывается (21.11.2026, одно правило с подписью и сайтом).
-    address: meaningfulPropertyAddress(property.address) ?? undefined,
+    // Номер, вписанный агентом в адрес, клиенту не уходит ни одной цифрой (lib/phoneTextMask.ts, 30.11.2026).
+    address: hidePhonesCompletely(meaningfulPropertyAddress(property.address) ?? "") || undefined,
     photoUrl: photoUrls[0] ?? null,
     photoUrls,
     // Ссылка — общим botOfferLink: у объекта не с сайта страницы там нет, и прежний

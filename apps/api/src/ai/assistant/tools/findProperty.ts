@@ -52,7 +52,7 @@ export const findPropertyTool: AssistantReadToolPlugin = {
     const money = await loadMoneyContext();
     const registry = await registryNotesFor(found.properties, { surface: actor.surface });
     const items: ((ReturnType<typeof presentPropertyBrief> & Partial<AssistantRegistryNote>) | ReturnType<typeof presentTrashedProperty>)[] =
-      found.properties.map((p) => ({ ...presentPropertyBrief(p, money), ...registry.get(p.id) }));
+      found.properties.map((p) => ({ ...presentPropertyBrief(p, money, actor), ...registry.get(p.id) }));
     // Номер удалённого объекта (живой с этим номером не нашёлся) — справка «в Корзине» первой
     // строкой, а не «не найден» (пачка 2). Только по точному номеру/id, не по словам адреса.
     const exactLive = (found.kind === "id" || found.kind === "shortId") && found.properties.length > 0;

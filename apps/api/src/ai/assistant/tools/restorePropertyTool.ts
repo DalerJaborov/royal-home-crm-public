@@ -9,8 +9,9 @@ import { parseExactPropertyRef } from "../../../lib/propertyRefLookup.js";
 import { canRestorePropertyAs, PROPERTY_RESTORE_DENIED } from "../../../lib/trashAccess.js";
 import { restorePropertyFromTrash } from "../../../lib/trashProperty.js";
 import { loadWriterRole } from "./propertyToolSupport.js";
-import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
+import { previewPropertyField } from "./propertyText.js";
+import { hidePhonesCompletely } from "../../../lib/phoneTextMask.js";
 
 /**
  * restore_property — ВОССТАНОВИТЬ ОБЪЕКТ ИЗ КОРЗИНЫ КАРТОЧКОЙ «Восстановить / Отмена»
@@ -66,7 +67,7 @@ export const restorePropertyExecutor: AssistantActionExecutor<Args> = {
     return {
       propertyId: p.id,
       shortId: p.shortId,
-      title: p.title,
+      title: hidePhonesCompletely(p.title),
       deleted: true,
       deletedOn: p.deletedAt ? dushanbeDateString(p.deletedAt) : null,
       deletedBy: p.deletedBy?.fullName ?? null,
@@ -80,7 +81,7 @@ export const restorePropertyExecutor: AssistantActionExecutor<Args> = {
     return {
       title: `Восстановить объект ${code} из Корзины`,
       was: {
-        Объект: `${code} · ${plainField(snap.title, 80) ?? ""}`.trim(),
+        Объект: `${code} · ${previewPropertyField(snap.title, 80) ?? ""}`.trim(),
         Где: deletedLine ? `в Корзине (удалён ${deletedLine})` : "в Корзине",
       },
       becomes: {
@@ -100,7 +101,7 @@ export const restorePropertyExecutor: AssistantActionExecutor<Args> = {
       source: "assistant",
       actionId: ctx.actionId,
       shortId: result.property.shortId,
-      title: result.property.title,
+      title: hidePhonesCompletely(result.property.title),
     });
     publishPropertyUpdated({
       propertyId: result.property.id,

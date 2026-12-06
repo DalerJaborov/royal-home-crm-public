@@ -31,8 +31,8 @@ describe("privacy and content", () => {
   });
   it.each(["Звоните 900-12-34-5.", "Дозвониться: 90-123-4-5-6."])("a short dashed number is never read aloud: %s", text => {
     const p = prepareAssistantReply(text, false);
-    expect(p.speech).toBe("");
-    expect(p.needsText).toBe(true);
+    // С 30.11.2026 единый детектор считает номером 7+ цифр: вслух идёт «контакт в карточке», ни одной цифры.
+    expect(p.speech).not.toMatch(/\p{N}/u);
   });
   it("Russian date stays text only: no voice with digits", () => {
     const p = prepareAssistantReply("Данные: 03-11-2026", true);
@@ -208,7 +208,9 @@ describe('delivery', () => {
     const phone = "+992‑90‑123‑45‑67";
     await sendAssistantReply("test", "Готово.", { ...ctx, scope: "group", written: [`Записано: ${phone}`] });
     expect(html.mock.calls[0][1]).not.toContain(phone);
-    expect(html.mock.calls[0][1]).toContain("•••••");
+    // В группе номер закрыт целиком, без единой цифры (lib/phoneTextMask.ts, 30.11.2026).
+    expect(html.mock.calls[0][1]).toContain("Записано: •••");
+    expect(html.mock.calls[0][1]).not.toMatch(/\d/);
   });
   it('group speech has no contacts', async () => { await sendAssistantReply('test', 'Контакт: 992.90.123.45.67 @example_contact', { ...ctx, scope: 'group', mode: 'voice' }); expect(voice).toHaveBeenCalled(); expect(JSON.stringify(voice.mock.calls)).not.toMatch(/992\.90|example_contact/); });
   it('failed voice leaves text', async () => { voice.mockResolvedValue(false); await sendAssistantReply('test', 'Готово.', ctx); expect(html).toHaveBeenCalledTimes(1); });

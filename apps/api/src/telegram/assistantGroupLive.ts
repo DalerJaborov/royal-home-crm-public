@@ -18,6 +18,7 @@ import { CASUAL_CHAT_RULE } from "../ai/assistant/personaStyle.js";
 import { assistantBotTelegramId } from "./assistantGroupContext.js";
 import { claimsUnperformedAction, hasServiceText } from "../lib/shabnamLife/publishGuards.js";
 import { stopPacedSeries } from "../lib/shabnamPacing.js";
+import { textHasPhone } from "../lib/phoneTextMask.js";
 
 /**
  * «ЖИВАЯ» ШАБНАМ В ГРУППАХ (владелец 23–25.11.2026).
@@ -92,6 +93,8 @@ export function sanitizeLiveReply(raw: string): string | null {
   let text = humanizeAssistantText((raw ?? "").replace(/\s+/gu, " ").trim(), { emptyFallback: "" }).replace(/\s*[—–]\s*/gu, ", ");
   // Контакт в реплике — отказ целиком: проверяем ДО маскирования (маска «@•••» уже не похожа на @имя).
   if (/https?:\/\/|www\.|t\.me|@\w|`|\[|\]/iu.test(text)) return null;
+  // Номер в живой реплике группы — отказ целиком, а не «•••» посреди фразы (lib/phoneTextMask.ts).
+  if (textHasPhone(text)) return null;
   text = maskAssistantContacts(text).trim();
   if (!text || text.length > LIVE_REPLY_MAX_CHARS || /\d/u.test(text)) return null;
   if (/https?:\/\/|www\.|t\.me|@\w|`|\[|\]/iu.test(text) || rx("лутфан").test(text)) return null;

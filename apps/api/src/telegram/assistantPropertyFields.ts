@@ -13,6 +13,7 @@ import { createAssistantMoneyGuard, type AssistantMoneyWallet } from "../ai/assi
 import { claimAgentAiAction } from "../lib/agentAiActionCap.js";
 import { wrapUntrusted } from "../ai/untrustedContent.js";
 import { PROPERTY_DOCUMENT_DAILY_LIMIT, PROPERTY_DRAFT_DAILY_LIMIT } from "./assistantLimits.js";
+import { replacePhonesInText } from "../lib/phoneTextMask.js";
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const numeric = z.string().regex(/^-?\d{1,12}(?:\.\d{1,3})?$/);
@@ -270,10 +271,9 @@ export const PROPERTY_DOCUMENT_TEXT_LIMIT = 12_000;
 /** Что файл НЕ вправе задавать: назначение агента и размещение — решения сотрудника, а не текста файла. */
 const DOCUMENT_FORBIDDEN_FIELDS = ["intakeAgentName", "placement"] as const;
 /** Телефон: девять и больше цифр подряд с обычными разделителями. */
-const PHONE_LIKE = /\+?\d[\d\s().-]{7,}\d/gu;
 /** Поля, которые могут попасть в публичный текст объекта: телефона хозяина в них быть не должно. */
 const PUBLIC_TEXT_FIELDS = ["address", "districtName", "landmark", "documents", "sellerName"] as const;
-export const stripPhones = (value: string) => value.replace(PHONE_LIKE, " ").replace(/\s{2,}/gu, " ").replace(/^[\s,;:-]+|[\s,;:-]+$/gu, "");
+export const stripPhones = (value: string) => replacePhonesInText(value, " ").replace(/\s{2,}/gu, " ").replace(/^[\s,;:-]+|[\s,;:-]+$/gu, "");
 
 /**
  * Поля объекта из ТЕКСТА ФАЙЛА (PDF, Word, Excel, фото листа). Тот же вызов модели и те же

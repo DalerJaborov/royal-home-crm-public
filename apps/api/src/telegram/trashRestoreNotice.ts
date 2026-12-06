@@ -12,6 +12,7 @@ import { sendPushToAgent } from "../push.js";
 import { answerCallbackQuery, type TelegramCallbackQuery, type TelegramInlineButton } from "./api.js";
 import { escapeHtml } from "./assistantReply.js";
 import { clickerOf, sendStaffNotice } from "./staffNotice.js";
+import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
 
 /**
  * «УДАЛИЛ СВОЁ ЧЕРЕЗ ШАБНАМ» — РУКОВОДСТВУ С КНОПКОЙ «ВОССТАНОВИТЬ» (владелец 15.11.2026:
@@ -164,7 +165,7 @@ export async function handleTrashRestoreCallback(query: TelegramCallbackQuery): 
       logAgentAudit(clicker.id, "RESTORE", "Property", result.property.id, {
         source: "trash-notice",
         shortId: result.property.shortId,
-        title: result.property.title,
+        title: hidePhonesCompletely(result.property.title),
       });
       publishPropertyUpdated({ propertyId: result.property.id, agentId: result.property.assignedAgentId, stage: result.property.status, actorId: clicker.id });
       await answerCallbackQuery(query.id, "Объект восстановлен");

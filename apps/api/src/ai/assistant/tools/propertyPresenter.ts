@@ -8,6 +8,7 @@ import { findTrashedPropertyByRef, type PropertyRefRecord, type TrashedPropertyR
 import { canOpenTrashedPropertyPage, canRestorePropertyAs, canSeeTrashedProperties, type TrashActor } from "../../../lib/trashAccess.js";
 import type { AssistantActor } from "../actor.js";
 import { safeField } from "./safeField.js";
+import { propertyField, type PropertyTextViewer } from "./propertyText.js";
 
 /** «2026-09-25» → «25.09.2026»: дата по Душанбе так, как её пишут люди. */
 function humanDate(iso: string): string {
@@ -29,7 +30,8 @@ export function presentTrashedProperty(p: TrashedPropertyRecord, trash: TrashAct
     code: formatPropertyCode(p.shortId),
     ...(canOpenTrashedPropertyPage(trash) ? { href: propertyHref(p.shortId) } : {}),
     inTrash: true as const,
-    title: safeField(p.title),
+    // Право на номер в тексте — то же, что у контакта собственника (properties.viewOwners).
+    title: propertyField({ surface: trash.surface, permissions: trash.can("properties.viewOwners") ? new Set(["properties.viewOwners"]) : undefined }, p.title),
     deletedAt: deletedOn,
     deletedBy: p.deletedBy?.fullName ?? null,
     agent: (p.assignedAgent ?? p.intakeAgent)?.fullName ?? null,
@@ -88,20 +90,20 @@ export function propertyHref(shortId: number, query = ""): string {
   return `/properties/${shortId}${query}`;
 }
 
-export function presentPropertyBrief(p: PropertyRefRecord, money: MoneyContext) {
+export function presentPropertyBrief(p: PropertyRefRecord, money: MoneyContext, viewer: PropertyTextViewer) {
   const agent = p.assignedAgent ?? p.intakeAgent;
   return {
     id: p.id,
     code: formatPropertyCode(p.shortId),
     href: propertyHref(p.shortId),
-    title: safeField(p.title),
+    title: propertyField(viewer, p.title),
     type: PROPERTY_TYPE_LABELS[p.type] ?? p.type,
     rooms: p.rooms,
     areaSqm: Number(p.areaSqm),
     floor: p.floor,
     totalFloors: p.totalFloors,
     district: p.district?.name ?? null,
-    address: safeField(p.address, 200),
+    address: propertyField(viewer, p.address, 200),
     price: Number(p.price),
     currency: p.currency,
     priceTjs: Math.round(toTjs(p.price, p.currency, money)),
@@ -115,12 +117,12 @@ export function presentPropertyBrief(p: PropertyRefRecord, money: MoneyContext) 
 export function presentPropertyCard(p: PropertyRefRecord, actor: AssistantActor, money: MoneyContext) {
   const owner = stripOwnerContact(p, actor.permissions?.has("properties.viewOwners") ?? false);
   return {
-    ...presentPropertyBrief(p, money),
+    ...presentPropertyBrief(p, money, actor),
     landAreaSotka: p.landAreaSotka ? Number(p.landAreaSotka) : null,
     condition: PROPERTY_CONDITION_LABELS[p.condition] ?? p.condition,
     amenities: p.amenities,
-    landmark: safeField(p.landmark, 200),
-    description: safeField(p.description, 600),
+    landmark: propertyField(actor, p.landmark, 200),
+    description: propertyField(actor, p.description, 600),
     owner: {
       // Контакт собственника — только тому, кому его отдаёт REST (stripOwnerContact).
       contact: owner.ownerContactHidden ? null : safeField(owner.ownerContact, 100),

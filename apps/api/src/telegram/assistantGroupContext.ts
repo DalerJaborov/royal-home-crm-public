@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
-import { maskAssistantContacts } from "../lib/assistantContacts.js";
 import { findAgentByTelegramUserId } from "../lib/telegramAgentLink.js";
 import { groupPropertyReferenceNumbers } from "./assistantGroupParticipation.js";
+import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
 
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const TEXT_LIMIT = 1_000;
@@ -64,7 +64,7 @@ function prepareEvidence(text: string) {
     .replace(/[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu, "[почта]")
     .slice(0, TEXT_LIMIT);
   return {
-    text: maskAssistantContacts(withoutLinks).slice(0, TEXT_LIMIT),
+    text: hidePhonesCompletely(withoutLinks).slice(0, TEXT_LIMIT),
     // The phone mask can cover a long exact object ID or join it to a following price.
     propertyRefs: groupPropertyReferenceNumbers(withoutLinks).slice(0, RESULT_LIMIT),
   };
@@ -291,9 +291,10 @@ export async function loadAssistantTelegramContext(input: {
     return {
       ...source,
       authorLabel,
-      text: transcript === null ? text : [
+      // маска и на чтении — строки, записанные до маски или чужим путём, уходят модели без номера.
+      text: hidePhonesCompletely(transcript === null ? text : [
         text.slice(0, 250), `Расшифровка аудио: ${transcript}`,
-      ].filter(Boolean).join("\n").slice(0, TEXT_LIMIT),
+      ].filter(Boolean).join("\n").slice(0, TEXT_LIMIT)),
     };
   });
 }
@@ -378,7 +379,7 @@ export async function noteOwnVoiceTranscript(chatId: string, messageId: number, 
   if (!botId || !spoken.trim()) return;
   const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { contextEnabledAt: true } });
   if (!group?.contextEnabledAt) return;
-  const transcript = maskAssistantContacts(spoken.trim()).slice(0, TEXT_LIMIT);
+  const transcript = hidePhonesCompletely(spoken.trim()).slice(0, TEXT_LIMIT);
   await prisma.assistantTelegramContext.createMany({
     data: {
       groupChatId: chatId, messageId, threadId: threadId ?? null, authorAgentId: null, authorTelegramId: botId, occurredAt: now, sourceVersion: now,

@@ -3,8 +3,8 @@ import { READ_ONLY_ROLE_RESPONSE } from "../../../auth/middleware.js";
 import { prisma } from "../../../db.js";
 import { AssistantActionError, type AssistantActionActor } from "../../../lib/assistantActions.js";
 import { resolvePropertyRef } from "../../../lib/propertyRefLookup.js";
-import { plainField } from "./safeField.js";
 import type { ChangeRequestActor, ChangeRequestFailure } from "../../../lib/propertyChangeRequestService.js";
+import { previewPropertyField } from "./propertyText.js";
 
 /**
  * ОБЩЕЕ ДЛЯ ИНСТРУМЕНТОВ ЗАПИСИ ПО ОБЪЕКТАМ (П3, группа «prop»).
@@ -36,8 +36,8 @@ export async function resolveRefOrThrow(ref: string): Promise<{ id: string; shor
     candidates: found.candidates.map((c) => ({
       id: c.id,
       shortId: c.shortId,
-      title: plainField(c.title, 80),
-      address: plainField(c.address, 80),
+      title: previewPropertyField(c.title, 80),
+      address: previewPropertyField(c.address, 80),
     })),
   });
 }

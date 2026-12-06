@@ -86,7 +86,8 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters
 }) as typeof fetch;
 
 const run = String(Date.now()).slice(-7);
-const MARK = `ACCSWEEP${run}`;
+// Метка — буквы вперемешку с цифрами: семь цифр подряд единый детектор номера (30.11.2026) закрыл бы как номер.
+const MARK = `ACCSWEEP${Number(run).toString(36).toUpperCase()}Z`;
 const CLIENT_PHONE = `+99293${run}`;
 const OWNER_PHONE = `+99290${run}`;
 const ids: Record<string, string> = {};

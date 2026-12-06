@@ -11,7 +11,7 @@ import { isQuietHour, quietDecision, quietHoursDisabledByEnv, quietHoursEndAfter
 import { isWithinWorkingHours } from "./lib/workingHours.js";
 import { enqueueBackgroundJob } from "./jobs/enqueue.js";
 import { publishNotificationNew } from "./lib/livePublish.js";
-import { maskPhonesInText } from "./lib/clientPhone.js";
+import { maskPhonesForUnprivileged } from "./lib/phoneTextMask.js";
 import { partitionByPermission } from "./lib/recipients.js";
 
 const publicKey = process.env.VAPID_PUBLIC_KEY;
@@ -283,21 +283,19 @@ function wirePayloadForQueue(payload: PushPayload): Prisma.InputJsonObject {
  * которой заведены lib/ownerContact.ts и lib/clientPhone.ts: правило,
  * записанное в одном вызывающем, правилом не является.
  *
- * ПОЧЕМУ УЗКИЙ РАЗБОР (maskPhonesInText), А НЕ maskPhonesInFreeText. Тело
- * пуша — не свободный текст, а собранная нами строка, и в ней рядом стоят
- * дата и время: «Показ 22.09.2026 14:30» даёт цепочку из десяти цифр с
- * разделителями, и добивка по цепочке превращает её в «2209••••14:30».
- * Узкий разбор ловит всё, что реально утекало (номера хранятся как +992…),
- * и не портит дат. СВОБОДНЫЙ текст внутри пуша — расшифровка голосового,
- * тема заявки, написанная моделью, — обязан быть закрыт ВЫЗЫВАЮЩИМ через
- * phoneSafeText: здесь про него ничего не известно.
+ * ШИРОКИЙ РАЗБОР С ДАТАМИ В СТОРОНЕ (30.11.2026). Раньше здесь стоял узкий разбор
+ * (только «+…», «992…» и девять цифр с 9): «Показ 22.09.2026 14:30» — десять цифр с
+ * разделителями, и добивка по цепочке портила дату. Узкий же пропускал 88 123 45 67,
+ * 931-234-567 и запись 3-3-3. lib/phoneTextMask.ts держит даты, время и суммы в стороне
+ * и разбирает номер в любой записи. СВОБОДНЫЙ текст внутри пуша по-прежнему закрывает
+ * вызывающий через phoneSafeText.
  *
  * ПО ПОЛУЧАТЕЛЮ, А НЕ ВСЕМ ПОДРЯД: запись в ленте своя у каждого сотрудника,
  * поэтому директор и администратор (право `clients.viewPhone`) по-прежнему
  * видят номер и могут позвонить прямо из уведомления.
  */
 function maskPayloadPhones(payload: PushPayload): PushPayload {
-  return { ...payload, title: maskPhonesInText(payload.title), body: maskPhonesInText(payload.body) };
+  return { ...payload, title: maskPhonesForUnprivileged(payload.title), body: maskPhonesForUnprivileged(payload.body) };
 }
 
 export async function sendPushToAgent(agentId: string, payload: PushPayload): Promise<number> {

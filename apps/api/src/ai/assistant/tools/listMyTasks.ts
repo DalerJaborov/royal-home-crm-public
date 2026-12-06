@@ -16,6 +16,7 @@ import { withHiddenOrigin } from "../../../lib/clientOrigin.js";
 import { propertyHref } from "./propertyPresenter.js";
 import { safeField } from "./safeField.js";
 import type { AssistantReadToolPlugin } from "./types.js";
+import { propertyField } from "./propertyText.js";
 
 /**
  * list_my_tasks — МОИ ЗАДАЧИ И ПОКАЗЫ НА ДЕНЬ (П3, группа «read»).
@@ -106,7 +107,7 @@ export const listMyTasksTool: AssistantReadToolPlugin = {
         href: `/clients/${r.client.shortId}`,
       },
       property: r.property
-        ? { title: safeField(r.property.title), href: propertyHref(r.property.shortId) }
+        ? { title: propertyField(actor, r.property.title), href: propertyHref(r.property.shortId) }
         : null,
       href: `/clients/${r.client.shortId}`,
     });

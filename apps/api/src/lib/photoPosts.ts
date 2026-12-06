@@ -17,7 +17,7 @@ import {
   reelsCaptionValuesFromProperty,
   generateReelsCaptionFromTemplates,
   withPostFooter,
-  applyContactFooter,
+  publicCaption,
   type CaptionAgent,
 } from "./reelsCaptionTemplate.js";
 import { loadMoneyContext } from "./money.js";
@@ -198,6 +198,8 @@ export async function photoPostCaption(
     landAreaSotka?: number | string | { toString(): string } | null;
     amenities: string[] | null;
     district: { name: string } | null;
+    /** Контакт собственника — только чтобы вырезать его цифры из подписи (publicCaption). */
+    ownerContact?: string | null;
   },
   agent: CaptionAgent | null
 ): Promise<string> {
@@ -222,10 +224,12 @@ export async function photoPostCaption(
         landAreaSotka: property.landAreaSotka,
         amenities: property.amenities,
         money,
+        ownerContact: property.ownerContact,
       }),
       null
     );
-  return withPostFooter(applyContactFooter(captionBase, agent), property.shortId);
+  // сохранённая подпись — через одну дверь маски (номер агента в концовке остаётся).
+  return withPostFooter(publicCaption(captionBase, agent, { ownerContact: property.ownerContact }), property.shortId);
 }
 
 // ---------------------------------------------------------------------------

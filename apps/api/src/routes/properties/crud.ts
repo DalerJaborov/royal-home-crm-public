@@ -79,7 +79,8 @@ import { districtFromMap } from "../../lib/propertyDistrict.js";
 import { attachDraftRows, finishDraftAttachment, type DraftAttachmentPlan } from "./draftAttach.js";
 import { DraftConflictError, assertActiveDraft, draftMediaFingerprint, lockOwnDraft, withDraftLock } from "./draftLifecycle.js";
 import { findStaffPhone, staffPhoneError, STAFF_PHONE_ERROR_CODE } from "../../lib/staffPhoneGuard.js";
-import { presentProperty, stripOwnerContact } from "../../lib/ownerContact.js";
+import { isHiddenTextEcho, MASKED_TEXT_ERROR, maskedTextField, presentProperty, PROPERTY_FREE_TEXT_FIELDS, stripOwnerContact } from "../../lib/ownerContact.js";
+import { addKnownOwnerPhone } from "../../lib/phoneTextMask.js";
 
 import { publishPropertyUpdated } from "../../lib/livePublish.js";
 import { closeAutoTasks } from "../../lib/autoTasks.js";
@@ -200,6 +201,9 @@ async function createPropertyImpl(req: PropertyCreateInput) {
   if (!parsed.success) {
     return createResult(400, { error: "Неверные данные", details: parsed.error.flatten() });
   }
+  // Текст, скопированный из скрытой карточки, номером не станет — но и обрубок маски в новый объект не пишем.
+  const maskedCreateField = maskedTextField(parsed.data as Record<string, unknown>);
+  if (maskedCreateField) return createResult(400, { error: MASKED_TEXT_ERROR, field: maskedCreateField, code: "MASKED_TEXT" });
   const parsedDraftRef = createFromDraftSchema.safeParse(req.body);
   if (!parsedDraftRef.success) {
     return createResult(400, { error: "Неверные данные", details: parsedDraftRef.error.flatten() });
@@ -383,6 +387,7 @@ async function createPropertyImpl(req: PropertyCreateInput) {
       // Цена в сомони рядом с долларами (владелец, 17.09.2026) — курс уже
       // получен парой строк выше для SEO-текста, второй раз не спрашиваем.
       money: seoMoney,
+      ownerContact: data.ownerContact ?? null,
     }),
     settingsForLimit?.reelsCaptionTemplates
   );
@@ -643,6 +648,8 @@ async function createPropertyImpl(req: PropertyCreateInput) {
       autoSellerClientId = card.id;
     }
 
+    // контакт собственника — сразу во вторую сетку маски номеров (группа, подписи, бот).
+    addKnownOwnerPhone(data.ownerContact ?? null);
     const createdProperty = await tx.property.create({
       data: {
         ...rest,
@@ -940,6 +947,10 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
   if (!canManageProperty(req, existing)) {
     return res.status(403).json({ error: "Недостаточно прав" });
   }
+  // «[текст скрыт] + балкон» — не эхо, а правка поверх маски: исходный текст пропал бы. Ровно «[текст скрыт]» —
+  // эхо формы, его ниже просто отбрасываем. Неизменённое поле (уже лежит в базе с «•••») — не правка.
+  const maskedField = maskedTextField(parsed.data as Record<string, unknown>, existing as unknown as Record<string, unknown>);
+  if (maskedField) return res.status(400).json({ error: MASKED_TEXT_ERROR, field: maskedField, code: "MASKED_TEXT" });
   // Поля, которых у типа нет (этаж у дома, «новостройка» у участка), не
   // сохраняются, а при смене типа очищаются (владелец 08.10.2026,
   // packages/shared/src/propertyTypeFields.ts).
@@ -1068,6 +1079,11 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
   // №31). Кому номер скрыт, тот его и не меняет: поле отбрасывается целиком.
   if (data.ownerContact !== undefined && stripOwnerContact(existing, can(req, "properties.viewOwners")).ownerContactHidden) {
     delete data.ownerContact;
+  }
+  // Свободный текст с номером такой зритель получил «[текст скрыт]» (lib/ownerContact.ts,
+  // hidePropertyFreeText); форма шлёт его обратно — это не правка, исходный текст не трогаем.
+  for (const key of PROPERTY_FREE_TEXT_FIELDS) {
+    if (isHiddenTextEcho((data as Record<string, unknown>)[key])) delete (data as Record<string, unknown>)[key];
   }
 
   if (data.ownerContact?.trim() && phoneTail(data.ownerContact) !== phoneTail(existing.ownerContact ?? "")) {

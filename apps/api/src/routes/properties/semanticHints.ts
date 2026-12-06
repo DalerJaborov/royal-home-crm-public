@@ -3,6 +3,7 @@ import { formatClientCode, formatClientName } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { can, requireAuth, scopeToOwnAgent } from "../../auth/middleware.js";
 import { clientNamePhoneSafe } from "../../lib/clientPhone.js";
+import { maskPropertyTextForViewer } from "../../lib/ownerContact.js";
 import { buyerMatchesForProperty, similarPropertiesByPhoto } from "../../lib/semanticIndex.js";
 
 /**
@@ -50,11 +51,13 @@ propertySemanticHintsRouter.get("/:id/similar-by-photo", requireAuth, async (req
     ? await prisma.property.findMany({ where: { id: { in: hints.map((h) => h.propertyId) } }, select: { id: true, shortId: true, title: true, status: true } })
     : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
+  // Название похожего объекта — свободный текст агента: номер по праву properties.viewOwners.
+  const canViewOwners = can(req, "properties.viewOwners");
   res.json({
     pending: false,
     items: hints.flatMap((h) => {
       const p = byId.get(h.propertyId);
-      return p ? [{ id: p.id, shortId: p.shortId, title: p.title, status: p.status, score: Math.round(h.score * 100) / 100, probableDuplicate: h.probableDuplicate }] : [];
+      return p ? [{ id: p.id, shortId: p.shortId, title: maskPropertyTextForViewer(p.title, canViewOwners), status: p.status, score: Math.round(h.score * 100) / 100, probableDuplicate: h.probableDuplicate }] : [];
     }),
   });
 });

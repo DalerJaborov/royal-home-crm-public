@@ -1,6 +1,7 @@
 import { investigationViewerRole } from "../../auth/investigations.js";
 import { isTraineeAgent, TRAINEE_REAL_CLIENT_REFUSAL } from "../../lib/trainee/eligibility.js";
 import { visibleInteractionWhere } from "../../lib/investigationPrivacy.js";
+import { maskPropertyTextForViewer } from "../../lib/ownerContact.js";
 /**
  * Карточка клиента: GET /:id, POST /, PATCH /:id, DELETE /:id, restore,
  * permanent (Г2, §1.2). Перенос verbatim.
@@ -425,8 +426,10 @@ cardRouter.get("/:id", requireAuth, async (req, res) => {
   const dealsOwnAgentId = scopeDealsToOwnAgent(req);
   const visibleDeals = dealsOwnAgentId ? client.deals.filter((d) => d.agentId === dealsOwnAgentId) : client.deals;
   // Заметки сделок — свободный текст: номер в них закрыт тем же правом (18.11.2026).
+  // Название объекта сделки — свободный текст агента: номер собственника по праву properties.viewOwners.
+  const canViewOwners = can(req, "properties.viewOwners");
   const scopedDeals = visibleDeals.map((d) =>
-    serializeDealMoney(dealTextPhoneSafe(d, can(req, "clients.viewPhone")), seesDealMoney(req, d))
+    serializeDealMoney(dealTextPhoneSafe({ ...d, property: d.property ? { ...d.property, title: maskPropertyTextForViewer(d.property.title, canViewOwners) } : d.property }, can(req, "clients.viewPhone")), seesDealMoney(req, d))
   );
 
   /**
