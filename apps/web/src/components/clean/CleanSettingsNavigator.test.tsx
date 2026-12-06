@@ -54,7 +54,7 @@ describe("Clean settings tasks", () => {
   it("presents two named selectors instead of competing category pills", () => {
     const task = cleanSettingsTasks("channels", "ADMIN")[0];
     const html = renderToStaticMarkup(<MemoryRouter><CleanSettingsNavigator active="channels" task={task} role="ADMIN" search="tab=channels" /></MemoryRouter>);
-    expect(html).toContain('aria-label="Раздел настроек"'); expect(html).toContain('aria-label="Блок настроек"');
-    expect(html).toContain("Все настройки"); expect(html.match(/<select/g)).toHaveLength(2);
+    expect(html).toContain('aria-label="Раздел настроек: '); expect(html).toContain('aria-label="Блок настроек: ');
+    expect(html).toContain("Все настройки"); expect(html.match(/class="ry-picker"/g)).toHaveLength(2);
   });
 });

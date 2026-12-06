@@ -46,6 +46,12 @@ export const CUSTOMER_TURN_RESUMABLE_REASONS: readonly string[] = [
   "context_deadline",
   "original_runtime_deadline",
   "expired",
+  // Принятый вход не прочитался (подпись или часы входа устарели): последнее сообщение клиента остаётся без пина и без
+  // ответа (6.12.2026, перенос #541). Возобновление сдвигает часы хода, и вход читается заново; не прочитался снова —
+  // ход опять HELD и дверь «бот не ответил» зовёт человека (второго возобновления база не даёт). Клиенту ответ может
+  // уйти спустя до 22 часов (CATCH_UP_MAX_AGE_HOURS). Старое сообщение, чьи слова уже ушли в ответ на более новое, сюда
+  // не попадает: оно не последнее принятое (unansweredLatestHeld). Всё под рубильником `botCatchUpEnabled`.
+  "original_final_stale",
 ];
 
 /** Сколько догоняющих ходов ставим в очередь за один тик (ревью #503): у очереди ядра одно место, и живые клиенты не
@@ -56,6 +62,9 @@ export const CATCH_UP_PER_TICK = 3;
  *  человеку через одну дверь «бот не ответил клиенту». */
 export const CATCH_UP_MAX_AGE_HOURS = 22;
 const CATCH_UP_MAX_AGE = `${CATCH_UP_MAX_AGE_HOURS} hours`;
+/** Для `original_final_stale` окно уже: только ход не старше двух часов. Причину стали догонять позже остальных, и после
+ *  выката накопившиеся за сутки удержанные ходы не должны уйти клиентам пачкой старых ответов (6.12.2026, ревью #587). */
+export const CATCH_UP_FINAL_STALE_MAX_AGE_HOURS = 2;
 /** До какого возраста зовём человека по сообщению, которое бот не догоняет: окно Meta на ответ — сутки. */
 const REPORT_MAX_AGE = "23 hours";
 /** Сколько невозобновимых ходов отдаём человеку за тик; дверь идемпотентна по эпизоду молчания. */
@@ -93,6 +102,7 @@ function unansweredLatestHeld(minAge: string, maxAge: string): Prisma.Sql {
       AND t."managedOutputRecordedAt" IS NULL AND t."plannedAt" IS NULL AND t."leaseOwner" IS NULL
       AND t."conversationId" = t."originalConversationId"
       AND t."receivedAt" > now() - ${maxAge}::interval AND t."receivedAt" < now() - ${minAge}::interval
+      AND (t."errorCode" <> 'original_final_stale' OR t."receivedAt" > now() - make_interval(hours => ${CATCH_UP_FINAL_STALE_MAX_AGE_HOURS}::int))
       AND NOT EXISTS (SELECT 1 FROM "CustomerOutboxPart" p WHERE p."ticketEventKey" = t."eventKey")
       AND c."optedOutAt" IS NULL AND c."propertyChatAgentId" IS NULL
       AND (c."pausedUntil" IS NULL OR c."pausedUntil" <= now())

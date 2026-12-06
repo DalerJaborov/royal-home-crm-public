@@ -203,7 +203,7 @@ test("новый вид, «Реклама»: выпадашки одной ши�
     const page = await context.newPage();
     await stubLookVisualData(page);
     await open(page, { url: "/ads", ready: '[data-ry-section="marketing"] .tiles .tile' });
-    const selects = await page.locator('[data-ry-section="marketing"] select').evaluateAll((els) => els
+    const selects = await page.locator('[data-ry-section="marketing"] .ry-picker').evaluateAll((els) => els
       .filter((el) => el.getBoundingClientRect().width > 0)
       .map((el) => { const s = getComputedStyle(el); return { w: Math.round(el.getBoundingClientRect().width), weight: s.fontWeight, size: s.fontSize, h: Math.round(el.getBoundingClientRect().height) }; }));
     expect(selects.length, `выпадашки на ${width}px`).toBeGreaterThanOrEqual(2);
@@ -289,7 +289,8 @@ test("новый вид, сторож геометрии ловит каждую
   for (const b of breaks) {
     await open(page, { url: b.url, ready: b.ready });
     if (b.optional && b.kind === "ghostCall" && (await page.locator("[data-msg-call]").count()) === 0) continue;
-    if (b.optional && b.kind === "selectClip" && (await page.locator(".clean-decision-select").count()) === 0) continue;
+    // Выбор агента в строке решения — RoyalPicker (текст переносится, не обрезается); родного <select> нет — нарочно ломать нечего.
+    if (b.optional && b.kind === "selectClip" && (await page.locator("select").count()) === 0) continue;
     await page.evaluate(() => document.fonts.ready.then(() => true));
     expect(await geometryFindings(page, { kinds: [b.kind] }), `${b.kind} без поломки на ${b.url}`).toEqual([]);
     if (b.inject) await page.evaluate((t) => { const e = document.createElement("b"); e.id = "zz-num"; e.textContent = t; (document.querySelector("main") ?? document.body).prepend(e); }, b.inject);

@@ -74,6 +74,15 @@
 :root[data-ui-look="royal"] .sheet .sheet-f .pill.danger:is(:disabled, [disabled], [aria-disabled="true"]) { opacity: .5; cursor: not-allowed; }
 
 /* ================================== список выбора (RoyalPicker) ================================== */
+/* Слой над ЛЮБЫМ окном: подложка и шторка списка раньше жили на 40/41 общего прототипа и открывались ПОД окнами
+   расхода (z 100), чата телефона (45), окном ориентира (50). Значения — токены; сторож ryPickerLayer.test.ts держит их
+   выше любого другого z-index в src. */
+:root[data-ui-look="royal"] { --rh-z-picker-back: 2000; --rh-z-picker: 2001; }
+:root[data-ui-look="royal"] .rh2 .scr .sheet-back.ry-picker-back { z-index: var(--rh-z-picker-back); }
+:root[data-ui-look="royal"] .rh2 .scr .sheet.ry-picker-sheet { z-index: var(--rh-z-picker); }
+/* Валюта у суммы расхода: узкая таблетка «с.» / «$» не переносит значение по буквам. */
+:root[data-ui-look="royal"] .cef-amount .ry-picker { flex: none; width: auto; }
+:root[data-ui-look="royal"] .cef-amount .ry-picker .ry-picker-value { white-space: nowrap; }
 /* ПК: список — окно по центру шириной до 480 px, а не шторка на все 1440; телефон остаётся шторкой снизу. */
 @media (min-width: 820px) {
   :root[data-ui-look="royal"] .rh2 .scr .sheet.bottom.ry-picker-sheet {

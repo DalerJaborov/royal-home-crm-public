@@ -125,4 +125,40 @@ describe("RoyalPicker", () => {
     expect(button.getAttribute("aria-invalid")).toBe("true");
     expect(button.getAttribute("aria-label")).toBe("Канал: Выберите");
   });
+
+  it("события шторки не долетают до родителей по дереву React (меню «Ещё», свайп переписки)", () => {
+    const parentClick = vi.fn();
+    const parentTouch = vi.fn();
+    const parentKey = vi.fn();
+    render(
+      <div onClick={parentClick} onTouchStart={parentTouch} onKeyDown={parentKey}>
+        <RoyalPicker label="Бот молчит" value="1" options={OPTIONS} onChange={vi.fn()} />
+      </div>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Бот молчит/ }));
+    parentClick.mockClear();
+    const radios = screen.getAllByRole("radio");
+    fireEvent.touchStart(radios[0]);
+    fireEvent.keyDown(radios[0], { key: "ArrowDown" });
+    fireEvent.click(radios[2]);
+    expect(parentClick).not.toHaveBeenCalled();
+    expect(parentTouch).not.toHaveBeenCalled();
+    expect(parentKey).not.toHaveBeenCalled();
+  });
+
+  it("выбор, сам увёдший фокус на другое место, не получает фокус обратно на кнопку", () => {
+    function Host() {
+      const trap = useFocusTrap<HTMLDivElement>(true);
+      return (
+        <div ref={trap} tabIndex={-1}>
+          <RoyalPicker label="Бот молчит" value="1" options={OPTIONS} onChange={() => document.getElementById("elsewhere")?.focus()} />
+          <h2 id="elsewhere" tabIndex={-1}>Раздел</h2>
+        </div>
+      );
+    }
+    render(<Host />);
+    fireEvent.click(screen.getByRole("button", { name: /Бот молчит/ }));
+    fireEvent.click(screen.getAllByRole("radio")[2]);
+    expect(document.activeElement?.id).toBe("elsewhere");
+  });
 });

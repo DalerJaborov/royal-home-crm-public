@@ -1063,6 +1063,17 @@ export const SELECTABLE_REFUSAL_REASONS: readonly RefusalReason[] = REFUSAL_REAS
   (r) => r !== "BOUGHT_ELSEWHERE",
 );
 
+/**
+ * «КЛИЕНТ КУПИЛ САМ» — ОТКАЗ И ДО ПОКАЗА (06.12.2026, разбор заявки 03.12, рубильник boughtSelfCloseEnabled).
+ *
+ * Гейт «Завершить сделку только после показа» (ТЗ п. 16) защищает от фиктивного закрытия без работы. Покупатель, который
+ * купил сам или через другое агентство, показа мог не дождаться вовсе, и агенту оставалось только «направить на
+ * удаление»: карточка висела живой, автоподбор писал дальше. Эти две причины и так уходят на проверку службы безопасности
+ * (REASONS_REQUIRING_SECURITY_REVIEW), то есть защита от фиктивного закрытия у них своя. Одно место для сервера
+ * (lib/clientRefuse.ts) и экрана (кнопка «Клиент купил сам» на карточке).
+ */
+export const REFUSAL_REASONS_BEFORE_SHOWING: readonly RefusalReason[] = ["BOUGHT_SELF", "BOUGHT_VIA_OTHER_AGENCY"];
+
 /// Причины ПРОДАВЦА — покупателю их предлагать бессмысленно.
 const SELLER_ONLY_REASONS: readonly RefusalReason[] = ["SOLD_SELF", "SOLD_VIA_OTHER_AGENCY", "WITHDRAWN_FROM_SALE"];
 /// Причины ПОКУПАТЕЛЯ — соответственно, не для карточки продавца.

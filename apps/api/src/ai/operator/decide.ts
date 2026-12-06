@@ -36,7 +36,7 @@ export const OPERATOR_BUYER_FIELDS: readonly OperatorDetailField[] = ["rooms", "
 export const OPERATOR_SELLER_FIELDS: readonly OperatorDetailField[] = ["district", "rooms", "price"];
 /** Справочные ответы, которые в разговоре звучат один раз (повтор — не та же фраза, а сигнал человеку). */
 export const ONCE_PER_CONVERSATION: ReadonlySet<PhraseKey> = new Set(["where_work", "work_hours", "identity", "bot_identity", "buyer_free",
-  "no_installment", "stock_yes", "services_intro"]);
+  "no_installment", "stock_yes", "services_intro", "appointment_by_phone"]);
 /** Отметки «передал агенту» после заявки: клиент дописывает подряд — отмечаем один раз на серию. */
 const ACK_KEYS: ReadonlySet<PhraseKey> = new Set(["note_added", "question_noted", "lead_status", "no_agent_noted"]);
 /** Фразы, после которых короткое «да» / «+» / «👍» — согласие на звонок (повторное ревью 23.11.2026). */
@@ -431,7 +431,11 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     if (u.photoRequest && !s.leadAccepted && u.role !== "seller" && s.role !== "seller") answers.push(draft("photo_by_agent"));
     // «Какие услуги вы предлагаете?» при неясной роли — сначала ответ по сути, потом вопрос о роли (прод 24.11.2026, db061eef:
     // был один вопрос «купить или продать?»). Комиссию здесь не называем: роль ещё не ясна, покупателю — никогда.
-    if (u.question === "services" && s.role === "unknown" && !s.leadAccepted) answers.push(draft("services_intro"));
+    // На рекламе объекта (роль «покупатель объекта» по фокусу) — тот же ответ ПЕРВЫМ, строка объекта только после (аудит недели
+    // 06.12.2026, К3: на «Какие услуги вы предлагаете?» 19 раз из 67 пришла одна строка объекта с ценой — ответа на вопрос не было).
+    if (u.question === "services" && !s.leadAccepted && s.role !== "seller" && u.role !== "seller") answers.push(draft("services_intro"));
+    // «Можно записаться на приём?» — тот же класс (К3): ответ на вопрос, а не цена объекта вместо него. Номер и заявка — обычным путём.
+    if (u.appointmentQuestion && !s.leadAccepted && s.role !== "seller" && u.role !== "seller") answers.push(draft("appointment_by_phone"));
     if (u.question === "area") answers.push(draft("where_work"));
     // Ответы, которые знаем сами (владелец 22.11.2026: «на простые вопросы отвечает сам»): ипотеки и рассрочки нет; в Душанбе
     // объекты есть (не продавцу: «есть квартира в Душанбе» от продавца — о своём); после заявки делать ничего не нужно.

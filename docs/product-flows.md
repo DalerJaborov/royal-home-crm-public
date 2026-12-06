@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **821**. Развилок в самих путях: **2601**; вместе с задачами по расписанию и фоновыми заданиями — **4656**. Модулей: **92**.
+Путей: **823**. Развилок в самих путях: **2605**; вместе с задачами по расписанию и фоновыми заданиями — **4668**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -8884,6 +8884,20 @@
 
 ## /api/v1/market
 
+### GET /api/v1/market/history/segments
+
+`apps/api/src/routes/market.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- const parsed = marketHistorySegmentsQuerySchema.safeParse(req.query);
+  · проверяет данные схемой marketHistorySegmentsQuerySchema
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные параметры", details: parsed.error.flatten() });
+    · ответ 400 — «Неверные параметры»
+- const { series, truncated } = await readSegmentSeriesCached({ city: q.city, building: q.building === "new" ? …
+  · зовёт readSegmentSeriesCached()
+- res.json(body);
+  · ответ 200
+
 ### GET /api/v1/market/history
 
 `apps/api/src/routes/market.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
@@ -8947,6 +8961,26 @@
     · запись в журнал ошибок
   - return res.status(502).json({ error: "Не удалось получить номер — откройте объявление на сайте" });
     · ответ 502 — «Не удалось получить номер — откройте объявление на сайте»
+
+### POST /api/v1/market/overpriced/:propertyId/price-review
+
+`apps/api/src/routes/market.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: market.priceReview
+
+- const parsed = marketPriceReviewParamsSchema.safeParse(req.params);
+  · проверяет данные схемой marketPriceReviewParamsSchema
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверный объект" });
+    · ответ 400 — «Неверный объект»
+- const result = await requestPriceReview(parsed.data.propertyId, req.agent!.id);
+  · зовёт requestPriceReview()
+- если !result.ok
+  - return res.status(result.status).json({ error: result.error });
+    · ответ (код зависит от условия)
+- если !result.body.alreadySent
+  - logAudit(req, "PRICE_REVIEW_REQUEST", "Property", parsed.data.propertyId, { recipientAgentId: result.recipien…
+    · зовёт logAudit()
+- res.json(result.body);
+  · ответ 200
 
 ### GET /api/v1/market/overpriced
 
@@ -30838,7 +30872,7 @@
 
 `apps/api/src/jobs/customerIntakePolicy.ts`
 
-- await processNewCustomerLeadPolicy(payload.actionId);
+- const done = await processNewCustomerLeadPolicy(payload.actionId);
   · зовёт processNewCustomerLeadPolicy()
   - const [action] = await prisma.$queryRaw<{ resourceId: string; policyResult: unknown; channel: string; peerId:…
     · обращается к базе своим SQL
@@ -30848,8 +30882,8 @@
   - const progress = customerIntakeProgressSchema.parse(action.policyResult);
     · проверяет данные схемой customerIntakeProgressSchema
   - если progress.intakeOutcome
-    - return;
-      · дальше не идёт, ничего не меняя
+    - return null;
+      · дословно из кода
   - const client = await prisma.client.findUnique({ where: { id: action.resourceId } });
     · читает в базе: client
   - если !client || client.customerIntakeActionId !== actionId || client.deletedAt
@@ -30858,8 +30892,6 @@
   - если client.assignedAgentId
     - await prisma.$transaction(tx
       · всё внутри — одной транзакцией
-    - return;
-      · дальше не идёт, ничего не меняя
   - const [bound] = await prisma.$queryRaw<{ present: boolean; adExternalId: string | null }[]>`SELECT TRUE AS pr…
     · обращается к базе своим SQL
   - если !bound?.present
@@ -30870,6 +30902,25 @@
       · меняет в базе: client
   - const adProperty = progress.intakeContext.propertyId ? null : await conversationAdPropertyForLead(action.nati…
     · зовёт conversationAdPropertyForLead()
+- если done?.conversationId
+  - await reconcileLeadOwnerWithFocus(done.conversationId);
+    · зовёт reconcileLeadOwnerWithFocus()
+    - если !conversationId
+      - return;
+        · дальше не идёт, ничего не меняя
+    - пробует
+      - const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { customerProper…
+        · читает в базе: botConversation
+      - const parsed = customerPropertyFocusSchema.safeParse(row?.customerPropertyFocus);
+        · проверяет данные схемой customerPropertyFocusSchema
+      - если !parsed.success || parsed.data.status !== "resolved" || !parsed.data.propertyId
+        - return;
+          · дальше не идёт, ничего не меняя
+      - await correctLeadOwnerForFocus(conversationId, parsed.data);
+        · зовёт correctLeadOwnerForFocus()
+    - если сорвалось
+      - void logSystemError("api", `Сверка заявки с объектом переписки не выполнена: ${describeError(err)}`, { dedupK…
+        · запись в журнал ошибок
 - когда попытки кончились
   - await logSystemError("background-jobs", "Новая заявка сохранена, но её правило назначения не завершилось; про…
     · запись в журнал ошибок
@@ -30964,6 +31015,29 @@
 - если result.status === "waiting" || result.projectionPending
   - throw new Error(result.projectionPending ? "Customer delivery projection pending" : "Customer delivery claim …
     · ошибка Error — «result.projectionPending ?»
+- если result.status === "suppressed"
+  - await alertRejectedCustomerDelivery(payload.partId);
+    · зовёт alertRejectedCustomerDelivery()
+    - пробует
+      - const part = await prisma.customerOutboxPart.findUnique({ where: { id: partId }, select: { conversationId: tr…
+        · читает в базе: customerOutboxPart
+      - если !part?.conversationId || part.status !== "SUPPRESSED" || part.channel === "WEBSITE"
+        - return "not_rejected";
+          · дословно из кода
+      - если part.sourceKind === "PUBLIC_COMMENT_REPLY" || part.sourceKind === "STAFF_PUBLIC_COMMENT_REPLY"
+        - return "not_rejected";
+          · дословно из кода
+      - если part.attempts[0]?.outcome !== "REJECTED"
+        - return "not_rejected";
+          · дословно из кода
+      - const outcome = await alertClientWaiting({ conversationId: part.conversationId, trigger: "failed", why: `${pl…
+        · зовёт alertClientWaiting()
+      - если outcome === "skipped"
+        - await logSystemError("background-jobs", `${platform} отклонил ответ бота, а сказать об этом некому: проверьте…
+          · запись в журнал ошибок
+    - если сорвалось
+      - await logSystemError("background-jobs", `Сигнал об отклонённом ответе бота не отправлен: ${err instanceof Err…
+        · запись в журнал ошибок
 - если result.status === "unknown" || result.status === "not_sent"
   - await logSystemError("background-jobs", "Площадка не подтвердила сохранённую отправку; автоматический повтор …
     · запись в журнал ошибок
@@ -31207,6 +31281,8 @@
       · запись в журнал ошибок
     - await alarmLeadOnlyIntake({ conversationId: conversation.id, propertyId: intake.propertyId, reason: "no_agent…
       · зовёт alarmLeadOnlyIntake()
+  - await reconcileLeadOwnerWithFocus(conversation.id);
+    · зовёт reconcileLeadOwnerWithFocus()
 - если result.status === "wait"
   - throw new Error(result.reason);
     · ошибка Error — «result.reason»
@@ -31283,6 +31359,8 @@
           · запись в журнал ошибок
         - await alarmLeadOnlyIntake({ conversationId: conversation.id, propertyId: intake.propertyId, reason: "no_agent…
           · зовёт alarmLeadOnlyIntake()
+      - await reconcileLeadOwnerWithFocus(conversation.id);
+        · зовёт reconcileLeadOwnerWithFocus()
   - если сорвалось
     - await logSystemError("background-jobs", `[alarm] Режим «только заявки»: заявка из переписки не оформлена (диа…
       · запись в журнал ошибок

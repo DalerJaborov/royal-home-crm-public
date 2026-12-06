@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 export function focusSettingsSection(heading: HTMLElement) {
   const accordion = heading.closest<HTMLButtonElement>("button[aria-expanded]");
@@ -43,13 +44,13 @@ export function CleanSettingsSectionJump({ panelKey, target }: { panelKey: strin
   }, [panelKey]);
   return <div ref={host} className="clean-settings-jump" hidden={headings.length <= 1}>
     <label htmlFor="settings-section-jump">Перейти к параметрам</label>
-    <select id="settings-section-jump" value="" onChange={(event) => {
-      const heading = headings[Number(event.target.value)];
-      if (!heading || event.target.value === "") return;
+    <RoyalSelect label="Перейти к параметрам" id="settings-section-jump" value="" onChange={(v) => {
+      const heading = headings[Number(v)];
+      if (!heading || v === "") return;
       focusSettingsSection(heading);
     }}>
       <option value="">Выберите блок · {headings.length}</option>
       {headings.map((heading, index) => <option key={index} value={index}>{heading.textContent?.trim()}</option>)}
-    </select>
+    </RoyalSelect>
   </div>;
 }

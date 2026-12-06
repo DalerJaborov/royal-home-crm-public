@@ -499,6 +499,8 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   botHotIntentHandover: boolean;
   /** После заявки: сотрудник писал за последние N минут — бот молчит (20.11.2026). */
   botStaffQuietMinutes?: number;
+  /** Срок годности рекламы для объекта разговора, дней (05.12.2026, lib/conversationProperty.ts). 0 — по дате не судим. */
+  botStaleAdPropertyDays?: number;
   /** «Бот пишет своими словами» (20.11.2026), по умолчанию выключен. */
   botOwnWords?: boolean;
   /** Номера проверяющих: с ними бот говорит как с клиентом, заявка карточкой не становится (20.11.2026). */

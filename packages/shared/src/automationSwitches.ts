@@ -76,6 +76,10 @@ export const AUTOMATION_SWITCH_KEYS = [
   "chatObjectToOwnerEnabled",
   // 05.12.2026: клиент уточнил объект после заявки — заявка хозяину уточнённого объекта (lib/leadPropertyCorrection.ts).
   "botLeadOwnerCorrectionEnabled",
+  // 06.12.2026 (тот же разбор): имя сотрудника из разговора не пишется клиенту (ai/staffNameGuard.ts).
+  "cardFillStaffNameGuardEnabled",
+  // 06.12.2026 (тот же разбор): «клиент купил сам» закрывается отказом, а не удалением, и автоподбор молчит.
+  "boughtSelfCloseEnabled",
   "callAdObjectToOwnerEnabled",
   "objectInterestPullsQueueLeadEnabled",
   "notifyOwnerOfOtherAgentClientEnabled",
@@ -110,6 +114,9 @@ export const AUTOMATION_SWITCH_KEYS = [
   "traineeModeEnabled",
   "traineeVoiceCallsEnabled",
   "traineeReadFilterEnabled",
+  // Аудит недели бота и звонков (06.12.2026, журнал 2026-12-06-bot-week-audit): оба ВКЛ по умолчанию.
+  "missedCallDutyPushEnabled",
+  "callSummaryWithoutAgentEnabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -190,6 +197,16 @@ export interface AutomationSwitchLabel {
 
 export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwitchLabel> = {
   ...SHABNAM_ROLE_SWITCH_LABELS,
+  missedCallDutyPushEnabled: {
+    title: "Пропущенный звонок без ответственного — дежурному",
+    on: "Клиент без агента позвонил и не дозвонился: дежурный оператор тоже получает уведомление (если ему открыты все карточки). Руководители — как раньше.",
+    off: "Уведомление о таком звонке получают только руководители.",
+  },
+  callSummaryWithoutAgentEnabled: {
+    title: "Итог разговора и без агента",
+    on: "Входящий разговор, который принял оператор без агента, ИИ тоже коротко пересказывает в истории клиента (без оценки агента).",
+    off: "Как раньше: такие разговоры остаются без итога, только запись и расшифровка.",
+  },
   embeddingModelV2Enabled: {
     title: "Поиск по смыслу на новой модели gemini-embedding-2",
     on: "Поиск по смыслу идёт по векторам новой модели, как только они посчитаны почти для всех объектов (до этого — по старым, без провала).",
@@ -500,6 +517,18 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Если после заявки клиент в переписке назвал другой объект (номер, ссылка, пост), а заявка ушла хозяину прежнего объекта и ещё не принята или принята меньше двух часов назад без звонка, заявка переходит хозяину названного объекта. В истории карточки остаётся запись. В остальных случаях руководителю приходит одно уведомление.",
     off: "Заявка остаётся у прежнего агента. Руководителю приходит одно уведомление, что клиент назвал другой объект.",
   },
+  // 06.12.2026: на звонке клиент сказал «я говорил с вашим представителем …», и ИИ записал ему имя сотрудника.
+  cardFillStaffNameGuardEnabled: {
+    title: "Имя сотрудника не записывать клиенту",
+    on: "Если в разговоре имя совпадает с именем сотрудника и звучит рядом со словами «ваш представитель», «сотрудник», «агент», «коргари шумо», «говорил с …» или агент так представился сам, ИИ не записывает это имя клиенту. В карточке остаётся «Покупатель №…», пока клиент не назовётся сам.",
+    off: "ИИ записывает имя, которое услышал в разговоре, даже если это имя сотрудника.",
+  },
+  // 06.12.2026: клиент сказал «уже купил», агенту оставалось только «направить на удаление», автоподбор писал дальше.
+  boughtSelfCloseEnabled: {
+    title: "Клиент купил сам — завершить работу, объекты не предлагать",
+    on: "Кнопка «Клиент купил сам» есть и до показа (дальше карточку проверяет руководство, как при любом «купил сам»). Если на звонке с итогом «отказ» клиент сказал «уже купил», агенту приходит подсказка. Автоподбор не пишет клиентам, у которых есть такая подсказка или ждущая заявка на удаление.",
+    off: "Как до 06.12.2026: «Без сделки» только после показа, на звонке «уже купил» ничего не подсказывает, автоподбор пишет и таким клиентам.",
+  },
   callAdObjectToOwnerEnabled: {
     title: "Звонок клиента с рекламы объекта — хозяину объекта",
     on: "Покупатель, который за последние 30 дней писал нам с рекламы одного объекта, а потом позвонил в офис и не назвал другой объект, попадает к агенту этого объекта (как при сильном совпадении по приметам).",
@@ -656,13 +685,13 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
+    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
     id: "notifications",
     title: "Уведомления",
-    keys: ["shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "smsShortLinksEnabled"],
+    keys: ["missedCallDutyPushEnabled", "shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "smsShortLinksEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
   { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled"] },

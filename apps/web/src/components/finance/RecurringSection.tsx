@@ -10,6 +10,7 @@ import { useAgents } from "../../hooks/useAgents";
 import { Rh2Money } from "../rh2/Rh2Money";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { parseRecurringForm } from "../../lib/recurringForm";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 /**
  * ПОВТОРЯЮЩИЕСЯ ПЛАТЕЖИ — аренда, серверы, домены, связь. Раздел прототипа
@@ -184,27 +185,27 @@ function RecurringEdit({ row, onDone }: { row: RecurringExpense; onDone: () => v
       {needsSource && (
         <label className="field">
           <span className="lab">Канал рекламы</span>
-          <select className="inp" value={source} onChange={(e) => setSource(e.target.value as ClientSource | "")}>
+          <RoyalSelect label="Канал рекламы" className="ry-picker-field" value={source} onChange={(v) => setSource(v as ClientSource | "")}>
             <option value="">Не выбран</option>
             {CLIENT_SOURCES.map((s) => (
               <option key={s} value={s}>
                 {CLIENT_SOURCE_LABELS[s]}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </label>
       )}
       {needsAgent && (
         <label className="field">
           <span className="lab">Сотрудник</span>
-          <select className="inp" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+          <RoyalSelect label="Сотрудник" className="ry-picker-field" value={agentId} onChange={(v) => setAgentId(v)}>
             <option value="">Не выбран</option>
             {agents?.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.fullName}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </label>
       )}
       {((needsSource && !source) || (needsAgent && !agentId)) && (

@@ -119,6 +119,7 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   stock_yes: "в Душанбе варианты есть",
   next_step: "«делать ничего не нужно»",
   services_intro: "чем мы занимаемся",
+  appointment_by_phone: "ответ на «можно записаться?» (встречу агент назначит по телефону)",
   photo_by_agent: "фото и видео пришлёт агент",
   callback_time_noted: "удобное время записано словами клиента",
   lead_callback_time: "заявка принята со временем клиента",

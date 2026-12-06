@@ -33,6 +33,7 @@ import { useDistricts } from "../hooks/useDistricts";
 import { useCreateProperty, useUpdateProperty } from "../hooks/useProperties";
 import { usePropertyDraftFromClient } from "../hooks/useAi";
 import { compressImage } from "../lib/compressImage";
+import { intakeAgentOptions } from "../lib/intakeAgents";
 import { propertyPhotosNote } from "../lib/propertyPhotosNote";
 import { hasLandArea, landAreaFormValue, landAreaPayload } from "../lib/propertyLandArea";
 import { enqueuePhotos } from "../lib/uploadQueue";
@@ -55,6 +56,7 @@ import { usePanelPrefs } from "../hooks/usePanelPrefs";
 import { useScrollLock } from "../hooks/useScrollLock";
 import { ConfirmDialog } from "./ConfirmDialog";
 import type { Property } from "../types";
+import { RoyalSelect } from "./look/shell/RoyalSelect";
 
 const TYPES = ["APARTMENT", "HOUSE", "COMMERCIAL", "LAND"] as const;
 const CONDITIONS = ["NEEDS_REPAIR", "GOOD", "EXCELLENT", "NEW_BUILDING"] as const;
@@ -883,25 +885,20 @@ export function PropertyFormModal({
                 value={form.intakeAgentId}
                 onChange={(v) => set("intakeAgentId", v)}
                 placeholder="Выберите агента..."
-                options={
-                  agents?.filter((a) => a.isActive && a.role === "AGENT").map((a) => ({ value: a.id, label: a.fullName })) ?? []
-                }
+                options={intakeAgentOptions(agents, isEdit ? initialForm.intakeAgentId : null)}
               />
             </div>
           )}
 
           <div className="fld">
             <span className="lab">Тип</span>
-            <select
-              value={form.type}
-              onChange={(e) => setType(e.target.value as (typeof TYPES)[number])}
-            >
+            <RoyalSelect label="Тип" value={form.type} onChange={(v) => setType(v as (typeof TYPES)[number])}>
               {TYPES.map((t) => (
                 <option key={t} value={t}>
                   {PROPERTY_TYPE_LABELS[t]}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </div>
 
           <div className="fld">
@@ -923,17 +920,18 @@ export function PropertyFormModal({
                 value={form.price}
                 onChange={(e) => set("price", e.target.value)}
               />
-              <select
+              <RoyalSelect
+                label="Валюта"
                 className="unit"
                 value={form.currency}
-                onChange={(e) => set("currency", e.target.value as (typeof CURRENCIES)[number])}
+                onChange={(v) => set("currency", v as (typeof CURRENCIES)[number])}
               >
                 {CURRENCIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
-              </select>
+              </RoyalSelect>
             </div>
           </div>
 
@@ -1160,10 +1158,8 @@ export function PropertyFormModal({
           {propertyHasMarket(form.type) && (
           <div className="fld">
             <span className="lab">Вторичка / Новостройка</span>
-            <select
-              value={marketSideOf(form) ?? ""}
-              onChange={(e) => {
-                const side = e.target.value;
+            <RoyalSelect label="Вторичка или новостройка" value={marketSideOf(form) ?? ""} onChange={(v) => {
+                const side = v;
                 if (side === "NEW") {
                   setForm((f) => ({ ...f, marketType: "NEW_BUILD", stage: "", condition: "NEW_BUILDING" }));
                 } else if (side === "SECONDARY") {
@@ -1176,46 +1172,39 @@ export function PropertyFormModal({
                 } else {
                   setForm((f) => ({ ...f, marketType: "", stage: "" }));
                 }
-              }}
-            >
+              }}>
               <option value="">не указано</option>
               <option value="SECONDARY">Вторичка</option>
               <option value="NEW">Новостройка</option>
-            </select>
+            </RoyalSelect>
           </div>
           )}
 
           {propertyHasMarket(form.type) && marketSideOf(form) === "NEW" ? (
             <div className="fld">
               <span className="lab">Стадия и отделка</span>
-              <select
-                value={newBuildPhaseOf(form) ?? ""}
-                onChange={(e) => {
-                  const phase = e.target.value as NewBuildPhase | "";
+              <RoyalSelect label="Стадия и отделка" value={newBuildPhaseOf(form) ?? ""} onChange={(v) => {
+                  const phase = v as NewBuildPhase | "";
                   if (phase) setForm((f) => ({ ...f, ...fieldsForNewBuildPhase(phase) }));
-                }}
-              >
+                }}>
                 <option value="">не указано</option>
                 {NEW_BUILD_PHASES.map((p) => (
                   <option key={p.key} value={p.key}>
                     {p.label}
                   </option>
                 ))}
-              </select>
+              </RoyalSelect>
             </div>
           ) : propertyHasCondition(form.type) ? (
             <div className="fld">
               <span className="lab">Состояние</span>
-              <select
-                value={form.condition === "NEW_BUILDING" ? "GOOD" : form.condition}
-                onChange={(e) => set("condition", e.target.value as (typeof CONDITIONS)[number])}
-              >
+              <RoyalSelect label="Состояние" value={form.condition === "NEW_BUILDING" ? "GOOD" : form.condition} onChange={(v) => set("condition", v as (typeof CONDITIONS)[number])}>
                 {SECONDARY_CONDITIONS.map((c) => (
                   <option key={c} value={c}>
                     {PROPERTY_CONDITION_LABELS[c]}
                   </option>
                 ))}
-              </select>
+              </RoyalSelect>
             </div>
           ) : null}
 
@@ -1239,17 +1228,14 @@ export function PropertyFormModal({
               {PROPERTY_DETAIL_KEYS.filter((key) => propertyDetailShown(form.type, key)).map((key) => (
                 <div key={key} className="fld">
                   <span className="lab">{PROPERTY_DETAIL_LABELS[key]}</span>
-                  <select
-                    value={form.details[key]}
-                    onChange={(e) => setDetail(key, e.target.value)}
-                  >
+                  <RoyalSelect label={PROPERTY_DETAIL_LABELS[key]} value={form.details[key]} onChange={(v) => setDetail(key, v)}>
                     <option value={NOT_SET}>не указано</option>
                     {PROPERTY_DETAIL_OPTIONS[key].map((opt) => (
                       <option key={opt} value={opt}>
                         {opt}
                       </option>
                     ))}
-                  </select>
+                  </RoyalSelect>
                 </div>
               ))}
             </div>
@@ -1382,10 +1368,7 @@ export function PropertyFormModal({
             <span className="lab">
               Документы <span className="pf-lab-note">(только для сотрудников)</span>
             </span>
-            <select
-              value={form.documentsPreset}
-              onChange={(e) => set("documentsPreset", e.target.value)}
-            >
+            <RoyalSelect label="Документы" value={form.documentsPreset} onChange={(v) => set("documentsPreset", v)}>
               <option value="">не указано</option>
               {DOCUMENT_PRESETS.map((d) => (
                 <option key={d} value={d}>
@@ -1393,7 +1376,7 @@ export function PropertyFormModal({
                 </option>
               ))}
               <option value="Другое">Другое</option>
-            </select>
+            </RoyalSelect>
             {form.documentsPreset === "Другое" && (
               <input
                 value={form.documentsOther}

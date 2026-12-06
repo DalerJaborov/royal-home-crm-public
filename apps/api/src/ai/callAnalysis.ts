@@ -19,6 +19,7 @@ import { logSystemError } from "../lib/systemError.js";
 import { logTimeline } from "../lib/timeline.js";
 import { describeError } from "../lib/describeError.js";
 import { checkAgentPhoneAsk } from "../lib/agentPhoneAskDetector.js";
+import { checkBoughtOnCall } from "../lib/explicitRefusalDetector.js";
 import { resolveCallPropertyId } from "../lib/propertyVoice/callProperty.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
@@ -299,10 +300,11 @@ export async function analyzeCall(interactionId: string): Promise<{ ok: boolean;
     // Разбор удалённого клиента из Корзины (lib/archiveReviewCall.ts) — не работа агента: без оценки
     // разговора, меток «просил номер» и правок карточки. Запись и расшифровка остаются для РОПа.
     if (interaction.archiveReview) return { ok: false, reason: "разбор удалённого клиента" };
-    if (!interaction.agentId) return { ok: false, reason: "звонок без агента" };
     if (interaction.transcript.length < MIN_TRANSCRIPT_CHARS) {
       return { ok: false, reason: "разговор слишком короткий" };
     }
+    // Входящий, принятый оператором без агента (аудит недели 06.12.2026, К7): итог разговора — да, оценка агента — нет.
+    if (!interaction.agentId) return await summarizeCallWithoutAgent({ ...interaction, transcript: interaction.transcript });
 
     // Детектор «агент спросил номер» в транскрипте звонка (требование 11 аудита 02.09.2026).
     // Проверяем ДО разбора ИИ — это дешёвый regex, не зависит от результата модели.
@@ -325,7 +327,19 @@ export async function analyzeCall(interactionId: string): Promise<{ ok: boolean;
     // callProperty.ts); не доказан — null, а не догадка по тексту.
     const callPropertyId = await resolveCallPropertyId(interactionId);
 
-    const extract = await callAiText<AnalysisExtract>({
+    const extract = await requestCallAnalysis({ clientId: interaction.clientId, createdAt: interaction.createdAt, transcript: interaction.transcript });
+    if (!extract || typeof extract.summary !== "string") return { ok: false, reason: "модель не ответила" };
+    return await applyCallAnalysis({ ...interaction, agentId: interaction.agentId, transcript: interaction.transcript },
+      interactionId, { ...extract, summary: extract.summary }, callPropertyId);
+  } catch (err) {
+    void logSystemError("ai", `Не удалось разобрать разговор: ${describeError(err)}`);
+    return { ok: false, reason: "ошибка разбора" };
+  }
+}
+
+/** Один вызов модели разбора — общий для разговора агента и разговора без агента (К7, 06.12.2026). */
+async function requestCallAnalysis(interaction: { clientId: string | null; createdAt: Date; transcript: string }): Promise<AnalysisExtract | null> {
+    return callAiText<AnalysisExtract>({
       endpoint: "call-analysis",
       // Только id — для журнала блокировки промта Google (аудит 10.10.2026, P1-8).
       clientId: interaction.clientId ?? null,
@@ -357,7 +371,45 @@ export async function analyzeCall(interactionId: string): Promise<{ ok: boolean;
       maxTokens: 700,
       schema: analysisSchema,
     });
-    if (!extract || typeof extract.summary !== "string") return { ok: false, reason: "модель не ответила" };
+}
+
+/** Метка итога в записи разговора без агента: по ней же видно, что итог уже есть (повтор не дописывает второй раз). */
+export const NO_AGENT_SUMMARY_MARK = "Итог разговора (ИИ):";
+
+/**
+ * РАЗГОВОР БЕЗ АГЕНТА — ТОЛЬКО ИТОГ (аудит недели 06.12.2026, К7). Входящий, который принял оператор (запись SYSTEM, агента
+ * нет), раньше не разбирался вовсе: «звонок без агента» — и покупатель оставался без итога в истории. Оценки агента здесь нет
+ * и быть не может (разбор `CallAnalysis` — это работа агента, его KPI), поэтому строка разбора не заводится: суть разговора
+ * дописывается в саму запись хронологии, как у разговора агента, с меткой. Исход, показ и «перезвонить» не ставятся — их
+ * решает человек, который возьмёт карточку (заявку из звонка заводит autoLeadFromCall своим путём). Рубильник
+ * `callSummaryWithoutAgentEnabled` (ВКЛ). Повтор (догоняющая очередь) второй итог не допишет: метка и сравнение заметки.
+ */
+async function summarizeCallWithoutAgent(interaction: { id: string; clientId: string | null; createdAt: Date; transcript: string }):
+  Promise<{ ok: boolean; reason?: string }> {
+  if (!(await automationSwitchOn("callSummaryWithoutAgentEnabled"))) return { ok: false, reason: "звонок без агента" };
+  const before = await prisma.interaction.findUnique({ where: { id: interaction.id }, select: { notes: true } });
+  if (!before) return { ok: false, reason: "нет расшифровки" };
+  if (before.notes.includes(NO_AGENT_SUMMARY_MARK)) return { ok: false, reason: "разбор уже есть" };
+  const extract = await requestCallAnalysis(interaction);
+  if (!extract || typeof extract.summary !== "string" || !extract.summary.trim()) return { ok: false, reason: "модель не ответила" };
+  const summary = `${NO_AGENT_SUMMARY_MARK} ${extract.summary.trim().slice(0, 1000)}`;
+  const base = before.notes.trim();
+  // Сравнение с прочитанной заметкой: второй одновременный проход (повтор расшифровки) не допишет итог дважды.
+  const written = await prisma.interaction.updateMany({
+    where: { id: interaction.id, notes: before.notes },
+    data: { notes: base ? `${base} — ${summary}` : summary },
+  });
+  if (written.count === 0) return { ok: false, reason: "разбор уже есть" };
+  return { ok: true };
+}
+
+async function applyCallAnalysis(
+  interaction: { id: string; agentId: string; clientId: string; createdAt: Date; transcript: string },
+  interactionId: string,
+  extract: AnalysisExtract & { summary: string },
+  callPropertyId: string | null
+): Promise<{ ok: boolean; reason?: string }> {
+  try {
 
     const clamp = (n: unknown) => {
       const value = typeof n === "number" && Number.isFinite(n) ? Math.round(n) : 0;
@@ -521,6 +573,13 @@ export async function analyzeCall(interactionId: string): Promise<{ ok: boolean;
           });
         }
       }
+    }
+
+    // Итог «отказ», и клиент сам сказал «уже купил» (06.12.2026, разбор заявки 03.12, рубильник boughtSelfCloseEnabled):
+    // подсказка агенту закрыть карточку отказом и тишина автоподбора, пока он не решит. Карточку сам не закрываем (Р-6).
+    if (extract.outcome === "NEGATIVE") {
+      void checkBoughtOnCall({ clientId: interaction.clientId, transcript: interaction.transcript }).catch((err) =>
+        console.error("[call-analysis] подсказка «уже купил»:", err instanceof Error ? err.message : err));
     }
 
     /**
