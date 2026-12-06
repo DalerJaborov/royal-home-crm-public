@@ -81,6 +81,8 @@ export interface CustomerLeadOnlyTurnInput {
   eventKey: string;
   /** Текущие слова клиента (с отложенными и с расшифровкой голосового), без вложенного чужого текста. */
   inputText: string;
+  /** Только набранные клиентом слова, когда к `inputText` дописана расшифровка ролика (не голосового): по ним решается язык. */
+  typedText?: string;
   /** Объект в фокусе ядра (ссылка, пост, реклама, картинка этого или прошлых ходов). */
   focusPropertyId: string | null;
   /** Объект фокуса определён именно этим сообщением (а не остался с прошлых ходов). */
@@ -189,7 +191,8 @@ export async function planCustomerLeadOnlyTurn(input: CustomerLeadOnlyTurnInput)
     endpointScopeId: input.endpointScopeId, before: now }).catch(() => [] as string[]) : [];
   const operator = await runOperatorTurn({ storedState: setup.stored, ctx: setup.ctx, now, ...(input.model ? { model: input.model } : {}),
     ownWords: { enabled: input.config.ownWords === true, ...(input.composeModel ? { model: input.composeModel } : {}) },
-    input: { current: input.inputText, recent: input.turns, sentBotTexts, conversationId: input.conversationId, ...(input.attachments ? { attachments: input.attachments } : {}) } });
+    input: { current: input.inputText, recent: input.turns, sentBotTexts, conversationId: input.conversationId, ...(input.attachments ? { attachments: input.attachments } : {}),
+      ...(input.typedText !== undefined ? { typedText: input.typedText } : {}) } });
   const intakes: CustomerLeadOnlyIntake[] = [];
   let signal: CustomerLeadOnlyTurnPlan["signal"];
   for (const action of operator.actions) {

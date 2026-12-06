@@ -1,3 +1,4 @@
+import { parsePermissionOverrides, resolvePermissions, type Role } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { hasSearchableTail, phoneTail } from "../clientPhones.js";
 
@@ -33,15 +34,16 @@ async function findDuty(requireSip: boolean): Promise<{ id: string; fullName: st
     where: { id: "singleton" },
     select: { callbackOperatorAgentId: true, incomingForwardPhone: true, incomingNoAnswerAction: true },
   });
-  const select = { id: true, fullName: true, sipExtension: true, phone: true, isActive: true, isTrainee: true } as const;
-  const usable = (a: { id: string; fullName: string; sipExtension: string | null; phone: string | null; isActive: boolean; isTrainee: boolean } | null) =>
-    a && a.isActive && !a.isTrainee && (!requireSip || a.sipExtension) ? { id: a.id, fullName: a.fullName, sipExtension: a.sipExtension, phone: a.phone } : null;
+  const select = { id: true, fullName: true, sipExtension: true, phone: true, isActive: true, isTrainee: true, frozenAt: true } as const;
+  // Замороженный сотрудник не дежурит (ревью #590, 06.12.2026): звонки и уведомления ему не идут, как уволенному.
+  const usable = (a: { id: string; fullName: string; sipExtension: string | null; phone: string | null; isActive: boolean; isTrainee: boolean; frozenAt: Date | null } | null) =>
+    a && a.isActive && !a.isTrainee && !a.frozenAt && (!requireSip || a.sipExtension) ? { id: a.id, fullName: a.fullName, sipExtension: a.sipExtension, phone: a.phone } : null;
 
   // Номер переадресации действует, только когда правило «если оператор не ответил» его использует.
   if (settings?.incomingForwardPhone && FORWARD_MODES.includes(settings.incomingNoAnswerAction) && hasSearchableTail(settings.incomingForwardPhone)) {
     const tail = phoneTail(settings.incomingForwardPhone);
     const candidates = await prisma.agent.findMany({
-      where: { isActive: true, ...(requireSip ? { sipExtension: { not: null } } : {}) },
+      where: { isActive: true, frozenAt: null, ...(requireSip ? { sipExtension: { not: null } } : {}) },
       select,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 500,
@@ -71,4 +73,17 @@ export async function loadDutyOperator(): Promise<DutyOperator | null> {
  */
 export async function loadDutyAgentId(): Promise<string | null> {
   return (await findDuty(true))?.id ?? (await findDuty(false))?.id ?? null;
+}
+
+/**
+ * Дежурный, который может ОТКРЫТЬ любую карточку (право `clients.viewAll`, то же, что проверяет scopeToOwnAgent): только ему
+ * имеет смысл слать ссылку на карточку чужого или ничейного клиента. Обычный агент получил бы на ней 403 (ревью #590,
+ * 06.12.2026). Нет права или дежурного нет — null.
+ */
+export async function loadDutyAgentIdSeeingAllClients(): Promise<string | null> {
+  const id = await loadDutyAgentId();
+  if (!id) return null;
+  const agent = await prisma.agent.findUnique({ where: { id }, select: { role: true, permissions: true } });
+  if (!agent) return null;
+  return resolvePermissions(agent.role as Role, parsePermissionOverrides(agent.permissions)).has("clients.viewAll") ? id : null;
 }

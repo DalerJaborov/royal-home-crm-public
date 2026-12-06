@@ -42,6 +42,7 @@ import { whatsappLineBrand } from "../../messengers/accounts.js";
 import { findStaffPhone } from "../staffPhoneGuard.js";
 import { CONSULTANT_SESSION_WAIT_MS } from "./liveVoiceTimings.js";
 import { automationSwitchOn } from "../automationSwitches.js";
+import { loadDutyAgentIdSeeingAllClients } from "./dutyOperator.js";
 // Реэкспорт — эта константа жила здесь до 03.09.2026 (аудит циклов), переехала
 // в incomingCallConstants.ts, чтобы её мог взять autoLeadFromCall.ts, не
 // замыкая цикл через весь этот файл. Реэкспорт сохраняет прежнюю точку входа.
@@ -1538,6 +1539,27 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
   };
   const missedCallSlot =
     client && !answered ? await claimAutoTaskSlot(client.id, "inbound_missed_callback", missedCallCallback.nextAction, missedCallCallback.nextActionDate) : null;
+  /**
+   * ОТВЕТСТВЕННЫЙ УВОЛЕН ИЛИ ЗАМОРОЖЕН — ЗАДАЧА И ПУШ ЕМУ НЕ ИДУТ (24.09.2026, ночная проверка №221/З2-2, решение владельца).
+   * Такой агент приравнён к «нет ответственного» (см. inboundRouting.ts::OPERATOR_REASONS) — ниже в notifyMissed это уходит
+   * руководителям. Посчитан до записи в хронологию: от него зависит, кому достаётся задача «перезвонить».
+   */
+  const assignedAgentUnavailable =
+    !!client?.assignedAgent && (!client.assignedAgent.isActive || !!client.assignedAgent.frozenAt);
+  /**
+   * ПРОПУЩЕННЫЙ ЗВОНОК БЕЗ ХОЗЯИНА — ДЕЖУРНЫЙ УЗНАЁТ ЛИЧНО (аудит недели 06.12.2026, К1). Карточка «Прочее» без агента (или агент
+   * уволен, заморожен): задача «перезвонить» общая, пуш получало только руководство, и номер оставался без звонка из CRM.
+   * Теперь ещё и личный пуш дежурному (lib/telephony/dutyOperator.ts), но только если он может открыть любую карточку
+   * (`clients.viewAll`): обычный агент получил бы на ссылке 403 (ревью #590). Исполнителем задачи дежурный НЕ ставится:
+   * `subjectAgentId` читают KPI дисциплины, воронка и сторожа агента — чужие задачи легли бы ему в оценку. Задача остаётся
+   * общей, руководство получает свой пуш, как раньше. Рубильник `missedCallDutyPushEnabled` (ВКЛ). Автоперезвон этим не
+   * включается — у него свой рубильник (missedCallRedialEnabled).
+   */
+  const missedCallDutyId =
+    client && !answered && (!client.assignedAgentId || assignedAgentUnavailable) &&
+    (await automationSwitchOn("missedCallDutyPushEnabled").catch(() => false))
+      ? await loadDutyAgentIdSeeingAllClients().catch(() => null)
+      : null;
   if (client) {
     // «Входящий звонок клиента из WhatsApp: …» — начало строки держат noContact.ts и
     // callRecordings.ts, поэтому WhatsApp только дописывается (см. callSource.ts).
@@ -1657,18 +1679,8 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
     );
   }
 
-  /**
-   * ОТВЕТСТВЕННЫЙ УВОЛЕН ИЛИ ЗАМОРОЖЕН — ЗАДАЧА И ПУШ ЕМУ НЕ ИДУТ (24.09.2026,
-   * ночная проверка №221/З2-2, решение владельца). Раньше `callbackAgentId`
-   * ставился на `assignedAgentId` независимо от того, работает ли этот
-   * человек сейчас: пропущенный звонок клиента уволенного/замороженного
-   * агента заводил ЕМУ задачу «перезвонить» и пуш, хотя он клиентов больше не
-   * ведёт. Тем же путём, что и у звонка «своему агенту» (см.
-   * inboundRouting.ts::OPERATOR_REASONS), такой агент теперь приравнён к «нет
-   * ответственного» — ниже в notifyMissed это уходит руководителям.
-   */
-  const assignedAgentUnavailable =
-    !!client?.assignedAgent && (!client.assignedAgent.isActive || !!client.assignedAgent.frozenAt);
+  // Раньше `callbackAgentId` ставился на `assignedAgentId` независимо от того, работает ли этот человек сейчас (см. выше,
+  // assignedAgentUnavailable): такой агент приравнён к «нет ответственного» — ниже в notifyMissed это уходит руководителям.
   const callbackAgentId = !answered && client?.assignedAgentId && !assignedAgentUnavailable ? client.assignedAgentId : null;
 
   /**
@@ -1839,7 +1851,7 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
       clientId: client?.id ?? null,
       callSource: incomingCallSourceFromChannel(entry.channelName),
     });
-    await notifyMissed(entry, client, callbackAgentId, assignedAgentUnavailable);
+    await notifyMissed(entry, client, callbackAgentId, assignedAgentUnavailable, missedCallDutyId);
   }
 
   if (entry.consultantAt && consultantCallEndedHook) {
@@ -1890,7 +1902,9 @@ async function notifyMissed(
   /** У карточки ЕСТЬ ответственный, но он уволен/заморожен — пуш руководству
    *  должен назвать эту причину, а не звучать как «у карточки нет
    *  ответственного» (что было бы неправдой). */
-  agentUnavailable = false
+  agentUnavailable = false,
+  /** Дежурный, который может открыть любую карточку: личный пуш по карточке без живого хозяина (К1, 06.12.2026). */
+  dutyAgentId: string | null = null
 ): Promise<void> {
   /**
    * Вне часов приёма не будим НИКОГО — ни агента, ни руководителя.
@@ -1935,7 +1949,20 @@ async function notifyMissed(
     return;
   }
 
-  const supervisors = await findAgentsWithPermission("clients.assign");
+  /**
+   * КАРТОЧКА БЕЗ ХОЗЯИНА — ДЕЖУРНОМУ ЛИЧНО (К1, 06.12.2026): он принимает звонки и перезванивает. Руководство получает свой пуш
+   * как раньше (видимость пропущенных не хуже прежней); дежурный среди руководителей — один пуш, а не два.
+   */
+  if (dutyAgentId && client) {
+    await sendPushToAgent(dutyAgentId, {
+      title: "📞 Пропущенный звонок — перезвоните",
+      body: `${formatClientName(client)} звонил и не дозвонился, у карточки нет ответственного`,
+      url: `/clients/${client.shortId}`,
+      tag: `incoming-missed-${entry.channelId}`,
+    });
+  }
+
+  const supervisors = (await findAgentsWithPermission("clients.assign")).filter((id) => !(dutyAgentId && client) || id !== dutyAgentId);
   if (supervisors.length === 0) return;
   /**
    * Про переадресацию говорим прямо в тексте. «Пропущенный» звучит как «клиент
