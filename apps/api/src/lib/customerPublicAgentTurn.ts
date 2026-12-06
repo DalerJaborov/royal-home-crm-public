@@ -32,7 +32,6 @@ import { readRecruitmentPositions } from './recruitmentPositions.js';
 import { customerPublicAddresseeLabel, readCustomerPublicAddressee } from './customerPublicAddressee.js';
 import { readCustomerAgentBrand } from './customerAgentBrandRead.js';
 import { commentWantsAnswer, publicReplyRepeatsForAuthor } from './commentReplyRepeat.js';
-import { stripPublicBargainPromise } from '../ai/publicBargainGuard.js';
 
 export type CustomerPublicAgentDraft =
   | { status: 'moderate'; principal: PublicCommentPrincipal }
@@ -199,9 +198,8 @@ export async function prepareCustomerPublicAgentDraft(ref: PublicSourceRef): Pro
       status: 'moderation_proposal', action: result.decision.action, reason: result.decision.reason, principal };
     if (result.decision.kind === 'propose') return { status: 'held', reason: 'public_proposal_not_supported' };
     const sealed = await sealPublicCustomerAgentDeliveryEvidence({ principal, linkPreference,
-      // Под постом торг не обещаем (аудит недели 06.12.2026, К4) — тот же фильтр, что у прежнего пути (cleanPublicCommentReply),
-      // и ДО запечатывания: печать и отправка видят один и тот же текст.
-      render: { decision: result.decision, evidence: result.evidence, text: stripPublicBargainPromise(result.text), language,
+      // Текст о торге в ядре даёт только шаблон renderer (topic negotiation): печать пересобирает тот же текст.
+      render: { decision: result.decision, evidence: result.evidence, text: result.text, language,
         requestedFacts, knownPhoneSource: 'none', inputText: original.text, verifiedContext }, serverWitnesses: dataWitnesses });
     if (sealed.status !== 'sealed') return sealed;
     const selected = new Set(result.decision.refs);

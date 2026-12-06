@@ -16,7 +16,7 @@ import { logSystemError } from "../lib/systemError.js";
 import { logTimeline } from "../lib/timeline.js";
 import { recordInterest } from "../lib/propertyInterest.js";
 import { cleanOutgoingReply, isReactionOnly, stripMachineTypography } from "../ai/replyGuards.js";
-import { stripPublicBargainPromise } from "../ai/publicBargainGuard.js";
+import { guardPublicBargain } from "../ai/publicBargainGuard.js";
 import { findAgentsWithPermission } from "../lib/recipients.js";
 import { sendPushToAgents } from "../push.js";
 import { callAiText } from "../ai/client.js";
@@ -877,8 +877,10 @@ export const COMMENT_SCENARIO_RULES =
   "под постом их не расписывай.\n" +
   "ДВУСМЫСЛЕННЫЙ ЗАПРОС «квартира нужна» без слова «купить»/«снять»: не предлагай объект сразу — одним вопросом " +
   "уточни «Харид ё иҷора?» / «Купить или снять?».\n" +
-  "ТОРГ ПОД ПОСТОМ НЕ ОБЕЩАЙ: ни «торг есть», ни «скидка будет», ни «савдо мешавад» (ответ читают все, и собственник тоже). " +
-  "Спросили про торг: одна фраза, что цену агент обсуждает с собственником, подробности в личке.\n" +
+  "ТОРГ ПОД ПОСТОМ (владелец 06.12.2026): сказать, что торг возможен, можно всегда, но ТОЛЬКО с оговоркой, что цену " +
+  "согласуем с хозяином: «Торг возможен, но цену всегда согласуем с хозяином» / «Савдо мумкин аст, вале нархро ҳамеша бо " +
+  "соҳибхона мувофиқа мекунем». ЗАПРЕЩЕНО обещать исход: сумму или процент скидки, «торг точно будет», «сделаем скидку», " +
+  "«ҳатман арзон мекунем» (ответ читают все, и сам хозяин тоже). На вопрос о торге отвечай сам (action=reply), подробности о цене — в личке.\n" +
   "</сценарии_под_постом>\n";
 
 /** Правила публичного ответа, когда объект в карточке НАЙДЕН.
@@ -1058,7 +1060,7 @@ export const DEFAULT_COMMENT_PROMPT =
   "\nКак выбрать action:\n" +
   "- reply — обычный вопрос или отклик по делу.\n" +
   COMMENT_MODERATION_RULES +
-  "- escalate — ты не знаешь ответа: спрашивают о документах, рассрочке, торге, ходе конкретной сделки, жалуются " +
+  "- escalate — ты не знаешь ответа: спрашивают о документах, рассрочке, ходе конкретной сделки, жалуются " +
   "на сотрудника или требуют того, чего в данных ниже нет. Тогда в reply напиши одну короткую вежливую фразу " +
   "(«сейчас уточним и вернёмся с ответом»), а в reason — чего именно не хватило.\n" +
   "- ignore — отвечать не на что: отметка друга, случайный набор букв.\n\n" +
@@ -1090,8 +1092,8 @@ async function recentPublicReplies(channel: MessengerChannel): Promise<string[]>
  */
 export function cleanPublicCommentReply(raw: string, clientText = ""): string {
   if (isReactionOnly(raw)) return stripMachineTypography(raw);
-  // Обещание торга под постом режется кодом, а не только промтом (аудит недели 06.12.2026, К4).
-  const cleaned = stripPublicBargainPromise(cleanOutgoingReply(raw, clientText, { allowOneEmoji: true }));
+  // Торг под постом: «возможен» — с оговоркой про хозяина, обещание исхода режется кодом, а не только промтом (владелец 06.12.2026).
+  const cleaned = guardPublicBargain(cleanOutgoingReply(raw, clientText, { allowOneEmoji: true }));
   let seen = false;
   return cleaned.replace(/!+/g, () => {
     if (seen) return ".";

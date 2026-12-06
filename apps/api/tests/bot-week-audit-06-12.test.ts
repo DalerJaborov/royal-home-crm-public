@@ -11,7 +11,7 @@ vi.mock("../src/lib/clientWaitingAlert.js", async (importOriginal) => ({
 const { understandingFromModel } = await import("../src/ai/operator/understand.js");
 const { initialOperatorState } = await import("../src/ai/operator/decide.js");
 const { runOperatorTurn } = await import("../src/ai/operator/index.js");
-const { stripPublicBargainPromise, promisesBargain, PUBLIC_BARGAIN_FALLBACK } = await import("../src/ai/publicBargainGuard.js");
+const { guardPublicBargain, promisesBargain, promisesBargainOutcome, PUBLIC_BARGAIN_FALLBACK, PUBLIC_BARGAIN_CAVEAT } = await import("../src/ai/publicBargainGuard.js");
 const { cleanPublicCommentReply } = await import("../src/messengers/comments.js");
 const { prisma } = await import("../src/db.js");
 const { analyzeCall, NO_AGENT_SUMMARY_MARK } = await import("../src/ai/callAnalysis.js");
@@ -98,47 +98,77 @@ describe("К6. Язык ответа — по словам клиента, а н
   });
 });
 
-describe("К4. Под постом торг не обещаем", () => {
-  it("обещание торга вырезается, цена остаётся (ru и tg)", () => {
-    expect(stripPublicBargainPromise("Цена 650 000 сомони, торг всегда есть.")).toBe("Цена 650 000 сомони.");
-    expect(stripPublicBargainPromise("Нархаш 650 000 сомонӣ. Савдо ҳаст, ба директ нависед.")).toBe("Нархаш 650 000 сомонӣ. Ба директ нависед.");
-    expect(stripPublicBargainPromise("Скидка будет, пишите в директ.")).toBe("Пишите в директ.");
-    // Съели весь ответ — нейтральная фраза без обещания на языке ответа.
-    expect(stripPublicBargainPromise("Торг есть всегда!")).toBe(PUBLIC_BARGAIN_FALLBACK.ru);
-    expect(stripPublicBargainPromise("Савдо ҳаст!")).toBe(PUBLIC_BARGAIN_FALLBACK.tg);
+describe("К4. Торг под постом: можно, но с оговоркой про хозяина (владелец 06.12.2026)", () => {
+  it("«торг есть» без хозяина получает оговорку (ru и tg)", () => {
+    expect(guardPublicBargain("Цена 650 000 сомони, торг всегда есть.")).toBe(`Цена 650 000 сомони, торг всегда есть. ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(guardPublicBargain("Нархаш 650 000 сомонӣ. Савдо ҳаст, ба директ нависед."))
+      .toBe(`Нархаш 650 000 сомонӣ. Савдо ҳаст, ба директ нависед. ${PUBLIC_BARGAIN_CAVEAT.tg}`);
+    expect(guardPublicBargain("Да, торг есть.")).toBe(`Да, торг есть. ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(guardPublicBargain("Ха, савдо хаст.")).toBe(`Ха, савдо хаст. ${PUBLIC_BARGAIN_CAVEAT.tg}`);
+    expect(guardPublicBargain("Торг есть, цена 650 000 сомони.")).toBe(`Торг есть, цена 650 000 сомони. ${PUBLIC_BARGAIN_CAVEAT.ru}`);
   });
 
-  it("без обещания — без изменений: «торга нет», «про торг напишем в личку»", () => {
+  it("оговорка уже есть — ответ без изменений (обе формы)", () => {
+    for (const text of [
+      "Торг возможен, цену согласуем с хозяином квартиры.",
+      "Торг есть, агент обсудит цену с собственником.",
+      "Савдо мешавад, нархро бо соҳибхона мувофиқа мекунем.",
+      PUBLIC_BARGAIN_FALLBACK.ru,
+      PUBLIC_BARGAIN_FALLBACK.tg,
+    ]) expect(guardPublicBargain(text), text).toBe(text);
+  });
+
+  it("обещание исхода вырезается: сумма, процент, «точно», «сделаем скидку» (ru и tg)", () => {
+    expect(guardPublicBargain("Цена 650 000 сомони, скидка 5 000 $.")).toBe(`Цена 650 000 сомони. ${PUBLIC_BARGAIN_FALLBACK.ru}`);
+    expect(guardPublicBargain("Торг точно будет, пишите в директ.")).toBe(`Пишите в директ. ${PUBLIC_BARGAIN_FALLBACK.ru}`);
+    expect(guardPublicBargain("Скидка будет, пишите в директ.")).toBe(`Пишите в директ. ${PUBLIC_BARGAIN_FALLBACK.ru}`);
+    expect(guardPublicBargain("Уступят 10%!")).toBe(PUBLIC_BARGAIN_FALLBACK.ru);
+    expect(guardPublicBargain("Сделаем скидку, не переживайте.")).toBe(`Не переживайте. ${PUBLIC_BARGAIN_FALLBACK.ru}`);
+    expect(guardPublicBargain("Нархаш 650 000 сомонӣ. Ҳатман савдо мешавад!")).toBe(`Нархаш 650 000 сомонӣ. ${PUBLIC_BARGAIN_FALLBACK.tg}`);
+    expect(guardPublicBargain("Тахфиф медиҳем.")).toBe(PUBLIC_BARGAIN_FALLBACK.tg);
+    // Обещание исхода вырезано, а мягкое «торг есть» осталось: только короткая оговорка, без второй фразы о торге.
+    expect(guardPublicBargain("Торг есть. Скидка 5 000 $ точно.")).toBe(`Торг есть. ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(promisesBargainOutcome("Торг есть")).toBe(false);
+    expect(promisesBargainOutcome("Торг точно есть")).toBe(true);
+  });
+
+  it("ревью: цена и проценты рядом с торгом не режутся, отрицание — только своей части, язык и точка", () => {
+    expect(guardPublicBargain("Торг есть цена 650 000 сомони.")).toBe(`Торг есть цена 650 000 сомони. ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(guardPublicBargain("Торг возможен, предоплата 30%.")).toBe(`Торг возможен, предоплата 30%. ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(guardPublicBargain("Торг уместен для квартиры 85 м².")).toBe(`Торг уместен для квартиры 85 м². ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(guardPublicBargain("Скидки для военных нет, торг есть.")).toBe(`Скидки для военных нет, торг есть. ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(guardPublicBargain("Торга нет, но скидка 5 000 будет.")).toBe("Торга нет.");
+    expect(guardPublicBargain("Ҳа, арзон мекунем.")).toBe(PUBLIC_BARGAIN_FALLBACK.tg);
+    expect(guardPublicBargain("Торг возможен, хозяин адекватный.")).toBe(`Торг возможен, хозяин адекватный. ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(guardPublicBargain("Квартира на проспекте Рудакӣ, торг есть.")).toBe(`Квартира на проспекте Рудакӣ, торг есть. ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(guardPublicBargain("Торг возможен (подробности в директ)")).toBe(`Торг возможен (подробности в директ). ${PUBLIC_BARGAIN_CAVEAT.ru}`);
+    expect(guardPublicBargain("Торг есть, обсудим с собственницей.")).toBe("Торг есть, обсудим с собственницей.");
+  });
+
+  it("без слов о торге и с отрицанием — без изменений", () => {
     for (const text of ["Цена 650 000 сомони.", "Торга нет, цена окончательная.", "Про торг напишем вам в личку."]) {
-      expect(stripPublicBargainPromise(text)).toBe(text);
+      expect(guardPublicBargain(text)).toBe(text);
     }
     expect(promisesBargain("Торг есть!")).toBe(true);
-  });
-
-  it("место, а не торг: «торговый центр», «маркази савдо» не трогаются", () => {
-    for (const text of ["Рядом торговый центр, всё есть.", "Дар назди маркази савдо, ҳама шароит ҳаст.", "Рядом торговая улица, магазины есть."]) {
-      expect(stripPublicBargainPromise(text), text).toBe(text);
-    }
-  });
-
-  it("«Да, торг есть» не оставляет голое «Да.»; «торг есть, нет проблем» — обещание, хоть «нет» и рядом", () => {
-    expect(stripPublicBargainPromise("Да, торг есть.")).toBe(PUBLIC_BARGAIN_FALLBACK.ru);
-    expect(stripPublicBargainPromise("Цена 650 000 сомони. Да, торг есть!")).toBe("Цена 650 000 сомони.");
-    expect(stripPublicBargainPromise("Конечно, торг, конечно, будет.")).toBe(PUBLIC_BARGAIN_FALLBACK.ru);
     expect(promisesBargain("Торг есть, нет проблем")).toBe(true);
     expect(promisesBargain("Скидок нет")).toBe(false);
     expect(promisesBargain("Без торга, цена окончательная")).toBe(false);
   });
 
-  it("запасная фраза на таджикском и без особых букв: «Савдо хаст»", () => {
-    expect(stripPublicBargainPromise("Ха, савдо хаст.")).toBe(PUBLIC_BARGAIN_FALLBACK.tg);
-    expect(stripPublicBargainPromise("Савдо мешавад")).toBe(PUBLIC_BARGAIN_FALLBACK.tg);
+  it("место, а не торг: «торговый центр», «маркази савдо» не трогаются", () => {
+    for (const text of ["Рядом торговый центр, всё есть.", "Дар назди маркази савдо, ҳама шароит ҳаст.", "Рядом торговая улица, магазины есть."]) {
+      expect(guardPublicBargain(text), text).toBe(text);
+    }
   });
 
-  it("дверь публичного ответа (cleanPublicCommentReply) режет обещание", () => {
-    const out = cleanPublicCommentReply("Квартира в Сино, 650 000 сомони. Торг есть всегда!", "Цена?");
-    expect(out).not.toMatch(/торг/iu);
-    expect(out).toContain("650 000");
+  it("дверь публичного ответа (cleanPublicCommentReply): торг остаётся, оговорка про хозяина есть, суммы скидки нет", () => {
+    const soft = cleanPublicCommentReply("Квартира в Сино, 650 000 сомони. Торг есть всегда!", "Цена?");
+    expect(soft).toContain("650 000");
+    expect(soft).toMatch(/торг/iu);
+    expect(soft).toMatch(/хозяин/iu);
+    const hard = cleanPublicCommentReply("Квартира в Сино, 650 000 сомони. Скидка 5 000 $!", "Цена?");
+    expect(hard).not.toMatch(/5 000/u);
+    expect(hard).toMatch(/хозяин/iu);
   });
 });
 

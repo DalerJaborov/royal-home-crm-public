@@ -78,8 +78,9 @@ describe("new Core: bounded synthetic golden companions, not golden200 grading",
     const o = await f.owner(), event = await f.capture(o, "Можно договориться о скидке?");
     f.script([[call("get_company_policy", { topic: "negotiation" }, "negotiation")], [reply(["e0"], "property")]]);
     const out = await f.deliver(event);
-    expect(out.text).toContain("Вопрос торга агент обсуждает с собственником.");
-    expect(out.text).toContain("Размер скидки пока не могу подтвердить."); expect(out.text).toContain("номер объекта или ссылку");
+    // Owner 06.12.2026: bargaining is possible, the price is agreed with the owner; no discount size.
+    expect(out.text).toContain("Торг возможен, но цену всегда согласуем с хозяином.");
+    expect(out.text).toContain("Размер скидки заранее назвать не могу."); expect(out.text).toContain("номер объекта или ссылку");
     expect(out.text).not.toMatch(/собственник согласился|уточнил у|Вопрос собственнику сохранён|скидка \d/iu);
     expect(customerDeliveryReceiptsSchema.parse(out.row.receiptRefsJson)).toEqual([]); await noActions(event);
   });

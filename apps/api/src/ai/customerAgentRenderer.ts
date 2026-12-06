@@ -378,10 +378,11 @@ function policySegment(value: CustomerAgentCompanyPolicyObservation, language: "
     k.mortgage ? tg ? "Шартҳои ипотекаро бояд дақиқ кунем." : "Условия ипотеки нужно уточнить."
       : tg ? "Ипотека надорем." : "Ипотеки нет.",
   ].join(" ");
-  // No discount percentage or promise that the owner was contacted/agreed.
+  // Owner 06.12.2026: bargaining is always possible, the price is agreed with the owner. No discount size, no promise
+  // that the owner was contacted/agreed (same rule as ai/publicBargainGuard.ts for the legacy comment path).
   if (value.topic === "negotiation") return tg
-    ? "Масъалаи савдоро агент бо соҳибмулк муҳокима мекунад. Андозаи тахфифро ҳоло тасдиқ карда наметавонам."
-    : "Вопрос торга агент обсуждает с собственником. Размер скидки пока не могу подтвердить.";
+    ? "Савдо мумкин аст, вале нархро ҳамеша бо соҳибхона мувофиқа мекунем. Андозаи тахфифро пешакӣ гуфта наметавонам."
+    : "Торг возможен, но цену всегда согласуем с хозяином. Размер скидки заранее назвать не могу.";
   if (value.topic === "legal") return k.guarantees
     ? tg ? "Шартҳои кафолати ҳуқуқиро бояд дақиқ кунем." : "Условия юридических гарантий нужно уточнить."
     : tg ? "Покии ҳуқуқии объектро кафолат дода наметавонам." : "Не могу гарантировать юридическую чистоту объекта.";
