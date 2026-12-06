@@ -15,11 +15,8 @@ import { join } from "node:path";
 const src = readFileSync(join(__dirname, "../../pages/PropertyDetail.tsx"), "utf8");
 
 describe("Дата приёма объекта", () => {
-  it("строка «Принят» показывает дату принятия, а не дату заведения карточки", () => {
-    expect(src).toContain('title="Принят"');
-    expect(src).toContain(
-      'meta={dushanbeDate(property.listingAcceptedAt ?? property.createdAt, { day: "numeric", month: "long" })}',
-    );
+  it("дата заведения карточки не подменяет дату принятия (строку «Принят» убрали 06.12.2026 вместе с блоком «Сведения»)", () => {
+    expect(src).not.toContain('title="Принят"');
     expect(src).not.toContain("dushanbeDate(property.createdAt");
   });
 });

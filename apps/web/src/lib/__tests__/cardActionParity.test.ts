@@ -67,7 +67,6 @@ const CARD_ACTION_PARITY: CardParity[] = [
       { id: "showing", label: "Назначить показ", marker: { component: "ShowingQuickForm" } },
       { id: "owner-report", label: "Отчёт владельцу", marker: { component: "OwnerReportCard" } },
       { id: "photos", label: "Фотографии", marker: { component: "PropertyPhotoManager" } },
-      { id: "video", label: "Видео", marker: { component: "PropertyClipVideoCard" } },
       { id: "stats", label: "Статистика", marker: { component: "PropertyStatsCard" } },
       { id: "history", label: "История", marker: { component: "PropertyHistoryCard" } },
       { id: "demand", label: "Покупатели ждут", marker: { component: "DemandLine" } },

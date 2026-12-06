@@ -1,9 +1,9 @@
 import type { CSSProperties, ReactNode } from "react";
-import { Clock3, Home, MessageCircle, Phone, UserRound, type LucideIcon } from "lucide-react";
+import { Clock3, Home, MessageCircle, Phone, TrendingUp, UserRound, type LucideIcon } from "lucide-react";
 import { CCard } from "./ui";
 
-export type CleanClientTab = "short" | "chat" | "calls" | "props" | "hist";
-const tabIcons = { short: UserRound, chat: MessageCircle, calls: Phone, props: Home, hist: Clock3 };
+export type CleanClientTab = "short" | "chat" | "calls" | "props" | "market" | "hist";
+const tabIcons = { short: UserRound, chat: MessageCircle, calls: Phone, props: Home, market: TrendingUp, hist: Clock3 };
 
 /** Clean phones use one active panel; only the historical phone view is a stack. */
 export function cleanClientShowsPanel(clean: boolean, mobile: boolean, active: CleanClientTab, panel: CleanClientTab) {
@@ -15,6 +15,7 @@ const sections: { id: CleanClientTab; label: string }[] = [
   { id: "props", label: "Объекты" },
   { id: "chat", label: "Переписка" },
   { id: "calls", label: "Звонки" },
+  { id: "market", label: "Рынок" },
   { id: "hist", label: "История" },
 ];
 

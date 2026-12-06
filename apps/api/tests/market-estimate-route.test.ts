@@ -141,6 +141,13 @@ describe("GET /market/property/:id", () => {
     expect(market.body.comparison).toEqual({ verdict: "market", diffPercent: 2 });
     const above = await get(await makeProperty("above", { price: 900000 }));
     expect(above.body.comparison).toEqual({ verdict: "above", diffPercent: 15 });
+    // дальше ±25% от середины рынка — «suspect», а не «дорого»/«дёшево» (06.12.2026)
+    const suspectHigh = await get(await makeProperty("suspect-high", { price: 1200000 }));
+    expect(suspectHigh.body.comparison.verdict).toBe("suspect");
+    expect(suspectHigh.body.comparison.diffPercent).toBeGreaterThan(25);
+    const suspectLow = await get(await makeProperty("suspect-low", { price: 300000 }));
+    expect(suspectLow.body.comparison.verdict).toBe("suspect");
+    expect(suspectLow.body.comparison.diffPercent).toBeLessThan(-25);
     // цена 0 — нечего сравнивать
     const unknown = await get(await makeProperty("unknown", { price: 0 }));
     expect(unknown.status).toBe(200);

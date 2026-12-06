@@ -16,7 +16,7 @@
   "paths": 821,
   "cron": 174,
   "jobs": 37,
-  "conditions": 4607,
+  "conditions": 4608,
   "untranslatedUnique": 548,
   "untranslatedTotal": 696,
   "partialUnique": 1228,
@@ -8411,21 +8411,6 @@
      "i": 721,
      "direct": false,
      "conf": "через часть экрана"
-    },
-    {
-     "i": 727,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 728,
-     "direct": false,
-     "conf": "через часть экрана"
-    },
-    {
-     "i": 729,
-     "direct": false,
-     "conf": "через часть экрана"
     }
    ]
   },
@@ -9118,11 +9103,11 @@
   },
   {
    "path": "/site-changes",
-   "title": "Изменения на сайте",
-   "group": "objects",
+   "title": "Сайт changes",
+   "group": "other",
    "parent": null,
    "file": "apps/web/src/pages/SiteChanges.tsx",
-   "inMenu": true,
+   "inMenu": false,
    "redirect": null,
    "eps": [
     {
@@ -61541,7 +61526,6 @@
     "есть право: siteChanges.resolve"
    ],
    "screens": [
-    "/properties/map",
     "/site-changes"
    ],
    "tree": [
@@ -61596,7 +61580,6 @@
     "есть право: siteChanges.resolve"
    ],
    "screens": [
-    "/properties/map",
     "/site-changes"
    ],
    "tree": [
@@ -61685,7 +61668,6 @@
     "есть право: siteChanges.view"
    ],
    "screens": [
-    "/properties/map",
     "/site-changes"
    ],
    "tree": [

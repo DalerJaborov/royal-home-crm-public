@@ -62,7 +62,10 @@ describe("строка рынка над списком (14.11.2026)", () => {
     expect(few).toContain("данных мало");
     expect(few).toContain("нужно от 8");
     expect(few).not.toMatch(/\d{3}[\s  ]\d{3}/);
-    expect(marketBuyerLineText(summary({ status: "no_segment" }))).toContain("Укажите район и число комнат");
+    expect(marketBuyerLineText(summary({ status: "no_segment", districtName: null }))).toContain("Укажите район и число комнат");
+    expect(marketBuyerLineText(summary({ status: "no_segment", rooms: null }))).toContain("Укажите район и число комнат");
+    // район и комнаты названы, а сегмента нет (дом, участок): подсказка была бы ложной
+    expect(marketBuyerLineText(summary({ status: "no_segment", districtName: "Сомони", rooms: 2 }))).toBeNull();
   });
 
   it("строка показывается над списком и пропадает, когда сервер market не прислал; «—» в тексте нет", () => {
@@ -71,7 +74,7 @@ describe("строка рынка над списком (14.11.2026)", () => {
     // Строка стоит над списком, а не под ним.
     expect(withLine.indexOf("market-buyer-line")).toBeLessThan(withLine.indexOf('class="list"'));
     // Тексты новой строки без «—» (старая подпись секции с тире не в счёте).
-    for (const m of [summary(), summary({ status: "insufficient" }), summary({ status: "no_segment" })]) expect(marketBuyerLineText(m)).not.toContain("—");
+    for (const m of [summary(), summary({ status: "insufficient" }), summary({ status: "no_segment" })]) expect(marketBuyerLineText(m) ?? "").not.toContain("—");
     expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(1)} />)).not.toContain("market-buyer-line");
     // Строка видна и когда подходящих объявлений нет: рынок района известен.
     expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(0, { market: summary() })} />)).toContain("market-buyer-line");

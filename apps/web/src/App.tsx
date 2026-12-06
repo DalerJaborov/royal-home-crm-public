@@ -169,9 +169,9 @@ const UiCheck = lazyWithReload(() => import("./pages/UiCheck").then((m) => ({ de
 const Profile = lazyWithReload(() => import("./pages/Profile").then((m) => ({ default: m.Profile })));
 const Finance = lazyWithReload(loadCleanFinance);
 const Archive = lazyWithReload(() => import("./pages/Archive").then((m) => ({ default: m.Archive })));
+const SiteChanges = lazyWithReload(() => import("./pages/SiteChanges").then((m) => ({ default: m.SiteChanges })));
 const Vacancies = lazyWithReload(() => import("./pages/Vacancies").then((m) => ({ default: m.Vacancies })));
 const VacancyDetail = lazyWithReload(() => import("./pages/VacancyDetail").then((m) => ({ default: m.VacancyDetail })));
-const SiteChanges = lazyWithReload(() => import("./pages/SiteChanges").then((m) => ({ default: m.SiteChanges })));
 const Lessons = lazyWithReload(() => import("./pages/Lessons").then((m) => ({ default: m.Lessons })));
 const Team = lazyWithReload(() => import("./pages/Team").then((m) => ({ default: m.Team })));
 // Карточка сотрудника — единственный экран `/team/:id`, ПК и телефон в одном
@@ -466,9 +466,10 @@ export default function App() {
         {/* Студия запуска рекламы убрана 12.10.2026: старые закладки ведут на доску. */}
         <Route path="ads/launch/*" element={<Navigate to="/ads" replace />} />
         <Route path="archive" element={<Archive />} />
+        {/* Без пункта меню: сюда ведёт уведомление директору о правке с сайта (06.12.2026). */}
+        <Route path="site-changes" element={<SiteChanges />} />
         <Route path="vacancies" element={<Vacancies />} />
         <Route path="vacancies/:id" element={<VacancyDetail />} />
-        <Route path="site-changes" element={<SiteChanges />} />
         {/* «Уроки» (28.11.2026): видеоуроки по CRM, любому вошедшему сотруднику; плеер — LessonPlayerHost в AppLayout. */}
         <Route path="lessons" element={<Lessons />} />
         <Route path="team" element={<Team />} />

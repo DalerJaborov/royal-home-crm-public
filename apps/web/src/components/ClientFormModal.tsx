@@ -24,6 +24,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { PhoneInput } from "./FormField";
 import { LocationPicker } from "./LocationPicker";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 import { useAuthStore } from "../store/auth";
 import { ClientIntentConfirmation } from "./ClientIntentConfirmation";
 import { useDraftBeforeUpdate } from "../hooks/useDraftBeforeUpdate";
@@ -599,7 +600,7 @@ export function ClientFormModal({
             у капсулы прототипа высота 44 px, то есть в неё попадают пальцем. */}
         <div className="seg" role="group" aria-label="Шаги формы">
           {steps.map((s, i) => (
-            <button key={s} type="button" {...cleanRecordChoiceProps(clean, i === step)} onClick={() => goTo(i)}>
+            <button key={s} type="button" {...cleanRecordChoiceProps(clean, i === step)} aria-current={i === step ? "step" : undefined} onClick={() => goTo(i)}>
               {s}
             </button>
           ))}
@@ -736,17 +737,13 @@ export function ClientFormModal({
             <div style={{ marginTop: "var(--s3)" }}>
               <Fld label="Откуда клиент">
                 {({ id }) => (
-                  <select
+                  <RoyalPicker
                     id={id}
+                    label="Откуда клиент"
                     value={form.source}
-                    onChange={(e) => set("source", e.target.value as (typeof CLIENT_SOURCES)[number])}
-                  >
-                    {sourceOptions.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(value) => set("source", value as (typeof CLIENT_SOURCES)[number])}
+                    options={sourceOptions.map((o) => ({ value: o.value, label: o.label }))}
+                  />
                 )}
               </Fld>
             </div>
@@ -807,18 +804,13 @@ export function ClientFormModal({
             <div style={{ marginTop: "var(--s4)" }} />
             <Fld label={isSeller ? "Район объекта" : "Желаемый район"}>
               {({ id }) => (
-                <select
+                <RoyalPicker
                   id={id}
+                  label={isSeller ? "Район объекта" : "Желаемый район"}
                   value={form.desiredDistrictId}
-                  onChange={(e) => set("desiredDistrictId", e.target.value)}
-                >
-                  <option value="">Любой</option>
-                  {(districts ?? []).map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(value) => set("desiredDistrictId", value)}
+                  options={[{ value: "", label: "Любой" }, ...(districts ?? []).map((d) => ({ value: d.id, label: d.name }))]}
+                />
               )}
             </Fld>
 

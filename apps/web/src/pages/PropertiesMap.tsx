@@ -6,7 +6,6 @@ import { lazyWithReload } from "../lib/lazyWithReload";
 import { Rh2Screen } from "../components/rh2/Rh2Screen";
 import { useAuthStore } from "../store/auth";
 import { useCan } from "../lib/permissions";
-import { useSiteNotifications } from "../hooks/useSiteNotifications";
 import { useMobileUx } from "../hooks/useMobileUx";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import {
@@ -220,9 +219,6 @@ export function PropertiesMap() {
   const clean = useCleanShell();
   const royal = useRoyalLook() && clean;
   const can = useCan();
-  // Вкладка «Изменения на сайте» (перенос меню 15.09.2026) — тот же счётчик и
-  // право, что в lib/navigation.ts / pages/Properties.tsx.
-  const { data: siteNotifications } = useSiteNotifications({ enabled: can("siteChanges.view") });
   const navigate = useNavigate();
   const mobile = useMobileUx();
   const agent = useAuthStore((s) => s.agent);

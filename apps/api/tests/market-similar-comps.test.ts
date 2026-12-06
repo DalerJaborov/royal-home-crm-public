@@ -198,6 +198,14 @@ describe("verdictFor (порог ±10% по ОКРУГЛЁННОЙ разниц�
     expect(verdictFor(895_000, 1_000_000)).toEqual({ verdict: "below", diffPercent: -11 });
   });
 
+  it("дальше ±25% — «suspect» (похоже на ошибку в карточке), ровно 25% ещё «выше»/«ниже»", () => {
+    expect(verdictFor(1_250_000, 1_000_000)).toEqual({ verdict: "above", diffPercent: 25 });
+    expect(verdictFor(750_000, 1_000_000)).toEqual({ verdict: "below", diffPercent: -25 });
+    expect(verdictFor(1_260_000, 1_000_000)).toEqual({ verdict: "suspect", diffPercent: 26 });
+    expect(verdictFor(740_000, 1_000_000)).toEqual({ verdict: "suspect", diffPercent: -26 });
+    expect(verdictFor(2_500_000, 1_000_000).verdict).toBe("suspect");
+  });
+
   it("ноль и нет данных", () => {
     expect(verdictFor(1_000_000, 1_000_000)).toEqual({ verdict: "market", diffPercent: 0 });
     expect(verdictFor(null, 1)).toEqual({ verdict: "unknown", diffPercent: null });

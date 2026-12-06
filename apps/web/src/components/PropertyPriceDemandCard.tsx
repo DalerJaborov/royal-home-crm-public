@@ -11,6 +11,8 @@ import {
 } from "@royal-home/shared";
 import { api } from "../lib/api";
 import { formatMoney } from "../lib/format";
+import { nonBlank } from "../lib/nonBlank";
+import { changedLadderSteps } from "../lib/priceLadder";
 
 /**
  * БЛОК «ЦЕНА И СПРОС» КАРТОЧКИ ОБЪЕКТА (03.10.2026).
@@ -139,11 +141,11 @@ export function PropertyPriceDemandCard({ propertyId }: { propertyId: string }) 
           </span>
         </div>
         <p>{adv.text}</p>
-        {adv.evidence.length > 0 && (
+        {nonBlank(adv.evidence).length > 0 && (
           <details className="pvc-ev">
             <summary>Цифры, на которых это основано</summary>
             <ul>
-              {adv.evidence.map((e, i) => (
+              {nonBlank(adv.evidence).map((e, i) => (
                 <li key={`${i}-${e}`}>{e}</li>
               ))}
             </ul>
@@ -165,6 +167,7 @@ export function PropertyPriceDemandCard({ propertyId }: { propertyId: string }) 
 function Ladder({ wl }: { wl: PriceWaitlistResponse }) {
   const max = Math.max(1, ...wl.steps.map((s) => s.total), wl.fitNow);
   const pct = (n: number) => Math.round((n / max) * 100);
+  const changedSteps = changedLadderSteps(wl.fitNow, wl.steps);
   return (
     <>
       <h3 className="sec-t">Лестница «цена → сколько ждущих покупателей подходит по анкете и бюджету»</h3>
@@ -191,7 +194,12 @@ function Ladder({ wl }: { wl: PriceWaitlistResponse }) {
               <span style={{ width: `${pct(wl.fitNow)}%` }} />
             </span>
           </li>
-          {wl.steps.map((s) => (
+          {changedSteps.length === 0 && wl.steps.length > 0 && (
+            <li>
+              <p className="quiet">Снижение до −{Math.max(...wl.steps.map((s) => s.dropPct))}% не добавит покупателей</p>
+            </li>
+          )}
+          {changedSteps.map((s) => (
             <li key={s.dropPct}>
               <div className="pvc-f-top">
                 <b>

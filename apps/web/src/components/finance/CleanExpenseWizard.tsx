@@ -6,6 +6,7 @@ import { useAgents } from "../../hooks/useAgents";
 import { autoOverlapMessage, useCreateExpense, useCreateRecurring } from "../../hooks/useFinance";
 import { CButton } from "../clean/ui";
 import { Rh2Sheet } from "../rh2/Rh2Sheet";
+import { RoyalPicker } from "../look/shell/RoyalPicker";
 import { createCleanExpenseSubmitLock, prepareCleanExpense, type CleanExpenseDraft } from "./cleanExpenseDraft";
 import { isReadOnlyRoleError } from "../../lib/apiError";
 
@@ -136,15 +137,15 @@ export function CleanExpenseWizard({ open, onClose, month, canManage }: {
           <input className="inp" maxLength={draft.repeat ? 200 : 300} placeholder="Например: аренда офиса" data-expense-field="note" aria-required={needsNote} aria-invalid={errorField === "note"} aria-describedby={errorField === "note" ? "clean-expense-error" : undefined} value={draft.note} onChange={(event) => change("note", event.target.value)} style={{ maxWidth: "none" }} />
         </label>
         {draft.category === "ADVERTISING" && <label className="field"><span className="lab">Канал рекламы *</span>
-          <select className="inp" data-expense-field="source" aria-invalid={errorField === "source"} aria-describedby={errorField === "source" ? "clean-expense-error" : undefined} aria-required="true" value={draft.source} onChange={(event) => change("source", event.target.value as ClientSource | "")} style={{ maxWidth: "none" }}>
-            <option value="">Выберите канал</option>{CLIENT_SOURCES.map((source) => <option key={source} value={source}>{CLIENT_SOURCE_LABELS[source]}</option>)}
-          </select>
+          <RoyalPicker label="Канал рекламы" placeholder="Выберите канал" value={draft.source} onChange={(value) => change("source", value as ClientSource | "")}
+            buttonProps={{ "data-expense-field": "source", "aria-invalid": errorField === "source", "aria-describedby": errorField === "source" ? "clean-expense-error" : undefined, "aria-required": true }}
+            options={[{ value: "", label: "Выберите канал" }, ...CLIENT_SOURCES.map((source) => ({ value: source, label: CLIENT_SOURCE_LABELS[source] }))]} />
         </label>}
         {draft.category === "SALARY" && <>
           <label className="field"><span className="lab">Сотрудник *</span>
-            <select className="inp" data-expense-field="agentId" aria-invalid={errorField === "agentId"} aria-describedby={errorField === "agentId" ? "clean-expense-error" : undefined} aria-required="true" value={draft.agentId} disabled={agents.isPending || agents.isError} onChange={(event) => change("agentId", event.target.value)} style={{ maxWidth: "none" }}>
-              <option value="">{agents.isPending ? "Загружаем сотрудников…" : "Выберите сотрудника"}</option>{agents.data?.map((agent) => <option key={agent.id} value={agent.id}>{agent.fullName}</option>)}
-            </select>
+            <RoyalPicker label="Сотрудник" placeholder={agents.isPending ? "Загружаем сотрудников…" : "Выберите сотрудника"} value={draft.agentId} disabled={agents.isPending || agents.isError} onChange={(value) => change("agentId", value)}
+              buttonProps={{ "data-expense-field": "agentId", "aria-invalid": errorField === "agentId", "aria-describedby": errorField === "agentId" ? "clean-expense-error" : undefined, "aria-required": true }}
+              options={[{ value: "", label: agents.isPending ? "Загружаем сотрудников…" : "Выберите сотрудника" }, ...(agents.data ?? []).map((agent) => ({ value: agent.id, label: agent.fullName }))]} />
           </label>
           {agents.isError && <div role="alert"><p>Сотрудники не загрузились.</p><CButton variant="soft" onClick={() => void agents.refetch()}>Повторить загрузку</CButton></div>}
         </>}

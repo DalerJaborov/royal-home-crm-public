@@ -177,7 +177,8 @@ export function Rh2Sheet({
         // короткие меню и списки действий остаются по высоте содержимого.
         data-form={onSubmit || footer ? "" : undefined}
         className={`sheet ${mobile ? "bottom" : "right"}${layer ? ` ${layer}` : ""}${className ? ` ${className}` : ""}`}
-        style={wide && !mobile ? { width: "min(980px, calc(100vw - 20px))" } : undefined}
+        data-centered={wide && !mobile ? "" : undefined}
+        style={wide && !mobile ? { width: "min(980px, calc(100vw - 20px))", right: "auto", left: "max(10px, calc(50vw - 490px))" } : undefined}
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit?.(e);

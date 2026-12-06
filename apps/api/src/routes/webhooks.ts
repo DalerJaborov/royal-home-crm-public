@@ -151,6 +151,7 @@ import { anyParams } from "../lib/routeParams.js";
 import { findAgentsWithPermission } from "../lib/recipients.js";
 import { requestAgentAttention } from "../lib/agentAttention.js";
 import { sendPushToAgents } from "../push.js";
+import { notifyDirectorsOfSiteEdit, type SiteEditAlertAction } from "../lib/siteEditAlert.js";
 import { ensureMetaAdKnown } from "../lib/ads/syncMetaAds.js";
 import { maskPhonesInFreeText } from "../lib/clientPhone.js";
 import { autoLinkPropertyById } from "../lib/constructionRegistry/autoLinkOnSave.js";
@@ -779,6 +780,7 @@ webhooksRouter.post("/site-listing-changed", syncWebhookLimiter, async (req, res
     throw err;
   }
   void markProcessedMessageComplete(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);
+  void notifyDirectorsOfSiteEdit(property.id, action.toUpperCase() as SiteEditAlertAction);
 
   res.status(201).json({ ok: true });
 });
@@ -995,6 +997,7 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
             if (!pending) await tx.siteEditNotification.create({ data: { propertyId: existing.id, action: "DELETED" } });
           });
           void markProcessedMessageComplete("SITE_LISTING_DELETED", deliveryKey);
+          if (!pending) void notifyDirectorsOfSiteEdit(existing.id, "DELETED");
           return res.json({ ok: true, deleted: false, reason: "has-deals" });
         }
         await prisma.$transaction(async (tx) => {
@@ -1018,6 +1021,7 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
         // сторонние сервисы и в транзакцию не входят; их добивает повторная доставка
         // (ветка `else if (existing)` ниже), поэтому порядок «коммит, потом спутники» безопасен.
         await closeTrashedPropertyWorkSatellites([existing.id]);
+        void notifyDirectorsOfSiteEdit(existing.id, "DELETED");
       } catch (err) {
         void releaseProcessedMessage("SITE_LISTING_DELETED", deliveryKey);
         throw err;
@@ -1207,6 +1211,7 @@ webhooksRouter.post("/site-listing-upserted", syncWebhookLimiter, async (req, re
 
   // Объект с сайта (новый или с новым адресом/точкой) — сверить с реестром строек. Фон, в ответ сайту ничего не попадает.
   void autoLinkPropertyById(property.id);
+  void notifyDirectorsOfSiteEdit(property.id, created ? "CREATED" : "UPDATED");
   res.status(created ? 201 : 200).json({ ok: true, propertyId: property.id, created });
 });
 

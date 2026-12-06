@@ -29,13 +29,13 @@ function tokenAfter(css: string, marker: string, name: string): string | undefin
 }
 
 describe("нижнее меню телефона: стекло, а не серая капсула", () => {
-  it("подложка — белое (днём) стекло 72–85 %, ночью тёмное, а не серое #eef0f4", () => {
+  it("подложка — белое (днём) стекло 72–95 % (06.12.2026: 92 % — текст под капсулой не шумит), ночью тёмное, а не серое #eef0f4", () => {
     const day = tokenAfter(royal, ':root[data-ui-look="royal"] {', "--rh-ui-nav-bg");
     const night = tokenAfter(royal, ':root[data-ui-look="royal"][data-theme="royal-home-2026-night"]', "--rh-ui-nav-bg");
     const alpha = (v?: string) => Number(/rgba\([^)]*,\s*([0-9.]+)\)/.exec(v ?? "")?.[1]);
     expect(day).toMatch(/^rgba\(255,\s*255,\s*255,/);
     expect(alpha(day)).toBeGreaterThanOrEqual(0.72);
-    expect(alpha(day)).toBeLessThanOrEqual(0.85);
+    expect(alpha(day)).toBeLessThanOrEqual(0.95);
     expect(night).toMatch(/^rgba\((\d+),\s*(\d+),\s*(\d+),/);
     expect(alpha(night)).toBeGreaterThanOrEqual(0.7);
   });

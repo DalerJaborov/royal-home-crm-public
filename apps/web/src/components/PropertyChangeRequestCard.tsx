@@ -45,6 +45,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
 import { toast } from "../store/toast";
 import type { Property } from "../types";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 
 /**
  * «ИЗМЕНИТЬ ПОСЛЕ ПУБЛИКАЦИИ» (07.10.2026, решение владельца).
@@ -321,14 +322,13 @@ function ChangeRequestFormSheet({
               <label className="fld" key={f.key}>
                 <span className="lab">{f.label}</span>
                 {f.kind === "district" ? (
-                  <select value={edited.districtId} onChange={(e) => setEdited((p) => ({ ...p, districtId: e.target.value }))}>
-                    {edited.districtId === "" && <option value="">Не указан</option>}
-                    {(districts ?? []).map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
+                  <RoyalPicker
+                    label={f.label}
+                    value={edited.districtId}
+                    onChange={(value) => setEdited((p) => ({ ...p, districtId: value }))}
+                    placeholder="Не указан"
+                    options={(districts ?? []).map((d) => ({ value: d.id, label: d.name }))}
+                  />
                 ) : (
                   <input
                     inputMode={f.kind === "text" ? "text" : "decimal"}

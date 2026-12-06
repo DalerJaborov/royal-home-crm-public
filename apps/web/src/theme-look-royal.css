@@ -30,6 +30,11 @@
   --rh-ui-press: rgba(90, 96, 112, .13);
   --rh-ui-hover: rgba(90, 96, 112, .06);
   --rh-ui-shadow: 0 1px 2px rgba(20, 24, 40, .04), 0 10px 28px -14px rgba(20, 24, 40, .14);
+  /* Материал стекла шапки и бокового меню — theme-look-royal-glass.css (06.12.2026). */
+  --rh-ui-glass-bg: rgba(255, 255, 255, .66);
+  --rh-ui-glass-edge: rgba(255, 255, 255, .75);   /* внутренняя светлая кромка */
+  --rh-ui-glass-line: rgba(14, 15, 18, .08);      /* наружная тонкая линия */
+  --rh-ui-glass-shadow: 0 10px 30px -14px rgba(20, 24, 40, .22);
   /* Акцент — синий макета «Королевский синий» #2c66f2 (27.11.2026, пачка shell2): белый текст 4,9:1.
      Один синий на весь «Новый вид»: прежние синие чистой оболочки и темы под этим видом
      сводятся сюда же (блок «ОДИН СИНИЙ» ниже, сторож lookBlueOne.test.ts). */
@@ -96,7 +101,7 @@
      shell2; прежняя синяя таблетка 26.11 снята заданием «нижнее меню как в макете»). Таблетку
      от стекла отделяют тень и волосяная кромка; без стекла капсула светло-серая (#eef0f4), и
      белая таблетка на ней видна сама. */
-  --rh-ui-nav-bg: rgba(255, 255, 255, .72);
+  --rh-ui-nav-bg: rgba(255, 255, 255, .92);
   --rh-ui-nav-solid: #eef0f4;
   --rh-ui-nav-ring: rgba(14, 15, 18, .10);
   --rh-ui-nav-shadow: 0 8px 28px -10px rgba(10, 14, 30, .24);
@@ -116,6 +121,10 @@
 }
 
 :root[data-ui-look="royal"][data-theme="royal-home-2026-night"] {
+  --rh-ui-glass-bg: rgba(22, 25, 32, .66);
+  --rh-ui-glass-edge: rgba(255, 255, 255, .08);
+  --rh-ui-glass-line: rgba(0, 0, 0, .4);
+  --rh-ui-glass-shadow: 0 10px 30px -14px rgba(0, 0, 0, .6);
   --rh-ui-solid: #2c66f2;
   --rh-ui-solid-hover: #2459d6;
   --rh-ui-money-amber: #f2b45a;
@@ -169,7 +178,7 @@
   --rh-ui-cap-pill-shadow: none;
   --rh-ui-cap-shadow: var(--rh-ui-shadow-lg);
   /* Ночью — тёмное матовое стекло; выбранный раздел — те же синие токены ночной темы. */
-  --rh-ui-nav-bg: rgba(28, 32, 40, .78);
+  --rh-ui-nav-bg: rgba(28, 32, 40, .92);
   --rh-ui-nav-solid: #1b1f27;
   --rh-ui-nav-ring: rgba(255, 255, 255, .10);
   --rh-ui-nav-shadow: 0 10px 30px -10px rgba(0, 0, 0, .7);
@@ -410,7 +419,9 @@
    шапка была прозрачной, и при прокрутке текст и поля проходили под поиском, колокольчиком
    и именем. Теперь сплошной фон страницы (выше) и тонкая линия с мягкой тенью снизу.
    Линия проявляется при прокрутке (scroll-driven, только opacity); где браузер так не
-   умеет — видна всегда. Никакого backdrop-filter: шапка во всю ширину. */
+   умеет — видна всегда. С 06.12.2026 шапка и боковое меню — матовое стекло: решение владельца и
+   правила (фильтр только на ::before, запасные режимы) — theme-look-royal-glass.css; прежнее
+   «никакого backdrop-filter» отменено. Сплошной фон выше остаётся запасным режимом. */
 :root[data-ui-look="royal"] .clean-shell .clean-header::after {
   content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 1px; pointer-events: none;
   background: var(--rh-ui-sep); box-shadow: var(--rh-ui-shadow-sm);

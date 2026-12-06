@@ -13,6 +13,7 @@ import { PageHeader } from "../components/rh2/PageHeader";
 import { Rh2EmptyState } from "../components/rh2/Rh2EmptyState";
 import { Rh2ErrorState } from "../components/rh2/Rh2ErrorState";
 import { Rh2Screen } from "../components/rh2/Rh2Screen";
+import { RoyalPicker } from "../components/look/shell/RoyalPicker";
 import { MarketingSection } from "../components/look/marketing/MarketingSection";
 
 /**
@@ -154,24 +155,18 @@ function MarketSegmentsScreen() {
         title="Рынок — цены по сегментам"
         sub="Сколько стоят квартиры по районам, комнатам и ремонту — по объявлениям Somon и Paydo."
         actions={
-          <label className="field">
-            <span className="vh">Район</span>
-            <select
-              className="inp"
-              value={district}
-              onChange={(e) => {
-                setDistrict(e.target.value);
-                reset();
-              }}
-            >
-              <option value="">Все районы</option>
-              {(districts.data ?? []).filter((d) => d.city === MARKET_CITY).map((d) => (
-                <option key={d.id} value={d.name}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <RoyalPicker
+            label="Район"
+            value={district}
+            options={[
+              { value: "", label: "Все районы" },
+              ...(districts.data ?? []).filter((d) => d.city === MARKET_CITY).map((d) => ({ value: d.name, label: d.name })),
+            ]}
+            onChange={(v) => {
+              setDistrict(v);
+              reset();
+            }}
+          />
         }
       />
       <MarketOverpriced />
@@ -196,24 +191,15 @@ function MarketSegmentsScreen() {
             reset();
           }}
         />
-        <label className="field">
-          <span className="vh">Ремонт</span>
-          <select
-            className="inp"
-            value={repair}
-            onChange={(e) => {
-              setRepair(e.target.value);
-              reset();
-            }}
-          >
-            <option value="">Любой ремонт</option>
-            {MARKET_SEGMENT_REPAIRS.map((r) => (
-              <option key={r} value={r}>
-                {MARKET_REPAIR_LABEL[r]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <RoyalPicker
+          label="Ремонт"
+          value={repair}
+          options={[{ value: "", label: "Любой ремонт" }, ...MARKET_SEGMENT_REPAIRS.map((r) => ({ value: r, label: MARKET_REPAIR_LABEL[r] }))]}
+          onChange={(v) => {
+            setRepair(v);
+            reset();
+          }}
+        />
       </div>
       {isLoading ? (
         <div className="card tight">

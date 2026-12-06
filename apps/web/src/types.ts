@@ -735,7 +735,7 @@ export interface AppNotification {
   createdAt: string;
 }
 
-export type MarketVerdict = "below" | "market" | "above" | "unknown";
+export type MarketVerdict = "below" | "market" | "above" | "suspect" | "unknown";
 
 /** Одно похожее объявление в блоке «Рынок» карточки объекта. */
 export interface MarketSimilarListing {

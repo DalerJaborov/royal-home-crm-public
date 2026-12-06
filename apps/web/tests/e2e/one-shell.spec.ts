@@ -138,7 +138,10 @@ function expectLayout(g: Geometry, width: number, label: string) {
     // Нижнего меню нет вовсе: «+» в шапке (пачка shell2).
     expect(g.bottomTabs, `${label}: пунктов нижнего меню нет`).toEqual([]);
     expect(g.bottomNav, `${label}: нижнего меню нет`).toBeNull();
-    expect(g.side!.width, `${label}: меню с подписями, а не рейка значков`).toBeGreaterThanOrEqual(200);
+    // С 06.12.2026 меню — панель-стекло с отступом 12 px от краёв (theme-look-royal-glass.css): на 1024–1439 она 196 px,
+    // всё ещё меню с подписями (рейка значков — 88). Главное: панель стоит у края (fixed не уехал внутрь шапки).
+    expect(g.side!.width, `${label}: меню с подписями, а не рейка значков`).toBeGreaterThanOrEqual(190);
+    expect(g.side!.left, `${label}: боковое меню у левого края, а не внутри шапки (стекло шапки не должно делать её содержащим блоком)`).toBeLessThan(24);
     expect(g.sidePrimary.length, `${label}: главные пункты`).toBeGreaterThanOrEqual(4);
     expect(g.sidePrimary.length, `${label}: не больше шести главных пунктов (макет)`).toBeLessThanOrEqual(6);
     expect(g.sidePrimary[0], `${label}: первый пункт`).toBe("Сегодня");
