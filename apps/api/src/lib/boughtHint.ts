@@ -33,3 +33,13 @@ export function noOpenBoughtHintWhere(now: Date = new Date()): Prisma.ClientWher
     },
   };
 }
+
+/**
+ * Условия «автоподбор этому клиенту пока не пишет» (lib/propertyMatchFilter.ts, рубильник boughtSelfCloseEnabled):
+ * открытая подсказка «уже купил» и ждущая решения заявка на удаление (ФАКТ прод 05.12.2026: автоподбор писал после неё).
+ * Только автоподбор: счётчик спроса, «Кому подойдёт» и рынок такого клиента видят по-прежнему (ревью #591) — заявку
+ * могут отклонить, а подсказку оказаться ложной.
+ */
+export function autopickQuietWhere(now: Date = new Date()): Prisma.ClientWhereInput[] {
+  return [noOpenBoughtHintWhere(now), { deleteRequests: { none: { status: "PENDING" } } }];
+}

@@ -7,15 +7,15 @@ import {
   clientLinesOfTranscript,
   detectExplicitRefusal,
 } from "../src/lib/explicitRefusalDetector.js";
-import { BOUGHT_HINT_MARKER, SUSPECTED_REFUSAL_MARKER, noOpenBoughtHintWhere } from "../src/lib/boughtHint.js";
+import { BOUGHT_HINT_MARKER, SUSPECTED_REFUSAL_MARKER, autopickQuietWhere, noOpenBoughtHintWhere } from "../src/lib/boughtHint.js";
 import { DEFAULT_MATCH_POLICY, waitingBuyerWhere } from "../src/lib/matchPolicy.js";
 
 /**
  * «Клиент купил сам» (06.12.2026, пункт 8 плана разбора заявки 03.12, рубильник boughtSelfCloseEnabled).
  *
  * Карточку сам детектор не закрывает (решение Р-6): «купил» — в переписке или в реплике клиента на звонке с итогом
- * «отказ» — даёт подсказку с задачей, и пока она открыта, автоподбор клиенту не пишет. Карточка с заявкой на удаление
- * из «ждущих покупателей» выпадает целиком. Корпус выдуманный.
+ * «отказ» — даёт подсказку с задачей, и пока она открыта, автоподбор клиенту не пишет. Ждущая заявка на удаление тоже
+ * глушит только автоподбор: спрос, «Кому подойдёт» и рынок клиента видят. Корпус выдуманный.
  */
 
 const runId = Date.now();
@@ -68,6 +68,7 @@ describe("«купил» по-таджикски (чистая функция)",
     "Худамон харидем хонаро",
     "Харидем худамон, лозим нест",
     "Ман аллакай як хона харидам",
+    "Худамон харид кардем, ташаккур",
   ])("%s → BOUGHT_SELF", (text) => {
     expect(detectExplicitRefusal(text, "BUYER")?.reason).toBe("BOUGHT_SELF");
   });
@@ -75,6 +76,10 @@ describe("«купил» по-таджикски (чистая функция)",
   it.each([
     "Хона харидан мехоҳем дар Сино",
     "Кай харидем? Ҳоло намедонам",
+    // Ревью #591: «хочу купить сам», а не «купил».
+    "Ман худам харид мекунам",
+    "Худам хона харид кардан мехоҳам",
+    "худам харидам мехоҳам",
   ])("%s — не «купил»", (text) => {
     expect(detectExplicitRefusal(text, "BUYER")?.reason).not.toBe("BOUGHT_SELF");
   });
@@ -176,22 +181,26 @@ describe("автоподбор молчит, пока подсказка «ку�
   });
 });
 
-describe("заявка на удаление выводит из «ждущих покупателей»", () => {
-  async function isWaiting(clientId: string, policy = DEFAULT_MATCH_POLICY) {
-    return (await prisma.client.count({ where: { AND: [{ id: clientId }, waitingBuyerWhere(policy)] } })) === 1;
+describe("заявка на удаление глушит только автоподбор (ревью #591)", () => {
+  async function isWaiting(clientId: string) {
+    return (await prisma.client.count({ where: { AND: [{ id: clientId }, waitingBuyerWhere(DEFAULT_MATCH_POLICY)] } })) === 1;
+  }
+  async function autopickAllowed(clientId: string) {
+    return (await prisma.client.count({ where: { AND: [{ id: clientId }, ...autopickQuietWhere()] } })) === 1;
   }
 
-  it("заявка ждёт решения — не ждущий; отклонена — снова ждущий; политика выкл — как раньше", async () => {
+  it("ждущая заявка: автоподбор молчит, а спрос / «Кому подойдёт» / рынок клиента видят; отклонена — автоподбор снова пишет", async () => {
     const c = await makeBuyer("удаление");
     expect(await isWaiting(c.id)).toBe(true);
+    expect(await autopickAllowed(c.id)).toBe(true);
 
     const req = await prisma.clientDeleteRequest.create({
       data: { clientId: c.id, requestedById: agentId, reason: "OTHER", comment: "клиент купил сам" },
     });
-    expect(await isWaiting(c.id)).toBe(false);
-    expect(await isWaiting(c.id, { ...DEFAULT_MATCH_POLICY, skipClosingClients: false })).toBe(true);
+    expect(await autopickAllowed(c.id)).toBe(false);
+    expect(await isWaiting(c.id)).toBe(true);
 
     await prisma.clientDeleteRequest.update({ where: { id: req.id }, data: { status: "REJECTED" } });
-    expect(await isWaiting(c.id)).toBe(true);
+    expect(await autopickAllowed(c.id)).toBe(true);
   });
 });

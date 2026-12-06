@@ -1188,12 +1188,14 @@ function BotHumanFields({ onToggle }: { onToggle: (field: string, next: boolean)
           <b>Старая реклама не называет объект</b>
           <span style={{ whiteSpace: "normal" }}>
             Клиент пишет по рекламе, которую остановили давно: бот не считает, что он спрашивает про объект из этой рекламы, и
-            уточняет номер объекта. Снятая реклама объект не называет никогда.
+            уточняет номер объекта. Снятая реклама в переписке объект не называет; для звонка по старой переписке решает
+            дата, когда рекламу остановили.
           </span>
         </div>
         <div className="acts">
           <div className="seg" role="group" aria-label="Через сколько дней после остановки реклама больше не называет объект">
-            {[3, 7, 14, 30].map((n) => (
+            {/* Значение, поставленное не этим экраном (например, 10 или 0), тоже видно кнопкой, а не гасит все. */}
+            {[...new Set([3, 7, 14, 30, staleAdDays])].sort((a, b) => a - b).map((n) => (
               <button
                 key={n}
                 type="button"
@@ -1204,7 +1206,7 @@ function BotHumanFields({ onToggle }: { onToggle: (field: string, next: boolean)
                   updateSettings.mutate({ botStaleAdPropertyDays: n }, { onError });
                 }}
               >
-                {n} дн.
+                {n === 0 ? "без срока" : `${n} дн.`}
               </button>
             ))}
           </div>

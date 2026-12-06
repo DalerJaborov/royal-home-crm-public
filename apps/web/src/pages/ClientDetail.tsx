@@ -964,7 +964,7 @@ function ClientDetailCard() {
       key: "bought-self",
       label: "Клиент купил сам",
       icon: Home,
-      hint: "Закрыть отказом, без удаления",
+      hint: "Завершить работу: клиент уже купил",
       onSelect: () => setShowBoughtSelf(true),
     });
   }
