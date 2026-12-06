@@ -1942,7 +1942,7 @@ function ClientDetailCard() {
               {pending && locked ? (
                 <p className="state">Объявления с площадок откроются, когда вы примете заявку.</p>
               ) : buys ? (
-                <div className="client-overview-properties"><MarketBuyerListings key={`market:${client.id}`} clientId={client.id} /></div>
+                <div className="client-overview-properties client-market-flat"><MarketBuyerListings key={`market:${client.id}`} clientId={client.id} /></div>
               ) : (
                 <div className="empty">
                   <p>Объявления с площадок подбираются покупателям.</p>

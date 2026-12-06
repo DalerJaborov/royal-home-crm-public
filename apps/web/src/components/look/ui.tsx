@@ -1,6 +1,7 @@
-import { useId, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { OFFLINE_TEXT, loadView, type LoadQuery } from "../rh2/Rh2ErrorState";
+import { revealInStrip } from "../../lib/scrollStrip";
 import { RoyalBrandIcon, RoyalIcon } from "./RoyalIcon";
 import type { RoyalBrandName, RoyalIconName } from "./royalIconData";
 
@@ -224,8 +225,15 @@ export function RhTabs<Id extends string>({ value, tabs, onChange, label, idPref
 }) {
   const ids = tabs.filter((t) => !t.disabled).map((t) => t.id);
   const tabStop = rhTabStop(tabs, value);
+  const listRef = useRef<HTMLDivElement>(null);
+  // Открыли по ссылке на вкладку, что стоит за краем ряда (`?tab=market`), — докрутить ряд к ней.
+  useEffect(() => {
+    const strip = listRef.current;
+    const active = strip?.querySelector<HTMLElement>("[role=tab][aria-selected=true]");
+    if (strip && active) revealInStrip(strip, active);
+  }, [value]);
   return (
-    <div role="tablist" aria-label={label} className={`ry-tabs${className ? ` ${className}` : ""}`}>
+    <div ref={listRef} role="tablist" aria-label={label} className={`ry-tabs${className ? ` ${className}` : ""}`}>
       {tabs.map((t) => (
         <button key={t.id} type="button" role="tab" {...t.attrs} id={`${idPrefix}-tab-${t.id}`}
           aria-selected={t.id === value} aria-label={t.ariaLabel} aria-controls={`${idPrefix}-panel-${t.id}`}

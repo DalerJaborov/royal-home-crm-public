@@ -24,3 +24,26 @@ export function stripMore(m: { scrollLeft: number; scrollWidth: number; clientWi
   const end = left < max - 4;
   return start && end ? "both" : end ? "end" : start ? "start" : "none";
 }
+
+/**
+ * Куда докрутить ряд, чтобы выбранный элемент был виден целиком (по центру, если ряд длиннее экрана).
+ * Нужен вкладкам: при открытии по ссылке `?tab=market` выбранная вкладка стоит за правым краем ряда.
+ * Возвращает новое значение scrollLeft или null, если элемент и так виден.
+ */
+export function stripScrollTarget(m: { scrollLeft: number; clientWidth: number; scrollWidth: number; itemLeft: number; itemWidth: number }): number | null {
+  const itemRight = m.itemLeft + m.itemWidth;
+  if (m.itemLeft >= m.scrollLeft && itemRight <= m.scrollLeft + m.clientWidth) return null;
+  const centered = m.itemLeft - (m.clientWidth - m.itemWidth) / 2;
+  return Math.max(0, Math.min(centered, m.scrollWidth - m.clientWidth));
+}
+
+/** Докрутить ряд к выбранному элементу, не двигая страницу по вертикали (в отличие от scrollIntoView). */
+export function revealInStrip(strip: HTMLElement, item: HTMLElement): void {
+  const s = strip.getBoundingClientRect();
+  const i = item.getBoundingClientRect();
+  const target = stripScrollTarget({
+    scrollLeft: strip.scrollLeft, clientWidth: strip.clientWidth, scrollWidth: strip.scrollWidth,
+    itemLeft: i.left - s.left + strip.scrollLeft, itemWidth: i.width,
+  });
+  if (target !== null) strip.scrollLeft = target;
+}

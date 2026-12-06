@@ -491,6 +491,26 @@
 :root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-more { min-height: 52px; border-radius: var(--rh-r-md); background: var(--rh-ui-bg); color: var(--rh-ui-text); font-size: var(--rh-fs-md); font-weight: 600; }
 :root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-field > span { font-size: var(--rh-fs-md); font-weight: 600; color: var(--rh-ui-hint); }
 :root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-receipt { border-radius: var(--rh-r-md); background: var(--rh-ui-bg); }
+/* Чек: родное поле файла скрыто, вместо него кнопка и имя файла. */
+:root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-receipt-name { font-size: var(--rh-fs-md); color: var(--rh-ui-hint); }
+:root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-receipt-btn { min-height: 44px; padding-inline: 16px; border-radius: var(--rh-r-full); background: var(--rh-ui-card); color: var(--rh-ui-text); box-shadow: inset 0 0 0 1px var(--rh-ui-ring); font-size: var(--rh-fs-md); font-weight: 600; }
+/* Строка с переключателем («Повторять», автооплата): подпись слева, переключатель справа. */
+:root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-field-row { min-height: 48px; }
+:root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-field-row input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 56px; min-height: 34px; height: 34px; margin: 0; padding: 0;
+  border-radius: var(--rh-r-full); background: var(--rh-ui-switch-off); box-shadow: none; cursor: pointer; transition: background-color 160ms;
+}
+:root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-field-row input[type="checkbox"]::after {
+  content: ""; position: absolute; left: 3px; top: 3px; width: 28px; height: 28px; border-radius: var(--rh-r-full); background: var(--rh-ui-on-color);
+  box-shadow: var(--rh-ui-shadow-sm); transition: transform 240ms cubic-bezier(.32, .72, 0, 1);
+}
+:root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-field-row input[type="checkbox"]:checked { background: var(--rh-ui-primary); }
+:root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-field-row input[type="checkbox"]:checked::after { transform: translateX(22px); }
+:root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-field-row input[type="checkbox"]:focus-visible { outline: 2px solid var(--rh-ui-primary); outline-offset: 2px; }
+:root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-field-row input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-field-row input[type="checkbox"]::after { transition: none; }
+}
 :root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-sheet-footer { background: var(--rh-ui-card); box-shadow: inset 0 1px 0 var(--rh-ui-sep); }
 :root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-sheet-footer .cef-btn { min-height: 48px; padding-inline: 20px; }
 :root[data-ui-look="royal"] .cef-sheet-backdrop[data-ry-section="money"] .cef-confirm { background: var(--rh-ui-scrim); }

@@ -651,6 +651,12 @@ html[data-shell="clean"] .clean-messages .dlg-row .t>b {
   .cef-field>span { color: var(--cef-muted); font-size: 14px; }
   .cef-receipts { display: grid; gap: 8px; margin-top: 12px; }
   .cef-receipt { min-height: 44px; padding: 10px 14px; border-radius: 12px; background: var(--cef-row); overflow-wrap: anywhere; }
+  .cef-receipt-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; position: relative; }
+  .cef-receipt-btn { display: inline-flex; align-items: center; gap: 8px; }
+  .cef-receipt-name { min-width: 0; flex: 1 1 120px; font-size: 14px; color: var(--cef-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cef-file-native { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+  .cef-field-row { display: flex !important; align-items: center; justify-content: space-between; gap: 12px; }
+  .cef-line-input input { text-overflow: ellipsis; }
   .cef-sheet-footer { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 16px 24px; background: var(--cef-card); }
   .cef-confirm { position: fixed; inset: 0; z-index: 110; background: rgb(16 24 40 / .25); display: grid; place-items: center; padding: 20px; }
   .cef-confirm>div { max-width: 460px; border-radius: 20px; padding: 24px; background: var(--cef-card); }

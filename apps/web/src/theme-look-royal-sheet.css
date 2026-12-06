@@ -81,8 +81,8 @@
 :root[data-ui-look="royal"] .rh2 .scr .sheet-back.ry-picker-back { z-index: var(--rh-z-picker-back); }
 :root[data-ui-look="royal"] .rh2 .scr .sheet.ry-picker-sheet { z-index: var(--rh-z-picker); }
 /* Валюта у суммы расхода: узкая таблетка «с.» / «$» не переносит значение по буквам. */
-:root[data-ui-look="royal"] .cef-amount .ry-picker { flex: none; width: auto; }
-:root[data-ui-look="royal"] .cef-amount .ry-picker .ry-picker-value { white-space: nowrap; }
+:root[data-ui-look="royal"] .cef-amount .ry-picker { flex: none; width: auto; min-width: 88px; justify-content: space-between; padding-inline: 18px 12px; overflow: visible; }
+:root[data-ui-look="royal"] .cef-amount .ry-picker .ry-picker-value { flex: none; min-width: max-content; white-space: nowrap; overflow: visible; letter-spacing: normal; }
 /* ПК: список — окно по центру шириной до 480 px, а не шторка на все 1440; телефон остаётся шторкой снизу. */
 @media (min-width: 820px) {
   :root[data-ui-look="royal"] .rh2 .scr .sheet.bottom.ry-picker-sheet {
