@@ -69,7 +69,7 @@ export function MarketSparkline({ points, scope }: { points: readonly MarketSeri
   return (
     <span className="ry-mk-spark" data-testid="market-sparkline" title={title}>
       {/* Цвет прямо в разметке (stroke=currentColor + color): в старом виде CSS нового вида не действует, линия не должна пропасть. */}
-      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={aria} focusable="false" style={{ color: "var(--rh-ui-primary, #2563eb)" }}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={aria} focusable="false" style={{ color: "var(--rh-ui-primary, rgb(var(--rgb-accent)))" }}>
         <path d={sparklinePath(series)} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       <b className="ry-mk-spark-diff" data-trend={s.diff == null ? "flat" : s.label === "≈" ? "flat" : s.diff > 0 ? "up" : "down"}>{s.label}</b>
