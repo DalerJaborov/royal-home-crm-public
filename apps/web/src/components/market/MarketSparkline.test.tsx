@@ -65,4 +65,10 @@ describe("MarketSparkline", () => {
     expect(html).toContain("+4%");
     expect(html).toContain("Динамика по всем 2-комн. района Сино");
   });
+
+  it("цвет линии задан прямо в разметке (старый вид без CSS нового вида не теряет линию)", () => {
+    const html = renderToStaticMarkup(<MarketSparkline points={series([8000, 8320])} />);
+    expect(html).toContain('stroke="currentColor"');
+    expect(html).toMatch(/<svg[^>]*style="color:/);
+  });
 });

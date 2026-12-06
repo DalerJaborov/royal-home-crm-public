@@ -8888,7 +8888,7 @@
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные параметры", details: parsed.error.flatten() });
     · ответ 400 — «Неверные параметры»
-- const series = await readSegmentSeriesCached({ city: q.city, building: q.building === "new" ? "NEW" : q.build…
+- const { series, truncated } = await readSegmentSeriesCached({ city: q.city, building: q.building === "new" ? …
   · зовёт readSegmentSeriesCached()
 - res.json(body);
   · ответ 200
@@ -8959,7 +8959,7 @@
 
 ### POST /api/v1/market/overpriced/:propertyId/price-review
 
-`apps/api/src/routes/market.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: properties.editForeign
+`apps/api/src/routes/market.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: market.priceReview
 
 - const parsed = marketPriceReviewParamsSchema.safeParse(req.params);
   · проверяет данные схемой marketPriceReviewParamsSchema

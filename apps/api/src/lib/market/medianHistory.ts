@@ -27,6 +27,7 @@
  * Границы суток — только через lib/dushanbeTime.ts.
  */
 
+import { marketSeriesKey } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { dushanbeDateString } from "../dushanbeTime.js";
 import { MIN_SAMPLE } from "./comps.js";
@@ -259,7 +260,13 @@ export interface SegmentSeriesQuery {
  * Берём САМЫЕ СВЕЖИЕ строки (desc), и только потом разворачиваем: упёрлись в предел — теряется старый край ряда,
  * а не сегодняшний день. Строки без медианы пропускаем: точки без цены графику не нужны.
  */
-export async function readSegmentSeries(q: SegmentSeriesQuery, now: Date = new Date()): Promise<Record<string, SegmentSeriesPoint[]>> {
+export interface SegmentSeriesResult {
+  series: Record<string, SegmentSeriesPoint[]>;
+  /** true — упёрлись в SEGMENT_SERIES_ROW_LIMIT: старый край рядов обрезан. */
+  truncated: boolean;
+}
+
+export async function readSegmentSeries(q: SegmentSeriesQuery, now: Date = new Date()): Promise<SegmentSeriesResult> {
   const since = dushanbeDateString(new Date(now.getTime() - q.days * 24 * 3600_000));
   const rows = await prisma.marketMedianDaily.findMany({
     where: {
@@ -277,13 +284,13 @@ export async function readSegmentSeries(q: SegmentSeriesQuery, now: Date = new D
   const series: Record<string, SegmentSeriesPoint[]> = {};
   for (const r of rows.reverse()) {
     if (r.medianPerSqmTjs == null) continue;
-    (series[`${r.districtName}|${r.rooms}`] ??= []).push({ day: r.day, v: r.medianPerSqmTjs });
+    (series[marketSeriesKey(r.districtName, r.rooms)] ??= []).push({ day: r.day, v: r.medianPerSqmTjs });
   }
-  return series;
+  return { series, truncated: rows.length >= SEGMENT_SERIES_ROW_LIMIT };
 }
 
-const seriesCache = new Map<string, { at: number; body: Record<string, SegmentSeriesPoint[]> }>();
-const seriesInflight = new Map<string, Promise<Record<string, SegmentSeriesPoint[]>>>();
+const seriesCache = new Map<string, { at: number; body: SegmentSeriesResult }>();
+const seriesInflight = new Map<string, Promise<SegmentSeriesResult>>();
 
 export function resetSegmentSeriesCache(): void {
   seriesCache.clear();
@@ -291,7 +298,7 @@ export function resetSegmentSeriesCache(): void {
 }
 
 /** Тот же ряд с кэшем на SEGMENT_SERIES_CACHE_MS и общим расчётом при одновременных запросах (как findSegmentsCached). */
-export async function readSegmentSeriesCached(q: SegmentSeriesQuery, nowMs: number = Date.now()): Promise<Record<string, SegmentSeriesPoint[]>> {
+export async function readSegmentSeriesCached(q: SegmentSeriesQuery, nowMs: number = Date.now()): Promise<SegmentSeriesResult> {
   const key = `${q.city}|${q.building}|${q.days}`;
   const hit = seriesCache.get(key);
   if (hit && nowMs - hit.at < SEGMENT_SERIES_CACHE_MS) return hit.body;

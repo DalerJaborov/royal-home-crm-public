@@ -7,7 +7,7 @@ import { MarketOverpricedView } from "./MarketOverpriced";
 
 const item = (i: number, over: Partial<MarketOverpricedItem> = {}): MarketOverpricedItem => ({
   propertyId: `id-${i}`, shortId: 100 + i, title: `Квартира ${i}`, districtName: "Сино", rooms: 2, areaSqm: 60, askingPriceTjs: 900000,
-  estimatedPriceTjs: 627000, diffPercent: 43, sampleSize: 12, basis: "Сино, 2-комнатные", coverThumbUrl: null, assignedAgentId: "agent-other", ...over,
+  estimatedPriceTjs: 627000, diffPercent: 43, sampleSize: 12, basis: "Сино, 2-комнатные", coverThumbUrl: null, reviewRecipientId: "agent-other", ...over,
 });
 const data = (items: MarketOverpricedItem[], over: Partial<MarketOverpricedResponse> = {}): MarketOverpricedResponse => ({
   minSample: 8, thresholdPercent: 10, checked: 20, withoutData: 4, truncated: false, items, ...over,
@@ -55,7 +55,7 @@ describe("MarketOverpricedView (наши объекты дороже рынка)
   });
 
   it("свой объект: вместо кнопки ссылка «Разобрать цену»", () => {
-    const html = render(data([item(1, { assignedAgentId: "me" })]), { canPropose: true, myAgentId: "me" });
+    const html = render(data([item(1, { reviewRecipientId: "me" })]), { canPropose: true, myAgentId: "me" });
     expect(html).not.toContain("Предложить снизить цену");
     expect(html).toContain("Разобрать цену");
   });

@@ -7,6 +7,7 @@ import { resetOverpricedCache } from "../src/lib/market/overpriced.js";
 import { resetSegmentSeriesCache, SEGMENT_SERIES_ROW_LIMIT } from "../src/lib/market/medianHistory.js";
 import { priceReviewTag, resetPriceReviewMemory } from "../src/lib/market/priceReview.js";
 import { deleteAgentsWithTraces } from "./helpers/cleanupAgents.js";
+import { waitFor } from "./helpers/waitFor.js";
 import { makeAgent, medianOf, seedMarketListings, segmentListingSpec } from "./helpers/marketFixtures.js";
 
 const { sendPushToAgent } = vi.hoisted(() => ({ sendPushToAgent: vi.fn(async () => 1) }));
@@ -33,6 +34,11 @@ const propertyIds: string[] = [];
 const districtIds: string[] = [];
 let directorToken: string;
 let agentToken: string;
+let ropToken: string;
+let editorToken: string;
+let rop: { id: string };
+let editor: { id: string };
+let inactive: { id: string };
 let director: { id: string };
 let owner: { id: string };
 let outsider: { id: string };
@@ -67,13 +73,16 @@ beforeAll(async () => {
   director = await makeAgent(runId, "1", "DIRECTOR");
   owner = await makeAgent(runId, "2");
   outsider = await makeAgent(runId, "3");
-  agentIds.push(director.id, owner.id, outsider.id);
-  const [dirPhone, ownPhone] = await Promise.all([
-    prisma.agent.findUniqueOrThrow({ where: { id: director.id }, select: { phone: true } }),
-    prisma.agent.findUniqueOrThrow({ where: { id: owner.id }, select: { phone: true } }),
-  ]);
-  directorToken = await login(dirPhone.phone);
-  agentToken = await login(ownPhone.phone);
+  rop = await makeAgent(runId, "4", "HEAD_OF_SALES");
+  editor = await makeAgent(runId, "5", "EDITOR");
+  inactive = await makeAgent(runId, "6");
+  await prisma.agent.update({ where: { id: inactive.id }, data: { isActive: false } });
+  agentIds.push(director.id, owner.id, outsider.id, rop.id, editor.id, inactive.id);
+  const phoneOf = async (id: string) => (await prisma.agent.findUniqueOrThrow({ where: { id }, select: { phone: true } })).phone;
+  directorToken = await login(await phoneOf(director.id));
+  agentToken = await login(await phoneOf(owner.id));
+  ropToken = await login(await phoneOf(rop.id));
+  editorToken = await login(await phoneOf(editor.id));
 
   districtIds.push((await prisma.district.create({ data: { name: DISTRICT } })).id);
   listingIds.push(...(await seedMarketListings(runId, DISTRICT, 2, 10)));
@@ -101,6 +110,11 @@ beforeAll(async () => {
   await makeProperty("suspect", { price: Math.round(estimate(60) * 1.6) });
   await makeProperty("inMarket", { price: estimate(60) });
   await makeProperty("sold", { status: "SOLD" });
+  await makeProperty("intakeOnly", { assignedAgentId: null, intakeAgentId: owner.id });
+  await makeProperty("inactiveOwner", { assignedAgentId: inactive.id });
+  await makeProperty("repriced");
+  await makeProperty("audited");
+  await makeProperty("muted");
   await prisma.propertyPhoto.createMany({
     data: [
       { propertyId: ids.high, url: "/uploads/b.jpg", thumbUrl: "/uploads/b-t.jpg", order: 1 },
@@ -148,7 +162,7 @@ describe("GET /market/history/segments", () => {
     resetSegmentSeriesCache();
     const res = await get();
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ city: CITY, building: null, days: 90 });
+    expect(res.body).toMatchObject({ city: CITY, building: null, days: 90, truncated: false });
     expect(Object.keys(res.body.series)).toEqual([`${DISTRICT}|2`]);
     const points = res.body.series[`${DISTRICT}|2`] as { day: string; v: number }[];
     expect(points.map((p) => p.v)).toEqual([8000, 8100, 8320]);
@@ -176,6 +190,7 @@ describe("GET /market/history/segments", () => {
     resetSegmentSeriesCache();
     const res = await request(app).get(`/api/v1/market/history/segments?city=${encodeURIComponent(CITY_LIMIT)}`).set("Authorization", `Bearer ${directorToken}`);
     expect(res.status).toBe(200);
+    expect(res.body.truncated).toBe(true);
     const keys = Object.keys(res.body.series);
     expect(keys).toHaveLength(SEGMENT_SERIES_ROW_LIMIT);
     // Старые сутки (первые 100 строк) отброшены предельной выборкой раньше свежих.
@@ -184,14 +199,18 @@ describe("GET /market/history/segments", () => {
 });
 
 describe("GET /market/overpriced: поля карточки", () => {
-  it("отдаёт первое фото по порядку и ответственного агента", async () => {
+  it("отдаёт первое фото по порядку и получателя просьбы (ответственный, а без него принимавший)", async () => {
     resetOverpricedCache();
     const res = await request(app).get("/api/v1/market/overpriced").set("Authorization", `Bearer ${agentToken}`);
     expect(res.status).toBe(200);
-    const item = (res.body.items as Array<{ propertyId: string; coverThumbUrl: string | null; assignedAgentId: string | null }>).find((i) => i.propertyId === ids.high);
-    expect(item).toMatchObject({ coverThumbUrl: "/uploads/a-t.jpg", assignedAgentId: owner.id });
+    const item = (res.body.items as Array<{ propertyId: string; coverThumbUrl: string | null; reviewRecipientId: string | null }>).find((i) => i.propertyId === ids.high);
+    expect(item).toMatchObject({ coverThumbUrl: "/uploads/a-t.jpg", reviewRecipientId: owner.id });
     const noPhoto = (res.body.items as Array<{ propertyId: string; coverThumbUrl: string | null }>).find((i) => i.propertyId === ids.mine);
     expect(noPhoto?.coverThumbUrl).toBeNull();
+    const intake = (res.body.items as Array<{ propertyId: string; reviewRecipientId: string | null }>).find((i) => i.propertyId === ids.intake);
+    expect(intake?.reviewRecipientId).toBe(owner.id);
+    const none = (res.body.items as Array<{ propertyId: string; reviewRecipientId: string | null }>).find((i) => i.propertyId === ids.noAgent);
+    expect(none?.reviewRecipientId).toBeNull();
   });
 });
 
@@ -201,11 +220,15 @@ describe("POST /market/overpriced/:propertyId/price-review", () => {
     return token ? r.set("Authorization", `Bearer ${token}`) : r;
   };
 
-  it("без входа 401; сотрудник без права править чужие объекты — 403 и ничего не отправлено", async () => {
+  it("без входа 401; агент и монтажёр (у него есть editForeign) — 403 и ничего не отправлено; РОП — 200", async () => {
     expect((await post(ids.high, null)).status).toBe(401);
-    const res = await post(ids.high, agentToken);
-    expect(res.status).toBe(403);
+    expect((await post(ids.high, agentToken)).status).toBe(403);
+    expect((await post(ids.high, editorToken)).status).toBe(403);
     expect(sendPushToAgent).not.toHaveBeenCalled();
+    const byRop = await post(ids.high, ropToken);
+    expect(byRop.status).toBe(200);
+    expect(byRop.body.delivered).toBe(true);
+    expect(sendPushToAgent).toHaveBeenCalledTimes(1);
   });
 
   it("у объекта нет ответственного — 409; свой объект — 400; нет объекта или проданный — 404", async () => {
@@ -229,7 +252,7 @@ describe("POST /market/overpriced/:propertyId/price-review", () => {
   it("первое нажатие: одно уведомление ответственному нужного вида с адресом карточки и tag; ответ с именем получателя", async () => {
     const res = await post(ids.high);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ alreadySent: false, recipientName: "Агент" });
+    expect(res.body).toEqual({ alreadySent: false, delivered: true, recipientName: "Агент" });
     expect(sendPushToAgent).toHaveBeenCalledTimes(1);
     const [recipient, payload] = sendPushToAgent.mock.calls[0] as unknown as [string, { kind: string; title: string; body: string; url: string; tag: string }];
     const prop = await prisma.property.findUniqueOrThrow({ where: { id: ids.high }, select: { shortId: true } });
@@ -266,6 +289,62 @@ describe("POST /market/overpriced/:propertyId/price-review", () => {
     const again = await post(ids.intake);
     expect(again.body.alreadySent).toBe(true);
     expect(sendPushToAgent).not.toHaveBeenCalled();
+  });
+
+  it("нет ответственного, но есть принимавший — просьба уходит принимавшему", async () => {
+    const res = await post(ids.intakeOnly);
+    expect(res.status).toBe(200);
+    expect(sendPushToAgent).toHaveBeenCalledTimes(1);
+    expect((sendPushToAgent.mock.calls[0] as unknown as [string])[0]).toBe(owner.id);
+  });
+
+  it("получатель отключён (isActive=false) — 409, уведомления нет", async () => {
+    const res = await post(ids.inactiveOwner);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("У объекта нет ответственного агента");
+    expect(sendPushToAgent).not.toHaveBeenCalled();
+  });
+
+  it("цену снизили после расчёта списка (кэш ещё старый) — 409 «Цена уже в рынке», уведомления нет", async () => {
+    resetOverpricedCache();
+    const list = await request(app).get("/api/v1/market/overpriced").set("Authorization", `Bearer ${directorToken}`);
+    expect((list.body.items as Array<{ propertyId: string }>).some((i) => i.propertyId === ids.repriced)).toBe(true);
+    await prisma.property.update({ where: { id: ids.repriced }, data: { price: estimate(60) } });
+    const res = await post(ids.repriced);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe("Цена уже в рынке");
+    expect(sendPushToAgent).not.toHaveBeenCalled();
+  });
+
+  it("процент в тексте — по свежей цене, а не по кэшу списка", async () => {
+    await prisma.property.update({ where: { id: ids.audited }, data: { price: Math.round(estimate(60) * 1.12) } });
+    const res = await post(ids.audited);
+    expect(res.status).toBe(200);
+    const payload = (sendPushToAgent.mock.calls[0] as unknown as [string, { body: string }])[1];
+    expect(payload.body).toBe("Просят на 12% выше похожих объявлений. Обсудите цену с собственником.");
+    await prisma.property.update({ where: { id: ids.audited }, data: { price: Math.round(estimate(60) * 1.18) } });
+  });
+
+  it("запись в журнал действий: PRICE_REVIEW_REQUEST с получателем и процентом; повтор новой записи не пишет", async () => {
+    await prisma.auditLog.deleteMany({ where: { action: "PRICE_REVIEW_REQUEST", entityId: ids.muted } });
+    const first = await post(ids.muted);
+    expect(first.status).toBe(200);
+    const rec = await waitFor(() => prisma.auditLog.findFirst({ where: { action: "PRICE_REVIEW_REQUEST", entityId: ids.muted } }), { label: "запись журнала" });
+    expect(rec.agentId).toBe(director.id);
+    expect(rec.meta).toMatchObject({ recipientAgentId: owner.id, diffPercent: 18 });
+    expect((await post(ids.muted)).body.alreadySent).toBe(true);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await prisma.auditLog.count({ where: { action: "PRICE_REVIEW_REQUEST", entityId: ids.muted } })).toBe(1);
+  });
+
+  it("агент отключил такие уведомления (отправка вернула 0) — delivered=false, отметки повтора нет: следующее нажатие пробует снова", async () => {
+    sendPushToAgent.mockResolvedValueOnce(0);
+    const first = await post(ids.high);
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ alreadySent: false, delivered: false, recipientName: "Агент" });
+    const second = await post(ids.high);
+    expect(second.body).toMatchObject({ alreadySent: false, delivered: true });
+    expect(sendPushToAgent).toHaveBeenCalledTimes(2);
   });
 
   it("два клика подряд одновременно — одно уведомление", async () => {

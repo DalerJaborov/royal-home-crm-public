@@ -62,7 +62,7 @@ export async function seedMarketListings(
 }
 
 /** Агент для теста; телефон уникален по прогону. */
-export async function makeAgent(runId: string, prefix: string, role: "AGENT" | "ADMIN" | "DIRECTOR" = "AGENT") {
+export async function makeAgent(runId: string, prefix: string, role: "AGENT" | "ADMIN" | "DIRECTOR" | "HEAD_OF_SALES" | "MANAGER" | "EDITOR" = "AGENT") {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   return prisma.agent.create({
     data: { fullName: `Агент ${prefix} ${runId}`, phone: `+99298${prefix}${runId.slice(-7)}`, role, passwordHash },

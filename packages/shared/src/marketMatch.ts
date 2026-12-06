@@ -297,8 +297,11 @@ export interface MarketOverpricedItem {
   suspect?: boolean;
   /** Первое фото карточки (миниатюра) для карточки на экране «Рынок»; null — фото нет. */
   coverThumbUrl: string | null;
-  /** Ответственный агент объекта. Ответ кэшируется на всех, поэтому «мой ли это объект» экран решает сам. */
-  assignedAgentId: string | null;
+  /**
+   * Кому уйдёт просьба о цене: ответственный агент, а если его нет, принимавший (assignedAgentId ?? intakeAgentId).
+   * Это id агента, не личное поле: ответ кэшируется на всех, «мой ли это объект» экран решает сам по этому id.
+   */
+  reviewRecipientId: string | null;
 }
 
 export interface MarketOverpricedResponse {
@@ -343,6 +346,8 @@ export interface MarketHistorySegmentsResponse {
   city: string;
   building: "new" | "secondary" | null;
   days: number;
+  /** true — строк истории больше предела выборки: в ответе самые свежие, старые края рядов обрезаны. */
+  truncated: boolean;
   /** Старые сутки первыми; ряда нет — района с такими комнатами в истории ещё нет. */
   series: Record<string, MarketSeriesPoint[]>;
 }
@@ -353,6 +358,8 @@ export const marketPriceReviewParamsSchema = z.object({ propertyId: z.string().t
 export interface MarketPriceReviewResponse {
   /** true — повтор за 24 часа: уведомление второй раз не отправляли. */
   alreadySent: boolean;
+  /** false — агент отключил уведомления этого вида (или тихие часы): ничего не доставлено, отметку повтора не ставили. */
+  delivered: boolean;
   /** Кому ушло (имя ответственного агента), чтобы кнопка могла написать «Отправлено …». */
   recipientName: string;
 }

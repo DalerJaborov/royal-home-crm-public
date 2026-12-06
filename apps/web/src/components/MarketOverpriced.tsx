@@ -93,7 +93,7 @@ export function MarketOverpriced() {
       shown={shown}
       onMore={() => setShown((n) => n + PAGE)}
       myAgentId={myAgentId}
-      canPropose={can("properties.editForeign")}
+      canPropose={can("market.priceReview")}
     />
   );
 }

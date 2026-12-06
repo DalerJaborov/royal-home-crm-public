@@ -40093,7 +40093,7 @@
     },
     {
      "k": "do",
-     "t": "const series = await readSegmentSeriesCached({ city: q.city, building: q.building === \"new\" ? \"NEW\" : q.build…",
+     "t": "const { series, truncated } = await readSegmentSeriesCached({ city: q.city, building: q.building === \"new\" ? …",
      "a": [
       "зовёт readSegmentSeriesCached()"
      ],
@@ -40623,7 +40623,7 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "есть право: properties.editForeign"
+    "есть право: market.priceReview"
    ],
    "handlerRef": null,
    "tree": [

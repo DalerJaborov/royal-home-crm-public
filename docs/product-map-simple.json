@@ -35062,7 +35062,7 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "есть право: properties.editForeign"
+    "есть право: market.priceReview"
    ],
    "screens": [
     "/market",

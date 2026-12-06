@@ -125,12 +125,12 @@ marketRouter.get("/history/segments", requireAuth, async (req, res) => {
   const parsed = marketHistorySegmentsQuerySchema.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Неверные параметры", details: parsed.error.flatten() });
   const q = parsed.data;
-  const series = await readSegmentSeriesCached({
+  const { series, truncated } = await readSegmentSeriesCached({
     city: q.city,
     building: q.building === "new" ? "NEW" : q.building === "secondary" ? "SECONDARY" : "ANY",
     days: q.days,
   });
-  const body: MarketHistorySegmentsResponse = { city: q.city, building: q.building ?? null, days: q.days, series };
+  const body: MarketHistorySegmentsResponse = { city: q.city, building: q.building ?? null, days: q.days, truncated, series };
   res.json(body);
 });
 
@@ -178,12 +178,12 @@ marketRouter.get("/overpriced", requireAuth, async (_req, res) => {
 
 /**
  * POST /api/v1/market/overpriced/:propertyId/price-review — «Предложить снизить цену» (06.12.2026): ответственному агенту
- * объекта уходит одно уведомление «обсудите цену с собственником». Только с правом править чужие карточки
- * (properties.editForeign — руководитель); свой объект, объект без ответственного и объект, цена которого сейчас
- * не выше рынка (или похожа на ошибку в карточке), получают отказ. Повтор по тому же объекту за 24 часа
+ * объекта уходит одно уведомление «обсудите цену с собственником». Только с правом market.priceReview
+ * (директор, админ, менеджер, РОП; не агент и не монтажёр); свой объект, объект без ответственного и объект, цена
+ * которого СЕЙЧАС (по свежей цене из базы) не выше рынка или похожа на ошибку в карточке, получают отказ. Повтор по тому же объекту за 24 часа
  * ничего не шлёт и отвечает alreadySent. Вся логика и единственная дверь отправки — lib/market/priceReview.ts.
  */
-marketRouter.post("/overpriced/:propertyId/price-review", requireAuth, requirePermission("properties.editForeign"), async (req, res) => {
+marketRouter.post("/overpriced/:propertyId/price-review", requireAuth, requirePermission("market.priceReview"), async (req, res) => {
   const parsed = marketPriceReviewParamsSchema.safeParse(req.params);
   if (!parsed.success) return res.status(400).json({ error: "Неверный объект" });
   const result = await requestPriceReview(parsed.data.propertyId, req.agent!.id);

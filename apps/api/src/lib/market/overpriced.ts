@@ -35,9 +35,8 @@ export interface OverpricedCandidate {
   askingPriceTjs: number;
   condition: string | null;
   districtName: string;
-  /** Первое фото (миниатюра) и ответственный агент — для карточки на экране «Рынок» (06.12.2026). */
-  coverThumbUrl?: string | null;
-  assignedAgentId?: string | null;
+  /** Кому уйдёт просьба о цене: ответственный, а без него принимавший (06.12.2026). */
+  reviewRecipientId?: string | null;
 }
 
 /** Чистая часть: кандидаты + индекс рынка → строки списка. Без БД — тестируется отдельно. */
@@ -71,8 +70,9 @@ export function pickOverpriced(
       sampleSize: hit.stat.count,
       basis: `${c.districtName}, ${c.rooms}-комнатные${hit.byRepair && repair ? `, ${MARKET_REPAIR_LABEL[repair]}` : ""}`,
       ...(verdict === "suspect" ? { suspect: true } : {}),
-      coverThumbUrl: c.coverThumbUrl ?? null,
-      assignedAgentId: c.assignedAgentId ?? null,
+      // Миниатюры подтягиваются позже и только для попавших в итоговый список (findOverpricedProperties).
+      coverThumbUrl: null,
+      reviewRecipientId: c.reviewRecipientId ?? null,
     });
   }
   // Сначала самые завышенные; при равенстве — свежий номер выше, чтобы порядок был стабильным.
@@ -85,7 +85,7 @@ export function toOverpricedCandidate(
   p: {
     id: string; shortId: number; title: string; rooms: number | null; areaSqm: unknown; price: unknown; currency: string | null;
     condition: string | null; district: { name: string } | null;
-    assignedAgentId?: string | null; photos?: { thumbUrl: string }[];
+    assignedAgentId?: string | null; intakeAgentId?: string | null;
   },
   money: MoneyContext
 ): OverpricedCandidate | null {
@@ -95,7 +95,7 @@ export function toOverpricedCandidate(
   if (!(asking > 0)) return null;
   return {
     id: p.id, shortId: p.shortId, title: p.title, rooms: p.rooms, areaSqm: area, askingPriceTjs: asking, condition: p.condition,
-    districtName: p.district.name, coverThumbUrl: p.photos?.[0]?.thumbUrl ?? null, assignedAgentId: p.assignedAgentId ?? null,
+    districtName: p.district.name, reviewRecipientId: p.assignedAgentId ?? p.intakeAgentId ?? null,
   };
 }
 
@@ -105,8 +105,7 @@ export async function findOverpricedProperties(): Promise<MarketOverpricedRespon
       where: { status: "AVAILABLE", deletedAt: null, type: "APARTMENT" },
       select: {
         id: true, shortId: true, title: true, rooms: true, areaSqm: true, price: true, currency: true, condition: true,
-        assignedAgentId: true,
-        photos: { select: { thumbUrl: true }, orderBy: { order: "asc" }, take: 1 },
+        assignedAgentId: true, intakeAgentId: true,
         district: { select: { name: true, city: true } },
       },
       orderBy: { createdAt: "desc" },
@@ -134,13 +133,25 @@ export async function findOverpricedProperties(): Promise<MarketOverpricedRespon
     checked += candidates.length;
   }
   all.sort((a, b) => b.diffPercent - a.diffPercent || b.shortId - a.shortId);
+  const items = all.slice(0, OVERPRICED_MAX_ITEMS);
+  // Обложки — вторым запросом и только для попавших в итоговый список (а не для всех 2000 кандидатов).
+  if (items.length > 0) {
+    const photos = await prisma.propertyPhoto.findMany({
+      where: { propertyId: { in: items.map((i) => i.propertyId) } },
+      select: { propertyId: true, thumbUrl: true },
+      orderBy: { order: "asc" },
+    });
+    const cover = new Map<string, string>();
+    for (const ph of photos) if (!cover.has(ph.propertyId)) cover.set(ph.propertyId, ph.thumbUrl);
+    for (const item of items) item.coverThumbUrl = cover.get(item.propertyId) ?? null;
+  }
   return {
     minSample: MIN_SAMPLE,
     thresholdPercent: VERDICT_THRESHOLD_PERCENT,
     checked,
     withoutData,
     truncated: props.length >= OVERPRICED_PROPERTY_LIMIT,
-    items: all.slice(0, OVERPRICED_MAX_ITEMS),
+    items,
   };
 }
 
