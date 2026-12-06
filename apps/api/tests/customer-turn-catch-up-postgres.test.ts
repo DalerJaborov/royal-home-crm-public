@@ -241,8 +241,8 @@ it("список «человеку» движется: каждый билет 
 it("сбой базы при возобновлении — не «условия изменились»: журнал, задание падает, очередь повторяет, потом возобновляет", async () => {
   const { asked } = await heldDuringPause("Нархаш чанд аст?");
   await prisma.errorLog.deleteMany({ where: { dedupKey: "customer-turn-catch-up-resume-failed" } });
-  // Одно задание за тик, старшие сообщения — первыми (удержанные ходы соседних тестов стоят в очереди раньше).
-  for (let i = 0; i < 10 && !(await job(asked)); i++) expect((await runCustomerTurnCatchUpTick({ minAge: "0 seconds" })).queued).toBe(1);
+  // До CATCH_UP_PER_TICK заданий за тик, старшие сообщения — первыми (удержанные ходы соседних тестов стоят в очереди раньше).
+  for (let i = 0; i < 10 && !(await job(asked)); i++) expect((await runCustomerTurnCatchUpTick({ minAge: "0 seconds" })).queued).toBeGreaterThanOrEqual(1);
   const queued = await job(asked);
   expect(queued).toMatchObject({ status: "PENDING", maxAttempts: CATCH_UP_MAX_ATTEMPTS });
   const payload = customerInboxConsumeJob.schema.parse(queued!.payload);
