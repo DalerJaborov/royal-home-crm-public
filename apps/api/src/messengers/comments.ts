@@ -16,6 +16,7 @@ import { logSystemError } from "../lib/systemError.js";
 import { logTimeline } from "../lib/timeline.js";
 import { recordInterest } from "../lib/propertyInterest.js";
 import { cleanOutgoingReply, isReactionOnly, stripMachineTypography } from "../ai/replyGuards.js";
+import { stripPublicBargainPromise } from "../ai/publicBargainGuard.js";
 import { findAgentsWithPermission } from "../lib/recipients.js";
 import { sendPushToAgents } from "../push.js";
 import { callAiText } from "../ai/client.js";
@@ -876,6 +877,8 @@ export const COMMENT_SCENARIO_RULES =
   "под постом их не расписывай.\n" +
   "ДВУСМЫСЛЕННЫЙ ЗАПРОС «квартира нужна» без слова «купить»/«снять»: не предлагай объект сразу — одним вопросом " +
   "уточни «Харид ё иҷора?» / «Купить или снять?».\n" +
+  "ТОРГ ПОД ПОСТОМ НЕ ОБЕЩАЙ: ни «торг есть», ни «скидка будет», ни «савдо мешавад» (ответ читают все, и собственник тоже). " +
+  "Спросили про торг: одна фраза, что цену агент обсуждает с собственником, подробности в личке.\n" +
   "</сценарии_под_постом>\n";
 
 /** Правила публичного ответа, когда объект в карточке НАЙДЕН.
@@ -1087,7 +1090,8 @@ async function recentPublicReplies(channel: MessengerChannel): Promise<string[]>
  */
 export function cleanPublicCommentReply(raw: string, clientText = ""): string {
   if (isReactionOnly(raw)) return stripMachineTypography(raw);
-  const cleaned = cleanOutgoingReply(raw, clientText, { allowOneEmoji: true });
+  // Обещание торга под постом режется кодом, а не только промтом (аудит недели 06.12.2026, К4).
+  const cleaned = stripPublicBargainPromise(cleanOutgoingReply(raw, clientText, { allowOneEmoji: true }));
   let seen = false;
   return cleaned.replace(/!+/g, () => {
     if (seen) return ".";

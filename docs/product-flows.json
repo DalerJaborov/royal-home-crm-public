@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 823,
-  "forks": 4657,
+  "forks": 4662,
   "mounts": 92,
   "cron": 174,
   "jobs": 37,
@@ -140481,6 +140481,121 @@
         "ошибка Error — «result.projectionPending ?»"
        ],
        "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "result.status === \"suppressed\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await alertRejectedCustomerDelivery(payload.partId);",
+       "a": [
+        "зовёт alertRejectedCustomerDelivery()"
+       ],
+       "c": [
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const part = await prisma.customerOutboxPart.findUnique({ where: { id: partId }, select: { conversationId: tr…",
+           "a": [
+            "читает в базе: customerOutboxPart"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!part?.conversationId || part.status !== \"SUPPRESSED\" || part.channel === \"WEBSITE\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"not_rejected\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "part.sourceKind === \"PUBLIC_COMMENT_REPLY\" || part.sourceKind === \"STAFF_PUBLIC_COMMENT_REPLY\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"not_rejected\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "part.attempts[0]?.outcome !== \"REJECTED\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"not_rejected\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const outcome = await alertClientWaiting({ conversationId: part.conversationId, trigger: \"failed\", why: `${pl…",
+           "a": [
+            "зовёт alertClientWaiting()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "outcome === \"skipped\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await logSystemError(\"background-jobs\", `${platform} отклонил ответ бота, а сказать об этом некому: проверьте…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await logSystemError(\"background-jobs\", `Сигнал об отклонённом ответе бота не отправлен: ${err instanceof Err…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "alertRejectedCustomerDelivery() — apps/api/src/lib/customerDeliveryRejectedAlert.ts"
       }
      ]
     },

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **823**. Развилок в самих путях: **2603**; вместе с задачами по расписанию и фоновыми заданиями — **4657**. Модулей: **92**.
+Путей: **823**. Развилок в самих путях: **2603**; вместе с задачами по расписанию и фоновыми заданиями — **4662**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -30983,6 +30983,29 @@
 - если result.status === "waiting" || result.projectionPending
   - throw new Error(result.projectionPending ? "Customer delivery projection pending" : "Customer delivery claim …
     · ошибка Error — «result.projectionPending ?»
+- если result.status === "suppressed"
+  - await alertRejectedCustomerDelivery(payload.partId);
+    · зовёт alertRejectedCustomerDelivery()
+    - пробует
+      - const part = await prisma.customerOutboxPart.findUnique({ where: { id: partId }, select: { conversationId: tr…
+        · читает в базе: customerOutboxPart
+      - если !part?.conversationId || part.status !== "SUPPRESSED" || part.channel === "WEBSITE"
+        - return "not_rejected";
+          · дословно из кода
+      - если part.sourceKind === "PUBLIC_COMMENT_REPLY" || part.sourceKind === "STAFF_PUBLIC_COMMENT_REPLY"
+        - return "not_rejected";
+          · дословно из кода
+      - если part.attempts[0]?.outcome !== "REJECTED"
+        - return "not_rejected";
+          · дословно из кода
+      - const outcome = await alertClientWaiting({ conversationId: part.conversationId, trigger: "failed", why: `${pl…
+        · зовёт alertClientWaiting()
+      - если outcome === "skipped"
+        - await logSystemError("background-jobs", `${platform} отклонил ответ бота, а сказать об этом некому: проверьте…
+          · запись в журнал ошибок
+    - если сорвалось
+      - await logSystemError("background-jobs", `Сигнал об отклонённом ответе бота не отправлен: ${err instanceof Err…
+        · запись в журнал ошибок
 - если result.status === "unknown" || result.status === "not_sent"
   - await logSystemError("background-jobs", "Площадка не подтвердила сохранённую отправку; автоматический повтор …
     · запись в журнал ошибок
