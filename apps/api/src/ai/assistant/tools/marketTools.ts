@@ -116,7 +116,13 @@ export const marketForClientTool: AssistantReadToolPlugin = {
   },
 };
 
-const VERDICT_TEXT = { below: "ниже рынка", market: "в рынке", above: "выше рынка", unknown: "сравнить нельзя" } as const;
+const VERDICT_TEXT = {
+  below: "ниже рынка",
+  market: "в рынке",
+  above: "выше рынка",
+  suspect: "цена слишком далеко от рынка, похоже на ошибку в карточке (проверьте ремонт, площадь, цену и валюту)",
+  unknown: "сравнить нельзя",
+} as const;
 
 export const marketPropertyPriceTool: AssistantReadToolPlugin = {
   name: "market_property_price",

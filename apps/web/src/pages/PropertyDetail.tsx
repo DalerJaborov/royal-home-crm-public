@@ -49,9 +49,9 @@ import { VoiceNoteButton, type VoiceNote } from "../components/VoiceNoteButton";
 import { VoiceNotePlayer } from "../components/VoiceNotePlayer";
 import { PropertyAdBadge } from "../components/ads/PropertyAdBadge";
 import { PropertyPhotoManager } from "../components/PropertyPhotoManager";
+import { PropertyMediaCollapse } from "../components/PropertyMediaCollapse";
 import { PropertyVideoManager } from "../components/PropertyVideoManager";
 import { NarrationApprovalNudge, PropertyNarrationManager } from "../components/PropertyNarrationManager";
-import { PropertyClipVideoCard } from "../components/PropertyClipVideoCard";
 import { PropertyCardSkeleton } from "../components/rh2/Skeleton";
 import { PropertyShareOpensCard } from "../components/PropertyShareOpensCard";
 import { MatchPanel } from "../components/match/MatchPanel";
@@ -72,14 +72,12 @@ import { Button } from "../components/rh2/Button";
 import { Card } from "../components/rh2/Card";
 import { ConstructionPermitCard } from "../components/ConstructionPermitCard";
 import { PageHeader } from "../components/rh2/PageHeader";
-import { List, Row } from "../components/rh2/Row";
 import { Rh2Screen } from "../components/rh2/Rh2Screen";
 import { Tabs, type TabOption } from "../components/rh2/Tabs";
 import { videoStageLine } from "../lib/propertyVideoStage";
 import { propertyStageChip } from "../lib/propertyStageChip";
 import { Chip } from "../components/rh2/Chip";
 import { formatMoney, pluralizeRu, PROPERTY_CONDITION_LABELS, PROPERTY_STATUS_LABELS, PROPERTY_TYPE_LABELS, relativeTime } from "../lib/format";
-import { dushanbeDate } from "../lib/date";
 import type { Client, Property } from "../types";
 import { AgentVideoStatus, PropertyVideoFixCard, FacebookGroupShareBlock, RepostBlock, SocialExtrasBlock } from "../components/PropertyVideoFixCard";
 import { canMarkFacebookGroupShare } from "../lib/groupShareAccess";
@@ -589,10 +587,6 @@ function PropertyViewCard({
   const [moreOpen, setMoreOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [requestDeleteOpen, setRequestDeleteOpen] = useState(false);
-  const daysSinceAccepted = Math.max(
-    0,
-    Math.floor((Date.now() - new Date(property.listingAcceptedAt ?? property.createdAt).getTime()) / 86_400_000),
-  );
   // «Решить сейчас» — только когда в блоке есть что показать (lib/propertySolve.ts):
   // у агента на объекте в продаже от блока оставался один заголовок.
   const role = useAuthStore((s) => s.agent?.role);
@@ -985,31 +979,16 @@ function PropertyViewCard({
           {tab === "short" && (
             <>
               {royal && workBlocks}
-              {/* Сведения, которым не место на первом экране: когда принят, номер,
-                  сайт (review-mobile.md, п. 4 «Меньше информации: что под раскрытие»). */}
-              <Card title="Сведения">
-                <List>
-                  <Row
-                    title="Принят"
-                    line={`${daysSinceAccepted} ${pluralizeRu(daysSinceAccepted, ["день", "дня", "дней"])} с приёма объекта`}
-                    meta={dushanbeDate(property.listingAcceptedAt ?? property.createdAt, { day: "numeric", month: "long" })}
-                  />
-                  <Row title="Номер объекта" meta={formatPropertyCode(property.shortId)} />
-                  <Row title="Сайт royalhome.tj" meta={property.publishedOnSite ? "Опубликован" : "Не опубликован"} />
-                  {property.conductedShowingsCount != null && <Row title="Проведено показов" meta={String(property.conductedShowingsCount)} />}
-                  {!!property.demandCount && !can("clients.viewAll") && (
-                    <Row title="Покупателей ждут такой объект" meta={String(property.demandCount)} />
-                  )}
-                </List>
-                {property.instagramUrl && (
-                  <div className="quiet">
-                    <span className="spacer" />
-                    <a className="lnk" href={property.instagramUrl} target="_blank" rel="noreferrer">
-                      Смотреть в Instagram
-                    </a>
-                  </div>
-                )}
-              </Card>
+              {/* Блок «Сведения» убран (06.12.2026): принят/номер/сайт/показы дублируют шапку и блок «Сайт».
+                  Ссылка на пост в Instagram осталась тихой строкой. */}
+              {property.instagramUrl && (
+                <div className="quiet">
+                  <span className="spacer" />
+                  <a className="lnk" href={property.instagramUrl} target="_blank" rel="noreferrer">
+                    Смотреть в Instagram
+                  </a>
+                </div>
+              )}
 
               <div id="rh-docs">{docsBlock}</div>
 
@@ -1036,11 +1015,14 @@ function PropertyViewCard({
                 </>
               ) : (
                 <>
-                  <PropertyVideoFixCard property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
+                  {/* Монтаж и соцсети свёрнуты в одну строку «Ролик: вышел в N сетях» (владелец 06.12.2026). */}
+                  <PropertyMediaCollapse property={property}>
+                    <PropertyVideoFixCard property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
+                    <RepostBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
+                    <SocialExtrasBlock property={property} readOnly={accountReadOnly || isTrashed} />
+                    <PropertyCoverStatus property={property} readOnly={accountReadOnly || isTrashed} />
+                  </PropertyMediaCollapse>
                   <FacebookGroupShareBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canMarkGroupShare} />
-                  <RepostBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
-                  <SocialExtrasBlock property={property} readOnly={accountReadOnly || isTrashed} />
-                  <PropertyCoverStatus property={property} readOnly={accountReadOnly || isTrashed} />
                 </>
               )}
               {/* Фото правятся на месте (пункт 17 разбора): редактор открывается пунктом
@@ -1065,7 +1047,6 @@ function PropertyViewCard({
                   ))}
               </div>
               <div id="rh-video-sources">{sourcesBlock}</div>
-              <PropertyClipVideoCard property={property} readOnly={!canInlineEdit} />
             </>
           )}
 

@@ -4,6 +4,7 @@ import { recruitmentContactPreviewSchema, type RecruitmentContactOptions, type R
 import type { JobApplication } from "../hooks/useVacancies";
 import { usePreviewVacancyContact, useConfirmVacancyContact, useVacancyContactOptions } from "../hooks/useVacancyContact";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 import { MutationError } from "./MutationError";
 import { interviewInputToIso, interviewIsoToInput } from "../lib/vacanciesView";
 import { candidateTitle } from "../lib/vacanciesResume";
@@ -77,7 +78,8 @@ export function VacancyContactForm({ item, options, purpose, onClose }: {
           <label className="fld"><span className="lab">Ссылка на точку на карте</span><input type="url" value={mapUrl} maxLength={1000} onChange={event => setMapUrl(event.target.value)} placeholder="https://…" /><span className="msg">Google Maps, Яндекс Карты или 2ГИС. Проверьте, что точка указана верно.</span></label>
           <label className="fld"><span className="lab">Что подготовить</span><textarea rows={3} value={preparation} maxLength={1000} onChange={event => setPreparation(event.target.value)} placeholder="По желанию: что посмотреть или подготовить к встрече" /></label>
         </> : <p className="quiet warn">Ассистент уточнит недостающие сведения по правилам этой вакансии. Собеседование не назначается; решение остаётся за руководителем.</p>}
-        <label className="fld"><span className="lab">Язык общения</span><select value={language} required onChange={event => changeLanguage(event.target.value as "ru" | "tg" | "")}><option value="">Выберите язык</option><option value="ru">Русский</option><option value="tg">Тоҷикӣ</option></select></label>
+        <label className="fld"><span className="lab">Язык общения</span><RoyalPicker label="Язык общения" value={language} placeholder="Выберите язык" onChange={value => changeLanguage(value as "ru" | "tg" | "")}
+          options={[{ value: "", label: "Выберите язык" }, { value: "ru", label: "Русский" }, { value: "tg", label: "Тоҷикӣ" }]} /></label>
         <fieldset className="grid gap-2"><legend className="text-[14px] text-gray-500">{purpose === "INVITE" ? "Как пригласить" : "Как уточнить"}</legend>
           <label className="chk" style={{ alignItems: "flex-start", gap: 10 }}><input type="checkbox" disabled={!options.sms.available} checked={channels.includes("SMS")} onChange={event => changeChannel("SMS", event.target.checked)} /><span className="grid"><strong>SMS</strong><span className="text-[14px] text-gray-500">{options.sms.available ? "Текст с деталями на указанный номер" : options.sms.reason || "SMS недоступны"}</span></span></label>
           <label className="chk" style={{ alignItems: "flex-start", gap: 10 }}><input type="checkbox" disabled={!options.assistantCall.available} checked={channels.includes("ASSISTANT_CALL")} onChange={event => changeChannel("ASSISTANT_CALL", event.target.checked)} /><span className="grid"><strong>Звонок ассистента</strong><span className="text-[14px] text-gray-500">{options.assistantCall.available ? purpose === "INVITE" ? "Позвонит и пригласит на встречу" : "Позвонит и уточнит недостающие ответы" : options.assistantCall.reason || "Звонок недоступен"}</span></span></label>

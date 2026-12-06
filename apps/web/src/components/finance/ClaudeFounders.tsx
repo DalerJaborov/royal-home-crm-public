@@ -6,6 +6,7 @@ import { dushanbeTodayKey } from "../../lib/date";
 import { claudeMoney } from "../../lib/claudeFinanceApi";
 import { useAddFounder, useDeleteContribution, useDeleteFounder, useFounderContributions, useFounderTotals, useFounders, useRestoreContribution, useRestoreFounder, useSaveContribution, useUpdateFounder } from "../../lib/foundersApi";
 import { Rh2Sheet } from "../rh2/Rh2Sheet";
+import { RoyalPicker } from "../look/shell/RoyalPicker";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { claudeDateLabel, useClaudeUndo } from "./ClaudeFinancePresentation";
 
@@ -161,9 +162,9 @@ function ContributionSheet({ row, month, founders, canManage, onClose, onSaved }
   return <Rh2Sheet className="cef-sheet" title={row ? "Изменить взнос" : "Новый взнос"} onClose={onClose} dismissible={!save.isPending} closeOnBackdrop={false} onSubmit={() => void submit()} footer={<><button className="cef-btn" type="button" disabled={save.isPending} onClick={onClose}><X size={16} aria-hidden />Отмена</button><button className="cef-btn primary" type="submit" disabled={!canManage || save.isPending}>{save.isPending ? "Сохраняем…" : "Сохранить"}</button></>}>
     <div className="cef-sub-editor">{error && <p className="cef-error" role="alert">{error}</p>}
       <fieldset disabled={!canManage || save.isPending}>
-        <label>Учредитель<select value={draft.founderId} onChange={(e) => set("founderId", e.target.value)}><option value="">Выберите</option>{choices.map((f) => <option key={f.id} value={f.id}>{f.name}{f.deleted ? " (убран из списка)" : ""}</option>)}</select></label>
+        <label>Учредитель<RoyalPicker label="Учредитель" value={draft.founderId} placeholder="Выберите" onChange={(value) => set("founderId", value)} options={[{ value: "", label: "Выберите" }, ...choices.map((f) => ({ value: f.id, label: `${f.name}${f.deleted ? " (убран из списка)" : ""}` }))]} /></label>
         <label>Сумма<input inputMode="decimal" value={draft.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0" /></label>
-        <label>Валюта<select value={draft.currency} onChange={(e) => set("currency", e.target.value as "TJS" | "USD")}><option value="TJS">Сомони</option><option value="USD">Доллары</option></select></label>
+        <label>Валюта<RoyalPicker label="Валюта" value={draft.currency} onChange={(value) => set("currency", value as "TJS" | "USD")} options={[{ value: "TJS", label: "Сомони" }, { value: "USD", label: "Доллары" }]} /></label>
         {draft.currency === "USD" && <label>Курс, с. за $, необязательно<input inputMode="decimal" value={draft.exchangeRate} onChange={(e) => set("exchangeRate", e.target.value)} placeholder="Если пусто, возьмём курс CRM" /></label>}
         <label>Дата<RuDateField max={dushanbeTodayKey()} value={draft.date} onChange={(e) => set("date", e.target.value)} /></label>
         <label>Заметка<input maxLength={300} value={draft.note} onChange={(e) => set("note", e.target.value)} placeholder="Например, на рекламу" /></label>

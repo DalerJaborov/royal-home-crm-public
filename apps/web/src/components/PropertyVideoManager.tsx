@@ -1,5 +1,6 @@
 import { useRef, useState, type DragEvent } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useAuthStore } from "../store/auth";
 import { downloadPropertyVideosArchive, useDeleteVideo, useDownloadVideo, usePropertyVideos } from "../hooks/useProperties";
 import { api } from "../lib/api";
 import { partitionVideosByLimit, videoTooLargeMessage } from "@royal-home/shared";
@@ -100,6 +101,7 @@ export function PropertyVideoManager({
   onStartEdit?: () => void;
   onDone?: () => void;
 }) {
+  const viewerRole = useAuthStore((st) => st.agent?.role);
   const { data: videos } = usePropertyVideos(propertyId);
   const downloadVideo = useDownloadVideo(propertyId);
   const deleteVideo = useDeleteVideo(propertyId);
@@ -244,8 +246,13 @@ export function PropertyVideoManager({
    * нужны, но с честной подписью вместо «ждём».
    */
   const handoffMoved = handoffStatus === "SENT_TO_EDITOR" || handoffStatus === "RECEIVED";
+  // Исходники после получения готового ролика прячем от всех, КРОМЕ монтажёра и маркетинга: им файлы нужны для перемонтажа.
+  const isEditorRole = viewerRole === "MARKETING" || viewerRole === "EDITOR";
   const narration = withNarration ? <PropertyNarrationManager propertyId={propertyId} /> : null;
   if (handoffMoved && !videos?.length) return narration;
+  // Готовый ролик уже получен — исходники больше не нужны на экране, а надпись «ждать нечего» была единственным
+  // содержанием блока (владелец 06.12.2026). Сами файлы остаются на сервере.
+  if (handoffStatus === "RECEIVED" && !isEditorRole) return narration;
 
   return (
     <>{narration}
@@ -332,9 +339,7 @@ export function PropertyVideoManager({
         <div className="quiet">
           <span className="dot ok" />
           <span className="txt">
-            {handoffStatus === "RECEIVED"
-              ? "Монтажёр прислал готовый ролик. Эти файлы — исходники, ждать по ним нечего."
-              : "Ролик у монтажёра. Эти файлы — исходники, ждать по ним нечего."}
+            Ролик у монтажёра. Эти файлы — исходники, ждать по ним нечего.
           </span>
         </div>
       )}

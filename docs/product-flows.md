@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **821**. Развилок в самих путях: **2596**; вместе с задачами по расписанию и фоновыми заданиями — **4636**. Модулей: **92**.
+Путей: **821**. Развилок в самих путях: **2597**; вместе с задачами по расписанию и фоновыми заданиями — **4637**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -19949,6 +19949,8 @@
     · пробрасывает ошибку дальше
 - void markProcessedMessageComplete(SITE_LISTING_CHANGE_CHANNEL, deliveryKey);
   · зовёт markProcessedMessageComplete()
+- void notifyDirectorsOfSiteEdit(property.id, action.toUpperCase() as SiteEditAlertAction);
+  · зовёт notifyDirectorsOfSiteEdit()
 - res.status(201).json({ ok: true });
   · ответ 201
 
@@ -19989,6 +19991,9 @@
               · создаёт в базе: siteEditNotification
         - void markProcessedMessageComplete("SITE_LISTING_DELETED", deliveryKey);
           · зовёт markProcessedMessageComplete()
+        - если !pending
+          - void notifyDirectorsOfSiteEdit(existing.id, "DELETED");
+            · зовёт notifyDirectorsOfSiteEdit()
         - return res.json({ ok: true, deleted: false, reason: "has-deals" });
           · ответ 200
       - await prisma.$transaction(async (tx)
@@ -20005,6 +20010,8 @@
           · зовёт revokePropertyShareLinks()
       - await closeTrashedPropertyWorkSatellites([existing.id]);
         · зовёт closeTrashedPropertyWorkSatellites()
+      - void notifyDirectorsOfSiteEdit(existing.id, "DELETED");
+        · зовёт notifyDirectorsOfSiteEdit()
     - если сорвалось
       - void releaseProcessedMessage("SITE_LISTING_DELETED", deliveryKey);
         · зовёт releaseProcessedMessage()
@@ -20070,6 +20077,8 @@
       · меняет в базе: property
 - void autoLinkPropertyById(property.id);
   · зовёт autoLinkPropertyById()
+- void notifyDirectorsOfSiteEdit(property.id, created ? "CREATED" : "UPDATED");
+  · зовёт notifyDirectorsOfSiteEdit()
 - res.status(created ? 201 : 200).json({ ok: true, propertyId: property.id, created });
   · ответ (код зависит от условия)
 

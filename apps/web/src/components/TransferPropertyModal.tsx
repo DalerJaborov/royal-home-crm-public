@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { useAgents } from "../hooks/useAgents";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
 import type { Property } from "../types";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 
 /**
  * Передать один объект другому агенту — по руке, без ожидания увольнения
@@ -68,14 +69,13 @@ export function TransferPropertyModal({
     >
       <label className="fld">
         <span className="lab">Кому передать</span>
-        <select value={toAgentId} onChange={(e) => setToAgentId(e.target.value)}>
-          <option value="">Выберите агента…</option>
-          {candidates.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.fullName}
-            </option>
-          ))}
-        </select>
+        <RoyalPicker
+          label="Кому передать"
+          value={toAgentId}
+          placeholder="Выберите агента…"
+          onChange={setToAgentId}
+          options={[{ value: "", label: "Выберите агента…" }, ...candidates.map((a) => ({ value: a.id, label: a.fullName }))]}
+        />
       </label>
 
       <label className="fld">

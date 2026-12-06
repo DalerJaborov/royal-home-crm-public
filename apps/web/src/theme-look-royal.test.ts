@@ -32,8 +32,17 @@ function splitTopLevel(list: string): string[] {
  * уведомления, окно входящего лида).
  */
 export function lookSectionOf(file: string): string | undefined {
-  return /^theme-look-royal-([\w-]+)\.css$/.exec(file)?.[1];
+  const name = /^theme-look-royal-([\w-]+)\.css$/.exec(file)?.[1];
+  return name && !(GLOBAL_LOOK_LAYERS as readonly string[]).includes(name) ? name : undefined;
 }
+
+/**
+ * Слои без раздела (06.12.2026): шапка и меню оболочки (`glass`) и общий облик окон (`sheet`) стоят вне
+ * экранов раздела, поэтому метку раздела не несут. Остальной закон тот же — каждое правило под
+ * :root[data-ui-look="royal"]. Список закрытый: новый слой без раздела вписывается сюда осознанно,
+ * а `sheet` отдельно сторожит royalSheetGlobal.test.ts (метки раздела в нём быть не должно).
+ */
+export const GLOBAL_LOOK_LAYERS = ["glass", "sheet"] as const;
 
 /** Метка раздела должна стоять в самом селекторе, а не внутри :is()/:not()/:has(). */
 function topLevel(selector: string): string {
@@ -130,6 +139,7 @@ describe("theme-look-royal*.css", () => {
     expect(lookSectionOf("theme-look-royal-clients.css")).toBe("clients");
     expect(lookSectionOf("theme-look-royal-team-settings.css")).toBe("team-settings");
     expect(lookSectionOf("theme-look-royal.css")).toBeUndefined();
+    for (const name of GLOBAL_LOOK_LAYERS) expect(lookSectionOf(`theme-look-royal-${name}.css`)).toBeUndefined();
   });
   it("сторож слоя пачки ловит правило без метки раздела (проверен поломкой)", () => {
     const clients = readFileSync(new URL("./theme-look-royal-clients.css", import.meta.url), "utf8");
@@ -741,6 +751,11 @@ export const HIDING_ALLOWED = new Set<string>([
   `${R}[data-mobile-ux] .ry-admin[data-ry-section="admin"] .pg-h h1[data-dup]`,
   // Единые вкладки (RhTabs, пачка C): полоса прокрутки ленты вкладок — прокрутка пальцем остаётся.
   `${R} :is(.ry-tabs, .seg.rh-tabs)::-webkit-scrollbar`,
+  // Свод стекла и окон 06.12.2026: старая линия под шапкой на узких ширинах (граница одна, у шапки), ручка шторки
+  // в окне по центру на ПК, полоса прокрутки ленты шагов формы — всё декор без текста.
+  `${R}[data-shell="clean"] .app-shell.clean-shell .clean-header::after`,
+  `${R} .rh2 .scr .sheet.bottom.ry-picker-sheet > .grab`,
+  `${R} .rh2 .sheet .seg[aria-label="Шаги формы"]::-webkit-scrollbar`,
 ]);
 export function hiddenTextSelectors(css: string): string[] {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, "");

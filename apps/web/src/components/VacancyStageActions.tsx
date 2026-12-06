@@ -8,6 +8,7 @@ import { useIsReadOnly } from "../lib/permissions";
 import { MutationError } from "./MutationError";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 import { CallClientButton } from "./CallClientButton";
 import { ClientMoreMenu, type MoreGroup } from "./ClientMoreMenu";
 import { VoiceNoteButton, type VoiceNote } from "./VoiceNoteButton";
@@ -162,9 +163,8 @@ function LegacyPositionPicker({ item, positions, loading, error, onRetry, busy, 
   if (!positions?.length) return <p className="quiet"><span className="dot" /><span className="txt">Нет доступных вакансий для выбора. Добавьте вакансию на вкладке «Вакансии».</span></p>;
   const valid = positions.some(position => position.key === positionKey);
   return <form className="wrap" onSubmit={event => { event.preventDefault(); if (valid && positionKey !== item.positionKey && !busy) onSave(positionKey); }}>
-    <label className="fld" style={{ flex: "1 1 220px" }}><span className="lab">Вакансия</span><select value={positionKey} required disabled={busy} onChange={event => setPositionKey(event.target.value)}>
-      <option value="">Выберите вакансию</option>{positions.map(position => <option key={position.key} value={position.key}>{position.titleRu}{position.isOpen ? "" : " · набор закрыт"}</option>)}
-    </select></label>
+    <label className="fld" style={{ flex: "1 1 220px" }}><span className="lab">Вакансия</span><RoyalPicker label="Вакансия" value={positionKey} placeholder="Выберите вакансию" disabled={busy} onChange={setPositionKey}
+      options={[{ value: "", label: "Выберите вакансию" }, ...positions.map(position => ({ value: position.key, label: `${position.titleRu}${position.isOpen ? "" : " · набор закрыт"}` }))]} /></label>
     <button type="submit" className="pill ghost sm" disabled={busy || !valid || positionKey === item.positionKey}>{busy ? "Сохраняем…" : "Сохранить вакансию"}</button>
   </form>;
 }

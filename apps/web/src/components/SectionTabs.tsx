@@ -3,7 +3,6 @@ import { useAuthStore } from "../store/auth";
 import { useCan } from "../lib/permissions";
 import { useCounters } from "../hooks/useCounters";
 import { useOversightSummary } from "../hooks/useOversight";
-import { useSiteNotifications } from "../hooks/useSiteNotifications";
 
 /**
  * Полосы вкладок разделов — ОДИН источник на все экраны группы.
@@ -105,21 +104,13 @@ export function TeamTabs() {
   );
 }
 
-/** Объекты: один список в двух видах плюс очередь изменений с сайта. */
+/** Объекты: один список в двух видах. */
 export function ObjectsTabs() {
-  const can = useCan();
-  const { data: siteNotifications } = useSiteNotifications({ enabled: can("siteChanges.view") });
   return (
     <ScreenTabs
       tabs={[
         { to: "/properties", label: "Список", end: true },
         { to: "/properties/map", label: "Карта" },
-        {
-          to: "/site-changes",
-          label: "Изменения на сайте",
-          count: siteNotifications?.total,
-          permission: "siteChanges.view",
-        },
       ]}
     />
   );

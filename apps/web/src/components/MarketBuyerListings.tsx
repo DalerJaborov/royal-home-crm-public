@@ -45,7 +45,12 @@ function listingMain(l: MarketBuyerListing): string {
  */
 export function marketBuyerLineText(m: MarketBuyerSummary): string | null {
   const place = [m.districtName, m.rooms ? `${m.rooms}-комнатные` : null].filter(Boolean).join(", ");
-  if (m.status === "no_segment") return "Укажите район и число комнат в пожеланиях, тогда здесь появится типичная цена рынка.";
+  if (m.status === "no_segment") {
+    // Подсказка только когда района ИЛИ комнат правда нет в пожеланиях. Район и комнаты названы, а сегмента нет —
+    // значит желание не про квартиру (дом, участок): просьба «укажите район и комнаты» была бы ложной (06.12.2026).
+    if (m.districtName && m.rooms) return null;
+    return "Укажите район и число комнат в пожеланиях, тогда здесь появится типичная цена рынка.";
+  }
   if (m.status === "insufficient") {
     return `Рынок (${place}): данных мало, объявлений ${m.count}, для цены нужно от ${m.minSample}. Цен не называем.`;
   }

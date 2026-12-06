@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { useIsReadOnly } from "../../lib/permissions";
 import { claudeMonthRange, claudeMoney, useClaudeExpenseCategories, useClaudeExpensePivot } from "../../lib/claudeFinanceApi";
 import { Rh2Sheet } from "../rh2/Rh2Sheet";
+import { RoyalPicker } from "../look/shell/RoyalPicker";
 import { ClaudeCategoryIcon } from "./ClaudeExpenseFeed";
 
 const ICONS = ["building-2", "wifi", "phone", "coffee", "server", "user", "megaphone", "wallet"];
@@ -76,9 +77,9 @@ export function ClaudeCategorySettings({ month, canManage, onClose }: { month: s
         })}</div>)}
       </> : <div className="cef-form-fields" ref={form}><fieldset className="cef-fields" disabled={!writable || save.isPending}>
         <label>Название<input name="title" value={draft.title} autoFocus maxLength={100} aria-describedby={error ? "cef-category-error" : undefined} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
-        <label>Группа<select disabled={!!selected} value={draft.rootCategory} onChange={(event) => setDraft({ ...draft, rootCategory: event.target.value as ExpenseCategory, parentId: "" })}>{EXPENSE_CATEGORIES.map((category) => <option value={category} key={category}>{EXPENSE_CATEGORY_LABELS[category]}</option>)}</select>{selected && <small>Группа сохранена для истории расходов.</small>}</label>
-        <label>Внутри категории<select value={draft.parentId} onChange={(event) => setDraft({ ...draft, parentId: event.target.value })}><option value="">Основная категория</option>{rows.filter((row) => row.active && row.rootCategory === draft.rootCategory && !excludedParents.has(row.id)).map((row) => <option value={row.id} key={row.id}>{row.title}</option>)}</select></label>
-        <label>Иконка<select value={draft.icon} onChange={(event) => setDraft({ ...draft, icon: event.target.value })}>{ICONS.map((icon) => <option value={icon} key={icon}>{ICON_NAMES[icon]}</option>)}</select></label>
+        <label>Группа<RoyalPicker label="Группа" disabled={!!selected} value={draft.rootCategory} onChange={(value) => setDraft({ ...draft, rootCategory: value as ExpenseCategory, parentId: "" })} options={EXPENSE_CATEGORIES.map((category) => ({ value: category, label: EXPENSE_CATEGORY_LABELS[category] }))} />{selected && <small>Группа сохранена для истории расходов.</small>}</label>
+        <label>Внутри категории<RoyalPicker label="Внутри категории" value={draft.parentId} onChange={(value) => setDraft({ ...draft, parentId: value })} options={[{ value: "", label: "Основная категория" }, ...rows.filter((row) => row.active && row.rootCategory === draft.rootCategory && !excludedParents.has(row.id)).map((row) => ({ value: row.id, label: row.title }))]} /></label>
+        <label>Иконка<RoyalPicker label="Иконка" value={draft.icon} onChange={(value) => setDraft({ ...draft, icon: value })} options={ICONS.map((icon) => ({ value: icon, label: ICON_NAMES[icon] }))} /></label>
         <label>Цвет<input type="color" value={draft.color} aria-label="Цвет категории" onChange={(event) => setDraft({ ...draft, color: event.target.value })} /></label>
         <label>Лимит на месяц, с.<input name="budget" inputMode="decimal" value={draft.budget} placeholder="Без лимита" onChange={(event) => setDraft({ ...draft, budget: event.target.value })} /></label>
         <label className="cef-check"><input type="checkbox" checked={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.checked })} />Использовать для новых расходов</label>

@@ -38,6 +38,15 @@ describe("MarketBlockView", () => {
     expect(html).toContain("Основание: медиана по 41 объявлениям");
   });
 
+  it("«suspect»: не «Дорого»/«Дёшево», а подпись про ошибку в карточке (06.12.2026)", () => {
+    for (const diffPercent of [40, -40]) {
+      const html = renderToStaticMarkup(<MarketBlockView data={{ ...base, comparison: { verdict: "suspect", diffPercent } }} />);
+      expect(html).toContain("Похоже на ошибку в карточке — проверьте ремонт, площадь, цену и валюту");
+      expect(html).not.toContain("Дорого");
+      expect(html).not.toContain("Дёшево");
+    }
+  });
+
   it("shows «В рынке» without a percent", () => {
     const html = renderToStaticMarkup(<MarketBlockView data={{ ...base, comparison: { verdict: "market", diffPercent: 3 } }} />);
     expect(html).toContain("В рынке");

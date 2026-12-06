@@ -149,6 +149,10 @@
 @import './theme-look-royal-records.css';
 /* «Новый вид», пачка home2: главная директора, админа и РОП «как в макете» и «Аналитика» под ней. */
 @import './theme-look-royal-home2.css';
+/* «Новый вид»: шапка и боковое меню — матовое стекло (решение владельца 06.12.2026). Фильтр только на ::before. */
+@import './theme-look-royal-glass.css';
+/* «Новый вид»: общий облик окон (Rh2Sheet) без привязки к разделу (06.12.2026); после всех theme-look-royal-*. */
+@import './theme-look-royal-sheet.css';
 
 /* ВАЖНО: тематические файлы выше подключены БЕЗ layer(...).
  * Кодмод @tailwindcss/upgrade завернул их в layer(base) — и ночная тема
