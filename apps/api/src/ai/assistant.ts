@@ -52,7 +52,7 @@ import { loadLessonCatalog } from "../lib/lessons/catalog.js";
 import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, type AssistantTurnOutcome } from "@royal-home/shared";
 import { logSystemError } from "../lib/systemError.js";
 import { groundedExtraMicroUsd } from "./assistant/moneyPolicy.js";
-import { formatGroundedReply } from "./assistant/groundedReply.js";
+import { formatGroundedReply, GROUNDED_SYSTEM_PROMPT } from "./assistant/groundedReply.js";
 import { noteGroundedQueries, groundedDayQuotaReached } from "./assistant/groundedUsage.js";
 import { groundedCacheGet, groundedCachePut, groundedTakeHourlySlot, groundedQueryOffLimits, GROUNDED_HOURLY_LIMIT_REPLY, GROUNDED_HOURLY_LIMIT_REPLY_TG, GROUNDED_DAILY_LIMIT_REPLY, GROUNDED_DAILY_LIMIT_REPLY_TG } from "./assistant/groundedGuard.js";
 import { COUNTED_SHOWING_WHERE, TASK_WHERE } from "../lib/tasks.js";
@@ -210,17 +210,6 @@ async function semanticSearchIsEnabled(): Promise<boolean> {
     return false;
   }
 }
-
-/** Системный промт для grounded-ответа — короче основного: здесь нет ни инструментов
- *  CRM, ни правил про ссылки на карточки, только сам справочный вопрос. */
-const GROUNDED_SYSTEM_PROMPT =
-  "Ты отвечаешь на справочный вопрос сотрудника риелторского агентства в Душанбе (Таджикистан) о рынке " +
-  "недвижимости, законах, налогах, ипотеке или процедурах сделок. Отвечай кратко на языке сотрудника, строго по " +
-  "актуальным данным из поиска — не выдумывай цифры, ставки и факты. Источник называй кратко («по данным …»), у цифр " +
-  "указывай дату данных. Делай не больше 4–5 поисковых запросов. Не нашла — так и скажи, без догадок. Обычный текст, без markdown-разметки. "
-  "Ответ — как живая коллега в переписке: самое важное, не больше 5–6 коротких предложений (около 700 знаков), без нумерованных простыней. "
-  "Номера законов, постановлений и даты принятия называй только если они написаны в найденных источниках дословно, иначе не называй; "
-  "про закон добавь «проверьте точный текст на adlia.tj». Адреса сайтов и ссылки в текст не вставляй: источники приложатся сами.";
 
 /**
  * ВЕРСИЯ СИСТЕМНОГО ПРОМТА (13.09.2026, задача «экспорт переписки + версия

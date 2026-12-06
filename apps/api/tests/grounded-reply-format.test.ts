@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  GROUNDED_SYSTEM_PROMPT,
   GROUNDED_SOURCES_MAX,
   GROUNDED_TEXT_MAX_CHARS,
   clampGroundedText,
@@ -69,5 +70,15 @@ describe("справочный ответ Шабнам: источники бе�
     const out = clampGroundedText(text);
     expect(out.length).toBeLessThanOrEqual(GROUNDED_TEXT_MAX_CHARS);
     expect(out).not.toMatch(/№ \d+$/u);
+  });
+});
+
+describe("промпт справочного ответа дошёл целиком (06.12.2026: пропавший «+» обрезал его)", () => {
+  it("в нём есть все правила: коротко, номера законов дословно, без ссылок, без markdown", () => {
+    expect(GROUNDED_SYSTEM_PROMPT).toContain("без markdown-разметки");
+    expect(GROUNDED_SYSTEM_PROMPT).toContain("5–6 коротких предложений");
+    expect(GROUNDED_SYSTEM_PROMPT).toContain("дословно");
+    expect(GROUNDED_SYSTEM_PROMPT).toContain("ссылки в текст не вставляй");
+    expect(GROUNDED_SYSTEM_PROMPT.endsWith("приложатся сами.")).toBe(true);
   });
 });
