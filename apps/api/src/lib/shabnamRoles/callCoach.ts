@@ -1,7 +1,8 @@
 import { formatClientCode } from "@royal-home/shared";
 import { prisma } from "../../db.js";
+import { dushanbeDateString, dushanbeWallClock } from "../dushanbeTime.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
-import { claimNoticeKeys, sendStaffNotice } from "../../telegram/staffNotice.js";
+import { claimNoticeKeys, releaseNoticeKeys, sendStaffNotice } from "../../telegram/staffNotice.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { plainHumanText } from "./plainText.js";
 import { isSubscribed } from "./subscriptions.js";
@@ -11,8 +12,8 @@ import { isSubscribed } from "./subscriptions.js";
  * навыков, совет) — платно, и раньше этого никто не читал в Telegram. Теперь слабый звонок (балл ниже порога, есть
  * совет) Шабнам коротко разбирает агенту в личку: что получилось, где ошибка, что сказать в следующий раз.
  *
- * Без спама: только слабые звонки, один звонок — один раз (ключ повода), несколько слабых с прошлого тика — одним
- * сообщением. Агент отписывается словами («не присылай разбор звонков») или кнопкой «Не присылать такое».
+ * Без спама (06.12.2026): по умолчанию ОДНА сводка в день в конце рабочего дня по Душанбе (настройка
+ * shabnamCallCoachMode, «сразу» — прежнее поведение). Только слабые звонки, один звонок — один раз (ключ повода). Агент отписывается словами («не присылай разбор звонков») или кнопкой «Не присылать такое».
  * Директору и РОП сводка по звонкам приходит в итоге дня, а не по каждому звонку.
  */
 
@@ -20,6 +21,10 @@ import { isSubscribed } from "./subscriptions.js";
 export const WEAK_CALL_SCORE = 50;
 /** Смотрим оценки не старше этого: старые звонки разбирать поздно. */
 const LOOKBACK_MS = 3 * 60 * 60 * 1000;
+/** Сводка раз в день: звонки после вчерашней сводки не теряются (с запасом на простой сервера). */
+const DAILY_LOOKBACK_MS = 48 * 60 * 60 * 1000;
+/** Час сводки по Душанбе (18:00–18:59): позже вечером не пишем вовсе. */
+export const DIGEST_HOUR = 18;
 
 const GOOD: Record<string, string> = {
   greeted: "поздоровались и представились",
@@ -63,30 +68,38 @@ export function coachText(calls: CoachCall[]): string {
 
 export async function runCallCoach(now = new Date()): Promise<{ agents: number; sent: number }> {
   if (!(await automationSwitchOn("shabnamCallCoachEnabled"))) return { agents: 0, sent: 0 };
+  const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamCallCoachMode: true } });
+  const daily = settings?.shabnamCallCoachMode !== "instant";
+  if (daily && dushanbeWallClock(now).getUTCHours() !== DIGEST_HOUR) return { agents: 0, sent: 0 };
+  const lookback = daily ? DAILY_LOOKBACK_MS : LOOKBACK_MS;
   const rows = await prisma.callAnalysis.findMany({
-    where: { createdAt: { gte: new Date(now.getTime() - LOOKBACK_MS) }, score: { lt: WEAK_CALL_SCORE }, coaching: { not: null } },
+    where: { createdAt: { gte: new Date(now.getTime() - lookback) }, score: { lt: WEAK_CALL_SCORE }, coaching: { not: null } },
     select: {
       id: true, agentId: true, score: true, coaching: true, greeted: true, foundNeed: true, presentedValue: true, handledObjection: true, agreedNextStep: true,
       agent: { select: { role: true, isActive: true, telegramChatId: true } },
       interaction: { select: { client: { select: { shortId: true, kind: true } } } },
     },
     orderBy: { createdAt: "asc" },
-    take: 500,
+    take: 2000,
   });
   const byAgent = new Map<string, typeof rows>();
   for (const r of rows) if (r.agent.isActive && r.agent.telegramChatId) byAgent.set(r.agentId, [...(byAgent.get(r.agentId) ?? []), r]);
   let sent = 0;
   for (const [agentId, calls] of byAgent) {
     if (!(await isSubscribed(agentId, calls[0]!.agent.role, "call_coach"))) continue;
+    // Раз в день — значит раз: ключ суток занимается один раз, поздний звонок ждёт завтрашней сводки.
+    const dayKey = `shabnam-coach-day:${agentId}:${dushanbeDateString(now)}`;
+    if (daily && (await claimNoticeKeys(agentId, "shabnam_call_coach", [dayKey], () => "Разбор звонков за день")).length === 0) continue;
     const claimed = await claimNoticeKeys(agentId, "shabnam_call_coach", calls.map((c) => `shabnam-coach:${c.id}`), () => "Разбор звонка");
     const fresh = calls.filter((c) => claimed.includes(`shabnam-coach:${c.id}`));
-    if (fresh.length === 0) continue;
+    // Нечего слать — ключ суток отдаём: звонок, разобранный чуть позже в тот же час, ещё успеет.
+    if (fresh.length === 0) { if (daily) await releaseNoticeKeys([dayKey]); continue; }
     const html = coachText(fresh.map((c) => ({
       id: c.id, score: c.score, coaching: c.coaching ?? "",
       clientCode: c.interaction?.client ? formatClientCode(c.interaction.client.shortId, c.interaction.client.kind) : null,
       flags: { greeted: c.greeted, foundNeed: c.foundNeed, presentedValue: c.presentedValue, handledObjection: c.handledObjection, agreedNextStep: c.agreedNextStep },
     })));
-    const status = await sendStaffNotice({ agentId, kind: "shabnam_call_coach", html, attachKeys: claimed, subject: "Разбор звонка" });
+    const status = await sendStaffNotice({ agentId, kind: "shabnam_call_coach", html, attachKeys: daily ? [dayKey, ...claimed] : claimed, subject: "Разбор звонка" });
     if (status === "sent") sent++;
   }
   return { agents: byAgent.size, sent };

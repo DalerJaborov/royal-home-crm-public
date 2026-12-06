@@ -22,6 +22,7 @@ import type { TelegramIncomingMessage } from "../../src/telegram/api.js";
 import * as toolReplyModule from "../../src/ai/assistant/toolReply.js";
 import * as deletionRefusalModule from "../../src/ai/assistant/deletionRefusal.js";
 import { pacingSeriesStub, pacingStub, pacingTimerStub } from "./pacingStub.js";
+import * as promiseGuard from "../../src/telegram/assistantPromiseGuard.js";
 
 // Execute the actual adapter and delivery module; all external effects are inert.
 const compiled = new Map<string, string>();
@@ -176,6 +177,11 @@ export function assistantGroupFixture(options: { timerReactions?: boolean; liveS
     "./assistantName.js": assistantName,
     // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
     "./assistantGroupLink.js": { handleGroupLinkCallback: async () => false },
+    // Неделя Шабнам (06.12.2026): сверка обещаний настоящая; след карточки, «да» словами и день рождения требуют базы.
+    "./assistantPromiseGuard.js": promiseGuard,
+    "./assistantCardTrail.js": { rememberAssistantCard: async () => {} },
+    "./assistantCardExpiry.js": { pressButtonReply: async () => null },
+    "../lib/shabnamRoles/birthdayCheck.js": { handleBirthdayDenial: async () => false, handleBirthdayCheckCallback: async () => false },
     // Роли Шабнам (28.11.2026): запись обещаний из группы и стикеры поздравлений к проверкам группы не относятся.
     "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
     "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
