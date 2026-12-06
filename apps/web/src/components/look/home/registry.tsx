@@ -10,7 +10,7 @@ import { RopFull, RopLosses, RopSpread, RopTasks, RopTeam, RopTiles } from "./bl
 import { DASHBOARD_HOME_ROLES, useDashboardHome } from "../../../lib/homeDashboard";
 import { CommissionPlate, CrewBlock, PulseTiles, QuickActions, SourcesColumns, SpeedGauge } from "../home2/blocks";
 import { LeaderHome } from "../home2/LeaderHome";
-import { AgentFirstCalls, AgentFull, AgentMonth, AgentPending, AgentShowings, AgentTiles } from "./blocks/agent";
+import { AgentFirstCalls, AgentFollowUps, AgentFull, AgentMonth, AgentPending, AgentShowings, AgentTiles } from "./blocks/agent";
 
 /**
  * РЕЕСТР БЛОКОВ ГЛАВНОЙ «НОВОГО ВИДА» — одна дверь на состав главной всех ролей:
@@ -66,6 +66,7 @@ export const HOME_BLOCKS: readonly HomeBlockDef[] = [
   { id: "agentFirstCalls", roles: ["AGENT", "HEAD_OF_SALES"], title: "Позвонить сейчас", span: "a", component: AgentFirstCalls },
   { id: "agentPending", roles: ["AGENT"], title: "Ждут принятия", span: "a", component: AgentPending },
   { id: "agentShowings", roles: ["AGENT"], title: "Показы сегодня", span: "b", component: AgentShowings },
+  { id: "agentFollowUps", roles: ["AGENT"], title: "Мои клиенты на сегодня", span: "b", component: AgentFollowUps },
   { id: "agentMonth", roles: ["AGENT"], title: "Мой месяц", span: "b", component: AgentMonth },
 
   { id: "editorTiles", roles: ["EDITOR"], title: "Показатели монтажа", component: EditorTiles },
@@ -109,7 +110,8 @@ export const HOME_LAYOUT: Readonly<Record<string, readonly string[]>> = {
   DIRECTOR: DIRECTOR_LAYOUT,
   ADMIN: DIRECTOR_LAYOUT,
   HEAD_OF_SALES: ["ropTiles", "agentFirstCalls", "ropTasks", "ropSpread", "ropTeam", "ropLosses", "teamCharts", "full"],
-  AGENT: ["agentTiles", "agentFirstCalls", "agentPending", "agentShowings", "agentMonth", "full"],
+  // «Весь прежний экран» (full) у агента в списке, но по умолчанию выключен — HOME_OPT_IN (prefs.ts).
+  AGENT: ["agentTiles", "agentFirstCalls", "agentPending", "agentShowings", "agentFollowUps", "agentMonth", "full"],
   EDITOR: ["editorTiles", "editorQuick", "editorHint", "editorEditing", "editorUpcoming"],
   MARKETING: ["marketingTiles", "marketingQuick", "marketingFocus", "ask", "marketingQueue", "marketingAds", "marketingStale"],
   SECURITY: ["securityLinks"],
@@ -130,6 +132,8 @@ export { useHomeLayoutPrefs } from "./prefs";
  * порядок — те же, что у остальных главных (Профиль → Оформление). «Звонки на разбор» макета
  * нет: в реестре главной у них нет источника.
  */
+// «Быстрые действия» (quick) остаются в реестре и включаются в «Оформлении», но по умолчанию их нет:
+// у директора они дублируют «+» в шапке (волна D, 06.12.2026) — HOME_OPT_IN (prefs.ts).
 const LEADER_DIRECTOR = ["plate", "tiles", "quick", "decisions", "burning", "speed", "crew", "sources"] as const;
 export const LEADER_LAYOUT: Readonly<Record<string, readonly string[]>> = {
   DIRECTOR: LEADER_DIRECTOR,

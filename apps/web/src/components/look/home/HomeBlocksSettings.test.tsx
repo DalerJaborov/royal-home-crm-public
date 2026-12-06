@@ -37,6 +37,8 @@ const view = (role: string) => render(
     <MemoryRouter><HomeBlocksSettings /><Home role={role} /></MemoryRouter>
   </QueryClientProvider>,
 );
+/** Блоки агента на главной по умолчанию: «Весь прежний экран» в списке есть, но выключен (волна D, 06.12.2026). */
+const AGENT_DEFAULT = HOME_LAYOUT.AGENT.filter((id) => id !== "full");
 const shown = (container: HTMLElement) => [...container.querySelectorAll("[data-stub]")].map((el) => el.getAttribute("data-stub"));
 
 function signIn(id: string, role: string) {
@@ -56,9 +58,33 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe("«Оформление» → «Главная»", () => {
   it("по умолчанию всё включено и в порядке реестра", () => {
     const { container } = view("AGENT");
-    expect(shown(container)).toEqual([...HOME_LAYOUT.AGENT]);
-    for (const toggle of screen.getAllByRole("switch")) expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(shown(container)).toEqual(AGENT_DEFAULT);
+    expect(screen.getByRole("switch", { name: "Весь прежний экран" }).getAttribute("aria-checked")).toBe("false");
+    const on = screen.getAllByRole("switch").filter((toggle) => toggle.getAttribute("aria-checked") === "true");
+    expect(on).toHaveLength(AGENT_DEFAULT.length);
+    // Исходное состояние — не «настроено»: кнопки «Вернуть как было» нет.
     expect(screen.queryByRole("button", { name: "Вернуть как было" })).toBeNull();
+  });
+
+  it("«Весь прежний экран» включается в Оформлении, запоминается и выключается обратно в исходное", async () => {
+    const { container } = view("AGENT");
+    fireEvent.click(screen.getByRole("switch", { name: "Весь прежний экран" }));
+    expect(shown(container)).toContain("full");
+    // Остальное как было, но запись роли есть (порядок сохранён целиком) — иначе умолчание выключило бы блок снова.
+    expect(useUiPrefs.getState().homeBlocks.AGENT?.order).toEqual([...HOME_LAYOUT.AGENT]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    const body = put.mock.calls.find(([path]) => path === "/me/preferences")?.[1] as { body: unknown } | undefined;
+    expect(uiPreferencesSchema.safeParse(body?.body).success).toBe(true);
+    fireEvent.click(screen.getByRole("switch", { name: "Весь прежний экран" }));
+    expect(shown(container)).toEqual(AGENT_DEFAULT);
+    expect(useUiPrefs.getState().homeBlocks.AGENT).toBeUndefined();
+  });
+
+  it("у того, кто уже настраивал главную, «Весь прежний экран» не пропадает: личный выбор сильнее новых умолчаний", () => {
+    useUiPrefs.getState().setHomeBlocks("AGENT", { hidden: ["agentMonth"] });
+    const { container } = view("AGENT");
+    expect(shown(container)).toContain("full");
+    expect(shown(container)).not.toContain("agentMonth");
   });
 
   it("выключатель сразу убирает блок с главной и уходит в личные настройки на сервер", async () => {
@@ -68,7 +94,7 @@ describe("«Оформление» → «Главная»", () => {
     expect(shown(container)).not.toContain("agentMonth");
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     const body = put.mock.calls.find(([path]) => path === "/me/preferences")?.[1] as { body: unknown } | undefined;
-    expect(body?.body).toMatchObject({ home: { blocks: { AGENT: { hidden: ["agentMonth"] } } } });
+    expect(body?.body).toMatchObject({ home: { blocks: { AGENT: { hidden: ["full", "agentMonth"] } } } });
     // То, что ушло на сервер, проходит его схему.
     expect(uiPreferencesSchema.safeParse(body?.body).success).toBe(true);
     // Включили обратно — запись роли стирается целиком, «Вернуть как было» пропадает.
@@ -84,7 +110,7 @@ describe("«Оформление» → «Главная»", () => {
     expect(order.indexOf("agentPending")).toBeLessThan(order.indexOf("agentFirstCalls"));
     expect((screen.getByRole("button", { name: "Выше: Заявки, показы и дела" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Вернуть как было" }));
-    expect(shown(container)).toEqual([...HOME_LAYOUT.AGENT]);
+    expect(shown(container)).toEqual(AGENT_DEFAULT);
   });
 
   it("чужой роли блок не добавить: ни в списке, ни на главной, даже если он в сохранённом", () => {
@@ -101,7 +127,7 @@ describe("«Оформление» → «Главная»", () => {
     // Вошёл другой сотрудник, его /me ещё не пришёл: хранилище держит чужую раскладку.
     useAuthStore.setState({ agent: { id: "b2", role: "AGENT", fullName: "Другой" } as never, sessionEpoch: 2 });
     const { container } = view("AGENT");
-    expect(shown(container)).toEqual([...HOME_LAYOUT.AGENT]);
+    expect(shown(container)).toEqual(AGENT_DEFAULT);
   });
 
   it("схема настроек: принимает раскладку по ролям, отвергает неизвестную роль и лишние поля", () => {
@@ -113,7 +139,7 @@ describe("«Оформление» → «Главная»", () => {
 
   it("последний включённый блок не выключить — главная не остаётся пустой", () => {
     const { container } = view("AGENT");
-    const rest = HOME_LAYOUT.AGENT.slice(1);
+    const rest = AGENT_DEFAULT.slice(1);
     for (const id of rest) {
       const title = HOME_BLOCKS.find((b) => b.id === id)!.title;
       fireEvent.click(screen.getByRole("switch", { name: title }));

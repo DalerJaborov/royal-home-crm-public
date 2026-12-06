@@ -1,4 +1,4 @@
-import { Suspense, type CSSProperties } from "react";
+import { Suspense, useState, type CSSProperties, type ReactNode } from "react";
 import { BlockBoundary, type BlockFallbackProps } from "../../BlockBoundary";
 import { RoyalSection } from "../clients/RoyalSection";
 import { RhBlockState, RhButton } from "../ui";
@@ -34,6 +34,29 @@ function Failed({ block, stale, retry, retrying, reload }: { block: HomeBlockDef
   );
 }
 
+const FOLD_KEY = "rh:home:analytics-open";
+
+/**
+ * «Аналитика за период» директора — свёрнутый `<details>` (волна D, 06.12.2026): главная директора
+ * не должна начинаться с экрана цифр, которые он не просил. Раскрытие помним на устройстве; пока
+ * свёрнуто, дашборд даже не монтируется (нет лишнего запроса и тяжёлого куска сборки).
+ */
+function AnalyticsFold({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(FOLD_KEY) === "1"; } catch { return false; }
+  });
+  return (
+    <details className="h2-fold" open={open} onToggle={(e) => {
+      const next = (e.currentTarget as HTMLDetailsElement).open;
+      setOpen(next);
+      try { localStorage.setItem(FOLD_KEY, next ? "1" : "0"); } catch { /* приватный режим: не помним, не страшно */ }
+    }}>
+      <summary className="h2-fold-sum">Аналитика за период</summary>
+      {open ? children : null}
+    </details>
+  );
+}
+
 export function LeaderHome({ role, registry, layout, columns, order, hidden }: {
   role: string;
   registry: readonly HomeBlockDef[];
@@ -54,6 +77,11 @@ export function LeaderHome({ role, registry, layout, columns, order, hidden }: {
       </div>
     );
   };
+  const analytics = (
+    <BlockBoundary name="today.dashboard" fallback={(props) => <Failed block={{ id: "dashboard", roles: [], title: "Аналитика", component: () => null }} {...props} />}>
+      {() => <Suspense fallback={<RhBlockState kind="loading" />}><DashboardHomeBlock /></Suspense>}
+    </BlockBoundary>
+  );
   const indexed = blocks.map((block, index) => ({ block, index }));
   const left = indexed.filter(({ block }) => (columns[block.id] ?? "a") === "a");
   const right = indexed.filter(({ block }) => columns[block.id] === "b");
@@ -66,9 +94,7 @@ export function LeaderHome({ role, registry, layout, columns, order, hidden }: {
           <div className="h2-col" data-col="b">{right.map(({ block, index }) => cell(block, index))}</div>
         </div>
         <div className="h2-analytics" data-ry-section="home2" data-block="analytics">
-          <BlockBoundary name="today.dashboard" fallback={(props) => <Failed block={{ id: "dashboard", roles: [], title: "Аналитика", component: () => null }} {...props} />}>
-            {() => <Suspense fallback={<RhBlockState kind="loading" />}><DashboardHomeBlock /></Suspense>}
-          </BlockBoundary>
+          {role === "HEAD_OF_SALES" ? analytics : <AnalyticsFold>{analytics}</AnalyticsFold>}
         </div>
       </div>
     </RoyalSection>

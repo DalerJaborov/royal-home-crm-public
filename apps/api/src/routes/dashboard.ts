@@ -579,6 +579,15 @@ dashboardRouter.get("/unassigned-leads", requireAuth, requirePermission("clients
 
 dashboardRouter.get("/summary", requireAuth, async (req, res) => {
   const ownAgentId = scopeToOwnAgent(req);
+  // Деньги компании — только с finance.view (ночная проверка 24.09.2026, №159/М4).
+  const seesMoney = can(req, "finance.view");
+  /**
+   * Данные КОМПАНИИ, не агента (волна D, 06.12.2026): рядовой агент без
+   * finance.view не получает ни план комиссии, ни топ объектов компании, ни
+   * разбивку по районам, ни число всех объектов — только свои. Дорогой подсчёт
+   * портфеля для него не выполняется вовсе (результат всё равно обнулялся).
+   */
+  const ownScopeOnly = !seesMoney;
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   // Сутки и месяц — по Душанбе. На сервере в UTC «задачи на сегодня» переключались
   // в 05:00 утра, а месячные показатели теряли первые пять часов 1-го числа.
@@ -601,7 +610,9 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     settings,
     topProperties,
   ] = await Promise.all([
-    prisma.property.count({ where: { status: "AVAILABLE", deletedAt: null } }),
+    prisma.property.count({
+      where: { status: "AVAILABLE", deletedAt: null, ...(ownAgentId ? { assignedAgentId: ownAgentId } : {}) },
+    }),
     prisma.client.count({ where: { status: "HOT", deletedAt: null, ...(ownAgentId ? { assignedAgentId: ownAgentId } : {}) } }),
     prisma.interaction.count({
       // client.deletedAt — иначе показы по клиентам из Корзины продолжали
@@ -717,7 +728,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
       take: DASHBOARD_ROW_LIMIT,
     }),
     prisma.settings.findUnique({ where: { id: "singleton" } }),
-    prisma.property.findMany({
+    ownScopeOnly ? Promise.resolve([]) : prisma.property.findMany({
       where: { status: "AVAILABLE", deletedAt: null },
       // Новые сверху — тот же порядок, что и в полном списке «Объекты», чтобы виджет
       // на дашборде и список не расходились (раньше здесь была сортировка по просмотрам).
@@ -878,11 +889,13 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
   // Параллельно, не четырьмя последовательными await (26.08.2026): districtGroups
   // и money независимы, а это горячий роут — каждый показ Главной у всех ролей.
   const [districtGroups, money] = await Promise.all([
-    prisma.property.groupBy({
-      by: ["districtId"],
-      where: { status: "AVAILABLE", deletedAt: null },
-      _count: { _all: true },
-    }),
+    ownScopeOnly
+      ? Promise.resolve([] as { districtId: string | null; _count: { _all: number } }[])
+      : prisma.property.groupBy({
+          by: ["districtId"],
+          where: { status: "AVAILABLE", deletedAt: null },
+          _count: { _all: true },
+        }),
     loadMoneyContext(),
   ]);
   // Закрытый объект (offSite) может остаться без района вовсе — такая группа
@@ -912,7 +925,9 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
       ELSE ROUND("price" * 100) / 100
     END
   `;
-  const [portfolioRows, medianRows] = await Promise.all([
+  const [portfolioRows, medianRows] = ownScopeOnly
+    ? [[], []] as [{ total: number | null }[], { districtId: string; medianPerSqm: number }[]]
+    : await Promise.all([
     prisma.$queryRaw<{ total: number | null }[]>`
       SELECT COALESCE(SUM(${tjsExpr}), 0)::float8 AS total
       FROM "Property"
@@ -930,7 +945,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
   const portfolioTotal = portfolioRows[0]?.total ?? 0;
   const medianPricePerSqm = new Map<string, number>(medianRows.map((r) => [r.districtId, Math.round(r.medianPerSqm)]));
 
-  const districtBreakdown = districtGroups
+  const districtBreakdown = (ownScopeOnly ? [] : districtGroups)
     .map((g) => ({
       district: districts.find((d) => d.id === g.districtId)?.name ?? "—",
       count: g._count._all,
@@ -960,7 +975,6 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
   // взгляд на пульт», его держит и менеджер, а по решению владельца менеджер
   // денег не видит (то же различение уже сделано в dashboardMissionControl.ts
   // и reports.ts — там тоже finance.view отдельно от dashboard.analytics).
-  const seesMoney = can(req, "finance.view");
   const interactionAccess = transcriptAccess(req.agent);
   res.json({
     kpis: {
@@ -982,7 +996,8 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
        * прав и вводили вместо ролей.
        */
       commissionMonth: ownAgentId || seesMoney ? commissionMonth : 0,
-      commissionPlan: Number(settings?.monthlyCommissionPlan ?? 8000),
+      // План комиссии компании — деньги компании: без finance.view не отдаём (null).
+      commissionPlan: seesMoney ? Number(settings?.monthlyCommissionPlan ?? 8000) : null,
       /**
        * Чья это комиссия — своя или всего агентства.
        *

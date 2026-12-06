@@ -31,6 +31,8 @@ for (const role of ROLES) {
     const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    // «Аналитика за период» свёрнута, пока её не раскрыли (волна D): раскрываем, как это помнит устройство.
+    await page.addInitScript(() => { try { localStorage.setItem("rh:home:analytics-open", "1"); } catch { /* нет хранилища */ } });
     await lookOn(page);
     await stubDirectorDashboard(page, { seesMoney: role !== "HEAD_OF_SALES" });
     await page.goto("/");
