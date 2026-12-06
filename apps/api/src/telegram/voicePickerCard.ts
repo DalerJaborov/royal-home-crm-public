@@ -3,7 +3,7 @@
  * некрасиво»). Вся передача в Telegram здесь, тексты и кнопки строит assistantFreeNarration.ts.
  *
  * Правило одно: на экране ровно ОДНО сообщение выбора голоса. Образец, подпись и кнопки живут в нём вместе,
- * а «Дальше / Назад / Муж. / Жен. / язык» правят это же сообщение (editMessageMedia подменяет файл на месте),
+ * а «◀ / ▶», фильтр по полу и язык правят это же сообщение (editMessageMedia подменяет файл на месте),
  * поэтому чат не засоряется. Если подмена невозможна (у голоса нет образца, правка не прошла), новая карточка
  * отправляется, и только потом прежняя удаляется: пустого чата в середине нет.
  *
@@ -12,7 +12,7 @@
  * - Сообщение, которое мы уже заменили, помечается: запоздавшее нажатие по нему не создаёт вторую карточку.
  */
 import {
-  deletePrivateMessage, editAudioCard, editMessageText, sendAudioCard, sendMessageWithButtons,
+  deletePrivateMessage, editAudioCard, editMessageReplyMarkup, editMessageText, sendAudioCard, sendMessageWithButtons,
   type TelegramAudioSource, type TelegramInlineButton, type TelegramSentAudio,
 } from "./api.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -123,6 +123,18 @@ export function presentVoiceCard(a: VoiceCardArgs): Promise<void> {
     await presentText(a);
   };
   return a.edit ? inOrder(a.chatId, a.edit.messageId, run) : run();
+}
+
+/**
+ * Сменить только кнопки карточки (подменю «Фильтр» и назад, 30.11.2026): образец и подпись не перезагружаются.
+ * true — кнопки сменились (или уже такие); false — правка не прошла, вызывающий перерисует карточку целиком.
+ */
+export function swapVoiceCardButtons(chatId: string, edit: PickerEdit, buttons: TelegramInlineButton[][]): Promise<boolean> {
+  return inOrder(chatId, edit.messageId, async () => {
+    if (wasReplaced(chatId, edit.messageId)) return true;
+    try { await editMessageReplyMarkup(chatId, edit.messageId, buttons); return true; }
+    catch (err) { return isNotModified(err); }
+  });
 }
 
 /** Убрать карточку выбора и показать короткое сообщение (отмена, «готовлю»): номер сообщения нужен, чтобы потом его править. */

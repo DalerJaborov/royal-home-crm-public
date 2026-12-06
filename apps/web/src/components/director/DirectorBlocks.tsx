@@ -79,12 +79,27 @@ export function KpiTile({ kpi, onDrill, canDrill = () => true }: { kpi: Director
   return <div className="ry-tile dd-tile" data-variant={variant} data-wide={wide} data-kpi={kpi.key}>{inner}</div>;
 }
 
+/**
+ * Какие плитки KPI рисовать (волна D, 06.12.2026):
+ *  - деньги — только с правом (сервер отдаёт value=null, но и пустой плитки быть не должно);
+ *  - «Без контакта» здесь нет: то же число и тот же список живут в плитке «Скорость ответа»
+ *    (SpeedBlock) — одно слово не должно стоять на экране дважды;
+ *  - плитка с нулём и без прошлого периода для сравнения (0 или нет данных) — пустая, её нет.
+ */
+export function visibleKpis(data: DirectorDashboardResponse): DirectorKpi[] {
+  return data.kpis
+    .filter((k) => k.unit !== "tjs" || data.seesMoney)
+    .filter((k) => k.key !== "noContact")
+    .filter((k) => !(k.value === 0 && (k.prev === 0 || k.prev === null)));
+}
+
 export function KpiBlock({ data, onDrill, canDrill }: { data: DirectorDashboardResponse; onDrill: (key: DirectorDrillKey, label: string) => void; canDrill?: CanDrill }) {
-  // Без права на деньги плитки денег не рисуются вовсе: сервер отдаёт value=null, но и пустой плитки быть не должно.
-  const kpis = data.kpis.filter((k) => k.unit !== "tjs" || data.seesMoney);
+  const kpis = visibleKpis(data);
   return (
     <RhSection title="Главные цифры" id="dd-kpi">
-      <div className="dd-kpis">{kpis.map((k) => <KpiTile key={k.key} kpi={k} onDrill={onDrill} canDrill={canDrill} />)}</div>
+      {kpis.length === 0
+        ? <div className="dd-card"><p className="dd-quiet">За период пока пусто.</p></div>
+        : <div className="dd-kpis">{kpis.map((k) => <KpiTile key={k.key} kpi={k} onDrill={onDrill} canDrill={canDrill} />)}</div>}
     </RhSection>
   );
 }
@@ -212,9 +227,14 @@ export function SourcesBlock({ data }: { data: DirectorDashboardResponse }) {
 }
 
 /** План и факт комиссии за месяц: кольцо с процентом и остаток. Блок есть только при праве на деньги. */
+/** План задан по-настоящему (не умолчание системы) и есть факт, с которым его сравнивать. */
+export function planIsSet(p: DirectorDashboardResponse["plan"]): boolean {
+  return !p.planIsDefault && p.commissionPlan !== null && p.commissionPlan > 0 && p.fact !== null;
+}
+
 export function PlanBlock({ data, settingsTo }: { data: DirectorDashboardResponse; settingsTo?: string }) {
   const p = data.plan;
-  const hasPlan = !p.planIsDefault && p.commissionPlan !== null && p.commissionPlan > 0 && p.fact !== null;
+  const hasPlan = planIsSet(p);
   const pct = hasPlan ? Math.max(0, Math.round(p.pct ?? sharePct(p.fact, p.commissionPlan) ?? 0)) : 0;
   const monthName = (() => {
     const [y, m] = p.month.split("-").map(Number);
@@ -369,7 +389,9 @@ export function DirectorBlocks({ data, order, mobile, compact = false, settingsT
 }) {
   const render: Record<DashboardBlock, ReactNode> = {
     kpi: <KpiBlock key="kpi" data={data} onDrill={onDrill} canDrill={canDrill} />,
-    plan: data.seesMoney ? <PlanBlock key="plan" data={data} settingsTo={settingsTo} /> : null,
+    // Плана нет — блока нет: «План не задан» и нулевое кольцо ничего не говорят, а ссылка
+    // «задать план» уже стоит в плите комиссии на главной (волна D, 06.12.2026).
+    plan: data.seesMoney && planIsSet(data.plan) ? <PlanBlock key="plan" data={data} settingsTo={settingsTo} /> : null,
     speed: <SpeedBlock key="speed" data={data} onDrill={onDrill} canDrill={canDrill} />,
     agents: <AgentsBlock key="agents" data={data} mobile={mobile} compact={compact} />,
     funnel: <FunnelBlock key="funnel" data={data} />,

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 821,
-  "forks": 4647,
+  "forks": 4653,
   "mounts": 92,
   "cron": 174,
   "jobs": 37,
@@ -24590,7 +24590,7 @@
     },
     {
      "k": "do",
-     "t": "const [districtGroups, money] = await Promise.all([ prisma.property.groupBy({ by: [\"districtId\"], where: { st…",
+     "t": "const [districtGroups, money] = await Promise.all([ ownScopeOnly ? Promise.resolve([] as { districtId: string…",
      "a": [
       "считает в базе: property"
      ],
@@ -24606,7 +24606,7 @@
     },
     {
      "k": "do",
-     "t": "const [portfolioRows, medianRows] = await Promise.all([ prisma.$queryRaw<{ total: number | null }[]>` SELECT …",
+     "t": "const [portfolioRows, medianRows] = ownScopeOnly ? [[], []] as [{ total: number | null }[], { districtId: str…",
      "a": [
       "обращается к базе своим SQL"
      ],
@@ -130113,12 +130113,57 @@
          "a": [],
          "c": [
           {
+           "k": "if",
+           "t": "active.has(r.agentId)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
            "k": "do",
-           "t": "if (!active.has(r.agentId) && await removeAgentClone(r.agentId, key, fetcher) === \"DELETED\") removed++;",
+           "t": "const res = await removeAgentClone(r.agentId, key, fetcher);",
            "a": [
             "зовёт removeAgentClone()"
            ],
            "c": []
+          },
+          {
+           "k": "if",
+           "t": "res === \"DELETED\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "removed++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "elseif",
+           "t": "res === \"FAILED\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "failed++;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
           }
          ]
         }
@@ -130131,9 +130176,54 @@
        "c": [
         {
          "k": "do",
-         "t": "if (await removeAgentClone(row.agentId, key, fetcher) === \"DELETED\") removed++;",
+         "t": "const res = await removeAgentClone(row.agentId, key, fetcher);",
          "a": [
           "зовёт removeAgentClone()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "res === \"DELETED\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "removed++;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "elseif",
+         "t": "res === \"FAILED\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "failed++;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "failed > 0",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError(\"telegram\", `Клоны голосов: не удалось стереть у ElevenLabs ${failed} шт. (ключ, сеть или…",
+         "a": [
+          "запись в журнал ошибок"
          ],
          "c": []
         }

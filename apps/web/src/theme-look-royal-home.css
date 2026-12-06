@@ -366,3 +366,6 @@
   :root[data-ui-look="royal"] [data-ry-section="home"] .ry-row-right:has(.ry-home-chip) { flex: 1 1 100%; justify-content: flex-start; }
   :root[data-ui-look="royal"] [data-ry-section="home"] .ry-row-right .ry-home-chip { max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: left; justify-content: flex-start; }
 }
+
+/* Волна D (06.12.2026): «На сегодня всё спокойно» у агента вместо трёх нулевых плиток. */
+:root[data-ui-look="royal"] [data-ry-section="home"] .ry-agent-calm { margin: 0; padding: 14px 20px; border-radius: var(--rh-r-lg); background: var(--rh-ui-card); box-shadow: var(--rh-ui-shadow), 0 0 0 1px var(--rh-ui-ring); color: var(--rh-ui-hint); font-size: var(--rh-fs-md); }

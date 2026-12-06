@@ -101,3 +101,12 @@ export function blockOrder(role: string | null | undefined, seesMoney: boolean):
       : ["plan", "kpi", "funnel", "reasons", "speed", "agents", "sources"];
   return seesMoney ? order : order.filter((b) => b !== "plan");
 }
+
+/**
+ * «Аналитика» на ГЛАВНОЙ (волна D, 06.12.2026). РОП видит коротко: скорость ответа и свою команду
+ * (воронка, KPI, источники — это «Отчёты»). У директора внутри «Аналитики за период» — KPI, воронка,
+ * отказы, скорость, менеджеры; план и источники уже стоят выше плитой комиссии и колонкой источников.
+ */
+export function homeAnalyticsOrder(role: string | null | undefined): DashboardBlock[] {
+  return role === "HEAD_OF_SALES" ? ["speed", "agents"] : ["kpi", "funnel", "reasons", "speed", "agents"];
+}

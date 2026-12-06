@@ -348,6 +348,8 @@ it("зависший ответ помощницы не держит offset ве
     setDeferredReplyCeilingForTests(null);
     // Отпускаем «зависший» ход: иначе очередь этого чата ждала бы его до потолка в соседних тестах.
     release({ ok: true, reply: "Готово." });
+    // Ждём доставку отпущенного ответа: без этого он прилетает в следующий тест (на медленной машине — первым в его список).
+    await vi.waitFor(() => expect(sentTexts()).toContain("Готово."), { timeout: 5_000 });
     stopTelegramBot();
     await vi.waitFor(() => expect(isTelegramPollerBusy()).toBe(false), { timeout: 3_000 });
     await prisma.processedMessage.deleteMany({ where: { channel: "TELEGRAM", messageId: id } });

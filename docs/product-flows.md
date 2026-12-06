@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **821**. Развилок в самих путях: **2599**; вместе с задачами по расписанию и фоновыми заданиями — **4647**. Модулей: **92**.
+Путей: **821**. Развилок в самих путях: **2599**; вместе с задачами по расписанию и фоновыми заданиями — **4653**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -5585,11 +5585,11 @@
         · дословно из кода
     - assignedBySupervisor = waiting.map((c)
       · зовёт clientNamePhoneSafe()
-- const [districtGroups, money] = await Promise.all([ prisma.property.groupBy({ by: ["districtId"], where: { st…
+- const [districtGroups, money] = await Promise.all([ ownScopeOnly ? Promise.resolve([] as { districtId: string…
   · считает в базе: property
 - const districts = await prisma.district.findMany({ where: { id: { in: districtIdsPresent } } });
   · читает в базе: district
-- const [portfolioRows, medianRows] = await Promise.all([ prisma.$queryRaw<{ total: number | null }[]>` SELECT …
+- const [portfolioRows, medianRows] = ownScopeOnly ? [[], []] as [{ total: number | null }[], { districtId: str…
   · обращается к базе своим SQL
 - const demandCounts = await computeDemandCounts(topProperties);
   · зовёт computeDemandCounts()
@@ -28759,11 +28759,29 @@
     - const active = new Set((await prisma.agent.findMany({ where: { id: { in: former.map((r)
       · читает в базе: agent
     - для каждого: const r of former
-      - if (!active.has(r.agentId) && await removeAgentClone(r.agentId, key, fetcher) === "DELETED") removed++;
+      - если active.has(r.agentId)
+        - continue;
+          · переходит к следующему
+      - const res = await removeAgentClone(r.agentId, key, fetcher);
         · зовёт removeAgentClone()
+      - если res === "DELETED"
+        - removed++;
+          · дословно из кода
+      - иначе если res === "FAILED"
+        - failed++;
+          · дословно из кода
   - для каждого: const row of stale
-    - if (await removeAgentClone(row.agentId, key, fetcher) === "DELETED") removed++;
+    - const res = await removeAgentClone(row.agentId, key, fetcher);
       · зовёт removeAgentClone()
+    - если res === "DELETED"
+      - removed++;
+        · дословно из кода
+    - иначе если res === "FAILED"
+      - failed++;
+        · дословно из кода
+  - если failed > 0
+    - void logSystemError("telegram", `Клоны голосов: не удалось стереть у ElevenLabs ${failed} шт. (ключ, сеть или…
+      · запись в журнал ошибок
   - const abandoned = await prisma.agentVoiceClone.findMany({ where: { status: { in: ["AWAITING_SAMPLE", "PENDING…
     · читает в базе: agentVoiceClone
   - для каждого: const row of abandoned

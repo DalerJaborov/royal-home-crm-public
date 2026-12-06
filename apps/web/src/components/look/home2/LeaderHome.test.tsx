@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -109,8 +109,38 @@ beforeEach(() => {
   h.apiFails = false;
   h.hidden = [];
   h.order = undefined;
+  // «Аналитика за период» директора свёрнута, пока её не раскрыли (волна D): в тестах ниже — раскрыта.
+  localStorage.setItem("rh:home:analytics-open", "1");
 });
 afterEach(cleanup);
+
+describe("«Аналитика за период» (волна D, 06.12.2026)", () => {
+  it("директор: свёрнута по умолчанию, дашборд не монтируется; раскрытие помнится на устройстве", () => {
+    localStorage.removeItem("rh:home:analytics-open");
+    h.role = "DIRECTOR";
+    const { container } = renderHome();
+    expect(screen.queryByText("дашборд целиком")).toBeNull();
+    const summary = screen.getByText("Аналитика за период");
+    const details = summary.closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    screen.getByText("дашборд целиком");
+    expect(localStorage.getItem("rh:home:analytics-open")).toBe("1");
+    cleanup();
+    renderHome();
+    screen.getByText("дашборд целиком");
+    expect(container).toBeTruthy();
+  });
+
+  it("РОП: короткая «Аналитика» без складки", () => {
+    localStorage.removeItem("rh:home:analytics-open");
+    h.role = "HEAD_OF_SALES";
+    renderHome();
+    expect(screen.queryByText("Аналитика за период")).toBeNull();
+    screen.getByText("дашборд целиком");
+  });
+});
 
 describe("главная руководителя как в макете", () => {
   it.each(["DIRECTOR", "ADMIN", "HEAD_OF_SALES"])("%s: блоки макета сверху в порядке раскладки, ниже «Аналитика»", (role) => {
@@ -199,7 +229,8 @@ describe("главная руководителя как в макете", () =>
     expect(plate.textContent).toMatch(/48\s200/);
     expect(plate.textContent).toContain("80%");
     expect(plate.textContent).toContain("в сделках");
-    expect(plate.textContent).toContain("не связывались");
+    // «Без контакта» в плите больше нет: одно место на экране — плитка «Скорость ответа» (волна D).
+    expect(plate.textContent).not.toContain("не связывались");
     const tiles = container.querySelector('[data-block-body="tiles"]') as HTMLElement;
     expect(tiles.textContent).toContain("4");
     expect(tiles.textContent).toContain("дольше всех 40 мин");

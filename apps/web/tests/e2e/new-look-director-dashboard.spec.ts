@@ -21,6 +21,8 @@ async function open(browser: Browser, baseURL: string | undefined, role: RoleNam
   });
   const page = await context.newPage();
   await page.route("**/api/v1/ui-shell", (r) => r.request().method() === "GET" ? r.fulfill({ json: { enabled: true, look: "royal" }, headers: { "cache-control": "no-store" } }) : r.fallback());
+  // «Аналитика за период» свёрнута, пока её не раскрыли (волна D): раскрываем заранее, как это помнит устройство.
+  await page.addInitScript(() => { try { localStorage.setItem("rh:home:analytics-open", "1"); } catch { /* нет хранилища */ } });
   if (stub) await stubDirectorDashboard(page, { seesMoney });
   await page.goto(path);
   return { context, page };
@@ -49,23 +51,14 @@ for (const size of SIZES) {
     await expectDashboardHome(page);
     await expect(page.locator('[data-kpi="newLeads"]')).toContainText("148");
     await expect(page.locator('[data-kpi="newLeads"]')).toContainText("на 27 заявок больше, чем в прошлом периоде");
-    // Рост «без контакта» — плохо: красное, а не зелёное.
-    await expect(page.locator('[data-kpi="noContact"] .dd-delta')).toHaveAttribute("data-tone", "bad");
+    // План и источники с главной убраны (стоят выше плитой комиссии и колонкой источников), «Без контакта» живёт в «Скорости ответа».
     await expect(money(page).first()).toBeVisible();
-    await expect(page.locator("#dd-plan")).toContainText("80");
-    // «Откуда приходят» (28.11.2026): группы вместо каналов, «Свой клиент» отдельно, пустых строк нет.
-    const sources = page.locator("#dd-sources");
-    await expect(sources).toContainText("Переписки");
-    await expect(sources).toContainText("Свои клиенты");
-    await expect(sources).not.toContainText("Telegram 0");
-    await expect(sources.getByText(/^0 с\./)).toHaveCount(0);
-    if (process.env.SHOTS_DIR) await sources.screenshot({ path: `${process.env.SHOTS_DIR}/sources-${size.name}.png` });
+    await expect(page.locator("#dd-plan")).toHaveCount(0);
+    await expect(page.locator("#dd-sources")).toHaveCount(0);
+    await expect(page.locator('[data-kpi="noContact"]')).toHaveCount(0);
     await expect(root.getByText(/обновлено в \d\d:\d\d/)).toBeVisible();
-    // У директора план идёт выше плиток.
-    const y = async (sel: string) => (await page.locator(sel).first().boundingBox())!.y;
-    expect(await y("#dd-plan")).toBeLessThan(await y("#dd-speed"));
     // Клик по плитке — список записей, строка ведёт в карточку клиента.
-    await page.locator('[data-kpi="noContact"]').click();
+    await page.locator('[data-kpi="newLeads"]').click();
     const drill = page.getByTestId("director-drill");
     await expect(drill.getByRole("link").first()).toHaveAttribute("href", /\/clients\/c0$/);
     await page.keyboard.press("Escape");
@@ -96,7 +89,10 @@ for (const role of ["HEAD_OF_SALES"] as const) {
       const { context, page } = await open(browser, baseURL, role, size, false);
       const root = page.locator('[data-testid="director-dashboard"]');
       await expect(root.getByRole("heading", { name: "Аналитика", level: 2 })).toBeVisible({ timeout: 30_000 });
-      await expect(page.locator('[data-kpi="newLeads"]')).toBeVisible();
+      // У РОП на главной только скорость ответа и менеджеры (воронка, KPI, источники — в «Отчётах»).
+      await expect(page.locator("#dd-speed")).toBeVisible();
+      await expect(page.locator("#dd-agents")).toBeVisible();
+      for (const id of ["#dd-kpi", "#dd-plan", "#dd-sources", '[data-kpi="noContact"]']) await expect(page.locator(id), id).toHaveCount(0);
       await expect(money(page)).toHaveCount(0);
       await expect(root).not.toContainText("Выручка");
       await expect(root).not.toContainText("План и факт");
@@ -105,8 +101,7 @@ for (const role of ["HEAD_OF_SALES"] as const) {
         // У РОП сверху — скорость ответа и менеджеры, период по умолчанию — «Неделя».
         await expect(root.getByRole("radio", { name: "Неделя" })).toHaveAttribute("aria-checked", "true");
         const y = async (sel: string) => (await page.locator(sel).first().boundingBox())!.y;
-        expect(await y("#dd-speed")).toBeLessThan(await y("#dd-kpi"));
-        expect(await y("#dd-agents")).toBeLessThan(await y("#dd-kpi"));
+        expect(await y("#dd-speed")).toBeLessThan(await y("#dd-agents"));
       }
       await expectNoOverflowAt(page, size.width, ".dd-card, .dd-tile, .ry-row, .dd-agent-card, .dd-head, .dd-filters, .h2-fbar, .h2-plate, .h2-tile, .h2-cols, .h2-q, .h2-crew-person", { strips: ".dd-table-wrap, .dd-filters .ry-seg" });
       await context.close();
