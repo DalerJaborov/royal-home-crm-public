@@ -77,6 +77,7 @@ import { MarketBuyerListings } from "../components/MarketBuyerListings";
 import { ClientCardActions } from "../components/ClientCardContext";
 import "../theme-client-workspace.css";
 import "../look-lazy/clients.css";
+import { RoyalSelect } from "../components/look/shell/RoyalSelect";
 
 
 /**
@@ -232,6 +233,8 @@ function ClientDetailCard() {
       ? fromUrl
       : "short";
   });
+  /** Телефон агента: `?tab=market` — прокрутить к разделу «Рынок» в MobileClientCard. */
+  const [openedOnMarket] = useState(tab === "market");
   /** Карточка вкладок стоит ниже «Где сделка» — с сетки быстрых действий (`.cd-qa`)
    *  до неё есть чем прокручивать, особенно на телефоне. Переключатель вкладок
    *  из сетки не просто ставит `tab`, а ещё довозит до самих вкладок. */
@@ -768,7 +771,7 @@ function ClientDetailCard() {
         </span>
         <span className="acts">
           <span className="fld">
-            <select value={assignTo} onChange={(e) => setAssignTo(e.target.value)} aria-label="Кому назначить">
+            <RoyalSelect label="Кому назначить" value={assignTo} onChange={(v) => setAssignTo(v)}>
               <option value="">Выберите сотрудника</option>
               {/* Отсутствующих (отпуск, больничный, заморозка) не предлагаем:
                   передать карточку тому, кого нет на работе, — ровно та ошибка,
@@ -778,7 +781,7 @@ function ClientDetailCard() {
                   {staffOptionLabel(a)}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </span>
           <button
             className="pill sm"
@@ -825,7 +828,7 @@ function ClientDetailCard() {
         </span>
         <span className="acts">
           <span className="fld">
-            <select value={assignTo} onChange={(e) => setAssignTo(e.target.value)} aria-label="Кому передать">
+            <RoyalSelect label="Кому передать" value={assignTo} onChange={(v) => setAssignTo(v)}>
               <option value="">Выберите сотрудника</option>
               {/* Тот же отсев отсутствующих, что и выше. */}
               {staffForAssign
@@ -835,7 +838,7 @@ function ClientDetailCard() {
                     {staffOptionLabel(a)}
                   </option>
                 ))}
-            </select>
+            </RoyalSelect>
           </span>
           <button
             className="pill sm"
@@ -1504,6 +1507,7 @@ function ClientDetailCard() {
             showMoreSheet={showMoreSheet}
             onShowMoreSheet={setShowMoreSheet}
             commonMiddle={commonMiddle}
+            openMarketOnMount={openedOnMarket}
           />
         </div>
 

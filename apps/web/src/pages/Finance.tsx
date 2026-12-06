@@ -38,6 +38,7 @@ import { RoyalSection } from "../components/look/clients/RoyalSection";
 import { RoyalMoneyTiles } from "../components/look/money/RoyalMoneyTiles";
 import { RoyalMoneyStrip } from "../components/look/money/RoyalMoneyStrip";
 import "../look-lazy/money.css";
+import { RoyalSelect } from "../components/look/shell/RoyalSelect";
 
 /**
  * ФИНАНСЫ — экран /finance темы «Royal Home 2026», перенесённый из прототипа
@@ -228,7 +229,7 @@ function FinanceScreen({ royal }: { royal: boolean }) {
 
   if (clean) return <FinanceFrame clean royal={royal}><ClaudeMoneyPage royal={royal} summary={royal && current && !error ? <RoyalMoneyStrip current={current} previous={previous} /> : undefined} month={month} onMonthChange={setSelectedMonth} workspace={workspace} onWorkspaceChange={setWorkspace} canManage={canManage} archiveAllowed={can("archive.view")} onExport={exportCsv} exporting={exporting} exportError={exportError} pdfMonths={rangeMonths} overview={<>
     {error ? <CleanLoadError title="Финансовая сводка" retry={refetch} /> : isLoading ? <p className="cef-muted" role="status">Загружаем финансовую сводку…</p> : <>
-      <div className="cef-overview-period"><label>Графики за<select value={rangeMonths} onChange={(event) => setRangeMonths(Number(event.target.value))}>{RANGE_OPTIONS.map((option) => <option key={option.months} value={option.months}>{option.label}</option>)}</select></label></div>
+      <div className="cef-overview-period"><label>Графики за<RoyalSelect label="Графики за" value={rangeMonths} onChange={(v) => setRangeMonths(Number(v))}>{RANGE_OPTIONS.map((option) => <option key={option.months} value={option.months}>{option.label}</option>)}</RoyalSelect></label></div>
       {current ? royal ? <RoyalMoneyTiles
         commission={`${nums(current.revenue)}\u00a0с.`}
         companyRevenue={`${nums(current.companyRevenue)}\u00a0с.`}

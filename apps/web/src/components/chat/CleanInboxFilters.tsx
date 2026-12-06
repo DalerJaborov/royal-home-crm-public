@@ -1,5 +1,6 @@
 import type { ConversationFilters, InboxAccount } from "../../hooks/useConversations";
 import { channelMeta } from "../../lib/channelMeta";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 /** Presentation only: callbacks retain the inbox's existing filter semantics. */
 export function CleanInboxFilters({ channels, accounts, channel, accountId, onChannelChange, onAccountChange, open }: {
@@ -21,24 +22,24 @@ export function CleanInboxFilters({ channels, accounts, channel, accountId, onCh
     <div className="grid gap-3">
     <label className="grid gap-1.5 text-sm font-medium">
       Канал переписки
-      <select className="inp !min-h-11 !w-full !max-w-none" value={channel ?? ""} onChange={(event) => {
-        onChannelChange(event.target.value || undefined);
+      <RoyalSelect label="Канал переписки" className="ry-picker-field" value={channel ?? ""} onChange={(v) => {
+        onChannelChange(v || undefined);
         onAccountChange(undefined);
       }}>
         <option value="">Все каналы</option>
         {channels.map((value) => <option value={value} key={value}>{channelMeta(value).label}</option>)}
-      </select>
+      </RoyalSelect>
     </label>
     {(accounts.length > 1 || accountId) && <label className="grid gap-1.5 text-sm font-medium">
       Аккаунт компании
-      <select className="inp !min-h-11 !w-full !max-w-none" value={accountId ?? ""} onChange={(event) => {
-        onAccountChange(event.target.value || undefined);
+      <RoyalSelect label="Аккаунт компании" className="ry-picker-field" value={accountId ?? ""} onChange={(v) => {
+        onAccountChange(v || undefined);
         onChannelChange(undefined);
       }}>
         <option value="">Все аккаунты</option>
         {accountId && !accounts.some((account) => account.id === accountId) && <option value={accountId}>Выбранный аккаунт</option>}
         {accounts.map((account) => <option value={account.id} key={account.id}>{channelMeta(account.channel).label} · {account.title}</option>)}
-      </select>
+      </RoyalSelect>
     </label>}
     </div>
   </details>;

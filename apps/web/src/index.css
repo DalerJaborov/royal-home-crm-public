@@ -1581,3 +1581,14 @@ input:-webkit-autofill:active {
     position: static;
   }
 }
+
+/*
+ * «Цены рынка» (06.12.2026): раскладка фильтров БЕЗ привязки к виду. Страница отдаёт две раскладки сразу
+ * (ПК: сегменты; телефон: выборы из списка); в старом виде CSS нового вида не действует, и без этих правил
+ * на экране были бы видны обе. Оформление (липкая полоса, ряд, лента) — в theme-look-royal-marketing.css.
+ */
+.ry-mk-fl-mob { display: none; }
+@media (max-width: 819.98px) {
+  .ry-mk-fl-desk { display: none; }
+  .ry-mk-fl-mob { display: flex; flex-wrap: wrap; gap: 8px; }
+}

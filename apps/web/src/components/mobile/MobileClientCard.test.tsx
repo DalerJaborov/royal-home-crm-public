@@ -1,4 +1,9 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+
+const here = dirname(fileURLToPath(import.meta.url));
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Client } from "../../types";
 import { ClientStateBadge } from "../ClientStateBadge";
@@ -61,5 +66,39 @@ describe("mobile client card: «Написать в WhatsApp первыми» к
   });
   it("не показывает чужому (карточка закрыта)", () => {
     expect(render(base, { locked: true })).not.toContain("Написать в WhatsApp первыми");
+  });
+});
+
+describe("mobile client card: раздел «Рынок» как вкладка на ПК (?tab=market)", () => {
+  it("у покупателя «Рынок» — отдельный раздел с блоком «С площадок»", () => {
+    const html = render(base, { locked: false });
+    expect(html).toContain('id="client-market"');
+    expect(html).toContain("<h2>Рынок</h2>");
+    expect(html.match(/С площадок/g)).toHaveLength(1);
+  });
+  it("блок «С площадок» не дублируется внутри «Коротко»", () => {
+    const html = render(base, { locked: false });
+    const short = html.slice(html.indexOf("<h2>Коротко</h2>"), html.indexOf('id="client-market"'));
+    expect(short).not.toContain("С площадок");
+  });
+  it("у не-покупателя раздела «Рынок» нет", () => {
+    const html = render({ ...base, kind: "SELLER" } as Client, { locked: false, canBuy: false, isSeller: true });
+    expect(html).not.toContain('id="client-market"');
+  });
+  it("заявка до принятия рынок не показывает", () => {
+    const html = render({ ...base, pendingAcceptance: true });
+    expect(html).not.toContain('id="client-market"');
+  });
+});
+
+describe("mobile client card: ?tab=market прокручивает к «Рынку»", () => {
+  it("ClientDetail передаёт признак из адреса, карточка прокручивает к своему разделу", () => {
+    const detail = readFileSync(resolve(here, "../../pages/ClientDetail.tsx"), "utf8");
+    const card = readFileSync(resolve(here, "./MobileClientCard.tsx"), "utf8");
+    expect(detail).toContain("openMarketOnMount={openedOnMarket}");
+    expect(detail).toContain('useState(tab === "market")');
+    expect(card).toContain("target.scrollIntoView");
+    expect(card).toContain("ResizeObserver");
+    expect(card).toContain("scrollMarginTop");
   });
 });

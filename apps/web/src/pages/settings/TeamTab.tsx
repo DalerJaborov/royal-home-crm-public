@@ -29,6 +29,7 @@ import { PhoneInput } from "../../components/FormField";
 import { AgentPermissionsModal } from "../../components/AgentPermissionsModal";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { canManageStaffShabnam, samePersonAccounts } from "../../lib/staffShabnam";
+import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 /**
  * Браузерной трубки (WebRTC) у сотрудников больше нет — удалена 18.08.2026 вместе
@@ -461,7 +462,7 @@ export function AgentsSection() {
           </label>
           <label className="fld">
             <span className="lab">Роль</span>
-            <select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
+            <RoyalSelect label="Роль" value={form.role} onChange={(v) => setForm((f) => ({ ...f, role: v }))}>
               <option value="AGENT">Агент</option>
               <option value="MARKETING">Маркетинг</option>
               <option value="EDITOR">Монтажёр</option>
@@ -471,7 +472,7 @@ export function AgentsSection() {
               <option value="MANAGER">Менеджер</option>
               <option value="ADMIN">Администратор</option>
               {iAmDirector && <option value="DIRECTOR">Директор</option>}
-            </select>
+            </RoyalSelect>
             <span className="msg">Роль даёт набор прав по умолчанию. Дальше их можно поправить поштучно.</span>
           </label>
           {error && (
@@ -611,11 +612,7 @@ export function AgentsSection() {
                     </label>
                     <label className="fld">
                       <span className="lab">Роль</span>
-                      <select
-                        value={profileForm.role}
-                        onChange={(e) => setProfileForm((f) => ({ ...f, role: e.target.value }))}
-                        disabled={a.role === "DIRECTOR"}
-                      >
+                      <RoyalSelect label="Роль" value={profileForm.role} onChange={(v) => setProfileForm((f) => ({ ...f, role: v }))} disabled={a.role === "DIRECTOR"}>
                         <option value="AGENT">Агент</option>
                         <option value="MARKETING">Маркетинг</option>
                         <option value="EDITOR">Монтажёр</option>
@@ -625,7 +622,7 @@ export function AgentsSection() {
                         <option value="MANAGER">Менеджер</option>
                         <option value="ADMIN">Администратор</option>
                         {a.role === "DIRECTOR" && <option value="DIRECTOR">Директор</option>}
-                      </select>
+                      </RoyalSelect>
                     </label>
                     <label className="fld">
                       <span className="lab">Внутренний номер на станции</span>
@@ -655,16 +652,12 @@ export function AgentsSection() {
                         прихоть: кому-то она мешает, и запрет должен быть личным. */}
                     <label className="fld">
                       <span className="lab">Подсказка о звонящем</span>
-                      <select
-                        value={profileForm.whisperLanguage}
-                        onChange={(e) => setProfileForm((f) => ({ ...f, whisperLanguage: e.target.value }))}
-                        title="На каком языке сотруднику звучит подсказка о звонящем"
-                      >
+                      <RoyalSelect label="Подсказка о звонящем" buttonProps={{ title: "На каком языке сотруднику звучит подсказка о звонящем" }} value={profileForm.whisperLanguage} onChange={(v) => setProfileForm((f) => ({ ...f, whisperLanguage: v }))}>
                         <option value="">Как в агентстве</option>
                         <option value="tg">Таджикский</option>
                         <option value="ru">Русский</option>
                         <option value="off">Не играть</option>
-                      </select>
+                      </RoyalSelect>
                     </label>
                     {/* ОПЕРАТОР ПЕРВОЙ ЛИНИИ (владелец 20.09.2026: «незнакомый попадает
                         только в очередь на оператора, агент отвечает только своим
@@ -672,14 +665,10 @@ export function AgentsSection() {
                         CRM допишет человека в очередь, выключили — уберёт оттуда. */}
                     <label className="fld">
                       <span className="lab">Принимает незнакомые звонки</span>
-                      <select
-                        value={profileForm.takesUnknownCalls ? "yes" : "no"}
-                        onChange={(e) => setProfileForm((f) => ({ ...f, takesUnknownCalls: e.target.value === "yes" }))}
-                        title="Оператор первой линии: звонки с номеров, которых нет в базе, идут ему"
-                      >
+                      <RoyalSelect label="Принимает незнакомые звонки" buttonProps={{ title: "Оператор первой линии: звонки с номеров, которых нет в базе, идут ему" }} value={profileForm.takesUnknownCalls ? "yes" : "no"} onChange={(v) => setProfileForm((f) => ({ ...f, takesUnknownCalls: v === "yes" }))}>
                         <option value="no">Нет — только свои клиенты</option>
                         <option value="yes">Да — оператор первой линии</option>
-                      </select>
+                      </RoyalSelect>
                       <span className="msg">
                         {profileForm.takesUnknownCalls
                           ? "Звонки с незнакомых номеров идут в очередь операторов, и он в ней состоит."
@@ -704,14 +693,10 @@ export function AgentsSection() {
                         конкретному сотруднику. true по умолчанию, как и общий рубильник. */}
                     <label className="fld">
                       <span className="lab">Присылать мои посты в Telegram</span>
-                      <select
-                        value={profileForm.sharePostTelegram ? "yes" : "no"}
-                        onChange={(e) => setProfileForm((f) => ({ ...f, sharePostTelegram: e.target.value === "yes" }))}
-                        title="После публикации объекта присылать готовый пост со ссылками и кнопкой «Поделиться»"
-                      >
+                      <RoyalSelect label="Присылать мои посты в Telegram" buttonProps={{ title: "После публикации объекта присылать готовый пост со ссылками и кнопкой «Поделиться»" }} value={profileForm.sharePostTelegram ? "yes" : "no"} onChange={(v) => setProfileForm((f) => ({ ...f, sharePostTelegram: v === "yes" }))}>
                         <option value="yes">Да</option>
                         <option value="no">Нет</option>
-                      </select>
+                      </RoyalSelect>
                     </label>
                     {/* ЛИЧНЫЕ ВЫХОДНЫЕ (владелец 11.10.2026). Свои клиенты остаются за
                         сотрудником и в выходной: их сообщения и звонки доходят как обычно. */}
@@ -732,10 +717,7 @@ export function AgentsSection() {
                         учётка РОП. Только подпись — права, клиенты и Telegram у учёток свои. */}
                     <label className="fld wide">
                       <span className="lab">Это тот же человек, что и</span>
-                      <select
-                        value={profileForm.samePersonAgentId}
-                        onChange={(e) => setProfileForm((f) => ({ ...f, samePersonAgentId: e.target.value }))}
-                      >
+                      <RoyalSelect label="Это тот же человек, что и" value={profileForm.samePersonAgentId} onChange={(v) => setProfileForm((f) => ({ ...f, samePersonAgentId: v }))}>
                         <option value="">Нет, отдельный человек</option>
                         {(agents ?? [])
                           .filter((other) => other.id !== a.id)
@@ -744,7 +726,7 @@ export function AgentsSection() {
                               {other.fullName} · {ROLE_LABELS[other.role]}
                             </option>
                           ))}
-                      </select>
+                      </RoyalSelect>
                       <span className="msg">
                         Только подпись, чтобы не путать учётки. Права, клиенты и Telegram у каждой учётки свои.
                       </span>

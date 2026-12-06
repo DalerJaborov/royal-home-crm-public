@@ -4,6 +4,7 @@ import { isSellerControlRopRole, type BuyerShowingCandidatePreview } from "@roya
 import { api } from "../../lib/api";
 import { dushanbeDateTime } from "../../lib/date";
 import { useAgents } from "../../hooks/useAgents";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 const labels: Record<string, string> = { RECORDED: "Показ внесён", WAITING: "Срок проверки не наступил", MISSING_SHOWING: "Соответствующий показ не найден", MATCH_UNCERTAIN: "Есть показ этого объекта; связь с договорённостью требует проверки", ASSIGNMENT_ENDED: "Прежняя работа завершена" };
 export function BuyerShowingCandidatesPanel() {
@@ -15,7 +16,7 @@ export function BuyerShowingCandidatesPanel() {
   const query = useQuery({ queryKey: ["buyer-showing-candidates"], queryFn: () => api<{ items: BuyerShowingCandidatePreview[] }>("/security/cases/buyer-showing-candidates") });
   return <details className="card my-3"><summary>Договорённости о показе — предпросмотр</summary>
     <p className="sub">Последние 100 договорённостей из разговоров и переписки. Предварительные записи не создают задач. Рабочее исполнение доступно только новым отдельно разрешённым записям и при включённом серверном допуске.</p>
-    {query.data?.items.some(row => row.executionMode === "LIVE") && <label>Ответственный руководитель<select value={ropAgentId} onChange={e => setRopAgentId(e.target.value)}><option value="">Выберите</option>{agents.data?.filter(a => a.isActive && isSellerControlRopRole(a.role)).map(a => <option key={a.id} value={a.id}>{a.fullName}</option>)}</select></label>}
+    {query.data?.items.some(row => row.executionMode === "LIVE") && <label>Ответственный руководитель<RoyalSelect label="Ответственный руководитель" value={ropAgentId} onChange={(v) => setRopAgentId(v)}><option value="">Выберите</option>{agents.data?.filter(a => a.isActive && isSellerControlRopRole(a.role)).map(a => <option key={a.id} value={a.id}>{a.fullName}</option>)}</RoyalSelect></label>}
     {start.isError && <p role="alert">{start.error.message}</p>}
     {query.isPending ? <p>Загрузка…</p> : query.isError ? <p role="alert">Не удалось загрузить договорённости. <button onClick={() => void query.refetch()}>Повторить</button></p>
       : !query.data?.items.length ? <p>Новых договорённостей нет. Старые данные автоматически не импортируются.</p>

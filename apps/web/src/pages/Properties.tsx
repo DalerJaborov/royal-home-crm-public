@@ -45,6 +45,7 @@ import { useAccumulatedPages } from "../hooks/useAccumulatedPages";
 import type { Property } from "../types";
 import { ObjectsTabs } from "../components/SectionTabs";
 import "../look-lazy/objects.css";
+import { RoyalSelect } from "../components/look/shell/RoyalSelect";
 
 /** Тексты подтверждения — один источник на десктоп и мобильный (окно там одно и то же). */
 const BULK_CONFIRM: Record<BulkAction, { title: string; confirmLabel: string; danger: boolean; describe: (n: number) => string }> = {
@@ -961,17 +962,14 @@ export function Properties() {
           )}
           <label className="fld">
             <span className="lab">Тип объекта</span>
-            <select
-              value={filters.type ?? ""}
-              onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value || undefined, page: 1 }))}
-            >
+            <RoyalSelect label="Тип объекта" value={filters.type ?? ""} onChange={(v) => setFilters((f) => ({ ...f, type: v || undefined, page: 1 }))}>
               <option value="">Все типы</option>
               {Object.entries(PROPERTY_TYPE_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </label>
           {/* Район в CRM выбирается несколькими сразу (сервер принимает
               districtIds списком) — поэтому не `select` эталона, а его же
@@ -1062,14 +1060,11 @@ export function Properties() {
           </div>
           <label className="fld">
             <span className="lab">Порядок</span>
-            <select
-              value={filters.sort ?? ""}
-              onChange={(e) => setFilters((f) => ({ ...f, sort: e.target.value || undefined, page: 1 }))}
-            >
+            <RoyalSelect label="Порядок" value={filters.sort ?? ""} onChange={(v) => setFilters((f) => ({ ...f, sort: v || undefined, page: 1 }))}>
               <option value="">Сначала новые</option>
               <option value="price_asc">Сначала дешёвые</option>
               <option value="price_desc">Сначала дорогие</option>
-            </select>
+            </RoyalSelect>
           </label>
           <label className="chk">
             <input

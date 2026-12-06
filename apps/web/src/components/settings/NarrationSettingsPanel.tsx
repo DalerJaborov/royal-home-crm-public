@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { NARRATION_LISTEN_PER_PERSON_DEFAULT, NARRATION_PROPERTY_TYPES, NARRATION_PROPERTY_TYPE_LABELS, NARRATION_TAJIK_MODELS, narrationPronunciationRuleHeldBack, type NarrationConfig, type NarrationEnding, type NarrationPropertyType, type NarrationSettingsView, type NarrationTemplate } from "@royal-home/shared";
 import { api } from "../../lib/api";
 import { NarrationMusicLibrary } from "./NarrationMusicLibrary";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 /**
  * НАСТРОЙКИ CRM → «ОЗВУЧКА РОЛИКОВ» (14.11.2026, владелец: «всю техническую часть полностью
@@ -61,11 +62,11 @@ export function NarrationSettingsPanel() {
       <fieldset className="space-y-2" disabled={readOnly || busy}>
         <legend className="text-sm font-semibold">Модель и голоса</legend>
         <label className="block text-sm">Модель озвучки
-          <select className="mt-1 w-full rounded border p-2" value={model} onChange={(e) => setModelId(e.target.value)}>
+          <RoyalSelect label="Модель озвучки" className="ry-picker-field" value={model} onChange={(v) => setModelId(v)}>
             {!model && <option value="">Выберите модель</option>}
             {NARRATION_TAJIK_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             {model && !NARRATION_TAJIK_MODELS.some((m) => m.id === model) && <option value={model}>{model} (без таджикского)</option>}
-          </select>
+          </RoyalSelect>
         </label>
         <label className="block text-sm">Голоса: одна строка «ID | название | м или ж»
           <textarea className="mt-1 min-h-24 w-full rounded border p-2 font-mono text-sm" value={voicesText ?? voiceLines(config)} onChange={(e) => setVoicesText(e.target.value)} />
@@ -141,9 +142,9 @@ export function NarrationSettingsPanel() {
         {templates.map((t, i) => <details key={t.id} className="space-y-1 rounded border p-2"><summary className="cursor-pointer text-sm font-medium">{t.name}{t.manualOnly ? " (вручную)" : ""} · {t.lang === "tg" ? "тоҷикӣ" : "рус."}</summary>
           <div className="flex flex-wrap gap-2">
             <input aria-label="Название шаблона" className="min-w-0 flex-1 basis-full rounded border p-2 text-sm sm:basis-0" value={t.name} onChange={(e) => setTemplatesDraft(templates.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
-            <select aria-label="Язык шаблона" className="rounded border p-2 text-sm" value={t.lang} onChange={(e) => setTemplatesDraft(templates.map((x, j) => j === i ? { ...x, lang: e.target.value as "tg" | "ru" } : x))}>
+            <RoyalSelect label="Язык шаблона" className="ry-picker-field" value={t.lang} onChange={(v) => setTemplatesDraft(templates.map((x, j) => j === i ? { ...x, lang: v as "tg" | "ru" } : x))}>
               <option value="tg">по-таджикски</option><option value="ru">по-русски</option>
-            </select>
+            </RoyalSelect>
             <button type="button" className="pill sm" onClick={() => setTemplatesDraft(templates.filter((_, j) => j !== i))}>Убрать</button>
           </div>
           <TypeChecks label="Подходит для" value={t.propertyTypes} onChange={(next) => setTemplatesDraft(templates.map((x, j) => j === i ? { ...x, propertyTypes: next } : x))} />
@@ -161,9 +162,9 @@ export function NarrationSettingsPanel() {
         </p>
         {endings.map((e, i) => <details key={e.id} className="space-y-1 rounded border p-2"><summary className="cursor-pointer text-sm font-medium">{e.text.slice(0, 50)}…</summary>
           <div className="flex flex-wrap gap-2">
-            <select aria-label="Язык концовки" className="rounded border p-2 text-sm" value={e.lang} onChange={(ev) => setEndingsDraft(endings.map((x, j) => j === i ? { ...x, lang: ev.target.value as "tg" | "ru" } : x))}>
+            <RoyalSelect label="Язык концовки" className="ry-picker-field" value={e.lang} onChange={(v) => setEndingsDraft(endings.map((x, j) => j === i ? { ...x, lang: v as "tg" | "ru" } : x))}>
               <option value="tg">по-таджикски</option><option value="ru">по-русски</option>
-            </select>
+            </RoyalSelect>
             <button type="button" className="pill sm" onClick={() => setEndingsDraft(endings.filter((_, j) => j !== i))}>Убрать</button>
           </div>
           <TypeChecks label="Подходит для" value={e.propertyTypes} onChange={(next) => setEndingsDraft(endings.map((x, j) => j === i ? { ...x, propertyTypes: next } : x))} />

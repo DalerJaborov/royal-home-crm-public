@@ -40,6 +40,7 @@ import { NewDealSheet } from "../components/NewDealSheet";
 import type { Deal } from "../types";
 import { dealSubmitCurrencyProps } from "../lib/dealSubmitCurrency";
 import "../look-lazy/deals.css";
+import { RoyalSelect } from "../components/look/shell/RoyalSelect";
 
 // Только стадии активного пайплайна — сделка сюда попадает и уходит быстро, поэтому
 // доска не растёт бесконечно. Завершённые и отменённые сделки копятся годами, для них —
@@ -665,14 +666,14 @@ export function Deals() {
       <label className="field">
         <span className="lab">Кто ведёт</span>
         <span className="fld">
-          <select value={filterAgentId} onChange={(e) => setFilterAgentId(e.target.value)} aria-label="Фильтр по агенту">
+          <RoyalSelect label="Фильтр по агенту" value={filterAgentId} onChange={(v) => setFilterAgentId(v)}>
             <option value="">Все агенты</option>
             {agentsList?.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.fullName}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </span>
       </label>
     </Rh2Sheet>

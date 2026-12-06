@@ -81,7 +81,7 @@ describe("«Передать»: выбор агента", () => {
   });
   it("строка рисует выбор агента с подписью и в массовой, и в одиночной передаче", () => {
     const src = read("./CleanDecisionRow.tsx");
-    expect(src).toContain("aria-label={row.choice.label}");
+    expect(src).toContain("label={row.choice.label}");
     expect(src).toContain("}, choice);");
   });
 });

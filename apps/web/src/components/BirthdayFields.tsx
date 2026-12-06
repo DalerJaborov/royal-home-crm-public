@@ -1,6 +1,7 @@
 import { useId, useRef, type KeyboardEvent } from "react";
 import { BirthdayCakeIcon } from "./BirthdayArt";
 import { BIRTH_AGE_MAX, BIRTH_AGE_MIN, type BirthDateInput, type BirthDateView } from "@royal-home/shared";
+import { RoyalSelect } from "./look/shell/RoyalSelect";
 
 /**
  * Поле «День рождения» (28.11.2026): день и месяц списками (на телефоне открывается
@@ -72,25 +73,25 @@ export function BirthdayFields({
       <div className="bd-row" role="group" aria-label="День рождения">
         <label className="field">
           <span className="lab">День</span>
-          <select className="inp" value={value.day} disabled={disabled} onChange={(e) => set({ day: e.target.value })} aria-label="День рождения, число">
+          <RoyalSelect label="День рождения, число" className="ry-picker-field" value={value.day} disabled={disabled} onChange={(v) => set({ day: v })}>
             <option value="">Число</option>
             {Array.from({ length: 31 }, (_, i) => (
               <option key={i + 1} value={String(i + 1)}>
                 {i + 1}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </label>
         <label className="field bd-month">
           <span className="lab">Месяц</span>
-          <select className="inp" value={value.month} disabled={disabled} onChange={(e) => set({ month: e.target.value })} aria-label="День рождения, месяц">
+          <RoyalSelect label="День рождения, месяц" className="ry-picker-field" value={value.month} disabled={disabled} onChange={(v) => set({ month: v })}>
             <option value="">Выберите</option>
             {BIRTH_MONTHS.map((m, i) => (
               <option key={m} value={String(i + 1)}>
                 {m}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </label>
         <label className="field">
           <span className="lab">Год, по желанию</span>
@@ -186,14 +187,14 @@ function BirthdayChips({ value, set, disabled, problem, id }: { value: BirthDraf
             <span className="bd-day-face" aria-hidden="true">
               {value.day || "–"}
             </span>
-            <select className="bd-day-sel" value={value.day} disabled={disabled} onChange={(e) => set({ day: e.target.value })} aria-label="День рождения, число">
+            <RoyalSelect label="День рождения, число" className="bd-day-sel" value={value.day} disabled={disabled} onChange={(v) => set({ day: v })}>
               <option value="">Число</option>
               {Array.from({ length: 31 }, (_, i) => (
                 <option key={i + 1} value={String(i + 1)}>
                   {i + 1}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </span>
         </label>
         <label className="field bd-year">

@@ -4,7 +4,9 @@ import {
   MARKET_BUYER_LISTINGS_MAX_OFFSET,
   type MarketBuyerListingsResponse,
   type MarketHistoryResponse,
+  type MarketHistorySegmentsResponse,
   type MarketOverpricedResponse,
+  type MarketPriceReviewResponse,
   type MarketSegmentsQuery,
   type MarketSegmentsResponse,
 } from "@royal-home/shared";
@@ -119,5 +121,25 @@ export function useMarketOverpriced() {
     queryFn: () => api<MarketOverpricedResponse>("/market/overpriced"),
     staleTime: 5 * 60_000,
     retry: false,
+  });
+}
+
+/**
+ * Ряды цены за м² для карточек сегментов (GET /market/history/segments): ОДИН запрос на страницу, а не по запросу на
+ * карточку. Ошибка не мешает странице: без рядов карточка просто пишет «динамика копится».
+ */
+export function useMarketSegmentSeries(building?: "new" | "secondary") {
+  return useQuery({
+    queryKey: ["market-segment-series", building ?? "any"],
+    queryFn: () => api<MarketHistorySegmentsResponse>(`/market/history/segments${building ? `?building=${building}` : ""}`),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
+/** «Предложить снизить цену» (POST /market/overpriced/:propertyId/price-review): одно уведомление ответственному агенту. */
+export function useMarketPriceReview() {
+  return useMutation<MarketPriceReviewResponse, Error, string>({
+    mutationFn: (propertyId) => api<MarketPriceReviewResponse>(`/market/overpriced/${encodeURIComponent(propertyId)}/price-review`, { method: "POST", body: {} }),
   });
 }

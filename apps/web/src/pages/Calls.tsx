@@ -51,6 +51,7 @@ import { CallSourceMark } from "../components/look/calls/CallSourceMark";
 import { RoyalCallsTop } from "../components/look/calls/RoyalCallsTop";
 import { clientDisplayName } from "../lib/clientFormat";
 import "../look-lazy/calls.css";
+import { RoyalSelect } from "../components/look/shell/RoyalSelect";
 
 /**
  * «Звонки» — как агентство разговаривает с клиентами.
@@ -825,22 +826,17 @@ export function Calls() {
             {supervisor && callsSlice && (
               <label className="field" style={{ minWidth: 200 }}>
                 <span className="vh">Сотрудник</span>
-                <select
-                  className="inp"
-                  style={{ maxWidth: "none" }}
-                  value={agentId}
-                  onChange={(e) => {
-                    setAgentId(e.target.value);
+                <RoyalSelect label="Сотрудник" className="ry-picker-field" buttonProps={{ style: { maxWidth: "none" } }} value={agentId} onChange={(v) => {
+                    setAgentId(v);
                     setPage(1);
-                  }}
-                >
+                  }}>
                   <option value="">Все сотрудники</option>
                   {agents?.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.fullName}
                     </option>
                   ))}
-                </select>
+                </RoyalSelect>
               </label>
             )}
 
@@ -851,41 +847,31 @@ export function Calls() {
               <>
                 <label className="field" style={{ minWidth: 160 }}>
                   <span className="vh">Период</span>
-                  <select
-                    className="inp"
-                    style={{ maxWidth: "none" }}
-                    value={days}
-                    onChange={(e) => {
-                      setDays(Number(e.target.value));
+                  <RoyalSelect label="Период" className="ry-picker-field" buttonProps={{ style: { maxWidth: "none" } }} value={days} onChange={(v) => {
+                      setDays(Number(v));
                       setIncomingPage(1);
-                    }}
-                  >
+                    }}>
                     {INCOMING_PERIODS.map((p) => (
                       <option key={p.days} value={p.days}>
                         {p.label}
                       </option>
                     ))}
-                  </select>
+                  </RoyalSelect>
                 </label>
                 {withExtension.length > 0 && (
                   <label className="field" style={{ minWidth: 200 }}>
                     <span className="vh">Оператор</span>
-                    <select
-                      className="inp"
-                      style={{ maxWidth: "none" }}
-                      value={operator}
-                      onChange={(e) => {
-                        setOperator(e.target.value);
+                    <RoyalSelect label="Оператор" className="ry-picker-field" buttonProps={{ style: { maxWidth: "none" } }} value={operator} onChange={(v) => {
+                        setOperator(v);
                         setIncomingPage(1);
-                      }}
-                    >
+                      }}>
                       <option value="">Все операторы</option>
                       {withExtension.map((agent) => (
                         <option key={agent.id} value={agent.sipExtension!}>
                           {agent.fullName}
                         </option>
                       ))}
-                    </select>
+                    </RoyalSelect>
                   </label>
                 )}
                 {/* «Без перезвона» — сужает журнал до пропущенных без исходящего
