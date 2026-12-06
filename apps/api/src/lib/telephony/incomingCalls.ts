@@ -42,6 +42,7 @@ import { whatsappLineBrand } from "../../messengers/accounts.js";
 import { findStaffPhone } from "../staffPhoneGuard.js";
 import { CONSULTANT_SESSION_WAIT_MS } from "./liveVoiceTimings.js";
 import { automationSwitchOn } from "../automationSwitches.js";
+import { loadDutyAgentId } from "./dutyOperator.js";
 // Реэкспорт — эта константа жила здесь до 03.09.2026 (аудит циклов), переехала
 // в incomingCallConstants.ts, чтобы её мог взять autoLeadFromCall.ts, не
 // замыкая цикл через весь этот файл. Реэкспорт сохраняет прежнюю точку входа.
@@ -1538,6 +1539,25 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
   };
   const missedCallSlot =
     client && !answered ? await claimAutoTaskSlot(client.id, "inbound_missed_callback", missedCallCallback.nextAction, missedCallCallback.nextActionDate) : null;
+  /**
+   * ОТВЕТСТВЕННЫЙ УВОЛЕН ИЛИ ЗАМОРОЖЕН — ЗАДАЧА И ПУШ ЕМУ НЕ ИДУТ (24.09.2026, ночная проверка №221/З2-2, решение владельца).
+   * Такой агент приравнён к «нет ответственного» (см. inboundRouting.ts::OPERATOR_REASONS) — ниже в notifyMissed это уходит
+   * руководителям. Посчитан до записи в хронологию: от него зависит, кому достаётся задача «перезвонить».
+   */
+  const assignedAgentUnavailable =
+    !!client?.assignedAgent && (!client.assignedAgent.isActive || !!client.assignedAgent.frozenAt);
+  /**
+   * ПРОПУЩЕННЫЙ ЗВОНОК БЕЗ ХОЗЯИНА — ДЕЖУРНОМУ (аудит недели 06.12.2026, К1). Карточка «Прочее» без агента (или агент уволен,
+   * заморожен) заводила задачу «перезвонить» общей, без исполнителя: за неделю 31 пропущенный номер так и остался без звонка
+   * из CRM. Теперь задача — дежурному оператору (lib/telephony/dutyOperator.ts, тот же человек, что принимает звонки и просьбы
+   * «перезвоните»), ему же пуш в часы приёма. Дежурного нет — прежняя общая задача и пуш руководителям. Рубильник
+   * `missedCallDutyTaskEnabled` (ВКЛ). Автоперезвон этим не включается — он свой рубильник (missedCallRedialEnabled).
+   */
+  const missedCallDutyId =
+    client && !answered && (!client.assignedAgentId || assignedAgentUnavailable) &&
+    (await automationSwitchOn("missedCallDutyTaskEnabled").catch(() => false))
+      ? await loadDutyAgentId().catch(() => null)
+      : null;
   if (client) {
     // «Входящий звонок клиента из WhatsApp: …» — начало строки держат noContact.ts и
     // callRecordings.ts, поэтому WhatsApp только дописывается (см. callSource.ts).
@@ -1554,11 +1574,12 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
           : {
               kind: "system",
               source: byConsultant ? "live-voice-consultant" : "incoming-call",
-              subjectAgentId: client.assignedAgentId ?? null,
-              // Клиент без агента позвонил сам: «Перезвонить» — задача руководства,
+              // Пропущенный без хозяина — дежурному (К1, 06.12.2026); уволенному/замороженному задачу не ставим.
+              subjectAgentId: missedCallDutyId ?? (assignedAgentUnavailable && !answered ? null : client.assignedAgentId ?? null),
+              // Клиент без агента позвонил сам, а дежурного нет: «Перезвонить» — задача руководства,
               // общая по замыслу (lib/timeline.ts, sharedTask), а не пропажа —
               // до 28.09 каждый такой звонок будил «Здоровье системы».
-              ...(client.assignedAgentId ? {} : { sharedTask: true as const }),
+              ...(missedCallDutyId || (client.assignedAgentId && !(assignedAgentUnavailable && !answered)) ? {} : { sharedTask: true as const }),
             },
         type: "CALL",
         notes: byConsultant
@@ -1657,18 +1678,8 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
     );
   }
 
-  /**
-   * ОТВЕТСТВЕННЫЙ УВОЛЕН ИЛИ ЗАМОРОЖЕН — ЗАДАЧА И ПУШ ЕМУ НЕ ИДУТ (24.09.2026,
-   * ночная проверка №221/З2-2, решение владельца). Раньше `callbackAgentId`
-   * ставился на `assignedAgentId` независимо от того, работает ли этот
-   * человек сейчас: пропущенный звонок клиента уволенного/замороженного
-   * агента заводил ЕМУ задачу «перезвонить» и пуш, хотя он клиентов больше не
-   * ведёт. Тем же путём, что и у звонка «своему агенту» (см.
-   * inboundRouting.ts::OPERATOR_REASONS), такой агент теперь приравнён к «нет
-   * ответственного» — ниже в notifyMissed это уходит руководителям.
-   */
-  const assignedAgentUnavailable =
-    !!client?.assignedAgent && (!client.assignedAgent.isActive || !!client.assignedAgent.frozenAt);
+  // Раньше `callbackAgentId` ставился на `assignedAgentId` независимо от того, работает ли этот человек сейчас (см. выше,
+  // assignedAgentUnavailable). Без живого хозяина перезванивает дежурный (К1), если он назначен.
   const callbackAgentId = !answered && client?.assignedAgentId && !assignedAgentUnavailable ? client.assignedAgentId : null;
 
   /**
@@ -1839,7 +1850,7 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
       clientId: client?.id ?? null,
       callSource: incomingCallSourceFromChannel(entry.channelName),
     });
-    await notifyMissed(entry, client, callbackAgentId, assignedAgentUnavailable);
+    await notifyMissed(entry, client, callbackAgentId, assignedAgentUnavailable, missedCallDutyId);
   }
 
   if (entry.consultantAt && consultantCallEndedHook) {
@@ -1890,7 +1901,9 @@ async function notifyMissed(
   /** У карточки ЕСТЬ ответственный, но он уволен/заморожен — пуш руководству
    *  должен назвать эту причину, а не звучать как «у карточки нет
    *  ответственного» (что было бы неправдой). */
-  agentUnavailable = false
+  agentUnavailable = false,
+  /** Дежурный, которому досталась задача «перезвонить» по карточке без живого хозяина (К1, 06.12.2026). */
+  dutyAgentId: string | null = null
 ): Promise<void> {
   /**
    * Вне часов приёма не будим НИКОГО — ни агента, ни руководителя.
@@ -1933,6 +1946,21 @@ async function notifyMissed(
       tag: `incoming-missed-${entry.channelId}`,
     });
     return;
+  }
+
+  /**
+   * КАРТОЧКА БЕЗ ХОЗЯИНА, ЗАДАЧА У ДЕЖУРНОГО (К1, 06.12.2026): пуш — ему, это он перезванивает. Руководство при этом не будим,
+   * если агента нет вовсе (задача и так на человеке); уволенный/замороженный агент — руководству по-прежнему: там нужно
+   * действие (назначить того, кто продолжит).
+   */
+  if (dutyAgentId && client) {
+    await sendPushToAgent(dutyAgentId, {
+      title: "📞 Пропущенный звонок — перезвоните",
+      body: `${formatClientName(client)} звонил и не дозвонился, у карточки нет ответственного — задача перезвонить у вас`,
+      url: `/clients/${client.shortId}`,
+      tag: `incoming-missed-${entry.channelId}`,
+    });
+    if (!agentUnavailable) return;
   }
 
   const supervisors = await findAgentsWithPermission("clients.assign");

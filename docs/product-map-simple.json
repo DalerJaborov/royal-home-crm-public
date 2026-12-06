@@ -16,10 +16,10 @@
   "paths": 821,
   "cron": 173,
   "jobs": 37,
-  "conditions": 4604,
-  "untranslatedUnique": 543,
-  "untranslatedTotal": 691,
-  "partialUnique": 1227,
+  "conditions": 4609,
+  "untranslatedUnique": 544,
+  "untranslatedTotal": 692,
+  "partialUnique": 1228,
   "translatedShare": 85
  },
  "untranslated": [
@@ -454,6 +454,7 @@
   "parsed.data.status && parsed.data.status !== existing.status",
   "parsed.data.until && parsed.data.until.getTime() < Date.now()",
   "parsed.data.voiceId && !config.voices.some((v) => v.id === parsed.data.voiceId)",
+  "part.attempts[0]?.outcome !== \"REJECTED\"",
   "parts.ok + parts.failed",
   "path.dirname(path.resolve(full)) !== path.resolve(dir)",
   "path.dirname(path.resolve(full)) !== privateDirPath()",
@@ -88371,6 +88372,69 @@
        "k": "do",
        "a": [],
        "c": []
+      }
+     ]
+    },
+    {
+     "t": "если статус (ответ) — «suppressed»",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если нет: переписка (часть) или статус (часть) не «SUPPRESSED» или канал (часть) — «WEBSITE»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если source вид — «PUBLIC_COMMENT_REPLY» или source вид — «STAFF_PUBLIC_COMMENT_REPLY»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если part.attempts[0]?.outcome !== \"REJECTED\"",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "part.attempts[0]?.outcome !== \"REJECTED\"",
+           "more": true
+          },
+          {
+           "t": "если ответ — «skipped»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
       }
      ]
     },

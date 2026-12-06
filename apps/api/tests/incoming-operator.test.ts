@@ -927,3 +927,73 @@ describe("Уведомление о входящем звонке", () => {
     expect(incomingHoursOpen(same, dushanbeInputToDate("2026-08-11", "03:00"))).toBe(true);
   });
 });
+
+/**
+ * ПРОПУЩЕННЫЙ ЗВОНОК ПО КАРТОЧКЕ БЕЗ ХОЗЯИНА — ДЕЖУРНОМУ (аудит недели 06.12.2026, К1). Карточка «Прочее» без агента
+ * заводила задачу «перезвонить» общей, без исполнителя, и номер так и оставался без звонка из CRM. Теперь задача и пуш —
+ * дежурному (Settings.callbackOperatorAgentId), рубильник `missedCallDutyTaskEnabled`. Номера выдуманные.
+ */
+describe("Пропущенный по карточке без ответственного", () => {
+  let dutyId = "";
+  let saved: { callbackOperatorAgentId: string | null; incomingForwardPhone: string | null; missedCallDutyTaskEnabled: boolean } | null = null;
+
+  beforeAll(async () => {
+    dutyId = (await prisma.agent.create({
+      data: { fullName: `Дежурный ${runId}`, phone: `+99293${String(runId).slice(-7)}`, role: "AGENT", passwordHash: "x" },
+    })).id;
+    saved = await prisma.settings.findUnique({
+      where: { id: "singleton" },
+      select: { callbackOperatorAgentId: true, incomingForwardPhone: true, missedCallDutyTaskEnabled: true },
+    });
+  });
+
+  beforeEach(async () => {
+    await prisma.settings.update({
+      where: { id: "singleton" },
+      data: { callbackOperatorAgentId: dutyId, incomingForwardPhone: null, missedCallDutyTaskEnabled: true },
+    });
+    await prisma.client.create({ data: { fullName: `Прочее ${runId}`, phone: callerPhone, source: "PHONE_CALL", kind: "OTHER" } });
+  });
+
+  afterAll(async () => {
+    await prisma.settings.update({
+      where: { id: "singleton" },
+      data: {
+        callbackOperatorAgentId: saved?.callbackOperatorAgentId ?? null,
+        incomingForwardPhone: saved?.incomingForwardPhone ?? null,
+        missedCallDutyTaskEnabled: saved?.missedCallDutyTaskEnabled ?? true,
+      },
+    });
+    await prisma.interaction.deleteMany({ where: { OR: [{ subjectAgentId: dutyId }, { agentId: dutyId }] } });
+    await prisma.agent.deleteMany({ where: { id: dutyId } });
+  });
+
+  it("задача «перезвонить» — у дежурного, пуш — ему", async () => {
+    const channelId = `op-${runId}-duty-missed`;
+    await ring(channelId);
+    await awaitIncomingReady(channelId);
+    await finishIncomingCall(channelId);
+
+    const client = await prisma.client.findFirstOrThrow({ where: { phone: callerPhone }, select: { id: true } });
+    const call = await prisma.interaction.findFirst({ where: { clientId: client.id, type: "CALL" }, orderBy: { createdAt: "desc" } });
+    expect(call?.nextAction).toBeTruthy();
+    expect(call?.subjectAgentId).toBe(dutyId);
+    const push = sendPushToAgent.mock.calls.find(([to]) => to === dutyId);
+    expect(push, "пуш дежурному не ушёл").toBeDefined();
+    expect(push![1].title).toContain("Пропущенный");
+  });
+
+  it("рубильник выключен — прежняя общая задача без исполнителя", async () => {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { missedCallDutyTaskEnabled: false } });
+    const channelId = `op-${runId}-duty-off`;
+    await ring(channelId);
+    await awaitIncomingReady(channelId);
+    await finishIncomingCall(channelId);
+
+    const client = await prisma.client.findFirstOrThrow({ where: { phone: callerPhone }, select: { id: true } });
+    const call = await prisma.interaction.findFirst({ where: { clientId: client.id, type: "CALL" }, orderBy: { createdAt: "desc" } });
+    expect(call?.nextAction).toBeTruthy();
+    expect(call?.subjectAgentId).toBeNull();
+    expect(sendPushToAgent.mock.calls.find(([to]) => to === dutyId)).toBeUndefined();
+  });
+});

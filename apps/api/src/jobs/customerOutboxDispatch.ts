@@ -2,6 +2,7 @@ import { z } from "zod";
 import { dispatchCustomerOutboxPart, holdExpiredCustomerDeliveryClaims } from "../lib/customerDeliveryDispatcher.js";
 import { logSystemError } from "../lib/systemError.js";
 import { withCustomerOutboxDeliveryTrace } from "../lib/customerAgentDeliveryTrace.js";
+import { alertRejectedCustomerDelivery } from "../lib/customerDeliveryRejectedAlert.js";
 import type { JobHandler } from "./registry.js";
 
 const schema = z.object({ version: z.literal(1), partId: z.string().uuid() }).strict();
@@ -19,6 +20,8 @@ export const customerOutboxDispatchJob: JobHandler<z.infer<typeof schema>> = {
       // must never re-send it. UNKNOWN/NOT_SENT stay terminal for automation.
       throw new Error(result.projectionPending ? "Customer delivery projection pending" : "Customer delivery claim busy");
     }
+    // Площадка отклонила ответ (4xx → REJECTED → SUPPRESSED): повтора нет, человек узнаёт (аудит недели 06.12.2026, К5).
+    if (result.status === "suppressed") await alertRejectedCustomerDelivery(payload.partId);
     if (result.status === "unknown" || result.status === "not_sent") {
       // Best-effort staff diagnostic, deduplicated by the existing facility.
       // It is not a delivery receipt or a crash-proof exactly-once notification.

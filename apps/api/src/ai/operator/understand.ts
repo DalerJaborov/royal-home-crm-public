@@ -50,6 +50,12 @@ export interface OperatorTurnInput {
   /** Вложения хода — знает сервер, не модель. */
   attachments?: Partial<{ voice: OperatorVoice; ownPost: boolean; foreignPost: boolean; foreignQuiet: boolean; media: boolean; files: OperatorFileCounts }>;
   conversationId?: string | null;
+  /**
+   * Только набранные клиентом слова этого хода — когда в `current` дописана расшифровка присланного РОЛИКА (озвучка, чужая речь).
+   * Язык ответа решают они, если в них есть буквы (аудит недели 06.12.2026, К6: «Хочу продать квартиру» к ролику с таджикской
+   * озвучкой → ответ по-таджикски). Нет поля — язык по `current`, как раньше (голосовое клиента — его собственные слова).
+   */
+  typedText?: string;
 }
 
 /** Счётчики файлов — только целые положительные, четыре известных типа; остальное отбрасывается. */
@@ -161,6 +167,23 @@ const STOCK_HAVE = new RegExp(`${BW}(?:хаст${TAIL}|доред|дорен|д�
 /** «Какие услуги вы предлагаете?», «чем занимаетесь?», «чи хизмат мекунед?» — вопрос об услугах (прод 24.11.2026, db061eef). */
 const SERVICES_WORD = new RegExp(`${BW}(?:как(?:ие|ую)\\s+(?:у\\s+вас\\s+)?услуг${TAIL}|чем\\s+(?:вы\\s+)?занимает${TAIL}|что\\s+вы\\s+(?:делаете|предлагаете)|` +
   `(?:чи|кадом)\\s+хизмат${TAIL}|услуга?тон\\s+чи${TAIL}|шумо\\s+чи\\s+кор\\s+мекун${TAIL})`, "u");
+/**
+ * «Можно записаться на приём?», «как к вам записаться?», «запись на консультацию», «сабт шудан мумкин?» (аудит недели 06.12.2026, К3:
+ * на такой вопрос на рекламе объекта приходила строка объекта с ценой). Сложенный алфавит, без \w и \b.
+ */
+const APPOINTMENT_WORD = new RegExp(`${BW}(?:записат${TAIL}|запишит${TAIL}|запишут${TAIL}|запис${TAIL}\\s+(?:на|к)\\s+(?:при[её]м|консультаци${TAIL}|встреч${TAIL})|` +
+  `на\\s+при[её]м${TAIL}|сабт\\s+(?:шуд${TAIL}|шав${TAIL}|кун${TAIL}|мекун${TAIL})|ба\\s+кабул${TAIL})`, "u");
+/** «Запишите мой номер», «рақамамро сабт кунед» — это номер для звонка, не запись на приём. */
+const APPOINTMENT_NOT = new RegExp(`${BW}(?:номер${TAIL}|телефон${TAIL}|ракам${TAIL})`, "u");
+/**
+ * «Где вы работаете?» — вопрос о городе или месте работы агентства (аудит недели 06.12.2026, К3: «Мы работаем в Душанбе» 25 раз,
+ * из них 14 без такого вопроса — «Какой райён», «Сколько стоят услуги?», «Квадрат равон мекарден»). Метку модели `area` берём,
+ * только когда такой вопрос есть в словах; «какой район / где находится» — о месте объекта (`placeQuestion`), а не об агентстве.
+ */
+const AREA_QUESTION = new RegExp(`${BW}(?:город${TAIL}|шахр${TAIL}|вилоят${TAIL}|област${TAIL}|регион${TAIL}|душанбе|худжанд${TAIL}|хучанд${TAIL}|` +
+  `вахдат${TAIL}|хисор${TAIL}|гиссар${TAIL}|турсунзода|кулоб${TAIL}|бохтар${TAIL}|районах)${EW}` +
+  `|${BW}(?:где|куда|кучо)${EW}[^.!?]{0,30}(?:работа${TAIL}|кор\\s+мекун${TAIL})` +
+  `|${BW}(?:работа${TAIL}|кор\\s+мекун${TAIL})[^.!?]{0,20}(?:где|кучо)${EW}`, "u");
 /** Вопрос или желание об ипотеке: «есть?», «можно?», «хочу», «бо банк харем», «ҳаст / ҳастай / мешавад / медиҳед». */
 const INSTALLMENT_ASK = new RegExp(`${BW}(?:есть|можно|хочу|хотим|хотел${TAIL}|нужн${TAIL}|даете|даёте|возможн${TAIL}|хаст(?:ай|ми)?|мешава${TAIL}|` +
   `медихед|медихад|доред|дорен|мумкин|харем|харам|харидан|мехарам|мехарем|мехохам|мехохем|лозим|даркор)${EW}`, "u");
@@ -497,9 +520,13 @@ function codeFacts(input: OperatorTurnInput) {
   // Язык решают слова клиента, а не готовая фраза рекламы Meta рядом с ними (живая находка 34, 25.11.2026: «Какие услуги вы
   // предлагаете?» + «нарх / хона / сурога» — ответ ушёл по-русски). Только шаблон — прежний путь (кнопка рекламы языка не даёт).
   // Явный признак «шаблон вырезан» (ревью #425): сравнение строк ломалось на двойном пробеле и « \n» в обычном сообщении.
-  const cut = adTemplatePhraseCut(own);
-  const templateCut = cut.cut && !!cut.rest;
-  const langOwn = templateCut ? cut.rest : own;
+  // Слова ролика (расшифровка видео) язык не решают, когда клиент что-то написал сам (К6, 06.12.2026).
+  const typed = input.typedText !== undefined ? operatorStickerOnly(operatorClientWords(input.typedText)).rest : null;
+  const typedOnly = typed !== null && letterCount(typed) >= 2 && typed !== own;
+  const langBase = typedOnly ? typed : own;
+  const cut = adTemplatePhraseCut(langBase);
+  const templateCut = (cut.cut && !!cut.rest) || typedOnly;
+  const langOwn = cut.cut && cut.rest ? cut.rest : langBase;
   const langLetters = letterCount(langOwn);
   const langNeutral = isNeutralShortReply(langOwn);
   const attachments = { voice: input.attachments?.voice ?? "none", ownPost: !!input.attachments?.ownPost,
@@ -542,6 +569,10 @@ function codeFacts(input: OperatorTurnInput) {
     stockQuestion: !isAdTemplateOpener(own) && HOUSE_WORD.test(folded) && STOCK_PLACE.test(folded) && STOCK_HAVE.test(folded) &&
       (/[?؟]/u.test(own) || QUESTION_HINT.test(folded)),
     nextStepQuestion: !isAdTemplateOpener(own) && NEXT_STEP.test(folded),
+    // Только вопросом и не о номере: «запишите мой номер» — номер для звонка, а не запись на приём.
+    appointmentQuestion: !isAdTemplateOpener(own) && APPOINTMENT_WORD.test(folded) && !phone && !APPOINTMENT_NOT.test(folded) &&
+      codeQuestionSignal(own, folded),
+    areaQuestion: AREA_QUESTION.test(folded),
     deniesRequest: DENIES_REQUEST.test(folded),
     // Одна ссылка (Reels, пост) без своих слов — не вопрос: «Это точно скажет агент» на голую ссылку бессмысленно (прод c319ee90).
     linkOnly: /https?:\/\/|www\./iu.test(own) && letterCount(own.replace(/(?:https?:\/\/|www\.)\S+/giu, " ")) < 2,
@@ -630,7 +661,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     roleByQuestion: roleByQuestion(role, question, code.own, code.questionSignal),
     agentTopic: code.agentTopic, languageSwitchOk: code.languageSwitchOk, languagePreference: code.languagePreference,
     installmentQuestion: code.installmentQuestion, stockQuestion: code.stockQuestion, nextStepQuestion: code.nextStepQuestion, photoRequest: code.photoRequest,
-    deniesRequest: code.deniesRequest,
+    deniesRequest: code.deniesRequest, appointmentQuestion: code.appointmentQuestion,
     propertyFacts: code.propertyFacts, priceAsked: code.priceAsked,
     // «Ман ҳам хона дорам, нархаш чанд?», «у меня в этом доме квартира, сколько стоит?» — своё жильё без слов продажи и покупки:
     // ни продавец, ни покупатель объекта — вопрос «купить или продать?» (третий круг ревью #345).
@@ -851,6 +882,9 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   // «Какой дархост, я же ничего ещё не сказал» (27.11.2026): модель видит в истории «заявка у агента» и метит это вопросом о
   // статусе или жалобой. Отрицание просьбы — не вопрос о заявке и не жалоба руководству: код сильнее модели.
   if (code.deniesRequest && question === "status" && fallback.question !== "status") { rejected.push("question"); question = "none"; }
+  // «Где работаете?» — только по словам клиента (аудит недели 06.12.2026, К3): без вопроса о городе или месте работы метка
+  // модели отбрасывается, вопрос — по запасным правилам (там `area` не бывает вовсе).
+  if (question === "area" && !code.areaQuestion) { rejected.push("question"); question = fallback.question; }
   const codeTime = code.callbackTime && (when || rejected.includes("callbackWhen") || operatorAsksCall(code.own)) ? code.callbackTime : null;
   const preference = { textOnly: answer.textOnly || fallback.callback.textOnly, noCall: (answer.noCall || fallback.callback.noCall) && !answer.textOnly };
   return {
@@ -863,7 +897,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
       ...(roleConflict ? { roleConflict: true } : {}),
       agentTopic: code.agentTopic, languageSwitchOk: code.languageSwitchOk, languagePreference: code.languagePreference,
       installmentQuestion: code.installmentQuestion, stockQuestion: code.stockQuestion, nextStepQuestion: code.nextStepQuestion, photoRequest: code.photoRequest,
-    deniesRequest: code.deniesRequest,
+    deniesRequest: code.deniesRequest, appointmentQuestion: code.appointmentQuestion,
       propertyFacts: code.propertyFacts, priceAsked: code.priceAsked,
       roleByQuestion: roleByQuestion(role, question, code.own, code.questionSignal),
       details, hasDetails: Object.keys(details).length > 0 || fallback.hasDetails,
