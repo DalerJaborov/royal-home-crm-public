@@ -12,7 +12,7 @@ import { DirectorDrillSheet } from "../components/director/DirectorDrillSheet";
 import { AnalyticsFilters, type FilterGroup } from "../components/look/home2/AnalyticsFilters";
 import { CLIENT_SOURCE_LABELS } from "../lib/clientFormat";
 import { dushanbeDate, dushanbeTime, dushanbeFirstDayOfMonthKey, dushanbeTodayKey } from "../lib/date";
-import { blockOrder, defaultPeriod } from "../lib/directorFormat";
+import { blockOrder, defaultPeriod, homeAnalyticsOrder } from "../lib/directorFormat";
 import { useCan } from "../lib/permissions";
 import { usesDashboardHome } from "../lib/homeDashboard";
 import { useAuthStore } from "../store/auth";
@@ -117,7 +117,7 @@ function DirectorScreen({ role, embedded = false }: { role: string | undefined; 
   ];
   const view = loadView(query);
   const updated = data ? dushanbeTime(data.updatedAt) : null;
-  const order = blockOrder(role, data?.seesMoney ?? false);
+  const order = embedded ? homeAnalyticsOrder(role) : blockOrder(role, data?.seesMoney ?? false);
 
   const body = (
     <>

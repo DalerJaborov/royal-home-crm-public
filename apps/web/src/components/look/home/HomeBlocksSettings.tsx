@@ -6,6 +6,7 @@ import { useCan } from "../../../lib/permissions";
 import { useDashboardHome } from "../../../lib/homeDashboard";
 import { homeBlocksAllowed, homeBlockVisible, mergeHomeOrder } from "./core";
 import { HOME_BLOCKS, homeLayoutFor, useHomeLayoutPrefs } from "./registry";
+import { HOME_OPT_IN } from "./prefs";
 
 /**
  * Профиль → Оформление → «Главная» (только «Новый вид», home-core 20.11.2026).
@@ -41,14 +42,21 @@ export function HomeBlocksSettings() {
   const byId = new Map(blocks.map((block) => [block.id, block]));
   const ids = mergeHomeOrder(defaults, order);
   const off = defaults.filter((id) => hidden.has(id));
-  const customized = off.length > 0 || ids.join("|") !== defaults.join("|");
+  // Выключенные по умолчанию блоки (HOME_OPT_IN) — это исходное состояние, а не «настроено».
+  const optInOff = (HOME_OPT_IN[role] ?? []).filter((id) => defaults.includes(id));
+  const isInitialHidden = (hiddenIds: readonly string[]) =>
+    hiddenIds.length === optInOff.length && optInOff.every((id) => hiddenIds.includes(id));
+  const customized = !isInitialHidden(off) || ids.join("|") !== defaults.join("|");
   // Последний включённый блок не выключается: пустая главная — не выбор, а ошибка.
   const onCount = defaults.length - off.length;
 
   const save = (nextOrder: string[], nextHidden: string[]) => {
     const sameOrder = nextOrder.join("|") === defaults.join("|");
-    setHomeBlocks(role, sameOrder && nextHidden.length === 0 ? null : {
-      ...(sameOrder ? {} : { order: nextOrder }),
+    // Исходное состояние — записи нет (и умолчания HOME_OPT_IN действуют). Запись без единого
+    // поля не хранится, поэтому «включил выключенное по умолчанию, остальное как было» сохраняем
+    // порядком целиком.
+    setHomeBlocks(role, sameOrder && isInitialHidden(nextHidden) ? null : {
+      ...(sameOrder && nextHidden.length > 0 ? {} : { order: nextOrder }),
       ...(nextHidden.length ? { hidden: nextHidden } : {}),
     });
   };

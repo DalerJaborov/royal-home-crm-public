@@ -24599,7 +24599,7 @@
     },
     {
      "k": "do",
-     "t": "const [portfolioRows, medianRows] = await Promise.all([ prisma.$queryRaw<{ total: number | null }[]>` SELECT …",
+     "t": "const [portfolioRows, medianRows] = ownScopeOnly ? [[], []] as [{ total: number | null }[], { districtId: str…",
      "a": [
       "обращается к базе своим SQL"
      ],

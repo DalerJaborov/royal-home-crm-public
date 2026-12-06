@@ -36,6 +36,12 @@ function usePending() {
 export function AgentTiles() {
   const { summary, tasks } = useAgentDay();
   const { pendingPage, pendingTotal } = usePending();
+  // Три нуля подряд — не три серые плитки, а одна спокойная строка (волна D, 06.12.2026).
+  // Только когда данные ПРИШЛИ: пока грузится или упало, это не «спокойно», а «не знаем».
+  if (summary.data && pendingPage.data
+    && pendingTotal === 0 && buildShowings(tasks).length === 0 && tasks.length === 0) {
+    return <p className="ry-quiet ry-agent-calm" role="status">На сегодня всё спокойно</p>;
+  }
   return (
     <div className="ry-strip ry-strip-tiles">
       <RhTile variant="brand" icon="user-plus" label="Новые заявки" value={pendingPage.data ? pendingTotal : "—"} to="#ry-agent-pending" alert={pendingPage.isError} />
@@ -122,6 +128,44 @@ export function AgentFirstCalls() {
               title="Позвонить через CRM" className="ry-agent-call-btn" stopPropagation={false} />
           </div>
         ))}
+      </RhGroup>
+    </RhSection>
+  );
+}
+
+/**
+ * «Мои клиенты на сегодня» (волна D, 06.12.2026): клиенты агента, у которых шаг стоит на
+ * сегодня (по Душанбе), — те же задачи дня из `summary.tasksToday`, что и «Показы сегодня»,
+ * за вычетом самих показов (они в своём блоке). Новых запросов нет. Пусто — блока нет.
+ * Просроченные сюда не попадают: сводка отдаёт только сегодняшние задачи, а считать
+ * просрочку отдельным запросом ради шести строк не стали.
+ */
+export function AgentFollowUps() {
+  const { tasks } = useAgentDay();
+  const showingIds = new Set(buildShowings(tasks).map((task) => task.id));
+  const seen = new Set<string>();
+  const rows = tasks
+    .filter((task) => !showingIds.has(task.id) && task.type !== "SHOWING" && !task.completedAt && !task.declinedAt && task.nextActionDate && task.client?.id && task.client.shortId)
+    .sort((a, b) => Date.parse(a.nextActionDate!) - Date.parse(b.nextActionDate!))
+    // Один клиент — одна строка, даже если на сегодня у него две задачи.
+    .filter((task) => (seen.has(task.client!.id!) ? false : (seen.add(task.client!.id!), true)))
+    .slice(0, 6);
+  if (rows.length === 0) return null;
+  return (
+    <RhSection title="Мои клиенты на сегодня" to="/calendar" linkLabel="Календарь" className="ry-col-b">
+      <RhGroup>
+        {rows.map((task) => {
+          const client = task.client!;
+          return (
+            <div key={task.id} className="ry-agent-call-row">
+              <RhRow to={`/clients/${client.shortId!}`} lead={<RhCircle icon="phone-call" tone="a1" />}
+                title={clientDisplayName(client)} sub={task.nextAction || "связаться"}
+                right={<span className="ry-row-time">{dushanbeTime(task.nextActionDate!)}</span>} />
+              <CallClientButton clientId={client.id!} phone={client.phone ?? ""} variant="icon" label={`Позвонить: ${clientDisplayName(client)}`}
+                title="Позвонить через CRM" className="ry-agent-call-btn" stopPropagation={false} />
+            </div>
+          );
+        })}
       </RhGroup>
     </RhSection>
   );
