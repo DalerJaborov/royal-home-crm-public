@@ -195,3 +195,23 @@ describe("мелочи разбора", () => {
     expect(best).toBeLessThan(500);
   });
 });
+
+describe("журнал ошибок: служебные цифры — не номер, номер — номер (свод с облачным test:api, 06.12.2026)", () => {
+  it("имя миграции, метка времени, чат-группа, якорь строки и id в журнале остаются как есть", async () => {
+    const { maskPhoneNumbersInText } = await import("../src/lib/clientPhone.js");
+    for (const text of [
+      "нет колонок в Settings (миграция 20261108090000?) — беру умолчания",
+      "Мульти-1765012345678-0 не создан",
+      "чат -1001234567841 переехал в супергруппу",
+      "см. apps/api/src/lib/x.ts#L2286-L2364",
+      "Хостинг 61842904 не ответил",
+    ]) expect(maskPhoneNumbersInText(text), text).toBe(text);
+  });
+  it("номер рядом со служебными цифрами закрыт", async () => {
+    const { maskPhoneNumbersInText } = await import("../src/lib/clientPhone.js");
+    const text = "миграция 20261108090000, клиент +992 93 123 45 67";
+    const out = maskPhoneNumbersInText(text);
+    expect(out).toContain("20261108090000");
+    expect(out).not.toMatch(/93[\s-]*123[\s-]*45[\s-]*67/u);
+  });
+});
