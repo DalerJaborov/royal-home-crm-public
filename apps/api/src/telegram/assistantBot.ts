@@ -758,8 +758,10 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   // в текст она не попадает. Пересланное — чужие слова, не просьба этого человека.
   const marked = splitVoiceMarker(outcome.reply);
   const spoken = dropVoiceAvailabilityClaims(marked.text);
-  const promises = !params.forwardedEvidence && await automationSwitchOn("shabnamPromiseGuardEnabled")
-    ? checkPromises(spoken, { tools: toolsUsed, cards: all.length }) : { reply: spoken, quietPromised: false };
+  // Рубильник читается только когда в ответе есть что поправить: обычному ходу лишний запрос не нужен.
+  const checked = params.forwardedEvidence ? null : checkPromises(spoken, { tools: toolsUsed, cards: all.length });
+  const promises = checked && (checked.quietPromised || checked.reply !== spoken.trim())
+    && await automationSwitchOn("shabnamPromiseGuardEnabled") ? checked : { reply: spoken, quietPromised: false };
   const finalReply = promises.reply;
   // Ход только доставил карточку Академии или урок в этот же чат: сообщение говорит само за себя, пересказ
   // отправки («Ссылка отправлена вам в личные сообщения!») не шлём (29.11.2026, живая находка владельца).
