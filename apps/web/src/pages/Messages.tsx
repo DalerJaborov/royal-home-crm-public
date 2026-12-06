@@ -98,6 +98,7 @@ import { Bot, Building2, Check, Flame, Info, MoreHorizontal } from "lucide-react
 import { autoReplySourceId, chatTitle, isGroupTail, sameSide } from "../components/look/chats/chatThread";
 import { isLongPressTarget, RoyalMessageInfo, RoyalTicks, useLongPress } from "../components/look/chats/RoyalMessageInfo";
 import "../look-lazy/chats.css";
+import { RoyalSelect } from "../components/look/shell/RoyalSelect";
 
 /** Почему «Отправить объект» серый: отправка пишет показ объекта в карточку клиента. */
 
@@ -2225,13 +2226,7 @@ export function ConversationView({ id, onBack, clean = false, royal = false, onP
             нескольких каналах — тоже всегда, чтобы можно было сменить. */}
         {isGroupedEntry && (conversation?.sources?.some((source) => source.canReply) || isClientGroup)
           && !(royal && replyableSources.length === 1 && !!replySource) && (
-          <select
-            id="inbox-reply-source"
-            className="inp"
-            value={selectedReplySource}
-            onChange={(event) => setSelectedReplySource(event.target.value)}
-            aria-label="Куда ответить"
-          >
+          <RoyalSelect label="Куда ответить" className="ry-picker-field" id="inbox-reply-source" value={selectedReplySource} onChange={(v) => setSelectedReplySource(v)}>
             <option value="">Выберите канал для ответа</option>
             {(() => {
               const sources = (conversation?.sources ?? []).filter((source) => source.canReply);
@@ -2240,7 +2235,7 @@ export function ConversationView({ id, onBack, clean = false, royal = false, onP
                 <option key={source.id} value={source.id}>{labels[index]}</option>
               ));
             })()}
-          </select>
+          </RoyalSelect>
         )}
         {isGroupedEntry && !(conversation?.sources ?? []).some((source) => source.canReply) && (
           <span className="meta" role="note">История доступна только для чтения: для этих каналов нет безопасной отправки из CRM.</span>

@@ -25,7 +25,7 @@ describe("ClientChatPanel", () => {
 
   it("канал один: выбор не рисуется, ответ уходит в него сам; полей без min-width: 0 нет", () => {
     expect(panel).toContain("sendableConversations.length === 1");
-    expect(panel).toContain("sendableConversations.length > 1 && <select");
+    expect(panel).toContain("sendableConversations.length > 1 && <RoyalSelect");
     expect(panel).toContain('minWidth: 0');
   });
 });

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../lib/api";
 import { useAuthStore } from "../store/auth";
+import { RoyalSelect } from "./look/shell/RoyalSelect";
 export type MetadataAttemptSummary = { id?: string; channel: string; operation: string; status: string; startedAt?: string | null; executionMode?: string; postUrl?: string | null };
 export function PublicationMetadataReconcile({propertyId,rows,onChanged}:{propertyId:string;rows:MetadataAttemptSummary[];onChanged:()=>void}) {
   const role=useAuthStore(s=>s.agent?.role);
@@ -19,7 +20,7 @@ export function PublicationMetadataReconcile({propertyId,rows,onChanged}:{proper
         try {await api(`/properties/${propertyId}/publication-metadata/${row.id}/reconcile`,{method:'POST',body:{expectedStartedAt:row.startedAt,providerChecked:true,outcome,note}});setSelected(null);onChanged();}
         catch(err){setError(err instanceof Error?err.message:'Проверка не сохранена');}finally{setBusy(false);}
       }}>
-        <label className="block">Что подтвердилось на площадке<select className="input" value={outcome} disabled={busy} onChange={e=>setOutcome(e.target.value as 'APPLIED'|'FAILED')}><option value="APPLIED">Изменение применено</option><option value="FAILED">Изменение не применено</option></select></label>
+        <label className="block">Что подтвердилось на площадке<RoyalSelect label="Что подтвердилось на площадке" className="ry-picker-field" value={outcome} disabled={busy} onChange={(v) =>setOutcome(v as 'APPLIED'|'FAILED')}><option value="APPLIED">Изменение применено</option><option value="FAILED">Изменение не применено</option></RoyalSelect></label>
         <label className="block">Как проверили и что увидели<textarea className="input" minLength={20} maxLength={2000} required value={note} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>
         <label className="flex gap-2"><input type="checkbox" checked={checked} disabled={busy} onChange={e=>setChecked(e.target.checked)}/>Я проверил площадку и историю запросов, результат определён.</label>
         <p>{["PRICE_CHANGE", "CAPTION_REFRESH"].includes(row.executionMode ?? "")

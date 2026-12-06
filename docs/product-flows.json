@@ -1,10 +1,10 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 821,
-  "forks": 4643,
+  "endpoints": 823,
+  "forks": 4662,
   "mounts": 92,
-  "cron": 173,
+  "cron": 174,
   "jobs": 37,
   "hidden": 0
  },
@@ -5124,12 +5124,19 @@
        "a": [],
        "c": [
         {
-         "k": "do",
-         "t": "data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
+         "k": "if",
+         "t": "(target.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "data.birthDateChangedAt = new Date();",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
         }
        ]
       },
@@ -40053,6 +40060,64 @@
   },
   {
    "method": "GET",
+   "path": "/history/segments",
+   "mount": "/api/v1/market",
+   "full": "/api/v1/market/history/segments",
+   "file": "apps/api/src/routes/market.ts",
+   "router": "marketRouter",
+   "top": "apps/api/src/routes/market.ts::marketRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = marketHistorySegmentsQuerySchema.safeParse(req.query);",
+     "a": [
+      "проверяет данные схемой marketHistorySegmentsQuerySchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные параметры\", details: parsed.error.flatten() });",
+       "a": [
+        "ответ 400 — «Неверные параметры»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const { series, truncated } = await readSegmentSeriesCached({ city: q.city, building: q.building === \"new\" ? …",
+     "a": [
+      "зовёт readSegmentSeriesCached()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json(body);",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/history",
    "mount": "/api/v1/market",
    "full": "/api/v1/market/history",
@@ -40548,6 +40613,95 @@
        "c": []
       }
      ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/overpriced/:propertyId/price-review",
+   "mount": "/api/v1/market",
+   "full": "/api/v1/market/overpriced/:propertyId/price-review",
+   "file": "apps/api/src/routes/market.ts",
+   "router": "marketRouter",
+   "top": "apps/api/src/routes/market.ts::marketRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: market.priceReview"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = marketPriceReviewParamsSchema.safeParse(req.params);",
+     "a": [
+      "проверяет данные схемой marketPriceReviewParamsSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный объект\" });",
+       "a": [
+        "ответ 400 — «Неверный объект»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const result = await requestPriceReview(parsed.data.propertyId, req.agent!.id);",
+     "a": [
+      "зовёт requestPriceReview()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!result.ok",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(result.status).json({ error: result.error });",
+       "a": [
+        "ответ (код зависит от условия)"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!result.body.alreadySent",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "logAudit(req, \"PRICE_REVIEW_REQUEST\", \"Property\", parsed.data.propertyId, { recipientAgentId: result.recipien…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json(result.body);",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
     }
    ]
   },
@@ -46210,6 +46364,21 @@
      "t": "birthDate !== undefined",
      "a": [],
      "c": [
+      {
+       "k": "if",
+       "t": "(existing.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "data.birthDateChangedAt = new Date();",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
       {
        "k": "if",
        "t": "birthDate !== null",
@@ -91983,6 +92152,186 @@
    "file": "apps/api/src/cron.ts"
   },
   {
+   "id": "assistant-card-expiry",
+   "when": "* * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runAssistantCardExpiryNotice();",
+       "a": [
+        "зовёт runAssistantCardExpiryNotice()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const due = await prisma.assistantAction.findMany({ where: { cardMessageId: { not: null }, cardExpiryNotedAt:…",
+         "a": [
+          "читает в базе: assistantAction"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const bundleId of new Set(due.flatMap((row) => (row.bundleId ? [row.bundleId] : [])))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const actions = await prisma.assistantAction.findMany({ where: { bundleId }, orderBy: [{ createdAt: \"asc\" }, …",
+           "a": [
+            "читает в базе: assistantAction"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "actions.some((a) => (a.status !== \"PENDING\" && a.status !== \"EXPIRED\") || a.expiresAt > now)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const claimed = await prisma.assistantAction.updateMany({ where: { bundleId, cardExpiryNotedAt: null }, data:…",
+           "a": [
+            "меняет в базе: assistantAction"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "claimed.count === 0",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await prisma.assistantAction.updateMany({ where: { bundleId, status: \"PENDING\" }, data: { status: \"EXPIRED\", …",
+           "a": [
+            "меняет в базе: assistantAction"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!chatId || !messageId",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "isExpiredExpenseBatch(actions, now)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await showExpiredExpenseCard(chatId, messageId, first, bundleId);",
+             "a": [
+              "зовёт showExpiredExpenseCard()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const card = expiredCardText(actions.map((a)",
+           "a": [
+            "зовёт expiredCardText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const text = sanitizeAssistantReply(card.text, chatId.startsWith(\"-\"));",
+           "a": [
+            "зовёт sanitizeAssistantReply()"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runAssistantCardExpiryNotice() — apps/api/src/telegram/assistantCardExpiry.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Ошибка отметки просроченных карточек Шабнам\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
    "id": "assistant-group-link-hints",
    "when": "*/5 * * * *",
    "tree": [
@@ -118348,7 +118697,30 @@
         },
         {
          "k": "do",
-         "t": "const rows = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: new Date(now.getTime() - LOOKBAC…",
+         "t": "const settings = await prisma.settings.findUnique({ where: { id: \"singleton\" }, select: { shabnamCallCoachMod…",
+         "a": [
+          "читает в базе: settings"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "daily && dushanbeWallClock(now).getUTCHours() !== DIGEST_HOUR",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { agents: 0, sent: 0 };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const rows = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: new Date(now.getTime() - lookbac…",
          "a": [
           "читает в базе: callAnalysis"
          ],
@@ -118391,6 +118763,29 @@
           },
           {
            "k": "do",
+           "t": "const dayKey = `shabnam-coach-day:${agentId}:${dushanbeDateString(now)}`;",
+           "a": [
+            "зовёт dushanbeDateString()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "daily && (await claimNoticeKeys(agentId, \"shabnam_call_coach\", [dayKey], () => \"Разбор звонков за день\")).len…",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
            "t": "const claimed = await claimNoticeKeys(agentId, \"shabnam_call_coach\", calls.map((c)",
            "a": [
             "зовёт claimNoticeKeys()"
@@ -118402,6 +118797,21 @@
            "t": "fresh.length === 0",
            "a": [],
            "c": [
+            {
+             "k": "if",
+             "t": "daily",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await releaseNoticeKeys([dayKey]);",
+               "a": [
+                "зовёт releaseNoticeKeys()"
+               ],
+               "c": []
+              }
+             ]
+            },
             {
              "k": "do",
              "t": "continue;",
@@ -118422,7 +118832,7 @@
           },
           {
            "k": "do",
-           "t": "const status = await sendStaffNotice({ agentId, kind: \"shabnam_call_coach\", html, attachKeys: claimed, subjec…",
+           "t": "const status = await sendStaffNotice({ agentId, kind: \"shabnam_call_coach\", html, attachKeys: daily ? [dayKey…",
            "a": [
             "зовёт sendStaffNotice()"
            ],
@@ -118625,7 +119035,7 @@
          "c": [
           {
            "k": "do",
-           "t": "const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null }>>…",
+           "t": "const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null; bi…",
            "a": [
             "обращается к базе своим SQL"
            ],
@@ -118641,6 +119051,29 @@
              "t": "!groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))",
              "a": [],
              "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "dateChangedToday(p.birthDateChangedAt, now)",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await askBirthdayCheck(p.id, wall.getUTCFullYear());",
+               "a": [
+                "зовёт askBirthdayCheck()"
+               ],
+               "c": []
+              },
               {
                "k": "do",
                "t": "continue;",
@@ -140048,6 +140481,121 @@
         "ошибка Error — «result.projectionPending ?»"
        ],
        "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "result.status === \"suppressed\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await alertRejectedCustomerDelivery(payload.partId);",
+       "a": [
+        "зовёт alertRejectedCustomerDelivery()"
+       ],
+       "c": [
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const part = await prisma.customerOutboxPart.findUnique({ where: { id: partId }, select: { conversationId: tr…",
+           "a": [
+            "читает в базе: customerOutboxPart"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!part?.conversationId || part.status !== \"SUPPRESSED\" || part.channel === \"WEBSITE\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"not_rejected\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "part.sourceKind === \"PUBLIC_COMMENT_REPLY\" || part.sourceKind === \"STAFF_PUBLIC_COMMENT_REPLY\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"not_rejected\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "part.attempts[0]?.outcome !== \"REJECTED\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return \"not_rejected\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const outcome = await alertClientWaiting({ conversationId: part.conversationId, trigger: \"failed\", why: `${pl…",
+           "a": [
+            "зовёт alertClientWaiting()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "outcome === \"skipped\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await logSystemError(\"background-jobs\", `${platform} отклонил ответ бота, а сказать об этом некому: проверьте…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await logSystemError(\"background-jobs\", `Сигнал об отклонённом ответе бота не отправлен: ${err instanceof Err…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "alertRejectedCustomerDelivery() — apps/api/src/lib/customerDeliveryRejectedAlert.ts"
       }
      ]
     },

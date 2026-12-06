@@ -1604,7 +1604,7 @@
       "mount": "/api/v1/market",
       "router": "marketRouter",
       "file": "apps/api/src/routes/market.ts",
-      "endpoints": 6,
+      "endpoints": 8,
       "label": null,
       "usedBy": 1
     },
@@ -1654,6 +1654,11 @@
     {
       "id": "assistant-actions-sweep",
       "expr": "35 * * * *",
+      "label": null
+    },
+    {
+      "id": "assistant-card-expiry",
+      "expr": "* * * * *",
       "label": null
     },
     {

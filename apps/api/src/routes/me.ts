@@ -606,6 +606,8 @@ meRouter.patch("/", requireAuth, async (req, res) => {
   if (email !== undefined) data.email = email || null;
   if (birthDate !== undefined) {
     data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
+    // Отметка «дату поменяли»: в этот же день поздравление в группу не уходит без подтверждения.
+    if ((existing.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)) data.birthDateChangedAt = new Date();
     // Дату назвали сами: анкета новичка закрыта, вопрос больше не нужен.
     if (birthDate !== null) data.birthdayOnboardedAt = new Date();
   }

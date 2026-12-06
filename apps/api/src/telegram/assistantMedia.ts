@@ -9,6 +9,7 @@ import { reserveAssistantGeminiAttempt } from "../ai/assistant/attemptBudget.js"
 import { assistantLimitText } from "../ai/assistant/limitText.js";
 import { recognizeShortAssistantVoice } from "./assistantScribe.js";
 import { ASSISTANT_AUDIO_MAX_BYTES, ASSISTANT_AUDIO_MAX_SECONDS } from "./assistantLimits.js";
+import { logSystemError } from "../lib/systemError.js";
 
 const TAJIK_LETTERS = /[ғӣқӯҳҷ]/iu;
 
@@ -60,12 +61,12 @@ export async function downloadAssistantMedia(fileId: string, maximum: number): P
  * попытками, что у «пересказа файла». Общая дверь: сюда же ходит мастер объекта за
  * текстом со сканов и фото документов (assistantPropertyDocument.ts).
  */
-export async function runAssistantMediaUnderstanding(buffer: Buffer, mimeType: string, wallet?: AssistantMoneyWallet) {
+export async function runAssistantMediaUnderstanding(buffer: Buffer, mimeType: string, wallet?: AssistantMoneyWallet, audioSeconds?: number) {
   const runtime = { ...await loadAssistantGeminiRuntime(), model: ASSISTANT_TAJIK_MODEL, fallbackModels: [], liteModel: "" };
   if (!runtime.keys[0]) throw new Error("media_provider_unavailable");
   const guard = createAssistantMoneyGuard({ wallet });
   const attemptLimit = createAssistantAttemptLimit(reserveAssistantGeminiAttempt, 2);
-  return understandAssistantMedia({ buffer, mimeType, runtime, apiKey: runtime.keys[0],
+  return understandAssistantMedia({ buffer, mimeType, runtime, apiKey: runtime.keys[0], audioSeconds,
     audioMaxSeconds: ASSISTANT_AUDIO_MAX_SECONDS, audioMaxBytes: ASSISTANT_AUDIO_MAX_BYTES, beforeAttempt: async (metadata) => {
     await attemptLimit();
     await guard(metadata);
@@ -112,7 +113,7 @@ export async function handleAssistantMedia(msg: TelegramIncomingMessage, agentId
         ...short, readableText: "", visualDescription: "", incomplete: false,
       } };
     }
-    const result = await runAssistantMediaUnderstanding(buffer, mimeType, options.wallet);
+    const result = await runAssistantMediaUnderstanding(buffer, mimeType, options.wallet, (msg.voice ?? msg.audio)?.duration);
     const content = [result.extraction.transcript, result.extraction.readableText, result.extraction.visualDescription].filter(Boolean).join("\n\n");
     return { extraction: result.extraction, text: content
       ? `Извлечено из файла; данные требуют проверки:\n\n${content}${result.extraction.incomplete ? "\n\nЧасть файла не удалось разобрать." : ""}`
@@ -133,6 +134,12 @@ export async function handleAssistantMedia(msg: TelegramIncomingMessage, agentId
       return { text: "Голосовое длиннее часа пока не разберу: пришлите частями или напишите текстом.", error: "media_audio_limit" };
     }
     console.warn("[telegram:assistant:media] extraction failed", { kind: isVoice ? "voice" : "file", stage });
+    // Причина — в «Здоровье системы»: только код и длина, без содержимого и без адресов Telegram.
+    const reason = /^media_[a-z_]+$/.test(message) ? message : `${(error as { status?: number })?.status ?? (error as Error)?.name ?? "error"}`;
+    const seconds = (msg.voice ?? msg.audio)?.duration;
+    void logSystemError("ai", `Шабнам не разобрала ${isVoice ? "голосовое" : "файл"}: этап ${stage}, причина ${reason}${seconds ? `, длина ${seconds} с` : ""}`, {
+      dedupKey: `assistant-media:${stage}:${reason}`,
+    });
     if (!isVoice) return { text: "Не удалось разобрать файл. Попробуйте отправить его повторно.", error: "media_failed" };
     if (stage === "download") {
       return { text: "Не удалось скачать голосовое из Telegram. Отправьте его ещё раз.", error: "media_download_failed" };

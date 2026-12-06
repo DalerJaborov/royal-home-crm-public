@@ -94,6 +94,9 @@ export function useFocusTrap<T extends HTMLElement>(enabled = true) {
       }
       // Removing a lower window must never steal focus from its open child.
       if (!wasTop) return;
+      // Выбор в списке мог сам увести фокус на нужное место (onChange → поле, заголовок раздела): не отнимать его обратно.
+      const now = document.activeElement;
+      if (now && now !== document.body && now !== entry.returnTo && now !== node && document.contains(now) && !node.contains(now)) return;
       const parent = topTrap()?.node;
       const returnTo = entry.returnTo;
       if (returnTo && document.contains(returnTo) && (!parent || parent.contains(returnTo))) {

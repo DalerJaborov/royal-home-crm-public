@@ -7,6 +7,7 @@ import { api } from '../../lib/api';
 import { dushanbeDateTime } from '../../lib/date';
 import { useAuthStore } from '../../store/auth';
 import { useCan } from '../../lib/permissions';
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 const labels: Record<WeeklyOperationalPreviewKind, string> = {
   DEFERRED_AFTER_SHOWING: 'Отложены после показа за неделю',
   PROPERTY_NO_RECORDED_ACTIVITY: 'Объекты без записанной активности 14 дней',
@@ -23,9 +24,9 @@ export function WeeklyOperationalPreviewPanel() {
   if (!allowed) return null;
   return <details className="card my-3" onToggle={event => setOpen(event.currentTarget.open)}><summary>Недельный обзор работы — предпросмотр</summary>
     <p className="sub">Текущий снимок записей CRM. Полнота звонков и переписки неизвестна: отсутствие записи не доказывает бездействие. Обзор не меняет уровни проверки и не отправляет уведомления.</p>
-    <label className="block my-3">Раздел <select className="input w-full mt-1" value={kind} onChange={event => { setKind(event.target.value as WeeklyOperationalPreviewKind); setPage(1); }}>
+    <label className="block my-3">Раздел <RoyalSelect label="Раздел" className="ry-picker-field" value={kind} onChange={(v) => { setKind(v as WeeklyOperationalPreviewKind); setPage(1); }}>
       {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-    </select></label>
+    </RoyalSelect></label>
     {kind === 'DEFERRED_AFTER_SHOWING' && <p className="sub">Сейчас отложенные карточки за последние 7 дней. Показ должен иметь объект, прошедшую дату и отметку выполнения до откладывания. Исторические показы без этих данных сюда не входят.</p>}
     {kind === 'PROPERTY_NO_RECORDED_ACTIVITY' && <p className="sub">Активные объекты старше 14 дней без записанных отправок, показов и звонков продавцу за этот период. Это вопрос работы с объектом, а не признак нарушения.</p>}
     {kind === 'IDLE_RESERVATION_DEAL' && <p className="sub">Срок проверяется по началу сделки или брони, изменениям в журнале, документам и записанным контактам. Отдельного достоверного признака «движение вне CRM» нет.</p>}

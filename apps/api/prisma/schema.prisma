@@ -356,6 +356,8 @@ model Agent {
   narrationLastChoice Json?
   /// День рождения (28.11.2026): полночь UTC дня; год 1904 = «год не указан» (packages/shared/src/birthday.ts).
   birthDate DateTime?
+  /// Когда дату рождения меняли в последний раз: в этот день группу без подтверждения не поздравляем.
+  birthDateChangedAt DateTime?
   /// Вопрос про день рождения (28.11.2026): анкета новичка пройдена, отказ, сколько раз откладывали и когда спросить снова.
   birthdayOnboardedAt DateTime?
   birthdayPromptDeclined Boolean @default(false)
@@ -7601,6 +7603,10 @@ model Settings {
   shabnamBrainAccessEnabled             Boolean @default(true)
   shabnamDailyRecapEnabled              Boolean @default(true)
   shabnamCallCoachEnabled               Boolean @default(true)
+  /// Когда присылать разбор звонков: "daily" — одной сводкой раз в день вечером, "instant" — сразу.
+  shabnamCallCoachMode                  String  @default("daily")
+  /// «Обещала — значит сделала»: обещание без действия код заменяет честной фразой.
+  shabnamPromiseGuardEnabled            Boolean @default(true)
   shabnamPropertyWatchEnabled           Boolean @default(true)
   shabnamAdBurnEnabled                  Boolean @default(true)
   shabnamCelebrateEnabled               Boolean @default(true)
@@ -7765,6 +7771,11 @@ model Settings {
   /// Прятать учебные карточки из отчётов и счётчиков (дверь чтения в db.ts, lib/trainee/trainingScope.ts). ВКЛ.
   /// Выключатель на случай проблемы: запрет живых клиентов стажёру им НЕ выключается.
   traineeReadFilterEnabled Boolean @default(true)
+  /// Аудит недели бота и звонков (06.12.2026, packages/shared/src/automationSwitches.ts): пропущенный звонок карточки без
+  /// живого ответственного — личный пуш дежурному, если он может открыть любую карточку (lib/telephony/incomingCalls.ts). ВКЛ.
+  missedCallDutyPushEnabled Boolean @default(true)
+  /// Итог (пересказ ИИ) входящего разговора, принятого без агента, — в историю клиента без оценки агента (ai/callAnalysis.ts). ВКЛ.
+  callSummaryWithoutAgentEnabled Boolean @default(true)
   /// 29.11.2026 (ai/geminiDeprecations.ts): дешёвая ступень gemini-3.1-flash-lite → gemini-3.5-flash-lite
   /// (Google отключает 3.1-lite 07.05.2027). `false` до проверки качества, журнал 2026-11-29-embeddings-stage0.
   geminiLiteSuccessorEnabled Boolean @default(false)
@@ -11900,6 +11911,11 @@ model AssistantAction {
   /// Собственные слова сотрудника, из которых родилась карточка (первые 300 знаков, 29.11.2026):
   /// уходят в AuditLog исполнения, чтобы было видно, какой фразой директор это попросил.
   sourceText     String?
+  /// Где лежит карточка в Telegram: по истечении срока она переписывается в «Не выполнено» (06.12.2026).
+  cardChatId     String?
+  cardMessageId  Int?
+  cardIsPhoto    Boolean               @default(false)
+  cardExpiryNotedAt DateTime?
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
 

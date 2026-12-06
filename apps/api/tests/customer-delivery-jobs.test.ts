@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ consume: vi.fn(), dispatch: vi.fn(), expire: vi.fn(), diagnostic: vi.fn() }));
+const mocks = vi.hoisted(() => ({ consume: vi.fn(), dispatch: vi.fn(), expire: vi.fn(), diagnostic: vi.fn(), rejected: vi.fn() }));
 vi.mock("../src/lib/customerIngressProducer.js", async importOriginal => ({
   ...(await importOriginal<typeof import("../src/lib/customerIngressProducer.js")>()), consumeCustomerInboxTicket: mocks.consume,
 }));
@@ -11,6 +11,9 @@ vi.mock("../src/lib/customerDeliveryDispatcher.js", async importOriginal => ({
 vi.mock("../src/lib/systemError.js", async importOriginal => ({
   ...(await importOriginal<typeof import("../src/lib/systemError.js")>()), logSystemError: mocks.diagnostic,
 }));
+vi.mock("../src/lib/customerDeliveryRejectedAlert.js", async importOriginal => ({
+  ...(await importOriginal<typeof import("../src/lib/customerDeliveryRejectedAlert.js")>()), alertRejectedCustomerDelivery: mocks.rejected,
+}));
 const { customerInboxConsumeJob } = await import("../src/jobs/customerInboxConsume.js");
 const { customerOutboxDispatchJob } = await import("../src/jobs/customerOutboxDispatch.js");
 const partId = "540bd9c7-97a2-4429-915a-1e8da2fa22a4", eventKey = "a".repeat(64);
@@ -18,7 +21,7 @@ const partId = "540bd9c7-97a2-4429-915a-1e8da2fa22a4", eventKey = "a".repeat(64)
 beforeEach(() => {
   vi.clearAllMocks(); mocks.consume.mockResolvedValue({ status: "held", reason: "planner_unavailable" });
   mocks.dispatch.mockResolvedValue({ status: "unknown" }); mocks.expire.mockResolvedValue(0);
-  mocks.diagnostic.mockResolvedValue(undefined);
+  mocks.diagnostic.mockResolvedValue(undefined); mocks.rejected.mockResolvedValue("not_rejected");
 });
 
 describe("durable customer queue adapters", () => {
@@ -45,6 +48,9 @@ describe("durable customer queue adapters", () => {
         "Площадка не подтвердила сохранённую отправку; автоматический повтор не выполнен, нужна проверка квитанции",
         { dedupKey: `customer-outbox-dispatch:${partId}` });
     } else expect(mocks.diagnostic).not.toHaveBeenCalled();
+    // A provider rejection (SUPPRESSED) is told to a person through the waiting-client door; nothing is re-sent.
+    if (status === "suppressed") expect(mocks.rejected).toHaveBeenCalledExactlyOnceWith(partId);
+    else expect(mocks.rejected).not.toHaveBeenCalled();
   });
   it.each([{ status: "waiting" }, { status: "accepted", projectionPending: true }])("retries only the existing part/projection: %j", async result => {
     mocks.dispatch.mockResolvedValue(result);

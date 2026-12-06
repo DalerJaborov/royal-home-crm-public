@@ -23,6 +23,7 @@ import type { LandmarkUpdateInput } from "@royal-home/shared";
 import { landmarkPatchFromForm } from "../../lib/landmarkPatch";
 import { Pagination } from "../../components/Pagination";
 import { useAccumulatedPages } from "../../hooks/useAccumulatedPages";
+import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 /**
  * Вкладка «Агентство»: как агентство называется и выглядит, плюс справочник районов.
@@ -308,17 +309,13 @@ function LandmarkFields({
       </label>
       <label className="fld">
         <span className="lab">Значимость (какой ориентир назвал бы местный)</span>
-        <select
-          className="inp"
-          value={value.weight}
-          onChange={(e) => onChange({ weight: Number(e.target.value) as 0 | 50 | 100 })}
-        >
+        <RoyalSelect label="Значимость" className="ry-picker-field" value={value.weight} onChange={(v) => onChange({ weight: Number(v) as 0 | 50 | 100 })}>
           {([0, 50, 100] as const).map((w) => (
             <option key={w} value={w}>
               {LANDMARK_WEIGHT_LABELS[w]}
             </option>
           ))}
-        </select>
+        </RoyalSelect>
       </label>
       <label className="fld" style={{ flexDirection: "row", alignItems: "center", gap: "var(--s2)" }}>
         <input type="checkbox" checked={value.isCityCenter} onChange={(e) => onChange({ isCityCenter: e.target.checked })} />

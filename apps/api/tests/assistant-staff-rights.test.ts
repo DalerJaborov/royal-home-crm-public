@@ -499,6 +499,8 @@ describe("исполнение — те же функции, что у REST, и 
     const phoneCard = await telegramCard("update_staff", { agentId: target.id, changes: { phone: phone() } });
     await broker.confirmAssistantAction(phoneCard.actionId, actor);
     await waitFor(() => pushes("Сменён телефон").length === 1);
+    // Передавать должно быть что: пустая передача больше не заводит карточку (06.12.2026).
+    await prisma.client.create({ data: { fullName: `Клиентпередачи${runId}`, phone: phone(), source: "WALK_IN", assignedAgentId: target.id } });
     const handover = await telegramCard("handover_staff_work", { agentId: target.id });
     await broker.confirmAssistantAction(handover.actionId, actor);
     await waitFor(() => pushes("Переданы дела").length === 1);

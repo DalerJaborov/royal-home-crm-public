@@ -22,6 +22,7 @@ import { ObjectsTabs } from "../SectionTabs";
 import { PropertyHealthDot } from "../PropertyHealthDot";
 import { RegistryBadge } from "../RegistryBadge";
 import { propertyFloorsLabel, type PropertyHealthBrief } from "@royal-home/shared";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 /**
  * «ОБЪЕКТЫ» НА ТЕЛЕФОНЕ — переодето 15.09.2026 из облика пульта (`.rh2 .scr`,
@@ -416,17 +417,14 @@ export function MobilePropertiesList({
         <div className="fgrid" style={{ gridTemplateColumns: "1fr" }}>
           <label className="fld">
             <span className="lab">Тип объекта</span>
-            <select
-              value={filters.type ?? ""}
-              onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value || undefined, page: 1 }))}
-            >
+            <RoyalSelect label="Тип объекта" value={filters.type ?? ""} onChange={(v) => setFilters((f) => ({ ...f, type: v || undefined, page: 1 }))}>
               <option value="">Все типы</option>
               {Object.entries(PROPERTY_TYPE_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </label>
           <div className="fld">
             <span className="lab">Район</span>
@@ -491,14 +489,11 @@ export function MobilePropertiesList({
           </div>
           <label className="fld">
             <span className="lab">Порядок</span>
-            <select
-              value={filters.sort ?? ""}
-              onChange={(e) => setFilters((f) => ({ ...f, sort: e.target.value || undefined, page: 1 }))}
-            >
+            <RoyalSelect label="Порядок" value={filters.sort ?? ""} onChange={(v) => setFilters((f) => ({ ...f, sort: v || undefined, page: 1 }))}>
               <option value="">Сначала новые</option>
               <option value="price_asc">Сначала дешёвые</option>
               <option value="price_desc">Сначала дорогие</option>
-            </select>
+            </RoyalSelect>
           </label>
         </div>
       </Rh2Sheet>

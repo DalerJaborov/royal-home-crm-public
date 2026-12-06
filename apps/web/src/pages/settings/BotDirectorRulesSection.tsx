@@ -13,6 +13,7 @@ import {
   type BotDirectorRuleView,
   type BotDirectorStep,
 } from "../../hooks/useBotDirectorRules";
+import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 /**
  * «ПОПРАВКИ ДИРЕКТОРА К СЛОВАМ БОТА» (28.11.2026, docs/bot-director-control.md).
@@ -123,10 +124,10 @@ function NewRuleForm({ steps }: { steps: BotDirectorStep[] }) {
       <summary className="lnk">Новая поправка</summary>
       <div className="fld">
         <label className="lab" htmlFor="bdr-step">Какой шаг бота</label>
-        <select id="bdr-step" value={draft.stepKey} onChange={(e) => set({ stepKey: e.target.value, mode: "replace" })}>
+        <RoyalSelect label="Какой шаг бота" id="bdr-step" value={draft.stepKey} onChange={(v) => set({ stepKey: v, mode: "replace" })}>
           <option value="">Выберите шаг</option>
           {steps.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </select>
+        </RoyalSelect>
         {step && <span className="msg">Сейчас: «{step.textRu}» / «{step.textTg}»</span>}
       </div>
       {step?.silenceAllowed && (

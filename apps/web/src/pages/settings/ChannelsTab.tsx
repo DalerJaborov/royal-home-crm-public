@@ -76,6 +76,7 @@ import { OpenAiCoversSection } from "./OpenAiCoversSection";
 import { MissedCallSetting } from "./MissedCallSetting";
 import { NarrationSettingsPanel } from "../../components/settings/NarrationSettingsPanel";
 import { ReelsAutoBoostSection } from "./ReelsAutoBoostSection";
+import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 /** Подключать и отключать каналы компании может только директор (замок прав 16.11.2026): остальным кнопки не показываем. */
 const hideUnlessDirector = (allowed: boolean) => (allowed ? undefined : { display: "none" as const });
@@ -1123,21 +1124,14 @@ function TikTokChannelSection() {
 
           <div className="fld">
             <span className="lab">Кто видит ролик</span>
-            <select
-              className="inp"
-              style={{ maxWidth: 280 }}
-              aria-label="Кто видит ролик"
-              value={settings?.tiktokPrivacyLevel ?? ""}
-              onChange={(e) => updateSettings.mutate({ tiktokPrivacyLevel: e.target.value || null })}
-              disabled={updateSettings.isPending}
-            >
+            <RoyalSelect label="Кто видит ролик" className="ry-picker-field" buttonProps={{ style: { maxWidth: 280 } }} value={settings?.tiktokPrivacyLevel ?? ""} onChange={(v) => updateSettings.mutate({ tiktokPrivacyLevel: v || null })} disabled={updateSettings.isPending}>
               <option value="">Выберите…</option>
               {privacyOptions.map((opt) => (
                 <option key={opt} value={opt}>
                   {TIKTOK_PRIVACY_LABELS[opt] ?? opt}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </div>
 
           <SwitchRow
@@ -1408,21 +1402,14 @@ function VideoHandoffFields() {
           </span>
         </div>
         <div className="acts">
-          <select
-            className="inp"
-            style={{ maxWidth: 220 }}
-            aria-label="Монтажёр ручной передачи"
-            value={montajerId}
-            onChange={(e) => updateSettings.mutate({ videoMontajerAgentId: e.target.value || null })}
-            disabled={updateSettings.isPending}
-          >
+          <RoyalSelect label="Монтажёр ручной передачи" className="ry-picker-field" buttonProps={{ style: { maxWidth: 220 } }} value={montajerId} onChange={(v) => updateSettings.mutate({ videoMontajerAgentId: v || null })} disabled={updateSettings.isPending}>
             <option value="">Не назначен</option>
             {(agents ?? []).map((a) => (
               <option key={a.id} value={a.id}>
                 {a.fullName}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </div>
       </div>
 
@@ -1525,20 +1512,13 @@ function VideoHandoffFields() {
             <span style={{ whiteSpace: "normal" }}>Если хозяин объекта молчит, ролик уходит в публикацию сам. «Не публиковать сам» — ролик ждёт ответа хозяина.</span>
           </div>
           <div className="acts">
-            <select
-              className="inp"
-              style={{ maxWidth: 200 }}
-              aria-label="Через сколько часов публиковать без ответа"
-              value={clipOwnerHours}
-              onChange={(e) => updateSettings.mutate({ clipOwnerAutoPublishHours: Number(e.target.value) })}
-              disabled={updateSettings.isPending}
-            >
+            <RoyalSelect label="Через сколько часов публиковать без ответа" className="ry-picker-field" buttonProps={{ style: { maxWidth: 200 } }} value={clipOwnerHours} onChange={(v) => updateSettings.mutate({ clipOwnerAutoPublishHours: Number(v) })} disabled={updateSettings.isPending}>
               {[0, 1, 2, 3, 4, 6, 8, 12, 24].map((h) => (
                 <option key={h} value={h}>
                   {h === 0 ? "Не публиковать сам" : `${h} ч`}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </div>
         </div>
       )}
@@ -2221,6 +2201,9 @@ function DigestScheduleFields({
   onSaveWeekday: (weekday: number) => void;
   onSaveHour: (hour: number) => void;
 }) {
+  // Выбранный день виден сразу, не ждёт ответа сервера (как у родного списка с defaultValue); пришёл новый — берём его.
+  const [day, setDay] = useState(weekday);
+  useEffect(() => setDay(weekday), [weekday]);
   return (
     <div className="mod" style={{ marginTop: "var(--s2)" }}>
       <div className="t">
@@ -2229,12 +2212,13 @@ function DigestScheduleFields({
       </div>
       <div className="acts">
         <span className="nf">
-          <select
-            aria-label="День недели"
-            defaultValue={weekday}
+          <RoyalSelect
+            label="День недели"
+            value={day}
             disabled={pending}
-            onChange={(e) => {
-              const n = Number(e.target.value);
+            onChange={(v) => {
+              const n = Number(v);
+              setDay(n);
               if (n !== weekday) onSaveWeekday(n);
             }}
           >
@@ -2243,7 +2227,7 @@ function DigestScheduleFields({
                 {name}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </span>
         <span className="nf">
           <input
@@ -3603,19 +3587,16 @@ function DutyRosterSetting() {
       {available.length > 0 && (
         <label className="fld" style={{ marginTop: "var(--s3)" }}>
           <span className="lab">Добавить дежурного</span>
-          <select
-            value=""
-            onChange={(e) => {
-              if (e.target.value) save([...roster, e.target.value]);
-            }}
-          >
+          <RoyalSelect label="Добавить дежурного" value="" onChange={(v) => {
+              if (v) save([...roster, v]);
+            }}>
             <option value="">Выберите сотрудника</option>
             {available.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.fullName}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </label>
       )}
     </>

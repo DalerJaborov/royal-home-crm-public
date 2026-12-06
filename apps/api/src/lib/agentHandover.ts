@@ -88,7 +88,7 @@ export interface HandoverResult {
   batchId: string | null;
 }
 
-const MOVABLE_STATUSES = ["NEW", "CONTACTED", "HOT", "COLD", "UNRESPONSIVE"] as const;
+export const MOVABLE_STATUSES = ["NEW", "CONTACTED", "HOT", "COLD", "UNRESPONSIVE"] as const;
 
 /** Запись клиента при передаче дел не состоялась — откатить перенос его задач (B15). */
 class HandoverClientRefused extends Error {}
