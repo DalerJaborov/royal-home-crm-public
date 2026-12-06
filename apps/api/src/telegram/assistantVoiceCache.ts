@@ -56,7 +56,8 @@ export async function writeAssistantVoiceCache(key: string, entry: VoiceCacheEnt
   } catch { /* Best effort: a successful voice send must not become a failed turn. */ }
   finally { await fs.unlink(temp).catch(() => undefined); }
 }
-export async function cachedAssistantAudio(key: string, synthesize: () => Promise<Buffer | null>): Promise<VoiceCacheEntry | null> {
+/** `keep` — класть ли собранное в кэш: деградированный вариант (не сложилась склейка с фоном) храниться не должен. */
+export async function cachedAssistantAudio(key: string, synthesize: () => Promise<Buffer | null>, keep: () => boolean = () => true): Promise<VoiceCacheEntry | null> {
   const cached = await readAssistantVoiceCache(key);
   if (cached) return cached;
   const running = inFlight.get(key);
@@ -65,7 +66,7 @@ export async function cachedAssistantAudio(key: string, synthesize: () => Promis
     const audio = await synthesize();
     if (!audio || !isOggOpusAudio(audio)) return null;
     const entry: VoiceCacheEntry = { createdAt: Date.now(), audio: audio.toString("base64") };
-    await writeAssistantVoiceCache(key, entry);
+    if (keep()) await writeAssistantVoiceCache(key, entry);
     return entry;
   })();
   inFlight.set(key, task);

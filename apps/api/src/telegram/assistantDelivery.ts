@@ -242,12 +242,12 @@ async function deliverAssistantReply(chatId: string, text: string, ctx: Assistan
     if (!paced || !last || hurry) return true;
     return pause(next, gapBetweenMs(cfg, last.kind, next, last.chars, ctx.pacingRand));
   };
+  // Один фон на весь ответ целиком (вступление и все части, а не только куски одного speak): одна комната.
+  const options: VoiceReplyOptions = { ambience: {} };
   /** Голосовое: длинный текст режется на 2–3 коротких голосовых с паузой 3–7 с. */
   const speak = async (speech: string, replyTo: number | undefined, fallback: AssistantSpeechLanguage | undefined): Promise<boolean> => {
     const chunks = paced ? splitVoiceSpeech(speech) : [speech];
     let any = false;
-    // Один фон на весь ответ: куски одной реплики звучат в одной комнате (assistantVoice.VoiceReplyOptions.ambience).
-    const options: VoiceReplyOptions = { ambience: {} };
     for (const [k, chunk] of chunks.entries()) {
       if (k > 0 && !(await pause("voice", VOICE_GAP_MIN_MS + Math.round((ctx.pacingRand ?? Math.random)() * (VOICE_GAP_MAX_MS - VOICE_GAP_MIN_MS))))) break;
       const to = k === 0 ? replyTo : undefined;

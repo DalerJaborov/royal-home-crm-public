@@ -60,7 +60,7 @@ describe("privacy and content", () => {
     const speech = "Квартираи «коробка» меҷӯянд. Майдонаш аз шаст то ҳафтод метри мураббаъ, тирезаҳои зиёд.";
     expect(prepareAssistantReply(text)).toMatchObject({ text, speech, language: "tg", needsText: false });
     await sendAssistantReply("test", text, { ...ctx, mode: "voice" });
-    expect(voice).toHaveBeenCalledWith("test", speech, undefined);
+    expect(voice).toHaveBeenCalledWith("test", speech, undefined, undefined, undefined, undefined, { ambience: {} });
     expect(html.mock.calls[0][1]).toContain(area);
   });
   it("keeps ambiguous number ranges in text; a decimal area is spoken rounded (17.11.2026)", () => {
@@ -139,7 +139,7 @@ describe('delivery', () => {
     ["tg", "Як дам."],
   ] as const)("uses the known %s request language for otherwise unclassified conversation", async (language, reply) => {
     await sendAssistantReply("test", reply, { ...ctx, mode: "voice", requestLanguage: language });
-    expect(voice).toHaveBeenCalledExactlyOnceWith("test", reply, undefined, language);
+    expect(voice).toHaveBeenCalledExactlyOnceWith("test", reply, undefined, language, undefined, undefined, { ambience: {} });
     expect(html).not.toHaveBeenCalled();
   });
   it.each([
@@ -168,7 +168,7 @@ describe('delivery', () => {
     expect(voice.mock.calls.every(([, , replyTo]) => replyTo === 42)).toBe(true);
   });
   it('successful HTML never falls back', async () => { await sendAssistantReply('test', 'Нашла.', { ...ctx, fromVoice: false }); expect(html).toHaveBeenCalledTimes(1); expect(plain).not.toHaveBeenCalled(); expect(voice).not.toHaveBeenCalled(); });
-  it('short voice only', async () => { await sendAssistantReply('test', 'Готово.', ctx); expect(voice).toHaveBeenCalledWith('test', 'Готово.', undefined); expect(html).not.toHaveBeenCalled(); });
+  it('short voice only', async () => { await sendAssistantReply('test', 'Готово.', ctx); expect(voice).toHaveBeenCalledWith('test', 'Готово.', undefined, undefined, undefined, undefined, { ambience: {} }); expect(html).not.toHaveBeenCalled(); });
   it.each(['Источник https://example.com', 'Нашла [Клиента](/clients/112)', 'Ответ ' + 'а'.repeat(334), 'Подробности пришлю текстом.'])('uses text for reference material: %s', async (text) => {
     await sendAssistantReply('test', text, ctx);
     expect(voice).not.toHaveBeenCalled();
@@ -178,7 +178,7 @@ describe('delivery', () => {
     await sendAssistantReply("test", "Вариантов не нашла.", { ...ctx, structured: true });
     expect(voice).not.toHaveBeenCalled();
     await sendAssistantReply("test", "Нашла [квартиру](/properties/112).", { ...ctx, mode: "voice" });
-    expect(voice).toHaveBeenCalledWith("test", "Нашла квартиру.", undefined);
+    expect(voice).toHaveBeenCalledWith("test", "Нашла квартиру.", undefined, undefined, undefined, undefined, { ambience: {} });
     expect(html.mock.calls.at(-1)?.[3]).toEqual([[{ text: "квартиру", url: "https://crm.test/properties/112" }]]);
   });
   it("keeps the list buttons when Telegram rejects HTML markup", async () => {

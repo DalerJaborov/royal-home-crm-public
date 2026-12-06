@@ -1,7 +1,7 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../db.js";
 import { sendAnimationByUrl, sendHtmlMessage, sendPhotoBuffer, sendStickerById } from "../../telegram/api.js";
-import { sendAssistantVoiceReply } from "../../telegram/assistantVoice.js";
+import { sendAssistantVoiceReply, type VoiceReplyOptions } from "../../telegram/assistantVoice.js";
 import type { AssistantVoiceTone } from "../../telegram/assistantVoiceTone.js";
 import { describeError } from "../describeError.js";
 import { logSystemError } from "../systemError.js";
@@ -82,11 +82,11 @@ export type GroupFollowup =
 /** Самостоятельный пост: перед первым сообщением «печатает…» 2–4 секунды (человеческий темп, 30.11.2026). */
 const FIRST_POST_DELAY_MS = [2_000, 4_000] as const;
 
-function followupStep(chatId: string, extra: GroupFollowup, swallow: <T>(send: () => Promise<T>) => () => Promise<unknown>): SeriesStep<unknown> {
+function followupStep(chatId: string, extra: GroupFollowup, swallow: <T>(send: () => Promise<T>) => () => Promise<unknown>, voiceOptions: VoiceReplyOptions): SeriesStep<unknown> {
   switch (extra.kind) {
     case "sticker": return { kind: "sticker", send: swallow(() => sendStickerById(chatId, extra.stickerFileId)) };
     case "gif": return { kind: "gif", chars: extra.html?.length ?? 0, send: swallow(() => sendAnimationByUrl(chatId, extra.animationUrl, extra.html?.trim() || undefined)) };
-    case "voice": return { kind: "voice", chars: extra.voiceText.length, send: swallow(() => sendAssistantVoiceReply(chatId, extra.voiceText)) };
+    case "voice": return { kind: "voice", chars: extra.voiceText.length, send: swallow(() => sendAssistantVoiceReply(chatId, extra.voiceText, undefined, undefined, undefined, undefined, voiceOptions)) };
     default: return { kind: "text", chars: extra.html.length, send: swallow(() => sendHtmlMessage(chatId, extra.html)) };
   }
 }
@@ -141,13 +141,15 @@ export async function postToTeamGroup(input: GroupPostInput, now = new Date()): 
   }];
   // Дальше — всё вперемешку в порядке, который решила она: голос, стикер, затем дополнительные сообщения. Сбой любого
   // из них ничего не отменяет: основное уже ушло.
+  // Все голосовые одной серии звучат в одной комнате (один фон на серию).
+  const voiceOptions: VoiceReplyOptions = { ambience: {} };
   const swallow = <T,>(send: () => Promise<T>) => async (): Promise<unknown> => { try { return await send(); } catch { return null; } };
   if (input.voiceText && input.voiceText.length <= VOICE_MAX_CHARS) {
     const voiceText = input.voiceText;
-    steps.push({ kind: "voice", chars: voiceText.length, send: swallow(() => sendAssistantVoiceReply(chatId, voiceText, undefined, undefined, undefined, input.voiceTone)) });
+    steps.push({ kind: "voice", chars: voiceText.length, send: swallow(() => sendAssistantVoiceReply(chatId, voiceText, undefined, undefined, undefined, input.voiceTone, voiceOptions)) });
   }
   if (input.stickerFileId && !stickerOnly) steps.push({ kind: "sticker", send: swallow(() => sendStickerById(chatId, input.stickerFileId!)) });
-  for (const extra of input.followups ?? []) steps.push(followupStep(chatId, extra, swallow));
+  for (const extra of input.followups ?? []) steps.push(followupStep(chatId, extra, swallow, voiceOptions));
   try {
     await runPacedSeries(steps, { chatId, cfg: input.pacing, rand: input.pacingRand, sleep: input.pacingSleep, firstDelayMs: FIRST_POST_DELAY_MS });
   } catch (err) {

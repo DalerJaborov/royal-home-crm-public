@@ -152,7 +152,7 @@ export interface VoiceReplyOptions {
 }
 
 /** «Жизнь голоса» таджикского ответа (assistantVoiceAmbience.ts): фон и, если есть, готовое приветствие. */
-interface AmbientPlan { background: (typeof VOICE_BACKGROUNDS)[number]; greeting?: Buffer }
+interface AmbientPlan { background: (typeof VOICE_BACKGROUNDS)[number]; greeting?: Buffer; greetingId?: string; /** Склейка (ffmpeg) не вышла: звук ушёл без фона и приветствия, в кэш не кладётся. */ mixFailed?: boolean }
 /** Настройки записи готовых приветствий: как у образцов, которые владелец одобрил 29.11.2026. */
 const GREETING_DIALOGUE = { stability: 0.4 } as const;
 
@@ -178,7 +178,10 @@ async function ambientGreetingAudio(text: string, language: "ru" | "tg", config:
     const audio = await requestSpeech(text, language, { ...config, key }, undefined, voice);
     if (!isOggOpusAudio(audio)) return null;
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.writeFile(file, audio);
+    // Через временный файл и rename: перезапуск посреди записи не оставит обрезанное приветствие, которое потом читалось бы как готовое.
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmp, audio);
+    await fs.rename(tmp, file).catch(async (err) => { await fs.rm(tmp, { force: true }).catch(() => undefined); throw err; });
     return audio;
   } catch {
     return null;
@@ -211,7 +214,9 @@ async function synthesize(
   if (ambient) {
     const mixed = await mixAmbientVoice({ greeting: ambient.greeting, main: audio, background: ambient.background, tempo: AMBIENT_TEMPO[language] }).catch(() => null);
     if (mixed && isOggOpusAudio(mixed)) return mixed;
-    // Сборка не вышла: голос уходит прежним путём (таджикский — с новым темпом). Готовое приветствие в этом случае теряется.
+    // Сборка не вышла: голос уходит прежним путём (таджикский — с новым темпом). Этот вариант в кэш не кладётся (mixFailed),
+    // иначе одна осечка ffmpeg на 30 дней закрепила бы ответ без фона и приветствия.
+    ambient.mixFailed = true;
     void logSystemError("telegram", "Голосовое Шабнам: фон и приветствие не наложились (ffmpeg), ушло без них", { dedupKey: "assistant-voice-ambience", silent: true });
   }
   if (language === "tg") {
@@ -290,8 +295,7 @@ export async function sendAssistantVoiceReply(
         const audio = await ambientGreetingAudio(choice.text, language, config, model);
         if (audio) { greeting = audio; greetingId = choice.id; spoken = split.rest; }
       }
-      ambient = { background, ...(greeting ? { greeting } : {}) };
-      rememberVoiceChoice(chatId, { background: background.id, ...(greetingId ? { greeting: greetingId } : {}) });
+      ambient = { background, ...(greeting ? { greeting, greetingId } : {}) };
     }
     // Выключатель читаем, только когда от него зависит разметка («ахаха» в начале): иначе лишнего чтения настроек нет.
     const plainCue = directAssistantVoice(spoken);
@@ -305,6 +309,10 @@ export async function sendAssistantVoiceReply(
       ...(tone && language === "tg" ? { dialogue: dialogueSettings(tone) } : {}),
     };
     const dictionary = usableDictionary(config.key, pronunciationDictionary(language));
+    // «Не повторять подряд» запоминает только то, что реально прозвучало: не сложившуюся склейку не считаем.
+    const noteChoice = () => {
+      if (ambient && !ambient.mixFailed) rememberVoiceChoice(chatId, { background: ambient.background.id, ...(ambient.greetingId ? { greeting: ambient.greetingId } : {}) });
+    };
     stage = "synthesis";
     const showVoiceAction = (action: "record_voice" | "upload_voice") => void (messageThreadId === undefined
       ? sendChatAction(chatId, undefined, action) : sendChatAction(chatId, undefined, action, messageThreadId));
@@ -330,6 +338,7 @@ export async function sendAssistantVoiceReply(
       
       showVoiceAction("upload_voice");
       rememberOwnVoice(chatId, await postAudio(audio), speech);
+      noteChoice();
       return true;
     }
     const { voiceId } = config;
@@ -337,10 +346,11 @@ export async function sendAssistantVoiceReply(
     const key = assistantVoiceCacheKey(performance, {
       voiceId, model, endpoint, format: TTS_FORMAT, language, normalization,
       ...(language === "ru" ? { settings: voice.settings } : { tempo: TAJIK_TEMPO, ...(voice.dialogue ? { settings: voice.dialogue } : {}) }),
-      ...(ambient ? { ambient: "v1" } : {}),
+      // Фон и приветствие запечены в файл: другой выбор — другой ключ, иначе кэш играл бы не тот фон, что выбран.
+      ...(ambient ? { ambient: `v2:${ambient.background.id}:${ambient.greetingId ?? "-"}` } : {}),
       ...(dictionary ? { dictionary } : {}),
     });
-    const entry = await cachedAssistantAudio(key, render);
+    const entry = await cachedAssistantAudio(key, render, () => !ambient?.mixFailed);
     if (!entry) return unavailable();
     if (entry.fileId) {
       stage = "telegram_delivery";
@@ -349,6 +359,7 @@ export async function sendAssistantVoiceReply(
         const viaId = messageThreadId === undefined ? await sendAssistantVoiceId(chatId, entry.fileId, replyTo)
           : await sendAssistantVoiceId(chatId, entry.fileId, replyTo, messageThreadId);
         rememberOwnVoice(chatId, viaId, speech);
+        noteChoice();
         return true;
       }
       catch (err) {
@@ -362,7 +373,8 @@ export async function sendAssistantVoiceReply(
     const sent = await postAudio(Buffer.from(entry.audio, "base64"));
     rememberOwnVoice(chatId, sent, speech);
     const parsed = sentVoiceSchema.safeParse(sent);
-    if (parsed.success) await writeAssistantVoiceCache(key, { ...entry, fileId: parsed.data.voice.file_id });
+    if (parsed.success && !ambient?.mixFailed) await writeAssistantVoiceCache(key, { ...entry, fileId: parsed.data.voice.file_id });
+    noteChoice();
     return true;
   } catch (err) {
     const code = err instanceof TelegramApiError ? err.errorCode : undefined;

@@ -76,7 +76,7 @@ export async function sendVoiceSamplesToOwnTelegram(agentId: string, opts: { now
   }
   if (!sent.some((s) => s.delivered)) {
     lastSentAt.delete(agentId);
-    return { ok: false, status: 502, code: "VOICE_UNAVAILABLE", error: "Голос сейчас недоступен: проверьте ключ голоса в «Здоровье системы» и повторите" };
+    return { ok: false, status: 502, code: "VOICE_UNAVAILABLE", error: "Образцы не дошли: Telegram не принял сообщения (бот заблокирован или чат не найден) либо голос сейчас недоступен. Откройте чат с Шабнам, нажмите «Старт» и повторите; если не помогло, проверьте ключ голоса в «Здоровье системы»" };
   }
   return { ok: true, sent };
 }

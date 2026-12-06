@@ -659,7 +659,7 @@ describe("живые сценарии чтения Мадины", () => {
     synthVoice.mockResolvedValue(true);
     await handleTelegramUpdate(privateMsg("director", { message_id: 903, text: "отправь мне голсоом это" }));
     expect(runner).toHaveBeenCalledTimes(1);
-    expect(synthVoice).toHaveBeenCalledWith(agents.director.userId, "Нашла два варианта. Ссылки в карточках.", 903);
+    expect(synthVoice).toHaveBeenCalledWith(agents.director.userId, "Нашла два варианта. Ссылки в карточках.", 903, undefined, undefined, undefined, { ambience: {} });
   });
 
   it("показывает точное общее число назначенных клиентов и размер списка", async () => {
@@ -1239,7 +1239,7 @@ describe("личка сотрудника", () => {
     expect(transcribe).toHaveBeenCalledTimes(1);
     expect(sentTexts().join("\n")).not.toContain("🎤");
     expect(sentTexts().join("\n")).not.toContain("найди клиента Али");
-    expect(synthVoice).toHaveBeenCalledWith(agents.author.userId, "нашёл", undefined);
+    expect(synthVoice).toHaveBeenCalledWith(agents.author.userId, "нашёл", undefined, undefined, undefined, undefined, { ambience: {} });
     expect((runner.mock.calls[0][0] as { content: string }[]).at(-1)?.content).toBe("найди клиента Али");
     expect(claimCap.mock.calls.map((c) => c[1])).toEqual(["assistant-telegram-voice", "assistant-telegram"]);
 
@@ -1518,7 +1518,7 @@ describe("новая доставка ответа помощника", () => {
     runner.mockResolvedValue({ ok: true, reply: "Готово." });
     synthVoice.mockResolvedValue(true);
     await handleTelegramUpdate(privateMsg("author", { message_id: 8241, voice: { file_id: "test-voice", duration: 2 } }));
-    expect(synthVoice).toHaveBeenCalledWith(agents.author.userId, "Готово.", undefined);
+    expect(synthVoice).toHaveBeenCalledWith(agents.author.userId, "Готово.", undefined, undefined, undefined, undefined, { ambience: {} });
     expect(sentTexts()).toEqual([]);
     expect(sendVoiceFile).not.toHaveBeenCalled(); // synthesis is mocked as a whole, never contacts provider
     expect(chatAction).not.toHaveBeenCalled();

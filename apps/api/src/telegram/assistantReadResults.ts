@@ -11,7 +11,7 @@ import {
   ASSISTANT_VOICE_PART_CHARS, MAX_HUMAN_PARTS, prepareAssistantReply, prepareAssistantVoicePart,
   sanitizeAssistantReply, splitHumanMessages, splitReaction, stripAssistantSpeechMarkup,
 } from "./assistantReply.js";
-import { sendAssistantVoiceReply } from "./assistantVoice.js";
+import { sendAssistantVoiceReply, type VoiceReplyOptions } from "./assistantVoice.js";
 import { renderAssistantListText } from "./assistantList.js";
 
 const agentRequest = /^(?:(?:найди|найдите|покажи|покажите)\s+)?клиент(?:ов|ы)\s+агента\s+([\p{L}'’\-]+(?:\s+[\p{L}'’\-]+){0,2})[?!.]*$/iu;
@@ -71,14 +71,16 @@ export async function replayTelegramAssistantVoice(chatId: string, text: string,
     return splitHumanMessages(normalized, numeric ? undefined : ASSISTANT_VOICE_PART_CHARS)
       .map(text => ({ text, numeric }));
   });
+  // Один фон на всё повторённое голосом: части звучат в одной комнате.
+  const options: VoiceReplyOptions = { ambience: {} };
   for (const [index, { text: chunk, numeric }] of chunks.slice(0, MAX_HUMAN_PARTS).entries()) {
     if (!numeric && chunk.length > ASSISTANT_VOICE_PART_CHARS) return false;
     const { part, fallbackLanguage } = prepareAssistantVoicePart(chunk, false, language);
     if (part.truncated || part.language === "text-only" || part.speech.length < 3) return false;
     const target = index === 0 ? replyTo : undefined;
     const delivered = fallbackLanguage
-      ? await sendAssistantVoiceReply(chatId, chunk, target, fallbackLanguage)
-      : await sendAssistantVoiceReply(chatId, chunk, target);
+      ? await sendAssistantVoiceReply(chatId, chunk, target, fallbackLanguage, undefined, undefined, options)
+      : await sendAssistantVoiceReply(chatId, chunk, target, undefined, undefined, undefined, options);
     if (!delivered) return false;
   }
   return chunks.length > 0 && chunks.length <= MAX_HUMAN_PARTS;

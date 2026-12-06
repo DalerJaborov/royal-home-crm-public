@@ -666,3 +666,23 @@ it('preview forces tone, background and greeting regardless of switches, skips t
   for (const call of sendVoice.mock.calls) expect(call[5]).toBe('Образец');
   expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body).model_id).toBe('eleven_v4');
 });
+it('a reply of two parts keeps one background even when parts go through separate calls sharing the options', async () => {
+  vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "test-voice-tg");
+  warmVoice.ambient = true;
+  const options = { ambience: {} as { background?: { id: string } } };
+  for (const text of ['Хона ёфтам, нархаш хуб аст.', 'Ман Шабнам, хонаи нав ёфтам.', 'Агент ба шумо занг мезанад.']) {
+    expect(await sendAssistantVoiceReply('chat-two-parts', text, undefined, 'tg', undefined, undefined, options as never)).toBe(true);
+  }
+  const ids = mixAmbient.mock.calls.map((c) => (c[0] as { background: { id: string } }).background.id);
+  expect(ids).toHaveLength(3);
+  expect(new Set(ids).size).toBe(1);
+});
+it('ffmpeg failure: voice still goes out, the degraded variant is not cached (a second identical reply is built again)', async () => {
+  vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "test-voice-tg");
+  warmVoice.ambient = true;
+  mixAmbient.mockReset().mockResolvedValue(null);
+  expect(await sendAssistantVoiceReply('chat-ffmpeg-fail', 'Хона ёфтам, нархаш хуб аст.', undefined, 'tg')).toBe(true);
+  expect(await sendAssistantVoiceReply('chat-ffmpeg-fail', 'Хона ёфтам, нархаш хуб аст.', undefined, 'tg')).toBe(true);
+  expect(mixAmbient).toHaveBeenCalledTimes(2);
+  expect(sendVoiceId).not.toHaveBeenCalled();
+});
