@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { isReadOnlyRole } from "@royal-home/shared";
+import { isReadOnlyRole, ROLE_LABELS, type Role } from "@royal-home/shared";
 import { prisma } from "../../../db.js";
 import { loadAgentAccess } from "../../../auth/middleware.js";
 import { AssistantActionError, type AssistantActionActor, type AssistantActionExecutor } from "../../../lib/assistantActions.js";
 import { findStaffByName } from "../../../lib/agentNameLookup.js";
 import { dushanbeStartOfToday } from "../../../lib/dushanbeTime.js";
 import { isKindMuted } from "../../../lib/notificationPrefs.js";
+import { assertNamesakeClear } from "../../../lib/staffNamesake.js";
 import { escapeHtml } from "../../../telegram/assistantReply.js";
 import { sendStaffNotice } from "../../../telegram/staffNotice.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
@@ -161,9 +162,12 @@ export const sendStaffMessageExecutor: AssistantActionExecutor<Args> = {
     const snap = raw as Snap;
     // Предел проверяется до карточки: иначе человек нажмёт «Подтвердить» и получит отказ.
     await assertUnderDailyLimit(actor.agentId);
+    await assertNamesakeClear(snap.recipientId, actor.sourceText);
+    const recipient = await prisma.agent.findUnique({ where: { id: snap.recipientId }, select: { role: true } });
+    const who = recipient ? `${snap.recipientName} (${ROLE_LABELS[recipient.role as Role] ?? recipient.role})` : snap.recipientName;
     return {
-      title: `✉️ Сообщение для ${snap.recipientName}`.slice(0, 200),
-      was: { Кому: snap.recipientName },
+      title: `✉️ Сообщение для ${who}`.slice(0, 200),
+      was: { Кому: who },
       becomes: { Сообщение: args.text },
       risk: `Уйдёт ${snap.recipientName} в Telegram от вашего имени («Сообщение от ${snap.senderName}»). Отозвать нельзя.`.slice(0, 500),
       irreversible: true,
