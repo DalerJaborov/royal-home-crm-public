@@ -12,6 +12,8 @@ import { callAiText } from "./client.js";
 import { loadMoneyContext } from "../lib/money.js";
 import type { LeadDraft } from "./leadDraft.js";
 import { clientSelfStatedName, isAddresseeName, normalizeClientName } from "./replyGuards.js";
+import { dropStaffName } from "./staffNameGuard.js";
+import { activeStaffNameKeys } from "../lib/activeStaffNameKeys.js";
 import { clipHeadTail } from "./untrustedContent.js";
 
 /**
@@ -128,7 +130,8 @@ function extractSchema(districtNames: string[]) {
         type: "string",
         description:
           "Собственное имя клиента, если он назвал его САМ — в любом месте разговора, а не только в ответ " +
-          "на вопрос «как вас зовут»: «номам Гулру», «Ном Фозилшо», «Наргиз 900001014», «меня зовут…», «я Умед». " +
+          "на вопрос «как вас зовут»: «номам Гулру», «Ном Фозилшо», «Наргиз 900001014», «меня зовут…». " +
+          "Имя сотрудника агентства, о котором клиент говорит («ваш представитель …», «коргари шумо …», «говорил с …»), — НЕ имя клиента. " +
           "Пиши ТОЛЬКО САМО ИМЯ, без приставок («Ном», «номам») и без номера телефона рядом с ним. " +
           "Никнейм из профиля, название компании или обращение к клиенту от бота/агента сюда не идут — " +
           "только то, что клиент сказал о СЕБЕ. Не назвал — оставь пустым: целая фраза клиента " +
@@ -199,7 +202,9 @@ function buildSystemPrompt(districtNames: string[], usdToTjs: number): string {
     "признакам: не сказал про срочность, район, бюджет или комнаты, значит поле не заполняется вовсе. " +
     "Слова бота (assistant) и агента источником не считаются, только слова самого клиента. " +
     "ИМЯ. Ищи его ПО ВСЕЙ переписке и по всем разговорам, а не только там, где клиента спросили, как его зовут: " +
-    "люди называют себя мимоходом — «номам Гулру», «Ном Фозилшо», «Наргиз 900001014», «меня зовут Дилноза», «я Умед». " +
+    "люди называют себя мимоходом — «номам Гулру», «Ном Фозилшо», «Наргиз 900001014», «меня зовут Дилноза». " +
+    "Имя сотрудника агентства, которого клиент упоминает («я говорил с вашим представителем …», «коргари шумо …»), и имя, " +
+    "которым представился сам агент на звонке, — НЕ имя клиента: такое в clientName не пиши. " +
     "В clientName пиши только само имя, без приставок и без прилипшего телефона. " +
     "Ни в коем случае не путай с тем, как к нему обращался бот или агент, и не бери из подписи/никнейма профиля. " +
     "Не представлялся — оставь пустым, переспрашивать не нужно; целая фраза клиента, слово «Тел», " +
@@ -399,9 +404,14 @@ export async function buildCardFillSuggestion(
     schema: extractSchema(districtNames),
   });
 
+  // Имена действующих сотрудников (рубильник cardFillStaffNameGuardEnabled): имя сотрудника, о котором говорил клиент
+  // или которым представился агент, клиенту не пишется (ai/staffNameGuard.ts, разбор 03.12.2026).
+  const staffKeys = await activeStaffNameKeys();
+
   if (!extract) {
     // Модель молчит — мастер всё равно открывается, просто без подсказок по переписке.
     suggestion.aiUnavailable = true;
+    suggestion.clientName = dropStaffName(suggestion.clientName, transcript, staffKeys);
     return suggestion;
   }
 
@@ -461,6 +471,8 @@ export async function buildCardFillSuggestion(
   // «акаи тохир» — так клиент обращается к сотруднику; это не его имя (16.11.2026, ai/replyGuards.ts).
   const clientWords = messages.filter((m) => m.role === "user").map((m) => m.content).join("\n");
   if (aiName && !isAddresseeName(aiName, clientWords)) suggestion.clientName = aiName;
+  // Имя сотрудника — не имя клиента, откуда бы оно ни пришло (шаблон по переписке или модель).
+  suggestion.clientName = dropStaffName(suggestion.clientName, transcript, staffKeys);
 
   const aiNotes = typeof extract.notes === "string" && extract.notes.trim() ? extract.notes.trim().slice(0, 500) : null;
   if (aiNotes && (fromCall || !suggestion.notes)) {

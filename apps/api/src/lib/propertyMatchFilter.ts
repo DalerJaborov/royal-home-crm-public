@@ -8,6 +8,7 @@
  * тем же самым, иначе агент увидит расхождение между «Подбором» на карточке
  * клиента и автопушем на новый объект.
  */
+import { noOpenBoughtHintWhere } from "./boughtHint.js";
 import { clientPropertyEligible, type MatchingPropertyFacts } from "./clientPropertyMatching.js";
 import { propertyTypesWithoutField } from "@royal-home/shared";
 import type { Prisma } from "../generated/prisma/client.js";
@@ -316,6 +317,9 @@ export async function notifyWaitingBuyersOfNewProperty(property: NewlyAvailableP
       OR: districtOrRadiusOr,
       AND: [
         ...(Array.isArray(waiting.AND) ? waiting.AND : []),
+        // Открытая подсказка «клиент, похоже, уже купил» (звонок или переписка, lib/boughtHint.ts): пока агент не решил,
+        // автоподбор молчит (ФАКТ прод 03–05.12.2026: 31 запись «Автоподбор» после «уже купили»). Рубильник boughtSelfCloseEnabled.
+        ...(policy.skipClosingClients ? [noOpenBoughtHintWhere()] : []),
         // Тип, комнаты, площадь, этаж и бюджет — в запросе, ДО среза take ниже
         // (О4, 02.10.2026), с допусками политики, а не числами в коде.
         ...clientRequirementsForPropertyWhere(property, money.usdToTjs, policy),

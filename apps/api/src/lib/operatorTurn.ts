@@ -109,6 +109,8 @@ export async function loadOperatorTurnSetup(input: {
   /** Номер отправителя в WhatsApp (для проверяющего из Настроек). */
   peerPhone?: string | null;
   now?: Date;
+  /** Время сообщения клиента этого хода: срок рекламы меряется на него (lib/conversationProperty.ts). */
+  adAt?: Date;
 }): Promise<OperatorTurnSetup> {
   const now = input.now ?? new Date();
   const row = await prisma.botConversation.findUnique({ where: { id: input.conversationId }, select: {
@@ -118,7 +120,7 @@ export async function loadOperatorTurnSetup(input: {
   // Объект разговора — одна дверь (lib/conversationProperty.ts): этого хода, иначе тот, о котором уже говорили, иначе
   // живая реклама. Клиент указал на объект, которого мы не узнали, — ни памяти, ни рекламы: оператор спросит номер или ссылку.
   const choice = await resolveConversationProperty({ conversationId: input.conversationId, turnPropertyId: input.focusPropertyId,
-    rememberedPropertyId: state.propertyId, turnEventKey: input.turnEventKey ?? null, now });
+    rememberedPropertyId: state.propertyId, turnEventKey: input.turnEventKey ?? null, now, ...(input.adAt ? { adAt: input.adAt } : {}) });
   const propertyId = choice.propertyId;
   const clientId = row?.clientId ?? null;
   const [focus, jobs, leadPending, cardAgentActive, noAgentWhen, staffActive] = await Promise.all([focusOf(propertyId, input.channel), vacancies(),

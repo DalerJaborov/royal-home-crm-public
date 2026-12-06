@@ -6,6 +6,7 @@ import {
   REFUSAL_INITIATOR_LABELS,
   selectableRefusalReasonsFor,
   REFUSAL_REASON_LABELS,
+  REFUSAL_REASONS_BEFORE_SHOWING,
   type RefusalInitiator,
   type RefusalReason,
 } from "@royal-home/shared";
@@ -43,12 +44,27 @@ import { useCanViewInvestigations } from "../lib/permissions";
  * стеклянное окно»), теперь даёт сама тема: `.sheet-back` размывает фон, а
  * `.sheet` — полупрозрачное стекло с обводкой.
  */
-export function RefuseClientModal({ client, onClose }: { client: Client; onClose: () => void }) {
+export function RefuseClientModal({
+  client,
+  onClose,
+  boughtOnly = false,
+}: {
+  client: Client;
+  onClose: () => void;
+  /**
+   * «Клиент купил сам» до показа (06.12.2026, рубильник boughtSelfCloseEnabled): в списке только «купил сам» и «купил
+   * через другое агентство» (REFUSAL_REASONS_BEFORE_SHOWING), инициатор — клиент. Остальные причины — после показа.
+   */
+  boughtOnly?: boolean;
+}) {
   const investigations = useCanViewInvestigations();
   const refuse = useRefuseClient(client.id);
   const navigate = useNavigate();
-  const [reason, setReason] = useState<RefusalReason | null>(null);
-  const [initiator, setInitiator] = useState<RefusalInitiator | null>(null);
+  const reasons = boughtOnly
+    ? selectableRefusalReasonsFor(client.kind).filter((r) => REFUSAL_REASONS_BEFORE_SHOWING.includes(r))
+    : selectableRefusalReasonsFor(client.kind);
+  const [reason, setReason] = useState<RefusalReason | null>(boughtOnly ? "BOUGHT_SELF" : null);
+  const [initiator, setInitiator] = useState<RefusalInitiator | null>(boughtOnly ? "CLIENT" : null);
   const [competitorName, setCompetitorName] = useState("");
   const [boughtWhat, setBoughtWhat] = useState("");
   const [comment, setComment] = useState("");
@@ -99,7 +115,7 @@ export function RefuseClientModal({ client, onClose }: { client: Client; onClose
 
   return (
     <Rh2Sheet
-      title={`Без сделки: ${client.fullName}`}
+      title={boughtOnly ? `Клиент купил сам: ${client.fullName}` : `Без сделки: ${client.fullName}`}
       onClose={onClose}
       onSubmit={submit}
       footer={
@@ -114,13 +130,15 @@ export function RefuseClientModal({ client, onClose }: { client: Client; onClose
       }
     >
       <p className="state">
-        Выберите причину: следующий человек, кто откроет карточку, должен понимать, на чём сорвалось.
+        {boughtOnly
+          ? "Карточка закроется отказом, а не удалением. Объекты клиенту больше не подбираются."
+          : "Выберите причину: следующий человек, кто откроет карточку, должен понимать, на чём сорвалось."}
       </p>
 
       <div className="sec-t">Причина</div>
       {/* Только причины, подходящие типу карточки: покупателю не предлагаем
           «Продал самостоятельно» и прочие продавцовские. */}
-      {selectableRefusalReasonsFor(client.kind).map((r) => (
+      {reasons.map((r) => (
         <label key={r} className="chk">
           <input type="radio" name="refusal-reason" checked={reason === r} onChange={() => setReason(r)} />
           {REFUSAL_REASON_LABELS[r]}

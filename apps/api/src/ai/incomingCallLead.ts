@@ -7,6 +7,8 @@ import { describeError } from "../lib/describeError.js";
 import { loadMoneyContext } from "../lib/money.js";
 import { callAiText } from "./client.js";
 import { normalizeClientName } from "./replyGuards.js";
+import { dropStaffName } from "./staffNameGuard.js";
+import { activeStaffNameKeys } from "../lib/activeStaffNameKeys.js";
 import { detectOutsideCoverage } from "./coverageGuard.js";
 import { detectServiceOffer } from "./serviceOfferGuard.js";
 import { detectOutOfScopeAsset } from "./assetScopeGuard.js";
@@ -318,9 +320,11 @@ export async function extractIncomingCallLead(
   if (text.length < MIN_TRANSCRIPT_CHARS) return null;
 
   try {
-    const [districts, money] = await Promise.all([
+    const [districts, money, staffKeys] = await Promise.all([
       prisma.district.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" }, take: 200 }),
       loadUsdRate(),
+      // Имя сотрудника, о котором говорил клиент или которым представился агент, — не имя клиента (ai/staffNameGuard.ts).
+      activeStaffNameKeys(),
     ]);
     const districtNames = districts.map((d) => d.name);
 
@@ -422,7 +426,7 @@ export async function extractIncomingCallLead(
        * `null`, и карточка остаётся на заглушке, которую CRM заменит, когда человек
        * действительно назовётся (lib/placeholderName.ts).
        */
-      fullName: normalizeClientName(extract.fullName),
+      fullName: dropStaffName(normalizeClientName(extract.fullName), text, staffKeys),
       requirementsNotes: summary,
       desiredDistrictId: district?.id ?? null,
       desiredRooms: extract.rooms ?? null,

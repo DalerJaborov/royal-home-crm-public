@@ -1139,6 +1139,7 @@ function BotHumanFields({ onToggle }: { onToggle: (field: string, next: boolean)
   const updateSettings = useUpdateSettings();
   const ownWords = settings?.botOwnWords ?? false;
   const quiet = settings?.botStaffQuietMinutes ?? 180;
+  const staleAdDays = settings?.botStaleAdPropertyDays ?? 7;
   const savedReviewers = (settings?.botReviewerPhones ?? []).join(", ");
   const [reviewers, setReviewers] = useState(savedReviewers);
   const [error, setError] = useState<string | null>(null);
@@ -1177,6 +1178,33 @@ function BotHumanFields({ onToggle }: { onToggle: (field: string, next: boolean)
                 }}
               >
                 {n / 60} ч
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="mod">
+        <div className="t">
+          <b>Старая реклама не называет объект</b>
+          <span style={{ whiteSpace: "normal" }}>
+            Клиент пишет по рекламе, которую остановили давно: бот не считает, что он спрашивает про объект из этой рекламы, и
+            уточняет номер объекта. Снятая реклама объект не называет никогда.
+          </span>
+        </div>
+        <div className="acts">
+          <div className="seg" role="group" aria-label="Через сколько дней после остановки реклама больше не называет объект">
+            {[3, 7, 14, 30].map((n) => (
+              <button
+                key={n}
+                type="button"
+                aria-pressed={staleAdDays === n}
+                aria-selected={staleAdDays === n}
+                onClick={() => {
+                  setError(null);
+                  updateSettings.mutate({ botStaleAdPropertyDays: n }, { onError });
+                }}
+              >
+                {n} дн.
               </button>
             ))}
           </div>

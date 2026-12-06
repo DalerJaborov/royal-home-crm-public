@@ -251,6 +251,22 @@ describe("«Завершить сделку» доступна для покуп
     expect(res.status).toBe(409);
   });
 
+  it("«купил сам» до показа (06.12.2026, рубильник boughtSelfCloseEnabled) — проходит и уходит в СБ; рубильник выкл — 409", async () => {
+    const bought = await makeClient({ fullName: "Купил сам до показа", phone: `+992925${runId}` });
+    const res = await refuse(bought.id, { reason: "BOUGHT_SELF", initiator: "CLIENT", comment: "клиент сказал, что уже купил" });
+    expect(res.status).toBe(200);
+    expect((await prisma.client.findUnique({ where: { id: bought.id } }))?.securityReview).toBe("PENDING");
+
+    await prisma.settings.update({ where: { id: "singleton" }, data: { boughtSelfCloseEnabled: false } });
+    try {
+      const off = await makeClient({ fullName: "Купил сам, рубильник выкл", phone: `+992924${runId}` });
+      const resOff = await refuse(off.id, { reason: "BOUGHT_SELF", initiator: "CLIENT", comment: "клиент сказал, что уже купил" });
+      expect(resOff.status).toBe(409);
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { boughtSelfCloseEnabled: true } });
+    }
+  });
+
   it("пустая карточка, но был показ — отказ проходит без единого поля", async () => {
     const c = await makeClient({ fullName: "Пусто, но был показ", phone: `+992938${runId}` });
     await makeShowing(c.id);

@@ -201,6 +201,22 @@ describe("правила двери (чистые)", () => {
     expect(adStillNamesProperty(null, 7, now)).toBe(true);
   });
 
+  it("(б) прошлый момент (звонок по старой переписке): снятое ПОСЛЕ сообщения объявление тогда ещё называло объект", () => {
+    const messageAt = daysAgo(10);
+    const realNow = now;
+    const old = (stopTime: Date | null) => adStillNamesProperty({ status: "ARCHIVED", stopTime }, 7, messageAt, { historical: true, realNow });
+    // Сняли через 2 дня после сообщения — на момент сообщения реклама работала.
+    expect(old(daysAgo(8))).toBe(true);
+    // Сняли за 30 дней до сообщения — уже тогда была старой.
+    expect(old(daysAgo(40))).toBe(false);
+    // Когда сняли, неизвестно — объект не берём.
+    expect(old(null)).toBe(false);
+    // Дата остановки в будущем у снятого объявления — несогласованные данные, объект не берём.
+    expect(old(new Date(now.getTime() + 24 * 60 * 60 * 1000))).toBe(false);
+    // Текущий ход (не прошлый момент) — снятое остаётся снятым, как раньше.
+    expect(adStillNamesProperty({ status: "ARCHIVED", stopTime: daysAgo(1) }, 7, now)).toBe(false);
+  });
+
   it("явный признак не узнан — только ссылка, номер, пост; цитата и реклама — нет", () => {
     const focus = (status: "missing" | "resolved" | "pending" | "ambiguous", kinds: CustomerPropertyEvidence["kind"][]) =>
       ({ status, evidence: kinds.map(kind => ({ kind, origin: "message" as const, reference: "x" })) });

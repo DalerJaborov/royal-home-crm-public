@@ -43,6 +43,9 @@ export interface MatchPolicy {
   radiusMaxMultiplier: number;
   /** Минимум кандидатов, при котором адаптивное расширение радиуса останавливается. */
   minCandidates: number;
+  /** «Клиент купил сам» (рубильник boughtSelfCloseEnabled, 06.12.2026): карточка с заявкой на удаление — не ждущий
+   *  покупатель; автоподбор к тому же молчит при открытой подсказке «уже купил» (lib/boughtHint.ts). */
+  skipClosingClients: boolean;
 }
 
 /** Умолчания — те самые числа, что раньше были зашиты в код по трём файлам. Тесты и
@@ -60,6 +63,7 @@ export const DEFAULT_MATCH_POLICY: MatchPolicy = {
   defaultRadiusM: 1500,
   radiusMaxMultiplier: 3,
   minCandidates: 3,
+  skipClosingClients: true,
 };
 
 /**
@@ -101,6 +105,7 @@ export async function loadMatchPolicy(): Promise<MatchPolicy> {
       matchAreaTolerancePct: true,
       matchRoomsTolerance: true,
       matchDefaultRadiusM: true,
+      boughtSelfCloseEnabled: true,
     },
   });
   return {
@@ -119,6 +124,7 @@ export async function loadMatchPolicy(): Promise<MatchPolicy> {
     defaultRadiusM: s?.matchDefaultRadiusM ?? DEFAULT_MATCH_POLICY.defaultRadiusM,
     radiusMaxMultiplier: MATCH_RADIUS_MAX_MULTIPLIER,
     minCandidates: MATCH_MIN_CANDIDATES,
+    skipClosingClients: s?.boughtSelfCloseEnabled ?? DEFAULT_MATCH_POLICY.skipClosingClients,
   };
 }
 
@@ -178,6 +184,10 @@ export function waitingBuyerWhere(policy: MatchPolicy, now: Date = new Date()): 
     // Купил сам или через других (DONE_BUYING_REFUSAL_REASONS). Не через NOT: без
     // причины `refusalReason IN (...)` даёт NULL, и NOT(NULL) молча выбросил бы его.
     { OR: [{ refusalReason: null }, { refusalReason: { notIn: [...DONE_BUYING_REFUSAL_REASONS] } }] },
+    // Агент уже попросил удалить карточку («купил сам», «пустышка»): пока руководитель не решил, это не ждущий
+    // покупатель — ни автоподбору, ни рынку, ни списку «Кому подойдёт» (ФАКТ прод 05.12.2026: автоподбор писал после
+    // заявки на удаление). Рубильник boughtSelfCloseEnabled.
+    ...(policy.skipClosingClients ? [{ deleteRequests: { none: { status: "PENDING" } } }] : []),
     // Требования должны быть заполнены хоть чем-то — иначе сюда попадает любой
     // ждущий покупатель без единой заданной цифры.
     {

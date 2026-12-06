@@ -46,12 +46,31 @@ export function adPropertyForLead(input: { kind: string | null | undefined; adPr
   return input.kind === "BUYER" ? input.adPropertyId : null;
 }
 
+/**
+ * Срок годности меряется на момент прошлого сообщения клиента, а не «сейчас» (звонок по переписке недельной давности).
+ * Статус объявления (ARCHIVED/DELETED) — факт «сейчас», а не на тот момент: снятое после сообщения объявление тогда ещё
+ * работало. Поэтому для прошлого момента снятое объявление судится по дате остановки, если она известна и уже прошла;
+ * без даты — объект не берём (когда сняли, неизвестно). Отложено из ревью #580, 06.12.2026.
+ */
+export interface AdFreshnessOptions {
+  /** Момент проверки (`now`) — время прошлого сообщения клиента, а не текущий ход. */
+  historical?: boolean;
+  /** Настоящее «сейчас» (тесты). */
+  realNow?: Date;
+}
+
 /** Чистое правило срока годности: объявление ещё говорит, о каком объекте пишет клиент. Нет строки — судить не по чему. */
 export function adStillNamesProperty(ad: { status?: string | null; stopTime?: Date | null } | null | undefined,
-  maxAgeDays: number, now: Date = new Date()): boolean {
+  maxAgeDays: number, now: Date = new Date(), options: AdFreshnessOptions = {}): boolean {
   if (!ad) return true;
-  if (ad.status && DEAD_AD_STATUSES.has(ad.status.trim().toUpperCase())) return false;
-  if (maxAgeDays > 0 && ad.stopTime && ad.stopTime.getTime() < now.getTime() - maxAgeDays * DAY_MS) return false;
+  const ageLimitMs = Math.max(0, maxAgeDays) * DAY_MS;
+  if (ad.status && DEAD_AD_STATUSES.has(ad.status.trim().toUpperCase())) {
+    const realNow = options.realNow ?? new Date();
+    if (!options.historical || !ad.stopTime || ad.stopTime.getTime() > realNow.getTime()) return false;
+    // Снято позже, чем клиент писал: на момент сообщения объявление работало (или остановлено не дольше срока).
+    return ad.stopTime.getTime() >= now.getTime() - ageLimitMs;
+  }
+  if (maxAgeDays > 0 && ad.stopTime && ad.stopTime.getTime() < now.getTime() - ageLimitMs) return false;
   return true;
 }
 
@@ -82,14 +101,15 @@ export async function staleAdPropertyDays(): Promise<number> {
  * Объявление Meta с этим номером ещё может направлять разговор к своему объекту. Номера нет (страница сайта, старые
  * диалоги) — да. Сбой чтения — НЕТ: подставить чужой объект хуже, чем спросить клиента.
  */
-export async function adExternalIdStillNamesProperty(externalId: string | null | undefined, now: Date = new Date()): Promise<boolean> {
+export async function adExternalIdStillNamesProperty(externalId: string | null | undefined, now: Date = new Date(),
+  options: AdFreshnessOptions = {}): Promise<boolean> {
   if (!externalId) return true;
   try {
     const [ad, days] = await Promise.all([
       prisma.ad.findUnique({ where: { platform_externalId: { platform: "META", externalId } }, select: { status: true, stopTime: true } }),
       staleAdPropertyDays(),
     ]);
-    return adStillNamesProperty(ad, days, now);
+    return adStillNamesProperty(ad, days, now, options);
   } catch (err) {
     void logSystemError("api", `Срок рекламы для объекта разговора не прочитан, объект рекламы не подставлен: ${describeError(err)}`,
       { dedupKey: "conversation-property-ad-fresh" });
@@ -130,9 +150,9 @@ async function readBasis(conversationId: string): Promise<ConversationAdBasis | 
   return { adPropertyId: row.adPropertyId, adExternalId: row.adExternalId, adTopic: row.adTopic, focus: focus.success ? focus.data : null };
 }
 
-async function usableAdProperty(basis: ConversationAdBasis, now: Date): Promise<string | null> {
+async function usableAdProperty(basis: ConversationAdBasis, now: Date, options: AdFreshnessOptions = {}): Promise<string | null> {
   if (!basis.adPropertyId || focusExplicitSignUnresolved(basis.focus)) return null;
-  return await adExternalIdStillNamesProperty(basis.adExternalId, now) ? basis.adPropertyId : null;
+  return await adExternalIdStillNamesProperty(basis.adExternalId, now, options) ? basis.adPropertyId : null;
 }
 
 export interface ConversationPropertyChoice {
@@ -157,8 +177,10 @@ export interface ConversationPropertyChoice {
  * иначе живая реклама. Неузнанный явный признак клиента отменяет и память, и рекламу: клиент показывает на другое.
  */
 export async function resolveConversationProperty(input: { conversationId: string; turnPropertyId: string | null;
-  rememberedPropertyId: string | null; turnEventKey?: string | null; now?: Date }): Promise<ConversationPropertyChoice> {
-  const now = input.now ?? new Date();
+  rememberedPropertyId: string | null; turnEventKey?: string | null; now?: Date;
+  /** Время сообщения клиента этого хода: срок рекламы меряется на него, а не на «сейчас» (задержка очереди, 06.12.2026). */
+  adAt?: Date }): Promise<ConversationPropertyChoice> {
+  const now = input.adAt ?? input.now ?? new Date();
   const basis = await readBasis(input.conversationId);
   const adTopic = basis?.adTopic ?? null;
   const ad = basis ? await usableAdProperty(basis, now) : null;
@@ -187,11 +209,11 @@ export async function resolveConversationProperty(input: { conversationId: strin
  * годности рекламы, и клиент не указал на объект, которого мы не узнали. Иначе null — заявка идёт обычной раздачей.
  */
 export async function conversationAdPropertyForLead(conversationId: string | null | undefined, kind: string | null | undefined,
-  now: Date = new Date()): Promise<string | null> {
+  now: Date = new Date(), options: AdFreshnessOptions = {}): Promise<string | null> {
   if (!conversationId) return null;
   const basis = await readBasis(conversationId);
   if (!basis) return null;
-  const ad = await usableAdProperty(basis, now);
+  const ad = await usableAdProperty(basis, now, options);
   return adPropertyForLead({ kind, adPropertyId: ad, adTopic: basis.adTopic });
 }
 
@@ -218,5 +240,8 @@ export async function latestClientAdPropertyForLead(clientId: string, kind: stri
   });
   // Срок рекламы — на момент, когда клиент писал в переписке, а не на момент звонка (ревью 05.12.2026): клиент, написавший
   // по живой рекламе, звонит через неделю «по объявлению», и его объект не теряется из-за того, что рекламу остановили.
-  return conversation ? conversationAdPropertyForLead(conversation.id, kind, conversation.lastMessageAt ?? conversation.createdAt) : null;
+  // Снятая реклама (ARCHIVED/DELETED) судится по дате остановки относительно того же сообщения (06.12.2026): снятие ПОСЛЕ
+  // переписки не отнимает у звонка объект, о котором клиент писал по живой рекламе.
+  return conversation ? conversationAdPropertyForLead(conversation.id, kind, conversation.lastMessageAt ?? conversation.createdAt,
+    { historical: true }) : null;
 }

@@ -56,6 +56,26 @@ export async function linkResolvedCustomerFocus(conversationId: string,
 }
 
 /**
+ * ГОНКА ПОПРАВКИ С ЗАВЕДЕНИЕМ ЗАЯВКИ (06.12.2026, отложено из ревью #580). Заявка заводится фоном ПОСЛЕ хода (задание
+ * приёма «только заявки», приём ядра и его раздача), а объект, который клиент назвал следующим сообщением, узнаётся в
+ * своём ходе. Если узнавание успело раньше, чем у заявки появились карточка и агент, поправка видела «карточки нет» и
+ * молча пропускалась, а заявка потом уходила хозяину прежнего объекта (взятого в момент первого хода). Поэтому тот,
+ * кто заявку завёл и раздал, сверяет её с ТЕКУЩИМ фокусом переписки сам: кто из двух закончил последним, тот и поправит.
+ * Все проверки (рубильники, «одна поправка на заявку», окно, закон П-3) — внутри correctLeadOwnerForFocus. Не бросает.
+ */
+export async function reconcileLeadOwnerWithFocus(conversationId: string | null | undefined): Promise<void> {
+  if (!conversationId) return;
+  try {
+    const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { customerPropertyFocus: true } });
+    const parsed = customerPropertyFocusSchema.safeParse(row?.customerPropertyFocus);
+    if (!parsed.success || parsed.data.status !== "resolved" || !parsed.data.propertyId) return;
+    await correctLeadOwnerForFocus(conversationId, parsed.data);
+  } catch (err) {
+    void logSystemError("api", `Сверка заявки с объектом переписки не выполнена: ${describeError(err)}`, { dedupKey: "customer-focus-owner-reconcile" });
+  }
+}
+
+/**
  * Объект текущего фокуса переписки для заявки ПОКУПАТЕЛЯ, или null. Фокус берётся той же переписки и той же области
  * (scopeKey), что и заявка; только «узнан» (resolved) — «похожих несколько» и «не найден» заявку не направляют.
  */

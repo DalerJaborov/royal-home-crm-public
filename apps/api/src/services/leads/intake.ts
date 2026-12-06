@@ -1804,6 +1804,10 @@ export async function processNewCustomerLeadPolicy(actionId: string): Promise<vo
     channel: action.channel, recipientId: action.peerId, endpointScopeId: action.endpointScopeId,
     ...(context.requestedAgentId ? { requestedAgentNote: "Клиент назвал конкретного сотрудника" } : {}),
   }, client);
+  // Раздача шла по объекту, взятому при заведении заявки; клиент мог уже назвать другой (гонка поправки с заведением
+  // заявки, 06.12.2026): сверить с текущим фокусом переписки. lib → services цикл, поэтому динамически. Не бросает.
+  const { reconcileLeadOwnerWithFocus } = await import("../../lib/customerFocusOwner.js");
+  await reconcileLeadOwnerWithFocus(action.nativeId);
 }
 
 /**

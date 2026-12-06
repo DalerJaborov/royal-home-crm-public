@@ -7794,6 +7794,12 @@ model Settings {
   /// Клиент после заявки назвал другой объект (05.12.2026, lib/leadPropertyCorrection.ts): ВКЛ — непринятая или только что
   /// принятая заявка «по объекту» переходит хозяину названного объекта; ВЫКЛ — одно уведомление руководителю.
   botLeadOwnerCorrectionEnabled         Boolean @default(true)
+  /// Имя сотрудника из разговора не записывать клиенту (06.12.2026, ai/staffNameGuard.ts): ВКЛ — имя действующего сотрудника
+  /// рядом со словами «ваш представитель / коргар / говорил с» или самопредставление агента в карточку не идёт.
+  cardFillStaffNameGuardEnabled         Boolean @default(true)
+  /// «Клиент купил сам» (06.12.2026): отказ «купил сам / через другое агентство» до показа (lib/clientRefuse.ts), подсказка
+  /// агенту со звонка с итогом «отказ» (lib/explicitRefusalDetector.ts), автоподбор молчит при подсказке или заявке на удаление.
+  boughtSelfCloseEnabled                Boolean @default(true)
   callAdObjectToOwnerEnabled            Boolean @default(true)
   objectInterestPullsQueueLeadEnabled   Boolean @default(true)
   /// Пуш хозяину объекта, когда объектом интересуется клиент ДРУГОГО агента. ВЫКЛ (владелец 27.11: «пусть ничего не получает»).

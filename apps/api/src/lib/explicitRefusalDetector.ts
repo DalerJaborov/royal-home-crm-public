@@ -30,6 +30,8 @@ import { sendPushToAgent } from "../push.js";
 import { logSystemAudit } from "./audit.js";
 import { logTimeline } from "./timeline.js";
 import { refreshPropertiesOfSeller } from "./propertyAutoStatus.js";
+import { automationSwitchOn } from "./automationSwitches.js";
+import { BOUGHT_HINT_MARKER, SUSPECTED_REFUSAL_MARKER, SUSPECTED_REFUSAL_MARKER_PREFIX } from "./boughtHint.js";
 
 /**
  * СНЯТИЕ ОБЪЕКТА — ЭТО ФАКТ ПРО ОБЪЕКТ, НЕ РЕШЕНИЕ О КЛИЕНТЕ (17.09.2026,
@@ -90,6 +92,10 @@ const BUYER_PATTERNS: RefusalPattern[] = [
   { re: /купил(?:и|а)?\s+сам(?:а|и)?(?:\s|,|\.|!|\?|$)/iu, reason: "BOUGHT_SELF" },
   { re: /купил(?:и|а)?\s+самостоятельно/iu, reason: "BOUGHT_SELF" },
   { re: /нашл[иа]\s+(?:уже\s+)?сами(?:\s|,|\.|!|\?|$)/iu, reason: "BOUGHT_SELF" },
+  // Таджикский (06.12.2026): «аллакай хона харидем» (уже купили квартиру), «худамон харидем» (купили сами). Только с
+  // «аллакай/худам…» рядом: голое «харидем» бывает и «давайте купим», и вопросом.
+  { re: /(?<!\p{L})(?:аллакай|алакай|худамон|худам|худашон)\s+(?:\p{L}+\s+){0,2}?харид(?:ем|ам|анд|ед)?(?!\p{L})/iu, reason: "BOUGHT_SELF" },
+  { re: /(?<!\p{L})харид(?:ем|ам|анд)\s+(?:худамон|худам|худашон)(?!\p{L})/iu, reason: "BOUGHT_SELF" },
   { re: /не\s+буду\s+покупать/iu, reason: "CHANGED_MIND" },
   { re: /расхотел(?:а)?\s+покупать/iu, reason: "CHANGED_MIND" },
   { re: /передумал(?:а)?\s+покупать/iu, reason: "CHANGED_MIND" },
@@ -169,14 +175,16 @@ const DEDUP_WINDOW_MS = 24 * 60 * 60 * 1000;
  * первый вызов ещё не успел закоммитить. Interaction создаётся `await` —
  * читать после него безопасно.
  */
-const SUSPECTED_REFUSAL_MARKER = "[explicitRefusalSuspected]";
+/** Причины «клиент уже купил» — подсказка с ними глушит автоподбор (lib/boughtHint.ts) и только они идут со звонка. */
+const BOUGHT_REASONS: ReadonlySet<RefusalReason> = new Set(["BOUGHT_SELF", "BOUGHT_VIA_OTHER_AGENCY", "BOUGHT_ELSEWHERE"]);
 
 async function recentlySuspectedRefusal(clientId: string): Promise<boolean> {
   const recent = await prisma.interaction.findFirst({
     where: {
       clientId,
       type: "SYSTEM",
-      notes: { startsWith: SUSPECTED_REFUSAL_MARKER },
+      // Обе подсказки (любой отказ и «уже купил») — одна строка дедупа: начало общего маркера.
+      notes: { startsWith: SUSPECTED_REFUSAL_MARKER_PREFIX },
       createdAt: { gte: new Date(Date.now() - DEDUP_WINDOW_MS) },
     },
     select: { id: true },
@@ -189,6 +197,11 @@ async function recentlySuspectedRefusal(clientId: string): Promise<boolean> {
 export interface CheckExplicitRefusalParams {
   clientId: string;
   text: string;
+  /**
+   * Откуда слова (06.12.2026): "chat" — сообщение клиента (как было); "call" — реплика клиента из расшифровки звонка с
+   * итогом «отказ» (checkBoughtOnCall ниже): только «уже купил» и только за рубильником boughtSelfCloseEnabled.
+   */
+  source?: "chat" | "call";
 }
 
 /**
@@ -230,14 +243,23 @@ export async function checkExplicitRefusal(params: CheckExplicitRefusalParams): 
   if (client.securityReview === "PENDING") return;
   if (!client.assignedAgentId) return;
 
+  const source = params.source ?? "chat";
   const detected = detectExplicitRefusal(text, client.kind);
   if (!detected) return;
+  // «Купил» отдельной подсказкой (она глушит автоподбор) — только у покупателя и при включённом рубильнике;
+  // выключен — подсказка прежняя, как до 06.12.2026.
+  const bought = BOUGHT_REASONS.has(detected.reason) && client.kind === "BUYER" &&
+    await automationSwitchOn("boughtSelfCloseEnabled");
+  // Звонок даёт только «купил»: прочие отказы на звонке разбирает анализ звонка, а не этот детектор.
+  if (source === "call" && !bought) return;
 
   if (await recentlySuspectedRefusal(client.id)) return;
 
   const holderAgentId = client.assignedAgentId;
   const quote = text.trim().slice(0, 300);
-  const note = `${SUSPECTED_REFUSAL_MARKER} Похоже на отказ: «${quote}» — подтвердите кнопкой «Завершить сделку → Без сделки», если это правда отказ`;
+  const note = bought
+    ? `${BOUGHT_HINT_MARKER} Похоже на отказ, клиент уже купил${source === "call" ? " (слова на звонке)" : ""}: «${quote}» — если это так, закройте карточку кнопкой «Клиент купил сам» (после показа — «Завершить сделку → Без сделки»). Пока задача открыта, автоподбор клиенту не пишет`
+    : `${SUSPECTED_REFUSAL_MARKER} Похоже на отказ: «${quote}» — подтвердите кнопкой «Завершить сделку → Без сделки», если это правда отказ`;
 
   // SYSTEM/AI, а не держатель (П-10, 17.09.2026) — это подсказка автодетектора,
   // а не действие агента; subjectAgentId сохраняет задачу в его списке дел.
@@ -253,6 +275,7 @@ export async function checkExplicitRefusal(params: CheckExplicitRefusalParams): 
   logSystemAudit("CLIENT_REFUSAL_SUSPECTED", "Client", client.id, {
     reason: detected.reason,
     matchedPattern: detected.pattern,
+    source,
     assignedAgentId: holderAgentId,
   });
 
@@ -270,4 +293,31 @@ export async function checkExplicitRefusal(params: CheckExplicitRefusalParams): 
     url: `/clients/${client.shortId}`,
     tag: `explicit-refusal-notice-${client.id}`,
   }).catch(() => {});
+}
+
+/** Реплики клиента из расшифровки звонка («Клиент: …», ai/transcribe.ts). Без меток — пусто: слова агента не в счёт. */
+export function clientLinesOfTranscript(transcript: string): string[] {
+  return transcript
+    .split(/\r?\n/)
+    .map((line) => /^\s*клиент\s*:\s*(.*)$/iu.exec(line)?.[1]?.trim() ?? "")
+    .filter((line) => line.length > 0);
+}
+
+/**
+ * ЗВОНОК С ИТОГОМ «ОТКАЗ», ГДЕ КЛИЕНТ СКАЗАЛ «УЖЕ КУПИЛ» (06.12.2026, разбор заявки 03.12, рубильник boughtSelfCloseEnabled).
+ *
+ * ФАКТ (прод 05.12.2026): клиент на звонке сказал «уже купили», ИИ поставил итог «отказ», а карточка осталась живой —
+ * агент мог только «направить на удаление», автоподбор писал дальше. Карточку здесь тоже НЕ закрываем (Р-6): та же
+ * подсказка, что у переписки, — запись с цитатой, задача и пуш держателю. Пока задача открыта, автоподбор молчит.
+ * Ищем только в репликах клиента: «вы уже купили?» агента — не слова клиента. Зовёт ai/callAnalysis.ts фоном.
+ */
+export async function checkBoughtOnCall(params: { clientId: string; transcript: string | null | undefined }): Promise<void> {
+  if (!params.transcript) return;
+  for (const line of clientLinesOfTranscript(params.transcript)) {
+    const detected = detectExplicitRefusal(line, "BUYER");
+    if (detected && BOUGHT_REASONS.has(detected.reason)) {
+      await checkExplicitRefusal({ clientId: params.clientId, text: line, source: "call" });
+      return;
+    }
+  }
 }
