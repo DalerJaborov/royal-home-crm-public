@@ -7647,6 +7647,8 @@ model Settings {
   /// Человеческий темп отправки Шабнам (30.11.2026, lib/shabnamPacing.ts): реакции с задержкой, паузы между сообщениями серии,
   /// длинная живая речь режется на короткие. ВКЛ по умолчанию; границы в секундах ниже.
   shabnamHumanPacingEnabled             Boolean @default(true)
+  /// Переписка Шабнам как у обычного человека (06.12.2026, telegram/assistantCasualText.ts). Только беседа в Telegram.
+  shabnamCasualChatEnabled              Boolean @default(true)
   shabnamPacingReactionMinSec           Int     @default(2)
   shabnamPacingReactionMaxSec           Int     @default(10)
   shabnamPacingPauseMinSec              Int     @default(2)

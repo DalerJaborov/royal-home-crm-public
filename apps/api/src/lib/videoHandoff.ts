@@ -3640,10 +3640,8 @@ function handoffPublishOutcomeIsFailure(summary: HandoffPublishSummary): boolean
  * 20.09.2026: подробности монтажёру ни к чему), а РЕЗУЛЬТАТ не долетал ни до
  * кого — ни до агента, ни до директора. Теперь результат уходит именно им:
  * тому, кто ведёт объект (назначенный агент, иначе тот, кто завёл — тот же
- * порядок, что и в lib/propertyPipeline.ts::notifyOverdueMaterials), и
- * директорам/админам — оба явно попросили быть в курсе именно этого события,
- * поэтому два получателя здесь не спам «на всех подряд» (правило 20.09), а
- * решение владельца по этому конкретному поводу.
+ * порядок, что и в lib/propertyPipeline.ts::notifyOverdueMaterials), маркетологу
+ * и монтажёру; модераторам только об отказе (30.11.2026).
  *
  * Зовётся ОДНИМ местом — `jobs/videoHandoffPublish.ts::run` по завершении
  * (успех, частичный успех или честный провал канала) и `onGiveUp` (задание
@@ -3660,12 +3658,6 @@ export async function notifyVideoHandoffPublishResult(
   if (!property) return; // объект удалили, пока публикация ждала своей очереди — сообщать некому
 
   const responsibleId = property.assignedAgentId ?? property.intakeAgentId ?? property.createdById;
-  // Получатели — модераторы, не любой DIRECTOR/ADMIN по роли (25.09.2026,
-  // задание G, владелец: «пуш должен идти модератору, то есть админу») —
-  // см. докстринг montageNotificationRecipients.
-  const recipients = await montageNotificationRecipients(responsibleId);
-  if (recipients.length === 0) return;
-
   const url = `/properties/${property.shortId}`;
   const tag = `video-handoff-published-${propertyId}`;
 
@@ -3700,6 +3692,18 @@ export async function notifyVideoHandoffPublishResult(
     }
     body = parts.join(" ");
   }
+
+  // Получатели итога публикации (30.11.2026): хозяин объекта, маркетолог (роль MARKETING) и текущий
+  // монтажёр. Администраторы-модераторы успех и «частично» не получают; об отказе (CRITICAL) узнают.
+  const settingsRow = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { videoMontajerAgentId: true } });
+  const marketers = await prisma.agent.findMany({ where: { isActive: true, role: "MARKETING" }, select: { id: true } });
+  const recipients = Array.from(new Set([
+    ...(responsibleId ? [responsibleId] : []),
+    ...marketers.map((m) => m.id),
+    ...(settingsRow?.videoMontajerAgentId ? [settingsRow.videoMontajerAgentId] : []),
+    ...(level === "CRITICAL" ? await montageNotificationRecipients() : []),
+  ]));
+  if (recipients.length === 0) return;
 
   try {
     await sendPushToAgents(recipients, { kind: "task", title, body, url, tag, level });

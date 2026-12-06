@@ -5,6 +5,7 @@ import { MIN_REAL_PURCHASE_TJS } from "../ai/moneyThresholds.js";
 import { boundingBoxAround, MAX_DESIRED_PLACE_RADIUS_M, ADAPTIVE_RADIUS_STEPS, MIN_ADAPTIVE_CANDIDATES } from "./geoDistance.js";
 import { findDistrictIdByName } from "./districtLookup.js";
 import { loadMoneyContext, priceCeilingFilter } from "./money.js";
+import { ownPropertyWhere } from "./ownProperty.js";
 import { officialDistrictIn, resolveSearchPlace, type ResolvedSearchPlace } from "./searchPlace.js";
 import { similarPlaceNames } from "../ai/geoMentions.js";
 import {
@@ -69,6 +70,8 @@ export interface StaffPropertySearchInput {
   condition?: "NEEDS_REPAIR" | "GOOD" | "EXCELLENT" | "NEW_BUILDING";
   status?: "AVAILABLE" | "RESERVED" | "SOLD" | "WITHDRAWN";
   scope: StaffSearchScope;
+  /** Только свои объекты этого сотрудника (lib/ownProperty.ts) — для карточек «свой первым». */
+  ownedById?: string;
   /**
    * Слова самого человека (его вопрос). По ним видно, назвал ли район он сам или район
    * додумала модель (`districtName` приходит от модели). Пусто — смотрим на `landmark`.
@@ -291,6 +294,7 @@ export async function searchPropertiesForStaff(input: StaffPropertySearchInput):
   if (input.hideOwnPendingDeleteFor) {
     and.push({ deleteRequests: { none: { status: "PENDING", requestedById: input.hideOwnPendingDeleteFor } } });
   }
+  if (input.ownedById) and.push(ownPropertyWhere(input.ownedById));
   if (input.status) and.push({ status: input.status });
   if (input.type) and.push({ type: input.type });
   if (input.condition) and.push({ condition: input.condition });

@@ -14,6 +14,7 @@ import {
 import { describeError } from "../lib/describeError.js";
 import { GROUP_REMAKE_REASON_QUESTION } from "./assistantGroupParticipation.js";
 import { humanizeAssistantTextIfOn } from "./assistantHumanText.js";
+import { casualizeChatTextIfOn } from "./assistantCasualText.js";
 import {
   enterChatSeries, gapBetweenMs, loadPacing, REPLY_MAX_PIECES, seriesGuard, showActionFor, splitLiveSpeechAll, splitVoiceSpeech,
   VOICE_GAP_MAX_MS, VOICE_GAP_MIN_MS, withoutAssistantSlot,
@@ -142,6 +143,14 @@ export interface AssistantReplyContext {
   urgent?: boolean;
   /** Болтовня живой беседы: «стоп»/«помолчи» посреди серии обрывает её. Иначе остаток уходит сразу, без пауз. */
   dropOnStop?: boolean;
+  /** Слова самого человека: просил текст, перевод, ответ клиенту — ответ не переписываем (assistantCasualText.ts). */
+  request?: string;
+  /** Язык разговора целиком (личка): только для переписки, на выбор голоса не влияет. */
+  chatLanguage?: ClientLanguage;
+  /** Ход сорвался: текст об ошибке или частичный ответ уходит как есть. */
+  failed?: boolean;
+  /** Переписка изменила текст: вот что реально уходит (для истории разговора). */
+  onRewrite?: (sent: string) => void;
   /** Человеческий темп (по умолчанию из настроек); тесты передают явно, с нулевым сном. */
   pacing?: PacingConfig;
   pacingRand?: () => number;
@@ -152,10 +161,17 @@ async function deliverAssistantReply(chatId: string, text: string, ctx: Assistan
   stillWanted: (() => Promise<boolean>) | null): Promise<boolean> {
   // Текст без признаков ИИ (28.11.2026, assistantHumanText.ts): одна дверь для всех ответов мозга, личка и группа.
   text = await humanizeAssistantTextIfOn(text);
-  const maskPhones = ctx.scope === "group";
-  const clarification = maskPhones ? assistantGroupClarification(text, ctx.requestLanguage) : null;
   const voiceRequested = ctx.mode === "voice" || (ctx.mode !== "text" && ctx.fromVoice === true
     && (ctx.scope === "private" || ctx.addressedGroupVoice === true));
+  // Переписка как у человека (06.12.2026, assistantCasualText.ts): только письменная беседа. Голос, итоги инструментов,
+  // приписки о записи, срывы хода и срочные подтверждения остаются как есть.
+  if (!voiceRequested && !ctx.failed && !ctx.structured && !ctx.written.length && !ctx.urgent) {
+    const casual = await casualizeChatTextIfOn(text, ctx);
+    if (casual !== text) ctx.onRewrite?.(casual);
+    text = casual;
+  }
+  const maskPhones = ctx.scope === "group";
+  const clarification = maskPhones ? assistantGroupClarification(text, ctx.requestLanguage) : null;
   const plan = prepareAssistantReply(clarification ?? (voiceRequested ? conversationParagraphsAsReplies(text) : text), maskPhones);
   const needsWrittenDetails = Boolean(ctx.structured || plan.needsWrittenDetails || ctx.written.length || TEXT_LAYOUT.test(plan.text));
   const explicitConversation = ctx.mode === "voice" && !needsWrittenDetails && !clarification;

@@ -95,6 +95,20 @@ export function propertyPriceTjs(price: unknown, currency: Currency | string | n
   return Math.round(convertToTjs(amount, "USD", usdToTjs) / 1000) * 1000;
 }
 
+/**
+ * ВТОРАЯ ВАЛЮТА ЦЕНЫ — ДОЛЛАРЫ (06.12.2026, карточки объектов): сомони по тому же курсу из Настроек и до сотни
+ * (точность до доллара при ежедневном курсе ложная). Доллары карточки — как есть. Пара к `propertyPriceTjs`:
+ * сомони для долларовой цены считает она, второго правила перевода нет. Курса нет — null.
+ */
+export function propertyPriceUsd(price: unknown, currency: Currency | string | null | undefined, usdToTjs: number | null | undefined): number | null {
+  const amount = Number(price === null || price === undefined ? NaN : String(price));
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  if (currency === "USD") return Math.round(amount);
+  if (!usdToTjs || !Number.isFinite(usdToTjs) || usdToTjs <= 0) return null;
+  const usd = Math.round(amount / usdToTjs / 100) * 100;
+  return usd > 0 ? usd : null;
+}
+
 /** Почему цены в сомони нет (для журнала и для агента): NO_PRICE — у объекта не указана цена; NO_RATE — доллары, а курса нет. */
 export function propertyPriceTjsProblem(price: unknown, currency: Currency | string | null | undefined, usdToTjs: number | null | undefined): "NO_PRICE" | "NO_RATE" | null {
   if (propertyPriceTjs(price, currency, usdToTjs) !== null) return null;
