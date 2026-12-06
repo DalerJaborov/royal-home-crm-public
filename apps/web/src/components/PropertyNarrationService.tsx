@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { PropertyNarrationView } from "@royal-home/shared";
 import { api } from "../lib/api";
 import { PublicationMetadataReconcile, type MetadataAttemptSummary } from "./PublicationMetadataReconcile";
+import { RoyalSelect } from "./look/shell/RoyalSelect";
 
 /**
  * СЛУЖЕБНОЕ ОЗВУЧКИ ОБЪЕКТА — только маркетинг и руководство (14.11.2026).
@@ -62,7 +63,7 @@ export function PropertyNarrationService({ propertyId, data, busy, run, setMessa
         {data.canApprove && latest?.hasAudio && !latest.stale && <fieldset className="space-y-2 rounded-lg border p-3">
           <legend className="text-sm">Передача монтажёру вручную</legend>
           <label className="flex gap-2 text-sm"><input type="checkbox" checked={audioReviewed} onChange={(e) => setAudioReviewed(e.target.checked)} />Я прослушал текущую версию аудио и проверил произношение</label>
-          <label className="block text-sm">Передать монтажёру <select className="rounded border p-2" value={handoffMode} onChange={(e) => setHandoffMode(e.target.value as "WITH_SOURCES" | "AUDIO_ONLY")}><option value="WITH_SOURCES">Исходники и озвучку</option><option value="AUDIO_ONLY">Только новую озвучку</option></select></label>
+          <label className="block text-sm">Передать монтажёру <RoyalSelect label="Передать монтажёру" className="ry-picker-field" value={handoffMode} onChange={(v) => setHandoffMode(v as "WITH_SOURCES" | "AUDIO_ONLY")}><option value="WITH_SOURCES">Исходники и озвучку</option><option value="AUDIO_ONLY">Только новую озвучку</option></RoyalSelect></label>
           <button className="pill sm" type="button" disabled={busy || !audioReviewed} onClick={() => void run(async () => {
             await api(`/properties/${propertyId}/narration/${latest.id}/handoff-preview`, { method: "POST", body: { expectedRevision: latest.revision, confirmed: true, audioReviewed: true, requestKey: crypto.randomUUID(), mode: handoffMode } });
             setMessage("Предварительное задание для монтажёра сохранено. Отправка отключена.");

@@ -216,6 +216,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   DEAL_PAYOUT: "Выплата по сделке",
   DEAL_ANNUL: "Сделка аннулирована",
   DEAL_COMMISSION_CHANGE: "Изменение комиссии",
+  PRICE_REVIEW_REQUEST: "Просьба снизить цену объекта",
   DEAL_SOLD_PRICE_CHANGE: "Изменение цены продажи",
   DEAL_REPRICE_CLOSED: "Пересчёт закрытой сделки",
   DEAL_SKIP_DOCUMENTS: "Сделка без документов",

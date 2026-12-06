@@ -19,6 +19,7 @@ import {
   useUploadLeadMagnetFile,
   type LeadMagnetCampaignRow,
 } from "../../hooks/useLeadMagnets";
+import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 /**
  * Редактор кампании воронки — форма и живой предпросмотр переписки рядом.
@@ -197,7 +198,7 @@ export function FunnelEditor({
                   : "Чьи комментарии ловит кампания."
               }
             >
-              <select value={draft.accountId} onChange={(e) => set("accountId", e.target.value)}>
+              <RoyalSelect label="Аккаунт Instagram" value={draft.accountId} onChange={(v) => set("accountId", v)}>
                 <option value="">Любой аккаунт</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -205,7 +206,7 @@ export function FunnelEditor({
                     {a.enabled ? "" : " (выключен)"}
                   </option>
                 ))}
-              </select>
+              </RoyalSelect>
             </Field>
 
             <Field

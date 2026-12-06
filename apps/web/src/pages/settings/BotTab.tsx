@@ -48,6 +48,7 @@ import { StateWord, Switch, SwitchRow } from "../../components/Switch";
 import { SHOWING_CONFIRM_ON_TEXT, followUpBlockedBy, showingConfirmBlockedBy } from "../../lib/settingsDependencies";
 import { relativeTime } from "../../lib/format";
 import { CommentPhoneSwitches } from "./CommentPhoneSwitches";
+import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 /**
  * Окно «Помощник» — всё про бота на одном экране.
@@ -1253,22 +1254,14 @@ function CallbackOperatorField() {
           </span>
         </div>
         <div className="acts">
-          <select
-            className="inp"
-            style={{ maxWidth: 220 }}
-            id="callback-operator"
-            aria-label="Дежурный оператор обратных звонков"
-            value={current}
-            onChange={(e) => void save(e.target.value)}
-            disabled={updateSettings.isPending}
-          >
+          <RoyalSelect label="Дежурный оператор обратных звонков" className="ry-picker-field" buttonProps={{ style: { maxWidth: 220 } }} id="callback-operator" value={current} onChange={(v) => void save(v)} disabled={updateSettings.isPending}>
             <option value="">Не назначен</option>
             {withSip.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.fullName} (вн. {a.sipExtension})
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </div>
       </div>
       {error && (
@@ -1602,20 +1595,14 @@ function BotTimingSection() {
               </span>
             </div>
             <div className="acts">
-              <select
-                className="inp"
-                style={{ maxWidth: 160 }}
-                aria-label="Сколько раз напомнить"
-                value={attempts}
-                onChange={(e) => setAttempts(e.target.value)}
-              >
+              <RoyalSelect label="Сколько раз напомнить" className="ry-picker-field" buttonProps={{ style: { maxWidth: 160 } }} value={attempts} onChange={(v) => setAttempts(v)}>
                 {/* Ноль сервер принимает (равен выключенному тумблеру), но выбрать его
                     здесь нельзя: без этой строки сохранённый ноль показывался как «Одно». */}
                 {attempts === "0" && <option value="0">Ни одного — не напоминать</option>}
                 <option value="1">Одно</option>
                 <option value="2">Два</option>
                 <option value="3">Три</option>
-              </select>
+              </RoyalSelect>
               <button className="pill sm" type="submit" disabled={updateSettings.isPending}>
                 Сохранить
               </button>
@@ -2306,18 +2293,13 @@ function LiveVoiceSection() {
         <>
           <div className="fld" style={{ marginTop: "var(--s4)" }}>
             <span className="lab">Голос</span>
-            <select
-              value={voice}
-              onChange={(e) => updateSettings.mutate({ liveVoiceVoiceName: e.target.value })}
-              disabled={updateSettings.isPending}
-              aria-label="Голос живого голоса"
-            >
+            <RoyalSelect label="Голос живого голоса" value={voice} onChange={(v) => updateSettings.mutate({ liveVoiceVoiceName: v })} disabled={updateSettings.isPending}>
               {GEMINI_VOICE_CATALOG.map((v) => (
                 <option key={v.value} value={v.value}>
                   {v.title}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
             <span className="msg">
               Каталог голосов Gemini — 30 штук, разной подачи; пол голоса указан в списке, и о себе робот говорит в роде
               своего голоса («поняла» или «понял»). «Прослушать» просит у модели приветствие по тому же промту, что у звонка
@@ -2325,15 +2307,10 @@ function LiveVoiceSection() {
               немного другая.
             </span>
             <div className="wrap" style={{ marginTop: "var(--s2)" }}>
-              <select
-                value={previewLang}
-                onChange={(e) => setPreviewLang(e.target.value as "ru" | "tg")}
-                aria-label="Язык предпрослушивания"
-                style={{ maxWidth: 160 }}
-              >
+              <RoyalSelect label="Язык предпрослушивания" buttonProps={{ style: { maxWidth: 160 } }} value={previewLang} onChange={(v) => setPreviewLang(v as "ru" | "tg")}>
                 <option value="ru">По-русски</option>
                 <option value="tg">По-таджикски</option>
-              </select>
+              </RoyalSelect>
               <button className="pill ghost" type="button" onClick={() => void listen()} disabled={preview.isPending}>
                 {preview.isPending ? "Озвучиваю…" : "Прослушать"}
               </button>
@@ -2348,19 +2325,14 @@ function LiveVoiceSection() {
 
           <div className="fld" style={{ marginTop: "var(--s3)" }}>
             <span className="lab">Голос для таджикского</span>
-            <select
-              value={voiceTajik}
-              onChange={(e) => updateSettings.mutate({ liveVoiceVoiceNameTajik: e.target.value || null })}
-              disabled={updateSettings.isPending}
-              aria-label="Голос для таджикского языка"
-            >
+            <RoyalSelect label="Голос для таджикского языка" value={voiceTajik} onChange={(v) => updateSettings.mutate({ liveVoiceVoiceNameTajik: v || null })} disabled={updateSettings.isPending}>
               <option value="">Тот же, что и для русского</option>
               {GEMINI_VOICE_CATALOG.map((v) => (
                 <option key={v.value} value={v.value}>
                   {v.title}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
             <span className="msg">
               Голос выбирается до ответа и на весь звонок. Тем, кто уже говорил с нами по-таджикски (в чате или по
               телефону), и тем, кто звонит впервые, консультант отвечает этим голосом; тем, кто говорил по-русски, —
@@ -2563,15 +2535,10 @@ function LiveVoiceProviderFields() {
     <>
       <div className="fld" style={{ marginTop: "var(--s4)" }}>
         <span className="lab">Голос и слух</span>
-        <select
-          value={provider}
-          onChange={(e) => updateSettings.mutate({ liveVoiceProvider: e.target.value as typeof provider })}
-          disabled={updateSettings.isPending}
-          aria-label="Голос и слух робота"
-        >
+        <RoyalSelect label="Голос и слух робота" value={provider} onChange={(v) => updateSettings.mutate({ liveVoiceProvider: v as typeof provider })} disabled={updateSettings.isPending}>
           <option value="google">Google</option>
           <option value="elevenlabs">ElevenLabs</option>
-        </select>
+        </RoyalSelect>
         <span className="msg">
           Кто слышит собеседника и говорит за робота. Роль, справочник агентства, поиск квартир, СМС, перевод
           агенту и запись в карточку — одни и те же при любом выборе. Действует со следующего звонка. Если
@@ -2617,15 +2584,10 @@ function LiveVoiceProviderFields() {
           />
           <div className="fld" style={{ marginTop: "var(--s3)" }}>
             <span className="lab">Пол голоса для русского</span>
-            <select
-              value={settings?.elevenLabsVoiceGender ?? "female"}
-              onChange={(e) => updateSettings.mutate({ elevenLabsVoiceGender: e.target.value as "female" | "male" })}
-              disabled={updateSettings.isPending}
-              aria-label="Пол голоса ElevenLabs для русского"
-            >
+            <RoyalSelect label="Пол голоса ElevenLabs для русского" value={settings?.elevenLabsVoiceGender ?? "female"} onChange={(v) => updateSettings.mutate({ elevenLabsVoiceGender: v as "female" | "male" })} disabled={updateSettings.isPending}>
               <option value="female">Женский</option>
               <option value="male">Мужской</option>
-            </select>
+            </RoyalSelect>
             <span className="msg">
               Нужен, чтобы робот говорил о себе в своём роде: женский голос — «поняла», мужской — «понял». По коду
               голоса пол не узнать, поэтому укажите его сами.
@@ -2738,16 +2700,11 @@ function ConsultantInboundFields({ enabled }: { enabled: boolean }) {
     <>
       <div className="fld" style={{ marginTop: "var(--s4)" }}>
         <span className="lab">Когда консультант берёт трубку</span>
-        <select
-          value={mode}
-          onChange={(e) => updateSettings.mutate({ liveVoiceInboundMode: e.target.value as typeof mode })}
-          disabled={updateSettings.isPending || !enabled}
-          aria-label="Когда консультант берёт входящие"
-        >
+        <RoyalSelect label="Когда консультант берёт входящие" value={mode} onChange={(v) => updateSettings.mutate({ liveVoiceInboundMode: v as typeof mode })} disabled={updateSettings.isPending || !enabled}>
           <option value="off">Не берёт (как раньше, автоответчик)</option>
           <option value="no_answer">Если оператор не взял, и ночью сразу</option>
           <option value="always">Всегда отвечает первым</option>
-        </select>
+        </RoyalSelect>
         <span className="msg">
           {!enabled
             ? "Сначала включите живой голос выше."
@@ -2764,19 +2721,14 @@ function ConsultantInboundFields({ enabled }: { enabled: boolean }) {
       {enabled && (
         <div className="fld" style={{ marginTop: "var(--s3)" }}>
           <span className="lab">Кому соединять, если агента объекта и своего агента нет</span>
-          <select
-            value={settings?.liveVoiceTransferAgentId ?? ""}
-            onChange={(e) => updateSettings.mutate({ liveVoiceTransferAgentId: e.target.value || null })}
-            disabled={updateSettings.isPending}
-            aria-label="Кому консультант соединяет новых звонящих"
-          >
+          <RoyalSelect label="Кому консультант соединяет новых звонящих" value={settings?.liveVoiceTransferAgentId ?? ""} onChange={(v) => updateSettings.mutate({ liveVoiceTransferAgentId: v || null })} disabled={updateSettings.isPending}>
             <option value="">Дежурному оператору обратных звонков</option>
             {withSip.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.fullName} (вн. {a.sipExtension})
               </option>
             ))}
-          </select>
+          </RoyalSelect>
           <span className="msg">
             Узнал объект — соединяет с агентом объекта, звонит свой клиент — с его агентом. Соединяет только в
             рабочее время; не взяли трубку — звонок возвращается к консультанту.
@@ -2926,19 +2878,13 @@ function SellerRulesSection() {
             </span>
           </div>
           <div className="acts">
-            <select
-              className="inp"
-              style={{ maxWidth: 120 }}
-              aria-label="Сколько вопросов бот может задать"
-              value={questions}
-              onChange={(e) => setQuestions(e.target.value)}
-            >
+            <RoyalSelect label="Сколько вопросов бот может задать" className="ry-picker-field" buttonProps={{ style: { maxWidth: 120 } }} value={questions} onChange={(v) => setQuestions(v)}>
               {["0", "1", "2", "3", "4", "5"].map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </div>
         </div>
 

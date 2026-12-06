@@ -50,6 +50,7 @@ import { useRoyalLook } from "../hooks/useRoyalLook";
 import { AdminScreen } from "../components/look/admin/AdminRoot";
 import { RhAvatar } from "../components/look/ui";
 import { lazyWithReload } from "../lib/lazyWithReload";
+import { RoyalSelect } from "../components/look/shell/RoyalSelect";
 // Выключатели блоков главной — только «Новому виду», отдельным куском: без признака ни байта.
 const HomeBlocksSettings = lazyWithReload(() => import("../components/look/home/HomeBlocksSettings").then((m) => ({ default: m.HomeBlocksSettings })));
 
@@ -576,19 +577,13 @@ function AutoLogoutSection() {
         <span>CRM закроется сама, если ей не пользоваться. Полезно на общем компьютере.</span>
       </div>
       <div className="acts">
-        <select
-          className="inp"
-          style={{ maxWidth: 180 }}
-          value={minutes === null ? "" : String(minutes)}
-          onChange={(e) => setMinutes(e.target.value === "" ? null : Number(e.target.value))}
-          aria-label="Автовыход при неактивности"
-        >
+        <RoyalSelect label="Автовыход при неактивности" className="ry-picker-field" buttonProps={{ style: { maxWidth: 180 } }} value={minutes === null ? "" : String(minutes)} onChange={(v) => setMinutes(v === "" ? null : Number(v))}>
           {AUTO_LOGOUT_OPTIONS.map((o) => (
             <option key={o.label} value={o.value === null ? "" : o.value}>
               {o.label}
             </option>
           ))}
-        </select>
+        </RoyalSelect>
       </div>
     </div>
   );
@@ -1154,12 +1149,12 @@ function LeadPauseSection() {
           <div className="acts">
             <label className="field" style={{ minWidth: 150 }}>
               <span className="lab">На сколько</span>
-              <select className="inp" style={{ maxWidth: "none" }} value={hours} onChange={(e) => setHours(e.target.value)}>
+              <RoyalSelect label="На сколько" className="ry-picker-field" buttonProps={{ style: { maxWidth: "none" } }} value={hours} onChange={(v) => setHours(v)}>
                 <option value="4">4 часа</option>
                 <option value="8">8 часов</option>
                 <option value="24">Сутки</option>
                 <option value="48">Двое суток</option>
-              </select>
+              </RoyalSelect>
             </label>
             <button
               className="pill ghost"

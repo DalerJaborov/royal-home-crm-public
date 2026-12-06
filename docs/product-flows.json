@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 821,
-  "forks": 4658,
+  "endpoints": 823,
+  "forks": 4662,
   "mounts": 92,
   "cron": 174,
   "jobs": 37,
@@ -40060,6 +40060,64 @@
   },
   {
    "method": "GET",
+   "path": "/history/segments",
+   "mount": "/api/v1/market",
+   "full": "/api/v1/market/history/segments",
+   "file": "apps/api/src/routes/market.ts",
+   "router": "marketRouter",
+   "top": "apps/api/src/routes/market.ts::marketRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = marketHistorySegmentsQuerySchema.safeParse(req.query);",
+     "a": [
+      "проверяет данные схемой marketHistorySegmentsQuerySchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные параметры\", details: parsed.error.flatten() });",
+       "a": [
+        "ответ 400 — «Неверные параметры»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const { series, truncated } = await readSegmentSeriesCached({ city: q.city, building: q.building === \"new\" ? …",
+     "a": [
+      "зовёт readSegmentSeriesCached()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json(body);",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
    "path": "/history",
    "mount": "/api/v1/market",
    "full": "/api/v1/market/history",
@@ -40555,6 +40613,95 @@
        "c": []
       }
      ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/overpriced/:propertyId/price-review",
+   "mount": "/api/v1/market",
+   "full": "/api/v1/market/overpriced/:propertyId/price-review",
+   "file": "apps/api/src/routes/market.ts",
+   "router": "marketRouter",
+   "top": "apps/api/src/routes/market.ts::marketRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: market.priceReview"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = marketPriceReviewParamsSchema.safeParse(req.params);",
+     "a": [
+      "проверяет данные схемой marketPriceReviewParamsSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверный объект\" });",
+       "a": [
+        "ответ 400 — «Неверный объект»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const result = await requestPriceReview(parsed.data.propertyId, req.agent!.id);",
+     "a": [
+      "зовёт requestPriceReview()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!result.ok",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(result.status).json({ error: result.error });",
+       "a": [
+        "ответ (код зависит от условия)"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "!result.body.alreadySent",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "logAudit(req, \"PRICE_REVIEW_REQUEST\", \"Property\", parsed.data.propertyId, { recipientAgentId: result.recipien…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json(result.body);",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
     }
    ]
   },

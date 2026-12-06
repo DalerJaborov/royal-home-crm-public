@@ -41,6 +41,7 @@ import { pillTone, scorePillTone } from "../look/tileTone";
 import { CallSourceMark } from "../look/calls/CallSourceMark";
 import { RoyalInboxSwitch } from "../look/chats/RoyalInboxSwitch";
 import { clientDisplayName } from "../../lib/clientFormat";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 /**
  * Мобильные «Звонки»: `MobileCallsSupervisor` (руководство) и `MobileCallsAgent`
@@ -877,20 +878,17 @@ export function MobileCallsSupervisor() {
           {callsTab && (agents?.length ?? 0) > 0 && (
             <label className="fld">
               <span className="lab">Сотрудник</span>
-              <select
-                value={agentId}
-                onChange={(e) => {
-                  setAgentId(e.target.value);
+              <RoyalSelect label="Сотрудник" value={agentId} onChange={(v) => {
+                  setAgentId(v);
                   setPage(1);
-                }}
-              >
+                }}>
                 <option value="">Все сотрудники</option>
                 {agents?.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.fullName}
                   </option>
                 ))}
-              </select>
+              </RoyalSelect>
             </label>
           )}
 
@@ -898,37 +896,31 @@ export function MobileCallsSupervisor() {
             <>
               <label className="fld">
                 <span className="lab">Период</span>
-                <select
-                  value={days}
-                  onChange={(e) => {
-                    setDays(Number(e.target.value));
+                <RoyalSelect label="Период" value={days} onChange={(v) => {
+                    setDays(Number(v));
                     setIncomingPage(1);
-                  }}
-                >
+                  }}>
                   {INCOMING_PERIODS.map((p) => (
                     <option key={p.days} value={p.days}>
                       {p.label}
                     </option>
                   ))}
-                </select>
+                </RoyalSelect>
               </label>
               {withExtension.length > 0 && (
                 <label className="fld">
                   <span className="lab">Оператор</span>
-                  <select
-                    value={operator}
-                    onChange={(e) => {
-                      setOperator(e.target.value);
+                  <RoyalSelect label="Оператор" value={operator} onChange={(v) => {
+                      setOperator(v);
                       setIncomingPage(1);
-                    }}
-                  >
+                    }}>
                     <option value="">Все операторы</option>
                     {withExtension.map((agent) => (
                       <option key={agent.id} value={agent.sipExtension!}>
                         {agent.fullName}
                       </option>
                     ))}
-                  </select>
+                  </RoyalSelect>
                 </label>
               )}
               <div className="fld">

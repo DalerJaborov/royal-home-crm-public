@@ -79,6 +79,12 @@ afterEach(cleanup);
 const pick = (label: string, value: string) => {
   // Месяц — сетка кнопок-переключателей (29.11.2026), число и год — как раньше.
   if (label === "День рождения, месяц") return fireEvent.click(document.querySelector<HTMLElement>(`[role="radio"][data-month="${value}"]`)!);
+  // Число — выбор из списка (RoyalPicker, 06.12.2026): кнопка открывает шторку, вариант — радиокнопка.
+  if (label === "День рождения, число") {
+    fireEvent.click(document.querySelector<HTMLElement>(".bd-day-sel")!);
+    const option = [...document.querySelectorAll<HTMLElement>(".ry-picker-sheet [role=\"radio\"]")].find((r) => r.textContent?.trim() === value);
+    return fireEvent.click(option!);
+  }
   return fireEvent.change(screen.getByLabelText(label), { target: { value } });
 };
 
@@ -137,7 +143,7 @@ describe("окно про день рождения", () => {
 
   it("анкета подставляет дату, уже вписанную директором", () => {
     view("onboarding", { day: 12, month: 7, year: 1995 });
-    expect((screen.getByLabelText("День рождения, число") as HTMLSelectElement).value).toBe("12");
+    expect(document.querySelector(".bd-day-sel")?.textContent).toBe("12");
     expect(document.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-month")).toBe("7");
     expect((screen.getByLabelText("Год, по желанию, день рождения") as HTMLInputElement).value).toBe("1995");
   });
@@ -150,7 +156,7 @@ describe("окно про день рождения", () => {
     expect(button("Закрыть")).toBeNull();
     const footer = [...document.querySelectorAll<HTMLButtonElement>(".sheet-f button")].map((b) => b.textContent?.trim());
     expect(footer[0]).toBe("Сохранить");
-    expect(document.querySelector("select option")?.textContent).toBe("Число");
+    expect(document.querySelector(".bd-day-sel")?.textContent).toBe("Число");
   });
 
   it("ошибка даты красная (state err)", () => {

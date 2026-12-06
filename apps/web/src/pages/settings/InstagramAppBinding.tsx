@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { instagramAppBindingInputSchema, instagramAppBindingResultSchema, instagramAppBindingStatusSchema } from "@royal-home/shared";
 import { api } from "../../lib/api";
 import { exactDateTime } from "../../lib/format";
+import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 export function InstagramAppBinding({ accountId }: { accountId: string }) {
   const [open, setOpen] = useState(false), [appId, setAppId] = useState("");
@@ -45,13 +46,12 @@ export function InstagramAppBinding({ accountId }: { accountId: string }) {
           : "Отдельная привязка подписанта ещё не настроена."}</p>
         <label className="fld"><span>ID приложения Instagram</span><input value={appId} inputMode="numeric" autoComplete="off"
           maxLength={64} disabled={saving} onChange={event => { setAppId(event.target.value); setConfirmed(false); setSaved(null); }} /></label>
-        <label className="fld"><span>Наблюдавшийся подписант</span><select value={selectedSource} disabled={saving || saveFailed}
-          onChange={event => { setSelectedSource(event.target.value); setConfirmed(false); setSaved(null); }}>
+        <label className="fld"><span>Наблюдавшийся подписант</span><RoyalSelect label="Наблюдавшийся подписант" value={selectedSource} disabled={saving || saveFailed} onChange={(v) => { setSelectedSource(v); setConfirmed(false); setSaved(null); }}>
           <option value="">Выберите явно</option>
           {query.data.candidates.map(value => <option key={value.secretSource} value={value.secretSource}>
             {value.secretSource === "settings_instagram" ? "Ключ Instagram из настроек" : "Ключ Meta из настроек"}
           </option>)}
-        </select></label>
+        </RoyalSelect></label>
         {candidate && <p className="sub">Последний подтверждённый входящий запрос: {exactDateTime(candidate.observedAt)}.</p>}
         {!query.data.candidates.length && <p role="status">За последние сутки подходящий подписанный запрос не найден. Сохранение недоступно.</p>}
         <p className="sub">Администратор выбирает существующий ключ для этого аккаунта. Проверяются аккаунт и подписки;
