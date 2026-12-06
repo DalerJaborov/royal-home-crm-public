@@ -57,36 +57,49 @@ async function loadWithNamesakes(targetId: string): Promise<{ target: Person; ot
   return { target, others: rows.filter((row) => firstName(row.fullName) === first) };
 }
 
+const digitsOf = (phone: string) => phone.replace(/\D/g, "");
+
+/** Названы последние цифры телефона именно этого человека (две из маски или четыре, как в вопросе). */
+function phoneSaid(text: string, target: Person, others: Person[]): boolean {
+  const own = digitsOf(target.phone);
+  return [2, 4].some((n) => own.length >= n && !others.some((p) => digitsOf(p.phone).endsWith(own.slice(-n)))
+    && new RegExp(`(?<!\\d)${own.slice(-n)}(?!\\d)`).test(text));
+}
+
 function ask(target: Person, others: Person[]): never {
   const all = [target, ...others];
   const labels = all.map(labelOf);
   const distinct = new Set(labels).size === labels.length;
-  const candidates = all.map((p, i) => (distinct ? labels[i]! : `${labels[i]}, тел. ${maskStaffPhone(p.phone)}`));
-  throw new AssistantActionError(409, "ASK", `Кого именно: ${candidates.join(" или ")}? Назовите роль или фамилию.`, { candidates });
+  const tails = new Set(all.map((p) => maskStaffPhone(p.phone)));
+  const phone = (p: Person) => (tails.size === all.length ? maskStaffPhone(p.phone) : `•••${digitsOf(p.phone).slice(-4)}`);
+  const candidates = all.map((p, i) => (distinct ? labels[i]! : `${labels[i]}, тел. ${phone(p)}`));
+  const how = distinct ? "Назовите роль или фамилию." : "Назовите последние цифры телефона или фамилию.";
+  throw new AssistantActionError(409, "ASK", `Кого именно: ${candidates.join(" или ")}? ${how}`, { candidates });
+}
+
+/** Человек уже сказал, кто нужен: фамилией, цифрами телефона или ролью, которой у тёзок нет. */
+function targetNamed(said: string, target: Person, others: Person[]): boolean {
+  return surnameSaid(said, target, others) || phoneSaid(said, target, others)
+    || (rolesSaid(said).has(target.role) && !others.some((p) => p.role === target.role));
 }
 
 /**
  * Перед опасной карточкой по сотруднику (сообщение, права, отключение). Нет собственных слов человека
- * (CRM, повторный показ) или различить нечем (то же имя и та же роль) — не мешаем.
+ * (CRM, повторный показ) — не мешаем.
  */
 export async function assertNamesakeClear(targetId: string, said: string | undefined): Promise<void> {
   if (!said) return;
   const found = await loadWithNamesakes(targetId);
   if (!found || found.others.length === 0) return;
-  const { target, others } = found;
-  if (surnameSaid(said, target, others)) return;
-  if (others.every((p) => p.role === target.role)) return;
-  if (rolesSaid(said).has(target.role)) return;
-  ask(target, others);
+  if (!targetNamed(said, found.target, found.others)) ask(found.target, found.others);
 }
 
-/** Смена роли: у тёзки эта роль уже есть, а кого меняем — не сказано. */
+/** Смена роли: у тёзки та же роль, что есть или станет, а кого меняем — не сказано. */
 export async function assertNamesakeRoleChange(targetId: string, newRole: string, said: string | undefined): Promise<void> {
   if (!said) return;
   const found = await loadWithNamesakes(targetId);
   if (!found) return;
   const { target, others } = found;
-  if (!others.some((p) => p.role === newRole)) return;
-  if (surnameSaid(said, target, others) || rolesSaid(said).has(target.role)) return;
-  ask(target, others);
+  if (!others.some((p) => p.role === newRole || p.role === target.role)) return;
+  if (!targetNamed(said, target, others)) ask(target, others);
 }

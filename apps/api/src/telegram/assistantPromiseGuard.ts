@@ -10,10 +10,27 @@ const sentences = new Intl.Segmenter("ru", { granularity: "sentence" });
 const word = (body: string) => new RegExp(`(?<!\\p{L})(?<!не )(?:${body})(?!\\p{L})`, "iu");
 
 const QUIET = word("молчу|помолчу|замолкаю|умолкаю|не буду (?:писать|мешать|встревать|влезать)|хом[ӯу]ш (?:мешавам|мебошам|мемонам)|гап намезанам");
-const REMIND = word("напомню(?!\\s*(?::|,\\s*что))|хотиррасон (?:мекунам|менамоям)|ба ёдатон мерасонам");
+const REMIND = word("напомню|хотиррасон (?:мекунам|менамоям)|ба ёдатон мерасонам");
+// «Напомню» бывает двух видов: «сообщаю сейчас» («Напомню, встреча в 15:00», «Напомню адрес: …») и обещание
+// сделать позже. Поправляется только обещание: названо «когда потом» или после глагола предложение кончается.
+const LATER = word("завтра|послезавтра|позже|попозже|потом|вечером|утром|дн[её]м|через\\s+\\S+(?:\\s+\\S+)?|ближе к|накануне|заранее|перед\\s+\\S+|за\\s+(?:час|полчаса|день)|в\\s+(?:понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье|\\d{1,2}(?::\\d\\d)?)|пагоҳ|фардо|баъдтар|дертар|баъд(?:и| аз)\\s+\\S+|пас аз\\s+\\S+|бегоҳӣ|саҳарӣ");
+const BARE_END = /^(?:\s+(?:вам|тебе|вас|об этом|про это|это|ещё раз|еще раз|обязательно|сама|непременно))*\s*(?:[.!…]|$)/iu;
+const WHEN_TAIL = /^[^,:]{0,30},\s*(?:когда|как только|вақте)(?!\p{L})/iu;
+
+function promisesReminder(said: string): boolean {
+  const found = REMIND.exec(said);
+  if (!found) return false;
+  const before = said.slice(0, found.index).split(/[,:;—–]/u).at(-1)!;
+  const tail = said.slice(found.index + found[0].length);
+  const head = /^[^,:;—–]*/u.exec(tail)![0];
+  // Двоеточие — дальше то самое, о чём напоминают прямо сейчас.
+  if (tail.slice(head.length).startsWith(":")) return false;
+  return BARE_END.test(tail) || WHEN_TAIL.test(tail) || LATER.test(before) || LATER.test(head);
+}
 const LATER_GREETING = word("поздравлю (?:ещё раз|еще раз|летом|позже|тогда)");
 const SCORING = word("добавлю (?:этот |такой |это )?(?:в )?критери\\p{L}*|(?:учту|буду учитывать) (?:это )?(?:в|при) оценк\\p{L}*");
-const TASK_TOOL = /task|remind|showing/;
+// Чтение списка задач или показов напоминание не ставит.
+const TASK_TOOL = /^(?!(?:list|find|get|search)_).*(?:task|remind|showing)/;
 
 const HONEST = {
   remind: { ru: "Напоминание я не поставила: напишите «поставь задачу» и когда, тогда оно придёт вовремя.", tg: "Ман ёдрасонӣ нагузоштам: нависед «вазифа гузор» ва кай, он гоҳ сари вақт меояд." },
@@ -37,7 +54,7 @@ export function checkPromises(reply: string, did: { tools: ReadonlySet<string>; 
     const said = segment.trim();
     if (!said || said.endsWith("?")) return segment;
     if (QUIET.test(said) && !did.tools.has("set_group_quiet")) quietPromised = true;
-    const broken = !tasked && REMIND.test(said) ? "remind"
+    const broken = !tasked && promisesReminder(said) ? "remind"
       : did.cards === 0 && LATER_GREETING.test(said) ? "greeting"
         : did.cards === 0 && SCORING.test(said) ? "scoring" : null;
     if (!broken) return segment;

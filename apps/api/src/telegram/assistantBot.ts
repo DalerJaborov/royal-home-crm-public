@@ -10,7 +10,7 @@ import { editTelegramConfirmationMessage, sendTelegramPriceConfirmationPhotos } 
 import { rememberAssistantCard } from "./assistantCardTrail.js";
 import { checkPromises } from "./assistantPromiseGuard.js";
 import { handleBirthdayCheckCallback, handleBirthdayDenial } from "../lib/shabnamRoles/birthdayCheck.js";
-import { pressButtonReply } from "./assistantCardExpiry.js";
+import { claimCardReshow, pressButtonReply, releaseCardReshow, reshowRefusal } from "./assistantCardExpiry.js";
 import { secondConfirmGate } from "./assistantSecondConfirm.js";
 import { ASSISTANT_GROUP_GREETING, ASSISTANT_GROUP_MENU_SHORT, ASSISTANT_GROUP_NOT_CONNECTED, ASSISTANT_GROUP_START_PRESSED, ASSISTANT_GROUP_START_PRESSED_HINT } from "./assistantGroupPhrases.js";
 import { matchGroupPublicShellQuestion, replyGroupPublicShellQuestion, replyPublicListingQuestion } from "./assistantGroupPublicListing.js";
@@ -2924,6 +2924,11 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
         await answerCallbackQuery(query.id, "Уже выполнено");
         return true;
       }
+      const claim = await claimCardReshow(actions[0]!.bundleId!, actions);
+      if (claim !== "claimed") {
+        await answerCallbackQuery(query.id, claim === "done" ? "Уже выполнено" : "Уже показала ниже");
+        return true;
+      }
       let pending: AssistantActionView[];
       try {
         pending = [];
@@ -2931,9 +2936,10 @@ export async function handleAssistantCallback(query: TelegramCallbackQuery): Pro
           pending.push(await createPendingAssistantAction(actor, a.tool, a.args, { recordedSourceText: a.sourceText ?? undefined }));
         }
       } catch (err) {
+        await releaseCardReshow(actions[0]!.bundleId!);
         if (!(err instanceof AssistantActionError)) throw err;
         await answerCallbackQuery(query.id, "Не получилось показать снова");
-        await sendMessage(chatId, sanitizeAssistantReply(err.message, chatId.startsWith("-"))).catch(() => {});
+        await sendMessage(chatId, sanitizeAssistantReply(reshowRefusal(err.code, err.message), chatId.startsWith("-"))).catch(() => {});
         return true;
       }
       await answerCallbackQuery(query.id, "Показываю");

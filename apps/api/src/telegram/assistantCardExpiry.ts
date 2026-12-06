@@ -1,6 +1,7 @@
 import { assistantActionPreviewSchema } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { sanitizeAssistantReply } from "./assistantReply.js";
+import { lastSentMessageId } from "./sentMessageLog.js";
 import { isExpiredExpenseBatch, showExpiredExpenseCard } from "./assistantExpenseCard.js";
 import { editMessageCaption, editMessageText } from "./api.js";
 
@@ -59,18 +60,50 @@ export async function runAssistantCardExpiryNotice(now: Date = new Date()): Prom
   return edited;
 }
 
+/** Отказы инструментов пишутся для модели; человеку под кнопкой — только его слова. */
+export function reshowRefusal(code: string, message: string): string {
+  if (code === "ALREADY_DONE" || code === "NO_CHANGE" || code === "NOTHING_TO_CHANGE") return "Это уже сделано, менять нечего.";
+  if (code === "BAD_ARGS" || code === "NOT_FOUND" || code === "STALE") return "Данные с тех пор изменились. Напишите просьбу ещё раз.";
+  return message;
+}
+
+type CardAction = { id: string; agentId: string; tool: string; argsHash: string; createdAt: Date };
+
+/**
+ * Занять старую карточку перед повторным показом. false — её уже показывали заново либо то же действие
+ * с тех пор выполнено (кнопкой новой карточки или повторной просьбой): второго исполнения не будет.
+ */
+export async function claimCardReshow(bundleId: string, actions: CardAction[]): Promise<"claimed" | "done" | "shown"> {
+  const executed = await prisma.assistantAction.findFirst({
+    where: { OR: actions.map((a) => ({ agentId: a.agentId, tool: a.tool, argsHash: a.argsHash, createdAt: { gt: a.createdAt }, status: { in: ["CONFIRMED", "EXECUTED"] } })) },
+    select: { id: true },
+  });
+  if (executed) return "done";
+  const claimed = await prisma.assistantAction.updateMany({
+    where: { bundleId, status: { in: ["PENDING", "EXPIRED"] } }, data: { status: "CANCELLED", idempotencyKey: null },
+  });
+  return claimed.count > 0 ? "claimed" : "shown";
+}
+
+/** Новую карточку показать не вышло — старую кнопку можно нажать ещё раз. */
+export async function releaseCardReshow(bundleId: string): Promise<void> {
+  await prisma.assistantAction.updateMany({ where: { bundleId, status: "CANCELLED" }, data: { status: "EXPIRED" } });
+}
+
 const BARE_YES = /^\s*(?:да|давай|ок|окей|подтверждаю|выполняй|ҳа|ха|хоп|майлаш|ҳа,? майлаш)[\s.!👍]*$/iu;
 
 /**
- * «Да» / «ҳа» словами, пока в этом чате ждёт карточка: подтверждает только кнопка. Возвращает ответ
- * человеку или null — тогда сообщение идёт обычным ходом.
+ * «Да» / «ҳа» словами, пока карточка — последнее сообщение Шабнам в этом чате: подтверждает только кнопка.
+ * После неё она спросила о другом — «да» отвечает на тот вопрос. Возвращает ответ человеку или null —
+ * тогда сообщение идёт обычным ходом.
  */
 export async function pressButtonReply(chatId: string, agentId: string, text: string, now: Date = new Date()): Promise<string | null> {
   if (!BARE_YES.test(text)) return null;
   const live = await prisma.assistantAction.findFirst({
-    where: { agentId, cardChatId: chatId, status: "PENDING", expiresAt: { gt: now } }, select: { id: true },
+    where: { agentId, cardChatId: chatId, status: "PENDING", expiresAt: { gt: now } }, select: { cardMessageId: true },
+    orderBy: { cardMessageId: "desc" },
   });
-  if (!live) return null;
+  if (!live || lastSentMessageId(chatId) > (live.cardMessageId ?? 0)) return null;
   return /ҳ|ха|хоп|майлаш/iu.test(text)
     ? "Бо сухан тасдиқ намешавад: тугмаи зери кортро пахш кунед."
     : "Словами не подтверждается: нажмите кнопку под карточкой.";

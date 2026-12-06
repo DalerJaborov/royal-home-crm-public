@@ -1,4 +1,4 @@
--- Карточки Шабнам: где карточка в Telegram и отметка «о сроке уже сказано».
+-- РљР°СЂС‚РѕС‡РєРё РЁР°Р±РЅР°Рј: РіРґРµ РєР°СЂС‚РѕС‡РєР° РІ Telegram Рё РѕС‚РјРµС‚РєР° В«Рѕ СЃСЂРѕРєРµ СѓР¶Рµ СЃРєР°Р·Р°РЅРѕВ».
 ALTER TABLE "AssistantAction" ADD COLUMN "cardChatId" TEXT;
 ALTER TABLE "AssistantAction" ADD COLUMN "cardMessageId" INTEGER;
 ALTER TABLE "AssistantAction" ADD COLUMN "cardIsPhoto" BOOLEAN NOT NULL DEFAULT false;

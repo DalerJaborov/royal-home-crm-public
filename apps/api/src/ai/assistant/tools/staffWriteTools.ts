@@ -27,6 +27,7 @@ import {
   type AssistantActionPreview,
   type AssistantActionSnapshot,
 } from "../../../lib/assistantActions.js";
+import { MOVABLE_STATUSES } from "../../../lib/agentHandover.js";
 import { runAsActor } from "../../../lib/requestActor.js";
 import { logSystemError } from "../../../lib/systemError.js";
 import { describeError } from "../../../lib/describeError.js";
@@ -328,6 +329,12 @@ const FIELD_LABELS: Record<string, string> = {
 };
 const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 
+/** Сравнивается сама запись, а не подписи карточки: подписи маскируют и сокращают значения. */
+function sameStored(current: unknown, next: unknown): boolean {
+  const plain = (v: unknown) => JSON.stringify(v === undefined || v === "" ? null : Array.isArray(v) ? [...v].sort() : v);
+  return plain(current) === plain(next);
+}
+
 function fieldValue(field: string, value: unknown): unknown {
   if (value === null || value === undefined || value === "") return "—";
   if (field === "role") return roleLabel(String(value));
@@ -382,6 +389,9 @@ export const updateStaffTool = staffTool({
       throw new AssistantActionError(409, "LAST_DIRECTOR", "В системе должен остаться хотя бы один активный директор");
     }
     const current = target as unknown as Record<string, unknown>;
+    if (Object.entries(changes).every(([field, value]) => field in current && sameStored(current[field], value))) {
+      throw new AssistantActionError(409, "NO_CHANGE", "Менять нечего: у сотрудника всё уже так и есть.");
+    }
     const was: Record<string, unknown> = {};
     const becomes: Record<string, unknown> = {};
     for (const [field, value] of Object.entries(changes)) {
@@ -661,7 +671,7 @@ export const unfreezeStaffTool = staffTool({
 /** Есть ли что передавать — по тем же правилам, что раздача (lib/agentHandover.ts). */
 async function hasMovableWork(agentId: string): Promise<boolean> {
   const [clients, properties] = await Promise.all([
-    prisma.client.count({ where: { assignedAgentId: agentId, deletedAt: null, status: { in: ["NEW", "CONTACTED", "HOT", "COLD", "UNRESPONSIVE"] } } }),
+    prisma.client.count({ where: { assignedAgentId: agentId, deletedAt: null, status: { in: [...MOVABLE_STATUSES] } } }),
     prisma.property.count({ where: propertiesOwnedByWhere(agentId) }),
   ]);
   return clients + properties > 0;

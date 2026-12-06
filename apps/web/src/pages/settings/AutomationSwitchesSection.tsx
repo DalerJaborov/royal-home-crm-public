@@ -113,7 +113,7 @@ function CallCoachField({ title, hint, value, onPick }: {
       </span>
       <div className="seg" role="group" aria-label={title}>
         {CALL_COACH_MODES.map((mode) => (
-          <button key={mode.value} type="button" aria-pressed={value === mode.value} aria-selected={value === mode.value} onClick={() => value !== mode.value && onPick(mode.value)}>
+          <button key={mode.value} type="button" aria-pressed={value === mode.value} onClick={() => value !== mode.value && onPick(mode.value)}>
             {mode.label}
           </button>
         ))}

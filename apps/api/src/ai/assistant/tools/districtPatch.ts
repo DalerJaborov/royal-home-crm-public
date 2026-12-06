@@ -23,7 +23,8 @@ export async function assertAddressIsNotDistrict(address: unknown, said: string 
   const key = bareName(address);
   const isDistrictName = key !== null && names.some((name) => bareName(name) === key);
   const asksDistrict = !!said && DISTRICT_WORD.test(said) && !ADDRESS_WORD.test(said);
-  if (isDistrictName || EDGE_DISTRICT_WORD.test(address) || asksDistrict) throw new AssistantActionError(400, "BAD_ARGS", hint(names));
+  // Есть номер дома — это настоящий адрес, даже если рядом назвали и район («Айни 12, это район …»).
+  if (isDistrictName || (!/\d/.test(address) && (EDGE_DISTRICT_WORD.test(address) || asksDistrict))) throw new AssistantActionError(400, "BAD_ARGS", hint(names));
 }
 
 /** patch.district (слово) → patch.districtId; подписи «было → станет» для карточки. */

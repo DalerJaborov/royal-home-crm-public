@@ -1,3 +1,3 @@
--- День рождения: отметка о смене даты. Шабнам: проверка обещаний.
+-- Р”РµРЅСЊ СЂРѕР¶РґРµРЅРёСЏ: РѕС‚РјРµС‚РєР° Рѕ СЃРјРµРЅРµ РґР°С‚С‹. РЁР°Р±РЅР°Рј: РїСЂРѕРІРµСЂРєР° РѕР±РµС‰Р°РЅРёР№.
 ALTER TABLE "Agent" ADD COLUMN "birthDateChangedAt" TIMESTAMP(3);
 ALTER TABLE "Settings" ADD COLUMN "shabnamPromiseGuardEnabled" BOOLEAN NOT NULL DEFAULT true;

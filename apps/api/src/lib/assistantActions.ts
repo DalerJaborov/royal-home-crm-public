@@ -70,8 +70,6 @@ export const ASSISTANT_ACTION_TTL_MS = 10 * 60_000;
 export const ASSISTANT_LONG_ACTION_TTL_MS = 60 * 60_000;
 const LONG_CARD_TOOLS = /^(delete_|send_staff_message$)/;
 export const assistantActionTtlMs = (tool: string): number => (LONG_CARD_TOOLS.test(tool) ? ASSISTANT_LONG_ACTION_TTL_MS : ASSISTANT_ACTION_TTL_MS);
-/** Инструменты-«изменения»: карточка, где «было» равно «станет», не создаётся вовсе. */
-const CHANGE_TOOLS = /^(update_|change_|set_)/;
 export const ASSISTANT_ACTION_UNDO_WINDOW_MS = 15 * 60_000;
 /** Окно идемпотентности: та же просьба над тем же состоянием в эти 10 минут — то же действие. */
 const IDEMPOTENCY_WINDOW_MS = 10 * 60_000;
@@ -429,9 +427,6 @@ export async function createPendingAssistantAction(
   await assertStepUpPossible(executor, actor, args);
   const snapshot = await readSnapshot(executor, args, actor);
   const preview = assistantActionPreviewSchema.parse(await executor.buildPreview(args, snapshot, actor));
-  if (CHANGE_TOOLS.test(tool) && Object.keys(preview.was).length > 0 && canonicalJson(toPlainJson(preview.was)) === canonicalJson(toPlainJson(preview.becomes))) {
-    throw new AssistantActionError(409, "NO_CHANGE", "Менять нечего: всё уже так и есть. Скажите, что это уже сделано.");
-  }
 
   const argsHash = sha256(canonicalJson(args));
   const windowBucket = Math.floor(now.getTime() / IDEMPOTENCY_WINDOW_MS);
