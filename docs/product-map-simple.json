@@ -14,12 +14,12 @@
  "totals": {
   "screens": 52,
   "paths": 821,
-  "cron": 173,
+  "cron": 174,
   "jobs": 37,
-  "conditions": 4604,
-  "untranslatedUnique": 543,
-  "untranslatedTotal": 691,
-  "partialUnique": 1227,
+  "conditions": 4614,
+  "untranslatedUnique": 548,
+  "untranslatedTotal": 696,
+  "partialUnique": 1228,
   "translatedShare": 85
  },
  "untranslated": [
@@ -207,6 +207,7 @@
   "(err as NodeJS.ErrnoException).code === \"ECONNABORTED\" || res.headersSent",
   "(err as { code?: string }).code !== \"P2002\"",
   "(err as { code?: string }).code === \"P2002\"",
+  "(existing.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)",
   "(existing?.revision ?? 0) !== parsed.data.expectedRevision",
   "(expenseDay(p.data.to!).getTime() - expenseDay(p.data.from!).getTime()) / 86400000 > 366",
   "(latest?.revision ?? 0) !== parsed.data.expectedRevision",
@@ -216,6 +217,7 @@
   "(property.publishedChannels ?? []).includes(channel)",
   "(req.agent!.role === \"MARKETING\" || req.agent!.role === \"EDITOR\") && !ownsProperty(req.agent!.id, existing) &…",
   "(settings?.leadDistributionStrategy ?? \"fair\") === \"manual\"",
+  "(target.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)",
   "Boolean(params.propertyId) === Boolean(params.freeVideoId)",
   "Date.now() - last < REFRESH_EVERY_MS",
   "Date.now() < deadline",
@@ -226,6 +228,7 @@
   "[\"giphyApiKey\", \"shabnamStickerSets\"].some((k) => Object.prototype.hasOwnProperty.call(req.body ?? {}, k)) &&…",
   "accountsCache && Date.now() - accountsCache.fetchedAt < 30 * 60 * 1000",
   "action === 'facts' && properties.some(p => p.offSite || p.deletedAt || !p.publishedOnSite || !isSiteListedSta…",
+  "actions.some((a) => (a.status !== \"PENDING\" && a.status !== \"EXPIRED\") || a.expiresAt > now)",
   "agent.id === actor.id",
   "agent.leadsPausedById && agent.leadsPausedById !== req.agent!.id",
   "agent.sipExtension && (SALES_AGENT_ROLES as readonly string[]).includes(agent.role)",
@@ -324,6 +327,8 @@
   "customerTurnSilenceIsIntended(reason) || CUSTOMER_TURN_SWEEP_ONLY.includes(reason)",
   "d.media.some((m) => m.status === \"UPLOADING\" && m.updatedAt >= activeSince)",
   "d.text.trim() || !textFree",
+  "daily && (await claimNoticeKeys(agentId, \"shabnam_call_coach\", [dayKey], () => \"Разбор звонков за день\")).len…",
+  "daily && dushanbeWallClock(now).getUTCHours() !== DIGEST_HOUR",
   "data.assignedAgentId !== undefined && data.assignedAgentId !== existing.assignedAgentId",
   "data.intakeAgentId !== undefined && data.intakeAgentId !== existing.intakeAgentId",
   "data.kind && data.kind !== existing.kind",
@@ -12851,7 +12856,15 @@
        "t": "если birth дата задан",
        "k": "if",
        "a": [],
-       "c": []
+       "c": [
+        {
+         "t": "если (target.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "(target.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)"
+        }
+       ]
       },
       {
        "t": "если роль задан",
@@ -38930,6 +38943,13 @@
      "k": "if",
      "a": [],
      "c": [
+      {
+       "t": "если (existing.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "(existing.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)"
+      },
       {
        "t": "если birth дата задан",
        "k": "if",
@@ -68544,6 +68564,95 @@
    ]
   },
   {
+   "id": "assistant-card-expiry",
+   "when": "* * * * *",
+   "label": "assistant-card-expiry",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "если actions.some((a) => (a.status !== \"PENDING\" && a.status !== \"EXPIRED\") || a.expiresAt > now)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "actions.some((a) => (a.status !== \"PENDING\" && a.status !== \"EXPIRED\") || a.expiresAt > now)",
+           "more": true
+          },
+          {
+           "t": "меняет: помощник действие",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если количество — «0»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "меняет: помощник действие",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если нет: чат или нет: сообщение",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если это expired расход batch",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
    "id": "assistant-group-link-hints",
    "when": "*/5 * * * *",
    "label": "assistant-group-link-hints",
@@ -79657,6 +79766,13 @@
          "raw": "!(await automationSwitchOn(\"shabnamCallCoachEnabled\"))"
         },
         {
+         "t": "если daily && dushanbeWallClock(now).getUTCHours() !== DIGEST_HOUR",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "daily && dushanbeWallClock(now).getUTCHours() !== DIGEST_HOUR"
+        },
+        {
          "t": "и так по каждому",
          "k": "loop",
          "a": [],
@@ -79672,6 +79788,14 @@
            "k": "if",
            "a": [],
            "c": [],
+           "more": true
+          },
+          {
+           "t": "если daily && (await claimNoticeKeys(agentId, \"shabnam_call_coach\", [dayKey], () => \"Разбор звонков за день\")).len…",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "daily && (await claimNoticeKeys(agentId, \"shabnam_call_coach\", [dayKey], () => \"Разбор звонков за день\")).len…",
            "more": true
           },
           {

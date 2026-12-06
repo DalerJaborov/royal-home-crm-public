@@ -16,6 +16,7 @@ import {
 } from "../ai/assistant/tools/expenseBatchTool.js";
 import { answerCallbackQuery, editHtmlMessage, sendHtmlMessage, type TelegramCallbackQuery, type TelegramInlineButton } from "./api.js";
 import { stepUpExemptRole } from "../lib/stepUp.js";
+import { rememberAssistantCard } from "./assistantCardTrail.js";
 
 /**
  * КАРТОЧКА «ПРОВЕРЬТЕ РАСХОДЫ» В TELEGRAM (10.11.2026, вариант «А, по статьям» — выбор владельца).
@@ -343,7 +344,8 @@ export async function sendExpenseBatchCard(
   if (notes.skipped?.length || notes.readUpTo) await rememberNotes(loaded.row.id, notes);
   const lang = cardLang(loaded.args.lang);
   const { pages } = renderExpenseCard(loaded.args, await loadCardContext(loaded.args), notes);
-  await sendHtmlMessage(chatId, pages[0]!, replyTo, keyboard(lang, bundleId, 0, pages.length));
+  const sent = await sendHtmlMessage(chatId, pages[0]!, replyTo, keyboard(lang, bundleId, 0, pages.length)) as { message_id?: number } | undefined;
+  await rememberAssistantCard(bundleId, chatId, sent?.message_id);
   return true;
 }
 

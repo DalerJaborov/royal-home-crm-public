@@ -27,6 +27,7 @@ import {
   type AssistantActionPreview,
   type AssistantActionSnapshot,
 } from "../../../lib/assistantActions.js";
+import { MOVABLE_STATUSES } from "../../../lib/agentHandover.js";
 import { runAsActor } from "../../../lib/requestActor.js";
 import { logSystemError } from "../../../lib/systemError.js";
 import { describeError } from "../../../lib/describeError.js";
@@ -59,6 +60,9 @@ import {
   type StaffOutcome,
 } from "../../../lib/staffAdmin.js";
 import { maskStaffPhone } from "./staffPrivacy.js";
+import { assertNamesakeClear, assertNamesakeRoleChange } from "../../../lib/staffNamesake.js";
+import { readStaffAccessRevocation } from "../../../lib/staffAccessRevocation.js";
+import { propertiesOwnedByWhere } from "../../../lib/propertyHandover.js";
 import { resolvePermissionRef, type PermissionCandidate } from "./permissionLookup.js";
 import { plainField } from "./safeField.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
@@ -325,6 +329,12 @@ const FIELD_LABELS: Record<string, string> = {
 };
 const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 
+/** Сравнивается сама запись, а не подписи карточки: подписи маскируют и сокращают значения. */
+function sameStored(current: unknown, next: unknown): boolean {
+  const plain = (v: unknown) => JSON.stringify(v === undefined || v === "" ? null : Array.isArray(v) ? [...v].sort() : v);
+  return plain(current) === plain(next);
+}
+
 function fieldValue(field: string, value: unknown): unknown {
   if (value === null || value === undefined || value === "") return "—";
   if (field === "role") return roleLabel(String(value));
@@ -367,7 +377,7 @@ export const updateStaffTool = staffTool({
   stepUp: true,
   schema: updateArgs,
   snapshot: async (args) => targetSnapshot(await loadTarget(args.agentId)),
-  async preview(args, _snap, staff) {
+  async preview(args, _snap, staff, actor) {
     const target = await assertTargetManageable(staff, await loadTarget(args.agentId), "Управлять учёткой директора может только директор");
     const changes = args.changes as Record<string, unknown>;
     if (await forbiddenDirectorTarget(staff, target.id, changes.role as string | undefined)) {
@@ -379,6 +389,9 @@ export const updateStaffTool = staffTool({
       throw new AssistantActionError(409, "LAST_DIRECTOR", "В системе должен остаться хотя бы один активный директор");
     }
     const current = target as unknown as Record<string, unknown>;
+    if (Object.entries(changes).every(([field, value]) => field in current && sameStored(current[field], value))) {
+      throw new AssistantActionError(409, "NO_CHANGE", "Менять нечего: у сотрудника всё уже так и есть.");
+    }
     const was: Record<string, unknown> = {};
     const becomes: Record<string, unknown> = {};
     for (const [field, value] of Object.entries(changes)) {
@@ -389,6 +402,8 @@ export const updateStaffTool = staffTool({
     }
     const deactivating = changes.isActive === false && target.isActive;
     const roleChange = changes.role !== undefined && changes.role !== target.role;
+    if (roleChange) await assertNamesakeRoleChange(target.id, String(changes.role), actor.sourceText);
+    if (deactivating) await assertNamesakeClear(target.id, actor.sourceText);
     const roleOnly = Object.keys(changes).every((key) => key === "role");
     const risk = [
       deactivating ? "Учётка отключится сразу: вход, сессии и пуши гаснут, непринятые заявки уйдут в очередь. Клиенты в работе останутся за ним — передайте дела отдельно." : null,
@@ -397,7 +412,7 @@ export const updateStaffTool = staffTool({
       deactivating || roleChange || changes.phone !== undefined ? "Руководству придёт одно сообщение об этом." : null,
     ].filter(Boolean).join(" ");
     return {
-      title: `${deactivating ? "🚫" : "👤"} ${plainField(target.fullName, 80)}: ${deactivating ? "отключить учётку" : "изменить"}`,
+      title: `${deactivating ? "🚫" : "👤"} ${personLabel(target)}: ${deactivating ? "отключить учётку" : "изменить"}`,
       was,
       becomes,
       ...(risk ? { risk } : {}),
@@ -449,9 +464,10 @@ export const deleteStaffTool = staffTool({
   stepUp: true,
   schema: targetArgs,
   snapshot: async (args) => ({ ...targetSnapshot(await loadTarget(args.agentId)), activeClients: await activeClientsOf(args.agentId) }),
-  async preview(args, snap, staff) {
+  async preview(args, snap, staff, actor) {
     if (args.agentId === staff.id) throw new AssistantActionError(400, "SELF", "Нельзя удалить собственную учётную запись");
     const target = await assertTargetManageable(staff, await loadTarget(args.agentId), "Управлять учёткой директора может только директор");
+    await assertNamesakeClear(target.id, actor.sourceText);
     return {
       title: `🗑 Удалить сотрудника: ${personLabel(target)}`,
       was: { Сотрудник: personLabel(target), "Клиентов в работе": snap.activeClients },
@@ -476,6 +492,15 @@ export const deleteStaffTool = staffTool({
 });
 
 // ───────────────────────────── уволить (отключить полностью) ─────────────────────────────
+
+/** Увольнение уже доведено до конца: повтор ничего не изменит. Временное отключение («groups skipped») не в счёт. */
+async function offboardAlreadyDone(agentId: string, args: { handover: string; permanentBan?: boolean }): Promise<boolean> {
+  const revocation = await readStaffAccessRevocation(agentId);
+  if (!revocation || revocation.status !== "done" || (args.permanentBan && !revocation.permanentBan)) return false;
+  const groups = revocation.steps.find((s) => s.step === "groups")?.status;
+  if (groups !== "done" && groups !== "manual") return false;
+  return args.handover === "none" || !(await hasMovableWork(agentId));
+}
 
 const offboardArgs = z.object({
   agentId: AGENT_ID,
@@ -510,7 +535,7 @@ export const offboardStaffTool = staffTool({
   stepUp: true,
   schema: offboardArgs,
   snapshot: async (args) => ({ ...targetSnapshot(await loadTarget(args.agentId)), activeClients: await activeClientsOf(args.agentId) }),
-  async preview(args, snap, staff) {
+  async preview(args, snap, staff, actor) {
     if (args.agentId === staff.id) throw new AssistantActionError(400, "SELF", "Свою учётку отключить нельзя — попросите другого руководителя");
     const target = await assertTargetManageable(staff, await loadTarget(args.agentId), "Управлять учёткой директора может только директор");
     if (await wouldLoseLastDirector(target.id, { isActive: false })) {
@@ -524,6 +549,10 @@ export const offboardStaffTool = staffTool({
       if (!to || !to.isActive) throw new AssistantActionError(409, "CONFLICT", "Получатель не найден или отключён — выберите активного сотрудника");
       handoverLabel = personLabel(to);
     }
+    if (!target.isActive && await offboardAlreadyDone(target.id, args)) {
+      throw new AssistantActionError(409, "ALREADY_DONE", `Уже сделано: ${personLabel(target)} отключён, доступы и группы закрыты. Новой карточки не нужно.`);
+    }
+    if (target.isActive) await assertNamesakeClear(target.id, actor.sourceText);
     return {
       title: `⛔ Уволить и отключить всё: ${personLabel(target)}`.slice(0, 200),
       was: { Сотрудник: personLabel(target), "Учётка": target.isActive ? "работает" : "уже отключена", "Клиентов в работе": snap.activeClients },
@@ -639,6 +668,15 @@ export const unfreezeStaffTool = staffTool({
 
 // ───────────────────────────── передача дел ─────────────────────────────
 
+/** Есть ли что передавать — по тем же правилам, что раздача (lib/agentHandover.ts). */
+async function hasMovableWork(agentId: string): Promise<boolean> {
+  const [clients, properties] = await Promise.all([
+    prisma.client.count({ where: { assignedAgentId: agentId, deletedAt: null, status: { in: [...MOVABLE_STATUSES] } } }),
+    prisma.property.count({ where: propertiesOwnedByWhere(agentId) }),
+  ]);
+  return clients + properties > 0;
+}
+
 const handoverArgs = z.object({ agentId: AGENT_ID, toAgentId: z.guid().optional(), deactivate: z.boolean().optional() });
 
 export const handoverStaffWorkTool = staffTool({
@@ -661,7 +699,7 @@ export const handoverStaffWorkTool = staffTool({
     to: args.toAgentId ? targetSnapshot(await loadTarget(args.toAgentId)) : null,
     activeClients: await activeClientsOf(args.agentId),
   }),
-  async preview(args, snap, staff) {
+  async preview(args, snap, staff, actor) {
     const from = await assertTargetManageable(staff, await loadTarget(args.agentId));
     if (args.toAgentId === from.id) throw new AssistantActionError(400, "BAD_REQUEST", "Нельзя передать дела тому же сотруднику");
     let toLabel = "команде по KPI";
@@ -678,6 +716,10 @@ export const handoverStaffWorkTool = staffTool({
         throw new AssistantActionError(409, "LAST_DIRECTOR", "В системе должен остаться хотя бы один активный директор");
       }
     }
+    if (!(await hasMovableWork(from.id)) && !(args.deactivate && from.isActive)) {
+      throw new AssistantActionError(409, "ALREADY_DONE", `Передавать нечего: у ${personLabel(from)} нет клиентов и объектов в работе${from.isActive ? "" : ", учётка уже отключена"}.`);
+    }
+    if (args.deactivate && from.isActive) await assertNamesakeClear(from.id, actor.sourceText);
     return {
       title: `📦 Передать дела: ${personLabel(from)} → ${toLabel}`.slice(0, 200),
       was: { "Дела у": personLabel(from), "Клиентов в работе": snap.activeClients },
@@ -876,7 +918,7 @@ export const setStaffPermissionsTool = staffTool({
   stepUp: true,
   schema: permissionsArgs,
   snapshot: async (args) => targetSnapshot(await loadTarget(args.agentId)),
-  async preview(args, snap, staff) {
+  async preview(args, snap, staff, actor) {
     if (snap.exists === false || String(snap.phone ?? "").includes("-deleted:")) throw new AssistantActionError(404, "NOT_FOUND", "Агент не найден");
     if (await forbiddenProtectedTarget(staff, args.agentId)) throw new AssistantActionError(403, "PROTECTED_OWNER", PROTECTED_OWNER_ERROR);
     const resolved = resolvePermissionArgs(args);
@@ -892,6 +934,7 @@ export const setStaffPermissionsTool = staffTool({
     if (added.length === 0 && removed.length === 0) {
       throw new AssistantActionError(409, "NO_CHANGE", permissionNoChangeMessage(before, resolved, plainField(String(snap.fullName), 80) ?? "сотрудника"));
     }
+    await assertNamesakeClear(args.agentId, actor.sourceText);
     return {
       title: `🔐 Права: ${plainField(String(snap.fullName), 80)} (${roleLabel(role)})`,
       was: { Добавлено: "—", Снято: "—" },
@@ -940,7 +983,7 @@ export const pauseStaffLeadsTool = staffTool({
   async preview(args, snap) {
     if (snap.exists === false) throw new AssistantActionError(404, "NOT_FOUND", "Сотрудник не найден");
     return {
-      title: `⏸ Пауза заявок: ${plainField(String(snap.fullName), 80)} на ${args.hours} ч`,
+      title: `⏸ Пауза заявок: ${personLabel({ fullName: String(snap.fullName), role: String(snap.role) })} на ${args.hours} ч`,
       was: { "Новые заявки": snap.leadsPausedUntil ? `пауза до ${String(snap.leadsPausedUntil).slice(0, 16).replace("T", " ")} UTC` : "получает" },
       becomes: { "Новые заявки": `пауза ${args.hours} ч`, ...(args.reason ? { Причина: plainField(args.reason, 200) } : {}) },
       risk: "Непринятые заявки уйдут в очередь, текущие клиенты останутся. Сотрудник получит уведомление.",
@@ -972,7 +1015,7 @@ export const resumeStaffLeadsTool = staffTool({
       throw new AssistantActionError(409, "CONFLICT", "Пауза не включена");
     }
     return {
-      title: `▶️ Снять паузу заявок: ${plainField(String(snap.fullName), 80)}`,
+      title: `▶️ Снять паузу заявок: ${personLabel({ fullName: String(snap.fullName), role: String(snap.role) })}`,
       was: { "Новые заявки": "пауза" },
       becomes: { "Новые заявки": "получает" },
     };
