@@ -1047,7 +1047,7 @@ export async function sendAssistantVoiceId(
 
 /** Голосовое сообщение (OGG/Opus) — ответ помощницы голосом (telegram/assistantVoice.ts). */
 export async function sendVoiceFile(
-  chatId: string, audio: Buffer, replyToMessageId?: number, timeoutMs = 60_000, messageThreadId?: number,
+  chatId: string, audio: Buffer, replyToMessageId?: number, timeoutMs = 60_000, messageThreadId?: number, caption?: string,
 ): Promise<unknown> {
   if (!BASE_URL) throw new Error("TELEGRAM_BOT_TOKEN не настроен");
   return postMultipartWithRetry(
@@ -1057,6 +1057,7 @@ export async function sendVoiceFile(
       form.append("chat_id", chatId);
       if (replyToMessageId) { form.append("reply_to_message_id", String(replyToMessageId)); form.append("allow_sending_without_reply", "true"); }
       if (messageThreadId) form.append("message_thread_id", String(messageThreadId));
+      if (caption) form.append("caption", caption.slice(0, 1000));
       form.append("voice", new Blob([audio], { type: "audio/ogg" }), "assistant.ogg");
       return form;
     },

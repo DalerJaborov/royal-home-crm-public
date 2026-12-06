@@ -14,7 +14,6 @@ import { sendChatAction, sendVoiceFile, sendAssistantVoiceId, TelegramApiError }
 import { z } from "zod";
 import { applySpokenPronunciation } from "@royal-home/shared";
 import { logSystemError } from "../lib/systemError.js";
-import { automationSwitchOn } from "../lib/automationSwitches.js";
 import {
   VOICE_SETTINGS_BEFORE, assistantVoiceSettings, dialogueSettings, pickAssistantVoiceTone, withToneOpening,
   type AssistantTtsVoiceSettings, type AssistantVoiceTone,
@@ -140,6 +139,18 @@ function usableDictionary(key: string | null, dictionary: PronunciationDictionar
     ? undefined : dictionary;
 }
 
+/**
+ * Дополнения к одному голосовому ответу. `ambience` — общий на ВЕСЬ ответ (2–3 голосовых куска одной реплики,
+ * assistantDelivery.speak): фон выбирается первым куском и дальше повторяется, иначе комната «прыгает» посреди ответа.
+ * `preview` — образец для сотрудника (Настройки → «Прислать мне образцы»): тёплый тон и фон с приветствием включены
+ * независимо от рубильников, кэш не используется (каждый образец собирается заново), `caption` — подпись к голосовому.
+ */
+export interface VoiceReplyOptions {
+  ambience?: { background?: (typeof VOICE_BACKGROUNDS)[number] };
+  preview?: boolean;
+  caption?: string;
+}
+
 /** «Жизнь голоса» таджикского ответа (assistantVoiceAmbience.ts): фон и, если есть, готовое приветствие. */
 interface AmbientPlan { background: (typeof VOICE_BACKGROUNDS)[number]; greeting?: Buffer }
 /** Настройки записи готовых приветствий: как у образцов, которые владелец одобрил 29.11.2026. */
@@ -232,7 +243,7 @@ function rememberOwnVoice(chatId: string, sent: unknown, speech: string): void {
  */
 export async function sendAssistantVoiceReply(
   chatId: string, replyText: string, replyTo?: number, fallbackLanguage?: AssistantSpeechLanguage, messageThreadId?: number,
-  toneHint?: AssistantVoiceTone,
+  toneHint?: AssistantVoiceTone, options?: VoiceReplyOptions,
 ): Promise<boolean> {
   let stage: "configuration" | "synthesis" | "telegram_delivery" = "configuration";
   // Синтез не дал звука без исключения: пауза ElevenLabs после отказа, исчерпанный дневной предел знаков.
@@ -250,7 +261,7 @@ export async function sendAssistantVoiceReply(
     // CRM → «сиарэм» ПОСЛЕ разметки интонации (она узнаёт рабочие факты по слову CRM) и ДО ключа кэша и синтеза.
     // Живой голос (владелец 29.11.2026, рубильник shabnamWarmVoiceEnabled): тон по поводу и тексту. Выключен или не
     // прочитался — прежние параметры и прежний ключ кэша.
-    const tone = (await automationSwitchOn("shabnamWarmVoiceEnabled").catch(() => false)) ? pickAssistantVoiceTone(speech, toneHint) : null;
+    const tone = (options?.preview || (await automationSwitchOn("shabnamWarmVoiceEnabled").catch(() => false))) ? pickAssistantVoiceTone(speech, toneHint) : null;
     const config = await resolveSpeechConfig(language);
     if (!config) {
       // Раньше молча: владелец видел только текст и не знал, что голос не настроен (24.11.2026).
@@ -264,10 +275,12 @@ export async function sendAssistantVoiceReply(
     let spoken = speech;
     let ambient: AmbientPlan | undefined;
     const ambientSwitch = language === "tg" ? "shabnamAmbientVoiceEnabled" : "shabnamAmbientVoiceRuEnabled";
-    if (await automationSwitchOn(ambientSwitch).catch(() => false)) {
+    if (options?.preview || (await automationSwitchOn(ambientSwitch).catch(() => false))) {
       const part = dushanbeDayPart();
       const last = lastVoiceChoice(chatId);
-      const background = pickWeighted(VOICE_BACKGROUNDS, part, last.background);
+      // Один фон на весь ответ: следующие куски той же реплики берут фон первого (options.ambience).
+      const background = options?.ambience?.background ?? pickWeighted(VOICE_BACKGROUNDS, part, last.background);
+      if (options?.ambience) options.ambience.background = background;
       if (language === "tg") spoken = replaceFormalGreeting(speech);
       const split = splitLeadingGreeting(spoken, language);
       let greetingId: string | undefined;
@@ -307,10 +320,11 @@ export async function sendAssistantVoiceReply(
     };
     const postAudio = (audio: Buffer) => {
       stage = "telegram_delivery";
+      if (options?.caption) return sendVoiceFile(chatId, audio, replyTo, undefined, messageThreadId, options.caption);
       return messageThreadId === undefined ? sendVoiceFile(chatId, audio, replyTo)
         : sendVoiceFile(chatId, audio, replyTo, undefined, messageThreadId);
     };
-    if (!cacheableAssistantSpeech(speech)) {
+    if (options?.preview || !cacheableAssistantSpeech(speech)) {
       const audio = await render();
       if (!audio?.length) return unavailable();
       
@@ -379,7 +393,8 @@ export async function sendPersonaVoice(
     if (!performance) return 0;
     const config = await resolveSpeechConfig(lang);
     if (!config) return 0;
-    const audio = await synthesize(performance, lang, { ...config, voiceId: voiceIdOverride || config.voiceId }, undefined);
+    const audio = await synthesize(performance, lang, { ...config, voiceId: voiceIdOverride || config.voiceId }, undefined,
+      { model: VOICE_PROFILES[lang].model, settings: VOICE_SETTINGS_BEFORE });
     if (!audio?.length) return 0;
     await sendVoiceFile(chatId, audio, replyTo);
     return performance.length;

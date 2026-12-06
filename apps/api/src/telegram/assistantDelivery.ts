@@ -5,7 +5,7 @@ import {
 import type { ClientLanguage } from "../ai/clientLanguage.js";
 import { listAssistantToolPlugins } from "../ai/assistant/tools/index.js";
 import { sendHtmlMessage, sendMessage, sendMessageWithButtons, TelegramApiError, type TelegramInlineButton } from "./api.js";
-import { sendAssistantVoiceReply } from "./assistantVoice.js";
+import { sendAssistantVoiceReply, type VoiceReplyOptions } from "./assistantVoice.js";
 import {
   ASSISTANT_VOICE_PART_CHARS, assistantCardLinks, escapeHtml, prepareAssistantReply, prepareAssistantVoicePart,
   renderAssistantForTelegram, renderAssistantHtml,
@@ -246,12 +246,14 @@ async function deliverAssistantReply(chatId: string, text: string, ctx: Assistan
   const speak = async (speech: string, replyTo: number | undefined, fallback: AssistantSpeechLanguage | undefined): Promise<boolean> => {
     const chunks = paced ? splitVoiceSpeech(speech) : [speech];
     let any = false;
+    // Один фон на весь ответ: куски одной реплики звучат в одной комнате (assistantVoice.VoiceReplyOptions.ambience).
+    const options: VoiceReplyOptions = { ambience: {} };
     for (const [k, chunk] of chunks.entries()) {
       if (k > 0 && !(await pause("voice", VOICE_GAP_MIN_MS + Math.round((ctx.pacingRand ?? Math.random)() * (VOICE_GAP_MAX_MS - VOICE_GAP_MIN_MS))))) break;
       const to = k === 0 ? replyTo : undefined;
       const ok = ctx.messageThreadId !== undefined
-        ? await sendAssistantVoiceReply(chatId, chunk, to, fallback, ctx.messageThreadId)
-        : fallback ? await sendAssistantVoiceReply(chatId, chunk, to, fallback) : await sendAssistantVoiceReply(chatId, chunk, to);
+        ? await sendAssistantVoiceReply(chatId, chunk, to, fallback, ctx.messageThreadId, undefined, options)
+        : await sendAssistantVoiceReply(chatId, chunk, to, fallback, undefined, undefined, options);
       any = ok || any;
     }
     return any;

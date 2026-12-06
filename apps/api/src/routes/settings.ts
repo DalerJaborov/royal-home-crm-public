@@ -9,6 +9,7 @@ import { settingsInstagramAppBindingRouter } from "./settingsInstagramAppBinding
 import { settingsMetaEternalRouter } from "./settingsMetaEternal.js";
 import { settingsSomonRouter } from "./settingsSomon.js";
 import { settingsBotRulesRouter } from "./settingsBotRules.js";
+import { settingsShabnamVoiceSamplesRouter } from "./settingsShabnamVoiceSamples.js";
 import { loadBotGuardStats } from "../lib/botGuardStats.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -104,6 +105,8 @@ export const settingsRouter = Router();
 settingsRouter.use("/somon", settingsSomonRouter);
 // Поправки директора к словам бота клиентов (28.11.2026, docs/bot-director-control.md).
 settingsRouter.use("/bot-rules", settingsBotRulesRouter);
+// Образцы голоса Шабнам себе в личный Telegram (06.12.2026).
+settingsRouter.use("/shabnam-voice-samples", settingsShabnamVoiceSamplesRouter);
 settingsRouter.use("/customer-agent", customerAgentSettingsRouter);
 settingsRouter.use("/messenger-accounts", settingsInstagramAppBindingRouter);
 /** Вечные ключи Meta (12.11.2026): самопроверка, рубильник, Страница аккаунта. */

@@ -642,3 +642,27 @@ it("жизнь голоса: записанное приветствие бер�
   await sendAssistantVoiceReply("chat-ru", "Готово, нашла квартиру.");
   expect(mixAmbient).not.toHaveBeenCalled();
 });
+it('one ambience per reply: the chunks of one reply share the background chosen by the first chunk', async () => {
+  vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "test-voice-tg");
+  warmVoice.ambient = true;
+  const options = { ambience: {} as { background?: { id: string } } };
+  expect(await sendAssistantVoiceReply('chat-one-ambience', 'Хона ёфтам, нархаш хуб аст.', undefined, 'tg', undefined, undefined, options as never)).toBe(true);
+  expect(await sendAssistantVoiceReply('chat-one-ambience', 'Ман Шабнам, хонаи нав ёфтам.', undefined, 'tg', undefined, undefined, options as never)).toBe(true);
+  const backgrounds = mixAmbient.mock.calls.map((c) => (c[0] as { background: { id: string } }).background.id);
+  expect(backgrounds.length).toBe(2);
+  expect(mixAmbient).toHaveBeenCalledTimes(2);
+  expect(new Set(backgrounds).size).toBe(1);
+  expect(options.ambience.background?.id).toBe(backgrounds[0]);
+});
+it('preview forces tone, background and greeting regardless of switches, skips the cache and sends the caption', async () => {
+  expect(warmVoice.on || warmVoice.ambient || warmVoice.ambientRu).toBe(false);
+  const text = 'Здравствуйте! Нашла для вас квартиру. Показ можно назначить на завтра.';
+  for (let i = 0; i < 2; i++) {
+    expect(await sendAssistantVoiceReply('12345', text, undefined, 'ru', undefined, undefined, { preview: true, caption: 'Образец' })).toBe(true);
+  }
+  // Без кэша: оба образца собраны заново и оба ушли с подписью.
+  expect(mixAmbient).toHaveBeenCalledTimes(2);
+  expect(sendVoice).toHaveBeenCalledTimes(2);
+  for (const call of sendVoice.mock.calls) expect(call[5]).toBe('Образец');
+  expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body).model_id).toBe('eleven_v4');
+});

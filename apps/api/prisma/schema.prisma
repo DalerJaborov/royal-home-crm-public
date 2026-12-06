@@ -7682,11 +7682,11 @@ model Settings {
   /// stability, быстрее, тёплое начало. ВКЛ. ВЫКЛ — прежние параметры. telegram/assistantVoiceTone.ts, telegram/assistantVoice.ts.
   shabnamWarmVoiceEnabled               Boolean @default(true)
   /// «Голосовые Шабнам на таджикском как из жизни» (29.11.2026): темп 1,10, фон из банка, эхо комнаты, приветствие по
-  /// времени Душанбе — случайно, без повтора подряд. ВКЛ. ВЫКЛ — прежний таджикский голос. telegram/assistantVoiceAmbience.ts.
-  shabnamAmbientVoiceEnabled            Boolean @default(true)
+  /// времени Душанбе — случайно, без повтора подряд. ВЫКЛ по умолчанию до прослушивания образцов (06.12.2026). ВЫКЛ — прежний таджикский голос. telegram/assistantVoiceAmbience.ts.
+  shabnamAmbientVoiceEnabled            Boolean @default(false)
   /// «Голосовые Шабнам на русском как из жизни» (29.11.2026): фон из банка, эхо комнаты, приветствие по времени Душанбе
-  /// из банка владельца — случайно, без повтора подряд. ВКЛ. ВЫКЛ — прежний русский голос. telegram/assistantVoiceAmbience.ts.
-  shabnamAmbientVoiceRuEnabled          Boolean @default(true)
+  /// из банка владельца — случайно, без повтора подряд. ВЫКЛ по умолчанию до прослушивания образцов (06.12.2026). ВЫКЛ — прежний русский голос. telegram/assistantVoiceAmbience.ts.
+  shabnamAmbientVoiceRuEnabled          Boolean @default(false)
   /// «Шабнам слышит и видит всё в группе» (28.11.2026, этап 2): голос, фото, подписи и кадр видео без обращения — в живое
   /// решение; видео по имени — облегчённой моделью; ответ видит беседу. ВКЛ. telegram/assistantGroupSenses.ts.
   shabnamGroupHearSeeEnabled            Boolean @default(true)

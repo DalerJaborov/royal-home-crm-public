@@ -1,9 +1,9 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 823,
-  "forks": 4668,
-  "mounts": 92,
+  "endpoints": 824,
+  "forks": 4671,
+  "mounts": 93,
   "cron": 174,
   "jobs": 37,
   "hidden": 0
@@ -76904,6 +76904,119 @@
        "t": "const changes = current ? diffSnapshot(point.payload as SnapshotPayload, current) : [];",
        "a": [
         "зовёт diffSnapshot()"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/",
+   "mount": "/api/v1/settings/shabnam-voice-samples",
+   "full": "/api/v1/settings/shabnam-voice-samples",
+   "file": "apps/api/src/routes/settingsShabnamVoiceSamples.ts",
+   "router": "settingsShabnamVoiceSamplesRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage",
+    "directorOnly",
+    "limiter"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "if",
+       "t": "!bodySchema.safeParse(req.body ?? {}).success",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(400).json({ error: \"Запрос без параметров\" });",
+         "a": [
+          "ответ 400 — «Запрос без параметров»"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const outcome = await sendVoiceSamplesToOwnTelegram(req.agent!.id);",
+       "a": [
+        "зовёт sendVoiceSamplesToOwnTelegram()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logAudit(req, \"SHABNAM_VOICE_SAMPLES\", \"Settings\", \"singleton\", outcome.ok ? { delivered: outcome.sent.filter…",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "outcome.ok",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.json(outcome);",
+         "a": [
+          "ответ 200"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "outcome.retryAfterSec !== undefined",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "res.set(\"Retry-After\", String(outcome.retryAfterSec));",
+         "a": [
+          "ставит заголовок ответа"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "res.status(outcome.status).json({ error: outcome.error, code: outcome.code });",
+       "a": [
+        "ответ (код зависит от условия)"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "next(error);",
+       "a": [
+        "дословно из кода"
        ],
        "c": []
       }

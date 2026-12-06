@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **823**. Развилок в самих путях: **2605**; вместе с задачами по расписанию и фоновыми заданиями — **4668**. Модулей: **92**.
+Путей: **824**. Развилок в самих путях: **2608**; вместе с задачами по расписанию и фоновыми заданиями — **4671**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -17493,6 +17493,32 @@
   · ответ 200
   - const changes = current ? diffSnapshot(point.payload as SnapshotPayload, current) : [];
     · зовёт diffSnapshot()
+
+## /api/v1/settings/shabnam-voice-samples
+
+### POST /api/v1/settings/shabnam-voice-samples
+
+`apps/api/src/routes/settingsShabnamVoiceSamples.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, directorOnly, limiter
+
+- пробует
+  - если !bodySchema.safeParse(req.body ?? {}).success
+    - return res.status(400).json({ error: "Запрос без параметров" });
+      · ответ 400 — «Запрос без параметров»
+  - const outcome = await sendVoiceSamplesToOwnTelegram(req.agent!.id);
+    · зовёт sendVoiceSamplesToOwnTelegram()
+  - logAudit(req, "SHABNAM_VOICE_SAMPLES", "Settings", "singleton", outcome.ok ? { delivered: outcome.sent.filter…
+    · зовёт logAudit()
+  - если outcome.ok
+    - return res.json(outcome);
+      · ответ 200
+  - если outcome.retryAfterSec !== undefined
+    - res.set("Retry-After", String(outcome.retryAfterSec));
+      · ставит заголовок ответа
+  - res.status(outcome.status).json({ error: outcome.error, code: outcome.code });
+    · ответ (код зависит от условия)
+- если сорвалось
+  - next(error);
+    · дословно из кода
 
 ## /api/v1/settings/somon
 

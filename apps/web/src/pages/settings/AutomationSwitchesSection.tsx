@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMyProfile } from "../../hooks/useMe";
 import { SwitchRow } from "../../components/Switch";
 import { useAuthStore } from "../../store/auth";
+import { api } from "../../lib/api";
 
 /**
  * «АВТОМАТИКА ИИ И НАПОМИНАНИЯ» (владелец 19.11.2026: «оставить все эти функции,
@@ -24,6 +25,8 @@ export function AutomationSwitchesSection() {
   // Владелец — по признаку из GET /me (один источник, Agent.isOwner), а не по роли.
   const isOwner = useMyProfile().data?.isOwner === true;
   const isAdmin = isAdminRole || isOwner;
+  // «Прислать мне образцы» голоса: директор и администратор (сервер проверяет то же, routes/settingsShabnamVoiceSamples.ts).
+  const canHearSamples = useAuthStore((s) => s.agent?.role === "ADMIN" || s.agent?.role === "DIRECTOR");
   // Ключ GIPHY и наборы стикеров Шабнам — тот же круг: администратор или владелец (сервер проверяет то же).
   const canEditLife = isAdmin;
   if (!settings) return null;
@@ -68,7 +71,7 @@ export function AutomationSwitchesSection() {
                 />
               );
             }
-            return (
+            const row = (
               <SwitchRow
                 key={key}
                 title={label.title}
@@ -77,6 +80,9 @@ export function AutomationSwitchesSection() {
                 hint={on ? label.on : label.off}
               />
             );
+            // Образцы голоса — сразу под переключателями фона и приветствий: сначала послушать, потом включать.
+            if (key === "shabnamAmbientVoiceRuEnabled" && canHearSamples) return <div key={key}>{row}<VoiceSamplesRow /></div>;
+            return row;
           })}
           {group.id === "shabnam" && <TeamGroupField value={settings.shabnamTeamGroupChatId ?? null} onSave={(v) => updateSettings.mutate({ shabnamTeamGroupChatId: v })} />}
           {group.id === "shabnam" && canEditLife && (
@@ -176,6 +182,45 @@ function TeamGroupField({ value, onSave }: { value: string | null; onSave: (v: s
         />
         <span className="note">Проще задать словами: в нужной группе напишите «Шабнам, это группа команды». Пока группа не задана, Шабнам туда ничего не пишет.</span>
       </label>
+    </div>
+  );
+}
+
+/**
+ * «Прислать мне образцы» (06.12.2026): три коротких голосовых Шабнам (русский и два таджикских) с фоном и приветствием
+ * приходят в ЛИЧНЫЙ Telegram того, кто нажал, независимо от переключателей выше. Адреса в запросе нет: сервер берёт
+ * только привязанный чат самого сотрудника. Один компонент на ПК и телефон.
+ */
+function VoiceSamplesRow() {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  async function send() {
+    if (busy) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      // Три озвучки подряд: ждём дольше обычного запроса, иначе человек жмёт снова и получает дубль.
+      const res = await api<{ sent: Array<{ delivered: boolean }> }>("/settings/shabnam-voice-samples", { method: "POST", body: {}, timeoutMs: 120_000 });
+      const ok = res.sent.filter((x) => x.delivered).length;
+      setStatus({ ok: true, text: ok === res.sent.length ? "Три образца отправлены вам в Telegram" : `Отправлено образцов: ${ok} из ${res.sent.length}. Остальные не вышли, попробуйте позже` });
+    } catch (err) {
+      setStatus({ ok: false, text: err instanceof Error ? err.message : "Не удалось отправить образцы" });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+      <span className="stack" style={{ flex: "1 1 240px" }}>
+        <span>Послушать, как это звучит</span>
+        <span className="note">Три коротких голосовых с фоном и приветствием придут вам в личный чат с Шабнам. Переключатели выше при этом не меняются.</span>
+      </span>
+      <button type="button" className="pill ghost" onClick={send} disabled={busy} aria-busy={busy}>
+        {busy ? "Отправляем…" : "Прислать мне образцы"}
+      </button>
+      {status && (
+        <p role={status.ok ? "status" : "alert"} className={status.ok ? "note" : "note text-red-600"} style={{ flexBasis: "100%", margin: 0 }}>{status.text}</p>
+      )}
     </div>
   );
 }

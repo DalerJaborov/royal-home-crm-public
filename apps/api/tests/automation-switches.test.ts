@@ -94,7 +94,7 @@ describe("умолчание и подписи (packages/shared)", () => {
     // Учебный звонок стажёру (29.11.2026): платный за минуту, пока только план.
     expect([...shared.AUTOMATION_SWITCH_DEFAULT_OFF].sort()).toEqual(["autoCleanupEnabled", "botOutOfAreaRefusalEnabled", "botPauseOnStaffReplyEnabled", "clientCardRobotRowsEnabled", "clientRecordResultEnabled", "embeddingModelV2Enabled", "geminiLiteSuccessorEnabled", "notifyDealClosedTeamPushEnabled", "notifyMarketMatchPushEnabled",
       "notifyNoVideoEnabled", "notifyOperatorTalkedPushEnabled", "notifyOwnerBeforeLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled",
-      "notifyRepeatContactPushEnabled", "shabnamGroupLiveShadowEnabled", "smsShortLinksEnabled", "telegramPhoneLinkEnabled", "traineeVoiceCallsEnabled"]);
+      "notifyRepeatContactPushEnabled", "shabnamAmbientVoiceEnabled", "shabnamAmbientVoiceRuEnabled", "shabnamGroupLiveShadowEnabled", "smsShortLinksEnabled", "telegramPhoneLinkEnabled", "traineeVoiceCallsEnabled"]);
     const [first, second] = AUTOMATION_SWITCH_KEYS;
     expect(isAutomationSwitchOn({ [first]: false }, second)).toBe(true);
   });
