@@ -50,7 +50,9 @@ export async function loadNarrationConfiguration(opts: { clones?: "all" | { agen
   const rows = await prisma.agentVoiceClone.findMany({
     where: { status: "READY", voiceId: { not: null }, ...(opts.clones === "all" ? {} : { agentId: opts.clones.agentId }) },
     select: { agentId: true, voiceId: true, name: true }, take: 500,
-  }).catch(() => []);
+  });
+  // Ошибка чтения НЕ глотается (06.12.2026): пустой список выглядел как «клонов нет», и вызывающий навсегда записывал
+  // голос по умолчанию в черновик объекта и в «последний выбор» человека. Пусть шаг не выйдет и повторится.
   if (!rows.length) return loaded;
   const clones = rows.map((r) => ({ id: r.voiceId!, name: r.name || CLONE_VOICE_NAME, ownerAgentId: r.agentId, settings: { ...CLONE_VOICE_SETTINGS } }));
   const voices = opts.clones === "all" ? [...loaded.config.voices, ...clones] : [...clones, ...loaded.config.voices];

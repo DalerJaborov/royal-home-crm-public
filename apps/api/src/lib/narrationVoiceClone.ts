@@ -90,6 +90,25 @@ export async function createElevenLabsVoice(input: { key: string; name: string; 
   } catch { return { ok: false, failure: "PROVIDER_DOWN", code: "OUTCOME_UNKNOWN" }; }
 }
 
+/**
+ * Сверка после таймаута создания (30.11.2026): запрос мог дойти, голос создался, а ответ не вернулся. Ищем свой клон по
+ * имени `RH <8 знаков id сотрудника>` в GET /v1/voices (кредиты не тратит) и берём самый свежий из «cloned», созданный не раньше
+ * notBeforeUnix (06.12.2026): старый голос с тем же именем — прежняя запись, а не эта.
+ * Не нашли или список недоступен: null, обычный отказ «не вышло».
+ */
+export async function findClonedVoiceByName(key: string, name: string, fetcher: typeof fetch = fetch, notBeforeUnix = 0): Promise<string | null> {
+  try {
+    const res = await fetcher(`${base()}/v1/voices`, { headers: { "xi-api-key": key }, signal: AbortSignal.timeout(SMALL_TIMEOUT_MS), redirect: "error" });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null) as { voices?: unknown } | null;
+    if (!Array.isArray(data?.voices)) return null;
+    const found = (data.voices as Array<{ voice_id?: unknown; name?: unknown; category?: unknown; created_at_unix?: unknown }>)
+      .filter((v) => v.name === name && v.category === "cloned" && Number(v.created_at_unix ?? 0) >= notBeforeUnix && typeof v.voice_id === "string" && /^[A-Za-z0-9_-]{1,100}$/u.test(v.voice_id))
+      .sort((a, b) => Number(b.created_at_unix ?? 0) - Number(a.created_at_unix ?? 0));
+    return found.length ? (found[0].voice_id as string) : null;
+  } catch { return null; }
+}
+
 /** DELETE /v1/voices/:id. 404 — голоса уже нет, это тоже «удалён». */
 export async function deleteElevenLabsVoice(key: string, voiceId: string, fetcher: typeof fetch = fetch): Promise<boolean> {
   try {
@@ -109,7 +128,14 @@ export async function finishClone(input: { agentId: string; key: string; audioPa
     await purgeIdleClones(input.key, now, input.fetcher);
     if (!slotsFree(await voiceSlots(input.key, input.fetcher))) return { ok: false, failure: "SLOTS_FULL" };
   }
-  const created = await createElevenLabsVoice({ key: input.key, name: `RH ${input.agentId.slice(0, 8)}`, audioPath: input.audioPath, fetcher: input.fetcher });
+  const cloneName = `RH ${input.agentId.slice(0, 8)}`;
+  // Минута запаса на расхождение часов с ElevenLabs.
+  const notBeforeUnix = Math.floor(Date.now() / 1000) - 60;
+  let created = await createElevenLabsVoice({ key: input.key, name: cloneName, audioPath: input.audioPath, fetcher: input.fetcher });
+  if (!created.ok && created.code === "OUTCOME_UNKNOWN") {
+    const adopted = await findClonedVoiceByName(input.key, cloneName, input.fetcher, notBeforeUnix);
+    if (adopted) created = { ok: true, voiceId: adopted };
+  }
   if (!created.ok) {
     await prisma.agentVoiceClone.updateMany({ where: { agentId: input.agentId }, data: { errorCode: created.code } });
     return { ok: false, failure: created.failure };
@@ -162,14 +188,24 @@ export async function purgeIdleClones(key: string | null, now: Date = new Date()
     where: { status: "READY", OR: [{ lastUsedAt: { lt: idleBefore } }, { lastUsedAt: null, updatedAt: { lt: idleBefore } }] }, select: { agentId: true }, take: 50,
   });
   let removed = 0;
+  let failed = 0;
   // Клоны отключённых сотрудников (сразу при отключении не вышло или сотрудника отключили до этой функции).
   const former = await prisma.agentVoiceClone.findMany({ where: { status: { not: "DELETED" }, voiceId: { not: null } }, select: { agentId: true }, take: 200 });
   if (former.length) {
     const active = new Set((await prisma.agent.findMany({ where: { id: { in: former.map((r) => r.agentId) }, isActive: true }, select: { id: true } })).map((a) => a.id));
     // Не активен или учётки уже нет вовсе (сотрудника удалили целиком) — голос уходит.
-    for (const r of former) if (!active.has(r.agentId) && await removeAgentClone(r.agentId, key, fetcher) === "DELETED") removed++;
+    for (const r of former) {
+      if (active.has(r.agentId)) continue;
+      const res = await removeAgentClone(r.agentId, key, fetcher);
+      if (res === "DELETED") removed++; else if (res === "FAILED") failed++;
+    }
   }
-  for (const row of stale) if (await removeAgentClone(row.agentId, key, fetcher) === "DELETED") removed++;
+  for (const row of stale) {
+    const res = await removeAgentClone(row.agentId, key, fetcher);
+    if (res === "DELETED") removed++; else if (res === "FAILED") failed++;
+  }
+  // Ночная очистка не смогла стереть голоса у ElevenLabs (30.11.2026): они занимают платные слоты и остаются личными данными.
+  if (failed > 0) void logSystemError("telegram", `Клоны голосов: не удалось стереть у ElevenLabs ${failed} шт. (ключ, сеть или сбой сервиса); повтор следующей ночью`, { dedupKey: "voice-clone-purge-failed" });
   // Заготовки без решения (ждали голос или «это мой голос» больше суток): у ElevenLabs их нет, стираем временный звук и строку.
   const abandoned = await prisma.agentVoiceClone.findMany({ where: { status: { in: ["AWAITING_SAMPLE", "PENDING_CONSENT", "CREATING"] }, updatedAt: { lt: new Date(now.getTime() - 86_400_000) } }, select: { id: true, samplePath: true }, take: 100 });
   for (const row of abandoned) { await removeFile(row.samplePath); await prisma.agentVoiceClone.deleteMany({ where: { id: row.id } }); }

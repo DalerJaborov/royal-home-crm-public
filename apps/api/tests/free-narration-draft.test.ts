@@ -17,6 +17,7 @@ const tg = vi.hoisted(() => ({
   sendAudioCard: vi.fn(async () => ({ message_id: 7, audio: { file_id: "fid-1" } })),
   editAudioCard: vi.fn(async () => ({ message_id: 5, audio: { file_id: "fid-2" } })),
   deletePrivateMessage: vi.fn(async () => true),
+  editMessageReplyMarkup: vi.fn(async () => undefined),
 }));
 /** key: "none" — образца на диске нет (текстовая карточка); корректный ключ `uuid/uuid.mp3` — путь к образцу есть (карточка-плеер). */
 const samples = vi.hoisted(() => ({ ready: true, key: "none" }));
@@ -26,6 +27,7 @@ vi.mock("../src/telegram/api.js", async (importOriginal) => ({
   sendMessage: tg.sendMessage, sendMessageWithButtons: tg.sendMessageWithButtons, answerCallbackQuery: tg.answerCallbackQuery,
   sendDocumentFile: tg.sendDocumentFile, editMessageText: tg.editMessageText, sendChatAction: tg.sendChatAction, isTelegramEnabled: () => true,
   sendAudioCard: tg.sendAudioCard, editAudioCard: tg.editAudioCard, deletePrivateMessage: tg.deletePrivateMessage,
+  editMessageReplyMarkup: tg.editMessageReplyMarkup,
 }));
 vi.mock("../src/lib/narrationGeneration.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/lib/narrationGeneration.js")>();
@@ -42,12 +44,13 @@ vi.mock("../src/ai/assistant/adScript.js", async (importOriginal) => {
 const { waitFor } = await import("./helpers/waitFor.js");
 const { prisma } = await import("../src/db.js");
 const { handleFreeNarrationMessage, handleFreeNarrationCallback, handleAdTextRequest, offerNarrationButton } = await import("../src/telegram/assistantFreeNarration.js");
+const { drainBackgroundTasks } = await import("../src/lib/shutdownState.js");
 const { createFreeNarrationDraft, loadFreeNarrationDraft, purgeFreeNarrations } = await import("../src/lib/freeNarration.js");
 
 const runId = Date.now().toString(36);
 const tail = String(Date.now()).slice(-6);
 const voices = [{ id: `vA-${runId}`, name: "Мадина", gender: "female" as const }, { id: `vB-${runId}`, name: "Анна", gender: "female" as const }];
-const baseConfig = { modelId: "eleven_v4", voices, defaultVoiceId: voices[1].id, dailyCharLimit: 1_000_000, dailyGenerationLimit: 1000, freeNarrationPerPersonDaily: 50, freeNarrationBudgetPercent: 100 };
+const baseConfig = { modelId: "eleven_v4", voices, defaultVoiceId: voices[1].id, dailyCharLimit: 1_000_000, dailyGenerationLimit: 1000, freeNarrationPerPersonDaily: 50, freeNarrationBudgetPercent: 100, /* прежний шаг «выберите голос»; сразу результат — tests/free-narration-auto.test.ts */ freeNarrationAutoVoice: false };
 let configBefore: unknown = null;
 const agentIds: string[] = [];
 let chatSeq = 0;
@@ -150,6 +153,7 @@ describe("рекламный текст из фактов", () => {
     vi.stubGlobal("fetch", fetcher);
     try {
       expect(await handleAdTextRequest(String(user.chat), user.id, `сделай рекламный текст и озвучь: ${FACTS}`, "ru")).toBe(true);
+      await drainBackgroundTasks(15_000);
       expect(ad.calls).toHaveLength(1);
       expect(String(ad.calls[0].facts)).toContain("RUDAKI TOWER");
       expect(lastText()).toContain("Рудаки Тауэр в районе Рудаки");
@@ -168,9 +172,11 @@ describe("рекламный текст из фактов", () => {
   it("просьба без фактов: ждём факты, следующее сообщение пишется как факты, а не читается слово в слово", async () => {
     const user = await makeAgent();
     expect(await handleAdTextRequest(String(user.chat), user.id, "сделай рекламный текст и озвучь", "ru")).toBe(true);
+    await drainBackgroundTasks(15_000);
     expect(ad.calls).toHaveLength(0);
     expect(await prisma.freeNarration.findFirst({ where: { agentId: user.id, status: "AWAITING_TEXT" } })).toMatchObject({ errorCode: "AD" });
     expect(await handleFreeNarrationMessage(msg(user.chat, FACTS), user)).toBe(true);
+    await drainBackgroundTasks(15_000);
     expect(ad.calls).toHaveLength(1);
     expect(await prisma.freeNarration.count({ where: { agentId: user.id, status: "AWAITING_VOICE" } })).toBe(0);
     expect(await prisma.freeNarration.count({ where: { agentId: user.id, status: "DRAFT" } })).toBe(1);
@@ -179,6 +185,7 @@ describe("рекламный текст из фактов", () => {
   it("«Переписать»: новый вариант в том же черновике, счётчик растёт, предел пять", async () => {
     const user = await makeAgent();
     await handleAdTextRequest(String(user.chat), user.id, `сделай рекламный текст и озвучь: ${FACTS}`, "ru");
+    await drainBackgroundTasks(15_000);
     const draft = (await prisma.freeNarration.findFirst({ where: { agentId: user.id, status: "DRAFT" } }))!;
     ad.next.push({ status: "OK", script: "Другой заход: Рудаки Тауэр ждёт вас в районе Рудаки. Парковка и детский двор.", lang: "ru" });
     await handleFreeNarrationCallback(click(user.chat, `fnr:r:${draft.id}`));
@@ -196,6 +203,7 @@ describe("рекламный текст из фактов", () => {
     const user = await makeAgent();
     ad.next.push({ status: "UNSAFE", reason: "числа" });
     expect(await handleAdTextRequest(String(user.chat), user.id, `сделай рекламный текст: ${FACTS}`, "ru")).toBe(true);
+    await drainBackgroundTasks(15_000);
     expect(await prisma.freeNarration.count({ where: { agentId: user.id } })).toBe(0);
     expect(String((tg.sendMessage.mock.calls.at(-1) as unknown as [string, string])[1])).toContain("только ваши факты");
   });
@@ -212,6 +220,7 @@ describe("рекламный текст из фактов", () => {
   it("пока идёт «Переписать», «Озвучить» не пропускается, второе нажатие не запускает вторую генерацию", async () => {
     const user = await makeAgent();
     await handleAdTextRequest(String(user.chat), user.id, `сделай рекламный текст и озвучь: ${FACTS}`, "ru");
+    await drainBackgroundTasks(15_000);
     const draft = (await prisma.freeNarration.findFirst({ where: { agentId: user.id, status: "DRAFT" } }))!;
     await prisma.freeNarration.update({ where: { id: draft.id }, data: { errorCode: "AD_BUSY" } });
     const before = ad.calls.length;
@@ -224,6 +233,7 @@ describe("рекламный текст из фактов", () => {
   it("в ожидании фактов обычный вопрос помощнице не забирается и не тратит Gemini", async () => {
     const user = await makeAgent();
     await handleAdTextRequest(String(user.chat), user.id, "сделай рекламный текст и озвучь", "ru");
+    await drainBackgroundTasks(15_000);
     expect(await handleFreeNarrationMessage(msg(user.chat, "покажи мои заявки за сегодня"), user)).toBe(false);
     expect(ad.calls).toHaveLength(0);
     expect(await prisma.freeNarration.count({ where: { agentId: user.id, status: "AWAITING_TEXT" } })).toBe(0);
@@ -232,6 +242,7 @@ describe("рекламный текст из фактов", () => {
   it("мало фактов: просим больше, модель не зовём", async () => {
     const user = await makeAgent();
     await handleAdTextRequest(String(user.chat), user.id, "сделай рекламный текст и озвучь", "ru");
+    await drainBackgroundTasks(15_000);
     await handleFreeNarrationMessage(msg(user.chat, "Рудаки Тауэр"), user);
     expect(ad.calls).toHaveLength(0);
     expect(String((tg.sendMessage.mock.calls.at(-1) as unknown as [string, string])[1])).toContain("Фактов маловато");
@@ -306,20 +317,43 @@ describe("голос по одному (24.11.2026)", () => {
       await handleFreeNarrationCallback(click(user.chat, `fnr:o:${created.row.id}`));
       expect(lastText()).toContain("Мадина");
       expect(lastText()).toContain("1 из 4");
-      expect(lastText()).toContain("рекомендуем");
-      expect(lastText()).toContain("Ваш текст");
-      expect(lastText()).toContain("Слово в слово");
+      // Современная подпись (30.11.2026): имя и одна строка, без инструкций и без пересказа текста.
+      expect(lastText()).not.toContain("рекомендуем");
+      expect(lastText()).not.toContain("Ваш текст");
+      expect(lastText()).not.toContain("Слово в слово");
+      expect(lastText()).not.toContain("Нажмите");
       const first = callbacks();
       expect(first.some((d) => d.startsWith("fnr:p:"))).toBe(true);
       expect(first).toContain(`fnr:v:${created.row.id}:1a`);
-      expect(first).toContain(`fnr:v:${created.row.id}:0m`);
       expect(first.every((d) => Buffer.byteLength(d) <= 64)).toBe(true);
-      // Главная кнопка называет то, что делает: нажатие сразу запускает озвучку.
-      expect(lastButtons()[0]![0]!.text).toBe("🎙 Озвучить этим голосом");
+      // Раскладка: главная кнопка одна в строке, затем ◀ 1/4 ▶, затем «Фильтр» и «Отмена». Пол и язык спрятаны в «Фильтр».
+      const layout = lastButtons();
+      expect(layout.map((r) => r.length)).toEqual([1, 3, 2]);
+      expect(layout[0]![0]!.text).toBe("🎙 Озвучить этим голосом");
+      expect((layout[0]![0] as { style?: string }).style).toBe("primary");
+      expect(layout[1]!.map((b) => b.text)).toEqual(["◀", "1/4", "▶"]);
+      expect(layout[2]![0]!.text).toContain("Фильтр");
+      expect(first.some((d) => d.endsWith(":0m") || d.startsWith("fnr:l:"))).toBe(false);
       tg.sendMessageWithButtons.mockClear();
       await handleFreeNarrationCallback(click(user.chat, `fnr:v:${created.row.id}:1a`));
       await waitFor(() => lastEdit()?.[2].includes("2 из 4") === true);
       expect(lastEdit()[2]).toContain("Анна");
+      // «Фильтр» меняет только кнопки ТОГО ЖЕ сообщения: подпись и образец не трогаются.
+      const textEdits = tg.editMessageText.mock.calls.length;
+      await handleFreeNarrationCallback(click(user.chat, `fnr:m:${created.row.id}:1a`));
+      await waitFor(() => tg.editMessageReplyMarkup.mock.calls.length === 1);
+      const [mChat, mId, menu] = tg.editMessageReplyMarkup.mock.calls[0] as unknown as [string, number, Array<Array<{ text: string; callback_data?: string }>>];
+      expect([mChat, mId]).toEqual([String(user.chat), 5]);
+      const menuData = menu.flat().map((b) => b.callback_data);
+      expect(menuData).toEqual(expect.arrayContaining([`fnr:v:${created.row.id}:0m`, `fnr:v:${created.row.id}:0f`, `fnr:l:${created.row.id}:ru`, `fnr:l:${created.row.id}:tg`, `fnr:k:${created.row.id}:1a`]));
+      expect(tg.editMessageText.mock.calls.length).toBe(textEdits);
+      // «Назад» возвращает основные кнопки на том же номере.
+      await handleFreeNarrationCallback(click(user.chat, `fnr:k:${created.row.id}:1a`));
+      await waitFor(() => tg.editMessageReplyMarkup.mock.calls.length === 2);
+      const back = (tg.editMessageReplyMarkup.mock.calls[1] as unknown as [string, number, Array<Array<{ text: string }>>])[2];
+      expect(back[1]!.map((b) => b.text)).toEqual(["◀", "2/4", "▶"]);
+      // Счётчик между стрелками ничего не делает и не устаревает.
+      await handleFreeNarrationCallback(click(user.chat, `fnr:n:${created.row.id}`));
       await handleFreeNarrationCallback(click(user.chat, `fnr:v:${created.row.id}:0m`));
       await waitFor(() => lastEdit()[2].includes("Фаррух") && lastEdit()[2].includes("1 из 2"));
       await handleFreeNarrationCallback(click(user.chat, `fnr:v:${created.row.id}:1m`));
@@ -347,8 +381,8 @@ describe("голос по одному (24.11.2026)", () => {
       expect(tg.sendDocumentFile).not.toHaveBeenCalled(); // образец больше не уходит безымянным документом
       const sent = sentCard();
       expect(sent.title).toBe("Мадина");
-      expect(sent.caption).toContain("Женский голос · 1 из 4 · рекомендуем");
-      expect(sent.caption).toContain("Привет, меня зовут Далер");
+      expect(sent.caption).toBe("🎙 Мадина\nЖенский голос · 1 из 4");
+      expect(sent.caption).not.toContain("Привет, меня зовут Далер");
       expect(sent.caption).not.toContain("файлом выше");
       expect(sent.buttons[0]![0]!.text).toBe("🎙 Озвучить этим голосом");
       expect(sent.buttons.flat().map((b) => b.callback_data ?? "")).toContain(`fnr:v:${created.row.id}:1a`);

@@ -292,10 +292,15 @@ export async function sendMessage(
  *  обрабатывается в telegram/bot.ts → handleCallbackQuery), либо открытие
  *  сайта Mini App'ом (web_app) — Telegram сам разворачивает его в iframe/
  *  WebView внутри клиента, не выходя в системный браузер. */
+/**
+ * Цвет кнопки (Bot API 9.4, 09.02.2026, core.telegram.org/bots/api-changelog): primary — синий, success — зелёный,
+ * danger — красный. Старые клиенты поле пропускают и рисуют обычную кнопку.
+ */
+export type TelegramButtonStyle = "primary" | "success" | "danger";
 export type TelegramInlineButton =
-  | { text: string; callback_data: string }
-  | { text: string; web_app: { url: string } }
-  | { text: string; url: string };
+  | { text: string; callback_data: string; style?: TelegramButtonStyle }
+  | { text: string; web_app: { url: string }; style?: TelegramButtonStyle }
+  | { text: string; url: string; style?: TelegramButtonStyle };
 
 /** Инлайн-кнопки под сообщением (19.08.2026) — в отличие от reply-клавиатуры
  *  (requestContact) не занимают полосу ввода и остаются под конкретным
@@ -502,6 +507,11 @@ export async function editMessageText(
     text: text.slice(0, MESSAGE_MAX_CHARS),
     reply_markup: { inline_keyboard: buttons ?? [] },
   });
+}
+
+/** Меняет только кнопки под сообщением (текст, подпись и файл остаются): подменю «Фильтр» в карточке голоса. */
+export async function editMessageReplyMarkup(chatId: string, messageId: number, buttons: TelegramInlineButton[][]): Promise<void> {
+  await call("editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: buttons } });
 }
 
 /**

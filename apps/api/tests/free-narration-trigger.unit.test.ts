@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectFreeNarrationLang } from "@royal-home/shared";
-import { isBareNarrationAsk, parseFreeNarrationTrigger } from "../src/telegram/assistantFreeNarration.js";
+import { classifyTopicReply, isBareNarrationAsk, parseFreeNarrationTrigger, parseTopicNarrationRequest } from "../src/telegram/assistantFreeNarration.js";
 
 /**
  * «ОЗВУЧЬ ТЕКСТ» В ШАБНАМ (16.11.2026): распознавание просьбы. Главное — ложные срабатывания:
@@ -114,5 +114,34 @@ describe("короткая просьба «озвучь…» без текст�
     "озвучь вот такой текст новостройка в центре города рядом парк школа садик магазин остановка и ещё много чего хорошего",
   ])("«%s» — не просьба открыть ожидание", (input) => {
     expect(isBareNarrationAsk(input)).toBe(false);
+  });
+});
+
+/** 06.12.2026, ревью: перехватывается только просьба озвучить своё или написать на тему. */
+describe("«напиши и озвучь»: что остаётся помощнице", () => {
+  it.each([
+    "напиши клиенту Образцову что озвучка готова",
+    "напиши клиенту про оплату и озвучь",
+    "озвучь про объект 178",
+    "сделай озвучку о квартире №55 и пришли",
+    "озвучь о чём этот ролик",
+  ])("«%s»", (input) => {
+    expect(parseTopicNarrationRequest(input)).toBeNull();
+    expect(isBareNarrationAsk(input)).toBe(false);
+    expect(parseFreeNarrationTrigger(input)).toBeNull();
+  });
+
+  it.each([
+    "придумай поздравление с Наврузом и озвучь",
+    "напиши коллегам поздравление и озвучь",
+    "озвучь что-нибудь про весну",
+    "придумай текст про квартиру 120 метров и озвучь",
+  ])("просьба на тему «%s» остаётся нашей", (input) => {
+    expect(parseTopicNarrationRequest(input)).toBe(input);
+  });
+
+  it("адресат в дательном темой не считается", () => {
+    expect(classifyTopicReply("напиши клиенту про оплату")).not.toBe("TOPIC");
+    expect(classifyTopicReply("напиши объявление про собрание")).toBe("TOPIC");
   });
 });
