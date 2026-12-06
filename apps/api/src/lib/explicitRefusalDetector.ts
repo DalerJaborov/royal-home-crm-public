@@ -31,6 +31,7 @@ import { logSystemAudit } from "./audit.js";
 import { logTimeline } from "./timeline.js";
 import { refreshPropertiesOfSeller } from "./propertyAutoStatus.js";
 import { automationSwitchOn } from "./automationSwitches.js";
+import { hidePhonesCompletely } from "./phoneTextMask.js";
 import { BOUGHT_HINT_MARKER, SUSPECTED_REFUSAL_MARKER, SUSPECTED_REFUSAL_MARKER_PREFIX } from "./boughtHint.js";
 
 /**
@@ -257,7 +258,8 @@ export async function checkExplicitRefusal(params: CheckExplicitRefusalParams): 
   if (await recentlySuspectedRefusal(client.id)) return;
 
   const holderAgentId = client.assignedAgentId;
-  const quote = text.trim().slice(0, 300);
+  // Цитата уходит в историю, задачу и пуш держателю: номер в словах клиента закрыт до обрезки.
+  const quote = hidePhonesCompletely(text.trim()).slice(0, 300);
   const note = bought
     ? `${BOUGHT_HINT_MARKER} Похоже на отказ, клиент уже купил${source === "call" ? " (слова на звонке)" : ""}: «${quote}» — если это так, закройте карточку кнопкой «Клиент купил сам» (после показа — «Завершить сделку → Без сделки»). Пока задача открыта, автоподбор клиенту не пишет`
     : `${SUSPECTED_REFUSAL_MARKER} Похоже на отказ: «${quote}» — подтвердите кнопкой «Завершить сделку → Без сделки», если это правда отказ`;

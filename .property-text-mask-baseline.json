@@ -128,12 +128,12 @@
     },
     "apps/api/src/ai/callAnalysis.ts": {
       "count": 1,
-      "danger": 2,
-      "reason": "учтено при вводе сторожа: текст модели"
+      "danger": 8,
+      "reason": "Расшифровка звонка — в модель разбора и в разбор отказа; итог пишется в запись разговора, не текст объекта"
     },
     "apps/api/src/ai/cardFill.ts": {
-      "danger": 17,
-      "reason": "учтено при вводе сторожа: текст модели"
+      "danger": 19,
+      "reason": "учтено при вводе сторожа: текст модели; расшифровка также сверяется с именами сотрудников (dropStaffName), не вывод"
     },
     "apps/api/src/ai/customerAgentCore.ts": {
       "danger": 3,
@@ -403,8 +403,8 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/customerDmAgentTurn.ts": {
-      "danger": 8,
-      "reason": "учтено при вводе сторожа: служебная библиотека"
+      "danger": 10,
+      "reason": "учтено при вводе сторожа: служебная библиотека; расшифровка ролика — условие выбора языка ответа, не вывод"
     },
     "apps/api/src/lib/customerDmMediaContent.ts": {
       "danger": 1,
@@ -467,6 +467,10 @@
       "count": 2,
       "danger": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
+    },
+    "apps/api/src/lib/explicitRefusalDetector.ts": {
+      "danger": 1,
+      "reason": "Расшифровка звонка — поиск слов клиента «уже купил»; цитата в историю и пуш проходит hidePhonesCompletely"
     },
     "apps/api/src/lib/facebookGroupShare.ts": {
       "danger": 3,
