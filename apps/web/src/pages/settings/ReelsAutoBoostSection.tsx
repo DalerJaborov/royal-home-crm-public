@@ -7,6 +7,7 @@ import { useReelsAutoBoost, useRunReelsAutoBoost, useUpdateReelsAutoBoost } from
 import { dushanbeDate, dushanbeTime } from "../../lib/date";
 import { useCan } from "../../lib/permissions";
 import { useAuthStore } from "../../store/auth";
+import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 /**
  * АВТОПРОДВИЖЕНИЕ РОЛИКОВ (23.10.2026, api: lib/ads/reelsAutoBoost.ts).
@@ -109,20 +110,13 @@ export function ReelsAutoBoostSection() {
           <span>Куда ведёт человека, который нажал на рекламу.</span>
         </div>
         <div className="acts">
-          <select
-            className="inp"
-            style={{ maxWidth: 240 }}
-            aria-label="Кнопка объявления"
-            value={s.ctaType}
-            disabled={!canWrite || busy}
-            onChange={(e) => update.mutate({ ctaType: e.target.value as ReelsAutoBoostCtaType })}
-          >
+          <RoyalSelect label="Кнопка объявления" className="ry-picker-field" buttonProps={{ style: { maxWidth: 240 } }} value={s.ctaType} disabled={!canWrite || busy} onChange={(v) => update.mutate({ ctaType: v as ReelsAutoBoostCtaType })}>
             {REELS_AUTOBOOST_CTA_TYPES.map((t) => (
               <option key={t} value={t}>
                 {CTA_LABELS[t]}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </div>
       </div>
 

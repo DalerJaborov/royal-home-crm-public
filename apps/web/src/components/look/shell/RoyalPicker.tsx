@@ -22,7 +22,25 @@ export interface RoyalPickerOption {
   label: string;
   /** Тихая строка под вариантом (счётчик, пояснение). */
   hint?: string;
+  /** Как у `<option disabled>`: показан, но выбрать нельзя. */
+  disabled?: boolean;
 }
+
+/**
+ * События из портала всплывают к родителям по дереву React (не по DOM): меню «Ещё» закрывалось при выборе,
+ * свайп-закрытие переписки ловило касания шторки. Корень шторки и подложка гасят всё, что родителям знать не нужно.
+ */
+const stopBubble = {
+  onClick: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onMouseDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onTouchStart: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onTouchMove: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onTouchEnd: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onPointerDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onPointerMove: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onPointerUp: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onKeyDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+};
 
 export function RoyalPicker({ value, options, onChange, label, title, className, id, placeholder = "Выберите", testId, disabled, buttonProps }: {
   value: string;
@@ -99,8 +117,8 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
       </button>
       {open && (
         <Rh2Portal>
-          <div className="sheet-back" onClick={close} />
-          <div ref={sheet} className="sheet bottom ry-picker-sheet" role="dialog" aria-modal="true" aria-labelledby={headingId} data-no-sheet>
+          <div className="sheet-back ry-picker-back" {...stopBubble} onClick={(event) => { event.stopPropagation(); close(); }} />
+          <div ref={sheet} className="sheet bottom ry-picker-sheet" role="dialog" aria-modal="true" aria-labelledby={headingId} data-no-sheet {...stopBubble}>
             <div className="grab" aria-hidden />
             <div className="sheet-b">
               <h2 id={headingId} className="ry-picker-title">{title ?? label}</h2>
@@ -109,7 +127,7 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
                 {options.map((option) => {
                   const selected = option.value === value;
                   return (
-                    <button key={option.value} type="button" role="radio" aria-checked={selected} tabIndex={option.value === tabStop ? 0 : -1} className="ry-picker-option" onClick={() => pick(option.value)}>
+                    <button key={option.value} type="button" role="radio" aria-checked={selected} tabIndex={option.value === tabStop ? 0 : -1} className="ry-picker-option" disabled={option.disabled} onClick={() => pick(option.value)}>
                       <span className="ry-picker-option-text">
                         <span className="ry-picker-option-label">{option.label}</span>
                         {option.hint && <span className="ry-picker-option-hint">{option.hint}</span>}

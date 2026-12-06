@@ -3,6 +3,15 @@ import { ROLE_LABELS } from "@royal-home/shared";
 import type { McLive } from "../../src/hooks/useMissionControl";
 import { SECTIONS } from "./pages/crm.page";
 import { stepUpByCode } from "./pages/codeLogin";
+import { CLEAN_SETTINGS_LABELS } from "../../src/lib/cleanSettingsTasks";
+import type { SettingsTabId } from "../../src/lib/settingsTabs";
+
+/** Выбор из списка «Нового вида» (RoyalPicker, 06.12.2026): кнопка «Поле: значение», варианты — радиокнопки в шторке. */
+const pickerButton = (page: Page, field: string) => page.getByRole("button", { name: new RegExp(`^${field}:`) });
+async function choosePicker(page: Page, field: string, option: string) {
+  await pickerButton(page, field).click();
+  await page.getByRole("radio", { name: option, exact: true }).click();
+}
 const accessTokens = new WeakMap<object, string>();
 const seedSessions = new Map<string, { cookies: Awaited<ReturnType<BrowserContext["cookies"]>>; authStorage: string }>();
 const contextPhones = new WeakMap<BrowserContext, string>();
@@ -63,9 +72,11 @@ test("clean: phone expense table contains long category controls inside the view
     for (const width of [360, 390]) {
       await page.setViewportSize({ width, height: 844 });
       const filters = page.locator(".cef-table-filters"); await expect(filters).toBeVisible();
-      await expect(filters.getByRole("option", { name: /^Длинная категория/ })).toHaveCount(1);
+      await pickerButton(page, "Категория").click();
+      await expect(page.getByRole("radio", { name: /^Длинная категория/ })).toHaveCount(1);
+      await page.keyboard.press("Escape");
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-      const controls = await filters.locator("input,select").evaluateAll(nodes => nodes.map(node => {
+      const controls = await filters.locator("input,.ry-picker").evaluateAll(nodes => nodes.map(node => {
         const rect = node.getBoundingClientRect(); return { left: rect.left, right: rect.right };
       }));
       expect(controls).toHaveLength(5);
@@ -1378,7 +1389,7 @@ for (const width of [1440, 390]) test(`Clean settings tasks separate daily rules
     await page.screenshot({ path: `.scratch-clean/settings-home-after-${width}-${theme}.png` });
     for (const [tab, task, heading] of tasks) {
       await page.goto(`/settings?tab=${tab}&task=${task}`);
-      await expect(page.getByRole("combobox", { name: "Раздел настроек", exact: true })).toHaveValue(tab);
+      await expect(pickerButton(page, "Раздел настроек")).toHaveAttribute("aria-label", `Раздел настроек: ${CLEAN_SETTINGS_LABELS[tab as SettingsTabId]}`);
       const panel = page.locator(".sset-body");
       await expect(panel.getByRole("heading", { name: heading, exact: true })).toBeVisible();
       expect(await panel.locator("button.lk,button.lnk,.chip > button").evaluateAll(nodes => nodes.filter(node => node.checkVisibility() && !(node as HTMLButtonElement).disabled)
@@ -1404,7 +1415,7 @@ for (const width of [1440, 390]) test(`Clean settings tasks separate daily rules
     await page.goBack();
     await expect(page).toHaveURL(/tab=system&task=website$/);
     await page.goto("/settings?tab=channels&ads=error&message=QA_CONNECTION_FAILED");
-    await expect(page.getByRole("combobox", { name: "Блок настроек", exact: true })).toHaveValue("advertising");
+    await expect(pickerButton(page, "Блок настроек")).toHaveAttribute("aria-label", "Блок настроек: Рекламные подключения");
     // Existing notice is inside the collapsed connection settings; opening it must preserve the callback result.
     await page.getByRole("button", { name: /Расходы по объектам/ }).click();
     await expect(page.getByText("QA_CONNECTION_FAILED", { exact: true })).toBeVisible();
@@ -1413,9 +1424,9 @@ for (const width of [1440, 390]) test(`Clean settings tasks separate daily rules
       items: [{ id: "qa-readonly-point", createdAt: new Date().toISOString(), agentId: null, agentName: "Проверка навигации", reason: "update", changedFields: ["companyName"], secretsRestorable: false, changes: [] }],
     } }));
     await page.goto("/settings?tab=money&task=commission");
-    await page.getByRole("combobox", { name: "Раздел настроек", exact: true }).selectOption("system");
-    await expect(page.getByRole("combobox", { name: "Раздел настроек", exact: true })).toHaveValue("system");
-    await page.getByRole("combobox", { name: "Блок настроек", exact: true }).selectOption("data");
+    await choosePicker(page, "Раздел настроек", CLEAN_SETTINGS_LABELS.system);
+    await expect(pickerButton(page, "Раздел настроек")).toHaveAttribute("aria-label", `Раздел настроек: ${CLEAN_SETTINGS_LABELS.system}`);
+    await choosePicker(page, "Блок настроек", "Импорт и восстановление");
     await expect(page).toHaveURL(/tab=system&task=data$/);
     await expect(page.getByRole("heading", { name: "Точки возврата настроек", exact: true })).toBeVisible();
     await page.unroute("**/api/v1/settings/restore-points");

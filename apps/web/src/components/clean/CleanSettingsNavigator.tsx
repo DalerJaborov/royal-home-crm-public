@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { SETTINGS_TABS, type SettingsTabId } from "../../lib/settingsTabs";
 import { CLEAN_SETTINGS_LABELS, cleanSettingsHref, cleanSettingsSearchHref, cleanSettingsTasks, findCleanSettingsTasks, type CleanSettingsTask } from "../../lib/cleanSettingsTasks";
 import { CButton, CLink } from "./ui";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 export function CleanSettingsNavigator({ active, task, role, search }: {
   active: SettingsTabId | null; task?: CleanSettingsTask; role?: string; search: string;
@@ -34,12 +35,12 @@ export function CleanSettingsNavigator({ active, task, role, search }: {
         </div>
       ) : active ? (
         <div className="clean-settings-selectors">
-          <label>Раздел<select aria-label="Раздел настроек" value={active} onChange={(event) => navigate(cleanSettingsHref(event.target.value as SettingsTabId, search))}>
+          <label>Раздел<RoyalSelect label="Раздел настроек" value={active} onChange={(v) => navigate(cleanSettingsHref(v as SettingsTabId, search))}>
             {SETTINGS_TABS.map((tab) => <option key={tab.id} value={tab.id}>{CLEAN_SETTINGS_LABELS[tab.id]}</option>)}
-          </select></label>
-          {tasks.length > 1 && <label>Что настроить<select aria-label="Блок настроек" value={task?.id ?? ""} onChange={(event) => navigate(cleanSettingsHref(active, search, event.target.value))}>
+          </RoyalSelect></label>
+          {tasks.length > 1 && <label>Что настроить<RoyalSelect label="Блок настроек" value={task?.id ?? ""} onChange={(v) => navigate(cleanSettingsHref(active, search, v))}>
             {tasks.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
-          </select></label>}
+          </RoyalSelect></label>}
         </div>
       ) : (
         <div className="clean-settings-directory">

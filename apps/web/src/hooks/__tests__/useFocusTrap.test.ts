@@ -76,7 +76,8 @@ describe("nested focus traps", () => {
     const opener = item(); opener.focus();
     const lowerItems = [item()]; const closeParent = TrapHarness(lowerItems).mount(); lowerItems[0].focus();
     const upperItems = [item()]; const closeChild = TrapHarness(upperItems).mount(); upperItems[0].focus();
-    connected.delete(lowerItems[0]); closeChild(); closeParent();
+    // Дерево уходит целиком: элементы обоих окон уже сняты с документа (фокус на них не «ушёл по делу»).
+    connected.delete(lowerItems[0]); connected.delete(upperItems[0]); closeChild(); closeParent();
     expect(doc.activeElement).toBe(opener);
   });
   it("skips a disabled final confirm button while retaining the upper guard", () => {

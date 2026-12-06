@@ -1,7 +1,8 @@
-import React, { Children, isValidElement, type ReactElement, type ReactNode, type SelectHTMLAttributes } from "react";
+import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { CleanInboxFilters } from "./CleanInboxFilters";
+import { RoyalSelect, collectPickerOptions } from "../look/shell/RoyalSelect";
 
 const accounts = [
   { id: "ig-one", title: "Royal Home", channel: "INSTAGRAM" },
@@ -12,11 +13,12 @@ function fixture(overrides: Partial<Parameters<typeof CleanInboxFilters>[0]> = {
   return { channels: ["INSTAGRAM", "WHATSAPP", "NEW_CHANNEL"], accounts, channel: undefined, accountId: undefined,
     onChannelChange: vi.fn(), onAccountChange: vi.fn(), ...overrides };
 }
-function selects(tree: ReactNode): ReactElement<SelectHTMLAttributes<HTMLSelectElement>>[] {
-  const result: ReactElement<SelectHTMLAttributes<HTMLSelectElement>>[] = [];
+type SelectEl = ReactElement<{ onChange?: (value: string) => void; children?: ReactNode }>;
+function selects(tree: ReactNode): SelectEl[] {
+  const result: SelectEl[] = [];
   Children.forEach(tree, (child) => {
     if (!isValidElement<{ children?: ReactNode }>(child)) return;
-    if (child.type === "select") result.push(child as ReactElement<SelectHTMLAttributes<HTMLSelectElement>>);
+    if (child.type === RoyalSelect) result.push(child as SelectEl);
     result.push(...selects(child.props.children));
   });
   return result;
@@ -25,18 +27,18 @@ function selects(tree: ReactNode): ReactElement<SelectHTMLAttributes<HTMLSelectE
 describe("Clean native inbox filters", () => {
   it("distinguishes two Instagram accounts and a same-name Facebook account using real channel metadata", () => {
     const html = renderToStaticMarkup(<CleanInboxFilters {...fixture()} />);
-    expect(html).toContain("Instagram · Royal Home Info");
-    expect(html).toContain("Instagram · Royal Home");
-    expect(html).toContain("Facebook · Royal Home");
-    expect(html).toContain("New channel");
     expect(html).toContain("Канал переписки");
     expect(html).toContain("Аккаунт компании");
+    // Варианты списка (в закрытом выборе их нет в разметке) — из тех же <option>.
+    const [channels, accountList] = selects(CleanInboxFilters(fixture())).map((s) => collectPickerOptions(s.props.children).map((o) => o.label));
+    expect(accountList).toEqual(expect.arrayContaining(["Instagram · Royal Home Info", "Instagram · Royal Home", "Facebook · Royal Home"]));
+    expect(channels).toContain("New channel");
   });
 
   it("choosing a channel clears the mutually exclusive account filter", () => {
     const props = fixture({ accountId: "ig-one" });
     const select = selects(CleanInboxFilters(props))[0];
-    select.props.onChange?.({ target: { value: "WHATSAPP" } } as React.ChangeEvent<HTMLSelectElement>);
+    select.props.onChange?.("WHATSAPP");
     expect(props.onChannelChange).toHaveBeenCalledExactlyOnceWith("WHATSAPP");
     expect(props.onAccountChange).toHaveBeenCalledExactlyOnceWith(undefined);
   });
@@ -44,16 +46,17 @@ describe("Clean native inbox filters", () => {
   it("all accounts resets the account and channel together without a fabricated account ID", () => {
     const props = fixture({ accountId: "ig-one", channel: "INSTAGRAM" });
     const select = selects(CleanInboxFilters(props))[1];
-    select.props.onChange?.({ target: { value: "" } } as React.ChangeEvent<HTMLSelectElement>);
+    select.props.onChange?.("");
     expect(props.onAccountChange).toHaveBeenCalledExactlyOnceWith(undefined);
     expect(props.onChannelChange).toHaveBeenCalledExactlyOnceWith(undefined);
   });
 
   it("preserves a selected account missing from refreshed metadata and offers a way to clear it", () => {
     const html = renderToStaticMarkup(<CleanInboxFilters {...fixture({ accounts: [], accountId: "previous-account" })} />);
-    expect(html).toContain('value="previous-account" selected=""');
     expect(html).toContain("Выбранный аккаунт");
-    expect(html).toContain("Все аккаунты");
+    const accountList = collectPickerOptions(selects(CleanInboxFilters(fixture({ accounts: [], accountId: "previous-account" })))[1].props.children);
+    expect(accountList.map((o) => o.value)).toContain("previous-account");
+    expect(accountList.map((o) => o.label)).toContain("Все аккаунты");
   });
 
   it("does not add an unnecessary account selector when only one account exists", () => {

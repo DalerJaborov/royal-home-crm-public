@@ -196,8 +196,8 @@ describe("read-only chat actors", () => {
     const contact = { id: "profile", category: "BUYER", categorySetAt: null, categoryHistory: [], displayName: "Клиент", nameSource: null, language: null, firstSeenAt: new Date().toISOString(), channels: [], inboundMessages: 1, facts: Object.fromEntries(CONTACT_FACT_DOMAINS.map(domain => [domain, []])), pendingLinks: [] } as unknown as ContactProfileView;
     const readOnly = renderToStaticMarkup(createElement(ContactProfilePanel, { contact, readOnly: true }));
     expect(readOnly).toContain("Клиент");
-    expect(readOnly).not.toContain("Исправить");
+    expect(readOnly).not.toContain("Кто это на самом деле");
     const editable = renderToStaticMarkup(createElement(ContactProfilePanel, { contact, readOnly: false }));
-    expect(editable).toContain("Исправить");
+    expect(editable).toContain("Кто это на самом деле");
   });
 });

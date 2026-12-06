@@ -29,9 +29,9 @@ for (const theme of ["light", "night"]) for (const width of [360, 430]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`${base}/profile?shell=clean&agentMobilePreview=1`);
       await expect(page.locator("html")).toHaveAttribute("data-shell", "clean");
-      const duration = page.locator(".clean-profile-page .mod select").first();
+      // Автовыход — выбор из списка нового вида (RoyalPicker, 06.12.2026): кнопка, не родной <select>.
+      const duration = page.locator(".clean-profile-page .mod .ry-picker").first();
       await expect(duration).toBeVisible();
-      await expect.poll(() => duration.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const pause = page.getByRole("button", { name: "Не принимать заявки", exact: true });
       await expect(pause).toBeVisible();
@@ -42,9 +42,8 @@ for (const theme of ["light", "night"]) for (const width of [360, 430]) {
       await page.goto(`${base}/messages`);
       await expect(page.locator(".clean-inbox-filters")).toBeVisible();
       await page.locator(".clean-inbox-filters summary").click();
-      const channel = page.getByRole("combobox", { name: /^Канал переписки/ });
+      const channel = page.getByRole("button", { name: /^Канал переписки/ });
       await expect(channel).toBeVisible();
-      await expect.poll(() => channel.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(blocked).toEqual([]);
     } finally {

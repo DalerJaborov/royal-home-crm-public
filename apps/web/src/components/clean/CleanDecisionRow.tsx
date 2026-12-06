@@ -5,6 +5,7 @@ import { useUndoToast } from "../../hooks/useUndoToast";
 import { useCan } from "../../lib/permissions";
 import { CAvatar, CButton, CLink } from "./ui";
 import { CleanOwnerQuestionReply } from "./CleanOwnerQuestionReply";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 const CleanPropertyReviewSheet = lazyWithReload(() => import("./CleanPropertyReviewSheet"));
 
@@ -128,11 +129,9 @@ export function CleanDecisionRow({ row, photos, disabled = false, resolved = fal
       </div>
       <div className="clean-decision-actions">
         {!complete && allowed && row.choice && (group ? !!members?.length && !!row.bulkLabel : row.actions.length > 0) && (
-          <select aria-label={row.choice.label} value={choice} disabled={busy || disabled || childBusy}
-            onChange={(event) => { setChoice(event.target.value); disarm(); }}
-            className="clean-decision-select min-h-11 max-w-full rounded-full border border-line-soft bg-card px-3 text-[13px] text-ink">
+          <RoyalSelect label={row.choice.label} className="clean-decision-select" value={choice ?? row.choice.options[0]?.id ?? ""} disabled={busy || disabled || childBusy} onChange={(v) => { setChoice(v); disarm(); }}>
             {row.choice.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-          </select>
+          </RoyalSelect>
         )}
         {!complete && allowed && (group
           ? !!members?.length && row.bulkLabel && <CButton variant="primary" size="sm" disabled={busy || disabled || childBusy} data-endpoint={row.bulkEndpoint} onClick={() => void run()}>{busy ? "Выполняем…" : armed === "bulk" ? row.bulkConfirm?.(members.length) ?? row.bulkLabel : row.bulkLabel}</CButton>

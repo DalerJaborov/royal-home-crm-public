@@ -12,7 +12,6 @@
  * не своё досье — вторая копия этой панели разъехалась бы на первой же правке.
  */
 
-import { useState } from "react";
 import {
   CONTACT_CATEGORIES,
   CONTACT_FACT_DOMAINS,
@@ -26,6 +25,7 @@ import { useSetContactCategory } from "../hooks/useContactProfile";
 import { useCan } from "../lib/permissions";
 import { channelMeta } from "../lib/channelMeta";
 import { relativeTime } from "../lib/format";
+import { RoyalSelect } from "./look/shell/RoyalSelect";
 
 const LANGUAGE_LABELS: Record<string, string> = {
   ru: "русский",
@@ -44,7 +44,6 @@ const LINK_REASON_LABELS: Record<string, string> = {
 export function ContactProfilePanel({ contact, readOnly = false }: { contact: ContactProfileView | null; readOnly?: boolean }) {
   const can = useCan();
   const setCategory = useSetContactCategory(contact?.id ?? null);
-  const [categoryOpen, setCategoryOpen] = useState(false);
 
   /**
    * Досье нет — это не поломка, а возраст диалога: досье завели 20.09, и у тех,
@@ -73,31 +72,20 @@ export function ContactProfilePanel({ contact, readOnly = false }: { contact: Co
           Бот считает: <b>{contactCategoryLabel(contact.category)}</b>
           {contact.categorySetAt ? ` (с ${relativeTime(contact.categorySetAt)})` : ""}.
         </span>
-        {canEditCategory &&
-          (categoryOpen ? (
-            <select
-              className="lnk"
-              autoFocus
-              defaultValue={contact.category}
-              disabled={setCategory.isPending}
-              onChange={(e) => {
-                setCategory.mutate(e.target.value as ContactCategory);
-                setCategoryOpen(false);
-              }}
-              onBlur={() => setCategoryOpen(false)}
-              aria-label="Кто это на самом деле"
-            >
-              {CONTACT_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {contactCategoryLabel(c)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <button type="button" className="lnk" onClick={() => setCategoryOpen(true)}>
-              Исправить
-            </button>
-          ))}
+        {canEditCategory && (
+          <RoyalSelect
+            label="Кто это на самом деле"
+            value={contact.category}
+            disabled={setCategory.isPending}
+            onChange={(v) => setCategory.mutate(v as ContactCategory)}
+          >
+            {CONTACT_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {contactCategoryLabel(c)}
+              </option>
+            ))}
+          </RoyalSelect>
+        )}
       </div>
 
       {setCategory.isError && (
