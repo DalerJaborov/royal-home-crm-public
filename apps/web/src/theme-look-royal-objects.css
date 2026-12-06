@@ -346,19 +346,33 @@
 :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] {
   color: var(--rh-ui-text); font-family: var(--font-sans, "Onest", system-ui, sans-serif);
 }
-:root[data-ui-look="royal"] [data-ry-section="objects"] .ry-obj-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 4px 0 8px; }
+:root[data-ui-look="royal"] [data-ry-section="objects"] .ry-obj-head { display: flex; align-items: center; justify-content: flex-start; gap: 16px; min-width: 0; padding: 4px 0 8px; }
 :root[data-ui-look="royal"] [data-ry-section="objects"] .ry-obj-back {
   display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 18px 0 12px; border-radius: var(--rh-r-full);
   background: var(--rh-ui-card); color: var(--rh-ui-text); font-size: var(--rh-fs-md); font-weight: 600; text-decoration: none;
   box-shadow: var(--rh-ui-shadow), 0 0 0 1px var(--rh-ui-ring);
 }
 :root[data-ui-look="royal"] [data-ry-section="objects"] .ry-obj-back:focus-visible { outline: 3px solid var(--rh-ui-primary); outline-offset: 2px; }
-:root[data-ui-look="royal"] [data-ry-section="objects"] .ry-obj-head-code { font-size: var(--rh-fs-xs); font-weight: 500; color: var(--rh-ui-hint); font-variant-numeric: tabular-nums; user-select: all; }
+:root[data-ui-look="royal"] [data-ry-section="objects"] .ry-obj-head-code { font-size: var(--rh-fs-sm); font-weight: 600; color: var(--rh-ui-hint); font-variant-numeric: tabular-nums; user-select: all; }
 
+/* Две колонки БЕЗ общих строк (06.12.2026, пачка F): раньше галерея и сводка делили строку 1, а вкладки стояли после всей сетки, и под
+   галереей оставалась пустота высотой «сводка минус галерея». Теперь вкладки — слот сетки под галереей, сводка занимает обе строки и
+   липнет при прокрутке. Один порог 1180 (раньше Tailwind включал колонки с 1180, а слой вида — с 1440). Вторая строка — 1fr: лишняя
+   высота высокой сводки уходит в неё, а не растягивает строку галереи. Телефон: одна колонка, порядок галерея → сводка → вкладки. */
 :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-detail { gap: 20px 28px; align-items: start; }
-@media (min-width: 1440px) {
-  :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-detail { grid-template-columns: minmax(0, 1.2fr) minmax(340px, 1fr); }
-  :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .ry-obj-summary { grid-column: 2; grid-row: 1; }
+:root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-slot[data-record-area="tabs"] > .rh-pcard-tabs { margin-top: 8px; }
+@media (min-width: 1180px) {
+  :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-detail {
+    grid-template-columns: minmax(0, 1.3fr) minmax(340px, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "gallery summary" "tabs summary";
+  }
+  :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-slot[data-record-area="gallery"] { grid-area: gallery; }
+  :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-slot[data-record-area="tabs"] { grid-area: tabs; }
+  :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .clean-property-slot[data-record-area="tabs"] > .rh-pcard-tabs { margin-top: 0; }
+  :root[data-ui-look="royal"] .ry-object-page.rh2.screens[data-ry-section="objects"] .ry-obj-summary {
+    grid-area: summary; align-self: start; position: sticky; top: calc(var(--clean-header-height, 72px) + 12px);
+  }
 }
 
 /* Фото — главный элемент: лента 4:3 со скруглением 24, счётчик, миниатюры. */

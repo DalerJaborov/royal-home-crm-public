@@ -26,7 +26,7 @@ export function CleanPropertyDetailLayout({ enabled, children }: { enabled: bool
   return <div className="clean-property-detail grid grid-cols-1 gap-5 min-[1180px]:grid-cols-[minmax(0,1.2fr)_minmax(320px,.8fr)]" style={cleanClientDetailScale} data-testid="property-card">{children}</div>;
 }
 
-export function CleanPropertySlot({ enabled, area, children }: { enabled: boolean; area: "gallery" | "description" | "people" | "work"; children: ReactNode }) {
+export function CleanPropertySlot({ enabled, area, children }: { enabled: boolean; area: "gallery" | "description" | "people" | "work" | "tabs"; children: ReactNode }) {
   if (!children) return null;
   if (!enabled) return <>{children}</>;
   const placement = area === "gallery" ? "[&_.rh-gallery-track]:max-h-[420px] min-[1180px]:col-start-1 min-[1180px]:row-start-1" : area === "description" ? "min-[1180px]:col-start-1 min-[1180px]:row-start-2" : area === "people" ? "min-[1180px]:col-start-2 min-[1180px]:row-start-2" : "min-[1180px]:col-span-2";
