@@ -251,6 +251,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   REELS_AUTOBOOST_TICK: "Автопродвижение роликов: проход",
   SETTINGS_TELEGRAM_CHAT_MIGRATED: "Группа Telegram стала супергруппой: адрес в настройках обновлён",
   LIVE_VOICE_TEST_CALL: "Проверочный звонок роботом",
+  SHABNAM_VOICE_SAMPLES: "Образцы голоса Шабнам себе в Telegram",
   LIVE_VOICE_CALL_CLIENT: "Звонок роботом клиенту",
   ARCHIVE_REVIEW_CALL: "Звонок удалённому клиенту (разбор Корзины)",
   ROBOT_CALL_STOP_SET: "Поставлено «Не звонить роботом»",
