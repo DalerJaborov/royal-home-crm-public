@@ -26,6 +26,22 @@ export interface RoyalPickerOption {
   disabled?: boolean;
 }
 
+/**
+ * События из портала всплывают к родителям по дереву React (не по DOM): меню «Ещё» закрывалось при выборе,
+ * свайп-закрытие переписки ловило касания шторки. Корень шторки и подложка гасят всё, что родителям знать не нужно.
+ */
+const stopBubble = {
+  onClick: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onMouseDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onTouchStart: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onTouchMove: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onTouchEnd: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onPointerDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onPointerMove: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onPointerUp: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+  onKeyDown: (event: { stopPropagation: () => void }) => event.stopPropagation(),
+};
+
 export function RoyalPicker({ value, options, onChange, label, title, className, id, placeholder = "Выберите", testId, disabled, buttonProps }: {
   value: string;
   options: RoyalPickerOption[];
@@ -101,8 +117,8 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
       </button>
       {open && (
         <Rh2Portal>
-          <div className="sheet-back" onClick={close} />
-          <div ref={sheet} className="sheet bottom ry-picker-sheet" role="dialog" aria-modal="true" aria-labelledby={headingId} data-no-sheet>
+          <div className="sheet-back ry-picker-back" {...stopBubble} onClick={(event) => { event.stopPropagation(); close(); }} />
+          <div ref={sheet} className="sheet bottom ry-picker-sheet" role="dialog" aria-modal="true" aria-labelledby={headingId} data-no-sheet {...stopBubble}>
             <div className="grab" aria-hidden />
             <div className="sheet-b">
               <h2 id={headingId} className="ry-picker-title">{title ?? label}</h2>

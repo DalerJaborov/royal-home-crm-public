@@ -246,9 +246,9 @@ test("overview selection prepares and copies without sending, then sends explici
   await login(page); await page.goto("/clients/90002");
   const panel = page.locator(".client-overview-properties");
   await panel.locator(".client-match-delivery > summary").click();
-  const chooser = panel.getByRole("combobox", { name: "Канал отправки", exact: true });
-  const website = await chooser.getByRole("option", { name: /сайт/i }).getAttribute("value");
-  expect(website).toBeTruthy(); await chooser.selectOption(website!);
+  // «Канал отправки» — RoyalPicker: кнопка «Канал отправки: …», варианты в шторке-радиогруппе.
+  await panel.getByRole("button", { name: /^Канал отправки:/ }).click();
+  await page.getByRole("radio", { name: /сайт/i }).click();
   const requests: { prepareOnly?: boolean; conversationId?: string; propertyIds: string[] }[] = [];
   page.on("request", request => { if (request.method() === "POST" && request.url().endsWith("/send-properties")) requests.push(request.postDataJSON()); });
   await panel.getByRole("checkbox").first().check();

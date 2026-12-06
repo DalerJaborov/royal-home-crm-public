@@ -8,7 +8,7 @@ import { RoyalPicker, type RoyalPickerOption } from "./RoyalPicker";
  * `<optgroup label>` — подпись группы уходит в подсказку каждого её варианта), как у родного списка.
  * Отличие одно: `onChange` получает само значение, а не событие. Остальное — как у `<select>`: `value`,
  * `disabled`, пустой вариант `value=""`, подпись для чтеца (`label`), `name` (скрытое поле для
- * нативной отправки формы), `required` и `aria-*`/`data-*` на кнопке (`buttonProps`).
+ * нативной отправки формы), и `aria-*`/`data-*` на кнопке (`buttonProps`).
  *
  * Своё поле формы (а не таблетка-фильтр) — `className="ry-picker-field"`: на всю ширину, как соседние поля.
  */
@@ -36,7 +36,7 @@ export function collectPickerOptions(children: ReactNode, group?: string): Royal
   return out;
 }
 
-export function RoyalSelect({ value, onChange, label, title, className, id, placeholder, testId, disabled, name, required, buttonProps, children }: {
+export function RoyalSelect({ value, onChange, label, title, className, id, placeholder, testId, disabled, name, buttonProps, children }: {
   value: string | number;
   onChange: (value: string) => void;
   label: string;
@@ -48,7 +48,6 @@ export function RoyalSelect({ value, onChange, label, title, className, id, plac
   disabled?: boolean;
   /** Как `<select name>`: значение уйдёт в нативную отправку формы (FormData). */
   name?: string;
-  required?: boolean;
   buttonProps?: ButtonHTMLAttributes<HTMLButtonElement> & { [attr: `data-${string}`]: string | undefined };
   children: ReactNode;
 }) {
@@ -66,7 +65,7 @@ export function RoyalSelect({ value, onChange, label, title, className, id, plac
         placeholder={placeholder}
         testId={testId}
         disabled={disabled}
-        buttonProps={required ? { "aria-required": true, ...buttonProps } : buttonProps}
+        buttonProps={buttonProps}
       />
       {name && <input type="hidden" name={name} value={current} />}
     </>

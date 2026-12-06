@@ -577,7 +577,7 @@ export function ClientChatPanel({
             style={{ flexWrap: "wrap" }}
           >
             {sendableConversations.length > 1 && <label className="sr-only" htmlFor="client-chat-target">Канал ответа</label>}
-            {sendableConversations.length > 1 && <RoyalSelect label="Куда ответить" className="ry-picker-field" buttonProps={{ style: { flex: "1 1 100%", minWidth: 0 } }} id="client-chat-target" value={selectedSendTarget} onChange={(v) => setSelectedSendTarget(v)} required>
+            {sendableConversations.length > 1 && <RoyalSelect label="Куда ответить" className="ry-picker-field" buttonProps={{ style: { flex: "1 1 100%", minWidth: 0 } }} id="client-chat-target" value={selectedSendTarget} onChange={(v) => setSelectedSendTarget(v)}>
               <option value="">Выберите канал для ответа</option>
               {sendableConversations.map((source, index) => (
                 <option key={inboxConversationId(source.channel, source.id)} value={inboxConversationId(source.channel, source.id)}>

@@ -2201,6 +2201,9 @@ function DigestScheduleFields({
   onSaveWeekday: (weekday: number) => void;
   onSaveHour: (hour: number) => void;
 }) {
+  // Выбранный день виден сразу, не ждёт ответа сервера (как у родного списка с defaultValue); пришёл новый — берём его.
+  const [day, setDay] = useState(weekday);
+  useEffect(() => setDay(weekday), [weekday]);
   return (
     <div className="mod" style={{ marginTop: "var(--s2)" }}>
       <div className="t">
@@ -2211,10 +2214,11 @@ function DigestScheduleFields({
         <span className="nf">
           <RoyalSelect
             label="День недели"
-            value={weekday}
+            value={day}
             disabled={pending}
             onChange={(v) => {
               const n = Number(v);
+              setDay(n);
               if (n !== weekday) onSaveWeekday(n);
             }}
           >

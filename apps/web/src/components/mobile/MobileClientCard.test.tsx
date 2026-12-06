@@ -97,6 +97,8 @@ describe("mobile client card: ?tab=market прокручивает к «Рынк
     const card = readFileSync(resolve(here, "./MobileClientCard.tsx"), "utf8");
     expect(detail).toContain("openMarketOnMount={openedOnMarket}");
     expect(detail).toContain('useState(tab === "market")');
-    expect(card).toContain("marketRef.current?.scrollIntoView");
+    expect(card).toContain("target.scrollIntoView");
+    expect(card).toContain("ResizeObserver");
+    expect(card).toContain("scrollMarginTop");
   });
 });

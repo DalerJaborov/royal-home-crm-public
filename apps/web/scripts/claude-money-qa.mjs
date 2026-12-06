@@ -62,7 +62,8 @@ try {
      await page.locator('.cef-pivot-value').first().click();
      await expect(page.locator('.cef-expense-grid')).toBeVisible();
      results.push({role,width,flow:'csv-pivot-drilldown'});
-     await page.locator('.cef-table-filters select').first().selectOption('');
+     await page.locator('.cef-table-filters .ry-picker').first().click();
+     await page.getByRole('radio',{name:'Все категории',exact:true}).click();
      const [sorted]=await Promise.all([
        page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/expenses')&&new URL(r.url()).searchParams.get('sortBy')==='amount'),
        page.getByRole('button',{name:'Сортировать: Сумма',exact:true}).click(),

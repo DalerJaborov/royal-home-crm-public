@@ -130,8 +130,27 @@ export function MobileClientCard({
 }: MobileClientCardProps) {
   const dismissSimilar = useDismissSimilarClient(client.id);
   const marketRef = useRef<HTMLElement>(null);
+  // Блоки выше «Рынка» догружаются и сдвигают его вниз: после первой прокрутки следим за высотой ленты и
+  // возвращаемся к разделу, пока человек сам не тронул экран (или не прошло 5 секунд).
   useEffect(() => {
-    if (openMarketOnMount) marketRef.current?.scrollIntoView({ block: "start" });
+    if (!openMarketOnMount) return;
+    const target = marketRef.current;
+    if (!target) return;
+    const go = () => target.scrollIntoView({ block: "start" });
+    go();
+    let stopped = false;
+    const stop = () => { stopped = true; observer?.disconnect(); };
+    const observer = typeof ResizeObserver === "undefined" || !target.parentElement
+      ? null
+      : new ResizeObserver(() => { if (!stopped) go(); });
+    if (target.parentElement) observer?.observe(target.parentElement);
+    const timer = window.setTimeout(stop, 5000);
+    for (const type of ["wheel", "touchstart", "keydown", "pointerdown"] as const) window.addEventListener(type, stop, { once: true, passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      stop();
+      for (const type of ["wheel", "touchstart", "keydown", "pointerdown"] as const) window.removeEventListener(type, stop);
+    };
   }, [openMarketOnMount]);
 
   return (
@@ -274,7 +293,7 @@ export function MobileClientCard({
           {/* Рынок: объявления с сайтов под запрос покупателя — отдельный раздел,
               как вкладка «Рынок» на ПК (?tab=market, PR #584); тот же блок. */}
           {canBuy && (
-            <section className="sec" ref={marketRef} id="client-market">
+            <section className="sec" ref={marketRef} id="client-market" style={{ scrollMarginTop: "calc(var(--clean-header-height, 72px) + 8px)" }}>
               <div className="sec-t">
                 <h2>Рынок</h2>
               </div>
