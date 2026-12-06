@@ -77,6 +77,7 @@ import {
 import type { Client } from "../types";
 import { budgetShort } from "../lib/budgetShort";
 import "../look-lazy/clients.css";
+import { RoyalSelect } from "../components/look/shell/RoyalSelect";
 
 /*
  * ЭКРАН «КЛИЕНТЫ» — ОДИН АДАПТИВНЫЙ ЭКРАН НА КОМПЬЮТЕР И ТЕЛЕФОН (контракт
@@ -724,18 +725,14 @@ function ClientsList({ kind = "BUYER", onAddClient }: { kind?: "BUYER" | "SELLER
               <label className="field">
                 <span className="lab">Район</span>
                 <span className="fld">
-                  <select
-                    value={filters.districtId ?? ""}
-                    onChange={(e) => patchFilters({ districtId: e.target.value || undefined })}
-                    aria-label="Фильтр по району"
-                  >
+                  <RoyalSelect label="Фильтр по району" value={filters.districtId ?? ""} onChange={(v) => patchFilters({ districtId: v || undefined })}>
                     <option value="">Любой</option>
                     {districts?.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name}
                       </option>
                     ))}
-                  </select>
+                  </RoyalSelect>
                 </span>
               </label>
               {agents && can("clients.viewAll") && (
@@ -744,11 +741,7 @@ function ClientsList({ kind = "BUYER", onAddClient }: { kind?: "BUYER" | "SELLER
                   <label className="field">
                     <span className="lab">Кому назначен</span>
                     <span className="fld">
-                      <select
-                        value={filters.agentId ?? ""}
-                        onChange={(e) => patchFilters({ agentId: e.target.value || undefined })}
-                        aria-label="Фильтр по агенту"
-                      >
+                      <RoyalSelect label="Фильтр по агенту" value={filters.agentId ?? ""} onChange={(v) => patchFilters({ agentId: v || undefined })}>
                         <option value="">Все агенты</option>
                         {agents
                           .filter((a) => a.isActive)
@@ -757,7 +750,7 @@ function ClientsList({ kind = "BUYER", onAddClient }: { kind?: "BUYER" | "SELLER
                               {a.fullName}
                             </option>
                           ))}
-                      </select>
+                      </RoyalSelect>
                     </span>
                   </label>
                 </>
@@ -766,17 +759,13 @@ function ClientsList({ kind = "BUYER", onAddClient }: { kind?: "BUYER" | "SELLER
               <label className="field">
                 <span className="lab">Сначала</span>
                 <span className="fld">
-                  <select
-                    value={currentSort}
-                    onChange={(e) => patchFilters({ sort: e.target.value as ClientSort })}
-                    aria-label="Порядок списка"
-                  >
+                  <RoyalSelect label="Порядок списка" value={currentSort} onChange={(v) => patchFilters({ sort: v as ClientSort })}>
                     {clientSortOptionsFor(currentSort).map((o) => (
                       <option key={o.value} value={o.value}>
                         {o.label}
                       </option>
                     ))}
-                  </select>
+                  </RoyalSelect>
                 </span>
               </label>
             </>

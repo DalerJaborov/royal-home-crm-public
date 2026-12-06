@@ -38,6 +38,7 @@ import { Link } from "react-router-dom";
 import { AdsDirectorTiles } from "../components/ads/AdsDirectorTiles";
 import { previousAdPeriod, previousAdPeriodLabel } from "../lib/adsCompare";
 import { dushanbeTodayKey } from "../lib/date";
+import { RoyalSelect } from "../components/look/shell/RoyalSelect";
 
 /**
  * РЕКЛАМА — куда уходят деньги и что они приносят.
@@ -174,18 +175,13 @@ function AdsContent() {
           {!bareNotConnected && <div className="acts">
             <label className="field">
               <span className="vh">Период</span>
-              <select
-                className="inp"
-                id="ads-period"
-                value={period}
-                onChange={(e) => setPeriod(e.target.value as AdPeriodPreset)}
-              >
+              <RoyalSelect label="Период" className="ry-picker-field" id="ads-period" value={period} onChange={(v) => setPeriod(v as AdPeriodPreset)}>
                 {PERIODS.map((p) => (
                   <option key={p.key} value={p.key}>
                     {p.label}
                   </option>
                 ))}
-              </select>
+              </RoyalSelect>
             </label>
             {canSync && (
               <button className="pill ghost" type="button" onClick={() => sync.mutate(false)} disabled={sync.isPending}>

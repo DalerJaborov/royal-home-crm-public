@@ -22,6 +22,8 @@ export interface RoyalPickerOption {
   label: string;
   /** Тихая строка под вариантом (счётчик, пояснение). */
   hint?: string;
+  /** Как у `<option disabled>`: показан, но выбрать нельзя. */
+  disabled?: boolean;
 }
 
 export function RoyalPicker({ value, options, onChange, label, title, className, id, placeholder = "Выберите", testId, disabled, buttonProps }: {
@@ -109,7 +111,7 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
                 {options.map((option) => {
                   const selected = option.value === value;
                   return (
-                    <button key={option.value} type="button" role="radio" aria-checked={selected} tabIndex={option.value === tabStop ? 0 : -1} className="ry-picker-option" onClick={() => pick(option.value)}>
+                    <button key={option.value} type="button" role="radio" aria-checked={selected} tabIndex={option.value === tabStop ? 0 : -1} className="ry-picker-option" disabled={option.disabled} onClick={() => pick(option.value)}>
                       <span className="ry-picker-option-text">
                         <span className="ry-picker-option-label">{option.label}</span>
                         {option.hint && <span className="ry-picker-option-hint">{option.hint}</span>}

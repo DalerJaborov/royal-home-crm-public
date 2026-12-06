@@ -41,6 +41,7 @@ import { formatWait } from "../../lib/format";
 import { NoContactTile } from "./NoContactTile";
 import { NO_CONTACT_TEXT } from "@royal-home/shared";
 import type { Client } from "../../types";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 const num = (n: number) => n.toLocaleString("ru-RU");
 
@@ -597,18 +598,14 @@ export function MobileClientsList({ kind, onAddClient }: { kind: "BUYER" | "SELL
         <label className="field">
           <span className="lab">Район</span>
           <span className="fld">
-            <select
-              value={extraFilters.districtId ?? ""}
-              onChange={(e) => updateExtraFilters({ districtId: e.target.value || undefined })}
-              aria-label="Фильтр по району"
-            >
+            <RoyalSelect label="Фильтр по району" value={extraFilters.districtId ?? ""} onChange={(v) => updateExtraFilters({ districtId: v || undefined })}>
               <option value="">Любой</option>
               {districts?.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </span>
         </label>
         {agents && canViewAll && (
@@ -617,11 +614,7 @@ export function MobileClientsList({ kind, onAddClient }: { kind: "BUYER" | "SELL
             <label className="field">
               <span className="lab">Кому назначен</span>
               <span className="fld">
-                <select
-                  value={extraFilters.agentId ?? ""}
-                  onChange={(e) => updateExtraFilters({ agentId: e.target.value || undefined })}
-                  aria-label="Фильтр по агенту"
-                >
+                <RoyalSelect label="Фильтр по агенту" value={extraFilters.agentId ?? ""} onChange={(v) => updateExtraFilters({ agentId: v || undefined })}>
                   <option value="">Все агенты</option>
                   {agents
                     .filter((a) => a.isActive)
@@ -630,7 +623,7 @@ export function MobileClientsList({ kind, onAddClient }: { kind: "BUYER" | "SELL
                         {a.fullName}
                       </option>
                     ))}
-                </select>
+                </RoyalSelect>
               </span>
             </label>
           </>
@@ -639,17 +632,13 @@ export function MobileClientsList({ kind, onAddClient }: { kind: "BUYER" | "SELL
         <label className="field">
           <span className="lab">Сначала</span>
           <span className="fld">
-            <select
-              value={extraFilters.sort ?? "created_desc"}
-              onChange={(e) => updateExtraFilters({ sort: e.target.value as ClientSort })}
-              aria-label="Порядок списка"
-            >
+            <RoyalSelect label="Порядок списка" value={extraFilters.sort ?? "created_desc"} onChange={(v) => updateExtraFilters({ sort: v as ClientSort })}>
               {CLIENT_SORT_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>
               ))}
-            </select>
+            </RoyalSelect>
           </span>
         </label>
       </Rh2Sheet>

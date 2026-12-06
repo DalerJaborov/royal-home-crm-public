@@ -1246,6 +1246,11 @@
 :root[data-ui-look="royal"] .ry-picker:focus-visible { outline: 2px solid var(--rh-ui-primary); outline-offset: 2px; }
 :root[data-ui-look="royal"] .ry-picker .ry-picker-value { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 :root[data-ui-look="royal"] .ry-picker .ry-picker-chev { flex: none; width: 18px; height: 18px; color: var(--rh-ui-hint); }
+/* Своё поле формы на странице (RoyalSelect className="ry-picker-field"): на всю ширину, вид соседних полей. */
+:root[data-ui-look="royal"] .ry-picker.ry-picker-field {
+  display: flex; width: 100%; min-height: 44px; justify-content: space-between; padding: 8px 14px 8px 16px;
+  border-radius: var(--rh-r-md); background: var(--rh-ui-raised); box-shadow: inset 0 0 0 1px var(--rh-ui-field-line); font-size: var(--rh-fs-md); font-weight: 500;
+}
 :root[data-ui-look="royal"] .clean-section-switcher > .ry-picker { width: 100%; min-height: 48px; justify-content: space-between; font-size: var(--rh-fs-md); }
 :root[data-ui-look="royal"] .ry-picker-sheet .ry-picker-title { margin: 0 0 8px; padding: 0 6px; font-size: var(--rh-fs-lg); font-weight: 700; line-height: 1.25; color: var(--rh-ui-text); }
 :root[data-ui-look="royal"] .ry-picker-sheet .ry-picker-list { display: flex; flex-direction: column; gap: 2px; }

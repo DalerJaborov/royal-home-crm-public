@@ -22,9 +22,11 @@ test("фильтр объектов остаётся после возврата
   // кнопкой «Фильтры» — и на десктопе, и на телефоне (Properties.tsx,
   // MobilePropertiesList.tsx). Раньше поля стояли прямо над списком.
   await page.getByRole("button", { name: /^Фильтры/ }).first().click();
-  const typeFilter = page.getByLabel("Тип объекта");
+  // «Тип объекта» — выбор из списка нового вида (RoyalPicker, 06.12.2026): кнопка, вариант в шторке-радиогруппе.
+  const typeFilter = page.getByRole("button", { name: /^Тип объекта:/ });
   await expect(typeFilter).toBeVisible();
-  await typeFilter.selectOption("APARTMENT");
+  await typeFilter.click();
+  await page.getByRole("radio", { name: "Квартира", exact: true }).click();
 
   // Условие уехало в адрес — значит списком можно поделиться и вернуться к нему.
   await expect(page).toHaveURL(/type=APARTMENT/);

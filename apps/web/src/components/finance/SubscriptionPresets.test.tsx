@@ -29,6 +29,12 @@ import { ClaudeExpenseSheet } from "./ClaudeExpenseSheet";
 beforeEach(() => { vi.clearAllMocks(); window.scrollTo = vi.fn(); });
 afterEach(cleanup);
 
+// Выбор из списка нового вида (RoyalPicker, 06.12.2026): кнопка открывает шторку, вариант — радиокнопка.
+const pickOption = (field: RegExp, option: string) => {
+  fireEvent.click(screen.getByRole("button", { name: field }));
+  fireEvent.click(screen.getByRole("radio", { name: option }));
+};
+
 describe("быстрое добавление подписок", () => {
   it("чип сервиса открывает добавление с заготовкой, а в строке виден сервис", () => {
     const onAddPreset = vi.fn();
@@ -44,13 +50,13 @@ describe("быстрое добавление подписок", () => {
     render(<ClaudeExpenseSheet month="2026-11" canManage initialRecurring initialPreset={preset} onClose={vi.fn()} />);
     expect((screen.getByLabelText("Название расхода") as HTMLInputElement).value).toBe(preset.title);
     expect((screen.getByLabelText("Кому платили") as HTMLInputElement).value).toBe(preset.counterparty);
-    expect((screen.getByLabelText("Сервис") as HTMLSelectElement).value).toBe("ELEVENLABS");
+    expect(screen.getByRole("button", { name: /^Сервис:/ }).textContent).toBe("ElevenLabs (голос)");
     expect((screen.getByLabelText("Сумма расхода") as HTMLInputElement).value).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Готово" }));
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(h.saveRecurring).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Сумма расхода"), { target: { value: "55" } });
-    fireEvent.change(screen.getByLabelText("Валюта"), { target: { value: "USD" } });
+    pickOption(/^Валюта:/, "$");
     fireEvent.click(screen.getByRole("button", { name: "Готово" }));
     await waitFor(() => expect(h.saveRecurring).toHaveBeenCalledTimes(1));
     const { body } = h.saveRecurring.mock.calls[0][0] as { body: Record<string, unknown> };
@@ -80,7 +86,7 @@ describe("быстрое добавление подписок", () => {
   it("не ИИ-сервис: галочки нет, а смена на него сбрасывает значение", async () => {
     const preset = SUBSCRIPTION_PRESETS.find((p) => p.vendor === "GEMINI")!;
     render(<ClaudeExpenseSheet month="2026-11" canManage initialRecurring initialPreset={preset} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText("Сервис"), { target: { value: "SERVER" } });
+    pickOption(/^Сервис:/, "Сервер");
     expect(screen.queryByLabelText(/Это оплата ИИ, которым работает CRM/)).toBeNull();
     fireEvent.change(screen.getByLabelText("Сумма расхода"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Готово" }));
@@ -96,6 +102,6 @@ describe("быстрое добавление подписок", () => {
 
   it("у обычного расхода сервис по умолчанию не выбран", () => {
     render(<ClaudeExpenseSheet month="2026-11" canManage onClose={vi.fn()} />);
-    expect((screen.getByLabelText("Сервис") as HTMLSelectElement).value).toBe("");
+    expect(screen.getByRole("button", { name: /^Сервис:/ }).textContent).toBe("Не указан");
   });
 });

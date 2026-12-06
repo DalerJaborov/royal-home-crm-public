@@ -78,6 +78,7 @@ import { callbackRequestConversationIds, CustomerRequestsPanel } from "../chat/C
 import { ChatPhotoViewer } from "../chat/ChatPhotoViewer";
 import { buildChatPhotoList, chatPhotoOffsetForMessage } from "../../lib/chatPhotos";
 import { clearIfUnchanged } from "../../lib/clearSentText";
+import { RoyalSelect } from "../look/shell/RoyalSelect";
 
 /**
  * Мобильная переписка — эталон темы «Royal Home 2026»
@@ -940,18 +941,12 @@ export function MobileChatView({ id, onBack, onPromoteToClient }: { id: string; 
           {isGrouped && !readOnly && (
             <div className="pane-b" data-reply-source style={{ flex: "0 0 100%", width: "100%", display: "grid", gap: 6, padding: "8px 0" }}>
               <label className="meta" htmlFor="mobile-reply-source">Куда отправить</label>
-              <select
-                id="mobile-reply-source"
-                className="inp w-full"
-                value={selectedReplySourceId ?? ""}
-                onChange={(event) => setSelectedReplySourceId(event.target.value || null)}
-                disabled={replySources.length === 0 || loadFailed}
-              >
+              <RoyalSelect label="Куда отправить" className="ry-picker-field" id="mobile-reply-source" value={selectedReplySourceId ?? ""} onChange={(v) => setSelectedReplySourceId(v || null)} disabled={replySources.length === 0 || loadFailed}>
                 <option value="">Выберите канал</option>
                 {replySources.map((source, index) => (
                   <option key={source.id} value={source.id}>{replySourceLabelsForSelect[index]}</option>
                 ))}
-              </select>
+              </RoyalSelect>
               {replySources.length === 0 && <span className="meta">Для этих переписок отправка из CRM недоступна.</span>}
             </div>
           )}

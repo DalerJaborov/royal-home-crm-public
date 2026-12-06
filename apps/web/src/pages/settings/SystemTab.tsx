@@ -28,6 +28,7 @@ import {
   ASSISTANT_TURN_OUTCOME_LABELS,
   type AssistantTurnOutcome,
 } from "@royal-home/shared";
+import { RoyalSelect } from "../../components/look/shell/RoyalSelect";
 
 /** Вкладка «Данные и система»: импорт из файла, здоровье системы, админка сайта.
  *
@@ -562,21 +563,17 @@ export function AssistantAuditSection() {
       <div className="filters" style={{ marginTop: "var(--s3)" }}>
         <label className="field">
           <span className="lab">Сотрудник</span>
-          <select
-            className="inp"
-            value={agentId}
-            onChange={(e) => {
-              setAgentId(e.target.value);
+          <RoyalSelect label="Сотрудник" className="ry-picker-field" value={agentId} onChange={(v) => {
+              setAgentId(v);
               setPage(1);
-            }}
-          >
+            }}>
             <option value="">Все сотрудники</option>
             {agents?.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.fullName}
               </option>
             ))}
-          </select>
+          </RoyalSelect>
         </label>
         <label className="field">
           <span className="lab">Период с</span>
@@ -758,17 +755,13 @@ function AssistantTurnsList({ agentId, from, to }: { agentId: string; from: stri
       <div className="filters" style={{ marginTop: "var(--s3)" }}>
         <label className="field">
           <span className="lab">Показать</span>
-          <select
-            className="inp"
-            value={outcome}
-            onChange={(e) => {
-              setOutcome(e.target.value === "failed" ? "failed" : "");
+          <RoyalSelect label="Показать" className="ry-picker-field" value={outcome} onChange={(v) => {
+              setOutcome(v === "failed" ? "failed" : "");
               setPage(1);
-            }}
-          >
+            }}>
             <option value="">Все ответы</option>
             <option value="failed">Где не справилась</option>
-          </select>
+          </RoyalSelect>
         </label>
       </div>
 

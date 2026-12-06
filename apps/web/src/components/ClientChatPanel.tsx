@@ -26,6 +26,7 @@ import type { ConversationMessage } from "../types";
 import { Rh2Portal } from "./rh2/Rh2Scope";
 import { clearIfUnchanged } from "../lib/clearSentText";
 import { inboxConversationId } from "../lib/inboxLink";
+import { RoyalSelect } from "./look/shell/RoyalSelect";
 
 /**
  * ПЕРЕПИСКА С КЛИЕНТОМ — отдельная выезжающая панель, а не колонка в карточке.
@@ -576,22 +577,14 @@ export function ClientChatPanel({
             style={{ flexWrap: "wrap" }}
           >
             {sendableConversations.length > 1 && <label className="sr-only" htmlFor="client-chat-target">Канал ответа</label>}
-            {sendableConversations.length > 1 && <select
-              id="client-chat-target"
-              className="inp"
-              style={{ flex: "1 1 100%", minWidth: 0 }}
-              value={selectedSendTarget}
-              onChange={(event) => setSelectedSendTarget(event.target.value)}
-              required
-              aria-label="Куда ответить"
-            >
+            {sendableConversations.length > 1 && <RoyalSelect label="Куда ответить" className="ry-picker-field" buttonProps={{ style: { flex: "1 1 100%", minWidth: 0 } }} id="client-chat-target" value={selectedSendTarget} onChange={(v) => setSelectedSendTarget(v)} required>
               <option value="">Выберите канал для ответа</option>
               {sendableConversations.map((source, index) => (
                 <option key={inboxConversationId(source.channel, source.id)} value={inboxConversationId(source.channel, source.id)}>
                   {sendTargetLabels[index]}
                 </option>
               ))}
-            </select>}
+            </RoyalSelect>}
             {/* Предупреждение ДО отправки — тем же правилом, что применит сервер.
                 Тихой строкой `.quiet`, не карточкой (договор §6.1). */}
             {hasMaskablePhone(text) && (

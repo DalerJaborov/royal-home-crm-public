@@ -305,7 +305,7 @@ describe("карточка объекта: озвучка для агента", 
   });
   it("служебное (передача монтажёру, отчёт собственнику) — только маркетингу и руководству, свёрнутым, и только во вкладке ролика", () => {
     const marketing = render({ canApprove: true, versions: [version({ approvedAt: "2026-11-14" })] });
-    expect(marketing).toContain("Служебное"); expect(marketing).toContain("Только новую озвучку"); expect(marketing).toContain("<details");
+    expect(marketing).toContain("Служебное"); expect(marketing).toContain("Исходники и озвучку"); expect(marketing).toContain("<details");
     expect(render({ versions: [version({ approvedAt: "2026-11-14" })] })).not.toContain("Служебное");
     expect(render({ canApprove: true, versions: [version({ approvedAt: "2026-11-14" })] }, "card")).not.toContain("Служебное");
   });

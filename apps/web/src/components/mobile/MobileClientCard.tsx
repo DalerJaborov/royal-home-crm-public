@@ -1,7 +1,7 @@
 import { clientHeadingName } from "../../lib/clientFormat";
 import { ShellOwnHeader } from "../rh2/ShellOwnHeader";
 import { ShowingQuestionsPanel } from "../ShowingQuestionsPanel";
-import { type ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Home, MessageSquare, MoreVertical, Pencil } from "lucide-react";
 import { Rh2Sheet } from "../rh2/Rh2Sheet";
 import { CallPhoneChooser, type CallPhoneOption } from "../CallPhoneChooser";
@@ -80,6 +80,8 @@ export interface MobileClientCardProps {
   moreError: string | null;
   showMoreSheet: boolean;
   onShowMoreSheet: (v: boolean) => void;
+  /** Пришли по `?tab=market` — после показа карточки прокрутить к разделу «Рынок». */
+  openMarketOnMount?: boolean;
 }
 
 export function MobileClientCard({
@@ -124,8 +126,13 @@ export function MobileClientCard({
   moreError,
   showMoreSheet,
   onShowMoreSheet,
+  openMarketOnMount = false,
 }: MobileClientCardProps) {
   const dismissSimilar = useDismissSimilarClient(client.id);
+  const marketRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (openMarketOnMount) marketRef.current?.scrollIntoView({ block: "start" });
+  }, [openMarketOnMount]);
 
   return (
     <div className="rh2 mh">
@@ -252,10 +259,6 @@ export function MobileClientCard({
               <ClientInsight client={client} />
               {intentConfirmation}
               {overviewProperties}
-              {/* «С площадок» под покупателем: те же объявления и действия, что на ПК (17.11.2026). */}
-              {canBuy && (
-                <div className="client-overview-properties"><MarketBuyerListings key={`market:${client.id}`} clientId={client.id} /></div>
-              )}
               {overviewNextStep}
               {canBuy && client.desiredPlaces && client.desiredPlaces.length > 0 && (
                 <details className="cd-about" style={{ marginTop: 12 }}>
@@ -267,6 +270,19 @@ export function MobileClientCard({
               )}
             </div>
           </section>
+
+          {/* Рынок: объявления с сайтов под запрос покупателя — отдельный раздел,
+              как вкладка «Рынок» на ПК (?tab=market, PR #584); тот же блок. */}
+          {canBuy && (
+            <section className="sec" ref={marketRef} id="client-market">
+              <div className="sec-t">
+                <h2>Рынок</h2>
+              </div>
+              <div className="card-s" style={{ padding: "12px 16px" }}>
+                <div className="client-overview-properties"><MarketBuyerListings key={`market:${client.id}`} clientId={client.id} /></div>
+              </div>
+            </section>
+          )}
 
           {/* Отправки и показы: отдельный журнал, без второго подборщика. */}
           <section className="sec">
