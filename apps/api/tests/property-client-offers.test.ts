@@ -43,7 +43,9 @@ let callbackId = 1;
 
 async function mkAgent(key: string, n: number, role: string, withTelegram = true) {
   const chatId = withTelegram ? String(830_000_000 + Number(runId) * 10 + n) : null;
-  const fullName = `${key === "umed" ? "Умед" : key} ${runId}`;
+  // Имя без ряда из 7 цифр: уведомление сотруднику — свободный текст, и такой ряд маска номера закрывает
+  // (lib/phoneTextMask.ts); у живого сотрудника цифр в имени нет, хвоста из четырёх хватает для различия.
+  const fullName = `${key === "umed" ? "Умед" : key} ${runId.slice(-4)}`;
   const agent = await prisma.agent.create({ data: {
     fullName, phone: `+992${Math.floor(Math.random() * 900_000_000) + 100_000_000}`, role: role as "AGENT",
     passwordHash: await bcrypt.hash("testpass123", 4), telegramUserId: chatId, telegramChatId: chatId,

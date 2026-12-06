@@ -146,6 +146,7 @@ const CUR_AFTER = String.raw`${SP}{0,2}(?:сомон\p{L}{0,3}|смн|сом(?!\
 const CUR_BEFORE = String.raw`(?:\$|usd|tjs|€)${SP}{0,2}`;
 const DAY = String.raw`(?:0?[1-9]|[12]\d|3[01])`;
 const MONTH = String.raw`(?:0?[1-9]|1[0-2])`;
+const MONTH_WORD = String.raw`(?:январ|феврал|марта|апрел|мая|июн|июл|август|сентябр|октябр|ноябр|декабр)\p{L}{0,2}(?!\p{L})`;
 const DATE = String.raw`(?:${DAY}([./-])${MONTH}\1(?:(?:19|20)\d{2}|\d{2})|(?:19|20)\d{2}-${MONTH}-${DAY})`;
 const TIME = String.raw`(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?:\.\d{1,3})?`;
 
@@ -183,6 +184,8 @@ const EXCEPTIONS: Array<[RegExp, ExceptionKind]> = [
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/giu, "uuid"],
   // Дата, дата со временем (ISO тоже), время, диапазон времени.
   [new RegExp(String.raw`(?<!\d)${DATE}(?:[T,${SP.slice(1, -1)}]{1,3}${TIME}Z?)?(?!\d)`, "giu"), "date"],
+  // Дата словом: «20 октября», «1 мая» — день с месяцем, не часть номера.
+  [new RegExp(String.raw`(?<!\d)(?:[1-9]|[12]\d|3[01])${SP}{1,2}${MONTH_WORD}`, "giu"), "date"],
   [new RegExp(String.raw`(?<![\d:])${TIME}(?:${SP}{0,2}[-–—]${SP}{0,2}${TIME})?(?![\d:])`, "giu"), "time"],
   // Список сумм с валютой в конце: «450 000, 520 000, 610 000 сом», «450, 650, 850 тыс сом».
   [new RegExp(String.raw`(?<![\d+＋])\d{1,3}(?:${SP}\d{3}){0,4}(?:,${SP}{0,2}\d{1,3}(?:${SP}\d{3}){0,4}){1,8}${SP}{0,2}${CUR_TAIL}`, "giu"), "money"],
@@ -212,7 +215,13 @@ const EXCEPTIONS: Array<[RegExp, ExceptionKind]> = [
   // Список коротких чисел через запятую и пробел: «маршрутки 8, 18, 22, 33».
   [new RegExp(String.raw`(?<!\d|\d[.,])\d{1,3}(?:,${SP}{1,2}\d{1,3}){2,12}(?!\d|[.,]\d)`, "gu"), "list"],
   // Метка времени в миллисекундах (Date.now(): 13 цифр с «1», 2017–2033 гг.) подряд, без разделителей.
-  [/(?<![\d+＋])1[5-9]\d{11}(?!\d)/gu, "stamp"],
+  // От 13 до 16 цифр с «15…19» без «+»: номеров такой длины с кодом «1» не бывает (NANP — 11 цифр), а Date.now()
+  // и метки с хвостом-случайным числом в подписях и журналах — сплошь такие.
+  [/(?<![\d+＋])1[5-9]\d{11,14}(?!\d)/gu, "stamp"],
+  // Служебные id: чат-группа Telegram «-100» + 10 цифр, якорь строки в ссылке на код «#L120-L135».
+  [/(?<![\d\p{L}])-100\d{10}(?!\d)/gu, "stamp"],
+  // Якорь — только сразу после имени файла с расширением («schema.prisma#L…»): голое «#L…» остаётся цифрами.
+  [/(?<=\.[A-Za-z]{1,8})#L\d{1,6}(?:-L\d{1,6})?(?!\d)/gu, "stamp"],
   // Явная метка: «№ 123», «ID 123», «chat_id=123», «ОБ-1234», «ИНН 1234567», «счёт 1234567».
   // Только число до 8 цифр, не похожее на номер (проверка ниже); цифры метки вычитаются из куска,
   // но в своей группе («№ 93555 1234») проверяются вместе с соседями.
@@ -286,7 +295,10 @@ function moneyIsReal(s: string, at: number, text: string, parts: string[]): bool
     // Одна группа до 4 цифр без разрядов («1234 сом», «12-34 $»), приклеенная к цифрам слева. Цена
     // с разрядами («2016 1 790 $/м²», «дом 8 1 967 $/м²») — цена, перенос строки — граница записи.
     const singleGroup = parts[0].length <= 4 && !parts[0].endsWith("000") && !/^\d{1,3}[    ]\d{3}/u.test(text);
-    if (singleGroup && glued) return false;
+    // Слева уже целый номер («927001122 500 TJS») — сумма своя, номер закрывается отдельно.
+    const left = (/[\d \-.()    ]{1,30}$/u.exec(s.slice(Math.max(0, at - 30), at))?.[0] ?? "").replace(/\D/gu, "");
+    const leftIsPhone = left.length === 9 ? /^[3-9]/u.test(left) : left.length === 12 && left.startsWith("992");
+    if (singleGroup && glued && !leftIsPhone) return false;
   }
   return true;
 }
@@ -295,7 +307,7 @@ type Range = [number, number, ExceptionKind, string];
 
 const EXCEPTION_HINT: Record<ExceptionKind, RegExp> = {
   uuid: /-/u,
-  date: /[./-]/u,
+  date: /[./-]|январ|феврал|марта|апрел|мая|июн|июл|август|сентябр|октябр|ноябр|декабр/iu,
   time: /:/u,
   money: /цен|стоим|бюджет|стоит|сом|смн|\dс|\d[    ]{1,2}с|tjs|usd|eur|\$|долл|руб|€|евро|у\.?.?е|тыс|млн|000/iu,
   size: /[×xх*]/iu,
@@ -306,7 +318,7 @@ const EXCEPTION_HINT: Record<ExceptionKind, RegExp> = {
   dims: /\//u,
   year: /(?:19|20)\d\d/u,
   list: /,/u,
-  stamp: /\d{13}/u,
+  stamp: /\d{13}|-100\d|#L\d/u,
   id: /№|id|ид|об|ob|пк|pk|инн|сч|л\/с|верси|version|v/iu,
 };
 
@@ -679,6 +691,8 @@ function scan(s: string): Scan {
     const hardJoinable = (q: Piece): boolean => {
       const r = ranges[rangeOf[q.a]];
       if (r[2] === "date") return !/\d{4}/u.test(r[3]);
+      // Метка времени, служебный id и uuid — отдельное число, частью номера не бывают.
+      if (r[2] === "stamp" || r[2] === "uuid") return false;
       if (r[2] === "money") return !(/[^\d\s.,    ]/u.test(r[3]) && realDigits(digits, q.a, q.b).endsWith("000"));
       return true;
     };
@@ -731,7 +745,8 @@ function scan(s: string): Scan {
       if (!p.phone || like(own)) continue;
       for (const j of [i - 1, i + 1]) {
         const q = pieces[j];
-        if (!q || !q.hard || strongGap((j < i ? q : p).b)) continue;
+        // Метка времени, служебный id, uuid и дата с годом соседом номера не становятся (hardJoinable).
+        if (!q || !q.hard || !hardJoinable(q) || strongGap((j < i ? q : p).b)) continue;
         q.phone = true;
       }
     }
@@ -1160,10 +1175,19 @@ function hideContacts(text: string): string {
 
 // ───────────────────────────── публичное ─────────────────────────────
 
-/** Где в тексте номера (для своих масок рядом — например, «кроме середины» в CRM). */
-export function findPhoneSpans(text: string): Array<{ start: number; end: number; digits: string }> {
+/**
+ * Где в тексте номера (для своих масок рядом — например, «кроме середины» в CRM).
+ * `likelyOnly` — только то, что само похоже на номер (вид номера, метка рядом, цифры словами, известный номер):
+ * для имён и журнала ошибок, где короткие id и метки времени («Клиент 1234567», «сбой 18079822») — не номер,
+ * а потеря их ломает поиск причины. Свободный текст, группа и выход наружу идут без него.
+ */
+export function findPhoneSpans(text: string, options: { likelyOnly?: boolean } = {}): Array<{ start: number; end: number; digits: string }> {
   if (!text) return [];
-  return phoneSpans(text.slice(0, PHONE_SCAN_LIMIT)).map((s) => ({ start: s.start, end: s.end, digits: spanDigits(s) }));
+  const spans = phoneSpans(text.slice(0, PHONE_SCAN_LIMIT));
+  const kept = options.likelyOnly
+    ? spans.filter((s) => s.words !== undefined || s.digits.some((d) => d.labeled) || isPhoneLikeDigits(spanDigits(s)))
+    : spans;
+  return kept.map((s) => ({ start: s.start, end: s.end, digits: spanDigits(s) }));
 }
 
 /** Есть ли в тексте номер (или ник / ссылка-контакт). Слой 3: проверка готового текста. */

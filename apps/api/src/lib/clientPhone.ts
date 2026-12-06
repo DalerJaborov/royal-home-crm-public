@@ -168,10 +168,15 @@ export function maskPhonesInText(text: string): string {
  * сервиса, по которому ищут поломку, а номер клиента — личные данные.
  */
 export function maskPhoneNumbersInText(text: string): string {
+  // Имя и журнал ошибок: только то, что само похоже на номер — id и метки времени остаются (findPhoneSpans).
+  return maskPhoneSpans(text, true);
+}
+
+function maskPhoneSpans(text: string, likelyOnly: boolean): string {
   if (!text) return text;
   let out = "";
   let pos = 0;
-  for (const span of findPhoneSpans(text)) {
+  for (const span of findPhoneSpans(text, { likelyOnly })) {
     const raw = text.slice(span.start, span.end);
     // Уже закрытый номер («+9929300••456») второй раз не маскируем: маска не сдвигается при повторе.
     if (raw.includes(CLIENT_PHONE_MASK_CHAR)) continue;
@@ -197,8 +202,9 @@ export function maskPhoneNumbersInText(text: string): string {
  * добивка по цепочке из 9+ цифр с разделителями.
  */
 export function maskPhonesInFreeText(text: string): string {
-  // С 30.11.2026 детектор один (lib/phoneTextMask.ts) — свободный текст и имя разбираются одинаково.
-  return maskPhonesInText(text);
+  // Детектор один (lib/phoneTextMask.ts); свободный текст — без поблажки имени: любая цепочка от 7 цифр,
+  // не похожая на сумму, дату или площадь, закрыта.
+  return maskPhoneSpans(maskContactsInText(text), false);
 }
 
 /** Свободный текст в том виде, в каком его можно показать этому сотруднику.

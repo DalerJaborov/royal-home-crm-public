@@ -104,7 +104,8 @@ describe("POST /ai/assistant/actions/:id/*", () => {
   ])("$tool requires the current role when settled=$settled", async ({ tool: knowledgeTool, settled }) => {
     const { invalidateAgentAccess, loadAgentAccess } = await import("../src/auth/middleware.js");
     const { getCompanyKnowledge, knowledgeKey, saveCompanyKnowledge } = await import("../src/ai/assistant/knowledge.js");
-    const title = `Проба общей памяти ${runId} ${knowledgeTool} ${settled}`;
+    // Без ряда из 8 цифр: общая память не принимает текст, похожий на номер (validateCompanyKnowledge).
+    const title = `Проба общей памяти ${Number(runId).toString(36)} ${knowledgeTool} ${settled}`;
     const input = { title, content: "Тестовый порядок работы с карточками.", source: "Тестовый регламент" };
     // С 28.11.2026 базу знаний правят только директор и администратор (рубильник shabnamKnowledgeLeadersOnlyEnabled):
     // действие создаёт директор, а сторож проверяет, что роль перечитывается при подтверждении.
