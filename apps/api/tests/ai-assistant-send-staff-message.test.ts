@@ -101,7 +101,7 @@ describe("send_staff_message — превью и отправка", () => {
     const actor = actorFor(ids.sender);
     const pending = await createPendingAssistantAction(actor, TOOL, { to: names.recipient, text });
     expect(pending.preview.becomes).toEqual({ Сообщение: text });
-    expect(pending.preview.was).toEqual({ Кому: names.recipient });
+    expect(pending.preview.was).toEqual({ Кому: `${names.recipient} (Агент)` });
     expect(pending.preview.irreversible).toBe(true);
     expect(sendHtmlMessage).not.toHaveBeenCalled();
 
@@ -127,12 +127,12 @@ describe("send_staff_message — превью и отправка", () => {
 
   it("имя в падеже («Получателю …») находит того же сотрудника", async () => {
     const pending = await createPendingAssistantAction(actorFor(ids.sender), TOOL, { to: `Получателю Ш${tag}`, text: "Привет" });
-    expect(pending.preview.was).toEqual({ Кому: names.recipient });
+    expect(pending.preview.was).toEqual({ Кому: `${names.recipient} (Агент)` });
   });
 
   it("короткое имя в дательном («Нозе» ← Ноза) находит сотрудника (ревью волны 2)", async () => {
     const pending = await createPendingAssistantAction(actorFor(ids.sender), TOOL, { to: `Нозе ${tag}`, text: "Привет" });
-    expect(pending.preview.was).toEqual({ Кому: names.short });
+    expect(pending.preview.was).toEqual({ Кому: `${names.short} (Агент)` });
   });
 
   it("карточка в Telegram показывает длинный текст целиком, без обрезки", async () => {

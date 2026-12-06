@@ -215,11 +215,14 @@ export function dropVoiceAvailabilityClaims(reply: string): string {
 export function requestedAssistantReplyMode(text: string): AssistantReplyMode {
   return requestedAssistantReplyPreference(text).mode;
 }
+/** «|||» — разделитель живых сообщений. Там, где ответ уходит одним куском (карточка, подпись), это перенос строки. */
+const joinBubbles = (text: string) => text.replace(/\n?\s*\|\|\|\s*\n?/g, "\n");
+
 /** Plain fallback keeps link labels. Delivery attaches verified CRM links as buttons. */
 export function renderAssistantForTelegram(text: string, opts: {
   maskPhones: boolean;
 }): string {
-  return sanitizeAssistantReply(text, opts.maskPhones)
+  return joinBubbles(sanitizeAssistantReply(text, opts.maskPhones))
     .replace(MD_LINK, "$1")
     .replace(/\*\*(.+?)\*\*/g, "$1");
 }
@@ -264,7 +267,7 @@ export function decorateHtml(html: string): string {
 export function renderAssistantHtml(text: string, opts: {
   maskPhones: boolean;
 }): string {
-  text = sanitizeAssistantReply(text, opts.maskPhones);
+  text = joinBubbles(sanitizeAssistantReply(text, opts.maskPhones));
   const base = publicBase();
   const links: {
     label: string;

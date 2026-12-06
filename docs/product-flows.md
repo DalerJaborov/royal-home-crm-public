@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **821**. Развилок в самих путях: **2597**; вместе с задачами по расписанию и фоновыми заданиями — **4648**. Модулей: **92**.
+Путей: **821**. Развилок в самих путях: **2599**; вместе с задачами по расписанию и фоновыми заданиями — **4658**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1217,8 +1217,9 @@
   - const wasInactive = rest.isActive === true ? (await prisma.agent.findUnique({ where: { id: targetId }, select…
     · читает в базе: agent
   - если birthDate !== undefined
-    - data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
-      · дословно из кода
+    - если (target.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)
+      - data.birthDateChangedAt = new Date();
+        · дословно из кода
   - если rest.role !== undefined
     - const before = await prisma.agent.findUnique({ where: { id: targetId }, select: { role: true, permissions: tr…
       · читает в базе: agent
@@ -10214,6 +10215,9 @@
   - data.email = email || null;
     · дословно из кода
 - если birthDate !== undefined
+  - если (existing.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)
+    - data.birthDateChangedAt = new Date();
+      · дословно из кода
   - если birthDate !== null
     - data.birthdayOnboardedAt = new Date();
       · дословно из кода
@@ -20614,6 +20618,46 @@
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
 
+### assistant-card-expiry — * * * * *
+
+- пробует
+  - await runAssistantCardExpiryNotice();
+    · зовёт runAssistantCardExpiryNotice()
+    - const due = await prisma.assistantAction.findMany({ where: { cardMessageId: { not: null }, cardExpiryNotedAt:…
+      · читает в базе: assistantAction
+    - для каждого: const bundleId of new Set(due.flatMap((row) => (row.bundleId ? [row.bundleId] : [])))
+      - const actions = await prisma.assistantAction.findMany({ where: { bundleId }, orderBy: [{ createdAt: "asc" }, …
+        · читает в базе: assistantAction
+      - если actions.some((a) => (a.status !== "PENDING" && a.status !== "EXPIRED") || a.expiresAt > now)
+        - continue;
+          · переходит к следующему
+      - const claimed = await prisma.assistantAction.updateMany({ where: { bundleId, cardExpiryNotedAt: null }, data:…
+        · меняет в базе: assistantAction
+      - если claimed.count === 0
+        - continue;
+          · переходит к следующему
+      - await prisma.assistantAction.updateMany({ where: { bundleId, status: "PENDING" }, data: { status: "EXPIRED", …
+        · меняет в базе: assistantAction
+      - если !chatId || !messageId
+        - continue;
+          · переходит к следующему
+      - если isExpiredExpenseBatch(actions, now)
+        - await showExpiredExpenseCard(chatId, messageId, first, bundleId);
+          · зовёт showExpiredExpenseCard()
+        - continue;
+          · переходит к следующему
+      - const card = expiredCardText(actions.map((a)
+        · зовёт expiredCardText()
+      - const text = sanitizeAssistantReply(card.text, chatId.startsWith("-"));
+        · зовёт sanitizeAssistantReply()
+- если сорвалось
+  - reportCronTickError("Ошибка отметки просроченных карточек Шабнам", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
 ### assistant-group-link-hints — */5 * * * *
 
 - await sweepLinkHints();
@@ -26236,7 +26280,12 @@
     - если !(await automationSwitchOn("shabnamCallCoachEnabled"))
       - return { agents: 0, sent: 0 };
         · дословно из кода
-    - const rows = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: new Date(now.getTime() - LOOKBAC…
+    - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { shabnamCallCoachMod…
+      · читает в базе: settings
+    - если daily && dushanbeWallClock(now).getUTCHours() !== DIGEST_HOUR
+      - return { agents: 0, sent: 0 };
+        · дословно из кода
+    - const rows = await prisma.callAnalysis.findMany({ where: { createdAt: { gte: new Date(now.getTime() - lookbac…
       · читает в базе: callAnalysis
     - для каждого: const r of rows
       - if (r.agent.isActive && r.agent.telegramChatId) byAgent.set(r.agentId, [...(byAgent.get(r.agentId) ?? []), r]…
@@ -26245,14 +26294,22 @@
       - если !(await isSubscribed(agentId, calls[0]!.agent.role, "call_coach"))
         - continue;
           · переходит к следующему
+      - const dayKey = `shabnam-coach-day:${agentId}:${dushanbeDateString(now)}`;
+        · зовёт dushanbeDateString()
+      - если daily && (await claimNoticeKeys(agentId, "shabnam_call_coach", [dayKey], () => "Разбор звонков за день")).len…
+        - continue;
+          · переходит к следующему
       - const claimed = await claimNoticeKeys(agentId, "shabnam_call_coach", calls.map((c)
         · зовёт claimNoticeKeys()
       - если fresh.length === 0
+        - если daily
+          - await releaseNoticeKeys([dayKey]);
+            · зовёт releaseNoticeKeys()
         - continue;
           · переходит к следующему
       - const html = coachText(fresh.map((c)
         · зовёт coachText()
-      - const status = await sendStaffNotice({ agentId, kind: "shabnam_call_coach", html, attachKeys: claimed, subjec…
+      - const status = await sendStaffNotice({ agentId, kind: "shabnam_call_coach", html, attachKeys: daily ? [dayKey…
         · зовёт sendStaffNotice()
       - если status === "sent"
         - sent++;
@@ -26297,10 +26354,15 @@
     - const wall = dushanbeWallClock(now);
       · зовёт dushanbeWallClock()
     - если wall.getUTCHours() >= 9
-      - const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null }>>…
+      - const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null; bi…
         · обращается к базе своим SQL
       - для каждого: const p of people
         - если !groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))
+          - continue;
+            · переходит к следующему
+        - если dateChangedToday(p.birthDateChangedAt, now)
+          - await askBirthdayCheck(p.id, wall.getUTCFullYear());
+            · зовёт askBirthdayCheck()
           - continue;
             · переходит к следующему
         - const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, aw…

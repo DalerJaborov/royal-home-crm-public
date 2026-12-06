@@ -47,6 +47,7 @@ export async function sendTelegramPriceConfirmationPhotos(
   text: string,
   buttons: TelegramInlineButton[][],
   replyTo?: number,
+  onSent?: (messageId: number) => Promise<void>,
 ): Promise<boolean> {
   if (action.tool !== "change_property_price" || text.length > PHOTO_CAPTION_LIMIT) return false;
   // This title is built by the price executor from the resolved record.
@@ -68,6 +69,7 @@ export async function sendTelegramPriceConfirmationPhotos(
     return true;
   }
   if (!Number.isInteger(coverMessageId)) return true;
+  await onSent?.(coverMessageId);
   for (const photo of otherPhotos) {
     try {
       await sendPhotoFromDisk(chatId, photo, undefined, undefined, 5_000, { singleAttempt: true, replyTo: coverMessageId });

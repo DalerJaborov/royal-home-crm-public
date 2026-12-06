@@ -113,6 +113,11 @@ export function forgetSentMessages(chatId: string, ids: readonly number[], now =
   keep(chatId, (log.get(chatId) ?? []).filter((e) => !drop.has(e.id)), now);
 }
 
+/** Номер последнего своего сообщения в личном чате; 0 — не знаем (например, после перезапуска). */
+export function lastSentMessageId(chatId: string): number {
+  return (log.get(chatId) ?? []).reduce((max, e) => Math.max(max, e.id), 0);
+}
+
 /** Для тестов. */
 export function resetSentMessageLogForTests(): void {
   log.clear();
