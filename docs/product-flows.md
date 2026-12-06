@@ -5584,11 +5584,11 @@
         · дословно из кода
     - assignedBySupervisor = waiting.map((c)
       · зовёт clientNamePhoneSafe()
-- const [districtGroups, money] = await Promise.all([ prisma.property.groupBy({ by: ["districtId"], where: { st…
+- const [districtGroups, money] = await Promise.all([ ownScopeOnly ? Promise.resolve([] as { districtId: string…
   · считает в базе: property
 - const districts = await prisma.district.findMany({ where: { id: { in: districtIdsPresent } } });
   · читает в базе: district
-- const [portfolioRows, medianRows] = await Promise.all([ prisma.$queryRaw<{ total: number | null }[]>` SELECT …
+- const [portfolioRows, medianRows] = ownScopeOnly ? [[], []] as [{ total: number | null }[], { districtId: str…
   · обращается к базе своим SQL
 - const demandCounts = await computeDemandCounts(topProperties);
   · зовёт computeDemandCounts()

@@ -263,3 +263,9 @@
    числа и «Ещё» (остальные раскрываются на месте). */
 :root[data-ui-look="royal"] [data-ry-section="home2"] [data-ry-section="director"] .dd-agent-card > .ry-btn.h2-more-btn { justify-self: start; min-height: 44px; margin: -4px 0 -4px -12px; font-size: var(--rh-fs-sm); }
 :root[data-ui-look="royal"] [data-ry-section="home2"] [data-ry-section="director"] .dd-agent-grid dd { font-variant-numeric: tabular-nums; }
+
+/* Волна D (06.12.2026): «Аналитика за период» директора — свёрнутый блок; «На сегодня всё спокойно» у агента. */
+:root[data-ui-look="royal"] [data-ry-section="home2"] .h2-fold > .h2-fold-sum { display: flex; align-items: center; min-height: 48px; padding: 0 20px; border-radius: var(--rh-r-lg); background: var(--rh-ui-card); box-shadow: var(--rh-ui-shadow), 0 0 0 1px var(--rh-ui-ring); color: var(--rh-ui-text); font-size: var(--rh-fs-md); font-weight: 600; cursor: pointer; list-style: none; }
+:root[data-ui-look="royal"] [data-ry-section="home2"] .h2-fold > .h2-fold-sum::after { content: "▾"; margin-left: auto; color: var(--rh-ui-hint); transition: transform .15s; }
+:root[data-ui-look="royal"] [data-ry-section="home2"] .h2-fold[open] > .h2-fold-sum { margin-bottom: 16px; }
+:root[data-ui-look="royal"] [data-ry-section="home2"] .h2-fold[open] > .h2-fold-sum::after { transform: rotate(180deg); }

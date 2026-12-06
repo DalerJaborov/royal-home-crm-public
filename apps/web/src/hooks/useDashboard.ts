@@ -9,7 +9,8 @@ export interface DashboardSummary {
     hotClients: number;
     showingsWeek: number;
     commissionMonth: number;
-    commissionPlan: number;
+    /** null — у сотрудника без finance.view план компании не приходит. */
+    commissionPlan: number | null;
     /**
      * Чья комиссия в `commissionMonth`: «own» — своя (агент), «company» — всего
      * агентства. План месяца при этом всегда общий: личных планов в CRM нет.

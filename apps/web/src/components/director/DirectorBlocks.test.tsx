@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DirectorDashboardResponse } from "@royal-home/shared";
-import { AgentsBlock, DirectorBlocks, KpiTile, kpiTileVariant } from "./DirectorBlocks";
+import { AgentsBlock, DirectorBlocks, KpiTile, kpiTileVariant, visibleKpis } from "./DirectorBlocks";
 import { blockOrder } from "../../lib/directorFormat";
 
 /** Блоки дашборда директора на подменённом ответе: сравнение, цвет по смыслу, деньги, сортировка, порядок по ролям. */
@@ -59,6 +59,29 @@ describe("плитка KPI", () => {
     wrap(<KpiTile kpi={kpi({})} onDrill={onDrill} />);
     fireEvent.click(screen.getByRole("button", { name: /Новые заявки: 10/ }));
     expect(onDrill).toHaveBeenCalledWith("newLeads", "Новые заявки");
+  });
+});
+
+describe("плитки KPI: дубли и нули (волна D, 06.12.2026)", () => {
+  it("«Без контакта» в KPI нет — оно живёт в «Скорости ответа», одно место на экран", () => {
+    const d = data(true);
+    d.kpis = [...d.kpis, kpi({ key: "noContact", label: "Без контакта", value: 9, prev: 3, goodWhen: "down", drillKey: "noContact" })];
+    expect(visibleKpis(d).map((k) => k.key)).not.toContain("noContact");
+    const { container } = wrap(<DirectorBlocks data={d} order={["kpi", "speed"]} mobile={false} onDrill={() => {}} />);
+    expect(container.querySelectorAll("[data-kpi='noContact']")).toHaveLength(0);
+    expect(screen.getAllByText("Без контакта")).toHaveLength(1);
+  });
+  it("плитка с нулём и без прошлого периода скрыта; ноль при ненулевом прошлом — остаётся (это падение)", () => {
+    const d = data(true);
+    d.kpis = [kpi({ key: "meetings", label: "Встречи", value: 0, prev: 0 }), kpi({ key: "showings", label: "Показы", value: 0, prev: null }),
+      kpi({ key: "deals", label: "Сделки", value: 0, prev: 2, drillKey: "deals" }), kpi({})];
+    expect(visibleKpis(d).map((k) => k.key)).toEqual(["deals", "newLeads"]);
+  });
+  it("все плитки пустые — строка «За период пока пусто»", () => {
+    const d = data(true);
+    d.kpis = [kpi({ value: 0, prev: 0 })];
+    const { container } = wrap(<DirectorBlocks data={d} order={["kpi"]} mobile={false} onDrill={() => {}} />);
+    expect(container.textContent).toContain("За период пока пусто");
   });
 });
 
@@ -126,12 +149,19 @@ describe("права на список и план по умолчанию (ре
     expect(screen.queryByText("Открыть список отказов")).toBeNull();
     expect(container.querySelectorAll(".dd-tile").length).toBeGreaterThan(5);
   });
-  it("план из умолчания — «План не задан», а не процент", () => {
+  it("план не задан (из умолчания) — блока «План и факт» нет вовсе, ни «0%», ни «План не задан» (волна D)", () => {
     const d = data(true);
     d.plan = { commissionPlan: null, planIsDefault: true, fact: 5000, pct: null, left: null, month: "2026-11" };
-    const { container } = wrap(<DirectorBlocks data={d} order={["plan"]} mobile={false} onDrill={() => {}} />);
-    expect(container.textContent).toContain("План не задан");
+    const { container } = wrap(<DirectorBlocks data={d} order={["plan", "kpi"]} mobile={false} onDrill={() => {}} />);
+    expect(container.querySelector("#dd-plan")).toBeNull();
+    expect(container.textContent).not.toContain("План не задан");
     expect(container.querySelector(".dd-ring")).toBeNull();
+  });
+  it("план задан, факта нет (0) — кольцо «0%» остаётся: это правда", () => {
+    const d = data(true);
+    d.plan = { commissionPlan: 10000, planIsDefault: false, fact: 0, pct: 0, left: 10000, month: "2026-11" };
+    const { container } = wrap(<DirectorBlocks data={d} order={["plan"]} mobile={false} onDrill={() => {}} />);
+    expect(container.querySelector(".dd-ring")?.getAttribute("aria-label")).toBe("План выполнен на 0 процентов");
   });
   it("нет даты активности — «давно»", () => {
     wrap(<AgentsBlock data={data(true)} mobile={false} />);

@@ -2,7 +2,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * ГЛАВНАЯ РУКОВОДИТЕЛЯ = ДАШБОРД (21.11.2026; с 27.11 — под блоками макета, пачка home2): кто его получает,
@@ -25,6 +25,8 @@ import { homeBlocksFor } from "./core";
 import { HOME_BLOCKS, HOME_LAYOUT, RoyalRoleHome } from "./registry";
 
 afterEach(cleanup);
+// «Аналитика за период» директора свёрнута, пока её не раскрыли (волна D): здесь она раскрыта.
+beforeEach(() => { localStorage.setItem("rh:home:analytics-open", "1"); });
 const renderHome = () => render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><RoyalRoleHome /></MemoryRouter></QueryClientProvider>);
 const shown = (container: HTMLElement) => [...container.querySelectorAll("[data-block]")].map((el) => el.getAttribute("data-block"));
 

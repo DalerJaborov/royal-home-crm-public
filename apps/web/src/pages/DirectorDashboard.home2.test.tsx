@@ -93,9 +93,12 @@ describe("«Аналитика» на главной против прежнег
     const home = wrap(<DirectorDashboardBlock />);
     const root = home.getByTestId("director-dashboard");
     const after = inventory(root);
-    expect(after).toEqual(before);
+    // На главной директора «План и факт» и «Откуда приходят» не повторяются: план — плита
+    // комиссии, источники — колонка выше (волна D, 06.12.2026). Остальное — то же самое.
+    expect(after).toEqual({ ...before, sections: before.sections.filter((id) => id !== "dd-plan" && id !== "dd-sources") });
     expect(before.actions).toEqual(["Excel", "Печать"]);
-    expect(before.kpis).toEqual(["newLeads", "noContact", "revenue"]);
+    // «Без контакта» — одно место на экране: плитка «Скорость ответа».
+    expect(before.kpis).toEqual(["newLeads", "revenue"]);
     within(root).getByRole("heading", { name: "Аналитика", level: 2 });
     // Серых списков браузера на главной нет — их заменила кнопка «Фильтры».
     expect(root.querySelector("select")).toBeNull();

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { NO_CONTACT_TEXT, pluralizeRu } from "@royal-home/shared";
+import { pluralizeRu } from "@royal-home/shared";
 import { useCan, useCanCreateProperty, useIsReadOnly } from "../../../lib/permissions";
 import { useNavigation } from "../../../lib/navigation";
 import { useAuthStore } from "../../../store/auth";
@@ -97,7 +97,6 @@ export function CommissionPlate() {
   const [value, unit] = moneyParts(c.fact);
   const pipeline = c.pipeline && c.pipeline.deals > 0 ? c.pipeline : null;
   const inWork = d.hero.dealsInPipeline;
-  const noContact = inWork.stuckTotal;
   const settingsTo = d.hasRoute("/settings") && d.can("settings.manage") ? "/settings?tab=money" : undefined;
   return (
     <section className="h2-plate" aria-label={`Комиссия за ${month}`} data-block-body="plate">
@@ -127,10 +126,6 @@ export function CommissionPlate() {
           ? <Mini icon="handshake" value={num(pipeline.deals)} label={`в ${pluralizeRu(pipeline.deals, ["сделке", "сделках", "сделках"])}`}
             note={`≈ ${formatMoney(Math.round(pipeline.expectedTjs), "TJS")}`} to={d.hasRoute("/deals") ? "/deals" : undefined} />
           : <Mini icon="handshake" value={num(inWork.count)} label="в работе" note={pluralizeRu(inWork.count, ["покупатель", "покупателя", "покупателей"])} to={d.hasRoute("/clients") ? "/clients" : undefined} />}
-        {typeof noContact === "number" && (
-          <Mini icon="circle-alert" value={num(noContact)} label={noContact > 0 ? NO_CONTACT_TEXT.tile : NO_CONTACT_TEXT.zero} tone={noContact > 0 ? "warn" : undefined}
-            to={noContact > 0 && d.hasRoute("/clients") ? "/clients?slice=noContact" : undefined} />
-        )}
       </span>
     </section>
   );
