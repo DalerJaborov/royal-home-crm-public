@@ -30855,6 +30855,8 @@
       · меняет в базе: client
   - const adProperty = progress.intakeContext.propertyId ? null : await conversationAdPropertyForLead(action.nati…
     · зовёт conversationAdPropertyForLead()
+  - await reconcileLeadOwnerWithFocus(action.nativeId);
+    · зовёт reconcileLeadOwnerWithFocus()
 - когда попытки кончились
   - await logSystemError("background-jobs", "Новая заявка сохранена, но её правило назначения не завершилось; про…
     · запись в журнал ошибок
@@ -31192,6 +31194,8 @@
       · запись в журнал ошибок
     - await alarmLeadOnlyIntake({ conversationId: conversation.id, propertyId: intake.propertyId, reason: "no_agent…
       · зовёт alarmLeadOnlyIntake()
+  - await reconcileLeadOwnerWithFocus(conversation.id);
+    · зовёт reconcileLeadOwnerWithFocus()
 - если result.status === "wait"
   - throw new Error(result.reason);
     · ошибка Error — «result.reason»
@@ -31268,6 +31272,8 @@
           · запись в журнал ошибок
         - await alarmLeadOnlyIntake({ conversationId: conversation.id, propertyId: intake.propertyId, reason: "no_agent…
           · зовёт alarmLeadOnlyIntake()
+      - await reconcileLeadOwnerWithFocus(conversation.id);
+        · зовёт reconcileLeadOwnerWithFocus()
   - если сорвалось
     - await logSystemError("background-jobs", `[alarm] Режим «только заявки»: заявка из переписки не оформлена (диа…
       · запись в журнал ошибок

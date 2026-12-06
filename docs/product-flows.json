@@ -139892,6 +139892,14 @@
         "зовёт conversationAdPropertyForLead()"
        ],
        "c": []
+      },
+      {
+       "k": "do",
+       "t": "await reconcileLeadOwnerWithFocus(action.nativeId);",
+       "a": [
+        "зовёт reconcileLeadOwnerWithFocus()"
+       ],
+       "c": []
       }
      ],
      "from": "processNewCustomerLeadPolicy() — apps/api/src/services/leads/intake.ts"
@@ -141458,6 +141466,14 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "do",
+       "t": "await reconcileLeadOwnerWithFocus(conversation.id);",
+       "a": [
+        "зовёт reconcileLeadOwnerWithFocus()"
+       ],
+       "c": []
       }
      ],
      "from": "runCustomerLeadOnlyIntake() — apps/api/src/lib/customerLeadOnlyCore.ts"
@@ -141820,6 +141836,14 @@
              "c": []
             }
            ]
+          },
+          {
+           "k": "do",
+           "t": "await reconcileLeadOwnerWithFocus(conversation.id);",
+           "a": [
+            "зовёт reconcileLeadOwnerWithFocus()"
+           ],
+           "c": []
           }
          ],
          "from": "runCustomerLeadOnlyIntake() — apps/api/src/lib/customerLeadOnlyCore.ts"
