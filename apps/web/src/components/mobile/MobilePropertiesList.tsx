@@ -2,9 +2,8 @@ import { useState, type Dispatch, type ReactNode, type SetStateAction } from "re
 import { Link } from "react-router-dom";
 import { Search, X, SlidersHorizontal, Plus } from "lucide-react";
 import { Pagination } from "../Pagination";
-import { useCan, useCanCreateProperty } from "../../lib/permissions";
+import { useCanCreateProperty } from "../../lib/permissions";
 import { useAuthStore } from "../../store/auth";
-import { useSiteNotifications } from "../../hooks/useSiteNotifications";
 import { Rh2Sheet } from "../rh2/Rh2Sheet";
 import { formatMoney, formatPricePerSqm, PROPERTY_TYPE_LABELS, STAGE_OWNER_LABELS } from "../../lib/format";
 import { formatPropertyCode } from "../../lib/clientFormat";
@@ -117,13 +116,9 @@ export function MobilePropertiesList({
   // было ловушки фокуса. Подачу корпус выбирает сам, и на телефоне это нижняя
   // шторка (`.sheet.bottom`) — как у всех остальных окон CRM; жёсткий
   // `sheet right` был здесь единственным исключением.
-  // Вкладка «Изменения на сайте» (перенос меню 15.09.2026) — тот же счётчик и
-  // право, что в lib/navigation.ts / pages/Properties.tsx.
-  const can = useCan();
   // A12 (владелец 02.10.2026): СБ объекты не заводит — «+» в шапке ей не рисуем.
   const canCreateProperty = useCanCreateProperty();
   const myId = useAuthStore((s) => s.agent?.id);
-  const { data: siteNotifications } = useSiteNotifications({ enabled: can("siteChanges.view") });
   // Объекты переданы мне и ждут «Принять» — тот же запрос и та же сводка, что
   // на широком экране (Properties.tsx), см. PropertyOwnerCard.tsx на карточке.
   const { data: handoverPending } = useHandoverPendingProperties();

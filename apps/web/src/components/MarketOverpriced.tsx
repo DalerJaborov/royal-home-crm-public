@@ -19,7 +19,9 @@ import { Rh2ErrorState } from "./rh2/Rh2ErrorState";
 const PAGE = 10;
 
 export function MarketOverpricedView({ data, shown = PAGE, onMore }: { data: MarketOverpricedResponse; shown?: number; onMore?: () => void }) {
-  const visible = data.items.slice(0, shown);
+  const ordered = [...data.items.filter((i) => !i.suspect), ...data.items.filter((i) => i.suspect)];
+  const visible = ordered.slice(0, shown);
+  const firstSuspect = visible.findIndex((i) => i.suspect);
   return (
     <section className="card" aria-label="Наши объекты дороже рынка" data-testid="market-overpriced">
       <div className="sec-h stack">
@@ -42,8 +44,13 @@ export function MarketOverpricedView({ data, shown = PAGE, onMore }: { data: Mar
       ) : (
         <>
           <div className="list">
-            {visible.map((i) => (
+            {visible.map((i, idx) => (
               <div className="row wrapt" key={i.propertyId} data-testid="market-overpriced-row">
+                {idx === firstSuspect && firstSuspect >= 0 && (
+                  <p className="sub" data-testid="market-overpriced-suspect-group" style={{ flexBasis: "100%" }}>
+                    Проверьте карточку: цена выше рынка больше чем на 25%, это похоже на ошибку в данных.
+                  </p>
+                )}
                 <div className="t">
                   <b>
                     <Link to={`/properties/${i.shortId}`} aria-label={`${formatPropertyCode(i.shortId)}: открыть объект`}>
@@ -54,7 +61,7 @@ export function MarketOverpricedView({ data, shown = PAGE, onMore }: { data: Mar
                     {i.districtName} · {i.rooms} комн. · {formatArea(i.areaSqm)} м² · по {i.sampleSize} объявл.
                   </span>
                 </div>
-                <span className="chip warn">+{i.diffPercent}%</span>
+                <span className="chip warn">{i.suspect ? "Похоже на ошибку в карточке — проверьте" : `+${i.diffPercent}%`}</span>
                 <span className="meta">
                   <b>{formatMoney(i.askingPriceTjs, "TJS")}</b>
                   <small> · рынок около {formatMoney(i.estimatedPriceTjs, "TJS")}</small>
@@ -62,9 +69,9 @@ export function MarketOverpricedView({ data, shown = PAGE, onMore }: { data: Mar
               </div>
             ))}
           </div>
-          {visible.length < data.items.length && onMore && (
+          {visible.length < ordered.length && onMore && (
             <button type="button" className="pill ghost" onClick={onMore}>
-              Показать ещё · {data.items.length - visible.length}
+              Показать ещё · {ordered.length - visible.length}
             </button>
           )}
         </>

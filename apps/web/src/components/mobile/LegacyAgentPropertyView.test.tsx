@@ -9,7 +9,6 @@ vi.mock("../MutationError", () => ({ MutationError: () => <span>MutationError</s
 vi.mock("../ads/PropertyAdBadge", () => ({ PropertyAdBadge: () => <span>PropertyAdBadge</span> }));
 vi.mock("../ads/PropertyPromoteLink", () => ({ PropertyPromoteLink: () => <span>PropertyPromoteLink</span> }));
 vi.mock("../PropertyPhotoManager", () => ({ PropertyPhotoManager: () => <span>PropertyPhotoManager</span> }));
-vi.mock("../PropertyClipVideoCard", () => ({ PropertyClipVideoCard: () => <span>PropertyClipVideoCard</span> }));
 vi.mock("../PropertyShareOpensCard", () => ({ PropertyShareOpensCard: () => <span>PropertyShareOpensCard</span> }));
 vi.mock("../match/MatchPanel", () => ({ MatchPanel: () => <span>MatchPanel</span> }));
 vi.mock("../PropertyHistoryCard", () => ({ PropertyHistoryCard: () => <span>PropertyHistoryCard</span> }));
@@ -77,7 +76,9 @@ describe("legacy agent property acceptance", () => {
     // разница с прежней разметкой; без него отпечаток обязан совпасть как был.
     expect(html).toContain("<span>OwnerReportCard</span>");
     const before = html.replace("<span>OwnerReportCard</span>", "");
-    expect(createHash("sha256").update(before).digest("hex")).toBe("2c64c3be9ec585c5da02e39421346429a02f03838c24e22ba291a7420331749c");
+    // 06.12.2026: «Короткий ролик объекта» (PropertyClipVideoCard) убран с экрана по просьбе владельца — единственная
+    // разница с прежней разметкой (проверено: с возвращённой строкой отпечаток совпадал с прежним 2c64c3be…).
+    expect(createHash("sha256").update(before).digest("hex")).toBe("c5a8904afbbb7eaa6dff2aec2f27f93ea0ae380e6158619431639ae3c7f03d9d");
     expect(html).toContain("PropertyShareOpensCard");
   });
   it("preserves the phone block order and includes every shared working block once", () => {

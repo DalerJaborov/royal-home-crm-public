@@ -20,6 +20,7 @@ import { parseResultPatch } from "../lib/addInteractionParse";
 import { reminderLeadText } from "../lib/reminderLeadText";
 import { buildAiClientPatch, saveInteractionWithCard, type AiClientUpdates } from "../lib/addInteractionSave";
 import { useDraftBeforeUpdate } from "../hooks/useDraftBeforeUpdate";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 
 // Только звонок и показ: «сообщение» и «встреча» из формы убраны — переписка живёт в
 // разделе «Сообщения», а встреча по смыслу и есть показ. Записи прежних типов остаются
@@ -541,30 +542,24 @@ export function AddInteractionModal({
             <div className="fgrid" style={{ marginTop: "var(--s3)" }}>
               <label className="fld">
                 <span className="lab">Тип</span>
-                <select
+                <RoyalPicker
+                  label="Тип"
                   value={type}
                   // Точный тип вместо as any: с приведением к any компилятор переставал
                   // видеть это место, и переименуй кто-нибудь значение в TYPES — форма
                   // молча продолжала бы слать старое.
-                  onChange={(e) => setType(e.target.value as (typeof TYPES)[number])}
-                >
-                  {TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {INTERACTION_TYPE_LABELS[t]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(value) => setType(value as (typeof TYPES)[number])}
+                  options={TYPES.map((t) => ({ value: t, label: INTERACTION_TYPE_LABELS[t] }))}
+                />
               </label>
               <label className="fld">
                 <span className="lab">Исход</span>
-                <select value={outcome} onChange={(e) => setOutcome(e.target.value as InteractionOutcome | "")}>
-                  <option value="">не выбрано</option>
-                  {outcomeChoices.map((o) => (
-                    <option key={o} value={o}>
-                      {INTERACTION_OUTCOME_LABELS[o]}
-                    </option>
-                  ))}
-                </select>
+                <RoyalPicker
+                  label="Исход"
+                  value={outcome}
+                  onChange={(value) => setOutcome(value as InteractionOutcome | "")}
+                  options={[{ value: "", label: "не выбрано" }, ...outcomeChoices.map((o) => ({ value: o, label: INTERACTION_OUTCOME_LABELS[o] }))]}
+                />
               </label>
             </div>
 

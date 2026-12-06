@@ -48,7 +48,7 @@ const SECTIONS: SectionLine[] = [
     visible: ({ actor }) => isReadOnlyRole(actor.role),
   },
   { text: "Архив — архивные клиенты и объекты.", visible: ({ has }) => has("archive.view") },
-  { text: "Изменения на сайте — уведомления о правках сайта.", visible: ({ has }) => has("siteChanges.view") },
+  { text: "Изменения на сайте — раздела в меню нет: директору приходит уведомление, по нему открывается экран решения (принять или отклонить). Про раздел в меню не говори.", visible: ({ has }) => has("siteChanges.view") },
   {
     text: "Настройки CRM — ключи, бот, интеграции (вход с повторным подтверждением пароля).",
     visible: ({ has }) => has("settings.view"),

@@ -18,7 +18,6 @@ function inputs(role: Role): NavInputs {
     role,
     can: (permission: PermissionId) => granted.has(permission),
     counters: { clients: 3, deals: 2, calendar: 1, messages: 5, comments: 0, calls: 4, vacancies: 1 },
-    siteNotifications: { total: 0 },
     oversightSummary: { overdueTasks: 2 },
     marketingSummary: { overdue: 1 },
     editorsLoad: { sharedQueue: { inEditing: 3, overdue: 1 } },

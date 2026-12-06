@@ -1,0 +1,114 @@
+/* «НОВЫЙ ВИД»: шапка и боковое меню — матовое стекло (решение владельца 06.12.2026, пачка B).
+ *
+ * Обычный, НЕ генерируемый файл; подключён в index.css последним из theme-look-royal-*, каждое правило
+ * под :root[data-ui-look="royal"]. Заменяет прежнее «никакого backdrop-filter: шапка во всю ширину»
+ * из theme-look-royal.css (там стоит ссылка на это решение).
+ *
+ * ЛОВУШКА, ИЗ-ЗА КОТОРОЙ ФИЛЬТР СТОИТ ТОЛЬКО НА ПСЕВДОЭЛЕМЕНТАХ. backdrop-filter на элементе делает его
+ * «содержащим блоком» для position: fixed потомков. Внутри .clean-header лежат fixed .clean-brand и
+ * .clean-tabs (боковое меню): фильтр прямо на .clean-header унёс бы меню внутрь шапки. Поэтому стекло
+ * рисуют ::before шапки и ::before самой оболочки (.app-shell.clean-shell), а сами элементы остаются
+ * прозрачными. Сторож — shellGlass.test.ts.
+ *
+ * РАСКЛАДКА (всегда, с стеклом или без): ПК 1024+ — шапка-островок (sticky, отступ 12, радиус 20) и
+ * отдельная панель бокового меню (радиус 24, отступ 12 от краёв); телефон и планшет — шапка во всю
+ * ширину; рейка планшета 768–1023 — тот же материал. Материал решают три переменные ниже:
+ * по умолчанию сплошной фон карточки, стекло включается только там, где оно умеет и разрешено.
+ *
+ * ЗАПАСНЫЕ РЕЖИМЫ (все здесь, по порядку силы): браузер без backdrop-filter → сплошной; системная
+ * «меньше прозрачности» (prefers-reduced-transparency) и тумблер «Эффект стекла» (класс fx-no-glass на
+ * <html>, store/uiPrefs.ts; на слабом железе он выключен по умолчанию) → сплошной; повышенная контрастность
+ * (prefers-contrast: more) → сплошной с кольцом. Ничего не анимируется на прокрутке, will-change не ставим. */
+:root[data-ui-look="royal"] {
+  --rh-ui-glass-filter: blur(20px) saturate(160%);
+  /* Что реально рисуется: без поддержки/разрешения — сплошной фон карточки и без фильтра. */
+  --rh-ui-glass-fill: var(--rh-ui-card);
+  /* Полоса шапки на телефоне и планшете без стекла — фон страницы, а не белая карточка (ревью 06.12.2026). */
+  --rh-ui-glass-fill-bar: var(--rh-ui-bg);
+  --rh-ui-glass-blur: none;
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root[data-ui-look="royal"] {
+    --rh-ui-glass-fill: var(--rh-ui-glass-bg);
+    --rh-ui-glass-fill-bar: var(--rh-ui-glass-bg);
+    --rh-ui-glass-blur: var(--rh-ui-glass-filter);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-ui-look="royal"] { --rh-ui-glass-fill: var(--rh-ui-card); --rh-ui-glass-fill-bar: var(--rh-ui-bg); --rh-ui-glass-blur: none; }
+}
+:root[data-ui-look="royal"].fx-no-glass { --rh-ui-glass-fill: var(--rh-ui-card); --rh-ui-glass-fill-bar: var(--rh-ui-bg); --rh-ui-glass-blur: none; }
+@media (prefers-contrast: more) {
+  :root[data-ui-look="royal"] {
+    --rh-ui-glass-fill: var(--rh-ui-card); --rh-ui-glass-fill-bar: var(--rh-ui-bg); --rh-ui-glass-blur: none;
+    --rh-ui-glass-line: var(--rh-ui-ring); --rh-ui-glass-edge: transparent;
+  }
+}
+
+/* ---- Шапка: стекло на псевдоэлементе, сам .clean-header прозрачный ---- */
+:root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header {
+  background: transparent; isolation: isolate;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+:root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::before {
+  content: ""; position: absolute; inset: 0 0 -1px 0; z-index: -1; pointer-events: none;
+  background: var(--rh-ui-glass-fill-bar);
+  -webkit-backdrop-filter: var(--rh-ui-glass-blur); backdrop-filter: var(--rh-ui-glass-blur);
+}
+/* Телефон и планшет: старая линия под шапкой (::after) спрятана, граница — одна, на самом стекле (двойной линии нет). */
+@media (max-width: 1023.98px) {
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::after { display: none; }
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::before { box-shadow: inset 0 -1px 0 var(--rh-ui-glass-line); }
+}
+
+/* ---- ПК 1024+: шапка-островок и панель бокового меню ---- */
+@media (min-width: 1024px) {
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header {
+    top: 12px; margin: 12px auto 0; padding: 8px 16px; border-radius: var(--rh-r-lg);
+  }
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::before {
+    inset: 0; border-radius: inherit; background: var(--rh-ui-glass-fill);
+    box-shadow: inset 0 1px 0 var(--rh-ui-glass-edge), 0 0 0 1px var(--rh-ui-glass-line), var(--rh-ui-glass-shadow);
+  }
+  /* У островка своя кромка и тень: тонкая линия под шапкой не нужна. */
+  :root[data-ui-look="royal"] .clean-shell .clean-header::after { display: none; }
+  /* Шапка стала ниже по полю на 12 px: прокрутка к якорю учитывает отступ. */
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-frame { scroll-padding-top: calc(var(--clean-header-height, 80px) + 12px); }
+
+  /* Панель меню рисует корень оболочки, а не шапка: бренд и вкладки остаются fixed поверх. */
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell::before {
+    content: ""; position: fixed; z-index: 30; left: 12px; top: 12px; bottom: 12px;
+    width: calc(var(--rh-ui-side-w) - 24px); border-radius: var(--rh-r-lg); pointer-events: none;
+    background: var(--rh-ui-glass-fill);
+    -webkit-backdrop-filter: var(--rh-ui-glass-blur); backdrop-filter: var(--rh-ui-glass-blur);
+    box-shadow: inset 0 1px 0 var(--rh-ui-glass-edge), 0 0 0 1px var(--rh-ui-glass-line), var(--rh-ui-glass-shadow);
+  }
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-brand {
+    top: 24px; left: 24px; width: calc(var(--rh-ui-side-w) - 48px);
+  }
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-tabs {
+    top: 88px; bottom: 12px; left: 12px; width: calc(var(--rh-ui-side-w) - 24px);
+    padding: 0 12px 16px; border-radius: 0 0 var(--rh-r-lg) var(--rh-r-lg);
+  }
+}
+
+/* ---- Телефон и узкое окно: шапка во всю ширину, материал тот же, без радиуса и отдельной тени ---- */
+@media (max-width: 1023.98px) {
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell .clean-header::before {
+    box-shadow: inset 0 -1px 0 var(--rh-ui-glass-line);
+  }
+}
+
+/* ---- Планшет 768–1023: рейка слева того же материала ---- */
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  :root[data-ui-look="royal"][data-shell="clean"] .app-shell.clean-shell > nav[data-bottomnav] {
+    background: var(--rh-ui-glass-fill);
+    -webkit-backdrop-filter: var(--rh-ui-glass-blur); backdrop-filter: var(--rh-ui-glass-blur);
+  }
+}
+
+/* ---- Точка «есть новое» у свёрнутого «Ещё» и у строк-сумм (вместо «99+», которое ничего не говорит) ---- */
+:root[data-ui-look="royal"] .clean-shell .ry-nav-dot {
+  display: block; flex: none; width: 8px; height: 8px; border-radius: var(--rh-r-full);
+  background: var(--rh-ui-badge); box-shadow: 0 0 0 2px var(--rh-ui-card);
+}

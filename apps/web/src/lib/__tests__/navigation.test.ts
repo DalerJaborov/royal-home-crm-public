@@ -27,7 +27,6 @@ function makeInputs(role: Role): NavInputs {
     role,
     can: makeCan(role),
     counters: { clients: 3, deals: 2, calendar: 1, messages: 5, comments: 0, calls: 4, vacancies: 1 },
-    siteNotifications: { total: 0 },
     oversightSummary: { overdueTasks: 2 },
     marketingSummary: { overdue: 1 },
     editorsLoad: { sharedQueue: { inEditing: 3, overdue: 1 } },
@@ -80,6 +79,19 @@ describe("buildNavigation — плоское меню из девяти стро
     const nav = buildNavigation(makeInputs("DIRECTOR"));
     // Обращения = Сообщения 5 + Комментарии 0 + Звонки 4.
     expect(nav.main.find((i) => i.label === "Обращения")?.badge).toBe(9);
+  });
+
+  it("строка-сумма называет разделы, где горит (меню рисует точку вместо числа); один источник — число остаётся числом", () => {
+    const nav = buildNavigation(makeInputs("DIRECTOR"));
+    // Обращения: сообщения 5 + звонки 4 → два источника → точка с названиями.
+    const inbox = nav.main.find((i) => i.label === "Обращения");
+    expect(inbox?.badgeSources).toHaveLength(2);
+    // Команда: горит один раздел (2) — честное число, источников-суммы нет.
+    const team = nav.main.find((i) => i.label === "Команда");
+    expect(team?.badge).toBe(2);
+    expect(team?.badgeSources).toBeUndefined();
+    // Без непрочитанного — ни числа, ни источников.
+    expect(nav.main.find((i) => i.label === "Объекты")?.badgeSources).toBeUndefined();
   });
 
   it("справочный счётчик в сумму НЕ входит (кандидаты в «Вакансиях» не горят)", () => {

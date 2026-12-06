@@ -72,7 +72,9 @@ beforeAll(async () => {
   await makeClient("empty", {});
   await makeClient("few", { desiredDistrictId: districtIds[1], desiredRooms: 2, budgetMax: 600_000 });
 
-  await makeProperty("pricey", { price: Math.round(MEDIAN_PRICE * 1.6) });
+  await makeProperty("pricey", { price: Math.round(MEDIAN_PRICE * 1.2) });
+  // дальше +25% от середины рынка — «suspect», а не «выше рынка» (06.12.2026)
+  await makeProperty("suspect", { price: Math.round(MEDIAN_PRICE * 1.6) });
   await makeProperty("fewData", { districtId: districtIds[1], price: 600_000 });
   await makeProperty("land", { type: "LAND", rooms: null });
 });
@@ -147,6 +149,13 @@ describe("market_property_price", () => {
     expect((res.comparables as unknown[]).length).toBeLessThanOrEqual(3);
     expect(String(res.note)).toContain("не цены сделок");
     expect(JSON.stringify(res)).not.toContain(SELLER_PHONE);
+  });
+
+  it("цена дальше ±25% от рынка: вердикт suspect, текст про ошибку в карточке", async () => {
+    const res = await run("market_property_price", { propertyId: String(propShort.suspect) });
+    expect(res.status).toBe("ok");
+    expect(res.verdict).toBe("suspect");
+    expect(String(res.verdictText)).toContain("ошибку в карточке");
   });
 
   it("то же через id объекта (источник — одна функция, что и у роута)", async () => {

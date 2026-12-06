@@ -405,6 +405,10 @@
   box-shadow: var(--rh-ui-shadow), 0 0 0 1px var(--rh-ui-ring);
 }
 :root[data-ui-look="royal"] .rh2[data-ry-section="clients"] .scr.clean-client-detail .card .card { box-shadow: 0 0 0 1px var(--rh-ui-sep); }
+/* «Подбор объектов» и «Рынок» внутри карточки клиента — плоские блоки без своих полей (theme-client-workspace.css обнуляет
+   padding, рамку и фон). Общее правило «карточка в карточке» выше возвращало им рамку и радиус при нулевом padding:
+   заголовок прижимался к линии. Один корень для обоих блоков. */
+:root[data-ui-look="royal"] .rh2[data-ry-section="clients"] .scr.clean-client-detail .client-overview-properties .card.card { box-shadow: none; background: transparent; border-radius: 0; }
 :root[data-ui-look="royal"] .rh2[data-ry-section="clients"] .scr.clean-client-detail .sec-t,
 :root[data-ui-look="royal"] .rh2[data-ry-section="clients"] .scr.clean-client-detail .sec-h h2 { font-size: var(--rh-fs-xl); font-weight: 700; letter-spacing: -.02em; line-height: 1.25; color: var(--rh-ui-text); }
 :root[data-ui-look="royal"] .rh2[data-ry-section="clients"] .scr.clean-client-detail .sec-h { min-height: 44px; align-items: center; }

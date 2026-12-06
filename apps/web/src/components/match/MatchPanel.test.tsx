@@ -22,6 +22,12 @@ vi.mock("../../lib/permissions", () => ({ useIsReadOnly: () => state.readOnly, u
 vi.mock("../AddInteractionModal", () => ({ AddInteractionModal: () => null }));
 vi.mock("../ConfirmDialog", () => ({ ConfirmDialog: () => null }));
 vi.mock("./MatchClientCard", () => ({ MatchClientCard: () => null }));
+// Выбор из списка (RoyalPicker, 06.12.2026) в статической разметке рисует только закрытую кнопку: подменяем её
+// разметкой со всеми вариантами, чтобы тест по-прежнему видел, какие значения предложены.
+vi.mock("../look/shell/RoyalPicker", () => ({
+  RoyalPicker: ({ label, options }: { label: string; options: { value: string; label: string }[] }) =>
+    createElement("div", { "data-picker": label }, options.map((o) => createElement("i", { key: o.value, "data-value": o.value }, o.label))),
+}));
 vi.mock("../rh2/Rh2Sheet", () => ({ Rh2Sheet: ({ children, footer }: { children: ReactNode; footer?: ReactNode }) => createElement("div", null, children, footer) }));
 import { MatchPanel, PanelShell, SelectedMatchProperties } from "./MatchPanel";
 import { SendFallback, targetReady } from "./SendFallback";
@@ -70,7 +76,7 @@ describe("buyer matching workflow", () => {
     expect(html).not.toContain('role="button"');
     expect(html).not.toContain("Показано 3 из 4");
     expect(html).not.toContain("Проверено в базе");
-    expect(html).toContain('aria-label="Ответственный за объекты"');
+    expect(html).toContain('data-picker="Ответственный за объекты"');
     expect(html).not.toContain("Все подходящие");
     expect(html).toContain("client-match-grid");
     expect(state.send).not.toHaveBeenCalled();
@@ -90,9 +96,9 @@ describe("buyer matching workflow", () => {
   });
   it("lets a writer select only linked conversations without exposing recipient addresses", () => {
     const html = render(createElement(MatchPanel, { mode: "client", client: client(), open: true, onClose: vi.fn(), variant: "inline" }));
-    expect(html).toContain('value="ig-one"');
-    expect(html).toContain('value="ig-two"');
-    expect(html).toContain('value="tg_telegram-one"');
+    expect(html).toContain('data-value="ig-one"');
+    expect(html).toContain('data-value="ig-two"');
+    expect(html).toContain('data-value="tg_telegram-one"');
     expect(html).toContain("Канал отправки");
   });
   it("read-only card retains matching but removes all outbound and showing actions", () => {

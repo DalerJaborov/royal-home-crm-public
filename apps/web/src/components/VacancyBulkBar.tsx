@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { RecruitmentPosition } from "@royal-home/shared";
 import type { JobApplication, VacancyBulkInput, VacancyBulkResponse } from "../types/vacancies";
 import { Rh2Sheet } from "./rh2/Rh2Sheet";
+import { RoyalPicker } from "./look/shell/RoyalPicker";
 import { MutationError } from "./MutationError";
 import { bulkResultText } from "../lib/vacancyQueue";
 
@@ -52,10 +53,8 @@ export function VacancyBulkBar({ selected, positions, mutation, canDelete, readO
       onSubmit={event => { event.preventDefault(); if (positionKey) run({ action: "assignPosition", positionKey }, () => setAssigning(false)); }}
       footer={<><button type="button" className="pill ghost" disabled={busy} onClick={() => setAssigning(false)}>Отмена</button>
         <button type="submit" className="pill" disabled={busy || !positionKey}>{busy ? "Сохраняем…" : `Привязать ${selected.length}`}</button></>}>
-      <label className="fld"><span className="lab">Вакансия</span><select value={positionKey} required onChange={event => setPositionKey(event.target.value)}>
-        <option value="">Выберите вакансию</option>
-        {positions?.map(position => <option key={position.key} value={position.key}>{position.titleRu}{position.isOpen ? "" : " · набор закрыт"}</option>)}
-      </select><span className="msg">Анкеты из нового бота сохраняют свою вакансию — сервер пропустит их и покажет в итоге.</span></label>
+      <label className="fld"><span className="lab">Вакансия</span><RoyalPicker label="Вакансия" value={positionKey} placeholder="Выберите вакансию" onChange={setPositionKey}
+        options={[{ value: "", label: "Выберите вакансию" }, ...(positions ?? []).map(position => ({ value: position.key, label: `${position.titleRu}${position.isOpen ? "" : " · набор закрыт"}` }))]} /><span className="msg">Анкеты из нового бота сохраняют свою вакансию — сервер пропустит их и покажет в итоге.</span></label>
       <MutationError mutation={mutation} fallback="Не удалось привязать анкеты" />
     </Rh2Sheet>}
   </>;

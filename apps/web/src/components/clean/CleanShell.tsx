@@ -32,12 +32,17 @@ const CleanNavigationOrderSheet = lazyWithReload(() => import("./CleanNavigation
 /** «Новый вид»: значки меню своим куском — тем, у кого вида нет, он не грузится. */
 const RoyalNavIcon = lazyWithReload(() => import("../look/RoyalNavIcon"));
 
+/** Точка «есть новое» вместо суммы чужих счётчиков (06.12.2026): названия разделов — для чтения с экрана. */
+function NavDot({ sources }: { sources: string[] }) {
+  return <><span className="ry-nav-dot" aria-hidden="true" /><span className="sr-only">Есть новое: {sources.join(", ")}</span></>;
+}
+
 function Tab({ item, royal }: { item: NavItem; royal?: boolean }) {
   return <NavLink to={item.to} end={item.end} className="clean-tab" title={royal ? item.label : undefined} onPointerEnter={() => warmOnIntent(item.to)} onPointerDown={() => warmOnIntent(item.to)} onFocus={() => warmOnIntent(item.to)}>
     {royal ? ({ isActive }) => <>
       <span className="ry-nav-glyph" aria-hidden="true"><Suspense fallback={null}><RoyalNavIcon to={item.to} active={isActive} /></Suspense></span>
       <span className="ry-nav-label">{item.label}</span>
-      {!!item.badge && <><span className="clean-nav-count" aria-hidden="true">{item.badge > 99 ? "99+" : item.badge}</span><span className="sr-only">{item.badgeQuiet ? "Всего" : "Новых"}: {item.badge}</span></>}
+      {item.badgeSources?.length ? <NavDot sources={item.badgeSources} /> : !!item.badge && <><span className="clean-nav-count" aria-hidden="true">{item.badge > 99 ? "99+" : item.badge}</span><span className="sr-only">{item.badgeQuiet ? "Всего" : "Новых"}: {item.badge}</span></>}
     </> : <>{item.label}
     {!!item.badge && <><span className="clean-nav-count" aria-hidden="true">{item.badge > 99 ? "99+" : item.badge}</span><span className="sr-only">{item.badgeQuiet ? "Всего" : "Новых"}: {item.badge}</span></>}
     </>}
@@ -63,13 +68,15 @@ const ROYAL_MORE_KEY = "more";
  * идут прежними группами (Работа, Команда и контроль, Отчёты, Маркетинг, Система)
  * под тихими подзаголовками: ни один раздел не потерян, каждый путь — один раз.
  * Свёрнута, пока человек сам её не открыл (запоминается на этом устройстве) или
- * пока в ней открытый сейчас раздел. Непрочитанное внутри видно на заголовке суммой.
+ * пока в ней открытый сейчас раздел. Непрочитанное внутри видно на свёрнутом заголовке точкой.
  */
 function RoyalNavMore({ groups, active }: { groups: RoyalNavGroup[]; active: boolean }) {
   const agentId = useAuthStore((state) => state.agent?.id);
   const [open, setOpen] = useState(() => active || readOpenNavGroups(agentId).includes(ROYAL_MORE_KEY));
   useEffect(() => { if (active) setOpen(true); }, [active]);
-  const unread = groups.reduce((total, group) => total + group.items.reduce((sum, item) => sum + (item.badgeQuiet ? 0 : item.badge ?? 0), 0), 0);
+  // Раньше здесь была сумма всех счётчиков внутри «Ещё» — число, которое ничего не говорит. Теперь свёрнутая
+  // «Ещё» показывает точку и называет разделы, где есть новое; у раскрытой счётчики стоят у самих пунктов.
+  const lit = groups.flatMap((group) => group.items).filter((item) => !item.badgeQuiet && (item.badge ?? 0) > 0).map((item) => item.label);
   // Запоминается только нажатие человека: раскрытие из-за открытого раздела — нет.
   const toggle = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -85,7 +92,7 @@ function RoyalNavMore({ groups, active }: { groups: RoyalNavGroup[]; active: boo
     <summary className="ry-nav-group-title" onClick={toggle}>
       <span className="ry-nav-glyph" aria-hidden="true"><Suspense fallback={null}><RoyalNavIcon to="/more" active={open} /></Suspense></span>
       <span className="ry-nav-label">Ещё</span>
-      {!!unread && <><span className="clean-nav-count" aria-hidden="true">{unread > 99 ? "99+" : unread}</span><span className="sr-only">Новых: {unread}</span></>}
+      {!open && lit.length > 0 && <NavDot sources={lit} />}
       <ChevronDown aria-hidden="true" className="ry-nav-group-chev" />
     </summary>
     {groups.map((group) => <div key={group.key} className="ry-nav-sub" role="group" aria-label={group.title}>

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 821,
-  "forks": 4642,
+  "forks": 4643,
   "mounts": 92,
   "cron": 173,
   "jobs": 37,
@@ -89046,6 +89046,14 @@
     },
     {
      "k": "do",
+     "t": "void notifyDirectorsOfSiteEdit(property.id, action.toUpperCase() as SiteEditAlertAction);",
+     "a": [
+      "зовёт notifyDirectorsOfSiteEdit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "res.status(201).json({ ok: true });",
      "a": [
       "ответ 201"
@@ -89218,6 +89226,21 @@
              "c": []
             },
             {
+             "k": "if",
+             "t": "!pending",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "void notifyDirectorsOfSiteEdit(existing.id, \"DELETED\");",
+               "a": [
+                "зовёт notifyDirectorsOfSiteEdit()"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
              "k": "do",
              "t": "return res.json({ ok: true, deleted: false, reason: \"has-deals\" });",
              "a": [
@@ -89275,6 +89298,14 @@
            "t": "await closeTrashedPropertyWorkSatellites([existing.id]);",
            "a": [
             "зовёт closeTrashedPropertyWorkSatellites()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "void notifyDirectorsOfSiteEdit(existing.id, \"DELETED\");",
+           "a": [
+            "зовёт notifyDirectorsOfSiteEdit()"
            ],
            "c": []
           }
@@ -89552,6 +89583,14 @@
      "t": "void autoLinkPropertyById(property.id);",
      "a": [
       "зовёт autoLinkPropertyById()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "void notifyDirectorsOfSiteEdit(property.id, created ? \"CREATED\" : \"UPDATED\");",
+     "a": [
+      "зовёт notifyDirectorsOfSiteEdit()"
      ],
      "c": []
     },

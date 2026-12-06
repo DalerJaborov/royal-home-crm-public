@@ -54,3 +54,15 @@ describe("подбор: общее «чего не знаем о клиенте�
     expect(renderToStaticMarkup(<MatchEvidenceLines match={items[0].match} />)).toContain("Не знаем: Клиент не назвал район");
   });
 });
+
+/** Владелец 06.12.2026: в обзоре карточки клиента строки «Спросить» не нужны. */
+describe("подбор: обзор клиента без строк «Спросить»", () => {
+  const match = { tier: "alternative" as const, reasons: ["Нужный район"], tradeoffs: [], unknowns: [], ask: ["Клиент не говорил про этаж (здесь 13 из 15)"] };
+  it("hideAsk убирает «Спросить» с карточки и из общего блока", () => {
+    expect(renderToStaticMarkup(<MatchEvidenceLines match={match} hideAsk />)).not.toContain("Спросить");
+    expect(renderToStaticMarkup(<MatchEvidenceLines match={match} />)).toContain("Спросить: Клиент не говорил про этаж");
+    const gaps = { unknowns: [], ask: ["Остальное из заметок клиента проверьте перед отправкой"], hide: new Set<string>() };
+    expect(renderToStaticMarkup(<MatchCommonGaps gaps={gaps} hideAsk />)).toBe("");
+    expect(renderToStaticMarkup(<MatchCommonGaps gaps={gaps} />)).toContain("Спросить у клиента");
+  });
+});

@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Rh2Portal } from "../../rh2/Rh2Scope";
 import { hapticTap } from "../../../lib/haptics";
+import { useFocusTrap } from "../../../hooks/useFocusTrap";
 
 /**
  * ВЫБОР ИЗ СПИСКА В «НОВОМ ВИДЕ» — вместо серого списка браузера (<select>), 27.11.2026, пачка shell2.
@@ -23,7 +24,7 @@ export interface RoyalPickerOption {
   hint?: string;
 }
 
-export function RoyalPicker({ value, options, onChange, label, title, className, id, placeholder = "Выберите", testId }: {
+export function RoyalPicker({ value, options, onChange, label, title, className, id, placeholder = "Выберите", testId, disabled, buttonProps }: {
   value: string;
   options: RoyalPickerOption[];
   onChange: (value: string) => void;
@@ -35,31 +36,42 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
   id?: string;
   placeholder?: string;
   testId?: string;
+  /** Как у `<select disabled>`: кнопка не нажимается (пока идёт сохранение). */
+  disabled?: boolean;
+  /** Атрибуты кнопки, которые у `<select>` стояли на самом поле: `aria-invalid`, `aria-describedby`, `aria-required`,
+   *  `data-*` (по ним форма возвращает фокус на ошибочное поле). Служебные атрибуты пикера они не перебивают. */
+  buttonProps?: ButtonHTMLAttributes<HTMLButtonElement> & { [attr: `data-${string}`]: string | undefined };
 }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const sheet = useRef<HTMLDivElement>(null);
+  // Ловушка фокуса на самой шторке списка (06.12.2026): ловушка окна под ней стоит на document в фазе перехвата и
+  // раньше собственного Tab-обработчика шторки утаскивала фокус в окно. Верхняя ловушка по очереди открытия — эта.
+  const sheet = useFocusTrap<HTMLDivElement>(open);
   const headingId = useId();
   const current = options.find((option) => option.value === value);
 
   useEffect(() => {
     if (!open) return;
+    // Фаза перехвата и stopPropagation: выбор может стоять внутри окна (Rh2Sheet, 06.12.2026), а у окна свой
+    // Esc на document — без этого один Esc закрывал бы и список, и всё окно с несохранённой формой.
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      event.stopPropagation();
       setOpen(false);
       button.current?.focus();
     };
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     // Сначала выбранный вариант, и только если его нет — первый. Один селектор «a, b» вернул бы первый
     // в документе из обоих, то есть всегда первый вариант, а не выбранный.
     const radios = sheet.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
     (sheet.current?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]') ?? radios?.[0])?.focus();
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open, sheet]);
 
   const close = () => { setOpen(false); button.current?.focus(); };
   // Стрелки внутри группы — по кругу; выбор по-прежнему Enter/пробелом (кнопка), а не самим переходом.
   const onListKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Tab здесь не обрабатываем: круг по шторке держит useFocusTrap.
     const radios = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
     if (!radios.length) return;
     const at = radios.indexOf(document.activeElement as HTMLButtonElement);
@@ -80,8 +92,8 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
 
   return (
     <>
-      <button ref={button} type="button" id={id} data-testid={testId} className={`ry-picker${className ? ` ${className}` : ""}`}
-        aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}: ${current?.label ?? placeholder}`} onClick={() => setOpen(true)}>
+      <button {...buttonProps} ref={button} type="button" id={id} data-testid={testId} className={`ry-picker${className ? ` ${className}` : ""}`}
+        aria-haspopup="dialog" aria-expanded={open} disabled={disabled} aria-label={`${label}: ${current?.label ?? placeholder}`} onClick={() => setOpen(true)}>
         <span className="ry-picker-value">{current?.label ?? placeholder}</span>
         <ChevronDown aria-hidden="true" className="ry-picker-chev" />
       </button>
@@ -93,6 +105,7 @@ export function RoyalPicker({ value, options, onChange, label, title, className,
             <div className="sheet-b">
               <h2 id={headingId} className="ry-picker-title">{title ?? label}</h2>
               <div className="ry-picker-list" role="radiogroup" aria-labelledby={headingId} onKeyDown={onListKey}>
+                {options.length === 0 && <p className="ry-picker-empty">Пока нет вариантов</p>}
                 {options.map((option) => {
                   const selected = option.value === value;
                   return (

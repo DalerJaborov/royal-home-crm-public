@@ -132,6 +132,14 @@ describe("pickOverpriced (чистая часть)", () => {
     expect(at11.withoutData).toBe(0);
   });
 
+  it("цена выше рынка больше чем на 25% («suspect») остаётся в списке с признаком suspect и стоит в конце, а не пропадает и не идёт первой", () => {
+    const index = buildMarketIndex(Array.from({ length: 10 }, (_, i) => row(i)));
+    const base = estimate(60);
+    const out = pickOverpriced([cand({ askingPriceTjs: Math.round(base * 1.2), shortId: 1 }), cand({ askingPriceTjs: Math.round(base * 1.6), shortId: 2, id: "q" })], index);
+    expect(out.items.map((x) => x.shortId)).toEqual([1, 2]);
+    expect(out.items.map((x) => x.suspect === true)).toEqual([false, true]);
+  });
+
   it("мало объявлений в сегменте — объект «без данных», в список не идёт", () => {
     const index = buildMarketIndex(Array.from({ length: 5 }, (_, i) => row(i)));
     const out = pickOverpriced([cand({ askingPriceTjs: 9_000_000 })], index);

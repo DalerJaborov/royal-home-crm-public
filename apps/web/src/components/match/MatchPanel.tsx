@@ -14,6 +14,7 @@ import { SendFallback, SendTargetNote, sendFallbackOf, targetReady } from "./Sen
 import { useMobileUx } from "../../hooks/useMobileUx";
 import type { ClientPropertyMatchEvidence, SendPropertiesFallback } from "@royal-home/shared";
 import { Rh2Sheet } from "../rh2/Rh2Sheet";
+import { RoyalPicker } from "../look/shell/RoyalPicker";
 import { MatchPropertyCard } from "./MatchPropertyCard";
 import { commonMatchGaps, MatchCommonGaps } from "./MatchEvidence";
 import { MatchClientCard } from "./MatchClientCard";
@@ -258,6 +259,7 @@ function ClientMatchPanel({
   const activeQuery = source === "match" ? matchQuery : catalogQuery;
   const items: (Property & { match?: ClientPropertyMatchEvidence })[] = source === "match" ? matchQuery.data?.properties ?? [] : catalogQuery.data?.items ?? [];
   const visibleItems = source === "match" && overviewLimit && !expanded ? items.slice(0, overviewLimit) : items;
+  const overviewOnly = !!overviewLimit && !expanded && source === "match";
   const commonGaps = source === "match" ? commonMatchGaps(visibleItems) : commonMatchGaps([]);
   const total = source === "match" ? matchQuery.data?.total ?? 0 : catalogQuery.data?.total ?? 0;
   const currentPage = source === "match" ? page : filters.page ?? 1;
@@ -286,18 +288,15 @@ function ClientMatchPanel({
         {!readOnly && <details className="client-match-delivery" open={selected.size > 0 || !!failure?.fallback}>
           <summary>Куда отправить{target.data?.channel ? ` · ${CHANNEL_WORD[target.data.channel] ?? target.data.channel}` : ""}</summary>
           <label className="client-match-channel">Канал отправки
-            <select className="inp" value={chosenConversation} disabled={busy} onChange={event => { setChosenConversation(event.target.value); setFailure(null); }}>
-              <option value="">Автоматически по переписке</option>
-              {conversations.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-            </select>
+            <RoyalPicker label="Канал отправки" value={chosenConversation} disabled={busy} onChange={value => { setChosenConversation(value); setFailure(null); }}
+              options={[{ value: "", label: "Автоматически по переписке" }, ...conversations.map(c => ({ value: c.id, label: c.label }))]} />
           </label>
           <SendTargetNote info={target.data} isLoading={target.isLoading} failed={target.isError} retry={() => target.refetch()} />
         </details>}
       </>}>
       <div className="client-match-filterbar">
-        <label>Объекты <select className="inp" aria-label="Ответственный за объекты" value={scope} disabled={source === "catalog"} onChange={event => { setScope(event.target.value as "all" | "mine"); setPage(1); }}>
-          <option value="all">Вся база</option><option value="mine">Только мои</option>
-        </select></label>
+        <label>Объекты <RoyalPicker label="Ответственный за объекты" value={scope} disabled={source === "catalog"} onChange={value => { setScope(value as "all" | "mine"); setPage(1); }}
+          options={[{ value: "all", label: "Вся база" }, { value: "mine", label: "Только мои" }]} /></label>
         <button type="button" className="lnk" onClick={() => { setSource(source === "match" ? "catalog" : "match"); setExpanded(source === "match"); }}>{source === "match" ? "Посмотреть каталог (свободные)" : "Вернуться к подбору"}</button>
       </div>
       {source === "match" && <>
@@ -316,48 +315,30 @@ function ClientMatchPanel({
                 : { marginTop: "var(--s3)" }
             }
           >
-            <select
-              className="inp"
-              style={mobile ? undefined : { maxWidth: "180px" }}
-              value={filters.districtId ?? ""}
-              onChange={(e) => setFilters((f) => ({ ...f, districtId: e.target.value || undefined, page: 1 }))}
-              aria-label="Район"
-            >
-              <option value="">Район: все</option>
-              {districts?.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className="inp"
-              style={mobile ? undefined : { maxWidth: "160px" }}
-              value={filters.rooms ?? ""}
-              onChange={(e) => setFilters((f) => ({ ...f, rooms: e.target.value ? Number(e.target.value) : undefined, page: 1 }))}
-              aria-label="Комнаты"
-            >
-              <option value="">Комнат: любое</option>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>
-                  {n} комн.
-                </option>
-              ))}
-            </select>
-            <select
-              className="inp"
-              style={mobile ? undefined : { maxWidth: "180px" }}
-              value={filters.type ?? ""}
-              onChange={(e) => setFilters((f) => ({ ...f, type: e.target.value || undefined, page: 1 }))}
-              aria-label="Тип объекта"
-            >
-              <option value="">Тип: все</option>
-              {Object.entries(PROPERTY_TYPE_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+            <div style={mobile ? undefined : { flex: "0 1 180px", minWidth: 0 }}>
+              <RoyalPicker
+                label="Район"
+                value={filters.districtId ?? ""}
+                onChange={(value) => setFilters((f) => ({ ...f, districtId: value || undefined, page: 1 }))}
+                options={[{ value: "", label: "Район: все" }, ...(districts ?? []).map((d) => ({ value: d.id, label: d.name }))]}
+              />
+            </div>
+            <div style={mobile ? undefined : { flex: "0 1 160px", minWidth: 0 }}>
+              <RoyalPicker
+                label="Комнаты"
+                value={filters.rooms === undefined ? "" : String(filters.rooms)}
+                onChange={(value) => setFilters((f) => ({ ...f, rooms: value ? Number(value) : undefined, page: 1 }))}
+                options={[{ value: "", label: "Комнат: любое" }, ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} комн.` }))]}
+              />
+            </div>
+            <div style={mobile ? undefined : { flex: "0 1 180px", minWidth: 0 }}>
+              <RoyalPicker
+                label="Тип объекта"
+                value={filters.type ?? ""}
+                onChange={(value) => setFilters((f) => ({ ...f, type: value || undefined, page: 1 }))}
+                options={[{ value: "", label: "Тип: все" }, ...Object.entries(PROPERTY_TYPE_LABELS).map(([value, label]) => ({ value, label }))]}
+              />
+            </div>
             <input
               className="inp"
               style={mobile ? undefined : { maxWidth: "96px" }}
@@ -410,9 +391,9 @@ function ClientMatchPanel({
         {!previewFingerprint && <p role="status">Для отправки через CRM нужно обновить предпросмотр. <button type="button" className="lnk" disabled={busy} onClick={() => void prepare([...selected])}>Обновить предпросмотр</button></p>}
       </div> : <p role="alert" className="quiet crit">{failure.message}</p>)}
       {sendResult && <p className="quiet" role="status">{sendResult}</p>}
-      <MatchCommonGaps gaps={commonGaps} />
+      <MatchCommonGaps gaps={commonGaps} hideAsk={overviewOnly} />
       <div className="client-match-grid">
-        {visibleItems.map(p => <MatchPropertyCard key={p.id} property={p} hideCommon={commonGaps.hide} selected={selected.has(p.id)}
+        {visibleItems.map(p => <MatchPropertyCard key={p.id} property={p} hideCommon={commonGaps.hide} hideAsk={overviewOnly} selected={selected.has(p.id)}
           onToggleSelect={readOnly ? undefined : () => toggleSelected(p.id, `№${p.shortId} · ${p.title}`)}
           selectionDisabled={busy || (!selected.has(p.id) && selected.size >= MAX_TO_SEND)}
           offered={(p.match?.sentCount ?? 0) > 0 || justOffered.has(p.id)}

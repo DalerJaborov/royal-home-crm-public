@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -75,7 +75,9 @@ describe("вкладка Учредители", () => {
     render(<ClaudeFounders month="2026-11" canManage />);
     fireEvent.click(screen.getByRole("button", { name: /Добавить взнос/ }));
     const dialog = screen.getByRole("dialog", { name: "Новый взнос" });
-    fireEvent.change(dialog.querySelector("select")!, { target: { value: "f2" } });
+    // «Учредитель» — выбор из списка нового вида (RoyalPicker вместо родного select, 06.12.2026).
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Учредитель:/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Илхом" }));
     fireEvent.change(dialog.querySelector("input[inputmode=decimal]")!, { target: { value: "1500,50" } });
     fireEvent.change(dialog.querySelector('input[maxlength="300"]')!, { target: { value: "  На сервер " } });
     fireEvent.submit(dialog);

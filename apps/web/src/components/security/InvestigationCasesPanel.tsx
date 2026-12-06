@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { InvestigationCaseDetail, InvestigationCaseRow, InvestigationCaseConfig, SellerControlPreviewPage } from "@royal-home/shared";
 import { api } from "../../lib/api";
 import { Rh2Sheet } from "../rh2/Rh2Sheet";
+import { RoyalPicker } from "../look/shell/RoyalPicker";
 import { SellerControlPanel } from "./SellerControlPanel";
 import { BuyerShowingCandidatesPanel } from "./BuyerShowingCandidatesPanel";
 import { WorkflowObservationsPanel } from "./WorkflowObservationsPanel";
@@ -75,10 +76,9 @@ function CaseDetail({ id, onClose }: { id: string; onClose: () => void }) {
       {!detail.data.decisions.length && <p>Решений пока нет.</p>}
       {detail.data.decisions.map(item => <article key={item.id} className="card break-words"><strong>{item.action === "SET_SEVERITY" ? `Отдельное решение об уровне ${item.level}` : label(item.newStatus)}</strong><p className="whitespace-pre-wrap">{item.note}</p><small>{dushanbeDateTime(item.createdAt)}</small></article>)}
       <p className="sub">Подтверждение факта само по себе не назначает C4. Такой уровень требует отдельного решения ниже.</p>
-      <label>Решение<select className="w-full" value={status} disabled={mutation.isPending || !!attempt} onChange={e => setStatus(e.target.value as Status)}>{Object.entries(statuses).map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
-      {status === "REVIEWING" && <label>Уровень рассмотрения<select className="w-full" value={level} disabled={mutation.isPending || !!attempt} onChange={e => setLevel(e.target.value as typeof level)}>
-        <option value="C1">C1 — первичный сигнал</option><option value="C2">C2 — требуется проверка обстоятельств</option><option value="C3">C3 — углублённая проверка</option>
-      </select></label>}
+      <label>Решение<RoyalPicker label="Решение" value={status} disabled={mutation.isPending || !!attempt} onChange={value => setStatus(value as Status)} options={Object.entries(statuses).map(([value, text]) => ({ value, label: text }))} /></label>
+      {status === "REVIEWING" && <label>Уровень рассмотрения<RoyalPicker label="Уровень рассмотрения" value={level} disabled={mutation.isPending || !!attempt} onChange={value => setLevel(value as typeof level)}
+        options={[{ value: "C1", label: "C1 — первичный сигнал" }, { value: "C2", label: "C2 — требуется проверка обстоятельств" }, { value: "C3", label: "C3 — углублённая проверка" }]} /></label>}
       <label>Основания<textarea className="w-full" rows={4} maxLength={4000} value={note} disabled={mutation.isPending || !!attempt} onChange={e => setNote(e.target.value)} /></label>
       {mutation.isError && <p role="alert">{mutation.error instanceof Error ? mutation.error.message : "Решение не сохранено"}</p>}
       {decisionMessage && <p role="status">{decisionMessage}</p>}
@@ -100,9 +100,8 @@ function SeverityDecision({ id, revision, disabled }: { id: string; revision: nu
   const mutation = useMutation({ retry: false, mutationFn: (body: NonNullable<typeof attempt>) => api(`/security/cases/${id}/severity`, { method: "POST", body }),
     onSuccess: async () => { await cache.invalidateQueries({ queryKey: ["investigation-cases"] }); await cache.invalidateQueries({ queryKey: ["investigation-case", id] }); } });
   return <section className="card grid gap-3"><h3>Отдельное решение об уровне</h3>
-    <label>Уровень<select value={level} disabled={disabled || mutation.isPending || !!attempt} onChange={event => { setLevel(event.target.value as typeof level); setConfirmC4(false); }}>
-      <option value="C1">C1 — первичный сигнал</option><option value="C2">C2 — проверка обстоятельств</option><option value="C3">C3 — углублённая проверка</option><option value="C4">C4 — отдельное решение руководителя</option>
-    </select></label>
+    <label>Уровень<RoyalPicker label="Уровень" value={level} disabled={disabled || mutation.isPending || !!attempt} onChange={value => { setLevel(value as typeof level); setConfirmC4(false); }}
+      options={[{ value: "C1", label: "C1 — первичный сигнал" }, { value: "C2", label: "C2 — проверка обстоятельств" }, { value: "C3", label: "C3 — углублённая проверка" }, { value: "C4", label: "C4 — отдельное решение руководителя" }]} /></label>
     <label>Основания уровня<textarea value={note} maxLength={4000} disabled={disabled || mutation.isPending || !!attempt} onChange={event => setNote(event.target.value)} /></label>
     {level === "C4" && <label><input type="checkbox" checked={confirmC4} disabled={disabled || mutation.isPending || !!attempt} onChange={event => setConfirmC4(event.target.checked)} /> Принимаю отдельное решение об уровне C4; это не автоматический результат подтверждения факта.</label>}
     {mutation.isError && <p role="alert">{mutation.error instanceof Error ? mutation.error.message : "Уровень не сохранён"}</p>}
