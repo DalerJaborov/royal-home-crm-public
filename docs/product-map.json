@@ -1657,6 +1657,11 @@
       "label": null
     },
     {
+      "id": "assistant-card-expiry",
+      "expr": "* * * * *",
+      "label": null
+    },
+    {
       "id": "assistant-group-link-hints",
       "expr": "*/5 * * * *",
       "label": null

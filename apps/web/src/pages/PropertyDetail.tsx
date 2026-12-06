@@ -922,6 +922,114 @@ function PropertyViewCard({
     />;
   }
 
+  // Вкладки карточки. В «чистой» раскладке они — слот сетки (area="tabs"): на ПК левая колонка продолжается вкладками под галереей, правая — липкая сводка;
+  // вне сетки (старая раскладка) стоят после неё, как раньше. Логика вкладок та же.
+  const tabsBlock = (
+    <div id="rh-pcard-tabs" className="rh-pcard-tabs" style={clean ? cleanPropertyDetailScale : undefined}>
+      <div className="rh-tabs-scroll">
+        <Tabs aria-label="Разделы карточки объекта" options={clean ? tabOptions.map((option) => option.id === "short" ? { ...option, label: "Обзор" } : option) : tabOptions} value={tab} onChange={setTab} />
+      </div>
+
+      <div className="rh-pcard-tabbody">
+        {tab === "short" && (
+          <>
+            {royal && workBlocks}
+            {/* Блок «Сведения» убран (06.12.2026): принят/номер/сайт/показы дублируют шапку и блок «Сайт».
+                Ссылка на пост в Instagram осталась тихой строкой. */}
+            {property.instagramUrl && (
+              <div className="quiet">
+                <span className="spacer" />
+                <a className="lnk" href={property.instagramUrl} target="_blank" rel="noreferrer">
+                  Смотреть в Instagram
+                </a>
+              </div>
+            )}
+
+            <div id="rh-docs">{docsBlock}</div>
+
+            {/* Кто открыл присланную ссылку. Форма «создать ссылку» отсюда
+                убрана насовсем (#1016), остался только показ. */}
+            {shareOpensBlock}
+
+            {promotionBlock}
+
+            {/* Черновик подписи — тихая строка, не карточка. */}
+            {reelsBlock}
+          </>
+        )}
+
+        {tab === "media" && (
+          <>
+            {/* Ролик уже выпущен и с ним что-то не так — четыре способа исправить,
+                не заполняя карточку заново (19.09.2026). Панель прячется сама,
+                пока публиковать было нечего. */}
+            {role === "AGENT" ? (
+              <>
+                <AgentVideoStatus property={property} />
+                <FacebookGroupShareBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canMarkGroupShare} />
+              </>
+            ) : (
+              <>
+                {/* Монтаж и соцсети свёрнуты в одну строку «Ролик: вышел в N сетях» (владелец 06.12.2026). */}
+                <PropertyMediaCollapse property={property}>
+                  <PropertyVideoFixCard property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
+                  <RepostBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
+                  <SocialExtrasBlock property={property} readOnly={accountReadOnly || isTrashed} />
+                  <PropertyCoverStatus property={property} readOnly={accountReadOnly || isTrashed} />
+                </PropertyMediaCollapse>
+                <FacebookGroupShareBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canMarkGroupShare} />
+              </>
+            )}
+            {/* Фото правятся на месте (пункт 17 разбора): редактор открывается пунктом
+                «Фотографии» меню «Изменить» (или ссылкой здесь), «Готово» закрывает. */}
+            <div id="rh-photos" className="rh-pcard-stack">
+              <PropertyPhotoManager
+                propertyId={property.id}
+                shortId={property.shortId}
+                photos={property.photos}
+                readOnly={isTrashed ? "trashed" : !canInlineEdit ? "view" : editingPhotos ? false : "locked"}
+              />
+              {canInlineEdit &&
+                (editingPhotos ? (
+                  <InlineDoneButton
+                    onClick={() => {
+                      setEditingPhotos(false);
+                      onInlineDone();
+                    }}
+                  />
+                ) : (
+                  <InlineEditLink label="Изменить фото" onClick={() => setEditingPhotos(true)} />
+                ))}
+            </div>
+            <div id="rh-video-sources">{sourcesBlock}</div>
+          </>
+        )}
+
+        {tab === "hist" && (
+          <PropertyHistoryCard
+            propertyId={property.id}
+            status={property.status}
+            isResponsible={isResponsibleForProperty}
+            assignedAgentName={property.assignedAgent?.fullName}
+            intakeAgentName={property.intakeAgent?.fullName}
+            showEmpty
+          />
+        )}
+
+        {tab === "stats" && isResponsibleForProperty && (
+          <>
+            {/* «Отчёт владельцу» (03.10.2026): публичная страница с цифрами для собственника.
+                Видна тем же людям, что делятся объектом (серверный canManageProperty). */}
+            {!isTrashed && <OwnerReportCard propertyId={property.id} />}
+            <PropertyStatsCard propertyId={property.id} />
+          </>
+        )}
+
+        {tab === "voice" && isResponsibleForProperty && <PropertyVoiceCard propertyId={property.id} />}
+      </div>
+    </div>
+  );
+
   // Метка раздела «Объекты» (data-ry-section) — экран и все окна, открытые из него; без признака вида пусто.
   return (
     <RoyalSection name={royal ? "objects" : undefined}>
@@ -968,111 +1076,10 @@ function PropertyViewCard({
 
           {!royal && workBlocks}
         </div>
+
+        <CleanPropertySlot enabled={clean} area="tabs">{tabsBlock}</CleanPropertySlot>
       </CleanPropertyDetailLayout>
-
-      <div id="rh-pcard-tabs" className="rh-pcard-tabs" style={clean ? cleanPropertyDetailScale : undefined}>
-        <div className="rh-tabs-scroll">
-          <Tabs aria-label="Разделы карточки объекта" options={clean ? tabOptions.map((option) => option.id === "short" ? { ...option, label: "Обзор" } : option) : tabOptions} value={tab} onChange={setTab} />
-        </div>
-
-        <div className="rh-pcard-tabbody">
-          {tab === "short" && (
-            <>
-              {royal && workBlocks}
-              {/* Блок «Сведения» убран (06.12.2026): принят/номер/сайт/показы дублируют шапку и блок «Сайт».
-                  Ссылка на пост в Instagram осталась тихой строкой. */}
-              {property.instagramUrl && (
-                <div className="quiet">
-                  <span className="spacer" />
-                  <a className="lnk" href={property.instagramUrl} target="_blank" rel="noreferrer">
-                    Смотреть в Instagram
-                  </a>
-                </div>
-              )}
-
-              <div id="rh-docs">{docsBlock}</div>
-
-              {/* Кто открыл присланную ссылку. Форма «создать ссылку» отсюда
-                  убрана насовсем (#1016), остался только показ. */}
-              {shareOpensBlock}
-
-              {promotionBlock}
-
-              {/* Черновик подписи — тихая строка, не карточка. */}
-              {reelsBlock}
-            </>
-          )}
-
-          {tab === "media" && (
-            <>
-              {/* Ролик уже выпущен и с ним что-то не так — четыре способа исправить,
-                  не заполняя карточку заново (19.09.2026). Панель прячется сама,
-                  пока публиковать было нечего. */}
-              {role === "AGENT" ? (
-                <>
-                  <AgentVideoStatus property={property} />
-                  <FacebookGroupShareBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canMarkGroupShare} />
-                </>
-              ) : (
-                <>
-                  {/* Монтаж и соцсети свёрнуты в одну строку «Ролик: вышел в N сетях» (владелец 06.12.2026). */}
-                  <PropertyMediaCollapse property={property}>
-                    <PropertyVideoFixCard property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
-                    <RepostBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canEnterEdit} />
-                    <SocialExtrasBlock property={property} readOnly={accountReadOnly || isTrashed} />
-                    <PropertyCoverStatus property={property} readOnly={accountReadOnly || isTrashed} />
-                  </PropertyMediaCollapse>
-                  <FacebookGroupShareBlock property={property} readOnly={accountReadOnly || isTrashed} canEdit={canMarkGroupShare} />
-                </>
-              )}
-              {/* Фото правятся на месте (пункт 17 разбора): редактор открывается пунктом
-                  «Фотографии» меню «Изменить» (или ссылкой здесь), «Готово» закрывает. */}
-              <div id="rh-photos" className="rh-pcard-stack">
-                <PropertyPhotoManager
-                  propertyId={property.id}
-                  shortId={property.shortId}
-                  photos={property.photos}
-                  readOnly={isTrashed ? "trashed" : !canInlineEdit ? "view" : editingPhotos ? false : "locked"}
-                />
-                {canInlineEdit &&
-                  (editingPhotos ? (
-                    <InlineDoneButton
-                      onClick={() => {
-                        setEditingPhotos(false);
-                        onInlineDone();
-                      }}
-                    />
-                  ) : (
-                    <InlineEditLink label="Изменить фото" onClick={() => setEditingPhotos(true)} />
-                  ))}
-              </div>
-              <div id="rh-video-sources">{sourcesBlock}</div>
-            </>
-          )}
-
-          {tab === "hist" && (
-            <PropertyHistoryCard
-              propertyId={property.id}
-              status={property.status}
-              isResponsible={isResponsibleForProperty}
-              assignedAgentName={property.assignedAgent?.fullName}
-              intakeAgentName={property.intakeAgent?.fullName}
-              showEmpty
-            />
-          )}
-
-          {tab === "stats" && isResponsibleForProperty && (
-            <>
-              {/* «Отчёт владельцу» (03.10.2026): публичная страница с цифрами для собственника.
-                  Видна тем же людям, что делятся объектом (серверный canManageProperty). */}
-              {!isTrashed && <OwnerReportCard propertyId={property.id} />}
-              <PropertyStatsCard propertyId={property.id} />
-            </>
-          )}
-
-          {tab === "voice" && isResponsibleForProperty && <PropertyVoiceCard propertyId={property.id} />}
-        </div>
-      </div>
+      {!clean && tabsBlock}
 
       {matchDialog}
       {showingOpen && <ShowingQuickForm clean={clean} initialPropertyId={property.id} onClose={() => setShowingOpen(false)} />}

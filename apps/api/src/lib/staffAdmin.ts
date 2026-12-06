@@ -467,7 +467,7 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
   if (!parsed.success) return fail(400, "Неверные данные", { details: parsed.error.flatten() });
   const { birthDate, ...rest } = parsed.data;
   // Несуществующий сотрудник — 404, а не P2025 из update ниже → 500 (24.09.2026, №152).
-  const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, phone: true, role: true } });
+  const target = await prisma.agent.findUnique({ where: { id: targetId }, select: { id: true, phone: true, role: true, birthDate: true } });
   if (!target) return fail(404, "Сотрудник не найден");
   if (await forbiddenDirectorTarget(actor, targetId, rest.role)) {
     return fail(403, "Управлять учёткой директора может только директор");
@@ -517,7 +517,11 @@ export async function updateStaffMember(actor: StaffActor, targetId: string, raw
 
   const data: Record<string, unknown> = { ...rest };
   // День рождения (28.11.2026): директор вписывает любому; объект из формы → дата в базе.
-  if (birthDate !== undefined) data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
+  if (birthDate !== undefined) {
+    data.birthDate = birthDate === null ? null : birthDateToDb(birthDate);
+    // Поменяли дату — в этот же день поздравление не уходит без подтверждения (lib/shabnamRoles/birthdayCheck.ts).
+    if ((target.birthDate?.getTime() ?? null) !== ((data.birthDate as Date | null)?.getTime() ?? null)) data.birthDateChangedAt = new Date();
+  }
   // Смена роли сбрасывает личные надстройки прав (G9, 02.10.2026); что снято — в журнал.
   let resetOverrides: { granted: string[]; revoked: string[] } | null = null;
   if (rest.role !== undefined) {

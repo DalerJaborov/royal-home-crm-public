@@ -3,6 +3,7 @@ import { prisma } from "../../db.js";
 import { escapeHtml } from "../../telegram/assistantReply.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeDateString, dushanbeWallClock } from "../dushanbeTime.js";
+import { askBirthdayCheck, dateChangedToday } from "./birthdayCheck.js";
 import { pickVariant, renderCard } from "./card.js";
 import { groupPostExists, postToTeamGroup, recentGroupTexts, remindTeamGroupMissing, resolveTeamGroupChatId, VOICE_MAX_CHARS } from "./groupDoor.js";
 import { plainHumanText } from "./plainText.js";
@@ -120,14 +121,16 @@ export async function runCelebrations(now = new Date(), rand: () => number = Mat
   if (wall.getUTCHours() >= 9) {
     const month = wall.getUTCMonth() + 1;
     const day = wall.getUTCDate();
-    const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null }>>`
-      SELECT "id", "fullName", "telegramUserId" FROM "Agent"
+    const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null; birthDateChangedAt: Date | null }>>`
+      SELECT "id", "fullName", "telegramUserId", "birthDateChangedAt" FROM "Agent"
       WHERE "isActive" = true AND "birthDate" IS NOT NULL
         AND EXTRACT(MONTH FROM "birthDate") = ${month} AND EXTRACT(DAY FROM "birthDate") = ${day}
       LIMIT 50`;
     for (const p of people) {
       wanted = true;
       if (!groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))) continue;
+      // Дату вписали сегодня — сначала спросить самого человека, а не поздравлять при всех.
+      if (dateChangedToday(p.birthDateChangedAt, now)) { await askBirthdayCheck(p.id, wall.getUTCFullYear()); continue; }
       const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, await recentGroupTexts("birthday"), rand);
       const image = await renderCard({
         kicker: "День рождения",
