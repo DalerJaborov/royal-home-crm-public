@@ -1,127 +1,133 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { TrendingUp } from "lucide-react";
-import type { MarketSegmentStat, MarketSegmentsResponse } from "@royal-home/shared";
-import { MARKET_REPAIR_LABEL, MARKET_SEGMENT_REPAIRS } from "@royal-home/shared";
+import type { MarketSegmentsResponse, MarketSeriesPoint } from "@royal-home/shared";
+import { MARKET_REPAIR_LABEL, MARKET_SEGMENT_REPAIRS, marketSeriesKey } from "@royal-home/shared";
 import { useDistricts } from "../hooks/useDistricts";
-import { useMarketSegments } from "../hooks/useMarket";
-import { dushanbeDate } from "../lib/date";
-import { formatMoney } from "../lib/format";
+import { useMarketSegments, useMarketSegmentSeries } from "../hooks/useMarket";
 import { marketSourceName } from "../lib/marketSource";
 import { MarketOverpriced } from "../components/MarketOverpriced";
-import { Filters } from "../components/rh2/Filters";
+import { MarketSegmentCard } from "../components/market/MarketSegmentCard";
 import { PageHeader } from "../components/rh2/PageHeader";
 import { Rh2EmptyState } from "../components/rh2/Rh2EmptyState";
-import { Rh2ErrorState } from "../components/rh2/Rh2ErrorState";
+import { loadView } from "../components/rh2/Rh2ErrorState";
 import { Rh2Screen } from "../components/rh2/Rh2Screen";
+import { RhBlockState, RhSegmented, type RhChoice } from "../components/look/ui";
 import { RoyalPicker } from "../components/look/shell/RoyalPicker";
 import { MarketingSection } from "../components/look/marketing/MarketingSection";
 
 /**
- * «Рынок — цены по сегментам» (10.11.2026): типичная и средняя цена за м² и за объект по сегментам
- * район × комнаты × ремонт, по активным объявлениям Somon и Paydo. Один адаптивный экран на ПК и
- * телефон (раскладку ≤820 px даёт тема). Все числа считает сервер (GET /market/segments);
- * сегмент меньше порога (число приходит с сервера как minSample) показывается без цифр, с пометкой
- * «Данных мало» — как блок «Рынок» в карточке объекта.
+ * «Цены рынка» (10.11.2026, карточки и динамика — 06.12.2026): типичная цена за м² и за объект по сегментам
+ * район × комнаты × ремонт, по активным объявлениям Somon и Paydo. Все числа считает сервер (GET /market/segments);
+ * сегмент меньше порога (число приходит с сервера как minSample) показывается без цифр, с пометкой «Данных мало».
+ *
+ * Один адаптивный узел: фильтры на ПК — кнопки-переключатели, на телефоне (≤640 px) — ряд выборов из списка;
+ * оба набора стоят в разметке, нужный показывает CSS (theme-look-royal-marketing.css). Строка фильтров липкая.
+ * Линии динамики на карточках — ОДИН запрос на страницу (GET /market/history/segments), не по запросу на карточку.
+ * «Средней» цены на экране нет: только типичная (медиана) — среднее путало, где выбросы тянут число вверх.
  */
 
-/** Сколько сегментов видно до нажатия «Показать ещё»: список не растёт без предела. */
+/** Сколько карточек видно до «Показать ещё»: список не растёт без предела. */
 const PAGE = 30;
 /** Сервер считает рынок только по Душанбе (city в запросе по умолчанию): районы других городов в списке не нужны. */
 const MARKET_CITY = "Душанбе";
-const ROOM_FILTERS = [
+/** Районов больше этого — район и на ПК выбирается списком: кнопки не умещаются в ряд. */
+const DISTRICT_BUTTONS_MAX = 8;
+
+type RoomsFilter = "all" | "1" | "2" | "3" | "4";
+type BuildingFilter = "all" | "new" | "secondary";
+
+const ROOM_CHOICES: readonly RhChoice<RoomsFilter>[] = [
   { id: "all", label: "Все" },
-  { id: "1", label: "1 комн." },
-  { id: "2", label: "2 комн." },
-  { id: "3", label: "3 комн." },
-  { id: "4", label: "4 комн." },
-] as const;
-const BUILDING_FILTERS = [
-  { id: "all", label: "Любой дом" },
+  { id: "1", label: "1" },
+  { id: "2", label: "2" },
+  { id: "3", label: "3" },
+  { id: "4", label: "4" },
+];
+const BUILDING_CHOICES: readonly RhChoice<BuildingFilter>[] = [
+  { id: "all", label: "Любой" },
   { id: "new", label: "Новостройка" },
   { id: "secondary", label: "Вторичка" },
-] as const;
+];
 
-function repairText(repair: MarketSegmentStat["repair"]): string {
-  return repair ? MARKET_REPAIR_LABEL[repair] : "ремонт не указан";
-}
-
-function SegmentRow({ s, minSample }: { s: MarketSegmentStat; minSample: number }) {
-  return (
-    <div className="row wrapt" data-testid="market-segment-row">
-      <div className="t">
-        <b>
-          {s.districtName} · {s.rooms} комн. · {repairText(s.repair)}
-        </b>
-        <span>
-          {s.count} объявл.
-          {s.enough ? ` · видели ${dushanbeDate(s.freshestSeenAt)}` : ""}
-          {s.newLast7Days > 0 ? ` · новых за неделю: ${s.newLast7Days}` : ""}
-        </span>
-      </div>
-      {s.enough ? (
-        <>
-          <span className="meta">
-            {s.medianPerSqmTjs != null ? (
-              <>
-                <b>{formatMoney(s.medianPerSqmTjs, "TJS")}/м²</b>
-                <small>
-                  {" "}· средняя* {s.averagePerSqmTjs != null ? `${formatMoney(s.averagePerSqmTjs, "TJS")}/м²` : "—"}
-                </small>
-              </>
-            ) : (
-              <small>цена за м² в объявлениях не везде указана</small>
-            )}
-          </span>
-          <span className="meta">
-            <b>{s.medianPriceTjs != null ? formatMoney(s.medianPriceTjs, "TJS") : "—"}</b>
-            <small> · средняя* {s.averagePriceTjs != null ? formatMoney(s.averagePriceTjs, "TJS") : "—"}</small>
-          </span>
-        </>
-      ) : (
-        <>
-          <span className="chip">Данных мало</span>
-          <span className="meta">
-            <small>нужно от {minSample}</small>
-          </span>
-        </>
-      )}
-    </div>
-  );
-}
-
-export function MarketSegmentsView({ data, shown, onMore, buildingFilter = false }: { data: MarketSegmentsResponse; shown: number; onMore: () => void; buildingFilter?: boolean }) {
+export function MarketSegmentsView({
+  data,
+  shown,
+  onMore,
+  buildingFilter = false,
+  series,
+  onReset,
+}: {
+  data: MarketSegmentsResponse;
+  shown: number;
+  onMore: () => void;
+  buildingFilter?: boolean;
+  series?: Record<string, MarketSeriesPoint[]>;
+  onReset?: () => void;
+}) {
   const visible = data.segments.slice(0, shown);
   const sourcesLine = data.sources.map((x) => `${marketSourceName(x.source)} ${x.count}`).join(" · ");
   return (
     <>
-      <section className="card" aria-label="Сегменты рынка" data-testid="market-segments">
+      <section className="ry-mk-seg-sec" aria-label="Сегменты рынка" data-testid="market-segments">
+        <div className="ry-mk-sec-h">
+          <h2>Сегменты</h2>
+        </div>
         {data.segments.length === 0 ? (
-          <Rh2EmptyState icon={TrendingUp} title="По этим условиям активных объявлений нет" hint="Попробуйте убрать часть фильтров." />
+          <Rh2EmptyState
+            icon={TrendingUp}
+            title="По этим условиям объявлений нет"
+            hint="Уберите часть фильтров."
+            action={onReset ? <button type="button" className="pill ghost" onClick={onReset}>Сбросить</button> : undefined}
+          />
         ) : (
           <>
-            <div className="list">
+            <div className="ry-mk-grid">
               {visible.map((s) => (
-                <SegmentRow key={s.key} s={s} minSample={data.minSample} />
+                <MarketSegmentCard key={s.key} s={s} minSample={data.minSample} series={series?.[marketSeriesKey(s.districtName, s.rooms)]} />
               ))}
             </div>
             {visible.length < data.segments.length && (
-              <button type="button" className="pill ghost" onClick={onMore}>
+              <button type="button" className="pill ghost ry-mk-showmore" onClick={onMore}>
                 Показать ещё · {data.segments.length - visible.length}
               </button>
             )}
           </>
         )}
       </section>
-      {buildingFilter && (
-        <p className="sub">У Somon нет признака «новостройка / вторичка»: при этом фильтре его объявления не учитываются, цифры — по остальным площадкам.</p>
-      )}
-      <p className="sub">
-        Основание: активные объявления за {data.windowDays} дней{sourcesLine ? ` (${sourcesLine})` : ""}; один объект на двух площадках
-        считается один раз. Типичная цена — медиана: половина объявлений дешевле, половина дороже. «Средняя*» — без 10% самых дешёвых и 10% самых
-        дорогих объявлений, чтобы единичные выбросы её не сдвигали. Сегмент меньше {data.minSample} объявлений числа не получает. Цены в объявлениях — не цены сделок.
-        {data.truncated ? " Выборка упёрлась в предел: цифры по самым свежим объявлениям." : ""}
-      </p>
+      <details className="ry-mk-how">
+        <summary>Как считаем</summary>
+        <div className="ry-mk-how-b">
+          <p>
+            Берём активные объявления за {data.windowDays} дней{sourcesLine ? ` (${sourcesLine})` : ""}. Один объект на двух площадках считается один
+            раз.
+          </p>
+          <p>
+            Типичная цена — медиана: половина объявлений дешевле, половина дороже. Сегмент меньше {data.minSample} объявлений числа не получает.
+            Цены в объявлениях — не цены сделок.
+          </p>
+          <p>
+            Линия на карточке — как менялась типичная цена за м² в районе с таким числом комнат (любой ремонт). Она копится с 14 ноября 2026,
+            раньше данных нет.
+          </p>
+          {buildingFilter && (
+            <p>У Somon нет признака «новостройка / вторичка»: при этом фильтре его объявления не учитываются, цифры — по остальным площадкам.</p>
+          )}
+          {data.truncated && <p>Выборка упёрлась в предел: цифры по самым свежим объявлениям.</p>}
+        </div>
+      </details>
     </>
+  );
+}
+
+/** Подпись и выбор в один ряд: «Район: Сино ▾» на телефоне. Подпись видна глазами, у кнопки она же в aria-label. */
+function PickerChip({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <span className="ry-mk-pick">
+      <span className="ry-mk-pick-l" aria-hidden>
+        {caption}:
+      </span>
+      {children}
+    </span>
   );
 }
 
@@ -131,9 +137,9 @@ export function MarketSegments() {
 
 function MarketSegmentsScreen() {
   const [district, setDistrict] = useState("");
-  const [rooms, setRooms] = useState<(typeof ROOM_FILTERS)[number]["id"]>("all");
+  const [rooms, setRooms] = useState<RoomsFilter>("all");
   const [repair, setRepair] = useState("");
-  const [building, setBuilding] = useState<(typeof BUILDING_FILTERS)[number]["id"]>("all");
+  const [building, setBuilding] = useState<BuildingFilter>("all");
   const [shown, setShown] = useState(PAGE);
   const districts = useDistricts();
 
@@ -146,71 +152,117 @@ function MarketSegmentsScreen() {
     }),
     [district, rooms, repair, building]
   );
-  const { data, isLoading, isError, refetch, isFetching } = useMarketSegments(filters);
+  const segments = useMarketSegments(filters);
+  const seriesQuery = useMarketSegmentSeries(building !== "all" ? building : undefined);
   const reset = () => setShown(PAGE);
+  const clearAll = () => {
+    setDistrict("");
+    setRooms("all");
+    setRepair("");
+    setBuilding("all");
+    reset();
+  };
 
+  const districtNames = useMemo(() => (districts.data ?? []).filter((d) => d.city === MARKET_CITY).map((d) => d.name), [districts.data]);
+  const districtChoices = useMemo<RhChoice<string>[]>(() => [{ id: "all", label: "Все" }, ...districtNames.map((n) => ({ id: n, label: n }))], [districtNames]);
+  const districtOptions = useMemo(() => [{ value: "", label: "Все районы" }, ...districtNames.map((n) => ({ value: n, label: n }))], [districtNames]);
+  const districtAsPicker = districtNames.length > DISTRICT_BUTTONS_MAX;
+  const roomOptions = ROOM_CHOICES.map((c) => ({ value: c.id, label: c.id === "all" ? "Любые" : `${c.id} комн.` }));
+  const buildingOptions = BUILDING_CHOICES.map((c) => ({ value: c.id, label: c.id === "all" ? "Любой дом" : String(c.label) }));
+  const repairOptions = [{ value: "", label: "Любой ремонт" }, ...MARKET_SEGMENT_REPAIRS.map((r) => ({ value: r, label: MARKET_REPAIR_LABEL[r] }))];
+  const repairChoices: readonly RhChoice<string>[] = [
+    { id: "any", label: "Любой" },
+    ...MARKET_SEGMENT_REPAIRS.map((r) => ({ id: r as string, label: MARKET_REPAIR_LABEL[r] })),
+  ];
+
+  const view = loadView(segments);
   return (
     <Rh2Screen title="Цены рынка">
-      <PageHeader
-        title="Рынок — цены по сегментам"
-        sub="Сколько стоят квартиры по районам, комнатам и ремонту — по объявлениям Somon и Paydo."
-        actions={
-          <RoyalPicker
-            label="Район"
-            value={district}
-            options={[
-              { value: "", label: "Все районы" },
-              ...(districts.data ?? []).filter((d) => d.city === MARKET_CITY).map((d) => ({ value: d.name, label: d.name })),
-            ]}
-            onChange={(v) => {
-              setDistrict(v);
-              reset();
-            }}
-          />
-        }
-      />
-      <MarketOverpriced />
-      <div className="card tight">
-        <Filters
-          aria-label="Комнаты"
-          scroll
-          options={ROOM_FILTERS}
-          value={rooms}
-          onChange={(v) => {
-            setRooms(v);
-            reset();
-          }}
-        />
-        <Filters
-          aria-label="Тип дома"
-          scroll
-          options={BUILDING_FILTERS}
-          value={building}
-          onChange={(v) => {
-            setBuilding(v);
-            reset();
-          }}
-        />
-        <RoyalPicker
-          label="Ремонт"
-          value={repair}
-          options={[{ value: "", label: "Любой ремонт" }, ...MARKET_SEGMENT_REPAIRS.map((r) => ({ value: r, label: MARKET_REPAIR_LABEL[r] }))]}
-          onChange={(v) => {
-            setRepair(v);
-            reset();
-          }}
-        />
+      <PageHeader title="Цены рынка" sub="Сколько стоят квартиры по районам, комнатам и ремонту — по объявлениям Somon и Paydo." />
+
+      <div className="ry-mk-filters" role="group" aria-label="Фильтры рынка">
+        <div className="ry-mk-fl-desk">
+          <div className="ry-mk-fl-row">
+            <span className="ry-mk-fl-l">Район</span>
+            {districtAsPicker ? (
+              <RoyalPicker label="Район" value={district} options={districtOptions} onChange={(v) => { setDistrict(v); reset(); }} />
+            ) : (
+              <RhSegmented
+                label="Район"
+                className="ry-mk-seg-row"
+                value={district || "all"}
+                options={districtChoices}
+                onChange={(v) => {
+                  setDistrict(v === "all" ? "" : v);
+                  reset();
+                }}
+              />
+            )}
+          </div>
+          <div className="ry-mk-fl-row">
+            <span className="ry-mk-fl-l">Комнаты</span>
+            <RhSegmented label="Комнаты" value={rooms} options={ROOM_CHOICES} onChange={(v) => { setRooms(v); reset(); }} />
+          </div>
+          <div className="ry-mk-fl-row">
+            <span className="ry-mk-fl-l">Дом</span>
+            <RhSegmented label="Тип дома" value={building} options={BUILDING_CHOICES} onChange={(v) => { setBuilding(v); reset(); }} />
+          </div>
+          <div className="ry-mk-fl-row">
+            <span className="ry-mk-fl-l">Ремонт</span>
+            <RhSegmented
+              label="Ремонт"
+              className="ry-mk-seg-row"
+              value={repair || "any"}
+              options={repairChoices}
+              onChange={(v) => {
+                setRepair(v === "any" ? "" : v);
+                reset();
+              }}
+            />
+          </div>
+        </div>
+        <div className="ry-mk-fl-mob">
+          <PickerChip caption="Район">
+            <RoyalPicker label="Район" value={district} options={districtOptions} onChange={(v) => { setDistrict(v); reset(); }} />
+          </PickerChip>
+          <PickerChip caption="Комн.">
+            <RoyalPicker label="Комнаты" value={rooms} options={roomOptions} onChange={(v) => { setRooms(v as RoomsFilter); reset(); }} />
+          </PickerChip>
+          <PickerChip caption="Дом">
+            <RoyalPicker label="Тип дома" value={building} options={buildingOptions} onChange={(v) => { setBuilding(v as BuildingFilter); reset(); }} />
+          </PickerChip>
+          <PickerChip caption="Ремонт">
+            <RoyalPicker label="Ремонт" value={repair} options={repairOptions} onChange={(v) => { setRepair(v); reset(); }} />
+          </PickerChip>
+        </div>
       </div>
-      {isLoading ? (
-        <div className="card tight">
-          <p role="status" className="sub">Считаем цены по объявлениям…</p>
-        </div>
-      ) : isError || !data ? (
-        <div className="card tight">
-          <Rh2ErrorState message="Не удалось загрузить цены рынка." onRetry={() => void refetch()} retrying={isFetching} />
-        </div>
+
+      <MarketOverpriced />
+
+      {view !== "ready" ? (
+        <section className="ry-mk-seg-sec" aria-label="Сегменты рынка" aria-busy={view === "loading"}>
+          <div className="ry-mk-sec-h">
+            <h2>Сегменты</h2>
+          </div>
+          {view === "loading" ? (
+            <div className="ry-mk-grid" role="status" aria-label="Считаем цены по объявлениям">
+              {Array.from({ length: 6 }, (_, i) => (
+                <div className="ry-mk-seg ry-mk-seg-skel" key={i} aria-hidden />
+              ))}
+            </div>
+          ) : (
+            <RhBlockState kind={view} onRetry={() => void segments.refetch()} />
+          )}
+        </section>
       ) : (
-        <MarketSegmentsView data={data} shown={shown} onMore={() => setShown((n) => n + PAGE)} buildingFilter={building !== "all"} />
+        <MarketSegmentsView
+          data={segments.data as MarketSegmentsResponse}
+          shown={shown}
+          onMore={() => setShown((n) => n + PAGE)}
+          buildingFilter={building !== "all"}
+          series={seriesQuery.data?.series}
+          onReset={clearAll}
+        />
       )}
     </Rh2Screen>
   );

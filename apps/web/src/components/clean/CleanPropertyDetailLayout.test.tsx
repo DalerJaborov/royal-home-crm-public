@@ -58,6 +58,21 @@ describe("clean property card", () => {
     expect(renderToStaticMarkup(<CleanPropertySlot enabled area="work">{null}</CleanPropertySlot>)).toBe("");
   });
 
+  it("puts tabs into the grid as the tabs slot, after gallery and summary in DOM order (phone order unchanged)", () => {
+    const html = renderToStaticMarkup(
+      <CleanPropertyDetailLayout enabled>
+        <CleanPropertySlot enabled area="gallery"><i>gal</i></CleanPropertySlot>
+        <section>summary</section>
+        <CleanPropertySlot enabled area="tabs"><i>tabs</i></CleanPropertySlot>
+      </CleanPropertyDetailLayout>,
+    );
+    expect(html).toContain('data-record-area="tabs"');
+    expect(html.indexOf("gal")).toBeLessThan(html.indexOf("summary"));
+    expect(html.indexOf("summary")).toBeLessThan(html.indexOf(">tabs<"));
+    // старая раскладка: слот тихо отдаёт содержимое без обёртки
+    expect(renderToStaticMarkup(<CleanPropertySlot enabled={false} area="tabs"><i>tabs</i></CleanPropertySlot>)).toBe("<i>tabs</i>");
+  });
+
   it("offers a labelled whole back link and announces loading without dummy data", () => {
     const html = renderToStaticMarkup(<MemoryRouter><CleanPropertyDetailHeader code="ОБ-000042" place="Сино" /></MemoryRouter>);
     expect(html).toContain('href="/properties"');

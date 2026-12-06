@@ -5,6 +5,7 @@ import { cleanupBotTurnTraces } from "./lib/botTurnTraceStore.js";
 import { runSocialVideoScheduleTick } from "./lib/socialVideoPosts.js";
 import { runBackgroundJobsTick, runCustomerJobsTick } from "./jobs/runner.js";
 import { runAssistantActionsSweep } from "./jobs/assistantActionsSweep.js";
+import { runAssistantCardExpiryNotice } from "./telegram/assistantCardExpiry.js";
 import { sweepAssistantLogs } from "./lib/aiAssistantAudit.js";
 import { runPriceCaptionDeliveryTick } from "./lib/priceCaptionDelivery.js";
 import { expireExpensePhotoDrafts } from "./lib/telegramExpenseReceipts.js";
@@ -2569,6 +2570,15 @@ export function startCronJobs() {
    */
   scheduleTracked("price-caption-delivery", "* * * * *", async () => {
     await runPriceCaptionDeliveryTick();
+  });
+
+  // Карточка Шабнам, которую никто не нажал, переписывается в «Не выполнено» с «Показать снова».
+  scheduleTracked("assistant-card-expiry", "* * * * *", async () => {
+    try {
+      await runAssistantCardExpiryNotice();
+    } catch (err) {
+      reportCronTickError("Ошибка отметки просроченных карточек Шабнам", err);
+    }
   });
 
   scheduleTracked("assistant-actions-sweep", "35 * * * *", async () => {

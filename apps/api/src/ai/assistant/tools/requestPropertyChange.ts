@@ -10,6 +10,7 @@ import { AssistantActionError } from "../../../lib/assistantActions.js";
 import { makeChangeRequestExecutor } from "./changeRequestTool.js";
 import { plainField } from "./safeField.js";
 import type { CAPTION_FACT_FIELDS } from "../../../lib/publishedVideoFix.js";
+import { assertAddressIsNotDistrict, districtPatch } from "./districtPatch.js";
 import type { AssistantWriteToolPlugin } from "./types.js";
 
 /**
@@ -38,12 +39,15 @@ const argsSchema = z.object({
 /** Значение поля для карточки: Decimal/дата → простой JSON. */
 const plainValue = (v: unknown): unknown => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
 
+/** Названия районов для «было → станет»: в заявке лежит id, человеку показываем слова. */
+const districtLabels = new WeakMap<object, { was: string; becomes: string }>();
+
 export const requestPropertyChangeExecutor = makeChangeRequestExecutor<z.infer<typeof argsSchema>>({
   tool: "request_property_change",
   kind: (args) => args.kind,
   directKinds: ["CARD_DATA"],
   parseArgs: (raw) => argsSchema.parse(raw),
-  async buildBody(args): Promise<CreatePropertyChangeRequestInput> {
+  async buildBody(args, property, actor): Promise<CreatePropertyChangeRequestInput> {
     switch (args.kind) {
       case "OTHER":
         if (!args.text) throw new AssistantActionError(400, "BAD_ARGS", "Опишите, что нужно изменить.");
@@ -52,7 +56,12 @@ export const requestPropertyChangeExecutor = makeChangeRequestExecutor<z.infer<t
         if (!args.patch || Object.keys(args.patch).length === 0) {
           throw new AssistantActionError(400, "BAD_ARGS", "Укажите, какие данные в карточке нужно поменять.");
         }
-        return { kind: "CARD_DATA", payload: { patch: args.patch, remake: false }, comment: args.comment };
+        {
+          await assertAddressIsNotDistrict(args.patch.address, actor.sourceText);
+          const { patch, labels } = await districtPatch(args.patch, property.id);
+          if (labels) districtLabels.set(args, labels);
+          return { kind: "CARD_DATA", payload: { patch, remake: false }, comment: args.comment };
+        }
       case "UNPUBLISH":
         return { kind: "UNPUBLISH", payload: { channels: args.channels }, comment: args.comment };
     }
@@ -66,7 +75,13 @@ export const requestPropertyChangeExecutor = makeChangeRequestExecutor<z.infer<t
     const was: Record<string, unknown> = { Объект: where };
     const becomes: Record<string, unknown> = {};
     if (args.kind === "CARD_DATA" && patch) {
+      const district = districtLabels.get(args);
       for (const [field, value] of Object.entries(patch)) {
+        if (field === "districtId" && district) {
+          was["Район"] = district.was;
+          becomes["Район"] = district.becomes;
+          continue;
+        }
         was[field] = plainValue(existing[field]);
         becomes[field] = plainValue(value);
       }
@@ -91,9 +106,9 @@ export const requestPropertyChangeExecutor = makeChangeRequestExecutor<z.infer<t
  * отвергает с 400 — и падал бы ВЕСЬ запрос помощника, а не только этот инструмент
  * (поймано тестом реестра при сборке П3). Ключи — подмножество CAPTION_FACT_FIELDS
  * (проверяется типом); набор и значения всё равно проверяет сервер заявок
- * (`parseCardPatch`). Район, детали и удобства — сложные поля, их — через kind=OTHER.
+ * (`parseCardPatch`). Район модель называет словом (district), в id его переводит код; детали и удобства — через kind=OTHER.
  */
-const CARD_PATCH_PROPERTIES: Partial<Record<(typeof CAPTION_FACT_FIELDS)[number], Record<string, unknown>>> = {
+const CARD_PATCH_PROPERTIES: Partial<Record<(typeof CAPTION_FACT_FIELDS)[number] | "district", Record<string, unknown>>> = {
   type: { type: "string", enum: [...PROPERTY_TYPES], description: "Тип объекта" },
   rooms: { type: "integer", description: "Комнат" },
   areaSqm: { type: "number", description: "Площадь, м²" },
@@ -102,7 +117,8 @@ const CARD_PATCH_PROPERTIES: Partial<Record<(typeof CAPTION_FACT_FIELDS)[number]
   windowCount: { type: "integer", description: "Окон" },
   condition: { type: "string", enum: [...PROPERTY_CONDITIONS], description: "Состояние/ремонт" },
   marketType: { type: "string", enum: [...MARKET_TYPES], description: "Рынок: новостройка/вторичка/котлован" },
-  address: { type: "string", description: "Адрес" },
+  district: { type: "string", description: "Район города — названием. «Район Сино» — это сюда, а не в адрес" },
+  address: { type: "string", description: "Адрес: улица, дом, ориентир. Не район" },
   documents: { type: "string", description: "Документы" },
 };
 

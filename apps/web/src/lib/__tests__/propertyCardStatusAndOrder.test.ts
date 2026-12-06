@@ -54,7 +54,9 @@ describe("карточка объекта: статус, порядок, одн�
     // Озвучка (20.11.2026, владелец: «первым выходит, как будто не часть карточки») — внутри рабочих блоков сразу после
     // строки «Ролик»; наверху карточки только строка-напоминание, когда озвучка ждёт одобрения этого человека.
     inOrder(["{fieldsBlock}", 'data-testid="property-video-stage"', "{narrationBlock}", "{showSolve && viewSolve}", "{dealSlot}", "{changeRequestBlock}", "if (legacyAgentMobile)"]);
-    inOrder(["{narrationNudge}", "<PropertyGallery", "<PropertyPriceCard", "{!royal && workBlocks}", 'id="rh-pcard-tabs"', "{royal && workBlocks}", 'id="rh-docs"']);
+    // Вкладки (06.12.2026, пачка F) — слот сетки: сам блок собран в `tabsBlock` выше по файлу, а в разметке слот стоит после цены.
+    inOrder(["{narrationNudge}", "<PropertyGallery", "<PropertyPriceCard", "{!royal && workBlocks}", 'area="tabs">{tabsBlock}']);
+    inOrder(['id="rh-pcard-tabs"', "{royal && workBlocks}", 'id="rh-docs"']);
     expect(view).not.toContain("{!royal && narrationBlock}");
     expect(view).not.toContain("{royal && narrationBlock}");
   });
