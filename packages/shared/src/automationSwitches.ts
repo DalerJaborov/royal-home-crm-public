@@ -117,6 +117,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   // Аудит недели бота и звонков (06.12.2026, журнал 2026-12-06-bot-week-audit): оба ВКЛ по умолчанию.
   "missedCallDutyPushEnabled",
   "callSummaryWithoutAgentEnabled",
+  // 07.12.2026: запись разговора забирается после сжатия станцией в mp3 (lib/telephony/recordingCompression.ts).
+  "recordingsWaitMp3Enabled",
 ] as const;
 
 export type AutomationSwitchKey = (typeof AUTOMATION_SWITCH_KEYS)[number];
@@ -201,6 +203,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Пропущенный звонок без ответственного — дежурному",
     on: "Клиент без агента позвонил и не дозвонился: дежурный оператор тоже получает уведомление (если ему открыты все карточки). Руководители — как раньше.",
     off: "Уведомление о таком звонке получают только руководители.",
+  },
+  // 07.12.2026: скачивание свежего WAV забивало связь со станцией, и звонки шли запасным путём.
+  recordingsWaitMp3Enabled: {
+    title: "Записи разговоров забирать после сжатия на станции",
+    on: "CRM забирает запись, когда станция сожмёт её в mp3 (в семь раз меньше): обычно через 5–20 минут после звонка. Расшифровка и разбор приходят с той же задержкой, зато скачивание не забивает связь со станцией и звонки не теряются. Если за 25 минут сжатия не было, CRM берёт исходный файл, запись не пропадает.",
+    off: "Как раньше: запись скачивается сразу после звонка большим исходным файлом. Расшифровка быстрее, но пока файл едет, связь со станцией перегружена.",
   },
   callSummaryWithoutAgentEnabled: {
     title: "Итог разговора и без агента",
@@ -685,7 +693,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
+    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "recordingsWaitMp3Enabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

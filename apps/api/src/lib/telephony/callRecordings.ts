@@ -20,6 +20,8 @@ import { scrubMentionedPhones } from "./callPhoneMasking.js";
 import { transcriptionVocabulary } from "./transcriptionVocabulary.js";
 import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeWallClock } from "../dushanbeTime.js";
+import { recordingsWaitMp3On, shouldWaitForCompressedRecording } from "./recordingCompression.js";
+import { withStationDownloadSlot } from "./stationDownloadSlot.js";
 import type { CallTranscriptionStage } from "@royal-home/shared";
 
 /**
@@ -50,6 +52,10 @@ import type { CallTranscriptionStage } from "@royal-home/shared";
  * чего сбой выглядел необъяснимо: «текст есть, звук исчез». Поэтому fetchRecording
  * спрашивает соседние расширения, а найденный путь записывается обратно в карточку
  * (см. siblingPaths ниже и routes/interactions.ts).
+ * Уточнение 07.12.2026 (сверено со скриптом на станции): сжимается всё, что старше
+ * пяти минут, но сам скрипт идёт по cron раз в 15 минут — mp3 появляется через 5–20
+ * минут. С этого дня CRM по умолчанию и забирает запись уже mp3: см.
+ * recordingCompression.ts (почему) и stationDownloadSlot.ts (по одному файлу за раз).
  *
  * ПОЧЕМУ HTTP, А НЕ SCP. Первое, что напрашивается, — забрать файл по SSH: доступ
  * `ssh rh-pbx` у сопровождающего уже есть. Но забирает файл не сопровождающий, а
@@ -294,7 +300,7 @@ export async function findRecording(search: RecordingSearch, config: RecordingFe
 
   const allowedPrefixes = search.direction === "incoming" ? INCOMING_RECORDING_PREFIXES : OUTGOING_RECORDING_PREFIXES;
 
-  let best: { path: string; distance: number } | null = null;
+  let best: { path: string; distance: number; dir: string; name: string; names: string[] } | null = null;
   for (const dir of dirs) {
     const names = await listRecordingDir(dir, config);
     for (const name of names) {
@@ -309,10 +315,27 @@ export async function findRecording(search: RecordingSearch, config: RecordingFe
       if (at === null) continue;
       const distance = Math.min(...anchors.map((a) => Math.abs(at - a)));
       if (distance > SEARCH_WINDOW_MS) continue;
-      if (!best || distance < best.distance) best = { path: `${dir}/${name}`, distance };
+      if (!best || distance < best.distance) best = { path: `${dir}/${name}`, distance, dir, name, names };
     }
   }
-  return best?.path ?? null;
+  if (!best) return null;
+  return `${best.dir}/${completeSibling(best.name, best.names)}`;
+}
+
+/**
+ * ОДИН РАЗГОВОР — ДВА ФАЙЛА В КАТАЛОГЕ: СЖАТИЕ ИДЁТ ПРЯМО СЕЙЧАС (07.12.2026).
+ *
+ * Скрипт станции пишет mp3 сразу под окончательным именем (`lame … "$MP3"`) и
+ * удаляет WAV только после успешного сжатия. Значит, пока в каталоге лежат оба
+ * файла, mp3 может быть недописан, а WAV — целый. Раньше выбор между ними решал
+ * порядок листинга (mp3 по алфавиту раньше), и CRM могла забрать обрезанный mp3.
+ * Теперь mp3 берётся, только когда исходника рядом уже нет.
+ */
+function completeSibling(name: string, namesInDir: readonly string[]): string {
+  if (!name.toLowerCase().endsWith(".mp3")) return name;
+  const base = name.slice(0, -".mp3".length);
+  const original = namesInDir.find((other) => other !== name && other.startsWith(`${base}.`));
+  return original ?? name;
 }
 
 /** channelId → абсолютный путь записи на АТС, если станция его всё-таки сообщила.
@@ -612,21 +635,24 @@ export async function fetchRecording(
   }
 
   // Общий срок на все попытки: перебор расширений не должен множить таймаут
-  // (см. FETCH_BUDGET_MS).
+  // (см. FETCH_BUDGET_MS). В него же входит ожидание своей очереди: со станции
+  // качается строго один файл за раз (stationDownloadSlot.ts, 07.12.2026).
   const deadline = Date.now() + budgetMs;
   const remaining = () => deadline - Date.now();
 
-  const direct = await tryFetch(relativePath, config, Math.max(1, remaining()));
-  if (direct) return { buffer: direct, path: relativePath };
+  return withStationDownloadSlot(deadline, async () => {
+    const direct = await tryFetch(relativePath, config, Math.max(1, remaining()));
+    if (direct) return { buffer: direct, path: relativePath };
 
-  for (const candidate of siblingPaths(relativePath)) {
-    if (remaining() <= 0) {
-      throw new Error(`станция не ответила про ${relativePath} за отведённое время`);
+    for (const candidate of siblingPaths(relativePath)) {
+      if (remaining() <= 0) {
+        throw new Error(`станция не ответила про ${relativePath} за отведённое время`);
+      }
+      const buffer = await tryFetch(candidate, config, remaining());
+      if (buffer) return { buffer, path: candidate };
     }
-    const buffer = await tryFetch(candidate, config, remaining());
-    if (buffer) return { buffer, path: candidate };
-  }
-  throw new Error(`на АТС нет файла ${relativePath} ни в одном из форматов`);
+    throw new Error(`на АТС нет файла ${relativePath} ни в одном из форматов`);
+  });
 }
 
 /**
@@ -776,6 +802,20 @@ export interface IngestRecordingResult {
    * туннеля посреди скачивания файла.
    */
   terminal?: boolean;
+  /**
+   * Файл найден, но это ещё несжатый WAV свежего разговора: скачивание отложено до
+   * mp3 (recordingCompression.ts), его сделает догоняющий поиск. Не отказ и не
+   * окончательный исход — страховку НЕ снимаем.
+   */
+  deferred?: boolean;
+}
+
+/** Примерный конец разговора: начало (или ответ) плюс время разговора. Звонок
+ *  в гудках сюда не входит — значит, конец выходит раньше настоящего, и ждём mp3
+ *  чуть меньше, а не дольше (см. shouldWaitForCompressedRecording). */
+function callEndedAtMs(search: Pick<RecordingSearch, "startedAt" | "answeredAt">, durationSec: number | null | undefined): number {
+  const anchor = (search.answeredAt ?? search.startedAt).getTime();
+  return anchor + Math.max(0, typeof durationSec === "number" ? durationSec : 0) * 1000;
 }
 
 /**
@@ -905,6 +945,26 @@ export async function ingestCallRecording(params: IngestRecordingParams): Promis
       }
     }
     return { ok: false, reason: "нет файла записи" };
+  }
+
+  /**
+   * СВЕЖИЙ WAV НЕ КАЧАЕМ — ЖДЁМ MP3 (07.12.2026, recordingCompression.ts).
+   *
+   * Только когда страховка уже заведена (отвеченный разговор с поиском по
+   * каталогу): она и заберёт mp3, когда станция его сожмёт, а не дождётся — WAV.
+   * Без страховки (недозвон, путь от самой станции, разбор зависшей заготовки)
+   * откладывать некому, и файл забирается сразу, как раньше: у недозвона это
+   * пустой заголовок в 44 байта, у старой заготовки mp3 обычно уже готов.
+   */
+  const searchRetryScheduled = Boolean(params.search && params.clientAnswered);
+  if (
+    searchRetryScheduled &&
+    params.search &&
+    shouldWaitForCompressedRecording(relative, callEndedAtMs(params.search, durationSec), Date.now(), await recordingsWaitMp3On())
+  ) {
+    await setStage(interactionId, null);
+    console.log(`[запись] ${interactionId}: на станции пока WAV (${relative}) — ждём сжатия в mp3, заберёт догоняющий поиск`);
+    return { ok: false, deferred: true, reason: "ждём, пока станция сожмёт запись в mp3" };
   }
 
   const found = await finalizeFoundRecording(
@@ -1667,12 +1727,20 @@ export async function retranscribeInteraction(interactionId: string): Promise<{ 
  * ...) return` в runTranscriptionRetryAttempt) — а здесь файл ещё не найден
  * вовсе, сохранять нечего. Это более ранняя стадия того же конвейера.
  */
-export const RECORDING_SEARCH_RETRY_MAX_ATTEMPTS = 3;
 /** Минута — пережить сам обрыв тоннеля, 5 и 15 минут — на случай, если станция
  *  была перегружена дольше одного разрыва. Короче лесенки расшифровки: здесь
  *  ищем файл, который либо уже лежит на диске станции, либо не появится вовсе
  *  (ждать час, как для Gemini, смысла нет). */
-export const RECORDING_SEARCH_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];
+export const RECORDING_SEARCH_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 5 * 60_000, 5 * 60_000, 5 * 60_000, 5 * 60_000, 15 * 60_000];
+/**
+ * С 07.12.2026 ступеней семь: 1, 6, 11, 16, 21, 26 и 41 минута после отбоя. Средние
+ * ступени через пять минут — это ожидание mp3 (recordingCompression.ts: сжатие на
+ * станции раз в 15 минут, файл старше пяти минут, mp3 готов к 20-й минуте; на 26-й,
+ * за пределом MP3_WAIT_LIMIT_MS, берётся WAV). Было [1, 5, 15] — три попытки за
+ * ~21 минуту, их не хватало, чтобы дождаться mp3 и ещё оставить шанс самому поиску.
+ * Попыток ровно столько, сколько ступеней (как у TRANSCRIPTION_RETRY_*).
+ */
+export const RECORDING_SEARCH_RETRY_MAX_ATTEMPTS = RECORDING_SEARCH_RETRY_DELAYS_MS.length;
 
 /**
  * JSON-совместимый снимок RecordingSearch — Date не проходит через payload задания.
@@ -1691,6 +1759,13 @@ type RecordingSearchRetryPayload = {
     direction: "incoming" | "outgoing";
   };
   durationSec: number | null;
+  /**
+   * Задание поставлено с лесенкой ожидания mp3 (07.12.2026, семь ступеней). Задания,
+   * поставленные до выката, этой метки не несут и живут со старым пределом в три
+   * попытки: подождав mp3, они сдались бы на 11-й минуте и потеряли запись. Поэтому
+   * ждать mp3 разрешено только заданию с меткой; старое забирает файл, как раньше.
+   */
+  mp3Ladder?: boolean;
 };
 
 /**
@@ -1740,6 +1815,7 @@ async function scheduleRecordingSearchRetry(
       direction: search.direction,
     },
     durationSec: typeof durationSec === "number" ? durationSec : null,
+    mp3Ladder: true,
   };
   // ЖДЁМ постановку, а не `void`: с 21.09.2026 задание заводится ПЕРЕД поиском
   // именно затем, чтобы пережить рестарт внутри него. Не дождаться записи в БД
@@ -1794,6 +1870,15 @@ export async function runRecordingSearchRetryAttempt(payload: RecordingSearchRet
   const relative = await findRecording(search, config);
   if (!relative) {
     throw new Error("файл записи всё ещё не найден на станции");
+  }
+  // Пока на станции несжатый WAV свежего разговора — не качаем, ждём mp3
+  // (recordingCompression.ts). Бросок возвращает задание на следующую ступень
+  // лесенки; за пределом ожидания правило само скажет «бери WAV».
+  if (
+    payload.mp3Ladder === true &&
+    shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durationSec), Date.now(), await recordingsWaitMp3On())
+  ) {
+    throw new Error(`на станции пока несжатый файл ${relative} — ждём mp3`);
   }
 
   // Сюда попадают только отвеченные разговоры (см. вызов scheduleRecordingSearchRetry

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 823,
-  "forks": 4668,
+  "forks": 4670,
   "mounts": 92,
   "cron": 174,
   "jobs": 37,
@@ -102610,6 +102610,14 @@
        "c": [
         {
          "k": "do",
+         "t": "const grace = await recordingGraceMs();",
+         "a": [
+          "зовёт recordingGraceMs()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
          "t": "const calls = await prisma.incomingCall.findMany({ where: { OR: [{ answered: true }, { voicemailFile: { not: …",
          "a": [
           "читает в базе: incomingCall"
@@ -126057,7 +126065,7 @@
            "c": [
             {
              "k": "do",
-             "t": "await closeOpenOutage(now);",
+             "t": "pendingFailure = null;",
              "a": [
               "дословно из кода"
              ],
@@ -126065,7 +126073,7 @@
             },
             {
              "k": "do",
-             "t": "return { down: false };",
+             "t": "await closeOpenOutage(now);",
              "a": [
               "дословно из кода"
              ],
@@ -126105,7 +126113,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await closeOpenOutage(now);",
+           "t": "pendingFailure = null;",
            "a": [
             "дословно из кода"
            ],
@@ -126113,7 +126121,7 @@
           },
           {
            "k": "do",
-           "t": "return { down: false };",
+           "t": "await closeOpenOutage(now);",
            "a": [
             "дословно из кода"
            ],
@@ -126136,7 +126144,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await prisma.stationOutage.update({ where: { id: open.id }, data: { lastError: error } });",
+           "t": "await prisma.stationOutage.update({ where: { id: open.id }, data: { lastError: failure } });",
            "a": [
             "меняет в базе: stationOutage"
            ],
@@ -126145,8 +126153,31 @@
          ]
         },
         {
+         "k": "if",
+         "t": "streak < STATION_OUTAGE_CONFIRM_FAILURES",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.warn(`[станция] ${now.toISOString()} зонд не ответил (${failure}) — пока одиночный отказ, простой не …",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "logSystemAudit(\"STATION_PROBE_BLIP\", \"StationOutage\", null, { at: now.toISOString(), error: failure.slice(0, …",
+           "a": [
+            "зовёт logSystemAudit()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
          "k": "do",
-         "t": "await prisma.stationOutage.create({ data: { startedAt: now, lastError: error } });",
+         "t": "await prisma.stationOutage.create({ data: { startedAt, lastError: failure } });",
          "a": [
           "создаёт в базе: stationOutage"
          ],
@@ -126154,7 +126185,7 @@
         },
         {
          "k": "do",
-         "t": "void logSystemError(\"telephony\", `Станция недоступна: ${error}`);",
+         "t": "void logSystemError(\"telephony\", `Станция недоступна: ${failure}`);",
          "a": [
           "запись в журнал ошибок"
          ],
@@ -147149,6 +147180,21 @@
          "t": "throw new Error(\"файл записи всё ещё не найден на станции\");",
          "a": [
           "ошибка Error — «файл записи всё ещё не найден на станции»"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "throw new Error(`на станции пока несжатый файл ${relative} — ждём mp3`);",
+         "a": [
+          "ошибка Error — «на станции пока несжатый файл ${relative} — ждём mp3»"
          ],
          "c": []
         }

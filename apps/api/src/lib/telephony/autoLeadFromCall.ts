@@ -15,6 +15,7 @@ import { SERVICE_NUMBER_IRRELEVANT_MARKS } from "./incomingCallConstants.js";
 import { loadIncomingSettings } from "./incomingSettings.js";
 import { createClientForCall, qualifyIncomingCall } from "./qualifyIncoming.js";
 import { automationSwitchOn } from "../automationSwitches.js";
+import { MP3_WAIT_LIMIT_MS, recordingsWaitMp3On } from "./recordingCompression.js";
 
 /**
  * КАРТОЧКА ПО ВХОДЯЩЕМУ ЗВОНКУ ЗАВОДИТСЯ САМА (решение владельца 18.08.2026).
@@ -93,6 +94,19 @@ export interface AutoLeadResult {
  * месту за секунду до того, как придёт расшифровка.
  */
 const RECORDING_GRACE_MS = 12 * 60_000;
+/**
+ * То же окно, когда запись забирается после сжатия в mp3 (07.12.2026, рубильник
+ * recordingsWaitMp3Enabled, recordingCompression.ts): mp3 появляется через 5–20 минут,
+ * WAV берётся не раньше MP3_WAIT_LIMIT_MS, и ещё минуты на расшифровку. С прежними
+ * 12 минутами крон забирал бы почти каждый входящий раньше конвейера: пустая карточка
+ * «нет расшифровки», а потом второй, платный разбор по пришедшему тексту.
+ */
+export const RECORDING_GRACE_MP3_MS = MP3_WAIT_LIMIT_MS + 10 * 60_000;
+
+/** Окно «запись ещё может дойти» по текущему режиму скачивания записей. */
+export async function recordingGraceMs(): Promise<number> {
+  return (await recordingsWaitMp3On()) ? RECORDING_GRACE_MP3_MS : RECORDING_GRACE_MS;
+}
 /** Сколько звонков крон берёт за проход: каждый — платный вызов ИИ. */
 const SWEEP_BATCH = 20;
 /** Глубже недельной давности не возвращаемся: это уже не лид, а археология. */
@@ -631,6 +645,7 @@ async function ensureCardByPhone(phone: string, callSource: string | undefined):
  * простоя выгреб бы всю историю входящих и оплатил бы разбор каждого.
  */
 export async function sweepIncomingCallsForLeads(): Promise<number> {
+  const grace = await recordingGraceMs();
   const now = Date.now();
   const calls = await prisma.incomingCall.findMany({
     where: {
@@ -644,7 +659,7 @@ export async function sweepIncomingCallsForLeads(): Promise<number> {
       AND: [autoLeadClaimableWhere(now)],
       qualifiedAt: null,
       irrelevant: false,
-      startedAt: { gte: new Date(now - SWEEP_MAX_AGE_MS), lte: new Date(now - RECORDING_GRACE_MS) },
+      startedAt: { gte: new Date(now - SWEEP_MAX_AGE_MS), lte: new Date(now - grace) },
     },
     orderBy: { startedAt: "asc" },
     take: SWEEP_BATCH,

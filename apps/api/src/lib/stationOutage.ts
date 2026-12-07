@@ -3,6 +3,7 @@ import { loadAriCredentials, testAriConnection } from "./telephony/ariClient.js"
 import { isWithinDushanbeWindow } from "./dushanbeTime.js";
 import { isAlarmDayOff, type DaysOffCalendar } from "./alarmCalendar.js";
 import { logSystemError } from "./systemError.js";
+import { logSystemAudit } from "./audit.js";
 import { describeError } from "./describeError.js";
 
 /**
@@ -46,15 +47,46 @@ export interface OutageWindow {
 }
 
 /**
+ * ОДИН ОТКАЗ ЗОНДА — ЕЩЁ НЕ ПРОСТОЙ (07.12.2026).
+ *
+ * Разбор 25 окон StationOutage за 60 дней: 17 из 21 начались через 3–28 секунд
+ * после того, как CRM начала качать свежую запись разговора (WAV 1,5–10,5 МБ) по
+ * ТОМУ ЖЕ ssh-туннелю, по которому идут ARI/AMI. Туннель на полминуты-минуту
+ * занят файлом, зонд ждёт пять секунд и получает таймаут — а станция при этом
+ * жива. Каждое такое окно будило директора пушем (`logSystemError` на переходе)
+ * и вычиталось из счётчиков тишины агентов как настоящий простой.
+ *
+ * Теперь окно открывается только после ДВУХ отказов подряд (два тика по пять
+ * минут). Начало окна — момент ПЕРВОГО отказа: если станция правда легла, она
+ * легла тогда, и поправка счётчиков тишины не теряет пять минут.
+ *
+ * Одиночный отказ не теряется: строка в журнале действий (STATION_PROBE_BLIP,
+ * без пуша) и в консоли контейнера — по ним видно, как часто туннель «моргает».
+ *
+ * Состояние «был один отказ» живёт в памяти процесса (зонд крутится в одном
+ * процессе, worker). Рестарт между двумя отказами съедает один тик: окно откроется
+ * на тик позже. Это сознательная цена — ради неё не заводится ни колонка, ни
+ * таблица, а ошибка в эту сторону (простой на пять минут короче) безопасна.
+ */
+export const STATION_OUTAGE_CONFIRM_FAILURES = 2;
+let pendingFailure: { at: Date; error: string; count: number } | null = null;
+
+/** Только для тестов: забыть одиночный отказ, оставшийся от прошлого теста. */
+export function resetStationOutageProbeState(): void {
+  pendingFailure = null;
+}
+
+/**
  * Зонд станции: один дешёвый GET /ari/asterisk/info.
  *
- * Открывает простой на первом отказе и закрывает на первом успехе. Идемпотентен:
- * второй отказ подряд не заводит вторую строку, второй успех подряд ничего не пишет.
+ * Открывает простой на втором отказе подряд (см. выше) и закрывает на первом
+ * успехе. Идемпотентен: третий отказ подряд не заводит вторую строку, второй успех
+ * подряд ничего не пишет.
  *
  * Никогда не бросает: это служебное измерение, и уронить крон-тик из-за него было бы
  * обменом ценного на служебное.
  */
-export async function runStationOutageProbeTick(now: Date = new Date()): Promise<{ down: boolean }> {
+export async function runStationOutageProbeTick(now: Date = new Date()): Promise<{ down: boolean; suspect?: boolean }> {
   let reachable: boolean;
   let error: string | null = null;
   try {
@@ -62,6 +94,7 @@ export async function runStationOutageProbeTick(now: Date = new Date()): Promise
     if (!creds) {
       // Телефония не настроена вовсе — это не простой, а другой способ работы.
       // Открытый простой в таком случае закрываем: считать его дальше не по чему.
+      pendingFailure = null;
       await closeOpenOutage(now);
       return { down: false };
     }
@@ -74,21 +107,34 @@ export async function runStationOutageProbeTick(now: Date = new Date()): Promise
   }
 
   if (reachable) {
+    pendingFailure = null;
     await closeOpenOutage(now);
     return { down: false };
   }
 
+  const failure = error ?? "неизвестный отказ";
   const open = await prisma.stationOutage.findFirst({ where: { endedAt: null }, orderBy: { startedAt: "desc" } });
   if (open) {
+    pendingFailure = null;
     // Текст отказа обновляем: в разборе важно, чем простой КОНЧИЛСЯ, а не чем начался.
-    await prisma.stationOutage.update({ where: { id: open.id }, data: { lastError: error } });
+    await prisma.stationOutage.update({ where: { id: open.id }, data: { lastError: failure } });
     return { down: true };
   }
 
-  await prisma.stationOutage.create({ data: { startedAt: now, lastError: error } });
+  const streak = (pendingFailure?.count ?? 0) + 1;
+  if (streak < STATION_OUTAGE_CONFIRM_FAILURES) {
+    pendingFailure = { at: now, error: failure, count: streak };
+    console.warn(`[станция] ${now.toISOString()} зонд не ответил (${failure}) — пока одиночный отказ, простой не открыт`);
+    logSystemAudit("STATION_PROBE_BLIP", "StationOutage", null, { at: now.toISOString(), error: failure.slice(0, 500) });
+    return { down: false, suspect: true };
+  }
+
+  const startedAt = pendingFailure?.at ?? now;
+  pendingFailure = null;
+  await prisma.stationOutage.create({ data: { startedAt, lastError: failure } });
   // В журнал — один раз, на переходе. Дедуп внутри logSystemError не даст
   // повторяться каждым тиком, но и заводить запись на каждом тике незачем.
-  void logSystemError("telephony", `Станция недоступна: ${error}`);
+  void logSystemError("telephony", `Станция недоступна: ${failure}`);
   return { down: true };
 }
 
@@ -108,6 +154,20 @@ export async function outagesBetween(from: Date, to: Date): Promise<OutageWindow
     select: { startedAt: true, endedAt: true },
     orderBy: { startedAt: "asc" },
   });
+  /**
+   * НЕПОДТВЕРЖДЁННЫЙ ОТКАЗ — ТОЖЕ ПАУЗА, ПОКА ОН НЕ РАЗРЕШИЛСЯ (07.12.2026).
+   *
+   * Окно в базе теперь открывается на втором отказе подряд, то есть на пять минут
+   * позже прежнего. Срок первого звонка (services/leads/firstCall.ts) за эти пять
+   * минут мог бы истечь у агента, который жмёт «Позвонить» и видит «Нет связи» —
+   * ровно случай 23.09.2026. Поэтому в процессе зонда (worker, там же крутятся
+   * сроки) одиночный отказ считается идущим простоем, пока следующий тик его не
+   * разрешит: подтвердился — окно уже в базе с тем же началом, прошёл — пропал и
+   * отсюда. Цена ложной тревоги — не больше пяти минут отсрочки, только пока она идёт.
+   */
+  if (pendingFailure && pendingFailure.at < to && !rows.some((row) => row.endedAt === null)) {
+    return [...rows, { startedAt: pendingFailure.at, endedAt: null }];
+  }
   return rows;
 }
 

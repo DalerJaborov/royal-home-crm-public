@@ -27,13 +27,16 @@ const schema = z.object({
     direction: z.enum(["incoming", "outgoing"]),
   }),
   durationSec: z.number().nullable(),
+  // С 07.12.2026: задание с лесенкой ожидания mp3 (см. RecordingSearchRetryPayload).
+  mp3Ladder: z.boolean().optional(),
 });
 
 export const recordingSearchRetryJob: JobHandler<z.infer<typeof schema>> = {
   type: "recording-search-retry",
   schema,
   // Постановка уже отступает на минуту (runAt в scheduleRecordingSearchRetry);
-  // после неудачной попытки N ждём следующую ступень: 5 минут, затем 15.
+  // после неудачной попытки N ждём следующую ступень: по 5 минут (ожидание mp3,
+  // 07.12.2026), последняя — 15 (RECORDING_SEARCH_RETRY_DELAYS_MS).
   backoff: (attempt) =>
     RECORDING_SEARCH_RETRY_DELAYS_MS[attempt] ?? RECORDING_SEARCH_RETRY_DELAYS_MS[RECORDING_SEARCH_RETRY_DELAYS_MS.length - 1],
   run: (payload) => runRecordingSearchRetryAttempt(payload),
@@ -45,8 +48,8 @@ export const recordingSearchRetryJob: JobHandler<z.infer<typeof schema>> = {
    */
   timeoutMs: 4 * 60_000,
   async onGiveUp(payload) {
-    // Три попытки за ~20 минут, разговор состоялся, а записи на станции так и
-    // нет. Для недозвона пустой каталог — норма и сюда не долетает вовсе (см.
+    // Все попытки (~41 минута, RECORDING_SEARCH_RETRY_DELAYS_MS), разговор
+    // состоялся, а записи на станции так и нет. Для недозвона пустой каталог — норма и сюда не долетает вовсе (см.
     // ingestCallRecording: задание ставится только при clientAnswered), поэтому
     // здесь всегда реальная поломка — либо MixMonitor не пишет, либо туннель
     // лежал дольше всей лесенки повторов.

@@ -757,7 +757,11 @@ describe("Запись разговора: путь от станции до к�
     const stamp =
       `${local.getUTCFullYear()}${String(local.getUTCMonth() + 1).padStart(2, "0")}${String(local.getUTCDate()).padStart(2, "0")}` +
       `-${String(local.getUTCHours()).padStart(2, "0")}${String(local.getUTCMinutes()).padStart(2, "0")}${String(local.getUTCSeconds()).padStart(2, "0")}`;
-    const name = `q-1000-${digits}-${stamp}-1786108584.84.wav`;
+    // .mp3, а не .wav (07.12.2026): свежий WAV отвеченного разговора конвейер
+    // теперь не качает, а ждёт сжатия (recordingCompression.ts, своя проверка —
+    // call-recordings-mp3-wait.test.ts). Здесь проверяется стык событий и
+    // конвейера, поэтому станция отдаёт уже сжатую запись.
+    const name = `q-1000-${digits}-${stamp}-1786108584.84.mp3`;
     stubPbx({ listing: [name] });
 
     const channelId = `rec-in-${runId}-1`;
