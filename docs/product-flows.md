@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **823**. Развилок в самих путях: **2605**; вместе с задачами по расписанию и фоновыми заданиями — **4668**. Модулей: **92**.
+Путей: **823**. Развилок в самих путях: **2605**; вместе с задачами по расписанию и фоновыми заданиями — **4670**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -22894,6 +22894,8 @@
 - пробует
   - const handled = await sweepIncomingCallsForLeads();
     · зовёт sweepIncomingCallsForLeads()
+    - const grace = await recordingGraceMs();
+      · зовёт recordingGraceMs()
     - const calls = await prisma.incomingCall.findMany({ where: { OR: [{ answered: true }, { voicemailFile: { not: …
       · читает в базе: incomingCall
     - для каждого: const call of calls
@@ -27898,9 +27900,9 @@
       - const creds = await loadAriCredentials();
         · зовёт loadAriCredentials()
       - если !creds
-        - await closeOpenOutage(now);
+        - pendingFailure = null;
           · дословно из кода
-        - return { down: false };
+        - await closeOpenOutage(now);
           · дословно из кода
       - const result = await testAriConnection(creds);
         · зовёт testAriConnection()
@@ -27908,18 +27910,23 @@
       - error = describeError(err);
         · зовёт describeError()
     - если reachable
-      - await closeOpenOutage(now);
+      - pendingFailure = null;
         · дословно из кода
-      - return { down: false };
+      - await closeOpenOutage(now);
         · дословно из кода
     - const open = await prisma.stationOutage.findFirst({ where: { endedAt: null }, orderBy: { startedAt: "desc" } …
       · читает в базе: stationOutage
     - если open
-      - await prisma.stationOutage.update({ where: { id: open.id }, data: { lastError: error } });
+      - await prisma.stationOutage.update({ where: { id: open.id }, data: { lastError: failure } });
         · меняет в базе: stationOutage
-    - await prisma.stationOutage.create({ data: { startedAt: now, lastError: error } });
+    - если streak < STATION_OUTAGE_CONFIRM_FAILURES
+      - console.warn(`[станция] ${now.toISOString()} зонд не ответил (${failure}) — пока одиночный отказ, простой не …
+        · пишет строку в журнал сервера
+      - logSystemAudit("STATION_PROBE_BLIP", "StationOutage", null, { at: now.toISOString(), error: failure.slice(0, …
+        · зовёт logSystemAudit()
+    - await prisma.stationOutage.create({ data: { startedAt, lastError: failure } });
       · создаёт в базе: stationOutage
-    - void logSystemError("telephony", `Станция недоступна: ${error}`);
+    - void logSystemError("telephony", `Станция недоступна: ${failure}`);
       · запись в журнал ошибок
 - если сорвалось
   - reportCronTickError("Ошибка зонда станции", err);
@@ -32423,6 +32430,9 @@
   - если !relative
     - throw new Error("файл записи всё ещё не найден на станции");
       · ошибка Error — «файл записи всё ещё не найден на станции»
+  - если payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…
+    - throw new Error(`на станции пока несжатый файл ${relative} — ждём mp3`);
+      · ошибка Error — «на станции пока несжатый файл ${relative} — ждём mp3»
   - если !result.ok
     - console.warn(`[запись] ${interactionId}: догоняющий поиск нашёл файл, но ${result.reason}`);
       · пишет строку в журнал сервера

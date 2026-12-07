@@ -7776,6 +7776,9 @@ model Settings {
   missedCallDutyPushEnabled Boolean @default(true)
   /// Итог (пересказ ИИ) входящего разговора, принятого без агента, — в историю клиента без оценки агента (ai/callAnalysis.ts). ВКЛ.
   callSummaryWithoutAgentEnabled Boolean @default(true)
+  /// Записи разговоров забирать после сжатия станцией в mp3 (07.12.2026, lib/telephony/recordingCompression.ts):
+  /// свежий WAV не качается по туннелю ARI/AMI, догоняющий поиск ждёт mp3 до 25 минут, потом берёт WAV. ВКЛ.
+  recordingsWaitMp3Enabled Boolean @default(true)
   /// 29.11.2026 (ai/geminiDeprecations.ts): дешёвая ступень gemini-3.1-flash-lite → gemini-3.5-flash-lite
   /// (Google отключает 3.1-lite 07.05.2027). `false` до проверки качества, журнал 2026-11-29-embeddings-stage0.
   geminiLiteSuccessorEnabled Boolean @default(false)

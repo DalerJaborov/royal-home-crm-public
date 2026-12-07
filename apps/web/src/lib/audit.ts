@@ -250,6 +250,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   SETTINGS_UPDATE: "Изменение настроек",
   REELS_AUTOBOOST_TICK: "Автопродвижение роликов: проход",
   SETTINGS_TELEGRAM_CHAT_MIGRATED: "Группа Telegram стала супергруппой: адрес в настройках обновлён",
+  // Одиночный отказ зонда станции (07.12.2026, lib/stationOutage.ts): простой ещё не открыт.
+  STATION_PROBE_BLIP: "Станция не ответила один раз (связь моргнула)",
   LIVE_VOICE_TEST_CALL: "Проверочный звонок роботом",
   LIVE_VOICE_CALL_CLIENT: "Звонок роботом клиенту",
   ARCHIVE_REVIEW_CALL: "Звонок удалённому клиенту (разбор Корзины)",
@@ -295,6 +297,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
 
 export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   AutoCleanup: "Автоочистка старых записей",
+  StationOutage: "Связь со станцией",
   SomonDelivery: "Отправка Somon",
   SomonMonitor: "Мониторинг Somon",
   InvestigationControl: "Настройки проверок",

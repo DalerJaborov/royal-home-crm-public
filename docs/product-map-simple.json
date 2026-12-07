@@ -16,10 +16,10 @@
   "paths": 823,
   "cron": 174,
   "jobs": 37,
-  "conditions": 4629,
-  "untranslatedUnique": 549,
-  "untranslatedTotal": 697,
-  "partialUnique": 1232,
+  "conditions": 4631,
+  "untranslatedUnique": 550,
+  "untranslatedTotal": 698,
+  "partialUnique": 1233,
   "translatedShare": 85
  },
  "untranslated": [
@@ -463,6 +463,7 @@
   "parts.ok + parts.failed",
   "path.dirname(path.resolve(full)) !== path.resolve(dir)",
   "path.dirname(path.resolve(full)) !== privateDirPath()",
+  "payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…",
   "pendingDelayed(pending[0], new Date())",
   "photo.originalThumbUrl && photo.thumbUrl && photo.thumbUrl !== photo.originalThumbUrl",
   "photo.originalUrl && photo.url !== photo.originalUrl",
@@ -82505,6 +82506,12 @@
          ]
         },
         {
+         "t": "если streak меньше телефонная станция outage confirm failures",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
          "t": "заводит: телефонная станция outage",
          "k": "do",
          "a": [],
@@ -91460,6 +91467,20 @@
          "c": []
         }
        ]
+      },
+      {
+       "t": "если payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "поломка: «на станции пока несжатый файл … — ждём mp3»",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ],
+       "raw": "payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…"
       },
       {
        "t": "если не получилось",
