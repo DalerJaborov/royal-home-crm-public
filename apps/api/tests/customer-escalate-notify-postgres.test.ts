@@ -17,7 +17,9 @@ const { createTestAgent } = await import("./helpers/ownAgent.js");
 const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
 const { waitFor, waitForSettled } = await import("./helpers/waitFor.js");
 
-const runId = randomUUID().slice(0, 8);
+// Без цифр: маска номеров (#594) прячет в заголовке уведомления любую цепочку из 6+ цифр,
+// а случайный hex-идентификатор иногда такую содержит и тест краснел «через раз».
+const runId = randomUUID().slice(0, 8).replace(/\d/g, d => "abcdefghij"[Number(d)]);
 const conversationIds: string[] = [];
 const clientIds: string[] = [];
 let agentId = "";
