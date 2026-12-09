@@ -1278,6 +1278,28 @@ describe("чистка комментариев от спама", () => {
     expect(saved.hiddenAt).not.toBeNull();
   });
 
+  it("09.12: клевета «они врут, не рискуйте» скрывается прежним путём (Facebook/YouTube) тем же детектором, модель не зовётся", async () => {
+    const row = await queueComment("smear-legacy", {
+      text: "Ман духтари махала ободкоронам инами сохтумон ай 2023 ховай дуруг меган бахудо рисковать накунен",
+    });
+    expect(await handleComment(row)).toBe("hidden");
+    expect(decide).not.toHaveBeenCalled();
+    expect(graphCalls.filter((c) => (c.body as { hide?: boolean } | undefined)?.hide === true)).toHaveLength(1);
+    const saved = await prisma.instagramComment.findUniqueOrThrow({ where: { commentId: row.commentId }, select: { status: true, note: true } });
+    expect(saved.status).toBe("HIDDEN");
+    expect(saved.note).toMatch(/; smear: клевета/);
+  });
+
+  it("09.12: реклама сетевого маркетинга скрывается прежним путём (жалобы покупателей держит корпус public-comment-moderation-corpus)", async () => {
+    const ad = await queueComment("mlm-legacy", {
+      text: "МЕХОҲЕД СОҲИБИ ДАРОМАД ШАВЕД? Мехоҳед аз хона нишаста кор кунед ва даромади иловагӣ ба даст оред? Ба дастаи лонгрич ҳамроҳ шавед!",
+    });
+    expect(await handleComment(ad)).toBe("hidden");
+    expect(decide).not.toHaveBeenCalled();
+    const saved = await prisma.instagramComment.findUniqueOrThrow({ where: { commentId: ad.commentId }, select: { note: true } });
+    expect(saved.note).toMatch(/foreign_ad: сетевой маркетинг/);
+  });
+
   it("недовольство и критика по делу спамом НЕ считаются", async () => {
     // Прямое правило: претензия — не спам, на неё отвечает модель. Скрыть жалобу
     // клиента хуже, чем оставить висеть чужую рекламу.

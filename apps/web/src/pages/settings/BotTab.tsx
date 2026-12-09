@@ -2141,6 +2141,7 @@ function BotCommentsSection() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
   const failureWatchOn = settings?.commentFailureWatchEnabled ?? true;
+  const smearOn = settings?.commentSmearModerationEnabled ?? true;
 
   return (
     <SettingsSection icon={MessageCircle} title="Комментарии под постами Instagram">
@@ -2148,7 +2149,7 @@ function BotCommentsSection() {
         <span className="dot" />
         <span className="txt">
           Бот отвечает на комментарии под нашими публикациями и скрывает от подписчиков мат, травлю и рекламу чужих
-          услуг. Претензии и критику он не прячет — на них отвечает. Отвечает не сразу, а через 1–3 минуты, чтобы не
+          услуг. Жалобы покупателей на цену, сроки или агента он не прячет. Отвечает не сразу, а через 1–3 минуты, чтобы не
           выдавать робота.
         </span>
       </div>
@@ -2168,6 +2169,17 @@ function BotCommentsSection() {
           failureWatchOn
             ? "Если ИИ был недоступен, у бота сорвался ответ или комментарий висит без ответа дольше 30 минут — тем, кто читает переписки, уходит одна сводка: «ответьте вручную»."
             : "Не сообщаем: комментарий, на который бот не смог ответить из-за сбоя, останется без ответа, пока его не увидят в ленте."
+        }
+      />
+
+      <SwitchRow
+        title="Скрывать клевету и чужую рекламу"
+        on={smearOn}
+        onToggle={() => updateSettings.mutate({ commentSmearModerationEnabled: !smearOn })}
+        hint={
+          smearOn
+            ? "«Они врут, не рискуйте», сетевой маркетинг, чужие услуги и агитация скрываются до ответа бота. Реклама с чужим номером или ссылкой удаляется. О каждой клевете приходит уведомление: если это была настоящая жалоба, верните комментарий в разделе «Комментарии»."
+            : "Не скрываем: такие комментарии останутся под постами открытыми, а бот ответит на них как на обычные."
         }
       />
 

@@ -25,6 +25,10 @@ vi.mock("../src/lib/clientPhones.js", async (importOriginal) => ({
 vi.mock("../src/lib/workingHours.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/workingHours.js")>()), isWithinWorkingHours: async () => true,
 }));
+// Финал «ответ ушёл без подтверждения» (09.12.2026) ходит в $executeRaw — здесь это подмена отметки заявки.
+vi.mock("../src/lib/publicCommentStuck.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/publicCommentStuck.js")>()), finishUnconfirmedPublicReply: async () => false,
+}));
 vi.mock("../src/lib/systemError.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/systemError.js")>()), logSystemError: mocks.log,
 }));

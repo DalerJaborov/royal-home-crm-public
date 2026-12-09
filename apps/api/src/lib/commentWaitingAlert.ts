@@ -25,6 +25,7 @@ import { logSystemError } from "./systemError.js";
 import { loadBotCapabilities } from "../messengers/botCapabilities.js";
 import { PUBLIC_AGENT_TECHNICAL_FAILURES } from "./customerPublicAgentFailure.js";
 import { loadBotAnswersItself, staffSignalAllowed } from "./botAnswersItself.js";
+import { STUCK_RETRIES_NOTE, UNCONFIRMED_REPLY_NOTE } from "./publicCommentStuck.js";
 
 /** Старый путь шлёт пуш сам сразу — даём ему время, чтобы не продублировать. */
 const MIN_AGE_MS = 3 * 60_000;
@@ -61,12 +62,23 @@ export type CommentNeed = "no" | "technical" | "human";
  *  - `round_limit`, `tool_limit`, `output_limit` — бот запутался в вопросе и не уложился в шаги (разбор суток 23.11.2026,
  *    K17–K18: «обьект 117» дважды упал по пределу шагов, человек не узнал — рубильник технических отказов их глушил).
  */
-const CONTENT_CORE_FAILURES: ReadonlySet<string> = new Set(["unsupported_decision_evidence", "round_limit", "tool_limit", "output_limit"]);
+const CONTENT_CORE_FAILURES: ReadonlySet<string> = new Set(["unsupported_decision_evidence", "round_limit", "tool_limit", "output_limit",
+  // 09.12.2026: spam/smear stayed VISIBLE under our post (Meta refused the hide for 15 minutes) — a person hides it.
+  "moderation_expired"]);
 const TECHNICAL_CORE_FAILURES: ReadonlySet<string> = new Set([...PUBLIC_AGENT_TECHNICAL_FAILURES].filter((r) => !CONTENT_CORE_FAILURES.has(r)));
 /** Застрял в очереди: ни ответа, ни финала дольше этого — бот уже не справился сам. */
 export const COMMENT_STUCK_MS = 30 * 60_000;
+/**
+ * КЛЕВЕТА СКРЫТА — СКАЗАТЬ ЧЕЛОВЕКУ (решение владельца 09.12.2026). «Они врут, не рискуйте» прячется кодом до ответа
+ * бота (lib/publicCommentAbuse.ts), и КАЖДЫЙ такой случай уходит сотруднику: если это была настоящая жалоба
+ * покупателя, её возвращают в разделе «Комментарии». Ядро пишет `managed_core:smear;…`, прежний путь — `…smear: …`.
+ */
+export function isSmearModerationNote(note: string | null): boolean {
+  return /^managed_core:smear;|(^|; )smear: /.test(note ?? "");
+}
 export function commentNeed(status: string, note: string | null): CommentNeed {
   const n = note ?? "";
+  if (isSmearModerationNote(n) && status !== "PENDING" && status !== "WORKING" && status !== "ERROR") return "human";
   if (/(^|[;\s])gone(?![a-z_])/.test(n)) return "no";
   if (status === "PENDING" || status === "WORKING" || status === "ERROR") return "technical";
   if (status === "ESCALATED") return "human";
@@ -84,7 +96,7 @@ export function commentNeed(status: string, note: string | null): CommentNeed {
  * решению модели) или спорная модерация — `bot_choice`, как раньше (решение владельца 18.11 «Бот отвечает сам»).
  */
 export function commentSignalKind(status: string, note: string | null, replyText: string | null): "unanswered" | "bot_choice" {
-  if (status === "FAILED") return "unanswered";
+  if (status === "FAILED" || isSmearModerationNote(note) || note === UNCONFIRMED_REPLY_NOTE) return "unanswered";
   if (status === "ESCALATED" && !replyText?.trim() && (note ?? "").includes("duplicate_public_reply")) return "unanswered";
   return "bot_choice";
 }
@@ -102,6 +114,14 @@ export async function isCommentFailureWatchEnabled(): Promise<boolean> {
 
 /** Причина простыми словами — без служебных кодов. */
 export function plainCommentReason(status: string, note: string | null): string {
+  if (isSmearModerationNote(note)) {
+    return status === "HIDDEN" || status === "DELETED"
+      ? "бот скрыл комментарий как клевету или рекламу конкурента. Если это настоящая жалоба, верните его в разделе «Комментарии» и ответьте"
+      : "бот не смог скрыть клевету или рекламу конкурента — скройте комментарий вручную";
+  }
+  if (note === UNCONFIRMED_REPLY_NOTE) return "ответ бота мог уйти под пост, а мог и нет — проверьте под постом и ответьте, если ответа нет";
+  if (note === STUCK_RETRIES_NOTE) return "бот много раз не смог разобрать комментарий — ответьте вручную";
+  if (note?.startsWith("managed_core:failed:moderation_expired")) return "бот не смог скрыть спам или клевету: Meta не дала доступ — скройте комментарий вручную";
   if (note?.includes("moderation")) return "бот не уверен, скрывать ли комментарий — решите сами";
   if (note?.includes("duplicate_public_reply")) return "бот ответил бы этому человеку то же, что уже писал под этим постом — ответьте по существу";
   if (/^managed_core:failed:(?:round_limit|tool_limit|output_limit)/.test(note ?? "")) return "бот запутался в вопросе и ответа не подготовил";
@@ -134,6 +154,11 @@ export async function runCommentNeedsHumanSweep(now: Date = new Date()): Promise
     FROM "InstagramComment" c
     WHERE (
         (c."status" IN ('ESCALATED','FAILED')
+          AND c."updatedAt" >= ${new Date(now.getTime() - LOOKBACK_MS)}
+          AND c."updatedAt" <= ${new Date(now.getTime() - MIN_AGE_MS)})
+        -- Клевета, скрытая кодом (09.12.2026): каждую показываем человеку, вдруг это жалоба по делу.
+        OR (c."status" IN ('HIDDEN','DELETED','SKIPPED')
+          AND (c."note" LIKE 'managed_core:smear;%' OR c."note" LIKE 'smear: %' OR c."note" LIKE '%; smear: %')
           AND c."updatedAt" >= ${new Date(now.getTime() - LOOKBACK_MS)}
           AND c."updatedAt" <= ${new Date(now.getTime() - MIN_AGE_MS)})
         -- Очередь Meta (Instagram, Facebook) разбирает processDueComments; у YouTube и групп Telegram свои очереди и
@@ -190,7 +215,8 @@ export async function runCommentNeedsHumanSweep(now: Date = new Date()): Promise
         : `💬 ${places}: ${claimed.length} комментариев ждут ответа`,
       body: `${author}: «${first.text.slice(0, 120)}» — ${plainCommentReason(first.status, first.note)}.` +
         (claimed.length > 1 ? ` И ещё ${claimed.length - 1} — в разделе комментариев.` : ""),
-      url: "/messages",
+      // Одна скрытая клевета — сразу в раздел «Комментарии», где её можно вернуть.
+      url: claimed.length === 1 && isSmearModerationNote(first.note) ? "/comments" : "/messages",
       // Один тег на сводку: новая заменяет прежнюю в колокольчике, а не копится.
       tag: claimed.length === 1 ? commentTag(first.commentId) : "comments-need-human",
     });

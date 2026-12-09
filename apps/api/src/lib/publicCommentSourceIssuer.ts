@@ -1,4 +1,5 @@
 import { loadPublicCommentSource, readPublicCommentPropertyFacts, readPublicSourceRow, publicCommentOrigin } from "./customerPublicCommentStore.js";
+import { customerPublicModerationPlan, loadCustomerPublicModerationSwitches, PUBLIC_MODERATION_WINDOW_MS } from "./customerPublicModerationPolicy.js";
 /** Read/proposal identity only; no delivery/moderation/action grant. */
 import { customerPropertyFactsSchema, type CustomerPropertyFacts } from "@royal-home/shared";
 import { projectPublicCommentCapabilities } from "./publicCommentCapabilities.js";
@@ -92,7 +93,11 @@ const defaultPublicCommentIssuer = createPublicCommentSourceIssuer({
   loadFromServer: async ref => {
     const row = await readPublicSourceRow(ref); if (!row?.originCiphertext) return loadPublicCommentSource(ref);
     const origin = publicCommentOrigin(row), now = Date.now();
-    if (now < origin.originalReceivedAt || now - origin.originalReceivedAt > 15 * 60_000 || now >= origin.agentPin.providerDeadlineAt) return null;
+    if (now < origin.originalReceivedAt || now - origin.originalReceivedAt > PUBLIC_MODERATION_WINDOW_MS) return null;
+    // After the model's 120 s deadline only a deterministic moderation may still load
+    // (09.12.2026): the planner returns 'moderate' before any model turn for such text.
+    if (now >= origin.agentPin.providerDeadlineAt &&
+        !customerPublicModerationPlan(row.text ?? "", await loadCustomerPublicModerationSwitches())) return null;
     return loadPublicCommentSource(ref);
   }, readPublicPropertyFacts: readPublicCommentPropertyFacts,
 });

@@ -1,6 +1,6 @@
 import { readCustomerPublicSourceExecution } from "./customerAgentEnrollment.js";
 import { customerAgentAssignmentSuperseded } from "./customerAgentLegacyCutover.js";
-import { customerPublicModerationPlan } from "./customerPublicModerationPolicy.js";
+import { customerPublicModerationPlan, loadCustomerPublicModerationSwitches } from "./customerPublicModerationPolicy.js";
 import { finishUnsentPublicAgentFailure } from "./customerPublicAgentFailure.js";
 // Common core public adapter: source-specific authority stays in this closure.
 // No direct sender or legacy funnel dependency.
@@ -74,7 +74,8 @@ export async function prepareCustomerPublicAgentDraft(ref: PublicSourceRef): Pro
     const revision = decodeCustomerAgentRevision(stored);
     // Deterministic old policy takes precedence over model prose. The effect
     // executor separately verifies current compiled artifacts and its own claim.
-    if (customerPublicModerationPlan(original.text)) return { status: 'moderate', principal };
+    // Smear/foreign adverts (09.12.2026) are decided here too, BEFORE any model turn.
+    if (customerPublicModerationPlan(original.text, await loadCustomerPublicModerationSwitches())) return { status: 'moderate', principal };
     // Someone else's conversation (reply under another person's comment, a tag of another account)
     // or a bare reaction, with no question to the company: an allowed no-reply, never an object card.
     const addressee = await readCustomerPublicAddressee(source);

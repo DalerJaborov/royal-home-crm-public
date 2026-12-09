@@ -9,7 +9,10 @@ import { PublicReplyHeldError, sendRecordedPublicReply } from "./publicCommentRe
 import { prisma } from "../db.js";
 import { detectSpam } from "../lib/incomingSpam.js";
 import { detectAgencyAd, detectListingAd, looksTajik } from "../lib/listingAd.js";
-import { executeCustomerPublicModeration } from "../lib/customerPublicModeration.js";
+import { executeCustomerPublicModeration, requeueCustomerPublicModeration } from "../lib/customerPublicModeration.js";
+import { loadCustomerPublicModerationSwitches } from "../lib/customerPublicModerationPolicy.js";
+import { detectForeignAd, detectSmear } from "../lib/publicCommentAbuse.js";
+import { finishExhaustedComments, finishUnconfirmedPublicReply } from "../lib/publicCommentStuck.js";
 import { detectHate } from "../lib/commentHate.js";
 import { describeBuyerMatch, matchBuyersForListing, OWNER_NOTE_PREFIX } from "../lib/ownerBuyerMatch.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -1330,6 +1333,8 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
       return "skipped";
     }
     if (lane === "managed") {
+      // Reply already went to Meta with no receipt: never a second model turn or post, a person checks (09.12.2026).
+      if (await finishUnconfirmedPublicReply(row.id)) return "escalated";
       const draft = await prepareCustomerPublicAgentDraft({ table: "meta", id: row.id });
       /**
        * НОМЕР В КОММЕНТАРИИ И НА ЯДРЕ (17.11.2026, rolloutMode ACTIVE даёт lane "managed"). Ядро диалогов Meta
@@ -1344,6 +1349,8 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
       }
       if (draft.status === "moderate") {
         const outcome = await executeCustomerPublicModeration(draft.principal);
+        // Token refused / not admitted: the comment is still visible, try again in a minute (09.12.2026).
+        if (outcome === "retry") { await requeueCustomerPublicModeration(row.id); return "skipped"; }
         return outcome === "held" ? "skipped" : outcome;
       }
       if (draft.status === "readyDraft") {
@@ -1354,6 +1361,11 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
       if (draft.status === "skip") {
         await finishPublicAgentDecision(draft.principal, { kind: "skip", reason: draft.reason });
       } else if (draft.status === "moderation_proposal") {
+        // Model "hide as spam" + the text's own contact and advert sign: hidden (never deleted),
+        // with the same freshness checks and one-shot claim. Anything else stays a staff review.
+        const executed = await executeCustomerPublicModeration(draft.principal,
+          { modelProposal: { action: draft.action, reason: draft.reason } });
+        if (executed === "hidden" || executed === "deleted") return executed;
         const committed = await finishPublicAgentDecision(draft.principal, { kind: "review",
           reason: `moderation_${draft.action}_${draft.reason}` });
         return committed ? "escalated" : "skipped";
@@ -1760,6 +1772,20 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
     const result = await moderateOrNote(row, "delete", () => deleteComment(row.channel, row.commentId, account.token));
     return finishModeration(row, result, hate.reason);
   }
+  /**
+   * КЛЕВЕТА КОНКУРЕНТОВ — ТОТ ЖЕ ПЛАН, ЧТО НА ЯДРЕ (09.12.2026, lib/publicCommentAbuse.ts). Facebook и YouTube идут
+   * этим путём, поэтому правило ядра повторено здесь тем же детектором и тем же рубильником: скрыть (YouTube —
+   * «на проверку»), удалить только с чужим номером или ссылкой. Пометка `smear:` зовёт человека сводкой
+   * (lib/commentWaitingAlert.ts): если это была жалоба по делу, комментарий возвращают в разделе «Комментарии».
+   */
+  const moderationSwitches = await loadCustomerPublicModerationSwitches();
+  const smear = moderationSwitches.smear ? detectSmear(row.text) : null;
+  if (smear) {
+    const action = smear.contact ? "delete" : "hide";
+    const result = await moderateOrNote(row, action, () => action === "delete"
+      ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
+    return finishModeration(row, result, `smear: ${smear.reason}`);
+  }
   const agencyAd = detectAgencyAd(row.text);
   if (agencyAd) {
     // Отказ площадки удалить не мешает завести номер (02.10.2026): раньше
@@ -1779,6 +1805,17 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
         : `${listingAd.reason}; ${moderationFailureNote(result)}`,
       hidden: result.outcome === "accepted",
     });
+  }
+  /**
+   * ЧУЖАЯ РЕКЛАМА, УСЛУГИ, СЕТЕВОЙ МАРКЕТИНГ, АГИТАЦИЯ — ТОТ ЖЕ ПЛАН, ЧТО НА ЯДРЕ (09.12.2026). После объявлений
+   * о недвижимости: продавец, написавший «обращайтесь», остаётся продавцом. Без чужого контакта — только скрыть.
+   */
+  const foreignAd = moderationSwitches.smear ? detectForeignAd(row.text) : null;
+  if (foreignAd) {
+    const action = foreignAd.contact ? "delete" : "hide";
+    const result = await moderateOrNote(row, action, () => action === "delete"
+      ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
+    return finishModeration(row, result, `foreign_ad: ${foreignAd.reason}`);
   }
 
   /**
@@ -2906,6 +2943,10 @@ export async function selectDueComments(now: Date = new Date()): Promise<QueuedC
     }).catch(() => ({ count: 0 }));
     if (closed.count > 0) console.warn(`[comments] ${closed.count} комментариев аккаунта без доступа закрыты «access_lost» (ждали дольше 3 суток)`);
   }
+  // WORKING with no attempts left is never selected below: close it for a human instead of losing it (09.12.2026).
+  await finishExhaustedComments(new Date(now.getTime() - STUCK_AFTER_MS), AI_DOWN_MAX_ATTEMPTS).catch((err) => {
+    void logSystemError("meta", `Застрявшие комментарии не закрыты: ${describeError(err)}`, { dedupKey: "comments-exhausted-finish" });
+  });
   return (await prisma.instagramComment.findMany({
     where: {
       OR: [

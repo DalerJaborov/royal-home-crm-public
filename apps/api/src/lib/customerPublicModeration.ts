@@ -12,7 +12,10 @@ import { lockPublicCommentSourceTx, publicCommentOrigin, readPublicSourceRow, re
 import { decodeCustomerAgentRevision } from "./customerAgentRevision.js";
 import { loadVerifiedCustomerAgentRevision } from "./customerAgentRegistration.js";
 import { accountBrandName } from "../messengers/accounts.js";
-import { customerPublicModerationPlan, customerSellerPrivateReply } from "./customerPublicModerationPolicy.js";
+import { customerPublicModerationPlan, customerSellerPrivateReply, loadCustomerPublicModerationSwitches,
+  PUBLIC_MODERATION_WINDOW_MS, type CustomerPublicModerationPlan } from "./customerPublicModerationPolicy.js";
+import { competitorContact, weakAdSignal } from "./publicCommentAbuse.js";
+import { logSystemError } from "./systemError.js";
 import { dushanbeWallClock } from "./dushanbeTime.js";
 
 const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -28,19 +31,38 @@ function same(current: ServerPublicCommentSnapshot | null, original: ServerPubli
     (current.target.channel === "INSTAGRAM" ? s.botInstagramEnabled : s.botFacebookEnabled);
 }
 
+/**
+ * MODEL "HIDE AS SPAM" — EXECUTED ONLY WHEN THE TEXT ITSELF CORROBORATES IT (09.12.2026).
+ * Audit 25.11–09.12: seven adverts sat ESCALATED `moderation_hide_spam` and nobody hid them; but
+ * the model also proposed hiding praise («Самая лучшая!»). So the model is a SECOND OPINION:
+ * hide (reversible, never delete) only when the comment carries someone else's contact AND an
+ * advert sign (lib/publicCommentAbuse.ts). Re-derived here from the stored text, never trusted
+ * from the caller. Delete and "abuse" proposals stay a staff review.
+ */
+export function corroboratedModelHide(proposal: { action: "hide" | "delete"; reason: "spam" | "abuse" }, text: string)
+  : CustomerPublicModerationPlan | null {
+  if (proposal.action !== "hide" || proposal.reason !== "spam") return null;
+  return competitorContact(text) && weakAdSignal(text) ? { category: "spam", steps: ["hide"], reason: "model_spam_corroborated" } : null;
+}
+
 /** Source-specific POST authority: genuine principal + current compiled revision,
  * deterministic existing rule + durable one-shot claim + physical freshness.
  * No legacy turn, customer identity, CRM mutation, staff escalation or model grant. */
-export async function executeCustomerPublicModeration(principal: PublicCommentPrincipal): Promise<"hidden" | "deleted" | "skipped" | "held"> {
+export async function executeCustomerPublicModeration(principal: PublicCommentPrincipal,
+  options: { modelProposal?: { action: "hide" | "delete"; reason: "spam" | "abuse" } } = {}): Promise<"hidden" | "deleted" | "skipped" | "held" | "retry"> {
   const original = inspectPublicCommentPrincipal(principal);
   if (!original || original.source.table !== "meta" || !original.currentInstallation ||
       !["INSTAGRAM", "FACEBOOK"].includes(original.target.channel)) return "held";
-  const plan = customerPublicModerationPlan(original.text);
+  const plan = customerPublicModerationPlan(original.text, await loadCustomerPublicModerationSwitches()) ??
+    (options.modelProposal ? corroboratedModelHide(options.modelProposal, original.text) : null);
   if (!plan || !same(original, original) || (await revalidatePublicCommentPrincipal(principal)).status !== "current") return "held";
   const source = await readPublicSourceRow(original.source);
   if (!source) return "held";
   const origin = publicCommentOrigin(source), now = Date.now();
-  if (now < origin.originalReceivedAt || now >= origin.agentPin.providerDeadlineAt || now - origin.originalReceivedAt > 15 * 60_000) return "held";
+  // Own window (09.12.2026): the 120 s provider deadline is the MODEL's reply budget.
+  // Deterministic moderation is not a model reply; it used to expire with it and
+  // spam/smear stayed visible (audit 09.12: four seller adverts FAILED `expired`).
+  if (now < origin.originalReceivedAt || now - origin.originalReceivedAt > PUBLIC_MODERATION_WINDOW_MS) return "held";
   const stored = await prisma.customerAgentRevision.findUnique({ where: { id: origin.agentPin.agentRevisionId } });
   if (!stored || (await loadVerifiedCustomerAgentRevision(decodeCustomerAgentRevision(stored))).status !== "current") return "held";
   const channel = original.target.channel as "INSTAGRAM" | "FACEBOOK";
@@ -65,6 +87,23 @@ export async function executeCustomerPublicModeration(principal: PublicCommentPr
       const [reply] = await tx.$queryRaw<Array<{ exists: boolean }>>`SELECT EXISTS(SELECT 1 FROM "CustomerOutboxPart"
         WHERE "sourceKind" IN ('PUBLIC_COMMENT_REPLY','STAFF_PUBLIC_COMMENT_REPLY') AND "sourceKey"=${`meta:${original.source.id}`}) AS exists`;
       if (reply?.exists) return false;
+      // RESUME / RETRY (09.12.2026). The unique (sourceId, kind) claim stays one-shot for
+      // anything that may have reached Meta. Two outcomes provably did not change the
+      // comment and may be claimed again inside the moderation window: SUPPRESSED before
+      // the physical gate (token unreadable, access lost) and a hide/delete Meta REFUSED
+      // (token 190/200/368, 401/403). An ACCEPTED step of this exact source is resumed,
+      // not repeated. IN_FLIGHT, UNKNOWN, GONE and a refused private reply stay final.
+      const [prior] = await tx.$queryRaw<Array<{ id: string; status: string; sourceHash: string; payloadHash: string; providerId: string | null }>>`
+        SELECT "id","status","sourceHash","payloadHash","providerId" FROM "CustomerPublicEffect"
+        WHERE "sourceId"=${original.source.id} AND "kind"=${kind} FOR UPDATE`;
+      if (prior) {
+        if (prior.status === "ACCEPTED" && prior.sourceHash === sourceHash && prior.payloadHash === sha({ kind, text })) {
+          return { done: prior.providerId } as const;
+        }
+        const retryable = (prior.status === "SUPPRESSED") || (prior.status === "REFUSED" && kind !== "private_reply");
+        if (!retryable) return false;
+        await tx.$executeRaw`DELETE FROM "CustomerPublicEffect" WHERE "id"=${prior.id} AND "status"=${prior.status}`;
+      }
       if (kind === "private_reply") {
         // Serialize different comments by the same genuine scoped author.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${authorKey},0))`;
@@ -83,12 +122,17 @@ export async function executeCustomerPublicModeration(principal: PublicCommentPr
       return created.length === 1;
     });
     if (reserved === "dm_limit") { notes.push("private_reply_limited"); continue; }
+    if (typeof reserved === "object") {
+      notes.push(`${kind}:accepted`); result = "ACCEPTED";
+      if (kind === "private_reply") { privateReplyId = reserved.done; privateReplyText = text; }
+      continue;
+    }
     if (!reserved) return "held"; // includes prior IN_FLIGHT/UNKNOWN, never repeat it
     let claimedPhysical = false, physical = false;
     const beforePhysical = async () => {
       if (claimedPhysical) throw new Error("public_effect_already_attempted");
       claimedPhysical = true;
-      if (Date.now() >= origin.agentPin.providerDeadlineAt || (await revalidatePublicCommentPrincipal(principal)).status !== "current") throw new Error("public_effect_source_changed");
+      if (Date.now() - origin.originalReceivedAt > PUBLIC_MODERATION_WINDOW_MS || (await revalidatePublicCommentPrincipal(principal)).status !== "current") throw new Error("public_effect_source_changed");
       const [claim] = await prisma.$queryRaw<Array<{ status: string; sourceHash: string }>>`SELECT "status","sourceHash" FROM "CustomerPublicEffect" WHERE "id"=${id}`;
       if (claim?.status !== "IN_FLIGHT" || claim.sourceHash !== sourceHash) throw new Error("public_effect_claim_changed");
       physical = true;
@@ -120,6 +164,16 @@ export async function executeCustomerPublicModeration(principal: PublicCommentPr
       "outcomeReason"=${reason},"finishedAt"=now() WHERE "id"=${id} AND "status"='IN_FLIGHT'`;
     if (count !== 1) return "held";
     notes.push(`${kind}:${result.toLowerCase()}`);
+    // Provably not applied (see RESUME / RETRY above): the comment is still visible.
+    // Leave the source WORKING for the caller to requeue inside the window; the
+    // expiry sweep turns a window that ran out into `moderation_expired` for a human.
+    if ((result === "SUPPRESSED" || (result === "REFUSED" && kind !== "private_reply")) &&
+        Date.now() - origin.originalReceivedAt <= PUBLIC_MODERATION_WINDOW_MS) {
+      void logSystemError("meta", `Модерация комментария (${plan.category}, ${kind}) не выполнена: ${reason}. Повтор через минуту, ` +
+        `до ${Math.round(PUBLIC_MODERATION_WINDOW_MS / 60_000)} минут от прихода комментария.`,
+        { dedupKey: `public-moderation-retry:${original.source.id}` });
+      return "retry";
+    }
     if (result !== "ACCEPTED") break;
     if (kind === "private_reply") { privateReplyId = providerId; privateReplyText = text; }
   }
@@ -135,4 +189,14 @@ export async function executeCustomerPublicModeration(principal: PublicCommentPr
       WHERE "id"=${original.source.id} AND "publicSourceRevision"=${BigInt(original.sourceRevision)} AND "status"='WORKING'`;
     return changed === 1 ? deleted ? "deleted" : hidden ? "hidden" : "skipped" : "held";
   });
+}
+
+/** A provably unapplied moderation goes back to the queue for one more try in a minute.
+ * WORKING -> PENDING does not bump the public source revision, so the same principal reloads. */
+export async function requeueCustomerPublicModeration(sourceId: string): Promise<boolean> {
+  // JS clock, not SQL now(): "timestamp without time zone" columns hold UTC, and a session in another
+  // TimeZone would shift now() by hours (local Postgres runs Asia/Tashkent).
+  const count = await prisma.$executeRaw`UPDATE "InstagramComment" SET "status"='PENDING',
+    "replyDueAt"=${new Date(Date.now() + 60_000)},"updatedAt"=${new Date()} WHERE "id"=${sourceId} AND "status"='WORKING'`;
+  return count === 1;
 }
