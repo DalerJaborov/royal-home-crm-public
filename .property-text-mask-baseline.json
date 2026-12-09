@@ -812,6 +812,10 @@
       "count": 2,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
+    "apps/api/src/lib/propertySameFlat.ts": {
+      "danger": 2,
+      "reason": "сравнение последних цифр номера владельца при проверке дубля, наружу не выводится"
+    },
     "apps/api/src/lib/propertySendCommon.ts": {
       "count": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
