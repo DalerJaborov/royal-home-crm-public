@@ -105,14 +105,14 @@ describe("P03 actual conversation turn", () => {
     const target = peer(); const admission = await admit(target, "large-price", reference(a));
     const before = await row(target);
     await prisma.botConversation.update({ where: { id: before.id }, data: { leadDraft: { stage: "chatting", phone: "+992900000001", intent: "buy" } } });
-    await prisma.property.update({ where: { id: a.id }, data: { price: 100_000_000 } });
+    await prisma.property.update({ where: { id: a.id }, data: { price: 100_000_000, areaSqm: 2000 } });
     try {
       const answer = await turn(target, "large-price", admission, "Нархш чансумай?");
       expect(answer.reply).toContain("100 000 000 сомонӣ");
       expect(answer.reply).not.toMatch(/рақам(?:атон|ро)|оставьте|номер телефона/i);
       expect((await row(target)).leadDraft).toMatchObject({ stage: "chatting", phone: "+992900000001" });
       expect(callAi).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
-    } finally { await prisma.property.update({ where: { id: a.id }, data: { price: 320_000 } }); }
+    } finally { await prisma.property.update({ where: { id: a.id }, data: { price: 320_000, areaSqm: 60 } }); }
   });
   it("two explicit objects in one captured batch ask for clarification and fence both inputs", async () => {
     const target = peer(); const first = await admit(target, "A", reference(a)); const second = await admit(target, "B", reference(b));
