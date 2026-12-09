@@ -48,12 +48,13 @@ describe("fc9996a9: на вопрос клиента — ответ, потом 
     expect(t.text).toMatch(/агент/u);
     expect(t.d.actions).toEqual([]);
   });
-  it("объект известен: район и город с сайта и цена, без улицы и дома; потом номер", () => {
+  // Аудит личек 09.12.2026 (класс 1): на вопрос о месте — место без цены; цена звучит только на вопрос о цене.
+  it("объект известен: район и город с сайта, без улицы, дома и цены; потом номер", () => {
     const focus = { propertyId: PROPERTY_ID, shortId: 205, priceText: { ru: "900 000 сомони", tg: "900 000 сомонӣ" }, sold: false, place: "Фирдавси, Душанбе" };
     const t = turn(QUESTION, ctx({ ad: { topic: "property", propertyId: PROPERTY_ID }, focus }));
-    expect(t.keys).toEqual(["greet_assalom", "property_place_price", "offer_call"]);
+    expect(t.keys).toEqual(["greet_assalom", "property_place", "offer_call"]);
     expect(t.text).toContain("Объекти №205 дар ноҳияи Фирдавси, Душанбе");
-    expect(t.text).toContain("900 000 сомонӣ");
+    expect(t.text).not.toContain("900 000");
     // Места в карточке нет — «место скажет агент» и строка объекта, а не выдумка.
     const noPlace = turn(QUESTION, ctx({ ad: { topic: "property", propertyId: PROPERTY_ID }, focus: { ...focus, place: null } }));
     expect(noPlace.keys).toContain("place_by_agent");

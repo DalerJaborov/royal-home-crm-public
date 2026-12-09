@@ -1,5 +1,5 @@
 import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
-import { meaningfulPropertyAddress } from "@royal-home/shared";
+import { customerShownPropertyPrice, meaningfulPropertyAddress } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import type { ShowcaseResult } from "../ai/showcaseResult.js";
 export type { ShowcaseResult };
@@ -345,7 +345,9 @@ async function findCardProperty(shortId: number) {
  *  в тексте бота и в собственной карточке под этим же текстом. */
 function toPropertyCard(property: NonNullable<Awaited<ReturnType<typeof findCardProperty>>>, siteUrl: string): PropertyCard {
   const title = property.rooms ? `${property.rooms}-комн` : PROPERTY_TYPE_LABELS[property.type] ?? property.type;
-  const price = `${Number(property.price).toLocaleString("ru-RU")} ${property.currency === "USD" ? "$" : "с."}`;
+  // Цена — одной дверью (@royal-home/shared customerShownPropertyPrice): сомнительную карточка не показывает (ревью 09.12.2026).
+  const shown = customerShownPropertyPrice(property);
+  const price = shown === null ? "Цену уточнит агент" : `${shown.toLocaleString("ru-RU")} ${property.currency === "USD" ? "$" : "с."}`;
   const photoUrls = property.photos.map((p) => publicUploadUrl(p.url)).filter((url): url is string => url !== null);
   return {
     shortId: property.shortId,

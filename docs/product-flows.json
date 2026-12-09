@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 823,
-  "forks": 4670,
+  "forks": 4672,
   "mounts": 92,
   "cron": 174,
   "jobs": 37,
@@ -134445,6 +134445,21 @@
          "c": [
           {
            "k": "if",
+           "t": "undelivered",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await alertClientWaiting({ conversationId: input.conversationId, trigger: \"failed\", why: `ответ бота ${AI_RET…",
+             "a": [
+              "зовёт alertClientWaiting()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
            "t": "keyDead",
            "a": [],
            "c": [
@@ -134509,6 +134524,29 @@
      "t": "outcome === \"failed\"",
      "a": [],
      "c": [
+      {
+       "k": "if",
+       "t": "capBase && await noteAiRetryDeliveryFailed(capBase)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await stopAiRetry({ conversationId: conversation.id, base: capBase, startedAt, stop: { reason: \"delivery_fail…",
+         "a": [
+          "зовёт stopAiRetry()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
+      },
       {
        "k": "do",
        "t": "throw new Error(\"повтор не удался (подробности в журнале ошибок)\");",

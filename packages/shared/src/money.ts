@@ -149,6 +149,62 @@ export function apartmentPriceCurrencySuspect(p: {
   return perSqm < APARTMENT_MIN_TJS_PER_SQM ? "LOOKS_USD" : null;
 }
 
+/**
+ * ЦЕНА, КОТОРУЮ БОТ КЛИЕНТУ НЕ НАЗЫВАЕТ (аудит личек 09.12.2026, класс 2). №236: 6 500 сомони за 59 м² (110 за м², похоже на
+ * цену за метр), №244: 126 000 сомони за 100 м² (1 260 за м²). Бот называл их клиентам как цену объекта. Данные не трогаем:
+ * такую цену бот не произносит, говорит «цену уточнит агент» (карточку правит человек). Одно правило на все пути бота.
+ * Пороги (ОЦЕНКА по выгрузке 155 объектов прода 09.12: у всех прочих 4 825–22 222 сомони за м²; грубые нарочно — ловят
+ * опечатку и цену за метр, а не дешёвый или дорогой вариант):
+ *  · квартира: сомони за м² < 2 000 или доллары за м² > 5 000 (правило валюты выше), доллары за м² < 150;
+ *  · дом и коммерция с площадью: сомони за м² < 1 000, доллары за м² < 100;
+ *  · любой тип с площадью: сомони за м² > 60 000, доллары за м² > 6 000 (лишний ноль);
+ *  · любой тип: сомони < 30 000, доллары < 3 000 всего (для участка и объекта без площади).
+ */
+export const PROPERTY_PRICE_MIN_TJS = 30_000;
+export const PROPERTY_PRICE_MIN_USD = 3_000;
+export const PROPERTY_MAX_TJS_PER_SQM = 60_000;
+export const PROPERTY_MAX_USD_PER_SQM = 6_000;
+export const APARTMENT_MIN_USD_PER_SQM = 150;
+export const HOUSE_MIN_TJS_PER_SQM = 1_000;
+export const HOUSE_MIN_USD_PER_SQM = 100;
+export type PropertyPriceImplausible = "TOO_LOW" | "PER_SQM" | "TOO_HIGH" | "CURRENCY";
+export function propertyPriceImplausible(p: {
+  type: string | null | undefined;
+  price: unknown;
+  currency: Currency | string | null | undefined;
+  areaSqm: unknown;
+}): PropertyPriceImplausible | null {
+  const price = Number(p.price === null || p.price === undefined ? NaN : String(p.price));
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const usd = p.currency === "USD";
+  if (price < (usd ? PROPERTY_PRICE_MIN_USD : PROPERTY_PRICE_MIN_TJS)) return "TOO_LOW";
+  if (apartmentPriceCurrencySuspect(p)) return "CURRENCY";
+  const area = Number(p.areaSqm === null || p.areaSqm === undefined ? NaN : String(p.areaSqm));
+  if (p.type === "LAND" || !Number.isFinite(area) || area <= 0) return null;
+  const perSqm = price / area;
+  if (perSqm > (usd ? PROPERTY_MAX_USD_PER_SQM : PROPERTY_MAX_TJS_PER_SQM)) return "TOO_HIGH";
+  const min = p.type === "APARTMENT" ? (usd ? APARTMENT_MIN_USD_PER_SQM : APARTMENT_MIN_TJS_PER_SQM)
+    : usd ? HOUSE_MIN_USD_PER_SQM : HOUSE_MIN_TJS_PER_SQM;
+  return perSqm < min ? "PER_SQM" : null;
+}
+
+/**
+ * ОДНА ДВЕРЬ: ЦЕНА ОБЪЕКТА ДЛЯ КЛИЕНТА (ревью 09.12.2026: правило выше стояло только у фактов лички, а та же цена уходила
+ * карточкой в чат сайта, строкой объекта в промт бота и голосом робота на звонке). Число, которое можно показать или назвать
+ * клиенту; `null` — цены нет или она сомнительна (`propertyPriceImplausible`): клиенту «цену уточнит агент». Любой путь,
+ * где цена объекта уходит клиенту, берёт её только отсюда (сторож — apps/api/tests/customer-price-one-door.test.ts).
+ */
+export function customerShownPropertyPrice(p: {
+  type: string | null | undefined;
+  price: unknown;
+  currency: Currency | string | null | undefined;
+  areaSqm: unknown;
+}): number | null {
+  const price = Number(p.price === null || p.price === undefined ? NaN : String(p.price));
+  if (!Number.isFinite(price) || price <= 0) return null;
+  return propertyPriceImplausible(p) ? null : price;
+}
+
 /** Текст для агента: одна строка, без технических слов. */
 export function apartmentPriceCurrencyHint(suspect: "LOOKS_USD" | "LOOKS_TJS"): string {
   return suspect === "LOOKS_USD"

@@ -4,6 +4,7 @@ import { OPERATOR_PHRASE_KEYS, type OperatorLanguage, type PhraseKey, type Phras
 import { withoutAgreementOpenings } from "../src/ai/customerAgentHumanText.js";
 import { foldCustomerText } from "../src/ai/customerAgentRole.js";
 import { promisesAgentContact } from "../src/ai/callbackPromiseGuard.js";
+import { officeStreetAddress } from "../src/ai/vacancyFacts.js";
 
 /**
  * СТОРОЖ ФРАЗ ОПЕРАТОРА (docs/bot-operator/SPEC.md: «Чего бот не делает никогда», «Тон», «Фразы»).
@@ -33,6 +34,7 @@ const SAMPLE: Readonly<Record<PhraseKey, PhraseVars>> = {
   property_details_price: { id: 164, facts: "комнат: 3, площадь: 95 м², этаж: 5 из 9", price: "520 000 сомони" },
   property_details_other: { id: 164, facts: "комнат: 2" },
   ask_property_ref: {},
+  office_address: { address: officeStreetAddress("ru") },
 };
 const LANGUAGES: readonly OperatorLanguage[] = ["ru", "tg"];
 /** Вопрос («?») — только у вопроса о роли: тогда в ответе из двух шагов вопрос всегда один. */

@@ -25,10 +25,17 @@ import { logSystemError } from "../lib/systemError.js";
  *    ответственному — один сигнал на эпизод;
  *  - кнопка «Повторить зависшим» снимает остановки и счёт (resetAiRetryCap); остановку, которую допишет задание,
  *    начатое ДО нажатия, метка сброса перекрывает (сравнение по времени начала задания).
- * Новая реплика клиента — новый ключ и новый счёт. «ИИ лежит» и обычный сбой отправки сюда не считаются: у них своя
- * лесенка и своя сдача (aiReplyRetryPolicy.ts, onGiveUp в aiReplyRetry.ts). Рубильник `botRetryCapEnabled` (ВКЛ).
+ *  - НЕ ДОШЕДШИЙ ОТВЕТ (аудит личек 09.12.2026, класс 4: 25.11 одна переписка получила 24 ответа каждые ~21 минуту, все
+ *    «не доставлено»; ключ был жив по вердикту транспорта, ошибка обычная): +1 на каждую неудачную отправку этой реплики;
+ *    на AI_RETRY_DELIVERY_FAIL_CAP-й повтор останавливается на CAP_STOP_MS, человеку — один сигнал «клиент без ответа»
+ *    (ответ, помеченный «не дошло», уже лежит в переписке). Паузы между тремя попытками — быстрая фаза лесенки
+ *    (30 с, 1 мин, 2 мин: растут), без хвоста «каждые 20 минут до 13 часов», где каждая попытка заново звала ИИ.
+ * Новая реплика клиента — новый ключ и новый счёт. «ИИ лежит» сюда не считается: у него своя лесенка и своя сдача
+ * (aiReplyRetryPolicy.ts, onGiveUp в aiReplyRetry.ts). Рубильник `botRetryCapEnabled` (ВКЛ).
  */
 export const AI_RETRY_NO_REPLY_CAP = 3;
+/** Сколько неудачных отправок одной реплики подряд, прежде чем повтор остановится и человек узнает (класс 4, 09.12.2026). */
+export const AI_RETRY_DELIVERY_FAIL_CAP = 3;
 /** Сколько держится остановка по мёртвому ключу: минутный 401 не должен глушить переписку на весь день. */
 export const KEY_STOP_MS = 2 * 60 * 60 * 1000;
 /** Сколько держится остановка после трёх пустых повторов: дольше рабочего дня не глушим (аккаунт включили, ход освободился). */
@@ -69,6 +76,14 @@ export async function aiRetryStopped(base: string, now: Date = new Date()): Prom
 export async function noteAiRetryNoReply(base: string): Promise<boolean> {
   for (let run = 1; run <= AI_RETRY_NO_REPLY_CAP; run++) {
     if (await claim(`${base}:${run}`)) return run >= AI_RETRY_NO_REPLY_CAP;
+  }
+  return true;
+}
+
+/** +1 неудачная отправка ответа на эту реплику; true — потолок достигнут (повтор пора остановить и позвать человека). */
+export async function noteAiRetryDeliveryFailed(base: string): Promise<boolean> {
+  for (let run = 1; run <= AI_RETRY_DELIVERY_FAIL_CAP; run++) {
+    if (await claim(`${base}:fail:${run}`)) return run >= AI_RETRY_DELIVERY_FAIL_CAP;
   }
   return true;
 }
@@ -114,6 +129,7 @@ export async function releaseAiRetryKeyStops(accountId: string, now: Date = new 
 
 export type AiRetryStop =
   | { reason: "retry_cap" }
+  | { reason: "delivery_failed" }
   | { reason: "channel_key_dead"; keyFingerprint: string };
 
 /**
@@ -127,6 +143,12 @@ export type AiRetryStop =
 export async function stopAiRetry(input: { conversationId: string; base: string; stop: AiRetryStop; startedAt: Date }): Promise<void> {
   try {
     const keyDead = input.stop.reason === "channel_key_dead";
+    const undelivered = input.stop.reason === "delivery_failed";
+    if (undelivered) {
+      const { alertClientWaiting } = await import("../lib/clientWaitingAlert.js");
+      await alertClientWaiting({ conversationId: input.conversationId, trigger: "failed",
+        why: `ответ бота ${AI_RETRY_DELIVERY_FAIL_CAP} раза не дошёл до клиента, бот больше не повторяет` });
+    }
     if (keyDead) {
       const { alertClientWaiting } = await import("../lib/clientWaitingAlert.js");
       // Агенту нечего переподключать (прав нет): ему — ответить вручную; руководству о ключе говорит транспорт (channelKeyAlarm.ts).
@@ -135,7 +157,7 @@ export async function stopAiRetry(input: { conversationId: string; base: string;
         why: "ответ бота не ушёл, ключ канала не работает (руководство об этом знает)" });
     }
     await logSystemError("ai",
-      `Повтор ответа бота остановлен (${input.conversationId}): ${keyDead ? "ключ канала не работает (через 2 часа повтор попробует снова)" : `${AI_RETRY_NO_REPLY_CAP} пустых повтора (через 6 часов одна новая попытка)`} — ИИ по этому сообщению сейчас не зовётся.`,
+      `Повтор ответа бота остановлен (${input.conversationId}): ${keyDead ? "ключ канала не работает (через 2 часа повтор попробует снова)" : undelivered ? `ответ ${AI_RETRY_DELIVERY_FAIL_CAP} раза не дошёл до клиента (через 6 часов одна новая попытка)` : `${AI_RETRY_NO_REPLY_CAP} пустых повтора (через 6 часов одна новая попытка)`} — ИИ по этому сообщению сейчас не зовётся.`,
       { dedupKey: `ai-retry-stop:${input.conversationId}`, quietPult: true });
     // Снова пусто (снова мёртв) после срока — срок продлевается: иначе устаревшая метка разрешала бы ход ИИ каждые 30 минут.
     const messageId = input.stop.reason === "channel_key_dead" ? `${keyStopPrefix(input.base)}${input.stop.keyFingerprint}` : capStop(input.base);

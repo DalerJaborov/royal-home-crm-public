@@ -311,7 +311,8 @@ describe("оператор приёма заявок на настоящем п�
       "Если хотите, агент позвонит, всё подробно расскажет и покажет.");
     await settle(f.eventKey);
     const second = await f.receive("918 22 33 47");
-    expect(await plannedText(second)).toBe(`Это объект №${propertyShortId}, цена 520 000 сомони. Спасибо, номер получил, агент вам позвонит.`);
+    // Аудит личек 09.12.2026, класс 1: голый номер цену не спрашивает — строки объекта с ценой нет, заявка по объекту есть.
+    expect(await plannedText(second)).toBe("Спасибо, номер получил, агент вам позвонит.");
     const lead = await intakeJob(second);
     expect(lead?.payload).toMatchObject({ scenario: "property", propertyId });
     await settle(second);

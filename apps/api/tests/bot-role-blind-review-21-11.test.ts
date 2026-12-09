@@ -109,7 +109,7 @@ describe("3. цепочка вопросов на рекламе объекта 
   it("Instagram: цена и предложение звонка; на второй вопрос — ответ и номер с объяснением; не больше двух просьб; потом номер офиса", () => {
     const turns = dialog(IG_AD(), QUESTIONS);
     expect(turns[0]!.keys).toEqual(["greet", "property_price", "offer_call"]);
-    expect(turns[1]!.keys).toEqual(["property_place_price", "ask_phone"]);
+    expect(turns[1]!.keys).toEqual(["property_place", "ask_phone"]); // место без повтора цены (класс 1, 09.12.2026)
     expect(turns[1]!.text).toMatch(/агент занг зада|агент худаш занг мезанад/u);
     expect(turns.filter(t => t.keys.some(PHONE_ASK))).toHaveLength(2);
     // Ни одного хода «скажет агент» без пути к агенту: номер просили, а в конце — номер офиса.
@@ -147,7 +147,7 @@ describe("5. отказ после предложения звонка — но�
   it("после отказа новый вопрос по делу — снова интерес: ответ и номер", () => {
     const turns = dialog(IG_AD(), ["Нархаш чанд?", "Да нет, пока не надо", "Кучост?"]);
     expect(turns[1]!.keys).toEqual(["no_call_ack"]);
-    expect(turns[2]!.keys).toEqual(["property_place_price", "ask_phone"]);
+    expect(turns[2]!.keys).toEqual(["property_place", "ask_phone"]); // место без повтора цены (класс 1, 09.12.2026)
   });
   it("вопрос, начинающийся с «на / не / нет», — не отказ, а интерес: «На каком этаже?», «Нет, а где он?»", () => {
     for (const text of ["На каком этаже?", "Не далеко от центра?", "Нет, а где он находится?"]) {
@@ -221,7 +221,13 @@ describe("второй круг слепого ревью #345", () => {
     expect(dialog(ctx(), ["Хонаи маро мефурушед?"])[0]!.d.state.role).toBe("seller");
   });
 
-  it.each(["сколько стоит ваша квартира", "Квартира продается?", "Хона дорам, иваз мекунед?"])(
+  // «Хона дорам, иваз мекунед?» (обмен) с 09.12.2026 — не вопрос о цене: «скажет агент», без строки объекта (класс 1 аудита личек).
+  it("«Хона дорам, иваз мекунед?» — обмен: ответ агентом, цену объекта не называем", () => {
+    const [t] = dialog(WA_AD(), ["Хона дорам, иваз мекунед?"]);
+    expect(t!.d.state.role).toBe("buyer_property");
+    expect(t!.keys).not.toContain("property_price");
+  });
+  it.each(["сколько стоит ваша квартира", "Квартира продается?"])(
     "«%s» на рекламе известного объекта в WhatsApp — вопрос об этом объекте: цена и предложение звонка, не общая заявка", text => {
       const [t] = dialog(WA_AD(), [text]);
       expect(t!.u.aboutThisProperty, text).toBe(true);
