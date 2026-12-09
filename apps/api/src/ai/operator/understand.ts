@@ -122,19 +122,35 @@ const PLACE_WORD = new RegExp(`${BW}(?:кадом|кодом|кадум|чи|к�
   `|${BW}где\\s+(?:находит${TAIL}|это|он|она|расположен${TAIL}|дом${TAIL}|квартир${TAIL}|участ${TAIL}|${PROPERTY_OBJECT_STEM}${TAIL})|${BW}(?:в\\s+)?как(?:ой|ом)\\s+район${TAIL}`, "u");
 /**
  * Адрес ОФИСА агентства (аудит личек 09.12.2026: «Где находится ваш офис?», «Ин офиси шумо кучоба», «Сурогаи офисатонро»,
- * «Адрестон партоен» — получали «Мы работаем в Душанбе», часы работы или вопрос о роли; клиент: «фиреб кадаги»). Слово «офис»
- * рядом со словом места, или «адрес» с «ваш / шумо / -тон», или «где вы находитесь». «Адреси аниқш куҷо» (его адрес) — о месте
- * объекта (`placeQuestion`), сюда не попадает. Сложенный алфавит.
+ * «Адрестон партоен» — получали «Мы работаем в Душанбе», часы работы или вопрос о роли; клиент: «фиреб кадаги»).
+ * Только ЯВНЫЙ вопрос о НАШЕМ офисе (ревью 09.12: «Адрес вашей квартиры?», «Сурогаи хонаи шумо куҷост?», «Офис продаёте?»,
+ * «Под офис подойдёт?», «Офис 120 м2 сколько стоит?» получали адрес агентства вместо места объекта):
+ *  · слово «офис» + слово места («где», «куҷо», «адрес», «как доехать»), и офис — наш («ваш», «шумо», «-тон») или в тексте нет
+ *    слов сделки (продать, купить, цена, площадь, подойдёт, аренда, метраж);
+ *  · «адрес / сурога» с «ваш / шумо / -тон» или «где вы находитесь / куҷо ҳастед» — если рядом не назван объект (квартира,
+ *    хона, дом, участок): «адрес вашей квартиры» — вопрос о месте объекта (`placeQuestion`).
+ * Сложенный алфавит.
  */
 const OFFICE_WHERE = new RegExp(`${BW}(?:где|куда|кучо${TAIL}|адрес${TAIL}|сурога${TAIL}|находит${TAIL}|расположен${TAIL}|найти|доехат${TAIL}|` +
-  `приехат${TAIL}|прийти|подойти|биё${TAIL}|биям|оям|омадан${TAIL}|локаци${TAIL})`, "u");
-const OFFICE_QUESTION = new RegExp(`${BW}(?:адрес|сурога)\\p{L}*тон(?:ро)?${EW}` +
+  `приехат${TAIL}|прийти|подойти|биё${TAIL}|биям|оям|омадан${TAIL}|локаци${TAIL})${EW}`, "u");
+const OFFICE_WORD = new RegExp(`${BW}(?:офис${TAIL}|office)${EW}`, "u");
+const OFFICE_OURS = new RegExp(`${BW}(?:ваш${TAIL}|шумо|у\\s+вас|офис\\p{L}*тон(?:ро)?)${EW}`, "u");
+/** Слова сделки и объекта: «офис» здесь — предмет покупки, продажи или аренды, а не наш офис. */
+const OFFICE_DEAL = new RegExp(`${BW}(?:прод${TAIL}|куп${TAIL}|покуп${TAIL}|фуруш${TAIL}|фурухт${TAIL}|мефуруш${TAIL}|харид${TAIL}|мехар${TAIL}|` +
+  `цен${TAIL}|стои${TAIL}|стоят|нарх${TAIL}|сколько|скока|чанд|площад${TAIL}|метр${TAIL}|метраж${TAIL}|квадрат${TAIL}|масохат${TAIL}|` +
+  `подойд${TAIL}|подход${TAIL}|под|аренд${TAIL}|снят${TAIL}|сда${TAIL}|ичора${TAIL}|киро${TAIL}|мувофик${TAIL}|${PROPERTY_OBJECT_STEM}${TAIL})${EW}` +
+  `|\\d+\\s*(?:м2|м²|м|кв${TAIL}|метр${TAIL}|сотк${TAIL}|сотих${TAIL})${EW}`, "u");
+/** Назван объект: «адрес вашей квартиры», «сурогаи хонаи шумо» — о месте объекта, не об офисе. */
+const OFFICE_NOT_PROPERTY = new RegExp(`${BW}(?:квартир${TAIL}|кв|дом${TAIL}|хона${TAIL}|хонаг${TAIL}|хавли${TAIL}|участ${TAIL}|замин${TAIL}|` +
+  `жиль${TAIL}|недвижим${TAIL}|вариант${TAIL}|новострой${TAIL}|${PROPERTY_OBJECT_STEM}${TAIL})${EW}`, "u");
+const OFFICE_ADDRESS_ASK = new RegExp(`${BW}(?:адрес|сурога)\\p{L}*тон(?:ро)?${EW}` +
   `|${BW}(?:адрес|сурога)${TAIL}[^.!?]{0,15}${BW}(?:ваш${TAIL}|шумо)${EW}|${BW}(?:ваш${TAIL}|шумо)${EW}[^.!?]{0,15}${BW}(?:адрес|сурога)${TAIL}` +
   `|${BW}(?:где|кучо)${EW}[^.!?]{0,15}${BW}(?:вы|шумо)${EW}[^.!?]{0,15}(?:находит${TAIL}|расположен${TAIL})` +
-  `|${BW}(?:вы|шумо)${EW}[^.!?]{0,15}${BW}(?:где|кучо)${EW}[^.!?]{0,15}(?:находит${TAIL}|расположен${TAIL})`, "u");
-const OFFICE_WORD = new RegExp(`${BW}(?:офис${TAIL}|office)${EW}`, "u");
-export function looksLikeOfficeQuestion(own: string, folded: string): boolean {
-  return OFFICE_QUESTION.test(folded) || (OFFICE_WORD.test(folded) && (OFFICE_WHERE.test(folded) || /[?]/u.test(own)));
+  `|${BW}(?:вы|шумо)${EW}[^.!?]{0,15}${BW}(?:где|кучо)${EW}[^.!?]{0,15}(?:находит${TAIL}|расположен${TAIL}|хаст(?:ед|ен|ет|етон)${EW})` +
+  `|${BW}(?:дар\\s+)?кучо${EW}\\s+хаст(?:ед|ен|ет)${EW}`, "u");
+export function looksLikeOfficeQuestion(_own: string, folded: string): boolean {
+  if (OFFICE_WORD.test(folded) && OFFICE_WHERE.test(folded)) return OFFICE_OURS.test(folded) || !OFFICE_DEAL.test(folded);
+  return OFFICE_ADDRESS_ASK.test(folded) && !OFFICE_NOT_PROPERTY.test(folded) && !OFFICE_DEAL.test(folded);
 }
 /** Хочет посмотреть объект: «показ», «посмотреть», «дидан», «бинам», «нишон диҳед» (сложенный алфавит; 21.11.2026). */
 const SHOWING_WORD = new RegExp(`${BW}(?:показ${TAIL}|покаж${TAIL}|посмотр${TAIL}|смотрет${TAIL}|увидет${TAIL}|просмотр${TAIL}|дидан${TAIL}|` +
@@ -435,6 +451,19 @@ const SEARCH_HAVE = new RegExp(`${BW}(?:есть|имеется|имеются|�
 /** Вопрос о ЦЕНЕ (ревью #425: «сколько комнат», «чанд ошёна» — не цена; общий PRICE_WORD для этого слишком широк). */
 const PRICE_ASK = new RegExp(`${BW}(?:нарх${TAIL}|цен(?:а|у|ы|е|ой|ник)${EW}|стоит|стоят|стоимост${TAIL}|почем${TAIL}|скока|` +
   `чанд\\s+(?:пул|сомон${TAIL}|доллар${TAIL}|мешава${TAIL}|мешад|аст)|чансум${TAIL}|ба\\s+чанд)`, "u");
+/** Цена английским словом («price?», «how much», «cost»): свёртка латиницы в кириллицу их в слово цены не переводит. */
+const PRICE_ASK_LATIN = new RegExp(`${BW}(?:price${TAIL}|cost${TAIL}|how\\s+much|tsen[auy]|cen[auy])${EW}`, "u");
+/**
+ * Вопрос о цене — кириллицей И латиницей (ревью 09.12.2026: при падении модели «Narxash chand?», «Skolko stoit?», «price?»
+ * получали «Это точно скажет агент»). Латиница переводится в тот же свёрнутый алфавит, что и роль (`foldCustomerTextForRole`).
+ */
+function priceAskedIn(folded: string): boolean {
+  return PRICE_ASK.test(folded) || PRICE_ASK.test(foldCustomerTextForRole(folded)) || PRICE_ASK_LATIN.test(folded);
+}
+/** То же для широкого слова цены (`PRICE_WORD`): выбор `property_price` и «вопрос об этом объекте» в запасном понимании. */
+function priceWordIn(folded: string): boolean {
+  return PRICE_WORD.test(folded) || PRICE_WORD.test(foldCustomerTextForRole(folded)) || PRICE_ASK_LATIN.test(folded);
+}
 
 /** Какой вопрос о фактах объекта задан (код): «подробнее», названная характеристика или поиск по своему запросу. */
 function propertyFactsKind(own: string, folded: string): Understanding["propertyFacts"] {
@@ -621,7 +650,7 @@ function codeFacts(input: OperatorTurnInput) {
     // «Конкретней», «подробнее», «батафсил» (кнопка рекламы «можно поподробнее» — тоже, decide.ts берёт её только после строки
     // объекта); названная характеристика — только вопросом и не о своём жилье продавца.
     propertyFacts: propertyFactsKind(own, folded),
-    priceAsked: PRICE_ASK.test(folded),
+    priceAsked: priceAskedIn(folded),
   };
 }
 
@@ -664,7 +693,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
   const staff = looksLikeWantsHumanAgent(code.own);
   const botQuestion = BOT_WORD.test(code.folded) && (/[?]/u.test(code.own) || PERSON_WORD.test(code.folded)) || PERSON_WORD.test(code.folded);
   const question: OperatorQuestion = code.fee ? "fee"
-    : aboutThisProperty ? (PRICE_WORD.test(code.folded) || facts?.includes("price") ? "property_price" : "property_other")
+    : aboutThisProperty ? (priceWordIn(code.folded) || facts?.includes("price") ? "property_price" : "property_other")
     : STATUS_QUESTION.test(code.folded) ? "status"
     : HOURS_QUESTION.test(code.folded) ? "hours"
     : staff && !botQuestion ? "staff" : /[?]/u.test(code.own) && !code.adOpener && !code.greetingOnly ? "other" : "none";
@@ -724,11 +753,12 @@ function focusPropertyQuestion(code: ReturnType<typeof codeFacts>, ctx: Operator
   // о жилье (слепое ревью #345, второй круг: «бо савдо мешавад?» в WhatsApp уходил общей заявкой без объекта).
   // Латиница («in xona furuxta?») — тем же свёрнутым кириллическим алфавитом, что и роль.
   const folded = foldCustomerTextForRole(code.own);
-  const topic = HOUSE_WORD.test(folded) || PRICE_WORD.test(folded) || STATUS_OR_BARGAIN.test(folded) ||
+  const price = priceWordIn(code.folded);
+  const topic = HOUSE_WORD.test(folded) || price || STATUS_OR_BARGAIN.test(folded) ||
     customerPolicyTermAsked("negotiation", code.own);
   if (!topic) return false;
   // Статус без «?» («ин хона фурӯхта ё не», «фурӯхта шуд ми») — тоже вопрос об объекте (третий круг ревью #345).
-  if (!/[?؟]/u.test(code.own) && !PRICE_WORD.test(folded) && !STATUS_OR_BARGAIN.test(folded) &&
+  if (!/[?؟]/u.test(code.own) && !price && !STATUS_OR_BARGAIN.test(folded) &&
     !customerPolicyTermAsked("negotiation", code.own)) return false;
   const signals = customerRoleSignals(code.own);
   return !signals.strong && (!signals.ownHouse || EXCHANGE_WORD.test(code.folded));

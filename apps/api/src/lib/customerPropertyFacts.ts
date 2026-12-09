@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { customerPropertyFactsSchema, customerPropertyCharacteristicsSchema, customerPropertyCharacteristicLines, customerPropertyAvailabilityLine,
-  propertyPriceImplausible, type CustomerPropertyFacts, type CustomerPropertyFactKind } from "@royal-home/shared";
+  customerShownPropertyPrice, propertyPriceImplausible, type CustomerPropertyFacts, type CustomerPropertyFactKind } from "@royal-home/shared";
 import { prisma, type TxClient } from "../db.js";
 import { BOT_OFFER_SELECT, botMayOffer, botPublicVisibility, botOfferLink, type BotOfferFields } from "./propertyMatch.js";
 import { safeCustomerPropertyLink } from "./customerPropertyUrls.js";
@@ -50,10 +50,10 @@ export function projectCustomerPropertyFacts(row: PublicFactsRow, channel: strin
     marketType: row.marketType ?? null, stage: row.stage ?? null }) : undefined;
   // Цена, похожая на цену за м² или опечатку (№236: 6 500 за 59 м²), клиенту не называется: «цену уточнит агент»
   // (аудит личек 09.12.2026, класс 2; правило и пороги — @royal-home/shared propertyPriceImplausible).
-  const implausible = propertyPriceImplausible({ type: row.type ?? null, price: amount, currency: row.currency, areaSqm: row.areaSqm?.toString() ?? null });
+  const shown = customerShownPropertyPrice({ type: row.type ?? null, price: amount, currency: row.currency, areaSqm: row.areaSqm?.toString() ?? null });
   const values = {
     propertyId: row.id, shortId: row.shortId,
-    price: /^\d{1,14}(?:\.\d{1,2})?$/.test(amount) && Number(amount) > 0 && !implausible ? amount : null,
+    price: /^\d{1,14}(?:\.\d{1,2})?$/.test(amount) && shown !== null ? amount : null,
     currency: row.currency, availability: row.status, publicAddress,
     addressPolicy: "district_city_only" as const, builder: null, publicLink,
     ...(characteristics ? { characteristics } : {}),
@@ -74,7 +74,7 @@ export async function readCustomerPropertyFacts(propertyId: string, channel: str
 }
 
 /**
- * Сомнительная цена — человек узнаёт один раз на объект (журнал ошибок, dedupKey на объект): бот цену скрыл, а исправить
+ * Сомнительная цена — человек узнаёт раз в сутки на объект (журнал ошибок, dedupKey на объект): бот цену скрыл, а исправить
  * карточку может только агент или руководство. Не бросает и не ждёт записи.
  */
 function noteImplausiblePrice(row: { id: string; shortId: number; price: { toString(): string } | string; currency: string;
@@ -84,9 +84,24 @@ function noteImplausiblePrice(row: { id: string; shortId: number; price: { toStr
   if (!reason) return;
   const why = reason === "PER_SQM" ? "похожа на цену за квадратный метр" : reason === "TOO_HIGH" ? "слишком велика для такой площади (лишний ноль?)"
     : reason === "CURRENCY" ? "похоже, перепутана валюта" : "слишком мала для объекта";
+  const now = Date.now();
+  const last = implausibleNotedAt.get(row.id);
+  if (last !== undefined && now - last < IMPLAUSIBLE_NOTE_WINDOW_MS) return;
+  if (implausibleNotedAt.size >= 5000) implausibleNotedAt.clear();
+  implausibleNotedAt.set(row.id, now);
   void logSystemError("ai", `Цена объекта №${row.shortId} ${why}: бот её клиентам не называет и говорит «цену уточнит агент». ` +
-    "Проверьте цену и валюту в карточке объекта.", { dedupKey: `property-price-implausible:${row.id}` }).catch(() => undefined);
+    "Проверьте цену и валюту в карточке объекта.", { dedupKey: `property-price-implausible:${row.id}`, dedupWindowMs: IMPLAUSIBLE_NOTE_WINDOW_MS })
+    .catch(() => undefined);
 }
+/**
+ * Раз в сутки на объект (ревью 09.12.2026): карточку читают на каждом ходе бота, и без памяти процесса каждое чтение шло
+ * запросом в журнал ошибок (окно журнала по умолчанию 10 минут). Память процесса гасит повтор без базы, окно журнала в сутки —
+ * повтор из второго процесса (worker) и после перезапуска.
+ */
+const IMPLAUSIBLE_NOTE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const implausibleNotedAt = new Map<string, number>();
+/** Только для тестов: забыть, о каких объектах уже сообщали. */
+export function resetImplausiblePriceNotesForTests(): void { implausibleNotedAt.clear(); }
 
 function priceText(facts: CustomerPropertyFacts, language: "ru" | "tg"): string | null {
   if (!facts.price) return null;

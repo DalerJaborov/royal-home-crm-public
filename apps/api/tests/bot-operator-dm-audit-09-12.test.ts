@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 // Живых вызовов модели нет: транспорт режима подменён, понимание — запасные правила кода (model → null).
 const callAiText = vi.fn(async (): Promise<unknown> => { throw new Error("нет ключа на стенде"); });
 vi.mock("../src/ai/client.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/ai/client.js")>()), callAiText }));
+// Журнал ошибок не пишется в базу: считаем вызовы (класс 2, «раз в сутки на объект»).
+const logSystemError = vi.fn(async (..._args: unknown[]): Promise<void> => undefined);
+vi.mock("../src/lib/systemError.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/lib/systemError.js")>()), logSystemError }));
 
 const { runOperatorTurn } = await import("../src/ai/operator/index.js");
 type Ctx = import("../src/ai/operator/types.js").OperatorContext;
@@ -47,6 +50,13 @@ describe("класс 1: цена объекта — только на вопро
     expect((await turn("Сколько стоит?")).text).toMatch(/1 260 000/u);
   });
 
+  // Ревью 09.12: при падении модели латиница («Narxash chand?») получала «Это точно скажет агент».
+  it.each(["Narxash chand?", "Skolko stoit?", "price?", "How much?", "Narxi chand ast?"])("«%s» — цена называется и латиницей", async (text) => {
+    const result = await turn(text);
+    expect(result.text).toMatch(/1 260 000/u);
+    expect(result.text).not.toMatch(/точно скажет агент/u);
+  });
+
   it("кнопка рекламы «Можно узнать об этом подробнее?» — строка объекта остаётся (контроль)", async () => {
     expect((await turn("Здравствуйте! Можно узнать об этом подробнее?")).text).toMatch(/№244/u);
   });
@@ -62,6 +72,31 @@ describe("класс 1: адрес офиса", () => {
     const result = await turn(text);
     expect(result.text).toMatch(/Бухоро 49/u);
     expect(result.text).not.toMatch(/1 260 000/u);
+  });
+
+  // Ревью 09.12: вопрос о месте ОБЪЕКТА или офис как предмет сделки — не адрес агентства.
+  it.each([
+    "Адрес вашей квартиры?",
+    "Сурогаи хонаи шумо куҷост?",
+    "Офис продаёте?",
+    "Под офис подойдёт?",
+    "Офис 120 м2 сколько стоит?",
+    "Где находится офис, который вы продаёте?",
+  ])("«%s» — не адрес агентства", async (text) => {
+    const result = await turn(text);
+    expect(result.text).not.toMatch(/Бухоро 49/u);
+  });
+
+  it("понятие «офис» в коде: явный вопрос о нашем офисе — да, о месте объекта — нет, и placeQuestion не гаснет", async () => {
+    const { looksLikeOfficeQuestion } = await import("../src/ai/operator/understand.js");
+    const { foldCustomerText } = await import("../src/ai/customerAgentRole.js");
+    const office = (text: string) => looksLikeOfficeQuestion(text, foldCustomerText(text));
+    for (const text of ["Где ваш офис?", "Адрес офиса", "Где вы находитесь?", "Шумо дар куҷо ҳастед?", "Офиси шумо куҷост?",
+      "Сурогаи офис", "Адрестон партоен", "Хочу купить квартиру, где ваш офис?"]) expect(office(text), text).toBe(true);
+    for (const text of ["Адрес вашей квартиры?", "Сурогаи хонаи шумо куҷост?", "Офис продаёте?", "Под офис подойдёт?",
+      "Офис 120 м2 сколько стоит?", "Где находится офис, который вы продаёте?", "Хонаи шумо дар куҷо ҳаст?"]) expect(office(text), text).toBe(false);
+    const result = await turn("Адрес вашей квартиры?");
+    expect(result.text).toMatch(/Исмоили Сомони/u);
   });
 
   it("без рекламы объекта тоже адрес, а не «Мы работаем в Душанбе»", async () => {
@@ -114,6 +149,29 @@ describe("класс 2: цена, похожая на цену за м² или 
     const kinds = ["price"] as Parameters<typeof renderCustomerPropertyFacts>[1];
     expect(renderCustomerPropertyFacts(f236, kinds, "ru")).toBe("Точную цену объекта №236 уточнит агент.");
     expect(renderCustomerPropertyFacts(f244, kinds, "tg")).not.toMatch(/126/u);
+  });
+
+  it("сообщение сотрудникам о сомнительной цене — раз в сутки на объект, а не на каждое чтение карточки", async () => {
+    const { readCustomerPropertyFacts, resetImplausiblePriceNotesForTests } = await import("../src/lib/customerPropertyFacts.js");
+    resetImplausiblePriceNotesForTests();
+    logSystemError.mockClear();
+    const row = card({});
+    const db = { property: { findUnique: async () => row } } as unknown as Parameters<typeof readCustomerPropertyFacts>[2];
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-09T06:00:00Z"));
+      for (let i = 0; i < 3; i += 1) await readCustomerPropertyFacts(row.id, "WHATSAPP", db);
+      expect(logSystemError).toHaveBeenCalledTimes(1);
+      expect(logSystemError.mock.calls[0][2]).toMatchObject({ dedupKey: `property-price-implausible:${row.id}`, dedupWindowMs: 24 * 60 * 60 * 1000 });
+      vi.setSystemTime(new Date("2026-12-10T05:59:00Z"));
+      await readCustomerPropertyFacts(row.id, "WHATSAPP", db);
+      expect(logSystemError).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(new Date("2026-12-10T06:01:00Z"));
+      await readCustomerPropertyFacts(row.id, "WHATSAPP", db);
+      expect(logSystemError).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("оператор: на «Сколько стоит?» по №236 — «цену назовёт агент», а не 6 500", async () => {

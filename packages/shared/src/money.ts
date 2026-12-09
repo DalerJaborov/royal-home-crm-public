@@ -188,6 +188,23 @@ export function propertyPriceImplausible(p: {
   return perSqm < min ? "PER_SQM" : null;
 }
 
+/**
+ * ОДНА ДВЕРЬ: ЦЕНА ОБЪЕКТА ДЛЯ КЛИЕНТА (ревью 09.12.2026: правило выше стояло только у фактов лички, а та же цена уходила
+ * карточкой в чат сайта, строкой объекта в промт бота и голосом робота на звонке). Число, которое можно показать или назвать
+ * клиенту; `null` — цены нет или она сомнительна (`propertyPriceImplausible`): клиенту «цену уточнит агент». Любой путь,
+ * где цена объекта уходит клиенту, берёт её только отсюда (сторож — apps/api/tests/customer-price-one-door.test.ts).
+ */
+export function customerShownPropertyPrice(p: {
+  type: string | null | undefined;
+  price: unknown;
+  currency: Currency | string | null | undefined;
+  areaSqm: unknown;
+}): number | null {
+  const price = Number(p.price === null || p.price === undefined ? NaN : String(p.price));
+  if (!Number.isFinite(price) || price <= 0) return null;
+  return propertyPriceImplausible(p) ? null : price;
+}
+
 /** Текст для агента: одна строка, без технических слов. */
 export function apartmentPriceCurrencyHint(suspect: "LOOKS_USD" | "LOOKS_TJS"): string {
   return suspect === "LOOKS_USD"

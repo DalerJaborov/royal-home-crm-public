@@ -170,14 +170,15 @@ describe("customer property PostgreSQL admission/focus fences", () => {
   it("bare media tail collision stays ambiguous while qualified full ID remains exact", async () => {
     const tail = `${Date.now()}${Math.floor(Math.random() * 10000)}`;
     const create = async (publishedPostIds: Record<string, string>) => {
-      const row = await prisma.property.create({ data: { title: tag, type: "APARTMENT", areaSqm: 100, price: 100_000_000, currency: "USD", status: "AVAILABLE", condition: "GOOD", publishedChannels: ["FACEBOOK"], publishedPostIds } });
+      const row = await prisma.property.create({ data: { title: tag, type: "APARTMENT", areaSqm: 100, price: 100_000, currency: "USD", status: "AVAILABLE", condition: "GOOD", publishedChannels: ["FACEBOOK"], publishedPostIds } });
       propertyIds.push(row.id); return row;
     };
     const a = await create({ FACEBOOK: `111_${tail}` }); const b = await create({ FACEBOOK_POST: tail });
     expect((await customerPropertyRegistry.media(tail)).sort()).toEqual([a.id, b.id].sort());
     expect(await customerPropertyRegistry.media(`111_${tail}`)).toEqual([a.id]);
     const facts = await readCustomerPropertyFacts(a.id, "INSTAGRAM");
-    expect(facts).toMatchObject({ price: "100000000", currency: "USD", builder: null, addressPolicy: "district_city_only" });
+    // 100 000 USD за 100 м²: правдоподобная цена (100 000 000 за 100 м² скрывает правило propertyPriceImplausible, ревью 09.12).
+    expect(facts).toMatchObject({ price: "100000", currency: "USD", builder: null, addressPolicy: "district_city_only" });
     await prisma.property.update({ where: { id: a.id }, data: { offSite: true } });
     expect(await readCustomerPropertyFacts(a.id, "INSTAGRAM")).toBeNull();
   });

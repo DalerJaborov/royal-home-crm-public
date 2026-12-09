@@ -1,5 +1,5 @@
 import { prisma } from "../db.js";
-import { MARKET_TYPE_LABELS, PROPERTY_TYPE_LABELS, propertyHasMarket, propertyHeadline, type MarketType, type PropertyType } from "@royal-home/shared";
+import { customerShownPropertyPrice, MARKET_TYPE_LABELS, PROPERTY_TYPE_LABELS, propertyHasMarket, propertyHeadline, type MarketType, type PropertyType } from "@royal-home/shared";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../lib/describeError.js";
 import { isInstagramLink } from "../lib/instagramLink.js";
@@ -948,7 +948,9 @@ export function describeProperty(p: {
   marketType?: string | null;
 }): string {
   const head = propertyHeadline(p);
-  const price = `${Number(p.price).toLocaleString("ru-RU")} ${p.currency === "USD" ? "$" : "с."}`;
+  // Цена — одной дверью (@royal-home/shared customerShownPropertyPrice, ревью 09.12.2026): сомнительную модель не видит и не называет.
+  const shown = customerShownPropertyPrice(p);
+  const price = shown === null ? "цену уточнит агент (цену не называй)" : `${shown.toLocaleString("ru-RU")} ${p.currency === "USD" ? "$" : "с."}`;
   const sold = p.status !== "AVAILABLE" ? ", УЖЕ НЕ В ПРОДАЖЕ" : "";
   const place = p.district?.name ? `, ${p.district.name}` : "";
   // «Новостройка/вторичка» — только у квартиры и коммерции (propertyTypeFields.ts).

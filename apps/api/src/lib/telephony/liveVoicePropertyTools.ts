@@ -1,6 +1,7 @@
 import {
   categoryFromIntent,
   convertToTjs,
+  customerShownPropertyPrice,
   maskPhones,
   MARKET_TYPE_LABELS,
   PROPERTY_CONDITION_LABELS,
@@ -309,6 +310,11 @@ async function rememberBuyerRequest(profileId: string | null, query: PropertyMat
   }
 }
 
+/** Цена объекта, которую можно назвать клиенту: одна дверь @royal-home/shared (null — нет или сомнительна). */
+function shownPrice(p: { type?: string | null; price?: unknown; currency?: string; areaSqm: unknown }): number | null {
+  return customerShownPropertyPrice({ type: p.type ?? null, price: p.price, currency: p.currency ?? null, areaSqm: p.areaSqm });
+}
+
 function remember(memory: PropertyCallMemory, shortId: number): void {
   if (!memory.discussedShortIds.includes(shortId)) memory.discussedShortIds.push(shortId);
 }
@@ -333,25 +339,28 @@ function floorText(p: { floor: number | null; totalFloors: number | null }): str
  * то же по-таджикски (поля *_tg).
  */
 function voiceFacts(
-  p: { price?: unknown; currency?: string; areaSqm: unknown; floor: number | null; totalFloors: number | null },
+  p: { type?: string | null; price?: unknown; currency?: string; areaSqm: unknown; floor: number | null; totalFloors: number | null },
   tajik: boolean,
   withPrice: boolean,
   /** Курс из Настроек: долларовой цене рядом кладётся она же в сомони (P1-6). */
   usdToTjs?: number
 ): Record<string, string | null> {
   const area = Number(p.areaSqm);
+  // Цена — одной дверью (@royal-home/shared customerShownPropertyPrice, ревью 09.12.2026): сомнительную робот не называет.
+  const shown = withPrice ? shownPrice(p) : null;
   // ДОЛЛАРЫ В СОМОНИ — КОДОМ, А НЕ В УМЕ (09.10.2026, аудит P1-6): 03.10 модель
   // пересчитала «150 000 $» в «1 389 000 сомони» сама, с ошибкой. Пересчёт тот же, что
   // у всей CRM (convertToTjs, packages/shared/src/money.ts).
-  const tjs = withPrice && p.currency === "USD" && usdToTjs && usdToTjs > 0 ? Math.round(convertToTjs(p.price, "USD", usdToTjs)) : null;
+  const tjs = shown !== null && p.currency === "USD" && usdToTjs && usdToTjs > 0 ? Math.round(convertToTjs(shown, "USD", usdToTjs)) : null;
   const facts: Record<string, string | null> = {
-    price: withPrice && p.currency ? spokenPrice(Number(p.price), p.currency, "ru") : null,
+    price: shown !== null && p.currency ? spokenPrice(shown, p.currency, "ru") : null,
+    ...(withPrice && shown === null ? { price_note: "цену этого объекта не называй: её уточнит агент" } : {}),
     ...(tjs !== null ? { price_tjs: spokenPrice(tjs, "TJS", "ru") } : {}),
     area: area > 0 ? spokenArea(area, "ru") : null,
     floor: p.floor ? spokenFloor(p.floor, p.totalFloors, "ru") : null,
   };
   if (tajik) {
-    facts.price_tg = withPrice && p.currency ? spokenPrice(Number(p.price), p.currency, "tg") : null;
+    facts.price_tg = shown !== null && p.currency ? spokenPrice(shown, p.currency, "tg") : null;
     if (tjs !== null) facts.price_tjs_tg = spokenPrice(tjs, "TJS", "tg");
     facts.area_tg = area > 0 ? spokenArea(area, "tg") : null;
     facts.floor_tg = p.floor ? spokenFloor(p.floor, p.totalFloors, "tg") : null;
@@ -364,21 +373,22 @@ const PRICE_TJS_NOTE = " Цену в сомони сам не пересчиты
 
 /** Сырые числа объекта для сторожа «вне подборки» (liveVoiceGuards.ts) — модель их не видит. */
 function guardFacts(
-  p: { price?: unknown; currency?: string; areaSqm: unknown; floor: number | null; totalFloors: number | null },
+  p: { type?: string | null; price?: unknown; currency?: string; areaSqm: unknown; floor: number | null; totalFloors: number | null },
   withPrice: boolean,
   usdToTjs?: number
 ): GuardPropertyFacts[] {
   const area = Number(p.areaSqm);
-  const price = withPrice ? Number(p.price) : NaN;
+  // Сомнительная цена сторожу не «законна»: назовёт её модель — это выдумка (та же дверь, что у voiceFacts).
+  const price = withPrice ? shownPrice(p) : null;
   const base: GuardPropertyFacts = {
-    price: Number.isFinite(price) && price > 0 ? price : null,
+    price,
     currency: withPrice ? (p.currency ?? null) : null,
     areaSqm: area > 0 ? area : null,
     floor: p.floor ?? null,
     totalFloors: p.totalFloors ?? null,
   };
   if (base.price !== null && p.currency === "USD" && usdToTjs && usdToTjs > 0) {
-    return [base, { price: Math.round(convertToTjs(p.price, "USD", usdToTjs)), currency: "TJS", areaSqm: null, floor: null, totalFloors: null }];
+    return [base, { price: Math.round(convertToTjs(base.price, "USD", usdToTjs)), currency: "TJS", areaSqm: null, floor: null, totalFloors: null }];
   }
   return [base];
 }
@@ -923,6 +933,7 @@ export function propertiesSmsText(
     siteListingId?: number | null;
     publishedOnSite: boolean;
     instagramUrl?: string | null;
+    type?: string | null;
     rooms: number | null;
     areaSqm: unknown;
     price: unknown;
@@ -933,10 +944,12 @@ export function propertiesSmsText(
   const lines = props.flatMap((p) => {
     const link = botOfferLink(p);
     if (!link) return [];
-    const price =
-      p.currency === "USD"
-        ? `$${Math.round(Number(p.price)).toLocaleString("ru-RU").replace(/ /g, " ")}`
-        : `${Math.round(Number(p.price)).toLocaleString("ru-RU").replace(/ /g, " ")} с.`;
+    // Цена — одной дверью (ревью 09.12.2026): сомнительную в СМС клиенту не пишем, строка идёт без неё.
+    const shown = shownPrice(p);
+    const price = shown === null ? null
+      : p.currency === "USD"
+        ? `$${Math.round(shown).toLocaleString("ru-RU").replace(/ /g, " ")}`
+        : `${Math.round(shown).toLocaleString("ru-RU").replace(/ /g, " ")} с.`;
     const facts = [p.rooms ? `${p.rooms}-комн.` : null, p.district?.name, `${Math.round(Number(p.areaSqm))} м²`, price]
       .filter(Boolean)
       .join(", ");

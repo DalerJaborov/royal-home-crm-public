@@ -47,9 +47,13 @@ export function operatorPropertyLineAsked(u: Understanding, fresh: boolean): boo
   if (u.ackOnly || u.thanksOnly || u.greetingOnly || u.officeQuestion || u.placeQuestion) return false;
   // «Квартира продаётся?», «Ин хонаро фурӯхтагиед?», «Ҳамин вариант ҳаст?» — в продаже ли объект: строка объекта и есть ответ.
   const availability = u.aboutThisProperty && AVAILABILITY_ASK.test(u.quote);
-  return fresh || availability || u.adOpener || u.attachments.ownPost || u.propertyFacts === "all" || (u.aboutThisProperty && u.question === "none");
+  // «Расскажите про эту квартиру», «дар бораи ин хона гӯед» — просьба о карточке целиком: строка объекта и есть ответ.
+  const tellAbout = u.aboutThisProperty && TELL_ABOUT.test(u.quote);
+  return fresh || availability || tellAbout || u.adOpener || u.attachments.ownPost || u.propertyFacts === "all" ||
+    (u.aboutThisProperty && u.question === "none");
 }
 const AVAILABILITY_ASK = /(?<![\p{L}])(?:прода[её]тс\p{L}*|продан\p{L}*|актуальн\p{L}*|фур[уӯ]хта\p{L}*|ҳаст|хаст)(?![\p{L}])|в\s+продаже/iu;
+const TELL_ABOUT = /(?<![\p{L}])(?:расскаж\p{L}*|дар\s+бора(?:и|ӣ)|ма[ъ]?лумот\s+(?:ди[ҳх]\p{L}*|г[ӯу]\p{L}*|навис\p{L}*))(?![\p{L}])/iu;
 /** Справочные ответы, которые в разговоре звучат один раз (повтор — не та же фраза, а сигнал человеку). */
 export const ONCE_PER_CONVERSATION: ReadonlySet<PhraseKey> = new Set(["where_work", "work_hours", "identity", "bot_identity", "buyer_free",
   "no_installment", "stock_yes", "services_intro", "appointment_by_phone"]);
