@@ -189,6 +189,7 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   botCanAnswerComments: boolean;
   /** Комментарий, на который бот не ответил из-за сбоя, — сводкой тем, кто читает переписки (15.11.2026). */
   commentFailureWatchEnabled: boolean;
+  commentSmearModerationEnabled: boolean;
   /** Передача РОП: уведомлять директора с кнопками «Подтвердить» / «Отклонить» (16.11.2026). */
   ropTransferAlertEnabled: boolean;
   /** «Соедините с оператором»: очередь звонков и push агентам. */

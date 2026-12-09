@@ -8,8 +8,10 @@ import { createCustomerPublicReplyStore, publicCommentWireTarget } from "../lib/
 import { PublicReplyHeldError, sendRecordedPublicReply } from "./publicCommentReply.js";
 import { prisma } from "../db.js";
 import { detectSpam } from "../lib/incomingSpam.js";
-import { detectAgencyAd, detectListingAd, looksTajik } from "../lib/listingAd.js";
-import { executeCustomerPublicModeration } from "../lib/customerPublicModeration.js";
+import { looksTajik } from "../lib/listingAd.js";
+import { executeCustomerPublicModeration, requeueCustomerPublicModeration } from "../lib/customerPublicModeration.js";
+import { decidePublicComment, loadCustomerPublicModerationSwitches } from "../lib/customerPublicModerationPolicy.js";
+import { finishExhaustedComments, finishUnconfirmedPublicReply } from "../lib/publicCommentStuck.js";
 import { detectHate } from "../lib/commentHate.js";
 import { describeBuyerMatch, matchBuyersForListing, OWNER_NOTE_PREFIX } from "../lib/ownerBuyerMatch.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -1330,6 +1332,8 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
       return "skipped";
     }
     if (lane === "managed") {
+      // Reply already went to Meta with no receipt: never a second model turn or post, a person checks (09.12.2026).
+      if (await finishUnconfirmedPublicReply(row.id)) return "escalated";
       const draft = await prepareCustomerPublicAgentDraft({ table: "meta", id: row.id });
       /**
        * НОМЕР В КОММЕНТАРИИ И НА ЯДРЕ (17.11.2026, rolloutMode ACTIVE даёт lane "managed"). Ядро диалогов Meta
@@ -1337,13 +1341,19 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
        * по номеру; модерацию (спам/агентство) не трогаем: там номер конкурента.
        */
       // Рубильник заявки (Settings.botCommentPhoneLead) проверяет сама дверь createLeadFromCommentPhone: ВЫКЛ — как до #283.
-      if (draft.status !== "moderate" && draft.status !== "moderation_proposal") {
+      // Намерение купить/«позвоните мне» (ревью 09.12): номер становится заявкой ВСЕГДА, даже если комментарий
+      // всё же модерируется (спам, ругань, предложение модели) — иначе номер покупателя терялся навсегда.
+      if ((draft.status !== "moderate" && draft.status !== "moderation_proposal") ||
+          // Признак продавца считаем при любом положении рубильника: номер продавца заявкой не становится (ревью 09.12).
+          decidePublicComment(row.text, { smear: true }).buyerIntent) {
         // Личное и скрытие на этой полосе делает только ядро (P12): разговора от этого файла нет — заявка сразу в раздачу.
         await createLeadFromCommentPhone({ ...row, channel: row.channel as "INSTAGRAM" | "FACEBOOK" | "YOUTUBE" },
           "Номер из комментария: комментарий ведёт ядро, бот человеку в личные не писал — позвоните и узнайте, что нужно.");
       }
       if (draft.status === "moderate") {
         const outcome = await executeCustomerPublicModeration(draft.principal);
+        // Token refused / not admitted: the comment is still visible, try again in a minute (09.12.2026).
+        if (outcome === "retry") { await requeueCustomerPublicModeration(row.id); return "skipped"; }
         return outcome === "held" ? "skipped" : outcome;
       }
       if (draft.status === "readyDraft") {
@@ -1354,6 +1364,11 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
       if (draft.status === "skip") {
         await finishPublicAgentDecision(draft.principal, { kind: "skip", reason: draft.reason });
       } else if (draft.status === "moderation_proposal") {
+        // Model "hide as spam" + the text's own contact and advert sign: hidden (never deleted),
+        // with the same freshness checks and one-shot claim. Anything else stays a staff review.
+        const executed = await executeCustomerPublicModeration(draft.principal,
+          { modelProposal: { action: draft.action, reason: draft.reason } });
+        if (executed === "hidden" || executed === "deleted") return executed;
         const committed = await finishPublicAgentDecision(draft.principal, { kind: "review",
           reason: `moderation_${draft.action}_${draft.reason}` });
         return committed ? "escalated" : "skipped";
@@ -1760,25 +1775,54 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
     const result = await moderateOrNote(row, "delete", () => deleteComment(row.channel, row.commentId, account.token));
     return finishModeration(row, result, hate.reason);
   }
-  const agencyAd = detectAgencyAd(row.text);
-  if (agencyAd) {
+  /**
+   * ОДНО РЕШЕНИЕ С ЯДРОМ (повторное ревью 09.12.2026): Facebook и YouTube идут этим путём, и правила ядра
+   * (клевета, агентства, продавцы, чужая реклама, намерение покупателя, «помогите продать») здесь не повторены
+   * своими детекторами, а взяты из той же функции decidePublicComment (lib/customerPublicModerationPolicy.ts).
+   * Раньше два пути разошлись: ядро отменяло объявление словом «позвоните», а этот путь — нет, и наоборот.
+   *  - клевета — ТОЛЬКО скрыть (YouTube — «на проверку»), пометка `smear:` зовёт человека сводкой;
+   *  - реклама агентства — удалить при номере, без номера скрыть; номер ложится в «Прочее» (05.09.2026);
+   *  - объявление собственника — скрыть и написать ему в личку (contactOwner);
+   *  - чужая реклама — удалить только при сильном признаке и чужом контакте, иначе скрыть.
+   */
+  const moderationSwitches = await loadCustomerPublicModerationSwitches();
+  const codeDecision = decidePublicComment(row.text, moderationSwitches);
+  const plan = codeDecision.plan;
+  if (plan?.category === "smear") {
+    const result = await moderateOrNote(row, "hide", () => hideComment(row.channel, row.commentId, account.token));
+    return finishModeration(row, result, `smear: ${plan.reason ?? codeDecision.note ?? ""}`);
+  }
+  if (plan?.category === "agency_ad") {
+    const action = plan.steps.includes("delete") ? "delete" : "hide";
     // Отказ площадки удалить не мешает завести номер (02.10.2026): раньше
     // исключение из удаления обрывало ход, и лид «Прочее» не заводился вовсе.
-    const result = await moderateOrNote(row, "delete", () => deleteComment(row.channel, row.commentId, account.token));
+    const result = await moderateOrNote(row, action, () => action === "delete"
+      ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
     await createLeadFromCompetitorAd(row, "OTHER").catch((err) => {
       void logSystemError("meta", `Реклама агентства ${row.commentId}: лид «Прочее» не заведён: ${describeError(err)}`);
     });
-    return finishModeration(row, result, agencyAd.reason);
+    return finishModeration(row, result, codeDecision.note ?? "реклама агентства");
   }
-  const listingAd = detectListingAd(row.text);
-  if (listingAd) {
+  if (plan?.category === "seller_ad") {
     // Не удалось скрыть — собственнику всё равно пишем и карточку заводим.
+    const reason = codeDecision.note ?? "объявление продавца";
     const result = await moderateOrNote(row, "hide", () => hideComment(row.channel, row.commentId, account.token));
     return contactOwner(row, account, {
-      note: result.outcome === "accepted" ? `${listingAd.reason}; ${moderationAcceptedNote(result, "")}`
-        : `${listingAd.reason}; ${moderationFailureNote(result)}`,
+      note: result.outcome === "accepted" ? `${reason}; ${moderationAcceptedNote(result, "")}`
+        : `${reason}; ${moderationFailureNote(result)}`,
       hidden: result.outcome === "accepted",
     });
+  }
+  if (plan?.category === "spam" && codeDecision.noBuyerLead) {
+    // Объявление об аренде (аренды у агентства нет): скрыть, как на ядре.
+    const result = await moderateOrNote(row, "hide", () => hideComment(row.channel, row.commentId, account.token));
+    return finishModeration(row, result, `spam: ${codeDecision.note ?? "объявление об аренде"}`);
+  }
+  if (plan?.category === "foreign_ad") {
+    const action = plan.steps.includes("delete") ? "delete" : "hide";
+    const result = await moderateOrNote(row, action, () => action === "delete"
+      ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
+    return finishModeration(row, result, `foreign_ad: ${plan.reason ?? codeDecision.note ?? ""}`);
   }
 
   /**
@@ -2906,6 +2950,10 @@ export async function selectDueComments(now: Date = new Date()): Promise<QueuedC
     }).catch(() => ({ count: 0 }));
     if (closed.count > 0) console.warn(`[comments] ${closed.count} комментариев аккаунта без доступа закрыты «access_lost» (ждали дольше 3 суток)`);
   }
+  // WORKING with no attempts left is never selected below: close it for a human instead of losing it (09.12.2026).
+  await finishExhaustedComments(new Date(now.getTime() - STUCK_AFTER_MS), AI_DOWN_MAX_ATTEMPTS).catch((err) => {
+    void logSystemError("meta", `Застрявшие комментарии не закрыты: ${describeError(err)}`, { dedupKey: "comments-exhausted-finish" });
+  });
   return (await prisma.instagramComment.findMany({
     where: {
       OR: [

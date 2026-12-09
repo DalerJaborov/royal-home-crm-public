@@ -1343,7 +1343,7 @@
     },
     "apps/api/src/routes/settings.ts": {
       "count": 4,
-      "danger": 36,
+      "danger": 37,
       "reason": "Настройки компании: «...» — разбор тела запроса настроек, поля объекта сюда не попадают"
     },
     "apps/api/src/routes/siteNotifications.ts": {

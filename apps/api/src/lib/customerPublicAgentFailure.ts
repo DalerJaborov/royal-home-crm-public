@@ -4,12 +4,16 @@ import { prisma } from "../db.js";
 import { readPublicSourceRow, publicCommentOrigin } from "./customerPublicCommentStore.js";
 import { publicCommentSourceDigest } from "./publicCommentSourceIdentity.js";
 import type { PublicSourceRef } from "@royal-home/shared";
+import { customerPublicModerationPlan, loadCustomerPublicModerationSwitches, PUBLIC_MODERATION_WINDOW_MS } from "./customerPublicModerationPolicy.js";
 
 /** The ONE list of technical (non-semantic) reasons a public plan failed. lib/commentWaitingAlert.ts reads it too. */
 export const PUBLIC_AGENT_TECHNICAL_FAILURES: ReadonlySet<string> = new Set([
   "invalid_model_turn", "mixed_model_protocol", "missing_model_parts", "duplicate_call_id", "invalid_model_call",
   "invalid_call_id", "call_id_reused", "invalid_model_decision", "duplicate_tool_definition", "round_limit",
   "tool_limit", "output_limit", "unsupported_decision_evidence", "turn_unavailable", "turn_deadline", "public_core_unavailable", "expired",
+  // 09.12.2026: a deterministic hide/delete could not be applied inside its own 15-minute
+  // window (token refused, Meta unreachable). The comment is still visible: a human acts.
+  "moderation_expired",
 ]);
 const FIRST_REASON_SEPARATOR = ";first=", NOTE_MAX = 200;
 /** Mirror of the SQL note above, for tests and diagnostics. */
@@ -21,6 +25,7 @@ export function publicAgentFailureNote(reason: string, previousNote: string | nu
 
 export async function finishUnsentPublicAgentFailure(ref: PublicSourceRef, reason: string): Promise<boolean> {
   if (ref.table !== "meta" || !PUBLIC_AGENT_TECHNICAL_FAILURES.has(reason)) return false;
+  const switches = reason === "expired" ? await loadCustomerPublicModerationSwitches() : null;
   return prisma.$transaction(async tx => {
     const source = await readPublicSourceRow(ref, tx, true);
     if (!source || !["PENDING", "WORKING", "ERROR"].includes(source.status)) return false;
@@ -32,6 +37,25 @@ export async function finishUnsentPublicAgentFailure(ref: PublicSourceRef, reaso
         target.commentId !== source.commentId || target.parentId !== source.parentId ||
         publicCommentSourceDigest({ source: ref, target, text: source.text }) !== proof.digest ||
         (reason === "expired" && Date.now() < origin.agentPin.providerDeadlineAt)) return false;
+    // Moderation has its own window (customerPublicModeration.ts): not expired before it ends,
+    // and named for what it is after: the comment stayed visible, a person must hide it.
+    const plan = switches ? customerPublicModerationPlan(source.text ?? "", switches) : null;
+    if (plan) {
+      if (Date.now() - origin.originalReceivedAt <= PUBLIC_MODERATION_WINDOW_MS) return false;
+      // The hide already reached Meta (only a later step, e.g. delete, ran out of window): the comment is
+      // NOT visible, so no "hide it by hand" push (review 09.12). Recorded as hidden, as the executor would.
+      const [hid] = await tx.$queryRaw<Array<{ present: boolean }>>`SELECT EXISTS(SELECT 1 FROM "CustomerPublicEffect"
+        WHERE "sourceId"=${ref.id} AND "kind"='hide' AND "status"='ACCEPTED') AS present`;
+      if (hid?.present) {
+        const at = new Date();
+        const hidden = await tx.$executeRaw`UPDATE "InstagramComment" SET "status"='HIDDEN',
+          "note"=${`managed_core:${plan.category};hide:accepted;moderation_window_expired`},
+          "hiddenAt"=COALESCE("hiddenAt",${at}),"updatedAt"=${at}
+          WHERE "id"=${ref.id} AND "publicSourceRevision"=${BigInt(source.sourceRevision)} AND "status"=${source.status}`;
+        return hidden === 1;
+      }
+      reason = "moderation_expired";
+    }
     // Source-first lock order matches all planners/dispatchers. Any existing
     // part (including UNKNOWN/ACCEPTED/staff) owns reconciliation forever.
     const [out] = await tx.$queryRaw<Array<{ present: boolean }>>`SELECT EXISTS(SELECT 1 FROM "CustomerOutboxPart"

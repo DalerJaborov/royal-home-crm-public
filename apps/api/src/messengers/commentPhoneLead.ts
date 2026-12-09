@@ -14,6 +14,7 @@ import { looksLikeMoneyRequest } from "../ai/moneyRequestGuard.js";
 import { detectSpam } from "../lib/incomingSpam.js";
 import { detectHate } from "../lib/commentHate.js";
 import { detectAgencyAd, detectListingAd } from "../lib/listingAd.js";
+import { decidePublicComment } from "../lib/customerPublicModerationPolicy.js";
 import { findStaffPhone, StaffPhoneLeadError } from "../lib/staffPhoneGuard.js";
 import { logTimeline } from "../lib/timeline.js";
 import { randomUUID } from "node:crypto";
@@ -127,6 +128,10 @@ export function commentLeadBlocked(text: string): string | null {
   if (detectHate(text)) return "hate";
   if (detectAgencyAd(text)) return "agency_ad";
   if (detectListingAd(text)) return "listing_ad";
+  // Повторное ревью 09.12: объявление продавца без порога старого детектора («хонаи фуруши дорем … занг занед»),
+  // чужая реклама и клевета — по ОДНОМУ решению с модерацией (decidePublicComment). Номер продавца или рекламщика
+  // клиентской заявкой не становится, при любом положении рубильника заявки.
+  if (decidePublicComment(text, { smear: true }).noBuyerLead) return "seller_or_advert";
   return null;
 }
 
