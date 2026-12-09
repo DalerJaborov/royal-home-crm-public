@@ -11,7 +11,7 @@ import { detectSpam } from "../lib/incomingSpam.js";
 import { detectAgencyAd, detectListingAd, looksTajik } from "../lib/listingAd.js";
 import { executeCustomerPublicModeration, requeueCustomerPublicModeration } from "../lib/customerPublicModeration.js";
 import { loadCustomerPublicModerationSwitches } from "../lib/customerPublicModerationPolicy.js";
-import { detectForeignAd, detectSmear } from "../lib/publicCommentAbuse.js";
+import { customerCommentIntent, detectForeignAd, detectSmear } from "../lib/publicCommentAbuse.js";
 import { finishExhaustedComments, finishUnconfirmedPublicReply } from "../lib/publicCommentStuck.js";
 import { detectHate } from "../lib/commentHate.js";
 import { describeBuyerMatch, matchBuyersForListing, OWNER_NOTE_PREFIX } from "../lib/ownerBuyerMatch.js";
@@ -1342,7 +1342,9 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
        * по номеру; модерацию (спам/агентство) не трогаем: там номер конкурента.
        */
       // Рубильник заявки (Settings.botCommentPhoneLead) проверяет сама дверь createLeadFromCommentPhone: ВЫКЛ — как до #283.
-      if (draft.status !== "moderate" && draft.status !== "moderation_proposal") {
+      // Намерение купить/«позвоните мне» (ревью 09.12): номер становится заявкой ВСЕГДА, даже если комментарий
+      // всё же модерируется (спам, ругань, предложение модели) — иначе номер покупателя терялся навсегда.
+      if ((draft.status !== "moderate" && draft.status !== "moderation_proposal") || customerCommentIntent(row.text)) {
         // Личное и скрытие на этой полосе делает только ядро (P12): разговора от этого файла нет — заявка сразу в раздачу.
         await createLeadFromCommentPhone({ ...row, channel: row.channel as "INSTAGRAM" | "FACEBOOK" | "YOUTUBE" },
           "Номер из комментария: комментарий ведёт ядро, бот человеку в личные не писал — позвоните и узнайте, что нужно.");
@@ -1774,16 +1776,14 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
   }
   /**
    * КЛЕВЕТА КОНКУРЕНТОВ — ТОТ ЖЕ ПЛАН, ЧТО НА ЯДРЕ (09.12.2026, lib/publicCommentAbuse.ts). Facebook и YouTube идут
-   * этим путём, поэтому правило ядра повторено здесь тем же детектором и тем же рубильником: скрыть (YouTube —
-   * «на проверку»), удалить только с чужим номером или ссылкой. Пометка `smear:` зовёт человека сводкой
-   * (lib/commentWaitingAlert.ts): если это была жалоба по делу, комментарий возвращают в разделе «Комментарии».
+   * этим путём, поэтому правило ядра повторено здесь тем же детектором и тем же рубильником: ТОЛЬКО скрыть
+   * (YouTube — «на проверку»), никогда не удалять (решение диспетчера 09.12). Пометка `smear:` зовёт человека
+   * сводкой (lib/commentWaitingAlert.ts): если это была жалоба по делу, комментарий возвращают в разделе «Комментарии».
    */
   const moderationSwitches = await loadCustomerPublicModerationSwitches();
   const smear = moderationSwitches.smear ? detectSmear(row.text) : null;
   if (smear) {
-    const action = smear.contact ? "delete" : "hide";
-    const result = await moderateOrNote(row, action, () => action === "delete"
-      ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
+    const result = await moderateOrNote(row, "hide", () => hideComment(row.channel, row.commentId, account.token));
     return finishModeration(row, result, `smear: ${smear.reason}`);
   }
   const agencyAd = detectAgencyAd(row.text);
@@ -1808,11 +1808,12 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
   }
   /**
    * ЧУЖАЯ РЕКЛАМА, УСЛУГИ, СЕТЕВОЙ МАРКЕТИНГ, АГИТАЦИЯ — ТОТ ЖЕ ПЛАН, ЧТО НА ЯДРЕ (09.12.2026). После объявлений
-   * о недвижимости: продавец, написавший «обращайтесь», остаётся продавцом. Без чужого контакта — только скрыть.
+   * о недвижимости: продавец, написавший «обращайтесь», остаётся продавцом. Удалить — только при сильном
+   * признаке рекламы и чужом контакте (`deletable`), иначе только скрыть.
    */
   const foreignAd = moderationSwitches.smear ? detectForeignAd(row.text) : null;
   if (foreignAd) {
-    const action = foreignAd.contact ? "delete" : "hide";
+    const action = foreignAd.deletable ? "delete" : "hide";
     const result = await moderateOrNote(row, action, () => action === "delete"
       ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
     return finishModeration(row, result, `foreign_ad: ${foreignAd.reason}`);

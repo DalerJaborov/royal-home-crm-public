@@ -39,8 +39,21 @@ export async function finishUnsentPublicAgentFailure(ref: PublicSourceRef, reaso
         (reason === "expired" && Date.now() < origin.agentPin.providerDeadlineAt)) return false;
     // Moderation has its own window (customerPublicModeration.ts): not expired before it ends,
     // and named for what it is after: the comment stayed visible, a person must hide it.
-    if (switches && customerPublicModerationPlan(source.text ?? "", switches)) {
+    const plan = switches ? customerPublicModerationPlan(source.text ?? "", switches) : null;
+    if (plan) {
       if (Date.now() - origin.originalReceivedAt <= PUBLIC_MODERATION_WINDOW_MS) return false;
+      // The hide already reached Meta (only a later step, e.g. delete, ran out of window): the comment is
+      // NOT visible, so no "hide it by hand" push (review 09.12). Recorded as hidden, as the executor would.
+      const [hid] = await tx.$queryRaw<Array<{ present: boolean }>>`SELECT EXISTS(SELECT 1 FROM "CustomerPublicEffect"
+        WHERE "sourceId"=${ref.id} AND "kind"='hide' AND "status"='ACCEPTED') AS present`;
+      if (hid?.present) {
+        const at = new Date();
+        const hidden = await tx.$executeRaw`UPDATE "InstagramComment" SET "status"='HIDDEN',
+          "note"=${`managed_core:${plan.category};hide:accepted;moderation_window_expired`},
+          "hiddenAt"=COALESCE("hiddenAt",${at}),"updatedAt"=${at}
+          WHERE "id"=${ref.id} AND "publicSourceRevision"=${BigInt(source.sourceRevision)} AND "status"=${source.status}`;
+        return hidden === 1;
+      }
       reason = "moderation_expired";
     }
     // Source-first lock order matches all planners/dispatchers. Any existing

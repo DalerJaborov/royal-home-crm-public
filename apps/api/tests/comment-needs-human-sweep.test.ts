@@ -81,7 +81,8 @@ describe("runCommentNeedsHumanSweep", () => {
 
   it("09.12: клевета, скрытая кодом (ядро и прежний путь), — каждый раз человеку, сразу в «Комментарии»", async () => {
     for (const [status, note] of [["HIDDEN", "managed_core:smear;hide:accepted"], ["HIDDEN", "moderation_hidden; smear: клевета: обвинение во лжи/обмане"],
-      ["SKIPPED", "smear: клевета: обвинение во лжи/обмане; refused"]] as const) {
+      ["SKIPPED", "smear: клевета: обвинение во лжи/обмане; refused"], ["HIDDEN", "managed_core:spam;model;hide:accepted"],
+      ["DELETED", "managed_core:smear;hide:accepted;delete:accepted"]] as const) {
       sendPushToAgents.mockClear();
       const id = await comment(status, { note });
       await runCommentNeedsHumanSweep(now);
@@ -90,8 +91,15 @@ describe("runCommentNeedsHumanSweep", () => {
       const payload = pushes[0]![1] as { url: string; body: string };
       expect(payload.url).toBe("/comments");
       expect(payload.body).not.toMatch(/smear|managed_core/);
-      expect(payload.body).toMatch(status === "HIDDEN" ? /верните его/ : /скройте комментарий вручную/);
+      // Ревью 09.12: удалённое не вернуть, поэтому «верните» только для скрытого.
+      expect(payload.body).toMatch(status === "HIDDEN" ? /верните/ : status === "DELETED" ? /Вернуть его нельзя/ : /Скройте его вручную/);
+      if (status !== "HIDDEN") expect(payload.body).not.toMatch(/верните/);
     }
+    // Клевета, которую автор удалил сам (Meta: gone), человека не зовёт: прятать и отвечать нечего.
+    sendPushToAgents.mockClear();
+    const gone = await comment("SKIPPED", { note: "managed_core:smear;hide:gone" });
+    await runCommentNeedsHumanSweep(now);
+    expect(pushesFor(gone)).toHaveLength(0);
     // Обычный скрытый спам и мат человека по-прежнему не зовут.
     sendPushToAgents.mockClear();
     const spam = await comment("HIDDEN", { note: "managed_core:spam;hide:accepted" });

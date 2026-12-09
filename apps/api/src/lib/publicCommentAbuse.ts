@@ -76,9 +76,24 @@ const LINK = /https?:\/\/|www\.|t\.me\/|wa\.me\/|chat\.whatsapp\.com\//iu;
 /** «Ба WhatsApp муроҷиат кунед» (Ройгон), «пишите в ватсап», «телеграм». */
 const MESSENGER = re(`${BW}(whatsapp|ватсап${TAIL}|вотсап${TAIL}|вацап${TAIL}|telegram|телеграм${TAIL}|viber|вайбер${TAIL})`);
 
+/**
+ * @страницы, кроме наших и кроме ОТМЕТКИ ДРУГА в начале комментария: «@dilnoza_k смотри какая квартира»,
+ * «@aziz_93 обращайтесь к ним» — человек зовёт знакомого, это не чужая реклама (ревью 09.12).
+ */
 export function foreignHandles(text: string): string[] {
-  return [...text.matchAll(HANDLE)].map((m) => m[1]!.replace(/\.+$/, "")).filter((h) => !OWN_HANDLE.test(`@${h}`));
+  const leading = /^\s*(@[a-z0-9_.]{3,}[\s,]*)+/iu.exec(text)?.[0].length ?? 0;
+  return [...text.matchAll(HANDLE)].filter((m) => (m.index ?? 0) >= leading)
+    .map((m) => m[1]!.replace(/\.+$/, "")).filter((h) => !OWN_HANDLE.test(`@${h}`));
 }
+
+/**
+ * Номер или мессенджер в тексте принадлежит АВТОРУ: «мой номер», «мне», «рақами ман», «ман», «номерам».
+ * Реклама пишет «наш/нашу», «пишите», «дорем»; покупатель — от первого лица. Такой номер — заявка,
+ * а не контакт конкурента (ревью 09.12: «Мне укол нужен… 918…» удалялся как реклама услуг).
+ */
+const AUTHOR_FIRST_PERSON = re(
+  `${BW}(я|мне|меня|мой|моя|мою|моё|мое|мои|ман|маро|манба|ба\\s+ман|ра[кқ]ами\\s+ман|ра[кқ]амам|номерам|номери\\s+ман)${EW}`
+);
 
 export interface CompetitorContact {
   phones: string[];
@@ -86,11 +101,39 @@ export interface CompetitorContact {
   link: boolean;
   messenger: boolean;
 }
-/** Чужой контакт в тексте или null. */
+/** Чужой контакт в тексте или null. Номер и мессенджер автора, отметка друга — не чужой контакт. */
 export function competitorContact(text: string): CompetitorContact | null {
-  const phones = foreignPhones(text), handles = foreignHandles(text);
-  const link = LINK.test(text), messenger = MESSENGER.test(text);
+  const own = AUTHOR_FIRST_PERSON.test(text);
+  const phones = own ? [] : foreignPhones(text), handles = foreignHandles(text);
+  const link = LINK.test(text), messenger = !own && MESSENGER.test(text);
   return phones.length || handles.length || link || messenger ? { phones, handles, link, messenger } : null;
+}
+
+// ─── Намерение покупателя: ничего не прячем ────────────────────────────────────
+
+/**
+ * Автор хочет купить, снять, посмотреть или просит позвонить ему (ревью 09.12, решение диспетчера):
+ * такой комментарий НЕ скрывается и НЕ удаляется ни одним детектором этого файла и плана модерации,
+ * а номер из него становится заявкой. Лучше пропустить одну рекламу со словом «позвоните», чем
+ * навсегда потерять покупателя: «Меня обманули в другом агентстве, хочу купить у вас, мой номер 918…».
+ */
+const CUSTOMER_INTENT = re(
+  `(${BW}(хочу|хотим|хотел[аи]?|планирую|планируем)\\s+(бы\\s+)?(\\p{L}+\\s+){0,2}(купить|снять|посмотреть|квартир${TAIL}|дом${EW}|эту|этот|приехать)|` +
+    `${BW}(куплю|купим|покупаю|покупаем)${EW}|` +
+    `${BW}(мой|моя|мою)\\s+(номер|телефон|тел|ватсап${TAIL}|вотсап${TAIL}|whatsapp|телеграм${TAIL}|telegram)${EW}|` +
+    `${BW}наберите\\s+мне${EW}|${BW}(напишите|пишите)\\s+мне${EW}|${BW}свяжитесь\\s+со\\s+мной${EW}|` +
+    `${BW}ра[кқ]ами\\s+ман${EW}|${BW}ра[кқ]амам${EW}|${BW}номерам${EW}|${BW}ба\\s+ман\\s+занг${TAIL}|` +
+    `${BW}(мехарам|мехарем|мехаридам|харидан\\s+мехо[хҳ](ам|ем)|мехо[хҳ](ам|ем)\\s+харам)${EW}|${BW}(дидан|тамошо\\s+кардан)\\s+мехо[хҳ](ам|ем)${EW})`
+);
+/** «Позвоните», «перезвоните», «занг занед» — просьба позвонить АВТОРУ, если она не к покупателям. */
+const CALL_ME = re(`(${BW}(по|пере)звоните${EW}|${BW}занг\\s+зан(ед|ен|етон)${EW})`);
+/**
+ * Продавец зовёт покупателей: «одамои харидор занг занен», «покупатели, звоните», «кто хочет купить,
+ * позвоните». Это объявление о продаже, а не просьба покупателя (живой тест ядра: seller_ad с DM).
+ */
+const CALL_TO_BUYERS = re(`${BW}(харидор${TAIL}|покупател${TAIL}|кто\\s+хочет\\s+купить|касе\\s+(ки\\s+)?(харидан|мехарад)${TAIL})`);
+export function customerCommentIntent(text: string): boolean {
+  return CUSTOMER_INTENT.test(text) || (CALL_ME.test(text) && !CALL_TO_BUYERS.test(text));
 }
 
 // ─── Клевета, предостережение ─────────────────────────────────────────────────
@@ -116,10 +159,49 @@ const ACCUSATION = [
   // «қаллоби аст», «мардумфиреби меган» (1f256373) — мошенничество, обман людей.
   re(`${BW}([кқ]аллоб|kallob)${TAIL}`),
   re(`${BW}(мардум)?фиреб(гар)?${TAIL}`),
+  // «договор липовый, обманщики» (ревью 09.12); «это развод», «развод на деньги» — не «развод супругов».
+  re(`${BW}липов${TAIL}`),
+  re(`${BW}это\\s+развод${EW}|${BW}развод\\s+на\\s+деньги${EW}|${BW}разводят${EW}`),
 ];
-/** «Не обманывают», «қаллоб нестанд», «дурӯғ намегӯянд» — это похвала, а не обвинение. */
-const NEGATED_ACCUSATION = re(
-  `${BW}не\\s+(обман${TAIL}|врут|вр[её]те|мошенни${TAIL})|([кқ]аллоб|фиреб|машенник|мошенник)${TAIL}\\s+(нест${TAIL}|не\\s)`
+/**
+ * Отрицание перед обвинением: «не обман», «это не лохотрон», «ни разу не обманули», «нисколько не врут»;
+ * таджикское после: «қаллоб нестанд», «фиреб не». Проверяется у КАЖДОГО найденного слова: обвинение
+ * засчитывается, только если хоть одно его вхождение не отрицается (ревью 09.12: «Это не лохотрон,
+ * мы через них купили» скрывался — прежний список знал три слова).
+ */
+const NEGATION_BEFORE = /(?:^|[^\p{L}\p{N}])(?:не|ни|нет|нисколько|никогда\s+не)\s+(?:\p{L}+\s+)?$/iu;
+const NEGATION_AFTER = /^\p{L}*\s+(?:нест\p{L}*|не(?![\p{L}\p{N}])|набуд\p{L}*|намег\p{L}*)/iu;
+function accusationFound(text: string): boolean {
+  for (const pattern of ACCUSATION) {
+    for (const m of text.matchAll(new RegExp(pattern.source, "giu"))) {
+      const at = m.index ?? 0;
+      if (NEGATION_BEFORE.test(text.slice(Math.max(0, at - 40), at))) continue;
+      if (NEGATION_AFTER.test(text.slice(at))) continue;
+      return true;
+    }
+  }
+  return false;
+}
+/**
+ * Защита, а не обвинение: пересказ чужих слов («не верьте тем, кто пишет, что тут обман»), слухи,
+ * собственная покупка («мы через них купили», «мо харидем», «не пожалели»), «всё честно» (ревью 09.12).
+ */
+const DEFENCE = re(
+  `(${BW}(тем|те|тех)\\s*,?\\s+кто\\s+(пишет|пишут|говорит|говорят)${EW}|${BW}кто\\s+(пишет|пишут|говорит|говорят)\\s*,?\\s+что${EW}|` +
+    `${BW}слух${TAIL}|${BW}(мы|я)\\s+(\\p{L}+\\s+){0,3}(купили|купил[аи]?|покупали)${EW}|${BW}(мо|ман)\\s+(\\p{L}+\\s+){0,2}харид(ем|ам|ед)${EW}|` +
+    `${BW}не\\s+пожалел${TAIL}|${BW}вс[её]\\s+честно${EW}|${BW}(надёжн|надежн|честн)${TAIL}\\s+(компани|агентств|ребят)${TAIL})`
+);
+/**
+ * Вопрос или сомнение, а не утверждение: «?», «обман или правда», «или нет», «правда ли», «говорят…», «разве».
+ */
+const QUESTIONISH = re(`(\\?|${BW}или\\s+(нет|правда|честно)${EW}|${BW}правда\\s+(ли|что)${EW}|${BW}(говорят|разве|ё\\s+не)${EW})`);
+/**
+ * Обвинение направлено НЕ на нас: «в другом агентстве», «все риелторы аферисты, но вы вроде нормальные»,
+ * «у вас честно?», «а вы?» (ревью 09.12).
+ */
+const OTHER_TARGET = re(
+  `(${BW}в\\s+друг(ом|их)\\s+агентств${TAIL}|${BW}у\\s+других${EW}|${BW}все\\s+(агентства|риелторы|риэлторы|риелтор[ыа]|агенты|маклеры)${EW}|` +
+    `${BW}(но|а)\\s+(вы|у\\s+вас)${EW}|${BW}у\\s+вас\\s+(честно|нормальн${TAIL}|по-другому|не\\s+так)${EW})`
 );
 
 /**
@@ -142,38 +224,55 @@ const REDIRECT = re(
 
 /**
  * Жалоба ПО ДЕЛУ от покупателя или клиента — её не прячем даже с резким словом: сотрудник
- * должен её увидеть и ответить (решение владельца 09.12). Признак — личная история сделки:
- * задаток, договор, деньги, «агент не перезвонил».
+ * должен её увидеть и ответить (решение владельца 09.12). Признак — ЛИЧНАЯ история:
+ *  - сделка: задаток, предоплата, «верните», «мои деньги», «не перезвонил»;
+ *  - «меня/нас/мне обманули», «обещали … и обманули», «вы обманули меня с ценой»;
+ *  - «агент/менеджер/договор» — ТОЛЬКО вместе с «я/мне/меня/нам/нас» (ревью 09.12: само слово «агент»
+ *    выключало детектор, и «Агенты врут, не покупайте у них» проходил).
  */
-const GRIEVANCE = re(
-  `${BW}(задат${TAIL}|предоплат${TAIL}|аванс${TAIL}|договор${TAIL}|вернит${TAIL}|верните${EW}|мои\\s+деньги|` +
-    `пул(и|ам)?\\s*(ман|маро|моро)${EW}|пуламро|ман\\s+пул|агент(а|у|ом|ы|ов)?${EW}|сотрудник${TAIL}|менеджер${TAIL}|` +
-    `не\\s+перезвон${TAIL}|не\\s+позвонил${TAIL}|занг\\s+назад${TAIL})`
+const GRIEVANCE_DEAL = re(
+  `${BW}(задат${TAIL}|предоплат${TAIL}|аванс${TAIL}|вернит${TAIL}|верните${EW}|мои\\s+деньги|` +
+    `пул(и|ам)?\\s*(ман|маро|моро)${EW}|пуламро|ман\\s+пул|` +
+    `не\\s+перезвон${TAIL}|не\\s+позвонил${TAIL}|не\\s+отвечает${EW}|не\\s+отвечают${EW}|занг\\s+назад${TAIL}|обещал${TAIL}|` +
+    // Цена изменилась: «Обман! Нархаш 500 буд, акнун 600», «говорили 500, а теперь 600» — жалоба покупателя.
+    `акнун|а\\s+теперь|говорили\\s+\\d)${EW}`
 );
+const PERSONAL = re(`${BW}(я|мне|меня|нам|нас|мы|ман|маро|ба\\s+ман|мо|моро|ба\\s+мо)${EW}`);
+const PERSONAL_PAST = re(
+  `${BW}(обманул${TAIL}|подвел${TAIL}|подвёл${TAIL}|кинул${TAIL}|развел${TAIL}|развёл${TAIL}|фиреб\\s+дод${TAIL}|фиреб\\s+хӯрд${TAIL}|фиреб\\s+хурд${TAIL})`
+);
+const ROLE_WORD = re(`${BW}(агент${TAIL}|менеджер${TAIL}|сотрудник${TAIL}|договор${TAIL}|риелтор${TAIL}|риэлтор${TAIL})`);
+
+/** Личная жалоба клиента с резким словом: не прятать, а показать сотруднику (ревью 09.12). */
+export function detectCustomerComplaint(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || !accusationFound(trimmed)) return false;
+  const personal = PERSONAL.test(trimmed);
+  return GRIEVANCE_DEAL.test(trimmed) || (personal && (PERSONAL_PAST.test(trimmed) || ROLE_WORD.test(trimmed)));
+}
 
 export interface SmearVerdict {
   reason: string;
-  contact: CompetitorContact | null;
 }
 
 /**
- * Клевета или предостережение от «местных» / конкурентов — или null.
- * Порог: обвинение само по себе (не в вопросе), либо предостережение вместе с обвинением,
- * «я местный» или уводом к другому агентству. Вопрос без предостережения («Почему цена
- * другая, вы врёте?») — это вопрос, на него отвечают.
+ * Клевета или предостережение от «местных» / конкурентов — или null. Решение диспетчера 09.12:
+ * клевету ТОЛЬКО СКРЫВАЕМ (обратимо) и зовём человека, никогда не удаляем.
+ * Порог (всё — в утверждении, не в вопросе): обвинение, увод к другому агентству, либо
+ * предостережение вместе с «я местный». Не клевета: отрицание («это не лохотрон»), защита и
+ * пересказ чужих слов, обвинение не в наш адрес («в другом агентстве», «но вы нормальные»),
+ * личная жалоба клиента (detectCustomerComplaint — её видит сотрудник), намерение купить.
  */
 export function detectSmear(text: string): SmearVerdict | null {
   const trimmed = text.trim();
-  if (!trimmed) return null;
-  if (GRIEVANCE.test(trimmed)) return null;
-  const accusation = ACCUSATION.some((r) => r.test(trimmed)) && !NEGATED_ACCUSATION.test(trimmed);
+  if (!trimmed || customerCommentIntent(trimmed) || detectCustomerComplaint(trimmed)) return null;
+  if (QUESTIONISH.test(trimmed) || DEFENCE.test(trimmed) || OTHER_TARGET.test(trimmed)) return null;
+  const accusation = accusationFound(trimmed);
   const warning = WARNING.test(trimmed), local = LOCAL_WITNESS.test(trimmed), redirect = REDIRECT.test(trimmed);
-  const question = trimmed.includes("?");
-  const smear = (accusation && (!question || warning)) || (warning && (local || redirect)) || (redirect && accusation);
-  if (!smear) return null;
+  if (!(accusation || redirect || (warning && local))) return null;
   const signs = [accusation && "обвинение во лжи/обмане", warning && "отговаривает покупать", local && "«я местный»",
     redirect && "уводит к другому агентству"].filter(Boolean);
-  return { reason: `клевета: ${signs.join(", ")}`, contact: competitorContact(trimmed) };
+  return { reason: `клевета: ${signs.join(", ")}` };
 }
 
 // ─── Чужая реклама, услуги, сетевой маркетинг, агитация ────────────────────────
@@ -225,13 +324,32 @@ const SERVICE = [
 const SERVICE_OFFER = re(
   `(${BW}даркор\\s+бош(ад|а)\\s+навис${TAIL}|${BW}[хҳ]амаашро\\s+дорем${EW}|${BW}(пишите|звоните)${EW}|${BW}навис(ед|ен|ад)${EW}|${BW}занг\\s+зан(ед|ен)${EW})`
 );
-/** Торговля не про жильё: «Торговля сталью в Иране» (09f5c462). Только вместе с чужой страницей или номером. */
-const TRADE = re(`${BW}(торговл${TAIL}|оптом${EW}|оптов${TAIL}|металл${TAIL}|стал(ь|ью)${EW}|савдо${TAIL})`);
-/** «Поддержите нашу страницу», «подпишитесь», «обуна шавед» — зовёт читателей на чужую страницу. */
+/**
+ * Торговля не про жильё: «Торговля сталью в Иране» (09f5c462). Только вместе с чужой страницей или номером.
+ * «Металл» — целым словом: «металлопластиковые окна» — вопрос покупателя о квартире (ревью 09.12).
+ */
+const TRADE = re(`${BW}(торговл${TAIL}|оптом${EW}|оптов${TAIL}|металл(а|ом|ы|ов|у)?${EW}|металлопрокат${TAIL}|стал(ь|ью)${EW}|савдо${TAIL})`);
+/**
+ * «Поддержите нашу страницу», «подпишитесь», «обуна шавед» — зовёт читателей на ЧУЖУЮ страницу.
+ * Голое «поддержите» не входит: «@aziz_93 поддержите ребят, хорошая компания» — это про нас (ревью 09.12).
+ */
 const PAGE_PROMO = re(
-  `(${BW}поддержите${EW}|${BW}подпиш(ите|ись)с[ья]${EW}|${BW}подписывайтесь${EW}|${BW}(нашу|мою)\\s+страниц${TAIL}|` +
+  `(${BW}поддержите\\s+(нашу|мою|наш|мой)${EW}|${BW}подпиш(ите|ись)с[ья]${EW}|${BW}подписывайтесь${EW}|${BW}(нашу|мою)\\s+страниц${TAIL}|` +
     `${BW}оставайтесь\\s+на\\s+связи${EW}|${BW}обуна\\s+шав(ед|ен)${EW}|${BW}са[хҳ]ифаи\\s+мо${EW})`
 );
+/**
+ * Человек советует НАС, а не чужой бизнес: «Обращайтесь в Royal Home», «обращайтесь к ним», «мы тут купили,
+ * обращайтесь», «хизматрасонии хуб» (ревью 09.12: всё это удалялось как «реклама чужой площадки с контактом»).
+ */
+const RECOMMENDS_US = re(
+  `(royal|роял|ройал|${BW}(к|в)\\s+(ним|вам)${EW}|${BW}(тут|здесь|у\\s+них|у\\s+вас)${EW}|${BW}ба\\s+(онҳо|онхо|шумо)${EW}|` +
+    `${BW}(хизматрасони|хизмат)${TAIL}\\s+(хуб|аъло|олӣ|оли)${EW}|${BW}(хорош|отличн|надёжн|надежн|честн)${TAIL}\\s+(компани|агентств|ребят|сервис|работ)${TAIL})`,
+);
+export function commentRecommendsUs(text: string): boolean {
+  return RECOMMENDS_US.test(text);
+}
+/** Цена услуги: «массаж 100 сомони», «укол 30 смн», «нарх 50». Для удаления рекламы услуг — вместе с контактом. */
+const SERVICE_PRICE = re(`(\\d\\s*(сомон${TAIL}|смн|с\\.|сом${EW}|\\$|долл${TAIL})|${BW}нарх${TAIL}\\s+\\d)`);
 /**
  * Призыв сменить веру или «изучить таухид» (e07c96ec). Само «Машаллах», «Иншаллах», «Ла илаҳа
  * иллаллоҳ» под постом про дом — благословение, его не трогаем: нужен ПРИЗЫВ.
@@ -243,39 +361,54 @@ const AGITATION = re(
 
 export interface ForeignAdVerdict {
   reason: string;
-  contact: CompetitorContact | null;
+  /**
+   * Можно ли УДАЛИТЬ (необратимо), а не только скрыть. Решение диспетчера 09.12: только при сильном
+   * признаке рекламы («реклама», 📢, сетевой маркетинг, цена услуги) И чужом контакте (не номер автора,
+   * не отметка друга). Намерение покупателя сюда не доходит вовсе (customerCommentIntent).
+   */
+  deletable: boolean;
 }
 
 /** Реклама чужого бизнеса, услуг, сетевого маркетинга или агитация — или null. */
 export function detectForeignAd(text: string): ForeignAdVerdict | null {
   const trimmed = text.trim();
-  if (!trimmed) return null;
+  if (!trimmed || customerCommentIntent(trimmed)) return null;
   const contact = competitorContact(trimmed);
-  const verdict = (reason: string): ForeignAdVerdict => ({ reason, contact });
+  const mlm = MLM.filter((r) => r.test(trimmed)).length;
+  const service = SERVICE.filter((r) => r.test(trimmed)).length;
+  const strong = AD_STRONG.test(trimmed) || mlm >= 2 || (service >= 1 && SERVICE_PRICE.test(trimmed));
+  const verdict = (reason: string): ForeignAdVerdict => ({ reason, deletable: strong && contact !== null });
   if (AGITATION.test(trimmed)) return verdict("агитация не по теме");
+  const recommendsUs = RECOMMENDS_US.test(trimmed);
   // Пометка рекламы + чужой контакт: вопросы в рекламе риторические («Кор ё коргар меҷӯед?»).
-  if (contact && (AD_STRONG.test(trimmed) || (AD_WEAK.test(trimmed) && !ASKS_US.test(trimmed)))) {
+  if (contact && (AD_STRONG.test(trimmed) || (AD_WEAK.test(trimmed) && !ASKS_US.test(trimmed) && !recommendsUs))) {
     return verdict("реклама чужой площадки с контактом");
   }
-  const mlm = MLM.filter((r) => r.test(trimmed)).length;
   if (mlm >= 2) return verdict("сетевой маркетинг или заработок из дома");
-  const service = SERVICE.filter((r) => r.test(trimmed)).length;
   const question = trimmed.includes("?");
   if (service >= 2 || (service === 1 && !question && (SERVICE_OFFER.test(trimmed) || contact))) return verdict("реклама чужих услуг");
   const handles = contact?.handles.length ?? 0, phones = contact?.phones.length ?? 0;
-  if ((handles > 0 && (PAGE_PROMO.test(trimmed) || TRADE.test(trimmed))) || (phones > 0 && PAGE_PROMO.test(trimmed))) {
+  if (!recommendsUs && ((handles > 0 && PAGE_PROMO.test(trimmed)) || (handles > 0 && TRADE.test(trimmed) && !question) ||
+      (phones > 0 && PAGE_PROMO.test(trimmed)))) {
     return verdict("зовёт на чужую страницу");
   }
   return null;
 }
 
+/** Вопрос о недвижимости: «Квартира продаётся?», «Хонаи фурӯшӣ?» — модель «скрыть» здесь не подтверждается. */
+const REAL_ESTATE = re(`${BW}(квартир${TAIL}|дом${TAIL}|хона${TAIL}|ҳавли${TAIL}|хавли${TAIL}|участ${TAIL}|замин${TAIL}|объект${TAIL}|прода${TAIL}|фур[уӯ]ш${TAIL}|ф[уӯ]?р[уӯ]ш${TAIL})`);
 /**
- * Слабые признаки рекламы — только для ПОДТВЕРЖДЕНИЯ предложения модели «скрыть как спам»
- * (customerPublicModerationPolicy.ts). Одних их для решения кодом мало.
+ * СИЛЬНЫЙ признак чужой рекламы — только для ПОДТВЕРЖДЕНИЯ предложения модели «скрыть как спам»
+ * (customerPublicModeration.ts). Ревью 09.12: «номер или тег + слово "продаётся"» скрывал покупателей
+ * («Квартира продаётся? мой номер 918…»). Теперь нужно: пометка рекламы, сетевой маркетинг, чужая
+ * услуга, ссылка на чужой сайт или зов на чужую страницу — и ни намерения купить, ни вопроса о жилье.
  */
-export function weakAdSignal(text: string): boolean {
-  return AD_STRONG.test(text) || AD_WEAK.test(text) || MLM.some((r) => r.test(text)) || SERVICE.some((r) => r.test(text)) ||
-    PAGE_PROMO.test(text) || TRADE.test(text) || re(`${BW}(фур[уӯ]ш|ф[уӯ]?р[уӯ]ш[иӣ]|продаю|продам|прода[её]тся)${TAIL}`).test(text);
+export function strongForeignAdSignal(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || customerCommentIntent(trimmed) || RECOMMENDS_US.test(trimmed)) return false;
+  if (trimmed.includes("?") && REAL_ESTATE.test(trimmed)) return false;
+  return AD_STRONG.test(trimmed) || MLM.some((r) => r.test(trimmed)) || SERVICE.some((r) => r.test(trimmed)) ||
+    (LINK.test(trimmed) && !OWN_HANDLE.test(trimmed)) || PAGE_PROMO.test(trimmed);
 }
 
 // ─── Объявление продавца, которое не узнал detectListingAd ─────────────────────

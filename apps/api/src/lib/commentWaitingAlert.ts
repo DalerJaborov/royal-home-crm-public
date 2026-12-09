@@ -72,14 +72,18 @@ export const COMMENT_STUCK_MS = 30 * 60_000;
  * КЛЕВЕТА СКРЫТА — СКАЗАТЬ ЧЕЛОВЕКУ (решение владельца 09.12.2026). «Они врут, не рискуйте» прячется кодом до ответа
  * бота (lib/publicCommentAbuse.ts), и КАЖДЫЙ такой случай уходит сотруднику: если это была настоящая жалоба
  * покупателя, её возвращают в разделе «Комментарии». Ядро пишет `managed_core:smear;…`, прежний путь — `…smear: …`.
+ * Так же — скрытое по совету модели (`managed_core:spam;model;…`, ревью 09.12): решение менее уверенное, человек смотрит.
  */
 export function isSmearModerationNote(note: string | null): boolean {
-  return /^managed_core:smear;|(^|; )smear: /.test(note ?? "");
+  return /^managed_core:(smear|spam;model);|(^|; )smear: /.test(note ?? "");
 }
+/** Комментарий исчез у площадки (автор удалил): ядро пишет `hide:gone`, прежний путь — `gone`. Звать некуда. */
+const GONE_NOTE = /(^|[;\s:])gone(?![a-z_])/;
 export function commentNeed(status: string, note: string | null): CommentNeed {
   const n = note ?? "";
+  // Клевету, которую автор успел удалить, человеку не показываем: отвечать и прятать нечего (ревью 09.12).
+  if (GONE_NOTE.test(n)) return "no";
   if (isSmearModerationNote(n) && status !== "PENDING" && status !== "WORKING" && status !== "ERROR") return "human";
-  if (/(^|[;\s])gone(?![a-z_])/.test(n)) return "no";
   if (status === "PENDING" || status === "WORKING" || status === "ERROR") return "technical";
   if (status === "ESCALATED") return "human";
   if (status !== "FAILED") return "no";
@@ -115,9 +119,15 @@ export async function isCommentFailureWatchEnabled(): Promise<boolean> {
 /** Причина простыми словами — без служебных кодов. */
 export function plainCommentReason(status: string, note: string | null): string {
   if (isSmearModerationNote(note)) {
-    return status === "HIDDEN" || status === "DELETED"
-      ? "бот скрыл комментарий как клевету или рекламу конкурента. Если это настоящая жалоба, верните его в разделе «Комментарии» и ответьте"
-      : "бот не смог скрыть клевету или рекламу конкурента — скройте комментарий вручную";
+    // Удалённое не вернуть, поэтому текст для удаления свой (ревью 09.12). Клевету бот больше не удаляет —
+    // DELETED здесь только у старых записей.
+    if (status === "DELETED") return "бот удалил комментарий как клевету или чужую рекламу. Вернуть его нельзя: если это был покупатель, свяжитесь с ним сами";
+    if (status === "HIDDEN") {
+      return /^managed_core:spam;model;/.test(note ?? "")
+        ? "бот скрыл комментарий как чужую рекламу по совету ИИ. Если это покупатель, верните комментарий в разделе «Комментарии» и ответьте"
+        : "бот скрыл комментарий как клевету. Если это настоящая жалоба покупателя, верните его в разделе «Комментарии» и ответьте";
+    }
+    return "бот не смог скрыть комментарий с клеветой или чужой рекламой. Скройте его вручную";
   }
   if (note === UNCONFIRMED_REPLY_NOTE) return "ответ бота мог уйти под пост, а мог и нет — проверьте под постом и ответьте, если ответа нет";
   if (note === STUCK_RETRIES_NOTE) return "бот много раз не смог разобрать комментарий — ответьте вручную";
@@ -158,7 +168,8 @@ export async function runCommentNeedsHumanSweep(now: Date = new Date()): Promise
           AND c."updatedAt" <= ${new Date(now.getTime() - MIN_AGE_MS)})
         -- Клевета, скрытая кодом (09.12.2026): каждую показываем человеку, вдруг это жалоба по делу.
         OR (c."status" IN ('HIDDEN','DELETED','SKIPPED')
-          AND (c."note" LIKE 'managed_core:smear;%' OR c."note" LIKE 'smear: %' OR c."note" LIKE '%; smear: %')
+          AND (c."note" LIKE 'managed_core:smear;%' OR c."note" LIKE 'managed_core:spam;model;%'
+            OR c."note" LIKE 'smear: %' OR c."note" LIKE '%; smear: %')
           AND c."updatedAt" >= ${new Date(now.getTime() - LOOKBACK_MS)}
           AND c."updatedAt" <= ${new Date(now.getTime() - MIN_AGE_MS)})
         -- Очередь Meta (Instagram, Facebook) разбирает processDueComments; у YouTube и групп Telegram свои очереди и

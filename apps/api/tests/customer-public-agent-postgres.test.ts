@@ -588,6 +588,31 @@ it("an ACCEPTED step is resumed, not repeated, when a later step is refused (09.
   const done=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
   expect(done.note).toMatch(/^managed_core:foreign_ad;hide:accepted;delete:accepted/);
 });
+it("hide reached Meta, delete ran out of window: recorded HIDDEN, no 'hide it by hand' push (review 09.12)", async () => {
+  const f=await fixture("📢 РЕКЛАМА РОЙГОН Хизматрасонӣ ё мол доред? Ба WhatsApp муроҷиат кунед. +992 000 000 106");
+  vi.stubGlobal("fetch", vi.fn(async (target: string | URL | Request, init?: RequestInit) => {
+    const url=new URL(String(target));
+    if (url.pathname===`/v23.0/${f.commentId}` && init?.method==="POST") return new Response(JSON.stringify({success:true}));
+    if (url.pathname===`/v23.0/${f.commentId}` && init?.method==="DELETE") return new Response(JSON.stringify({error:{code:190,message:"Synthetic expired token"}}),{status:400});
+    throw new Error("Unexpected wire");
+  }));
+  await handle(f);
+  expect((await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})).status).toBe("PENDING");
+  vi.spyOn(Date,"now").mockReturnValue(Date.now()+16*60_000);
+  try {
+    expect(await expireUnsentPublicAgentPlans()).toBeGreaterThanOrEqual(1);
+    const row=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
+    expect(row).toMatchObject({status:"HIDDEN",note:"managed_core:foreign_ad;hide:accepted;moderation_window_expired"});
+    expect(row.hiddenAt).not.toBeNull();
+  } finally {vi.restoreAllMocks();}
+});
+it("a customer's own complaint with a harsh word goes to a person, never hidden (review 09.12)", async () => {
+  const f=await fixture("Обещали перезвонить и обманули"),calls=moderationWire(f);
+  expect(await handle(f)).toBe("escalated"); expect(calls).toEqual([]);
+  const row=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
+  expect(row.status).toBe("ESCALATED"); expect(row.hiddenAt).toBeNull();
+  expect(await prisma.customerPublicEffect.count({where:{sourceId:f.ref.id}})).toBe(0);
+});
 // Audit 09.12, dbde5648: "I'm from this mahalla, they lie, don't risk it" got a sales answer and no person saw it.
 const smearText="Ман духтари махала ободкоронам инами сохтумон ай 2023 ховай дуруг меган бахудо рисковать накунен";
 it("smear is hidden by code before any model turn, never deleted without a competitor contact (09.12)", async () => {

@@ -68,6 +68,17 @@ describe("handleComment, lane managed", () => {
     await handleComment(row("Звоните +992 44 650 14 14"));
     expect(mocks.createLead).not.toHaveBeenCalled();
   });
+
+  it("ревью 09.12: намерение купить — заявка заводится, даже если комментарий модерируется", async () => {
+    for (const status of [{ status: "moderation_proposal", action: "hide", reason: "spam" }, { status: "moderate" }]) {
+      vi.clearAllMocks();
+      mocks.claim.mockResolvedValue(1);
+      mocks.prepare.mockResolvedValue({ ...status, principal: {} });
+      await handleComment(row("Меня обманули в другом агентстве, хочу купить у вас, мой номер 900000002"));
+      expect(mocks.createLead, status.status).toHaveBeenCalledTimes(1);
+      expect(mocks.createLead.mock.calls[0]![0]).toMatchObject({ phone: "+992900000002" });
+    }
+  });
 });
 
 describe("рубильник заявки ВЫКЛ (по умолчанию) — полоса ядра как до #283", () => {

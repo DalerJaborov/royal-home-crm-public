@@ -13,8 +13,8 @@ import { decodeCustomerAgentRevision } from "./customerAgentRevision.js";
 import { loadVerifiedCustomerAgentRevision } from "./customerAgentRegistration.js";
 import { accountBrandName } from "../messengers/accounts.js";
 import { customerPublicModerationPlan, customerSellerPrivateReply, loadCustomerPublicModerationSwitches,
-  PUBLIC_MODERATION_WINDOW_MS, type CustomerPublicModerationPlan } from "./customerPublicModerationPolicy.js";
-import { competitorContact, weakAdSignal } from "./publicCommentAbuse.js";
+  PUBLIC_MODERATION_WINDOW_MS, type CustomerPublicModerationPlan, type CustomerPublicModerationSwitches } from "./customerPublicModerationPolicy.js";
+import { strongForeignAdSignal } from "./publicCommentAbuse.js";
 import { logSystemError } from "./systemError.js";
 import { dushanbeWallClock } from "./dushanbeTime.js";
 
@@ -35,14 +35,18 @@ function same(current: ServerPublicCommentSnapshot | null, original: ServerPubli
  * MODEL "HIDE AS SPAM" — EXECUTED ONLY WHEN THE TEXT ITSELF CORROBORATES IT (09.12.2026).
  * Audit 25.11–09.12: seven adverts sat ESCALATED `moderation_hide_spam` and nobody hid them; but
  * the model also proposed hiding praise («Самая лучшая!»). So the model is a SECOND OPINION:
- * hide (reversible, never delete) only when the comment carries someone else's contact AND an
- * advert sign (lib/publicCommentAbuse.ts). Re-derived here from the stored text, never trusted
- * from the caller. Delete and "abuse" proposals stay a staff review.
+ * hide (reversible, never delete) only when the text itself carries a STRONG foreign-advert sign
+ * (advert mark, network marketing, a non-property service, a foreign link or page call) and no
+ * buyer intent or property question (review 09.12: "number + продаётся" hid buyers). Obeys the
+ * same owner switch as smear, and a person is told every time (note `managed_core:spam;model;…`).
+ * Re-derived here from the stored text, never trusted from the caller. Delete and "abuse"
+ * proposals stay a staff review.
  */
-export function corroboratedModelHide(proposal: { action: "hide" | "delete"; reason: "spam" | "abuse" }, text: string)
-  : CustomerPublicModerationPlan | null {
-  if (proposal.action !== "hide" || proposal.reason !== "spam") return null;
-  return competitorContact(text) && weakAdSignal(text) ? { category: "spam", steps: ["hide"], reason: "model_spam_corroborated" } : null;
+export const MODEL_CORROBORATED_REASON = "model_spam_corroborated";
+export function corroboratedModelHide(proposal: { action: "hide" | "delete"; reason: "spam" | "abuse" }, text: string,
+  switches: CustomerPublicModerationSwitches): CustomerPublicModerationPlan | null {
+  if (!switches.smear || proposal.action !== "hide" || proposal.reason !== "spam") return null;
+  return strongForeignAdSignal(text) ? { category: "spam", steps: ["hide"], reason: MODEL_CORROBORATED_REASON } : null;
 }
 
 /** Source-specific POST authority: genuine principal + current compiled revision,
@@ -53,8 +57,9 @@ export async function executeCustomerPublicModeration(principal: PublicCommentPr
   const original = inspectPublicCommentPrincipal(principal);
   if (!original || original.source.table !== "meta" || !original.currentInstallation ||
       !["INSTAGRAM", "FACEBOOK"].includes(original.target.channel)) return "held";
-  const plan = customerPublicModerationPlan(original.text, await loadCustomerPublicModerationSwitches()) ??
-    (options.modelProposal ? corroboratedModelHide(options.modelProposal, original.text) : null);
+  const switches = await loadCustomerPublicModerationSwitches();
+  const plan = customerPublicModerationPlan(original.text, switches) ??
+    (options.modelProposal ? corroboratedModelHide(options.modelProposal, original.text, switches) : null);
   if (!plan || !same(original, original) || (await revalidatePublicCommentPrincipal(principal)).status !== "current") return "held";
   const source = await readPublicSourceRow(original.source);
   if (!source) return "held";
@@ -182,7 +187,7 @@ export async function executeCustomerPublicModeration(principal: PublicCommentPr
     if (!same(current, original)) return "held";
     const deleted = notes.includes("delete:accepted"), hidden = notes.includes("hide:accepted");
     const status = deleted ? "DELETED" : hidden ? "HIDDEN" : "SKIPPED";
-    const changed = await tx.$executeRaw`UPDATE "InstagramComment" SET "status"=${status},"note"=${`managed_core:${plan.category};${notes.join(";")}`.slice(0,200)},
+    const changed = await tx.$executeRaw`UPDATE "InstagramComment" SET "status"=${status},"note"=${`managed_core:${plan.category};${plan.reason === MODEL_CORROBORATED_REASON ? "model;" : ""}${notes.join(";")}`.slice(0,200)},
       "hiddenAt"=CASE WHEN ${hidden} THEN now() ELSE "hiddenAt" END,
       "dmSentAt"=CASE WHEN ${privateReplyId !== null} THEN now() ELSE "dmSentAt" END,
       "dmText"=CASE WHEN ${privateReplyId !== null} THEN ${privateReplyText} ELSE "dmText" END,"updatedAt"=now()
