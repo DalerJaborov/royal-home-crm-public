@@ -43,6 +43,7 @@ import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
 import { normalizeDigits } from "../../lib/shared/phoneText.js";
 import { phoneTail } from "../../lib/clientPhones.js";
+import { sameFlatParams } from "../../lib/propertySameFlat.js";
 import { generateSeoFields } from "../../ai/seoGenerator.js";
 import { embedAndSaveProperty, EMBEDDING_RELEVANT_FIELDS } from "../../ai/embeddings.js";
 import { reelsCaptionValuesFromProperty, withPostFooter } from "../../lib/reelsCaptionTemplate.js";
@@ -532,7 +533,18 @@ async function createPropertyImpl(req: PropertyCreateInput) {
       // читает всё; аномалия уходит в журнал ошибок, а не тонет в тишине.
       const sameDistrictFloor = await tx.property.findMany({
         where: { deletedAt: null, districtId: data.districtId, floor: data.floor ?? null },
-        select: { id: true, shortId: true, title: true, address: true, areaSqm: true },
+        select: {
+          id: true,
+          shortId: true,
+          title: true,
+          address: true,
+          areaSqm: true,
+          rooms: true,
+          totalFloors: true,
+          type: true,
+          marketType: true,
+          ownerContact: true,
+        },
         take: PROPERTY_DUP_SCAN_CAP,
       });
       if (sameDistrictFloor.length >= PROPERTY_DUP_SCAN_CAP) {
@@ -545,7 +557,8 @@ async function createPropertyImpl(req: PropertyCreateInput) {
         (p) =>
           p.address &&
           normalizePropertyAddress(p.address) === normalizedAddress &&
-          Math.abs(Number(p.areaSqm) - data.areaSqm) <= 2
+          Math.abs(Number(p.areaSqm) - data.areaSqm) <= 2 &&
+          sameFlatParams(p, data)
       );
       if (duplicate && !(req.forceDuplicate && can(req, "properties.editForeign"))) {
         throw new DuplicatePropertyError(duplicate);
