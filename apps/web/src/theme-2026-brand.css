@@ -875,3 +875,32 @@ html[data-theme="royal-home-2026-night"] .rh2 .bd-hero {
   70% { opacity: 1; }
   100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 70px)) rotate(calc(var(--r) + 540deg)) scale(1); }
 }
+
+/* Уведомления (.toast, .tr-toast): ширина по тексту, а не «половина экрана».
+   Фиксированный блок с left:50% получал доступную ширину 50vw, и длинный текст
+   вместе с «Скрыть» ломался в узкий столбик (09.12.2026, «Похоже, такой объект
+   уже есть…» на телефоне). Тот же класс: плашка обновления и «позже» окна
+   передачи. Правка здесь, а не в theme-2026-proto.css: тот файл
+   собирается из артефакта и теряет ручные правки. */
+.rh2 .scr .toast,
+.rh2 .tr-toast,
+.rh-update-pill,
+.rh2 .scr .tc-quiet {
+  width: max-content;
+  max-width: calc(100vw - 32px);
+}
+.rh2 .scr .toast {
+  border-radius: 24px;
+  padding-block: 6px;
+}
+.rh2 .scr .toast > span:not(.dot) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rh2 .scr .toast .dot {
+  flex: none;
+}
+.rh2 .scr .toast .undo {
+  flex: none;
+  white-space: nowrap;
+}
