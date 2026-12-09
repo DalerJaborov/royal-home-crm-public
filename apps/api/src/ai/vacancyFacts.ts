@@ -108,8 +108,8 @@ function officeAddressToTg(text: string): string {
  * ответ бота — одно короткое предложение. Тот же факт, что у вакансий и звонков: адрес не дублируется.
  */
 export function officeStreetAddress(language: "ru" | "tg"): string {
-  const o = VACANCY_FACTS.office;
-  const ru = `${o.city}, ${o.address}`;
+  // Город и адрес — из той же строки, что у вакансий (до «; ориентиры»): поле адреса читается в одном месте.
+  const ru = vacancyOfficeAddress().split(";")[0]!.trim();
   // «ул.» в ответе бота читалась бы концом предложения (сторож фраз оператора): в переписке — «улица».
   return language === "tg" ? officeAddressToTg(ru) : ru.replace(/ул\.\s*/gu, "улица ");
 }
