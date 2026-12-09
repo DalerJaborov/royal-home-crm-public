@@ -12,6 +12,7 @@ import { promisesAgentContact } from "../ai/callbackPromiseGuard.js";
 import { informalAddress } from "../ai/customerAgentHumanText.js";
 import { AGENCY_FACTS } from "../ai/agencyFacts.js";
 import { PUBLIC_AGENCY_CONTACT } from "./publicAgencyContact.js";
+import { officeStreetAddress } from "../ai/vacancyFacts.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { logSystemError } from "./systemError.js";
 
@@ -120,6 +121,7 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   next_step: "«делать ничего не нужно»",
   services_intro: "чем мы занимаемся",
   appointment_by_phone: "ответ на «можно записаться?» (встречу агент назначит по телефону)",
+  office_address: "адрес офиса (на «где ваш офис?»)",
   photo_by_agent: "фото и видео пришлёт агент",
   callback_time_noted: "удобное время записано словами клиента",
   lead_callback_time: "заявка принята со временем клиента",
@@ -531,6 +533,8 @@ export function sampleVars(language: OperatorLanguage): Record<string, PhraseVar
     id: 217,
     price: language === "tg" ? "235 000 сомонӣ" : "235 000 сомони",
     place: "Сино",
+    // Адрес офиса — настоящий, из одного места (фраза office_address, аудит личек 09.12.2026).
+    address: officeStreetAddress(language),
     missing: ["rooms", "district"],
     where: "WHATSAPP",
     list: [language === "tg" ? "агенти фурӯш" : "агент по продажам"],

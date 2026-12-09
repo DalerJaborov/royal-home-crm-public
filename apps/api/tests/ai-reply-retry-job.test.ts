@@ -398,6 +398,24 @@ describe("потолок фонового повтора (jobs/aiReplyRetryCap.t
     expect(alertClientWaiting).not.toHaveBeenCalled();
   });
 
+  it("класс 4 (аудит личек 09.12.2026): третий не дошедший ответ на одну реплику — стоп, один сигнал человеку, ИИ больше не зовём", async () => {
+    // 25.11: переписка 212a64c2 получила 24 одинаковых ответа каждые ~21 минуту, все «не доставлено».
+    const id = await makeConversation([{ role: "user", content: "нарх?", at }]);
+    retryMock.mockResolvedValue("failed");
+    await expect(aiReplyRetryJob.run({ conversationId: id })).rejects.toThrow(/не удался/);
+    await expect(aiReplyRetryJob.run({ conversationId: id })).rejects.toThrow(/не удался/);
+    await expect(aiReplyRetryJob.run({ conversationId: id })).resolves.toBeUndefined();
+    for (let i = 0; i < 3; i++) await expect(aiReplyRetryJob.run({ conversationId: id })).resolves.toBeUndefined();
+    expect(retryMock).toHaveBeenCalledTimes(3);
+    expect(alertClientWaiting).toHaveBeenCalledTimes(1);
+    expect(String((alertClientWaiting.mock.calls[0][0] as { why?: string }).why)).toContain("не дошёл");
+    expect(stopLines()).toHaveLength(1);
+    // Рубильник выключен — прежняя лесенка без потолка.
+    await setCap(false);
+    await prisma.processedMessage.deleteMany({ where: { channel: "ai-retry-no-reply" } });
+    for (let i = 0; i < 4; i++) await expect(aiReplyRetryJob.run({ conversationId: id })).rejects.toThrow(/не удался/);
+  });
+
   it("рубильник выключен — прежнее поведение: повторы без потолка, мёртвый ключ — обычный сбой (лесенка)", async () => {
     await setCap(false);
     const id = await makeConversation([{ role: "user", content: "салом", at }]);

@@ -93,9 +93,25 @@ export function vacancyOfficeMapUrl(): string {
 
 /** Same public address data; translate labels rather than duplicate facts. */
 export function vacancyOfficeAddressTg(): string {
-  return vacancyOfficeAddress().replace(/ул\./gu,'кӯчаи').replace(/Дом печати/gu,'Хонаи матбуот')
+  return officeAddressToTg(vacancyOfficeAddress());
+}
+
+function officeAddressToTg(text: string): string {
+  return text.replace(/ул\./gu,'кӯчаи').replace(/Дом печати/gu,'Хонаи матбуот')
     .replace(/(\d+)\s+этаж/gu,'ошёнаи $1').replace(/ориентиры/gu,'нишонаҳо').replace(/Школа/gu,'Мактаб')
     .replace(/Поликлиника/gu,'Дармонгоҳ').replace(/Славянский университет/gu,'Донишгоҳи славянӣ').replace(/старая София/gu,'Софияи пешина');
+}
+
+/**
+ * Адрес офиса одной строкой для ответа клиенту в переписке (аудит личек 09.12.2026: «Где находится ваш офис?»,
+ * «Сурогаи офисатонро», «Адрестон партоен» получали «Мы работаем в Душанбе» или вопрос о роли). Без ориентиров и без «—»:
+ * ответ бота — одно короткое предложение. Тот же факт, что у вакансий и звонков: адрес не дублируется.
+ */
+export function officeStreetAddress(language: "ru" | "tg"): string {
+  const o = VACANCY_FACTS.office;
+  const ru = `${o.city}, ${o.address}`;
+  // «ул.» в ответе бота читалась бы концом предложения (сторож фраз оператора): в переписке — «улица».
+  return language === "tg" ? officeAddressToTg(ru) : ru.replace(/ул\.\s*/gu, "улица ");
 }
 
 /**

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { customerPropertyFactsSchema, customerPropertyCharacteristicsSchema, customerPropertyCharacteristicLines, customerPropertyAvailabilityLine,
-  type CustomerPropertyFacts, type CustomerPropertyFactKind } from "@royal-home/shared";
+  propertyPriceImplausible, type CustomerPropertyFacts, type CustomerPropertyFactKind } from "@royal-home/shared";
 import { prisma, type TxClient } from "../db.js";
 import { BOT_OFFER_SELECT, botMayOffer, botPublicVisibility, botOfferLink, type BotOfferFields } from "./propertyMatch.js";
 import { safeCustomerPropertyLink } from "./customerPropertyUrls.js";
+import { logSystemError } from "./systemError.js";
 
 export const CUSTOMER_PROPERTY_CHARACTERISTICS_SELECT = {
   type: true, rooms: true, areaSqm: true, landAreaSotka: true, floor: true, totalFloors: true, condition: true, marketType: true, stage: true,
@@ -47,9 +48,12 @@ export function projectCustomerPropertyFacts(row: PublicFactsRow, channel: strin
     landAreaSotka: row.landAreaSotka && Number(row.landAreaSotka.toString()) > 0 ? row.landAreaSotka.toString() : null,
     floor: row.floor ?? null, totalFloors: row.totalFloors && row.totalFloors > 0 ? row.totalFloors : null, condition: row.condition ?? null,
     marketType: row.marketType ?? null, stage: row.stage ?? null }) : undefined;
+  // Цена, похожая на цену за м² или опечатку (№236: 6 500 за 59 м²), клиенту не называется: «цену уточнит агент»
+  // (аудит личек 09.12.2026, класс 2; правило и пороги — @royal-home/shared propertyPriceImplausible).
+  const implausible = propertyPriceImplausible({ type: row.type ?? null, price: amount, currency: row.currency, areaSqm: row.areaSqm?.toString() ?? null });
   const values = {
     propertyId: row.id, shortId: row.shortId,
-    price: /^\d{1,14}(?:\.\d{1,2})?$/.test(amount) && Number(amount) > 0 ? amount : null,
+    price: /^\d{1,14}(?:\.\d{1,2})?$/.test(amount) && Number(amount) > 0 && !implausible ? amount : null,
     currency: row.currency, availability: row.status, publicAddress,
     addressPolicy: "district_city_only" as const, builder: null, publicLink,
     ...(characteristics ? { characteristics } : {}),
@@ -65,7 +69,23 @@ export function projectCustomerPropertyFacts(row: PublicFactsRow, channel: strin
 
 export async function readCustomerPropertyFacts(propertyId: string, channel: string, db: Pick<TxClient, "property"> = prisma): Promise<CustomerPropertyFacts | null> {
   const row = await db.property.findUnique({ where: { id: propertyId }, select });
+  if (row && row.status !== "SOLD") noteImplausiblePrice(row);
   return row ? projectCustomerPropertyFacts(row, channel) : null;
+}
+
+/**
+ * Сомнительная цена — человек узнаёт один раз на объект (журнал ошибок, dedupKey на объект): бот цену скрыл, а исправить
+ * карточку может только агент или руководство. Не бросает и не ждёт записи.
+ */
+function noteImplausiblePrice(row: { id: string; shortId: number; price: { toString(): string } | string; currency: string;
+  type?: string; areaSqm?: { toString(): string } | string | null }): void {
+  const reason = propertyPriceImplausible({ type: row.type ?? null, price: row.price.toString(), currency: row.currency,
+    areaSqm: row.areaSqm?.toString() ?? null });
+  if (!reason) return;
+  const why = reason === "PER_SQM" ? "похожа на цену за квадратный метр" : reason === "TOO_HIGH" ? "слишком велика для такой площади (лишний ноль?)"
+    : reason === "CURRENCY" ? "похоже, перепутана валюта" : "слишком мала для объекта";
+  void logSystemError("ai", `Цена объекта №${row.shortId} ${why}: бот её клиентам не называет и говорит «цену уточнит агент». ` +
+    "Проверьте цену и валюту в карточке объекта.", { dedupKey: `property-price-implausible:${row.id}` }).catch(() => undefined);
 }
 
 function priceText(facts: CustomerPropertyFacts, language: "ru" | "tg"): string | null {
@@ -80,8 +100,9 @@ export function renderCustomerPropertyFacts(facts: CustomerPropertyFacts, kinds:
   const price = priceText(facts, language);
   for (const kind of [...new Set(kinds)]) {
     if (kind === "price") lines.push(language === "tg"
-      ? price ? `Нархи объект №${facts.shortId}: ${price}.` : `Нархи объект №${facts.shortId} дар карточка нишон дода нашудааст.`
-      : price ? `Цена объекта №${facts.shortId}: ${price}.` : `Цена объекта №${facts.shortId} в карточке не указана.`);
+      // Цены нет или она сомнительна (класс 2, 09.12.2026): «уточнит агент», а не «не указана» (цена в карточке может быть).
+      ? price ? `Нархи объект №${facts.shortId}: ${price}.` : `Нархи аниқи объекти №${facts.shortId}-ро агент мегӯяд.`
+      : price ? `Цена объекта №${facts.shortId}: ${price}.` : `Точную цену объекта №${facts.shortId} уточнит агент.`);
     if (kind === "address") lines.push(language === "tg"
       ? facts.publicAddress ? `Ҷойгиршавӣ: ${facts.publicAddress}.` : "Ҷойгиршавӣ дар карточка нишон дода нашудааст."
       : facts.publicAddress ? `Расположение: ${facts.publicAddress}.` : "Расположение в карточке не указано.");

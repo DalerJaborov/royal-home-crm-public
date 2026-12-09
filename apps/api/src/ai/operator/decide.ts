@@ -24,6 +24,7 @@
  *  - грубость и жалоба — одна спокойная фраза, сотрудник, дальше молчим (сотрудника зовём ТОЛЬКО здесь).
  * Ответ — не больше двух шагов (в каждой фразе одно предложение), вопрос — только у вопроса о роли.
  */
+import { officeStreetAddress } from "../vacancyFacts.js";
 import { operatorCallbackTimeText, operatorPropertyFactsText, operatorWhereVar } from "./phrases.js";
 import {
   OPERATOR_DETAIL_FIELDS, type OperatorAction, type OperatorContext, type OperatorDecision, type OperatorDetailField, type OperatorDetails,
@@ -34,6 +35,21 @@ import {
 export const OPERATOR_BUYER_FIELDS: readonly OperatorDetailField[] = ["rooms", "district", "budget"];
 /** Продавцу — три главных пункта, а не анкета: площадь, этаж, ремонт агент узнает сам (владелец 20.11.2026). */
 export const OPERATOR_SELLER_FIELDS: readonly OperatorDetailField[] = ["district", "rooms", "price"];
+/**
+ * ЗВАЛ ЛИ КЛИЕНТ СТРОКУ «ЭТО ОБЪЕКТ №…, ЦЕНА …» (аудит личек 09.12.2026, класс 1: 42 из 49 таких строк ушли без вопроса о цене —
+ * на «Ок», «Хозир», «Какая инфраструктура рядом?», «какие услуги?», «где офис?», вложение). Строка с ценой — ответ только на
+ * вопрос о цене (код `priceAsked` или метка `property_price`), на общий интерес к объекту без своего вопроса («интересует»,
+ * кнопка рекламы «подробнее», пересланный пост, «конкретней») или на объект, только что названный самим клиентом (`fresh`).
+ * Другой вопрос об объекте (место, этажность, инфраструктура, документы) — свой ответ или «скажет агент», цену не прибавляем.
+ */
+export function operatorPropertyLineAsked(u: Understanding, fresh: boolean): boolean {
+  if (u.priceAsked === true || u.question === "property_price") return true;
+  if (u.ackOnly || u.thanksOnly || u.greetingOnly || u.officeQuestion || u.placeQuestion) return false;
+  // «Квартира продаётся?», «Ин хонаро фурӯхтагиед?», «Ҳамин вариант ҳаст?» — в продаже ли объект: строка объекта и есть ответ.
+  const availability = u.aboutThisProperty && AVAILABILITY_ASK.test(u.quote);
+  return fresh || availability || u.adOpener || u.attachments.ownPost || u.propertyFacts === "all" || (u.aboutThisProperty && u.question === "none");
+}
+const AVAILABILITY_ASK = /(?<![\p{L}])(?:прода[её]тс\p{L}*|продан\p{L}*|актуальн\p{L}*|фур[уӯ]хта\p{L}*|ҳаст|хаст)(?![\p{L}])|в\s+продаже/iu;
 /** Справочные ответы, которые в разговоре звучат один раз (повтор — не та же фраза, а сигнал человеку). */
 export const ONCE_PER_CONVERSATION: ReadonlySet<PhraseKey> = new Set(["where_work", "work_hours", "identity", "bot_identity", "buyer_free",
   "no_installment", "stock_yes", "services_intro", "appointment_by_phone"]);
@@ -436,7 +452,9 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     if (u.question === "services" && !s.leadAccepted && s.role !== "seller" && u.role !== "seller") answers.push(draft("services_intro"));
     // «Можно записаться на приём?» — тот же класс (К3): ответ на вопрос, а не цена объекта вместо него. Номер и заявка — обычным путём.
     if (u.appointmentQuestion && !s.leadAccepted && s.role !== "seller" && u.role !== "seller") answers.push(draft("appointment_by_phone"));
-    if (u.question === "area") answers.push(draft("where_work"));
+    // «Где ваш офис?», «Сурогаи офисатонро» — адрес офиса, а не «Мы работаем в Душанбе» (аудит личек 09.12.2026, класс 1).
+    if (u.officeQuestion) answers.push(draft("office_address", { address: officeStreetAddress(language) }));
+    else if (u.question === "area") answers.push(draft("where_work"));
     // Ответы, которые знаем сами (владелец 22.11.2026: «на простые вопросы отвечает сам»): ипотеки и рассрочки нет; в Душанбе
     // объекты есть (не продавцу: «есть квартира в Душанбе» от продавца — о своём); после заявки делать ничего не нужно.
     if (u.installmentQuestion && !u.offTopic && u.role !== "seller" && s.role !== "seller") answers.push(draft("no_installment"));
@@ -501,8 +519,9 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // Бот не молчит: называет новый объект, агенту пометка; переход заявки к хозяину — lib/leadPropertyCorrection.ts.
     const newObject = !!ctx.focusFresh && !!ctx.focus && ctx.focus.propertyId !== s.propertyId && s.role !== "seller" && u.role !== "seller";
     if (newObject && ctx.focus && s.role === "buyer_property") s.propertyId = ctx.focus.propertyId;
-    const askedProperty = !!ctx.focus && (newObject || u.attachments.ownPost || (u.aboutThisProperty && !u.adOpener) || u.question === "property_price" ||
-      (u.adOpener && ctx.ad.topic === "property")) && (!lineSaid || u.priceAsked === true);
+    // Другой вопрос об объекте после заявки («инфраструктура рядом?», «документы готовы?») строку с ценой не зовёт (класс 1, 09.12.2026).
+    const askedProperty = !!ctx.focus && (newObject || u.attachments.ownPost || (u.aboutThisProperty && !u.adOpener && operatorPropertyLineAsked(u, false)) ||
+      u.question === "property_price" || u.priceAsked === true || (u.adOpener && ctx.ad.topic === "property")) && (!lineSaid || u.priceAsked === true);
     // «Конкретней», «сколько комнат?» — факты карточки (живая находка 34); кнопка рекламы «поподробнее» — только после строки объекта.
     const factsStep = propertyFactsStep(s, u, ctx.focus, language, lineSaid);
     // Что-то по делу, что не легло ни в одну полку ниже: «адрес офиса?», «а документы нужны?», «звоните завтра днём».
@@ -663,7 +682,9 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     s.propertyId ??= ctx.focus?.propertyId ?? ctx.ad.propertyId ?? null;
   }
   const facts = s.role === "buyer_property" && ctx.focus && ctx.focus.propertyId === s.propertyId ? ctx.focus : null;
-  const propertyLineComing = !!facts && (s.flags.propertyLineFor !== facts.propertyId || u.question === "property_price");
+  // Строка объекта с ценой — только когда клиент её звал (класс 1 аудита личек 09.12.2026), а не на первое же сообщение.
+  const propertyLineComing = !!facts && (u.question === "property_price" || u.priceAsked === true ||
+    (s.flags.propertyLineFor !== facts.propertyId && operatorPropertyLineAsked(u, !!ctx.focusFresh)));
   answerQuestions();
   const factsStep = facts ? propertyFactsStep(s, u, facts, language, !propertyLineComing) : null;
 
@@ -847,15 +868,19 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       // «Где объект?» — район и город с сайта (и цена, если есть); места в карточке нет — честно «расскажет агент».
       // Место — ровно район и город с сайта (siteSync: location = район, город); «Рудаки» вслух не называем (SPEC «Тон»).
       const place = facts.place && !/р[уӯ]дак/iu.test(facts.place) ? facts.place : null;
+      // Цена к месту — только если цену спросили этими же словами (аудит личек 09.12.2026: «Адресои хами хона куҷо?» получал
+      // «…нархаш 126 000 сомонӣ»).
       if (placeAsked && !facts.sold && place) {
-        flow.push(facts.priceText ? draft("property_place_price", { id, place, price: facts.priceText[language] })
+        flow.push(facts.priceText && u.priceAsked === true ? draft("property_place_price", { id, place, price: facts.priceText[language] })
           : draft("property_place", { id, place }));
       } else {
         if (placeAsked && !facts.sold) answers.push(draft("place_by_agent"));
         // Ипотека, кредит, документы по ИЗВЕСТНОМУ объекту — тоже честный ответ, а не только цена (ревью #358).
         else if (u.agentTopic) answers.push(draft("topic_by_agent"));
-        flow.push(facts.sold ? draft("property_sold", { id }) : facts.priceText ? draft("property_price", { id, price: facts.priceText[language] })
-          : draft("property_no_price", { id }));
+        if (propertyLineComing || facts.sold) {
+          flow.push(facts.sold ? draft("property_sold", { id }) : facts.priceText ? draft("property_price", { id, price: facts.priceText[language] })
+            : draft("property_no_price", { id }));
+        }
       }
     } else if (!facts) {
       if (u.question === "property_price" || u.aboutThisProperty || u.question === "fee") s.flags.adPriceAsked = true;

@@ -12,7 +12,7 @@ import type { JobHandler } from "./registry.js";
 import { aiReplyRetryBackoffMs, BOT_TURN_JOB_TIMEOUT_MS } from "./aiReplyRetryPolicy.js";
 import { enqueueBackgroundJob } from "./enqueue.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
-import { aiRetryLedgerBase, aiRetryStopped, noteAiRetryNoReply, stopAiRetry } from "./aiReplyRetryCap.js";
+import { aiRetryLedgerBase, aiRetryStopped, noteAiRetryDeliveryFailed, noteAiRetryNoReply, stopAiRetry } from "./aiReplyRetryCap.js";
 
 /** Эскалация через 2 и 24 часа, если агент так и не вернул бота — см. aiTurnBlockedFollowup.ts. */
 const FOLLOWUP_24H_MS = 24 * 60 * 60 * 1000;
@@ -150,7 +150,15 @@ export const aiReplyRetryJob: JobHandler<z.infer<typeof schema>> = {
         stop: { reason: "channel_key_dead", keyFingerprint: observed.channelKeyFingerprint ?? "unknown" } });
       return;
     }
-    if (outcome === "failed") throw new Error("повтор не удался (подробности в журнале ошибок)");
+    if (outcome === "failed") {
+      // Не дошедший ответ (класс 4 аудита личек 09.12.2026): третья неудача по этой реплике — стоп и человек, а не новый ход
+      // ИИ каждые 20 минут до 13 часов (25.11: 24 одинаковых ответа одному клиенту, все «не доставлено»).
+      if (capBase && await noteAiRetryDeliveryFailed(capBase)) {
+        await stopAiRetry({ conversationId: conversation.id, base: capBase, startedAt, stop: { reason: "delivery_failed" } });
+        return;
+      }
+      throw new Error("повтор не удался (подробности в журнале ошибок)");
+    }
     // Пустой повтор (ответа нет по правилам) завершает задание, а крон через 30 минут поставит новое: считаем на реплике.
     if (outcome === "no-reply" && capBase && await noteAiRetryNoReply(capBase)) {
       await stopAiRetry({ conversationId: conversation.id, base: capBase, startedAt, stop: { reason: "retry_cap" } });

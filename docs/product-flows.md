@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **823**. Развилок в самих путях: **2605**; вместе с задачами по расписанию и фоновыми заданиями — **4670**. Модулей: **92**.
+Путей: **823**. Развилок в самих путях: **2605**; вместе с задачами по расписанию и фоновыми заданиями — **4672**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -29684,6 +29684,9 @@
   - await stopAiRetry({ conversationId: conversation.id, base: capBase, startedAt, stop: { reason: "channel_key_d…
     · зовёт stopAiRetry()
     - пробует
+      - если undelivered
+        - await alertClientWaiting({ conversationId: input.conversationId, trigger: "failed", why: `ответ бота ${AI_RET…
+          · зовёт alertClientWaiting()
       - если keyDead
         - await alertClientWaiting({ conversationId: input.conversationId, trigger: "failed", why: "ответ бота не ушёл,…
           · зовёт alertClientWaiting()
@@ -29697,6 +29700,11 @@
   - return;
     · дальше не идёт, ничего не меняя
 - если outcome === "failed"
+  - если capBase && await noteAiRetryDeliveryFailed(capBase)
+    - await stopAiRetry({ conversationId: conversation.id, base: capBase, startedAt, stop: { reason: "delivery_fail…
+      · зовёт stopAiRetry()
+    - return;
+      · дальше не идёт, ничего не меняя
   - throw new Error("повтор не удался (подробности в журнале ошибок)");
     · ошибка Error — «повтор не удался (подробности в журнале ошибок»
 - если outcome === "no-reply" && capBase && await noteAiRetryNoReply(capBase)

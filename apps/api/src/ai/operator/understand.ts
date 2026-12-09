@@ -120,6 +120,22 @@ const PRICE_WORD = new RegExp(`${BW}(?:сколько|скока|цена|цен
 const PLACE_WORD = new RegExp(`${BW}(?:кадом|кодом|кадум|чи|кай)\\s+(?:тараф${TAIL}|чо${TAIL}|чой${TAIL}|нохи${TAIL}|район${TAIL}|махал${TAIL}|кисм${TAIL})` +
   `|${BW}(?:дар\\s+)?кучо(?:ст|й|ай|и)?${EW}|${BW}(?:адрес${TAIL}|сурога${TAIL}|локаци${TAIL}|ориентир${TAIL}|расположен${TAIL})` +
   `|${BW}где\\s+(?:находит${TAIL}|это|он|она|расположен${TAIL}|дом${TAIL}|квартир${TAIL}|участ${TAIL}|${PROPERTY_OBJECT_STEM}${TAIL})|${BW}(?:в\\s+)?как(?:ой|ом)\\s+район${TAIL}`, "u");
+/**
+ * Адрес ОФИСА агентства (аудит личек 09.12.2026: «Где находится ваш офис?», «Ин офиси шумо кучоба», «Сурогаи офисатонро»,
+ * «Адрестон партоен» — получали «Мы работаем в Душанбе», часы работы или вопрос о роли; клиент: «фиреб кадаги»). Слово «офис»
+ * рядом со словом места, или «адрес» с «ваш / шумо / -тон», или «где вы находитесь». «Адреси аниқш куҷо» (его адрес) — о месте
+ * объекта (`placeQuestion`), сюда не попадает. Сложенный алфавит.
+ */
+const OFFICE_WHERE = new RegExp(`${BW}(?:где|куда|кучо${TAIL}|адрес${TAIL}|сурога${TAIL}|находит${TAIL}|расположен${TAIL}|найти|доехат${TAIL}|` +
+  `приехат${TAIL}|прийти|подойти|биё${TAIL}|биям|оям|омадан${TAIL}|локаци${TAIL})`, "u");
+const OFFICE_QUESTION = new RegExp(`${BW}(?:адрес|сурога)\\p{L}*тон(?:ро)?${EW}` +
+  `|${BW}(?:адрес|сурога)${TAIL}[^.!?]{0,15}${BW}(?:ваш${TAIL}|шумо)${EW}|${BW}(?:ваш${TAIL}|шумо)${EW}[^.!?]{0,15}${BW}(?:адрес|сурога)${TAIL}` +
+  `|${BW}(?:где|кучо)${EW}[^.!?]{0,15}${BW}(?:вы|шумо)${EW}[^.!?]{0,15}(?:находит${TAIL}|расположен${TAIL})` +
+  `|${BW}(?:вы|шумо)${EW}[^.!?]{0,15}${BW}(?:где|кучо)${EW}[^.!?]{0,15}(?:находит${TAIL}|расположен${TAIL})`, "u");
+const OFFICE_WORD = new RegExp(`${BW}(?:офис${TAIL}|office)${EW}`, "u");
+export function looksLikeOfficeQuestion(own: string, folded: string): boolean {
+  return OFFICE_QUESTION.test(folded) || (OFFICE_WORD.test(folded) && (OFFICE_WHERE.test(folded) || /[?]/u.test(own)));
+}
 /** Хочет посмотреть объект: «показ», «посмотреть», «дидан», «бинам», «нишон диҳед» (сложенный алфавит; 21.11.2026). */
 const SHOWING_WORD = new RegExp(`${BW}(?:показ${TAIL}|покаж${TAIL}|посмотр${TAIL}|смотрет${TAIL}|увидет${TAIL}|просмотр${TAIL}|дидан${TAIL}|` +
   `бинам|бинем|бинем|тамошо${TAIL}|нишон\\s+(?:дихед|медихед|дихетон|дод${TAIL}))${EW}`, "u");
@@ -570,7 +586,8 @@ function codeFacts(input: OperatorTurnInput) {
     // ответ «Саволатонро ба агент расондам», хотя ответ знаем: покупателю бесплатно, продавцу комиссия).
     fee: leadOnlyAgencyFeeQuestion(own) || (CONDITIONS_WORD.test(folded) && !HOUSE_WORD.test(folded) && !/\d/u.test(folded) &&
       (/[?؟]/u.test(own) || QUESTION_HINT.test(folded) || CONDITIONS_HOW.test(folded))),
-    placeQuestion: !isAdTemplateOpener(own) && PLACE_WORD.test(folded),
+    placeQuestion: !isAdTemplateOpener(own) && PLACE_WORD.test(folded) && !looksLikeOfficeQuestion(own, folded),
+    officeQuestion: !isAdTemplateOpener(own) && looksLikeOfficeQuestion(own, folded),
     agentTopic: !isAdTemplateOpener(own) && AGENT_TOPIC.test(folded) && (/[?؟]/u.test(own) || QUESTION_HINT.test(folded)),
     // Знак «?» — по сырому тексту: сложенный текст его уже не несёт (голое «Фото?» иначе не ловилось, ревью #418).
     photoRequest: !isAdTemplateOpener(own) && PHOTO_WORD.test(folded) && !PHOTO_SELF_SEND.test(folded) &&
@@ -668,7 +685,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     offTopic: code.spam, complaint: looksLikeNoContactComplaint(code.own),
     job: { asked: null, openKey: position?.key ?? null },
     attachments: code.attachments, hasText: code.hasText, outsidePlace: outsidePlaceOf(code.own), quote: code.quote,
-    placeQuestion: code.placeQuestion, bothRoles: role === "seller" && customerRoleSignals(code.own).both,
+    placeQuestion: code.placeQuestion, officeQuestion: code.officeQuestion, bothRoles: role === "seller" && customerRoleSignals(code.own).both,
     showing: code.showing, agrees: code.agrees, declines: code.declines || code.refusalOnly, refusalOnly: code.refusalOnly,
     roleByQuestion: roleByQuestion(role, question, code.own, code.questionSignal),
     agentTopic: code.agentTopic, languageSwitchOk: code.languageSwitchOk, languagePreference: code.languagePreference,
@@ -904,7 +921,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
     understanding: {
       source: "model", role, question: code.linkOnly ? "none" : code.servicesQuestion && (question === "other" || question === "none") ? "services" : question === "none" && code.agentTopic ? "other" : question,
       aboutThisProperty: !code.adOpener && (answer.aboutThisProperty || fallback.aboutThisProperty),
-      placeQuestion: code.placeQuestion, bothRoles: role === "seller" && fallback.bothRoles === true,
+      placeQuestion: code.placeQuestion, officeQuestion: code.officeQuestion, bothRoles: role === "seller" && fallback.bothRoles === true,
       showing: code.showing, agrees: code.agrees, declines: code.declines || code.refusalOnly, refusalOnly: code.refusalOnly,
       ...(roleConflict ? { roleConflict: true } : {}),
       agentTopic: code.agentTopic, languageSwitchOk: code.languageSwitchOk, languagePreference: code.languagePreference,
