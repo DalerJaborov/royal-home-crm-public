@@ -5,7 +5,7 @@ import { detectHate } from "./commentHate.js";
 import { detectAgencyAd, detectListingAd } from "./listingAd.js";
 import { looksLikeRentRequest } from "../ai/rentGuard.js";
 import { AGENCY_FACTS } from "../ai/agencyFacts.js";
-import { commentRecommendsUs, customerCommentIntent, detectForeignAd, detectSellerOffer, detectSmear } from "./publicCommentAbuse.js";
+import { commentAsksUsToSell, commentRecommendsUs, customerBuyerEvidence, customerCommentIntent, detectForeignAd, detectSellerOffer, detectSmear } from "./publicCommentAbuse.js";
 
 export type CustomerPublicEffectKind = "hide" | "delete" | "private_reply";
 /** How long a deterministic moderation may still act after the comment arrived (09.12.2026).
@@ -36,34 +36,73 @@ export async function loadCustomerPublicModerationSwitches(): Promise<CustomerPu
  * Smear (09.12.2026): hidden (reversible) and shown to staff, never deleted. Foreign business
  * adverts: deleted only with a strong advert sign AND a competitor's contact, otherwise hidden. */
 export function customerPublicModerationPlan(text: string, switches: CustomerPublicModerationSwitches): CustomerPublicModerationPlan | null {
-  if (detectSpam(text, { comment: true })) return { category: "spam", steps: ["hide"] };
-  if (detectHate(text)) return { category: "abuse", steps: ["delete"] };
-  // The author wants to buy/rent/see or asks to be called (review 09.12): nothing below may hide or
-  // delete it, and its number becomes a lead (messengers/comments.ts). A missed advert is cheaper
-  // than a buyer lost for good.
-  if (customerCommentIntent(text)) return null;
+  return decidePublicComment(text, switches).plan;
+}
+
+/**
+ * THE ONE DECISION for a public comment (core lane, legacy Facebook/YouTube lane and the comment-phone
+ * lead door all read it — re-review 09.12: the two lanes had drifted apart).
+ *  - `plan`: what to hide/delete/DM, or null;
+ *  - `buyerIntent`: the author wants to buy/see/be called — its number becomes a lead even when the
+ *    comment is moderated (spam/abuse); never true for a seller/agency advert without real buyer words;
+ *  - `noBuyerLead`: a seller listing, agency/foreign business advert or smear — its number is NEVER a buyer
+ *    lead, whatever the lead switch says later;
+ *  - `note`: the detector's reason, for the staff note.
+ */
+export interface PublicCommentDecision {
+  plan: CustomerPublicModerationPlan | null;
+  buyerIntent: boolean;
+  noBuyerLead: boolean;
+  note?: string;
+}
+export function decidePublicComment(text: string, switches: CustomerPublicModerationSwitches): PublicCommentDecision {
+  // A seller asking US to sell is a client, checked FIRST — before the agency and seller adverts.
+  if (commentAsksUsToSell(text)) {
+    return { plan: spamOrHate(text), buyerIntent: true, noBuyerLead: false };
+  }
+  const listing = detectListingAd(text);
+  const seller = !!listing || (switches.smear && detectSellerOffer(text));
+  const agency = detectAgencyAd(text);
+  // Contact words ("позвоните", "мой номер", "занг занед") cancel moderation only when the text has no
+  // seller/agency sign; for a seller advert only real buyer words do (re-review 09.12: "…занг занед 904…").
+  const sellerish = seller || !!agency;
+  const buyerIntent = sellerish ? customerBuyerEvidence(text) : customerCommentIntent(text);
+  const early = spamOrHate(text);
+  if (early) return { plan: early, buyerIntent, noBuyerLead: sellerish && !buyerIntent };
+  // The author wants to buy/see or asks to be called (review 09.12): nothing below may hide or
+  // delete it, and its number becomes a lead. A missed advert is cheaper than a buyer lost for good.
+  if (buyerIntent) return { plan: null, buyerIntent, noBuyerLead: false };
   // Smear is ONLY hidden (reversible) and a person is told — never deleted (dispatcher decision 09.12).
   if (switches.smear) {
     const smear = detectSmear(text);
-    if (smear) return { category: "smear", steps: ["hide"], reason: smear.reason };
+    if (smear) return { plan: { category: "smear", steps: ["hide"], reason: smear.reason }, buyerIntent, noBuyerLead: true, note: smear.reason };
   }
-  // Old advert detector only exempted '?'. A direct request remains a lead even
-  // when the person gives a full description and forgets the question mark.
-  if (/(?:помоги(?:те)?\s+(?:мне\s+)?продать|продать\s+(?:через\s+вас|вам)|(?:кумак|кӯмак)\s+кунед|(?:ёр[ӣи]|ёри)\s+д[иӣ][ҳх]ед|бо\s+шумо\s+кор)/iu.test(text)) return null;
-  const agency = detectAgencyAd(text);
-  // Irreversible removal only with a real phone; a bare @mention or "муроҷиат кунед" is hidden, and
-  // "хизматрасонии хуб, @друг муроҷиат кунед" (praise of us) is left to the reply (review 09.12).
-  if (agency && agency.phones.length === 0 && commentRecommendsUs(text)) return null;
-  if (agency) return { category: "agency_ad", steps: agency.phones.length > 0 ? ["delete"] : ["hide"] };
+  if (agency) {
+    // Irreversible removal only with a real phone; a bare @mention or "муроҷиат кунед" is hidden, and
+    // "хизматрасонии хуб, @друг муроҷиат кунед" (praise of us) is left to the reply (review 09.12).
+    if (agency.phones.length === 0 && commentRecommendsUs(text)) return { plan: null, buyerIntent, noBuyerLead: false };
+    return { plan: { category: "agency_ad", steps: agency.phones.length > 0 ? ["delete"] : ["hide"] }, buyerIntent,
+      noBuyerLead: true, note: agency.reason };
+  }
   // detectSellerOffer: "хонаи фуруши дорем" without the old detector's phone/two-sign threshold (audit A3, 09.12).
-  if (detectListingAd(text) || (switches.smear && detectSellerOffer(text))) {
-    if (!AGENCY_FACTS.rent && looksLikeRentRequest(text)) return { category: "spam", steps: ["hide"] };
-    return { category: "seller_ad", steps: ["hide", "private_reply", "delete"] };
+  if (seller) {
+    const note = listing?.reason ?? "объявление продавца";
+    if (!AGENCY_FACTS.rent && looksLikeRentRequest(text)) return { plan: { category: "spam", steps: ["hide"] }, buyerIntent, noBuyerLead: true, note };
+    return { plan: { category: "seller_ad", steps: ["hide", "private_reply", "delete"] }, buyerIntent, noBuyerLead: true, note };
   }
   // After the property-advert checks: a seller who also writes "обращайтесь" keeps
   // the seller outreach (DM) instead of a plain removal.
   const ad = switches.smear ? detectForeignAd(text) : null;
-  if (ad) return { category: "foreign_ad", steps: ad.deletable ? ["hide", "delete"] : ["hide"], reason: ad.reason };
+  if (ad) {
+    return { plan: { category: "foreign_ad", steps: ad.deletable ? ["hide", "delete"] : ["hide"], reason: ad.reason }, buyerIntent,
+      noBuyerLead: true, note: ad.reason };
+  }
+  return { plan: null, buyerIntent, noBuyerLead: false };
+}
+
+function spamOrHate(text: string): CustomerPublicModerationPlan | null {
+  if (detectSpam(text, { comment: true })) return { category: "spam", steps: ["hide"] };
+  if (detectHate(text)) return { category: "abuse", steps: ["delete"] };
   return null;
 }
 

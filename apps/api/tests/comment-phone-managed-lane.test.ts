@@ -79,6 +79,26 @@ describe("handleComment, lane managed", () => {
       expect(mocks.createLead.mock.calls[0]![0]).toMatchObject({ phone: "+992900000002" });
     }
   });
+
+  it("повторное ревью 09.12: номер продавца или рекламщика заявкой не становится, даже при ВКЛ рубильнике заявки", async () => {
+    const adverts = [
+      // Продавец пишет «занг занед / занг занен / позвоните / мой номер» так же, как покупатель (d65034b6, byrievilho).
+      "Салом алейкум хонаи фуруши дорам 4хонага 8 этаж Нохияи Шохмансур маьлумоти пурра дар ин ракамхо занг занед 927002007",
+      "Асалом мо хавли фуруши дорем дар калхози расия сотих 8 ремонти замонави малумоти бештар дар ракамо занг занен 92 700 2014",
+      "Продаю квартиру срочно! 2 комнаты, Зарафшон, 7 этаж, цена договорная. Мой номер 927002030",
+      "Риелтор, помогу продать быстро, позвоните 927002090",
+    ];
+    for (const status of [{ status: "skip", reason: "no_reply_needed" }, { status: "moderate" }]) {
+      for (const text of adverts) {
+        vi.clearAllMocks();
+        mocks.leadOn.mockResolvedValue(true);
+        mocks.claim.mockResolvedValue(1);
+        mocks.prepare.mockResolvedValue({ ...status, principal: {} });
+        await handleComment(row(text)).catch(() => undefined);
+        expect(mocks.createLead, `${status.status}: ${text}`).not.toHaveBeenCalled();
+      }
+    }
+  });
 });
 
 describe("рубильник заявки ВЫКЛ (по умолчанию) — полоса ядра как до #283", () => {

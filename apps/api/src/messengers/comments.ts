@@ -8,10 +8,9 @@ import { createCustomerPublicReplyStore, publicCommentWireTarget } from "../lib/
 import { PublicReplyHeldError, sendRecordedPublicReply } from "./publicCommentReply.js";
 import { prisma } from "../db.js";
 import { detectSpam } from "../lib/incomingSpam.js";
-import { detectAgencyAd, detectListingAd, looksTajik } from "../lib/listingAd.js";
+import { looksTajik } from "../lib/listingAd.js";
 import { executeCustomerPublicModeration, requeueCustomerPublicModeration } from "../lib/customerPublicModeration.js";
-import { loadCustomerPublicModerationSwitches } from "../lib/customerPublicModerationPolicy.js";
-import { customerCommentIntent, detectForeignAd, detectSmear } from "../lib/publicCommentAbuse.js";
+import { decidePublicComment, loadCustomerPublicModerationSwitches } from "../lib/customerPublicModerationPolicy.js";
 import { finishExhaustedComments, finishUnconfirmedPublicReply } from "../lib/publicCommentStuck.js";
 import { detectHate } from "../lib/commentHate.js";
 import { describeBuyerMatch, matchBuyersForListing, OWNER_NOTE_PREFIX } from "../lib/ownerBuyerMatch.js";
@@ -1344,7 +1343,9 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
       // Рубильник заявки (Settings.botCommentPhoneLead) проверяет сама дверь createLeadFromCommentPhone: ВЫКЛ — как до #283.
       // Намерение купить/«позвоните мне» (ревью 09.12): номер становится заявкой ВСЕГДА, даже если комментарий
       // всё же модерируется (спам, ругань, предложение модели) — иначе номер покупателя терялся навсегда.
-      if ((draft.status !== "moderate" && draft.status !== "moderation_proposal") || customerCommentIntent(row.text)) {
+      if ((draft.status !== "moderate" && draft.status !== "moderation_proposal") ||
+          // Признак продавца считаем при любом положении рубильника: номер продавца заявкой не становится (ревью 09.12).
+          decidePublicComment(row.text, { smear: true }).buyerIntent) {
         // Личное и скрытие на этой полосе делает только ядро (P12): разговора от этого файла нет — заявка сразу в раздачу.
         await createLeadFromCommentPhone({ ...row, channel: row.channel as "INSTAGRAM" | "FACEBOOK" | "YOUTUBE" },
           "Номер из комментария: комментарий ведёт ядро, бот человеку в личные не писал — позвоните и узнайте, что нужно.");
@@ -1775,48 +1776,53 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
     return finishModeration(row, result, hate.reason);
   }
   /**
-   * КЛЕВЕТА КОНКУРЕНТОВ — ТОТ ЖЕ ПЛАН, ЧТО НА ЯДРЕ (09.12.2026, lib/publicCommentAbuse.ts). Facebook и YouTube идут
-   * этим путём, поэтому правило ядра повторено здесь тем же детектором и тем же рубильником: ТОЛЬКО скрыть
-   * (YouTube — «на проверку»), никогда не удалять (решение диспетчера 09.12). Пометка `smear:` зовёт человека
-   * сводкой (lib/commentWaitingAlert.ts): если это была жалоба по делу, комментарий возвращают в разделе «Комментарии».
+   * ОДНО РЕШЕНИЕ С ЯДРОМ (повторное ревью 09.12.2026): Facebook и YouTube идут этим путём, и правила ядра
+   * (клевета, агентства, продавцы, чужая реклама, намерение покупателя, «помогите продать») здесь не повторены
+   * своими детекторами, а взяты из той же функции decidePublicComment (lib/customerPublicModerationPolicy.ts).
+   * Раньше два пути разошлись: ядро отменяло объявление словом «позвоните», а этот путь — нет, и наоборот.
+   *  - клевета — ТОЛЬКО скрыть (YouTube — «на проверку»), пометка `smear:` зовёт человека сводкой;
+   *  - реклама агентства — удалить при номере, без номера скрыть; номер ложится в «Прочее» (05.09.2026);
+   *  - объявление собственника — скрыть и написать ему в личку (contactOwner);
+   *  - чужая реклама — удалить только при сильном признаке и чужом контакте, иначе скрыть.
    */
   const moderationSwitches = await loadCustomerPublicModerationSwitches();
-  const smear = moderationSwitches.smear ? detectSmear(row.text) : null;
-  if (smear) {
+  const codeDecision = decidePublicComment(row.text, moderationSwitches);
+  const plan = codeDecision.plan;
+  if (plan?.category === "smear") {
     const result = await moderateOrNote(row, "hide", () => hideComment(row.channel, row.commentId, account.token));
-    return finishModeration(row, result, `smear: ${smear.reason}`);
+    return finishModeration(row, result, `smear: ${plan.reason ?? codeDecision.note ?? ""}`);
   }
-  const agencyAd = detectAgencyAd(row.text);
-  if (agencyAd) {
+  if (plan?.category === "agency_ad") {
+    const action = plan.steps.includes("delete") ? "delete" : "hide";
     // Отказ площадки удалить не мешает завести номер (02.10.2026): раньше
     // исключение из удаления обрывало ход, и лид «Прочее» не заводился вовсе.
-    const result = await moderateOrNote(row, "delete", () => deleteComment(row.channel, row.commentId, account.token));
+    const result = await moderateOrNote(row, action, () => action === "delete"
+      ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
     await createLeadFromCompetitorAd(row, "OTHER").catch((err) => {
       void logSystemError("meta", `Реклама агентства ${row.commentId}: лид «Прочее» не заведён: ${describeError(err)}`);
     });
-    return finishModeration(row, result, agencyAd.reason);
+    return finishModeration(row, result, codeDecision.note ?? "реклама агентства");
   }
-  const listingAd = detectListingAd(row.text);
-  if (listingAd) {
+  if (plan?.category === "seller_ad") {
     // Не удалось скрыть — собственнику всё равно пишем и карточку заводим.
+    const reason = codeDecision.note ?? "объявление продавца";
     const result = await moderateOrNote(row, "hide", () => hideComment(row.channel, row.commentId, account.token));
     return contactOwner(row, account, {
-      note: result.outcome === "accepted" ? `${listingAd.reason}; ${moderationAcceptedNote(result, "")}`
-        : `${listingAd.reason}; ${moderationFailureNote(result)}`,
+      note: result.outcome === "accepted" ? `${reason}; ${moderationAcceptedNote(result, "")}`
+        : `${reason}; ${moderationFailureNote(result)}`,
       hidden: result.outcome === "accepted",
     });
   }
-  /**
-   * ЧУЖАЯ РЕКЛАМА, УСЛУГИ, СЕТЕВОЙ МАРКЕТИНГ, АГИТАЦИЯ — ТОТ ЖЕ ПЛАН, ЧТО НА ЯДРЕ (09.12.2026). После объявлений
-   * о недвижимости: продавец, написавший «обращайтесь», остаётся продавцом. Удалить — только при сильном
-   * признаке рекламы и чужом контакте (`deletable`), иначе только скрыть.
-   */
-  const foreignAd = moderationSwitches.smear ? detectForeignAd(row.text) : null;
-  if (foreignAd) {
-    const action = foreignAd.deletable ? "delete" : "hide";
+  if (plan?.category === "spam" && codeDecision.noBuyerLead) {
+    // Объявление об аренде (аренды у агентства нет): скрыть, как на ядре.
+    const result = await moderateOrNote(row, "hide", () => hideComment(row.channel, row.commentId, account.token));
+    return finishModeration(row, result, `spam: ${codeDecision.note ?? "объявление об аренде"}`);
+  }
+  if (plan?.category === "foreign_ad") {
+    const action = plan.steps.includes("delete") ? "delete" : "hide";
     const result = await moderateOrNote(row, action, () => action === "delete"
       ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
-    return finishModeration(row, result, `foreign_ad: ${foreignAd.reason}`);
+    return finishModeration(row, result, `foreign_ad: ${plan.reason ?? codeDecision.note ?? ""}`);
   }
 
   /**

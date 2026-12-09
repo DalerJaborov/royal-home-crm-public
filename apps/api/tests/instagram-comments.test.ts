@@ -1441,14 +1441,25 @@ describe("частное объявление под постом (24.09.2026)",
     expect(graphCalls.find((c) => c.method === "DELETE")?.url).toContain(row.commentId);
   });
 
-  it("реклама агентства удаляется сразу, без модели и без письма", async () => {
+  it("реклама агентства без номера скрывается (обратимо), без модели и без письма — то же решение, что на ядре (ревью 09.12)", async () => {
     const row = await queueComment("agency", {
       authorId: `author-agency-${runId}`,
       text: "Агентство недвижимости, большой выбор квартир во всех районах, подписывайтесь @dom_dushanbe",
     });
-    expect(await handleComment(row)).toBe("deleted");
+    expect(await handleComment(row)).toBe("hidden");
     expect(decide).not.toHaveBeenCalled();
     expect(graphHit("/me/messages")).toHaveLength(0);
+    expect(graphCalls.find((c) => c.method === "DELETE")).toBeUndefined();
+    expect(graphCalls.find((c) => c.body && "hide" in c.body)?.url).toContain(row.commentId);
+  });
+
+  it("реклама агентства с номером удаляется сразу (ревью 09.12: удаление только при настоящем номере)", async () => {
+    const row = await queueComment("agency-phone", {
+      authorId: `author-agency-phone-${runId}`,
+      text: "Риелтор, помогу продать быстро, позвоните 927002090",
+    });
+    expect(await handleComment(row)).toBe("deleted");
+    expect(decide).not.toHaveBeenCalled();
     expect(graphCalls.find((c) => c.method === "DELETE")?.url).toContain(row.commentId);
   });
 
