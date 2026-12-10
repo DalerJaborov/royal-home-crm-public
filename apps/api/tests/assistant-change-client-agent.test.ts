@@ -59,6 +59,7 @@ const { waitFor } = await import("./helpers/waitFor.js");
 
 const TOOL = "change_client_agent";
 const runId = `${Date.now()}`.slice(-7) + randomInt(100, 999);
+const clientTag = `c${Number(runId).toString(36)}`;
 const phone = () => `+99293${randomInt(1_000_000, 9_999_999)}`;
 
 const agentIds: string[] = [];
@@ -83,7 +84,9 @@ async function agent(fullName: string, role: string, extra: Record<string, unkno
 async function client(data: Record<string, unknown> = {}) {
   const row = await prisma.client.create({
     data: {
-      fullName: `Клиент передачи ${runId} ${clientIds.length}`,
+      // Не цифрами: 10 цифр runId маска телефонов (phoneTextMask) принимает за номер, когда они
+      // начинаются как код оператора (77…, 90…) — тест краснел в зависимости от времени запуска.
+      fullName: `Клиент передачи ${clientTag} ${clientIds.length}`,
       phone: phone(),
       source: "PHONE_CALL",
       kind: "BUYER",
@@ -188,7 +191,7 @@ describe("превью «было → станет»", () => {
     expect(view.preview.becomes.agent).toBe(targetName);
     // Превью читает человек (событие confirm, список действий) — без тегов обёртки.
     expect(String(view.preview.was.clientName)).not.toContain("client_content");
-    expect(String(view.preview.was.clientName)).toContain(`Клиент передачи ${runId}`);
+    expect(String(view.preview.was.clientName)).toContain(`Клиент передачи ${clientTag}`);
     expect(view.preview.irreversible).toBeUndefined();
     const after = await prisma.client.findUniqueOrThrow({ where: { id: c.id } });
     expect(after.assignedAgentId).toBe(holderId);

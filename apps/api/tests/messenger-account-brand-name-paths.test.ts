@@ -48,7 +48,7 @@ vi.mock("../src/lib/leadMagnet.js", async (importOriginal) => ({
 const { deliverToConversation } = await import("../src/lib/conversationDelivery.js");
 const { shortAgentReply } = await import("../src/ai/shortAgentReply.js");
 const { handleComment } = await import("../src/messengers/comments.js");
-const { brandedCampaign, tryLeadMagnetMessage } = await import("../src/lib/leadMagnet.js");
+const { brandedCampaign, invalidateLeadMagnetCache, tryLeadMagnetMessage } = await import("../src/lib/leadMagnet.js");
 const { brandize, brandNameError, mentionsDefaultBrand } = await import("../src/ai/brandPattern.js");
 const { saveAccount, resetAccountsCache } = await import("../src/messengers/accounts.js");
 const { isOurBrandCaption, captionSaysForeign } = await import("../src/messengers/sharedMedia.js");
@@ -283,6 +283,9 @@ describe("воронка: реальные входы tryLeadMagnetMessage и п
       },
     });
     campaignIds.push(campaign.id);
+    // Комментарии выше по файлу уже прочитали список кампаний (funnelMayClaimComment) — он
+    // запомнен на минуту; в CRM кампанию сбрасывает сохранение, здесь — явно.
+    invalidateLeadMagnetCache();
     const igUserId = `${tag}-lm-${campaignIds.length}`;
     await prisma.leadMagnetDelivery.create({ data: { campaignId: campaign.id, igUserId, state, deliveredAt } });
     return { campaign, igUserId };
