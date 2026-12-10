@@ -13,7 +13,7 @@ import { loadPinnedCustomerAgentRuntime } from "./customerAgentRuntimeArchive.js
 import { decryptSecretSafe } from "../crypto.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { customerAgentRolloutConfigSchema } from "@royal-home/shared";
+import { customerAgentRolloutConfigSchema, type CustomerAgentRevision } from "@royal-home/shared";
 import { customerAgentRevisionReachable } from "./customerAgentRevisionAdvance.js";
 import { isCustomerRecruitmentUpgradeV1, isCustomerRecruitmentResumeUpgradeV2 } from "./customerRecruitmentUpgrade.js";
 import { customerAgentQualityContinuityUpgradeVersion, type CustomerAgentQualityContinuityUpgradeVersion } from "./customerAgentQualityContinuityUpgrade.js";
@@ -95,6 +95,11 @@ export type CustomerAgentAutoRefreshSpec = Pick<PublishSpec,'expectedPolicyRevis
  * forced through the same routine guards as the button (same rollout share,
  * channels and capabilities, all idle checks, lineage, CAS) and can never carry
  * a quality/catalog/recruitment/media acknowledgement — those stay manual. */
+/** What a system auto refresh adopted beyond code (owner 10.12.2026: no decision, a notice). */
+export const CUSTOMER_AGENT_AUTO_ADOPTABLE_FIELDS=['promptHash','toolSchemaHash','knowledgeSchemaHash','knowledgeSourceHash','limits'] as const;
+export function customerAgentAutoAdoptedChanges(prior:Readonly<CustomerAgentRevision>,next:Readonly<Pick<CustomerAgentRevision,typeof CUSTOMER_AGENT_AUTO_ADOPTABLE_FIELDS[number]>>):string[] {
+  return CUSTOMER_AGENT_AUTO_ADOPTABLE_FIELDS.filter(field=>!isDeepStrictEqual(prior[field],next[field]));
+}
 export async function publishCustomerAgentAutoRefresh(spec:CustomerAgentAutoRefreshSpec) {
   return publishVerifiedCustomerAgentForOwner(null,{...spec,advanceIdleRevision:true},'system_auto_refresh');
 }
@@ -210,6 +215,7 @@ async function publishVerifiedCustomerAgentForOwner(actorId:string|null,body:Pub
         !isDeepStrictEqual({...body.rollout,candidateRevisionId:before.data.candidateRevisionId,cohortId:before.data.cohortId},before.data)||
         !isDeepStrictEqual(customerAgentOwnerStateSchema.shape.capabilities.parse(current.capabilities),body.capabilities)) fail(409,'routine_refresh_configuration_changed');
     }
+    let autoAdoptedChanges:string[]=[];
     let recruitmentProtocolUpgrade=false, recruitmentResumeUpgrade=false, providerRenewal=false, qualityContinuityVersion:CustomerAgentQualityContinuityUpgradeVersion|null=null;
     if(body.confirmRecruitmentResumeUpgrade&&!body.advanceIdleRevision) fail(409,'recruitment_resume_upgrade_requires_idle');
     if(body.confirmQualityContinuityUpgrade&&!body.advanceIdleRevision) fail(409,'quality_continuity_upgrade_requires_idle');
@@ -235,11 +241,18 @@ async function publishVerifiedCustomerAgentForOwner(actorId:string|null,body:Pub
       const old=await tx.customerAgentRevision.findUnique({where:{id:current.activeAgentRevisionId!}});
       if(!old) fail(409,"revision_advance_original_missing");
       const prior=decodeCustomerAgentRevision(old), next=verified.revision;
+      // Owner 30.11/10.12.2026: the bot adopts EVERY release by itself (instructions,
+      // tools, knowledge, limits, upgrade pairs); the director only gets a notice.
+      // The system path still copies share/channels/capabilities unchanged (routine
+      // check above), keeps every idle/lineage/CAS guard, and never adopts a
+      // provider (model/price) change: that one stays the owner's money decision.
+      const autoApproved=system;
+      if(autoApproved) autoAdoptedChanges=customerAgentAutoAdoptedChanges(prior,next);
       // Ordinary hotfixes cannot change instructions. The reviewed recruitment
       // v1 pair pins BOTH prompt and tool definitions and still requires the
       // existing catalog acknowledgement and all configuration/idle guards.
       for(const field of ['knowledgeSourceHash','limits'] as const)
-        if(!isDeepStrictEqual(prior[field],next[field])) fail(409,"revision_advance_configuration_changed");
+        if(!autoApproved&&!isDeepStrictEqual(prior[field],next[field])) fail(409,"revision_advance_configuration_changed");
       const catalogChanged = prior.knowledgeSchemaHash !== next.knowledgeSchemaHash || prior.toolSchemaHash !== next.toolSchemaHash;
       // The exact v3→v4 validity/price renewal keeps model, tools and limits: it
       // counts as the SAME provider for every guard below (29.11.2026).
@@ -247,18 +260,18 @@ async function publishVerifiedCustomerAgentForOwner(actorId:string|null,body:Pub
       const profileChanged=(prior.providerProfileHash!==next.providerProfileHash || prior.providerPolicyHash!==next.providerPolicyHash) && !providerRenewal;
       const resumePair=isCustomerRecruitmentResumeUpgradeV2(prior,next);
       qualityContinuityVersion=customerAgentQualityContinuityUpgradeVersion(prior,next);const qualityContinuityPair=qualityContinuityVersion!==null;
-      if(resumePair&&!body.confirmRecruitmentResumeUpgrade) fail(409,'recruitment_resume_upgrade_confirmation_required');
+      if(resumePair&&!body.confirmRecruitmentResumeUpgrade&&!autoApproved) fail(409,'recruitment_resume_upgrade_confirmation_required');
       if(body.confirmRecruitmentResumeUpgrade&&!resumePair) fail(409,'recruitment_resume_upgrade_not_qualified');
       recruitmentResumeUpgrade=resumePair&&body.confirmRecruitmentResumeUpgrade===true;
       const qualityContinuityUpgrade=qualityContinuityPair&&body.confirmQualityContinuityUpgrade===true;
-      if(qualityContinuityPair&&!body.confirmQualityContinuityUpgrade) fail(409,'quality_continuity_upgrade_confirmation_required');
+      if(qualityContinuityPair&&!body.confirmQualityContinuityUpgrade&&!autoApproved) fail(409,'quality_continuity_upgrade_confirmation_required');
       if(body.confirmQualityContinuityUpgrade&&!qualityContinuityPair) fail(409,'quality_continuity_upgrade_not_qualified');
       recruitmentProtocolUpgrade=recruitmentResumeUpgrade || body.confirmCatalogFactsUpgrade===true && isCustomerRecruitmentUpgradeV1(prior,next);
-      if(prior.promptHash!==next.promptHash && !recruitmentProtocolUpgrade && !qualityContinuityUpgrade) fail(409,"revision_advance_configuration_changed");
+      if(prior.promptHash!==next.promptHash && !recruitmentProtocolUpgrade && !qualityContinuityUpgrade && !autoApproved) fail(409,"revision_advance_configuration_changed");
       // The exact quality pair separately acknowledges its pinned delivery-proof
       // schema. It cannot acknowledge any other catalog/tool change.
       if (qualityContinuityUpgrade && body.confirmCatalogFactsUpgrade) fail(409,"quality_continuity_upgrade_configuration_changed");
-      if (catalogChanged && !body.confirmCatalogFactsUpgrade && !recruitmentResumeUpgrade && !qualityContinuityUpgrade) fail(409,"catalog_facts_upgrade_confirmation_required");
+      if (catalogChanged && !body.confirmCatalogFactsUpgrade && !recruitmentResumeUpgrade && !qualityContinuityUpgrade && !autoApproved) fail(409,"catalog_facts_upgrade_confirmation_required");
       if (!catalogChanged && body.confirmCatalogFactsUpgrade && !recruitmentResumeUpgrade) fail(409,"catalog_facts_upgrade_not_required");
       if ((catalogChanged || recruitmentResumeUpgrade || qualityContinuityUpgrade) && (profileChanged ||
         !isDeepStrictEqual([...before.data.allowed].sort((a,b)=>a.endpointScopeId.localeCompare(b.endpointScopeId)),
@@ -301,7 +314,7 @@ async function publishVerifiedCustomerAgentForOwner(actorId:string|null,body:Pub
       recruitmentProtocolUpgrade,
       recruitmentResumeUpgradeVersion:recruitmentResumeUpgrade?'v2':null,
       qualityContinuityUpgradeVersion:body.confirmQualityContinuityUpgrade?qualityContinuityVersion:null,
-      mediaProfileUpgrade:body.confirmMediaProfileUpgrade===true,providerRenewal,reason:body.reason});
+      mediaProfileUpgrade:body.confirmMediaProfileUpgrade===true,providerRenewal,autoAdoptedChanges,reason:body.reason});
     if(requiresStepUp&&(!actor||!settingsStepUpSatisfied(actor))) fail(428,"step_up_required");
     return {policyRevision:updated.policyRevision.toString(),rolloutMode:'ACTIVE',existingPromotion:'not_implemented'};
   });

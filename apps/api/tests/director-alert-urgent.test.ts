@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -147,4 +147,32 @@ describe("Срочные тревоги помечены срочными", () =
       expect(src).toMatch(/severity:\s*"critical"/);
     });
   }
+});
+
+/**
+ * ЗВОНИТ И НОЧЬЮ — ТОЛЬКО «БОТ МОЛЧИТ ДЛЯ ВСЕХ» (владелец 10.12.2026). Ночной простой 09–10.12 (01:22–11:32)
+ * дошёл до телефона только в 08:00: правило «ночью пуши запрещены всем» глушило и его. Исключение узкое:
+ * `realtime: true` у тревоги руководству могут ставить только эти два места; новое — решение владельца.
+ */
+describe("Ночной звонок — только «бот молчит»", () => {
+  const allowed = new Set(["src/lib/customerAgentRevisionAlert.ts", "src/lib/botSilenceWatch.ts"]);
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? (e.name === "generated" ? [] : walk(path.join(dir, e.name))) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []);
+  it("realtime: true у enqueueDirectorAlert есть ровно у двух сторожей", () => {
+    const root = path.resolve(__dirname, "..");
+    const users = walk(path.join(root, "src"))
+      .filter((file) => { const src = readFileSync(file, "utf8"); return /enqueueDirectorAlert/.test(src) && /realtime:\s*true/.test(src); })
+      .map((file) => path.relative(root, file).split(path.sep).join("/"))
+      .filter((file) => file !== "src/lib/directorAlertQueue.ts");
+    expect(users.sort()).toEqual([...allowed].sort());
+  });
+  it("строка очереди с realtime звонит и в тихие часы", async () => {
+    const tag = `night-${runId}`;
+    await enqueueDirectorAlert({ title: "Бот остановился", body: "тест", tag, recipientRoles: ["DIRECTOR"], realtime: true });
+    expect(await prisma.pendingDirectorAlert.findFirst({ where: { tag } })).toMatchObject({ realtime: true, urgent: true });
+    await flushDirectorAlertQueue(new Date("2026-11-10T20:00:00Z")); // 01:00 Душанбе
+    expect((ownPush(tag)?.[1] as { realtime?: boolean } | undefined)?.realtime).toBe(true);
+    await prisma.pendingDirectorAlert.deleteMany({ where: { tag } });
+    await prisma.notification.deleteMany({ where: { tag } });
+  });
 });
