@@ -138997,9 +138997,9 @@
         },
         {
          "k": "do",
-         "t": "const turn = await runCustomerDmAgentTurn(eventKey);",
+         "t": "const turn: CustomerDmAgentTurnResult = await leadMagnetTookCoreTicket(eventKey) ? { status: \"held\", reason: …",
          "a": [
-          "зовёт runCustomerDmAgentTurn()"
+          "зовёт leadMagnetTookCoreTicket()"
          ],
          "c": []
         },

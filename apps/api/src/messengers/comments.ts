@@ -40,6 +40,7 @@ import { stillLostAfterProbe } from "../lib/instagramAccessProbe.js";
 import type { MessengerChannel } from "./turnTypes.js";
 import { loadBotCapabilities } from "./botCapabilities.js";
 import {
+  funnelMayClaimComment,
   hasPendingLeadMagnetDelivery,
   isFunnelKeyword,
   leadMagnetActive,
@@ -1319,7 +1320,55 @@ async function processClaimedComment(row: QueuedComment, stats: CommentRunStats)
  * Экспортирована ради тестов — правила модерации, лимит личных и защита от
  * зацикливания обязаны проверяться без крона и без живого Instagram.
  */
+/**
+ * Воронка лид-магнита по комментарию (lib/leadMagnet.ts). Только Instagram:
+ * приглашение уходит private reply, выдача — в Direct. null — комментарий не
+ * воронки, разбор идёт дальше обычным путём.
+ */
+async function tryFunnelComment(row: QueuedComment): Promise<keyof CommentRunStats | null> {
+  if (row.channel !== "INSTAGRAM" || !(await funnelMayClaimComment(row.mediaId))) return null;
+  const account = await resolveIncomingAccount(row.channel, row.accountExternalId ?? undefined);
+  // Маркер аккаунта поста обязателен: чужим Graph отвечает «Object with ID … does
+  // not exist», и объект из карточки не находится (см. loadMediaContext).
+  const context = await loadMediaContext(row.mediaId, "INSTAGRAM", account.token);
+  const funnel = await tryLeadMagnetComment(
+    {
+      commentId: row.commentId,
+      mediaId: row.mediaId,
+      parentId: row.parentId,
+      authorId: row.authorId,
+      authorName: row.authorName,
+      text: row.text,
+      createdAt: row.createdAt,
+      accountExternalId: row.accountExternalId ?? undefined,
+    },
+    context.permalink
+  );
+  if (!funnel) return null;
+  const replyCommentId = funnel.publicReply ? await postCommentReply(row, funnel.publicReply, account.token) : null;
+  const answered = Boolean(funnel.publicReply || funnel.dmSent);
+  await finish(row.id, {
+    status: answered ? "REPLIED" : "SKIPPED",
+    note: funnel.note,
+    propertyId: context.property?.id,
+    ...(funnel.publicReply ? { replyText: funnel.publicReply, replyCommentId, repliedAt: new Date() } : {}),
+    ...(funnel.dmSent ? { dmSentAt: new Date(), dmText: funnel.dmText } : {}),
+  });
+  return answered ? "replied" : "skipped";
+}
+
 export async function handleComment(row: QueuedComment): Promise<keyof CommentRunStats> {
+  /**
+   * Одно исключение из правила ниже — воронка «чек-лист» (10.12.2026, владелец:
+   * «чини»). Комментарий под роликом ВКЛЮЧЁННОЙ кампании получает приглашение в
+   * личку и файл, кто бы ни вёл аккаунт. Пока воронка стояла только в старом пути,
+   * с перевода основного аккаунта на ядро (15.10) под роликом «Чеклист дастур»
+   * люди получали обычное «Здравствуйте!» без файла, молча. Второго «мозга» здесь
+   * нет: воронка — заданные владельцем тексты, без модели; любой другой комментарий
+   * (и комментарий без кампании) уходит дальше без единого обращения к Meta.
+   */
+  const funnelOutcome = await tryFunnelComment(row);
+  if (funnelOutcome) return funnelOutcome;
   // A retained managed origin cannot enter legacy account/funnel/DM/moderation,
   // even after rollout OFF or when its genuine source proof has expired.
   try {
@@ -1494,38 +1543,7 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
   // graph.instagram.com, а выдача — в Instagram Direct (см. lib/leadMagnet.ts).
   // Для комментария со страницы Facebook она не сработала бы, зато перехватила бы
   // ход у обычного бота и оставила человека без ответа вовсе.
-  if (channel === "INSTAGRAM" && (await leadMagnetActive())) {
-    // Маркер аккаунта поста обязателен: чужим Graph отвечает «Object with ID … does
-    // not exist», и объект из карточки не находится (см. loadMediaContext).
-    const context = await loadMediaContext(row.mediaId, channel, account.token);
-    const funnel = await tryLeadMagnetComment(
-      {
-        commentId: row.commentId,
-        mediaId: row.mediaId,
-        parentId: row.parentId,
-        authorId: row.authorId,
-        authorName: row.authorName,
-        text: row.text,
-        createdAt: row.createdAt,
-        accountExternalId: row.accountExternalId ?? undefined,
-      },
-      context.permalink
-    );
-    if (funnel) {
-      const replyCommentId = funnel.publicReply
-        ? await postCommentReply(row, funnel.publicReply, account.token)
-        : null;
-      const answered = Boolean(funnel.publicReply || funnel.dmSent);
-      await finish(row.id, {
-        status: answered ? "REPLIED" : "SKIPPED",
-        note: funnel.note,
-        propertyId: context.property?.id,
-        ...(funnel.publicReply ? { replyText: funnel.publicReply, replyCommentId, repliedAt: new Date() } : {}),
-        ...(funnel.dmSent ? { dmSentAt: new Date(), dmText: funnel.dmText } : {}),
-      });
-      return answered ? "replied" : "skipped";
-    }
-  }
+  // Воронка лид-магнита идёт ПЕРВОЙ в handleComment (tryFunnelComment, 10.12.2026) — для старого пути и для ядра.
 
   /**
    * СЛОВО ВОРОНКИ — ТОЛЬКО ВОРОНКЕ (решение владельца 16.08.2026).

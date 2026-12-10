@@ -315,6 +315,18 @@ export async function isFunnelKeyword(input: {
  * убрал галочку, — худший исход: человек нажал кнопку и не получил ничего.
  * Новых в воронку выключенная кампания при этом не пускает (см. `pickCampaign`).
  */
+/** Дешёвый вопрос до любых обращений к Meta (10.12.2026): может ли комментарий под этой
+ *  публикацией принадлежать включённой кампании. false — воронка его точно не возьмёт. */
+export async function funnelMayClaimComment(mediaId: string): Promise<boolean> {
+  for (const c of await loadCampaigns()) {
+    if (!c.enabled) continue;
+    if ([c.mediaId, ...(c.mediaIds ?? [])].includes(mediaId)) return true;
+    // Кампания, привязанная только ссылкой: без адреса публикации не сверить — решит tryLeadMagnetComment.
+    if ([c.postUrl, ...(c.postUrls ?? [])].some((u) => Boolean(u))) return true;
+  }
+  return false;
+}
+
 async function leadMagnetInUse(): Promise<boolean> {
   return (await loadCampaigns()).length > 0;
 }
@@ -1182,6 +1194,11 @@ async function tryRedeliver(
     // Отдаём ход обычному боту: наш сбой не повод оставить человека без ответа.
     return false;
   }
+}
+
+/** Та же метка кнопки для лички, которую ведёт ядро (lib/leadMagnetCoreDm.ts): одно правило разбора. */
+export function leadMagnetPayloadCampaignId(payload?: string): string | null {
+  return campaignIdFromPayload(payload);
 }
 
 function campaignIdFromPayload(payload?: string): string | null {

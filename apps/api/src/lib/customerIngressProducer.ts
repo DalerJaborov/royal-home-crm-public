@@ -205,8 +205,12 @@ export async function consumeCustomerInboxTicket(eventKey: string): Promise<
       void reportUnansweredCustomerTurn(eventKey, CUSTOMER_CHANNEL_OFF_REASON);
       return { status: "held", reason: CUSTOMER_CHANNEL_OFF_REASON };
     }
+    // Шаг воронки «чек-лист» (кнопка, «я подписался») забирает воронка, а не модель ядра (10.12.2026,
+    // lib/leadMagnetCoreDm.ts). Дальше — тот же путь удержанного билета с намеренной тишиной.
+    const { leadMagnetTookCoreTicket, LEAD_MAGNET_HANDLED } = await import("./leadMagnetCoreDm.js");
     const { runCustomerDmAgentTurn } = await import("./customerDmAgentTurn.js");
-    const turn = await runCustomerDmAgentTurn(eventKey);
+    const turn: CustomerDmAgentTurnResult = await leadMagnetTookCoreTicket(eventKey)
+      ? { status: "held", reason: LEAD_MAGNET_HANDLED } : await runCustomerDmAgentTurn(eventKey);
     // Что именно не прошло (Б4, 28.11.2026) — только в билет; потребителю хода — прежняя пара {status, reason}.
     const heldDetail = turn.status === "held" ? customerHeldDetail(turn.detail) : null;
     const result: CustomerDmAgentTurnResult = turn.status === "held" ? { status: "held", reason: turn.reason } : turn;

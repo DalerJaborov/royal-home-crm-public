@@ -30663,8 +30663,8 @@
         · обращается к базе своим SQL
       - void reportUnansweredCustomerTurn(eventKey, CUSTOMER_CHANNEL_OFF_REASON);
         · зовёт reportUnansweredCustomerTurn()
-    - const turn = await runCustomerDmAgentTurn(eventKey);
-      · зовёт runCustomerDmAgentTurn()
+    - const turn: CustomerDmAgentTurnResult = await leadMagnetTookCoreTicket(eventKey) ? { status: "held", reason: …
+      · зовёт leadMagnetTookCoreTicket()
     - const heldDetail = turn.status === "held" ? customerHeldDetail(turn.detail) : null;
       · зовёт customerHeldDetail()
     - если result.status === "held"
