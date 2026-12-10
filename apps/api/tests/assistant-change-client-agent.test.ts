@@ -72,6 +72,9 @@ let holderId = "";
 let rankId = "";
 let frozenId = "";
 const targetName = `Получательтест${runId} Фаррух`;
+/** Имя клиента без длинного ряда цифр (10.12.2026, облачный прогон #602): «Клиент передачи 8399594100 0» маска номеров
+ *  в превью прятала как телефон («83•••••••05»), и тест краснел по случайным цифрам времени. */
+const clientTag = Number(runId).toString(36);
 let targetId = "";
 
 async function agent(fullName: string, role: string, extra: Record<string, unknown> = {}) {
@@ -83,7 +86,7 @@ async function agent(fullName: string, role: string, extra: Record<string, unkno
 async function client(data: Record<string, unknown> = {}) {
   const row = await prisma.client.create({
     data: {
-      fullName: `Клиент передачи ${runId} ${clientIds.length}`,
+      fullName: `Клиент передачи ${clientTag} ${clientIds.length}`,
       phone: phone(),
       source: "PHONE_CALL",
       kind: "BUYER",
@@ -188,7 +191,7 @@ describe("превью «было → станет»", () => {
     expect(view.preview.becomes.agent).toBe(targetName);
     // Превью читает человек (событие confirm, список действий) — без тегов обёртки.
     expect(String(view.preview.was.clientName)).not.toContain("client_content");
-    expect(String(view.preview.was.clientName)).toContain(`Клиент передачи ${runId}`);
+    expect(String(view.preview.was.clientName)).toContain(`Клиент передачи ${clientTag}`);
     expect(view.preview.irreversible).toBeUndefined();
     const after = await prisma.client.findUniqueOrThrow({ where: { id: c.id } });
     expect(after.assignedAgentId).toBe(holderId);
