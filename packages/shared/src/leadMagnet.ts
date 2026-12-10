@@ -254,6 +254,59 @@ export function matchesKeyword(commentText: string, keywords: readonly string[])
   });
 }
 
+/**
+ * КОДОВОЕ СЛОВО, НАПИСАННОЕ САМОМУ АККАУНТУ В ЛИЧКУ (владелец 10.12.2026: «если
+ * пишут в личку, просто в личку пишут, тоже отправляй этот файл… Проверь
+ * подписку и отправляй»).
+ *
+ * Строже, чем у комментария: в личку пишут и настоящие вопросы о квартирах, и
+ * перехватить такой вопрос воронкой — значит оставить покупателя без ответа.
+ * Поэтому только КОРОТКОЕ сообщение (до DM_KEYWORD_MAX_WORDS слов): «Дастур»,
+ * «салом, чек-лист лутфан» — да, длинный рассказ с упоминанием чек-листа — нет.
+ *
+ * Опечатку прощаем одну (вставка, пропуск, замена, перестановка соседних букв) и
+ * только в слове из пяти и более букв с той же первой буквой: «дастр», «чеклис»,
+ * «дасутр» — да; короткие слова одной правкой превращаются в другие настоящие
+ * слова, и ложных выдач тогда не избежать.
+ */
+export const DM_KEYWORD_MAX_WORDS = 8;
+const DM_TYPO_MIN_LENGTH = 5;
+
+export function matchesDmKeyword(messageText: string, keywords: readonly string[]): boolean {
+  const words = messageText
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}\-_]+/u)
+    .map(normalizeForMatch)
+    .filter(Boolean);
+  if (words.length === 0 || words.length > DM_KEYWORD_MAX_WORDS) return false;
+  if (matchesKeyword(messageText, keywords)) return true;
+  // «чек лис» — два слова, а ключ один: сверяем и соседние пары, склеенные вместе.
+  const pieces = [...words, ...words.slice(1).map((w, i) => words[i] + w)];
+  return keywords.some((k) => {
+    const needle = normalizeForMatch(k);
+    if (needle.length < DM_TYPO_MIN_LENGTH) return false;
+    return pieces.some(
+      (p) => p[0] === needle[0] && Math.abs(p.length - needle.length) <= 1 && withinOneEdit(p, needle)
+    );
+  });
+}
+
+/** Расстояние Дамерау–Левенштейна не больше единицы (с перестановкой соседних букв). */
+function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length === b.length) {
+    const diff: number[] = [];
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff.push(i);
+    if (diff.length === 1) return true;
+    return diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]];
+  }
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  if (long.length - short.length !== 1) return false;
+  let i = 0;
+  while (i < short.length && short[i] === long[i]) i++;
+  return short.slice(i) === long.slice(i + 1);
+}
+
 function normalizeForMatch(value: string): string {
   return value.toLowerCase().replace(/[\s\-_.]+/g, "");
 }

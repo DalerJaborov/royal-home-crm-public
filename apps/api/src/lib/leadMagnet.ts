@@ -1,4 +1,4 @@
-import { matchesKeyword } from "@royal-home/shared";
+import { matchesDmKeyword, matchesKeyword } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { logSystemError } from "./systemError.js";
 import { publicUploadUrl } from "./crmPublicUrl.js";
@@ -325,6 +325,12 @@ export async function funnelMayClaimComment(mediaId: string): Promise<boolean> {
     if ([c.postUrl, ...(c.postUrls ?? [])].some((u) => Boolean(u))) return true;
   }
   return false;
+}
+
+/** Есть ли в сообщении из лички кодовое слово включённой кампании (см. openDeliveryByDmKeyword). */
+export async function isDmFunnelKeyword(text: string | undefined): Promise<boolean> {
+  if (!text) return false;
+  return (await loadCampaigns()).some((c) => c.enabled && c.keywords.length > 0 && matchesDmKeyword(text, c.keywords));
 }
 
 async function leadMagnetInUse(): Promise<boolean> {
@@ -886,7 +892,12 @@ export async function tryLeadMagnetMessage(msg: LeadMagnetMessage): Promise<bool
   // Живая воронка важнее брошенной: человек мог оставить старую кампанию
   // незакрытой и прийти по новой рекламе. Сортировкой в запросе это не выразить —
   // состояния сравнивались бы как строки, и FAILED оказался бы впереди INVITED.
-  const delivery = candidates.find((d) => d.state !== "FAILED") ?? candidates[0];
+  let delivery = candidates.find((d) => d.state !== "FAILED") ?? candidates[0];
+  // Кодовое слово, написанное в личку без комментария (владелец 10.12.2026): человек
+  // сам просит файл — заводим выдачу и идём обычным шагом с проверкой подписки.
+  if (!fromPayload && (!delivery || delivery.state === "FAILED")) {
+    delivery = (await openDeliveryByDmKeyword(msg, account.id)) ?? delivery;
+  }
   // Ни одной подходящей выдачи — человек к воронке отношения не имеет либо уже
   // всё получил. Второе — не «дальше говорит обычный бот»: см. tryRedeliver.
   if (!delivery) return tryRedeliver(msg, account);
@@ -1121,6 +1132,73 @@ export async function tryLeadMagnetMessage(msg: LeadMagnetMessage): Promise<bool
      */
     return false;
   }
+}
+
+/**
+ * ЧЕЛОВЕК САМ НАПИСАЛ В ЛИЧКУ КОДОВОЕ СЛОВО КАМПАНИИ (владелец 10.12.2026: «если
+ * пишут в личку, просто в личку пишут, тоже отправляй этот файл… Проверь подписку
+ * и отправляй»).
+ *
+ * Раньше воронка начиналась только с комментария: в личке она отвечала лишь тем,
+ * кого уже пригласила. Человек, увидевший ролик «напишите “дастур”» и написавший
+ * это слово в Direct, получал обычный ответ бота без файла.
+ *
+ * Здесь заводится та же запись выдачи, что и у комментария (commentId пустой —
+ * комментария не было), и дальше работает ОБЫЧНЫЙ шаг: подписан — файл, не подписан —
+ * просьба подписаться с кнопкой. Замок от повтора тот же — уникальная пара кампания +
+ * человек: два одинаковых сообщения подряд заведут одну запись.
+ *
+ * Узнаём слово строже, чем в комментарии (matchesDmKeyword): только короткое
+ * сообщение и одна опечатка — в личку пишут и настоящие вопросы о квартирах.
+ * Кампания без ключевых слов («любой комментарий») личку не перехватывает никогда.
+ *
+ * Воронка, которая этого человека уже отпустила (FAILED), по новой явной просьбе
+ * начинает круг заново — но не чаще раза в час: явное слово — это новое согласие,
+ * а не повод для навязчивости. Уже получивший файл человек идёт в tryRedeliver.
+ */
+const DM_KEYWORD_RESTART_COOLDOWN_MS = 60 * 60 * 1000;
+
+async function openDeliveryByDmKeyword(msg: LeadMagnetMessage, accountId: string | null) {
+  const text = msg.text ?? "";
+  const campaign = (await loadCampaigns()).find(
+    (c) =>
+      c.enabled &&
+      (!c.accountId || !accountId || c.accountId === accountId) &&
+      c.keywords.length > 0 &&
+      matchesDmKeyword(text, c.keywords)
+  );
+  if (!campaign) return null;
+
+  await prisma.leadMagnetDelivery.createMany({
+    data: [
+      {
+        campaignId: campaign.id,
+        igUserId: msg.senderId,
+        commentId: null,
+        commentText: `[личка] ${text}`.slice(0, 500),
+        state: "INVITED",
+      },
+    ],
+    skipDuplicates: true,
+  });
+  const row = await prisma.leadMagnetDelivery.findUnique({
+    where: { campaignId_igUserId: { campaignId: campaign.id, igUserId: msg.senderId } },
+    include: { campaign: { select: CAMPAIGN_FIELDS } },
+  });
+  if (!row || row.state === "DELIVERED") return null;
+  if (row.state !== "FAILED") return row;
+
+  // Отпущенный человек просит снова: новый круг, счётчик с нуля (см. deliverOnSecondClaim).
+  const restarted = await prisma.leadMagnetDelivery.updateMany({
+    where: {
+      id: row.id,
+      state: "FAILED",
+      updatedAt: { lte: new Date(Date.now() - DM_KEYWORD_RESTART_COOLDOWN_MS) },
+    },
+    data: { state: "INVITED", followChecks: 0, askedFollowAt: null, lastError: null, invitedAt: new Date() },
+  });
+  if (restarted.count === 0) return null;
+  return { ...row, state: "INVITED", followChecks: 0, askedFollowAt: null, lastError: null };
 }
 
 /**
