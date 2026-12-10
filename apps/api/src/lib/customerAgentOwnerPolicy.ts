@@ -89,17 +89,17 @@ type PublishSpec = Pick<z.infer<typeof customerAgentPublishRequestSchema>, 'expe
 type PublishAuthority = 'step_up' | 'retained_policy_refresh' | 'system_auto_refresh';
 export type CustomerAgentAutoRefreshSpec = Pick<PublishSpec,'expectedPolicyRevision'|'rollout'|'capabilities'|'reason'>;
 
-/** Post-deploy automatic adoption of an ORDINARY code revision (05.11.2026).
- * No signed-in actor: the caller (customerAgentAutoRefresh.ts) has already
- * proved prompt/tools/knowledge/limits/provider are byte-identical. Here it is
- * forced through the same routine guards as the button (same rollout share,
- * channels and capabilities, all idle checks, lineage, CAS) and can never carry
- * a quality/catalog/recruitment/media acknowledgement — those stay manual. */
 /** What a system auto refresh adopted beyond code (owner 10.12.2026: no decision, a notice). */
 export const CUSTOMER_AGENT_AUTO_ADOPTABLE_FIELDS=['promptHash','toolSchemaHash','knowledgeSchemaHash','knowledgeSourceHash','limits'] as const;
 export function customerAgentAutoAdoptedChanges(prior:Readonly<CustomerAgentRevision>,next:Readonly<Pick<CustomerAgentRevision,typeof CUSTOMER_AGENT_AUTO_ADOPTABLE_FIELDS[number]>>):string[] {
   return CUSTOMER_AGENT_AUTO_ADOPTABLE_FIELDS.filter(field=>!isDeepStrictEqual(prior[field],next[field]));
 }
+/** Post-deploy automatic adoption of a release (05.11.2026; since 10.12.2026 any
+ * release except a provider change — the caller customerAgentAutoRefresh.ts
+ * refuses that one). No signed-in actor. Forced through the same routine guards
+ * as the button (same rollout share, channels and capabilities, all idle checks,
+ * lineage, CAS); it never carries an owner acknowledgement flag — the advance
+ * below adopts instructions/knowledge itself via `autoApproved`. */
 export async function publishCustomerAgentAutoRefresh(spec:CustomerAgentAutoRefreshSpec) {
   return publishVerifiedCustomerAgentForOwner(null,{...spec,advanceIdleRevision:true},'system_auto_refresh');
 }

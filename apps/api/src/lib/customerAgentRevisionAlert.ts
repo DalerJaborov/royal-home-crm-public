@@ -95,6 +95,11 @@ async function alertDirectorsLoud(revisionId: string, idleBlocked = false): Prom
       where: { tag, createdAt: { gte: new Date(Date.now() - REVISION_HELD_REPEAT_MS) } }, select: { id: true },
     });
     if (already) return;
+    // Ночью звонит только ПЕРВАЯ за сутки (ревью #602): дальше громкие напоминания ведёт сторож «бот замолчал»,
+    // и только пока клиенты правда ждут; иначе две тревоги звонили бы по очереди всю ночь.
+    const first = !(await prisma.pendingDirectorAlert.findFirst({
+      where: { tag, createdAt: { gte: new Date(Date.now() - DAY) } }, select: { id: true },
+    }));
     const text = { title: BOT_STOPPED_TITLE, body: idleBlocked ? IDLE_BODY : BUTTON_BODY };
     const queued = await enqueueDirectorAlert({
       // Те же люди и тот же язык, что у сторожа «бот замолчал» (lib/botSilenceWatch.ts, владелец 27.11.2026: «по-человечески,
@@ -105,11 +110,11 @@ async function alertDirectorsLoud(revisionId: string, idleBlocked = false): Prom
       url: "/settings?tab=bot&task=rollout",
       level: "CRITICAL",
       severity: "critical",
-      realtime: true,
+      realtime: first,
       tag,
       recipientRoles: ["DIRECTOR", "ADMIN"],
     });
-    if (queued) await sendSilenceTelegram({ ...text, loud: true }, new Date());
+    if (queued) await sendSilenceTelegram({ ...text, loud: first }, new Date());
   } catch {
     // Строка в журнале уже есть; пуш — второй канал, ход из-за него не падает.
   }

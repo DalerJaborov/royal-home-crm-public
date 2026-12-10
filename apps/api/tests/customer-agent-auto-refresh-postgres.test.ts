@@ -203,14 +203,14 @@ it("waiting past the grace pages once; a transient error inside the grace does n
   expect(await autoRefreshCustomerAgentRevision()).toMatchObject({ status: "busy" });
   expect(await prisma.pendingDirectorAlert.count({ where: { tag: alertTag } })).toBe(1);
   // 10.12.2026: rings at night too, and repeats every 30 minutes while the bot stays held (was once a day).
-  expect(await prisma.pendingDirectorAlert.findFirst({ where: { tag: alertTag } })).toMatchObject({ realtime: true, urgent: true });
+  expect(await prisma.pendingDirectorAlert.findFirst({ where: { tag: alertTag }, orderBy: { createdAt: "asc" } })).toMatchObject({ realtime: true, urgent: true });
   now.mockReturnValue(t0 + AUTO_REFRESH_GRACE_MS + 10 * 60_000);
   expect(await autoRefreshCustomerAgentRevision()).toMatchObject({ status: "busy" });
   expect(await prisma.pendingDirectorAlert.count({ where: { tag: alertTag } })).toBe(1);
   now.mockReturnValue(t0 + AUTO_REFRESH_GRACE_MS + REVISION_HELD_REPEAT_MS + 1000);
   expect(await autoRefreshCustomerAgentRevision()).toMatchObject({ status: "busy" });
   now.mockRestore();
-  expect(await prisma.pendingDirectorAlert.count({ where: { tag: alertTag } })).toBe(2);
+  expect((await prisma.pendingDirectorAlert.findMany({ where: { tag: alertTag }, orderBy: { createdAt: "asc" } })).map((a) => a.realtime)).toEqual([true, false]);
   // Blocked by idle, not by a decision: the text names the blocker and does not
   // send the owner to the button that waits for the same idle (prod 26.11.2026).
   const journal = await prisma.errorLog.findFirst({ where: { dedupKey: `customer-agent-revision-held:${oldId}` }, orderBy: { createdAt: "desc" } });
@@ -274,7 +274,7 @@ it("stale public comments and dead deliveries do not hold the switch; live ones 
     const id = randomUUID(); ids.push(id);
     await prisma.$executeRaw`INSERT INTO "InstagramComment" ("id","commentId","mediaId","authorId","text","replyDueAt","status","attempts",
       "publicOriginVersion","publicOriginCiphertext","publicOriginCapturedAt","createdAt","updatedAt") VALUES (${id},${`${tag}-${id}`},${`${tag}-media`},${`${tag}-author`},'synthetic',now(),
-      ${status},12,1,'synthetic-origin',now(),now()-make_interval(mins => ${minutesAgo}::int),now()-make_interval(mins => ${minutesAgo}::int))`;
+      ${status},12,1,'synthetic-origin',now()-make_interval(mins => ${minutesAgo}::int),now()-make_interval(mins => ${minutesAgo}::int),now())`;
   };
   try {
     for (const status of ["PENDING", "WORKING", "WORKING_STAFF", "ERROR"]) await comment(status, 31);

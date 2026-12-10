@@ -161,7 +161,7 @@ describe("Ночной звонок — только «бот молчит»", (
   it("realtime: true у enqueueDirectorAlert есть ровно у двух сторожей", () => {
     const root = path.resolve(__dirname, "..");
     const users = walk(path.join(root, "src"))
-      .filter((file) => { const src = readFileSync(file, "utf8"); return /enqueueDirectorAlert/.test(src) && /realtime:\s*true/.test(src); })
+      .filter((file) => { const src = readFileSync(file, "utf8"); return /enqueueDirectorAlert/.test(src) && /realtime:\s*(?!false\b)\w/.test(src); })
       .map((file) => path.relative(root, file).split(path.sep).join("/"))
       .filter((file) => file !== "src/lib/directorAlertQueue.ts");
     expect(users.sort()).toEqual([...allowed].sort());

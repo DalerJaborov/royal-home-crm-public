@@ -8,12 +8,18 @@
 -- ERROR row waits until someone looks, a READY/IN_FLIGHT outbox part whose
 -- transport keeps failing waits as long as its retries.
 --
--- Rule (owner 10.12.2026): work nobody has touched for 30 minutes is not
--- "in flight". It no longer holds the revision switch; the comment queue keeps
--- (or finishes) the row by itself and the «комментарий ждёт человека» sweep shows
--- it to a person. Live work (touched within 30 minutes) still blocks exactly as
--- before. ONE DOOR stays customer_agent_core_idle_blockers(); the advance trigger,
--- the owner publication check and the alert all read it. No data updates here.
+-- Rule (owner 10.12.2026): a comment captured more than 30 minutes ago is not
+-- "in flight" (measured from the immutable "publicOriginCapturedAt", NOT
+-- "updatedAt": the comment queue re-claims a held row every 10 minutes and would
+-- keep it "fresh" for ~2 hours; the core pin of a public turn lives 120 s). A
+-- reply actually being delivered is still held by the 'delivery' blocker. A
+-- delivery part older than 30 minutes without a live lease no longer holds the
+-- switch either; after the switch its fence (policyRevision) is stale, so it is
+-- never sent twice — it is not sent at all, and the client is answered by a
+-- person (accepted trade-off: one lost reply instead of a silent bot everywhere).
+-- Live work still blocks as before. ONE DOOR stays customer_agent_core_idle_blockers();
+-- the advance trigger, the owner publication check and the alert all read it.
+-- No data updates here.
 BEGIN;
 CREATE OR REPLACE FUNCTION customer_agent_delivery_requires_idle() RETURNS boolean LANGUAGE sql VOLATILE AS $$
   SELECT EXISTS (
@@ -37,10 +43,10 @@ CREATE OR REPLACE FUNCTION customer_agent_core_idle_blockers() RETURNS text[] LA
       AND NOT customer_agent_ticket_orphaned(t."eventKey",t."processingState",t."receivedAt",t."leaseUntil",t."providerDeadlineAt",t."providerOperationId")) THEN 'customer_turn' END,
     CASE WHEN EXISTS(SELECT 1 FROM "InstagramComment" WHERE "publicOriginCiphertext" IS NOT NULL
       AND "status" IN ('PENDING','WORKING','WORKING_STAFF','ERROR')
-      AND "updatedAt" >= clock_timestamp()-interval '30 minutes') THEN 'instagram_comment' END,
+      AND "publicOriginCapturedAt" >= clock_timestamp()-interval '30 minutes') THEN 'instagram_comment' END,
     CASE WHEN EXISTS(SELECT 1 FROM "TelegramGroupComment" WHERE "publicOriginCiphertext" IS NOT NULL
       AND "status" IN ('PENDING','WORKING','WORKING_STAFF','ERROR')
-      AND "updatedAt" >= clock_timestamp()-interval '30 minutes') THEN 'telegram_comment' END,
+      AND "publicOriginCapturedAt" >= clock_timestamp()-interval '30 minutes') THEN 'telegram_comment' END,
     CASE WHEN customer_agent_delivery_requires_idle() THEN 'delivery' END,
     CASE WHEN EXISTS(SELECT 1 FROM "CustomerPublicEffect" WHERE "status"='IN_FLIGHT'
       AND "createdAt">clock_timestamp()-interval '5 minutes') THEN 'public_effect' END,

@@ -201,6 +201,9 @@ self.addEventListener("push", (event) => {
       .showNotification(payload.title, {
         body: payload.body,
         tag: payload.tag,
+        // Повтор срочной тревоги с тем же tag («бот молчит», ревью #602): без renotify Chrome/Android
+        // заменяет прежнее уведомление беззвучно, и напоминание не звонит.
+        ...(payload.tag && payload.level === "CRITICAL" ? { renotify: true } : {}),
         // Аватар клиента: настоящее фото из мессенджера (lib/clientAvatar.ts) либо, если
         // фото нет, нарисованный сервером кружок с тоном по имени и значком «покупатель/
         // продавец» (lib/clientAvatarFallback.ts) — оба вида короткий путь /uploads/...,
