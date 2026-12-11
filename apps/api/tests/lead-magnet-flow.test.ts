@@ -1157,3 +1157,91 @@ describe("второе «я подписался» открывает выдач
     invalidateLeadMagnetCache();
   });
 });
+
+/**
+ * Кодовое слово в личку без комментария (владелец 10.12.2026: «если пишут в личку,
+ * просто в личку пишут, тоже отправляй этот файл… Проверь подписку и отправляй»).
+ */
+describe("кодовое слово в личку без комментария", () => {
+  it("не подписан — просим подписаться с кнопкой, подписался — файл", async () => {
+    following = false;
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "Салом, чек лист лутфан" })).toBe(true);
+    expectCardText(outgoing()[0].text, CAMPAIGN.followText);
+    expect(outgoing()[0].buttons).toEqual(["Я подписался"]);
+    const row = await prisma.leadMagnetDelivery.findFirst({ where: { campaignId, igUserId: IG_USER } });
+    expect(row?.state).toBe("AWAITING_FOLLOW");
+    expect(row?.commentId).toBeNull();
+
+    sent = [];
+    following = true;
+    await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "готово", payload: `lm:${campaignId}:followed` });
+    expect(outgoing()[0].text).toBe(CAMPAIGN.deliveredText);
+    expect((await prisma.leadMagnetDelivery.findFirst({ where: { campaignId } }))?.state).toBe("DELIVERED");
+  });
+
+  it("подписан — файл сразу, повтор того же слова второго файла не шлёт", async () => {
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "ЧЕКЛИСТ" })).toBe(true);
+    expect(outgoing().map((m) => m.text)).toEqual([CAMPAIGN.deliveredText, CAMPAIGN.link]);
+    sent = [];
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "чеклист" })).toBe(true);
+    expect(sent).toHaveLength(0);
+    expect(await prisma.leadMagnetDelivery.count({ where: { campaignId, igUserId: IG_USER } })).toBe(1);
+  });
+
+  it("одна опечатка — тоже слово; длинный вопрос, другое слово и выключенная кампания — нет", async () => {
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "чеклис" })).toBe(true);
+    await prisma.leadMagnetDelivery.deleteMany({ where: { campaignId } });
+    sent = [];
+
+    const long = "здравствуйте подскажите пожалуйста какие документы нужны для покупки квартиры есть чеклист";
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: long })).toBe(false);
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "а квартиры есть?" })).toBe(false);
+
+    await prisma.leadMagnetCampaign.update({ where: { id: campaignId }, data: { enabled: false } });
+    invalidateLeadMagnetCache();
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "чеклист" })).toBe(false);
+    expect(sent).toHaveLength(0);
+    expect(await prisma.leadMagnetDelivery.count({ where: { campaignId } })).toBe(0);
+  });
+
+  it("кампания «любой комментарий» без слов личку не перехватывает", async () => {
+    await prisma.leadMagnetCampaign.update({ where: { id: campaignId }, data: { keywords: [], anyComment: true, mediaId: `media-${runId}` } });
+    invalidateLeadMagnetCache();
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "чеклист" })).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("отпущенный человек (FAILED) по новому слову начинает круг заново, но не чаще раза в час", async () => {
+    following = false;
+    await prisma.leadMagnetDelivery.create({
+      data: { campaignId, igUserId: IG_USER, state: "FAILED", followChecks: 3, lastError: "не подписался" },
+    });
+    // Только что отпустили — молчим, ход у обычного бота.
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "чеклист" })).toBe(false);
+    expect(sent).toHaveLength(0);
+
+    await prisma.$executeRaw`UPDATE "LeadMagnetDelivery" SET "updatedAt" = ${new Date(Date.now() - 2 * 60 * 60 * 1000)} WHERE "campaignId" = ${campaignId}`;
+    expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "чеклист" })).toBe(true);
+    expectCardText(outgoing()[0].text, CAMPAIGN.followText);
+    const row = await prisma.leadMagnetDelivery.findFirst({ where: { campaignId } });
+    expect(row?.state).toBe("AWAITING_FOLLOW");
+    expect(row?.followChecks).toBe(1);
+  });
+
+  it("личка ядра: слово кампании — шаг воронки, обычный вопрос — нет", async () => {
+    const { leadMagnetOwnsCoreMessage } = await import("../src/lib/leadMagnetCoreDm.js");
+    expect(await leadMagnetOwnsCoreMessage(`peer-${runId}-kw`, undefined, new Date(), "Чек-лист!")).toBe(true);
+    expect(await leadMagnetOwnsCoreMessage(`peer-${runId}-kw`, undefined, new Date(), "сколько стоит квартира")).toBe(false);
+  });
+
+  it("правило узнавания: опечатка одна и в длинном слове, короткое сообщение", async () => {
+    const { matchesDmKeyword } = await import("@royal-home/shared");
+    const kw = ["дастур", "dastur", "чеклист", "чек-лист", "санчиш"];
+    for (const ok of ["Дастур", "дастр", "дасутр", "dastr", "чеклис", "чек лист пожалуйста", "салом санчишро равон кунед", "дастурро фиристед"]) {
+      expect(matchesDmKeyword(ok, kw), ok).toBe(true);
+    }
+    for (const no of ["салом", "квартира", "даст", "мастур", "один два три четыре пять шесть семь восемь дастур", "Сколько стоит?"]) {
+      expect(matchesDmKeyword(no, kw), no).toBe(false);
+    }
+  });
+});
