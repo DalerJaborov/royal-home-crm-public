@@ -46,10 +46,11 @@ import { sendStaffNotice } from "../telegram/staffNotice.js";
  * пауза бота, отписка, корзина, заглушённый спам, переписка, где сотрудник отвечал за последние сутки.
  *
  * КОМУ И КОГДА. Директору и администратору (владелец — директор) через очередь тревог руководству, срочно: мимо
- * часов алармов, днём телефон звонит сразу. НОЧЬЮ (21:00–08:00 по Душанбе) действует общее правило владельца
- * «ночью пуши запрещены всем» (lib/pushQuietHours.ts): запись в колокольчике появляется сразу, а звонок телефона —
- * в 08:00. Звонить ночью может только вид `realtime` — это решение владельца, здесь его нет.
- * Один эпизод — одно уведомление; пока он длится, напоминание не чаще раза в час и только если люди всё ещё ждут;
+ * часов алармов, днём телефон звонит сразу. НОЧЬЮ (21:00–08:00 по Душанбе) общее правило владельца «ночью пуши
+ * запрещены всем» (lib/pushQuietHours.ts) для «бот замолчал» НЕ действует (владелец 10.12.2026, после ночного простоя
+ * 09–10.12, о котором телефон узнал только в 08:00): тревога и напоминания идут `realtime` и в Telegram со звуком.
+ * «Бот снова отвечает» — по обычным часам.
+ * Один эпизод — одно уведомление; пока он длится, напоминание каждые 30 минут и только если люди всё ещё ждут;
  * когда бот снова ответил в каждой замолчавшей группе — «Бот снова отвечает». Если в замолчавших группах никто не
  * ждёт 6 часов (SILENCE_STALE_CLOSE_MS), эпизод закрывается молча: следующее молчание — новый эпизод и новое
  * уведомление. Эпизод хранится в `BotSilenceIncident` (переживает выкат), решение — под замком базы.
@@ -73,7 +74,8 @@ export const SILENCE_GRACE_MS = 10 * 60_000;
 /** Глубже не смотрим. */
 export const SILENCE_LOOKBACK_MS = 6 * 60 * 60_000;
 /** Напоминание руководству не чаще. */
-export const SILENCE_REMIND_MS = 60 * 60_000;
+/** Владелец 10.12.2026: пока бот молчит — напоминание каждые 30 минут (было раз в час). */
+export const SILENCE_REMIND_MS = 30 * 60_000;
 /** В замолчавших группах никто не ждёт столько — эпизод закрывается молча (не висит открытым неделями). */
 export const SILENCE_STALE_CLOSE_MS = 6 * 60 * 60_000;
 /** Сотрудник отвечал в переписке за это время — её ведёт человек, молчание бота там не сигнал. */
@@ -450,7 +452,7 @@ const TELEGRAM_TIMEOUT_MS = 20_000;
  * Тот же текст директору и администратору в Telegram. Зовётся только после коммита эпизода; ничего не бросает:
  * сбой одного получателя пишется в журнал ошибок и не мешает остальным и самому сторожу. Возвращает, скольким ушло.
  */
-export async function sendSilenceTelegram(text: { title: string; body: string }, now: Date): Promise<number> {
+export async function sendSilenceTelegram(text: { title: string; body: string; loud?: boolean }, now: Date): Promise<number> {
   try {
     if (!isTelegramEnabled() || !(await automationSwitchOn("botSilenceTelegramEnabled"))) return 0;
     const recipients = await prisma.agent.findMany({
@@ -460,7 +462,8 @@ export async function sendSilenceTelegram(text: { title: string; body: string },
     if (!recipients.length) return 0;
     // Тишина — то же правило, что у пушей: ночью (вне рабочего дня) без звука.
     const workdayOpen = !quietHoursDisabledByEnv() && isQuietHour(now) ? await isWithinWorkingHours(now) : false;
-    const silent = quietDecision({}, now, workdayOpen) !== "send";
+    // «Бот молчит для всех» (loud, владелец 10.12.2026) звучит и ночью — как и пуш (`realtime`).
+    const silent = text.loud ? false : quietDecision({}, now, workdayOpen) !== "send";
     const message = `${text.title}
 
 ${text.body}`;
@@ -497,7 +500,7 @@ export async function runBotSilenceWatchTick(now: Date = new Date()): Promise<Bo
   if (!(await automationSwitchOn("botSilenceWatchEnabled"))) return { action: "off", alerted: false };
   const snapshot = await loadSilenceSnapshot(now);
   // Что сказали руководству в этом тике: уходит в Telegram только после коммита (при откате транзакции — ничего).
-  const said: Array<{ title: string; body: string }> = [];
+  const said: Array<{ title: string; body: string; loud?: boolean }> = [];
   const result = await prisma.$transaction(async (tx) => {
     said.length = 0; // повтор транзакции Prisma не копит тексты прошлой попытки
     // Решение и запись — под одним замком: два процесса не заведут два эпизода и не пошлют одно уведомление дважды.
@@ -509,12 +512,14 @@ export async function runBotSilenceWatchTick(now: Date = new Date()): Promise<Bo
           missedKeys: Array.isArray(row.missedKeys) ? (row.missedKeys as unknown[]).filter((k): k is string => typeof k === "string") : [] }
       : null;
     const decision = decideBotSilence(snapshot, open, now);
-    const send = async (tag: string, text: { title: string; body: string }, urgent: boolean) => {
+    // loud: бот молчит прямо сейчас — звонок и звук в Telegram и ночью (владелец 10.12.2026: 09–10.12 ночной
+    // простой дошёл до телефона только в 08:00). «Бот снова отвечает» остаётся по обычным часам.
+    const send = async (tag: string, text: { title: string; body: string }, urgent: boolean, loud = false) => {
       const queued = await enqueueDirectorAlert({ ...text, url: ALERT_URL, tag, recipientRoles: [...ALERT_ROLES],
-        ...(urgent ? { level: "CRITICAL" as const, severity: "critical" as const } : {}) }, tx);
+        ...(urgent ? { level: "CRITICAL" as const, severity: "critical" as const } : {}), ...(loud ? { realtime: true } : {}) }, tx);
       // Не встало — откат всей записи эпизода: следующий тик попробует снова.
       if (!queued) throw new Error("очередь тревог руководству недоступна");
-      said.push(text);
+      said.push({ ...text, loud });
       return true;
     };
     const labels = snapshot.labels;
@@ -522,13 +527,13 @@ export async function runBotSilenceWatchTick(now: Date = new Date()): Promise<Bo
       const created = await tx.botSilenceIncident.create({ data: { groups: decision.groups, startedAt: decision.startedAt,
         detectedAt: now, lastAlertAt: now, lastActiveAt: now, missedKeys: decision.keys } });
       await send(`bot-silence-${created.id}`,
-        silenceAlertText({ groups: decision.groups, labels, since: decision.startedAt, waiting: decision.waiting, reminder: false, now }), true);
+        silenceAlertText({ groups: decision.groups, labels, since: decision.startedAt, waiting: decision.waiting, reminder: false, now }), true, true);
       return { action: decision.kind, alerted: true };
     }
     if (decision.kind === "update" && open) {
       if (decision.remind) {
         await send(`bot-silence-${open.id}`,
-          silenceAlertText({ groups: decision.groups, labels, since: open.startedAt, waiting: decision.waiting, reminder: true, now }), true);
+          silenceAlertText({ groups: decision.groups, labels, since: open.startedAt, waiting: decision.waiting, reminder: true, now }), true, true);
       }
       await tx.botSilenceIncident.update({ where: { id: open.id }, data: { groups: decision.groups, missedKeys: decision.keys,
         ...(decision.active ? { lastActiveAt: now } : {}), ...(decision.remind ? { lastAlertAt: now } : {}) } });

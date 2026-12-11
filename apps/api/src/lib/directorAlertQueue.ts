@@ -65,6 +65,12 @@ interface EnqueueParams {
    * сторожит tests/director-alert-urgent.test.ts.
    */
   severity?: DirectorAlertSeverity;
+  /**
+   * Звонить и в тихие часы ночью (владелец 10.12.2026). Только для «бот перестал
+   * отвечать всем клиентам» (lib/customerAgentRevisionAlert.ts, lib/botSilenceWatch.ts):
+   * список сторожит tests/director-alert-urgent.test.ts. Подразумевает "critical".
+   */
+  realtime?: boolean;
 }
 
 export type DirectorAlertSeverity = "critical" | "info";
@@ -87,7 +93,8 @@ export async function enqueueDirectorAlert(
         recipientPermission: params.recipientPermission ?? null,
         recipientRoles: params.recipientRoles ?? [],
         excludeAgentId: params.excludeAgentId ?? null,
-        urgent: params.severity === "critical",
+        urgent: params.severity === "critical" || params.realtime === true,
+        realtime: params.realtime === true,
       },
     });
     return true;
@@ -258,6 +265,7 @@ export async function flushDirectorAlertQueue(now: Date = new Date()): Promise<n
             body: item.body,
             url: item.url ?? undefined,
             tag,
+            ...(item.realtime ? { realtime: true } : {}),
           };
           // Колокольчик записан в ЭТОТ проход — прежний путь (лента + пуш одним вызовом).
           // Записан раньше, вне окна, — только звонок: иначе прочитанная вечером строка

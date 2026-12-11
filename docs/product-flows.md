@@ -21006,7 +21006,7 @@
         · читает в базе: botSilenceIncident
       - const decision = decideBotSilence(snapshot, open, now);
         · зовёт decideBotSilence()
-      - const send = async (tag: string, text: { title: string; body: string }, urgent: boolean)
+      - const send = async (tag: string, text: { title: string; body: string }, urgent: boolean, loud = false)
         · ошибка Error — «очередь тревог руководству недоступна»
         - const queued = await enqueueDirectorAlert({ ...text, url: ALERT_URL, tag, recipientRoles: [...ALERT_ROLES], .…
           · зовёт enqueueDirectorAlert()

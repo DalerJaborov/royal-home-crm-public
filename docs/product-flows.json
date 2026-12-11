@@ -93762,7 +93762,7 @@
           },
           {
            "k": "do",
-           "t": "const send = async (tag: string, text: { title: string; body: string }, urgent: boolean)",
+           "t": "const send = async (tag: string, text: { title: string; body: string }, urgent: boolean, loud = false)",
            "a": [
             "ошибка Error — «очередь тревог руководству недоступна»"
            ],

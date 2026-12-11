@@ -59,7 +59,6 @@ const { waitFor } = await import("./helpers/waitFor.js");
 
 const TOOL = "change_client_agent";
 const runId = `${Date.now()}`.slice(-7) + randomInt(100, 999);
-const clientTag = `c${Number(runId).toString(36)}`;
 const phone = () => `+99293${randomInt(1_000_000, 9_999_999)}`;
 
 const agentIds: string[] = [];
@@ -73,6 +72,9 @@ let holderId = "";
 let rankId = "";
 let frozenId = "";
 const targetName = `Получательтест${runId} Фаррух`;
+/** Имя клиента без длинного ряда цифр (10.12.2026, облачный прогон #602): «Клиент передачи 8399594100 0» маска номеров
+ *  в превью прятала как телефон («83•••••••05»), и тест краснел по случайным цифрам времени. */
+const clientTag = Number(runId).toString(36);
 let targetId = "";
 
 async function agent(fullName: string, role: string, extra: Record<string, unknown> = {}) {
@@ -84,8 +86,6 @@ async function agent(fullName: string, role: string, extra: Record<string, unkno
 async function client(data: Record<string, unknown> = {}) {
   const row = await prisma.client.create({
     data: {
-      // Не цифрами: 10 цифр runId маска телефонов (phoneTextMask) принимает за номер, когда они
-      // начинаются как код оператора (77…, 90…) — тест краснел в зависимости от времени запуска.
       fullName: `Клиент передачи ${clientTag} ${clientIds.length}`,
       phone: phone(),
       source: "PHONE_CALL",

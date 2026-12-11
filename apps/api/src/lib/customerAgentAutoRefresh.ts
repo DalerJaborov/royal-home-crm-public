@@ -6,16 +6,15 @@
 // 05.11 the core then stayed silent in every connected dialog until a director
 // pressed «Обновить версию бота» (03–05.11: two days without answers).
 //
-// What it does: exactly the button's routine refresh, but without a signed-in
-// actor and ONLY when the new revision differs from the active one in code
-// hashes alone. Prompt, tool definitions, knowledge schema/source, limits and
-// provider profile/policy must be byte-identical; rollout share, channels and
-// capabilities are copied unchanged and re-checked inside the publication
-// transaction; all idle checks, lineage and policy CAS stay in force. Anything
-// else (quality, recruitment, catalog, media upgrades) stays a manual decision
-// and keeps the loud alert. One provider exception (29.11.2026): the exact v3→v4
-// validity/price renewal (same model, tools, modalities and limits; only the
-// window and reference prices), otherwise the bot would go silent on 01.01.2027.
+// What it does: the button's routine refresh, without a signed-in actor.
+// Owner 30.11 and again 10.12.2026 («старого бота уничтожь, снова те же грабли»):
+// the bot adopts EVERY release by itself — code, prompt, tools, knowledge,
+// limits, upgrade pairs — and the director only gets a notice «бот обновлён».
+// Rollout share, channels and capabilities are copied unchanged and re-checked
+// inside the publication transaction; all idle checks, lineage and policy CAS
+// stay in force. The ONE thing left to the owner is a provider change (another
+// model or price profile = money), except the exact v3→v4 validity/price
+// renewal (29.11.2026), otherwise the bot would go silent on 01.01.2027.
 // Never returns to a revision that was ever superseded,
 // so an old process still alive during a rolling deploy cannot flip it back.
 import { randomUUID } from "node:crypto";
@@ -25,9 +24,8 @@ import { prisma } from "../db.js";
 import { createCustomerAgentMediaProviderSnapshot as createCustomerAgentProviderSnapshot, isCustomerAgentProviderRenewal } from "../ai/customerAgentProviderConfig.js";
 import { buildCurrentCustomerAgentManifest, registerCurrentCustomerAgentRevision } from "./customerAgentRegistration.js";
 import { customerAgentManifestId, decodeCustomerAgentRevision, type CustomerAgentManifest } from "./customerAgentRevision.js";
-import { CustomerAgentOwnerError, CUSTOMER_AGENT_AUTO_REFRESH_ACTOR_NAME, publishCustomerAgentAutoRefresh } from "./customerAgentOwnerPolicy.js";
-import { customerAgentQualityContinuityUpgradeVersion } from "./customerAgentQualityContinuityUpgrade.js";
-import { reportCustomerAgentRevisionHeld, setCustomerAgentAutoRefreshPending } from "./customerAgentRevisionAlert.js";
+import { CustomerAgentOwnerError, CUSTOMER_AGENT_AUTO_REFRESH_ACTOR_NAME, customerAgentAutoAdoptedChanges, publishCustomerAgentAutoRefresh } from "./customerAgentOwnerPolicy.js";
+import { notifyCustomerAgentAutoAdopted, reportCustomerAgentRevisionHeld, setCustomerAgentAutoRefreshPending } from "./customerAgentRevisionAlert.js";
 import { releaseOrphanedCustomerAgentClaims } from "./customerAgentOrphanClaims.js";
 
 /** What keeps the core from being idle, from the ONE idle door the advance
@@ -46,25 +44,21 @@ export type CustomerAgentAutoRefreshResult =
   | { status: "busy"; reason: string }
   | { status: "manual_required"; reason: string };
 
-/** Fields that decide WHAT the bot says or may do. Any change → owner decision. */
-const PINNED_FIELDS = ["promptHash", "toolSchemaHash", "knowledgeSchemaHash", "knowledgeSourceHash",
-  "providerProfileHash", "providerPolicyHash", "limits"] as const;
+/** Provider = which model answers and at what price. The only owner decision left. */
+const PROVIDER_FIELDS = ["providerProfileHash", "providerPolicyHash"] as const;
 
-/** Pure: why `next` is NOT an ordinary code refresh of `prior`, or null if it is. */
+/** Pure: why the system may NOT adopt `next` by itself, or null if it may. */
 export function customerAgentAutoRefreshBlocker(prior: Readonly<CustomerAgentRevision>, next: CustomerAgentManifest): string | null {
-  const renewal = isCustomerAgentProviderRenewal(prior, next);
-  for (const field of PINNED_FIELDS) {
-    if (renewal && (field === "providerProfileHash" || field === "providerPolicyHash")) continue;
-    if (!isDeepStrictEqual(prior[field], next[field])) return `${field}_changed`;
-  }
-  if (customerAgentQualityContinuityUpgradeVersion(prior, next) !== null) return "quality_upgrade";
+  if (isCustomerAgentProviderRenewal(prior, next)) return null;
+  for (const field of PROVIDER_FIELDS) if (!isDeepStrictEqual(prior[field], next[field])) return `${field}_changed`;
   return null;
 }
 
 /** Idle/race outcomes: the next tick retries. Everything else needs the owner. */
 const RETRYABLE = new Set(["core_work_requires_idle_publication", "policy_changed", "revision_advance_target_unreachable"]);
 /** How long a pending automatic refresh may hold the loud alert back. */
-export const AUTO_REFRESH_GRACE_MS = 15 * 60_000;
+/** Owner 10.12.2026: the director hears about a held bot within 10 minutes (was 15). */
+export const AUTO_REFRESH_GRACE_MS = 10 * 60_000;
 
 let running: Promise<CustomerAgentAutoRefreshResult> | null = null;
 let busySince: number | null = null;
@@ -138,7 +132,8 @@ async function decide(seen: (activeId: string) => void): Promise<CustomerAgentAu
   if (!capabilities.success) return manual("policy_invalid");
   const stored = await prisma.customerAgentRevision.findUnique({ where: { id: activeId } });
   if (!stored) return manual("active_revision_missing");
-  const blocker = customerAgentAutoRefreshBlocker(decodeCustomerAgentRevision(stored), next);
+  const prior = decodeCustomerAgentRevision(stored);
+  const blocker = customerAgentAutoRefreshBlocker(prior, next);
   if (blocker) return manual(blocker);
   // The installed code is an ANCESTOR of the active revision: an old container
   // still running during a deploy must not "refresh" the policy back to itself.
@@ -163,12 +158,14 @@ async function decide(seen: (activeId: string) => void): Promise<CustomerAgentAu
       },
     });
     if (registered.id !== nextId) return manual("artifact_changed_during_refresh");
+    const adopted = customerAgentAutoAdoptedChanges(prior, next);
     await publishCustomerAgentAutoRefresh({
       expectedPolicyRevision: policy.policyRevision.toString(),
-      reason: `Автообновление после выката: ${activeId.slice(0, 12)} → ${nextId.slice(0, 12)} (изменился только код)`,
+      reason: `Автообновление после выката: ${activeId.slice(0, 12)} → ${nextId.slice(0, 12)} (${adopted.length ? `изменились: ${adopted.join(", ")}` : "изменился только код"})`,
       rollout: { ...rollout.data, candidateRevisionId: nextId, cohortId: randomUUID() },
       capabilities: capabilities.data,
     });
+    if (adopted.length) await notifyCustomerAgentAutoAdopted(nextId);
     return settle({ status: "refreshed" });
   } catch (error) {
     if (error instanceof CustomerAgentOwnerError && RETRYABLE.has(error.code)) return wait(activeId, error.code);
