@@ -323,7 +323,7 @@ describe("runBotSilenceWatchTick: на базе", () => {
     expect(await runBotSilenceWatchTick(T)).toEqual({ action: "none", alerted: false });
   });
 
-  it("один эпизод — одно уведомление; напоминание через час; «бот снова отвечает» без тех, кому ответили сотрудники", async () => {
+  it("один эпизод — одно уведомление; напоминание через 30 минут, звонит и ночью; «бот снова отвечает» без тех, кому ответили сотрудники", async () => {
     for (const ms of [-30, -25, -20]) await waitingChat({ waitMs: ms * MIN, heldCode: "current_artifact_revision_mismatch" });
     expect((await runBotSilenceWatchTick(T)).action).toBe("open");
     const incident = await openIncident();
@@ -331,12 +331,14 @@ describe("runBotSilenceWatchTick: на базе", () => {
 
     expect(await runBotSilenceWatchTick(at(5 * MIN))).toEqual({ action: "update", alerted: false });
     await waitingChat({ waitMs: 10 * MIN, heldCode: "current_artifact_revision_mismatch" });
-    expect(await runBotSilenceWatchTick(at(30 * MIN))).toEqual({ action: "update", alerted: false });
+    expect(await runBotSilenceWatchTick(at(29 * MIN))).toEqual({ action: "update", alerted: false });
     expect(await alertsOf(tag)).toHaveLength(1);
 
-    expect(await runBotSilenceWatchTick(at(61 * MIN))).toEqual({ action: "update", alerted: true });
+    // Владелец 10.12.2026: пока бот молчит — напоминание каждые 30 минут, и телефон звонит и ночью (`realtime`).
+    expect(await runBotSilenceWatchTick(at(31 * MIN))).toEqual({ action: "update", alerted: true });
     const alerts = await alertsOf(tag);
     expect(alerts).toHaveLength(2);
+    expect(alerts.every((a) => (a as { realtime?: boolean }).realtime === true)).toBe(true);
     expect(alerts[1].title).toBe("Бот всё ещё не отвечает клиентам");
     expect(alerts[1].body).toContain("с 15:30. Без ответа уже 4 человека.");
 
