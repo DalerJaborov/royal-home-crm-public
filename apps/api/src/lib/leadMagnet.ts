@@ -1385,8 +1385,27 @@ async function send(
     // но Meta его не приняла; тогда человек хотя бы скачает его сам.
     const link = campaign.link?.trim() || fileUrl;
     if (link) {
-      const linkMid = await sendMessage("INSTAGRAM", igUserId, link, accountToken);
-      said.push({ text: link, mid: linkMid });
+      // Карточка с кнопкой («Гирифтани PDF») вместо голой ссылки (12.12.2026,
+      // владелец: «пришла просто ссылка без кнопки»). Не вышла или адрес не https —
+      // уходит прежняя ссылка отдельным сообщением, выдача от этого не страдает.
+      let linkMid: string | null | undefined;
+      let sentAsCard = false;
+      if (/^https:\/\//i.test(link) && campaign.inviteButton.trim()) {
+        try {
+          linkMid = await sendButtonCard(
+            "INSTAGRAM",
+            igUserId,
+            campaign.inviteText,
+            { title: campaign.inviteButton, url: link },
+            accountToken
+          );
+          sentAsCard = true;
+        } catch (err) {
+          void logSystemError("meta", `Воронка «${campaign.name}»: карточка со ссылкой не ушла, шлём ссылку: ${describeError(err)}`);
+        }
+      }
+      if (!sentAsCard) linkMid = await sendMessage("INSTAGRAM", igUserId, link, accountToken);
+      said.push({ text: sentAsCard ? `[кнопка «${campaign.inviteButton}» → ${link}]` : link, mid: linkMid });
     } else if (campaign.filePath) {
       shortfall = fileUrl
         ? "файл не принят Instagram, запасной ссылки нет"

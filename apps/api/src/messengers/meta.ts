@@ -2561,6 +2561,13 @@ async function sendImageImpl(
  * какой ступени человек. Текст кнопки для этого не годится: «Хочу чек-лист»
  * человек может и напечатать руками, и тогда нажатие от слов не отличить.
  */
+/** Кнопка-ссылка карточки (`web_url`): открывает адрес, в вебхук ничего не шлёт. Только https. */
+export interface UrlCardButton {
+  /** До 20 знаков, как у postback-кнопки. */
+  title: string;
+  url: string;
+}
+
 export interface QuickReplyButton {
   /** До 20 знаков — предел Meta, дальше запрос отвергается целиком. */
   title: string;
@@ -2630,7 +2637,7 @@ async function sendButtonCardImpl(
   channel: MetaChannel,
   recipientId: string,
   text: string,
-  button: QuickReplyButton,
+  button: QuickReplyButton | UrlCardButton,
   tokenOverride?: string,
   /** Отправить как private reply на комментарий: recipient = comment_id. */
   asCommentReply = false,
@@ -2651,7 +2658,11 @@ async function sendButtonCardImpl(
    */
 ): Promise<string | null> {
   const c = await loadCredentials();
-  const { token: fallbackToken } = buildQuickReplyRequest(c, channel, recipientId, text, [button]);
+  const asUrl = "url" in button;
+  if (asUrl && !/^https:\/\//i.test(button.url)) throw new Error("Кнопка-ссылка принимает только https-адрес");
+  const { token: fallbackToken } = buildQuickReplyRequest(c, channel, recipientId, text, [
+    asUrl ? { title: button.title, payload: "url" } : button,
+  ]);
   const token = tokenOverride || fallbackToken;
   if (!token) throw new Error(`Маркер доступа для ${channel} не задан в Настройках`);
 
@@ -2697,7 +2708,11 @@ async function sendButtonCardImpl(
             {
               title,
               ...(subtitle ? { subtitle } : {}),
-              buttons: [{ type: "postback", title: button.title.slice(0, 20), payload: button.payload.slice(0, 1000) }],
+              buttons: [
+                "url" in button
+                  ? { type: "web_url", title: button.title.slice(0, 20), url: button.url }
+                  : { type: "postback", title: button.title.slice(0, 20), payload: button.payload.slice(0, 1000) },
+              ],
             },
           ],
         },
