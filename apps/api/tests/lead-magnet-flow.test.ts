@@ -594,8 +594,13 @@ describe("ответ в директ и проверка подписки", () =
 
     const messages = outgoing();
     expect(messages[0].text).toBe(CAMPAIGN.deliveredText);
-    // Файла у кампании нет — уходит запасная ссылка, а не тишина.
-    expect(messages[1].text).toBe(CAMPAIGN.link);
+    // Файла у кампании нет — уходит запасная ссылка, а не тишина. С 12.12.2026 это
+    // карточка с кнопкой-ссылкой (web_url), а не голый адрес.
+    expect(messages[1].text).toBe(CAMPAIGN.inviteText);
+    expect(messages[1].buttons).toEqual([CAMPAIGN.inviteButton]);
+    const card = (sent[1].body as { message: { attachment: { payload: { elements: { buttons: { type: string; url: string }[] }[] } } } })
+      .message.attachment.payload.elements[0].buttons[0];
+    expect(card).toMatchObject({ type: "web_url", url: CAMPAIGN.link });
 
     const delivery = await prisma.leadMagnetDelivery.findFirst({ where: { campaignId, igUserId: IG_USER } });
     expect(delivery?.state).toBe("DELIVERED");
@@ -1181,7 +1186,7 @@ describe("кодовое слово в личку без комментария"
 
   it("подписан — файл сразу, повтор того же слова второго файла не шлёт", async () => {
     expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "ЧЕКЛИСТ" })).toBe(true);
-    expect(outgoing().map((m) => m.text)).toEqual([CAMPAIGN.deliveredText, CAMPAIGN.link]);
+    expect(outgoing().map((m) => m.text)).toEqual([CAMPAIGN.deliveredText, CAMPAIGN.inviteText]); // ссылка — карточкой с кнопкой
     sent = [];
     expect(await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "чеклист" })).toBe(true);
     expect(sent).toHaveLength(0);
