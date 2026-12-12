@@ -2448,7 +2448,9 @@ async function sendMessageImpl(
   outbound?: { origin?: OutboundOrigin; recipientName?: string | null; transport?: CustomerTransportReference;
     customerReplyPrincipal?: CustomerPrincipal;
     /** Ответ ядра на конкретное входящее (см. OutboundRequest.answersInbound). */
-    answersInbound?: boolean }
+    answersInbound?: boolean;
+    /** Служебный шаблон воронки: правило «не повторяться» не применять (см. OutboundRequest.allowRepeat). */
+    allowRepeat?: boolean }
 ): Promise<string | null> {
   const loaded = await loadCredentials();
   const captured = outbound?.transport ?? await resolveLegacyMetaSendTransport(loaded, channel, recipientId, tokenOverride);
@@ -2464,6 +2466,7 @@ async function sendMessageImpl(
     recipientName: outbound?.recipientName,
     transport: captured,
     answersInbound: outbound?.answersInbound,
+    allowRepeat: outbound?.allowRepeat,
   });
   if (!verdict.allowed) {
     console.warn(`[щит] ${channel} → ${recipientId}: ${verdict.reasonText}`);
