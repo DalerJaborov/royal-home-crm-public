@@ -1339,6 +1339,12 @@ async function deliver(
   }
 }
 
+/**
+ * Выдача файла — ответ на нажатие кнопки и один и тот же текст для всех, поэтому
+ * щит исходящих не должен резать её как «дословный повтор» (см. OutboundRequest.allowRepeat).
+ */
+const FUNNEL_TEMPLATE_SEND = { answersInbound: true, allowRepeat: true } as const;
+
 /** Собственно отправка — вынесена из `deliver`, чтобы замок стоял ровно вокруг неё. */
 async function send(
   deliveryId: string,
@@ -1348,7 +1354,7 @@ async function send(
   accountToken?: string
 ): Promise<SaidMessage[]> {
   const said: SaidMessage[] = [];
-  const deliveredMid = await sendMessage("INSTAGRAM", igUserId, campaign.deliveredText, accountToken);
+  const deliveredMid = await sendMessage("INSTAGRAM", igUserId, campaign.deliveredText, accountToken, FUNNEL_TEMPLATE_SEND);
   said.push({ text: campaign.deliveredText, mid: deliveredMid });
 
   const fileUrl = campaign.filePath ? publicUploadUrl(campaign.filePath) : null;
@@ -1404,7 +1410,7 @@ async function send(
           void logSystemError("meta", `Воронка «${campaign.name}»: карточка со ссылкой не ушла, шлём ссылку: ${describeError(err)}`);
         }
       }
-      if (!sentAsCard) linkMid = await sendMessage("INSTAGRAM", igUserId, link, accountToken);
+      if (!sentAsCard) linkMid = await sendMessage("INSTAGRAM", igUserId, link, accountToken, FUNNEL_TEMPLATE_SEND);
       said.push({ text: sentAsCard ? `[кнопка «${campaign.inviteButton}» → ${link}]` : link, mid: linkMid });
     } else if (campaign.filePath) {
       shortfall = fileUrl
