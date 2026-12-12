@@ -12,6 +12,7 @@ import {
   fetchInstagramProfile,
   FileUnsupportedInChannelError,
   sendButtonCard,
+  sendUrlButtonsCard,
   sendFile,
   sendMessage,
   sendPrivateReply,
@@ -167,6 +168,9 @@ export interface ActiveCampaign {
   deliveredText: string;
   filePath: string | null;
   fileName: string | null;
+  /** Таджикская версия файла: с русским даёт карточку «Ба тоҷикӣ» / «Ба русӣ». */
+  filePathTg: string | null;
+  fileNameTg: string | null;
   link: string | null;
   handoffToBot: boolean;
 }
@@ -196,6 +200,8 @@ const CAMPAIGN_FIELDS = {
   deliveredText: true,
   filePath: true,
   fileName: true,
+  filePathTg: true,
+  fileNameTg: true,
   link: true,
   handoffToBot: true,
 } as const;
@@ -1339,6 +1345,9 @@ async function deliver(
   }
 }
 
+/** Заголовок карточки выбора языка PDF (до 80 знаков, без тире). */
+const LANGUAGE_CHOICE_TEXT = "Дастурро ба кадом забон мехоҳед?";
+
 /** Собственно отправка — вынесена из `deliver`, чтобы замок стоял ровно вокруг неё. */
 async function send(
   deliveryId: string,
@@ -1352,8 +1361,39 @@ async function send(
   said.push({ text: campaign.deliveredText, mid: deliveredMid });
 
   const fileUrl = campaign.filePath ? publicUploadUrl(campaign.filePath) : null;
+  const fileUrlTg = campaign.filePathTg ? publicUploadUrl(campaign.filePathTg) : null;
   let asFile = false;
-  if (fileUrl) {
+  // Два языка (12.12.2026): одна карточка с кнопками «Ба тоҷикӣ» / «Ба русӣ».
+  // Instagram PDF файлом не принимает, поэтому sendFile здесь не пробуем вовсе.
+  // Не вышла карточка — одним сообщением две ссылки; выдача от этого не страдает.
+  // Нет таджикского файла (или адреса CRM) — всё идёт прежним путём ниже.
+  let sentTwoLanguages = false;
+  if (fileUrl && fileUrlTg && /^https:\/\//i.test(fileUrl) && /^https:\/\//i.test(fileUrlTg)) {
+    let langMid: string | null | undefined;
+    let asCard = false;
+    try {
+      langMid = await sendUrlButtonsCard(
+        "INSTAGRAM",
+        igUserId,
+        LANGUAGE_CHOICE_TEXT,
+        [
+          { title: "Ба тоҷикӣ", url: fileUrlTg },
+          { title: "Ба русӣ", url: fileUrl },
+        ],
+        accountToken
+      );
+      asCard = true;
+    } catch (err) {
+      void logSystemError("meta", `Воронка «${campaign.name}»: карточка выбора языка не ушла, шлём две ссылки: ${describeError(err)}`);
+    }
+    if (!asCard) langMid = await sendMessage("INSTAGRAM", igUserId, `Ба тоҷикӣ: ${fileUrlTg}\nБа русӣ: ${fileUrl}`, accountToken);
+    said.push({
+      text: asCard ? `[кнопки «Ба тоҷикӣ» → ${fileUrlTg}, «Ба русӣ» → ${fileUrl}]` : `Ба тоҷикӣ: ${fileUrlTg}\nБа русӣ: ${fileUrl}`,
+      mid: langMid,
+    });
+    sentTwoLanguages = true;
+  }
+  if (fileUrl && !sentTwoLanguages) {
     try {
       const fileMid = await sendFile("INSTAGRAM", igUserId, fileUrl, accountToken);
       asFile = true;
@@ -1379,7 +1419,7 @@ async function send(
    */
   let shortfall: string | null = null;
 
-  if (!asFile) {
+  if (!asFile && !sentTwoLanguages) {
     // Ссылка отдельным сообщением: в Instagram она так становится кликабельной
     // и не теряется в конце длинного текста. `fileUrl` вторым запасом — файл есть,
     // но Meta его не приняла; тогда человек хотя бы скачает его сам.

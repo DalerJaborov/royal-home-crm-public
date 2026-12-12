@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **823**. Развилок в самих путях: **2605**; вместе с задачами по расписанию и фоновыми заданиями — **4672**. Модулей: **92**.
+Путей: **823**. Развилок в самих путях: **2606**; вместе с задачами по расписанию и фоновыми заданиями — **4673**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -8445,7 +8445,7 @@
     · ответ 404 — «Кампания не найдена»
 - const created = await prisma.leadMagnetCampaign.create({ data: { ...fields, name: copyName(source.name), enab…
   · создаёт в базе: leadMagnetCampaign
-- const withFile = copiedPath ? await prisma.leadMagnetCampaign.update({ where: { id: created.id }, data: { fil…
+- const withFile = copiedPath || copiedPathTg ? await prisma.leadMagnetCampaign.update({ where: { id: created.i…
   · меняет в базе: leadMagnetCampaign
 - logAudit(req, "SETTINGS_UPDATE", "LeadMagnetCampaign", withFile.id, { name: withFile.name, created: true, dup…
   · зовёт logAudit()
@@ -8549,6 +8549,9 @@
   · удаляет в базе: leadMagnetCampaign
 - если campaign.filePath
   - await removeFile(campaign.filePath);
+    · зовёт removeFile()
+- если campaign.filePathTg
+  - await removeFile(campaign.filePathTg);
     · зовёт removeFile()
 - logAudit(req, "SETTINGS_UPDATE", "LeadMagnetCampaign", campaign.id, { name: campaign.name, deleted: true });
   · зовёт logAudit()

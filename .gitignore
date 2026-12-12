@@ -63,7 +63,7 @@ apps/web/devtools/
 apps/web/window-shots/
 
 # Промежуточный HTML сборки PDF-гида — пересоздаётся командой сборки.
-docs/lead-magnets/.checklist.build.html
+docs/lead-magnets/.checklist.build*.html
 
 # Покрытие тестов и кэши инструментов.
 coverage/
