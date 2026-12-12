@@ -60,6 +60,8 @@ const CAMPAIGN_FIELDS = {
   filePath: true,
   fileName: true,
   fileSize: true,
+  filePathTg: true,
+  fileNameTg: true,
   link: true,
   handoffToBot: true,
   createdAt: true,
@@ -291,7 +293,8 @@ leadMagnetsRouter.post("/:id/duplicate", requirePermission("settings.manage"), a
 
   // Поля, которые у копии обязаны быть своими, вынимаем из спреда явно: id и даты
   // ставит база, файл переносится ниже отдельным шагом.
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, filePath, fileName, fileSize, ...fields } = source;
+  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, filePath, fileName, fileSize, filePathTg, fileNameTg, ...fields } =
+    source;
 
   const created = await prisma.leadMagnetCampaign.create({
     data: { ...fields, name: copyName(source.name), enabled: false, createdById: req.agent?.id ?? null },
@@ -300,14 +303,19 @@ leadMagnetsRouter.post("/:id/duplicate", requirePermission("settings.manage"), a
 
   // Имя на диске содержит id кампании (см. загрузку файла), поэтому копировать
   // можно только когда id уже есть — то есть после create, вторым запросом.
-  const copiedPath = filePath ? await copyStoredFile(filePath, created.id) : null;
-  const withFile = copiedPath
-    ? await prisma.leadMagnetCampaign.update({
-        where: { id: created.id },
-        data: { filePath: copiedPath, fileName, fileSize },
-        select: CAMPAIGN_FIELDS,
-      })
-    : created;
+  const copiedPath = filePath ? await copyStoredFile(filePath, created.id, "ru") : null;
+  const copiedPathTg = filePathTg ? await copyStoredFile(filePathTg, created.id, "tg") : null;
+  const withFile =
+    copiedPath || copiedPathTg
+      ? await prisma.leadMagnetCampaign.update({
+          where: { id: created.id },
+          data: {
+            ...(copiedPath ? { filePath: copiedPath, fileName, fileSize } : {}),
+            ...(copiedPathTg ? { filePathTg: copiedPathTg, fileNameTg } : {}),
+          },
+          select: CAMPAIGN_FIELDS,
+        })
+      : created;
 
   invalidateLeadMagnetCache();
   logAudit(req, "SETTINGS_UPDATE", "LeadMagnetCampaign", withFile.id, {
@@ -389,7 +397,7 @@ leadMagnetsRouter.patch("/:id/enabled", requirePermission("settings.manage"), as
 leadMagnetsRouter.delete("/:id", requirePermission("settings.manage"), async (req, res) => {
   const campaign = await prisma.leadMagnetCampaign.findUnique({
     where: { id: req.params.id },
-    select: { id: true, name: true, filePath: true },
+    select: { id: true, name: true, filePath: true, filePathTg: true },
   });
   if (!campaign) return res.status(404).json({ error: "Кампания не найдена" });
 
@@ -398,6 +406,7 @@ leadMagnetsRouter.delete("/:id", requirePermission("settings.manage"), async (re
   // не нужно.
   await prisma.leadMagnetCampaign.delete({ where: { id: campaign.id } });
   if (campaign.filePath) await removeFile(campaign.filePath);
+  if (campaign.filePathTg) await removeFile(campaign.filePathTg);
   invalidateLeadMagnetCache();
   logAudit(req, "SETTINGS_UPDATE", "LeadMagnetCampaign", campaign.id, { name: campaign.name, deleted: true });
   res.json({ ok: true });
@@ -557,12 +566,12 @@ function copyName(name: string): string {
  * в самой карточке кампании строкой «Отдаём текстом» и приложит PDF сам. Уронить
  * здесь ошибку значило бы не отдать и тексты.
  */
-async function copyStoredFile(sourcePath: string, newCampaignId: string): Promise<string | null> {
+async function copyStoredFile(sourcePath: string, newCampaignId: string, suffix = "ru"): Promise<string | null> {
   // Та же проверка пути, что и в removeFile: строка пришла из базы, но ходить по
   // ней в файловую систему без сверки нельзя.
   if (!sourcePath.startsWith(`/uploads/${LEAD_MAGNET_DIR}/`) || sourcePath.includes("..")) return null;
   const from = path.join(uploadsDir, sourcePath.replace("/uploads/", ""));
-  const stored = `${newCampaignId}-${Date.now()}.pdf`;
+  const stored = `${newCampaignId}-${Date.now()}-${suffix}.pdf`;
   try {
     await fs.promises.mkdir(path.join(uploadsDir, LEAD_MAGNET_DIR), { recursive: true });
     await fs.promises.copyFile(from, path.join(uploadsDir, LEAD_MAGNET_DIR, stored));

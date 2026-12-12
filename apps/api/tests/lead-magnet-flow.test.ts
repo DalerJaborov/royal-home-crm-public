@@ -850,6 +850,86 @@ describe("чем выдаём — решает владелец", () => {
   });
 });
 
+describe("два языка PDF — карточка выбора (12.12.2026)", () => {
+  const RU = "/uploads/lead-magnets/lm-test-ru.pdf";
+  const TG = "/uploads/lead-magnets/lm-test-tj.pdf";
+
+  async function want() {
+    await tryLeadMagnetComment(comment("чеклист"));
+    sent = [];
+    await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "Хочу чек-лист", payload: `lm:${campaignId}:want` });
+  }
+  function cardButtons(i: number) {
+    return (sent[i].body as { message: { attachment: { payload: { elements: { title: string; buttons: { type: string; title: string; url: string }[] }[] } } } })
+      .message.attachment.payload.elements[0];
+  }
+  async function withBothFiles() {
+    await prisma.leadMagnetCampaign.update({
+      where: { id: campaignId },
+      data: { filePath: RU, fileName: "ru.pdf", fileSize: 10, filePathTg: TG, fileNameTg: "tj.pdf" },
+    });
+    invalidateLeadMagnetCache();
+  }
+
+  it("оба файла: после текста одна карточка с двумя кнопками-ссылками, файл не шлётся", async () => {
+    await withBothFiles();
+    await want();
+
+    expect(sent).toHaveLength(2);
+    const card = cardButtons(1);
+    expect(card.title).toBe("Дастурро ба кадом забон мехоҳед?");
+    expect(card.title.length).toBeLessThanOrEqual(80);
+    expect(card.title).not.toMatch(/[—–-]/);
+    expect(card.buttons).toEqual([
+      { type: "web_url", title: "Ба тоҷикӣ", url: `https://crm.test${TG}` },
+      { type: "web_url", title: "Ба русӣ", url: `https://crm.test${RU}` },
+    ]);
+    const delivery = await prisma.leadMagnetDelivery.findFirst({ where: { campaignId } });
+    expect(delivery?.state).toBe("DELIVERED");
+    expect(delivery?.deliveredAsFile).toBe(false);
+    expect(delivery?.lastError).toBeNull();
+
+    // mid карточки записан в переписку: иначе эхо Meta продублирует реплику.
+    const conversation = await prisma.botConversation.findFirst({ where: { channel: "INSTAGRAM", subscriberId: IG_USER } });
+    const messages = (conversation?.messages ?? []) as { content: string; mid?: string }[];
+    const langMessage = messages.find((m) => m.content.includes("Ба тоҷикӣ"));
+    expect(langMessage?.mid).toBeTruthy();
+  });
+
+  it("карточка не ушла: две ссылки одним сообщением", async () => {
+    await withBothFiles();
+    await tryLeadMagnetComment(comment("чеклист"));
+    sent = [];
+    // Отказ только карточке: обычное текстовое сообщение Meta принимает.
+    const base = (globalThis as { fetch: typeof fetch }).fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: { method?: string; body?: unknown }) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (body?.message?.attachment) {
+        sent.push({ url: String(url), body });
+        return Response.json({ error: { message: "bad card", code: 100 } }, { status: 400 });
+      }
+      return base(url as string, init as RequestInit);
+    }));
+    await tryLeadMagnetMessage({ channel: "INSTAGRAM", accountExternalId: instagram.externalId, senderId: IG_USER, text: "Хочу чек-лист", payload: `lm:${campaignId}:want` });
+
+    const texts = sent.map((s) => (s.body as { message?: { text?: string } }).message?.text).filter(Boolean);
+    expect(texts).toContain(`Ба тоҷикӣ: https://crm.test${TG}\nБа русӣ: https://crm.test${RU}`);
+    const delivery = await prisma.leadMagnetDelivery.findFirst({ where: { campaignId } });
+    expect(delivery?.state).toBe("DELIVERED");
+  });
+
+  it("нет таджикского файла: прежнее поведение (русский файл не принят Instagram, уходит запасная ссылка)", async () => {
+    await prisma.leadMagnetCampaign.update({ where: { id: campaignId }, data: { filePath: RU, fileName: "ru.pdf", fileSize: 10 } });
+    invalidateLeadMagnetCache();
+    await want();
+
+    const messages = outgoing();
+    expect(messages[0].text).toBe(CAMPAIGN.deliveredText);
+    expect(messages[1].buttons).toEqual([CAMPAIGN.inviteButton]);
+    expect(JSON.stringify(sent)).not.toContain("Ба тоҷикӣ");
+  });
+});
+
 describe("сбой не должен терять оплаченный лид", () => {
   it("приглашение не ушло — следующий комментарий пробует ещё раз", async () => {
     // Один отказ Meta оставлял запись в FAILED, и человек для воронки переставал

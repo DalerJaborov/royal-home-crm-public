@@ -16,10 +16,10 @@
   "paths": 823,
   "cron": 174,
   "jobs": 37,
-  "conditions": 4633,
+  "conditions": 4634,
   "untranslatedUnique": 551,
   "untranslatedTotal": 699,
-  "partialUnique": 1234,
+  "partialUnique": 1235,
   "translatedShare": 85
  },
  "untranslated": [
@@ -33662,6 +33662,12 @@
     },
     {
      "t": "если есть файл path",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
+     "t": "если есть файл path tg",
      "k": "if",
      "a": [],
      "c": []

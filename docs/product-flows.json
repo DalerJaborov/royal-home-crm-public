@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 823,
-  "forks": 4672,
+  "forks": 4673,
   "mounts": 92,
   "cron": 174,
   "jobs": 37,
@@ -38009,7 +38009,7 @@
     },
     {
      "k": "do",
-     "t": "const withFile = copiedPath ? await prisma.leadMagnetCampaign.update({ where: { id: created.id }, data: { fil…",
+     "t": "const withFile = copiedPath || copiedPathTg ? await prisma.leadMagnetCampaign.update({ where: { id: created.i…",
      "a": [
       "меняет в базе: leadMagnetCampaign"
      ],
@@ -38463,6 +38463,21 @@
       {
        "k": "do",
        "t": "await removeFile(campaign.filePath);",
+       "a": [
+        "зовёт removeFile()"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "campaign.filePathTg",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await removeFile(campaign.filePathTg);",
        "a": [
         "зовёт removeFile()"
        ],

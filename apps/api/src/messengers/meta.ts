@@ -2735,6 +2735,64 @@ async function sendButtonCardImpl(
   }
 }
 
+/**
+ * Карточка с НЕСКОЛЬКИМИ кнопками-ссылками (`web_url`), до 3 штук — предел Meta
+ * для generic template. Нужна воронке лид-магнита, когда у файла две языковые
+ * версии: человек сам выбирает «Ба тоҷикӣ» или «Ба русӣ». Только https, заголовок
+ * карточки до 80 знаков, название кнопки до 20.
+ */
+export function sendUrlButtonsCard(...args: Parameters<typeof sendUrlButtonsCardImpl>): ReturnType<typeof sendUrlButtonsCardImpl> {
+  return traceObserveSend("buttons", "", undefined, () => sendUrlButtonsCardImpl(...args), { channel: args[0], peer: args[1] });
+}
+async function sendUrlButtonsCardImpl(
+  channel: MetaChannel,
+  recipientId: string,
+  text: string,
+  buttons: UrlCardButton[],
+  tokenOverride?: string
+): Promise<string | null> {
+  if (buttons.length < 1 || buttons.length > 3) throw new Error("Карточка Meta принимает от 1 до 3 кнопок");
+  if (buttons.some((b) => !/^https:\/\//i.test(b.url))) throw new Error("Кнопка-ссылка принимает только https-адрес");
+  const c = await loadCredentials();
+  const { token: fallbackToken } = buildQuickReplyRequest(
+    c,
+    channel,
+    recipientId,
+    text,
+    buttons.map((b) => ({ title: b.title, payload: "url" }))
+  );
+  const token = tokenOverride || fallbackToken;
+  if (!token) throw new Error(`Маркер доступа для ${channel} не задан в Настройках`);
+  const body = {
+    recipient: { id: recipientId },
+    message: {
+      attachment: {
+        type: "template",
+        payload: {
+          template_type: "generic",
+          elements: [
+            {
+              title: text.trim().slice(0, 80),
+              buttons: buttons.map((b) => ({ type: "web_url", title: b.title.slice(0, 20), url: b.url })),
+            },
+          ],
+        },
+      },
+    },
+  };
+  const url =
+    channel === "INSTAGRAM"
+      ? instagramApiUrl(`/${GRAPH_VERSION}/me/messages`)
+      : `https://graph.facebook.com/${GRAPH_VERSION}/me/messages`;
+  try {
+    const sent = await callGraph<{ message_id?: string }>(url, token, body);
+    return await rememberedMid(sent?.message_id ?? null);
+  } catch (err) {
+    logMetaSendError(`Карточка с кнопками-ссылками в ${channel} не отправлена`, err);
+    throw err;
+  }
+}
+
 /** Текст с кнопками под ним. Бросает так же, как sendMessage.
  *  @param tokenOverride маркер конкретного аккаунта (messengers/accounts.ts). */
 export function sendQuickReplies(...args: Parameters<typeof sendQuickRepliesImpl>): ReturnType<typeof sendQuickRepliesImpl> {
