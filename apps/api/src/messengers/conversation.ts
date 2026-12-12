@@ -42,8 +42,8 @@ import { reconcileCustomerShowcaseReply } from "../lib/customerShowcaseReceipt.j
 import {
   FALLBACK_ACCEPT_ERROR,
   FALLBACK_ACCEPTED,
-  JOB_ACCEPTED_REPLY,
-  JOB_TELL_ABOUT_YOURSELF,
+  JOB_CONTACT_PHONE,
+  JOB_CONTACT_REPLY,
   leadAcceptedReply,
 } from "./leadAcceptedReply.js";
 import { isPlaceholderName } from "../lib/placeholderName.js";
@@ -60,7 +60,7 @@ import { mergeDraft, runLegacyQualifyTurn } from "../ai/legacyQualifyDoor.js";
 import { handOverChannelOffTurn, isCustomerAgentTurnOff } from "../lib/customerAgentChannelOff.js";
 import { customerAgentHandoverLine } from "../ai/customerAgentRenderer.js";
 import { extractAllPhones, extractTypedPhone, extractVolunteeredPhone, unreadablePhoneAttempt, type UnreadablePhone } from "../lib/shared/phoneText.js";
-import { lastClientLanguage, shortAgentReply } from "../ai/shortAgentReply.js";
+import { lastClientLanguage } from "../ai/shortAgentReply.js";
 import { loadLeadOnlyConfig, leadOnlyWhen } from "../lib/leadOnlySettings.js";
 import { withoutAgreementOpenings } from "../ai/customerAgentHumanText.js";
 import { leadOnlyAppliesTo, leadOnlyEscalateLine, leadOnlyFilterReply, leadOnlyOutgoing, leadOnlyStripPhoneAsk } from "../ai/leadOnlyMode.js";
@@ -126,7 +126,7 @@ import { recordOwnerQuestion } from "../lib/ownerQuestions.js";
 import { linkConversationProperty, singleLinkedPropertyId } from "../lib/propertyVoice/linkConversation.js";
 import { notifyHumanAsk, routeMessengerCallbackRequest, tryConnectPendingCallback } from "../lib/callbackRequests.js";
 import { acceptCallbackRequest } from "../ai/callbackRequest.js";
-import { recordJobApplication, candidateStoryCollected, captureCandidate } from "../lib/jobApplications.js";
+import { recordJobApplication, captureCandidate } from "../lib/jobApplications.js";
 import { describeProperty } from "./sharedMedia.js";
 import {
   clientSaidNothingSubstantive,
@@ -1247,36 +1247,8 @@ export async function acceptLead(
      * рассказ или резюме уже собраны. Иначе благодарим за номер и продолжаем
      * расспрос тем же ходом, а не отшиваем.
      */
-    const jobStoryKnown = await candidateStoryCollected(conversationId);
-    const jobClosing = await shortAgentReply(
-      [...history, { role: "user", content: options?.clientText?.trim() || phone }],
-      jobStoryKnown
-        ? "Кандидат на вакансию только что оставил номер телефона, и о себе он уже рассказал. Одной короткой " +
-            "тёплой фразой поблагодари и скажи, что его заявка принята и её рассмотрит руководство. НЕ обещай " +
-            "звонок, связь и «с вами свяжутся» (владелец 20.09.2026), зарплату, условия, сроки выхода и само " +
-            "трудоустройство. Ничего больше не спрашивай."
-        : "Кандидат на вакансию оставил номер телефона, но о себе ещё НЕ рассказал: ни резюме, ни рассказа. " +
-            "Коротко поблагодари за номер и ОДНИМ сообщением попроси рассказать о себе своими словами — " +
-            "сколько лет, из какого города, где и кем работал раньше (особенно продажи или общение с людьми), " +
-            "чем занят сейчас и почему заинтересовала недвижимость; упомяни, что резюме необязательно, а если " +
-            "оно есть — его можно прислать текстом или фотографиями страниц. НЕ задавай эти вопросы цепочкой " +
-            "по одному. НЕ обещай зарплату, условия, сроки выхода и трудоустройство. НЕ пиши, что передашь " +
-            "руководству, — рано.",
-      { name, draft },
-      conversationId
-    );
-    // Запасные фразы — те же, что в Telegram-путях (messengers/leadAcceptedReply.ts),
-    // на языке кандидата (ревизия 02.10.2026: русскому кандидату при сбое модели
-    // уходил таджикский текст). Своего хардкода с «свяжутся» здесь быть не должно:
-    // звонок кандидату обещать нельзя (CHANNEL-NEW-42). Условие «рассказ о себе
-    // уже собран» не меняется.
-    const jobReply =
-      jobClosing ||
-      inClientLanguage(
-        jobStoryKnown ? JOB_ACCEPTED_REPLY : JOB_TELL_ABOUT_YOURSELF,
-        options?.clientText,
-        lastClientWords(history)
-      );
+    // Решение владельца 12.12.2026: кандидата не опрашиваем, отправляем звонить Нозе.
+    const jobReply = inClientLanguage(JOB_CONTACT_REPLY, options?.clientText, lastClientWords(history));
     await appendConversationMessages(conversationId, [
       options?.attachments?.length
         ? { role: "user", content: options?.clientText?.trim() || phone, attachments: options.attachments }
@@ -4106,6 +4078,16 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     );
     const deduped = filtered.bubbles;
     let [reply, reply2] = deduped.length > 0 ? deduped : [""];
+    // Кандидатам на работу первым же ответом отдаём контакт Нозы (владелец 12.12.2026),
+    // детерминированно, мимо модели и фильтров телефонов. Повторно — не дублируем.
+    if (
+      reply &&
+      (mergedDraft.intent === "job" || vacancyTopic) &&
+      !botSaidBefore.some((t) => t.includes(JOB_CONTACT_PHONE))
+    ) {
+      reply = inClientLanguage(JOB_CONTACT_REPLY, turnText, lastClientWords(history));
+      reply2 = "";
+    }
 
 
     // Черновик лида и состояние темы пишем одним update, а сообщения — только НОВЫЕ,
