@@ -199,6 +199,15 @@ export interface OutboundRequest {
    * строки очереди, не вызывающий по произволу.
    */
   answersInbound?: boolean;
+  /**
+   * Служебный шаблон воронки лид-магнита («Ташаккур… Ин аст маводи шумо», ссылка на
+   * файл): один и тот же текст для каждого человека, и человек сам просит его снова
+   * (написал кодовое слово ещё раз, перепроверяет). Правило «не повторяться» для
+   * него вредно: на третий запрос за сутки щит глушил выдачу, человек нажимал
+   * «Я подписался» и оставался без файла (12.12.2026, проверка владельца).
+   * Правило про монолог и частоту остаётся в силе, отключается только повтор.
+   */
+  allowRepeat?: boolean;
 }
 
 /** Отпечаток текста: короткий хэш + время + сколько раз. */
@@ -802,7 +811,7 @@ export async function admitOutbound(req: OutboundRequest): Promise<OutboundVerdi
      * месяц оставили клиентов без ответа; цепочка ответа теперь сама спрашивает
      * щит заранее (repeatBlockedTexts) и вместо повтора отправляет другую реплику.
      */
-    if (seen > repeatLimitFor(isReply, req.text)) {
+    if (!req.allowRepeat && seen > repeatLimitFor(isReply, req.text)) {
       await recordFire(key, "repeat", now, state, { pause: !isReply });
       return block(kind, "repeat");
     }

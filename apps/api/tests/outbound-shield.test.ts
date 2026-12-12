@@ -118,6 +118,24 @@ describe("щит исходящих: бот не зацикливается", ()
     expect(await alertsFor(subscriberId)).toBe(1);
   });
 
+  it("служебный шаблон воронки (allowRepeat) не режется повтором, обычный текст режется на третьем", async () => {
+    const subscriberId = nextSubscriber();
+    await makeConversation(subscriberId);
+    const t0 = new Date("2026-12-12T09:00:00Z");
+    const text = "Ташаккур барои обуна, ин аст маводи шумо";
+    const send = (i: number, allowRepeat: boolean) =>
+      admitOutbound({ transport: fixture.transport, channel: CHANNEL, subscriberId, text,
+        answersInbound: true, allowRepeat, now: new Date(t0.getTime() + i * MINUTE) });
+
+    for (let i = 0; i < 4; i++) {
+      expect((await send(i, true)).allowed, `шаблон воронки, раз ${i + 1}`).toBe(true);
+    }
+    // Без флага тот же текст уже трижды ушёл — обычный бот его больше не выпустит.
+    const plain = await send(5, false);
+    expect(plain.allowed).toBe(false);
+    expect(plain.allowed === false && plain.reason).toBe("repeat");
+  });
+
   it("дословный повтор через 10 минут блокируется, через 25 часов проходит", async () => {
     const subscriberId = nextSubscriber();
     await makeConversation(subscriberId);
