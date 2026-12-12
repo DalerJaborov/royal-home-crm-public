@@ -14,12 +14,12 @@
  "totals": {
   "screens": 52,
   "paths": 823,
-  "cron": 174,
+  "cron": 175,
   "jobs": 37,
-  "conditions": 4634,
-  "untranslatedUnique": 551,
-  "untranslatedTotal": 699,
-  "partialUnique": 1235,
+  "conditions": 4644,
+  "untranslatedUnique": 553,
+  "untranslatedTotal": 701,
+  "partialUnique": 1237,
   "translatedShare": 85
  },
  "untranslated": [
@@ -33,6 +33,7 @@
   "!(await automationSwitchOn(\"shabnamCallCoachEnabled\"))",
   "!(await automationSwitchOn(\"shabnamCelebrateEnabled\"))",
   "!(await automationSwitchOn(\"shabnamDailyRecapEnabled\"))",
+  "!(await automationSwitchOn(\"shabnamDailyTipEnabled\"))",
   "!(await automationSwitchOn(\"shabnamLifeEnabled\"))",
   "!(await automationSwitchOn(\"shabnamLifeEnabled\")) || !(await automationSwitchOn(\"shabnamLifeMemoryEnabled\"))",
   "!(await automationSwitchOn(\"shabnamLostClientsEnabled\"))",
@@ -265,6 +266,7 @@
   "await forbiddenProtectedTarget(actor, fromId)",
   "await forbiddenProtectedTarget(actor, targetId)",
   "await forbiddenProtectedTarget(req.agent!, req.params.id)",
+  "await groupPostExists(dedupKey)",
   "await handOverHolderToCurrentMontajer(montajerAgentId, now)",
   "await handledByQuietHours([agentId], payload)",
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
@@ -80157,6 +80159,117 @@
        "k": "if",
        "a": [],
        "c": []
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "shabnam-daily-tip",
+   "when": "0,15,30,45 9-10 * * *",
+   "label": "shabnam-daily-tip",
+   "tree": [
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если !(await automationSwitchOn(\"shabnamDailyTipEnabled\"))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await automationSwitchOn(\"shabnamDailyTipEnabled\"))",
+           "more": true
+          },
+          {
+           "t": "если hour меньше daily tip first hour или hour не меньше daily tip последний hour",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если нет: чат",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если await groupPostExists(dedupKey)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "await groupPostExists(dedupKey)",
+           "more": true
+          },
+          {
+           "t": "если есть proactive muted до и proactive muted до больше сейчас",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "и так по каждому",
+           "k": "loop",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
       }
      ]
     },

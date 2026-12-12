@@ -17,6 +17,8 @@ export const SHABNAM_ROLE_SWITCH_KEYS = [
   "shabnamMarketMatchEnabled",
   "shabnamAdBurnEnabled",
   "shabnamCelebrateEnabled",
+  // Совет и мысль дня в группу команды в 09:00 (12.12.2026, lib/shabnamRoles/dailyTip.ts).
+  "shabnamDailyTipEnabled",
   "shabnamVideoStatsSnapshotEnabled",
   "shabnamMarketCardsEnabled",
   "shabnamPromisesEnabled",
@@ -83,6 +85,11 @@ export const SHABNAM_ROLE_SWITCH_LABELS: Record<ShabnamRoleSwitchKey, { title: s
     title: "Шабнам поздравляет команду в группе",
     on: "Закрытая сделка, первая сделка новичка, день рождения: Шабнам поздравляет в группе команды, отмечает человека, каждый раз новыми словами, с картинкой или стикером. Без сумм.",
     off: "Сама в группе не поздравляет.",
+  },
+  shabnamDailyTipEnabled: {
+    title: "Совет и мысль дня от Шабнам в 09:00",
+    on: "Каждое утро в 09:00 по Душанбе Шабнам пишет в группу команды одно короткое сообщение: практичный совет по работе агента (звонок, показ, возражения, собственник, порядок в CRM) и одну свою мысль на день. Язык меняется по дням, темы не повторяются подряд. Подписки отдельной нет: сообщение приходит всей группе.",
+    off: "Совета и мысли дня в группе нет.",
   },
   shabnamVideoStatsSnapshotEnabled: {
     title: "Запоминать просмотры роликов каждый день",

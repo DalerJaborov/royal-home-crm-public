@@ -2,9 +2,9 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 823,
-  "forks": 4673,
+  "forks": 4683,
   "mounts": 92,
-  "cron": 174,
+  "cron": 175,
   "jobs": 37,
   "hidden": 0
  },
@@ -119443,6 +119443,329 @@
       {
        "k": "do",
        "t": "reportCronTickError(\"Итог дня от Шабнам не отправлен\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "shabnam-daily-tip",
+   "when": "0,15,30,45 9-10 * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await runDailyTip();",
+       "a": [
+        "зовёт runDailyTip()"
+       ],
+       "c": [
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await automationSwitchOn(\"shabnamDailyTipEnabled\"))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"skip\", reason: \"off\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "hour < DAILY_TIP_FIRST_HOUR || hour >= DAILY_TIP_LAST_HOUR",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"skip\", reason: \"window\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const chatId = await resolveTeamGroupChatId();",
+           "a": [
+            "зовёт resolveTeamGroupChatId()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!chatId",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"skip\", reason: \"no-group\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "await groupPostExists(dedupKey)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"skip\", reason: \"already\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUnt…",
+           "a": [
+            "читает в базе: assistantTelegramGroup"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "group?.proactiveMutedUntil && group.proactiveMutedUntil > now",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { kind: \"skip\", reason: \"muted\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const language = dailyTipLanguage(now);",
+           "a": [
+            "зовёт dailyTipLanguage()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const topic = dailyTipTopic(now);",
+           "a": [
+            "зовёт dailyTipTopic()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const recent = await recentGroupTexts(\"daily_tip\", 30);",
+           "a": [
+            "зовёт recentGroupTexts()"
+           ],
+           "c": []
+          },
+          {
+           "k": "loop",
+           "t": "для каждого: let attempt = 0; attempt < ATTEMPTS; attempt++",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const user = neutralizeFence(`Тема совета на сегодня: ${topic}.${hint}\\nНедавно ты уже писала такое (не повто…",
+             "a": [
+              "зовёт neutralizeFence()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "const out = await generate(system, user).catch((err)",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "lastReason = `model: ${describeError(err)}`;",
+               "a": [
+                "зовёт describeError()"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "!out",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const checked = checkDailyTipText(out.tip ?? \"\", out.thought ?? \"\");",
+             "a": [
+              "зовёт checkDailyTipText()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "\"blocked\" in checked",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "repeated",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const status = await postToTeamGroup({ kind: \"daily_tip\", dedupKey, html: escapeHtml(checked.text) }, now);",
+             "a": [
+              "зовёт postToTeamGroup()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "status === \"sent\"",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return { kind: \"sent\" };",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "status === \"failed\"",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return { kind: \"failed\", reason: \"telegram\" };",
+               "a": [
+                "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await logSystemError(\"ai\", `Совет и мысль дня от Шабнам не подготовлен (${day}): ${lastReason}`, { dedupKey: …",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await logSystemError(\"ai\", `Совет и мысль дня от Шабнам: сбой ${describeError(err)}`, { dedupKey: \"shabnam-da…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runDailyTip() — apps/api/src/lib/shabnamRoles/dailyTip.ts"
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Совет и мысль дня от Шабнам не отправлены\", err);",
        "a": [
         "зовёт reportCronTickError()"
        ],

@@ -7659,6 +7659,8 @@ model Settings {
   shabnamHumanPacingEnabled             Boolean @default(true)
   /// Переписка Шабнам как у обычного человека (06.12.2026, telegram/assistantCasualText.ts). Только беседа в Telegram.
   shabnamCasualChatEnabled              Boolean @default(true)
+  /// Совет и мысль дня в группу команды в 09:00 по Душанбе (12.12.2026, lib/shabnamRoles/dailyTip.ts). ВКЛ по умолчанию.
+  shabnamDailyTipEnabled                Boolean @default(true)
   shabnamPacingReactionMinSec           Int     @default(2)
   shabnamPacingReactionMaxSec           Int     @default(10)
   shabnamPacingPauseMinSec              Int     @default(2)

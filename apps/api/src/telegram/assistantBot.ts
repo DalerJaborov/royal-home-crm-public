@@ -20,7 +20,7 @@ import { trashedPropertyNoteFor } from "../ai/assistant/tools/propertyPresenter.
 import { claimNewMemberWelcome, offerTelegramLinkToNewcomer, releaseNewMemberWelcome, sendColleagueWelcome } from "./assistantGroupNewcomer.js";
 import { ASSISTANT_NAME_SOURCE, addressesAssistantByName, assistantNameAddress, assistantNameAtStart, looksLikeFollowUpToAssistant } from "./assistantName.js";
 import { handleGroupLinkCallback } from "./assistantGroupLink.js";
-import { GROUP_VIDEO_TOO_BIG, groupVideoTooBig, describeGroupVideo, groupConversationBlock, groupVideoOf, liveMediaLabel, livePictureOf } from "./assistantGroupSenses.js";
+import { GROUP_VIDEO_TOO_BIG, groupVideoTooBig, describeGroupVideo, groupConversationBlock, privateDialogBlock, groupVideoOf, liveMediaLabel, livePictureOf } from "./assistantGroupSenses.js";
 import { assistantNameFastOther, assistantNameNeedsModel, classifyAssistantNameByModel, stripAssistantName } from "./assistantNameModel.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { GROUP_QUIET_MS, GROUP_REMAKE_REASON_QUESTION, unaddressedHelpQuestion, unaddressedLessonRequest, GROUP_WELCOME_INTERVAL_MS, PROACTIVE_GROUP_INTERVAL_MS, groupAcknowledgment, groupHistoryQuestion, groupInstagramLinkRequest, groupMembershipEvent, groupMigrationEvent, groupMontageCommand, groupPropertyRefs, groupStatusFollowUp, isGroupPropertyFollowUp, isGroupRemakeReasonQuestion, isShortPropertyFollowUp, proactivePropertyReply, requestedGroupParticipation, unaddressedConfirmationRequest, unaddressedPropertyQuestion, unaddressedReadRequest, type GroupConfirmationTool } from "./assistantGroupParticipation.js";
@@ -2728,7 +2728,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         attachedFile: Boolean(attachedFileText.trim()), capClaimed: seeAttachment,
         turnKey: `tg:${chatId}:${msg.message_id}`,
         ownRequest: words,
-        history: [{ role: "user", content: `${request.slice(0, 4000)}${conversation}` }],
+        history: [{ role: "user", content: `${request.slice(0, 4000)}${conversation}${await privateDialogBlock(sender.id)}` }],
         deny: reply,
       });
       if (!result) return true;
