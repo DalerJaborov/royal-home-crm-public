@@ -76,7 +76,7 @@ describe("выключатели в общем списке «Автоматик
     for (const key of shared.SHABNAM_ROLE_SWITCH_KEYS) {
       expect(shared.AUTOMATION_SWITCH_KEYS).toContain(key);
       expect(shared.AUTOMATION_SWITCH_LABELS[key].title.length).toBeGreaterThan(5);
-      expect(shared.isAutomationSwitchOn(null, key)).toBe(true);
+      expect(shared.isAutomationSwitchOn(null, key)).toBe(key !== "shabnamGroupPrivateMemoryEnabled");
       expect(aiSignsIn(shared.AUTOMATION_SWITCH_LABELS[key].on)).toEqual([]);
     }
     expect(shared.AUTOMATION_SWITCH_GROUPS.find((g) => g.id === "shabnam")?.keys).toEqual(shared.SHABNAM_ROLE_SWITCH_KEYS);

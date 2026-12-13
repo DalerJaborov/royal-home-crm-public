@@ -14,6 +14,7 @@ const args = z.object({
   topic: z.string().optional(),
 });
 
+// «Мысли Шабнам» тут не тема (закрытый журнал владельца, не рассылка): темы подписки нет в списке вовсе (12.12.2026).
 const topicsHelp = SHABNAM_SUBSCRIPTION_TOPICS.map((t) => `${t} — ${SHABNAM_SUBSCRIPTION_LABELS[t]}`).join("; ");
 
 export const shabnamSubscriptionTool: AssistantReadToolPlugin = {
@@ -40,7 +41,11 @@ export const shabnamSubscriptionTool: AssistantReadToolPlugin = {
     if (action === "list") return { subscriptions: await listSubscriptions(actor.id, actor.role) };
     if (!isShabnamTopic(topic)) return { error: "Не поняла, о какой рассылке речь.", topics: topicsHelp };
     const res = await setSubscription(actor.id, actor.role, topic, action === "subscribe");
-    if (res === "not_allowed") return { error: `«${SHABNAM_SUBSCRIPTION_LABELS[topic]}» не для вашей роли.` };
+    if (res === "not_allowed") {
+      // Сразу что доступно взамен, человеческими словами (12.12.2026: агенту отказали в итоге дня и ничего не предложили).
+      const instead = (await listSubscriptions(actor.id, actor.role)).map((v) => v.label);
+      return { error: `«${SHABNAM_SUBSCRIPTION_LABELS[topic]}» не для вашей роли.`, availableInstead: instead, hint: "Скажи это простыми словами и назови, что доступно взамен, а ещё можно спросить «как мои звонки сегодня?»." };
+    }
     return { ok: true, topic: SHABNAM_SUBSCRIPTION_LABELS[topic], on: action === "subscribe" };
   },
 };

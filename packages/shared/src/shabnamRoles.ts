@@ -17,6 +17,10 @@ export const SHABNAM_ROLE_SWITCH_KEYS = [
   "shabnamMarketMatchEnabled",
   "shabnamAdBurnEnabled",
   "shabnamCelebrateEnabled",
+  // Совет и мысль дня в группу команды в 09:00 (12.12.2026, lib/shabnamRoles/dailyTip.ts).
+  "shabnamDailyTipEnabled",
+  // Личная переписка с этим же человеком в ответе в группе, только если он сам сослался на личку (12.12.2026). По умолчанию ВЫКЛ.
+  "shabnamGroupPrivateMemoryEnabled",
   "shabnamVideoStatsSnapshotEnabled",
   "shabnamMarketCardsEnabled",
   "shabnamPromisesEnabled",
@@ -83,6 +87,16 @@ export const SHABNAM_ROLE_SWITCH_LABELS: Record<ShabnamRoleSwitchKey, { title: s
     title: "Шабнам поздравляет команду в группе",
     on: "Закрытая сделка, первая сделка новичка, день рождения: Шабнам поздравляет в группе команды, отмечает человека, каждый раз новыми словами, с картинкой или стикером. Без сумм.",
     off: "Сама в группе не поздравляет.",
+  },
+  shabnamDailyTipEnabled: {
+    title: "Совет и мысль дня от Шабнам в 09:00",
+    on: "Каждое утро в 09:00 по Душанбе Шабнам пишет в группу команды одно короткое сообщение: практичный совет по работе агента (звонок, показ, возражения, собственник, порядок в CRM) и одну свою мысль на день. Язык меняется по дням, темы не повторяются подряд. Подписки отдельной нет: сообщение приходит всей группе.",
+    off: "Совета и мысли дня в группе нет.",
+  },
+  shabnamGroupPrivateMemoryEnabled: {
+    title: "Шабнам помнит личную переписку, когда о ней спрашивают в группе",
+    on: "Если человек в группе сам пишет «я же писал в личке» или «вы мне ответили лично», Шабнам смотрит свои последние ответы ему в личном чате (до 300 знаков, без телефонов) и отвечает с учётом этого. Без такой ссылки личная переписка в группу не попадает.",
+    off: "Шабнам в группе не заглядывает в личную переписку. Если спросят про личку, скажет, что посмотрит там.",
   },
   shabnamVideoStatsSnapshotEnabled: {
     title: "Запоминать просмотры роликов каждый день",
@@ -191,7 +205,6 @@ export const SHABNAM_SUBSCRIPTION_TOPICS = [
   "lost_clients",
   "showing_brief",
   "promises",
-  "thoughts",
 ] as const;
 
 export type ShabnamSubscriptionTopic = (typeof SHABNAM_SUBSCRIPTION_TOPICS)[number];
@@ -205,7 +218,6 @@ export const SHABNAM_SUBSCRIPTION_LABELS: Record<ShabnamSubscriptionTopic, strin
   lost_clients: "разбор потерянных клиентов по понедельникам",
   showing_brief: "подсказка перед показом",
   promises: "напоминания о моих обещаниях",
-  thoughts: "мысли Шабнам: что она сказала в группе сама и почему",
 };
 
 const LEADERS = new Set(["DIRECTOR", "HEAD_OF_SALES"]);
@@ -220,9 +232,6 @@ export function shabnamTopicAllowed(topic: ShabnamSubscriptionTopic, role: strin
       return LEADERS.has(role) || role === "ADMIN" || role === "SHAREHOLDER" || role === "MANAGER";
     case "ad_burn":
       return LEADERS.has(role) || role === "MARKETING" || role === "ADMIN";
-    case "thoughts":
-      // Журнал «жизни Шабнам» (29.11.2026): руководству, кто решает, что ей можно.
-      return role === "DIRECTOR" || role === "ADMIN";
     default:
       return SELLERS.has(role);
   }
@@ -236,8 +245,6 @@ export function shabnamTopicDefault(topic: ShabnamSubscriptionTopic, role: strin
       return LEADERS.has(role);
     case "ad_burn":
       return role === "DIRECTOR" || role === "MARKETING";
-    case "thoughts":
-      return role === "DIRECTOR";
     case "call_coach":
     case "price_watch":
     case "market_match":

@@ -1826,6 +1826,7 @@ export async function runAssistantDetailed(
       .replace("{{CHANNEL}}", () => assistantChannelGuide(actor))
       .replace(OFF_TOPIC_RULE, () => (options.liveGroupChat ? LIVE_GROUP_CHAT_RULE : OFF_TOPIC_RULE))
       + registryGuide + lessonsGuide + assistantStyle(options.channel ?? "crm", { group: options.liveGroupChat === true, persona, casual: settings.casualChatEnabled })
+      + settings.selfRolesBlock
       + languagePolicy.instruction + glossary + sharedKnowledge;
     // Окно истории (задача 1.7): роут уже режет схемой, но runAssistant зовут и
     // напрямую — правило одно, в @royal-home/shared.

@@ -1,8 +1,9 @@
-import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, clampAssistantLimit, isAutomationSwitchOn } from "@royal-home/shared";
+import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, clampAssistantLimit, isAutomationSwitchOn, type ShabnamRoleSwitchKey } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { describeError } from "../../lib/describeError.js";
 import { logSystemError } from "../../lib/systemError.js";
 import { resolveGeminiRuntime, type GeminiRuntime } from "../geminiSettings.js";
+import { SELF_ROLE_ITEMS, selfRolesBlock } from "./selfRoles.js";
 
 /**
  * НАСТРОЙКИ ПОМОЩНИКА ОДНИМ ЧТЕНИЕМ И КЭШЕМ НА 15 СЕКУНД (31.10.2026, пачка П1
@@ -50,6 +51,8 @@ export interface AssistantSettingsSnapshot {
   personaEnabled: boolean;
   /** Переписка как у обычного человека (06.12.2026, personaStyle.ts::CASUAL_CHAT_RULE). */
   casualChatEnabled: boolean;
+  /** Блок промта «что я делаю сама» из рубильников ролей (12.12.2026, selfRoles.ts): тем же чтением и кэшем. */
+  selfRolesBlock: string;
 }
 
 interface CacheEntry<T> {
@@ -83,8 +86,10 @@ function isMissingLimitColumn(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
   const text = err instanceof Error ? err.message : String(err);
   // Только НАШИ колонки: P2022 про любую другую колонку — не повод молча брать умолчания.
-  return (code === "P2022" || /does not exist|не существует/iu.test(text)) && /aiAssistant(?:MaxRounds|DeadlineSec)/.test(text);
+  return (code === "P2022" || /does not exist|не существует/iu.test(text)) && /aiAssistant(?:MaxRounds|DeadlineSec)|shabnamDailyTipEnabled/.test(text);
 }
+
+const SELF_ROLE_SELECT = Object.fromEntries(SELF_ROLE_ITEMS.map((item) => [item.key, true])) as Record<string, true>;
 
 async function readAssistantSettings(): Promise<AssistantSettingsSnapshot> {
   const base = { aiAssistantEnabled: true, groundedSearchEnabled: true, semanticSearchEnabled: true } as const;
@@ -92,11 +97,11 @@ async function readAssistantSettings(): Promise<AssistantSettingsSnapshot> {
     aiAssistantEnabled: boolean; groundedSearchEnabled: boolean; semanticSearchEnabled: boolean;
     aiAssistantMaxRounds?: number; aiAssistantDeadlineSec?: number; constructionRegistryEnabled?: boolean;
     shabnamPersonaEnabled?: boolean; shabnamCasualChatEnabled?: boolean;
-  } | null;
+  } & Partial<Record<ShabnamRoleSwitchKey, boolean>> & { shabnamTeamGroupChatId?: string | null } | null;
   try {
     row = await prisma.settings.findUnique({
       where: { id: "singleton" },
-      select: { ...base, aiAssistantMaxRounds: true, aiAssistantDeadlineSec: true, constructionRegistryEnabled: true, shabnamPersonaEnabled: true, shabnamCasualChatEnabled: true },
+      select: { ...base, aiAssistantMaxRounds: true, aiAssistantDeadlineSec: true, constructionRegistryEnabled: true, shabnamPersonaEnabled: true, shabnamCasualChatEnabled: true, ...SELF_ROLE_SELECT, shabnamTeamGroupChatId: true },
     });
   } catch (err) {
     // Код выкачен раньше миграции (или она не дошла): ответ не роняем — шаги и срок по умолчанию,
@@ -119,6 +124,7 @@ async function readAssistantSettings(): Promise<AssistantSettingsSnapshot> {
     registryEnabled: row?.constructionRegistryEnabled !== false,
     personaEnabled: isAutomationSwitchOn(row, "shabnamPersonaEnabled"),
     casualChatEnabled: isAutomationSwitchOn(row, "shabnamCasualChatEnabled"),
+    selfRolesBlock: selfRolesBlock((key) => isAutomationSwitchOn(row, key), { teamGroup: Boolean(row?.shabnamTeamGroupChatId) }),
   };
 }
 

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **823**. Развилок в самих путях: **2606**; вместе с задачами по расписанию и фоновыми заданиями — **4673**. Модулей: **92**.
+Путей: **823**. Развилок в самих путях: **2606**; вместе с задачами по расписанию и фоновыми заданиями — **4684**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -26475,6 +26475,78 @@
       · пишет строку в журнал сервера
 - если сорвалось
   - reportCronTickError("Итог дня от Шабнам не отправлен", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### shabnam-daily-tip — 0,15,30,45 9-10 * * *
+
+- пробует
+  - await runDailyTip();
+    · зовёт runDailyTip()
+    - пробует
+      - если !(await automationSwitchOn("shabnamDailyTipEnabled"))
+        - return { kind: "skip", reason: "off" };
+          · дословно из кода
+      - если hour < DAILY_TIP_FIRST_HOUR || hour >= DAILY_TIP_LAST_HOUR
+        - return { kind: "skip", reason: "window" };
+          · дословно из кода
+      - const chatId = await resolveTeamGroupChatId();
+        · зовёт resolveTeamGroupChatId()
+      - если !chatId
+        - return { kind: "skip", reason: "no-group" };
+          · дословно из кода
+      - если await groupPostExists(dedupKey)
+        - return { kind: "skip", reason: "already" };
+          · дословно из кода
+      - const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUnt…
+        · читает в базе: assistantTelegramGroup
+      - если group?.proactiveMutedUntil && group.proactiveMutedUntil > now
+        - return { kind: "skip", reason: "muted" };
+          · дословно из кода
+      - const language = dailyTipLanguage(now);
+        · зовёт dailyTipLanguage()
+      - const topic = dailyTipTopic(now);
+        · зовёт dailyTipTopic()
+      - const recent = await recentGroupTexts("daily_tip", 30);
+        · зовёт recentGroupTexts()
+      - для каждого: let attempt = 0; attempt < ATTEMPTS; attempt++
+        - const user = neutralizeFence(`Тема совета на сегодня: ${topic}.${hint}\nНедавно ты уже писала такое (не повто…
+          · зовёт neutralizeFence()
+        - const out = await generate(system, user).catch((err)
+          - lastReason = `model: ${describeError(err)}`;
+            · зовёт describeError()
+        - если !out
+          - continue;
+            · переходит к следующему
+        - const checked = checkDailyTipText(out.tip ?? "", out.thought ?? "");
+          · зовёт checkDailyTipText()
+        - если "blocked" in checked
+          - continue;
+            · переходит к следующему
+        - если repeated
+          - continue;
+            · переходит к следующему
+        - const status = await postToTeamGroup({ kind: "daily_tip", dedupKey, html: escapeHtml(checked.text) }, now);
+          · зовёт postToTeamGroup()
+        - если status === "sent"
+          - return { kind: "sent" };
+            · дословно из кода
+        - если status === "failed"
+          - return { kind: "failed", reason: "telegram" };
+            · дословно из кода
+        - если status === "blocked"
+          - await logSystemError("ai", `Совет и мысль дня от Шабнам: дверь группы не пропустила текст (${day})`, { dedupK…
+            · запись в журнал ошибок
+      - await logSystemError("ai", `Совет и мысль дня от Шабнам не подготовлен (${day}): ${lastReason}`, { dedupKey: …
+        · запись в журнал ошибок
+    - если сорвалось
+      - await logSystemError("ai", `Совет и мысль дня от Шабнам: сбой ${describeError(err)}`, { dedupKey: "shabnam-da…
+        · запись в журнал ошибок
+- если сорвалось
+  - reportCronTickError("Совет и мысль дня от Шабнам не отправлены", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()

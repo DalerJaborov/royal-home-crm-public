@@ -747,6 +747,16 @@ export function startCronJobs() {
       reportCronTickError("Поздравления Шабнам в группе не отправлены", err);
     }
   });
+  /** Совет и мысль дня в группу команды (12.12.2026, lib/shabnamRoles/dailyTip.ts): в 09:00 по Душанбе, тики до 10:45
+   *  досылают, если утром не вышло; один день = одно сообщение (dedupKey). Выключатель shabnamDailyTipEnabled. */
+  scheduleTracked("shabnam-daily-tip", "0,15,30,45 9-10 * * *", async () => {
+    try {
+      const { runDailyTip } = await import("./lib/shabnamRoles/dailyTip.js");
+      await runDailyTip();
+    } catch (err) {
+      reportCronTickError("Совет и мысль дня от Шабнам не отправлены", err);
+    }
+  }, { timezone: "Asia/Dushanbe" });
   scheduleTracked("shabnam-promise-reminders", "*/10 * * * *", async () => {
     try {
       const { remindDuePromises } = await import("./lib/shabnamRoles/promises.js");

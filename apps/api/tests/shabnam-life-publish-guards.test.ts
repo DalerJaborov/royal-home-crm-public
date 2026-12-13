@@ -110,12 +110,17 @@ describe("класс 2 и сторож CI: утверждение действи
   });
   it("ни один новый вызывающий не пишет в группу команды мимо проверенных мест", () => {
     // Список согласованных вызывающих postToTeamGroup. Добавил нового — добавь проверку текста и допиши сюда.
-    const allowed = new Set(["lib/shabnamLife/wake.ts", "lib/shabnamRoles/celebrate.ts", "lib/shabnamRoles/groupDoor.ts"]);
+    const allowed = new Set(["lib/shabnamLife/wake.ts", "lib/shabnamRoles/celebrate.ts", "lib/shabnamRoles/dailyTip.ts", "lib/shabnamRoles/groupDoor.ts"]);
     const root = join(here, "..", "src");
     const walk = (dir: string): string[] =>
       readdirSyncSafe(dir).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith(".ts") ? [join(dir, e.name)] : []));
     const callers = walk(root).filter((f) => /postToTeamGroup\(/u.test(readFileSync(f, "utf8"))).map((f) => f.slice(root.length + 1).replace(/\\/gu, "/"));
     expect(callers.filter((f) => !allowed.has(f))).toEqual([]);
+  });
+  it("совет дня проверяет текст до двери (утверждение действия, цифры, телефон)", () => {
+    const tip = src("lib/shabnamRoles/dailyTip.ts");
+    expect(tip).toContain("claimsUnperformedAction(");
+    expect(tip.indexOf("checkDailyTipText(out.tip")).toBeLessThan(tip.indexOf("postToTeamGroup({"));
   });
   it("промпт Шабнам больше не приводит «отправила» как образец фразы", () => {
     const persona = src("ai/assistant/personaStyle.ts");

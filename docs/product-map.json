@@ -2212,6 +2212,11 @@
       "label": null
     },
     {
+      "id": "shabnam-daily-tip",
+      "expr": "0,15,30,45 9-10 * * *",
+      "label": null
+    },
+    {
       "id": "shabnam-life-dream",
       "expr": "50 6 * * *",
       "label": null
