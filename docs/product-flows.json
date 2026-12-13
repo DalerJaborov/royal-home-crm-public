@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 823,
-  "forks": 4683,
+  "forks": 4684,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -119721,6 +119721,21 @@
                "t": "return { kind: \"failed\", reason: \"telegram\" };",
                "a": [
                 "дословно из кода"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "status === \"blocked\"",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await logSystemError(\"ai\", `Совет и мысль дня от Шабнам: дверь группы не пропустила текст (${day})`, { dedupK…",
+               "a": [
+                "запись в журнал ошибок"
                ],
                "c": []
               }

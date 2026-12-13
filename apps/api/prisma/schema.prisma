@@ -7661,6 +7661,8 @@ model Settings {
   shabnamCasualChatEnabled              Boolean @default(true)
   /// Совет и мысль дня в группу команды в 09:00 по Душанбе (12.12.2026, lib/shabnamRoles/dailyTip.ts). ВКЛ по умолчанию.
   shabnamDailyTipEnabled                Boolean @default(true)
+  /// Личная переписка с этим же человеком в ответе в группе, только если он сам сослался на личку (12.12.2026). ВЫКЛ по умолчанию.
+  shabnamGroupPrivateMemoryEnabled      Boolean @default(false)
   shabnamPacingReactionMinSec           Int     @default(2)
   shabnamPacingReactionMaxSec           Int     @default(10)
   shabnamPacingPauseMinSec              Int     @default(2)

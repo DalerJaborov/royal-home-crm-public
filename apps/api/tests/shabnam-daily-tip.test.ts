@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -30,8 +33,8 @@ const { createTestAgent } = await import("./helpers/ownAgent.js");
 const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
 const dt = await import("../src/lib/shabnamRoles/dailyTip.js");
 const { selfRolesBlock, SELF_ROLE_ITEMS } = await import("../src/ai/assistant/selfRoles.js");
-const { shabnamSubscriptionTool, THOUGHTS_REFUSAL } = await import("../src/ai/assistant/tools/shabnamSubscriptionTool.js");
-const { SHABNAM_ROLE_SWITCH_KEYS } = await import("@royal-home/shared");
+const { shabnamSubscriptionTool } = await import("../src/ai/assistant/tools/shabnamSubscriptionTool.js");
+const { SHABNAM_ROLE_SWITCH_KEYS, SHABNAM_SUBSCRIPTION_TOPICS } = await import("@royal-home/shared");
 
 const runId = Date.now();
 const chatId = `-100${String(runId).slice(-10)}`;
@@ -98,6 +101,8 @@ describe("проверка текста кодом", () => {
     expect(blocked("Звоните клиенту сразу.", "Как говорил один мудрец, терпение всё.")).toBe("borrowed");
     expect(blocked("Звоните клиенту сразу. ".repeat(40))).toBe("too-long");
     expect(blocked("", "")).toBe("empty");
+    expect(blocked("Ин корро бикун ва бигӯ ба муштарӣ.")).toBe("informal");
+    expect(blocked("Звоните клиенту, по словам коллег это работает.")).toBeNull();
     expect(blocked("Я отправила вам напоминание, позвоните клиенту.")).toBe("action-claim");
   });
   it("смайлик: не больше одного и не в конце", () => {
@@ -211,7 +216,7 @@ describe("правда о себе в промте", () => {
       expect(text).toContain("«Мысли Шабнам» это закрытый журнал");
       expect(text).toContain("не рассылка");
       expect(text).toContain("никогда не говори «я подключила»");
-      expect(text).toContain("этого у меня нет");
+      expect(text).toMatch(/этого у меня (сейчас )?нет/u);
     }
     expect(selfRolesBlock(() => false)).toContain("ничего не присылаю");
   });
@@ -227,59 +232,96 @@ describe("правда о себе в промте", () => {
     expect(text).not.toContain("{{INSTEAD}}");
     expect(selfRolesBlock((k) => k !== "shabnamCallCoachEnabled")).not.toContain("разбор слабых звонков, подсказка");
   });
+  it("не обещает «весь список»; без группы команды не обещает совет, поздравления и сообщения в группу; «жизнь» есть в списке", () => {
+    const text = selfRolesBlock(allOn);
+    expect(text).not.toContain("это весь список");
+    expect(text).toContain("о другом самостоятельном не обещаю");
+    expect(text).toContain("реакции-эмодзи");
+    expect(text).toContain("гифку");
+    const noGroup = selfRolesBlock(allOn, { teamGroup: false });
+    expect(noGroup).not.toContain("каждое утро в 09:00");
+    expect(noGroup).not.toContain("поздравления в группе");
+    expect(noGroup).toContain("Группа команды у меня пока не задана");
+    expect(noGroup).toContain("итог дня в 22:00");
+  });
   it("каждая строка списка привязана к настоящему рубильнику ролей", () => {
     for (const item of SELF_ROLE_ITEMS) expect(SHABNAM_ROLE_SWITCH_KEYS).toContain(item.key);
   });
 });
 
-describe("личная переписка с этим же человеком видна в группе", () => {
-  it("последние реплики из личного диалога, телефон замаскирован; чужой, истёкший или пустой диалог даёт пусто", async () => {
-    const { privateDialogBlock, PRIVATE_RECAP_MESSAGES } = await import("../src/telegram/assistantGroupSenses.js");
-    const agent = await createTestAgent(`Агент личка ${runId}`);
+describe("личная переписка в группе: только по ссылке человека на личку и по рубильнику", () => {
+  const setSwitch = (on: boolean) => prisma.settings.update({ where: { id: "singleton" }, data: { shabnamGroupPrivateMemoryEnabled: on } });
+  let agent = "";
+  let privateChat = "";
+  beforeAll(async () => {
+    agent = await createTestAgent(`Агент личка ${runId}`);
     agentIds.push(agent);
-    const privateChat = String(900_000_000 + (runId % 99_999_999));
-    const messages = Array.from({ length: 9 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: i === 8 ? "Итог дня вам недоступен по роли, смотрите разбор звонков. Звоните 931234567" : `реплика ${i}` }));
+    privateChat = String(900_000_000 + (runId % 99_999_999));
+    await prisma.agent.update({ where: { id: agent }, data: { telegramChatId: privateChat } });
+    const messages = [
+      { role: "user", content: "дайте итог дня" },
+      { role: "assistant", content: "Итог дня вам недоступен по роли. Клиент Рустам Саидов внёс 125 000 сомони, звонил 931234567. Смотрите разбор звонков." },
+    ];
     await prisma.telegramDialogState.upsert({
       where: { chatId: privateChat },
       create: { chatId: privateChat, kind: "assistant", agentId: agent, payload: { messages }, expiresAt: new Date(Date.now() + 600_000) },
       update: { kind: "assistant", agentId: agent, payload: { messages }, expiresAt: new Date(Date.now() + 600_000) },
     });
-    const block = await privateDialogBlock(agent, privateChat);
-    expect(block).toContain("Итог дня вам недоступен по роли");
-    expect(block).not.toContain("931234567");
-    expect(block).not.toContain("реплика 0");
-    expect(block.match(/реплика \d/gu)?.length ?? 0).toBeLessThanOrEqual(PRIVATE_RECAP_MESSAGES);
-    expect(await privateDialogBlock(agentIds[0]!, privateChat)).toBe("");
-    expect(await privateDialogBlock(agent)).toBe("");
-    await prisma.telegramDialogState.update({ where: { chatId: privateChat }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    expect(await privateDialogBlock(agent, privateChat)).toBe("");
+  });
+  afterAll(async () => {
+    await setSwitch(false);
     await prisma.telegramDialogState.deleteMany({ where: { chatId: privateChat } });
+  });
+
+  it("распознаёт ссылку на личку по-русски и по-таджикски, обычный вопрос не личка", async () => {
+    const { refersToPrivateChat } = await import("../src/telegram/assistantGroupSenses.js");
+    for (const t of ["я же писал вам в личке", "ты мне ответила лично", "дар шахсӣ навиштам", "вы мне отвечали вчера"]) expect(refersToPrivateChat(t), t).toBe(true);
+    for (const t of ["где итог дня?", "хулосаи рӯз чӣ шуд", "личный кабинет клиента"]) expect(refersToPrivateChat(t), t).toBe(false);
+  });
+  it("без упоминания лички или с выключенным рубильником в группу ничего не попадает: ни имя клиента, ни сумма", async () => {
+    const { privateDialogBlock } = await import("../src/telegram/assistantGroupSenses.js");
+    await setSwitch(true);
+    expect(await privateDialogBlock(agent, "где итог дня за сегодня?")).toBe("");
+    await setSwitch(false);
+    expect(await privateDialogBlock(agent, "я же писал вам в личке")).toBe("");
+  });
+  it("с упоминанием лички и рубильником: только её ответы, суть без суммы и телефона; чужой и истёкший диалог пусто", async () => {
+    const { privateDialogBlock } = await import("../src/telegram/assistantGroupSenses.js");
+    await setSwitch(true);
+    const block = await privateDialogBlock(agent, "вы мне ответили в личке, что дальше?");
+    expect(block).toContain("Итог дня вам недоступен по роли");
+    expect(block).not.toContain("дайте итог дня");
+    expect(block).not.toContain("125 000");
+    expect(block).not.toContain("931234567");
+    expect(await privateDialogBlock(agentIds[0]!, "в личке писал", privateChat)).toBe("");
+    await prisma.telegramDialogState.update({ where: { chatId: privateChat }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect(await privateDialogBlock(agent, "в личке писал")).toBe("");
+  });
+  it("блок идёт в modelContext, а не в текст сообщения, и не в режимах readOnlyGroup и forwardedEvidence", () => {
+    const bot = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "telegram", "assistantBot.ts"), "utf8");
+    expect(bot).toContain("modelContext: continuationRef || forwardedEvidence ? undefined : (await privateDialogBlock(sender.id, request))");
+    expect(bot).not.toContain("${conversation}${await privateDialogBlock");
   });
 });
 
-describe("«Мысли Шабнам» не включить словами никому, кроме владельца", () => {
+describe("«Мысли Шабнам» не тема подписки вовсе", () => {
   const actorOf = (id: string) => ({ actor: { id, role: "DIRECTOR" } }) as never;
-  it("директор не владелец: отказ, подписки нет, в списке темы нет, модели тема не предлагается", async () => {
-    const director = agentIds[0]!;
-    const res = (await shabnamSubscriptionTool.run({ action: "subscribe", topic: "thoughts" }, actorOf(director))) as { error?: string };
-    expect(res.error).toBe(THOUGHTS_REFUSAL);
-    const denied = (await shabnamSubscriptionTool.run({ action: "subscribe", topic: "daily_recap" }, { actor: { id: agentIds[1] ?? director, role: "AGENT" } } as never)) as { error?: string; availableInstead?: string[] };
-    expect(denied.error).toContain("не для вашей роли");
-    expect(denied.availableInstead?.join(" ")).toContain("разбор моих слабых звонков");
-    expect(res.error).toContain("закрытый журнал, не рассылка");
-    expect(await prisma.shabnamSubscription.count({ where: { agentId: director, topic: "thoughts" } })).toBe(0);
-    const listed = (await shabnamSubscriptionTool.run({ action: "list" }, actorOf(director))) as { subscriptions: Array<{ topic: string }> };
-    expect(listed.subscriptions.map((s) => s.topic)).not.toContain("thoughts");
+  it("темы нет в общем списке, в схеме инструмента и в описании; «thoughts» словами не включить", async () => {
+    expect((SHABNAM_SUBSCRIPTION_TOPICS as readonly string[]).includes("thoughts")).toBe(false);
     expect(JSON.stringify(shabnamSubscriptionTool.parameters)).not.toContain("thoughts");
     expect(shabnamSubscriptionTool.description).not.toContain("thoughts");
+    const director = agentIds[0]!;
+    const res = (await shabnamSubscriptionTool.run({ action: "subscribe", topic: "thoughts" }, actorOf(director))) as { error?: string };
+    expect(res.error).toContain("Не поняла");
+    expect(await prisma.shabnamSubscription.count({ where: { agentId: director, topic: "thoughts" } })).toBe(0);
+    const listed = (await shabnamSubscriptionTool.run({ action: "list" }, actorOf(director))) as { subscriptions: Array<{ topic: string }> };
+    expect(listed.subscriptions.map((x) => x.topic)).not.toContain("thoughts");
   });
-  it("владелец продукта видит и включает свою тему", async () => {
-    const owner = await createTestAgent(`Владелец совета ${runId}`, "DIRECTOR");
-    agentIds.push(owner);
-    await prisma.agent.update({ where: { id: owner }, data: { isOwner: true } });
-    const listed = (await shabnamSubscriptionTool.run({ action: "list" }, actorOf(owner))) as { subscriptions: Array<{ topic: string }> };
-    expect(listed.subscriptions.map((s) => s.topic)).toContain("thoughts");
-    const res = (await shabnamSubscriptionTool.run({ action: "subscribe", topic: "thoughts" }, actorOf(owner))) as { ok?: boolean };
-    expect(res.ok).toBe(true);
+  it("отказ по роли называет, что доступно взамен", async () => {
+    const agent = await createTestAgent(`Агент отказ ${runId}`);
+    agentIds.push(agent);
+    const denied = (await shabnamSubscriptionTool.run({ action: "subscribe", topic: "daily_recap" }, { actor: { id: agent, role: "AGENT" } } as never)) as { error?: string; availableInstead?: string[] };
+    expect(denied.error).toContain("не для вашей роли");
+    expect(denied.availableInstead?.join(" ")).toContain("разбор моих слабых звонков");
   });
 });

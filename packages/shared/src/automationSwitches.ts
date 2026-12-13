@@ -139,6 +139,8 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   // Владелец 26.11.2026: «Шабнам вступает сама в беседу в группах». Пробный режим (решает, но не пишет) — опция для
   // руководства, по умолчанию выключен. Колонка `DEFAULT false`.
   "shabnamGroupLiveShadowEnabled",
+  // 12.12.2026: личная переписка в ответе в группе — только по ссылке человека на личку; колонка `DEFAULT false`.
+  "shabnamGroupPrivateMemoryEnabled",
   // Владелец 27.11.2026: «нет удали это пусть ничего не получает сам агент потом скажет» — клиент другого агента хозяину
   // объекта пуша не шлёт; агент клиента скажет сам. Колонка `DEFAULT false`.
   "notifyOwnerOfOtherAgentClientEnabled",

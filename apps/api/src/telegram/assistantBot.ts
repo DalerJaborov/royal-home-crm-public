@@ -2728,7 +2728,8 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         attachedFile: Boolean(attachedFileText.trim()), capClaimed: seeAttachment,
         turnKey: `tg:${chatId}:${msg.message_id}`,
         ownRequest: words,
-        history: [{ role: "user", content: `${request.slice(0, 4000)}${conversation}${await privateDialogBlock(sender.id)}` }],
+        history: [{ role: "user", content: `${request.slice(0, 4000)}${conversation}` }],
+        modelContext: continuationRef || forwardedEvidence ? undefined : (await privateDialogBlock(sender.id, request)) || undefined,
         deny: reply,
       });
       if (!result) return true;

@@ -1,4 +1,5 @@
 import { dushanbeDayKey, dushanbeHour } from "@royal-home/shared";
+import { BW, EW } from "../../ai/wordBoundary.js";
 import { prisma } from "../../db.js";
 import { SHABNAM_PERSONA } from "../../ai/assistant/personaStyle.js";
 import { callGemini } from "../../ai/geminiClient.js";
@@ -85,7 +86,10 @@ ${language === "tg" ? TG_RULES : RU_RULES}
 }
 
 const NUMBERS = /\d/u;
-const BORROWED = /как\s+(?:говорил|говорила|сказал|сказала|писал|писала|говорится)|по\s+словам|словами\s+\p{L}+|гласит|мудрец|философ|пословиц|цитат|афоризм|гуфт(?:а|ааст)?\b|мегӯянд|мегуянд|гуфтаанд/iu;
+// Границы слов по кириллице только через BW/EW (`\b` и `\w` по русскому и таджикскому молчат, ai/wordBoundary.ts).
+const BORROWED = new RegExp(`${BW}(?:как\\s+(?:говорил|говорила|сказал|сказала|писал|писала|говорится)|гласит|мудрец|философ|пословиц\\p{L}*|цитат\\p{L}*|афоризм\\p{L}*|гуфт(?:а|ааст)?|мегӯянд|мегуянд|гуфтаанд)${EW}`, "iu");
+// Таджикское «ту» в повелительных формах (бигӯ, кун, бубин…): checks.ts ловит только местоимения.
+const TG_INFORMAL = new RegExp(`${BW}(?:бигӯ|бигу|кун|бикун|бубин|бибин|биё|бирав|бидеҳ|бидех|бигир|бинавис|бифиристод)${EW}`, "iu");
 
 export type DailyTipBlock = "empty" | "too-long" | "link" | "phone" | "informal" | "digits" | "borrowed" | "action-claim" | "opening" | "repeat";
 
@@ -112,6 +116,7 @@ export function checkDailyTipText(tip: string, thought: string): { text: string 
   const text = fixEmoji(cleaned.text);
   if (!text) return { blocked: "empty" };
   if (text.length > DAILY_TIP_MAX_CHARS) return { blocked: "too-long" };
+  if (TG_INFORMAL.test(text)) return { blocked: "informal" };
   if (NUMBERS.test(text)) return { blocked: "digits" };
   if (BORROWED.test(text)) return { blocked: "borrowed" };
   if (claimsUnperformedAction(text)) return { blocked: "action-claim" };
@@ -200,9 +205,11 @@ export async function runDailyTip(
       const status = await postToTeamGroup({ kind: "daily_tip", dedupKey, html: escapeHtml(checked.text) }, now);
       if (status === "sent") return { kind: "sent" };
       if (status === "failed") {
-        // Основное не ушло (Telegram): повод возвращён, следующий тик окна попробует снова.
+        // Основное не ушло (Telegram): повод возвращён, следующий тик окна попробует снова. Журнал пишет сама дверь.
         return { kind: "failed", reason: "telegram" };
       }
+      // blocked / duplicate / no-group / muted: дверь не пустила. Тихо, но в журнале ошибок (кроме нормальных отказов).
+      if (status === "blocked") await logSystemError("ai", `Совет и мысль дня от Шабнам: дверь группы не пропустила текст (${day})`, { dedupKey: `shabnam-daily-tip-door:${day}`, silent: true });
       return { kind: "door", status };
     }
     await logSystemError("ai", `Совет и мысль дня от Шабнам не подготовлен (${day}): ${lastReason}`, { dedupKey: `shabnam-daily-tip:${day}`, silent: true });

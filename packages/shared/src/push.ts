@@ -84,7 +84,8 @@ export type PushKind =
   | ShabnamPushKind;
 
 /** Вид уведомления темы подписки Шабнам: `shabnam_<тема>`. */
-export type ShabnamPushKind = `shabnam_${ShabnamSubscriptionTopic}`;
+/** «Мысли Шабнам» владельцу в личку: вид уведомления есть (можно выключить кнопкой), а темы подписки нет, это не рассылка. */
+export type ShabnamPushKind = `shabnam_${ShabnamSubscriptionTopic}` | "shabnam_thoughts";
 export const shabnamPushKind = (topic: ShabnamSubscriptionTopic): ShabnamPushKind => `shabnam_${topic}`;
 
 /**
@@ -171,6 +172,7 @@ export const DEFAULT_LEVEL_BY_KIND: Record<PushKind, NotificationLevel> = {
   property_interest: "OTHER",
   security: "CRITICAL",
   ...(Object.fromEntries(SHABNAM_SUBSCRIPTION_TOPICS.map((t) => [`shabnam_${t}`, t === "daily_recap" || t === "lost_clients" ? "OTHER" : "INSIGHT"])) as Record<ShabnamPushKind, NotificationLevel>),
+  shabnam_thoughts: "INSIGHT",
 };
 
 export function isNotificationLevel(value: unknown): value is NotificationLevel {
@@ -254,6 +256,7 @@ export const PUSH_KINDS: { key: PushKind; label: string; hint: string }[] = [
     label: `Шабнам: ${SHABNAM_SUBSCRIPTION_LABELS[t]}`,
     hint: "Шабнам присылает в Telegram сама",
   })),
+  { key: "shabnam_thoughts", label: "Мысли Шабнам", hint: "Шабнам пишет владельцу в личку, что хотела сказать в группе и почему" },
 ];
 
 /**

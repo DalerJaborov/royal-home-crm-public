@@ -97,11 +97,11 @@ async function readAssistantSettings(): Promise<AssistantSettingsSnapshot> {
     aiAssistantEnabled: boolean; groundedSearchEnabled: boolean; semanticSearchEnabled: boolean;
     aiAssistantMaxRounds?: number; aiAssistantDeadlineSec?: number; constructionRegistryEnabled?: boolean;
     shabnamPersonaEnabled?: boolean; shabnamCasualChatEnabled?: boolean;
-  } & Partial<Record<ShabnamRoleSwitchKey, boolean>> | null;
+  } & Partial<Record<ShabnamRoleSwitchKey, boolean>> & { shabnamTeamGroupChatId?: string | null } | null;
   try {
     row = await prisma.settings.findUnique({
       where: { id: "singleton" },
-      select: { ...base, aiAssistantMaxRounds: true, aiAssistantDeadlineSec: true, constructionRegistryEnabled: true, shabnamPersonaEnabled: true, shabnamCasualChatEnabled: true, ...SELF_ROLE_SELECT },
+      select: { ...base, aiAssistantMaxRounds: true, aiAssistantDeadlineSec: true, constructionRegistryEnabled: true, shabnamPersonaEnabled: true, shabnamCasualChatEnabled: true, ...SELF_ROLE_SELECT, shabnamTeamGroupChatId: true },
     });
   } catch (err) {
     // Код выкачен раньше миграции (или она не дошла): ответ не роняем — шаги и срок по умолчанию,
@@ -124,7 +124,7 @@ async function readAssistantSettings(): Promise<AssistantSettingsSnapshot> {
     registryEnabled: row?.constructionRegistryEnabled !== false,
     personaEnabled: isAutomationSwitchOn(row, "shabnamPersonaEnabled"),
     casualChatEnabled: isAutomationSwitchOn(row, "shabnamCasualChatEnabled"),
-    selfRolesBlock: selfRolesBlock((key) => isAutomationSwitchOn(row, key)),
+    selfRolesBlock: selfRolesBlock((key) => isAutomationSwitchOn(row, key), { teamGroup: Boolean(row?.shabnamTeamGroupChatId) }),
   };
 }
 
