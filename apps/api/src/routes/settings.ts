@@ -830,6 +830,7 @@ const settingsUpdateSchema = z.object({
   botCanAnswerComments: z.boolean().optional(),
   /** Комментарий со сбоем бота (ИИ недоступен, отказ ядра, застрял) — сводкой человеку (15.11.2026). */
   commentFailureWatchEnabled: z.boolean().optional(),
+  commentSmearModerationEnabled: z.boolean().optional(),
   /** Передача РОП: уведомлять директора с кнопками «Подтвердить» / «Отклонить» (16.11.2026). */
   ropTransferAlertEnabled: z.boolean().optional(),
   /** «Соедините с оператором»: бот записывает запрос звонка и зовёт агентов. */
@@ -2058,6 +2059,7 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
     ...(rest.instagramInboxReconcileEnabled !== undefined ? { instagramInboxReconcileEnabled: rest.instagramInboxReconcileEnabled } : {}),
     // Выключенный сторож — «комментарий со сбоем бота никто не заметит»: кто и когда, должно быть видно.
     ...(rest.commentFailureWatchEnabled !== undefined ? { commentFailureWatchEnabled: rest.commentFailureWatchEnabled } : {}),
+    ...(rest.commentSmearModerationEnabled !== undefined ? { commentSmearModerationEnabled: rest.commentSmearModerationEnabled } : {}),
     // Выключенное уведомление директору о передачах РОП — кто и когда выключил, должно быть видно.
     ...(rest.ropTransferAlertEnabled !== undefined ? { ropTransferAlertEnabled: rest.ropTransferAlertEnabled } : {}),
     // Смена весов KPI меняет и рейтинг, и распределение лидов — в журнале

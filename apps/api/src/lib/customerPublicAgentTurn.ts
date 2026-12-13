@@ -1,6 +1,7 @@
 import { readCustomerPublicSourceExecution } from "./customerAgentEnrollment.js";
 import { customerAgentAssignmentSuperseded } from "./customerAgentLegacyCutover.js";
-import { customerPublicModerationPlan } from "./customerPublicModerationPolicy.js";
+import { customerPublicModerationPlan, loadCustomerPublicModerationSwitches } from "./customerPublicModerationPolicy.js";
+import { detectCustomerComplaint } from "./publicCommentAbuse.js";
 import { finishUnsentPublicAgentFailure } from "./customerPublicAgentFailure.js";
 // Common core public adapter: source-specific authority stays in this closure.
 // No direct sender or legacy funnel dependency.
@@ -74,7 +75,12 @@ export async function prepareCustomerPublicAgentDraft(ref: PublicSourceRef): Pro
     const revision = decodeCustomerAgentRevision(stored);
     // Deterministic old policy takes precedence over model prose. The effect
     // executor separately verifies current compiled artifacts and its own claim.
-    if (customerPublicModerationPlan(original.text)) return { status: 'moderate', principal };
+    // Smear/foreign adverts (09.12.2026) are decided here too, BEFORE any model turn.
+    const moderationSwitches = await loadCustomerPublicModerationSwitches();
+    if (customerPublicModerationPlan(original.text, moderationSwitches)) return { status: 'moderate', principal };
+    // A customer's own complaint with a harsh word («меня обманули», «обещали перезвонить и обманули») is
+    // never hidden: a person sees it and answers (review 09.12). Same switch as smear.
+    if (moderationSwitches.smear && detectCustomerComplaint(original.text)) return { status: 'held', reason: 'staff_review_required', principal };
     // Someone else's conversation (reply under another person's comment, a tag of another account)
     // or a bare reaction, with no question to the company: an allowed no-reply, never an object card.
     const addressee = await readCustomerPublicAddressee(source);
