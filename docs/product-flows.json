@@ -81318,7 +81318,8 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "requireMarketingRole"
+    "requireMarketingRole",
+    "есть право: settings.manage"
    ],
    "handlerRef": null,
    "tree": [
@@ -81711,7 +81712,9 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "requireMarketingRole"
+    "requireMarketingRole",
+    "есть право: settings.manage",
+    "requireElevation"
    ],
    "handlerRef": null,
    "tree": [

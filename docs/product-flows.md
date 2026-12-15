@@ -18192,7 +18192,7 @@
 
 ### POST /api/v1/social-videos/accounts/:key/resume
 
-`apps/api/src/routes/socialVideos.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole
+`apps/api/src/routes/socialVideos.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole, есть право: settings.manage
 
 - если !parseDestinationKey(key)
   - res.status(400).json({ error: "Неверный адрес аккаунта" });
@@ -18284,7 +18284,7 @@
 
 ### PUT /api/v1/social-videos/safety
 
-`apps/api/src/routes/socialVideos.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole
+`apps/api/src/routes/socialVideos.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole, есть право: settings.manage, requireElevation
 
 - const parsed = socialVideoSafetyUpdateSchema.safeParse(req.body);
   · проверяет данные схемой socialVideoSafetyUpdateSchema

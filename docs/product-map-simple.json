@@ -62730,7 +62730,8 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "requireMarketingRole"
+    "requireMarketingRole",
+    "есть право: settings.manage"
    ],
    "screens": [
     "/social-videos"
@@ -62992,7 +62993,9 @@
     "idempotencyGuard",
     "pultWriteRefresh",
     "вход выполнен",
-    "requireMarketingRole"
+    "requireMarketingRole",
+    "есть право: settings.manage",
+    "requireElevation"
    ],
    "screens": [
     "/social-videos"

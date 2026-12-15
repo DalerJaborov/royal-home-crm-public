@@ -186,6 +186,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   SOCIAL_VIDEO_RETRY: "Повтор публикации свободного ролика",
   SOCIAL_VIDEO_COVER_UPLOADED: "Загружена обложка свободного ролика",
   SOCIAL_VIDEO_COVER_AI: "ИИ нарисовал обложку свободного ролика",
+  SOCIAL_VIDEO_SAFETY_UPDATE: "Изменены правила безопасной публикации роликов",
+  SOCIAL_VIDEO_ACCOUNT_RESUME: "Снята пауза аккаунта для свободных роликов",
   SOCIAL_VIDEO_DELETED: "Удалён свободный ролик",
   SOCIAL_VIDEO_ADD_DESTINATIONS: "Добавлены сети или аккаунты к вышедшему ролику",
   SOCIAL_VIDEO_REMOVE: "Ролик снят из соцсетей",
