@@ -153,7 +153,7 @@ export function SocialVideoSafetySection() {
           )}
         </div>
         {error && (
-          <p className="msg" role="alert" style={{ color: "var(--crit, #c0392b)" }}>
+          <p className="msg" role="alert" style={{ color: "var(--crit)" }}>
             {error}
           </p>
         )}
