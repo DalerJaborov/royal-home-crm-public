@@ -311,6 +311,32 @@ describe("публикация на два аккаунта Instagram со сд�
     expect(publishedKeysOfCalls().sort()).toEqual(["INSTAGRAM", "INSTAGRAM:acc-arvan", "INSTAGRAM:acc-third"]);
   });
 
+  it("после простоя созревшие адреса выходят по одному, а не залпом", async () => {
+    const row = await makeRow();
+    planTargets({ INSTAGRAM: "ok", "INSTAGRAM:acc-arvan": "ok", "INSTAGRAM:acc-third": "ok" });
+    await publishSocialVideo(row.id, { mode: "NOW", destinations: [IG_MAIN, IG_ARVAN, IG_THIRD] });
+    await runSocialVideoPublish(row.id);
+    // Сервер «простоял»: оба ждущих адреса созрели одновременно.
+    await makeDue(row.id);
+    await runSocialVideoScheduleTick();
+    await runSocialVideoPublish(row.id);
+    expect(publishedKeysOfCalls()).toHaveLength(2); // первый + только один из созревших
+    const mid = await getSocialVideo(row.id);
+    const stillWaiting = Object.values(mid.results).filter((r) => r.state === "WAITING");
+    expect(stillWaiting).toHaveLength(1);
+    expect(new Date(stillWaiting[0].releaseAt!).getTime() - Date.now()).toBeGreaterThan(80 * MIN);
+    expect(mid.status).toBe("SCHEDULED");
+  });
+
+  it("снятие поста из соцсетей отменяет ожидание остальных аккаунтов", async () => {
+    const row = await makeRow();
+    planTargets({ INSTAGRAM: "ok", "INSTAGRAM:acc-arvan": "ok" });
+    await publishSocialVideo(row.id, { mode: "NOW", destinations: [IG_MAIN, IG_ARVAN] });
+    await runSocialVideoPublish(row.id);
+    const cancelled = await unscheduleSocialVideo(row.id);
+    expect(cancelled.results["INSTAGRAM:acc-arvan"].state).toBe("SKIPPED");
+  });
+
   it("один Instagram и Telegram — ничего не откладывается", async () => {
     const row = await makeRow({ channels: ["INSTAGRAM", "TELEGRAM"] });
     planTargets({ INSTAGRAM: "ok", TELEGRAM: "ok" });
@@ -461,6 +487,15 @@ describe("наборы адресов", () => {
     const arvan = defaultDestinationSets(noArvan)[1];
     expect(arvan.destinations).toEqual([]);
     expect(arvan.hint).toMatch(/Arvan/);
+  });
+
+  it("аккаунт на паузе остаётся в наборе (пауза временная)", () => {
+    const paused = READY_MULTI.map((i) =>
+      i.channel === "INSTAGRAM" ? { ...i, accounts: i.accounts.map((a) => (a.id === "acc-arvan" ? { ...a, ready: false, problem: "пауза", pausedUntil: "2026-12-16T10:00:00Z" } : a)) } : i
+    );
+    expect(defaultDestinationSets(paused)[1].destinations).toEqual([{ channel: "INSTAGRAM", accountId: "acc-arvan" }]);
+    const kept = resolveDestinationSets(paused, [{ id: "x", name: "Мой", destinations: [IG_ARVAN] }]);
+    expect(kept[0].destinations).toEqual([IG_ARVAN]);
   });
 
   it("сохранённые наборы отбрасывают отключённые аккаунты", () => {

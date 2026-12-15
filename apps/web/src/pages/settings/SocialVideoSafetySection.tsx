@@ -18,7 +18,7 @@ function addressOptions(infos: SocialVideoChannelInfo[]): Array<{ dest: SocialVi
   const out: Array<{ dest: SocialVideoDestination; label: string }> = [];
   for (const info of infos) {
     for (const a of info.accounts) {
-      if (!a.ready) continue;
+      if (!a.ready && !a.pausedUntil) continue;
       const base = SOCIAL_VIDEO_CHANNEL_LABELS[info.channel];
       const named = info.accounts.length > 1 || (a.label && a.label !== base) ? `${base} · ${a.label}` : base;
       out.push({ dest: { channel: info.channel, accountId: a.id }, label: named });

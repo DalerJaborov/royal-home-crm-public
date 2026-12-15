@@ -11,6 +11,7 @@ import {
   SOCIAL_VIDEO_DEFAULT_COVER_PROVIDER,
   SOCIAL_VIDEO_MIN_SCHEDULE_LEAD_MINUTES,
   SOCIAL_VIDEO_STAGGER_MAX_MIN,
+  SOCIAL_VIDEO_STAGGERED_CHANNELS,
   SOCIAL_VIDEO_STATUSES,
   SOCIAL_PHOTO_POST_MAX_IMAGES,
   SOCIAL_VIDEO_CHANNEL_LABELS as CHANNEL_LABELS_FOR_PHOTO,
@@ -749,12 +750,12 @@ async function publishProblems(row: Row, dests: SocialVideoDestination[], checkC
     if (dest.accountId) {
       const option = info.accounts.find((a) => a.id === dest.accountId);
       if (!option) problems.push(`${await describeDestination(dest.channel, dest.accountId)}: аккаунт больше не подключён — выберите другой`);
-      else if (!option.ready) problems.push(`${label} · ${option.label}: ${option.problem ?? "аккаунт недоступен"}`);
+      else if (!option.ready && !(option.pausedUntil && !checkCap)) problems.push(`${label} · ${option.label}: ${option.problem ?? "аккаунт недоступен"}`);
     } else {
       const option = info.accounts.find((a) => a.id === null);
       // Единственный аккаунт канала называем просто каналом — не «Facebook · Facebook».
       const named = option && info.accounts.length > 1 && option.label !== label ? `${label} · ${option.label}` : label;
-      if (option && !option.ready) problems.push(`${named}: ${option.problem ?? "аккаунт недоступен"}`);
+      if (option && !option.ready && !(option.pausedUntil && !checkCap)) problems.push(`${named}: ${option.problem ?? "аккаунт недоступен"}`);
     }
     if (checkedChannels.has(dest.channel)) continue;
     checkedChannels.add(dest.channel);
@@ -770,7 +771,8 @@ async function publishProblems(row: Row, dests: SocialVideoDestination[], checkC
     const safety = await loadSafetySettings();
     for (const d of dests) {
       const pause = safety.pauses[destinationKeyOf(d)];
-      if (pause) problems.push(`${await labelOfKey(destinationKeyOf(d))}: ${pauseText(pause)}`);
+      const line = pause ? `${await labelOfKey(destinationKeyOf(d))}: ${pauseText(pause)}` : null;
+      if (pause && line && !problems.some((p) => p.includes(pauseText(pause)))) problems.push(line);
     }
     for (const key of await addressesOverCap(dests, safety, row.id)) problems.push(`${await labelOfKey(key)}: ${capText(safety)}`);
   }
@@ -836,6 +838,7 @@ async function claimForPublishing(
     window: { startMin: window.windowStartMin, endMin: window.windowEndMin },
     anchors,
   });
+  const releasedNow = new Map<SocialVideoChannel, string>();
   for (const dest of dests) {
     const key = destinationKeyOf(dest);
     const current = results[key];
@@ -843,7 +846,19 @@ async function claimForPublishing(
     // Назначенный адрес, чей час пришёл, встаёт в очередь; не пришёл — ждёт дальше.
     if (current?.state === "WAITING") {
       const due = current.releaseAt ? new Date(current.releaseAt).getTime() <= nowMs : true;
-      if (due) results[key] = { ...blankResult("QUEUED"), attempts: current.attempts };
+      if (!due) continue;
+      // За один заход выпускаем только ОДИН созревший адрес сети: сервер или очередь могли стоять дольше паузы между
+      // адресами, и без этого второй и третий Instagram вышли бы залпом. Остальным назначаем время заново от «сейчас».
+      if (releasedNow.has(dest.channel)) {
+        const again = planStagger({ fresh: [dest], base: new Date(nowMs), window: { startMin: window.windowStartMin, endMin: window.windowEndMin }, anchors: new Map([[releasedNow.get(dest.channel)!, new Date(nowMs)]]) });
+        const at = again.get(key);
+        if (at) {
+          results[key] = { ...current, releaseAt: at.toISOString() };
+          continue;
+        }
+      }
+      results[key] = { ...blankResult("QUEUED"), attempts: current.attempts };
+      if (SOCIAL_VIDEO_STAGGERED_CHANNELS.includes(dest.channel)) releasedNow.set(dest.channel, key);
       continue;
     }
     if (!current || resetKeys.includes(key)) {
@@ -1363,7 +1378,8 @@ async function doRunUnsafe(id: string): Promise<void> {
   const infos = await loadChannelInfos();
   // Потолок свободных роликов на аккаунт в сутки — проверяем в момент выхода (запланированное и отложенное тоже).
   const safety = await loadSafetySettings();
-  const overCap = new Set(await addressesOverCap(todo, safety, id));
+  // Потолок считает свободные ролики; фото-посты в нём не участвуют ни как счёт, ни как отказ.
+  const overCap = new Set(row.mediaKind === "PHOTO" ? [] : await addressesOverCap(todo, safety, id));
   const stillOk: SocialVideoDestination[] = [];
   for (const d of todo) {
     const pause = safety.pauses[destinationKeyOf(d)];

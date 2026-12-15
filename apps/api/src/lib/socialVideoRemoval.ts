@@ -15,6 +15,7 @@ import {
   parseDestinations,
   parseResults,
   patchChannel,
+  unscheduleSocialVideo,
   type ResultsMap,
 } from "./socialVideoPosts.js";
 import {
@@ -216,8 +217,13 @@ export async function removeSocialVideoFromSocials(
   id: string,
   keys?: string[]
 ): Promise<{ item: SocialVideoItem; outcome: SocialVideoRemovalOutcome }> {
-  const row = await loadRow(id);
+  let row = await loadRow(id);
   if (row.status === "PUBLISHING") throw new SocialVideoError("Ролик сейчас публикуется — снять можно после окончания", 409);
+  // Часть адресов вышла, остальные ждут своего часа: сначала отменяем ожидание (иначе снятый пост «вышел бы» снова в других аккаунтах).
+  if (row.status === "SCHEDULED" && Object.values(parseResults(row.channelResults)).some((r) => r.state === "PUBLISHED")) {
+    await unscheduleSocialVideo(id);
+    row = await loadRow(id);
+  }
   if (!REMOVABLE_FROM.includes(row.status as SocialVideoStatus)) throw new SocialVideoError("Ролик ещё не опубликован — снимать нечего", 409);
 
   const results = parseResults(row.channelResults);

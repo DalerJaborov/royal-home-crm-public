@@ -19,7 +19,8 @@ import {
   SOCIAL_PHOTO_POST_MAX_IMAGES,
   type SocialVideoAiCaptionResponse,
 } from "@royal-home/shared";
-import { requireAuth } from "../auth/middleware.js";
+import { requireAuth, requirePermission } from "../auth/middleware.js";
+import { requireElevation } from "../lib/stepUp.js";
 import { requireMarketingRole } from "./marketing.js";
 import { socialVideoUpload, socialVideoCoverUpload, socialPhotoPostUpload } from "../upload.js";
 import { logAudit } from "../lib/audit.js";
@@ -135,6 +136,8 @@ socialVideosRouter.get(
 /** Потолок в сутки и наборы адресов (Настройки → Каналы связи). */
 socialVideosRouter.put(
   "/safety",
+  requirePermission("settings.manage"),
+  requireElevation,
   guarded(async (req, res) => {
     const parsed = socialVideoSafetyUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -159,6 +162,7 @@ socialVideosRouter.put(
 /** Снять автопаузу аккаунта вручную (ключ адреса: INSTAGRAM или INSTAGRAM:<id>). */
 socialVideosRouter.post(
   "/accounts/:key/resume",
+  requirePermission("settings.manage"),
   guarded(async (req, res) => {
     const key = String(req.params.key);
     if (!parseDestinationKey(key)) {

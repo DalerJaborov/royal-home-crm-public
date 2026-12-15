@@ -105,17 +105,31 @@ export function metaPauseReasonOf(result: Pick<PublishResult, "error" | "graphEr
 }
 
 /** Ставит на паузу ОДИН аккаунт (ключ адреса). Возвращает true, если пауза новая (чтобы не уведомлять второй раз). */
+/** Замок на чтение-изменение-запись JSON с паузами: две одновременные паузы разных аккаунтов не затирают друг друга. */
+const PAUSES_LOCK_ID = 2209_2027;
+
+async function mutatePauses<T>(change: (all: Record<string, unknown>, raw: Prisma.JsonValue | null | undefined) => T): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${PAUSES_LOCK_ID}::bigint)`;
+    const row = await tx.settings.findUnique({ where: { id: "singleton" }, select: { socialVideoAccountPauses: true } });
+    const raw = row?.socialVideoAccountPauses;
+    const all = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+    const result = change(all, raw);
+    await tx.settings.upsert({
+      where: { id: "singleton" },
+      update: { socialVideoAccountPauses: all as Prisma.InputJsonValue },
+      create: { id: "singleton", socialVideoAccountPauses: all as Prisma.InputJsonValue },
+    });
+    return result;
+  });
+}
+
 export async function pauseAccount(key: string, info: { code: number | null; reason: string }, label: string, now = new Date()): Promise<boolean> {
-  const row = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { socialVideoAccountPauses: true } });
-  const raw = row?.socialVideoAccountPauses;
-  const all = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
-  const already = parsePauses(raw as Prisma.JsonValue, now.getTime())[key];
   const until = new Date(now.getTime() + ACCOUNT_PAUSE_MS).toISOString();
-  all[key] = { until, code: info.code, reason: info.reason };
-  await prisma.settings.upsert({
-    where: { id: "singleton" },
-    update: { socialVideoAccountPauses: all as Prisma.InputJsonValue },
-    create: { id: "singleton", socialVideoAccountPauses: all as Prisma.InputJsonValue },
+  const already = await mutatePauses((all, raw) => {
+    const was = parsePauses(raw, now.getTime())[key];
+    all[key] = { until, code: info.code, reason: info.reason };
+    return was;
   });
   // Журнал и уведомления — одна дверь logSystemError; dedupKey по аккаунту: одна запись, а не по строке на каждую попытку.
   if (!already) {
@@ -127,13 +141,11 @@ export async function pauseAccount(key: string, info: { code: number | null; rea
 }
 
 export async function resumeAccount(key: string): Promise<boolean> {
-  const row = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { socialVideoAccountPauses: true } });
-  const raw = row?.socialVideoAccountPauses;
-  if (!raw || typeof raw !== "object" || Array.isArray(raw) || !(key in (raw as object))) return false;
-  const all = { ...(raw as Record<string, unknown>) };
-  delete all[key];
-  await prisma.settings.update({ where: { id: "singleton" }, data: { socialVideoAccountPauses: all as Prisma.InputJsonValue } });
-  return true;
+  return mutatePauses((all) => {
+    if (!(key in all)) return false;
+    delete all[key];
+    return true;
+  });
 }
 
 export function pauseText(pause: AccountPause): string {
@@ -192,7 +204,7 @@ export function defaultDestinationSets(infos: readonly SocialVideoChannelInfo[])
   for (const info of infos) {
     if (!info.ready && info.accounts.length === 0) continue;
     for (const account of info.accounts) {
-      if (!account.ready) continue;
+      if (!account.ready && !account.pausedUntil) continue; // аккаунт на паузе остаётся в наборе: пауза временная
       const isArvan = ARVAN.test(account.label) || ARVAN.test(account.username ?? "");
       if (isArvan && (info.channel === "INSTAGRAM" || info.channel === "TELEGRAM")) arvan.push({ channel: info.channel, accountId: account.id });
       else if (account.isDefault) royal.push({ channel: info.channel, accountId: account.id });
@@ -215,7 +227,7 @@ export function defaultDestinationSets(infos: readonly SocialVideoChannelInfo[])
 export function resolveDestinationSets(infos: readonly SocialVideoChannelInfo[], stored: SocialVideoDestinationSet[] | null): SocialVideoDestinationSet[] {
   if (!stored) return defaultDestinationSets(infos);
   const known = new Set(
-    infos.flatMap((i) => i.accounts.filter((a) => a.ready).map((a) => destinationKeyOf({ channel: i.channel, accountId: a.id })))
+    infos.flatMap((i) => i.accounts.filter((a) => a.ready || a.pausedUntil).map((a) => destinationKeyOf({ channel: i.channel, accountId: a.id })))
   );
   return stored.map((set) => {
     const destinations = set.destinations.filter((d) => known.has(destinationKeyOf(d)));
