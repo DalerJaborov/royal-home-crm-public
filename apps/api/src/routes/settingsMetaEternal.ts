@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { runMetaConnectCheck } from "../lib/metaConnectCheck.js";
 import { z } from "zod";
 import {
   metaEternalAppReviewInputSchema,
@@ -41,6 +42,11 @@ const pageParams = z.object({ pageId: z.string().regex(/^\d{5,30}$/) });
 
 settingsMetaEternalRouter.get("/", async (_req, res, next) => {
   try { res.json(await metaEternalStatus()); } catch (err) { next(err); }
+});
+
+/** Мастер «Подключить Meta», шаг «Проверить»: только чтение, ничего не публикует. */
+settingsMetaEternalRouter.get("/connect-check", async (_req, res, next) => {
+  try { res.json(await runMetaConnectCheck()); } catch (err) { next(err); }
 });
 
 settingsMetaEternalRouter.put("/preferred", requireElevation, async (req, res, next) => {

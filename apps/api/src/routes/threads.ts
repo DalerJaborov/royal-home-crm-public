@@ -2,7 +2,7 @@ import { Router } from "express";
 import { prisma } from "../db.js";
 import { requireAuth } from "../auth/middleware.js";
 import { requireMarketingRole, requireChannelAdmin } from "./marketing.js";
-import { encryptSecret, decryptSecretSafe } from "../crypto.js";
+import { decryptSecretSafe } from "../crypto.js";
 import { publicAppUrl } from "../lib/crmPublicUrl.js";
 import { logAudit } from "../lib/audit.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -11,6 +11,7 @@ import { fetchWithRetry } from "../messengers/meta.js";
 import { signState, verifyState } from "../lib/oauthState.js";
 import { scopesForRequest } from "../lib/tokenScopes.js";
 import { THREADS_GRAPH_BASE } from "../lib/socialPublish.js";
+import { listThreadsAccounts, saveThreadsLogin } from "../lib/threadsAccounts.js";
 
 /**
  * Threads (Meta) — OAuth и служебные роуты (23.09.2026,
@@ -147,6 +148,29 @@ threadsRouter.get("/profile", async (_req, res) => {
   }
 });
 
+/** Дополнительные аккаунты Threads (без ключей). Основной — `/profile`. */
+threadsRouter.get("/accounts", async (_req, res) => {
+  res.json({ accounts: await listThreadsAccounts() });
+});
+
+/** Включить/выключить дополнительный аккаунт. */
+threadsRouter.patch("/accounts/:id", requireChannelAdmin, async (req, res) => {
+  const enabled = (req.body as { enabled?: unknown })?.enabled;
+  if (typeof enabled !== "boolean") return res.status(400).json({ error: "Нужно поле enabled (да/нет)" });
+  const updated = await prisma.threadsAccount.updateMany({ where: { id: String(req.params.id) }, data: { enabled } });
+  if (updated.count === 0) return res.status(404).json({ error: "Аккаунт не найден" });
+  logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: enabled ? "extra-enable" : "extra-disable", id: String(req.params.id) });
+  res.json({ ok: true });
+});
+
+/** Забыть дополнительный аккаунт (ключ стирается; уже вышедшие посты остаются). */
+threadsRouter.delete("/accounts/:id", requireChannelAdmin, async (req, res) => {
+  const removed = await prisma.threadsAccount.deleteMany({ where: { id: String(req.params.id) } });
+  if (removed.count === 0) return res.status(404).json({ error: "Аккаунт не найден" });
+  logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: "extra-disconnect", id: String(req.params.id) });
+  res.json({ ok: true });
+});
+
 /**
  * ВОЗВРАТ ИЗ THREADS. Отдельный роутер (см. докстринг вверху файла) —
  * монтируется ДО threadsRouter в app.ts, БЕЗ requireAuth.
@@ -239,22 +263,11 @@ threadsCallbackRouter.get("/", async (req, res) => {
       void logSystemError("threads", `Threads: подключение прошло, но профиль не прочитан: ${describeError(err)}`);
     }
 
-    await prisma.settings.update({
-      where: { id: "singleton" },
-      data: {
-        threadsAccessToken: encryptSecret(longToken),
-        threadsTokenExpiresAt: expiresAt,
-        // user_id в ответе обмена приходит ЧИСЛОМ (как у Instagram Basic Display),
-        // колонка строковая — приводим явно, иначе Prisma откажет.
-        threadsUserId: String(tokenBody.user_id),
-        threadsUsername: username,
-        threadsAvatarUrl: avatarUrl,
-        threadsConnectedAt: new Date(),
-      },
-    });
+    // Основной аккаунт или дополнительный (этап 2, 16.12.2026) решает lib/threadsAccounts.ts.
+    const saved = await saveThreadsLogin({ userId: String(tokenBody.user_id), token: longToken, expiresAt, username, avatarUrl });
     profileCache = null;
-    logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: "connected", username });
-    res.redirect(back({ threads: "ok" }));
+    logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: "connected", username, target: saved.target });
+    res.redirect(back({ threads: saved.target === "extra" ? "added" : "ok" }));
   } catch (err) {
     const reason = describeError(err);
     void logSystemError("threads", `Подключение аккаунта Threads не удалось: ${reason}`);

@@ -511,7 +511,7 @@ export function ChannelPicker({ infos, live, liveLoading, verdicts, selected, on
           <p className="m-0 flex items-start gap-1.5 font-semibold">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
             <span>
-              Выбрано несколько аккаунтов Instagram. Первый выйдет сразу (или в ваше время), остальные — по очереди, каждый через{" "}
+              Выбрано несколько аккаунтов одной сети ({staggered.map((c) => SOCIAL_VIDEO_CHANNEL_LABELS[c]).join(", ")}). Первый выйдет сразу (или в ваше время), остальные — по очереди, каждый через{" "}
               {SOCIAL_VIDEO_STAGGER_MIN_MIN}–{SOCIAL_VIDEO_STAGGER_MAX_MIN} минут и только с 9:00 до 21:00 — так Meta не примет это за спам.
             </span>
           </p>

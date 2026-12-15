@@ -81,6 +81,7 @@ import { findAgentsWithPermission } from "./lib/recipients.js";
 import { pluralizeRu, type ConversationMessage } from "@royal-home/shared";
 import { refreshInstagramTokenIfDue } from "./messengers/instagramFeed.js";
 import { checkYouTubeTokenHealth, refreshThreadsTokenIfDue } from "./lib/socialPublish.js";
+import { refreshExtraThreadsTokensIfDue } from "./lib/threadsAccounts.js";
 import { runInstagramPendingContainersTick } from "./lib/instagramPendingContainers.js";
 import { runInstagramSubscriptionWatch } from "./lib/instagramWebhookSubscription.js";
 import { runInstagramIdentityGuard } from "./lib/instagramIdentityGuard.js";
@@ -3424,7 +3425,10 @@ export function startCronJobs() {
       // жив (см. докстринг refreshThreadsTokenIfDue в lib/socialPublish.ts:
       // 60 дней без использования, и он умирает навсегда).
       await step("Продление токена Threads не удалось", "threads", async () => {
-        const { refreshed, failed } = await refreshThreadsTokenIfDue();
+        const main = await refreshThreadsTokenIfDue();
+        const extra = await refreshExtraThreadsTokensIfDue();
+        const refreshed = main.refreshed + extra.refreshed;
+        const failed = main.failed + extra.failed;
         if (refreshed > 0 || failed > 0) {
           console.log(`[cron] Токен Threads: продлено ${refreshed}, не продлилось ${failed}`);
         }

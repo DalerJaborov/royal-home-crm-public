@@ -68,6 +68,7 @@ import { sharpFromUpload } from "./heicInput.js";
 import { publicUploadUrl } from "./crmPublicUrl.js";
 import { publishInstagramCarousel, publishFacebookPhotoPost, publishTelegramPhotoPost, type PhotoPostPublishResult } from "./photoPosts.js";
 import { loadCredentials } from "../messengers/meta.js";
+import { resolveThreadsTarget } from "./threadsAccounts.js";
 import { publishViaInstagramPublisher, resolveInstagramPublisher } from "./instagramPublisher.js";
 
 /**
@@ -1414,9 +1415,19 @@ async function doRunUnsafe(id: string): Promise<void> {
   // Токены и чаты явно выбранных аккаунтов — за публикатора решаем здесь (он их не ищет).
   const igTargets: Array<{ key: string; token: string }> = [];
   const tgTargets: Array<{ key: string; chatId: string }> = [];
+  const thTargets: Array<{ key: string; userId: string; accessToken: string }> = [];
   const ready: SocialVideoDestination[] = [];
   for (const d of todo) {
     const key = destinationKeyOf(d);
+    if (d.channel === "THREADS") {
+      const target = await resolveThreadsTarget(d.accountId);
+      if ("error" in target) await recordFailed(id, key, target.error);
+      else {
+        thTargets.push({ key, userId: target.userId, accessToken: target.accessToken });
+        ready.push(d);
+      }
+      continue;
+    }
     if (d.channel === "INSTAGRAM") {
       const target = await resolveInstagramTarget(d.accountId);
       if ("error" in target) await recordFailed(id, key, target.error);
@@ -1450,6 +1461,7 @@ async function doRunUnsafe(id: string): Promise<void> {
         skipKeys: dests.map(destinationKeyOf).filter((k) => !todoKeys.has(k)),
         instagramTargets: igTargets.length > 0 ? igTargets : undefined,
         telegramTargets: tgTargets.length > 0 ? tgTargets : undefined,
+        threadsTargets: thTargets.length > 0 ? thTargets : undefined,
         onChannelStarted: (_channel, key) =>
           patchChannel(id, key, (current) => ({
             ...current,
@@ -1471,7 +1483,7 @@ async function doRunUnsafe(id: string): Promise<void> {
             : todo.filter((d) => d.channel === result.channel).map(destinationKeyOf);
           // Meta ограничила именно ЭТОТ аккаунт (368/190/спам) — на сутки отключаем только его: повторов каждую минуту нет,
           // остальные аккаунты и сети продолжают работать.
-          const pause = result.channel === "INSTAGRAM" ? metaPauseReasonOf(result) : null;
+          const pause = SOCIAL_VIDEO_STAGGERED_CHANNELS.includes(result.channel) ? metaPauseReasonOf(result) : null;
           if (pause) await pauseAccount(key, pause, await labelOfKey(key));
           for (const failKey of failKeys.length > 0 ? failKeys : [key]) {
             const text = scrub(result.error ?? "Площадка отказала без объяснения");

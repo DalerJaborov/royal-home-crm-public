@@ -183,8 +183,25 @@ export async function loadChannelInfos(): Promise<SocialVideoChannelInfo[]> {
     const pause = safety.pauses[destinationKeyOf({ channel: "INSTAGRAM", accountId: a.id })];
     return pause ? { ...a, ready: false, problem: pauseText(pause), pausedUntil: pause.until } : a;
   });
+  const threadsExtra = (await loadThreadsExtraOptions()).map((a) => {
+    const pause = safety.pauses[destinationKeyOf({ channel: "THREADS", accountId: a.id })];
+    return pause ? { ...a, ready: false, problem: pauseText(pause), pausedUntil: pause.until } : a;
+  });
   const accountsOf = (channel: SocialVideoChannel): SocialVideoAccountOption[] => {
     if (channel === "INSTAGRAM") return instagramAccounts;
+    if (channel === "THREADS") {
+      const primary: SocialVideoAccountOption = {
+        id: null,
+        label: threadsExtra.length > 0 ? "Threads — основной аккаунт" : SOCIAL_VIDEO_CHANNEL_LABELS.THREADS,
+        username: null,
+        isDefault: true,
+        ready: state.THREADS.problem === null,
+        problem: state.THREADS.problem,
+      };
+      const mainPause = safety.pauses[destinationKeyOf({ channel: "THREADS", accountId: null })];
+      if (mainPause) Object.assign(primary, { ready: false, problem: pauseText(mainPause), pausedUntil: mainPause.until });
+      return [primary, ...threadsExtra];
+    }
     if (channel === "TELEGRAM") return telegramChats;
     // Остальные сети живут на одном аккаунте из Настроек — выбирать нечего (адрес «по умолчанию»).
     return [
@@ -250,6 +267,32 @@ async function loadInstagramAccountOptions(settingsToken: string | undefined): P
     options.unshift({ id: null, label: "Основной аккаунт (Настройки)", username: null, isDefault: true, ready: true, problem: null });
   }
   return options;
+}
+
+/** Дополнительные аккаунты Threads (ThreadsAccount) в виде вариантов выбора; основной добавляет вызывающий. */
+async function loadThreadsExtraOptions(): Promise<SocialVideoAccountOption[]> {
+  const rows = await prisma.threadsAccount.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, title: true, username: true, enabled: true, token: true, tokenExpiresAt: true } });
+  const publicUrlOk = publicUploadUrl("/uploads/handoff/check.mp4") !== null;
+  return rows.map((row) => {
+    const hasToken = Boolean(decryptSecretSafe(row.token));
+    const expired = row.tokenExpiresAt ? row.tokenExpiresAt.getTime() <= Date.now() : false;
+    return {
+      id: row.id,
+      label: row.title,
+      username: row.username,
+      isDefault: false,
+      ready: row.enabled && hasToken && !expired && publicUrlOk,
+      problem: !row.enabled
+        ? "Аккаунт отключён в Настройках → Каналы связи"
+        : !hasToken
+          ? "Не удалось прочитать ключ аккаунта — подключите его заново"
+          : expired
+            ? "Ключ аккаунта истёк — подключите его заново в Настройках → Каналы связи"
+            : !publicUrlOk
+              ? "На сервере не задан CRM_PUBLIC_URL — публикация невозможна"
+              : null,
+    } satisfies SocialVideoAccountOption;
+  });
 }
 
 /** Токен и подпись аккаунта Instagram для публикатора. `accountId: null` — аккаунт по умолчанию. */
