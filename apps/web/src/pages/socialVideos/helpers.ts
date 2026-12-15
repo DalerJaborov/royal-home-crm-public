@@ -103,7 +103,8 @@ export function canPublishAgain(status: SocialVideoStatus): boolean {
 
 /** «Снять из соцсетей» доступно вышедшему (целиком, частично или с ошибками) ролику хотя бы с одним вышедшим адресом. */
 export function canRemoveFromSocials(item: Pick<SocialVideoItem, "status" | "results">): boolean {
-  if (item.status !== "DONE" && item.status !== "PARTIAL" && item.status !== "FAILED") return false;
+  // SCHEDULED: часть адресов уже вышла, остальные ждут своего часа — ожидание отменится перед снятием.
+  if (item.status !== "DONE" && item.status !== "PARTIAL" && item.status !== "FAILED" && item.status !== "SCHEDULED") return false;
   return Object.values(item.results).some((r) => r.state === "PUBLISHED");
 }
 

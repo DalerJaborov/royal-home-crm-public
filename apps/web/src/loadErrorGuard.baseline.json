@@ -307,8 +307,6 @@
   "pages/settings/TeamTab.tsx::{ data: settings }=useSettings#4",
   "pages/settings/TeamTab.tsx::{ data: settings }=useSettings#5",
   "pages/settings/TeamTab.tsx::{ data: settings }=useSettings#6",
-  "pages/socialVideos/Composer.tsx::infos=useSocialVideoChannels",
   "pages/socialVideos/Composer.tsx::liveQuery=useSocialVideoChannelsLive",
-  "pages/socialVideos/VideoDetail.tsx::infos=useSocialVideoChannels",
   "pages/socialVideos/VideoDetail.tsx::liveQuery=useSocialVideoChannelsLive"
 ]

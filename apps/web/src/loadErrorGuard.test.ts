@@ -109,7 +109,6 @@ const REASONED: Record<string, string> = {
   "pages/settings/SmsSection.tsx": "форма СМС рисуется и без данных (ключ формы «loading» → «configured»), скелета нет",
   "components/look/chats/RoyalInboxSwitch.tsx": "useCounters — только числа-бейджи у вкладок «Чаты/Звонки»; нет числа — нет бейджа",
   "pages/settings/WhatsAppTemplatesSection.tsx": "раздел рисуется только при подключённом WhatsApp: упавший запрос = раздела нет, серого скелета нет",
-  "pages/SocialVideos.tsx": "здесь только подписи каналов (useSocialVideoChannels); сам список роликов обрабатывает ошибку (list.isError → Rh2ErrorState)",
   "components/look/home/blocks/director.tsx": "ошибку снимка пульта блоки показывают через blockState(d) / loadView(d); два счётчика «на проверке» без скелета",
 };
 

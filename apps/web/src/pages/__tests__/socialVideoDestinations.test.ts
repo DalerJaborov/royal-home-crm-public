@@ -151,6 +151,7 @@ describe("результаты по адресам", () => {
     attempts: 1,
     startedAt: null,
     finishedAt: null,
+    releaseAt: null,
   });
 
   it("результат ищется по ключу адреса; у старых роликов ключ без суффикса", () => {

@@ -10,6 +10,8 @@ import {
   SOCIAL_VIDEO_CHANNEL_STATES,
   SOCIAL_VIDEO_DEFAULT_COVER_PROVIDER,
   SOCIAL_VIDEO_MIN_SCHEDULE_LEAD_MINUTES,
+  SOCIAL_VIDEO_STAGGER_MAX_MIN,
+  SOCIAL_VIDEO_STAGGERED_CHANNELS,
   SOCIAL_VIDEO_STATUSES,
   SOCIAL_PHOTO_POST_MAX_IMAGES,
   SOCIAL_VIDEO_CHANNEL_LABELS as CHANNEL_LABELS_FOR_PHOTO,
@@ -55,6 +57,8 @@ import { getSocialVideoTrends } from "./socialVideoTrends.js";
 import { enqueueBackgroundJob } from "../jobs/enqueue.js";
 import { logSystemError } from "./systemError.js";
 import { loadPublishScheduleRules } from "./publishScheduleRules.js";
+import { planStagger } from "./socialVideoStagger.js";
+import { addressesOverCap, loadSafetySettings, metaPauseReasonOf, pauseAccount, pauseText, type SafetySettings } from "./socialVideoSafety.js";
 import { findSlotCollision, loadOccupiedPublishSlotsDetailed, OCCUPIED_SLOT_KIND_LABEL, PUBLISH_SLOT_LOCK_ID } from "./publishSlots.js";
 import { dushanbeDateString, dushanbeTimeString } from "./dushanbeTime.js";
 import { describeError } from "./describeError.js";
@@ -128,6 +132,7 @@ const ADD_FROM: SocialVideoStatus[] = ["DONE", "PARTIAL", "FAILED"];
 /** Сколько вперёд читаем занятые слоты при проверке времени: до следующего открытия окна публикаций и ещё сутки с запасом. */
 const SLOT_LOOKAHEAD_MS = 3 * 86_400_000;
 const STUCK_PUBLISHING_MS = 45 * 60_000;
+const SOCIAL_VIDEO_STAGGER_MAX_MIN_MS = SOCIAL_VIDEO_STAGGER_MAX_MIN * 60_000;
 const MAX_SCHEDULE_AHEAD_MS = 366 * 24 * 60 * 60_000;
 
 // ───────────────────────────── адреса «канал + аккаунт» ─────────────────────────────
@@ -191,7 +196,7 @@ export type ResultsMap = Record<string, SocialVideoChannelResult>;
 const RESULT_STATES: readonly SocialVideoChannelState[] = SOCIAL_VIDEO_CHANNEL_STATES;
 
 function blankResult(state: SocialVideoChannelState): SocialVideoChannelResult {
-  return { state, error: null, note: null, postId: null, url: null, retriable: false, attempts: 0, startedAt: null, finishedAt: null };
+  return { state, error: null, note: null, postId: null, url: null, retriable: false, attempts: 0, startedAt: null, finishedAt: null, releaseAt: null };
 }
 
 /** channelResults — JSON из базы: читаем защитно, лишнее выбрасываем. Ключи — адреса (`INSTAGRAM`, `INSTAGRAM:<id>`). */
@@ -215,6 +220,7 @@ export function parseResults(raw: Prisma.JsonValue | null | undefined): ResultsM
       attempts: typeof r.attempts === "number" ? r.attempts : 0,
       startedAt: str(r.startedAt),
       finishedAt: str(r.finishedAt),
+      releaseAt: state === "WAITING" ? str(r.releaseAt) : null,
     };
   }
   return out;
@@ -714,7 +720,7 @@ export async function clearCover(id: string): Promise<SocialVideoItem> {
  * не ответила, это не повод запретить публикацию (отказ даст она сама), запрещаем только
  * то, что знаем точно — пустую суточную квоту Instagram и документированные пределы ролика.
  */
-async function publishProblems(row: Row, dests: SocialVideoDestination[]): Promise<string[]> {
+async function publishProblems(row: Row, dests: SocialVideoDestination[], checkCap = false): Promise<string[]> {
   const problems: string[] = [];
   if (dests.length === 0) return ["Выберите хотя бы один канал"];
   try {
@@ -744,12 +750,12 @@ async function publishProblems(row: Row, dests: SocialVideoDestination[]): Promi
     if (dest.accountId) {
       const option = info.accounts.find((a) => a.id === dest.accountId);
       if (!option) problems.push(`${await describeDestination(dest.channel, dest.accountId)}: аккаунт больше не подключён — выберите другой`);
-      else if (!option.ready) problems.push(`${label} · ${option.label}: ${option.problem ?? "аккаунт недоступен"}`);
+      else if (!option.ready && !(option.pausedUntil && !checkCap)) problems.push(`${label} · ${option.label}: ${option.problem ?? "аккаунт недоступен"}`);
     } else {
       const option = info.accounts.find((a) => a.id === null);
       // Единственный аккаунт канала называем просто каналом — не «Facebook · Facebook».
       const named = option && info.accounts.length > 1 && option.label !== label ? `${label} · ${option.label}` : label;
-      if (option && !option.ready) problems.push(`${named}: ${option.problem ?? "аккаунт недоступен"}`);
+      if (option && !option.ready && !(option.pausedUntil && !checkCap)) problems.push(`${named}: ${option.problem ?? "аккаунт недоступен"}`);
     }
     if (checkedChannels.has(dest.channel)) continue;
     checkedChannels.add(dest.channel);
@@ -759,8 +765,22 @@ async function publishProblems(row: Row, dests: SocialVideoDestination[]): Promi
       row.mediaKind === "PHOTO" ? photoVerdict(dest.channel, row.caption) : evaluateVideoForChannel(dest.channel, facts, row.caption, liveInfo?.runtime ?? {});
     for (const blocker of verdict.blockers) problems.push(`${label}: ${blocker}`);
   }
+  if (checkCap) {
+    // Потолок «роликов на аккаунт в сутки». Для публикации «сейчас», повтора и добавления; запланированное на другой день
+    // проверяется в момент выхода (исполнителем), а не сегодня.
+    const safety = await loadSafetySettings();
+    for (const d of dests) {
+      const pause = safety.pauses[destinationKeyOf(d)];
+      const line = pause ? `${await labelOfKey(destinationKeyOf(d))}: ${pauseText(pause)}` : null;
+      if (pause && line && !problems.some((p) => p.includes(pauseText(pause)))) problems.push(line);
+    }
+    for (const key of await addressesOverCap(dests, safety, row.id)) problems.push(`${await labelOfKey(key)}: ${capText(safety)}`);
+  }
   return problems;
 }
+
+const capText = (settings: SafetySettings): string =>
+  `сегодня в этот аккаунт уже вышло ${settings.capPerAccount} ролика(ов) — потолок на сутки, чтобы Meta не сочла это спамом (меняется в Настройках → Каналы связи)`;
 
 function refuse(problems: string[]): never {
   throw new SocialVideoError(problems.join("\n"), 409);
@@ -793,11 +813,60 @@ async function claimForPublishing(
   clearSchedule = false
 ): Promise<boolean> {
   const results = parseResults(row.channelResults);
+  const nowMs = Date.now();
+  // СДВИГ МЕЖДУ АККАУНТАМИ ОДНОЙ СЕТИ (15.12.2026, lib/socialVideoStagger.ts): первый адрес сети идёт сразу, остальные
+  // получают `releaseAt` и состояние WAITING — исполнитель их не трогает, пока не придёт час (тик расписания).
+  const fresh = dests.filter((d) => {
+    const key = destinationKeyOf(d);
+    const current = results[key];
+    return current?.state !== "PUBLISHED" && current?.state !== "WAITING" && (!current || resetKeys.includes(key));
+  });
+  const freshKeys = new Set(fresh.map(destinationKeyOf));
+  // Недавно вышедшие и уже назначенные адреса этого же ролика сдвигают новых: «Добавить аккаунт» и «Повторить»
+  // не должны выпускать второй Instagram следом за вышедшим.
+  const anchors = new Map<string, Date>();
+  for (const [key, r] of Object.entries(results)) {
+    if (freshKeys.has(key)) continue;
+    const at = r.state === "WAITING" ? r.releaseAt : r.state === "PUBLISHED" ? r.finishedAt : null;
+    const t = at ? new Date(at) : null;
+    if (t && !Number.isNaN(t.getTime()) && t.getTime() > nowMs - SOCIAL_VIDEO_STAGGER_MAX_MIN_MS) anchors.set(key, t);
+  }
+  const window = (await loadPublishScheduleRules()).rules;
+  const plan = planStagger({
+    fresh,
+    base: new Date(nowMs),
+    window: { startMin: window.windowStartMin, endMin: window.windowEndMin },
+    anchors,
+  });
+  const releasedNow = new Map<SocialVideoChannel, string>();
   for (const dest of dests) {
     const key = destinationKeyOf(dest);
     const current = results[key];
     if (current?.state === "PUBLISHED") continue;
-    if (!current || resetKeys.includes(key)) results[key] = { ...blankResult("QUEUED"), attempts: current?.attempts ?? 0 };
+    // Назначенный адрес, чей час пришёл, встаёт в очередь; не пришёл — ждёт дальше.
+    if (current?.state === "WAITING") {
+      const due = current.releaseAt ? new Date(current.releaseAt).getTime() <= nowMs : true;
+      if (!due) continue;
+      // За один заход выпускаем только ОДИН созревший адрес сети: сервер или очередь могли стоять дольше паузы между
+      // адресами, и без этого второй и третий Instagram вышли бы залпом. Остальным назначаем время заново от «сейчас».
+      if (releasedNow.has(dest.channel)) {
+        const again = planStagger({ fresh: [dest], base: new Date(nowMs), window: { startMin: window.windowStartMin, endMin: window.windowEndMin }, anchors: new Map([[releasedNow.get(dest.channel)!, new Date(nowMs)]]) });
+        const at = again.get(key);
+        if (at) {
+          results[key] = { ...current, releaseAt: at.toISOString() };
+          continue;
+        }
+      }
+      results[key] = { ...blankResult("QUEUED"), attempts: current.attempts };
+      if (SOCIAL_VIDEO_STAGGERED_CHANNELS.includes(dest.channel)) releasedNow.set(dest.channel, key);
+      continue;
+    }
+    if (!current || resetKeys.includes(key)) {
+      const releaseAt = plan.get(key);
+      results[key] = releaseAt
+        ? { ...blankResult("WAITING"), attempts: current?.attempts ?? 0, releaseAt: releaseAt.toISOString() }
+        : { ...blankResult("QUEUED"), attempts: current?.attempts ?? 0 };
+    }
   }
   const claimed = await prisma.socialVideoPost.updateMany({
     where: { id: row.id, deletedAt: null, status: { in: from } },
@@ -839,13 +908,16 @@ export async function publishSocialVideo(
       409
     );
   }
+  if (row.status === "SCHEDULED" && Object.keys(parseResults(row.channelResults)).length > 0) {
+    throw new SocialVideoError("Часть адресов уже вышла, остальные ждут своего часа — дождитесь их или нажмите «Отменить ожидание»", 409);
+  }
   const current = parseDestinations(row.destinations, row.channels);
   const dests = input.destinations
     ? normalizeDestinations(input.destinations)
     : input.channels
       ? destinationsFromChannels(input.channels, current)
       : current;
-  const problems = await publishProblems(row, dests);
+  const problems = await publishProblems(row, dests, input.mode === "NOW");
   if (problems.length > 0) refuse(problems);
 
   if (input.mode === "SCHEDULE") {
@@ -913,7 +985,7 @@ export async function retrySocialVideo(id: string, only?: SocialVideoChannel[], 
     return !only || only.includes(d.channel);
   });
   if (targets.length === 0) throw new SocialVideoError("Повторять нечего: нет адресов с ошибкой", 409);
-  const problems = await publishProblems(row, targets);
+  const problems = await publishProblems(row, targets, true);
   if (problems.length > 0) refuse(problems);
 
   if (!(await claimForPublishing(row, RETRY_FROM, dests, targets.map(destinationKeyOf)))) {
@@ -959,7 +1031,7 @@ export async function addSocialVideoDestinations(id: string, add: SocialVideoDes
   if (!fresh.some((d) => mergedKeys.has(destinationKeyOf(d)))) {
     throw new SocialVideoError("Выбранные адреса пересекаются с уже выбранными — уточните выбор", 409);
   }
-  const problems = await publishProblems(row, fresh);
+  const problems = await publishProblems(row, fresh, true);
   if (problems.length > 0) refuse(problems);
 
   if (!(await claimForPublishing(row, ADD_FROM, merged, fresh.map(destinationKeyOf)))) {
@@ -970,7 +1042,25 @@ export async function addSocialVideoDestinations(id: string, add: SocialVideoDes
 }
 
 export async function unscheduleSocialVideo(id: string): Promise<SocialVideoItem> {
-  await loadRow(id);
+  const row = await loadRow(id);
+  const results = parseResults(row.channelResults);
+  if (row.status === "SCHEDULED" && Object.values(results).some((r) => r.state === "PUBLISHED" || r.state === "WAITING")) {
+    // Ролик уже частично вышел: в черновик его не вернуть (вышедшее задвоилось бы). Снимаем только ожидание:
+    // ждущие адреса помечаем «пропущено» (их можно выпустить кнопкой «Повторить»), итог считаем как обычно.
+    const keys = parseDestinations(row.destinations, row.channels).map(destinationKeyOf);
+    for (const key of keys) {
+      if (results[key]?.state === "WAITING") {
+        results[key] = { ...results[key], state: "SKIPPED", releaseAt: null, error: "Ожидание отменено вручную — «Повторить», чтобы выпустить", finishedAt: new Date().toISOString() };
+      }
+    }
+    const status = finalStatusOf(keys, results);
+    const cancelled = await prisma.socialVideoPost.updateMany({
+      where: { id, deletedAt: null, status: "SCHEDULED" },
+      data: { status, finishedAt: new Date(), channelResults: resultsJson(results) },
+    });
+    if (cancelled.count !== 1) throw new SocialVideoError("Ролик не стоит в расписании", 409);
+    return getSocialVideo(id);
+  }
   const moved = await prisma.socialVideoPost.updateMany({
     where: { id, deletedAt: null, status: "SCHEDULED" },
     data: { status: "DRAFT", scheduledAt: null },
@@ -1077,11 +1167,24 @@ async function recordFailed(id: string, key: string, error: string, retriable = 
   }));
 }
 
-/** Итог по результатам адресов: все вышли — DONE, часть — PARTIAL, ничего — FAILED. `selected` — ключи адресов. */
+/**
+ * Итог по результатам адресов: все вышли — DONE, часть — PARTIAL, ничего — FAILED. `selected` — ключи адресов.
+ * Пока есть адрес, ждущий своего часа (WAITING, сдвиг между аккаунтами), ролик НЕ завершён: SCHEDULED — тик расписания
+ * подхватит его, когда придёт срок ближайшего адреса.
+ */
 export function finalStatusOf(selected: readonly string[], results: ResultsMap): SocialVideoStatus {
+  if (selected.some((k) => results[k]?.state === "WAITING")) return "SCHEDULED";
   const published = selected.filter((k) => results[k]?.state === "PUBLISHED").length;
   if (selected.length > 0 && published === selected.length) return "DONE";
   return published > 0 ? "PARTIAL" : "FAILED";
+}
+
+/** Ближайший час выхода среди ждущих адресов; нет разборчивого времени — через минуту (тик подхватит). */
+export function nextReleaseAt(keys: readonly string[], results: ResultsMap, now: Date = new Date()): Date {
+  const times = keys
+    .map((k) => (results[k]?.state === "WAITING" && results[k].releaseAt ? new Date(results[k].releaseAt as string).getTime() : NaN))
+    .filter((t) => !Number.isNaN(t));
+  return times.length > 0 ? new Date(Math.min(...times)) : new Date(now.getTime() + 60_000);
 }
 
 async function finalize(id: string): Promise<void> {
@@ -1093,6 +1196,15 @@ async function finalize(id: string): Promise<void> {
   const keys = parseDestinations(row.destinations, row.channels).map(destinationKeyOf);
   const results = parseResults(row.channelResults);
   const status = finalStatusOf(keys, results);
+  if (status === "SCHEDULED") {
+    // Часть адресов ждёт своего часа: возвращаем ролик в расписание на ближайший из них (ни «опубликовано», ни «ошибка»).
+    const next = nextReleaseAt(keys, results);
+    await prisma.socialVideoPost.updateMany({
+      where: { id, status: "PUBLISHING" },
+      data: { status: "SCHEDULED", scheduledAt: next, runClaimedAt: null, runClaimedBy: null },
+    });
+    return;
+  }
   const moved = await prisma.socialVideoPost.updateMany({ where: { id, status: "PUBLISHING" }, data: { status, finishedAt: new Date() } });
   if (moved.count === 1 && row.createdById) await notifyCreator(id, row.createdById, row.title, status, keys, results);
 }
@@ -1264,8 +1376,21 @@ async function doRunUnsafe(id: string): Promise<void> {
 
   // Канал или аккаунт, отключённый после постановки, — понятная ошибка, а не молчаливый пропуск публикатора.
   const infos = await loadChannelInfos();
+  // Потолок свободных роликов на аккаунт в сутки — проверяем в момент выхода (запланированное и отложенное тоже).
+  const safety = await loadSafetySettings();
+  // Потолок считает свободные ролики; фото-посты в нём не участвуют ни как счёт, ни как отказ.
+  const overCap = new Set(row.mediaKind === "PHOTO" ? [] : await addressesOverCap(todo, safety, id));
   const stillOk: SocialVideoDestination[] = [];
   for (const d of todo) {
+    const pause = safety.pauses[destinationKeyOf(d)];
+    if (pause) {
+      await recordFailed(id, destinationKeyOf(d), pauseText(pause));
+      continue;
+    }
+    if (overCap.has(destinationKeyOf(d))) {
+      await recordFailed(id, destinationKeyOf(d), `Потолок на сутки: ${capText(safety)}. Завтра нажмите «Повторить»`, true);
+      continue;
+    }
     const info = infos.find((i) => i.channel === d.channel);
     const option = info?.accounts.find((a) => a.id === d.accountId);
     const why = !info?.ready
@@ -1344,8 +1469,13 @@ async function doRunUnsafe(id: string): Promise<void> {
           const failKeys = result.destinationKey
             ? [result.destinationKey]
             : todo.filter((d) => d.channel === result.channel).map(destinationKeyOf);
+          // Meta ограничила именно ЭТОТ аккаунт (368/190/спам) — на сутки отключаем только его: повторов каждую минуту нет,
+          // остальные аккаунты и сети продолжают работать.
+          const pause = result.channel === "INSTAGRAM" ? metaPauseReasonOf(result) : null;
+          if (pause) await pauseAccount(key, pause, await labelOfKey(key));
           for (const failKey of failKeys.length > 0 ? failKeys : [key]) {
-            await recordFailed(id, failKey, scrub(result.error ?? "Площадка отказала без объяснения"), Boolean(result.retriable), result.note ? scrub(result.note) : null);
+            const text = scrub(result.error ?? "Площадка отказала без объяснения");
+            await recordFailed(id, failKey, pause ? `${text} — ${pause.reason}. Аккаунт на паузе сутки` : text, pause ? false : Boolean(result.retriable), result.note ? scrub(result.note) : null);
           }
         } else {
           // Вышел, но запись исхода могла не лечь (сбой базы внутри колбэка) - дозаписываем, чтобы не стал «SKIPPED».

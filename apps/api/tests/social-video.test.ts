@@ -236,7 +236,20 @@ beforeAll(async () => {
   }
 });
 
-beforeEach(() => {
+/** «Прошло время»: ждущие адреса (сдвиг между аккаунтами одной сети, 15.12.2026) созревают, тик выпускает их. */
+async function releaseWaiting(id: string): Promise<void> {
+  const row = await prisma.socialVideoPost.findUniqueOrThrow({ where: { id }, select: { channelResults: true } });
+  const results = JSON.parse(JSON.stringify(row.channelResults ?? {})) as Record<string, { state: string; releaseAt?: string | null }>;
+  for (const r of Object.values(results)) if (r.state === "WAITING") r.releaseAt = new Date(Date.now() - 60_000).toISOString();
+  await prisma.socialVideoPost.update({ where: { id }, data: { channelResults: results as never, scheduledAt: new Date(Date.now() - 60_000) } });
+  await runSocialVideoScheduleTick();
+  await runSocialVideoPublish(id);
+}
+
+beforeEach(async () => {
+  // Потолок «роликов на аккаунт в сутки» (15.12.2026) проверяет отдельный файл social-video-safe-publish.test.ts;
+  // здесь десятки роликов идут в один и тот же тестовый аккаунт, и потолок мешал бы проверять остальное.
+  await prisma.settings.upsert({ where: { id: "singleton" }, update: { socialVideoDailyCapEnabled: false, socialVideoAccountPauses: {} as never }, create: { id: "singleton", socialVideoDailyCapEnabled: false } });
   mockedPublish.mockReset();
   mockedInfos.mockReset();
   mockedLive.mockReset();
@@ -923,20 +936,29 @@ describe("адреса «канал + аккаунт»", () => {
     expect(started.status).toBe(202);
     expect(Object.keys(started.body.results).sort()).toEqual(["INSTAGRAM", "INSTAGRAM:acc-info"]);
     await runSocialVideoPublish(row.id);
+    // Второй Instagram ждёт своего часа (сдвиг 90–240 минут), первый уже вышел.
+    const mid = await request(app).get(`/api/v1/social-videos/${row.id}`).set(auth("MARKETING"));
+    expect(mid.body.status).toBe("SCHEDULED");
+    expect(mid.body.results["INSTAGRAM:acc-info"].state).toBe("WAITING");
+    await releaseWaiting(row.id);
 
     const after = await request(app).get(`/api/v1/social-videos/${row.id}`).set(auth("MARKETING"));
     expect(after.body.status).toBe("PARTIAL");
     expect(after.body.results.INSTAGRAM.state).toBe("PUBLISHED");
     expect(after.body.results["INSTAGRAM:acc-info"]).toMatchObject({ state: "FAILED", error: "Meta: токен аккаунта просрочен" });
-    const firstCall = mockedPublish.mock.calls[0][0];
-    expect(firstCall.instagramTargets?.map((t) => t.key)).toEqual(["INSTAGRAM", "INSTAGRAM:acc-info"]);
-    expect(firstCall.instagramTargets?.find((t) => t.key === "INSTAGRAM:acc-info")?.token).toBe("tok-acc-info");
+    expect(mockedPublish.mock.calls[0][0].instagramTargets?.map((t) => t.key)).toEqual(["INSTAGRAM"]);
+    const secondCall = mockedPublish.mock.calls[1][0];
+    expect(secondCall.instagramTargets?.map((t) => t.key)).toEqual(["INSTAGRAM:acc-info"]);
+    expect(secondCall.instagramTargets?.find((t) => t.key === "INSTAGRAM:acc-info")?.token).toBe("tok-acc-info");
 
     planTargets({ "INSTAGRAM:acc-info": "ok" });
     const retry = await request(app).post(`/api/v1/social-videos/${row.id}/retry`).set(auth("MARKETING")).send({ keys: ["INSTAGRAM:acc-info"] });
     expect(retry.status).toBe(202);
     await runSocialVideoPublish(row.id);
-    const retryCall = mockedPublish.mock.calls[1][0];
+    // Только что вышел первый аккаунт — повтор второго тоже идёт со сдвигом.
+    expect(retry.body.results["INSTAGRAM:acc-info"].state).toBe("WAITING");
+    await releaseWaiting(row.id);
+    const retryCall = mockedPublish.mock.calls[2][0];
     // Вышедший аккаунт публикатору назван в пропущенных, в работе только упавший.
     expect(retryCall.skipKeys).toContain("INSTAGRAM");
     expect(retryCall.skipKeys).not.toContain("INSTAGRAM:acc-info");
@@ -1090,6 +1112,7 @@ describe("Telegram: «по умолчанию» и явные чаты не на
     mockedPublish.mockImplementation(async () => [{ channel: "INSTAGRAM", ok: false, error: "Не настроен CRM_PUBLIC_URL" }]);
     await request(app).post(`/api/v1/social-videos/${row.id}/publish`).set(auth("MARKETING")).send({ mode: "NOW" });
     await runSocialVideoPublish(row.id);
+    await releaseWaiting(row.id);
     const res = await request(app).get(`/api/v1/social-videos/${row.id}`).set(auth("MARKETING"));
     expect(res.body.status).toBe("FAILED");
     expect(res.body.results.INSTAGRAM).toMatchObject({ state: "FAILED", error: "Не настроен CRM_PUBLIC_URL" });

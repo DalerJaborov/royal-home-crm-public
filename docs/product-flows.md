@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **823**. Развилок в самих путях: **2606**; вместе с задачами по расписанию и фоновыми заданиями — **4684**. Модулей: **92**.
+Путей: **825**. Развилок в самих путях: **2608**; вместе с задачами по расписанию и фоновыми заданиями — **4686**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -18190,6 +18190,22 @@
 - res.json(await updateSocialVideo(idOf(req), parsed.data));
   · ответ 200
 
+### POST /api/v1/social-videos/accounts/:key/resume
+
+`apps/api/src/routes/socialVideos.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole, есть право: settings.manage
+
+- если !parseDestinationKey(key)
+  - res.status(400).json({ error: "Неверный адрес аккаунта" });
+    · ответ 400 — «Неверный адрес аккаунта»
+  - return;
+    · дальше не идёт, ничего не меняя
+- const resumed = await resumeAccount(key);
+  · зовёт resumeAccount()
+- logAudit(req, "SOCIAL_VIDEO_ACCOUNT_RESUME", "Settings", "singleton", { key, resumed });
+  · зовёт logAudit()
+- res.json({ resumed });
+  · ответ 200
+
 ### POST /api/v1/social-videos/ai-caption
 
 `apps/api/src/routes/socialVideos.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole
@@ -18231,7 +18247,9 @@
 
 `apps/api/src/routes/socialVideos.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole
 
-- res.json({ channels: await loadChannelInfos() });
+- const [channels, safety] = await Promise.all([loadChannelInfos(), loadSafetySettings()]);
+  · зовёт loadChannelInfos()
+- res.json({ channels, sets: resolveDestinationSets(channels, safety.storedSets), safety: { capEnabled: safety.…
   · ответ 200
 
 ### POST /api/v1/social-videos/photos
@@ -18263,6 +18281,26 @@
       · ответ (код зависит от условия)
     - return;
       · дальше не идёт, ничего не меняя
+
+### PUT /api/v1/social-videos/safety
+
+`apps/api/src/routes/socialVideos.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole, есть право: settings.manage, requireElevation
+
+- const parsed = socialVideoSafetyUpdateSchema.safeParse(req.body);
+  · проверяет данные схемой socialVideoSafetyUpdateSchema
+- если !parsed.success
+  - res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Неверный запрос" });
+    · ответ 400
+  - return;
+    · дальше не идёт, ничего не меняя
+- await saveSafetySettings(parsed.data);
+  · зовёт saveSafetySettings()
+- logAudit(req, "SOCIAL_VIDEO_SAFETY_UPDATE", "Settings", "singleton", { capEnabled: parsed.data.capEnabled ?? …
+  · зовёт logAudit()
+- const [channels, safety] = await Promise.all([loadChannelInfos(), loadSafetySettings()]);
+  · зовёт loadChannelInfos()
+- res.json({ channels, sets: resolveDestinationSets(channels, safety.storedSets), safety: { capEnabled: safety.…
+  · ответ 200
 
 ### GET /api/v1/social-videos/trends
 

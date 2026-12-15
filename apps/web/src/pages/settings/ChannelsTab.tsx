@@ -4,6 +4,7 @@ import { GEMINI_VOICES, TELEPHONY_OPTIONS, voiceGenderLabel } from "@royal-home/
 import { api } from "../../lib/api";
 import { dushanbeDate, dushanbeDayKey, dushanbeTime, dushanbeTodayKey } from "../../lib/date";
 import { MessengerAccounts } from "./MessengerAccounts";
+import { SocialVideoSafetySection } from "./SocialVideoSafetySection";
 import { CompanyKeyScopesCheck, MetaEternalKeys } from "./MetaEternalKeys";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -881,6 +882,8 @@ function PublicationsSection() {
       </SettingsSection>
 
       <PublishScheduleSection />
+
+      <SocialVideoSafetySection />
 
       {/* YouTube Shorts (31.08.2026) — отдельные ключи OAuth2 Google, не Meta.
           refresh_token владелец получает один раз вручную (Google OAuth Playground

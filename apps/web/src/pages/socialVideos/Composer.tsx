@@ -37,6 +37,8 @@ import {
   useRefreshSocialVideoChannelsLive,
   useSocialVideo,
   useSocialVideoChannels,
+  useSocialVideoSets,
+  useResumeSocialVideoAccount,
   useSocialVideoChannelsLive,
   useUpdateSocialVideo,
   useUploadSocialVideoCover,
@@ -140,6 +142,8 @@ export function Composer({ editId, onClose, onPublished, onOpenVideo, initialKin
   const [photoReplace, setPhotoReplace] = useState<File[] | null>(null);
   const draft = useSocialVideo(draftId).data ?? null;
   const infos = useSocialVideoChannels().data ?? [];
+  const destinationSets = useSocialVideoSets().data?.sets ?? [];
+  const resumeAccount = useResumeSocialVideoAccount();
   const liveQuery = useSocialVideoChannelsLive();
   const refreshLive = useRefreshSocialVideoChannelsLive();
   const live = useMemo(() => liveByChannel(liveQuery.data), [liveQuery.data]);
@@ -698,6 +702,8 @@ export function Composer({ editId, onClose, onPublished, onOpenVideo, initialKin
                 selected={destinations}
                 onChange={setDestinations}
                 disabled={uploading}
+                sets={destinationSets}
+                onResumeAccount={(key) => resumeAccount.mutate(key)}
               />
               <div className="acts" style={{ marginTop: 12 }}>
                 <button className="pill ghost sm" type="button" disabled={refreshLive.isPending} onClick={() => refreshLive.mutate()}>

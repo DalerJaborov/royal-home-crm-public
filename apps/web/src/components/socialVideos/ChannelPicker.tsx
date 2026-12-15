@@ -6,7 +6,11 @@ import {
   SOCIAL_VIDEO_CHANNEL_FORMATS,
   SOCIAL_VIDEO_CHANNEL_LABELS,
   SOCIAL_VIDEO_LIMITS,
+  SOCIAL_VIDEO_STAGGER_MAX_MIN,
+  SOCIAL_VIDEO_STAGGER_MIN_MIN,
   destinationKey,
+  destinationKeyOf,
+  staggeredChannelsOf,
   formatBytesRu,
   formatDurationRu,
 } from "@royal-home/shared";
@@ -17,6 +21,7 @@ import type {
   SocialVideoChannelInfo,
   SocialVideoChannelLive,
   SocialVideoDestination,
+  SocialVideoDestinationSet,
 } from "@royal-home/shared";
 import {
   isAccountSelected,
@@ -60,6 +65,10 @@ export interface ChannelPickerProps {
   disabled?: boolean;
   /** Ключи адресов (`destinationKey`), которые уже заняты и выбору не подлежат. */
   lockedKeys?: ReadonlySet<string>;
+  /** Наборы адресов одной кнопкой («Royal Home — все каналы», «Arvan — все каналы»). */
+  sets?: SocialVideoDestinationSet[];
+  /** Снять автопаузу аккаунта (ключ адреса). */
+  onResumeAccount?(key: string): void;
 }
 
 /** ГГГГ-ММ-ДД → ДД.ММ.ГГГГ. */
@@ -184,12 +193,15 @@ function AccountRow({
   disabled,
   locked,
   onToggle,
+  onResume,
 }: {
   account: SocialVideoAccountOption;
   checked: boolean;
   disabled: boolean;
   locked: boolean;
   onToggle(): void;
+  /** Только у аккаунта на автопаузе: снять её вручную. */
+  onResume?(): void;
 }) {
   const uid = useId();
   const unavailable = !account.ready;
@@ -212,6 +224,18 @@ function AccountRow({
             </span>
           )}
         </span>
+        {account.pausedUntil && onResume && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              onResume();
+            }}
+            className="min-h-[36px]! shrink-0! rounded-lg! border! border-line! bg-card-solid! px-3! text-[13px]! font-semibold! text-gray-800! hover:bg-hover-tint!"
+          >
+            Снять паузу
+          </button>
+        )}
         <span
           aria-hidden="true"
           className={`grid h-6 w-6 shrink-0 place-items-center rounded-md border-2 transition-colors peer-focus-visible:shadow-[0_0_0_2px_rgb(var(--rgb-accent))] ${
@@ -240,6 +264,7 @@ function ChannelCard({
   isAccountLocked,
   onToggle,
   onToggleAccount,
+  onResumeAccount,
 }: {
   channel: SocialVideoChannel;
   info: SocialVideoChannelInfo | undefined;
@@ -258,6 +283,7 @@ function ChannelCard({
   isAccountLocked(a: SocialVideoAccountOption): boolean;
   onToggle(): void;
   onToggleAccount(a: SocialVideoAccountOption): void;
+  onResumeAccount?(a: SocialVideoAccountOption): void;
 }) {
   const uid = useId();
   const label = SOCIAL_VIDEO_CHANNEL_LABELS[channel];
@@ -313,6 +339,7 @@ function ChannelCard({
                 disabled={disabled || (blocked && !isAccountOn(a))}
                 locked={isAccountLocked(a)}
                 onToggle={() => onToggleAccount(a)}
+                onResume={onResumeAccount ? () => onResumeAccount(a) : undefined}
               />
             ))}
           </ul>
@@ -367,7 +394,13 @@ function ChannelCard({
   );
 }
 
-export function ChannelPicker({ infos, live, liveLoading, verdicts, selected, onChange, disabled = false, lockedKeys }: ChannelPickerProps) {
+/** Набор целиком уже выбран (все его адреса есть в выборе). */
+function setIsOn(set: SocialVideoDestinationSet, selected: readonly SocialVideoDestination[]): boolean {
+  const keys = new Set(selected.map(destinationKeyOf));
+  return set.destinations.length > 0 && set.destinations.every((d) => keys.has(destinationKeyOf(d)));
+}
+
+export function ChannelPicker({ infos, live, liveLoading, verdicts, selected, onChange, disabled = false, lockedKeys, sets = [], onResumeAccount }: ChannelPickerProps) {
   const locked: ReadonlySet<string> = lockedKeys ?? new Set<string>();
   const infoOf = (c: SocialVideoChannel) => infos.find((i) => i.channel === c);
   const verdictOf = (c: SocialVideoChannel) => verdicts.find((v) => v.channel === c);
@@ -407,6 +440,20 @@ export function ChannelPicker({ infos, live, liveLoading, verdicts, selected, on
     onChange(orderDestinations(next, infos));
   }
 
+  /** Кнопка набора: все адреса набора добавляются к выбору; нажатие на уже выбранный набор убирает его адреса. */
+  function toggleSet(set: SocialVideoDestinationSet) {
+    const setKeys = new Set(set.destinations.map(destinationKeyOf));
+    if (setIsOn(set, selected)) {
+      onChange(selected.filter((d) => !setKeys.has(destinationKeyOf(d))));
+      return;
+    }
+    const have = new Set(selected.map(destinationKeyOf));
+    const add = set.destinations.filter((d) => !have.has(destinationKeyOf(d)) && !locked.has(destinationKeyOf(d)));
+    onChange(orderDestinations([...selected, ...add], infos));
+  }
+
+  const staggered = staggeredChannelsOf(selected);
+
   function toggleCard(c: SocialVideoChannel) {
     if (selected.some((d) => d.channel === c)) {
       onChange(toggleChannel(selected, c, infos));
@@ -428,6 +475,53 @@ export function ChannelPicker({ infos, live, liveLoading, verdicts, selected, on
 
   return (
     <div className="flex flex-col gap-3">
+      {sets.length > 0 && (
+        <div className="flex flex-col gap-1.5" role="group" aria-label="Наборы адресов">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] font-semibold text-gray-600">Одним нажатием:</span>
+            {sets.map((set) => {
+              const on = setIsOn(set, selected);
+              return (
+                <button
+                  key={set.id}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={disabled || set.destinations.length === 0}
+                  onClick={() => toggleSet(set)}
+                  className={`min-h-[40px]! rounded-full! border! px-3.5! text-[14px]! font-semibold! disabled:cursor-not-allowed! disabled:opacity-55! ${
+                    on ? "border-blue! bg-blue/10! text-blue!" : "border-line! bg-card-solid! text-gray-800! hover:bg-hover-tint!"
+                  }`}
+                >
+                  {set.name}
+                  {set.destinations.length > 0 && <span className="ml-1.5 font-normal text-gray-500">· {set.destinations.length}</span>}
+                </button>
+              );
+            })}
+          </div>
+          {sets.filter((s) => s.hint).map((s) => (
+            <p key={s.id} className="m-0 text-[13px] leading-snug text-gray-500">
+              {s.name}: {s.hint}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {staggered.length > 0 && (
+        <div className="flex flex-col gap-1.5 rounded-lg bg-amber-bg px-3 py-2.5 text-[13px] leading-snug text-amber" role="status">
+          <p className="m-0 flex items-start gap-1.5 font-semibold">
+            <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>
+              Выбрано несколько аккаунтов Instagram. Первый выйдет сразу (или в ваше время), остальные — по очереди, каждый через{" "}
+              {SOCIAL_VIDEO_STAGGER_MIN_MIN}–{SOCIAL_VIDEO_STAGGER_MAX_MIN} минут и только с 9:00 до 21:00 — так Meta не примет это за спам.
+            </span>
+          </p>
+          <p className="m-0">
+            Подпись у них одна и та же. Одинаковый текст в двух аккаунтах Meta любит меньше: если хотите, для второго аккаунта сделайте «Копию черновиком» и поменяйте
+            подпись.
+          </p>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         <p className="m-0 mr-auto text-[14px] font-semibold text-gray-700" aria-live="polite">
           Выбрано адресов: {selected.length}
@@ -468,6 +562,7 @@ export function ChannelPicker({ infos, live, liveLoading, verdicts, selected, on
             isAccountLocked={(a) => accountLocked(c, a)}
             onToggle={() => toggleCard(c)}
             onToggleAccount={(a) => onChange(toggleAccount(selected, c, a, infos))}
+            onResumeAccount={onResumeAccount ? (a) => onResumeAccount(destinationKey(c, a.id)) : undefined}
           />
         ))}
       </ul>
