@@ -140,7 +140,9 @@ beforeAll(async () => {
   await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton" }, update: {}, select: { id: true } });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Потолок «роликов на аккаунт в сутки» (15.12.2026) проверяет social-video-safe-publish.test.ts; здесь он мешал бы.
+  await prisma.settings.upsert({ where: { id: "singleton" }, update: { socialVideoDailyCapEnabled: false, socialVideoAccountPauses: {} as never }, create: { id: "singleton", socialVideoDailyCapEnabled: false } });
   mockedPublish.mockReset();
   mockedInfos.mockReset();
   mockedLive.mockReset();
