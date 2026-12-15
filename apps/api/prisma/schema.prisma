@@ -6784,6 +6784,15 @@ model Settings {
   /// затевалось: монтажёр сдаёт пачку роликов разом, а лента не должна выглядеть
   /// спамом.
   publishScheduleMinGapMin          Int       @default(90)
+  /// СВОБОДНЫЕ РОЛИКИ, БЕЗОПАСНАЯ ПУБЛИКАЦИЯ НА НЕСКОЛЬКО АККАУНТОВ (15.12.2026, lib/socialVideoSafety.ts).
+  /// Рубильник и потолок: сколько свободных роликов в сутки (по Душанбе) уходит в ОДИН аккаунт Instagram.
+  socialVideoDailyCapEnabled        Boolean   @default(true)
+  socialVideoDailyCapPerAccount     Int       @default(3)
+  /// Наборы адресов экрана «Свободные ролики» (кнопки «Royal Home — все каналы», «Arvan — все каналы»):
+  /// [{ id, name, destinations: [{ channel, accountId }] }]. null — наборы по умолчанию (lib/socialVideoSafety.ts).
+  socialVideoDestinationSets        Json?
+  /// Автопауза аккаунта после отказа Meta (368/190/спам): { "<ключ адреса>": { until, code, reason } }.
+  socialVideoAccountPauses          Json?
   /// Постоянные приоритетные окна (минуты от полуночи) — запасной вариант, когда
   /// тепловая карта выключена или пуста. Пары "начало-конец", по порядку.
   publishSchedulePriorityWindows    Int[]     @default([720, 840, 1140, 1260]) // не используется с 01.11.2026, константа в коде

@@ -8,9 +8,11 @@ import type {
   SocialVideoChannelInfo,
   SocialVideoChannelLive,
   SocialVideoDestination,
+  SocialVideoDestinationSet,
   SocialVideoItem,
   SocialVideoListResponse,
   SocialVideoRemovalOutcome,
+  SocialVideoSafetyInfo,
   SocialVideoStatus,
   SocialVideoTrends,
 } from "@royal-home/shared";
@@ -104,12 +106,48 @@ export function useSocialVideo(id: string | null) {
 }
 
 /** Быстро: подключён ли канал и его запасные лимиты. */
-export function useSocialVideoChannels(enabled = true) {
+interface ChannelsResponse {
+  channels: SocialVideoChannelInfo[];
+  sets: SocialVideoDestinationSet[];
+  safety: SocialVideoSafetyInfo;
+}
+
+function useChannelsResponse<T>(select: (r: ChannelsResponse) => T, enabled: boolean) {
   return useQuery({
     queryKey: CHANNELS_KEY,
-    queryFn: () => api<{ channels: SocialVideoChannelInfo[] }>("/social-videos/channels").then((r) => r.channels),
+    queryFn: () => api<ChannelsResponse>("/social-videos/channels"),
+    select,
     enabled,
     staleTime: 60_000,
+  });
+}
+
+export function useSocialVideoChannels(enabled = true) {
+  return useChannelsResponse((r) => r.channels, enabled);
+}
+
+/** Наборы адресов («Royal Home — все каналы», «Arvan — все каналы») и потолок роликов в сутки. */
+export function useSocialVideoSets(enabled = true) {
+  return useChannelsResponse((r) => ({ sets: r.sets, safety: r.safety }), enabled);
+}
+
+export function useSaveSocialVideoSafety() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { capEnabled?: boolean; capPerAccount?: number; sets?: SocialVideoDestinationSet[] | null }) =>
+      api<ChannelsResponse>("/social-videos/safety", { method: "PUT", body }),
+    onSuccess: (r) => {
+      qc.setQueryData(CHANNELS_KEY, r);
+    },
+  });
+}
+
+/** Снять автопаузу аккаунта (ключ адреса: `INSTAGRAM` или `INSTAGRAM:<id>`). */
+export function useResumeSocialVideoAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => api<{ resumed: boolean }>(`/social-videos/accounts/${encodeURIComponent(key)}/resume`, { method: "POST" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: CHANNELS_KEY }),
   });
 }
 

@@ -63,11 +63,12 @@ export const SOCIAL_VIDEO_STATUS_LABELS: Record<SocialVideoStatus, string> = {
 };
 
 /** Состояние ОДНОГО канала у одного ролика — это и есть «процесс» на экране. */
-export const SOCIAL_VIDEO_CHANNEL_STATES = ["QUEUED", "PUBLISHING", "PUBLISHED", "FAILED", "SKIPPED", "REMOVED"] as const;
+export const SOCIAL_VIDEO_CHANNEL_STATES = ["QUEUED", "WAITING", "PUBLISHING", "PUBLISHED", "FAILED", "SKIPPED", "REMOVED"] as const;
 export type SocialVideoChannelState = (typeof SOCIAL_VIDEO_CHANNEL_STATES)[number];
 
 export const SOCIAL_VIDEO_CHANNEL_STATE_LABELS: Record<SocialVideoChannelState, string> = {
   QUEUED: "В очереди",
+  WAITING: "Ждёт своего часа",
   PUBLISHING: "Публикуется",
   PUBLISHED: "Опубликовано",
   FAILED: "Ошибка",
@@ -114,6 +115,16 @@ export interface SocialVideoAccountOption {
   /** Аккаунт можно выбрать; иначе `problem` объясняет почему (токен отключён, нет прав). */
   ready: boolean;
   problem: string | null;
+  /** Автопауза аккаунта после отказа Meta: до какого момента (ISO). Есть только у аккаунта на паузе. */
+  pausedUntil?: string | null;
+}
+
+/** Ответ GET /social-videos/channels: каналы, наборы адресов и потолок в сутки. */
+export interface SocialVideoSafetyInfo {
+  capEnabled: boolean;
+  capPerAccount: number;
+  /** Наборы настроены вручную (true) или собраны по умолчанию (false). */
+  setsAreCustom: boolean;
 }
 
 const MB = 1024 * 1024;
@@ -655,6 +666,8 @@ export interface SocialVideoChannelResult {
   attempts: number;
   startedAt: string | null;
   finishedAt: string | null;
+  /** Адрес в состоянии WAITING: когда он выйдет (сдвиг между аккаунтами одной сети). Иначе null. */
+  releaseAt: string | null;
 }
 
 export interface SocialVideoItem {
@@ -721,6 +734,50 @@ export interface SocialVideoListResponse {
   total: number;
   /** Сколько роликов сейчас в каждом статусе — для вкладок-счётчиков. */
   counts: Record<SocialVideoStatus, number>;
+}
+
+// ───────────────────── безопасная публикация на несколько аккаунтов (15.12.2026) ─────────────────────
+
+/** Сети, где два аккаунта подряд с одним роликом — риск для Meta: между ними держим сдвиг. */
+export const SOCIAL_VIDEO_STAGGERED_CHANNELS: readonly SocialVideoChannel[] = ["INSTAGRAM"];
+/** Сдвиг каждого следующего аккаунта той же сети: от и до, минут (внутри окна публикаций по Душанбе). */
+export const SOCIAL_VIDEO_STAGGER_MIN_MIN = 90;
+export const SOCIAL_VIDEO_STAGGER_MAX_MIN = 240;
+/** Потолок свободных роликов на аккаунт в сутки: по умолчанию и границы настройки. */
+export const SOCIAL_VIDEO_DAILY_CAP_DEFAULT = 3;
+export const SOCIAL_VIDEO_DAILY_CAP_MAX = 20;
+
+/** Набор адресов для одного нажатия («Royal Home — все каналы», «Arvan — все каналы»). */
+export interface SocialVideoDestinationSet {
+  id: string;
+  name: string;
+  destinations: SocialVideoDestination[];
+  /** Подсказка, если набор пуст или собран автоматически («добавьте аккаунт Arvan в Настройках»). */
+  hint?: string | null;
+}
+
+export const socialVideoDestinationSetsSchema = z
+  .array(
+    z.object({
+      id: z.string().trim().min(1).max(40),
+      name: z.string().trim().min(1).max(60),
+      destinations: z
+        .array(z.object({ channel: z.enum(SOCIAL_VIDEO_CHANNELS), accountId: z.string().max(120).nullable() }))
+        .max(30),
+    })
+  )
+  .max(8);
+
+export const socialVideoSafetyUpdateSchema = z.object({
+  capEnabled: z.boolean().optional(),
+  capPerAccount: z.number().int().min(1).max(SOCIAL_VIDEO_DAILY_CAP_MAX).optional(),
+  /** null — вернуть наборы по умолчанию. */
+  sets: z.union([socialVideoDestinationSetsSchema, z.null()]).optional(),
+});
+
+/** Сети, где выбрано 2+ аккаунтов: именно им нужен сдвиг по времени и предупреждение об одинаковой подписи. */
+export function staggeredChannelsOf(dests: readonly SocialVideoDestination[]): SocialVideoChannel[] {
+  return SOCIAL_VIDEO_STAGGERED_CHANNELS.filter((c) => dests.filter((d) => d.channel === c).length >= 2);
 }
 
 export interface SocialVideoChannelInfo {

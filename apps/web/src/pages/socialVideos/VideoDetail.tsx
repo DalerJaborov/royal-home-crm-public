@@ -23,6 +23,8 @@ import {
   useRetrySocialVideo,
   useSocialVideo,
   useSocialVideoChannels,
+  useSocialVideoSets,
+  useResumeSocialVideoAccount,
   useSocialVideoChannelsLive,
   useUnscheduleSocialVideo,
 } from "../../hooks/useSocialVideos";
@@ -97,6 +99,8 @@ export function VideoDetail({
   const removeFromSocials = useRemoveSocialVideo();
   const markRemoved = useMarkSocialVideoRemoved();
   const infos = useSocialVideoChannels().data ?? [];
+  const destinationSets = useSocialVideoSets().data?.sets ?? [];
+  const resumeAccount = useResumeSocialVideoAccount();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   /** Ключи адресов, повтор которых ждёт подтверждения (прерванная публикация). */
@@ -166,6 +170,8 @@ export function VideoDetail({
     removeFromSocials.isPending ||
     markRemoved.isPending;
   const publishing = item.status === "PUBLISHING";
+  // Часть адресов уже вышла, остальные ждут своего часа (сдвиг между аккаунтами): ролик в «расписании», но в черновик его не вернуть.
+  const staged = item.status === "SCHEDULED" && Object.values(item.results).some((r) => r.state === "WAITING" || r.state === "PUBLISHED");
   const canAddDestinations = item.status === "DONE" || item.status === "PARTIAL" || item.status === "FAILED";
   const publishedDestinations = destinationsInState(item, ["PUBLISHED"]);
   const canRemove = canRemoveFromSocials(item) && !publishing;
@@ -232,7 +238,7 @@ export function VideoDetail({
 
   // Запланированный ролик сервер даёт править только как черновик: сначала снимаем расписание.
   const edit = () => {
-    if (item.status === "SCHEDULED") {
+    if (item.status === "SCHEDULED" && !staged) {
       run(() => unschedule.mutateAsync(item.id), "Не удалось вернуть ролик в черновик", () => onEdit(item.id));
     } else {
       onEdit(item.id);
@@ -301,13 +307,13 @@ export function VideoDetail({
                 className="pill ghost"
                 type="button"
                 disabled={busy}
-                onClick={() => run(() => unschedule.mutateAsync(item.id), "Не удалось вернуть ролик в черновик")}
+                onClick={() => run(() => unschedule.mutateAsync(item.id), staged ? "Не удалось отменить ожидание" : "Не удалось вернуть ролик в черновик")}
               >
                 <Undo2 className="i" aria-hidden />
-                Вернуть в черновик
+                {staged ? "Отменить ожидание" : "Вернуть в черновик"}
               </button>
             )}
-            {isEditable(item.status) && (
+            {isEditable(item.status) && !staged && (
               <button className="pill ghost" type="button" disabled={busy} onClick={edit}>
                 <Pencil className="i" aria-hidden />
                 Редактировать
@@ -414,6 +420,8 @@ export function VideoDetail({
                   onChange={setNewDestinations}
                   disabled={addDestinations.isPending}
                   lockedKeys={takenKeys}
+                  sets={destinationSets}
+                  onResumeAccount={(key) => resumeAccount.mutate(key)}
                 />
                 {newDestinations.length > 0 && addBlockReasons.length > 0 && (
                   <div className="quiet crit" role="status" style={{ marginTop: 12 }}>

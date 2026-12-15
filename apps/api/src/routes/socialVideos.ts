@@ -11,6 +11,9 @@ import {
   socialVideoMarkRemovedSchema,
   socialVideoRemoveSchema,
   socialVideoRetrySchema,
+  socialVideoSafetyUpdateSchema,
+  parseDestinationKey,
+  type SocialVideoSafetyInfo,
   socialVideoUpdateSchema,
   SOCIAL_VIDEO_COVER_MIME_TYPES,
   SOCIAL_PHOTO_POST_MAX_IMAGES,
@@ -21,6 +24,7 @@ import { requireMarketingRole } from "./marketing.js";
 import { socialVideoUpload, socialVideoCoverUpload, socialPhotoPostUpload } from "../upload.js";
 import { logAudit } from "../lib/audit.js";
 import { loadChannelInfos, loadChannelLive } from "../lib/socialVideoChannels.js";
+import { loadSafetySettings, resolveDestinationSets, resumeAccount, saveSafetySettings } from "../lib/socialVideoSafety.js";
 import { generateSocialVideoCaptions, listCoverProviders, SocialVideoAiError } from "../lib/socialVideoAi.js";
 import { getSocialVideoTrends } from "../lib/socialVideoTrends.js";
 import {
@@ -119,7 +123,51 @@ function aiLimited(agentId: string, kind: keyof typeof AI_LIMITS): boolean {
 socialVideosRouter.get(
   "/channels",
   guarded(async (_req, res) => {
-    res.json({ channels: await loadChannelInfos() });
+    const [channels, safety] = await Promise.all([loadChannelInfos(), loadSafetySettings()]);
+    res.json({
+      channels,
+      sets: resolveDestinationSets(channels, safety.storedSets),
+      safety: { capEnabled: safety.capEnabled, capPerAccount: safety.capPerAccount, setsAreCustom: safety.storedSets !== null } satisfies SocialVideoSafetyInfo,
+    });
+  })
+);
+
+/** Потолок в сутки и наборы адресов (Настройки → Каналы связи). */
+socialVideosRouter.put(
+  "/safety",
+  guarded(async (req, res) => {
+    const parsed = socialVideoSafetyUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Неверный запрос" });
+      return;
+    }
+    await saveSafetySettings(parsed.data);
+    logAudit(req, "SOCIAL_VIDEO_SAFETY_UPDATE", "Settings", "singleton", {
+      capEnabled: parsed.data.capEnabled ?? null,
+      capPerAccount: parsed.data.capPerAccount ?? null,
+      sets: parsed.data.sets === undefined ? "без изменений" : parsed.data.sets === null ? "по умолчанию" : parsed.data.sets.map((s) => s.name),
+    });
+    const [channels, safety] = await Promise.all([loadChannelInfos(), loadSafetySettings()]);
+    res.json({
+      channels,
+      sets: resolveDestinationSets(channels, safety.storedSets),
+      safety: { capEnabled: safety.capEnabled, capPerAccount: safety.capPerAccount, setsAreCustom: safety.storedSets !== null } satisfies SocialVideoSafetyInfo,
+    });
+  })
+);
+
+/** Снять автопаузу аккаунта вручную (ключ адреса: INSTAGRAM или INSTAGRAM:<id>). */
+socialVideosRouter.post(
+  "/accounts/:key/resume",
+  guarded(async (req, res) => {
+    const key = String(req.params.key);
+    if (!parseDestinationKey(key)) {
+      res.status(400).json({ error: "Неверный адрес аккаунта" });
+      return;
+    }
+    const resumed = await resumeAccount(key);
+    logAudit(req, "SOCIAL_VIDEO_ACCOUNT_RESUME", "Settings", "singleton", { key, resumed });
+    res.json({ resumed });
   })
 );
 

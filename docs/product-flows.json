@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 823,
-  "forks": 4684,
+  "endpoints": 825,
+  "forks": 4686,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -81306,6 +81306,73 @@
   },
   {
    "method": "POST",
+   "path": "/accounts/:key/resume",
+   "mount": "/api/v1/social-videos",
+   "full": "/api/v1/social-videos/accounts/:key/resume",
+   "file": "apps/api/src/routes/socialVideos.ts",
+   "router": "socialVideosRouter",
+   "top": "apps/api/src/routes/socialVideos.ts::socialVideosRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireMarketingRole"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parseDestinationKey(key)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.status(400).json({ error: \"Неверный адрес аккаунта\" });",
+       "a": [
+        "ответ 400 — «Неверный адрес аккаунта»"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const resumed = await resumeAccount(key);",
+     "a": [
+      "зовёт resumeAccount()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"SOCIAL_VIDEO_ACCOUNT_RESUME\", \"Settings\", \"singleton\", { key, resumed });",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ resumed });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
    "path": "/ai-caption",
    "mount": "/api/v1/social-videos",
    "full": "/api/v1/social-videos/ai-caption",
@@ -81478,7 +81545,15 @@
    "tree": [
     {
      "k": "do",
-     "t": "res.json({ channels: await loadChannelInfos() });",
+     "t": "const [channels, safety] = await Promise.all([loadChannelInfos(), loadSafetySettings()]);",
+     "a": [
+      "зовёт loadChannelInfos()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ channels, sets: resolveDestinationSets(channels, safety.storedSets), safety: { capEnabled: safety.…",
      "a": [
       "ответ 200"
      ],
@@ -81619,6 +81694,89 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/safety",
+   "mount": "/api/v1/social-videos",
+   "full": "/api/v1/social-videos/safety",
+   "file": "apps/api/src/routes/socialVideos.ts",
+   "router": "socialVideosRouter",
+   "top": "apps/api/src/routes/socialVideos.ts::socialVideosRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireMarketingRole"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = socialVideoSafetyUpdateSchema.safeParse(req.body);",
+     "a": [
+      "проверяет данные схемой socialVideoSafetyUpdateSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.status(400).json({ error: parsed.error.issues[0]?.message ?? \"Неверный запрос\" });",
+       "a": [
+        "ответ 400"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "await saveSafetySettings(parsed.data);",
+     "a": [
+      "зовёт saveSafetySettings()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"SOCIAL_VIDEO_SAFETY_UPDATE\", \"Settings\", \"singleton\", { capEnabled: parsed.data.capEnabled ?? …",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const [channels, safety] = await Promise.all([loadChannelInfos(), loadSafetySettings()]);",
+     "a": [
+      "зовёт loadChannelInfos()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ channels, sets: resolveDestinationSets(channels, safety.storedSets), safety: { capEnabled: safety.…",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
     }
    ]
   },

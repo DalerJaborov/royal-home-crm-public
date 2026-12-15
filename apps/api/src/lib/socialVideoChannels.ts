@@ -2,6 +2,7 @@ import {
   SOCIAL_VIDEO_CHANNELS,
   SOCIAL_VIDEO_CHANNEL_LABELS,
   SOCIAL_VIDEO_LIMITS,
+  destinationKeyOf,
   type ChannelRuntimeLimits,
   type SocialVideoAccountOption,
   type SocialVideoChannel,
@@ -12,6 +13,7 @@ import { prisma } from "../db.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { GRAPH_VERSION, fetchWithRetry, loadCredentials } from "../messengers/meta.js";
 import { resolveInstagramPublisher } from "./instagramPublisher.js";
+import { loadSafetySettings, pauseText } from "./socialVideoSafety.js";
 import { getChatMemberStatus, getChatTitle, canBotWriteToChat, isTelegramEnabled, TELEGRAM_BOT_SEND_LIMIT_BYTES } from "../telegram/api.js";
 import { parseTelegramChatIds } from "./telegramChats.js";
 import { publicUploadUrl } from "./crmPublicUrl.js";
@@ -171,7 +173,16 @@ export async function loadChannelInfos(): Promise<SocialVideoChannelInfo[]> {
     },
   };
 
-  const [instagramAccounts, telegramChats] = await Promise.all([loadInstagramAccountOptions(creds.igToken), loadTelegramChatOptions(settings)]);
+  const [instagramAccountsRaw, telegramChats, safety] = await Promise.all([
+    loadInstagramAccountOptions(creds.igToken),
+    loadTelegramChatOptions(settings),
+    loadSafetySettings(),
+  ]);
+  // Автопауза аккаунта после отказа Meta (368/190/спам): аккаунт «недоступен» до конца паузы, остальные работают.
+  const instagramAccounts = instagramAccountsRaw.map((a) => {
+    const pause = safety.pauses[destinationKeyOf({ channel: "INSTAGRAM", accountId: a.id })];
+    return pause ? { ...a, ready: false, problem: pauseText(pause), pausedUntil: pause.until } : a;
+  });
   const accountsOf = (channel: SocialVideoChannel): SocialVideoAccountOption[] => {
     if (channel === "INSTAGRAM") return instagramAccounts;
     if (channel === "TELEGRAM") return telegramChats;

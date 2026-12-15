@@ -24,6 +24,7 @@ const MONO_CHANNELS: ReadonlySet<SocialVideoChannel> = new Set(["TIKTOK", "THREA
 
 const DOT_CLASS: Record<SocialVideoChannelState, string> = {
   QUEUED: "bg-gray-400",
+  WAITING: "bg-blue",
   PUBLISHING: "bg-amber motion-safe:animate-pulse",
   PUBLISHED: "bg-green",
   FAILED: "bg-red",

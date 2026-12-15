@@ -38,6 +38,7 @@ export interface ChannelProcessProps {
 
 const STATE_CHIP: Record<SocialVideoChannelState, string> = {
   QUEUED: "bg-ink/5 text-gray-600",
+  WAITING: "bg-blue/10 text-blue",
   PUBLISHING: "bg-amber-bg text-amber",
   PUBLISHED: "bg-green-bg text-green",
   FAILED: "bg-red-bg text-red",
@@ -48,6 +49,8 @@ const STATE_CHIP: Record<SocialVideoChannelState, string> = {
 function StateIcon({ state, retriable }: { state: SocialVideoChannelState; retriable: boolean }) {
   switch (state) {
     case "QUEUED":
+      return <Clock size={14} aria-hidden="true" />;
+    case "WAITING":
       return <Clock size={14} aria-hidden="true" />;
     case "PUBLISHING":
       return <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />;
@@ -86,8 +89,10 @@ function Step({
   const state: SocialVideoChannelState = result?.state ?? "QUEUED";
   const retriable = Boolean(result?.retriable) && state === "FAILED";
   const chipClass = retriable ? "bg-amber-bg text-amber" : STATE_CHIP[state];
-  const stateText = retriable ? "Нужно подождать" : result ? SOCIAL_VIDEO_CHANNEL_STATE_LABELS[state] : "Ждёт запуска";
-  const time = result ? timeOf(result) : null;
+  // Отложенный адрес (сдвиг между аккаунтами): «выйдет в 14:20», а не безликое «ждёт».
+  const releaseText = state === "WAITING" && result?.releaseAt ? `Выйдет ${exactDateTime(result.releaseAt)}` : null;
+  const stateText = retriable ? "Нужно подождать" : releaseText ?? (result ? SOCIAL_VIDEO_CHANNEL_STATE_LABELS[state] : "Ждёт запуска");
+  const time = result && state !== "WAITING" ? timeOf(result) : null;
 
   let body: ReactNode = null;
   if (result?.state === "FAILED") {
@@ -103,6 +108,12 @@ function Step({
     );
   } else if (result?.state === "SKIPPED" && result.error) {
     body = <p className="m-0 mt-1 text-[14px] leading-snug text-gray-600">{result.error}</p>;
+  } else if (result?.state === "WAITING") {
+    body = (
+      <p className="m-0 mt-1 text-[13px] leading-snug text-gray-600">
+        Выходит по очереди: между аккаунтами одной сети держим паузу, чтобы Meta не сочла это спамом.
+      </p>
+    );
   } else if (result?.state === "PUBLISHED" && result.url) {
     body = (
       <a
