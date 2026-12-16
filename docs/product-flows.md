@@ -24032,7 +24032,7 @@
         · пишет строку в журнал сервера
       - void logSystemError( "telephony", `Звонок агента висел дольше ${STALE_LIVE_CALL_MINUTES} минут без события «к…
         · запись в журнал ошибок
-      - collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), Boolean(call.answerConfirmed));
+      - collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), call.answerConfirmed ? true : u…
         · зовёт collectRecordingAfterFinish()
   - если stale > 0
     - console.log(`[cron] Зависших живых звонков в памяти снято: ${stale}`);
