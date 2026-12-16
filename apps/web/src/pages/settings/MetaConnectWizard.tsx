@@ -58,19 +58,18 @@ function scrollTo(id: string) {
 
 export function MetaConnectWizard() {
   const [open, setOpen] = useState(false);
-  const check = useMutation({ mutationFn: () => api<CheckResult>("/settings/meta-eternal/connect-check") });
+  const check = useMutation({ mutationFn: () => api<CheckResult>("/settings/meta-eternal/connect-check"), meta: { silent: true } });
   const result = check.data;
   const [, setSearchParams] = useSearchParams();
-  /** Блок Threads живёт в разделе «Публикации» — сначала переключаем раздел, потом листаем к нему. */
+  /** Блок Threads живёт в разделе «Публикации» и свёрнут: раздел и блок открывает сама страница настроек по адресу. */
   function goTo(id: string) {
-    if (id === "meta-threads-block") {
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.set("task", "publishing");
-        return next;
-      });
-      window.setTimeout(() => scrollTo(id), 250);
-    } else scrollTo(id);
+    if (id !== "meta-threads-block") return scrollTo(id);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("task", "publishing");
+      next.set("section", "Threads");
+      return next;
+    });
   }
 
   return (

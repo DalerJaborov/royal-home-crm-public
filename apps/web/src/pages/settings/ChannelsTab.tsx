@@ -946,7 +946,6 @@ function PublicationsSection() {
           App ID, хотя аккаунт Threads привязан к нашему Instagram. См.
           routes/threads.ts, lib/socialPublish.ts. */}
       <SettingsSection icon={AtSign} title="Threads">
-        <div id="meta-threads-block" />
         <ThreadsChannelSection />
       </SettingsSection>
     </>
