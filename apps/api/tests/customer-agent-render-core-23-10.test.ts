@@ -147,7 +147,7 @@ describe("F07 the résumé is asked once", () => {
     render([catalog, saved], { verifiedContext: context(turns, job), ...extra }, "name") ?? "";
   it("control: a bare message after the receipt gets the specialist's phone line and no résumé request (phone-only recruitment)", () => {
     const text = renderJob({ inputText: "Здравствуйте" });
-    expect(text).toContain("Всю информацию о работе даст по телефону наш специалист Ноза: 777 070 100. Позвоните, пожалуйста.");
+    expect(text).toContain("Всю информацию о работе даст по телефону наш специалист Баходур: 788 264 444. Позвоните, пожалуйста.");
     expect(text).not.toContain("Пришлите резюме");
   });
   it("does not ask for it after a document or a photographed résumé", () => {

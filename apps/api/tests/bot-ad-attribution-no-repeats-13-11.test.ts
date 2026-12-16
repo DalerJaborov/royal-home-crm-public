@@ -126,7 +126,7 @@ describe("B. список вакансий показывается один р�
     expect(text).not.toContain(second.titleRu);
     // 16.11.2026 (audit): Noza's number is given once per chat; a follow-up question is pointed to her without repeating it.
     expect(text).not.toContain(recruitmentPhoneLine("ru"));
-    expect(text).toContain("Ноза");
+    expect(text).toContain("Баходур"); // 16.12.2026: контакт для кандидатов — Баходур
   });
   it("список ловится и по памяти строк, когда ход со списком выпал из шести последних", () => {
     const digests = listed.split(NL).map(customerAgentLineDigest);

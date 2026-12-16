@@ -75,7 +75,7 @@ describe("class 3: a position is never asked for, the vacancy is answered with t
       language: "ru", requestedFacts: [], knownPhoneSource: "none", maxOutputChars: 4000, surface: "dm",
       inputText: "вот моё резюме: Анна, 24 года, SMM 2 года", verifiedContext: context() })!;
     expect(shown).toContain("SMM-специалист");
-    expect(shown).toContain("Всю информацию о работе даст по телефону наш специалист Ноза: 777 070 100. Позвоните, пожалуйста.");
+    expect(shown).toContain("Всю информацию о работе даст по телефону наш специалист Баходур: 788 264 444. Позвоните, пожалуйста.");
     expect(shown).not.toContain("Какая должность");
   });
   it("reads the role from the history", () => {

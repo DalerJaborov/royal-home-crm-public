@@ -28,6 +28,23 @@ describe("Ключевое слово ловит живой комментари
     expect(matchesKeyword("хочу ЧЕКЛИСТ", ["чек-лист"])).toBe(true);
   });
 
+  it("таджикская буква, русская и латиница — одно слово (прод 15–16.12.2026)", () => {
+    expect(matchesKeyword("Санҷиш", ["санчиш"])).toBe(true);
+    expect(matchesKeyword("Санчиш", ["санҷиш"])).toBe(true);
+    expect(matchesKeyword("sanjish", ["санчиш"])).toBe(true);
+    expect(matchesKeyword("Ассалом санчиш", ["санчиш"])).toBe(true);
+    expect(matchesKeyword("dastur", ["дастур"])).toBe(true);
+    expect(matchesKeyword("checklist", ["чеклист"])).toBe(true);
+  });
+
+  it("одна опечатка в длинном слове прощается, в коротком — нет", () => {
+    expect(matchesKeyword("санчищ", ["санчиш"])).toBe(true);
+    expect(matchesKeyword("снчиш пожалуйста", ["санчиш"])).toBe(true);
+    expect(matchesKeyword("дастру", ["дастур"])).toBe(true);
+    expect(matchesKeyword("гайт", ["гайд"])).toBe(false);
+    expect(matchesKeyword("сколько стоит квартира", ["санчиш", "дастур"])).toBe(false);
+  });
+
   it("посторонний комментарий не ловится", () => {
     expect(matchesKeyword("красивая квартира", ["чеклист"])).toBe(false);
     expect(matchesKeyword("сколько стоит?", ["чеклист", "гайд"])).toBe(false);

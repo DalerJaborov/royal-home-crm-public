@@ -132,7 +132,7 @@ describe("adaptive current-role questions", () => {
       language: "ru", requestedFacts: [], surface, knownPhoneSource: "none", maxOutputChars: 6000, inputText,
       verifiedContext: { surface, revisionId: "a".repeat(64), turns: [], publicState: { language: "ru", topic: "job", openQuestion: "none", jobPositionKey: position.key }, ...context } });
   };
-  const phone = "Всю информацию о работе даст по телефону наш специалист Ноза: 777 070 100. Позвоните, пожалуйста.";
+  const phone = "Всю информацию о работе даст по телефону наш специалист Баходур: 788 264 444. Позвоните, пожалуйста.";
   it("asks no screening question whatever the vacancy's configured fields are: the role and the specialist's phone only (phone-only recruitment, 10-11.11.2026)", () => {
     for (const rules of [{ ...DEFAULT_RECRUITMENT_SCREENING_RULES, requiredFacts: ["tools" as const] }, { ...REALTOR_RECRUITMENT_SCREENING_RULES, requiredFacts: [] }]) {
       const text = render(rules)!;

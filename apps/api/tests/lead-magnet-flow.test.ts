@@ -23,6 +23,7 @@ vi.mock("../src/lib/customerLegacyPhysical.js", async importOriginal => {
   } };
 });
 import {
+  funnelMayClaimComment,
   invalidateLeadMagnetCache,
   isFunnelKeyword,
   isHostileComment,
@@ -531,6 +532,16 @@ describe("комментарий с ключевым словом", () => {
     expect(messages[0].byComment).toBe(true);
     expect(messages[0].text).toContain(CAMPAIGN.inviteText);
     expect(messages[0].buttons).toEqual(["Хочу чек-лист"]);
+  });
+
+  it("кодовое слово под НЕПРИВЯЗАННЫМ роликом всё равно ведёт в воронку (прод 15–16.12.2026)", async () => {
+    // Кампания привязана к старому ролику; новый рекламный ролик в неё не добавили.
+    await prisma.leadMagnetCampaign.update({ where: { id: campaignId }, data: { mediaIds: [`old-ad-${runId}`] } });
+    invalidateLeadMagnetCache();
+    expect(await funnelMayClaimComment(`new-ad-${runId}`, "Чеклист")).toBe(true);
+    expect(await funnelMayClaimComment(`new-ad-${runId}`, "красивая квартира")).toBe(false);
+    const result = await tryLeadMagnetComment({ ...comment("чек лист", "unbound"), mediaId: `new-ad-${runId}` });
+    expect(result?.dmSent).toBe(true);
   });
 
   it("посторонний комментарий воронку не трогает", async () => {

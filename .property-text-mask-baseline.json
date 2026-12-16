@@ -962,8 +962,8 @@
       "reason": "title — название аккаунта Threads из Настроек (16.12.2026), не поле объекта"
     },
     "apps/api/src/lib/socialVideoChannels.ts": {
-      "count": 11,
-      "reason": "учтено при вводе сторожа: служебная библиотека; +2 — название аккаунта Threads (16.12.2026), не поле объекта"
+      "count": 18,
+      "reason": "учтено при вводе сторожа: служебная библиотека; +2 — название аккаунта Threads (16.12.2026), не поле объекта; +7 — название Страницы Facebook из MessengerAccount (16.12.2026)"
     },
     "apps/api/src/lib/threadsAccounts.ts": {
       "count": 2,

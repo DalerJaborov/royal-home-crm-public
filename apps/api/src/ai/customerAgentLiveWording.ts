@@ -22,7 +22,7 @@ import { RETIRED_SERVICE_AREA_LINES, RUDAKI_ERA_SERVICE_AREA_LINES } from "../li
 import { clientSaidNothingSubstantive, isAdTemplateOpener } from "./adTemplatePhrase.js";
 import { clientOwnWords } from "./untrustedContent.js";
 import { extractAllPhones } from "../lib/shared/phoneText.js";
-import { RECRUITMENT_CONTACT } from "@royal-home/shared";
+import { RECRUITMENT_CONTACT, RECRUITMENT_CONTACT_DATIVE, RETIRED_RECRUITMENT_PHONES } from "@royal-home/shared";
 import type { CustomerAgentVerifiedContext } from "@royal-home/shared";
 
 type Lang = "ru" | "tg";
@@ -97,12 +97,12 @@ export function customerSubstantiveInput(text: string | undefined, asksNow: bool
 // ---- Recruitment (phone-only by the owner's decision 10–11.11.2026; Noza's number said ONCE per chat) ----
 /** The candidate gave their own number: it is passed on (the turn signals a person), Noza calls them herself. */
 const RECRUITMENT_PHONE_TAKEN: Pair = {
-  ru: `Спасибо, передал ваш номер ${RECRUITMENT_CONTACT.name === "Ноза" ? "Нозе" : RECRUITMENT_CONTACT.name}, она сама вам позвонит.`,
+  ru: `Спасибо, передал ваш номер ${RECRUITMENT_CONTACT_DATIVE}, он сам вам позвонит.`,
   tg: `Ташаккур, рақамро ба ${RECRUITMENT_CONTACT.name} додем, худаш ба шумо занг мезанад.`,
 };
 /** "I called, nobody answers" / "came to the interview, nobody knew": a person must answer, never "Извините за неудобство.". */
 const RECRUITMENT_COMPLAINT: Pair = {
-  ru: `Извините, что не получилось связаться. Передал ${RECRUITMENT_CONTACT.name === "Ноза" ? "Нозе" : RECRUITMENT_CONTACT.name}, она сама вам позвонит.`,
+  ru: `Извините, что не получилось связаться. Передал ${RECRUITMENT_CONTACT_DATIVE}, он сам вам позвонит.`,
   tg: `Бубахшед. Ба ${RECRUITMENT_CONTACT.name} хабар додем, худаш ба шумо занг мезанад.`,
 };
 /** A question about the job after Noza's number was already given: one short line, the number is not repeated. */
@@ -135,12 +135,12 @@ const NO_ANSWER = /не\s+(?:берут|бер[её]т|отвечает|отве
 function complaint(text: string | undefined): boolean {
   return own(text).split(/[.!?？\n]+/u).some(part => CALL_WORD.test(part) && NO_ANSWER.test(part));
 }
-const NOZA_TAIL = RECRUITMENT_CONTACT.phone.replace(/\D/gu, "").slice(-9);
+const CONTACT_TAILS = new Set([RECRUITMENT_CONTACT.phone, ...RETIRED_RECRUITMENT_PHONES].map(p => p.replace(/\D/gu, "").slice(-9)));
 /** The candidate's own phone numbers in their words, parsed by the project's strict phone parser (review #206 В2: never a
  *  date «20.11.2026», a salary «3000-5000» or years «2019 2024»); Noza's own number quoted back is not theirs. */
 export function candidatePhones(text: string | undefined): string[] {
   const words = clientOwnWords(text ?? "");
-  const phones = extractAllPhones(words).filter(phone => phone.replace(/\D/gu, "").slice(-9) !== NOZA_TAIL);
+  const phones = extractAllPhones(words).filter(phone => !CONTACT_TAILS.has(phone.replace(/\D/gu, "").slice(-9)));
   // A bare nine-digit run with no phone word around it («ИНН 123456789») is not a phone (re-review #206 Н3).
   if (PHONE_CONTEXT.test(words.toLowerCase())) return phones;
   return phones.filter(phone => !new RegExp(`(?<!\\d)${phone.replace(/\D/gu, "").slice(-9)}(?!\\d)`, "u").test(words.replace(/\+?992/gu, " ")));

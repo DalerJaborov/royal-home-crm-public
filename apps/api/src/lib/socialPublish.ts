@@ -21,7 +21,7 @@ import { parseTelegramChatIds } from "./telegramChats.js";
 import { decryptSecretSafe, encryptSecret } from "../crypto.js";
 import { tryRunFfmpeg, runFfmpeg, probeVideoDimensions, probeImageDimensions, probeMediaInfo, type MediaInfo } from "./ffmpeg.js";
 import { propertyOwnerAgentId } from "./propertyOwner.js";
-import { readOwnerMarks, updateOwnerMarks, type MarksOwner } from "./publishedMarks.js";
+import { readOwnerMarks, updateOwnerMarks, facebookCompanionKey, type MarksOwner } from "./publishedMarks.js";
 import { instagramCollaboratorsFor } from "./instagramCollaborators.js";
 import { buildContactFooter, maskCaptionBody } from "./reelsCaptionTemplate.js";
 
@@ -828,6 +828,7 @@ export async function publishFacebookVideo(
         channel: "FACEBOOK",
         ok: false,
         error: graphErrorMessage(body, `HTTP ${res.status}`),
+        graphError: instagramGraphRefusal("create", res.status, body),
         ...(!res.ok && isMetaMediaFetchRetriable(graphErrorInfo(body)) ? { retriable: true } : {}),
       };
     }
@@ -1118,7 +1119,7 @@ export async function publishFacebookReel(
     const uploadUrl = startBody.upload_url as string | undefined;
     if (!startRes.ok || !videoId || !uploadUrl) {
       await hooks?.onAnswered?.();
-      return { channel: "FACEBOOK", ok: false, error: graphErrorMessage(startBody, `HTTP ${startRes.status}`) };
+      return { channel: "FACEBOOK", ok: false, error: graphErrorMessage(startBody, `HTTP ${startRes.status}`), graphError: instagramGraphRefusal("create", startRes.status, startBody) };
     }
 
     // Повтор загрузки использует тот же контейнер, start заново не вызывается.
@@ -1135,6 +1136,7 @@ export async function publishFacebookReel(
         channel: "FACEBOOK",
         ok: false,
         error: graphErrorMessage(uploadBody, `HTTP ${uploadRes.status}: не удалось загрузить ролик Reels`),
+        graphError: instagramGraphRefusal("create", uploadRes.status, uploadBody),
         ...(isMetaMediaFetchRetriable(graphErrorInfo(uploadBody)) ? { retriable: true } : {}),
       };
     }
@@ -1156,7 +1158,7 @@ export async function publishFacebookReel(
     // Ответ шага 3 получен — исход попытки определён, чем бы он ни был.
     await hooks?.onAnswered?.();
     if (!finishRes.ok || finishBody.success !== true) {
-      return { channel: "FACEBOOK", ok: false, error: graphErrorMessage(finishBody, `HTTP ${finishRes.status}`) };
+      return { channel: "FACEBOOK", ok: false, error: graphErrorMessage(finishBody, `HTTP ${finishRes.status}`), graphError: instagramGraphRefusal("publish", finishRes.status, finishBody) };
     }
 
     const readiness = await waitForFacebookReelReady(videoId, token);
@@ -3198,6 +3200,11 @@ export async function publishApprovedPost(params: {
   telegramTargets?: Array<{ key: string; chatId: string }>;
   /** Аккаунты Threads по выбору (этап 2, 16.12.2026): не заданы — один основной из Настроек, как всегда. */
   threadsTargets?: Array<{ key: string; userId: string; accessToken: string }>;
+  /**
+   * Страницы Facebook по выбору (16.12.2026): не заданы — основная из Настроек, как всегда. Заданы (даже пустым
+   * списком) — только они, на основную не подменяем.
+   */
+  facebookTargets?: Array<{ key: string; pageId: string; token: string }>;
   /** Адреса (ключи), которые уже вышли или не нужны, — их пропускаем внутри канала с несколькими аккаунтами. */
   skipKeys?: string[];
 }): Promise<PublishResult[]> {
@@ -3441,27 +3448,38 @@ export async function publishApprovedPost(params: {
     }
   }
 
-  if (creds.pageToken && creds.pageId && !skip.has("FACEBOOK")) {
-    await noteStarted("FACEBOOK");
+  const fbTargets: Array<{ key: string; pageId: string; token: string }> = skip.has("FACEBOOK")
+    ? []
+    : params.facebookTargets
+      ? params.facebookTargets.filter((t) => !skipKeys.has(t.key))
+      : creds.pageToken && creds.pageId
+        ? [{ key: "FACEBOOK", pageId: creds.pageId, token: creds.pageToken }]
+        : [];
+  for (const fbTarget of fbTargets) {
+    const fbKey = params.facebookTargets ? fbTarget.key : undefined;
+    // Метки страховки от дубля — свои у каждой Страницы: повтор не присвоит чужое видео.
+    const pendingKey = facebookCompanionKey(FACEBOOK_PENDING_KEY, fbTarget.key);
+    const pendingAtKey = facebookCompanionKey(FACEBOOK_PENDING_AT_KEY, fbTarget.key);
+    await noteStarted("FACEBOOK", fbTarget.key);
     // ПРОШЛАЯ ПОПЫТКА ОБОРВАЛАСЬ, НЕ УЗНАВ СВОЕГО ИСХОДА (см. FACEBOOK_PENDING_KEY):
     // сперва спрашиваем страницу, не висит ли наше видео там уже, и только
     // потом постим. Иначе рестарт посреди отправки давал второй такой же пост.
     const pendingSince = await readPendingMarkerAt(
       owner,
-      FACEBOOK_PENDING_KEY,
-      FACEBOOK_PENDING_AT_KEY,
+      pendingKey,
+      pendingAtKey,
       FACEBOOK_PENDING_MAX_AGE_MS
     );
     const alreadyThere = pendingSince
-      ? await findRecentFacebookVideo(ownerTextCap, creds.pageId, creds.pageToken, params.caption, pendingSince)
+      ? await findRecentFacebookVideo(ownerTextCap, fbTarget.pageId, fbTarget.token, params.caption, pendingSince)
       : null;
     if (alreadyThere && typeof alreadyThere !== "string") {
       const error = "Найдено несколько видео Facebook с той же полной подписью и подходящей датой. Нужна ручная проверка: новый пост не отправлен, исход прошлой попытки не подтверждён.";
-      results.push({ channel: "FACEBOOK", ok: false, outcomeUnknown: true, error });
+      results.push({ channel: "FACEBOOK", ok: false, outcomeUnknown: true, error, ...(fbKey ? { destinationKey: fbKey } : {}) });
       void logSystemError("meta", `${ownerTextCap}: ${error}`);
     } else if (alreadyThere) {
-      await writePendingMarker(owner, FACEBOOK_PENDING_KEY, FACEBOOK_PENDING_AT_KEY, null);
-      const secondaryPostId = await fetchFacebookVideoPostId(alreadyThere, creds.pageToken);
+      await writePendingMarker(owner, pendingKey, pendingAtKey, null);
+      const secondaryPostId = await fetchFacebookVideoPostId(alreadyThere, fbTarget.token);
       const adopted: PublishResult = {
         channel: "FACEBOOK",
         ok: true,
@@ -3469,6 +3487,7 @@ export async function publishApprovedPost(params: {
         ...(secondaryPostId ? { secondaryPostId } : {}),
         note: "Видео уже было опубликовано оборвавшейся попыткой — взяли существующий пост, второй не заводили",
       };
+      if (fbKey) adopted.destinationKey = fbKey;
       results.push(adopted);
       await notePublished(adopted);
     } else {
@@ -3483,16 +3502,17 @@ export async function publishApprovedPost(params: {
       const format = facebookFormatFor(await probeMediaInfo(localVideoAbsolutePath));
       const facebookHooks: FacebookPublishHooks = {
         onAttemptStarted: () =>
-          writePendingMarker(owner, FACEBOOK_PENDING_KEY, FACEBOOK_PENDING_AT_KEY, new Date().toISOString()),
-        onAnswered: () => writePendingMarker(owner, FACEBOOK_PENDING_KEY, FACEBOOK_PENDING_AT_KEY, null),
+          writePendingMarker(owner, pendingKey, pendingAtKey, new Date().toISOString()),
+        onAnswered: () => writePendingMarker(owner, pendingKey, pendingAtKey, null),
       };
       const result =
         format === "REEL"
-          ? await publishFacebookReel(creds.pageId, creds.pageToken, videoUrl, params.caption, facebookHooks)
-          : await publishFacebookVideo(creds.pageId, creds.pageToken, videoUrl, params.caption, facebookHooks);
+          ? await publishFacebookReel(fbTarget.pageId, fbTarget.token, videoUrl, params.caption, facebookHooks)
+          : await publishFacebookVideo(fbTarget.pageId, fbTarget.token, videoUrl, params.caption, facebookHooks);
       if (result.ok && result.postId && squareAbsolutePath) {
-        appendNote(result, await setFacebookVideoThumbnail(result.postId, creds.pageToken, squareAbsolutePath));
+        appendNote(result, await setFacebookVideoThumbnail(result.postId, fbTarget.token, squareAbsolutePath));
       }
+      if (fbKey) result.destinationKey = fbKey;
       results.push(result);
       await notePublished(result);
       if (!result.ok) {

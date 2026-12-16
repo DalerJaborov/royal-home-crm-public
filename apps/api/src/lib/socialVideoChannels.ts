@@ -206,7 +206,17 @@ export async function loadChannelInfos(): Promise<SocialVideoChannelInfo[]> {
     connected: state.THREADS.connected || threadsExtra.length > 0,
     problem: anyThreads ? null : threadsPrimary.problem,
   };
+  const facebookAccounts = (await loadFacebookAccountOptions(creds.pageId, state.FACEBOOK.problem)).map((a) => {
+    const pause = safety.pauses[destinationKeyOf({ channel: "FACEBOOK", accountId: a.id })];
+    return pause ? { ...a, ready: false, problem: pauseText(pause), pausedUntil: pause.until } : a;
+  });
+  // Как у Threads: пауза или отключение основной Страницы не блокирует остальные.
+  state.FACEBOOK = {
+    connected: state.FACEBOOK.connected || facebookAccounts.length > 1,
+    problem: facebookAccounts.some((a) => a.ready) ? null : facebookAccounts[0].problem,
+  };
   const accountsOf = (channel: SocialVideoChannel): SocialVideoAccountOption[] => {
+    if (channel === "FACEBOOK") return facebookAccounts;
     if (channel === "INSTAGRAM") return instagramAccounts;
     if (channel === "THREADS") return [threadsPrimary, ...threadsExtra];
     if (channel === "TELEGRAM") return telegramChats;
@@ -274,6 +284,69 @@ async function loadInstagramAccountOptions(settingsToken: string | undefined): P
     options.unshift({ id: null, label: "Основной аккаунт (Настройки)", username: null, isDefault: true, ready: true, problem: null });
   }
   return options;
+}
+
+/**
+ * Страницы Facebook: основная из Настроек (адрес `accountId: null`, как у роликов объектов) плюс каждая включённая
+ * строка MessengerAccount с ДРУГИМ номером Страницы. Основная второй раз не показывается, даже если для неё есть строка.
+ */
+async function loadFacebookAccountOptions(mainPageId: string | undefined, mainProblem: string | null): Promise<SocialVideoAccountOption[]> {
+  const rows = await prisma.messengerAccount.findMany({
+    where: { channel: "FACEBOOK" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, title: true, externalId: true, enabled: true, token: true },
+  });
+  const extras = rows.filter((r) => r.enabled && r.externalId !== mainPageId);
+  const mainTitle = rows.find((r) => r.externalId === mainPageId)?.title;
+  const publicUrlOk = publicUploadUrl("/uploads/handoff/check.mp4") !== null;
+  const main: SocialVideoAccountOption = {
+    id: null,
+    label: extras.length > 0 ? (mainTitle ?? "Основная Страница Facebook") : SOCIAL_VIDEO_CHANNEL_LABELS.FACEBOOK,
+    username: null,
+    isDefault: true,
+    ready: mainProblem === null,
+    problem: mainProblem,
+  };
+  return [
+    main,
+    ...extras.map((row) => {
+      const problem = !decryptSecretSafe(row.token)
+        ? "Не введён ключ Страницы"
+        : !publicUrlOk
+          ? "На сервере не задан CRM_PUBLIC_URL — публикация невозможна"
+          : null;
+      return { id: row.id, label: row.title, username: null, isDefault: false, ready: problem === null, problem };
+    }),
+  ];
+}
+
+/**
+ * Номер и ключ РОВНО той Страницы, которую выбрали. Не нашлась — ошибка, на основную не подменяем никогда.
+ * `allowDisabled` — только для снятия уже вышедшего поста.
+ */
+export async function resolveFacebookTarget(
+  accountId: string | null,
+  opts: { allowDisabled?: boolean } = {}
+): Promise<{ key: string; pageId: string; token: string; label: string } | { error: string }> {
+  const creds = await loadCredentials();
+  if (!accountId) {
+    return creds.pageId && creds.pageToken
+      ? { key: "FACEBOOK", pageId: creds.pageId, token: creds.pageToken, label: "основная Страница" }
+      : { error: "Facebook не подключён в Настройках" };
+  }
+  const row = await prisma.messengerAccount.findFirst({
+    where: { id: accountId, channel: "FACEBOOK" },
+    select: { id: true, title: true, externalId: true, enabled: true, token: true },
+  });
+  if (!row) return { error: "Страница Facebook не найдена — её убрали из Настроек" };
+  if (!opts.allowDisabled) {
+    if (!row.enabled) return { error: `Страница «${row.title}» отключена в Настройках` };
+    // Иначе один ролик мог бы выйти на основную Страницу дважды (под двумя адресами).
+    if (row.externalId === creds.pageId) return { error: `«${row.title}» теперь основная Страница — выберите основную` };
+  }
+  const token = decryptSecretSafe(row.token);
+  if (!token) return { error: `У Страницы «${row.title}» не введён ключ` };
+  return { key: `FACEBOOK:${row.id}`, pageId: row.externalId, token, label: row.title };
 }
 
 /** Дополнительные аккаунты Threads (ThreadsAccount) в виде вариантов выбора; основной добавляет вызывающий. */
@@ -382,6 +455,10 @@ export async function describeDestination(channel: SocialVideoChannel, accountId
   }
   if (channel === "THREADS") {
     const row = await prisma.threadsAccount.findFirst({ where: { id: accountId }, select: { title: true } });
+    return `${base} · ${row?.title ?? accountId.slice(0, 8)}`;
+  }
+  if (channel === "FACEBOOK") {
+    const row = await prisma.messengerAccount.findFirst({ where: { id: accountId, channel: "FACEBOOK" }, select: { title: true } });
     return `${base} · ${row?.title ?? accountId.slice(0, 8)}`;
   }
   if (channel === "TELEGRAM") return `${base} · ${telegramTitles.get(accountId)?.title ?? accountId}`;
@@ -515,7 +592,8 @@ async function fetchChannelLive(): Promise<SocialVideoChannelLive[]> {
 
   const jobs: Record<SocialVideoChannel, () => Promise<SocialVideoChannelLive>> = {
     INSTAGRAM: () => liveInstagram(creds.igToken as string),
-    FACEBOOK: () => liveFacebook(creds.pageId as string, creds.pageToken as string),
+    // Живые данные — только по основной Странице; её может не быть при подключённых дополнительных.
+    FACEBOOK: async () => (creds.pageId && creds.pageToken ? liveFacebook(creds.pageId, creds.pageToken) : emptyLive("FACEBOOK")),
     YOUTUBE: () => liveYouTube(settings),
     TIKTOK: () => liveTikTok(settings),
     TELEGRAM: () => liveTelegram(settings),

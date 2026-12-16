@@ -39,7 +39,7 @@ export function SocialVideoSafetySection() {
     if (info && draft === null) setDraft(info.sets.map((s) => ({ id: s.id, name: s.name, destinations: s.destinations })));
   }, [info, draft]);
 
-  const capEnabled = info?.safety.capEnabled ?? true;
+  const capEnabled = info?.safety.capEnabled ?? false;
   const cap = info?.safety.capPerAccount ?? 3;
   const options = addressOptions(channels);
   const run = (body: Parameters<typeof save.mutate>[0], after?: () => void) => {
@@ -66,7 +66,7 @@ export function SocialVideoSafetySection() {
         title="Потолок роликов на аккаунт в сутки"
         on={capEnabled}
         onToggle={() => run({ capEnabled: !capEnabled })}
-        hint="Не больше N свободных роликов в сутки (по Душанбе) в один аккаунт Instagram или Threads: так Meta не сочтёт публикации спамом. Лишний ролик остановится с понятным текстом."
+        hint="Не больше N свободных роликов в сутки (по Душанбе) в один аккаунт Instagram, Threads или Страницу Facebook: так Meta не сочтёт публикации спамом. Лишний ролик остановится с понятным текстом."
       />
       <div className="mod">
         <div className="t">

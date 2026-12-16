@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4695,
+  "forks": 4696,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -153543,13 +153543,13 @@
        ]
       },
       {
-       "k": "if",
-       "t": "creds.pageToken && creds.pageId && !skip.has(\"FACEBOOK\")",
+       "k": "loop",
+       "t": "для каждого: const fbTarget of fbTargets",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "const alreadyThere = pendingSince ? await findRecentFacebookVideo(ownerTextCap, creds.pageId, creds.pageToken…",
+         "t": "const alreadyThere = pendingSince ? await findRecentFacebookVideo(ownerTextCap, fbTarget.pageId, fbTarget.tok…",
          "a": [
           "зовёт findRecentFacebookVideo()"
          ],
@@ -153576,20 +153576,19 @@
          "a": [],
          "c": [
           {
-           "k": "do",
-           "t": "await writePendingMarker(owner, FACEBOOK_PENDING_KEY, FACEBOOK_PENDING_AT_KEY, null);",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "const secondaryPostId = await fetchFacebookVideoPostId(alreadyThere, creds.pageToken);",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
+           "k": "if",
+           "t": "fbKey",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "adopted.destinationKey = fbKey;",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
           }
          ]
         },
@@ -153608,7 +153607,7 @@
           },
           {
            "k": "do",
-           "t": "const result = format === \"REEL\" ? await publishFacebookReel(creds.pageId, creds.pageToken, videoUrl, params.…",
+           "t": "const result = format === \"REEL\" ? await publishFacebookReel(fbTarget.pageId, fbTarget.token, videoUrl, param…",
            "a": [
             "зовёт publishFacebookReel()"
            ],
@@ -153621,7 +153620,22 @@
            "c": [
             {
              "k": "do",
-             "t": "appendNote(result, await setFacebookVideoThumbnail(result.postId, creds.pageToken, squareAbsolutePath));",
+             "t": "appendNote(result, await setFacebookVideoThumbnail(result.postId, fbTarget.token, squareAbsolutePath));",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "fbKey",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "result.destinationKey = fbKey;",
              "a": [
               "дословно из кода"
              ],
