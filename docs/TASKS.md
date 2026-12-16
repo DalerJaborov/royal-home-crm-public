@@ -1,5 +1,6 @@
 # Current public source work
 
+- [~] Свободные ролики, этап 2 (16.12): несколько аккаунтов Threads с теми же защитами, мастер «Подключить Meta»; ветка `claude/threads-multi-account-437bf1`. Открыто у владельца: нужны ли потолок и автопауза роликам объектов и монтажёра (`videoHandoff.ts`).
 - [~] Вкладка «Уроки» в CRM и кнопка «?» (владелец 28.11): `/lessons`, плеер, «?» по маршрутам, строка новичка; ветка `feat/crm-lessons-tab-28-11` (журнал `2026-11-28-crm-lessons-tab.md`); ждёт precheck, ревью и ship.
 - [~] Монтажёр: короткие автосообщения в Telegram (владелец 27–28.11: упростить; рубильник `montajerShortMessages` ВКЛ, `lib/montajerTexts.ts`; журнал `2026-11-28-montajer-short-messages.md`); ветка `claude/montajer-bot-simplify-61b520`, ждёт ship.
 

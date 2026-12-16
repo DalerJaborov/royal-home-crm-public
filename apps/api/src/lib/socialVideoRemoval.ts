@@ -1,10 +1,10 @@
 import { prisma } from "../db.js";
-import { decryptSecretSafe } from "../crypto.js";
 import { loadCredentials } from "../messengers/meta.js";
 import { deleteChannelMessage } from "../telegram/api.js";
 import { describeError } from "./describeError.js";
 import { logSystemError } from "./systemError.js";
 import { readOwnerMarks, updateOwnerMarks } from "./publishedMarks.js";
+import { resolveThreadsTarget } from "./threadsAccounts.js";
 import { deleteFacebookVideo, deleteInstagramMedia, deleteThreadsPost, deleteYouTubeVideo } from "./socialPublish.js";
 import { instagramManageToken, isTelegramMessageGone, youtubeCredentials } from "./publishedVideoFix.js";
 import {
@@ -131,9 +131,14 @@ async function removeOne(key: string, postId: string | null, marks: Marks): Prom
     }
     case "THREADS": {
       if (!postId) return { kind: "failed", error: "не сохранён номер публикации Threads — снять нечем" };
-      const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { threadsAccessToken: true } });
-      const token = decryptSecretSafe(settings?.threadsAccessToken ?? null);
-      if (!token) return { kind: "failed", error: "Threads не подключён в Настройках" };
+      const target = await resolveThreadsTarget(dest.accountId, { allowDisabled: true });
+      if ("error" in target) {
+        // Дополнительный аккаунт убран из CRM — ключа для снятия нет, как у второго Instagram.
+        return dest.accountId
+          ? { kind: "manual", reason: "Аккаунт Threads убран из CRM — удалите пост в приложении Threads." }
+          : { kind: "failed", error: target.error };
+      }
+      const token = target.accessToken;
       const res = await deleteThreadsPost(token, postId);
       return res.ok ? { kind: "removed", note: res.ghost ? "поста уже не было" : null } : { kind: "failed", error: res.error ?? "неизвестная ошибка" };
     }

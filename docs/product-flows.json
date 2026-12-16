@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 825,
-  "forks": 4686,
+  "endpoints": 829,
+  "forks": 4695,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -75855,6 +75855,56 @@
    ]
   },
   {
+   "method": "GET",
+   "path": "/connect-check",
+   "mount": "/api/v1/settings/meta-eternal",
+   "full": "/api/v1/settings/meta-eternal/connect-check",
+   "file": "apps/api/src/routes/settingsMetaEternal.ts",
+   "router": "settingsMetaEternalRouter",
+   "top": "apps/api/src/routes/settings.ts::settingsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: settings.manage"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "res.json(await runMetaConnectCheck());",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "next(err);",
+       "a": [
+        "дословно из кода"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
    "method": "POST",
    "path": "/login/:id/connect",
    "mount": "/api/v1/settings/meta-eternal",
@@ -82991,6 +83041,177 @@
    ]
   },
   {
+   "method": "DELETE",
+   "path": "/accounts/:id",
+   "mount": "/api/v1/threads",
+   "full": "/api/v1/threads/accounts/:id",
+   "file": "apps/api/src/routes/threads.ts",
+   "router": "threadsRouter",
+   "top": "apps/api/src/routes/threads.ts::threadsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireMarketingRole",
+    "requireChannelAdmin"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const removed = await prisma.threadsAccount.deleteMany({ where: { id: String(req.params.id) } });",
+     "a": [
+      "удаляет в базе: threadsAccount"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "removed.count === 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Аккаунт не найден\" });",
+       "a": [
+        "ответ 404 — «Аккаунт не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"threads\", { action: \"extra-disconnect\", id: String(req.params.i…",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "PATCH",
+   "path": "/accounts/:id",
+   "mount": "/api/v1/threads",
+   "full": "/api/v1/threads/accounts/:id",
+   "file": "apps/api/src/routes/threads.ts",
+   "router": "threadsRouter",
+   "top": "apps/api/src/routes/threads.ts::threadsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireMarketingRole",
+    "requireChannelAdmin"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "const parsed = accountPatchSchema.safeParse(req.body);",
+     "a": [
+      "проверяет данные схемой accountPatchSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Нужно поле enabled (да/нет)\" });",
+       "a": [
+        "ответ 400 — «Нужно поле enabled (да/нет)»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const updated = await prisma.threadsAccount.updateMany({ where: { id: String(req.params.id) }, data: { enable…",
+     "a": [
+      "меняет в базе: threadsAccount"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "updated.count === 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Аккаунт не найден\" });",
+       "a": [
+        "ответ 404 — «Аккаунт не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"threads\", { action: enabled ? \"extra-enable\" : \"extra-disable\",…",
+     "a": [
+      "зовёт logAudit()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ ok: true });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/accounts",
+   "mount": "/api/v1/threads",
+   "full": "/api/v1/threads/accounts",
+   "file": "apps/api/src/routes/threads.ts",
+   "router": "threadsRouter",
+   "top": "apps/api/src/routes/threads.ts::threadsRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "requireMarketingRole"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "do",
+     "t": "res.json({ accounts: await listThreadsAccounts() });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
    "method": "POST",
    "path": "/disconnect",
    "mount": "/api/v1/threads",
@@ -83009,6 +83230,21 @@
    ],
    "handlerRef": null,
    "tree": [
+    {
+     "k": "if",
+     "t": "(await prisma.threadsAccount.count()) > 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"Сначала уберите дополнительные аккаунты Threads, потом отключайте основ…",
+       "a": [
+        "ответ 409 — «Сначала уберите дополнительные аккаунты Threads, потом отключайте…»"
+       ],
+       "c": []
+      }
+     ]
+    },
     {
      "k": "do",
      "t": "await prisma.settings.update({ where: { id: \"singleton\" }, data: { threadsAccessToken: null, threadsTokenExpi…",
@@ -83195,15 +83431,15 @@
       },
       {
        "k": "do",
-       "t": "await prisma.settings.update({ where: { id: \"singleton\" }, data: { threadsAccessToken: encryptSecret(longToke…",
+       "t": "const saved = await saveThreadsLogin({ userId: String(tokenBody.user_id), token: longToken, expiresAt, userna…",
        "a": [
-        "меняет в базе: settings"
+        "зовёт saveThreadsLogin()"
        ],
        "c": []
       },
       {
        "k": "do",
-       "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"threads\", { action: \"connected\", username });",
+       "t": "logAudit(req, \"SETTINGS_UPDATE\", \"Settings\", \"threads\", { action: \"connected\", username, target: saved.target…",
        "a": [
         "зовёт logAudit()"
        ],
@@ -83211,7 +83447,7 @@
       },
       {
        "k": "do",
-       "t": "res.redirect(back({ threads: \"ok\" }));",
+       "t": "res.redirect(back({ threads: saved.target === \"extra\" ? \"added\" : \"ok\" }));",
        "a": [
         "ответ 302"
        ],
@@ -128867,7 +129103,7 @@
      "c": [
       {
        "k": "do",
-       "t": "const { refreshed, failed } = await refreshThreadsTokenIfDue();",
+       "t": "const main = await refreshThreadsTokenIfDue();",
        "a": [
         "зовёт refreshThreadsTokenIfDue()"
        ],
@@ -129011,6 +129247,160 @@
         }
        ],
        "from": "refreshThreadsTokenIfDue() — apps/api/src/lib/socialPublish.ts"
+      },
+      {
+       "k": "do",
+       "t": "const extra = await refreshExtraThreadsTokensIfDue();",
+       "a": [
+        "зовёт refreshExtraThreadsTokensIfDue()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const rows = await prisma.threadsAccount.findMany();",
+         "a": [
+          "читает в базе: threadsAccount"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const row of rows",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const token = decryptSecretSafe(row.token);",
+           "a": [
+            "зовёт decryptSecretSafe()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!token || !row.tokenExpiresAt",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "expires - Date.now() > REFRESH_BEFORE_EXPIRY_MS",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "Date.now() - row.connectedAt.getTime() < MIN_TOKEN_AGE_MS",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "Date.now() >= expires",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "try",
+           "t": "пробует",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const res = await fetchWithRetry(`${THREADS_GRAPH_BASE}/refresh_access_token?grant_type=th_refresh_token&acce…",
+             "a": [
+              "зовёт fetchWithRetry()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "const body = await readJson(res);",
+             "a": [
+              "зовёт readJson()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "!res.ok || !next",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "throw new Error(graphErrorMessage(body, `HTTP ${res.status}`));",
+               "a": [
+                "ошибка Error — «graphErrorMessage(body,»"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "await prisma.threadsAccount.update({ where: { id: row.id }, data: { token: encryptSecret(next), tokenExpiresA…",
+             "a": [
+              "меняет в базе: threadsAccount"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "catch",
+           "t": "если сорвалось",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "void logSystemError(\"threads\", `Ключ Threads «${row.title}» не продлён: ${describeError(err)}`, { dedupKey: `…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "refreshExtraThreadsTokensIfDue() — apps/api/src/lib/threadsAccounts.ts"
       },
       {
        "k": "if",
@@ -129433,25 +129823,7 @@
          "a": [
           "зовёт reportCronTickError()"
          ],
-         "c": [
-          {
-           "k": "do",
-           "t": "const reason = markCronTickFailed(label, err);",
-           "a": [
-            "зовёт markCronTickFailed()"
-           ],
-           "c": []
-          },
-          {
-           "k": "do",
-           "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
-           "a": [
-            "запись в журнал ошибок"
-           ],
-           "c": []
-          }
-         ],
-         "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+         "c": []
         }
        ]
       }
@@ -153598,24 +153970,39 @@
       },
       {
        "k": "do",
-       "t": "const threadsAccessToken = decryptSecretSafe(settings?.threadsAccessToken ?? null);",
+       "t": "const threadsPrimaryToken = decryptSecretSafe(settings?.threadsAccessToken ?? null);",
        "a": [
         "зовёт decryptSecretSafe()"
        ],
        "c": []
       },
       {
-       "k": "if",
-       "t": "threadsAccessToken && settings?.threadsUserId && !skip.has(\"THREADS\")",
+       "k": "loop",
+       "t": "для каждого: const target of threadsTargets",
        "a": [],
        "c": [
         {
          "k": "do",
-         "t": "const result = await publishThreadsVideo(threadsCreds, videoUrl, params.caption);",
+         "t": "const result = await publishThreadsVideo({ userId: target.userId, accessToken: target.accessToken }, videoUrl…",
          "a": [
           "зовёт publishThreadsVideo()"
          ],
          "c": []
+        },
+        {
+         "k": "if",
+         "t": "params.threadsTargets",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "result.destinationKey = target.key;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
         },
         {
          "k": "if",

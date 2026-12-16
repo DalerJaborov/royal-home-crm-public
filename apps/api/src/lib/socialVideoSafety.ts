@@ -1,4 +1,5 @@
 import {
+  SOCIAL_VIDEO_STAGGERED_CHANNELS,
   SOCIAL_VIDEO_CHANNELS,
   SOCIAL_VIDEO_DAILY_CAP_DEFAULT,
   SOCIAL_VIDEO_DAILY_CAP_MAX,
@@ -176,12 +177,12 @@ export async function countPublishedToday(now = new Date(), exceptId?: string): 
 }
 
 /**
- * Какие адреса уже упёрлись в потолок. Только сети из `SOCIAL_VIDEO_STAGGERED_CHANNELS` (Instagram): у Telegram,
+ * Какие адреса уже упёрлись в потолок. Только сети из `SOCIAL_VIDEO_STAGGERED_CHANNELS` (Instagram, Threads): у Telegram,
  * YouTube, Facebook такой борьбы с блокировкой нет, а лишний отказ там раздражал бы.
  */
 export async function addressesOverCap(dests: readonly SocialVideoDestination[], settings: SafetySettings, exceptId: string, now = new Date()): Promise<string[]> {
   if (!settings.capEnabled) return [];
-  const capped = dests.filter((d) => d.channel === "INSTAGRAM");
+  const capped = dests.filter((d) => SOCIAL_VIDEO_STAGGERED_CHANNELS.includes(d.channel));
   if (capped.length === 0) return [];
   const counts = await countPublishedToday(now, exceptId);
   return capped.map(destinationKeyOf).filter((k) => (counts.get(k) ?? 0) >= settings.capPerAccount);
@@ -206,7 +207,7 @@ export function defaultDestinationSets(infos: readonly SocialVideoChannelInfo[])
     for (const account of info.accounts) {
       if (!account.ready && !account.pausedUntil) continue; // аккаунт на паузе остаётся в наборе: пауза временная
       const isArvan = ARVAN.test(account.label) || ARVAN.test(account.username ?? "");
-      if (isArvan && (info.channel === "INSTAGRAM" || info.channel === "TELEGRAM")) arvan.push({ channel: info.channel, accountId: account.id });
+      if (isArvan && (info.channel === "INSTAGRAM" || info.channel === "TELEGRAM" || info.channel === "THREADS")) arvan.push({ channel: info.channel, accountId: account.id });
       else if (account.isDefault) royal.push({ channel: info.channel, accountId: account.id });
     }
   }

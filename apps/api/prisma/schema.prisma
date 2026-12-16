@@ -13257,3 +13257,23 @@ model VoiceCloneOffer {
   agentId   String   @id
   offeredAt DateTime
 }
+
+/// ДОПОЛНИТЕЛЬНЫЕ АККАУНТЫ THREADS (16.12.2026, этап 2 «безопасной публикации на несколько аккаунтов»).
+/// Основной аккаунт по-прежнему живёт в Settings.threads* (адрес `THREADS`, accountId = null) — так работают
+/// ролики объектов и старые свободные ролики. Сюда попадают только ВТОРОЙ и далее аккаунты (адрес `THREADS:<id>`),
+/// ровно как второй Instagram живёт в MessengerAccount. Ключ шифруется (crypto.ts), наружу не отдаётся.
+model ThreadsAccount {
+  id             String    @id @default(uuid())
+  /// Номер пользователя Threads (user_id из обмена кода на ключ).
+  externalId     String    @unique
+  title          String
+  username       String?
+  avatarUrl      String?
+  token          String
+  tokenExpiresAt DateTime?
+  connectedAt    DateTime  @default(now())
+  /// Выключенный аккаунт не показывается в выборе адресов.
+  enabled        Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
