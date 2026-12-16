@@ -1829,7 +1829,7 @@ export async function fetchInstagramProfile(senderId: string, tokenOverride?: st
       // Через Страницу профиль без согласия человека не отдаётся (403 код 230, нет App Review) — это не поломка:
       // имя берём другим путём, без строки журнала на каждого собеседника (прод 16.12: «Профиль … не получен» ×9 за час).
       if (!isInstagramApiUrl(req.url) && res.status === 403 && graphErrorCode(body) === 230) {
-        return await instagramProfileWithoutConsent(senderId, igToken, fields);
+        return await instagramProfileWithoutConsent(senderId, igToken);
       }
       // Отказ — на тот ключ, которым шёл запрос (ревью #432): через Страницу читали ключом Страницы, и его отказ про
       // личный ключ аккаунта ничего не говорит — тогда строка журнала как раньше.
@@ -1895,18 +1895,20 @@ function graphErrorCode(body: string): number | null {
  * (noteInstagramBackupKeyDead). Никогда не бросает, в журнал — одна тихая строка в сутки.
  */
 const PROFILE_FALLBACK_TIMEOUT_MS = 5_000;
-async function instagramProfileWithoutConsent(senderId: string, token: string, fields: string): Promise<InstagramProfile> {
+async function instagramProfileWithoutConsent(senderId: string, token: string): Promise<InstagramProfile> {
   void logSystemError("meta",
     "Профиль собеседника Instagram через Страницу не отдаётся без его согласия (Meta, код 230: App Review не пройден) — " +
       "имя берётся личным ключом аккаунта или из списка переписок Страницы. Это не поломка.",
     { dedupKey: "ig-profile-consent-230", dedupWindowMs: 24 * 60 * 60_000, silent: true, quietPult: true });
   try {
     if (!isFacebookLoginToken(token)) {
-      const personal = instagramRequest(instagramApiUrl(`/${GRAPH_VERSION}/${encodeURIComponent(senderId)}?fields=${fields}`), token);
+      const personal = instagramRequest(instagramApiUrl(`/${GRAPH_VERSION}/${encodeURIComponent(senderId)}?fields=username,name`), token);
       const res = await fetch(personal.url, { headers: personal.headers, signal: AbortSignal.timeout(PROFILE_FALLBACK_TIMEOUT_MS) });
       if (res.ok) {
-        const data = (await res.json()) as { username?: string; name?: string; profile_pic?: string; follower_count?: number; is_user_follow_business?: boolean };
-        return { username: data.username, name: data.name, profilePic: data.profile_pic, followerCount: data.follower_count, isUserFollowBusiness: data.is_user_follow_business };
+        // Только имя: «подписан ли» и прочие поля здесь НЕ отдаются — на main путь Страницы давал их undefined, и воронки
+        // по этому признаку отдают файл по слову человека; true/false отсюда отказал бы неподписанным (ревью 16.12.2026).
+        const data = (await res.json()) as { username?: string; name?: string };
+        return { username: data.username, name: data.name };
       }
       await res.body?.cancel();
     }

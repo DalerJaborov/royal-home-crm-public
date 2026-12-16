@@ -62,7 +62,13 @@ export async function instagramCommentWrite<T>(channel: MessengerChannel, path: 
     if (channel !== "INSTAGRAM" || !instagramPersonalKeyRefused(err)) throw err;
     const pageToken = await instagramPageTokenFor(token);
     if (!pageToken) throw err;
-    return run(`https://graph.facebook.com/${GRAPH_VERSION}${path}`, pageToken);
+    try {
+      return await run(`https://graph.facebook.com/${GRAPH_VERSION}${path}`, pageToken);
+    } catch {
+      // Повтор не удался — наружу ПРЕЖНЯЯ ошибка (отказ личного ключа), а не ответ повтора: его 100/33 «объект не
+      // существует» на непроверенном пути Страницы иначе закрыл бы живой комментарий как удалённый (failComment).
+      throw err;
+    }
   }
 }
 

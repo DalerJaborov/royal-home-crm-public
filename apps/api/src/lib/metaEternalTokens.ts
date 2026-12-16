@@ -692,7 +692,10 @@ export function forgetPageToken(token: string): void {
  * выбор пути, адрес graph.facebook.com при вечном ключе.
  */
 export async function instagramReadRequest(path: string, token: string): Promise<{ url: string; headers: Record<string, string> }> {
-  const route = await instagramRouteForToken(token);
+  // Пауза Страницы (isBenched) — про ОТКАЗ ОТПРАВКИ, чтение она не запирает (16.12.2026): прод — отправка через Страницу
+  // 403/230, чтение той же Страницей 200; с паузой медиа, адрес публикации, «комментарий жив» и имя в чате на пять минут
+  // уходили на мёртвый личный ключ. Сама пауза для отправки не ослаблена: её читает routeMetaMessagingCall без этого флага.
+  const route = await instagramRouteForToken(token, { ignoreBench: true });
   if (route.kind === "page") {
     // `/me…` маркера Страницы — это САМА Страница, а не Instagram (16.12.2026, медиа из переписки: `/me/media`).
     // Через Страницу тот же объект — `/{ig-id}…`; без id Instagram — прежний личный путь.
@@ -780,7 +783,8 @@ export async function instagramMediaRequest(
   query: string,
   next?: string
 ): Promise<{ url: string; headers: Record<string, string> } | null> {
-  const route = await instagramRouteForToken(token);
+  // Чтение — без паузы отправки, как instagramReadRequest (16.12.2026).
+  const route = await instagramRouteForToken(token, { ignoreBench: true });
   if (next) {
     // Ключ — по хосту ссылки, а не по нынешнему пути: путь мог смениться между страницами
     // (Страница на скамейке, рубильник). Ссылку Страницы личный ключ не откроет — null, дочитать нельзя.
