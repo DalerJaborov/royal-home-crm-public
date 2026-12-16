@@ -693,8 +693,79 @@ export function forgetPageToken(token: string): void {
  */
 export async function instagramReadRequest(path: string, token: string): Promise<{ url: string; headers: Record<string, string> }> {
   const route = await instagramRouteForToken(token);
-  if (route.kind === "page") return { url: `https://graph.facebook.com${path}`, headers: { Authorization: `Bearer ${route.token}` } };
+  if (route.kind === "page") {
+    // `/me…` маркера Страницы — это САМА Страница, а не Instagram (16.12.2026, медиа из переписки: `/me/media`).
+    // Через Страницу тот же объект — `/{ig-id}…`; без id Instagram — прежний личный путь.
+    const me = /^\/(v\d+\.\d+\/)?me(?=[/?]|$)/.exec(path);
+    if (!me) return { url: `https://graph.facebook.com${path}`, headers: { Authorization: `Bearer ${route.token}` } };
+    if (route.igId) {
+      return { url: `https://graph.facebook.com/${me[1] ?? ""}${encodeURIComponent(route.igId)}${path.slice(me[0].length)}`, headers: { Authorization: `Bearer ${route.token}` } };
+    }
+  }
   return instagramRequest(instagramApiUrl(path), token);
+}
+
+/**
+ * ИМЯ СОБЕСЕДНИКА INSTAGRAM ЧЕРЕЗ СТРАНИЦУ — ОДНА ДВЕРЬ (16.12.2026). Случай: @royal.home.tj прошёл проверку
+ * Meta (checkpoint), личный ключ умер (401/190), а путь Страницы жив. Профиль собеседника через Страницу
+ * (`/{igsid}?fields=username`) Meta отдаёт только с согласием человека: без App Review — 403 код 230
+ * «User consent is required» (ФАКТ, прод 16.12). Список переписок Страницы с фильтром по собеседнику отдаёт
+ * участников с именами (ФАКТ, прод 16.12: 200, собеседник найден по id в 4 из 4 переписок @royal.home.tj):
+ * `GET /{page-id}/conversations?platform=instagram&user_id={igsid}&fields=participants`.
+ *
+ * null — путь аккаунта не через Страницу (рубильник, права, чужой Instagram у Страницы, сбой выдачи):
+ * тогда только личный ключ. Пауза Страницы после отказа ОТПРАВКИ чтение не запирает (ignoreBench): прод 16.12 —
+ * отправка получала 403/230, а чтение переписок той же Страницей отвечало 200. Никогда не бросает.
+ */
+export async function instagramPageConversationRequest(peer: string, token: string): Promise<{ url: string; headers: Record<string, string> } | null> {
+  try {
+    if (!peer || !token) return null;
+    const route = await instagramRouteForToken(token, { ignoreBench: true });
+    if (route.kind !== "page") return null;
+    return {
+      url: `${GRAPH}/${encodeURIComponent(route.pageId)}/conversations?platform=instagram&user_id=${encodeURIComponent(peer)}&fields=participants`,
+      headers: { Authorization: `Bearer ${route.token}` },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Маркер Страницы для ЗАПАСНОГО повтора записи по Instagram, когда личный ключ аккаунта не принят (16.12.2026,
+ * messengers/commentGraphActions.ts: ответ, скрытие и удаление комментария). null — у аккаунта нет пути через
+ * Страницу (или он выключен рубильником): повторять нечем. Пауза Страницы после отказа отправки личных сообщений
+ * не мешает (ignoreBench) — повтор делается только после отказа личного ключа. Никогда не бросает.
+ */
+export async function instagramPageTokenFor(personalToken: string): Promise<string | null> {
+  try {
+    const route = await instagramRouteForToken(personalToken, { ignoreBench: true });
+    return route.kind === "page" && route.token !== personalToken ? route.token : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Имя собеседника из ответа списка переписок: ТОЛЬКО участник с id, равным собеседнику, и только одно имя
+ * во всех переписках ответа. Нет участника, два разных имени или имя не по правилам Instagram — null
+ * (это «не узнали», а не «не наш аккаунт»).
+ */
+export function instagramUsernameFromPageConversation(body: unknown, peer: string): string | null {
+  if (!body || typeof body !== "object" || !peer) return null;
+  const data = (body as { data?: unknown }).data;
+  if (!Array.isArray(data)) return null;
+  const names = new Set<string>();
+  for (const conversation of data) {
+    const participants = (conversation as { participants?: { data?: unknown } } | null)?.participants?.data;
+    if (!Array.isArray(participants)) continue;
+    for (const p of participants) {
+      const item = p as { id?: unknown; username?: unknown } | null;
+      if (item?.id === peer && typeof item.username === "string") names.add(item.username);
+    }
+  }
+  const [name] = [...names];
+  return names.size === 1 && /^[A-Za-z0-9._]{1,30}$/.test(name) ? name : null;
 }
 
 /**

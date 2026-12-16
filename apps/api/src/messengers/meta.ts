@@ -49,7 +49,9 @@ import {
   facebookPageTokenFor,
   forgetPageToken,
   companyPageRouteConfigured,
+  instagramPageConversationRequest,
   instagramReadRequest,
+  instagramUsernameFromPageConversation,
   pageRouteFailed,
   pageRoutePolicyRefused,
   recordEternalSendSuccess,
@@ -1824,6 +1826,11 @@ export async function fetchInstagramProfile(senderId: string, tokenOverride?: st
     const res = await fetchWithRetry(req.url, { headers: req.headers });
     if (!res.ok) {
       const body = await res.text();
+      // Через Страницу профиль без согласия человека не отдаётся (403 код 230, нет App Review) — это не поломка:
+      // имя берём другим путём, без строки журнала на каждого собеседника (прод 16.12: «Профиль … не получен» ×9 за час).
+      if (!isInstagramApiUrl(req.url) && res.status === 403 && graphErrorCode(body) === 230) {
+        return await instagramProfileWithoutConsent(senderId, igToken, fields);
+      }
       // Отказ — на тот ключ, которым шёл запрос (ревью #432): через Страницу читали ключом Страницы, и его отказ про
       // личный ключ аккаунта ничего не говорит — тогда строка журнала как раньше.
       if (isInstagramApiUrl(req.url) &&
@@ -1863,6 +1870,57 @@ export async function fetchInstagramProfile(senderId: string, tokenOverride?: st
     };
   } catch (err) {
     void logSystemError("meta", `Профиль Instagram ${senderId} не получен: ${describeError(err)}`);
+    return {};
+  }
+}
+
+function graphErrorCode(body: string): number | null {
+  try {
+    const code = (JSON.parse(body) as { error?: { code?: unknown } }).error?.code;
+    return typeof code === "number" ? code : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ПРОФИЛЬ БЕЗ СОГЛАСИЯ ЧЕЛОВЕКА (16.12.2026). Аккаунт отвечает через Страницу, а Meta не отдаёт Странице профиль
+ * собеседника без его согласия (403/230, App Review не пройден). Тогда:
+ *  1. личный ключ аккаунта (если он есть и это не маркер Страницы) — полный профиль, как до перевода на Страницу,
+ *     вместе с «подписан ли» (lib/leadMagnet.ts, lib/buyerGuide.ts);
+ *  2. иначе (ключ мёртв после смены пароля / проверки Meta) — только имя из списка переписок Страницы
+ *     (lib/metaEternalTokens.ts::instagramPageConversationRequest). «Подписан ли» так не узнать — undefined,
+ *     воронки уже умеют жить с «не знаем».
+ * Отказ личного ключа здесь не метит аккаунт: про мёртвый запасной ключ раз в сутки говорит отправка
+ * (noteInstagramBackupKeyDead). Никогда не бросает, в журнал — одна тихая строка в сутки.
+ */
+const PROFILE_FALLBACK_TIMEOUT_MS = 5_000;
+async function instagramProfileWithoutConsent(senderId: string, token: string, fields: string): Promise<InstagramProfile> {
+  void logSystemError("meta",
+    "Профиль собеседника Instagram через Страницу не отдаётся без его согласия (Meta, код 230: App Review не пройден) — " +
+      "имя берётся личным ключом аккаунта или из списка переписок Страницы. Это не поломка.",
+    { dedupKey: "ig-profile-consent-230", dedupWindowMs: 24 * 60 * 60_000, silent: true, quietPult: true });
+  try {
+    if (!isFacebookLoginToken(token)) {
+      const personal = instagramRequest(instagramApiUrl(`/${GRAPH_VERSION}/${encodeURIComponent(senderId)}?fields=${fields}`), token);
+      const res = await fetch(personal.url, { headers: personal.headers, signal: AbortSignal.timeout(PROFILE_FALLBACK_TIMEOUT_MS) });
+      if (res.ok) {
+        const data = (await res.json()) as { username?: string; name?: string; profile_pic?: string; follower_count?: number; is_user_follow_business?: boolean };
+        return { username: data.username, name: data.name, profilePic: data.profile_pic, followerCount: data.follower_count, isUserFollowBusiness: data.is_user_follow_business };
+      }
+      await res.body?.cancel();
+    }
+  } catch {
+    // Личный путь недоступен — ниже имя через Страницу.
+  }
+  try {
+    const page = await instagramPageConversationRequest(senderId, token);
+    if (!page) return {};
+    const res = await fetch(page.url, { headers: page.headers, signal: AbortSignal.timeout(PROFILE_FALLBACK_TIMEOUT_MS) });
+    if (!res.ok) { await res.body?.cancel(); return {}; }
+    const username = instagramUsernameFromPageConversation(await res.json(), senderId);
+    return username ? { username } : {};
+  } catch {
     return {};
   }
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { GRAPH_VERSION, instagramApiUrl, instagramRequest } from "../messengers/metaGraph.js";
+import { GRAPH_VERSION } from "../messengers/metaGraph.js";
+import { instagramReadRequest } from "./metaEternalTokens.js";
 import { readCapped } from "./safeFetch.js";
 import { inspectPublicCommentPrincipal, revalidatePublicCommentPrincipal, type PublicCommentPrincipal } from "./publicCommentSourceIssuer.js";
 import { readPublicCommentMetaToken } from "./customerPublicCommentStore.js";
@@ -29,7 +30,8 @@ export async function readCustomerPublicPublicationSource(principal: PublicComme
     if (!token || !await current()) return null;
     const remaining = Math.min(3000, wait.deadlineAt - Date.now());
     if (remaining <= 0) return null;
-    const request = instagramRequest(instagramApiUrl(`/${GRAPH_VERSION}/${base.publicationId}?fields=id,permalink`), token);
+    // Same key path as the account's replies (16.12.2026): through its Page when configured, not only the personal key.
+    const request = await instagramReadRequest(`/${GRAPH_VERSION}/${base.publicationId}?fields=id,permalink`, token);
     const res = await fetch(request.url, { method: "GET", headers: request.headers, redirect: "error",
       signal: AbortSignal.any([...(wait.signal ? [wait.signal] : []), AbortSignal.timeout(remaining)]) });
     let result: CustomerPublicationSource = base;

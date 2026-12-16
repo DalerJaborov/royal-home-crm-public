@@ -6,7 +6,12 @@ import { encryptCustomerSenderObservation, decryptCustomerSenderObservation, typ
 import { readRecoveryInstagramUsername } from "../src/lib/customerInstagramSenderRead.js";
 import type { CustomerNormalizedIngressInput, CustomerPendingVerification } from "../src/lib/customerIngressPayload.js";
 
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+// The account's key path (lib/metaEternalTokens.ts) is a separate door with its own DB/network checks; here it is a
+// plain double: null = "no Page route" (the old personal-only behaviour), or a synthetic Page conversation request.
+const pageRoute = vi.hoisted(() => ({ request: vi.fn(async (_peer: string, _token: string): Promise<{ url: string; headers: Record<string, string> } | null> => null) }));
+vi.mock("../src/lib/metaEternalTokens.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/metaEternalTokens.js")>()), instagramPageConversationRequest: pageRoute.request }));
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers(); pageRoute.request.mockReset(); pageRoute.request.mockImplementation(async () => null); });
 function fixture() {
   const payload: CustomerNormalizedIngressInput = { version: 1, channel: "INSTAGRAM", peer: "synthetic-peer", accountExternalId: "synthetic-account",
     eventKind: "message", eventId: "synthetic-mid", inputText: "Нарх?", source: { path: "$.entry[0].messaging[0]", frameHash: "a".repeat(64) },
@@ -87,6 +92,37 @@ describe("bounded real-profile transport shape and encrypted sidecar", () => {
     expect(await readRecoveryInstagramUsername("synthetic-peer", "synthetic-token", Date.now())).toBeNull();
     fetch.mockResolvedValueOnce(new Response("x".repeat(17_000)));
     expect(await readRecoveryInstagramUsername("synthetic-peer", "synthetic-token", Date.now())).toBeNull();
+  });
+  it("Page route first (16.12.2026): personal key dead, the Page conversation names exactly this sender — no personal GET", async () => {
+    const page = { url: "https://graph.facebook.com/v23.0/synthetic-page/conversations?platform=instagram&user_id=synthetic-peer&fields=participants",
+      headers: { Authorization: "Bearer synthetic-page-token" } };
+    pageRoute.request.mockImplementation(async () => page);
+    const fetch = vi.fn(async (url: string) => url.startsWith("https://graph.facebook.com/")
+      ? new Response(JSON.stringify({ data: [{ participants: { data: [{ id: "synthetic-own", username: "synthetic_own" }, { id: "synthetic-peer", username: "synthetic_customer" }] } }] }))
+      : new Response(JSON.stringify({ error: { code: 190, message: "Error validating access token" } }), { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await readRecoveryInstagramUsername("synthetic-peer", "synthetic-token", Date.now())).toBe("synthetic_customer");
+    expect(pageRoute.request).toHaveBeenCalledWith("synthetic-peer", "synthetic-token");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(page.url, expect.objectContaining({ method: "GET", headers: page.headers, redirect: "error" }));
+  });
+  it("Page answer without exactly this sender, then a dead personal key — unknown (null), never not-own", async () => {
+    pageRoute.request.mockImplementation(async () => ({ url: "https://graph.facebook.com/v23.0/synthetic-page/conversations", headers: {} }));
+    vi.stubEnv("IG_PROXY_URL", ""); vi.stubEnv("GEMINI_PROXY_URL", "");
+    const fetch = vi.fn(async (url: string) => url.startsWith("https://graph.facebook.com/")
+      ? new Response(JSON.stringify({ data: [{ participants: { data: [{ id: "another-peer", username: "synthetic_customer" }] } }] }))
+      : new Response(JSON.stringify({ error: { code: 190 } }), { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await readRecoveryInstagramUsername("synthetic-peer", "synthetic-token", Date.now())).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenLastCalledWith("https://graph.instagram.com/v23.0/synthetic-peer?fields=username", expect.anything());
+  });
+  it("a hung Page read is bounded too, and the personal read after it keeps its own bound", async () => {
+    pageRoute.request.mockImplementation(async () => ({ url: "https://graph.facebook.com/v23.0/synthetic-page/conversations", headers: {} }));
+    vi.useFakeTimers(); const fetch = vi.fn(() => new Promise<Response>(() => {})); vi.stubGlobal("fetch", fetch);
+    const pending = readRecoveryInstagramUsername("synthetic-peer", "synthetic-token", Date.now());
+    await vi.advanceTimersByTimeAsync(2501); await vi.advanceTimersByTimeAsync(2501);
+    expect(await pending).toBeNull(); expect(fetch).toHaveBeenCalledTimes(2);
   });
   it("AEAD sidecar is exact event/epoch/token/registry/age bound, never plaintext proof", () => {
     vi.stubEnv("SETTINGS_ENCRYPTION_KEY", "1".repeat(64));
