@@ -26486,19 +26486,23 @@
           · переходит к следующему
       - const total = await prisma.deal.count({ where: { agentId: d.agentId, stage: "COMPLETED" } });
         · считает в базе: deal
-      - const vars = { who: mention(d.agent.fullName, d.agent.telegramUserId), obj: formatPropertyCode(d.property.sho…
+      - const vars = { who: mention(d.agent.fullName, d.agent.telegramUserId), obj: code };
         · зовёт mention()
-      - const html = freshText(first ? [FIRST_OPEN, FIRST_BODY, DEAL_CLOSE] : [DEAL_OPEN, DEAL_BODY, DEAL_CLOSE], var…
-        · зовёт freshText()
-      - const image = await renderCard({ kicker: first ? "Первая сделка" : "Сделка", title: `${d.agent.fullName}: ${f…
-        · зовёт renderCard()
+      - const words = bilingualText(first ? FIRST_TJ : DEAL_TJ, first ? FIRST_RU : DEAL_RU, vars, await recentGroupTe…
+        · зовёт bilingualText()
+      - const facts = soldFacts(d.property, d.closedAt);
+        · зовёт soldFacts()
+      - const line = factsLine(facts);
+        · зовёт factsLine()
+      - const image = await renderCelebrationCard({ ribbonTj: first ? "АВВАЛИН ФУРӮШ!" : "ФУРӮХТА ШУД!", ribbonRu: fi…
+        · зовёт renderCelebrationCard()
       - если (await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…
         - sent++;
           · дословно из кода
     - const wall = dushanbeWallClock(now);
       · зовёт dushanbeWallClock()
     - если wall.getUTCHours() >= 9
-      - const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null; bi…
+      - const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null; av…
         · обращается к базе своим SQL
       - для каждого: const p of people
         - если !groupKnown || (await groupPostExists(`bday:${p.id}:${wall.getUTCFullYear()}`))
@@ -26509,10 +26513,10 @@
             · зовёт askBirthdayCheck()
           - continue;
             · переходит к следующему
-        - const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, aw…
-          · зовёт freshText()
-        - const image = await renderCard({ kicker: "День рождения", title: `${p.fullName}, с днём рождения`, lines: ["В…
-          · зовёт renderCard()
+        - const words = bilingualText(BDAY_TJ, BDAY_RU, { who: mention(p.fullName, p.telegramUserId) }, await recentGro…
+          · зовёт bilingualText()
+        - const image = await renderCelebrationCard({ ribbonTj: "ЗОДРӮЗАТОН МУБОРАК!", ribbonRu: "С днём рождения!", go…
+          · зовёт renderCelebrationCard()
         - если (await postToTeamGroup({ kind: "birthday", dedupKey: `bday:${p.id}:${wall.getUTCFullYear()}`, html, image, st…
           - sent++;
             · дословно из кода
