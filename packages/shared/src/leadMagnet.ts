@@ -248,9 +248,24 @@ export const LEAD_MAGNET_DEFAULTS = {
 export function matchesKeyword(commentText: string, keywords: readonly string[]): boolean {
   const haystack = normalizeForMatch(commentText);
   if (!haystack) return false;
-  return keywords.some((k) => {
+  if (keywords.some((k) => {
     const needle = normalizeForMatch(k);
     return needle.length > 0 && haystack.includes(needle);
+  })) return true;
+  /**
+   * ОДНА ОПЕЧАТКА — ТОЖЕ ЗАЯВКА (владелец 16.12.2026: «любой вид слов и ошибок…
+   * под любыми новыми роликами»). Правило то же, что в личке (matchesDmKeyword):
+   * слово от пяти букв, та же первая буква, одна правка — «санчищ», «снчиш»,
+   * «дастру». Сверяем по отдельным словам комментария и по соседним парам.
+   */
+  const words = commentText.toLowerCase().split(/[^\p{L}\p{N}\-_]+/u).map(normalizeForMatch).filter(Boolean);
+  const pieces = [...words, ...words.slice(1).map((w, i) => words[i] + w)];
+  return keywords.some((k) => {
+    const needle = normalizeForMatch(k);
+    if (needle.length < DM_TYPO_MIN_LENGTH) return false;
+    return pieces.some(
+      (p) => p[0] === needle[0] && Math.abs(p.length - needle.length) <= 1 && withinOneEdit(p, needle)
+    );
   });
 }
 
@@ -307,6 +322,27 @@ function withinOneEdit(a: string, b: string): boolean {
   return short.slice(i) === long.slice(i + 1);
 }
 
+/**
+ * ОДНО СЛОВО — ТРИ НАПИСАНИЯ (прод 15–16.12.2026: «санҷиш» под рекламой).
+ *
+ * Человек с телефона пишет как удобно: «Санҷиш» таджикской буквой, «Санчиш»
+ * русской, «sanjish» латиницей. Владелец вписал в кампанию одно «санчиш», и
+ * половина откликов мимо него прошла. Поэтому обе стороны сводятся к одному
+ * скелету: таджикские буквы — к ближайшим русским, латиница — в кириллицу
+ * (сначала сочетания «sh», «ch»…, потом одиночные буквы).
+ */
+const TAJIK_FOLD: Record<string, string> = { "ҷ": "ч", "ғ": "г", "қ": "к", "ӯ": "у", "ҳ": "х", "ӣ": "и", "ё": "е" };
+const LATIN_PAIRS: Array<[string, string]> = [
+  ["sh", "ш"], ["ch", "ч"], ["zh", "ж"], ["kh", "х"], ["ck", "к"], ["ya", "я"], ["yu", "ю"], ["yo", "е"],
+];
+const LATIN_SINGLE: Record<string, string> = {
+  a: "а", b: "б", c: "к", d: "д", e: "е", f: "ф", g: "г", h: "х", i: "и", j: "ч", k: "к", l: "л", m: "м",
+  n: "н", o: "о", p: "п", q: "к", r: "р", s: "с", t: "т", u: "у", v: "в", w: "в", x: "х", y: "й", z: "з",
+};
+
 function normalizeForMatch(value: string): string {
-  return value.toLowerCase().replace(/[\s\-_.]+/g, "");
+  let s = value.toLowerCase().replace(/[\s\-_.]+/g, "");
+  s = s.replace(/[ҷғқӯҳӣё]/g, (ch) => TAJIK_FOLD[ch] ?? ch);
+  for (const [from, to] of LATIN_PAIRS) s = s.split(from).join(to);
+  return s.replace(/[a-z]/g, (ch) => LATIN_SINGLE[ch] ?? ch);
 }
