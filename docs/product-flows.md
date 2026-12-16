@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2612**; вместе с задачами по расписанию и фоновыми заданиями — **4696**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2612**; вместе с задачами по расписанию и фоновыми заданиями — **4697**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -16432,7 +16432,9 @@
 
 `apps/api/src/routes/settings.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
 
-- res.json({ items: await listAccounts() });
+- const [items, refused] = await Promise.all([listAccounts(), instagramRefusedPersonalKeys()]);
+  · зовёт listAccounts()
+- res.json({ items: items.map((item)
   · ответ 200
 
 ### POST /api/v1/settings/messenger-accounts
@@ -23341,7 +23343,9 @@
     - если !token
       - return { ok: false, stored: 0, error: "Маркер Instagram не сохранён в Настройках" };
         · дословно из кода
-    - const identity = await instagramTokenIdentity(token);
+    - const route = await instagramRouteForToken(token, { ignoreBench: true });
+      · зовёт instagramRouteForToken()
+    - const identity = route.kind === "page" && route.igId ? { ok: true as const, id: route.igId } : await instagra…
       · зовёт instagramTokenIdentity()
     - если !identity.ok
       - return { ok: false, stored: 0, error: `Маркер не читается: ${identity.error}` };
@@ -30960,6 +30964,11 @@
         - return;
           · дальше не идёт, ничего не меняя
       - если !row.conversationId
+        - если chatId
+          - await notifyUnansweredCustomerTurn({ reason, channel: input!.channel, peer: input!.peer, conversationId: chat…
+            · зовёт notifyUnansweredCustomerTurn()
+          - return;
+            · дальше не идёт, ничего не меняя
         - await notifyUnansweredCustomerTurn({ reason, channel: input?.channel ?? "", peer: input?.peer ?? "", conversa…
           · зовёт notifyUnansweredCustomerTurn()
         - return;

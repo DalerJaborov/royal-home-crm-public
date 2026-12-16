@@ -85,6 +85,7 @@ import { previewWhisperSpeech } from "../lib/telephony/whisperAudio.js";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../lib/describeError.js";
 import { deleteAccount, listAccounts, saveAccount, resetAccountsCache } from "../messengers/accounts.js";
+import { instagramRefusedPersonalKeys } from "../lib/instagramKeyState.js";
 import { brandNameError } from "../ai/brandPattern.js";
 import { dispatchInBackground, EDITOR_HOLDER_WHERE } from "../lib/videoHandoff.js";
 import { alertNoMontajerIfWorkWaits, tellPreviousMontajerHandedOver } from "../lib/montajerHandover.js";
@@ -2907,7 +2908,9 @@ settingsRouter.post(
  * Маркер наружу не отдаём никогда — только признак, что он задан.
  */
 settingsRouter.get("/messenger-accounts", requireAuth, requirePermission("settings.manage"), async (_req, res) => {
-  res.json({ items: await listAccounts() });
+  // Личный ключ не принят (смена пароля) — сказать словами на экране, а не только в журнале (16.12.2026).
+  const [items, refused] = await Promise.all([listAccounts(), instagramRefusedPersonalKeys()]);
+  res.json({ items: items.map((item) => ({ ...item, personalKeyRefused: refused.get(item.id) ?? null })) });
 });
 
 const messengerAccountSchema = z.object({

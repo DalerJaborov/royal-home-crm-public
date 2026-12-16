@@ -2,9 +2,9 @@ import { prisma } from "../db.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { describeError, GRAPH_VERSION, instagramApiUrl, instagramRequest, isFacebookLoginToken } from "../messengers/meta.js";
 import { logSystemError } from "./systemError.js";
-import { noteInstagramKeyRefused } from "./instagramAccountAccess.js";
+import { noteInstagramKeyRefused, isInstagramKeyRefusal } from "./instagramAccountAccess.js";
 import { MANAGEMENT_ALARM_ROLES, raiseCriticalAlarm } from "./channelKeyAlarm.js";
-import { autoLinkInstagramPages } from "./metaEternalTokens.js";
+import { autoLinkInstagramPages, instagramRouteForToken, pageMessagingSubscribed } from "./metaEternalTokens.js";
 
 /**
  * ПОДПИСКА АККАУНТОВ INSTAGRAM НА НАШИ УВЕДОМЛЕНИЯ — ПРОВЕРКА И ПОЧИНКА (02.10.2026).
@@ -153,6 +153,15 @@ export async function checkInstagramSubscriptions(): Promise<{ ok: number; resto
         { dedupKey: `ig-subscription-restored:${row.id}` }
       );
     } else {
+      // Личный ключ не принят, а аккаунт работает через Страницу (16.12.2026): события идут по подписке СТРАНИЦЫ —
+      // спрашиваем о ней ключом компании (только чтение). Отметку о личном ключе ставим как раньше.
+      const route = await instagramRouteForToken(token, { ignoreBench: true });
+      // Только отказ КЛЮЧА: при живом ключе сбой сети или прав остаётся предупреждением, как раньше.
+      if (isInstagramKeyRefusal(undefined, outcome.error) && route.kind === "page" && (await pageMessagingSubscribed(route.pageId)) === true) {
+        await noteInstagramKeyRefused({ accountId: row.id, text: outcome.error, detail: outcome.error.slice(0, 200) });
+        totals.ok++;
+        continue;
+      }
       totals.failed++;
       // «Meta закрыла доступ» — одна отметка через общую дверь, строка ниже не нужна (21.11.2026).
       if ((await noteInstagramKeyRefused({ accountId: row.id, text: outcome.error, detail: outcome.error.slice(0, 200) })).locked) continue;

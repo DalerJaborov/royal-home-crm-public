@@ -41,6 +41,8 @@ interface AccountRow {
   brandName: string | null;
   /** Meta не принимает ключ (смена пароля, выход) или закрыла доступ — бот здесь молчит до «Заменить маркер». */
   accessLostAt?: string | null;
+  /** Личный ключ Instagram не принят: "page" — работа идёт вечным ключом компании, "silent" — аккаунт молчит. */
+  personalKeyRefused?: "page" | "silent" | null;
 }
 
 const CHANNEL_TITLES: Record<string, string> = {
@@ -48,6 +50,8 @@ const CHANNEL_TITLES: Record<string, string> = {
   FACEBOOK: "Facebook",
   WHATSAPP: "WhatsApp",
 };
+
+const NOTICE_STYLE = { display: "block", margin: "var(--s2) 0 var(--s3)" } as const;
 
 export function MessengerAccounts() {
   const queryClient = useQueryClient();
@@ -142,15 +146,6 @@ export function MessengerAccounts() {
                   <span>
                     {CHANNEL_TITLES[a.channel] ?? a.channel} · {a.externalId}
                   </span>
-                  {/* Мёртвый ключ (401/190) или закрытый доступ — громко и с одним действием: в Meta
-                      система больше не ходит, вернуть канал может только новый маркер. */}
-                  {a.accessLostAt && (
-                    <span role="alert" data-testid="account-access-lost">
-                      <span className="chip crit">бот молчит с {dushanbeDateTime(a.accessLostAt)}</span>{" "}
-                      Meta не принимает ключ этого аккаунта (обычно после смены пароля). Войдите в аккаунт заново и нажмите
-                      «Заменить маркер» — бот вернётся сам.
-                    </span>
-                  )}
                 </div>
                 <div className="act">
                   <button
@@ -257,6 +252,30 @@ export function MessengerAccounts() {
                   </button>
                 </div>
               </div>
+
+              {/* Мёртвый ключ (401/190) или закрытый доступ — громко и с одним действием. Под строкой, а не
+                  в ней: строка списка обрезает подпись многоточием, и «что нажать» не было видно (16.12.2026). */}
+              {a.accessLostAt && (
+                <p className="note" role="alert" data-testid="account-access-lost" style={NOTICE_STYLE}>
+                  <span className="chip crit">бот молчит с {dushanbeDateTime(a.accessLostAt)}</span>{" "}
+                  Meta не принимает ключ этого аккаунта (обычно после смены пароля). Войдите в аккаунт заново и нажмите
+                  «Заменить маркер» — бот вернётся сам.
+                </p>
+              )}
+              {!a.accessLostAt && a.personalKeyRefused === "page" && (
+                <p className="note" data-testid="account-personal-key" style={NOTICE_STYLE}>
+                  <span className="chip warn">пароль менялся</span>{" "}
+                  Личный ключ этого аккаунта Meta больше не принимает. Бот и публикации работают вечным ключом
+                  компании. Когда будет удобно, нажмите «Заменить маркер»: это вернёт запасной путь.
+                </p>
+              )}
+              {!a.accessLostAt && a.personalKeyRefused === "silent" && (
+                <p className="note" role="alert" data-testid="account-personal-key" style={NOTICE_STYLE}>
+                  <span className="chip crit">бот молчит</span>{" "}
+                  Meta не принимает ключ этого аккаунта (обычно после смены пароля), а вечный ключ компании к нему не
+                  подключён. Нажмите «Заменить маркер».
+                </p>
+              )}
 
               {a.channel === "INSTAGRAM" && <InstagramAppBinding accountId={a.id} />}
               {tokenFor === a.id && (

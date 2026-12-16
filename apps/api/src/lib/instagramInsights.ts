@@ -8,24 +8,18 @@
  * Настроек, потом как источник суточного сбора для тепловой карты
  * (`lib/audienceHeatmap.ts`).
  *
- * ХОДИТ ТЕМ ЖЕ ПУТЁМ, ЧТО ПУБЛИКАЦИЯ И БОТ — `instagramApiUrl`/`instagramRequest`
- * (messengers/meta.ts): с нашего VPS `graph.instagram.com` недоступен на
- * сетевом уровне, прямой запрос отвалился бы «fetch failed» и выглядел бы как
- * отсутствие прав.
+ * ХОДИТ ТЕМ ЖЕ ПУТЁМ, ЧТО ПУБЛИКАЦИЯ И БОТ (lib/instagramKeyState.ts::fetchInstagramRead,
+ * 16.12.2026): личным ключом, а не принят он — через Страницу ключом компании; личный идёт через
+ * `instagramApiUrl` (с нашего VPS `graph.instagram.com` напрямую недоступен).
  *
  * `online_followers` Meta отдаёт только за последние 30 дней и только аккаунту
  * от 100 подписчиков; период `lifetime` здесь — это «значения по часам за
  * последние сутки», а не за всё время (так устроена именно эта метрика).
  */
 import { prisma } from "../db.js";
-import {
-  GRAPH_VERSION,
-  fetchWithRetry,
-  instagramApiUrl,
-  instagramRequest,
-  instagramTokenIdentity,
-  loadCredentials,
-} from "../messengers/meta.js";
+import { GRAPH_VERSION, instagramTokenIdentity, loadCredentials } from "../messengers/meta.js";
+import { fetchInstagramRead } from "./instagramKeyState.js";
+import { instagramRouteForToken } from "./metaEternalTokens.js";
 
 /** Значения по часам местного времени аккаунта: ключ — час (0-23). */
 export type OnlineFollowersByHour = Record<number, number>;
@@ -66,11 +60,7 @@ export function parseOnlineFollowers(body: unknown): OnlineFollowersByHour {
  *  человеку, а не упасть. */
 export async function fetchOnlineFollowers(token: string): Promise<OnlineFollowersResult> {
   try {
-    const req = instagramRequest(
-      instagramApiUrl(`/${GRAPH_VERSION}/me/insights?metric=online_followers&period=lifetime`),
-      token
-    );
-    const res = await fetchWithRetry(req.url, { headers: req.headers });
+    const res = await fetchInstagramRead(`/${GRAPH_VERSION}/me/insights?metric=online_followers&period=lifetime`, token);
     const text = await res.text();
     if (!res.ok) {
       return { ok: false, byHour: {}, error: `Meta ответила ${res.status}: ${text.slice(0, 300)}` };
@@ -147,11 +137,7 @@ const BACKFILL_DAYS = 29;
 
 async function requestOnlineFollowers(token: string, range: { since: number; until: number } | null) {
   const query = range ? `&since=${range.since}&until=${range.until}` : "";
-  const req = instagramRequest(
-    instagramApiUrl(`/${GRAPH_VERSION}/me/insights?metric=online_followers&period=lifetime${query}`),
-    token
-  );
-  const res = await fetchWithRetry(req.url, { headers: req.headers });
+  const res = await fetchInstagramRead(`/${GRAPH_VERSION}/me/insights?metric=online_followers&period=lifetime${query}`, token);
   return { ok: res.ok, status: res.status, text: await res.text() };
 }
 
@@ -170,7 +156,9 @@ export async function collectInstagramOnlineFollowers(deps?: {
   const token = deps && "token" in deps ? deps.token : (await loadCredentials()).igToken;
   if (!token) return { ok: false, stored: 0, error: "Маркер Instagram не сохранён в Настройках" };
 
-  const identity = await instagramTokenIdentity(token);
+  // Аккаунт с путём через Страницу опознаём по ней же: личный ключ может быть не принят (16.12.2026).
+  const route = await instagramRouteForToken(token, { ignoreBench: true });
+  const identity = route.kind === "page" && route.igId ? { ok: true as const, id: route.igId } : await instagramTokenIdentity(token);
   if (!identity.ok) return { ok: false, stored: 0, error: `Маркер не читается: ${identity.error}` };
 
   const now = deps?.now ?? new Date();

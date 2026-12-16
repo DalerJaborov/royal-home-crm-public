@@ -42,7 +42,8 @@ import { logSystemError } from "./systemError.js";
 import { isYoutubeScopeError, reportYoutubeScopeMissing, YOUTUBE_SCOPE_MISSING_SHORT } from "./youtubeScope.js";
 import { describeError } from "./describeError.js";
 import { decryptSecretSafe } from "../crypto.js";
-import { loadCredentials, instagramApiUrl, instagramRequest, fetchWithRetry, GRAPH_VERSION } from "../messengers/meta.js";
+import { loadCredentials, fetchWithRetry, GRAPH_VERSION } from "../messengers/meta.js";
+import { fetchInstagramRead } from "./instagramKeyState.js";
 import { readJson, graphErrorMessage, youtubeAccessToken, type YouTubeCredentials, type TikTokCredentials } from "./socialPublish.js";
 import { fetchTikTokInsights } from "./tiktokInsights.js";
 import { mapWithConcurrency } from "./concurrency.js";
@@ -329,8 +330,7 @@ async function fetchInstagramRetention(
 ): Promise<{ avgWatchSec: number | null; skipRate: number | null }> {
   for (const metrics of ["ig_reels_avg_watch_time,reels_skip_rate", "ig_reels_avg_watch_time"]) {
     try {
-      const req = instagramRequest(instagramApiUrl(`/${GRAPH_VERSION}/${mediaId}/insights?metric=${metrics}`), token);
-      const res = await fetchWithRetry(req.url, { headers: req.headers }, CALL_TIMEOUT_MS);
+      const res = await fetchInstagramRead(`/${GRAPH_VERSION}/${mediaId}/insights?metric=${metrics}`, token, CALL_TIMEOUT_MS);
       if (!res.ok) continue;
       const body = await readJson(res);
       const ms = numberOrNull(insightValue(body, "ig_reels_avg_watch_time"));
@@ -411,11 +411,8 @@ function settleChannel(
  */
 async function fetchInstagramMedia(propertyId: string, mediaId: string, token: string): Promise<ProbeOutcome> {
   try {
-    const fieldsReq = instagramRequest(
-      instagramApiUrl(`/${GRAPH_VERSION}/${mediaId}?fields=like_count,comments_count,permalink,timestamp`),
-      token
-    );
-    const fieldsRes = await fetchWithRetry(fieldsReq.url, { headers: fieldsReq.headers }, CALL_TIMEOUT_MS);
+    // Личный ключ не принят — читаем Страницей ключом компании (lib/instagramKeyState.ts, 16.12.2026).
+    const fieldsRes = await fetchInstagramRead(`/${GRAPH_VERSION}/${mediaId}?fields=like_count,comments_count,permalink,timestamp`, token, CALL_TIMEOUT_MS);
     const fieldsBody = await readJson(fieldsRes);
     if (!fieldsRes.ok) {
       return {
@@ -432,8 +429,7 @@ async function fetchInstagramMedia(propertyId: string, mediaId: string, token: s
     let views: number | null = null;
     let viewsNote: string | null = null;
     try {
-      const insightsReq = instagramRequest(instagramApiUrl(`/${GRAPH_VERSION}/${mediaId}/insights?metric=views`), token);
-      const insightsRes = await fetchWithRetry(insightsReq.url, { headers: insightsReq.headers }, CALL_TIMEOUT_MS);
+      const insightsRes = await fetchInstagramRead(`/${GRAPH_VERSION}/${mediaId}/insights?metric=views`, token, CALL_TIMEOUT_MS);
       const insightsBody = await readJson(insightsRes);
       if (insightsRes.ok) {
         const data = insightsBody.data as { values?: { value?: unknown }[] }[] | undefined;

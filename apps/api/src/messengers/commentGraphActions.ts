@@ -9,6 +9,7 @@ import type { MessengerChannel } from "./turnTypes.js";
 import { MetaGraphCallError } from "../lib/metaSendBlock.js";
 import { isInstagramAccessLostError } from "../lib/metaProviderRejection.js";
 import { instagramPageTokenFor } from "../lib/metaEternalTokens.js";
+import { instagramPageTokenForRefusedKey } from "../lib/instagramKeyState.js";
 
 /** Минимум полей строки очереди, нужный для ответа (полная форма — QueuedComment). */
 type ReplyTarget = { channel: string; commentId: string; parentId: string | null };
@@ -37,6 +38,18 @@ export async function commentApi(
   return { url: instagramApiUrl(`/${GRAPH_VERSION}${path}`), token };
 }
 
+/**
+ * АДРЕС ДЛЯ УПРАВЛЯЕМОЙ ЗАПИСИ (ответ и модерация ядром): там физическая попытка ОДНА и запасного повтора нет,
+ * поэтому путь выбирается заранее (16.12.2026): личный ключ Instagram не принят, а путь Страницы есть — сразу
+ * через Страницу ключом компании. Иначе — ровно прежний адрес.
+ */
+export async function managedCommentApi(channel: MessengerChannel, path: string, tokenOverride?: string): Promise<{ url: string; token: string }> {
+  const personal = await commentApi(channel, path, tokenOverride);
+  if (channel !== "INSTAGRAM") return personal;
+  const pageToken = await instagramPageTokenForRefusedKey(personal.token);
+  return pageToken ? { url: `https://graph.facebook.com/${GRAPH_VERSION}${path}`, token: pageToken } : personal;
+}
+
 /** Meta не приняла личный ключ аккаунта Instagram (401 или код 190/102) — запрос не исполнен, повтор не задвоит. */
 function instagramPersonalKeyRefused(err: unknown): boolean {
   if (isInstagramAccessLostError(err)) return true;
@@ -51,7 +64,7 @@ function instagramPersonalKeyRefused(err: unknown): boolean {
  * на проде ни разу не проверялась, а у живого личного ключа она ничего не меняет. Права ключа компании на это —
  * instagram_manage_comments и pages_read_engagement (ФАКТ, прод 16.12: выданы). Отказ ключа — это 4xx без исполнения,
  * поэтому повтор не задвоит. Путь ядра (durable) сюда не доходит: там отказ — обычная ошибка своей квитанции, не
- * MetaGraphCallError, и второго физического запроса не будет. FACEBOOK и прочие — как раньше.
+ * MetaGraphCallError, и второго физического запроса не будет (ему путь выбирает managedCommentApi). FACEBOOK и прочие — как раньше.
  */
 export async function instagramCommentWrite<T>(channel: MessengerChannel, path: string, tokenOverride: string | undefined,
   run: (url: string, token: string) => Promise<T>): Promise<T> {
@@ -99,7 +112,7 @@ export async function postCommentReplyResponse(
   // Управляемый путь ядра (beforePost — его проверка перед физической отправкой) держит ОДНУ попытку на свою квитанцию:
   // запасного повтора через Страницу у него нет.
   if (beforePost) {
-    const { url, token } = await commentApi(row.channel, path, tokenOverride);
+    const { url, token } = await managedCommentApi(row.channel, path, tokenOverride);
     return callGraph<{ id?: string }>(url, token, { message }, "POST", beforePost);
   }
   return instagramCommentWrite(row.channel, path, tokenOverride, (url, token) => callGraph<{ id?: string }>(url, token, { message }, "POST"));
