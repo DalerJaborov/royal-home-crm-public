@@ -1421,7 +1421,9 @@ async function doRunUnsafe(id: string): Promise<void> {
     const key = destinationKeyOf(d);
     if (d.channel === "THREADS") {
       const target = await resolveThreadsTarget(d.accountId);
-      if ("error" in target) await recordFailed(id, key, target.error);
+      // Основной аккаунт без ключей — как раньше: решает публикатор (адрес станет «пропущен» с объяснением).
+      if ("error" in target && !d.accountId) ready.push(d);
+      else if ("error" in target) await recordFailed(id, key, target.error);
       else {
         thTargets.push({ key, userId: target.userId, accessToken: target.accessToken });
         ready.push(d);
