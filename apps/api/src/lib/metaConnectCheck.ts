@@ -97,16 +97,16 @@ async function checkFacebook(): Promise<MetaCheckItem[]> {
 }
 
 async function checkThreads(): Promise<MetaCheckItem[]> {
-  const extras = await prisma.threadsAccount.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, enabled: true, tokenExpiresAt: true } });
-  const targets: Array<{ accountId: string | null; enabled: boolean; expires: Date | null }> = [];
+  const extras = await prisma.threadsAccount.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, title: true, enabled: true, tokenExpiresAt: true } });
+  const targets: Array<{ accountId: string | null; name: string; enabled: boolean; expires: Date | null }> = [];
   const main = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { threadsUserId: true, threadsAccessToken: true, threadsTokenExpiresAt: true } });
-  if (main?.threadsUserId && main.threadsAccessToken) targets.push({ accountId: null, enabled: true, expires: main.threadsTokenExpiresAt });
-  for (const e of extras) targets.push({ accountId: e.id, enabled: e.enabled, expires: e.tokenExpiresAt });
+  if (main?.threadsUserId && main.threadsAccessToken) targets.push({ accountId: null, name: "основной аккаунт", enabled: true, expires: main.threadsTokenExpiresAt });
+  for (const e of extras) targets.push({ accountId: e.id, name: e.title, enabled: e.enabled, expires: e.tokenExpiresAt });
   const safety = await loadSafetySettings();
   return Promise.all(
     targets.map(async (t): Promise<MetaCheckItem> => {
       const target = await resolveThreadsTarget(t.accountId);
-      const baseLabel = "error" in target ? "Threads" : `Threads · ${target.label}`;
+      const baseLabel = `Threads · ${t.name}`;
       if ("error" in target) return { label: baseLabel, state: t.enabled ? "fail" : "skip", text: target.error };
       const pause = safety.pauses[destinationKey("THREADS", t.accountId)];
       try {

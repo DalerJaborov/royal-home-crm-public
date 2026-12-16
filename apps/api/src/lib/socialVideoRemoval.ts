@@ -131,8 +131,13 @@ async function removeOne(key: string, postId: string | null, marks: Marks): Prom
     }
     case "THREADS": {
       if (!postId) return { kind: "failed", error: "не сохранён номер публикации Threads — снять нечем" };
-      const target = await resolveThreadsTarget(dest.accountId);
-      if ("error" in target) return { kind: "failed", error: target.error };
+      const target = await resolveThreadsTarget(dest.accountId, { allowDisabled: true });
+      if ("error" in target) {
+        // Дополнительный аккаунт убран из CRM — ключа для снятия нет, как у второго Instagram.
+        return dest.accountId
+          ? { kind: "manual", reason: "Аккаунт Threads убран из CRM — удалите пост в приложении Threads." }
+          : { kind: "failed", error: target.error };
+      }
       const token = target.accessToken;
       const res = await deleteThreadsPost(token, postId);
       return res.ok ? { kind: "removed", note: res.ghost ? "поста уже не было" : null } : { kind: "failed", error: res.error ?? "неизвестная ошибка" };

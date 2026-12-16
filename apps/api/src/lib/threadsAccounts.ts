@@ -3,6 +3,7 @@ import { decryptSecretSafe, encryptSecret } from "../crypto.js";
 import { fetchWithRetry } from "../messengers/meta.js";
 import { describeError } from "./describeError.js";
 import { logSystemError } from "./systemError.js";
+import { resumeAccount } from "./socialVideoSafety.js";
 import { THREADS_GRAPH_BASE, graphErrorMessage, readJson } from "./socialPublish.js";
 
 /**
@@ -31,7 +32,11 @@ export interface ThreadsAccountSummary {
 }
 
 /** Ключ и данные Threads для публикатора. `accountId: null` — основной аккаунт из Настроек. */
-export async function resolveThreadsTarget(accountId: string | null): Promise<ThreadsTarget | { error: string }> {
+export async function resolveThreadsTarget(
+  accountId: string | null,
+  /** Снятие уже вышедшего поста разрешено и у выключенного аккаунта. */
+  opts: { allowDisabled?: boolean } = {}
+): Promise<ThreadsTarget | { error: string }> {
   if (!accountId) {
     const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { threadsUserId: true, threadsAccessToken: true } });
     const token = decryptSecretSafe(s?.threadsAccessToken ?? null);
@@ -41,7 +46,7 @@ export async function resolveThreadsTarget(accountId: string | null): Promise<Th
   }
   const row = await prisma.threadsAccount.findUnique({ where: { id: accountId } });
   if (!row) return { error: "Аккаунт Threads больше не подключён — выберите другой" };
-  if (!row.enabled) return { error: "Аккаунт Threads отключён в Настройках → Каналы связи" };
+  if (!row.enabled && !opts.allowDisabled) return { error: "Аккаунт Threads отключён в Настройках → Каналы связи" };
   const token = decryptSecretSafe(row.token);
   if (!token) return { error: "Не удалось прочитать ключ аккаунта Threads — подключите его заново" };
   return { key: `THREADS:${row.id}`, userId: row.externalId, accessToken: token, label: row.title };
@@ -74,7 +79,12 @@ export async function saveThreadsLogin(input: {
 }): Promise<{ target: "primary" | "extra"; id: string | null }> {
   const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { threadsUserId: true, threadsAccessToken: true } });
   const hasPrimary = Boolean(settings?.threadsUserId && settings.threadsAccessToken);
-  if (!hasPrimary || settings?.threadsUserId === input.userId) {
+  // Аккаунт, уже записанный дополнительным, не должен стать ещё и основным: иначе один человек окажется в выборе
+  // дважды и ролик выйдет в него два раза подряд.
+  const existingExtra = await prisma.threadsAccount.findUnique({ where: { externalId: input.userId }, select: { id: true } });
+  if (!existingExtra && (!hasPrimary || settings?.threadsUserId === input.userId)) {
+    // Переподключили ключ — пауза «Meta отозвала ключ» больше не нужна.
+    await resumeAccount("THREADS");
     await prisma.settings.update({
       where: { id: "singleton" },
       data: {
@@ -94,6 +104,7 @@ export async function saveThreadsLogin(input: {
     create: { externalId: input.userId, title, username: input.username, avatarUrl: input.avatarUrl, token: encryptSecret(input.token), tokenExpiresAt: input.expiresAt },
     update: { title, username: input.username, avatarUrl: input.avatarUrl, token: encryptSecret(input.token), tokenExpiresAt: input.expiresAt, connectedAt: new Date(), enabled: true },
   });
+  await resumeAccount(`THREADS:${row.id}`);
   return { target: "extra", id: row.id };
 }
 
@@ -104,7 +115,7 @@ const MIN_TOKEN_AGE_MS = 24 * 60 * 60 * 1000;
 export async function refreshExtraThreadsTokensIfDue(): Promise<{ refreshed: number; failed: number }> {
   let refreshed = 0;
   let failed = 0;
-  const rows = await prisma.threadsAccount.findMany({ where: { enabled: true } });
+  const rows = await prisma.threadsAccount.findMany();
   for (const row of rows) {
     const token = decryptSecretSafe(row.token);
     if (!token || !row.tokenExpiresAt) continue;

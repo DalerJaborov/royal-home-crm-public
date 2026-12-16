@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2611**; вместе с задачами по расписанию и фоновыми заданиями — **4694**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2612**; вместе с задачами по расписанию и фоновыми заданиями — **4695**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -18610,7 +18610,9 @@
 
 `apps/api/src/routes/threads.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole, requireChannelAdmin
 
-- если typeof enabled !== "boolean"
+- const parsed = accountPatchSchema.safeParse(req.body);
+  · проверяет данные схемой accountPatchSchema
+- если !parsed.success
   - return res.status(400).json({ error: "Нужно поле enabled (да/нет)" });
     · ответ 400 — «Нужно поле enabled (да/нет)»
 - const updated = await prisma.threadsAccount.updateMany({ where: { id: String(req.params.id) }, data: { enable…
@@ -18634,6 +18636,9 @@
 
 `apps/api/src/routes/threads.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole, requireChannelAdmin
 
+- если (await prisma.threadsAccount.count()) > 0
+  - return res.status(409).json({ error: "Сначала уберите дополнительные аккаунты Threads, потом отключайте основ…
+    · ответ 409 — «Сначала уберите дополнительные аккаунты Threads, потом отключайте…»
 - await prisma.settings.update({ where: { id: "singleton" }, data: { threadsAccessToken: null, threadsTokenExpi…
   · меняет в базе: settings
 - logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: "disconnect" });
@@ -28582,7 +28587,7 @@
         · запись в журнал ошибок
   - const extra = await refreshExtraThreadsTokensIfDue();
     · зовёт refreshExtraThreadsTokensIfDue()
-    - const rows = await prisma.threadsAccount.findMany({ where: { enabled: true } });
+    - const rows = await prisma.threadsAccount.findMany();
       · читает в базе: threadsAccount
     - для каждого: const row of rows
       - const token = decryptSecretSafe(row.token);

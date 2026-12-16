@@ -1238,7 +1238,7 @@ function ThreadsChannelSection() {
 
   const connected = !!settings?.threadsConnectedAt;
   const { data: profile } = useThreadsProfile(connected);
-  const { data: extraData } = useThreadsAccounts(connected);
+  const { data: extraData, isError: extraFailed } = useThreadsAccounts(connected);
   const extraActions = useThreadsAccountActions();
   const extraAccounts = extraData?.accounts ?? [];
 
@@ -1365,10 +1365,20 @@ function ThreadsChannelSection() {
             </div>
           </div>
 
+          {(extraFailed || extraActions.toggle.isError || extraActions.remove.isError || disconnectThreads.isError) && (
+            <div className="quiet crit" role="alert" style={{ marginTop: "var(--s2)" }}>
+              <span className="dot crit" />
+              <span className="txt">
+                {disconnectThreads.error instanceof Error
+                  ? disconnectThreads.error.message
+                  : "Не получилось загрузить или изменить аккаунты Threads — обновите страницу."}
+              </span>
+            </div>
+          )}
+
           {extraAccounts.map((acc) => (
             <div className="mod" key={acc.id} style={{ marginTop: "var(--s2)" }}>
               <div className="t">
-                {acc.avatarUrl && <img src={acc.avatarUrl} alt="" width={28} height={28} style={{ borderRadius: "50%", marginBottom: "var(--s2)" }} />}
                 <b>{acc.username ? `@${acc.username}` : acc.title}</b>
                 <span>
                   Дополнительный аккаунт{acc.enabled ? "" : " · выключен"}

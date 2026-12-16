@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { z } from "zod";
 import { prisma } from "../db.js";
 import { requireAuth } from "../auth/middleware.js";
 import { requireMarketingRole, requireChannelAdmin } from "./marketing.js";
@@ -78,6 +79,9 @@ threadsRouter.get("/oauth/start", requireChannelAdmin, async (req, res) => {
  * остаётся зарегистрированным, отключается только аккаунт-канал.
  */
 threadsRouter.post("/disconnect", requireChannelAdmin, async (req, res) => {
+  if ((await prisma.threadsAccount.count()) > 0) {
+    return res.status(409).json({ error: "Сначала уберите дополнительные аккаунты Threads, потом отключайте основной." });
+  }
   await prisma.settings.update({
     where: { id: "singleton" },
     data: {
@@ -148,6 +152,8 @@ threadsRouter.get("/profile", async (_req, res) => {
   }
 });
 
+const accountPatchSchema = z.object({ enabled: z.boolean() });
+
 /** Дополнительные аккаунты Threads (без ключей). Основной — `/profile`. */
 threadsRouter.get("/accounts", async (_req, res) => {
   res.json({ accounts: await listThreadsAccounts() });
@@ -155,8 +161,9 @@ threadsRouter.get("/accounts", async (_req, res) => {
 
 /** Включить/выключить дополнительный аккаунт. */
 threadsRouter.patch("/accounts/:id", requireChannelAdmin, async (req, res) => {
-  const enabled = (req.body as { enabled?: unknown })?.enabled;
-  if (typeof enabled !== "boolean") return res.status(400).json({ error: "Нужно поле enabled (да/нет)" });
+  const parsed = accountPatchSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Нужно поле enabled (да/нет)" });
+  const { enabled } = parsed.data;
   const updated = await prisma.threadsAccount.updateMany({ where: { id: String(req.params.id) }, data: { enabled } });
   if (updated.count === 0) return res.status(404).json({ error: "Аккаунт не найден" });
   logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: enabled ? "extra-enable" : "extra-disable", id: String(req.params.id) });

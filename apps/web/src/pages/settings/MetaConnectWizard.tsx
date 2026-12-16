@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CheckCircle2, AlertTriangle, XCircle, MinusCircle, PlugZap } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 
 /**
@@ -59,6 +60,18 @@ export function MetaConnectWizard() {
   const [open, setOpen] = useState(false);
   const check = useMutation({ mutationFn: () => api<CheckResult>("/settings/meta-eternal/connect-check") });
   const result = check.data;
+  const [, setSearchParams] = useSearchParams();
+  /** Блок Threads живёт в разделе «Публикации» — сначала переключаем раздел, потом листаем к нему. */
+  function goTo(id: string) {
+    if (id === "meta-threads-block") {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("task", "publishing");
+        return next;
+      });
+      window.setTimeout(() => scrollTo(id), 250);
+    } else scrollTo(id);
+  }
 
   return (
     <section className="mod" style={{ display: "block", marginBottom: "var(--s4)" }} aria-label="Мастер подключения Meta">
@@ -82,7 +95,7 @@ export function MetaConnectWizard() {
                 <b>{s.title}</b>
                 <p style={{ margin: "2px 0 var(--s2)", whiteSpace: "normal" }}>{s.text}</p>
                 {s.target && (
-                  <button className="pill ghost sm" type="button" onClick={() => scrollTo(s.target!)}>
+                  <button className="pill ghost sm" type="button" onClick={() => goTo(s.target!)}>
                     {s.cta}
                   </button>
                 )}
@@ -106,8 +119,8 @@ export function MetaConnectWizard() {
                               {ICON[step.state]}
                               <b>{step.title}</b>
                             </div>
-                            {step.items.map((item) => (
-                              <div key={item.label} style={{ display: "flex", gap: 6, marginLeft: 22, marginTop: 4, alignItems: "flex-start" }}>
+                            {step.items.map((item, i) => (
+                              <div key={`${item.label}-${i}`} style={{ display: "flex", gap: 6, marginLeft: 22, marginTop: 4, alignItems: "flex-start" }}>
                                 {ICON[item.state]}
                                 <span style={{ whiteSpace: "normal", minWidth: 0 }}>
                                   <b>{item.label}.</b> {item.text}

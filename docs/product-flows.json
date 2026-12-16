@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4694,
+  "forks": 4695,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -83120,8 +83120,16 @@
    "handlerRef": null,
    "tree": [
     {
+     "k": "do",
+     "t": "const parsed = accountPatchSchema.safeParse(req.body);",
+     "a": [
+      "проверяет данные схемой accountPatchSchema"
+     ],
+     "c": []
+    },
+    {
      "k": "if",
-     "t": "typeof enabled !== \"boolean\"",
+     "t": "!parsed.success",
      "a": [],
      "c": [
       {
@@ -83222,6 +83230,21 @@
    ],
    "handlerRef": null,
    "tree": [
+    {
+     "k": "if",
+     "t": "(await prisma.threadsAccount.count()) > 0",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(409).json({ error: \"Сначала уберите дополнительные аккаунты Threads, потом отключайте основ…",
+       "a": [
+        "ответ 409 — «Сначала уберите дополнительные аккаунты Threads, потом отключайте…»"
+       ],
+       "c": []
+      }
+     ]
+    },
     {
      "k": "do",
      "t": "await prisma.settings.update({ where: { id: \"singleton\" }, data: { threadsAccessToken: null, threadsTokenExpi…",
@@ -129234,7 +129257,7 @@
        "c": [
         {
          "k": "do",
-         "t": "const rows = await prisma.threadsAccount.findMany({ where: { enabled: true } });",
+         "t": "const rows = await prisma.threadsAccount.findMany();",
          "a": [
           "читает в базе: threadsAccount"
          ],

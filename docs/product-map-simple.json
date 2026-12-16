@@ -16,7 +16,7 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4655,
+  "conditions": 4656,
   "untranslatedUnique": 558,
   "untranslatedTotal": 706,
   "partialUnique": 1238,
@@ -200,6 +200,7 @@
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
   "(await prisma.deal.count({ where: { propertyId: existing.id } })) > 0",
+  "(await prisma.threadsAccount.count()) > 0",
   "(await sendStaffNotice({ agentId: p.agentId, kind: \"shabnam_promises\", html, dedupKey: `shabnam-promise:${p.i…",
   "(await sendStaffNotice({ agentId: r.id, kind: \"shabnam_lost_clients\", html, dedupKey: `shabnam-lost:${summary…",
   "(await sendStaffNotice({ agentId: s.agentId, kind: \"shabnam_showing_brief\", html, dedupKey: `shabnam-showing-…",
@@ -560,7 +561,6 @@
   "typeof data.fullName === \"string\" && data.fullName.trim() && data.fullName !== existing.fullName",
   "typeof data.phone === \"string\" && data.phone !== existing.phone",
   "typeof data.requirementsNotes === \"string\" && !can(req, \"clients.viewPhone\")",
-  "typeof enabled !== \"boolean\"",
   "typeof id !== \"string\"",
   "typeof name !== \"string\" || name.length > 128",
   "typeof parsed.data.requirementsNotes === \"string\" && !can(req, \"clients.viewPhone\")",
@@ -63875,7 +63875,7 @@
    "screens": [],
    "tree": [
     {
-     "t": "если typeof enabled !== \"boolean\"",
+     "t": "если данные заполнены неправильно",
      "k": "if",
      "a": [],
      "c": [
@@ -63885,8 +63885,7 @@
        "a": [],
        "c": []
       }
-     ],
-     "raw": "typeof enabled !== \"boolean\""
+     ]
     },
     {
      "t": "меняет: threads account",
@@ -63960,6 +63959,20 @@
    ],
    "screens": [],
    "tree": [
+    {
+     "t": "если (await prisma.threadsAccount.count()) > 0",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: такое уже есть: «Сначала уберите дополнительные аккаунты Threads, потом отключайте…»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "(await prisma.threadsAccount.count()) > 0"
+    },
     {
      "t": "меняет: настройки",
      "k": "do",

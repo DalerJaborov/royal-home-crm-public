@@ -229,4 +229,34 @@ describe("аккаунты Threads в базе", () => {
       await prisma.settings.update({ where: { id: "singleton" }, data: { threadsUserId: prev.threadsUserId, threadsAccessToken: prev.threadsAccessToken } });
     }
   });
+
+  it("аккаунт, уже записанный дополнительным, не становится вторым «основным» при отсутствии основного", async () => {
+    const actual = await vi.importActual<typeof import("../src/lib/threadsAccounts.js")>("../src/lib/threadsAccounts.js");
+    const prev = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { threadsUserId: true, threadsAccessToken: true } });
+    const id = `t-${runId}-only-extra`;
+    const login = { userId: id, token: "stand-token", expiresAt: new Date(Date.now() + 60 * 24 * 3600_000), username: "arvan.tj", avatarUrl: null };
+    try {
+      const { encryptSecret } = await import("../src/crypto.js");
+      await prisma.settings.update({ where: { id: "singleton" }, data: { threadsUserId: `t-${runId}-m2`, threadsAccessToken: encryptSecret("stand-m") } });
+      expect((await actual.saveThreadsLogin(login)).target).toBe("extra");
+      await prisma.settings.update({ where: { id: "singleton" }, data: { threadsUserId: null, threadsAccessToken: null } });
+      expect((await actual.saveThreadsLogin(login)).target).toBe("extra");
+      expect((await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { threadsUserId: true } })).threadsUserId).toBeNull();
+
+      // Пауза основного не выключает канал, пока жив дополнительный; подпись аккаунта — по его названию.
+      const channels = await vi.importActual<typeof import("../src/lib/socialVideoChannels.js")>("../src/lib/socialVideoChannels.js");
+      const threads = (await channels.loadChannelInfos()).find((c) => c.channel === "THREADS")!;
+      expect(threads.accounts[0].ready).toBe(false);
+      const row = await prisma.threadsAccount.findUniqueOrThrow({ where: { externalId: id } });
+      if (threads.accounts.find((a) => a.id === row.id)?.ready) expect(threads.ready).toBe(true);
+      expect(await channels.describeDestination("THREADS", row.id)).toBe("Threads · @arvan.tj");
+
+      // Выключенный аккаунт не публикует, но свой пост снять может.
+      await prisma.threadsAccount.update({ where: { id: row.id }, data: { enabled: false } });
+      expect(await actual.resolveThreadsTarget(row.id)).toHaveProperty("error");
+      expect(await actual.resolveThreadsTarget(row.id, { allowDisabled: true })).toMatchObject({ accessToken: "stand-token" });
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { threadsUserId: prev.threadsUserId, threadsAccessToken: prev.threadsAccessToken } });
+    }
+  });
 });
