@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **825**. Развилок в самих путях: **2608**; вместе с задачами по расписанию и фоновыми заданиями — **4686**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2611**; вместе с задачами по расписанию и фоновыми заданиями — **4694**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -17258,6 +17258,17 @@
   - next(err);
     · дословно из кода
 
+### GET /api/v1/settings/meta-eternal/connect-check
+
+`apps/api/src/routes/settingsMetaEternal.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
+
+- пробует
+  - res.json(await runMetaConnectCheck());
+    · ответ 200
+- если сорвалось
+  - next(err);
+    · дословно из кода
+
 ### POST /api/v1/settings/meta-eternal/login/:id/connect
 
 `apps/api/src/routes/settingsMetaEternal.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage, requireElevation
@@ -18581,6 +18592,44 @@
 
 ## /api/v1/threads
 
+### DELETE /api/v1/threads/accounts/:id
+
+`apps/api/src/routes/threads.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole, requireChannelAdmin
+
+- const removed = await prisma.threadsAccount.deleteMany({ where: { id: String(req.params.id) } });
+  · удаляет в базе: threadsAccount
+- если removed.count === 0
+  - return res.status(404).json({ error: "Аккаунт не найден" });
+    · ответ 404 — «Аккаунт не найден»
+- logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: "extra-disconnect", id: String(req.params.i…
+  · зовёт logAudit()
+- res.json({ ok: true });
+  · ответ 200
+
+### PATCH /api/v1/threads/accounts/:id
+
+`apps/api/src/routes/threads.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole, requireChannelAdmin
+
+- если typeof enabled !== "boolean"
+  - return res.status(400).json({ error: "Нужно поле enabled (да/нет)" });
+    · ответ 400 — «Нужно поле enabled (да/нет)»
+- const updated = await prisma.threadsAccount.updateMany({ where: { id: String(req.params.id) }, data: { enable…
+  · меняет в базе: threadsAccount
+- если updated.count === 0
+  - return res.status(404).json({ error: "Аккаунт не найден" });
+    · ответ 404 — «Аккаунт не найден»
+- logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: enabled ? "extra-enable" : "extra-disable",…
+  · зовёт logAudit()
+- res.json({ ok: true });
+  · ответ 200
+
+### GET /api/v1/threads/accounts
+
+`apps/api/src/routes/threads.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole
+
+- res.json({ accounts: await listThreadsAccounts() });
+  · ответ 200
+
 ### POST /api/v1/threads/disconnect
 
 `apps/api/src/routes/threads.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, requireMarketingRole, requireChannelAdmin
@@ -18670,11 +18719,11 @@
   - если сорвалось
     - void logSystemError("threads", `Threads: подключение прошло, но профиль не прочитан: ${describeError(err)}`);
       · запись в журнал ошибок
-  - await prisma.settings.update({ where: { id: "singleton" }, data: { threadsAccessToken: encryptSecret(longToke…
-    · меняет в базе: settings
-  - logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: "connected", username });
+  - const saved = await saveThreadsLogin({ userId: String(tokenBody.user_id), token: longToken, expiresAt, userna…
+    · зовёт saveThreadsLogin()
+  - logAudit(req, "SETTINGS_UPDATE", "Settings", "threads", { action: "connected", username, target: saved.target…
     · зовёт logAudit()
-  - res.redirect(back({ threads: "ok" }));
+  - res.redirect(back({ threads: saved.target === "extra" ? "added" : "ok" }));
     · ответ 302
 - если сорвалось
   - const reason = describeError(err);
@@ -28500,7 +28549,7 @@
     - console.log(`[cron] Маркеры Instagram: продлено ${refreshed}, не продлилось ${failed}`);
       · пишет строку в журнал сервера
 - await step("Продление токена Threads не удалось", "threads", async ()
-  - const { refreshed, failed } = await refreshThreadsTokenIfDue();
+  - const main = await refreshThreadsTokenIfDue();
     · зовёт refreshThreadsTokenIfDue()
     - пробует
       - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { threadsAccessToken:…
@@ -28531,6 +28580,38 @@
     - если сорвалось
       - void logSystemError("threads", `Токен Threads не продлён: ${describeError(err)}`);
         · запись в журнал ошибок
+  - const extra = await refreshExtraThreadsTokensIfDue();
+    · зовёт refreshExtraThreadsTokensIfDue()
+    - const rows = await prisma.threadsAccount.findMany({ where: { enabled: true } });
+      · читает в базе: threadsAccount
+    - для каждого: const row of rows
+      - const token = decryptSecretSafe(row.token);
+        · зовёт decryptSecretSafe()
+      - если !token || !row.tokenExpiresAt
+        - continue;
+          · переходит к следующему
+      - если expires - Date.now() > REFRESH_BEFORE_EXPIRY_MS
+        - continue;
+          · переходит к следующему
+      - если Date.now() - row.connectedAt.getTime() < MIN_TOKEN_AGE_MS
+        - continue;
+          · переходит к следующему
+      - если Date.now() >= expires
+        - continue;
+          · переходит к следующему
+      - пробует
+        - const res = await fetchWithRetry(`${THREADS_GRAPH_BASE}/refresh_access_token?grant_type=th_refresh_token&acce…
+          · зовёт fetchWithRetry()
+        - const body = await readJson(res);
+          · зовёт readJson()
+        - если !res.ok || !next
+          - throw new Error(graphErrorMessage(body, `HTTP ${res.status}`));
+            · ошибка Error — «graphErrorMessage(body,»
+        - await prisma.threadsAccount.update({ where: { id: row.id }, data: { token: encryptSecret(next), tokenExpiresA…
+          · меняет в базе: threadsAccount
+      - если сорвалось
+        - void logSystemError("threads", `Ключ Threads «${row.title}» не продлён: ${describeError(err)}`, { dedupKey: `…
+          · запись в журнал ошибок
   - если refreshed > 0 || failed > 0
     - console.log(`[cron] Токен Threads: продлено ${refreshed}, не продлилось ${failed}`);
       · пишет строку в журнал сервера
@@ -28618,10 +28699,6 @@
   - если сорвалось
     - reportCronTickError("снимок внешних доступов не сохранён", err);
       · зовёт reportCronTickError()
-      - const reason = markCronTickFailed(label, err);
-        · зовёт markCronTickFailed()
-      - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
-        · запись в журнал ошибок
 - await step("Продление маркера рекламного кабинета не удалось", "meta", async ()
   - если await refreshMetaAdsTokenIfDue()
     - console.log("[cron] Маркер рекламного кабинета продлён");
@@ -33801,11 +33878,14 @@
     - если !result.ok
       - void logSystemError( "tiktok", result.retriable ? `Публикация в TikTok (${ownerText}) отложена — площадка про…
         · запись в журнал ошибок
-  - const threadsAccessToken = decryptSecretSafe(settings?.threadsAccessToken ?? null);
+  - const threadsPrimaryToken = decryptSecretSafe(settings?.threadsAccessToken ?? null);
     · зовёт decryptSecretSafe()
-  - если threadsAccessToken && settings?.threadsUserId && !skip.has("THREADS")
-    - const result = await publishThreadsVideo(threadsCreds, videoUrl, params.caption);
+  - для каждого: const target of threadsTargets
+    - const result = await publishThreadsVideo({ userId: target.userId, accessToken: target.accessToken }, videoUrl…
       · зовёт publishThreadsVideo()
+    - если params.threadsTargets
+      - result.destinationKey = target.key;
+        · дословно из кода
     - если !result.ok && !result.pending
       - void logSystemError("threads", metaFailureText("Threads", result));
         · запись в журнал ошибок

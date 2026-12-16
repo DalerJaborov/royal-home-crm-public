@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CheckCircle2, AlertTriangle, XCircle, MinusCircle, PlugZap } from "lucide-react";
 import { api } from "../../lib/api";
@@ -44,11 +44,11 @@ const STEPS: Array<{ n: number; title: string; text: string; target?: string; ct
   },
 ];
 
-const ICON: Record<State, JSX.Element> = {
-  ok: <CheckCircle2 size={16} aria-hidden="true" style={{ color: "var(--ok, #16a34a)", flexShrink: 0 }} />,
-  warn: <AlertTriangle size={16} aria-hidden="true" style={{ color: "var(--warn, #d97706)", flexShrink: 0 }} />,
-  fail: <XCircle size={16} aria-hidden="true" style={{ color: "var(--crit, #dc2626)", flexShrink: 0 }} />,
-  skip: <MinusCircle size={16} aria-hidden="true" style={{ color: "var(--muted, #9ca3af)", flexShrink: 0 }} />,
+const ICON: Record<State, ReactNode> = {
+  ok: <CheckCircle2 size={16} aria-hidden="true" className="shrink-0 text-green" />,
+  warn: <AlertTriangle size={16} aria-hidden="true" className="shrink-0 text-amber" />,
+  fail: <XCircle size={16} aria-hidden="true" className="shrink-0 text-red" />,
+  skip: <MinusCircle size={16} aria-hidden="true" className="shrink-0 text-gray-400" />,
 };
 
 function scrollTo(id: string) {
