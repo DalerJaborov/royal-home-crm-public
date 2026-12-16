@@ -142,3 +142,10 @@ export function updatePublishedMarks(
 ): Promise<{ applied: boolean; marks: PublishedMarks | null }> {
   return updateOwnerMarks({ kind: "property", id: propertyId }, compute, db);
 }
+
+/**
+ * СЛУЖЕБНЫЕ КЛЮЧИ FACEBOOK ПО АДРЕСУ СТРАНИЦЫ (16.12.2026): у основной Страницы (`FACEBOOK`) они прежние
+ * (`FACEBOOK_POST`, `FACEBOOK_PENDING`), у дополнительной (`FACEBOOK:<id>`) свои (`FACEBOOK_POST:<id>`), чтобы
+ * одна Страница не затирала и не присваивала пометки другой.
+ */
+export const facebookCompanionKey = (base: string, addressKey: string): string => `${base}${addressKey.slice("FACEBOOK".length)}`;

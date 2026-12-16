@@ -1,9 +1,9 @@
 import { prisma } from "../db.js";
-import { loadCredentials } from "../messengers/meta.js";
 import { deleteChannelMessage } from "../telegram/api.js";
 import { describeError } from "./describeError.js";
 import { logSystemError } from "./systemError.js";
-import { readOwnerMarks, updateOwnerMarks } from "./publishedMarks.js";
+import { facebookCompanionKey, readOwnerMarks, updateOwnerMarks } from "./publishedMarks.js";
+import { resolveFacebookTarget } from "./socialVideoChannels.js";
 import { resolveThreadsTarget } from "./threadsAccounts.js";
 import { deleteFacebookVideo, deleteInstagramMedia, deleteThreadsPost, deleteYouTubeVideo } from "./socialPublish.js";
 import { instagramManageToken, isTelegramMessageGone, youtubeCredentials } from "./publishedVideoFix.js";
@@ -30,7 +30,7 @@ import {
  * СНЯТЬ СВОБОДНЫЙ РОЛИК ИЗ СОЦСЕТЕЙ (12.10.2026, владелец: «убрать пост кнопкой из CRM»).
  *
  * Тот же набор вызовов, что у снятия постов объекта (lib/publishedVideoFix.ts::removeFromSocial):
- * Facebook, YouTube, Threads, Telegram (основной и дополнительные чаты) и Instagram основного аккаунта
+ * Facebook (каждая Страница своим ключом), YouTube, Threads, Telegram (основной и дополнительные чаты) и Instagram основного аккаунта
  * (при ключе удаления) снимаются через API; TikTok и второй Instagram программа снять не может -
  * они попадают в `manual` с честной причиной, а «Я убрал(а) вручную» отмечает их снятыми.
  *
@@ -113,13 +113,18 @@ async function removeOne(key: string, postId: string | null, marks: Marks): Prom
     }
     case "FACEBOOK": {
       if (!postId) return { kind: "failed", error: "не сохранён номер публикации Facebook — снять нечем" };
-      const creds = await loadCredentials();
-      if (!creds.pageToken) return { kind: "failed", error: "Facebook не подключён в Настройках" };
-      let res = await deleteFacebookVideo(postId, creds.pageToken);
-      const secondary = asText(marks.postIds.FACEBOOK_POST);
+      // Ключ той самой Страницы, где висит пост; чужим (в том числе основной) не снимаем.
+      const target = await resolveFacebookTarget(dest.accountId, { allowDisabled: true });
+      if ("error" in target) {
+        return dest.accountId
+          ? { kind: "manual", reason: "Страница Facebook убрана из CRM или без ключа — удалите пост в самом Facebook." }
+          : { kind: "failed", error: target.error };
+      }
+      let res = await deleteFacebookVideo(postId, target.token);
+      const secondary = asText(marks.postIds[facebookCompanionKey("FACEBOOK_POST", key)]);
       // У поста Страницы video id и post_id - разные объекты: первая попытка отказала - пробуем запасной.
       if (!res.ok && secondary) {
-        const fallback = await deleteFacebookVideo(secondary, creds.pageToken);
+        const fallback = await deleteFacebookVideo(secondary, target.token);
         if (fallback.ok) res = fallback;
       }
       return res.ok ? { kind: "removed", note: res.ghost ? "поста уже не было" : null } : { kind: "failed", error: res.error ?? "неизвестная ошибка" };
@@ -186,7 +191,7 @@ async function applyRemoval(id: string, entries: RemovedEntry[], partial: Array<
         for (const e of entries) {
           delete postIds[e.key];
           const dest = parseDestinationKey(e.key);
-          if (dest?.channel === "FACEBOOK") delete postIds.FACEBOOK_POST;
+          if (dest?.channel === "FACEBOOK") delete postIds[facebookCompanionKey("FACEBOOK_POST", e.key)];
           if (dest?.channel === "THREADS") delete postIds.THREADS_URL;
           if (dest?.channel === "TELEGRAM" && !dest.accountId) {
             const rest = { ...((postIds.TELEGRAM_EXTRA as Record<string, string> | undefined) ?? {}) };

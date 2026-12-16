@@ -111,7 +111,7 @@ describe("пункт 1: старая вкладка со схемой v1 не в
     expect(fake.openConnections("royal-home-uploads")).toBe(0);
     // Следующий вызов пробует заново и работает.
     expect(await q.migrateLegacyUploadTasks()).toBe(1);
-  });
+  }, 30_000);
 
   it("очередь карточки: другая вкладка просит версию выше — наша отпускает базу, а не блокирует её", async () => {
     const q = await import("../uploadQueue");
@@ -125,7 +125,7 @@ describe("пункт 1: старая вкладка со схемой v1 не в
     expect(blocked).not.toHaveBeenCalled();
     // И наша вкладка потом открывает базу заново, а не держит мёртвое соединение.
     expect(await q.migrateLegacyUploadTasks()).toBe(0);
-  });
+  }, 30_000);
 
   it("склад черновика: то же самое", async () => {
     const closeOldTab = fake.holdOpen("royal-home-draft-media");

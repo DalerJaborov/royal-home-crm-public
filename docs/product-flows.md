@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2612**; вместе с задачами по расписанию и фоновыми заданиями — **4695**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2612**; вместе с задачами по расписанию и фоновыми заданиями — **4696**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -33801,24 +33801,26 @@
           · дословно из кода
       - void logSystemError("meta", `Публикация в Instagram (${ownerText}) не удалась: ${error}`);
         · запись в журнал ошибок
-  - если creds.pageToken && creds.pageId && !skip.has("FACEBOOK")
-    - const alreadyThere = pendingSince ? await findRecentFacebookVideo(ownerTextCap, creds.pageId, creds.pageToken…
+  - для каждого: const fbTarget of fbTargets
+    - const alreadyThere = pendingSince ? await findRecentFacebookVideo(ownerTextCap, fbTarget.pageId, fbTarget.tok…
       · зовёт findRecentFacebookVideo()
     - если alreadyThere && typeof alreadyThere !== "string"
       - void logSystemError("meta", `${ownerTextCap}: ${error}`);
         · запись в журнал ошибок
     - иначе если alreadyThere
-      - await writePendingMarker(owner, FACEBOOK_PENDING_KEY, FACEBOOK_PENDING_AT_KEY, null);
-        · дословно из кода
-      - const secondaryPostId = await fetchFacebookVideoPostId(alreadyThere, creds.pageToken);
-        · дословно из кода
+      - если fbKey
+        - adopted.destinationKey = fbKey;
+          · дословно из кода
     - иначе
       - const format = facebookFormatFor(await probeMediaInfo(localVideoAbsolutePath));
         · зовёт facebookFormatFor()
-      - const result = format === "REEL" ? await publishFacebookReel(creds.pageId, creds.pageToken, videoUrl, params.…
+      - const result = format === "REEL" ? await publishFacebookReel(fbTarget.pageId, fbTarget.token, videoUrl, param…
         · зовёт publishFacebookReel()
       - если result.ok && result.postId && squareAbsolutePath
-        - appendNote(result, await setFacebookVideoThumbnail(result.postId, creds.pageToken, squareAbsolutePath));
+        - appendNote(result, await setFacebookVideoThumbnail(result.postId, fbTarget.token, squareAbsolutePath));
+          · дословно из кода
+      - если fbKey
+        - result.destinationKey = fbKey;
           · дословно из кода
       - если !result.ok
         - void logSystemError("meta", metaFailureText("Facebook", result));
