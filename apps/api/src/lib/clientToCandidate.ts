@@ -21,12 +21,12 @@
 
 import { channelLabel } from "@royal-home/shared";
 import { prisma } from "../db.js";
-import { findAgentsWithPermission } from "./recipients.js";
 import { sendPushToAgent, closeLeadPushNotification } from "../push.js";
 import { closeClientSatellites } from "./clientSatellites.js";
 import { closeNotifications, createNotifications } from "./notifications.js";
 import { trashBlocker, trashClient } from "./trashClient.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
+import { recruitmentAlertRecipients, recruitmentContactAgentIds } from "./recruitmentAlertRecipients.js";
 import { isWithinAlarmHours } from "./workingHours.js";
 import { isPlaceholderName } from "./placeholderName.js";
 import type { ChatMessage } from "../ai/shared.js";
@@ -70,9 +70,10 @@ export async function notifyCandidateOwners(input: {
      * диалогу схлопывается в ту же строку, а не плодит вторую.
      */
     if (await isWithinAlarmHours()) {
-      await enqueueDirectorAlert({ ...alert, recipientPermission: "vacancies.view" });
+      // Лично контакту для кандидатов (владелец 16.12.2026), запасной круг — vacancies.view.
+      await enqueueDirectorAlert({ ...alert, recipientPermission: "vacancies.view", recipientAgentIds: await recruitmentContactAgentIds() });
     } else {
-      const recipients = await findAgentsWithPermission("vacancies.view");
+      const recipients = await recruitmentAlertRecipients();
       if (recipients.length === 0) return;
       await createNotifications(recipients, { ...alert, kind: "oversight" });
     }
