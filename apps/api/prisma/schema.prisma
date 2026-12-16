@@ -6786,7 +6786,7 @@ model Settings {
   publishScheduleMinGapMin          Int       @default(90)
   /// СВОБОДНЫЕ РОЛИКИ, БЕЗОПАСНАЯ ПУБЛИКАЦИЯ НА НЕСКОЛЬКО АККАУНТОВ (15.12.2026, lib/socialVideoSafety.ts).
   /// Рубильник и потолок: сколько свободных роликов в сутки (по Душанбе) уходит в ОДИН аккаунт Instagram.
-  socialVideoDailyCapEnabled        Boolean   @default(true)
+  socialVideoDailyCapEnabled        Boolean   @default(false)
   socialVideoDailyCapPerAccount     Int       @default(3)
   /// Наборы адресов экрана «Свободные ролики» (кнопки «Royal Home — все каналы», «Arvan — все каналы»):
   /// [{ id, name, destinations: [{ channel, accountId }] }]. null — наборы по умолчанию (lib/socialVideoSafety.ts).
