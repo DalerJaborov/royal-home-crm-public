@@ -323,10 +323,12 @@ export async function isFunnelKeyword(input: {
  */
 /** Дешёвый вопрос до любых обращений к Meta (10.12.2026): может ли комментарий под этой
  *  публикацией принадлежать включённой кампании. false — воронка его точно не возьмёт. */
-export async function funnelMayClaimComment(mediaId: string): Promise<boolean> {
+export async function funnelMayClaimComment(mediaId: string, text?: string): Promise<boolean> {
   for (const c of await loadCampaigns()) {
     if (!c.enabled) continue;
     if ([c.mediaId, ...(c.mediaIds ?? [])].includes(mediaId)) return true;
+    // Кодовое слово под ЛЮБОЙ публикацией — тоже воронка (см. pickCampaign, второй проход).
+    if (text && c.keywords.length > 0 && matchesKeyword(text, c.keywords)) return true;
     // Кампания, привязанная только ссылкой: без адреса публикации не сверить — решит tryLeadMagnetComment.
     if ([c.postUrl, ...(c.postUrls ?? [])].some((u) => Boolean(u))) return true;
   }
@@ -747,6 +749,19 @@ async function pickCampaign(
     // когда в ролике сказано «напишите что угодно под этим видео». Но «всё» не
     // значит буквально всё: см. isHostileComment.
     if (c.anyComment && !isHostileComment(row.text)) return c;
+  }
+  /**
+   * ВТОРОЙ ПРОХОД: КОДОВОЕ СЛОВО ПОД НЕПРИВЯЗАННОЙ ПУБЛИКАЦИЕЙ (прод 15–16.12.2026).
+   *
+   * Новый рекламный ролик «напишите санҷиш» забыли добавить в публикации кампании:
+   * 29 человек за сутки написали слово, кампания их не узнала (она привязана к
+   * старому ролику), и ИИ отвечал «Какой объект вы имеете в виду?» — без файла.
+   * Слово, которое владелец вписал в кампанию, — само по себе просьба о файле,
+   * где бы его ни написали. Привязанные публикации остаются первыми (проход выше):
+   * при двух кампаниях с одним словом выигрывает та, чей это ролик.
+   */
+  for (const c of campaigns) {
+    if (c.keywords.length > 0 && matchesKeyword(row.text, c.keywords)) return c;
   }
   return null;
 }

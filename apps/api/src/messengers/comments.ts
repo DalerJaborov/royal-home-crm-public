@@ -1326,7 +1326,7 @@ async function processClaimedComment(row: QueuedComment, stats: CommentRunStats)
  * воронки, разбор идёт дальше обычным путём.
  */
 async function tryFunnelComment(row: QueuedComment): Promise<keyof CommentRunStats | null> {
-  if (row.channel !== "INSTAGRAM" || !(await funnelMayClaimComment(row.mediaId))) return null;
+  if (row.channel !== "INSTAGRAM" || !(await funnelMayClaimComment(row.mediaId, row.text))) return null;
   const account = await resolveIncomingAccount(row.channel, row.accountExternalId ?? undefined);
   // Маркер аккаунта поста обязателен: чужим Graph отвечает «Object with ID … does
   // not exist», и объект из карточки не находится (см. loadMediaContext).
