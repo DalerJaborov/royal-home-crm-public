@@ -128,7 +128,7 @@ import {
  * Теперь готовый текст и итог ложатся в строку (status PENDING, replyText, note `paced_reply:{…}`, replyDueAt = срок),
  * тик идёт дальше, а через 1-2 минуты следующий тик только публикует (publishPacedReply). Захват строки тот же (CAS),
  * попытка на ожидание не тратится. Следующий комментарий того же автора ждёт, пока этот ответ не опубликован
- * (authorHasPacedReplyWaiting): ограничитель круга и проверка повтора видят его, как раньше видели после сна.
+ * (pacedReplyDueForAuthor / holdBehindPacedReply): ограничитель круга и проверка повтора видят его, как раньше видели после сна.
  */
 const PACED_NOTE_PREFIX = "paced_reply:";
 const pacedPlanSchema = z.discriminatedUnion("kind", [
@@ -165,14 +165,33 @@ async function schedulePacedReply(row: QueuedComment, text: string, plan: PacedP
 /** Дольше этого отложенный ответ (сбой публикации ждёт повтора с растущей паузой) соседей того же автора не держит. */
 const PACED_AUTHOR_HOLD_MS = 30 * 60 * 1000;
 
-/** У автора уже ждёт опубликования ответ бота — его следующий комментарий подождёт (как при прежнем сне по очереди). */
-async function authorHasPacedReplyWaiting(row: QueuedComment): Promise<boolean> {
-  const waiting = await prisma.instagramComment.count({
+/**
+ * У автора уже ждёт опубликования ответ бота — его следующий комментарий подождёт (как при прежнем сне по очереди).
+ * Возвращает самый поздний срок такого ответа или null.
+ */
+async function pacedReplyDueForAuthor(row: QueuedComment): Promise<Date | null> {
+  const waiting = await prisma.instagramComment.aggregate({
     where: { id: { not: row.id }, channel: row.channel, authorId: row.authorId, status: { in: ["PENDING", "WORKING"] },
       note: { startsWith: PACED_NOTE_PREFIX }, updatedAt: { gte: new Date(Date.now() - PACED_AUTHOR_HOLD_MS) } },
+    _max: { replyDueAt: true },
   });
-  return waiting > 0;
+  return waiting._max.replyDueAt;
 }
+
+/**
+ * Отложить комментарий автора, чей ответ ещё ждёт публикации: срок — сразу после того ответа (ревью #614). Просто
+ * пропустить строку нельзя: она оставалась PENDING со старым сроком, выборка (orderBy replyDueAt, take BATCH_LIMIT)
+ * снова брала её первой, и шестнадцать таких строк одного болтливого автора занимали ВЕСЬ проход — ни сам отложенный
+ * ответ (его срок позже), ни чужие комментарии, ни комментарии ядра (срок хода 120 с) в выборку не попадали.
+ * Без захвата и без траты попытки; условие то же, что у захвата (строку мог взять соседний тик).
+ */
+async function holdBehindPacedReply(row: QueuedComment, pacedDue: Date): Promise<void> {
+  await prisma.instagramComment.updateMany({
+    where: { id: row.id, status: row.status, updatedAt: row.updatedAt },
+    data: { replyDueAt: new Date(Math.max(pacedDue.getTime(), Date.now()) + PACED_HOLD_STEP_MS) },
+  });
+}
+const PACED_HOLD_STEP_MS = 5_000;
 
 /** Конечный итог без публикации: отложенный, но не ушедший текст не должен остаться в строке как «ответ бота». */
 function unpublishedPacedReply(row: QueuedComment): { replyText?: null } {
@@ -1344,7 +1363,10 @@ export async function processAuthorComments(group: readonly QueuedComment[], sta
   for (const row of group) {
     // Ответ этому автору ждёт срока паузы — его следующий комментарий подождёт (16.12.2026, см. PACED_NOTE_PREFIX).
     // Комментарии ядра не ждут никогда: у них свой срок хода в 120 секунд.
-    if (!row.publicOriginCiphertext && !readPacedPlan(row) && await authorHasPacedReplyWaiting(row)) continue;
+    if (!row.publicOriginCiphertext && !readPacedPlan(row)) {
+      const pacedDue = await pacedReplyDueForAuthor(row);
+      if (pacedDue) { await holdBehindPacedReply(row, pacedDue); continue; }
+    }
     await processClaimedComment(row, stats);
   }
 }

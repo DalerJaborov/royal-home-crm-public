@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { createCustomerMessengerFixture, type CustomerMessengerFixture } from "./helpers/customerMessengerFixture.js";
-import { processAuthorComments, type CommentRunStats, type QueuedComment } from "../src/messengers/comments.js";
+import { processAuthorComments, processDueComments, type CommentRunStats, type QueuedComment } from "../src/messengers/comments.js";
 import { youtubeApiErrorForTest, isYouTubeTransientError } from "../src/messengers/youtubeComments.js";
 
 /**
@@ -50,6 +50,7 @@ const runId = Date.now().toString(36);
 let graphCalls: { url: string; method?: string }[] = [];
 let instagram: CustomerMessengerFixture;
 let savedPhoneConversation: boolean | null = null;
+let savedAnswerComments: boolean | null = null;
 
 function jsonResponse(data: unknown): Response {
   const text = JSON.stringify(data);
@@ -57,15 +58,20 @@ function jsonResponse(data: unknown): Response {
 }
 
 beforeAll(async () => {
-  savedPhoneConversation = (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { botCommentPhoneConversation: true } }))
-    ?.botCommentPhoneConversation ?? null;
-  await prisma.settings.update({ where: { id: "singleton" }, data: { botCommentPhoneConversation: false } });
+  const saved = await prisma.settings.findUnique({ where: { id: "singleton" },
+    select: { botCommentPhoneConversation: true, botCanAnswerComments: true } });
+  savedPhoneConversation = saved?.botCommentPhoneConversation ?? null;
+  savedAnswerComments = saved?.botCanAnswerComments ?? null;
+  await prisma.settings.update({ where: { id: "singleton" }, data: { botCommentPhoneConversation: false, botCanAnswerComments: true } });
   instagram = await createCustomerMessengerFixture("INSTAGRAM");
 });
 
 afterAll(async () => {
   if (savedPhoneConversation !== null) {
     await prisma.settings.update({ where: { id: "singleton" }, data: { botCommentPhoneConversation: savedPhoneConversation } });
+  }
+  if (savedAnswerComments !== null) {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { botCanAnswerComments: savedAnswerComments } });
   }
   await prisma.instagramComment.deleteMany({ where: { commentId: { startsWith: `cq-${runId}` } } });
   await instagram.dispose();
@@ -166,6 +172,40 @@ describe("публичный ответ ждёт сроком в строке, �
     expect(waiting.status).toBe("PENDING");
     expect(waiting.attempts).toBe(0);
     expect(waiting.note).toBeNull();
+    // Срок сдвинут за срок ожидающего ответа: в следующую выборку она не лезет раньше него (ревью #614).
+    expect(waiting.replyDueAt.getTime()).toBeGreaterThan((await fresh(first.id)).replyDueAt.getTime());
+  });
+});
+
+describe("ожидающие комментарии одного автора не забивают выборку (ревью #614)", () => {
+  it("20 комментариев автора за отложенным ответом: ответ и чужие комментарии разбираются в следующем же проходе", async () => {
+    pace.mockReturnValue(0); // чужие комментарии отвечаются сразу
+    decide.mockResolvedValue({ action: "reply", reply: "Салом! Нархаш дар саҳифа навишта шудааст." });
+    const flooder = `cq-flood-${runId}`;
+    const plan = JSON.stringify({ kind: "reply", status: "REPLIED", note: null });
+    const paced = await queue("flood-paced", { authorId: flooder, note: `paced_reply:${plan}`, replyText: "Раҳмат!",
+      replyDueAt: new Date(Date.now() - 1_000) });
+    // Старше всего в очереди — выборка (по сроку, 16 штук) берёт их первыми.
+    const held: QueuedComment[] = [];
+    for (let i = 0; i < 20; i++) {
+      held.push(await queue(`flood-${i}`, { authorId: flooder, text: `Боз савол ${i}`, replyDueAt: new Date(Date.UTC(2000, 0, 1, 0, 0, i)) }));
+    }
+    const others: QueuedComment[] = [];
+    for (let i = 0; i < 3; i++) others.push(await queue(`flood-other-${i}`, { replyDueAt: new Date(Date.UTC(2000, 0, 2, 0, 0, i)) }));
+
+    await processDueComments();
+    await processDueComments();
+
+    expect((await fresh(paced.id)).status).toBe("REPLIED");
+    for (const row of others) expect((await fresh(row.id)).status).toBe("REPLIED");
+    for (const row of held) {
+      const saved = await fresh(row.id);
+      expect(saved.status).toBe("PENDING");
+      expect(saved.attempts).toBe(0);
+      expect(saved.replyDueAt.getTime()).toBeGreaterThan(Date.UTC(2001, 0, 1));
+    }
+    // Модель звали только для чужих комментариев: ожидающие не разбирались, отложенный ответ только опубликован.
+    expect(decide).toHaveBeenCalledTimes(others.length);
   });
 });
 
