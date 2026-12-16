@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectAgencyAd, detectListingAd, looksTajik } from "../src/lib/listingAd.js";
+import { detectAgencyAd, detectListingAd, looksTajik, parseListingFacts } from "../src/lib/listingAd.js";
 import { detectHate } from "../src/lib/commentHate.js";
 import { customerSellerPrivateReply } from "../src/lib/customerPublicModerationPolicy.js";
 
@@ -117,5 +117,36 @@ describe("looksTajik — на каком языке писать собстве�
     expect(looksTajik("Салом, нархаш чанд?")).toBe(true);
     expect(looksTajik("Продаю квартиру, звоните")).toBe(false);
     expect(looksTajik("Сколько стоит?")).toBe(false);
+  });
+});
+
+/**
+ * Прод 16.12.2026: собственник выложил своё объявление под нашим постом, отсечка его не узнала — бот предложил ему
+ * НАШИ объекты как покупателю, а ядро потом звало человека как на «спам». Тексты — по образцу живых комментариев
+ * (номера условные). Одна дверь: тот же detectListingAd читают ядро (customerPublicModerationPolicy), старый путь,
+ * заявка по номеру (commentPhoneLead) и Telegram-обсуждение.
+ */
+describe("собственник с объявлением под постом (прод 16.12.2026)", () => {
+  it.each([
+    "5хонага бо таъмир 960000с тел ватсап 935554433",
+    "5хонага 940 000 с тел 935554433",
+    "квартира 3 комнаты 450000 сом 935554433",
+    "квартираи фуруши дорам 935554433",
+    "Хонаи фурӯшӣ дорем, занг занед 935554433",
+    "Хавли 6 сотих 935554433",
+    "Хона 3 комнат 935554433",
+  ])("объявление: %s", (text) => expect(detectListingAd(text)).not.toBeNull());
+
+  it.each([
+    // Короткое «с» без четырёх цифр — не цена: одно «3 хонага» без цены и глагола объявлением не становится.
+    "3 хонага 5 с половиной минут от центра 935554433",
+    // Покупатель и вопрос по-прежнему за моделью, даже со всеми словами объявления.
+    "Хона 3 комнат лозим 935554433",
+    "Хавли 6 сотих чанд пул? 935554433",
+    "квартираи фуруши дорам, шумо мехаред? 935554433",
+  ])("не объявление: %s", (text) => expect(detectListingAd(text)).toBeNull());
+
+  it("цена «960000с» читается и для подбора покупателей", () => {
+    expect(parseListingFacts("5хонага 960000с тел 935554433").price).toBe(960_000);
   });
 });

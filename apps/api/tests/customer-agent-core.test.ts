@@ -533,6 +533,16 @@ describe("CustomerAgentCore draft bounded negative controls", () => {
     expect(await runCustomerAgentTurn(f.frame, f.ports)).toMatchObject({ status: "held", reason: "round_limit", rounds: 3 });
     expect(f.modelTurn).toHaveBeenCalledTimes(3); expect(f.executeAllowedTool).toHaveBeenCalledTimes(3);
   });
+  it("the last round forbids tool calls on the wire, so the model must decide (prod 16.12.2026, round_limit)", async () => {
+    const f = fixture({ requestedFacts: [] });
+    f.modelTurn.mockResolvedValueOnce(toolTurn([{ name: "get_property_facts", args: { kinds: ["price"] }, id: "r1" }]))
+      .mockResolvedValueOnce(toolTurn([{ name: "get_property_facts", args: { kinds: ["price"] }, id: "r2" }]))
+      .mockResolvedValueOnce(final({ refs: ["e0"] }));
+    expect(await runCustomerAgentTurn(f.frame, f.ports)).toMatchObject({ status: "ready", rounds: 3 });
+    expect(f.modelTurn.mock.calls.map(([input]) => input.finalRound === true)).toEqual([false, false, true]);
+    // Declarations stay (the history holds their calls); only calling them is forbidden.
+    expect(f.modelTurn.mock.calls[2][0].tools.length).toBe(f.frame.tools.length);
+  });
   it("oversized input prevents the first model/effect", async () => {
     const f = fixture({ inputText: "x".repeat(25_000) });
     expect(await runCustomerAgentTurn(f.frame, f.ports)).toMatchObject({ status: "held", reason: "input_limit" });

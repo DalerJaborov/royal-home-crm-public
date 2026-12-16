@@ -36,6 +36,13 @@ describe("CustomerAgentModel draft actual adapter contract", () => {
     expect(f.requirePinnedRuntime).toHaveBeenCalledWith(f.operation, revision.providerProfileHash);
     expect(f.requirePinnedRuntime.mock.invocationCallOrder[0]).toBeLessThan(f.call.mock.invocationCallOrder[0]);
   });
+  it("final round reaches the wire as a ban on function calls; other rounds keep AUTO (16.12.2026)", async () => {
+    const f = fixture();
+    await f.model(f.input);
+    await f.model({ ...f.input, finalRound: true });
+    expect(f.call.mock.calls[0][0]).not.toHaveProperty("forbidFunctionCalls");
+    expect(f.call.mock.calls[1][0]).toMatchObject({ forbidFunctionCalls: true });
+  });
   it("keeps model part signatures/order and call IDs unchanged", async () => {
     const f = fixture();
     const parts = [{ text: "", thoughtSignature: "synthetic-signature" }, { functionCall: { name: "get_property_facts", args: { kinds: ["price"] }, id: "a1" } }];

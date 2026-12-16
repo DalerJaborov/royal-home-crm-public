@@ -1189,7 +1189,7 @@ export interface GeminiToolDefinition {
 
 /** Тело запроса с инструментами — одно на обычный и потоковый вызов. */
 function toolsRequestBody(
-  params: { system: string; contents: unknown; requiredFunctionName?: string; maxTokens?: number; model: string; requireLowThinking?: boolean },
+  params: { system: string; contents: unknown; requiredFunctionName?: string; forbidFunctionCalls?: boolean; maxTokens?: number; model: string; requireLowThinking?: boolean },
   declarations: unknown,
   counted: { thinkingLevel: unknown } | undefined,
 ): Record<string, unknown> {
@@ -1197,7 +1197,10 @@ function toolsRequestBody(
     contents: params.contents,
     systemInstruction: { parts: [{ text: params.system }] },
     tools: [{ functionDeclarations: declarations }],
-    ...(params.requiredFunctionName ? { toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: [params.requiredFunctionName] } } } : {}),
+    ...(params.requiredFunctionName ? { toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: [params.requiredFunctionName] } } }
+      // Последний раунд хода (16.12.2026): объявления остаются (история с вызовами им соответствует), но вызывать их нельзя —
+      // модель обязана дать ответ. Режим NONE описан в документации Gemini (function calling modes: AUTO/ANY/NONE).
+      : params.forbidFunctionCalls ? { toolConfig: { functionCallingConfig: { mode: "NONE" } } } : {}),
     generationConfig: {
       maxOutputTokens: params.maxTokens ?? 1500,
       // Та же глушилка «размышления», что в callGemini, и по той же причине: мысли
@@ -1288,6 +1291,8 @@ async function callGeminiToolsOnce(params: {
   tools: GeminiToolDefinition[];
   /** Qualified media extraction only; main customer decisions keep AUTO. */
   requiredFunctionName?: string;
+  /** Final bounded round: declarations stay, calls are forbidden (mode NONE). */
+  forbidFunctionCalls?: boolean;
   maxTokens?: number;
   timeoutMs?: number;
   model: string;
@@ -1483,6 +1488,8 @@ export async function callGeminiTools(params: {
   contents: { role: "user" | "model"; parts: GeminiPart[] }[];
   tools: GeminiToolDefinition[];
   requiredFunctionName?: string;
+  /** Последний раунд хода ядра: вызовы инструментов запрещены, нужен ответ (toolConfig mode NONE). */
+  forbidFunctionCalls?: boolean;
   maxTokens?: number;
   /** Потолок ОДНОЙ попытки. На непривязанном пути дополнительно режется сроком. */
   timeoutMs?: number;
@@ -1596,6 +1603,7 @@ async function callGeminiToolsWithRetries(
           contents: params.contents,
           tools: params.tools,
           requiredFunctionName: params.requiredFunctionName,
+          forbidFunctionCalls: params.forbidFunctionCalls,
           requireLowThinking: params.requireLowThinking,
           requireCompleteTurn: params.requireCompleteTurn,
           beforeAttempt: params.beforeAttempt,
