@@ -1,13 +1,13 @@
 import { readCustomerPublicSourceExecution } from "./customerAgentEnrollment.js";
 import { customerAgentAssignmentSuperseded } from "./customerAgentLegacyCutover.js";
 import { customerPublicModerationPlan } from "./customerPublicModerationPolicy.js";
-import { finishUnsentPublicAgentFailure } from "./customerPublicAgentFailure.js";
+import { finishUnsentPublicAgentFailure, requeueUnsentPublicAgentPlan } from "./customerPublicAgentFailure.js";
 // Common core public adapter: source-specific authority stays in this closure.
 // No direct sender or legacy funnel dependency.
 import { isDeepStrictEqual } from 'node:util';
 import { prisma } from '../db.js';
 import { loadPeerAiBudget, spendAiTurns } from './aiDailyBudget.js';
-import { runCustomerAgentTurn, safeCauseCode, type CustomerAgentAwaitContext } from '../ai/customerAgentCore.js';
+import { runCustomerAgentTurn, safeCauseCode, customerCoreFailureTransient, type CustomerAgentAwaitContext } from '../ai/customerAgentCore.js';
 import type { CustomerAgentEvidence } from '../ai/customerAgentRenderer.js';
 import { customerAgentToolDefinitions, CUSTOMER_AGENT_PUBLIC_TOOLS } from '../ai/customerAgentToolDefinitions.js';
 import { customerPublicLanguage } from '../ai/customerAgentConversationPolicy.js';
@@ -60,13 +60,14 @@ export async function prepareCustomerPublicAgentDraft(ref: PublicSourceRef): Pro
     peer: original.target.commentId, conversation: original.source.id,
     event: `${original.source.table}:${original.source.id}:${original.sourceRevision}`, source: 'internal', kind: 'text',
     managed: { surface: 'public_comment', phase: 'planning' } }, async () => {
-    let heldCause: string | undefined;
+    let heldCause: string | undefined, providerDeadlineAt: number | undefined;
     const outcome = await (async (): Promise<CustomerPublicAgentDraft> => {
   let runtime: Extract<Awaited<ReturnType<typeof openPinnedCustomerAgentRuntime>>, { status: 'ready' }>['runtime'] | undefined;
   try {
     const source = await readPublicSourceRow(principal.source);
     if (!source) return { status: 'held', reason: 'source_missing' };
     const origin = publicCommentOrigin(source);
+    providerDeadlineAt = origin.agentPin.providerDeadlineAt;
     if (source.sourceRevision !== principal.sourceRevision || !isDeepStrictEqual(origin.proof, original.proof) ||
         !isDeepStrictEqual(origin.target, original.target)) return { status: 'held', reason: 'original_origin_changed' };
     const stored = await prisma.customerAgentRevision.findUnique({ where: { id: origin.agentPin.agentRevisionId } });
@@ -233,7 +234,10 @@ export async function prepareCustomerPublicAgentDraft(ref: PublicSourceRef): Pro
     })();
     if (outcome.status === 'held') {
       traceCustomerCoreDisposition('held', outcome.reason, heldCause);
-      await finishUnsentPublicAgentFailure(ref, outcome.reason);
+      // Временный сбой поставщика (429/5xx/таймаут) — повтор в том же сроке, как у личных; иначе FAILED (16.12.2026).
+      const retry = outcome.reason === 'turn_unavailable' && customerCoreFailureTransient(heldCause) &&
+        await requeueUnsentPublicAgentPlan(ref, outcome.reason, providerDeadlineAt);
+      if (!retry) await finishUnsentPublicAgentFailure(ref, outcome.reason);
     }
     else if (outcome.status === 'skip') traceCustomerCoreDisposition('unchanged');
     return outcome; // A ready draft has not been planned or delivered.

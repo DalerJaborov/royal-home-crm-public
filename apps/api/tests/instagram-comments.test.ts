@@ -30,10 +30,12 @@ vi.mock("../src/ai/client.js", async (importOriginal) => ({
 // Пауза перед публикацией (humanReplyDelay, comments.ts) — настоящая, минуты. Ждать
 // её в тесте незачем: проверяется ПОРЯДОК и результат действия, а не длина сна.
 // Тот же приём, что и в tests/bot-photos.test.ts для той же humanPacing.ts.
-const { sleep } = vi.hoisted(() => ({ sleep: vi.fn(async (_ms: number) => {}) }));
+const { sleep, pace } = vi.hoisted(() => ({ sleep: vi.fn(async (_ms: number) => {}), pace: vi.fn(() => 0) }));
 vi.mock("../src/messengers/humanPacing.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/messengers/humanPacing.js")>()),
   sleep,
+  // Под тестами пауза 0 (ответ сразу); тест паузы ниже ставит настоящий срок.
+  commentReplyPaceMs: pace,
 }));
 
 const runId = Date.now().toString(36);
@@ -580,14 +582,19 @@ describe("обработка комментария", () => {
     expect(graphHit("/replies")).toHaveLength(0);
   });
 
-  it("обычный ответ ждёт человеческую паузу перед публикацией, скрытие/удаление — нет", async () => {
+  it("обычный ответ ждёт человеческую паузу перед публикацией — сроком в строке, без сна в тике (16.12.2026)", async () => {
     decide.mockResolvedValue({ action: "reply", reply: "Салом! Нархаш 41 000$." });
     const row = await queueComment("reply-delay", { authorId: `author-reply-delay-${runId}` });
+    pace.mockReturnValueOnce(75_000);
+    const before = Date.now();
 
-    expect(await handleComment(row)).toBe("replied");
-    expect(sleep).toHaveBeenCalledTimes(1);
-    expect(sleep.mock.calls[0][0]).toBeGreaterThanOrEqual(60_000);
-    expect(sleep.mock.calls[0][0]).toBeLessThanOrEqual(120_000);
+    expect(await handleComment(row)).toBe("skipped");
+    expect(sleep).not.toHaveBeenCalled();
+    expect(graphHit("/replies")).toHaveLength(0);
+    const saved = await prisma.instagramComment.findUniqueOrThrow({ where: { id: row.id } });
+    expect(saved.status).toBe("PENDING");
+    expect(saved.note).toMatch(/^paced_reply:/);
+    expect(saved.replyDueAt.getTime()).toBeGreaterThanOrEqual(before + 74_000);
   });
 
   it("реклама конкурента с номером в тексте заводит лид «Прочее», а не только удаляет комментарий", async () => {

@@ -72,7 +72,7 @@ export function commentNeed(status: string, note: string | null): CommentNeed {
   if (status === "ESCALATED") return "human";
   if (status !== "FAILED") return "no";
   if (/^spam\b/.test(n) || n.startsWith("manual_reply")) return "no";
-  if (n === "ai_down") return "technical";
+  if (n === "ai_down" || n === "youtube_down") return "technical";
   const core = /^managed_core:failed:([a-z_]+)/.exec(n);
   if (core) return TECHNICAL_CORE_FAILURES.has(core[1]!) ? "technical" : "human";
   return "human";
@@ -107,6 +107,7 @@ export function plainCommentReason(status: string, note: string | null): string 
   if (/^managed_core:failed:(?:round_limit|tool_limit|output_limit)/.test(note ?? "")) return "бот запутался в вопросе и ответа не подготовил";
   if (status === "PENDING" || status === "WORKING" || status === "ERROR") return "бот не ответил за полчаса (сбой ИИ или очереди)";
   if (note === "ai_down") return "ИИ был недоступен, бот так и не ответил";
+  if (note === "youtube_down") return "YouTube больше суток не принимал ответ бота";
   if (status === "FAILED" && commentNeed(status, note) === "technical") return "у бота сорвался ответ по технической причине";
   if (status === "FAILED") return "бот не смог подготовить ответ";
   return "бот передал вопрос человеку";
@@ -144,7 +145,7 @@ export async function runCommentNeedsHumanSweep(now: Date = new Date()): Promise
       )
       -- Рубильник выключен: технические финалы не берём вовсе, иначе пачка таких (не отмечаемых) строк каждый тик
       -- занимает предел выборки и вытесняет комментарии, где бот сам позвал человека (ревью 197-1).
-      AND (${technicalOn}::boolean OR NOT (coalesce(c."note",'') = 'ai_down'
+      AND (${technicalOn}::boolean OR NOT (coalesce(c."note",'') IN ('ai_down','youtube_down')
         OR coalesce(substring(coalesce(c."note",'') from '^managed_core:failed:([a-z_]+)') = ANY(${[...TECHNICAL_CORE_FAILURES]}::text[]), false)))
       AND NOT EXISTS (SELECT 1 FROM "Notification" n WHERE n."tag" = 'ig-comment-' || c."commentId")
       AND NOT EXISTS (SELECT 1 FROM "ProcessedMessage" p WHERE p."channel" = ${CLAIM_CHANNEL} AND p."messageId" = c."commentId")

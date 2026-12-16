@@ -83,6 +83,24 @@ class YoutubeApiError extends Error {
 }
 
 /**
+ * Временный отказ YouTube — повтор позже пройдёт (прод 16.12.2026): 5xx, 429, `processingFailure`/`backendError`
+ * на comments.insert и дневная квота (`quotaExceeded`, сама снимается к полуночи по Тихому океану). Такой комментарий
+ * ждёт с растущей паузой, как при недоступном ИИ (comments.ts::failComment), а не хоронится после трёх попыток за
+ * пятнадцать минут. Нехватка прав (`insufficientPermissions`/`forbidden`) и прочие 4xx сюда не входят: повтор их не лечит.
+ */
+const YOUTUBE_TRANSIENT_REASONS = new Set(["processingFailure", "backendError", "internalError", "rateLimitExceeded",
+  "userRateLimitExceeded", "quotaExceeded", "serviceUnavailable"]);
+export function isYouTubeTransientError(err: unknown): boolean {
+  if (!(err instanceof YoutubeApiError)) return false;
+  return err.status >= 500 || err.status === 429 || (!!err.reason && YOUTUBE_TRANSIENT_REASONS.has(err.reason));
+}
+
+/** Для тестов: тот же разбор тела отказа, что у настоящего вызова. */
+export function youtubeApiErrorForTest(status: number, body: unknown): Error {
+  return new YoutubeApiError(status, body);
+}
+
+/**
  * Общий вызов YouTube Data API: сам получает токен, шлёт его Bearer-заголовком (а
  * не access_token в теле/строке запроса — так исторически делает только OAuth
  * Playground, а не рабочий код), разбирает ошибку в YoutubeApiError. Один помощник

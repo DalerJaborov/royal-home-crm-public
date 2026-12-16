@@ -104324,25 +104324,11 @@
         },
         {
          "k": "do",
-         "t": "await mapWithConcurrency([...byAuthor.values()], COMMENT_CONCURRENCY, async (group)",
-         "a": [],
-         "c": [
-          {
-           "k": "loop",
-           "t": "для каждого: const row of group",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "await processClaimedComment(row, stats);",
-             "a": [
-              "дословно из кода"
-             ],
-             "c": []
-            }
-           ]
-          }
-         ]
+         "t": "await mapWithConcurrency([...byAuthor.values()], COMMENT_CONCURRENCY, (group)",
+         "a": [
+          "зовёт mapWithConcurrency()"
+         ],
+         "c": []
         }
        ],
        "from": "processDueComments() — apps/api/src/messengers/comments.ts"

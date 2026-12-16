@@ -1,5 +1,6 @@
-// Terminal accounting for a failed, unsent public plan. Never a send, retry,
-// staff handover, permission factory or successful-reply projection.
+// Terminal accounting for a failed, unsent public plan. Never a send, staff
+// handover, permission factory or successful-reply projection. The only
+// non-terminal path is requeueUnsentPublicAgentPlan: same origin, same deadline.
 import { prisma } from "../db.js";
 import { readPublicSourceRow, publicCommentOrigin } from "./customerPublicCommentStore.js";
 import { publicCommentSourceDigest } from "./publicCommentSourceIdentity.js";
@@ -45,6 +46,31 @@ export async function finishUnsentPublicAgentFailure(ref: PublicSourceRef, reaso
       WHERE "id"=${ref.id} AND "publicSourceRevision"=${BigInt(source.sourceRevision)} AND "status"=${source.status}`;
     return count === 1;
   });
+}
+
+/**
+ * ВРЕМЕННЫЙ ОТКАЗ ПОСТАВЩИКА — ЕЩЁ ОДИН ПРОХОД В ТОМ ЖЕ СРОКЕ, А НЕ FAILED (прод 16.12.2026: Gemini 429/5xx/таймаут закрывал
+ * публичный комментарий `turn_unavailable` сразу, хотя личные в той же беде повторяются). Повтор НИЧЕГО не продлевает: тот же
+ * зашифрованный origin, тот же providerOperationId и тот же срок providerDeadlineAt (customerAgentTurnDeadline) — запись просто
+ * возвращается в очередь (PENDING) и следующий тик повторяет ход, пока срок жив. Не успела — её закроет обычный
+ * expireUnsentPublicAgentPlans, и первая причина останется в note (`;first=`).
+ * Ограничения: только транзиентная причина (одна дверь customerCoreFailureTransient), не больше
+ * PUBLIC_TRANSIENT_MAX_ATTEMPTS захватов строки, запас времени до срока и ни одной части отправки в outbox.
+ */
+export const PUBLIC_TRANSIENT_MAX_ATTEMPTS = 3;
+export const PUBLIC_TRANSIENT_MIN_HEADROOM_MS = 45_000;
+export const PUBLIC_RETRY_NOTE_PREFIX = "managed_core:retry:";
+export async function requeueUnsentPublicAgentPlan(ref: PublicSourceRef, reason: string, providerDeadlineAt: number | undefined): Promise<boolean> {
+  if (ref.table !== "meta" || providerDeadlineAt === undefined || Date.now() + PUBLIC_TRANSIENT_MIN_HEADROOM_MS >= providerDeadlineAt) return false;
+  // Время — параметром из приложения, а не now() базы: колонка без часового пояса, now() дал бы местное время сервера БД.
+  const at = new Date();
+  const count = await prisma.$executeRaw`UPDATE "InstagramComment" c SET "status"='PENDING', "replyDueAt"=${at},
+      "note"=${`${PUBLIC_RETRY_NOTE_PREFIX}${reason}`.slice(0, NOTE_MAX)}, "updatedAt"=${at}
+    WHERE c."id"=${ref.id} AND c."status"='WORKING' AND c."attempts" < ${PUBLIC_TRANSIENT_MAX_ATTEMPTS}
+      AND c."publicOriginCiphertext" IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM "CustomerOutboxPart" p WHERE p."sourceKey"='meta:' || c."id"
+        AND p."sourceKind" IN ('PUBLIC_COMMENT_REPLY','STAFF_PUBLIC_COMMENT_REPLY'))`;
+  return count === 1;
 }
 
 const EXPIRY_PAGE = 25, EXPIRY_MAX_PAGES = 8;

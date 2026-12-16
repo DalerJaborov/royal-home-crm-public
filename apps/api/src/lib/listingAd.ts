@@ -51,13 +51,55 @@ const HAVE_FLAT = re(
   `${BW}((хона|[хҳ]авл[иӣ]|замин|квартира)${TAIL}\\s+(\\p{L}+\\s+){0,2}дор(ем|ам|ад)${EW}|(есть|у\\s+меня|у\\s+нас)\\s+(\\p{L}+\\s+){0,2}(квартир|дом|участ|хона)${TAIL})`
 );
 
-/** Цена числом: «Нарх 580», «цена: 45 000», «580 хазор», «600 000 сомон», «45000$». */
+/**
+ * Сумма из четырёх и больше цифр с сокращением сомони: «960000с», «940 000 с», «450000 сом» (прод 16.12.2026:
+ * собственник выложил «5хонага… 960000с тел ватсап», отсечка цены не увидела — бот предложил ему НАШИ объекты,
+ * как покупателю). Порог в четыре цифры нарочно: «3 с» или «5с» — не цена.
+ *
+ * «с» — ещё и предлог, поэтому (ревью #614): девять и больше цифр — это номер телефона, а не сумма
+ * («900 555 777 с 9 до 18»); «с» через пробел, за которым слово, — предлог («450000 с ремонтом»), кроме слов
+ * связи («940 000 с тел …»); число часов после — время работы («… с 9 до 18»). Слитное «960000с» — сумма всегда.
+ * Группы: 1 — число, 2 — пустая (место единицы для parseListingFacts), 3 — пробел, 4 — единица.
+ */
+const SHORT_SOMONI = /(?<![\p{L}\p{N}])(\d{4,}|\d{1,3}(?:[\s.,]\d{3})+)()(\s*)(сом|с)\.?(?![\p{L}\p{N}])/giu;
+const CONTACT_WORD = re(`^\\s+(тел${TAIL}|номер${TAIL}|ра[кқ]ам${TAIL}|ватсап${TAIL}|вотсап${TAIL}|whatsapp|вайбер${TAIL}|звон${TAIL}|занг${TAIL}|контакт${TAIL})${EW}`);
+
+function findShortSomoni(text: string): RegExpExecArray | null {
+  SHORT_SOMONI.lastIndex = 0;
+  for (let m = SHORT_SOMONI.exec(text); m; m = SHORT_SOMONI.exec(text)) {
+    const after = text.slice(m.index + m[0].length);
+    if (m[1].replace(/\D/g, "").length >= 9) continue; // номер телефона, а не сумма
+    if (/^\s*\d{1,2}(?!\d)/u.test(after)) continue; // «с 9 до 18» — часы работы
+    if (m[3] && m[4].toLowerCase() === "с" && /^\s+\p{L}/u.test(after) && !CONTACT_WORD.test(after)) continue; // «с ремонтом»
+    return m;
+  }
+  return null;
+}
+
+/** Цена числом: «Нарх 580», «цена: 45 000», «580 хазор», «600 000 сомон», «45000$» (короткие «с»/«сом» — findShortSomoni). */
 const PRICE = re(
   `(${BW}(нар[хҳ]${TAIL}|цена|стоимость)\\s*[:\\-–]?\\s*\\d)|(\\d[\\d\\s.,]*\\s*(сомон${TAIL}|смн|somoni|тыс${TAIL}|[хҳ]азор${TAIL}|доллар${TAIL}|\\$|usd))`
 );
+const hasPrice = (text: string): boolean => PRICE.test(text) || findShortSomoni(text) !== null;
 
-/** Площадь числом: «58квадрат», «60 м2», «60 кв.м», «80 метр». */
-const AREA = re(`\\d+\\s*(квадрат${TAIL}|кв\\.?\\s*м|кв${EW}|м2|м²|метр${TAIL}|сотик${TAIL}|соток)`);
+/** Площадь числом: «58квадрат», «60 м2», «60 кв.м», «80 метр», «6 соток», таджикское «6 сотих». */
+const AREA = re(`\\d+\\s*(квадрат${TAIL}|кв\\.?\\s*м|кв${EW}|м2|м²|метр${TAIL}|сотик${TAIL}|сотих${TAIL}|соток|сотка)`);
+
+/**
+ * САМ ОБЪЕКТ В НАЧАЛЕ ФРАЗЫ: «Хавли 6 сотих 450000 сом …», «Хона 3 комнат 960000с …» (прод 16.12.2026).
+ * Так пишет собственник, выкладывая объявление без глагола: предмет, подробность, цена, номер. Без ЦЕНЫ это не
+ * признак (ревью #614): «Квартира 2 комнатная сколько стоит 900…» и «Квартира 1 комнатная мехохам 900…» — покупатели
+ * с той же формой; принятые за собственника, они были бы скрыты. Слово продажи само делает «продаёт» (SELL_VERB).
+ */
+const PROPERTY_LEAD = re(`^\\s*(хона${TAIL}|[хҳ]авл[иӣ]${TAIL}|квартир${TAIL}|замин${TAIL}|участ(ок|ка)|дом)${EW}`);
+
+/**
+ * «Квартираи фуруши дорам», «хонаи фурӯшӣ дорем», «ҳавлӣ барои фурӯш дорам» — «у меня есть на продажу» (прод 16.12.2026).
+ * Это прямое заявление собственника, сильнее голого «фурӯш»: оно одно уже два признака (продаёт + свой объект).
+ */
+const OWNER_FOR_SALE = re(
+  `${BW}(хона|[хҳ]авл[иӣ]|замин|квартира|участка?)${TAIL}\\s+(барои\\s+)?фур[уӯ]ш${TAIL}\\s+(\\p{L}+\\s+){0,1}дор(ем|ам|ад|им)${EW}`
+);
 
 /** Этаж числом: «15 этаж», «5-ошёна», «9 қабата». */
 const FLOOR = re(`\\d+\\s*-?\\s*(этаж${TAIL}|о[шщ][ьи]?[её]?на${TAIL}|[кқ]абат${TAIL})`);
@@ -71,12 +113,14 @@ const ROOMS = re(`\\d+\\s*-?\\s*(хонаг${TAIL}|комнат${TAIL}|ком\\.
 // оставивший номер под нашим постом, принимался за объявление или рекламу
 // агентства — комментарий удалялся, а ему писали «видим, вы продаёте».
 const BUYER = re(
-  `${BW}(куплю|покупаю|купить|ищу|ищем|нужн${TAIL}|сниму|снять|мехарам|бихарам|харидан${TAIL}|харид(ор|ан)${TAIL}|лозим|даркор|мехо[хҳ]ам\\s+бихарам|` +
+  `${BW}(куплю|покупаю|купить|ищу|ищем|нужн${TAIL}|сниму|снять|мехарам|бихарам|харидан${TAIL}|харид(ор|ан)${TAIL}|лозим|даркор|мехо[хҳ]ам\\s+бихарам|мехо[хҳ]ам${EW}(?!\\s+(?:ба\\s+)?фур[уӯ]ш)|` +
     `бюджет${TAIL}|интересу${TAIL}|позвоните\\s+мне|перезвоните|свяжитесь\\s+со\\s+мной|ба\\s+ман\\s+занг${TAIL}|ба\\s+ман\\s+нависед)${EW}`
 );
 
 /** Вопрос — это обращение к нам, а не объявление для читателей и не реклама. */
 const QUESTION = /\?/;
+/** Вопрос без знака «?»: «сколько стоит», «нархаш чанд», «где находится», «куҷо», «чӣ қадар» (ревью #614). */
+const QUESTION_WORD = re(`${BW}(сколько|почем|почём|чанд|где|куда|ку[ҷч]о|ч[иӣ]\\s+[кқ]адар)${EW}`);
 // An invitation to other readers is not the author's buyer intent.
 const AUDIENCE_OFFER = /(?:кому\s+(?:нужен|нужна|нужно|нужны)|кто\s+(?:хочет|ищет)|кас[её](?:да|е)?\s+даркор)[\s\S]{0,100}(?:пишите|звоните|навис[а-яёӣӯ]*|занг\s+зан[а-яёӣӯ]*)/iu;
 // Plural buyers invited to call are the advert's audience, not the author's
@@ -100,20 +144,23 @@ const OWN_HANDLE = /@royal[._]?home/iu;
 export function detectListingAd(text: string): ListingAdVerdict | null {
   const phones = extractAllPhones(text);
   if (phones.length === 0) return null;
-  if (QUESTION.test(text) || DIRECT_HELP.test(text)) return null;
+  if (QUESTION.test(text) || QUESTION_WORD.test(text) || DIRECT_HELP.test(text)) return null;
 
   const signs: string[] = [];
-  const sellOrHave = SELL_VERB.test(text) || HAVE_FLAT.test(text);
+  const ownerForSale = OWNER_FOR_SALE.test(text);
+  const price = hasPrice(text);
+  const objectAdvert = PROPERTY_LEAD.test(text) && (AREA.test(text) || ROOMS.test(text)) && price;
+  const sellOrHave = ownerForSale || objectAdvert || SELL_VERB.test(text) || HAVE_FLAT.test(text);
   const audienceOffer = sellOrHave && (AUDIENCE_OFFER.test(text) || AUDIENCE_BUYERS_TG.test(text)) && !PERSONAL_BUYER.test(text);
   if (BUYER.test(text) && !audienceOffer) return null;
   if (sellOrHave) signs.push("продаёт");
-  const price = PRICE.test(text);
   if (price) signs.push("цена");
   if (AREA.test(text)) signs.push("площадь");
   if (FLOOR.test(text)) signs.push("этаж");
   if (ROOMS.test(text)) signs.push("комнаты");
 
   if (audienceOffer) signs.push("предложение читателям");
+  if (ownerForSale) signs.push("свой объект");
   if (signs.length < 2) return null;
   if (!price && !sellOrHave) return null;
   return { reason: `объявление: ${signs.join(", ")}, номер`, phones };
@@ -206,7 +253,9 @@ export function parseListingFacts(text: string): ListingFacts {
   let price: number | null = null;
   const priceMatch =
     re(`${BW}(?:нар[хҳ]${TAIL}|цена|стоимость)\\s*[:\\-–]?\\s*(\\d[\\d\\s.,]*)\\s*(?:[.,]?\\s*(млн|миллион|[хҳ]азор|тыс))?`).exec(text) ??
-    re(`(\\d[\\d\\s.,]*)\\s*[.,]?\\s*(млн|миллион|[хҳ]азор|тыс|сомон|смн|\\$|доллар|usd)`).exec(text);
+    re(`(\\d[\\d\\s.,]*)\\s*[.,]?\\s*(млн|миллион|[хҳ]азор|тыс|сомон|смн|\\$|доллар|usd)`).exec(text) ??
+    // «960000с», «450 000 сом»: та же короткая запись сомони и те же исключения, что в отсечке (findShortSomoni).
+    findShortSomoni(text);
   if (priceMatch) {
     const value = num(priceMatch[1].trim().replace(/[.,]$/, ""));
     const unit = (priceMatch[2] ?? "").toLowerCase();
