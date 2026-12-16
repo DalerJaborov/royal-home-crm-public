@@ -119474,7 +119474,7 @@
           },
           {
            "k": "do",
-           "t": "const vars = { who: mention(d.agent.fullName, d.agent.telegramUserId), obj: formatPropertyCode(d.property.sho…",
+           "t": "const vars = { who: mention(d.agent.fullName, d.agent.telegramUserId), obj: code };",
            "a": [
             "зовёт mention()"
            ],
@@ -119482,17 +119482,33 @@
           },
           {
            "k": "do",
-           "t": "const html = freshText(first ? [FIRST_OPEN, FIRST_BODY, DEAL_CLOSE] : [DEAL_OPEN, DEAL_BODY, DEAL_CLOSE], var…",
+           "t": "const words = bilingualText(first ? FIRST_TJ : DEAL_TJ, first ? FIRST_RU : DEAL_RU, vars, await recentGroupTe…",
            "a": [
-            "зовёт freshText()"
+            "зовёт bilingualText()"
            ],
            "c": []
           },
           {
            "k": "do",
-           "t": "const image = await renderCard({ kicker: first ? \"Первая сделка\" : \"Сделка\", title: `${d.agent.fullName}: ${f…",
+           "t": "const facts = soldFacts(d.property, d.closedAt);",
            "a": [
-            "зовёт renderCard()"
+            "зовёт soldFacts()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const line = factsLine(facts);",
+           "a": [
+            "зовёт factsLine()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const image = await renderCelebrationCard({ ribbonTj: first ? \"АВВАЛИН ФУРӮШ!\" : \"ФУРӮХТА ШУД!\", ribbonRu: fi…",
+           "a": [
+            "зовёт renderCelebrationCard()"
            ],
            "c": []
           },
@@ -119528,7 +119544,7 @@
          "c": [
           {
            "k": "do",
-           "t": "const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null; bi…",
+           "t": "const people = await prisma.$queryRaw<Array<{ id: string; fullName: string; telegramUserId: string | null; av…",
            "a": [
             "обращается к базе своим SQL"
            ],
@@ -119579,17 +119595,17 @@
             },
             {
              "k": "do",
-             "t": "const html = freshText([BDAY_OPEN, BDAY_BODY, BDAY_CLOSE], { who: mention(p.fullName, p.telegramUserId) }, aw…",
+             "t": "const words = bilingualText(BDAY_TJ, BDAY_RU, { who: mention(p.fullName, p.telegramUserId) }, await recentGro…",
              "a": [
-              "зовёт freshText()"
+              "зовёт bilingualText()"
              ],
              "c": []
             },
             {
              "k": "do",
-             "t": "const image = await renderCard({ kicker: \"День рождения\", title: `${p.fullName}, с днём рождения`, lines: [\"В…",
+             "t": "const image = await renderCelebrationCard({ ribbonTj: \"ЗОДРӮЗАТОН МУБОРАК!\", ribbonRu: \"С днём рождения!\", go…",
              "a": [
-              "зовёт renderCard()"
+              "зовёт renderCelebrationCard()"
              ],
              "c": []
             },
