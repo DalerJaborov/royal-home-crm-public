@@ -45,8 +45,11 @@ export { CUSTOMER_TURN_INTENDED_SILENCE, customerTurnSilenceIsIntended };
  * Удержанный билет без чата → тот же текст и файлы в чате человека, без ответа и без модели (как у удержания
  * маршрутизацией, customerHeldMessage.ts). null — класть нечего или некуда: эхо и метка рекламы, свой аккаунт,
  * чат удалён сотрудником, область не определяется. Никогда не бросает.
+ * Только для «Meta не дала прочитать отправителя» (так отложенные директы выглядят при мёртвом ключе): при прочих
+ * причинах не ясно, клиент ли это вообще (реестр своих номеров и аккаунтов неполон), — там остаётся одна сводка.
  */
 async function placeHeldMessageInChat(reason: string, input: CustomerNormalizedIngressInput): Promise<string | null> {
+  if (reason !== "sender_read_unavailable") return null;
   try {
     if (!input.peer || input.observations.providerEcho || input.observations.referralOnly) return null;
     if (input.accountExternalId && input.peer === input.accountExternalId) return null;
