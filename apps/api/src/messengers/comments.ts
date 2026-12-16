@@ -72,7 +72,7 @@ import { onBotOffCommentsStored } from "../lib/commentBotOffHook.js";
 import { notifyAgentOfClientMessage } from "../lib/clientMessageAlert.js";
 import { isAccountSendBlocked, isMetaSendBlockError, MetaGraphCallError } from "../lib/metaSendBlock.js";
 import { isInstagramAccessLostError, lostInstagramAccount, noteInstagramKeyRefused, noteInstagramWorkHeld } from "../lib/instagramAccountAccess.js";
-import { sendErrorKind } from "../lib/metaEternalTokens.js";
+import { instagramReadRequest, sendErrorKind } from "../lib/metaEternalTokens.js";
 import { createLeadFromChannel } from "../services/leads/intake.js";
 import { findPhoneOwners } from "../lib/clientPhones.js";
 import { commentDecisionProviderSchema, type ClientSource, type CommentDecision } from "@royal-home/shared";
@@ -85,7 +85,7 @@ import {
 import { mapWithConcurrency } from "../lib/concurrency.js";
 import { customerAgentChannelMode } from "../lib/customerAgentChannelSwitch.js";
 import { decideYoutubeCommentWithCore, shadowYoutubeComment } from "./youtubeCoreComment.js";
-import { commentApi, isCommentGone, postCommentReply, postCommentReplyResponse, setCommentHidden } from "./commentGraphActions.js";
+import { commentApi, instagramCommentWrite, isCommentGone, postCommentReply, postCommentReplyResponse, setCommentHidden } from "./commentGraphActions.js";
 export { isCommentGone, postCommentReply, postCommentReplyResponse, setCommentHidden };
 import { ingestInstagramComments, ingestManagedMetaPublicComments, isCommentsBotEnabled, parseIncomingComments } from "./commentIngest.js";
 export { ingestInstagramComments, ingestManagedMetaPublicComments, parseIncomingComments };
@@ -771,10 +771,10 @@ async function fetchMedia(
   // дала запись и тревогу (прод 24.11: «Публикация Instagram … не получена» ×20 за сутки по мёртвому ключу).
   if (!facebook && await lostInstagramAccount({ token })) return null;
   try {
-    const req = instagramRequest(
-      facebook ? `https://graph.facebook.com${path}` : instagramApiUrl(path),
-      token
-    );
+    // Instagram — тем же путём, что и ответы аккаунта (16.12.2026): через Страницу ключом компании, если аккаунт отвечает
+    // через неё. После смены пароля / проверки Meta личный ключ мёртв, и воронка лид-магнита теряла адрес публикации
+    // («Воронка … не сопоставлена», прод 16.12 каждые 11 минут).
+    const req = facebook ? instagramRequest(`https://graph.facebook.com${path}`, token) : await instagramReadRequest(path, token);
     const res = await fetchWithRetry(req.url, { headers: req.headers });
     if (!res.ok) {
       const body = await res.text();
@@ -1240,8 +1240,9 @@ async function hideComment(channel: MessengerChannel, commentId: string, tokenOv
 async function deleteComment(channel: MessengerChannel, commentId: string, tokenOverride?: string): Promise<void> {
   if (channel === "YOUTUBE") return deleteYouTubeComment(commentId);
   if (channel !== "INSTAGRAM" && channel !== "FACEBOOK") throw new Error("Unsupported comment moderation channel");
-  const { url, token } = await commentApi(channel, `/${encodeURIComponent(commentId)}`, tokenOverride);
-  const response = await callGraph(url, token, undefined, "DELETE");
+  // Мёртвый личный ключ Instagram — один повтор через Страницу (commentGraphActions.ts::instagramCommentWrite, 16.12.2026).
+  const response = await instagramCommentWrite(channel, `/${encodeURIComponent(commentId)}`, tokenOverride,
+    (url, token) => callGraph(url, token, undefined, "DELETE"));
   requireModerationAccepted(graphModerationOutcome(channel, "delete", response));
 }
 
@@ -2973,18 +2974,35 @@ class AiUnavailableError extends Error {}
  * тому адресу не доходили до «Здоровья системы». Спрашиваем сам комментарий:
  * читается — значит он жив, и это настоящая ошибка.
  */
-async function commentStillExists(row: QueuedComment): Promise<boolean> {
+/**
+ * «Комментарий ещё жив?» — false ТОЛЬКО когда площадка сама ответила «такого объекта нет» (400/404 с кодом 100/33 или
+ * текстом «does not exist»). Любой другой отказ — мёртвый ключ (401/190 после смены пароля), права, сеть, тайм-аут —
+ * это «не знаем», и комментарий НЕ закрывается как удалённый (16.12.2026: прежде `res.ok` превращал каждый отказ
+ * ключа в «удалён», и живые вопросы клиентов хоронились без ответа).
+ */
+export async function commentStillExists(row: Pick<QueuedComment, "channel" | "commentId">, tokenOverride?: string): Promise<boolean> {
   if (row.channel !== "INSTAGRAM" && row.channel !== "FACEBOOK") return false;
   try {
-    const { url, token } = await commentApi(
-      row.channel as MessengerChannel,
-      `/${encodeURIComponent(row.commentId)}?fields=id`
-    );
-    const req = instagramRequest(url, token);
+    const path = `/${encodeURIComponent(row.commentId)}?fields=id`;
+    const { url, token } = await commentApi(row.channel as MessengerChannel, path, tokenOverride);
+    // Instagram — путём аккаунта (через Страницу, если он отвечает через неё; 16.12.2026).
+    const req = row.channel === "INSTAGRAM" ? await instagramReadRequest(`/${GRAPH_VERSION}${path}`, token) : instagramRequest(url, token);
     const res = await fetchWithRetry(req.url, { headers: req.headers });
-    return res.ok;
+    if (res.ok) return true;
+    return !graphSaysObjectMissing(res.status, await res.text().catch(() => ""));
   } catch {
-    return false;
+    return true;
+  }
+}
+
+function graphSaysObjectMissing(status: number, text: string): boolean {
+  if (status !== 400 && status !== 404) return false;
+  try {
+    const error = (JSON.parse(text) as { error?: { code?: number; error_subcode?: number; message?: string } }).error;
+    if (!error) return status === 404;
+    return error.code === 100 && error.error_subcode === 33 || /does not exist/i.test(error.message ?? "");
+  } catch {
+    return status === 404;
   }
 }
 

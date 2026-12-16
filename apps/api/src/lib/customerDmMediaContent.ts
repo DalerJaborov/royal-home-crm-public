@@ -3,7 +3,8 @@ import { prisma } from "../db.js";
 import { fetchAttachments, storeFetchedAttachments, type AttachmentSource } from "../messengers/attachments.js";
 import type { StoredAttachment } from "../ai/client.js";
 import { loadCredentials } from "../messengers/meta.js";
-import { GRAPH_VERSION, instagramApiUrl, instagramRequest } from "../messengers/metaGraph.js";
+import { GRAPH_VERSION } from "../messengers/metaGraph.js";
+import { instagramReadRequest } from "./metaEternalTokens.js";
 import { readRecoveryInstagramCredential } from "./customerInstagramSenderRead.js";
 import { isMetaCdnUrl } from "../messengers/sharedPostCard.js";
 import { bindCustomerMetaSendCredentials } from "./customerMetaTransport.js";
@@ -67,7 +68,9 @@ export async function loadCustomerDmMediaContent(input: {
         await sameCredential();
         const remaining = metadataDeadline - Date.now();
         if (remaining <= 0) return { unavailable: true };
-        const request = instagramRequest(instagramApiUrl(`/${GRAPH_VERSION}${path}`), credential.token);
+        // The account's own key path (16.12.2026): through its Page when it answers through the Page, so a dead personal key
+        // after a password change/checkpoint does not blind the bot to a forwarded post of our own account.
+        const request = await instagramReadRequest(`/${GRAPH_VERSION}${path}`, credential.token);
         try {
           const res = await fetch(request.url, { method: "GET", headers: request.headers, redirect: "error",
             signal: AbortSignal.any([input.wait.signal, AbortSignal.timeout(Math.max(1, Math.min(3000, remaining)))]) });
