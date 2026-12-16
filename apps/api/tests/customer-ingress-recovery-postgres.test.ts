@@ -12,7 +12,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { prisma } from "../src/db.js";
 import { encryptSecret } from "../src/crypto.js";
 import { createCustomerRolloutFixture } from "./helpers/customerRolloutFixture.js";
-import { verifySignature, resetMetaAccountCredsCache } from "../src/messengers/meta.js";
+import { verifySignature, resetMetaAccountCredsCache, callGraph, instagramApiUrl } from "../src/messengers/meta.js";
+import { resetMetaEternalCache } from "../src/lib/metaEternalTokens.js";
 import { registerAuthenticatedMetaCustomerRequest, inspectAuthenticatedCustomerInput, recoverCustomerPendingEnvelope,
   classifyRecoveredCustomerPendingInput } from "../src/lib/customerIngressAuthority.js";
 import { persistVerifiedCustomerIngressBatch } from "../src/lib/customerIngressProducer.js";
@@ -288,6 +289,76 @@ describe("genuine pending → FINAL across process loss", () => {
     await prisma.botConversation.delete({ where: { id: first.ticket.conversationId } }); fakeGet.mockClear();
     expect(await recoverAndFinalizeCustomerInboxInput(row.eventKey)).toMatchObject({ status: "held" });
     expect(await prisma.botConversation.count({ where: { accountId: a.id, subscriberId: f.peer } })).toBe(0); expect(fakeGet).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 16.12.2026, prod: @royal.home.tj passed a Meta checkpoint, the password changed, the account's personal key answers
+ * 401/190 while the company key's Page route is alive. Every Instagram DM was HELD `sender_read_unavailable`: the sender
+ * username was read with the personal key only. Through the Page the profile GET needs the person's consent (403/230),
+ * the Page conversation list filtered by the sender does not. Same signed intake, same bounded read, real PG.
+ */
+describe("personal key dead, Page route alive (password change / Meta checkpoint)", () => {
+  const SYSTEM = `synthetic-system-${randomUUID()}`, PAGE_TOKEN = `synthetic-page-${randomUUID()}`, PAGE_ID = `8${Date.now().toString().slice(-10)}`;
+  let paged: typeof a;
+  let saved: { metaIgManageToken: string | null; instagramCompanyKeyEnabled: boolean } | null = null;
+  const sends: Array<{ url: string; auth: string }> = [];
+  const meta = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input), auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? "";
+    if (url.startsWith("https://graph.instagram.com/")) return new Response(JSON.stringify({ error: { code: 190, type: "OAuthException",
+      message: "Error validating access token: This Instagram account needs to complete a checkpoint before it can access this app." } }), { status: 401 });
+    if (url === "https://graph.facebook.com/v23.0/me/permissions" && auth === `Bearer ${SYSTEM}`) {
+      return new Response(JSON.stringify({ data: ["instagram_basic", "instagram_manage_messages", "pages_manage_metadata"].map(permission => ({ permission, status: "granted" })) }));
+    }
+    if (url.startsWith(`https://graph.facebook.com/v23.0/${PAGE_ID}?fields=access_token`) && auth === `Bearer ${SYSTEM}`) {
+      return new Response(JSON.stringify({ id: PAGE_ID, access_token: PAGE_TOKEN, instagram_business_account: { id: paged.externalId } }));
+    }
+    const conversations = `https://graph.facebook.com/v23.0/${PAGE_ID}/conversations?platform=instagram&user_id=`;
+    if (url.startsWith(conversations) && auth === `Bearer ${PAGE_TOKEN}` && init?.method === "GET") {
+      const peer = decodeURIComponent(url.slice(conversations.length).split("&")[0]);
+      return new Response(JSON.stringify({ data: [{ id: "synthetic-conversation", participants: { data: [{ id: paged.externalId, username: paged.username }, { id: peer, username: "synthetic_customer" }] } }] }));
+    }
+    if (url === `https://graph.facebook.com/v23.0/${PAGE_ID}/messages` && init?.method === "POST") {
+      sends.push({ url, auth });
+      return new Response(JSON.stringify({ recipient_id: "synthetic", message_id: `synthetic-page-mid-${randomUUID()}` }));
+    }
+    throw new Error("Unexpected synthetic Meta I/O");
+  });
+  beforeAll(async () => {
+    paged = await account();
+    await prisma.messengerAccount.update({ where: { id: paged.id }, data: { pageId: PAGE_ID } });
+    saved = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { metaIgManageToken: true, instagramCompanyKeyEnabled: true } });
+  });
+  beforeEach(async () => {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { metaIgManageToken: encryptSecret(SYSTEM), instagramCompanyKeyEnabled: true } });
+    resetMetaEternalCache(); resetMetaAccountCredsCache(); sends.length = 0; meta.mockClear();
+  });
+  // The company key only for this test's lifetime: files running in parallel on this DB must not get a Page route.
+  afterEach(async () => { if (saved) await prisma.settings.update({ where: { id: "singleton" }, data: saved }); resetMetaEternalCache(); });
+
+  it("the DM is classified FINAL by the Page conversation, and the reply leaves through the Page", async () => {
+    const f = frame("Нарх?", {}, paged), row = await pending(f);
+    vi.stubGlobal("fetch", meta);
+    const result = await recoverAndFinalizeCustomerInboxInput(row.eventKey);
+    expect(result).toMatchObject({ status: "finalized" });
+    const final = await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: row.eventKey } });
+    expect(final.senderObservationVersion).toBe(1); expect(final.conversationId).toBeTruthy();
+    // The personal key was never needed for the sender name.
+    expect(meta.mock.calls.filter(([u]) => String(u).startsWith("https://graph.instagram.com/"))).toHaveLength(0);
+    // The answer: the existing Send door routes the dead personal key's /me/messages to the Page with the Page token.
+    const sent = await callGraph<{ message_id?: string }>(instagramApiUrl("/v23.0/me/messages"), paged.token,
+      { recipient: { id: f.peer }, message: { text: "Здравствуйте!" } });
+    expect(sent?.message_id).toMatch(/^synthetic-page-mid-/);
+    expect(sends).toEqual([{ url: `https://graph.facebook.com/v23.0/${PAGE_ID}/messages`, auth: `Bearer ${PAGE_TOKEN}` }]);
+  });
+
+  it("the Page does not name this sender and the personal key is dead — held, never a guessed not-own", async () => {
+    const f = frame("Нарх?", {}, paged), row = await pending(f);
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => String(input).includes("/conversations?")
+      ? new Response(JSON.stringify({ data: [] })) : meta(input, init)));
+    expect(await recoverAndFinalizeCustomerInboxInput(row.eventKey)).toMatchObject({ status: "held" });
+    expect(await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: row.eventKey } }))
+      .toMatchObject({ conversationId: null, originCiphertext: null, senderObservationCiphertext: null });
   });
 });
 
