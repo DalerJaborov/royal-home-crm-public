@@ -19,8 +19,8 @@ function render(language: "ru" | "tg", value = observation(), question: "none" |
       publicState: { language, topic: "job" as const, openQuestion: "none" as const, jobPositionKey: knownKey } } } : {}) });
 }
 const phoneLine = (language: "ru" | "tg") => language === "ru"
-  ? "Всю информацию о работе даст по телефону наш специалист Ноза: 777 070 100. Позвоните, пожалуйста."
-  : "Дар бораи кор ҳамаи тафсилотро Ноза мегӯяд. Ба ӯ занг занед: 777 070 100.";
+  ? "Всю информацию о работе даст по телефону наш специалист Баходур: 788 264 444. Позвоните, пожалуйста."
+  : "Дар бораи кор ҳамаи тафсилотро Баходур мегӯяд. Ба ӯ занг занед: 788 264 444.";
 
 describe("current recruitment facts", () => {
   it("keeps owner-approved onsite SMM conditions separate from the agent commission and uses the canonical office", () => {

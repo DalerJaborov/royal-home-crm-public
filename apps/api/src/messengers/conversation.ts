@@ -1247,7 +1247,7 @@ export async function acceptLead(
      * рассказ или резюме уже собраны. Иначе благодарим за номер и продолжаем
      * расспрос тем же ходом, а не отшиваем.
      */
-    // Решение владельца 12.12.2026: кандидата не опрашиваем, отправляем звонить Нозе.
+    // Решение владельца 12.12.2026: кандидата не опрашиваем, отправляем звонить (с 16.12 — Баходуру).
     const jobReply = inClientLanguage(JOB_CONTACT_REPLY, options?.clientText, lastClientWords(history));
     await appendConversationMessages(conversationId, [
       options?.attachments?.length
@@ -4078,7 +4078,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     );
     const deduped = filtered.bubbles;
     let [reply, reply2] = deduped.length > 0 ? deduped : [""];
-    // Кандидатам на работу первым же ответом отдаём контакт Нозы (владелец 12.12.2026),
+    // Кандидатам на работу первым же ответом отдаём контакт для кандидатов (владелец 12.12.2026, с 16.12 — Баходур),
     // детерминированно, мимо модели и фильтров телефонов. Повторно — не дублируем.
     if (
       reply &&

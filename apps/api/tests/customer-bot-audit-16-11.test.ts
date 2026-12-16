@@ -138,7 +138,7 @@ describe("4. вакансии: номер Нозы один раз, свой н�
   const given = [user("Я по поводу вакансии"), bot(["Открыта вакансия:", position.titleRu, recruitmentPhoneLine("ru")].join("\n"))];
   it("свой номер после номера Нозы (6fd2a4ab, 16.11 02:25): «передал Нозе» и сигнал человеку", () => {
     const text = render("для ватсап напишите 880807101 для звонка 501037101", { topic: "job", turns: given, evidence: [catalog], decision: { refs: ["e0"] } })!;
-    expect(text).toBe("Спасибо, передал ваш номер Нозе, она сама вам позвонит.");
+    expect(text).toBe("Спасибо, передал ваш номер Баходуру, он сам вам позвонит.");
     // The vacancy owners get the signal with the number in the same transaction (lib/customerRecruitmentAlert.ts).
     expect(recruitmentAlertKind(text)).toBe("phone_given");
   });
@@ -213,19 +213,19 @@ describe("ревью #206: вакансии без ложных срабатыв
     expect(job(input)).toMatch(/не получилось связаться|хабар додем/u);
   });
   it("жалоба до номера Нозы — не «передал Нозе»", () => {
-    expect(job("Звоню, не берут трубку", [user("Я по поводу вакансии")])).not.toContain("Передал Нозе");
+    expect(job("Звоню, не берут трубку", [user("Я по поводу вакансии")])).not.toContain("Передал Баходуру");
   });
   it.each(["Могу выйти с 20.11.2026", "Зарплата 3000-5000?", "Опыт с 2019 2024", "Мне 25 лет, опыт 3 года", "ИНН 123456789"])("«%s» — не номер телефона", input => {
     expect(job(input)).not.toContain("передал ваш номер");
   });
   it.each(["Мой номер 93 555 12 34", "+992 93 555 1234", "WhatsApp: 935551234"])("«%s» — номер кандидата", input => {
-    expect(job(input)).toBe("Спасибо, передал ваш номер Нозе, она сама вам позвонит.");
+    expect(job(input)).toBe("Спасибо, передал ваш номер Баходуру, он сам вам позвонит.");
   });
   it("сигнал: круг вакансий, номер в тексте, свой тег на каждый номер; не встал в очередь — исключение", async () => {
     const { enqueueRecruitmentCandidateAlertTx } = await import("../src/lib/customerRecruitmentAlert.js");
     const rows: Array<Record<string, unknown>> = [];
     const tx = { pendingDirectorAlert: { create: async ({ data }: { data: Record<string, unknown> }) => { rows.push(data); return data; } } };
-    const reply = "Спасибо, передал ваш номер Нозе, она сама вам позвонит.";
+    const reply = "Спасибо, передал ваш номер Баходуру, он сам вам позвонит.";
     await enqueueRecruitmentCandidateAlertTx(tx as never, { replyText: reply, customerText: "Мой номер 93 555 12 34", conversationId: "c1", channel: "WHATSAPP", eventKey: "e".repeat(64) });
     await enqueueRecruitmentCandidateAlertTx(tx as never, { replyText: reply, customerText: "Другой: 91 777 88 99", conversationId: "c1", channel: "WHATSAPP", eventKey: "f".repeat(64) });
     expect(rows).toHaveLength(2);
@@ -235,7 +235,7 @@ describe("ревью #206: вакансии без ложных срабатыв
     expect(rows[0].url).toBe("/messages?open=c1");
     // «Cannot get through» (re-review Н2): who to call and the link to this chat.
     rows.length = 0;
-    await enqueueRecruitmentCandidateAlertTx(tx as never, { replyText: "Извините, что не получилось связаться. Передал Нозе, она сама вам позвонит.",
+    await enqueueRecruitmentCandidateAlertTx(tx as never, { replyText: "Извините, что не получилось связаться. Передал Баходуру, он сам вам позвонит.",
       customerText: "Звоню, не берут трубку", conversationId: "c2", channel: "WHATSAPP", eventKey: "a".repeat(64), peer: "992935551234" });
     expect(rows[0]).toMatchObject({ url: "/messages?open=c2", recipientPermission: "vacancies.view" });
     expect(String(rows[0].body)).toContain("+992935551234");
@@ -244,11 +244,11 @@ describe("ревью #206: вакансии без ложных срабатыв
     await expect(enqueueRecruitmentCandidateAlertTx(broken as never, { replyText: reply, customerText: "Мой номер 93 555 12 34", conversationId: "c1", channel: "WHATSAPP", eventKey: "e".repeat(64) })).rejects.toThrow();
   });
   it("сигнал о кандидате не идёт общей дверью «скажет агент»", () => {
-    expect(customerReplyCallsStaff("Спасибо, передал ваш номер Нозе, она сама вам позвонит.")).toBe(false);
+    expect(customerReplyCallsStaff("Спасибо, передал ваш номер Баходуру, он сам вам позвонит.")).toBe(false);
   });
   it("«Мне 25 лет» до номера Нозы — номер Нозы, не «расскажет Ноза» без номера (С1)", () => {
     const text = render("Мне 25 лет, что дальше?", { topic: "job", turns: [user("работа есть?"), bot("Здравствуйте!")], decision: { social: "acknowledge" } }) ?? "";
-    expect(text).toContain("777 070 100");
+    expect(text).toContain("788 264 444");
   });
 });
 

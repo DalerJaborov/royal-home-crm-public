@@ -8,8 +8,8 @@ const catalog = { kind: "open_vacancies" as const, collecting: true, positions,
   sourceHash: recruitmentCatalogHash({ collecting: true, positions }) };
 const video = positions.find(row => row.key === "smm-videographer")!;
 const phoneLine = (language: "ru" | "tg") => language === "ru"
-  ? "Всю информацию о работе даст по телефону наш специалист Ноза: 777 070 100. Позвоните, пожалуйста."
-  : "Дар бораи кор ҳамаи тафсилотро Ноза мегӯяд. Ба ӯ занг занед: 777 070 100.";
+  ? "Всю информацию о работе даст по телефону наш специалист Баходур: 788 264 444. Позвоните, пожалуйста."
+  : "Дар бораи кор ҳамаи тафсилотро Баходур мегӯяд. Ба ӯ занг занед: 788 264 444.";
 const renderJob = (inputText: string, language: "ru" | "tg" = "ru", question = "none", extra = {}) => renderCustomerAgentDecision({
   decision: { kind: "reply", refs: ["e0"], social: "none", question }, evidence: [{ ref: "e0", value: catalog }],
   requestedFacts: [], knownPhoneSource: "none", surface: "dm", language, inputText, maxOutputChars: 4000,

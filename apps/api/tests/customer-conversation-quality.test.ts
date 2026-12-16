@@ -50,7 +50,7 @@ describe("customer conversation quality", () => {
       evidence: [{ ref: "e0", value: vacancies }],
     });
     expect(result).toContain("Да, конечно. Расскажите о себе и своём опыте на таджикском.");
-    expect(result).toContain("Всю информацию о работе даст по телефону наш специалист Ноза: 777 070 100. Позвоните, пожалуйста.");
+    expect(result).toContain("Всю информацию о работе даст по телефону наш специалист Баходур: 788 264 444. Позвоните, пожалуйста.");
     expect(result).not.toContain("Размер зарплаты");
     expect(result).not.toMatch(/\b\d{4,}\b/u);
     expect(result).not.toContain("Какая должность вас интересует?");
@@ -68,7 +68,7 @@ describe("customer conversation quality", () => {
       verifiedContext: context("job", [], position.key), evidence: [{ ref: "e0", value: vacancies }],
     });
     expect(result).toContain("Бале, албатта. Дар бораи худ ва таҷрибаатон ба тоҷикӣ нақл кунед.");
-    expect(result).toContain("Дар бораи кор ҳамаи тафсилотро Ноза мегӯяд. Ба ӯ занг занед: 777 070 100.");
+    expect(result).toContain("Дар бораи кор ҳамаи тафсилотро Баходур мегӯяд. Ба ӯ занг занед: 788 264 444.");
     expect(result).not.toContain("Маош ва соатҳои дақиқ");
     expect(result).not.toMatch(/\b\d{4,}\b/u);
   });

@@ -7,7 +7,15 @@
  * владелец запретил (tajik-phrasebook, do-not-say). Новая строка — по образцу разговорника; прежняя оставлена в
  * RETIRED, чтобы память старых чатов узнавала, что номер уже давали (его не повторяют).
  */
-export const RECRUITMENT_CONTACT = { name: "Ноза", phone: "777 070 100" } as const;
+export const RECRUITMENT_CONTACT = { name: "Баходур", phone: "788 264 444" } as const;
+/** Имя в дательном падеже («передал Баходуру»). */
+export const RECRUITMENT_CONTACT_DATIVE = "Баходуру";
+/**
+ * 16.12.2026, владелец: Ноза больше не РОП — кандидатам даём Баходура и только
+ * номер 788 264 444 (должность не называем). Прежний контакт — здесь, чтобы
+ * номер Нозы, повторённый кандидатом, не принимался за его собственный.
+ */
+export const RETIRED_RECRUITMENT_PHONES: readonly string[] = ["777 070 100"];
 
 export function recruitmentPhoneLine(language: "ru" | "tg"): string {
   return language === "tg"
@@ -17,5 +25,9 @@ export function recruitmentPhoneLine(language: "ru" | "tg"): string {
 
 /** Earlier wording of the same line (sent before 16.11.2026): recognised in memory, never sent again. */
 export function retiredRecruitmentPhoneLines(): string[] {
-  return [`Маълумоти пурраро дар бораи кор мутахассиси мо ${RECRUITMENT_CONTACT.name} бо телефон медиҳад: ${RECRUITMENT_CONTACT.phone}. Лутфан занг занед.`];
+  return [
+    "Маълумоти пурраро дар бораи кор мутахассиси мо Ноза бо телефон медиҳад: 777 070 100. Лутфан занг занед.",
+    "Всю информацию о работе даст по телефону наш специалист Ноза: 777 070 100. Позвоните, пожалуйста.",
+    "Дар бораи кор ҳамаи тафсилотро Ноза мегӯяд. Ба ӯ занг занед: 777 070 100.",
+  ];
 }
