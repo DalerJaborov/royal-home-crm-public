@@ -381,7 +381,7 @@ export async function publishFacebookPhotoPost(
       const body = await readJson(res);
       const id = body.id as string | undefined;
       if (!res.ok || !id) {
-        return { ok: false, error: `Не удалось загрузить фото в Facebook: ${graphErrorMessage(body, `HTTP ${res.status}`)}` };
+        return { ok: false, error: `Не удалось загрузить фото в Facebook: ${graphErrorMessage(body, `HTTP ${res.status}`)}`, graphError: instagramGraphRefusal("create", res.status, body) };
       }
       photoIds.push(id);
     }
@@ -399,7 +399,7 @@ export async function publishFacebookPhotoPost(
     const feedBody = await readJson(feedRes);
     const postId = feedBody.id as string | undefined;
     if (!feedRes.ok || !postId) {
-      return { ok: false, error: graphErrorMessage(feedBody, `HTTP ${feedRes.status}`) };
+      return { ok: false, error: graphErrorMessage(feedBody, `HTTP ${feedRes.status}`), graphError: instagramGraphRefusal("publish", feedRes.status, feedBody) };
     }
     return { ok: true, mediaId: postId, permalink: `https://www.facebook.com/${postId}` };
   } catch (err) {
