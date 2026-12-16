@@ -76,7 +76,7 @@ export async function loadSafetySettings(): Promise<SafetySettings> {
     if (parsed.success) storedSets = parsed.data;
   }
   return {
-    capEnabled: row?.socialVideoDailyCapEnabled ?? true,
+    capEnabled: row?.socialVideoDailyCapEnabled ?? false,
     capPerAccount: clampCap(row?.socialVideoDailyCapPerAccount ?? SOCIAL_VIDEO_DAILY_CAP_DEFAULT),
     storedSets,
     pauses: parsePauses(row?.socialVideoAccountPauses),

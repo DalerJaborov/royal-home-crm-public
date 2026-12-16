@@ -39,7 +39,7 @@ export function SocialVideoSafetySection() {
     if (info && draft === null) setDraft(info.sets.map((s) => ({ id: s.id, name: s.name, destinations: s.destinations })));
   }, [info, draft]);
 
-  const capEnabled = info?.safety.capEnabled ?? true;
+  const capEnabled = info?.safety.capEnabled ?? false;
   const cap = info?.safety.capPerAccount ?? 3;
   const options = addressOptions(channels);
   const run = (body: Parameters<typeof save.mutate>[0], after?: () => void) => {
