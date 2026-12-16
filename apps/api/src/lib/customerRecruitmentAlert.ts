@@ -1,13 +1,16 @@
 import type { TxClient } from "../db.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
 import { candidatePhones, recruitmentFollowUpLine } from "../ai/customerAgentLiveWording.js";
+import { RECRUITMENT_CONTACT } from "@royal-home/shared";
+import { recruitmentContactAgentIds } from "./recruitmentAlertRecipients.js";
 
 /**
  * СИГНАЛ О КАНДИДАТЕ — ВМЕСТЕ С ОТВЕТОМ, В ОДНОЙ ТРАНЗАКЦИИ (ревью #206, В3, 16.11.2026).
  *
  * Бот отвечает соискателю «Спасибо, передал ваш номер Нозе, она сама вам позвонит» или, после «звонила — никто не
  * берёт», «Передал Нозе». Это правда только если те, кто разбирает вакансии, правда получили сигнал. Поэтому:
- *  - получатели — круг вакансий (право `vacancies.view`, та же дверь, что `lib/clientToCandidate.ts::notifyCandidateOwners`),
+ *  - получатели — лично контакт для кандидатов (владелец 16.12.2026, lib/recruitmentAlertRecipients.ts); не нашёлся —
+ *    круг вакансий (право `vacancies.view`, та же дверь, что `lib/clientToCandidate.ts::notifyCandidateOwners`),
  *    а не закреплённый агент чата;
  *  - номер кандидата — в тексте сигнала (Ноза звонит по телефону, в чат не пишет);
  *  - сигнал ставится в очередь руководству (`enqueueDirectorAlert`) в ТОЙ ЖЕ транзакции, что и ответ клиенту: нет
@@ -43,14 +46,16 @@ export async function enqueueRecruitmentCandidateAlertTx(tx: TxClient, input: {
   const reach = [input.name?.trim() || null, phones.length ? phones.join(", ") : peerPhone].filter(Boolean).join(", ");
   const who = reach ? `${reach} (${input.channel})` : `чат ${input.channel}, номера в переписке нет`;
   const url = `/messages?open=${input.conversationId}`;
+  const recipientAgentIds = await recruitmentContactAgentIds(tx);
+  const contact = RECRUITMENT_CONTACT.name;
   const queued = await enqueueDirectorAlert(kind === "phone_given" ? {
     title: "💼 Кандидат оставил номер",
-    body: `Перезвоните кандидату: ${who}. Бот ответил, что Ноза сама позвонит.`,
-    url, kind: "oversight", tag: `candidate-phone-${input.conversationId}-${tail}`, recipientPermission: "vacancies.view",
+    body: `Перезвоните кандидату: ${who}. Бот ответил, что ${contact} сам позвонит.`,
+    url, kind: "oversight", recipientAgentIds, tag: `candidate-phone-${input.conversationId}-${tail}`, recipientPermission: "vacancies.view",
   } : {
     title: "💼 Кандидат не может дозвониться",
-    body: `Кандидат не может дозвониться до Нозы: ${who}. Бот ответил, что Ноза сама позвонит.`,
-    url, kind: "oversight", tag: `candidate-unreachable-${input.conversationId}-${input.eventKey.slice(0, 16)}`,
+    body: `Кандидат не может дозвониться: ${who}. Бот ответил, что ${contact} сам позвонит.`,
+    url, kind: "oversight", recipientAgentIds, tag: `candidate-unreachable-${input.conversationId}-${input.eventKey.slice(0, 16)}`,
     recipientPermission: "vacancies.view",
   }, tx);
   if (!queued) throw new Error("Recruitment alert was not queued");

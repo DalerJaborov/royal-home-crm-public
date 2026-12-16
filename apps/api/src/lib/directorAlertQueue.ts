@@ -42,6 +42,8 @@ interface EnqueueParams {
   /** Ровно один из этих двух: право (findAgentsWithPermission) или роли (Agent.role). */
   recipientPermission?: PermissionId;
   recipientRoles?: Role[];
+  /** Лично этим сотрудникам; право/роли выше — запасной круг, если никто из них уже не действует. */
+  recipientAgentIds?: string[];
   /** Не слать этому агенту, даже если он входит в право/роли выше (например,
    *  директор не должен получить дубль о своём же новом устройстве). */
   excludeAgentId?: string;
@@ -92,6 +94,7 @@ export async function enqueueDirectorAlert(
         tag: params.tag ?? null,
         recipientPermission: params.recipientPermission ?? null,
         recipientRoles: params.recipientRoles ?? [],
+        recipientAgentIds: params.recipientAgentIds ?? [],
         excludeAgentId: params.excludeAgentId ?? null,
         urgent: params.severity === "critical" || params.realtime === true,
         realtime: params.realtime === true,
@@ -159,8 +162,14 @@ export async function flushDirectorAlertQueue(now: Date = new Date()): Promise<n
     body?: string | null;
     recipientPermission: string | null;
     recipientRoles: string[];
+    recipientAgentIds?: string[];
     excludeAgentId: string | null;
   }): Promise<{ resolved: string[]; filtered: string[]; fallback: boolean }> {
+    // ЛИЧНЫЕ ПОЛУЧАТЕЛИ (16.12.2026): кто из них ещё действует — тем и только тем.
+    if (item.recipientAgentIds?.length) {
+      const personal = (await prisma.agent.findMany({ where: { id: { in: item.recipientAgentIds }, isActive: true }, select: { id: true } })).map(a => a.id);
+      if (personal.length) return { resolved: personal, filtered: item.excludeAgentId ? personal.filter(id => id !== item.excludeAgentId) : personal, fallback: false };
+    }
     if (await isPrivateNotification(item)) {
       const resolved = await investigationRecipients();
       return { resolved, filtered: item.excludeAgentId ? resolved.filter((id) => id !== item.excludeAgentId) : resolved, fallback: false };
