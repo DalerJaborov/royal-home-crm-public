@@ -47,3 +47,37 @@ export function useThreadsProfile(enabled = true) {
     enabled,
   });
 }
+
+export interface ThreadsExtraAccount {
+  id: string;
+  title: string;
+  username: string | null;
+  avatarUrl: string | null;
+  enabled: boolean;
+  connectedAt: string;
+  tokenExpiresAt: string | null;
+}
+
+/** Дополнительные аккаунты Threads (второй и далее) — этап 2, 16.12.2026. */
+export function useThreadsAccounts(enabled = true) {
+  return useQuery({
+    queryKey: ["threads", "accounts"],
+    queryFn: () => api<{ accounts: ThreadsExtraAccount[] }>("/threads/accounts"),
+    enabled,
+  });
+}
+
+export function useThreadsAccountActions() {
+  const qc = useQueryClient();
+  const done = () => {
+    qc.invalidateQueries({ queryKey: ["threads", "accounts"] });
+    qc.invalidateQueries({ queryKey: ["social-videos"] });
+  };
+  return {
+    toggle: useMutation({
+      mutationFn: (v: { id: string; enabled: boolean }) => api(`/threads/accounts/${v.id}`, { method: "PATCH", body: { enabled: v.enabled } }),
+      onSuccess: done,
+    }),
+    remove: useMutation({ mutationFn: (id: string) => api(`/threads/accounts/${id}`, { method: "DELETE" }), onSuccess: done }),
+  };
+}

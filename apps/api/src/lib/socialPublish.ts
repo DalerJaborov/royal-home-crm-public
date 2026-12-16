@@ -3009,6 +3009,8 @@ export async function publishThreadsVideo(creds: ThreadsCredentials, videoUrl: s
         channel: "THREADS",
         ok: false,
         error: graphErrorMessage(createBody, `HTTP ${createRes.status}`),
+        // Код отказа нужен автопаузе аккаунта (368/190/спам) — как у Instagram.
+        graphError: instagramGraphRefusal("create", createRes.status, createBody),
         ...(!createRes.ok && isMetaMediaFetchRetriable(graphErrorInfo(createBody)) ? { retriable: true } : {}),
       };
     }
@@ -3057,7 +3059,12 @@ export async function publishThreadsVideo(creds: ThreadsCredentials, videoUrl: s
     const publishBody = await readJson(publishRes);
     const postId = publishBody.id as string | undefined;
     if (!publishRes.ok || !postId) {
-      return { channel: "THREADS", ok: false, error: graphErrorMessage(publishBody, `HTTP ${publishRes.status}`) };
+      return {
+        channel: "THREADS",
+        ok: false,
+        error: graphErrorMessage(publishBody, `HTTP ${publishRes.status}`),
+        graphError: instagramGraphRefusal("publish", publishRes.status, publishBody),
+      };
     }
     const permalink = await fetchThreadsPermalink(postId, accessToken);
     return { channel: "THREADS", ok: true, postId, ...(permalink ? { permalink } : {}) };
@@ -3189,6 +3196,8 @@ export async function publishApprovedPost(params: {
    */
   instagramTargets?: Array<{ key: string; token: string }>;
   telegramTargets?: Array<{ key: string; chatId: string }>;
+  /** Аккаунты Threads по выбору (этап 2, 16.12.2026): не заданы — один основной из Настроек, как всегда. */
+  threadsTargets?: Array<{ key: string; userId: string; accessToken: string }>;
   /** Адреса (ключи), которые уже вышли или не нужны, — их пропускаем внутри канала с несколькими аккаунтами. */
   skipKeys?: string[];
 }): Promise<PublishResult[]> {
@@ -3663,11 +3672,18 @@ export async function publishApprovedPost(params: {
   // публичной ссылке (videoUrl), а не с диска — своего условия на
   // "/uploads/" не требует. Не настроено (нет accessToken/userId) — канал
   // пропускается молча, как остальные непонастроенные каналы.
-  const threadsAccessToken = decryptSecretSafe(settings?.threadsAccessToken ?? null);
-  if (threadsAccessToken && settings?.threadsUserId && !skip.has("THREADS")) {
-    await noteStarted("THREADS");
-    const threadsCreds: ThreadsCredentials = { userId: settings.threadsUserId, accessToken: threadsAccessToken };
-    const result = await publishThreadsVideo(threadsCreds, videoUrl, params.caption);
+  const threadsPrimaryToken = decryptSecretSafe(settings?.threadsAccessToken ?? null);
+  const threadsTargets: Array<{ key: string; userId: string; accessToken: string }> = params.threadsTargets
+    ? skip.has("THREADS")
+      ? []
+      : params.threadsTargets.filter((t) => !skipKeys.has(t.key))
+    : threadsPrimaryToken && settings?.threadsUserId && !skip.has("THREADS")
+      ? [{ key: "THREADS", userId: settings.threadsUserId, accessToken: threadsPrimaryToken }]
+      : [];
+  for (const target of threadsTargets) {
+    await noteStarted("THREADS", target.key);
+    const result = await publishThreadsVideo({ userId: target.userId, accessToken: target.accessToken }, videoUrl, params.caption);
+    if (params.threadsTargets) result.destinationKey = target.key;
     results.push(result);
     await notePublished(result);
     // pending — контейнер, вероятно, ещё жив у Threads (см. докстринг

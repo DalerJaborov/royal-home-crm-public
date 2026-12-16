@@ -957,9 +957,17 @@
       "danger": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
+    "apps/api/src/lib/metaConnectCheck.ts": {
+      "count": 1,
+      "reason": "title — название аккаунта Threads из Настроек (16.12.2026), не поле объекта"
+    },
     "apps/api/src/lib/socialVideoChannels.ts": {
-      "count": 9,
-      "reason": "учтено при вводе сторожа: служебная библиотека"
+      "count": 11,
+      "reason": "учтено при вводе сторожа: служебная библиотека; +2 — название аккаунта Threads (16.12.2026), не поле объекта"
+    },
+    "apps/api/src/lib/threadsAccounts.ts": {
+      "count": 2,
+      "reason": "title — название аккаунта Threads (16.12.2026), не поле объекта"
     },
     "apps/api/src/lib/socialVideoPosts.ts": {
       "count": 6,
