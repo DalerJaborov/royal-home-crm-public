@@ -259,4 +259,24 @@ describe("аккаунты Threads в базе", () => {
       await prisma.settings.update({ where: { id: "singleton" }, data: { threadsUserId: prev.threadsUserId, threadsAccessToken: prev.threadsAccessToken } });
     }
   });
+
+  it("переподключение снимает паузу за отозванный ключ (190), но не за спам (368)", async () => {
+    const actual = await vi.importActual<typeof import("../src/lib/threadsAccounts.js")>("../src/lib/threadsAccounts.js");
+    const id = `t-${runId}-pause`;
+    const login = { userId: id, token: "stand-token", expiresAt: new Date(Date.now() + 60 * 24 * 3600_000), username: "p", avatarUrl: null };
+    const prev = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { threadsUserId: true, threadsAccessToken: true } });
+    try {
+      const { encryptSecret } = await import("../src/crypto.js");
+      await prisma.settings.update({ where: { id: "singleton" }, data: { threadsUserId: `t-${runId}-m3`, threadsAccessToken: encryptSecret("stand-m") } });
+      const { id: rowId } = await actual.saveThreadsLogin(login);
+      const until = new Date(Date.now() + 3600_000).toISOString();
+      for (const [code, stays] of [[368, true], [190, false]] as const) {
+        await prisma.settings.update({ where: { id: "singleton" }, data: { socialVideoAccountPauses: { [`THREADS:${rowId}`]: { until, code, reason: "x" } } } });
+        await actual.saveThreadsLogin(login);
+        expect(Boolean((await loadSafetySettings()).pauses[`THREADS:${rowId}`])).toBe(stays);
+      }
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { threadsUserId: prev.threadsUserId, threadsAccessToken: prev.threadsAccessToken } });
+    }
+  });
 });

@@ -3,7 +3,7 @@ import { decryptSecretSafe, encryptSecret } from "../crypto.js";
 import { fetchWithRetry } from "../messengers/meta.js";
 import { describeError } from "./describeError.js";
 import { logSystemError } from "./systemError.js";
-import { resumeAccount } from "./socialVideoSafety.js";
+import { loadSafetySettings, resumeAccount } from "./socialVideoSafety.js";
 import { THREADS_GRAPH_BASE, graphErrorMessage, readJson } from "./socialPublish.js";
 
 /**
@@ -84,7 +84,7 @@ export async function saveThreadsLogin(input: {
   const existingExtra = await prisma.threadsAccount.findUnique({ where: { externalId: input.userId }, select: { id: true } });
   if (!existingExtra && (!hasPrimary || settings?.threadsUserId === input.userId)) {
     // Переподключили ключ — пауза «Meta отозвала ключ» больше не нужна.
-    await resumeAccount("THREADS");
+    await liftRevokedKeyPause("THREADS");
     await prisma.settings.update({
       where: { id: "singleton" },
       data: {
@@ -104,8 +104,16 @@ export async function saveThreadsLogin(input: {
     create: { externalId: input.userId, title, username: input.username, avatarUrl: input.avatarUrl, token: encryptSecret(input.token), tokenExpiresAt: input.expiresAt },
     update: { title, username: input.username, avatarUrl: input.avatarUrl, token: encryptSecret(input.token), tokenExpiresAt: input.expiresAt, connectedAt: new Date(), enabled: true },
   });
-  await resumeAccount(`THREADS:${row.id}`);
+  await liftRevokedKeyPause(`THREADS:${row.id}`);
   return { target: "extra", id: row.id };
+}
+
+/**
+ * Переподключение снимает только паузу «Meta отозвала ключ» (190). Паузу за спам (368) не трогаем: новый ключ не
+ * отменяет ограничение Meta, и следующий ролик в такой аккаунт может кончиться блокировкой посерьёзнее.
+ */
+async function liftRevokedKeyPause(key: string): Promise<void> {
+  if ((await loadSafetySettings()).pauses[key]?.code === 190) await resumeAccount(key);
 }
 
 const REFRESH_BEFORE_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000;
