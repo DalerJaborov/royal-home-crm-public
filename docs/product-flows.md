@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2612**; вместе с задачами по расписанию и фоновыми заданиями — **4697**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2612**; вместе с задачами по расписанию и фоновыми заданиями — **4696**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -30968,11 +30968,6 @@
         - return;
           · дальше не идёт, ничего не меняя
       - если !row.conversationId
-        - если chatId
-          - await notifyUnansweredCustomerTurn({ reason, channel: input!.channel, peer: input!.peer, conversationId: chat…
-            · зовёт notifyUnansweredCustomerTurn()
-          - return;
-            · дальше не идёт, ничего не меняя
         - await notifyUnansweredCustomerTurn({ reason, channel: input?.channel ?? "", peer: input?.peer ?? "", conversa…
           · зовёт notifyUnansweredCustomerTurn()
         - return;
