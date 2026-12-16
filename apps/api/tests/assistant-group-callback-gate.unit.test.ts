@@ -88,6 +88,8 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "./assistantName.js": assistantName,
     // Кнопка «Подключиться» (этап 3): своё нажатие разбирает assistantGroupLink.ts, здесь мимо.
     "./assistantGroupLink.js": { handleGroupLinkCallback: async () => false },
+    // «Вернувшийся не новенький» (16.12.2026): реплика в группе отмечает человека знакомым — здесь мимо.
+    "./assistantGroupNewcomer.js": { markGroupPeopleKnown: async () => undefined },
     "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
     "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
     // Имя по смыслу и текст без признаков ИИ (28.11.2026): модель имени не зовётся — нажатия кнопок имени не содержат.

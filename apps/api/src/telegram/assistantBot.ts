@@ -17,7 +17,7 @@ import { matchGroupPublicShellQuestion, replyGroupPublicShellQuestion, replyPubl
 import { loadAssistantTelegramContext, retainAssistantTelegramTranscript } from "./assistantGroupContext.js";
 import { findPropertiesByRef } from "../lib/propertyRefLookup.js";
 import { trashedPropertyNoteFor } from "../ai/assistant/tools/propertyPresenter.js";
-import { claimNewMemberWelcome, offerTelegramLinkToNewcomer, releaseNewMemberWelcome, sendColleagueWelcome } from "./assistantGroupNewcomer.js";
+import { claimNewMemberWelcome, markGroupPeopleKnown, offerTelegramLinkToNewcomer, releaseNewMemberWelcome, sendColleagueWelcome } from "./assistantGroupNewcomer.js";
 import { ASSISTANT_NAME_SOURCE, addressesAssistantByName, assistantNameAddress, assistantNameAtStart, looksLikeFollowUpToAssistant } from "./assistantName.js";
 import { handleGroupLinkCallback } from "./assistantGroupLink.js";
 import { GROUP_VIDEO_TOO_BIG, groupVideoTooBig, describeGroupVideo, groupConversationBlock, privateDialogBlock, groupVideoOf, liveMediaLabel, livePictureOf } from "./assistantGroupSenses.js";
@@ -1906,6 +1906,11 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
     }
     return true;
   }
+  // УЖЕ ЗНАКОМЫЕ НЕ «НОВЕНЬКИЕ» (16.12.2026, живой случай: Ноза вышла из рабочей группы, её пригласили обратно,
+  // и Шабнам поздоровалась с ней как с новым человеком). Учёт приветствий завели 26.11, и все, кто был в группе
+  // раньше, в нём не значились. Теперь человека отмечает и его реплика в группе, и его выход: вернувшегося не
+  // приветствуем. Без ожидания: отметка не должна тормозить ответ.
+  if (!msg.new_chat_members) void markGroupPeopleKnown(String(msg.chat.id), [msg.from, msg.left_chat_member]).catch(() => undefined);
   const botUsername = await getBotUsername();
   if (!botUsername) return false;
   // До окна диалога и любых разборов: /start и «меню» не реплика и не вопрос к ИИ, а просьба о подсказке.
