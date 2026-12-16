@@ -157,6 +157,23 @@ export async function claimNewMemberWelcome(chatId: string, members: unknown, no
 }
 
 /**
+ * ЧЕЛОВЕК УЖЕ ЗНАКОМ ГРУППЕ (16.12.2026): написал в ней или вышел из неё. Ставит отметку «приветствие не нужно»,
+ * если её ещё нет, — тогда при возвращении (Ноза вышла, её пригласили обратно) claimNewMemberWelcome вернёт 0
+ * и Шабнам промолчит. Боты и пустые значения пропускаются; уже отмеченных не трогаем.
+ */
+export async function markGroupPeopleKnown(chatId: string, people: unknown[], now = new Date()): Promise<void> {
+  const ids = [...new Set(people
+    .filter((m): m is { id: number; is_bot?: boolean } => Boolean(m) && typeof (m as { id?: unknown }).id === "number" && (m as { is_bot?: unknown }).is_bot !== true)
+    .map((m) => String(m.id)))];
+  if (!ids.length) return;
+  await prisma.assistantGroupPerson.createMany({
+    data: ids.map((telegramUserId) => ({ chatId, telegramUserId, welcomedAt: now })),
+    skipDuplicates: true,
+  });
+  await prisma.assistantGroupPerson.updateMany({ where: { chatId, telegramUserId: { in: ids }, welcomedAt: null }, data: { welcomedAt: now } });
+}
+
+/**
  * Приветствия не было (кулдаун группы или сбой отправки) — снять отметку, поставленную этим же захватом
  * (сверка по точному времени now), чтобы человек не остался «поприветствованным» без приветствия (ревью 26.11.2026).
  */

@@ -41,7 +41,7 @@ vi.mock("../src/push.js", async (importOriginal) => ({
 }));
 
 const { prisma } = await import("../src/db.js");
-const { offerTelegramLinkToNewcomer, claimNewMemberWelcome, NEWCOMER_HINT_COOLDOWN_MS } = await import("../src/telegram/assistantGroupNewcomer.js");
+const { offerTelegramLinkToNewcomer, claimNewMemberWelcome, markGroupPeopleKnown, NEWCOMER_HINT_COOLDOWN_MS } = await import("../src/telegram/assistantGroupNewcomer.js");
 const { askStaffContactForLink, tryLinkAgentByContact, tryConfirmStaffLinkCode } = await import("../src/lib/telegramAgentLink.js");
 const { cleanupTelegramLinkOffers, LINK_OFFER_RETENTION_MS } = await import("../src/telegram/assistantGroupNewcomer.js");
 const { createTestAgent } = await import("./helpers/ownAgent.js");
@@ -200,6 +200,29 @@ describe("приветствие нового участника — один р
     const id = newTelegramId();
     expect(await offerTelegramLinkToNewcomer(groupMsgAs(id, "Шабнам, салом"), "addressed")).toBe(true);
     expect(await claimNewMemberWelcome(chatId, [{ id: Number(id), is_bot: false }])).toBe(1);
+    expect(await claimNewMemberWelcome(chatId, [{ id: Number(id), is_bot: false }])).toBe(0);
+  });
+
+  // 16.12.2026: Ноза была в группе до учёта приветствий, вышла, её пригласили обратно — Шабнам поздоровалась как с новенькой.
+  it("вышла и вернулась — не новенькая, приветствия нет", async () => {
+    const id = newTelegramId();
+    await markGroupPeopleKnown(chatId, [{ id: Number(id), is_bot: false }]);
+    expect(await claimNewMemberWelcome(chatId, [{ id: Number(id), is_bot: false }])).toBe(0);
+  });
+
+  it("писала в группе — при повторном приглашении не новенькая; бот и пустое отправителем не считаются", async () => {
+    const id = newTelegramId();
+    const bot = newTelegramId();
+    await markGroupPeopleKnown(chatId, [{ id: Number(id), is_bot: false }, undefined, { id: Number(bot), is_bot: true }]);
+    await markGroupPeopleKnown(chatId, [{ id: Number(id), is_bot: false }]);
+    expect(await claimNewMemberWelcome(chatId, [{ id: Number(id), is_bot: false }])).toBe(0);
+    expect(await claimNewMemberWelcome(chatId, [{ id: Number(bot), is_bot: false }])).toBe(1);
+  });
+
+  it("строка от подсказки без приветствия — реплика тоже делает знакомой", async () => {
+    const id = newTelegramId();
+    expect(await offerTelegramLinkToNewcomer(groupMsgAs(id, "Шабнам, салом"), "addressed")).toBe(true);
+    await markGroupPeopleKnown(chatId, [{ id: Number(id), is_bot: false }]);
     expect(await claimNewMemberWelcome(chatId, [{ id: Number(id), is_bot: false }])).toBe(0);
   });
 });
