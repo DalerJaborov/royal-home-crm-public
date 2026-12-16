@@ -927,7 +927,13 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
         // Тот же путь, что у подметалки и сверки после переподписки (callTracker.ts).
         // Тревожить людей пустой записью можно, только когда клиент ТОЧНО ответил —
         // это подтверждает сама станция, а не наша догадка по событиям.
-        collectRecordingAfterFinish(channelId, await finishCall(channelId), dialResult.status === "ANSWER");
+        // Три состояния (17.12.2026): ANSWER — ответил; другой прочитанный DIALSTATUS (CANCEL и т.п.) —
+        // точно не ответил, в файле гудки, расшифровка не нужна; не прочитан — неизвестно, расшифровываем.
+        collectRecordingAfterFinish(
+          channelId,
+          await finishCall(channelId),
+          dialResult.status === "ANSWER" ? true : dialResult.status ? false : undefined
+        );
       } finally {
         finishingChannels.delete(channelId);
       }

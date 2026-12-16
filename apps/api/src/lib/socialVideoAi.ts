@@ -17,7 +17,7 @@ import {
 import { callGemini } from "../ai/geminiClient.js";
 import { resolveGeminiRuntime } from "../ai/geminiSettings.js";
 import { geminiGenerateUrlFor, geminiProxyHeaders } from "../ai/geminiTransport.js";
-import { emptyUsage, logAiCall } from "../ai/shared.js";
+import { emptyUsage, geminiUsageToSpent, logAiCall } from "../ai/shared.js";
 import { moveTrailingEmojiToStart } from "../ai/reelsCaptionAi.js";
 import { stripDashes } from "../ai/seoGenerator.js";
 import {
@@ -601,7 +601,7 @@ interface GeminiImageResponse {
     finishReason?: string;
   }[];
   promptFeedback?: { blockReason?: string };
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
 }
 
 /**
@@ -674,11 +674,7 @@ async function drawGeminiCover(prompt: string, frame: Buffer | null): Promise<{ 
       void logAiCall({
         endpoint: "social-video-cover:gemini",
         model,
-        spent: {
-          ...emptyUsage(),
-          inputTokens: data.usageMetadata?.promptTokenCount ?? 0,
-          outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0,
-        },
+        spent: geminiUsageToSpent(data.usageMetadata),
         ms: Date.now() - started,
         ok: true,
       });

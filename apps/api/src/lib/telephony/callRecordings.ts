@@ -984,6 +984,17 @@ export async function ingestCallRecording(params: IngestRecordingParams): Promis
 }
 
 /**
+ * Не расшифровывать запись автоматически: станция ЯВНО сообщила, что клиент не ответил (clientAnswered === false:
+ * прочитанный DIALSTATUS не ANSWER — CANCEL и т.п.; в файле гудки и автоответчик оператора). Неизвестно (undefined) —
+ * расшифровываем, как раньше. Длительность разговора станции для этого не годится (17.12.2026): у ответа без
+ * ANSWEREDTIME она 0 и у настоящего разговора. Рубильник callTranscribeTalkedOnlyEnabled (по умолчанию ВКЛ).
+ */
+export async function shouldSkipCallTranscription(clientAnswered: boolean | undefined): Promise<boolean> {
+  if (clientAnswered !== false) return false;
+  return automationSwitchOn("callTranscribeTalkedOnlyEnabled").catch(() => true);
+}
+
+/**
  * Хвост ingestCallRecording после того, как относительный путь файла уже известен:
  * скачать → сверить автора → проверить, что там реально звук → сохранить → поставить
  * расшифровку в очередь. Вынесено отдельно, чтобы догоняющий поиск (см. ниже,
@@ -1127,6 +1138,18 @@ async function finalizeFoundRecording(
         recordingDurationSec: typeof durationSec === "number" ? Math.max(0, Math.round(durationSec)) : null,
       },
     });
+
+    /**
+     * НЕ ПЛАТИМ ДОРОГОЙ МОДЕЛИ ЗА ГУДКИ (17.12.2026, разбор счёта Google: выход Pro $105 за месяц,
+     * почти всё — размышления над записями). Pro думает тысячи токенов над любым файлом, даже над
+     * гудками без ответа клиента. Запись сохраняется (строкой выше),
+     * расшифровать её можно кнопкой «Расшифровать заново» — она идёт мимо этой проверки.
+     */
+    if (await shouldSkipCallTranscription(clientAnswered)) {
+      await setStage(interactionId, null);
+      console.log(`[запись] ${interactionId}: не расшифровываем — станция сообщила, что клиент не ответил`);
+      return { ok: true, recordingPath: relative };
+    }
 
     /**
      * ДЛИННЫЙ РАЗГОВОР РАСШИФРОВЫВАЕТСЯ ПО ЧАСТЯМ (12.08.2026).

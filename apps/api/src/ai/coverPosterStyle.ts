@@ -4,7 +4,7 @@ import { explainFailure } from "./coverImage.js";
 import { mimeForExt } from "./photoEnhance.js";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../lib/describeError.js";
-import { emptyUsage, logAiCall } from "./shared.js";
+import { geminiUsageToSpent, logAiCall } from "./shared.js";
 
 /**
  * СВЕТОВАЯ ОБРАБОТКА ФОТО ДЛЯ ОБЛОЖКИ ОБЪЕКТА ЧЕРЕЗ GEMINI (владелец 21.09.2026,
@@ -126,7 +126,7 @@ export async function stylizeCoverPhotoWithGemini(
       }
       const data = (await res.json()) as {
         candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[];
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
       };
       const inline = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
       if (!inline?.data) {
@@ -136,11 +136,7 @@ export async function stylizeCoverPhotoWithGemini(
       void logAiCall({
         endpoint: "cover-poster-style:gemini",
         model,
-        spent: {
-          ...emptyUsage(),
-          inputTokens: data.usageMetadata?.promptTokenCount ?? 0,
-          outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0,
-        },
+        spent: geminiUsageToSpent(data.usageMetadata),
         ms: Date.now() - started,
         ok: true,
       });

@@ -7770,6 +7770,9 @@ model Settings {
   /// ВКЛ: узнавание по приметам (lib/propertyMatch.ts) отдаёт заявку хозяину объекта, сверяет названное имя с
   /// хозяином, при похожих — подсказка руководству. ВЫКЛ — объект только номером/адресом/ссылкой/объявлением.
   callObjectToOwnerEnabled              Boolean @default(true)
+  /// Расшифровывать дорогой моделью только состоявшиеся разговоры (17.12.2026, lib/telephony/callRecordings.ts,
+  /// shouldSkipCallTranscription): станция явно сообщила «клиент не ответил» — запись без расшифровки.
+  callTranscribeTalkedOnlyEnabled       Boolean @default(true)
   /// Клиент в WhatsApp без ответа бота: карточка сама (27.11.2026, lib/unansweredChatTurn.ts).
   chatUnansweredCardEnabled             Boolean @default(true)
   /// Номер одним сообщением в переписке с карточкой — в запасные номера (27.11.2026, ревью #497).
