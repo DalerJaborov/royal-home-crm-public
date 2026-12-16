@@ -73,9 +73,10 @@ function lineSentBefore(context: CustomerAgentVerifiedContext | undefined, line:
   return !!context.sentLineDigests?.includes(digest) ||
     context.turns.some(turn => turn.role === "assistant" && splitLines(turn.text).some(sent => customerAgentLineDigest(sent) === digest));
 }
-/** Noza's number (current or retired wording) was already sent in this conversation: it is not sent again (audit 16.11.2026). */
+/** The CURRENT recruitment contact line was already sent in this conversation: it is not sent again (audit 16.11.2026).
+ *  Retired lines do not count (owner 16.12.2026): a candidate who got Noza's old number gets Bahodur's once. */
 function recruitmentPhoneSaidBefore(context: CustomerAgentVerifiedContext | undefined): boolean {
-  return [recruitmentPhoneLine("ru"), recruitmentPhoneLine("tg"), ...retiredRecruitmentPhoneLines()].some(line => lineSentBefore(context, line));
+  return [recruitmentPhoneLine("ru"), recruitmentPhoneLine("tg")].some(line => lineSentBefore(context, line));
 }
 /** The ad button or a bare greeting, nothing of the customer's own and no object in hand: the opening question is asked. */
 const OPENING_QUESTIONS: readonly string[] = ["property", "topic", "role", "clarify_previous", "budget", "location", "rooms", "seller_details", "preferences", "none"];

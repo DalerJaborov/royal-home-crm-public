@@ -6,6 +6,7 @@ import { type LeadDraft } from "../ai/leadDraft.js";
 import { handoffInstruction } from "../lib/handoffPromise.js";
 import type { FallbackText } from "./replyChain.js";
 import { PUBLIC_AGENCY_CONTACT } from "../lib/publicAgencyContact.js";
+import { RECRUITMENT_CONTACT } from "@royal-home/shared";
 
 /**
  * ОТВЕТ «ЗАЯВКА ПРИНЯТА» — ОДИН НА ВСЕ КАНАЛЫ (Dan 03.10.2026, «один мозг»;
@@ -134,15 +135,15 @@ export const FOREIGN_CONTACT_REPLY: FallbackText = {
  * «принята» законно только после рассказа о себе — иначе благодарим и просим
  * рассказать (lib/jobApplications.ts::candidateStoryCollected).
  */
-export const JOB_CONTACT_PHONE = "777 070 100";
+export const JOB_CONTACT_PHONE = RECRUITMENT_CONTACT.phone;
 export const JOB_CONTACT_REPLY: FallbackText = {
   tg:
     "Ҷойҳои кори кушода:\nМенеҷери фурӯши амволи ғайриманқул\n" +
-    "Дар бораи кор ҳамаи тафсилотро Ноза мегӯяд. Ба ӯ занг занед: 777 070 100, 788 264 444.",
+    `Дар бораи кор ҳамаи тафсилотро ${RECRUITMENT_CONTACT.name} мегӯяд. Ба ӯ занг занед: ${RECRUITMENT_CONTACT.phone}.`,
   ru:
     "Открытая вакансия:\nМенеджер по продаже недвижимости\n" +
-    "Все подробности о работе расскажет Ноза. Позвоните ей: 777 070 100, 788 264 444.",
+    `Все подробности о работе расскажет ${RECRUITMENT_CONTACT.name}. Позвоните ему: ${RECRUITMENT_CONTACT.phone}.`,
 };
-/** Решение владельца 12.12.2026: кандидатов не опрашиваем, отправляем звонить Нозе. */
+/** Решение владельца 12.12.2026: кандидатов не опрашиваем, отправляем звонить (с 16.12.2026 — Баходуру, packages/shared/src/recruitmentContact.ts). */
 export const JOB_ACCEPTED_REPLY: FallbackText = JOB_CONTACT_REPLY;
 export const JOB_TELL_ABOUT_YOURSELF: FallbackText = JOB_CONTACT_REPLY;
