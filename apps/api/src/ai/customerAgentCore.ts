@@ -98,7 +98,9 @@ export interface CustomerCorePorts {
    * and applicable receipts. It must never silently load a new actor grant. */
   assertCurrent(evidence: readonly CustomerAgentEvidence[], wait: CustomerAgentAwaitContext): Promise<boolean>;
   modelTurn(input: { contents: readonly CustomerAgentContent[]; tools: readonly CustomerAgentToolDefinition[];
-    revision: CustomerAgentRevision; operation: ProviderOperation; wait: CustomerAgentAwaitContext }): Promise<CustomerAgentModelTurn>;
+    revision: CustomerAgentRevision; operation: ProviderOperation; wait: CustomerAgentAwaitContext;
+    /** Last bounded round: the adapter forbids tool calls so the model must decide (prod 16.12.2026, `round_limit`). */
+    finalRound?: boolean }): Promise<CustomerAgentModelTurn>;
   /** Real intent/consent/purpose authority + journal, not a grant from args.
    * Unknown commits reconcile through the journal; no second execution. */
   executeAllowedTool(call: CustomerAgentToolCall, input: { operation: ProviderOperation; wait: CustomerAgentAwaitContext }): Promise<CustomerAgentToolResult>;
@@ -591,7 +593,11 @@ export async function runCustomerAgentTurn(original: CustomerCoreFrame, ports: C
     while (rounds < revision.limits.maxRounds) {
       await check();
       if (!boundedInput()) return await confirmCommitted("input_limit");
-      const turn = await waitForPort(wait => ports.modelTurn({ contents: clone(contents), tools: clone(frame.tools), revision: clone(revision), operation, wait }));
+      // ПОСЛЕДНИЙ РАУНД — БЕЗ ВЫЗОВОВ ИНСТРУМЕНТОВ (прод 16.12.2026, `round_limit`). Подсказка serverTurnBudget.finalRound
+      // была только просьбой: модель звала инструмент и в последнем раунде, ход кончался молчанием. Теперь запрет на проводе.
+      const finalRound = serverTurnBudget().finalRound;
+      const turn = await waitForPort(wait => ports.modelTurn({ contents: clone(contents), tools: clone(frame.tools), revision: clone(revision), operation, wait,
+        ...(finalRound ? { finalRound: true } : {}) }));
       rounds++;
       await check();
       if (typeof turn.text !== "string" || !Array.isArray(turn.calls) || !Array.isArray(turn.modelParts)) return held("invalid_model_turn");

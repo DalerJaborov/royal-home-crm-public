@@ -48,3 +48,17 @@ export function chatTypingPauseMs(text: string, minMs = 3000): number {
 export function photoGapMs(): number {
   return Math.round(1200 + Math.random() * 1400);
 }
+
+/**
+ * Через сколько публиковать ответ БОТА ПОД ПОСТОМ (комментарий Instagram, Facebook, YouTube): 1-2 минуты, мгновенный
+ * ответ выдаёт робота. С 16.12.2026 это СРОК в строке очереди (InstagramComment.replyDueAt), а не сон внутри тика крона:
+ * тик держал общий замок до двенадцати минут, и комментарии ядра за это время истекали, не дождавшись ни одной попытки
+ * (прод: 21 из 42 FAILED за 30 дней — `managed_core:failed:expired`). Под тестами (process.env.VITEST) — ноль: ответ
+ * уходит сразу, как раньше при подменённом `sleep`; тесты самой паузы подменяют эту функцию.
+ */
+export const COMMENT_REPLY_PACE_MIN_MS = 60_000;
+export const COMMENT_REPLY_PACE_MAX_MS = 120_000;
+export function commentReplyPaceMs(): number {
+  if (process.env.VITEST) return 0;
+  return Math.round(COMMENT_REPLY_PACE_MIN_MS + Math.random() * (COMMENT_REPLY_PACE_MAX_MS - COMMENT_REPLY_PACE_MIN_MS));
+}

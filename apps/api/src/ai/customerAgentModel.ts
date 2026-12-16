@@ -4,7 +4,9 @@ import type { ProviderOperation } from "./providerContract.js";
 import type { CustomerAgentContent, CustomerAgentModelTurn, CustomerAgentToolDefinition, CustomerAgentAwaitContext } from "./customerAgentCore.js";
 
 type ModelInput = { contents: readonly CustomerAgentContent[]; tools: readonly CustomerAgentToolDefinition[];
-  revision: CustomerAgentRevision; operation: ProviderOperation; wait: CustomerAgentAwaitContext };
+  revision: CustomerAgentRevision; operation: ProviderOperation; wait: CustomerAgentAwaitContext;
+  /** Last bounded round of the turn: tools stay declared, calls are forbidden — the model must answer. */
+  finalRound?: boolean };
 type WireCall = typeof callGeminiTools;
 /** Construct only in the real server adapter after approved policy/profile
  * lookup. Keys/system are closure state, never part of the model frame/result. */
@@ -34,6 +36,7 @@ export function createCustomerAgentModel(options: {
       contents: structuredClone(input.contents) as Parameters<WireCall>[0]["contents"],
       tools: structuredClone(input.tools) as Parameters<WireCall>[0]["tools"],
       maxTokens: input.revision.limits.maxModelOutputTokens,
+      ...(input.finalRound ? { forbidFunctionCalls: true } : {}),
       timeoutMs: Math.max(1, Math.min(input.operation.remainingMs(), input.wait.deadlineAt - Date.now())), providerOperation: input.operation });
     input.operation.check();
     if (input.wait.signal.aborted || Date.now() >= input.wait.deadlineAt) throw new Error("Original model deadline unavailable");

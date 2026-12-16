@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { outsideAreaAcceptedText, SERVICE_AREA_WORK_RU } from "../lib/serviceArea.js";
 import { prepareCustomerPublicAgentDraft, publicAgentCommentLane, finishPublicAgentDecision } from "../lib/customerPublicAgentTurn.js";
 import { expireUnsentPublicAgentPlans } from "../lib/customerPublicAgentFailure.js";
@@ -17,6 +18,7 @@ import { logTimeline } from "../lib/timeline.js";
 import { recordInterest } from "../lib/propertyInterest.js";
 import { cleanOutgoingReply, isReactionOnly, stripMachineTypography } from "../ai/replyGuards.js";
 import { stripPublicBargainPromise } from "../ai/publicBargainGuard.js";
+import { safeCauseCode } from "../ai/customerAgentCore.js";
 import { findAgentsWithPermission } from "../lib/recipients.js";
 import { sendPushToAgents } from "../push.js";
 import { callAiText } from "../ai/client.js";
@@ -75,7 +77,7 @@ import { createLeadFromChannel } from "../services/leads/intake.js";
 import { findPhoneOwners } from "../lib/clientPhones.js";
 import { commentDecisionProviderSchema, type ClientSource, type CommentDecision } from "@royal-home/shared";
 import { commentDecisionCapabilities, validateCommentDecision } from "../ai/commentDecision.js";
-import { sleep } from "./humanPacing.js";
+import { commentReplyPaceMs } from "./humanPacing.js";
 import {
   graphModerationOutcome, requireModerationAccepted, moderationErrorOutcome,
   moderationFailureNote, moderationAcceptedNote, type ModerationOutcome, type ModerationProvider,
@@ -89,6 +91,7 @@ import { ingestInstagramComments, ingestManagedMetaPublicComments, isCommentsBot
 export { ingestInstagramComments, ingestManagedMetaPublicComments, parseIncomingComments };
 import {
   deleteYouTubeComment,
+  isYouTubeTransientError,
   fetchYouTubeVideoInfo,
   holdYouTubeCommentForReview,
 } from "./youtubeComments.js";
@@ -112,27 +115,107 @@ import {
  * крон раз в минуту разбирает подошедшие (`processDueComments`).
  */
 
-/** Пауза перед ПУБЛИКАЦИЕЙ текста под постом (см. humanReplyDelay) — не перед
- *  решением, что с комментарием делать. До 05.09.2026 держала весь разбор, включая
- *  hide/delete; теперь только момент, когда бот говорит от своего имени публично. */
-const REPLY_DELAY_MIN_MS = 60_000;
-const REPLY_DELAY_MAX_MS = 120_000;
+/**
+ * ЧЕЛОВЕЧЕСКАЯ ПАУЗА ПЕРЕД ПУБЛИЧНЫМ ОТВЕТОМ — СРОКОМ В СТРОКЕ, А НЕ СНОМ В ТИКЕ (16.12.2026).
+ *
+ * Бот говорит под постом не мгновенно, а через 1-2 минуты (commentReplyPaceMs, messengers/humanPacing.ts) — обычный ответ,
+ * реакция-смайлик, ответ собственнику и ответ на номер в комментарии. hide/delete/ignore ничего не публикуют и не ждут.
+ * Воронка лид-магнита (tryLeadMagnetComment, lm_author_nudged) — намеренное исключение (владелец 16.08.2026).
+ *
+ * До 16.12 пауза была `await sleep(60-120 с)` ВНУТРИ тика крона, а тик держит общий замок (cron.ts, isCommentsRunning):
+ * пока один ответ «ждал», новые комментарии стояли за замком до двенадцати минут, и у комментариев ядра истекал срок
+ * хода (120 с от получения) — их закрывал `expired` ещё до первой попытки (прод: 21 из 42 FAILED за 30 дней).
+ * Теперь готовый текст и итог ложатся в строку (status PENDING, replyText, note `paced_reply:{…}`, replyDueAt = срок),
+ * тик идёт дальше, а через 1-2 минуты следующий тик только публикует (publishPacedReply). Захват строки тот же (CAS),
+ * попытка на ожидание не тратится. Следующий комментарий того же автора ждёт, пока этот ответ не опубликован
+ * (pacedReplyDueForAuthor / holdBehindPacedReply): ограничитель круга и проверка повтора видят его, как раньше видели после сна.
+ */
+const PACED_NOTE_PREFIX = "paced_reply:";
+const pacedPlanSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("reply"), status: z.enum(["REPLIED", "ESCALATED"]), note: z.string().max(400).nullable() }).strict(),
+  z.object({ kind: z.literal("phone"), dmSent: z.boolean(), dmNote: z.string().max(120).nullable(), clientId: z.string().max(64).nullable(),
+    commentBlocked: z.boolean() }).strict(),
+]);
+type PacedPlan = z.infer<typeof pacedPlanSchema>;
+
+function readPacedPlan(row: { note?: string | null; replyText?: string | null }): PacedPlan | null {
+  if (!row.note?.startsWith(PACED_NOTE_PREFIX) || !row.replyText) return null;
+  try {
+    const parsed = pacedPlanSchema.safeParse(JSON.parse(row.note.slice(PACED_NOTE_PREFIX.length)));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
- * Пауза перед тем, как бот заговорит под постом от своего имени — обычный ответ
- * и одиночная реакция-смайлик (isReactionOnly). hide/delete/ignore ничего не
- * публикуют и эту функцию не вызывают вовсе — им незачем ждать.
- *
- * Воронка лид-магнита (tryLeadMagnetComment, lm_author_nudged) — намеренное
- * исключение: пауза там уже проверена и отвергнута отдельным решением владельца
- * 16.08.2026 («жду две минуты — ни ответа, ни файла»), эту функцию она не вызывает.
- *
- * `sleep` — из messengers/humanPacing.ts, а не свой таймер: та же пауза, что держит
- * переписку в директе человечной, и тот же путь для теста подменить её на мгновенную
- * (см. tests/instagram-comments.test.ts, vi.mock humanPacing.js).
+ * Отложить публикацию: true — текст и итог записаны в строку, ответ уйдёт сроком; false — пауза нулевая (тесты), публикуй
+ * сразу. `facts` — то, что уже случилось (личное ушло, объект найден, комментарий скрыт): пишется сейчас, а не после ответа.
  */
-async function humanReplyDelay(): Promise<void> {
-  await sleep(REPLY_DELAY_MIN_MS + Math.random() * (REPLY_DELAY_MAX_MS - REPLY_DELAY_MIN_MS));
+async function schedulePacedReply(row: QueuedComment, text: string, plan: PacedPlan, facts: Record<string, unknown> = {}): Promise<boolean> {
+  const paceMs = commentReplyPaceMs();
+  if (paceMs <= 0) return false;
+  await finish(row.id, { ...facts, status: "PENDING", replyText: text, replyCommentId: null, repliedAt: null,
+    note: `${PACED_NOTE_PREFIX}${JSON.stringify(plan)}`, replyDueAt: new Date(Date.now() + paceMs),
+    // Ожидание — не попытка: захват уже прибавил одну, возвращаем, чтобы на сбой публикации остались все повторы.
+    attempts: row.attempts });
+  return true;
+}
+
+/** Дольше этого отложенный ответ (сбой публикации ждёт повтора с растущей паузой) соседей того же автора не держит. */
+const PACED_AUTHOR_HOLD_MS = 30 * 60 * 1000;
+
+/**
+ * У автора уже ждёт опубликования ответ бота — его следующий комментарий подождёт (как при прежнем сне по очереди).
+ * Возвращает самый поздний срок такого ответа или null.
+ */
+async function pacedReplyDueForAuthor(row: QueuedComment): Promise<Date | null> {
+  const waiting = await prisma.instagramComment.aggregate({
+    where: { id: { not: row.id }, channel: row.channel, authorId: row.authorId, status: { in: ["PENDING", "WORKING"] },
+      note: { startsWith: PACED_NOTE_PREFIX }, updatedAt: { gte: new Date(Date.now() - PACED_AUTHOR_HOLD_MS) } },
+    _max: { replyDueAt: true },
+  });
+  return waiting._max.replyDueAt;
+}
+
+/**
+ * Отложить комментарий автора, чей ответ ещё ждёт публикации: срок — сразу после того ответа (ревью #614). Просто
+ * пропустить строку нельзя: она оставалась PENDING со старым сроком, выборка (orderBy replyDueAt, take BATCH_LIMIT)
+ * снова брала её первой, и шестнадцать таких строк одного болтливого автора занимали ВЕСЬ проход — ни сам отложенный
+ * ответ (его срок позже), ни чужие комментарии, ни комментарии ядра (срок хода 120 с) в выборку не попадали.
+ * Без захвата и без траты попытки; условие то же, что у захвата (строку мог взять соседний тик).
+ */
+async function holdBehindPacedReply(row: QueuedComment, pacedDue: Date): Promise<void> {
+  await prisma.instagramComment.updateMany({
+    where: { id: row.id, status: row.status, updatedAt: row.updatedAt },
+    data: { replyDueAt: new Date(Math.max(pacedDue.getTime(), Date.now()) + PACED_HOLD_STEP_MS) },
+  });
+}
+const PACED_HOLD_STEP_MS = 5_000;
+
+/** Конечный итог без публикации: отложенный, но не ушедший текст не должен остаться в строке как «ответ бота». */
+function unpublishedPacedReply(row: QueuedComment): { replyText?: null } {
+  return row.note?.startsWith(PACED_NOTE_PREFIX) ? { replyText: null } : {};
+}
+
+/** Срок паузы настал: только публикация уже решённого текста и запись итога, без нового хода модели. */
+async function publishPacedReply(row: QueuedComment, plan: PacedPlan): Promise<keyof CommentRunStats> {
+  const text = row.replyText!;
+  // Ветку перевели на ядро, пока ответ ждал: старый движок под постом уже не говорит (решение владельца 31.10).
+  if ((await publicAgentCommentLane(row.id).catch(() => "legacy" as const)) === "moved") {
+    await finish(row.id, { status: "SKIPPED", note: "legacy_lane_moved", replyText: null });
+    return "skipped";
+  }
+  const account = row.channel === "YOUTUBE"
+    ? { id: null as string | null, token: undefined as string | undefined }
+    : await resolveIncomingAccount(row.channel, row.accountExternalId ?? undefined);
+  if (plan.kind === "phone") {
+    return commentPhonePublicTail(row, { replyText: text, dmSent: plan.dmSent, dmNote: plan.dmNote, clientId: plan.clientId,
+      commentBlocked: plan.commentBlocked, token: account.token });
+  }
+  const replyCommentId = await postCommentReply(row, text, account.token);
+  await finish(row.id, { status: plan.status, note: plan.note, replyText: text, replyCommentId, repliedAt: new Date() });
+  return plan.status === "ESCALATED" ? "escalated" : "replied";
 }
 
 /**
@@ -1192,6 +1275,10 @@ export type QueuedComment = {
   attempts: number;
   createdAt: Date;
   updatedAt: Date;
+  /** Строка из очереди приходит целиком (selectDueComments): отложенный ответ (paced_reply) и признак ядра читаются отсюда. */
+  note?: string | null;
+  replyText?: string | null;
+  publicOriginCiphertext?: string | null;
 };
 
 /**
@@ -1264,10 +1351,24 @@ export async function processDueComments(now: Date = new Date()): Promise<Commen
     if (group) group.push(row);
     else byAuthor.set(key, [row]);
   }
-  await mapWithConcurrency([...byAuthor.values()], COMMENT_CONCURRENCY, async (group) => {
-    for (const row of group) await processClaimedComment(row, stats);
-  });
+  await mapWithConcurrency([...byAuthor.values()], COMMENT_CONCURRENCY, (group) => processAuthorComments(group, stats));
   return stats;
+}
+
+/**
+ * Комментарии ОДНОГО автора из выборки — по очереди. Экспортирована для тестов: тот же путь, что у крона, без выборки
+ * по всей таблице (её делят параллельные тесты).
+ */
+export async function processAuthorComments(group: readonly QueuedComment[], stats: CommentRunStats): Promise<void> {
+  for (const row of group) {
+    // Ответ этому автору ждёт срока паузы — его следующий комментарий подождёт (16.12.2026, см. PACED_NOTE_PREFIX).
+    // Комментарии ядра не ждут никогда: у них свой срок хода в 120 секунд.
+    if (!row.publicOriginCiphertext && !readPacedPlan(row)) {
+      const pacedDue = await pacedReplyDueForAuthor(row);
+      if (pacedDue) { await holdBehindPacedReply(row, pacedDue); continue; }
+    }
+    await processClaimedComment(row, stats);
+  }
 }
 
 async function processClaimedComment(row: QueuedComment, stats: CommentRunStats): Promise<void> {
@@ -1291,7 +1392,7 @@ async function processClaimedComment(row: QueuedComment, stats: CommentRunStats)
           await isCustomerAgentCommentOff({ channel: row.channel, accountExternalId: row.accountExternalId })) {
         // Номер из комментария не теряется и при выключенном боте: только заявка, без текстов и скрытия (ревью 1b, №6).
         if (await captureCommentPhoneWhileBotOff(row)) { stats.skipped++; return; }
-        await finish(row.id, { status: "SKIPPED", note: "bot_off" });
+        await finish(row.id, { status: "SKIPPED", note: "bot_off", ...unpublishedPacedReply(row) });
         stats.skipped++;
         return;
       }
@@ -1307,7 +1408,9 @@ async function processClaimedComment(row: QueuedComment, stats: CommentRunStats)
           return;
         }
       }
-      const outcome = await handleComment(row);
+      // Срок человеческой паузы настал — только публикация уже решённого ответа, без второго хода модели.
+      const paced = readPacedPlan(row);
+      const outcome = paced ? await publishPacedReply(row, paced) : await handleComment(row);
       stats[outcome]++;
     } catch (err) {
       await failComment(row, err);
@@ -1415,8 +1518,11 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
       // releases an UNKNOWN attempt or enters generic legacy full-turn retry.
       return "skipped";
     }
-  } catch {
-    void logSystemError("ai", "Обработка публичного комментария общим ядром приостановлена; прежний сценарий не запускался.");
+  } catch (err) {
+    // Причина — только безопасным кодом (safeCauseCode: snake_case, имя класса или HTTP-статус; ни текста клиента, ни ключей).
+    // Прод 16.12.2026: комментарий шесть раз вставал в WORKING с неясным исходом отправки, а журнал ни разу не сказал почему.
+    void logSystemError("ai", `Обработка публичного комментария общим ядром приостановлена (${row.channel}, причина: ${safeCauseCode(err)}); ` +
+      "прежний сценарий не запускался.", { dedupKey: `managed-comment-paused:${safeCauseCode(err)}` });
     return "skipped";
   }
   /**
@@ -1687,7 +1793,7 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
   // комментарий уходит обычным путём — к модели, которая умеет его скрыть.
   if (isReactionOnly(row.text) && !RUDE_EMOJI.test(row.text)) {
     const reply = emojiThanksReply(row.commentId);
-    await humanReplyDelay();
+    if (await schedulePacedReply(row, reply, { kind: "reply", status: "REPLIED", note: null })) return "skipped";
     const replyCommentId = await postCommentReply(row, reply, account.token);
     await finish(row.id, {
       status: "REPLIED",
@@ -2065,10 +2171,19 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
   const replyText = draftReply && !dm.sent && mentionsDirect(draftReply)
     ? withoutDirectMention(draftReply) || leakSafe(commentSelfReply(row.text, commentPhoneTaken))
     : draftReply;
-  if (replyText) await humanReplyDelay();
+  const escalating = decision.action === "escalate" && !selfAnswer;
+  const dmFacts = dm.sent ? { dmSentAt: new Date(), dmText: dmText ?? null } : {};
+  if (replyText && await schedulePacedReply(row, replyText, escalating
+    ? { kind: "reply", status: "ESCALATED", note: (decision.reason ?? "бот не знает ответа").slice(0, 200) }
+    : { kind: "reply", status: "REPLIED", note: selfAnswer ? `self_answer: ${(decision.reason ?? "escalate").slice(0, 160)}` : dm.note ?? null },
+  { propertyId: context.property?.id, ...dmFacts })) {
+    // Человека зовём сейчас: решение принято, ждёт только публикация (раньше звали сразу после неё).
+    if (escalating) await escalate(row, decision.reason);
+    return "skipped";
+  }
   const replyCommentId = replyText ? await postCommentReply(row, replyText, account.token) : null;
 
-  if (decision.action === "escalate" && !selfAnswer) {
+  if (escalating) {
     await escalate(row, decision.reason);
     await finish(row.id, {
       status: "ESCALATED",
@@ -2188,16 +2303,18 @@ async function contactOwner(
     });
   }
   // Публичный ответ собственнику — после личного: личное не ушло — без слов о директе (разбор суток 23.11.2026, K8).
-  let publicReply: { text: string; id: string | null } | undefined;
-  if (opts.publicDraft) {
-    const text = !dm.sent && mentionsDirect(opts.publicDraft) ? withoutDirectMention(opts.publicDraft) || commentSelfReply(row.text) : opts.publicDraft;
-    await humanReplyDelay();
-    publicReply = { text, id: await postCommentReply(row, text, account.token) };
-  }
   const note = (
     `${OWNER_NOTE_PREFIX}${opts.note}; ${dm.sent ? "написали в личку" : `личное: ${dm.note ?? "нет"}`}` +
     (buyers?.total ? `; покупателей: ${buyers.total}` : "")
   ).slice(0, 200);
+  let publicReply: { text: string; id: string | null } | undefined;
+  if (opts.publicDraft) {
+    const text = !dm.sent && mentionsDirect(opts.publicDraft) ? withoutDirectMention(opts.publicDraft) || commentSelfReply(row.text) : opts.publicDraft;
+    if (await schedulePacedReply(row, text, { kind: "reply", status: "REPLIED", note }, {
+      ...(opts.hidden ? { hiddenAt: new Date() } : {}), ...(opts.propertyId ? { propertyId: opts.propertyId } : {}),
+      ...(dm.sent ? { dmSentAt: new Date(), dmText } : {}) })) return "skipped";
+    publicReply = { text, id: await postCommentReply(row, text, account.token) };
+  }
   await finish(row.id, {
     status: publicReply ? "REPLIED" : opts.hidden ? "HIDDEN" : "SKIPPED",
     note,
@@ -2593,39 +2710,59 @@ async function finishCommentPhone(
     /** Ведёт свой агент: публичного «агент свяжется» не нужно. */
     noPublicReply?: boolean }
 ): Promise<keyof CommentRunStats> {
-  let replyText: string | null = null, replyCommentId: string | null = null;
+  let replyText: string | null = null;
   // Аккаунту запрещены и комментарии — только заявка (уже в раздаче), ни ответа, ни скрытия.
   if (!input.dm.sent && !input.commentBlocked && input.dm.note !== "dm_already" && !input.noPublicReply) {
     const turn = await prisma.instagramComment.count({ where: { channel: row.channel, note: { startsWith: "comment_phone" }, replyText: { not: null } } })
       .catch(() => 0);
     replyText = input.leakSafe(commentPhonePublicReply(input.language, turn));
-    await humanReplyDelay();
-    replyCommentId = await postCommentReply(row, replyText, input.account.token).catch((err) => {
+    // Ответ и скрытие уходят вместе сроком паузы: скрыть раньше ответа нельзя — ответ под скрытым комментарием не гарантирован.
+    if (await schedulePacedReply(row, replyText, { kind: "phone", dmSent: input.dm.sent, dmNote: input.dm.note ?? null,
+      clientId: input.clientId ?? null, commentBlocked: input.commentBlocked },
+    input.dm.sent ? { dmSentAt: new Date(), dmText: input.dm.text ?? null } : {})) return "skipped";
+  }
+  return commentPhonePublicTail(row, { replyText, dmSent: input.dm.sent, dmNote: input.dm.note ?? null, dmText: input.dm.text ?? null,
+    clientId: input.clientId ?? null, commentBlocked: input.commentBlocked, token: input.account.token, hide: input.hide });
+}
+
+/** Хвост ответа на номер в комментарии: публичный ответ (если есть), скрытие, итог. Сразу или сроком паузы (publishPacedReply). */
+async function commentPhonePublicTail(
+  row: QueuedComment,
+  t: { replyText: string | null; dmSent: boolean; dmNote: string | null; dmText?: string | null; clientId: string | null;
+    commentBlocked: boolean; token?: string; hide?: () => Promise<void> }
+): Promise<keyof CommentRunStats> {
+  let replyText = t.replyText, replyCommentId: string | null = null;
+  if (replyText) {
+    replyCommentId = await postCommentReply(row, replyText, t.token).catch((err) => {
       void logSystemError("meta", `Номер из комментария ${row.commentId}: публичный ответ не ушёл: ${describeError(err)}`, { silent: true });
       return null;
     });
     if (!replyCommentId) replyText = null;
   }
   let hidden = false, hideNote = "";
-  if (!input.commentBlocked) {
-    const result = await moderateOrNote(row, "hide", input.hide ?? (() => hideComment(row.channel, row.commentId, input.account.token)), true);
+  if (!t.commentBlocked) {
+    // YouTube — «на проверку» (holdYouTubeCommentForReview), как у прямого пути handleCommentPhone; Meta — скрытие.
+    const hide = t.hide ?? (row.channel === "YOUTUBE" ? () => holdYouTubeCommentForReview(row.commentId)
+      : () => hideComment(row.channel as MessengerChannel, row.commentId, t.token));
+    const result = await moderateOrNote(row, "hide", hide, true);
     hidden = result.outcome === "accepted";
     if (!hidden) {
       hideNote = moderationFailureNote(result);
-      if (input.clientId) {
-        await logTimeline({ clientId: input.clientId, type: "SYSTEM", actor: { kind: "system", source: "comment-phone" },
+      if (t.clientId) {
+        await logTimeline({ clientId: t.clientId, type: "SYSTEM", actor: { kind: "system", source: "comment-phone" },
           notes: `Комментарий с номером не удалось скрыть (${hideNote}) — он виден под постом.` }).catch(() => {});
       }
     }
   } else hideNote = "аккаунту временно запрещены комментарии";
-  const note = `comment_phone: ${input.dm.sent ? "личное ушло" : `личного нет (${input.dm.note ?? "—"})`}` +
+  const note = `comment_phone: ${t.dmSent ? "личное ушло" : `личного нет (${t.dmNote ?? "—"})`}` +
     `${replyText ? "; публичный ответ" : ""}; ${hidden ? "скрыт" : `не скрыт: ${hideNote}`}`;
   await finish(row.id, {
     status: hidden ? "HIDDEN" : replyText ? "REPLIED" : "SKIPPED",
     note: note.slice(0, 200),
     ...(hidden ? { hiddenAt: new Date() } : {}),
-    ...(replyText ? { replyText, replyCommentId, repliedAt: new Date() } : {}),
-    ...(input.dm.sent ? { dmSentAt: new Date(), dmText: input.dm.text ?? null } : {}),
+    // Отложенный ответ, который так и не ушёл, не должен остаться в строке как «ответ бота».
+    ...(replyText ? { replyText, replyCommentId, repliedAt: new Date() } : t.replyText ? { replyText: null } : {}),
+    ...(t.dmSent && t.dmText !== undefined ? { dmSentAt: new Date(), dmText: t.dmText } : {}),
   });
   return hidden ? "hidden" : replyText ? "replied" : "skipped";
 }
@@ -2949,6 +3086,8 @@ async function parkCommentWhileAccessLost(row: QueuedComment, accountId: string)
   await finish(row.id, { status: "PENDING", attempts: row.attempts, replyDueAt: new Date(Date.now() + ACCESS_LOST_RECHECK_MS) });
 }
 
+const COMMENT_CHANNEL_LABEL: Record<string, string> = { INSTAGRAM: "Instagram", FACEBOOK: "Facebook", YOUTUBE: "YouTube" };
+
 async function failComment(row: QueuedComment, err: unknown): Promise<void> {
   // Доступ к аккаунту Instagram потерян посреди разбора (отметку поставил этот же или соседний вызов): строку не пишем,
   // попытку не тратим — ждём ключа (lib/instagramAccountAccess.ts).
@@ -2959,10 +3098,12 @@ async function failComment(row: QueuedComment, err: unknown): Promise<void> {
   if (isCommentGone(err) && !(await commentStillExists(row))) {
     // В журнал ошибок не пишем и человека не зовём: отвечать физически некуда.
     console.warn(`[comments] Комментарий ${row.commentId} удалён или недоступен — закрыт без ответа`);
-    await finish(row.id, { status: "FAILED", note: "gone" });
+    await finish(row.id, { status: "FAILED", note: "gone", ...unpublishedPacedReply(row) });
     return;
   }
-  void logSystemError("meta", `Комментарий Instagram ${row.commentId} не обработан: ${describeError(err)}`);
+  // Подпись по каналу записи (16.12.2026): очередь общая для Instagram, Facebook и YouTube, а журнал всё называл «Instagram».
+  void logSystemError(row.channel === "YOUTUBE" ? "youtube" : "meta",
+    `Комментарий ${COMMENT_CHANNEL_LABEL[row.channel] ?? row.channel} ${row.commentId} не обработан: ${describeError(err)}`);
   // attempts уже увеличен при захвате, а в row лежит значение до него.
   const attempts = row.attempts + 1;
 
@@ -2986,9 +3127,12 @@ async function failComment(row: QueuedComment, err: unknown): Promise<void> {
    * Директор всё равно узнаёт немедленно через logSystemError выше по функции
    * (source "meta", единый канал «Здоровье системы» — 20.08.2026).
    */
-  if (err instanceof AiUnavailableError) {
+  // Временный отказ YouTube (5xx, processingFailure, квота) — та же терпеливая лесенка, что при недоступном ИИ (16.12.2026):
+  // раньше он шёл общим путём «3 попытки по 5 минут» и комментарий закрывался no_answer, пока YouTube ещё не ожил.
+  const providerDown = isYouTubeTransientError(err);
+  if (err instanceof AiUnavailableError || providerDown) {
     if (attempts >= AI_DOWN_MAX_ATTEMPTS) {
-      await finish(row.id, { status: "FAILED", note: "ai_down" });
+      await finish(row.id, { status: "FAILED", note: providerDown ? "youtube_down" : "ai_down", ...unpublishedPacedReply(row) });
       return;
     }
     const delayMs = Math.min(RETRY_DELAY_MS * 2 ** (attempts - 1), 4 * 60 * 60 * 1000);
@@ -2997,7 +3141,7 @@ async function failComment(row: QueuedComment, err: unknown): Promise<void> {
   }
 
   if (attempts >= MAX_ATTEMPTS) {
-    await finish(row.id, { status: "FAILED", note: "no_answer" });
+    await finish(row.id, { status: "FAILED", note: "no_answer", ...unpublishedPacedReply(row) });
     return;
   }
   await finish(row.id, { status: "PENDING", replyDueAt: new Date(Date.now() + RETRY_DELAY_MS) });

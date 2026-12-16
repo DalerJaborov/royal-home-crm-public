@@ -23262,10 +23262,8 @@
       - иначе
         - byAuthor.set(key, [row]);
           · дословно из кода
-    - await mapWithConcurrency([...byAuthor.values()], COMMENT_CONCURRENCY, async (group)
-      - для каждого: const row of group
-        - await processClaimedComment(row, stats);
-          · дословно из кода
+    - await mapWithConcurrency([...byAuthor.values()], COMMENT_CONCURRENCY, (group)
+      · зовёт mapWithConcurrency()
   - если replied || hidden || escalated
     - console.log(`[cron] Комментарии Instagram: ответов ${replied}, скрыто ${hidden}, эскалаций ${escalated}`);
       · пишет строку в журнал сервера
