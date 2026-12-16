@@ -674,7 +674,7 @@ async function drawGeminiCover(prompt: string, frame: Buffer | null): Promise<{ 
       void logAiCall({
         endpoint: "social-video-cover:gemini",
         model,
-        spent: geminiUsageToSpent(data.usageMetadata),
+        spent: geminiUsageToSpent(data.usageMetadata, { imageOutput: true }),
         ms: Date.now() - started,
         ok: true,
       });

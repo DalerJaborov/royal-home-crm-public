@@ -11,6 +11,9 @@ vi.mock("../src/lib/botTurnTrace.js", () => ({
 vi.mock("../src/ai/shared.js", () => ({
   emptyUsage: () => ({ inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 }),
   extractJson: JSON.parse, logAiCall: telemetry.logAiCall,
+  geminiUsageToSpent: (u?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number }) => ({
+    inputTokens: u?.promptTokenCount ?? 0, outputTokens: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0), cacheWriteTokens: 0, cacheReadTokens: 0,
+  }),
 }));
 vi.mock("../src/lib/systemError.js", () => ({ logSystemError: vi.fn() }));
 vi.mock("../src/ai/geminiSettings.js", () => ({ resolveGeminiRuntime: vi.fn(() => { throw new Error("Unexpected settings read"); }) }));

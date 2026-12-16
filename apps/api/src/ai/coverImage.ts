@@ -138,7 +138,7 @@ export async function generateCoverImage(topic: string): Promise<CoverImageResul
       void logAiCall({
         endpoint: "cover-image:gemini",
         model,
-        spent: geminiUsageToSpent(data.usageMetadata),
+        spent: geminiUsageToSpent(data.usageMetadata, { imageOutput: true }),
         ms: Date.now() - started,
         ok: true,
       });

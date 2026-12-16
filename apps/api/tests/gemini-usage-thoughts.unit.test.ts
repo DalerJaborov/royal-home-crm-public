@@ -22,5 +22,7 @@ describe("geminiUsageToSpent", () => {
 
   it("у рисующей модели есть цена — обложки больше не «бесплатные»", () => {
     expect(estimateCostUsd("gemini-3-pro-image", { inputTokens: 0, outputTokens: 1120 })).toBeCloseTo(0.1344, 6);
+    // Размышления рисующей модели по цене картинки не идут (у Google они стоят как текст).
+    expect(geminiUsageToSpent({ candidatesTokenCount: 1120, thoughtsTokenCount: 400 }, { imageOutput: true }).outputTokens).toBe(1120);
   });
 });

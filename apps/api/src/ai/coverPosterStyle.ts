@@ -136,7 +136,7 @@ export async function stylizeCoverPhotoWithGemini(
       void logAiCall({
         endpoint: "cover-poster-style:gemini",
         model,
-        spent: geminiUsageToSpent(data.usageMetadata),
+        spent: geminiUsageToSpent(data.usageMetadata, { imageOutput: true }),
         ms: Date.now() - started,
         ok: true,
       });

@@ -222,11 +222,14 @@ export interface SpentTokens {
  * всё — размышления при расшифровке звонков. Все прямые вызовы считают выход здесь.
  */
 export function geminiUsageToSpent(
-  usage: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } | undefined
+  usage: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } | undefined,
+  /** Рисующая модель: выход в pricing.ts стоит как картинка ($120/млн), а размышления у Google — как текст
+   *  ($12/млн). Сложить их значило бы завысить обложку; размышления там — малая доля, их не считаем. */
+  options: { imageOutput?: boolean } = {}
 ): SpentTokens {
   return {
     inputTokens: usage?.promptTokenCount ?? 0,
-    outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+    outputTokens: (usage?.candidatesTokenCount ?? 0) + (options.imageOutput ? 0 : usage?.thoughtsTokenCount ?? 0),
     cacheWriteTokens: 0,
     cacheReadTokens: 0,
   };

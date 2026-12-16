@@ -186,7 +186,7 @@ export async function enhancePropertyPhoto(photoId: string, requestedBy: string)
       void logAiCall({
         endpoint: "photo-enhance:gemini",
         model,
-        spent: geminiUsageToSpent(data.usageMetadata),
+        spent: geminiUsageToSpent(data.usageMetadata, { imageOutput: true }),
         ms: Date.now() - started,
         ok: true,
       });
@@ -241,7 +241,7 @@ export async function enhancePhotoBuffer(source: Buffer, mimeType: string): Prom
       void logAiCall({
         endpoint: "cover-retouch:gemini",
         model,
-        spent: geminiUsageToSpent(data.usageMetadata),
+        spent: geminiUsageToSpent(data.usageMetadata, { imageOutput: true }),
         ms: Date.now() - started,
         ok: true,
       });

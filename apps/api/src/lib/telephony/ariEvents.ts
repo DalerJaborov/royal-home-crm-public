@@ -929,10 +929,13 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
         // это подтверждает сама станция, а не наша догадка по событиям.
         // Три состояния (17.12.2026): ANSWER — ответил; другой прочитанный DIALSTATUS (CANCEL и т.п.) —
         // точно не ответил, в файле гудки, расшифровка не нужна; не прочитан — неизвестно, расшифровываем.
+        // Уже подтверждённый ответ (Dial/ANSWER клиента) не отменяется поздним CANCEL другого плеча
+        // (перевод на коллегу, который не взял трубку) — ревью 17.12.2026.
+        const finishedCall = await finishCall(channelId);
         collectRecordingAfterFinish(
           channelId,
-          await finishCall(channelId),
-          dialResult.status === "ANSWER" ? true : dialResult.status ? false : undefined
+          finishedCall,
+          finishedCall?.answerConfirmed || dialResult.status === "ANSWER" ? true : dialResult.status ? false : undefined
         );
       } finally {
         finishingChannels.delete(channelId);
