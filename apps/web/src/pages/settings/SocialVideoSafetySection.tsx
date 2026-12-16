@@ -66,7 +66,7 @@ export function SocialVideoSafetySection() {
         title="Потолок роликов на аккаунт в сутки"
         on={capEnabled}
         onToggle={() => run({ capEnabled: !capEnabled })}
-        hint="Не больше N свободных роликов в сутки (по Душанбе) в один аккаунт Instagram или Threads: так Meta не сочтёт публикации спамом. Лишний ролик остановится с понятным текстом."
+        hint="Не больше N свободных роликов в сутки (по Душанбе) в один аккаунт Instagram, Threads или Страницу Facebook: так Meta не сочтёт публикации спамом. Лишний ролик остановится с понятным текстом."
       />
       <div className="mod">
         <div className="t">

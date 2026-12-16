@@ -40,13 +40,14 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { uploadsDir, videoHandoffDir, moveUploadedFile } from "../upload.js";
 import { probeMediaInfo, tryRunFfmpeg, type MediaInfo } from "./ffmpeg.js";
 import { publishApprovedPost, type PublishChannel, type PublishResult } from "./socialPublish.js";
-import { updateOwnerMarks } from "./publishedMarks.js";
+import { updateOwnerMarks, facebookCompanionKey } from "./publishedMarks.js";
 import {
   cachedRuntimeLimits,
   describeDestination,
   loadChannelInfos,
   loadChannelLive,
   resolveInstagramTarget,
+  resolveFacebookTarget,
   resolveTelegramTarget,
   scrub,
 } from "./socialVideoChannels.js";
@@ -67,7 +68,6 @@ import { tellStaffSocialPostResult } from "../telegram/staffSocialPostResult.js"
 import { sharpFromUpload } from "./heicInput.js";
 import { publicUploadUrl } from "./crmPublicUrl.js";
 import { publishInstagramCarousel, publishFacebookPhotoPost, publishTelegramPhotoPost, type PhotoPostPublishResult } from "./photoPosts.js";
-import { loadCredentials } from "../messengers/meta.js";
 import { resolveThreadsTarget } from "./threadsAccounts.js";
 import { publishViaInstagramPublisher, resolveInstagramPublisher } from "./instagramPublisher.js";
 
@@ -1123,7 +1123,7 @@ async function recordPublished(id: string, result: PublishResult): Promise<void>
   const key = result.destinationKey ?? channel;
   const postIds: Record<string, string> = {};
   if (result.postId) postIds[key] = result.postId;
-  if (channel === "FACEBOOK" && result.secondaryPostId) postIds.FACEBOOK_POST = result.secondaryPostId;
+  if (channel === "FACEBOOK" && result.secondaryPostId) postIds[facebookCompanionKey("FACEBOOK_POST", key)] = result.secondaryPostId;
   if (channel === "THREADS" && result.permalink) postIds.THREADS_URL = result.permalink;
   // Ссылку собирает общее правило (shared) по id под ИМЕНЕМ канала, поэтому для адреса с аккаунтом подставляем его.
   const url = publishedPostLink(channel, {
@@ -1155,6 +1155,14 @@ async function recordPublished(id: string, result: PublishResult): Promise<void>
   } catch (err) {
     void logSystemError("api", `Свободный ролик ${id}: пост в ${key} вышел, но метки не записались — ${describeError(err)}`, { dedupKey: "social-video-marks" });
   }
+}
+
+/** Отказ дополнительной Страницы Facebook из-за прав — объясняем по-русски, что выдать. */
+function withPermissionHint(key: string, result: { error?: string; graphError?: { code?: number } }, text: string): string {
+  if (!key.startsWith("FACEBOOK:")) return text;
+  const code = result.graphError?.code;
+  if (code !== 200 && code !== 10 && !/permission/i.test(result.error ?? "")) return text;
+  return `Meta не разрешает публиковать на этой Странице: нужно разрешение pages_manage_posts и роль с правом создавать контент. Ответ Meta: ${text}`;
 }
 
 async function recordFailed(id: string, key: string, error: string, retriable = false, note: string | null = null): Promise<void> {
@@ -1416,6 +1424,7 @@ async function doRunUnsafe(id: string): Promise<void> {
   const igTargets: Array<{ key: string; token: string }> = [];
   const tgTargets: Array<{ key: string; chatId: string }> = [];
   const thTargets: Array<{ key: string; userId: string; accessToken: string }> = [];
+  const fbTargets: Array<{ key: string; pageId: string; token: string }> = [];
   const ready: SocialVideoDestination[] = [];
   for (const d of todo) {
     const key = destinationKeyOf(d);
@@ -1430,7 +1439,14 @@ async function doRunUnsafe(id: string): Promise<void> {
       }
       continue;
     }
-    if (d.channel === "INSTAGRAM") {
+    if (d.channel === "FACEBOOK") {
+      const target = await resolveFacebookTarget(d.accountId);
+      if ("error" in target) await recordFailed(id, key, target.error);
+      else {
+        fbTargets.push({ key, pageId: target.pageId, token: target.token });
+        ready.push(d);
+      }
+    } else if (d.channel === "INSTAGRAM") {
       const target = await resolveInstagramTarget(d.accountId);
       if ("error" in target) await recordFailed(id, key, target.error);
       else {
@@ -1464,6 +1480,8 @@ async function doRunUnsafe(id: string): Promise<void> {
         instagramTargets: igTargets.length > 0 ? igTargets : undefined,
         telegramTargets: tgTargets.length > 0 ? tgTargets : undefined,
         threadsTargets: thTargets.length > 0 ? thTargets : undefined,
+        // Всегда списком (даже пустым): основная Страница не подставляется сама вместо выбранной.
+        facebookTargets: fbTargets,
         onChannelStarted: (_channel, key) =>
           patchChannel(id, key, (current) => ({
             ...current,
@@ -1488,7 +1506,7 @@ async function doRunUnsafe(id: string): Promise<void> {
           const pause = SOCIAL_VIDEO_STAGGERED_CHANNELS.includes(result.channel) ? metaPauseReasonOf(result) : null;
           if (pause) await pauseAccount(key, pause, await labelOfKey(key));
           for (const failKey of failKeys.length > 0 ? failKeys : [key]) {
-            const text = scrub(result.error ?? "Площадка отказала без объяснения");
+            const text = withPermissionHint(failKey, result, scrub(result.error ?? "Площадка отказала без объяснения"));
             await recordFailed(id, failKey, pause ? `${text} — ${pause.reason}. Аккаунт на паузе сутки` : text, pause ? false : Boolean(result.retriable), result.note ? scrub(result.note) : null);
           }
         } else {
@@ -1564,10 +1582,10 @@ async function runPhotoDestinations(row: Pick<Row, "id" | "imagePaths" | "captio
             : { ok: false, error: `Не удалось определить аккаунт Instagram: ${publisher.error}` };
         }
       } else if (d.channel === "FACEBOOK") {
-        const creds = await loadCredentials();
-        if (!creds.pageToken || !creds.pageId) r = { ok: false, error: "Facebook не подключён в Настройках" };
+        const target = await resolveFacebookTarget(d.accountId);
+        if ("error" in target) r = { ok: false, error: target.error };
         else if (urls.length === 0) r = { ok: false, error: "Не настроен CRM_PUBLIC_URL — Meta неоткуда забрать фото" };
-        else r = await publishFacebookPhotoPost(creds.pageId, creds.pageToken, urls, row.caption);
+        else r = await publishFacebookPhotoPost(target.pageId, target.token, urls, row.caption);
       } else {
         let chatId: string | null = null;
         if (d.accountId) {
@@ -1598,7 +1616,11 @@ async function runPhotoDestinations(row: Pick<Row, "id" | "imagePaths" | "captio
       });
     } else {
       void logSystemError("meta", `Фото-пост ${id} в ${key} не вышел: ${scrub(r.error ?? "без объяснения")}`, { dedupKey: `social-photo-post:${d.channel}` });
-      await recordFailed(id, key, scrub(r.error ?? "Площадка отказала без объяснения"), Boolean(r.pending));
+      // Та же автопауза одного аккаунта, что у роликов.
+      const pause = SOCIAL_VIDEO_STAGGERED_CHANNELS.includes(d.channel) ? metaPauseReasonOf(r) : null;
+      if (pause) await pauseAccount(key, pause, await labelOfKey(key));
+      const text = withPermissionHint(key, r, scrub(r.error ?? "Площадка отказала без объяснения"));
+      await recordFailed(id, key, pause ? `${text} — ${pause.reason}. Аккаунт на паузе сутки` : text, pause ? false : Boolean(r.pending));
     }
   }
 }

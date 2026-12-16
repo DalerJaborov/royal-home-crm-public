@@ -739,7 +739,7 @@ export interface SocialVideoListResponse {
 // ───────────────────── безопасная публикация на несколько аккаунтов (15.12.2026) ─────────────────────
 
 /** Сети, где два аккаунта подряд с одним роликом — риск для Meta: между ними держим сдвиг. */
-export const SOCIAL_VIDEO_STAGGERED_CHANNELS: readonly SocialVideoChannel[] = ["INSTAGRAM", "THREADS"];
+export const SOCIAL_VIDEO_STAGGERED_CHANNELS: readonly SocialVideoChannel[] = ["INSTAGRAM", "THREADS", "FACEBOOK"];
 /** Сдвиг каждого следующего аккаунта той же сети: от и до, минут (внутри окна публикаций по Душанбе). */
 export const SOCIAL_VIDEO_STAGGER_MIN_MIN = 90;
 export const SOCIAL_VIDEO_STAGGER_MAX_MIN = 240;

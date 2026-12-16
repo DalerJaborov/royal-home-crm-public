@@ -177,8 +177,8 @@ export async function countPublishedToday(now = new Date(), exceptId?: string): 
 }
 
 /**
- * Какие адреса уже упёрлись в потолок. Только сети из `SOCIAL_VIDEO_STAGGERED_CHANNELS` (Instagram, Threads): у Telegram,
- * YouTube, Facebook такой борьбы с блокировкой нет, а лишний отказ там раздражал бы.
+ * Какие адреса уже упёрлись в потолок. Только сети из `SOCIAL_VIDEO_STAGGERED_CHANNELS` (Instagram, Threads, Facebook): у Telegram,
+ * YouTube такой борьбы с блокировкой нет, а лишний отказ там раздражал бы.
  */
 export async function addressesOverCap(dests: readonly SocialVideoDestination[], settings: SafetySettings, exceptId: string, now = new Date()): Promise<string[]> {
   if (!settings.capEnabled) return [];
@@ -197,7 +197,7 @@ export const SET_ARVAN = "arvan";
 /**
  * Наборы по умолчанию — ничего не выдумываем из воздуха:
  *  - «Royal Home» — основной аккаунт каждой подключённой сети (кроме тех, что называются Arvan);
- *  - «Arvan» — аккаунты Instagram/Telegram, у которых название или ник содержит Arvan; нет таких — пустой набор с подсказкой.
+ *  - «Arvan» — аккаунты Instagram/Threads/Telegram и Страницы Facebook, у которых название или ник содержит Arvan; нет таких — пустой набор с подсказкой.
  */
 export function defaultDestinationSets(infos: readonly SocialVideoChannelInfo[]): SocialVideoDestinationSet[] {
   const royal: SocialVideoDestination[] = [];
@@ -207,7 +207,7 @@ export function defaultDestinationSets(infos: readonly SocialVideoChannelInfo[])
     for (const account of info.accounts) {
       if (!account.ready && !account.pausedUntil) continue; // аккаунт на паузе остаётся в наборе: пауза временная
       const isArvan = ARVAN.test(account.label) || ARVAN.test(account.username ?? "");
-      if (isArvan && (info.channel === "INSTAGRAM" || info.channel === "TELEGRAM" || info.channel === "THREADS")) arvan.push({ channel: info.channel, accountId: account.id });
+      if (isArvan && (info.channel === "INSTAGRAM" || info.channel === "TELEGRAM" || info.channel === "THREADS" || info.channel === "FACEBOOK")) arvan.push({ channel: info.channel, accountId: account.id });
       else if (account.isDefault) royal.push({ channel: info.channel, accountId: account.id });
     }
   }
