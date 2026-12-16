@@ -75168,7 +75168,15 @@
    "tree": [
     {
      "k": "do",
-     "t": "res.json({ items: await listAccounts() });",
+     "t": "const [items, refused] = await Promise.all([listAccounts(), instagramRefusedPersonalKeys()]);",
+     "a": [
+      "зовёт listAccounts()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ items: items.map((item)",
      "a": [
       "ответ 200"
      ],
@@ -104681,7 +104689,15 @@
         },
         {
          "k": "do",
-         "t": "const identity = await instagramTokenIdentity(token);",
+         "t": "const route = await instagramRouteForToken(token, { ignoreBench: true });",
+         "a": [
+          "зовёт instagramRouteForToken()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const identity = route.kind === \"page\" && route.igId ? { ok: true as const, id: route.igId } : await instagra…",
          "a": [
           "зовёт instagramTokenIdentity()"
          ],

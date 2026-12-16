@@ -16432,7 +16432,9 @@
 
 `apps/api/src/routes/settings.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
 
-- res.json({ items: await listAccounts() });
+- const [items, refused] = await Promise.all([listAccounts(), instagramRefusedPersonalKeys()]);
+  · зовёт listAccounts()
+- res.json({ items: items.map((item)
   · ответ 200
 
 ### POST /api/v1/settings/messenger-accounts
@@ -23341,7 +23343,9 @@
     - если !token
       - return { ok: false, stored: 0, error: "Маркер Instagram не сохранён в Настройках" };
         · дословно из кода
-    - const identity = await instagramTokenIdentity(token);
+    - const route = await instagramRouteForToken(token, { ignoreBench: true });
+      · зовёт instagramRouteForToken()
+    - const identity = route.kind === "page" && route.igId ? { ok: true as const, id: route.igId } : await instagra…
       · зовёт instagramTokenIdentity()
     - если !identity.ok
       - return { ok: false, stored: 0, error: `Маркер не читается: ${identity.error}` };

@@ -20,6 +20,7 @@ import { persistVerifiedCustomerIngressBatch } from "../src/lib/customerIngressP
 import { recoverAndFinalizeCustomerInboxInput } from "../src/lib/customerIngressRecovery.js";
 import { ensureScopedBotConversation } from "../src/lib/customerConversationScope.js";
 import * as normalizer from "../src/lib/customerIngressNormalize.js";
+import { reportUnansweredCustomerTurn } from "../src/lib/customerTurnSilence.js";
 
 // Real HMAC + HTTP raw bytes + producer + PG + current canonical accept. The
 // isolated HTTP adapter stops at the actual pre-ACK producer boundary, modelling
@@ -359,6 +360,24 @@ describe("personal key dead, Page route alive (password change / Meta checkpoint
     expect(await recoverAndFinalizeCustomerInboxInput(row.eventKey)).toMatchObject({ status: "held" });
     expect(await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: row.eventKey } }))
       .toMatchObject({ conversationId: null, originCiphertext: null, senderObservationCiphertext: null });
+  });
+
+  // Тот же удержанный директ обязан лежать в CRM → Чаты, а не только в Instagram (16.12.2026).
+  it("the held DM is put into the CRM chat for staff, once, without a bot answer", async () => {
+    const f = frame("Нарх? Дар чат бошад", {}, paged), row = await pending(f);
+    await prisma.$executeRaw`UPDATE "CustomerPropertyIngressTicket" SET "processingState"='HELD',"errorCode"='sender_read_unavailable' WHERE "eventKey"=${row.eventKey}`;
+    await reportUnansweredCustomerTurn(row.eventKey, "sender_read_unavailable");
+    await reportUnansweredCustomerTurn(row.eventKey, "sender_read_unavailable");
+    const chats = await prisma.botConversation.findMany({ where: { channel: "INSTAGRAM", subscriberId: f.peer } });
+    expect(chats).toHaveLength(1);
+    expect(chats[0].messages).toEqual([expect.objectContaining({ role: "user", content: "Нарх? Дар чат бошад", mid: f.eventId, heldRouting: true })]);
+  });
+
+  it("a message whose sender is one of our own accounts is never turned into a customer chat", async () => {
+    const f = frame("Нарх?", {}, paged, a.externalId), row = await pending(f);
+    await prisma.$executeRaw`UPDATE "CustomerPropertyIngressTicket" SET "processingState"='HELD',"errorCode"='sender_read_unavailable' WHERE "eventKey"=${row.eventKey}`;
+    await reportUnansweredCustomerTurn(row.eventKey, "sender_read_unavailable");
+    expect(await prisma.botConversation.count({ where: { channel: "INSTAGRAM", subscriberId: a.externalId, accountId: paged.id } })).toBe(0);
   });
 });
 

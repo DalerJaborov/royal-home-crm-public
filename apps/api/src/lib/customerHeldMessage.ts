@@ -271,11 +271,13 @@ export async function notifyEscalatedCustomerTurn(input: { conversationId: strin
 export async function notifyUnansweredCustomerTurn(hold: { reason: string; channel: string; peer: string; conversationId: string | null;
   excerpt: string; accountExternalId?: string | null; displayName?: string | null;
   /** Свои слова и свой ключ эпизода у двери «пауза кончилась, клиент ждёт» (customerTurnCatchUp.ts, 28.11.2026). */
-  why?: string; since?: Date }): Promise<void> {
+  why?: string; since?: Date;
+  /** Чата у билета нет, но текст уже положен в CRM → Чаты (customerTurnSilence.ts) — только для строки журнала. */
+  inChat?: boolean }): Promise<void> {
   const why = hold.why ?? UNANSWERED_REASON_TEXT[hold.reason] ?? "бот не смог подготовить ответ"; // staff never see service codes
   void logSystemError("meta", hold.conversationId
     ? `Бот не ответил клиенту (причина «${hold.reason}»): ${why}. Текст в чате CRM, ответственный получил уведомление; ответить нужно вручную.`
-    : `Бот не ответил клиенту (причина «${hold.reason}», собеседник ${hold.peer || "неизвестен"}): текст не попал в чат CRM, ` +
+    : `Бот не ответил клиенту (причина «${hold.reason}», собеседник ${hold.peer || "неизвестен"}): текст ${hold.inChat ? "записан в CRM → Чаты" : "не попал в чат CRM"}, ` +
       (hold.channel && hold.peer ? `всем, кто читает переписки, уйдёт сводка «Ответьте вручную».`
         : `а кто писал, прочитать не удалось — уведомить некого. Проверьте входящие в приложениях.`),
     { dedupKey: `customer-turn-unanswered:${hold.reason}`, dedupWindowMs: NOTIFY_WINDOW_MS, quietPult: true });

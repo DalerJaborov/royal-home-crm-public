@@ -18,6 +18,8 @@ const { readRecoveryInstagramUsername } = await import("../src/lib/customerInsta
 const { postCommentReply, setCommentHidden, isCommentGone } = await import("../src/messengers/commentGraphActions.js");
 const { commentStillExists } = await import("../src/messengers/comments.js");
 const { callGraph } = await import("../src/messengers/meta.js");
+const { managedCommentApi } = await import("../src/messengers/commentGraphActions.js");
+const keyState = await import("../src/lib/instagramKeyState.js");
 
 const run = randomUUID().slice(0, 8);
 const stamp = Date.now().toString().slice(-9);
@@ -46,6 +48,7 @@ let participants: Array<{ id: string; username?: string }> = [];
 let pageCommentWrite: () => Response = () => json({ id: `reply-${run}` });
 let pageCommentRead: () => Response = () => json({ id: COMMENT });
 let personalProfile: Record<string, unknown> | null = null;
+let personalAlive = false;
 const MISSING = { error: { message: "Unsupported get request. Object with ID 'x' does not exist, cannot be loaded due to missing permissions, or does not support this operation", type: "GraphMethodException", code: 100, error_subcode: 33 } };
 
 beforeAll(async () => {
@@ -69,6 +72,8 @@ beforeEach(async () => {
   pageCommentWrite = () => json({ id: `reply-${run}` });
   pageCommentRead = () => json({ id: COMMENT });
   personalProfile = null;
+  personalAlive = false;
+  keyState.resetInstagramKeyStateCache();
   await prisma.messengerAccount.update({ where: { id: accountId }, data: { accessLostAt: null, accessLostReason: null } });
   await prisma.settings.update({ where: { id: "singleton" }, data: { metaIgManageToken: encryptSecret(SYSTEM), instagramCompanyKeyEnabled: true } });
   eternal.resetMetaEternalCache();
@@ -83,8 +88,11 @@ beforeEach(async () => {
       return auth === `Bearer ${SYSTEM}` ? json({ id: PAGE_ID, access_token: PAGE_TOKEN, instagram_business_account: { id: IG_ID } }) : json(DEAD, 400);
     }
     if (personal && personalProfile && url.includes(`/${PEER}?fields=`)) return json(personalProfile);
+    if (personal && personalAlive && url.includes("/me?fields=id")) return json({ id: IG_ID });
     if (personal) return json(DEAD, 401); // личный ключ мёртв на ЛЮБОМ адресе Instagram
     if (auth !== `Bearer ${PAGE_TOKEN}`) return json({ error: { message: `unexpected ${url}` } }, 404);
+    if (url.startsWith(`${GRAPH}/${COMMENT}/insights?`)) return json({ data: [{ values: [{ value: 42 }] }] });
+    if (url.startsWith(`${GRAPH}/${IG_ID}/insights?`)) return json({ data: [] });
     if (url === `${GRAPH}/${PAGE_ID}/conversations?platform=instagram&user_id=${PEER}&fields=participants`) {
       return json({ data: [{ id: "conv-1", participants: { data: participants } }] });
     }
@@ -212,5 +220,38 @@ describe("ревью 16.12: пауза отправки не запирает ч
     const profile = await fetchInstagramProfile(`${PEER}`, PERSONAL);
     expect(profile).toEqual({ username: "real_customer", name: "Клиент" });
     expect(profile.isUserFollowBusiness).toBeUndefined();
+  });
+});
+
+describe("то, что ещё ходило личным ключом (16.12.2026, «навсегда»)", () => {
+  it("статистика и «подписчики онлайн» читаются Страницей, личный ключ не нужен", async () => {
+    expect((await keyState.fetchInstagramRead(`/${GRAPH_VERSION}/${COMMENT}/insights?metric=views`, PERSONAL)).ok).toBe(true);
+    expect((await keyState.fetchInstagramRead(`/${GRAPH_VERSION}/me/insights?metric=online_followers&period=lifetime`, PERSONAL)).ok).toBe(true);
+    expect(calls((u) => u.startsWith(`${GRAPH}/${IG_ID}/insights?metric=online_followers`))).toHaveLength(1);
+    // Личным ключом идёт только проба «принят ли он», не чтения.
+    expect(calls((u, i) => (authOf(i) === `Bearer ${PERSONAL}` || u.includes(PERSONAL)) && !u.includes("/me?fields=id"))).toHaveLength(0);
+  });
+
+  it("управляемая запись (одна попытка): личный ключ не принят — сразу адрес Страницы; жив — прежний", async () => {
+    const path = `/${COMMENT}/replies`;
+    expect(await managedCommentApi("INSTAGRAM", path, PERSONAL)).toEqual({ url: `${GRAPH}${path}`, token: PAGE_TOKEN });
+    keyState.resetInstagramKeyStateCache();
+    personalAlive = true;
+    expect(await managedCommentApi("INSTAGRAM", path, PERSONAL)).toEqual({ url: instagramApiUrl(`/${GRAPH_VERSION}${path}`), token: PERSONAL });
+  });
+
+  it("без пути Страницы пробы нет: прежний адрес и ни одного запроса; Настройки говорят «молчит»", async () => {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { instagramCompanyKeyEnabled: false } });
+    eternal.resetMetaEternalCache();
+    expect((await managedCommentApi("INSTAGRAM", `/${COMMENT}`, PERSONAL)).token).toBe(PERSONAL);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await keyState.instagramRefusedPersonalKeys()).get(accountId)).toBe("silent");
+  });
+
+  it("Настройки: ключ не принят, но путь Страницы есть — «page»; живой ключ не помечается", async () => {
+    expect((await keyState.instagramRefusedPersonalKeys()).get(accountId)).toBe("page");
+    keyState.resetInstagramKeyStateCache();
+    personalAlive = true;
+    expect((await keyState.instagramRefusedPersonalKeys()).has(accountId)).toBe(false);
   });
 });

@@ -18,7 +18,8 @@
 import { NO_TEXT_NOTE } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { CUSTOMER_TURN_INTENDED_SILENCE, CUSTOMER_TURN_SWEEP_ONLY, customerTurnSilenceIsIntended } from "./customerIntendedSilence.js";
-import { notifyUnansweredCustomerTurn } from "./customerHeldMessage.js";
+import { notifyUnansweredCustomerTurn, recordHeldCustomerMessage } from "./customerHeldMessage.js";
+import { resolveCustomerEndpoint } from "./customerConversationScope.js";
 import { logSystemError } from "./systemError.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { CLIENT_WAITING_REARM_HOURS } from "./clientWaitingPolicy.js";
@@ -39,6 +40,33 @@ function ticketInput(eventKey: string, row: TicketPayloadRef): CustomerNormalize
 }
 
 export { CUSTOMER_TURN_INTENDED_SILENCE, customerTurnSilenceIsIntended };
+
+/**
+ * Удержанный билет без чата → тот же текст и файлы в чате человека, без ответа и без модели (как у удержания
+ * маршрутизацией, customerHeldMessage.ts). null — класть нечего или некуда: эхо и метка рекламы, свой аккаунт,
+ * чат удалён сотрудником, область не определяется. Никогда не бросает.
+ * Только для «Meta не дала прочитать отправителя» (так отложенные директы выглядят при мёртвом ключе): при прочих
+ * причинах не ясно, клиент ли это вообще (реестр своих номеров и аккаунтов неполон), — там остаётся одна сводка.
+ */
+async function placeHeldMessageInChat(reason: string, input: CustomerNormalizedIngressInput): Promise<string | null> {
+  if (reason !== "sender_read_unavailable") return null;
+  try {
+    if (!input.peer || input.observations.providerEcho || input.observations.referralOnly) return null;
+    if (input.accountExternalId && input.peer === input.accountExternalId) return null;
+    const ownAccount = await prisma.messengerAccount.findFirst({
+      where: { OR: [{ externalId: input.peer }, { messagingId: input.peer }, { extraExternalIds: { has: input.peer } }] },
+      select: { id: true } });
+    if (ownAccount) return null;
+    const transport = await resolveCustomerEndpoint({ channel: input.channel, subscriberId: input.peer,
+      accountExternalId: input.accountExternalId ?? undefined });
+    const held = await recordHeldCustomerMessage({ reason, input, transport });
+    return held.conversationId;
+  } catch (error) {
+    void logSystemError("meta", `Отложенное сообщение клиента не записано в чат CRM: ${error instanceof Error ? error.message : String(error)}`,
+      { dedupKey: "customer-held-chat-write-failed", quietPult: true });
+    return null;
+  }
+}
 
 /** Слова сотруднику, когда бот стоит на паузе, а клиенту давно никто не писал (Б1, 28.11.2026). Без служебных кодов. */
 export const PAUSED_NO_REPLY_WHY = `бот на паузе (переписку ведёт сотрудник), но клиенту больше ${CLIENT_WAITING_REARM_HOURS} ч никто не писал`;
@@ -96,7 +124,13 @@ export async function reportUnansweredCustomerTurn(eventKey: string, reason: str
     if (!row.conversationId) {
       // No CRM chat (15.11.2026, task 5): who and where come from the ticket's own encrypted input, never from a guess.
       const input = ticketInput(eventKey, row);
+      // Текст всё равно должен лежать в CRM → Чаты (16.12.2026: директы, отложенные из-за мёртвого ключа Instagram,
+      // сотрудники видели только в самом Instagram). Не вышло положить — прежняя сводка «Ответьте вручную».
+      const chatId = input ? await placeHeldMessageInChat(reason, input) : null;
+      // Зовём людей ПРЕЖНЕЙ сводкой, а не срочным сигналом по чату (ревью 16.12.2026): волна отложенных директов не должна
+      // стать волной пушей, а при «отправителя не опознали» в чате может оказаться и наш второй аккаунт.
       await notifyUnansweredCustomerTurn({ reason, channel: input?.channel ?? "", peer: input?.peer ?? "", conversationId: null,
+        inChat: chatId !== null,
         accountExternalId: input?.accountExternalId ?? null, displayName: input?.displayName ?? null,
         excerpt: input?.inputText.trim().slice(0, 160) || NO_TEXT_NOTE });
       return;

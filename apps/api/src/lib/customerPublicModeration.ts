@@ -5,7 +5,8 @@ import { prisma } from "../db.js";
 import { encryptSecret } from "../crypto.js";
 import { detectClientLanguage } from "../ai/clientLanguage.js";
 import { callGraph, sendPrivateReply } from "../messengers/meta.js";
-import { GRAPH_VERSION, instagramApiUrl } from "../messengers/metaGraph.js";
+import { GRAPH_VERSION } from "../messengers/metaGraph.js";
+import { managedCommentApi } from "../messengers/commentGraphActions.js";
 import { graphModerationOutcome, moderationErrorOutcome } from "../messengers/commentModerationOutcome.js";
 import { inspectPublicCommentPrincipal, revalidatePublicCommentPrincipal, type PublicCommentPrincipal } from "./publicCommentSourceIssuer.js";
 import { lockPublicCommentSourceTx, publicCommentOrigin, readPublicSourceRow, readPublicCommentMetaToken } from "./customerPublicCommentStore.js";
@@ -104,9 +105,11 @@ export async function executeCustomerPublicModeration(principal: PublicCommentPr
         result = providerId ? "ACCEPTED" : "UNKNOWN"; reason = providerId ? "provider_id" : "missing_provider_id";
       } else {
         const path = `/${GRAPH_VERSION}/${encodeURIComponent(original.target.commentId)}`;
-        const url = channel === "FACEBOOK" ? `https://graph.facebook.com${path}` : instagramApiUrl(path);
+        // Мёртвый личный ключ Instagram — сразу через Страницу (commentGraphActions.ts::managedCommentApi); попытка одна.
+        const wire = channel === "FACEBOOK" ? { url: `https://graph.facebook.com${path}`, token }
+          : await managedCommentApi("INSTAGRAM", `/${encodeURIComponent(original.target.commentId)}`, token);
         const body = kind === "hide" ? channel === "FACEBOOK" ? { is_hidden: true } : { hide: true } : undefined;
-        const raw = await callGraph(url, token, body, kind === "delete" ? "DELETE" : "POST", beforePhysical);
+        const raw = await callGraph(wire.url, wire.token, body, kind === "delete" ? "DELETE" : "POST", beforePhysical);
         const observed = graphModerationOutcome(channel, kind, raw);
         result = observed.outcome.toUpperCase() as Outcome; reason = observed.reason;
       }
