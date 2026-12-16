@@ -10,10 +10,10 @@ import { reportThirdPartyDisclosure } from "../ai/thirdPartyDisclosure.js";
 import { isDialableTajikNumber } from "@royal-home/shared";
 import { logSystemAudit } from "./audit.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
+import { recruitmentAlertRecipients, recruitmentContactAgentIds } from "./recruitmentAlertRecipients.js";
 import { sendPushToAgents } from "../push.js";
 import { alignToCallHours, isWithinPostShowingCallHours } from "./postShowingCall.js";
 import { loadCompanyDaysOff } from "./daysOffCalendar.js";
-import { findAgentsWithPermission } from "./recipients.js";
 import { logSystemError } from "./systemError.js";
 import { isWithinAlarmHours } from "./workingHours.js";
 import { NO_STATION_AUDIO_MS, originateLiveVoiceScenarioCall } from "./telephony/liveVoiceBridge.js";
@@ -832,9 +832,10 @@ async function notifyHr(id: string, override: string | null, now: Date, extra?: 
   // ответе, пока сам не откроет CRM (проверка робота 02.10.2026). Ночью
   // телефон молчит сам — тихие часы держит push.ts.
   if (await isWithinAlarmHours(now)) {
-    await enqueueDirectorAlert({ ...alert, recipientPermission: "vacancies.view" });
+    // Лично контакту для кандидатов (владелец 16.12.2026), запасной круг — vacancies.view.
+    await enqueueDirectorAlert({ ...alert, recipientPermission: "vacancies.view", recipientAgentIds: await recruitmentContactAgentIds() });
   } else {
-    await sendPushToAgents(await findAgentsWithPermission("vacancies.view"), { ...alert, kind: "oversight" });
+    await sendPushToAgents(await recruitmentAlertRecipients(), { ...alert, kind: "oversight" });
   }
 }
 

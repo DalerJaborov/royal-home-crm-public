@@ -224,12 +224,15 @@ describe("ревью #206: вакансии без ложных срабатыв
   it("сигнал: круг вакансий, номер в тексте, свой тег на каждый номер; не встал в очередь — исключение", async () => {
     const { enqueueRecruitmentCandidateAlertTx } = await import("../src/lib/customerRecruitmentAlert.js");
     const rows: Array<Record<string, unknown>> = [];
-    const tx = { pendingDirectorAlert: { create: async ({ data }: { data: Record<string, unknown> }) => { rows.push(data); return data; } } };
+    // 16.12.2026: лично контакту для кандидатов (действующий «Баходур»), круг вакансий — запасной.
+    const staff = { findMany: async () => [{ id: "bahodur-director", fullName: "Баходур", role: "DIRECTOR" }] };
+    const tx = { agent: staff, pendingDirectorAlert: { create: async ({ data }: { data: Record<string, unknown> }) => { rows.push(data); return data; } } };
     const reply = "Спасибо, передал ваш номер Баходуру, он сам вам позвонит.";
     await enqueueRecruitmentCandidateAlertTx(tx as never, { replyText: reply, customerText: "Мой номер 93 555 12 34", conversationId: "c1", channel: "WHATSAPP", eventKey: "e".repeat(64) });
     await enqueueRecruitmentCandidateAlertTx(tx as never, { replyText: reply, customerText: "Другой: 91 777 88 99", conversationId: "c1", channel: "WHATSAPP", eventKey: "f".repeat(64) });
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatchObject({ recipientPermission: "vacancies.view" });
+    expect(rows[0]).toMatchObject({ recipientPermission: "vacancies.view", recipientAgentIds: ["bahodur-director"] });
+    expect(String(rows[0].body)).toContain("Баходур сам позвонит");
     expect(String(rows[0].body)).toMatch(/93.?555.?12.?34|935551234/u);
     expect(rows[0].tag).not.toBe(rows[1].tag);
     expect(rows[0].url).toBe("/messages?open=c1");
@@ -240,7 +243,7 @@ describe("ревью #206: вакансии без ложных срабатыв
     expect(rows[0]).toMatchObject({ url: "/messages?open=c2", recipientPermission: "vacancies.view" });
     expect(String(rows[0].body)).toContain("+992935551234");
     expect(await enqueueRecruitmentCandidateAlertTx(tx as never, { replyText: "Понял.", customerText: "ок", conversationId: "c1", channel: "WHATSAPP", eventKey: "e".repeat(64) })).toBeNull();
-    const broken = { pendingDirectorAlert: { create: async () => { throw new Error("db down"); } } };
+    const broken = { agent: staff, pendingDirectorAlert: { create: async () => { throw new Error("db down"); } } };
     await expect(enqueueRecruitmentCandidateAlertTx(broken as never, { replyText: reply, customerText: "Мой номер 93 555 12 34", conversationId: "c1", channel: "WHATSAPP", eventKey: "e".repeat(64) })).rejects.toThrow();
   });
   it("сигнал о кандидате не идёт общей дверью «скажет агент»", () => {
