@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4706,
+  "forks": 4709,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -12998,6 +12998,44 @@
     },
     {
      "k": "if",
+     "t": "redialApplied",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const slot = await claimAutoTaskSlot(client.id, \"no_answer_retry\", noAnswerStep!.nextAction!, noAnswerStep!.n…",
+       "a": [
+        "зовёт claimAutoTaskSlot()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "slot.assignToNewRecord",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "data.nextAction = noAnswerStep!.nextAction!;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "data.nextActionDate = noAnswerStep!.nextActionDate!;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "elseif",
      "t": "noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate",
      "a": [],
      "c": [
@@ -111921,6 +111959,21 @@
          ]
         },
         {
+         "k": "if",
+         "t": "await outboundRedialRecentlyDialed(row.clientId, row.phone, now)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() +…",
+           "a": [
+            "меняет в базе: missedCallRedial"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
          "k": "do",
          "t": "const operator = await loadDutyOperator();",
          "a": [
@@ -112211,6 +112264,14 @@
          "c": [
           {
            "k": "do",
+           "t": "await closePendingWithTask({}, \"switched_off\", now);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
            "t": "return \"disabled\";",
            "a": [
             "дословно из кода"
@@ -112220,14 +112281,6 @@
          ]
         },
         {
-         "k": "do",
-         "t": "await prisma.outboundRedial.updateMany({ where: { status: \"pending\", createdAt: { lt: new Date(now.getTime() …",
-         "a": [
-          "меняет в базе: outboundRedial"
-         ],
-         "c": []
-        },
-        {
          "k": "loop",
          "t": "для каждого: const [key, until] of dialGuard",
          "a": [],
@@ -112235,6 +112288,21 @@
           {
            "k": "do",
            "t": "if (until <= now.getTime()) dialGuard.delete(key);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const [key, hold] of robotHold",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "if (hold.until <= now.getTime()) robotHold.delete(key);",
            "a": [
             "дословно из кода"
            ],
@@ -112284,19 +112352,12 @@
              "c": []
             },
             {
-             "k": "if",
-             "t": "closedBy.status === \"done\"",
-             "a": [],
-             "c": [
-              {
-               "k": "do",
-               "t": "await closeAutoTasks(row.clientId, [\"no_answer_retry\"], now);",
-               "a": [
-                "зовёт closeAutoTasks()"
-               ],
-               "c": []
-              }
-             ]
+             "k": "do",
+             "t": "await closeRedialPromises(row.clientId, now);",
+             "a": [
+              "зовёт closeRedialPromises()"
+             ],
+             "c": []
             }
            ]
           },
@@ -112308,6 +112369,29 @@
             {
              "k": "do",
              "t": "await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(set…",
+             "a": [
+              "меняет в базе: outboundRedial"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "await missedRedialPendingFor(row.clientId, row.phone)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + O…",
              "a": [
               "меняет в базе: outboundRedial"
              ],
@@ -112387,7 +112471,7 @@
           },
           {
            "k": "if",
-           "t": "hasLiveCall(agent.id)",
+           "t": "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
            "a": [],
            "c": [
             {

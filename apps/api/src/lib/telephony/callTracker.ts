@@ -427,7 +427,7 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
      * После обновления запись сама вошла бы в серию и попытки сдвинулись бы на одну
      * (см. тот же порядок в routes/me.ts и комментарий в planNoAnswerStep).
      */
-    const noAnswerStep = clientDidNotAnswer && !call.archiveReview && !call.redial ? await planNoAnswerStep(call.clientId, call.endedAt, { agentId: call.agentId, phone: call.clientPhone, dialStatus: call.dialStatus }) : null;
+    const noAnswerStep = clientDidNotAnswer && !call.archiveReview && !call.redial ? await planNoAnswerStep(call.clientId, call.endedAt, { agentId: call.agentId, phone: call.clientPhone, dialStatus: call.dialStatus, source: "call" }) : null;
     // Дедуп «Перезвонить — клиент не ответил (попытка N из M)» (21.09.2026,
     // lib/autoTasks.ts): если у клиента уже открыта такая задача с предыдущей
     // попытки, эта запись её не получает — claimAutoTaskSlot обновит текст/срок
@@ -617,7 +617,21 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
       // что заведена, escalated=false) исключена по excludeInteractionId — иначе
       // она гасила бы сама себя в этой же операции.
       if (!call.archiveReview && (call.answeredAt || (call.clientRang && !cancelled))) {
-        void closeStaleNextActions(call.clientId, call.interactionId).catch((err) =>
+        // Не гасить задачу, которую этот же недозвон только что продлил (тот же приём, что у пропущенных 18.11),
+        // и «CRM перезвонит сама» серии автодозвона, пока клиент так и не ответил: иначе тик принял бы её за
+        // «агент сам занялся» и бросил серию после первой же попытки (находка 1, 17.12.2026).
+        void (async () => {
+          const keep: Array<string | null | undefined> = [call.interactionId, noAnswerRetrySlot?.existingInteractionId];
+          if (call.outboundRedialId && !call.answeredAt) {
+            const open = await prisma.interaction.findMany({
+              where: { clientId: call.clientId, autoTaskKind: "no_answer_retry", nextAction: { not: null }, completedAt: null, taskCancelledAt: null },
+              select: { id: true },
+              take: 5,
+            });
+            keep.push(...open.map((o) => o.id));
+          }
+          await closeStaleNextActions(call.clientId, keep);
+        })().catch((err) =>
           console.error("[звонок] закрытие старых подсказок:", err instanceof Error ? err.message : err)
         );
       }

@@ -1,5 +1,4 @@
 import { prisma } from "../../db.js";
-import { closeAutoTasks } from "../autoTasks.js";
 import { describeError } from "../describeError.js";
 import { dushanbeDateString, dushanbeNextOccurrence, isWithinDushanbeWindow } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
@@ -17,14 +16,17 @@ import {
   type RedialStep,
 } from "./outboundRedialPlan.js";
 import {
+  closeRedialPromises,
   closeRow,
   leaveAgentTask,
   loadOutboundRedialSettings,
   resolveRedialAgent,
+  withdrawRedialPromise,
   type OutboundRedialSettings,
   type RedialAgent,
   type Row,
 } from "./outboundRedialQueue.js";
+import { missedRedialPendingFor } from "./redialCrossQueue.js";
 
 /**
  * АВТОДОЗВОН АГЕНТА (17.12.2026, владелец: «чтобы ни один клиент не ушёл без ответа»).
@@ -38,9 +40,13 @@ import {
  * «Сначала клиент» (рубильник outboundRedialClientFirst, ВЫКЛ): outboundRedialClientFirst.ts, робот набирает клиента
  * и соединяет с агентом. Агент не в сети или робот не готов: «сначала агент».
  *
+ * ЗАДАЧА И ОЧЕРЕДЬ В СВЯЗКЕ. «CRM перезвонит сама» висит у агента, только пока живёт строка очереди: серия
+ * закрылась без разговора (устарела, рубильник выключили, звонить некому) — задача становится «перезвоните сами».
+ *
  * ГРАНИЦЫ. Тик живёт в процессе api (карта живых звонков, callMemoryTicks.ts). Руководству ничего не шлёт
  * (решение 27.11). Звонок автодозвона не заводит цепочку «попытка N из 3» (call.redial) и не считается
- * недозвоном агента в тревоге «у сотрудника не звонит телефон».
+ * недозвоном агента в тревоге «у сотрудника не звонит телефон». С очередью пропущенных не пересекается
+ * (redialCrossQueue.ts): пока у клиента живая строка пропущенных, автодозвон ждёт.
  */
 
 /** Агент занят или бронь не легла: возвращаемся через это время, попытку не тратим. */
@@ -51,22 +57,59 @@ export const OUTBOUND_REDIAL_AGENT_NO_PICKUP_RETRY_MS = 10 * 60 * 1000;
 export const OUTBOUND_REDIAL_AGENT_NO_PICKUP_GIVE_UP = 3;
 /** Сколько ждём итог набранного звонка, прежде чем закрыть попытку «итог не виден». */
 export const OUTBOUND_REDIAL_OUTCOME_WAIT_MS = 15 * 60 * 1000;
+/** Агент ещё в разговоре: итог ждём дольше, но не бесконечно. */
+export const OUTBOUND_REDIAL_OUTCOME_WAIT_LIVE_MS = 90 * 60 * 1000;
+/** У клиента живая очередь пропущенных: автодозвон смотрит снова через это время. */
+export const OUTBOUND_REDIAL_CROSS_QUEUE_RETRY_MS = 30 * 60 * 1000;
+/** Сколько держим агента «занятым» после набора робота «сначала клиент», если итог робота не пришёл раньше. */
+export const OUTBOUND_REDIAL_ROBOT_HOLD_MS = 5 * 60 * 1000;
 /** Сколько строк очереди разбираем за тик в поисках той, до которой можно дозвониться. */
 const CANDIDATES_PER_TICK = 10;
 
 const dialGuard = new Map<string, number>();
+/**
+ * Агент, к которому робот «сначала клиент» сейчас ведёт клиента: в карте живых звонков его нет (звонит робот),
+ * поэтому тик сам не набирает этому агенту другого клиента, пока итог робота не пришёл (находка 2, 17.12).
+ * Ручной звонок агента из карточки эта бронь не держит: тогда перевод получит «занят», и клиент станет задачей.
+ */
+const robotHold = new Map<string, { until: number; redialId: string }>();
 
 /** Обновить время в открытой задаче «CRM перезвонит сама в ЧЧ:ММ» после переноса. */
 async function refreshAgentTask(clientId: string, step: RedialStep, now: Date): Promise<void> {
   await leaveAgentTask(clientId, redialTaskText(step, now), step.kind === "call" ? step.at : now);
 }
 
+function releaseRobotHold(redialId: string): void {
+  for (const [agentId, hold] of robotHold) if (hold.redialId === redialId) robotHold.delete(agentId);
+}
+
 async function settleRow(row: Row, settings: OutboundRedialSettings, now: Date): Promise<void> {
   const outcome = row.lastOutcome;
   const lastAt = row.lastAttemptAt ?? now;
+  releaseRobotHold(row.id);
   if (outcome === "answered") {
     await closeRow(row.id, "done", "answered");
-    await closeAutoTasks(row.clientId, ["no_answer_retry"], now);
+    await closeRedialPromises(row.clientId, now);
+    return;
+  }
+  if (outcome === "transferred") {
+    // Робот передал клиента агенту. Взял ли агент, станция роботу не говорит: разговор агента виден по записи звонка.
+    const talked = await prisma.interaction.count({
+      where: { clientId: row.clientId, type: "CALL", callAttempt: "TALKED", createdAt: { gte: lastAt } },
+    });
+    if (talked > 0) {
+      await closeRow(row.id, "done", "answered");
+      await closeRedialPromises(row.clientId, now);
+      return;
+    }
+    await closeRow(row.id, "done", "transferred_unconfirmed");
+    await leaveAgentTask(row.clientId, "Автодозвон соединял клиента с вами: если не поговорили, перезвоните ему", now);
+    return;
+  }
+  if (outcome === "client_waiting") {
+    // Клиент ответил роботу и услышал «специалист наберёт сам»: это обещание, его выполняет человек.
+    await closeRow(row.id, "gave_up", "robot_not_transferred");
+    await leaveAgentTask(row.clientId, "Клиент ответил автодозвону и ждёт вашего звонка: перезвоните ему сейчас", now);
     return;
   }
   if (outcome === "agent_no_pickup") {
@@ -80,7 +123,14 @@ async function settleRow(row: Row, settings: OutboundRedialSettings, now: Date):
     }
     await prisma.outboundRedial.update({
       where: { id: row.id },
-      data: { attempts, agentNoPickups: misses, settledAt: now, nextAttemptAt: new Date(now.getTime() + OUTBOUND_REDIAL_AGENT_NO_PICKUP_RETRY_MS) },
+      data: {
+        attempts,
+        agentNoPickups: misses,
+        // Агент не снял: клиенту не звонили, суточный предел клиента не тратим.
+        ...(row.dayKey === dushanbeDateString(lastAt) && row.dayCalls > 0 ? { dayCalls: row.dayCalls - 1 } : {}),
+        settledAt: now,
+        nextAttemptAt: new Date(now.getTime() + OUTBOUND_REDIAL_AGENT_NO_PICKUP_RETRY_MS),
+      },
     });
     return;
   }
@@ -110,15 +160,34 @@ async function settleOutcomes(settings: OutboundRedialSettings, now: Date): Prom
       void logSystemError("telephony", `Автодозвон агента: итог попытки не разобран: ${describeError(err)}`, { dedupKey: "outbound-redial-settle" });
     }
   }
-  // Итога нет: звонок оборвался без следа. Не повторяем вслепую.
+  // Итога нет: звонок оборвался без следа. Не повторяем вслепую. Агент ещё говорит (разговор длиннее 15 минут):
+  // ждём конца разговора, но не дольше OUTBOUND_REDIAL_OUTCOME_WAIT_LIVE_MS (находка 9, 17.12).
   const silent = await prisma.outboundRedial.findMany({
     where: { status: "pending", lastAttemptAt: { lt: new Date(now.getTime() - OUTBOUND_REDIAL_OUTCOME_WAIT_MS) }, lastOutcome: null },
     take: 20,
   });
   for (const row of silent) {
+    const stillTalking = hasLiveCall(row.agentId) && row.lastAttemptAt! > new Date(now.getTime() - OUTBOUND_REDIAL_OUTCOME_WAIT_LIVE_MS);
+    if (stillTalking) continue;
+    releaseRobotHold(row.id);
     await closeRow(row.id, "gave_up", "outcome_unseen");
     await leaveAgentTask(row.clientId, "Автодозвон набрал клиента, итог не виден: проверьте историю и свяжитесь с клиентом сами", now);
   }
+}
+
+/**
+ * Серии, которые закрываются не разговором, а снаружи (рубильник выключили, серия устарела): открытая задача
+ * агента «CRM перезвонит сама» становится «перезвоните сами» (находка 6, 17.12). Закрытую агентом не воскрешаем.
+ * Не больше 50 за тик.
+ */
+async function closePendingWithTask(where: object, reason: string, now: Date): Promise<number> {
+  const rows = await prisma.outboundRedial.findMany({ where: { status: "pending", ...where }, select: { id: true, clientId: true }, take: 50 });
+  for (const row of rows) {
+    await closeRow(row.id, "skipped", reason);
+    releaseRobotHold(row.id);
+    await withdrawRedialPromise(row.clientId, now);
+  }
+  return rows.length;
 }
 
 /** Сколько автодозвонов этому клиенту уже набрано сегодня (по Душанбе), во всех сериях. */
@@ -137,11 +206,12 @@ async function closeReasonBeforeDial(row: Row): Promise<{ status: "done" | "skip
   if (client.assignmentCompletedAt) return { status: "skipped", reason: "assignment_completed" };
   // Клиент сам вышел на связь (написал нам): автодозвон ему больше не нужен, дальше говорят люди.
   if (client.lastClientMessageAt && client.lastClientMessageAt >= row.createdAt) return { status: "done", reason: "client_wrote" };
-  // Клиент сам позвонил (ответили мы или нет): ответили, значит поговорили; не ответили, значит его подхватывает
-  // автоперезвон пропущенным. В обоих случаях второй звонок поверх был бы конфликтом.
+  // Клиент сам позвонил (ответили мы или нет), с этого номера или с любого другого своего (по карточке):
+  // ответили, значит поговорили; не ответили, значит его подхватывает автоперезвон пропущенным. В обоих случаях
+  // второй звонок поверх был бы конфликтом.
   const tail = phoneTail(row.phone);
   const incoming = await prisma.incomingCall.findMany({
-    where: { phone: { endsWith: tail }, startedAt: { gte: row.createdAt } },
+    where: { startedAt: { gte: row.createdAt }, OR: [{ phone: { endsWith: tail } }, { clientId: row.clientId }] },
     select: { answered: true },
     take: 5,
   });
@@ -151,8 +221,16 @@ async function closeReasonBeforeDial(row: Row): Promise<{ status: "done" | "skip
     where: { clientId: row.clientId, autoTaskKind: "no_answer_retry", OR: [{ completedAt: { gte: row.createdAt } }, { taskCancelledAt: { gte: row.createdAt } }] },
   });
   if (handled > 0) return { status: "done", reason: "agent_handled" };
+  // Поговорили: звонком через CRM (TALKED) или агент записал разговор руками (звонок со своего телефона,
+  // WhatsApp): исход есть, и это не «не ответил» (находка 4, 17.12).
   const talked = await prisma.interaction.count({
-    where: { clientId: row.clientId, type: "CALL", callAttempt: "TALKED", archiveReview: false, createdAt: { gte: row.createdAt } },
+    where: {
+      clientId: row.clientId,
+      type: "CALL",
+      archiveReview: false,
+      createdAt: { gte: row.createdAt },
+      OR: [{ callAttempt: "TALKED" }, { callAttempt: null, AND: [{ outcome: { not: null } }, { outcome: { not: "NO_ANSWER" } }] }],
+    },
   });
   if (talked > 0) return { status: "done", reason: "talked_meanwhile" };
   return null;
@@ -166,15 +244,18 @@ export type OutboundRedialTickStatus = "disabled" | "idle" | "dialed" | "failed"
  */
 export async function runOutboundRedialTick(now: Date = new Date()): Promise<OutboundRedialTickStatus> {
   const settings = await loadOutboundRedialSettings();
-  if (!settings.enabled) return "disabled";
+  if (!settings.enabled) {
+    // Рубильник выключили посреди серий: звонить станция больше не будет, задачи агентов не должны это обещать.
+    // Пустая очередь (обычный случай при ВЫКЛ): один лёгкий запрос по индексу status.
+    await closePendingWithTask({}, "switched_off", now);
+    return "disabled";
+  }
 
-  await prisma.outboundRedial.updateMany({
-    where: { status: "pending", createdAt: { lt: new Date(now.getTime() - AUTO_CONNECT_MAX_AGE_MS) } },
-    data: { status: "skipped", closedReason: "stale" },
-  });
+  await closePendingWithTask({ createdAt: { lt: new Date(now.getTime() - AUTO_CONNECT_MAX_AGE_MS) } }, "stale", now);
   await settleOutcomes(settings, now);
 
   for (const [key, until] of dialGuard) if (until <= now.getTime()) dialGuard.delete(key);
+  for (const [key, hold] of robotHold) if (hold.until <= now.getTime()) robotHold.delete(key);
   const candidates = await prisma.outboundRedial.findMany({
     where: {
       status: "pending",
@@ -192,11 +273,17 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
     const closedBy = await closeReasonBeforeDial(row);
     if (closedBy) {
       await closeRow(row.id, closedBy.status, closedBy.reason);
-      if (closedBy.status === "done") await closeAutoTasks(row.clientId, ["no_answer_retry"], now);
+      // Поговорили, клиент сам вышел на связь, карточка удалена или работа по ней закрыта: обещание снимается.
+      await closeRedialPromises(row.clientId, now);
       return "closed";
     }
     if (!isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)) {
       await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(settings.workStart, now) } });
+      continue;
+    }
+    // Клиента уже ведёт очередь пропущенных (он звонил нам сам): её звонок первый, этот подождёт (находка 5).
+    if (await missedRedialPendingFor(row.clientId, row.phone)) {
+      await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + OUTBOUND_REDIAL_CROSS_QUEUE_RETRY_MS) } });
       continue;
     }
     if (redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)) {
@@ -211,7 +298,8 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
       await leaveAgentTask(row.clientId, "Автодозвон не нашёл, кому звонить: позвоните клиенту сами или напишите в WhatsApp", now);
       return "closed";
     }
-    if (hasLiveCall(agent.id)) {
+    const held = robotHold.get(agent.id);
+    if (hasLiveCall(agent.id) || (held && held.until > now.getTime())) {
       await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + OUTBOUND_REDIAL_BUSY_RETRY_MS) } });
       continue;
     }
@@ -222,7 +310,7 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
       agentOnline: settings.clientFirst ? await onlineCache(agent.sipExtension) : false,
       robotReady: settings.clientFirst ? await robotReady() : false,
     });
-    const result = await dialRow(row, agent, order, settings, now);
+    const result = await dialRow(row, agent, order, now);
     if (result === "postponed") continue;
     return result;
   }
@@ -260,7 +348,6 @@ async function dialRow(
   row: Row,
   agent: RedialAgent,
   order: "client_first" | "agent_first" | "wait",
-  settings: OutboundRedialSettings,
   now: Date
 ): Promise<OutboundRedialTickStatus | "postponed"> {
   if (order === "wait") {
@@ -271,7 +358,6 @@ async function dialRow(
     await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + OUTBOUND_REDIAL_BUSY_RETRY_MS) } });
     return "postponed";
   }
-  let dialPlaced = false;
   try {
     const client = await prisma.client.findFirst({ where: { id: row.clientId, deletedAt: null }, select: { id: true, shortId: true, fullName: true } });
     if (!client) {
@@ -281,17 +367,36 @@ async function dialRow(
     // Замок на случай сбоя базы ПОСЛЕ набора: пока запись не обновлена, этого клиента второй раз не набираем.
     dialGuard.set(row.clientId, now.getTime() + OUTBOUND_REDIAL_OUTCOME_WAIT_MS);
 
+    // Попытка записывается ДО набора (находка 9, 17.12): итог звонка (finishCall или робот) может прийти раньше,
+    // чем вернётся набор, и запись после набора стёрла бы его. После набора пишем только то, что итог не трогает.
+    const today = dushanbeDateString(now);
+    await prisma.outboundRedial.update({
+      where: { id: row.id },
+      data: {
+        attempts: row.attempts + 1,
+        lastAttemptAt: now,
+        lastOutcome: null,
+        settledAt: null,
+        mode: order,
+        dayKey: today,
+        dayCalls: row.dayKey === today ? row.dayCalls + 1 : 1,
+        nextAttemptAt: new Date(now.getTime() + OUTBOUND_REDIAL_OUTCOME_WAIT_MS),
+      },
+    });
+
     let used: "client_first" | "agent_first" = order;
     let outcome: "connected" | "failed" | "not_dialable" = "failed";
     let interactionId: string | null = null;
     if (order === "client_first") {
       const mod = await import("./outboundRedialClientFirst.js");
+      robotHold.set(agent.id, { until: now.getTime() + OUTBOUND_REDIAL_ROBOT_HOLD_MS, redialId: row.id });
       const started = await mod.startClientFirstCall({ redialId: row.id, client: { ...client, phone: row.phone }, agent });
       if (started.outcome === "started") {
         outcome = "connected";
         interactionId = started.interactionId;
       } else {
         // Робот не набрал (линия занята, запрет, сбой): запасной путь «сначала агент», попытка не потеряна.
+        robotHold.delete(agent.id);
         used = "agent_first";
       }
     }
@@ -310,43 +415,27 @@ async function dialRow(
       interactionId = dialed.interactionId;
     }
     if (outcome === "not_dialable") {
-      await closeRow(row.id, "gave_up", "whatsapp_foreign");
+      await closeRow(row.id, "gave_up", "whatsapp_foreign", { attempts: row.attempts, dayCalls: row.dayKey === today ? row.dayCalls : 0 });
       await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "foreign" }, now), now);
       dialGuard.delete(row.clientId);
       return "closed";
     }
-    const today = dushanbeDateString(now);
-    const base = {
-      attempts: row.attempts + 1,
-      lastAttemptAt: now,
-      mode: used,
-      dayKey: today,
-      dayCalls: row.dayKey === today ? row.dayCalls + 1 : 1,
-    };
     if (outcome === "failed") {
-      // Станция не набрала: считаем попыткой, иначе сбой станции крутил бы очередь бесконечно.
-      await prisma.outboundRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: "no_answer", settledAt: null } });
+      // Станция не набрала: считаем попыткой (итог «не ответил»), иначе сбой станции крутил бы очередь бесконечно.
+      await prisma.outboundRedial.updateMany({ where: { id: row.id, lastOutcome: null }, data: { lastOutcome: "no_answer", mode: used } });
       dialGuard.delete(row.clientId);
       return "failed";
     }
-    dialPlaced = true;
-    await prisma.outboundRedial.update({
-      where: { id: row.id },
-      data: { ...base, lastOutcome: null, settledAt: null, lastInteractionId: interactionId, nextAttemptAt: new Date(now.getTime() + OUTBOUND_REDIAL_OUTCOME_WAIT_MS) },
-    });
+    // Итог уже мог лечь: здесь только ссылка на запись и способ набора, lastOutcome не трогаем.
+    await prisma.outboundRedial.update({ where: { id: row.id }, data: { lastInteractionId: interactionId, mode: used } });
     dialGuard.delete(row.clientId);
     return "dialed";
   } catch (err) {
     void logSystemError("telephony", `Автодозвон агента: сбой попытки: ${describeError(err)}`, { dedupKey: "outbound-redial-dial" });
-    if (dialPlaced) {
-      // Звонок ушёл, а запись не легла: сдвигаем срок, чтобы не набирать каждую минуту. Не вышло и это: замок в памяти.
-      await prisma.outboundRedial
-        .update({ where: { id: row.id }, data: { attempts: { increment: 1 }, lastAttemptAt: now, nextAttemptAt: new Date(now.getTime() + OUTBOUND_REDIAL_OUTCOME_WAIT_MS) } })
-        .then(() => dialGuard.delete(row.clientId))
-        .catch(() => {});
-    } else {
-      dialGuard.delete(row.clientId);
-    }
+    // Попытка записана до набора: строка ждёт итога и в кандидаты не попадёт, повторного набора каждую минуту не
+    // будет; итог не придёт, и через 15 минут она закроется «итог не виден» с задачей агенту. Не записана: набора
+    // не было. В обоих случаях замок в памяти больше не нужен.
+    dialGuard.delete(row.clientId);
     return "failed";
   } finally {
     endOrigination(agent.id);
@@ -356,9 +445,5 @@ async function dialRow(
 /** Только для тестов: сбросить замки в памяти процесса. */
 export function resetOutboundRedialMemory(): void {
   dialGuard.clear();
-}
-
-/** Сколько автодозвонов набрано за 7 дней: строка «включено, N» в реестре функций. */
-export async function countOutboundRedialDialed(days = 7, now: Date = new Date()): Promise<number> {
-  return prisma.outboundRedial.count({ where: { lastAttemptAt: { gte: new Date(now.getTime() - days * 24 * 60 * 60 * 1000) } } });
+  robotHold.clear();
 }

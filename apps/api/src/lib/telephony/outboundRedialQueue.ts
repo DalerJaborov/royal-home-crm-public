@@ -1,10 +1,12 @@
 import { prisma } from "../../db.js";
-import { upsertAutoTask } from "../autoTasks.js";
+import { closeAutoTasks, upsertAutoTask } from "../autoTasks.js";
 import { describeError } from "../describeError.js";
+import { dushanbeStartOfToday } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
 import {
   normalizeRedialReason,
   planRedialStep,
+  REDIAL_PROMISE_PREFIX,
   redialTaskDate,
   redialTaskText,
   type RedialReason,
@@ -67,11 +69,19 @@ export interface NoAnswerRedialPlan {
   agentId: string;
   reason: RedialReason;
   phone: string;
+  /** Текст задачи агенту по этому плану («CRM перезвонит сама в 14:30»): по нему же задачу находят и снимают обещание. */
+  taskText: string;
+  taskDate: Date;
 }
+
+/** Задача агенту, когда обещать звонок станции нельзя (очередь не встала, рубильник выключили, серия устарела). */
+export const REDIAL_FALLBACK_TASK_TEXT = "Перезвонить клиенту: он не ответил, автодозвон не запущен";
 
 /**
  * План для недозвона, который только что случился (звонил агент сам). null: автодозвон выключен или звонить
  * некому, и вызывающий оставляет прежнюю задачу «попытка N из 3». Ничего не пишет.
+ * `source: "ai_outcome"`: недозвон определил разбор записи (станция сказала «поговорили»). Если серия этого
+ * клиента сегодня уже кончилась разговором, новую не начинаем: это автоответчик, а не клиент (находка 7, 17.12).
  */
 export async function planOutboundRedialForNoAnswer(input: {
   clientId: string;
@@ -79,10 +89,18 @@ export async function planOutboundRedialForNoAnswer(input: {
   phone?: string | null;
   dialStatus?: string | null;
   now?: Date;
+  source?: "call" | "manual" | "ai_outcome";
 }): Promise<NoAnswerRedialPlan | null> {
   try {
     const settings = await loadOutboundRedialSettings();
     if (!settings.enabled) return null;
+    const now = input.now ?? new Date();
+    if (input.source === "ai_outcome") {
+      const answeredToday = await prisma.outboundRedial.count({
+        where: { clientId: input.clientId, status: "done", closedReason: "answered", settledAt: { gte: dushanbeStartOfToday(now) } },
+      });
+      if (answeredToday > 0) return null;
+    }
     const agent = await resolveRedialAgent(input.clientId, input.hintAgentId);
     if (!agent) return null;
     const client = await prisma.client.findUnique({ where: { id: input.clientId }, select: { phone: true } });
@@ -90,9 +108,8 @@ export async function planOutboundRedialForNoAnswer(input: {
     if (!phone) return null;
     const existing = await prisma.outboundRedial.findFirst({ where: { clientId: input.clientId, status: "pending" }, select: { attempts: true } });
     const reason = normalizeRedialReason(input.dialStatus);
-    const now = input.now ?? new Date();
     const step = planRedialStep({ reason, phone, callsDone: existing?.attempts ?? 0, from: now, workStart: settings.workStart, workEnd: settings.workEnd });
-    return { step, agentId: agent.id, reason, phone };
+    return { step, agentId: agent.id, reason, phone, taskText: redialTaskText(step, now), taskDate: redialTaskDate(step, now) };
   } catch (err) {
     void logSystemError("telephony", `Автодозвон агента: план не построен: ${describeError(err)}`, { dedupKey: "outbound-redial-plan" });
     return null;
@@ -100,8 +117,8 @@ export async function planOutboundRedialForNoAnswer(input: {
 }
 
 /** Текст и срок задачи агенту по плану (для вызывающих, у которых уже есть nextAction). */
-export function redialTaskFor(plan: NoAnswerRedialPlan, now: Date): { nextAction: string; nextActionDate: Date } {
-  return { nextAction: redialTaskText(plan.step, now), nextActionDate: redialTaskDate(plan.step, now) };
+export function redialTaskFor(plan: NoAnswerRedialPlan): { nextAction: string; nextActionDate: Date } {
+  return { nextAction: plan.taskText, nextActionDate: plan.taskDate };
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -109,39 +126,77 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 /**
- * Поставить план в очередь, ПОСЛЕ того как недозвон записан. Шаг «WhatsApp»: очередь закрывается (звонить больше
- * не будем), задача агенту уже написана вызывающим. Не бросает: недозвон и его запись важнее.
+ * Снять обещание «CRM перезвонит сама»: открытые задачи клиента с таким текстом получают «перезвоните сами» и срок
+ * «сейчас». Задача и очередь живут в связке: без живой строки очереди задача звонок не обещает (находка 6, 17.12).
  */
-export async function enqueueOutboundRedial(clientId: string, plan: NoAnswerRedialPlan): Promise<void> {
+export async function withdrawRedialPromise(clientId: string, now: Date = new Date()): Promise<number> {
+  const res = await prisma.interaction.updateMany({
+    where: { clientId, nextAction: { startsWith: REDIAL_PROMISE_PREFIX }, completedAt: null, taskCancelledAt: null },
+    data: { nextAction: REDIAL_FALLBACK_TASK_TEXT, nextActionDate: now },
+  });
+  return res.count;
+}
+
+/**
+ * Серия кончилась разговором (или клиент сам вышел на связь): снять «перезвонить» этого клиента. Автозадача
+ * no_answer_retry плюс обещание «CRM перезвонит сама», записанное без вида (итог от разбора записи, aiCallOutcome).
+ */
+export async function closeRedialPromises(clientId: string, now: Date = new Date()): Promise<void> {
+  await closeAutoTasks(clientId, ["no_answer_retry"], now);
+  await prisma.interaction.updateMany({
+    where: { clientId, nextAction: { startsWith: REDIAL_PROMISE_PREFIX }, completedAt: null, taskCancelledAt: null },
+    data: { nextAction: null, nextActionDate: null, completedAt: now },
+  });
+}
+
+/**
+ * Поставить план в очередь. Шаг «WhatsApp»: очередь закрывается (звонить больше не будем), задача агенту уже
+ * написана вызывающим. Не бросает: недозвон и его запись важнее. false: очередь не встала, и обещание звонка
+ * в задаче агента уже заменено на «перезвоните сами» (находка 6, 17.12).
+ */
+export async function enqueueOutboundRedial(clientId: string, plan: NoAnswerRedialPlan): Promise<boolean> {
   try {
     const existing = await prisma.outboundRedial.findFirst({ where: { clientId, status: "pending" }, select: { id: true } });
     if (plan.step.kind === "whatsapp") {
-      if (existing) await prisma.outboundRedial.update({ where: { id: existing.id }, data: { status: "gave_up", closedReason: `whatsapp_${plan.step.why}` } });
-      return;
+      if (existing) await closeRow(existing.id, "gave_up", `whatsapp_${plan.step.why}`);
+      return true;
     }
     const data = { agentId: plan.agentId, phone: plan.phone, reason: plan.reason, nextAttemptAt: plan.step.at };
     if (existing) {
       await prisma.outboundRedial.update({ where: { id: existing.id }, data });
-      return;
+      return true;
     }
     try {
       await prisma.outboundRedial.create({ data: { clientId, ...data } });
     } catch (err) {
-      if (isUniqueViolation(err)) return;
-      throw err;
+      // Параллельный недозвон успел раньше: живая строка уже есть.
+      if (!isUniqueViolation(err)) throw err;
     }
+    return true;
   } catch (err) {
     void logSystemError("telephony", `Автодозвон агента: не поставлен в очередь: ${describeError(err)}`, { dedupKey: "outbound-redial-enqueue" });
+    if (plan.step.kind === "call") {
+      await withdrawRedialPromise(clientId).catch((e) =>
+        logSystemError("telephony", `Автодозвон агента: обещание звонка не снято: ${describeError(e)}`, { dedupKey: "outbound-redial-withdraw" })
+      );
+    }
+    return false;
   }
 }
 
-export type Row = NonNullable<Awaited<ReturnType<typeof prisma.outboundRedial.findFirst>>>;
+/** Сколько автодозвонов набрано за `days` дней: строка «включено, набрано N» в реестре функций (functionStatus.ts). */
+export async function countOutboundRedialDialed(days = 7, now: Date = new Date()): Promise<number> {
+  return prisma.outboundRedial.count({ where: { lastAttemptAt: { gte: new Date(now.getTime() - days * 24 * 60 * 60 * 1000) } } });
+}
+
+export type Row =NonNullable<Awaited<ReturnType<typeof prisma.outboundRedial.findFirst>>>;
 
 export async function closeRow(id: string, status: "done" | "gave_up" | "skipped", reason: string, extra: Record<string, unknown> = {}): Promise<void> {
   await prisma.outboundRedial.update({ where: { id }, data: { status, closedReason: reason, settledAt: new Date(), ...extra } });
 }
 
-/** Задача агенту: серия кончилась, дальше человек. Одна на клиента (дедуп по виду «no_answer_retry»). */
+/** Задача агенту: серия кончилась, дальше человек. Одна на клиента (дедуп по виду «no_answer_retry»).
+ *  `now` здесь срок задачи: «сейчас» для «перезвоните сами», время звонка для «CRM перезвонит сама». */
 export async function leaveAgentTask(clientId: string, text: string, now: Date): Promise<void> {
   try {
     await upsertAutoTask({

@@ -16,10 +16,10 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4667,
-  "untranslatedUnique": 559,
-  "untranslatedTotal": 707,
-  "partialUnique": 1239,
+  "conditions": 4670,
+  "untranslatedUnique": 562,
+  "untranslatedTotal": 710,
+  "partialUnique": 1241,
   "translatedShare": 85
  },
  "untranslated": [
@@ -276,6 +276,8 @@
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
   "await loopGuard(chatId, now)",
   "await manualRobotCallLimitReached(req.agent!.id)",
+  "await missedRedialPendingFor(row.clientId, row.phone)",
+  "await outboundRedialRecentlyDialed(row.clientId, row.phone, now)",
   "await prepareOwnerReportDelivery(optIn.propertyId, now)",
   "await prisma.narrationMusicTrack.count() >= NARRATION_MUSIC_LIMITS.maxTracks",
   "await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) }…",
@@ -404,6 +406,7 @@
   "found !== wanted.length",
   "found.length !== propertyIds.length",
   "from.id === actor.id",
+  "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
   "hasLiveCall(req.agent!.id) || !beginOrigination(req.agent!.id)",
   "held.answered + held.expired > 0",
   "history[history.length - 1]?.role === \"user\"",
@@ -17670,8 +17673,21 @@
      "c": []
     },
     {
-     "t": "если есть no ответ step и нет: передан выше и нет: следующий действие дата",
+     "t": "если есть redial applied",
      "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "если есть назначить в new record",
+       "k": "if",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "иначе если есть no ответ step и нет: передан выше и нет: следующий действие дата",
+     "k": "elseif",
      "a": [],
      "c": []
     },
@@ -76998,6 +77014,20 @@
          ]
         },
         {
+         "t": "если await outboundRedialRecentlyDialed(row.clientId, row.phone, now)",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: missed звонок redial",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ],
+         "raw": "await outboundRedialRecentlyDialed(row.clientId, row.phone, now)"
+        },
+        {
          "t": "если нет: operator",
          "k": "if",
          "a": [],
@@ -77134,8 +77164,8 @@
          "c": []
         },
         {
-         "t": "меняет: outbound redial",
-         "k": "do",
+         "t": "и так по каждому",
+         "k": "loop",
          "a": [],
          "c": []
         },
@@ -77171,6 +77201,14 @@
            "more": true
           },
           {
+           "t": "если await missedRedialPendingFor(row.clientId, row.phone)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "await missedRedialPendingFor(row.clientId, row.phone)",
+           "more": true
+          },
+          {
            "t": "если redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)",
            "k": "if",
            "a": [],
@@ -77186,10 +77224,11 @@
            "more": true
           },
           {
-           "t": "если есть есть вживую звонок",
+           "t": "если hasLiveCall(agent.id) || (held && held.until > now.getTime())",
            "k": "if",
            "a": [],
            "c": [],
+           "raw": "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
            "more": true
           },
           {

@@ -1,6 +1,6 @@
 import { isForeignPhone, stationDialRefusal } from "@royal-home/shared";
 import { dushanbeDateString, dushanbeNextOccurrence, dushanbeStartOfToday, dushanbeTimeString } from "../dushanbeTime.js";
-import { computeNextAttemptAt } from "./missedCallRedial.js";
+import { computeNextAttemptAt } from "./redialSchedule.js";
 
 /**
  * РАСПИСАНИЕ АВТОДОЗВОНА АГЕНТА (17.12.2026). Чистые функции без базы: когда звонить клиенту, которому агент
@@ -98,9 +98,12 @@ export function redialWhenText(at: Date, now: Date): string {
   return `${day.slice(8, 10)}.${day.slice(5, 7)} в ${time}`;
 }
 
+/** Начало текста задачи-обещания: по нему задачу находят и снимают обещание, когда звонка уже не будет. */
+export const REDIAL_PROMISE_PREFIX = "CRM перезвонит сама";
+
 /** Текст задачи агенту вместо «Перезвонить — клиент не ответил (попытка N из 3)». */
 export function redialTaskText(step: RedialStep, now: Date): string {
-  if (step.kind === "call") return `CRM перезвонит сама ${redialWhenText(step.at, now)}`;
+  if (step.kind === "call") return `${REDIAL_PROMISE_PREFIX} ${redialWhenText(step.at, now)}`;
   switch (step.why) {
     case "foreign":
       return "Написать клиенту в WhatsApp: иностранный номер, станция до него не дозванивается";

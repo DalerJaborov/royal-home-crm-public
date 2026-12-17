@@ -6,7 +6,12 @@ import { normalizeRedialReason } from "./outboundRedialPlan.js";
  * в строку очереди, чем кончилась попытка. Решает дальше тик (outboundRedial.ts): здесь только запись факта.
  * Отдельный файл без телефонии, чтобы callTracker не зависел от очереди (иначе круговой импорт).
  */
-export type OutboundRedialOutcome = "answered" | "no_answer" | "agent_no_pickup";
+/**
+ * answered: поговорили (звонок «сначала агент»). no_answer: клиент не ответил. agent_no_pickup: агент не снял, до
+ * клиента не дошло. Только у «сначала клиент»: transferred — робот передал звонок агенту (взял ли агент, станция
+ * роботу не говорит), client_waiting — клиент ответил роботу, но соединить не вышло: он ждёт звонка агента.
+ */
+export type OutboundRedialOutcome = "answered" | "no_answer" | "agent_no_pickup" | "transferred" | "client_waiting";
 
 export function outcomeFromCallAttempt(callAttempt: string): OutboundRedialOutcome {
   if (callAttempt === "TALKED") return "answered";

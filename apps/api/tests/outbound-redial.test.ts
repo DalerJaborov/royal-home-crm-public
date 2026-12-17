@@ -14,17 +14,21 @@ vi.mock("../src/lib/telephony/ariClient.js", async (importOriginal) => ({
 }));
 const clientFirstMock = vi.fn();
 const robotReadyMock = vi.fn();
-vi.mock("../src/lib/telephony/outboundRedialClientFirst.js", () => ({
+vi.mock("../src/lib/telephony/outboundRedialClientFirst.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/telephony/outboundRedialClientFirst.js")>()),
   clientFirstRobotReady: () => robotReadyMock(),
   startClientFirstCall: (...args: unknown[]) => clientFirstMock(...args),
 }));
 
 const { prisma } = await import("../src/db.js");
 const { planNoAnswerStep } = await import("../src/lib/noAnswerStreak.js");
-const { enqueueOutboundRedial } = await import("../src/lib/telephony/outboundRedialQueue.js");
+const { enqueueOutboundRedial, REDIAL_FALLBACK_TASK_TEXT } = await import("../src/lib/telephony/outboundRedialQueue.js");
 const { runOutboundRedialTick, resetOutboundRedialMemory } = await import("../src/lib/telephony/outboundRedial.js");
 const { recordOutboundRedialOutcome } = await import("../src/lib/telephony/outboundRedialResult.js");
-const { beginOrigination, endOrigination } = await import("../src/lib/telephony/callTracker.js");
+const { beginOrigination, endOrigination, trackCall, applyStationDialResult, finishCall, resetCalls } = await import("../src/lib/telephony/callTracker.js");
+const { outcomeFromRobotResult } = await import("../src/lib/telephony/outboundRedialClientFirst.js");
+const { runMissedCallRedialTick } = await import("../src/lib/telephony/missedCallRedial.js");
+const { mergeClients } = await import("../src/lib/clientMerge.js");
 const { reserveExtensionBase } = await import("./helpers/extensionBase.js");
 
 /**
@@ -42,7 +46,7 @@ const DAY = (() => {
 const NIGHT = new Date(DAY.getTime() + 12 * 3600_000);
 const min = (d: Date, m: number) => new Date(d.getTime() + m * 60_000);
 
-const KEYS = ["outboundRedialEnabled", "outboundRedialClientFirst", "outboundRedialDailyMax", "workHoursStart", "workHoursEnd"] as const;
+const KEYS = ["outboundRedialEnabled", "outboundRedialClientFirst", "outboundRedialDailyMax", "workHoursStart", "workHoursEnd", "missedCallRedialEnabled"] as const;
 let saved: Record<string, unknown> | null = null;
 let agentId = "";
 let agentExt = "";
@@ -87,13 +91,23 @@ beforeEach(async () => {
   endpointsMock.mockReset();
   endpointsMock.mockResolvedValue([{ resource: agentExt, state: "online" }]);
   await prisma.outboundRedial.deleteMany({});
-  await setSettings({ outboundRedialEnabled: true, outboundRedialClientFirst: false, outboundRedialDailyMax: 3, workHoursStart: "09:30", workHoursEnd: "18:00" });
+  await prisma.missedCallRedial.deleteMany({ where: { phone: { startsWith: "+99290" } } });
+  resetCalls();
+  await setSettings({
+    outboundRedialEnabled: true,
+    outboundRedialClientFirst: false,
+    outboundRedialDailyMax: 3,
+    workHoursStart: "09:30",
+    workHoursEnd: "18:00",
+    missedCallRedialEnabled: false,
+  });
 });
 
 afterEach(() => endOrigination(agentId));
 
 afterAll(async () => {
   await prisma.outboundRedial.deleteMany({});
+  await prisma.missedCallRedial.deleteMany({ where: { phone: { startsWith: "+99290" } } });
   if (saved) await prisma.settings.update({ where: { id: "singleton" }, data: saved });
   await prisma.incomingCall.deleteMany({ where: { phone: { startsWith: "+99290" } } });
   await prisma.interaction.deleteMany({ where: { clientId: { in: madeClients } } });
@@ -317,5 +331,230 @@ describe("итоги попыток", () => {
     await runOutboundRedialTick(DAY);
     expect((await rowFor(c.id))!.closedReason).toBe("outcome_unseen");
     expect(dialMock).not.toHaveBeenCalled();
+  });
+});
+
+/** Звонок через карту живых звонков, как его видит станция: недозвон клиенту. */
+async function callNoAnswer(c: { id: string; shortId: number; fullName: string; phone: string }, channelId: string, extra: { interactionId: string; redial?: boolean; outboundRedialId?: string }) {
+  trackCall({
+    channelId,
+    agentId,
+    clientId: c.id,
+    clientShortId: c.shortId,
+    clientName: c.fullName,
+    dialingTo: agentExt,
+    agentExtension: agentExt,
+    clientPhone: c.phone,
+    ...extra,
+  });
+  applyStationDialResult(channelId, { status: "NOANSWER", answeredSeconds: null });
+  await finishCall(channelId);
+}
+
+describe("серия целиком через finishCall (находка 1, 17.12)", () => {
+  it("недозвон звонка автодозвона не гасит «CRM перезвонит сама»: серия идёт дальше, а не «агент сам занялся»", async () => {
+    const c = await client();
+    const first = await prisma.interaction.create({ data: { actorKind: "AGENT", agentId, clientId: c.id, type: "CALL", notes: "Звонок через CRM" } });
+    await callNoAnswer(c, `or-a-${c.id}`, { interactionId: first.id });
+    const row = await vi.waitFor(async () => {
+      const r = await rowFor(c.id);
+      expect(r).not.toBeNull();
+      return r!;
+    });
+    expect((await taskOf(c.id))?.nextAction).toMatch(/^CRM перезвонит сама/);
+    await new Promise((r) => setTimeout(r, 300)); // хуки первого звонка (closeStaleNextActions) отработали
+    // Посторонняя задача клиента: её недозвон станции закрывает, по ней видно, что хук отработал.
+    const other = await prisma.interaction.create({
+      data: { actorKind: "AGENT", agentId, clientId: c.id, type: "SYSTEM", notes: "x", nextAction: "Отправить подборку", nextActionDate: new Date() },
+    });
+
+    const t1 = new Date(row.nextAttemptAt.getTime() + 1000);
+    expect(await runOutboundRedialTick(t1)).toBe("dialed");
+    const redialCall = await prisma.interaction.create({ data: { actorKind: "AGENT", agentId, clientId: c.id, type: "CALL", notes: "Автодозвон по недозвону: x" } });
+    await callNoAnswer(c, `or-b-${c.id}`, { interactionId: redialCall.id, redial: true, outboundRedialId: row.id });
+    await vi.waitFor(async () => {
+      expect((await prisma.interaction.findUniqueOrThrow({ where: { id: other.id } })).completedAt).not.toBeNull();
+      expect((await rowFor(c.id))!.lastOutcome).toBe("no_answer");
+    });
+    expect((await taskOf(c.id))?.nextAction).toMatch(/^CRM перезвонит сама/);
+
+    await runOutboundRedialTick(new Date(t1.getTime() + 60_000));
+    const settled = (await rowFor(c.id))!;
+    expect(settled.status).toBe("pending");
+    expect(await runOutboundRedialTick(new Date(settled.nextAttemptAt.getTime() + 1000))).toBe("dialed");
+    expect(dialMock).toHaveBeenCalledTimes(2);
+    expect((await rowFor(c.id))!.status).toBe("pending");
+  });
+
+  it("второй недозвон агента продлевает старую задачу, и её не гасит тот же звонок (класс 18.11 у исходящих)", async () => {
+    await setSettings({ outboundRedialEnabled: false });
+    const c = await client();
+    const a = await prisma.interaction.create({ data: { actorKind: "AGENT", agentId, clientId: c.id, type: "CALL", notes: "Звонок через CRM" } });
+    await callNoAnswer(c, `or-c-${c.id}`, { interactionId: a.id });
+    await vi.waitFor(async () => expect(await taskOf(c.id)).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 300));
+    const b = await prisma.interaction.create({ data: { actorKind: "AGENT", agentId, clientId: c.id, type: "CALL", notes: "Звонок через CRM" } });
+    await callNoAnswer(c, `or-d-${c.id}`, { interactionId: b.id });
+    await vi.waitFor(async () => expect((await prisma.interaction.findUniqueOrThrow({ where: { id: b.id } })).callAttempt).toBe("NO_ANSWER"));
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await taskOf(c.id))?.nextAction).toMatch(/попытка 2 из/);
+  });
+});
+
+describe("сначала клиент: итог робота (находка 2)", () => {
+  it("дозвонились только при переводе; клиент ответил без перевода: ждёт звонка агента", () => {
+    expect(outcomeFromRobotResult({ clientSpoke: true, transferred: true })).toBe("transferred");
+    expect(outcomeFromRobotResult({ clientSpoke: true, transferred: false })).toBe("client_waiting");
+    expect(outcomeFromRobotResult({ clientSpoke: false })).toBe("no_answer");
+  });
+  it("client_waiting: серия закрыта, агенту задача перезвонить сейчас", async () => {
+    const c = await client();
+    const row = await dueRow(c, { attempts: 1, lastAttemptAt: min(DAY, -5), mode: "client_first" });
+    await recordOutboundRedialOutcome({ redialId: row.id, outcome: "client_waiting" });
+    await runOutboundRedialTick(DAY);
+    expect(await rowFor(c.id)).toMatchObject({ status: "gave_up", closedReason: "robot_not_transferred" });
+    expect((await taskOf(c.id))?.nextAction).toContain("ждёт вашего звонка");
+  });
+  it("передан агенту, разговора не видно: задача «если не поговорили, перезвоните»", async () => {
+    const c = await client();
+    const row = await dueRow(c, { attempts: 1, lastAttemptAt: min(DAY, -5), mode: "client_first" });
+    await recordOutboundRedialOutcome({ redialId: row.id, outcome: "transferred" });
+    await runOutboundRedialTick(DAY);
+    expect(await rowFor(c.id)).toMatchObject({ status: "done", closedReason: "transferred_unconfirmed" });
+    expect((await taskOf(c.id))?.nextAction).toContain("если не поговорили");
+  });
+  it("пока робот ведёт клиента к агенту, тик не набирает этому агенту другого клиента", async () => {
+    await setSettings({ outboundRedialClientFirst: true });
+    const a = await client();
+    const b = await client();
+    await dueRow(a, { nextAttemptAt: min(DAY, -2) });
+    await dueRow(b, { nextAttemptAt: min(DAY, -1) });
+    expect(await runOutboundRedialTick(DAY)).toBe("dialed");
+    expect(await runOutboundRedialTick(min(DAY, 1))).toBe("postponed");
+    expect(clientFirstMock).toHaveBeenCalledTimes(1);
+    expect(dialMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("серия останавливается (находка 4)", () => {
+  it("агент записал разговор руками (звонил со своего телефона): не звоним", async () => {
+    const c = await client();
+    await dueRow(c);
+    await prisma.interaction.create({ data: { actorKind: "AGENT", agentId, clientId: c.id, type: "CALL", outcome: "WAITING_CALL", notes: "поговорили по WhatsApp" } });
+    expect(await runOutboundRedialTick(DAY)).toBe("closed");
+    expect((await rowFor(c.id))!.closedReason).toBe("talked_meanwhile");
+    expect(dialMock).not.toHaveBeenCalled();
+  });
+  it("ручная запись «не ответил» серию не останавливает", async () => {
+    const c = await client();
+    await dueRow(c);
+    await prisma.interaction.create({ data: { actorKind: "AGENT", agentId, clientId: c.id, type: "CALL", outcome: "NO_ANSWER", notes: "не взял" } });
+    expect(await runOutboundRedialTick(DAY)).toBe("dialed");
+  });
+  it("клиент позвонил с другого своего номера (та же карточка): не звоним поверх", async () => {
+    const c = await client();
+    await dueRow(c);
+    await prisma.incomingCall.create({
+      data: { channelId: `outbound-other-${stamp}-${seq}`, phone: `+99290${stamp}99`, clientId: c.id, startedAt: new Date(Date.now() + 1000), answered: true },
+    });
+    expect(await runOutboundRedialTick(DAY)).toBe("closed");
+    expect((await rowFor(c.id))!.closedReason).toBe("client_called_back");
+  });
+});
+
+describe("две очереди не звонят одному клиенту (находка 5)", () => {
+  it("у клиента живая очередь пропущенных: автодозвон ждёт, попытку не тратит", async () => {
+    const c = await client();
+    await dueRow(c);
+    await prisma.missedCallRedial.create({ data: { phone: c.phone, clientId: c.id, nextAttemptAt: min(DAY, 60) } });
+    expect(await runOutboundRedialTick(DAY)).toBe("postponed");
+    expect(dialMock).not.toHaveBeenCalled();
+    const after = (await rowFor(c.id))!;
+    expect(after.attempts).toBe(0);
+    expect(after.nextAttemptAt.getTime()).toBeGreaterThan(DAY.getTime());
+  });
+  it("автодозвон только что звонил: очередь пропущенных не набирает поверх", async () => {
+    await setSettings({ missedCallRedialEnabled: true });
+    const c = await client();
+    await prisma.outboundRedial.create({ data: { clientId: c.id, agentId, phone: c.phone, nextAttemptAt: min(DAY, 30), lastAttemptAt: min(DAY, -2), attempts: 1 } });
+    const missed = await prisma.missedCallRedial.create({ data: { phone: c.phone, clientId: c.id, nextAttemptAt: min(DAY, -1) } });
+    expect(await runMissedCallRedialTick(DAY)).toBe("cross_queue");
+    const after = await prisma.missedCallRedial.findUniqueOrThrow({ where: { id: missed.id } });
+    expect(after.attempts).toBe(0);
+    expect(after.nextAttemptAt.getTime()).toBeGreaterThan(DAY.getTime());
+  });
+});
+
+describe("задача и очередь в связке (находка 6)", () => {
+  it("рубильник выключили посреди серии: задача больше не обещает звонок станции", async () => {
+    const c = await client();
+    await dueRow(c);
+    await prisma.interaction.create({
+      data: { actorKind: "AGENT", agentId, clientId: c.id, type: "SYSTEM", notes: "x", nextAction: "CRM перезвонит сама в 11:30", nextActionDate: DAY, autoTaskKind: "no_answer_retry" },
+    });
+    await setSettings({ outboundRedialEnabled: false });
+    expect(await runOutboundRedialTick(DAY)).toBe("disabled");
+    expect(await rowFor(c.id)).toMatchObject({ status: "skipped", closedReason: "switched_off" });
+    expect((await taskOf(c.id))?.nextAction).toBe(REDIAL_FALLBACK_TASK_TEXT);
+  });
+  it("очередь не встала: обещание в задаче заменено на «перезвоните сами»", async () => {
+    const c = await client();
+    const step = await planNoAnswerStep(c.id, DAY, { agentId, dialStatus: "NOANSWER" });
+    await prisma.interaction.create({
+      data: { actorKind: "AGENT", agentId, clientId: c.id, type: "CALL", notes: "x", nextAction: step.nextAction, nextActionDate: step.nextActionDate, autoTaskKind: "no_answer_retry" },
+    });
+    const spy = vi.spyOn(prisma.outboundRedial, "findFirst").mockRejectedValueOnce(new Error("база недоступна"));
+    try {
+      expect(await enqueueOutboundRedial(c.id, step.redial!)).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await rowFor(c.id)).toBeNull();
+    expect((await taskOf(c.id))?.nextAction).toBe(REDIAL_FALLBACK_TASK_TEXT);
+  });
+});
+
+describe("автоответчик после разговора не заводит новую серию (находка 7)", () => {
+  it("серия сегодня кончилась разговором: недозвон из разбора записи даёт прежнюю задачу, без автодозвона", async () => {
+    const c = await client();
+    await prisma.outboundRedial.create({
+      data: { clientId: c.id, agentId, phone: c.phone, nextAttemptAt: DAY, status: "done", closedReason: "answered", settledAt: new Date() },
+    });
+    const fromAi = await planNoAnswerStep(c.id, new Date(), { agentId, source: "ai_outcome" });
+    expect(fromAi.redial).toBeNull();
+    const fromCall = await planNoAnswerStep(c.id, DAY, { agentId, dialStatus: "NOANSWER", source: "call" });
+    expect(fromCall.redial).not.toBeNull();
+  });
+});
+
+describe("слияние карточек (находка 8)", () => {
+  it("живые строки обеих карточек: строка дубля закрыта, все строки у основной, индекс не ломается", async () => {
+    const primary = await client();
+    const duplicate = await client();
+    const pRow = await dueRow(primary);
+    const dRow = await dueRow(duplicate);
+    await mergeClients(primary.id, duplicate.id, agentId, "тест: автодозвон при слиянии");
+    expect(await prisma.outboundRedial.findUniqueOrThrow({ where: { id: pRow.id } })).toMatchObject({ clientId: primary.id, status: "pending" });
+    expect(await prisma.outboundRedial.findUniqueOrThrow({ where: { id: dRow.id } })).toMatchObject({ clientId: primary.id, status: "skipped", closedReason: "merged" });
+  });
+});
+
+describe("гонка итога и записи попытки (находка 9)", () => {
+  it("итог пришёл раньше, чем вернулся набор: не стирается", async () => {
+    const c = await client();
+    const row = await dueRow(c);
+    dialMock.mockImplementationOnce(async () => {
+      await recordOutboundRedialOutcome({ redialId: row.id, outcome: "agent_no_pickup" });
+      return { outcome: "connected", interactionId: null };
+    });
+    expect(await runOutboundRedialTick(DAY)).toBe("dialed");
+    expect((await rowFor(c.id))!.lastOutcome).toBe("agent_no_pickup");
+  });
+  it("агент ещё говорит дольше 15 минут: серию «итог не виден» не закрываем", async () => {
+    const c = await client();
+    await dueRow(c, { attempts: 1, lastAttemptAt: min(DAY, -20), nextAttemptAt: min(DAY, 5) });
+    trackCall({ channelId: `or-live-${c.id}`, agentId, clientId: c.id, clientShortId: c.shortId, clientName: c.fullName, dialingTo: agentExt });
+    await runOutboundRedialTick(DAY);
+    expect((await rowFor(c.id))!.status).toBe("pending");
   });
 });

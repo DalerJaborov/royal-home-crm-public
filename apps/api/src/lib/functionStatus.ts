@@ -29,6 +29,7 @@ import { maskPhonesInFreeText } from "./clientPhone.js";
 import { somonCrawlSchedule } from "./market/somonCrawlSchedule.js";
 import { countMissedCallSmsSent } from "./telephony/missedCallFollowup.js";
 import { countMissedCallRedialDialed } from "./telephony/missedCallRedial.js";
+import { countOutboundRedialDialed } from "./telephony/outboundRedialQueue.js";
 import { listMetaSendBlocksForStatus } from "./metaSendBlock.js";
 import { dushanbeDateTimeString } from "./dushanbeTime.js";
 
@@ -79,6 +80,10 @@ export interface FunctionStatusSettings {
   missedCallRedialEnabled: boolean;
   /** Сколько попыток автоперезвона набрано за 7 дней. */
   missedCallRedialDialed7d: number;
+  /** Автодозвон агента по недозвонам включён (lib/telephony/outboundRedial.ts, 17.12.2026). Нет поля: выключен. */
+  outboundRedialEnabled?: boolean;
+  /** Сколько автодозвонов агента набрано за 7 дней. */
+  outboundRedialDialed7d?: number;
   /** Рубильник «Шабнам ищет в базе знаний по смыслу» (29.11.2026). Нет поля — включён, как колонка в базе. */
   shabnamSemanticKnowledgeEnabled?: boolean;
 }
@@ -332,6 +337,11 @@ const EVALUATORS: Record<string, Evaluator> = {
       ? { state: "working", reason: `Включено: пропущенному клиенту перезванивает дежурный через станцию, несколько попыток в рабочие часы. Набрано за 7 дней: ${settings.missedCallRedialDialed7d}.` }
       : { state: "off", reason: "Выключено тумблером в Настройках, Каналы связи, Входящие: пропущенному клиенту никто не перезванивает сам." },
 
+  "outbound-redial": ({ settings }) =>
+    settings.outboundRedialEnabled
+      ? { state: "working", reason: `Включено: клиенту, который не ответил агенту, станция перезванивает сама в рабочие часы. Набрано за 7 дней: ${settings.outboundRedialDialed7d ?? 0}.` }
+      : { state: "off", reason: "Выключено тумблером в Настройках, Каналы связи, Телефон: после недозвона агент перезванивает сам («попытка N из 3»)." },
+
   openai: ({ settings }) =>
     settings.openaiEnabled
       ? { state: "working", reason: "Включено: обложки может рисовать ChatGPT, если он выбран в Настройках." }
@@ -527,7 +537,7 @@ const ERRORS_TAKE = 300;
 
 export async function loadFunctionStatus(viewerRole: string | undefined, now: Date = new Date()): Promise<FunctionStatusResponse> {
   const errorSources = [...new Set(FUNCTION_REGISTRY.flatMap((f) => f.errorSources ?? []))];
-  const [row, missedCallSmsSent7d, missedCallRedialDialed7d, heartbeats, errors, spend, metaSendBlocks] = await Promise.all([
+  const [row, missedCallSmsSent7d, missedCallRedialDialed7d, outboundRedialDialed7d, heartbeats, errors, spend, metaSendBlocks] = await Promise.all([
     prisma.settings.findUnique({
       where: { id: "singleton" },
       select: {
@@ -552,11 +562,13 @@ export async function loadFunctionStatus(viewerRole: string | undefined, now: Da
         missedCallSmsEnabled: true,
         missedCallCallbackTaskEnabled: true,
         missedCallRedialEnabled: true,
+        outboundRedialEnabled: true,
         objectInterestPullsQueueLeadEnabled: true,
       },
     }),
     countMissedCallSmsSent(7, now).catch(() => 0),
     countMissedCallRedialDialed(7, now).catch(() => 0),
+    countOutboundRedialDialed(7, now).catch(() => 0),
     prisma.cronHeartbeat.findMany({
       where: visibleCronWhere(viewerRole),
       orderBy: { name: "asc" },
@@ -599,6 +611,8 @@ export async function loadFunctionStatus(viewerRole: string | undefined, now: Da
     missedCallCallbackTaskEnabled: row?.missedCallCallbackTaskEnabled ?? false,
     missedCallRedialEnabled: row?.missedCallRedialEnabled ?? false,
     missedCallRedialDialed7d,
+    outboundRedialEnabled: row?.outboundRedialEnabled ?? false,
+    outboundRedialDialed7d,
     shabnamSemanticKnowledgeEnabled: row?.shabnamSemanticKnowledgeEnabled ?? true,
   };
 

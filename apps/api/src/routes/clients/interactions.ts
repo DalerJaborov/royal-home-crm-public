@@ -17,6 +17,7 @@ import { clientNamePhoneSafe } from "../../lib/clientPhone.js";
 import { logAudit } from "../../lib/audit.js";
 import { notifyNoAnswerEscalation, planNoAnswerStep } from "../../lib/noAnswerStreak.js";
 import { enqueueOutboundRedial } from "../../lib/telephony/outboundRedialQueue.js";
+import { claimAutoTaskSlot } from "../../lib/autoTasks.js";
 import { runClientAutopilotInBackground } from "../../lib/clientAutopilot.js";
 import { foreignWriteDenied } from "./shared.js";
 import { trashClient } from "../../lib/trashClient.js";
@@ -71,12 +72,22 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
   // planNoAnswerStep считает серию и для недозвона через CRM-телефонию
   // (lib/telephony/callTracker.ts), так что механизм ровно один, а срок и число
   // попыток берутся из Настроек, а не зашиты числом.
-  const noAnswerStep = data.outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: req.agent!.id }) : null;
-  let redialApplied = false;
-  if (noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate) {
+  const noAnswerStep = data.outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: req.agent!.id, source: "manual" }) : null;
+  // Автодозвон агента (17.12.2026): только если агент не назвал ни срок, ни свой текст (его слово сильнее
+  // расписания). Задача «CRM перезвонит сама» — автозадача no_answer_retry, одна на клиента, как у звонка через
+  // CRM (callTracker): её снимает разговор и закрытие серии, а не только агент руками.
+  const redialApplied = !!noAnswerStep?.redial && !noAnswerStep.escalated && !data.nextActionDate && !data.nextAction;
+  let redialTaskOnRecord = false;
+  if (redialApplied) {
+    const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", noAnswerStep!.nextAction!, noAnswerStep!.nextActionDate!);
+    if (slot.assignToNewRecord) {
+      data.nextAction = noAnswerStep!.nextAction!;
+      data.nextActionDate = noAnswerStep!.nextActionDate!;
+      redialTaskOnRecord = true;
+    }
+  } else if (noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate) {
     data.nextAction = data.nextAction || noAnswerStep.nextAction!;
     data.nextActionDate = noAnswerStep.nextActionDate!;
-    redialApplied = !!noAnswerStep.redial;
   }
 
   /**
@@ -106,6 +117,7 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
       ...data,
       clientId: client.id,
       actor: { kind: "agent", agentId: req.agent!.id },
+      ...(redialTaskOnRecord ? { autoTaskKind: "no_answer_retry" } : {}),
       tx,
     });
     // logTimeline возвращает только { id } — ниже нужен полный ряд
@@ -206,7 +218,8 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
 
   // Попытки дозвониться кончились — руководству (переработка 12.08.2026, см.
   // lib/noAnswerStreak.ts). noAnswerStep уже посчитан выше, до вставки этой записи.
-  // Автодозвон ставим, только если расписание стало задачей: срок, названный агентом, сильнее.
+  // Автодозвон ставим, только если расписание стало задачей: срок, названный агентом, сильнее. Очередь не
+  // встала: enqueueOutboundRedial сам заменит обещание в задаче на «перезвоните сами».
   if (redialApplied && noAnswerStep?.redial) await enqueueOutboundRedial(client.id, noAnswerStep.redial);
   if (noAnswerStep?.escalated) {
     void notifyNoAnswerEscalation(client, req.agent!.id, noAnswerStep.maxAttempts).catch((err) =>

@@ -140,8 +140,16 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
   // считается уверенным исходом — applyAiCallOutcome для него не вызывается
   // вовсе (см. callAnalysis.ts), поэтому эта функция сама показ не создаёт.
 
-  const noAnswerStep = outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: input.agentId }) : null;
-  const autoNextAction = noAnswerStep && !noAnswerStep.escalated ? noAnswerStep.nextAction : null;
+  const noAnswerStep = outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: input.agentId, source: "ai_outcome" }) : null;
+  // Автодозвон берётся, только если задачей станет именно его расписание: клиент назвал время или агент
+  // написал своё — их слово сильнее. Тогда и текст «CRM перезвонит сама» не пишем: звонка станции не будет.
+  const redialPlanned = !!noAnswerStep?.redial && !input.callbackAt && !input.nextAction?.trim();
+  const autoNextAction =
+    noAnswerStep && !noAnswerStep.escalated
+      ? noAnswerStep.redial && !redialPlanned
+        ? "Перезвонить клиенту: он не ответил"
+        : noAnswerStep.nextAction
+      : null;
   const autoNextActionDate = noAnswerStep && !noAnswerStep.escalated ? noAnswerStep.nextActionDate : null;
 
   const base = interaction.notes?.trim() || "";
@@ -223,7 +231,8 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
   if (!updated) return false;
 
   // Только если задачей стал именно автодозвон: время, названное клиентом, и слово агента сильнее расписания.
-  if (noAnswerStep?.redial && !input.callbackAt && !input.nextAction?.trim() && outcome === "NO_ANSWER") await enqueueOutboundRedial(client.id, noAnswerStep.redial);
+  // Очередь не встала: enqueueOutboundRedial сам заменит обещание в задаче на «перезвоните сами».
+  if (redialPlanned && noAnswerStep?.redial) await enqueueOutboundRedial(client.id, noAnswerStep.redial);
   if (noAnswerStep?.escalated) {
     void notifyNoAnswerEscalation(client, input.agentId, noAnswerStep.maxAttempts).catch((err) =>
       console.error("[ии-итог] уведомление о недозвонах:", err instanceof Error ? err.message : err)

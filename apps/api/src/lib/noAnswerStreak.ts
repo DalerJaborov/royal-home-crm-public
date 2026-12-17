@@ -88,13 +88,20 @@ export async function planNoAnswerStep(
   clientId: string,
   now: Date = new Date(),
   /** Что известно о звонке: кто звонил, на какой номер, чем кончился дозвон на станции (DIALSTATUS). */
-  hint: { agentId?: string | null; phone?: string | null; dialStatus?: string | null } = {}
+  hint: { agentId?: string | null; phone?: string | null; dialStatus?: string | null; source?: "call" | "manual" | "ai_outcome" } = {}
 ): Promise<NoAnswerStep> {
   // Автодозвон агента (17.12.2026, рубильник Settings.outboundRedialEnabled, ВЫКЛ): перезванивает станция по
   // расписанию причин недозвона, агенту вместо «попытки N из 3» пишется, когда CRM перезвонит сама.
-  const redial = await planOutboundRedialForNoAnswer({ clientId, hintAgentId: hint.agentId, phone: hint.phone, dialStatus: hint.dialStatus, now });
+  const redial = await planOutboundRedialForNoAnswer({
+    clientId,
+    hintAgentId: hint.agentId,
+    phone: hint.phone,
+    dialStatus: hint.dialStatus,
+    now,
+    source: hint.source,
+  });
   if (redial) {
-    const task = redialTaskFor(redial, now);
+    const task = redialTaskFor(redial);
     const rulesForRedial = await loadDisciplineRules();
     return {
       streak: await countTrailingNoAnswer(clientId),

@@ -178,6 +178,16 @@ export const FUNCTION_REGISTRY: readonly FunctionDef[] = [
     errorSources: ["telephony"],
   },
   {
+    key: "outbound-redial",
+    title: "Автодозвон агента: клиент не ответил",
+    what: "Агент позвонил, клиент не ответил: станция сама перезванивает агенту этого клиента и соединяет их, по паузам причины и только в рабочие часы.",
+    group: "voice",
+    settingsTab: "channels",
+    // Тот же минутный тик, что у автоперезвона пропущенным (callMemoryTicks.ts).
+    cron: ["missed-call-redial"],
+    errorSources: ["telephony"],
+  },
+  {
     key: "missed-call-callback-task",
     title: "Задача «перезвонить» по пропущенному с незнакомого номера",
     what: "Незнакомый номер без ответа получает карточку и общую задачу для руководителя отдела продаж.",

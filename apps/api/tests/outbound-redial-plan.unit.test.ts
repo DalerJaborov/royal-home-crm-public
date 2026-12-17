@@ -130,9 +130,9 @@ describe("итоги звонков автодозвона", () => {
     expect(outcomeFromCallAttempt("AGENT_NO_PICKUP")).toBe("agent_no_pickup");
     expect(outcomeFromCallAttempt("CANCELLED")).toBe("agent_no_pickup");
   });
-  it("робот: клиент заговорил или звонок переведён значит достучались", () => {
-    expect(outcomeFromRobotResult({ clientSpoke: true, transferred: false })).toBe("answered");
-    expect(outcomeFromRobotResult({ clientSpoke: false, transferred: true })).toBe("answered");
+  it("робот: достучались только при переводе; ответил без перевода, значит ждёт звонка агента (находка 2, 17.12)", () => {
+    expect(outcomeFromRobotResult({ clientSpoke: true, transferred: false })).toBe("client_waiting");
+    expect(outcomeFromRobotResult({ clientSpoke: false, transferred: true })).toBe("transferred");
     expect(outcomeFromRobotResult({ clientSpoke: false })).toBe("no_answer");
   });
   it("фраза робота: на «вы», без «ты», без длинного тире", () => {
