@@ -4,6 +4,7 @@ import { loadBotCapabilities } from "../../messengers/botCapabilities.js";
 import { checkStuckCallStubs } from "./callTracker.js";
 import { autoConnectDueCallback } from "./callbackConnect.js";
 import { runMissedCallRedialTick } from "./missedCallRedial.js";
+import { runOutboundRedialTick } from "./outboundRedial.js";
 
 /**
  * ТИКИ, КОТОРЫМ НУЖНА КАРТА ЖИВЫХ ЗВОНКОВ — В ПРОЦЕССЕ API (E2, E3 глубокой
@@ -108,6 +109,13 @@ export function startCallMemoryTicks(): void {
         await runMissedCallRedialTick();
       } catch (err) {
         reportCronTickError("Автоперезвон пропущенным: сбой тика", err);
+      }
+      // Автодозвон агента по недозвонам (17.12.2026, outboundRedial.ts): тот же минутный тик и тот же процесс,
+      // но отдельный try: сбой одной очереди не должен останавливать другую.
+      try {
+        await runOutboundRedialTick();
+      } catch (err) {
+        reportCronTickError("Автодозвон агента: сбой тика", err);
       } finally {
         isRedialRunning = false;
       }

@@ -16,10 +16,10 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4657,
-  "untranslatedUnique": 558,
-  "untranslatedTotal": 706,
-  "partialUnique": 1238,
+  "conditions": 4672,
+  "untranslatedUnique": 562,
+  "untranslatedTotal": 710,
+  "partialUnique": 1244,
   "translatedShare": 85
  },
  "untranslated": [
@@ -276,6 +276,8 @@
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
   "await loopGuard(chatId, now)",
   "await manualRobotCallLimitReached(req.agent!.id)",
+  "await missedRedialPendingFor(row.clientId, row.phone)",
+  "await outboundRedialRecentlyDialed(row.clientId, row.phone, now)",
   "await prepareOwnerReportDelivery(optIn.propertyId, now)",
   "await prisma.narrationMusicTrack.count() >= NARRATION_MUSIC_LIMITS.maxTracks",
   "await prisma.shabnamImpulse.count({ where: { chatId, createdAt: { gte: new Date(now.getTime() - 86_400_000) }…",
@@ -404,6 +406,7 @@
   "found !== wanted.length",
   "found.length !== propertyIds.length",
   "from.id === actor.id",
+  "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
   "hasLiveCall(req.agent!.id) || !beginOrigination(req.agent!.id)",
   "held.answered + held.expired > 0",
   "history[history.length - 1]?.role === \"user\"",
@@ -502,6 +505,7 @@
   "rawId.startsWith(TG_PREFIX)",
   "recordCheckFailure(check.name, check.ok === false)",
   "recruitmentRecoveryHash({ text }) !== row.payloadHash",
+  "redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)",
   "req.agent!.id !== deal.agentId",
   "req.agent!.id !== result.deal.agentId",
   "req.agent!.role !== \"ADMIN\" && req.agent!.role !== \"DIRECTOR\" && (client.assignmentCompletedAt || client.dele…",
@@ -17669,8 +17673,21 @@
      "c": []
     },
     {
-     "t": "если есть no ответ step и нет: передан выше и нет: следующий действие дата",
+     "t": "если есть redial applied",
      "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "если есть назначить в new record",
+       "k": "if",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "иначе если есть no ответ step и нет: передан выше и нет: следующий действие дата",
+     "k": "elseif",
      "a": [],
      "c": []
     },
@@ -17784,6 +17801,18 @@
      "a": [],
      "c": [],
      "raw": "data.notes && typeof data.notes === \"string\" && data.notes.trim().length > 0"
+    },
+    {
+     "t": "если есть redial applied и есть redial",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
+     "t": "если (ответ — «NO_ANSWER» и есть сотрудник свой term) или есть contact with ответ",
+     "k": "if",
+     "a": [],
+     "c": []
     },
     {
      "t": "если есть передан выше",
@@ -76991,6 +77020,20 @@
          ]
         },
         {
+         "t": "если await outboundRedialRecentlyDialed(row.clientId, row.phone, now)",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: missed звонок redial",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ],
+         "raw": "await outboundRedialRecentlyDialed(row.clientId, row.phone, now)"
+        },
+        {
          "t": "если нет: operator",
          "k": "if",
          "a": [],
@@ -77080,6 +77123,130 @@
           {
            "t": "иначе",
            "k": "else",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "пробует сделать",
+     "k": "try",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если нет: включено (настройки)",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если candidates количество — «0»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть закрыт по",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если это не redial рабочие время",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если await missedRedialPendingFor(row.clientId, row.phone)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "await missedRedialPendingFor(row.clientId, row.phone)",
+           "more": true
+          },
+          {
+           "t": "если redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)",
+           "more": true
+          },
+          {
+           "t": "если нет: сотрудник",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если это не redial рабочие время",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если hasLiveCall(agent.id) || (held && held.until > now.getTime())",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
+           "more": true
+          },
+          {
+           "t": "если ответ — «postponed»",
+           "k": "if",
            "a": [],
            "c": [],
            "more": true

@@ -560,6 +560,11 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   missedCallRedialEnabled: boolean;
   missedCallRedialDelays: string;
   missedCallRedialJunkEnabled: boolean;
+  /** Автодозвон агента по недозвонам (17.12.2026): станция сама перезванивает клиенту агента. */
+  outboundRedialEnabled: boolean;
+  /** Порядок «сначала клиент» (робот набирает клиента, потом соединяет с агентом). */
+  outboundRedialClientFirst: boolean;
+  outboundRedialDailyMax: number;
   /** Сколько секунд станция звонит агенту, прежде чем вернуть звонок в очередь. */
   incomingRouteRingSeconds: number;
   /** ПОДСКАЗКА АГЕНТУ О ЗВОНЯЩЕМ: станция играет её агенту в ухо перед соединением,

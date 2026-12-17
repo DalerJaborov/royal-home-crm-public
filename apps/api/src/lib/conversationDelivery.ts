@@ -90,14 +90,16 @@ const TRANSPORT_CHANGED = { ok: false as const, status: 409,
  * есть свежий clientId только там, где вызывающий явно выбрал его в select —
  * проще и безопаснее одним общим маленьким запросом на все три функции.
  */
-async function closeStaleNextActionsForTarget(target: DeliveryTarget): Promise<void> {
+async function closeStaleNextActionsForTarget(target: DeliveryTarget, sender?: MessageSender): Promise<void> {
   try {
     const clientId =
       target.kind === "telegram"
         ? (await prisma.telegramConversation.findUnique({ where: { id: target.id }, select: { clientId: true } }))?.clientId
         : (await prisma.botConversation.findUnique({ where: { id: target.id }, select: { clientId: true } }))?.clientId;
     if (clientId) {
-      await closeStaleNextActions(clientId);
+      // Написал человек: его дело гасит и обещание автодозвона «CRM перезвонит сама» (серия встанет как
+      // «агент сам занялся»). Написала автоматика: обещание остаётся (второе ревью автодозвона 17.12.2026, п.2).
+      await closeStaleNextActions(clientId, undefined, undefined, { includeRedialPromise: sender?.kind === "agent" });
       // «Написать в чат нельзя, окно закрыто — позвоните…» (lib/agentUnansweredAlarm.ts) —
       // сообщение ушло, значит окно на самом деле было открыто (21.09.2026,
       // lib/autoTasks.ts). Вызывается и на входящее (клиент ответил сам), и на
@@ -638,7 +640,7 @@ export async function deliverToConversation(
   ];
   if (isTelegram) await appendTelegramConversationMessages(target.id, message);
   else await appendConversationMessages(target.id, message);
-  void closeStaleNextActionsForTarget(target);
+  void closeStaleNextActionsForTarget(target, options?.sender);
 
   // Агент договорился о показе словами, а не кнопкой «Назначить показ» (18.08.2026,
   // см. lib/operatorShowingDetector.ts) — не должно задерживать сам ответ клиенту.
@@ -962,7 +964,7 @@ export async function deliverVoiceToConversation(
   ];
   if (isTelegram) await appendTelegramConversationMessages(target.id, voiceMessage);
   else await appendConversationMessages(target.id, voiceMessage);
-  void closeStaleNextActionsForTarget(target);
+  void closeStaleNextActionsForTarget(target, options.sender);
 
   // Голосовое от агента — тот же детектор и та же метка, что у текстового ответа
   // (см. deliverToConversation выше): раньше здесь не проверялось вовсе, и агент
@@ -1377,7 +1379,7 @@ export async function deliverMediaToConversation(
   ];
   if (isTelegram) await appendTelegramConversationMessages(target.id, message);
   else await appendConversationMessages(target.id, message);
-  void closeStaleNextActionsForTarget(target);
+  void closeStaleNextActionsForTarget(target, options.sender);
 
   return { ok: true, pausedUntil, sentAsLink: sendAsLink };
 }
