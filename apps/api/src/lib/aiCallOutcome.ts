@@ -28,6 +28,10 @@ import { CALL_OUTCOME_CHOICES, SELLER_CALL_OUTCOME_CHOICES, MIN_ANALYZED_TRANSCR
 import { prisma } from "../db.js";
 import { notifyNoAnswerEscalation, planNoAnswerStep } from "./noAnswerStreak.js";
 import { enqueueOutboundRedial } from "./telephony/outboundRedialQueue.js";
+import { claimAutoTaskSlot } from "./autoTasks.js";
+
+/** Итог записи уже занят живым исходом: транзакция откатывается целиком (вместе с продлённой автозадачей). */
+class AiOutcomeTaken extends Error {}
 
 /**
  * ПОРОГ ДОВЕРИЯ СТРОЖЕ, ЧЕМ ПОРОГ РАЗБОРА (MIN_ANALYZED_TRANSCRIPT_CHARS).
@@ -196,6 +200,15 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
   // (антифрод «продавец без объекта» и метрика скорости первого итога живут
   // именно на этих полях) или наоборот.
   const updated = await prisma.$transaction(async (tx) => {
+    // «CRM перезвонит сама» — автозадача no_answer_retry, одна на клиента, как у звонка через CRM и ручной записи
+    // (второе ревью 17.12, п.4): уже открыта — обновляем её, а этой записи задачу не даём; нет — эта запись её и
+    // несёт, с видом. Иначе у агента висели две задачи, и вторую не снимали ни разговор, ни закрытие серии.
+    let redialSlotOnRecord = false;
+    if (redialPlanned && nextActionForThisRecord && nextActionDateForThisRecord) {
+      const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", nextActionForThisRecord, nextActionDateForThisRecord, tx);
+      redialSlotOnRecord = slot.assignToNewRecord;
+    }
+    const taskOnRecord = !redialPlanned || redialSlotOnRecord;
     const res = await tx.interaction.updateMany({
       // updateMany с условием "outcome не занят живым исходом" — тот же приём,
       // что уникальность у CallAnalysis.create: если агент успел записать итог
@@ -209,11 +222,17 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
         notes: base ? `${base}. ${noteText}` : noteText,
         outcome: outcome as never,
         outcomeSource: "AI_AUTO",
-        nextAction: nextActionForThisRecord,
-        nextActionDate: nextActionDateForThisRecord,
+        ...(taskOnRecord
+          ? {
+              nextAction: nextActionForThisRecord,
+              nextActionDate: nextActionDateForThisRecord,
+              ...(redialSlotOnRecord ? { autoTaskKind: "no_answer_retry" as const } : {}),
+            }
+          : {}),
       },
     });
-    if (res.count === 0) return false;
+    // Итог уже занят (агент или другой проход успели раньше): откат, в том числе продлённой выше задачи.
+    if (res.count === 0) throw new AiOutcomeTaken();
 
     if (!client.firstOutcomeAt) {
       await tx.client.update({ where: { id: client.id }, data: { firstOutcomeAt: new Date() } });
@@ -227,6 +246,9 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
          он к окнам отношения не имел. */
     }
     return true;
+  }).catch((err) => {
+    if (err instanceof AiOutcomeTaken) return false;
+    throw err;
   });
   if (!updated) return false;
 

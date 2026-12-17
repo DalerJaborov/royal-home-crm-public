@@ -617,21 +617,11 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
       // что заведена, escalated=false) исключена по excludeInteractionId — иначе
       // она гасила бы сама себя в этой же операции.
       if (!call.archiveReview && (call.answeredAt || (call.clientRang && !cancelled))) {
-        // Не гасить задачу, которую этот же недозвон только что продлил (тот же приём, что у пропущенных 18.11),
-        // и «CRM перезвонит сама» серии автодозвона, пока клиент так и не ответил: иначе тик принял бы её за
-        // «агент сам занялся» и бросил серию после первой же попытки (находка 1, 17.12.2026).
-        void (async () => {
-          const keep: Array<string | null | undefined> = [call.interactionId, noAnswerRetrySlot?.existingInteractionId];
-          if (call.outboundRedialId && !call.answeredAt) {
-            const open = await prisma.interaction.findMany({
-              where: { clientId: call.clientId, autoTaskKind: "no_answer_retry", nextAction: { not: null }, completedAt: null, taskCancelledAt: null },
-              select: { id: true },
-              take: 5,
-            });
-            keep.push(...open.map((o) => o.id));
-          }
-          await closeStaleNextActions(call.clientId, keep);
-        })().catch((err) =>
+        // Не гасить задачу, которую этот же недозвон только что продлил (тот же приём, что у пропущенных 18.11).
+        // «CRM перезвонит сама» серии автодозвона closeStaleNextActions не трогает сам, кто бы ни звонил: недозвон
+        // любой очереди не должен выглядеть для тика как «агент сам занялся» (находка 1 и второе ревью 17.12.2026);
+        // состоявшийся разговор снимает её ниже, через closeAutoTasks.
+        void closeStaleNextActions(call.clientId, [call.interactionId, noAnswerRetrySlot?.existingInteractionId]).catch((err) =>
           console.error("[звонок] закрытие старых подсказок:", err instanceof Error ? err.message : err)
         );
       }

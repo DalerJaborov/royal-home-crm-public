@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2615**; вместе с задачами по расписанию и фоновыми заданиями — **4709**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2616**; вместе с задачами по расписанию и фоновыми заданиями — **4711**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -3002,6 +3002,9 @@
 - если redialApplied && noAnswerStep?.redial
   - await enqueueOutboundRedial(client.id, noAnswerStep.redial);
     · зовёт enqueueOutboundRedial()
+- если (data.outcome === "NO_ANSWER" && agentOwnTerm) || contactWithOutcome
+  - await closeOutboundRedialByAgent(client.id, contactWithOutcome ? "talked_meanwhile" : "agent_scheduled").catc…
+    · зовёт closeOutboundRedialByAgent()
 - если noAnswerStep?.escalated
   - void notifyNoAnswerEscalation(client, req.agent!.id, noAnswerStep.maxAttempts).catch((err)
     · зовёт notifyNoAnswerEscalation()
@@ -24960,27 +24963,21 @@
     - если candidates.length === 0
       - return "idle";
         · дословно из кода
+    - const companyCal = redialCalendar(settings);
+      · зовёт redialCalendar()
     - для каждого: const row of candidates
       - если closedBy
         - await closeRow(row.id, closedBy.status, closedBy.reason);
           · зовёт closeRow()
         - await closeRedialPromises(row.clientId, now);
           · зовёт closeRedialPromises()
-      - если !isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)
-        - await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(set…
-          · меняет в базе: outboundRedial
+      - если !isRedialWorkingTime(now, workStart, workEnd, companyCal)
         - continue;
           · переходит к следующему
       - если await missedRedialPendingFor(row.clientId, row.phone)
-        - await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + O…
-          · меняет в базе: outboundRedial
         - continue;
           · переходит к следующему
       - если redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)
-        - const tomorrow = dushanbeNextOccurrence(settings.workStart, new Date(now.getTime() + 12 * 60 * 60 * 1000));
-          · зовёт dushanbeNextOccurrence()
-        - await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: tomorrow } });
-          · меняет в базе: outboundRedial
         - continue;
           · переходит к следующему
       - const agent = await resolveRedialAgent(row.clientId, row.agentId);
@@ -24990,9 +24987,12 @@
           · зовёт closeRow()
         - await leaveAgentTask(row.clientId, "Автодозвон не нашёл, кому звонить: позвоните клиенту сами или напишите в …
           · зовёт leaveAgentTask()
+      - const agentCal = redialCalendar(settings, agent.weeklyDaysOff);
+        · зовёт redialCalendar()
+      - если !isRedialWorkingTime(now, workStart, workEnd, agentCal)
+        - continue;
+          · переходит к следующему
       - если hasLiveCall(agent.id) || (held && held.until > now.getTime())
-        - await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + O…
-          · меняет в базе: outboundRedial
         - continue;
           · переходит к следующему
       - const order = chooseRedialOrder({ clientFirstEnabled: settings.clientFirst, agentBusy: false, agentOnline: se…

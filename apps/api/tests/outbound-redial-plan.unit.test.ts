@@ -11,6 +11,7 @@ import {
 } from "../src/lib/telephony/outboundRedialPlan.js";
 import { outcomeFromRobotResult, buildClientFirstPrompt, CLIENT_FIRST_GREETING_RU } from "../src/lib/telephony/outboundRedialClientFirst.js";
 import { outcomeFromCallAttempt } from "../src/lib/telephony/outboundRedialResult.js";
+import { alignToRedialWindow, isRedialWorkingTime } from "../src/lib/telephony/redialSchedule.js";
 
 /**
  * Автодозвон агента (17.12.2026): чистое расписание пауз по причине недозвона и выбор порядка звонка. Без базы.
@@ -64,6 +65,34 @@ describe("только рабочие часы по Душанбе", () => {
   });
   it("nextMorning: следующий день, даже если сейчас раннее утро", () => {
     expect(nextMorning(at("2026-12-18T01:00:00Z"), START)).toEqual(at("2026-12-19T04:30:00Z"));
+  });
+});
+
+describe("выходные и праздники (второе ревью 17.12, п.1)", () => {
+  // 18.12.2026 пятница (5), 19.12 суббота (6), 20.12 воскресенье (0), 21.12 понедельник.
+  const withCal = (from: Date, calendar: Parameters<typeof planRedialStep>[0]["calendar"], reason: "NOANSWER" | "CHANUNAVAIL" = "NOANSWER", callsDone = 0) =>
+    planRedialStep({ reason, phone: PHONE, callsDone, from, workStart: START, workEnd: END, calendar });
+  it("вечер пятницы, у агента выходной суббота: звонок в воскресенье утром", () => {
+    expect(withCal(at("2026-12-18T12:40:00Z"), { agentDaysOff: [6] })).toEqual({ kind: "call", at: at("2026-12-20T04:30:00Z") });
+  });
+  it("общие выходные суббота и воскресенье: звонок в понедельник утром", () => {
+    expect(withCal(at("2026-12-18T12:40:00Z"), { companyDaysOff: [6, 0] })).toEqual({ kind: "call", at: at("2026-12-21T04:30:00Z") });
+  });
+  it("«следующим утром» выпало на праздник компании: следующий рабочий день", () => {
+    expect(withCal(at("2026-12-18T09:00:00Z"), { companyHolidays: ["2026-12-19"] }, "CHANUNAVAIL", 1)).toEqual({ kind: "call", at: at("2026-12-20T04:30:00Z") });
+  });
+  it("пауза внутри рабочего дня не сдвигается; пустой календарь — как раньше", () => {
+    expect(withCal(at("2026-12-18T06:00:00Z"), { agentDaysOff: [6] })).toEqual({ kind: "call", at: at("2026-12-18T06:30:00Z") });
+    expect(withCal(at("2026-12-18T12:40:00Z"), {})).toEqual(plan("NOANSWER", 0, at("2026-12-18T12:40:00Z")));
+  });
+  it("сегодня выходной агента, звонок днём: на начало его следующего рабочего дня", () => {
+    expect(alignToRedialWindow(at("2026-12-19T06:00:00Z"), START, END, { agentDaysOff: [6] })).toEqual(at("2026-12-20T04:30:00Z"));
+    expect(isRedialWorkingTime(at("2026-12-19T06:00:00Z"), START, END, { agentDaysOff: [6] })).toBe(false);
+    expect(isRedialWorkingTime(at("2026-12-19T06:00:00Z"), START, END, {})).toBe(true);
+  });
+  it("семь выходных на двоих: не зависает", () => {
+    const res = alignToRedialWindow(at("2026-12-18T06:00:00Z"), START, END, { companyDaysOff: [0, 1, 2, 3], agentDaysOff: [4, 5, 6] });
+    expect(res.getTime()).toBeGreaterThan(at("2027-06-01T00:00:00Z").getTime());
   });
 });
 

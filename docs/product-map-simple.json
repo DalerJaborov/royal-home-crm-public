@@ -16,10 +16,10 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4670,
+  "conditions": 4672,
   "untranslatedUnique": 562,
   "untranslatedTotal": 710,
-  "partialUnique": 1241,
+  "partialUnique": 1244,
   "translatedShare": 85
  },
  "untranslated": [
@@ -17804,6 +17804,12 @@
     },
     {
      "t": "если есть redial applied и есть redial",
+     "k": "if",
+     "a": [],
+     "c": []
+    },
+    {
+     "t": "если (ответ — «NO_ANSWER» и есть сотрудник свой term) или есть contact with ответ",
      "k": "if",
      "a": [],
      "c": []
@@ -77194,7 +77200,7 @@
            "more": true
           },
           {
-           "t": "если это не внутри dushanbe окно",
+           "t": "если это не redial рабочие время",
            "k": "if",
            "a": [],
            "c": [],
@@ -77218,6 +77224,13 @@
           },
           {
            "t": "если нет: сотрудник",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если это не redial рабочие время",
            "k": "if",
            "a": [],
            "c": [],

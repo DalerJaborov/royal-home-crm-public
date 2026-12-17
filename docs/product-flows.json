@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4709,
+  "forks": 4711,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -13274,6 +13274,21 @@
        "t": "await enqueueOutboundRedial(client.id, noAnswerStep.redial);",
        "a": [
         "зовёт enqueueOutboundRedial()"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "(data.outcome === \"NO_ANSWER\" && agentOwnTerm) || contactWithOutcome",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await closeOutboundRedialByAgent(client.id, contactWithOutcome ? \"talked_meanwhile\" : \"agent_scheduled\").catc…",
+       "a": [
+        "зовёт closeOutboundRedialByAgent()"
        ],
        "c": []
       }
@@ -112334,6 +112349,14 @@
          ]
         },
         {
+         "k": "do",
+         "t": "const companyCal = redialCalendar(settings);",
+         "a": [
+          "зовёт redialCalendar()"
+         ],
+         "c": []
+        },
+        {
          "k": "loop",
          "t": "для каждого: const row of candidates",
          "a": [],
@@ -112363,17 +112386,9 @@
           },
           {
            "k": "if",
-           "t": "!isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)",
+           "t": "!isRedialWorkingTime(now, workStart, workEnd, companyCal)",
            "a": [],
            "c": [
-            {
-             "k": "do",
-             "t": "await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(set…",
-             "a": [
-              "меняет в базе: outboundRedial"
-             ],
-             "c": []
-            },
             {
              "k": "do",
              "t": "continue;",
@@ -112391,14 +112406,6 @@
            "c": [
             {
              "k": "do",
-             "t": "await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + O…",
-             "a": [
-              "меняет в базе: outboundRedial"
-             ],
-             "c": []
-            },
-            {
-             "k": "do",
              "t": "continue;",
              "a": [
               "переходит к следующему"
@@ -112412,22 +112419,6 @@
            "t": "redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)",
            "a": [],
            "c": [
-            {
-             "k": "do",
-             "t": "const tomorrow = dushanbeNextOccurrence(settings.workStart, new Date(now.getTime() + 12 * 60 * 60 * 1000));",
-             "a": [
-              "зовёт dushanbeNextOccurrence()"
-             ],
-             "c": []
-            },
-            {
-             "k": "do",
-             "t": "await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: tomorrow } });",
-             "a": [
-              "меняет в базе: outboundRedial"
-             ],
-             "c": []
-            },
             {
              "k": "do",
              "t": "continue;",
@@ -112470,18 +112461,33 @@
            ]
           },
           {
+           "k": "do",
+           "t": "const agentCal = redialCalendar(settings, agent.weeklyDaysOff);",
+           "a": [
+            "зовёт redialCalendar()"
+           ],
+           "c": []
+          },
+          {
            "k": "if",
-           "t": "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
+           "t": "!isRedialWorkingTime(now, workStart, workEnd, agentCal)",
            "a": [],
            "c": [
             {
              "k": "do",
-             "t": "await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + O…",
+             "t": "continue;",
              "a": [
-              "меняет в базе: outboundRedial"
+              "переходит к следующему"
              ],
              "c": []
-            },
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "hasLiveCall(agent.id) || (held && held.until > now.getTime())",
+           "a": [],
+           "c": [
             {
              "k": "do",
              "t": "continue;",

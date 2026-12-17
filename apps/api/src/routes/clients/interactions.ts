@@ -16,7 +16,7 @@ import { can, requireAuth, requirePermission, scopeToOwnAgent } from "../../auth
 import { clientNamePhoneSafe } from "../../lib/clientPhone.js";
 import { logAudit } from "../../lib/audit.js";
 import { notifyNoAnswerEscalation, planNoAnswerStep } from "../../lib/noAnswerStreak.js";
-import { enqueueOutboundRedial } from "../../lib/telephony/outboundRedialQueue.js";
+import { closeOutboundRedialByAgent, enqueueOutboundRedial } from "../../lib/telephony/outboundRedialQueue.js";
 import { claimAutoTaskSlot } from "../../lib/autoTasks.js";
 import { runClientAutopilotInBackground } from "../../lib/clientAutopilot.js";
 import { foreignWriteDenied } from "./shared.js";
@@ -72,6 +72,8 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
   // planNoAnswerStep считает серию и для недозвона через CRM-телефонию
   // (lib/telephony/callTracker.ts), так что механизм ровно один, а срок и число
   // попыток берутся из Настроек, а не зашиты числом.
+  // Срок или текст задачи агент назвал сам (до того, как ниже их дополнит расписание).
+  const agentOwnTerm = !!(data.nextActionDate || data.nextAction);
   const noAnswerStep = data.outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: req.agent!.id, source: "manual" }) : null;
   // Автодозвон агента (17.12.2026): только если агент не назвал ни срок, ни свой текст (его слово сильнее
   // расписания). Задача «CRM перезвонит сама» — автозадача no_answer_retry, одна на клиента, как у звонка через
@@ -221,6 +223,15 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
   // Автодозвон ставим, только если расписание стало задачей: срок, названный агентом, сильнее. Очередь не
   // встала: enqueueOutboundRedial сам заменит обещание в задаче на «перезвоните сами».
   if (redialApplied && noAnswerStep?.redial) await enqueueOutboundRedial(client.id, noAnswerStep.redial);
+  // Идущая серия автодозвона (второе ревью 17.12, п.5): агент записал «не ответил» со своим сроком — его слово
+  // сильнее расписания; записал контакт с исходом (разговор со своего телефона, переписка, встреча, показ) —
+  // звонить больше не нужно. Серия закрывается сразу, а не в минуту следующего звонка. Нет серии — ничего.
+  const contactWithOutcome = !!data.outcome && data.outcome !== "NO_ANSWER" && ["CALL", "MESSAGE", "MEETING", "SHOWING"].includes(data.type);
+  if ((data.outcome === "NO_ANSWER" && agentOwnTerm) || contactWithOutcome) {
+    await closeOutboundRedialByAgent(client.id, contactWithOutcome ? "talked_meanwhile" : "agent_scheduled").catch((err) =>
+      console.error("[clients] автодозвон не закрыт:", err instanceof Error ? err.message : err)
+    );
+  }
   if (noAnswerStep?.escalated) {
     void notifyNoAnswerEscalation(client, req.agent!.id, noAnswerStep.maxAttempts).catch((err) =>
       console.error("[clients] уведомление о недозвонах:", err instanceof Error ? err.message : err)

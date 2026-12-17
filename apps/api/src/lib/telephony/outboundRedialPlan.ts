@@ -1,6 +1,6 @@
 import { isForeignPhone, stationDialRefusal } from "@royal-home/shared";
 import { dushanbeDateString, dushanbeNextOccurrence, dushanbeStartOfToday, dushanbeTimeString } from "../dushanbeTime.js";
-import { computeNextAttemptAt } from "./redialSchedule.js";
+import { alignToRedialWindow, type RedialCalendar } from "./redialSchedule.js";
 
 /**
  * РАСПИСАНИЕ АВТОДОЗВОНА АГЕНТА (17.12.2026). Чистые функции без базы: когда звонить клиенту, которому агент
@@ -11,7 +11,8 @@ import { computeNextAttemptAt } from "./redialSchedule.js";
  *  · NOANSWER: не поднял трубку: 30 минут, потом 2 часа;
  *  · CHANUNAVAIL: телефон выключен: 2 часа, потом следующим утром;
  *  · CONGESTION и иностранный номер: станция не пропускает, звонить бесполезно: агенту подсказка написать в WhatsApp.
- * Везде только рабочие часы (Settings.workHoursStart/End, Душанбе): выпало на ночь, переносится на утро.
+ * Везде только рабочие часы (Settings.workHoursStart/End, Душанбе): выпало на ночь, переносится на утро; выпало на
+ * выходной компании или агента либо на праздник компании, переносится на утро ближайшего рабочего дня.
  */
 
 export type RedialReason = "BUSY" | "NOANSWER" | "CHANUNAVAIL" | "CONGESTION";
@@ -55,6 +56,8 @@ export function planRedialStep(input: {
   from: Date;
   workStart: string;
   workEnd: string;
+  /** Выходные компании и агента, праздники компании: звонок с них переносится на ближайший рабочий день. */
+  calendar?: RedialCalendar;
 }): RedialStep {
   const phone = (input.phone ?? "").trim();
   if (!phone || isForeignPhone(phone) || stationDialRefusal(phone)) return { kind: "whatsapp", why: "foreign" };
@@ -62,8 +65,8 @@ export function planRedialStep(input: {
   if (input.callsDone >= OUTBOUND_REDIAL_MAX_CALLS) return { kind: "whatsapp", why: "exhausted" };
   const pause = REDIAL_PAUSES[input.reason][input.callsDone];
   if (pause === undefined) return { kind: "whatsapp", why: "exhausted" };
-  if (pause === "morning") return { kind: "call", at: nextMorning(input.from, input.workStart) };
-  return { kind: "call", at: computeNextAttemptAt(input.from, pause, input.workStart, input.workEnd) };
+  const candidate = pause === "morning" ? nextMorning(input.from, input.workStart) : new Date(input.from.getTime() + pause * 60 * 1000);
+  return { kind: "call", at: alignToRedialWindow(candidate, input.workStart, input.workEnd, input.calendar) };
 }
 
 export type RedialOrder = "client_first" | "agent_first" | "wait";
