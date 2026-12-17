@@ -84,6 +84,8 @@ export async function dialOperatorThenClient(input: {
   notePrefix?: string;
   /** Звонок автоперезвона: недозвон не запускает цепочку «перезвонить» и не зовёт руководителя. */
   redial?: boolean;
+  /** Звонок автодозвона агента (outboundRedial.ts): итог звонка допишет строку этой очереди. */
+  outboundRedialId?: string;
 }): Promise<{ outcome: "connected" | "failed" | "not_dialable"; interactionId: string | null }> {
   const { operator, phone, client, topic, callerName } = input;
   // Иностранный номер станция не наберёт: не звоним дежурному ради гудков в никуда (17.11.2026).
@@ -127,6 +129,7 @@ export async function dialOperatorThenClient(input: {
           agentExtension: operator.sipExtension,
           clientPhone: phone,
           ...(input.redial ? { redial: true } : {}),
+          ...(input.outboundRedialId ? { outboundRedialId: input.outboundRedialId } : {}),
         });
       }
     } catch (err) {

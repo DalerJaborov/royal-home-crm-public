@@ -16,6 +16,7 @@ import { can, requireAuth, requirePermission, scopeToOwnAgent } from "../../auth
 import { clientNamePhoneSafe } from "../../lib/clientPhone.js";
 import { logAudit } from "../../lib/audit.js";
 import { notifyNoAnswerEscalation, planNoAnswerStep } from "../../lib/noAnswerStreak.js";
+import { enqueueOutboundRedial } from "../../lib/telephony/outboundRedialQueue.js";
 import { runClientAutopilotInBackground } from "../../lib/clientAutopilot.js";
 import { foreignWriteDenied } from "./shared.js";
 import { trashClient } from "../../lib/trashClient.js";
@@ -70,10 +71,12 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
   // planNoAnswerStep считает серию и для недозвона через CRM-телефонию
   // (lib/telephony/callTracker.ts), так что механизм ровно один, а срок и число
   // попыток берутся из Настроек, а не зашиты числом.
-  const noAnswerStep = data.outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id) : null;
+  const noAnswerStep = data.outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: req.agent!.id }) : null;
+  let redialApplied = false;
   if (noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate) {
     data.nextAction = data.nextAction || noAnswerStep.nextAction!;
     data.nextActionDate = noAnswerStep.nextActionDate!;
+    redialApplied = !!noAnswerStep.redial;
   }
 
   /**
@@ -203,6 +206,8 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
 
   // Попытки дозвониться кончились — руководству (переработка 12.08.2026, см.
   // lib/noAnswerStreak.ts). noAnswerStep уже посчитан выше, до вставки этой записи.
+  // Автодозвон ставим, только если расписание стало задачей: срок, названный агентом, сильнее.
+  if (redialApplied && noAnswerStep?.redial) await enqueueOutboundRedial(client.id, noAnswerStep.redial);
   if (noAnswerStep?.escalated) {
     void notifyNoAnswerEscalation(client, req.agent!.id, noAnswerStep.maxAttempts).catch((err) =>
       console.error("[clients] уведомление о недозвонах:", err instanceof Error ? err.message : err)

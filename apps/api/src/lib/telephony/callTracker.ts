@@ -10,6 +10,8 @@ import { ARCHIVE_REVIEW_NOTE_PREFIX } from "../archiveReviewCall.js";
 import { rewardFirstCallIfOnTime } from "./rewardFirstCallHook.js";
 import { markAgentAttempt } from "../clientWorkStalled.js";
 import { notifyNoAnswerEscalation, planNoAnswerStep } from "../noAnswerStreak.js";
+import { enqueueOutboundRedial } from "./outboundRedialQueue.js";
+import { outcomeFromCallAttempt, recordOutboundRedialOutcome } from "./outboundRedialResult.js";
 import { closeStaleNextActions } from "../nextActionAutoClose.js";
 import { claimAutoTaskSlot, closeAutoTasks, CALLBACK_AUTO_TASK_KINDS } from "../autoTasks.js";
 import { logSystemError } from "../systemError.js";
@@ -77,6 +79,8 @@ export interface ActiveCall {
    * а решение владельца 20.09 «по пропущенным ни напоминаний, ни эскалаций» остаётся в силе.
    */
   redial?: boolean;
+  /** Звонок автодозвона агента (outboundRedial.ts): итог по окончании пишется в строку очереди. */
+  outboundRedialId?: string;
   state: CallState;
   startedAt: Date;
   /**
@@ -423,7 +427,7 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
      * После обновления запись сама вошла бы в серию и попытки сдвинулись бы на одну
      * (см. тот же порядок в routes/me.ts и комментарий в planNoAnswerStep).
      */
-    const noAnswerStep = clientDidNotAnswer && !call.archiveReview && !call.redial ? await planNoAnswerStep(call.clientId, call.endedAt) : null;
+    const noAnswerStep = clientDidNotAnswer && !call.archiveReview && !call.redial ? await planNoAnswerStep(call.clientId, call.endedAt, { agentId: call.agentId, phone: call.clientPhone, dialStatus: call.dialStatus }) : null;
     // Дедуп «Перезвонить — клиент не ответил (попытка N из M)» (21.09.2026,
     // lib/autoTasks.ts): если у клиента уже открыта такая задача с предыдущей
     // попытки, эта запись её не получает — claimAutoTaskSlot обновит текст/срок
@@ -449,6 +453,9 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
     if (cancelled && !call.clientRang && call.interactionId) {
       await prisma.interaction.deleteMany({ where: { id: call.interactionId } });
       outcomeWritten = true;
+      if (call.outboundRedialId) {
+        void recordOutboundRedialOutcome({ redialId: call.outboundRedialId, outcome: "agent_no_pickup" }).catch(() => {});
+      }
     } else if (call.interactionId) {
       /**
        * НЕ ЗАТИРАТЬ «ЗВОНОК ПОТЕРЯН» МОЛЧА (24.09.2026, найдено ревью —
@@ -576,6 +583,14 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
       // Звонок автоперезвона в серию недозвонов агента не входит: тревога руководству «у сотрудника не звонит
       // телефон» по автоматике противоречит решению владельца 20.09 (очередь автоперезвона сама сдвигает попытку).
       if (!call.redial) recordAgentCallAttempt(call.agentId, call.clientId, callAttempt, call.endedAt);
+      // Итог звонка автодозвона агента: строка очереди узнаёт, чем кончилась попытка (решает дальше тик).
+      if (call.outboundRedialId) {
+        void recordOutboundRedialOutcome({ redialId: call.outboundRedialId, outcome: outcomeFromCallAttempt(callAttempt), dialStatus: call.dialStatus }).catch((err) =>
+          logSystemError("telephony", `Автодозвон агента: итог звонка не записан: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "outbound-redial-outcome" })
+        );
+      }
+      // Новый недозвон агента при включённом автодозвоне: ставим очередь по плану (задача агенту уже записана выше).
+      if (clientDidNotAnswer && noAnswerStep?.redial) await enqueueOutboundRedial(call.clientId, noAnswerStep.redial);
 
       /**
        * ПОПЫТКА АГЕНТА СВЯЗАТЬСЯ — ЗАСЧИТАНА (владелец 08.09.2026, фундамент

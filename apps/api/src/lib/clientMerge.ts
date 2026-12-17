@@ -423,6 +423,7 @@ export const MERGE_LINKS_MOVED = [
   "PropertyShareLink.clientId",
   "CallbackRequest.clientId",
   "MissedCallRedial.clientId",
+  "OutboundRedial.clientId",
   "CardSuggestion.clientId",
   "TelegramConversation.clientId",
   "BotConversation.clientId",

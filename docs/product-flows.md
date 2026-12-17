@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2612**; вместе с задачами по расписанию и фоновыми заданиями — **4696**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2613**; вместе с задачами по расписанию и фоновыми заданиями — **4706**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -2936,7 +2936,7 @@
 - если data.nextActionDate && !data.nextAction
   - data.nextAction = data.type === "SHOWING" ? "Показ объекта" : "Связаться с клиентом";
     · дословно из кода
-- const noAnswerStep = data.outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id) : null;
+- const noAnswerStep = data.outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: …
   · зовёт planNoAnswerStep()
 - если noAnswerStep && !noAnswerStep.escalated && !data.nextActionDate
   - data.nextAction = data.nextAction || noAnswerStep.nextAction!;
@@ -2991,6 +2991,9 @@
 - если data.notes && typeof data.notes === "string" && data.notes.trim().length > 0
   - void checkAgentPhoneAsk({ agentId: req.agent!.id, agentName: "", clientId: client.id, clientName: client.full…
     · зовёт checkAgentPhoneAsk()
+- если redialApplied && noAnswerStep?.redial
+  - await enqueueOutboundRedial(client.id, noAnswerStep.redial);
+    · зовёт enqueueOutboundRedial()
 - если noAnswerStep?.escalated
   - void notifyNoAnswerEscalation(client, req.agent!.id, noAnswerStep.maxAttempts).catch((err)
     · зовёт notifyNoAnswerEscalation()
@@ -24868,9 +24871,7 @@
         · дословно из кода
     - если closedBy
       - await closeRow(row.id, closedBy.status, closedBy.reason);
-        · дословно из кода
-      - return "closed";
-        · дословно из кода
+        · зовёт closeRow()
     - если !isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)
       - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(s…
         · меняет в базе: missedCallRedial
@@ -24889,28 +24890,22 @@
         · читает в базе: client
       - если cardId && !client
         - await closeRow(row.id, "skipped", "client_deleted");
-          · дословно из кода
-        - return "closed";
-          · дословно из кода
+          · зовёт closeRow()
       - const dialed = await dialOperatorThenClient({ operator, phone: row.phone, client, topic: "пропущенный звонок,…
         · зовёт dialOperatorThenClient()
       - если dialed.outcome === "not_dialable"
         - await closeRow(row.id, "skipped", "not_dialable");
-          · дословно из кода
-        - dialGuard.delete(row.phone);
-          · дословно из кода
+          · зовёт closeRow()
       - если dialed.outcome === "failed"
         - если attempts >= settings.delays.length
           - await closeRow(row.id, "gave_up", "station_failed", { ...base, lastOutcome: "failed" });
-            · дословно из кода
+            · зовёт closeRow()
         - иначе
           - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: "failed", nextAtt…
             · меняет в базе: missedCallRedial
       - если !client
-        - operatorHold.set(operator.id, now.getTime() + REDIAL_NO_CARD_OPERATOR_HOLD_MS);
-          · дословно из кода
         - await closeRow(row.id, "gave_up", "outcome_unseen", { ...base, lastOutcome: "unknown" });
-          · дословно из кода
+          · зовёт closeRow()
       - иначе
         - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { ...base, lastOutcome: null, lastInterac…
           · меняет в базе: missedCallRedial
@@ -24928,6 +24923,67 @@
         · зовёт endOrigination()
 - если сорвалось
   - reportCronTickError("Автоперезвон пропущенным: сбой тика", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+- пробует
+  - await runOutboundRedialTick();
+    · зовёт runOutboundRedialTick()
+    - const settings = await loadOutboundRedialSettings();
+      · зовёт loadOutboundRedialSettings()
+    - если !settings.enabled
+      - return "disabled";
+        · дословно из кода
+    - await prisma.outboundRedial.updateMany({ where: { status: "pending", createdAt: { lt: new Date(now.getTime() …
+      · меняет в базе: outboundRedial
+    - для каждого: const [key, until] of dialGuard
+      - if (until <= now.getTime()) dialGuard.delete(key);
+        · дословно из кода
+    - const candidates = await prisma.outboundRedial.findMany({ where: { status: "pending", nextAttemptAt: { lte: n…
+      · читает в базе: outboundRedial
+    - если candidates.length === 0
+      - return "idle";
+        · дословно из кода
+    - для каждого: const row of candidates
+      - если closedBy
+        - await closeRow(row.id, closedBy.status, closedBy.reason);
+          · зовёт closeRow()
+        - если closedBy.status === "done"
+          - await closeAutoTasks(row.clientId, ["no_answer_retry"], now);
+            · зовёт closeAutoTasks()
+      - если !isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)
+        - await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(set…
+          · меняет в базе: outboundRedial
+        - continue;
+          · переходит к следующему
+      - если redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)
+        - const tomorrow = dushanbeNextOccurrence(settings.workStart, new Date(now.getTime() + 12 * 60 * 60 * 1000));
+          · зовёт dushanbeNextOccurrence()
+        - await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: tomorrow } });
+          · меняет в базе: outboundRedial
+        - continue;
+          · переходит к следующему
+      - const agent = await resolveRedialAgent(row.clientId, row.agentId);
+        · зовёт resolveRedialAgent()
+      - если !agent
+        - await closeRow(row.id, "gave_up", "no_agent");
+          · зовёт closeRow()
+        - await leaveAgentTask(row.clientId, "Автодозвон не нашёл, кому звонить: позвоните клиенту сами или напишите в …
+          · зовёт leaveAgentTask()
+      - если hasLiveCall(agent.id)
+        - await prisma.outboundRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + O…
+          · меняет в базе: outboundRedial
+        - continue;
+          · переходит к следующему
+      - const order = chooseRedialOrder({ clientFirstEnabled: settings.clientFirst, agentBusy: false, agentOnline: se…
+        · зовёт chooseRedialOrder()
+      - если result === "postponed"
+        - continue;
+          · переходит к следующему
+- если сорвалось
+  - reportCronTickError("Автодозвон агента: сбой тика", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()

@@ -23,6 +23,7 @@ import { logSystemError } from "./systemError.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
 import { logTimeline } from "./timeline.js";
 import { upsertAutoTask } from "./autoTasks.js";
+import { planOutboundRedialForNoAnswer, redialTaskFor, type NoAnswerRedialPlan } from "./telephony/outboundRedialQueue.js";
 
 /**
  * РУБИЛЬНИК «НЕДОЗВОН — РУКОВОДСТВУ» (владелец 26.11.2026, уточнено 27.11.2026).
@@ -70,6 +71,9 @@ export interface NoAnswerStep {
   /** Текст и время следующей задачи агенту (только пока не escalated). */
   nextAction: string | null;
   nextActionDate: Date | null;
+  /** Автодозвон агента включён и звонить есть кому: задача «CRM перезвонит сама…», а очередь ставит
+   *  вызывающий (enqueueOutboundRedial) уже ПОСЛЕ записи недозвона. null: прежняя задача «попытка N из M». */
+  redial: NoAnswerRedialPlan | null;
 }
 
 /**
@@ -80,7 +84,27 @@ export interface NoAnswerStep {
  * в базе). Эскалация наступает, когда ТЕКУЩАЯ попытка — последняя разрешённая, а не
  * когда их уже на одну больше: иначе агент получал бы на один звонок сверх лимита.
  */
-export async function planNoAnswerStep(clientId: string, now: Date = new Date()): Promise<NoAnswerStep> {
+export async function planNoAnswerStep(
+  clientId: string,
+  now: Date = new Date(),
+  /** Что известно о звонке: кто звонил, на какой номер, чем кончился дозвон на станции (DIALSTATUS). */
+  hint: { agentId?: string | null; phone?: string | null; dialStatus?: string | null } = {}
+): Promise<NoAnswerStep> {
+  // Автодозвон агента (17.12.2026, рубильник Settings.outboundRedialEnabled, ВЫКЛ): перезванивает станция по
+  // расписанию причин недозвона, агенту вместо «попытки N из 3» пишется, когда CRM перезвонит сама.
+  const redial = await planOutboundRedialForNoAnswer({ clientId, hintAgentId: hint.agentId, phone: hint.phone, dialStatus: hint.dialStatus, now });
+  if (redial) {
+    const task = redialTaskFor(redial, now);
+    const rulesForRedial = await loadDisciplineRules();
+    return {
+      streak: await countTrailingNoAnswer(clientId),
+      maxAttempts: rulesForRedial.noAnswerMaxAttempts,
+      escalated: false,
+      nextAction: task.nextAction,
+      nextActionDate: task.nextActionDate,
+      redial,
+    };
+  }
   const rules = await loadDisciplineRules();
   const streak = await countTrailingNoAnswer(clientId);
   const attemptNumber = streak + 1;
@@ -91,6 +115,7 @@ export async function planNoAnswerStep(clientId: string, now: Date = new Date())
     escalated,
     nextAction: escalated ? null : `Перезвонить — клиент не ответил (попытка ${attemptNumber} из ${rules.noAnswerMaxAttempts})`,
     nextActionDate: escalated ? null : new Date(now.getTime() + rules.noAnswerRetryMinutes * 60_000),
+    redial: null,
   };
 }
 

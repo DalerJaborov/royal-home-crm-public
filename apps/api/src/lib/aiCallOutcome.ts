@@ -27,6 +27,7 @@
 import { CALL_OUTCOME_CHOICES, SELLER_CALL_OUTCOME_CHOICES, MIN_ANALYZED_TRANSCRIPT_CHARS } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { notifyNoAnswerEscalation, planNoAnswerStep } from "./noAnswerStreak.js";
+import { enqueueOutboundRedial } from "./telephony/outboundRedialQueue.js";
 
 /**
  * ПОРОГ ДОВЕРИЯ СТРОЖЕ, ЧЕМ ПОРОГ РАЗБОРА (MIN_ANALYZED_TRANSCRIPT_CHARS).
@@ -139,7 +140,7 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
   // считается уверенным исходом — applyAiCallOutcome для него не вызывается
   // вовсе (см. callAnalysis.ts), поэтому эта функция сама показ не создаёт.
 
-  const noAnswerStep = outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id) : null;
+  const noAnswerStep = outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: input.agentId }) : null;
   const autoNextAction = noAnswerStep && !noAnswerStep.escalated ? noAnswerStep.nextAction : null;
   const autoNextActionDate = noAnswerStep && !noAnswerStep.escalated ? noAnswerStep.nextActionDate : null;
 
@@ -221,6 +222,8 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
   });
   if (!updated) return false;
 
+  // Только если задачей стал именно автодозвон: время, названное клиентом, и слово агента сильнее расписания.
+  if (noAnswerStep?.redial && !input.callbackAt && !input.nextAction?.trim() && outcome === "NO_ANSWER") await enqueueOutboundRedial(client.id, noAnswerStep.redial);
   if (noAnswerStep?.escalated) {
     void notifyNoAnswerEscalation(client, input.agentId, noAnswerStep.maxAttempts).catch((err) =>
       console.error("[ии-итог] уведомление о недозвонах:", err instanceof Error ? err.message : err)

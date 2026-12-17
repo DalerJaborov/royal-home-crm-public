@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+import {
+  chooseRedialOrder,
+  normalizeRedialReason,
+  nextMorning,
+  OUTBOUND_REDIAL_MAX_CALLS,
+  planRedialStep,
+  redialDailyLimitReached,
+  redialTaskText,
+  redialWhenText,
+} from "../src/lib/telephony/outboundRedialPlan.js";
+import { outcomeFromRobotResult, buildClientFirstPrompt, CLIENT_FIRST_GREETING_RU } from "../src/lib/telephony/outboundRedialClientFirst.js";
+import { outcomeFromCallAttempt } from "../src/lib/telephony/outboundRedialResult.js";
+
+/**
+ * Автодозвон агента (17.12.2026): чистое расписание пауз по причине недозвона и выбор порядка звонка. Без базы.
+ * Душанбе = UTC+5: 06:00Z это 11:00 (окно 09:30-18:00).
+ */
+const START = "09:30";
+const END = "18:00";
+const at = (iso: string) => new Date(iso);
+const PHONE = "+992900123456";
+const plan = (reason: Parameters<typeof planRedialStep>[0]["reason"], callsDone: number, from: Date, phone = PHONE) =>
+  planRedialStep({ reason, phone, callsDone, from, workStart: START, workEnd: END });
+
+describe("паузы по причине недозвона", () => {
+  const NOON = at("2026-12-18T06:00:00Z");
+  it("занято: через 5 минут", () => {
+    expect(plan("BUSY", 0, NOON)).toEqual({ kind: "call", at: at("2026-12-18T06:05:00Z") });
+  });
+  it("не ответил: через 30 минут, потом через 2 часа", () => {
+    expect(plan("NOANSWER", 0, NOON)).toEqual({ kind: "call", at: at("2026-12-18T06:30:00Z") });
+    expect(plan("NOANSWER", 1, NOON)).toEqual({ kind: "call", at: at("2026-12-18T08:00:00Z") });
+  });
+  it("не ответил: после двух звонков больше не звоним, подсказка про WhatsApp", () => {
+    expect(plan("NOANSWER", 2, NOON)).toEqual({ kind: "whatsapp", why: "exhausted" });
+  });
+  it("выключен: через 2 часа, потом следующим утром", () => {
+    expect(plan("CHANUNAVAIL", 0, NOON)).toEqual({ kind: "call", at: at("2026-12-18T08:00:00Z") });
+    // 14:00 по Душанбе: следующее утро 09:30 = 04:30Z следующего дня
+    expect(plan("CHANUNAVAIL", 1, at("2026-12-18T09:00:00Z"))).toEqual({ kind: "call", at: at("2026-12-19T04:30:00Z") });
+  });
+  it("сеть не пропускает: не звоним, подсказка про WhatsApp", () => {
+    expect(plan("CONGESTION", 0, NOON)).toEqual({ kind: "whatsapp", why: "network" });
+  });
+  it("иностранный номер и пустой номер: не звоним", () => {
+    expect(plan("NOANSWER", 0, NOON, "+79161234567")).toEqual({ kind: "whatsapp", why: "foreign" });
+    expect(plan("BUSY", 0, NOON, "")).toEqual({ kind: "whatsapp", why: "foreign" });
+  });
+  it("не больше трёх звонков в серии, даже у занято", () => {
+    expect(plan("BUSY", OUTBOUND_REDIAL_MAX_CALLS - 1, NOON).kind).toBe("call");
+    expect(plan("BUSY", OUTBOUND_REDIAL_MAX_CALLS, NOON)).toEqual({ kind: "whatsapp", why: "exhausted" });
+  });
+});
+
+describe("только рабочие часы по Душанбе", () => {
+  it("пауза выпала на вечер: переносится на утро 09:30", () => {
+    // 17:40 в Душанбе (12:40Z) + 30 минут = 18:10, окно закрыто
+    expect(plan("NOANSWER", 0, at("2026-12-18T12:40:00Z"))).toEqual({ kind: "call", at: at("2026-12-19T04:30:00Z") });
+  });
+  it("недозвон ночью: ближайшее начало окна", () => {
+    // 23:00 в Душанбе (18:00Z) + 5 минут: ночь
+    expect(plan("BUSY", 0, at("2026-12-18T18:00:00Z"))).toEqual({ kind: "call", at: at("2026-12-19T04:30:00Z") });
+  });
+  it("nextMorning: следующий день, даже если сейчас раннее утро", () => {
+    expect(nextMorning(at("2026-12-18T01:00:00Z"), START)).toEqual(at("2026-12-19T04:30:00Z"));
+  });
+});
+
+describe("normalizeRedialReason", () => {
+  it("известные причины остаются, всё остальное это «не ответил»", () => {
+    expect(normalizeRedialReason("BUSY")).toBe("BUSY");
+    expect(normalizeRedialReason("CHANUNAVAIL")).toBe("CHANUNAVAIL");
+    expect(normalizeRedialReason("CONGESTION")).toBe("CONGESTION");
+    expect(normalizeRedialReason("CANCEL")).toBe("NOANSWER");
+    expect(normalizeRedialReason(undefined)).toBe("NOANSWER");
+  });
+});
+
+describe("порядок звонка: сначала клиент или сначала агент", () => {
+  const base = { clientFirstEnabled: true, agentBusy: false, agentOnline: true, robotReady: true };
+  it("всё готово: сначала клиент", () => {
+    expect(chooseRedialOrder(base)).toBe("client_first");
+  });
+  it("рубильник выключен: сначала агент", () => {
+    expect(chooseRedialOrder({ ...base, clientFirstEnabled: false })).toBe("agent_first");
+  });
+  it("агент не в сети: сначала агент", () => {
+    expect(chooseRedialOrder({ ...base, agentOnline: false })).toBe("agent_first");
+  });
+  it("робот не готов: сначала агент", () => {
+    expect(chooseRedialOrder({ ...base, robotReady: false })).toBe("agent_first");
+  });
+  it("агент в разговоре: ждать, звонить не надо ни так ни так", () => {
+    expect(chooseRedialOrder({ ...base, agentBusy: true })).toBe("wait");
+    expect(chooseRedialOrder({ ...base, clientFirstEnabled: false, agentBusy: true })).toBe("wait");
+  });
+});
+
+describe("суточный предел звонков клиенту", () => {
+  it("достигнут на предельном числе", () => {
+    expect(redialDailyLimitReached(2, 3)).toBe(false);
+    expect(redialDailyLimitReached(3, 3)).toBe(true);
+    expect(redialDailyLimitReached(0, 0)).toBe(false);
+  });
+});
+
+describe("текст задачи агенту", () => {
+  const NOW = at("2026-12-18T06:00:00Z");
+  it("«CRM перезвонит сама в 14:30», без «попытка N из 3»", () => {
+    const text = redialTaskText({ kind: "call", at: at("2026-12-18T09:30:00Z") }, NOW);
+    expect(text).toBe("CRM перезвонит сама в 14:30");
+    expect(text).not.toMatch(/попытка/);
+  });
+  it("завтра и дальше", () => {
+    expect(redialWhenText(at("2026-12-19T04:30:00Z"), NOW)).toBe("завтра в 09:30");
+    expect(redialWhenText(at("2026-12-21T04:30:00Z"), NOW)).toBe("21.12 в 09:30");
+  });
+  it("WhatsApp-подсказки по причинам", () => {
+    expect(redialTaskText({ kind: "whatsapp", why: "foreign" }, NOW)).toContain("WhatsApp");
+    expect(redialTaskText({ kind: "whatsapp", why: "network" }, NOW)).toContain("WhatsApp");
+    expect(redialTaskText({ kind: "whatsapp", why: "exhausted" }, NOW)).toContain("WhatsApp");
+  });
+});
+
+describe("итоги звонков автодозвона", () => {
+  it("исход звонка станции в исход очереди", () => {
+    expect(outcomeFromCallAttempt("TALKED")).toBe("answered");
+    expect(outcomeFromCallAttempt("NO_ANSWER")).toBe("no_answer");
+    expect(outcomeFromCallAttempt("AGENT_NO_PICKUP")).toBe("agent_no_pickup");
+    expect(outcomeFromCallAttempt("CANCELLED")).toBe("agent_no_pickup");
+  });
+  it("робот: клиент заговорил или звонок переведён значит достучались", () => {
+    expect(outcomeFromRobotResult({ clientSpoke: true, transferred: false })).toBe("answered");
+    expect(outcomeFromRobotResult({ clientSpoke: false, transferred: true })).toBe("answered");
+    expect(outcomeFromRobotResult({ clientSpoke: false })).toBe("no_answer");
+  });
+  it("фраза робота: на «вы», без «ты», без длинного тире", () => {
+    expect(CLIENT_FIRST_GREETING_RU).not.toMatch(/—/);
+    expect(buildClientFirstPrompt({ clientName: "Фарход" })).toContain("на «вы»");
+    expect(buildClientFirstPrompt({ clientName: "Фарход" })).toContain("connect_specialist");
+  });
+});

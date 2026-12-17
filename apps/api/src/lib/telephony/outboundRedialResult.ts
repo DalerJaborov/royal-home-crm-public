@@ -1,0 +1,31 @@
+import { prisma } from "../../db.js";
+import { normalizeRedialReason } from "./outboundRedialPlan.js";
+
+/**
+ * ИТОГ ЗВОНКА АВТОДОЗВОНА (17.12.2026). Звонок закончился: callTracker.finishCall (или итог робота) записывает
+ * в строку очереди, чем кончилась попытка. Решает дальше тик (outboundRedial.ts): здесь только запись факта.
+ * Отдельный файл без телефонии, чтобы callTracker не зависел от очереди (иначе круговой импорт).
+ */
+export type OutboundRedialOutcome = "answered" | "no_answer" | "agent_no_pickup";
+
+export function outcomeFromCallAttempt(callAttempt: string): OutboundRedialOutcome {
+  if (callAttempt === "TALKED") return "answered";
+  if (callAttempt === "NO_ANSWER") return "no_answer";
+  // Отмена и «агент не снял трубку»: до клиента вызов не дошёл, попытка клиента не потрачена.
+  return "agent_no_pickup";
+}
+
+export async function recordOutboundRedialOutcome(input: {
+  redialId: string;
+  outcome: OutboundRedialOutcome;
+  dialStatus?: string | null;
+}): Promise<void> {
+  await prisma.outboundRedial.updateMany({
+    where: { id: input.redialId, status: "pending" },
+    data: {
+      lastOutcome: input.outcome,
+      settledAt: null,
+      ...(input.outcome === "no_answer" ? { reason: normalizeRedialReason(input.dialStatus) } : {}),
+    },
+  });
+}
