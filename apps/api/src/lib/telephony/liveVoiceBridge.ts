@@ -2208,7 +2208,7 @@ export async function originateLiveVoiceTestCall(phoneNumber: string): Promise<L
     voiceName: resolveLiveVoiceVoiceName(settings),
   });
   setTimeout(() => {
-    pendingOutboundCalls.delete(result.channelId!);
+    dropOriginatePending(result.channelId!);
     // StasisStart так и не пришёл (сорвавшийся Originate/канал не поднялся) —
     // сессия не завелась, снимаем резерв сами; если сессия стартовала, резерв
     // снимет endLiveVoiceSession при завершении звонка.
@@ -2294,7 +2294,7 @@ export async function originateLiveVoiceCallToClient(
     voiceName: resolveLiveVoiceVoiceName(settings),
   });
   setTimeout(() => {
-    pendingOutboundCalls.delete(result.channelId!);
+    dropOriginatePending(result.channelId!);
     if (!sessions.has(result.channelId!) && !startingChannels.has(result.channelId!)) activeCallsByNumber.delete(target);
     runDeferredListenerRestart();
   }, MANUAL_TEST_CHANNEL_TTL_MS).unref?.();
@@ -2417,8 +2417,10 @@ export async function originateLiveVoiceScenarioCall(
     // только по ответу, и startLiveVoiceSession забирает задание сразу. Сказать
     // об этом сценарию НЕМЕДЛЕННО (02.10.2026, «Анкеты кандидатов»): без этого
     // HR узнавал о недозвоне только от 20-минутной уборки зависших CALLING.
-    const unanswered = pendingOutboundCalls.get(channelId);
-    pendingOutboundCalls.delete(channelId);
+    // Под этим id уже лежит задание на возврат канала (expectScenarioReturn): трубку сняли, звонок
+    // переведён — это не недозвон, и задание не наше, чтобы его снимать.
+    const unanswered = scenarioReturnTimers.has(channelId) ? undefined : pendingOutboundCalls.get(channelId);
+    dropOriginatePending(channelId);
     if (!sessions.has(channelId) && !startingChannels.has(channelId)) activeCallsByNumber.delete(target);
     if (unanswered?.onFinished && !sessions.has(channelId)) {
       const now = new Date();
@@ -2446,6 +2448,16 @@ export async function originateLiveVoiceScenarioCall(
  * Снимается: возвратом канала, cancelScenarioReturn (агент подтвердил, канал кончился) или через ttlMs.
  */
 const scenarioReturnTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Таймер нашего Originate («StasisStart так и не пришёл», MANUAL_TEST_CHANNEL_TTL_MS) снимает задание звонка.
+ * Но если робот за это время успел перевести звонок, под тем же id уже лежит задание на возврат канала:
+ * его снимает только своя логика (cancelScenarioReturn или свой таймер), иначе клиент вернулся бы в тишину.
+ */
+export function dropOriginatePending(channelId: string): void {
+  if (scenarioReturnTimers.has(channelId)) return;
+  pendingOutboundCalls.delete(channelId);
+}
 
 export function expectScenarioReturn(
   channelId: string,
