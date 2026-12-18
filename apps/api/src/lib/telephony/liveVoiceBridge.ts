@@ -709,7 +709,7 @@ export function noSpeechFarewellTrigger(handBack: boolean, forceRussianOnly = tr
  * и «звонок не завершается сам» (see LIVE_VOICE_MAX_SESSION_MS выше — тот
  * таймер остаётся подстраховкой, а не основным путём).
  */
-const END_CALL_TOOL: LiveVoiceFunctionDeclaration = {
+export const END_CALL_TOOL: LiveVoiceFunctionDeclaration = {
   name: "end_call",
   description:
     "Вызови это ПОСЛЕ того, как вслух попрощались с собеседником и разговор по сути закончен — например, номер взят и агент перезвонит, либо собеседник прощается сам. Это кладёт трубку, поэтому сначала произнеси прощание, а функцию вызови следующим действием.",
@@ -2434,6 +2434,54 @@ export async function originateLiveVoiceScenarioCall(
     runDeferredListenerRestart();
   }, MANUAL_TEST_CHANNEL_TTL_MS).unref?.();
   return { ok: true, channelId: result.channelId };
+}
+
+/**
+ * КАНАЛ ВЕРНЁТСЯ К РОБОТУ ИЗ ДИАЛПЛАНА — ЗАДАНИЕ КЛАДЁТСЯ ЗАРАНЕЕ (19.12.2026, автодозвон «сначала клиент»).
+ *
+ * Робот перевёл клиента агенту (royalhome-redial-connect), агент не подтвердил — станция возвращает тот же
+ * канал в Stasis. Задание (что сказать) лежит под id канала тем же механизмом, что у нашего Originate:
+ * StasisStart забирает его как свой исходящий, без проверок «входящего». Пока задание лежит, линия робота
+ * считается занятой (liveVoiceLineBusy): робот должен быть свободен, когда клиент вернётся.
+ * Снимается: возвратом канала, cancelScenarioReturn (агент подтвердил, канал кончился) или через ttlMs.
+ */
+const scenarioReturnTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function expectScenarioReturn(
+  channelId: string,
+  task: { clientId?: string; systemInstruction: string; greetingTrigger: string; tools: LiveVoiceFunctionDeclaration[] },
+  ttlMs: number
+): void {
+  cancelScenarioReturn(channelId);
+  pendingOutboundCalls.set(channelId, {
+    isManualTestCall: false,
+    clientId: task.clientId,
+    systemInstruction: task.systemInstruction,
+    callKind: "scenario",
+    tools: task.tools,
+    greetingTrigger: task.greetingTrigger,
+  });
+  const timer = setTimeout(() => {
+    scenarioReturnTimers.delete(channelId);
+    pendingOutboundCalls.delete(channelId);
+    runDeferredListenerRestart();
+  }, ttlMs);
+  timer.unref?.();
+  scenarioReturnTimers.set(channelId, timer);
+}
+
+export function cancelScenarioReturn(channelId: string): void {
+  const timer = scenarioReturnTimers.get(channelId);
+  if (!timer) return;
+  clearTimeout(timer);
+  scenarioReturnTimers.delete(channelId);
+  pendingOutboundCalls.delete(channelId);
+  runDeferredListenerRestart();
+}
+
+/** Только для тестов: лежит ли задание на возврат канала. */
+export function hasScenarioReturn(channelId: string): boolean {
+  return scenarioReturnTimers.has(channelId) && pendingOutboundCalls.has(channelId);
 }
 
 type StartOptions = {
@@ -5263,7 +5311,15 @@ async function processLiveVoiceAriEvent(event: AriEvent): Promise<void> {
     const channelId = event.channel?.id;
     const pendingOutboundCount = pendingOutboundCalls.size;
     const pendingCall = channelId ? pendingOutboundCalls.get(channelId) : undefined;
-    if (channelId && pendingCall) pendingOutboundCalls.delete(channelId);
+    if (channelId && pendingCall) {
+      pendingOutboundCalls.delete(channelId);
+      // Задание на возврат канала (expectScenarioReturn) исполнено: его таймер больше не нужен.
+      const returnTimer = scenarioReturnTimers.get(channelId);
+      if (returnTimer) {
+        clearTimeout(returnTimer);
+        scenarioReturnTimers.delete(channelId);
+      }
+    }
     const isOurOutboundCall = !!pendingCall;
     if (!isOurOutboundCall && !shouldAcceptLiveVoiceChannel(event, settings)) {
       // Диагностика исходящего звонка (12.09.2026): ждали ЭТОТ канал (только что
