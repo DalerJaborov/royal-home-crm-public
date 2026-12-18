@@ -84,6 +84,14 @@ const PER_MILLION: Record<string, ModelPrice> = {
     audioInput: 3,
     audioOutput: 12,
   },
+  /**
+   * РИСОВАНИЕ GEMINI 3 PRO IMAGE (17.12.2026). До этого дня строки не было, и обложки,
+   * ретушь и улучшение фото писались в AiLog с costUsd=null — «бесплатно» в Финансах.
+   * Выход — почти целиком токены картинки. Ставка выхода выведена из счёта Google
+   * за 17.11–16.12.2026 (ФАКТ: 112 тыс. токенов = $13,4, то есть ~$120 за миллион);
+   * вход — как у 3.1 Pro текстом ($2).
+   */
+  "gemini-3-pro-image": { input: 2, output: 120, cacheWrite: 0, cacheRead: 0 },
   // OpenAI (25.09.2026): чтение цифр с обложки ChatGPT (lib/video/coverOpenAi.ts).
   // Сама картинка gpt-image-1 считается поштучно — ai/openaiClient.ts.
   "gpt-4.1-mini": { input: 0.4, output: 1.6, cacheWrite: 0, cacheRead: 0.1 },

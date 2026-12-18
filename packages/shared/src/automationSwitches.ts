@@ -67,6 +67,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "shabnamGroupLiveShadowEnabled",
   "chatArchiveEnabled",
   "callObjectToOwnerEnabled",
+  "callTranscribeTalkedOnlyEnabled",
   "chatUnansweredCardEnabled",
   "chatBarePhoneToCardEnabled",
   "botSilenceWatchEnabled",
@@ -504,6 +505,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "После звонка в офис ИИ узнаёт объект по приметам с допуском на ошибки расшифровки: цена не вычёркивает объект (другая валюта, потерянные тысячи, не та первая цифра), ориентир с опечаткой, «масҷид» = «мечеть», номер словами. Названная фамилия с ошибкой сверяется с хозяином узнанного объекта, уволенные уступают действующему. Сильное совпадение по приметам объявления перебивает снявшего трубку агента. Похожих несколько — руководству подсказка в колокольчик. Расшифровка получает фамилии сотрудников и ориентиры.",
     off: "Как до 26.11.2026: объект узнаётся по номеру, адресу, ссылке и по приметам без допуска на ошибки (цена дальше 20 % вычёркивает объект); похожие фамилии — «не угадываем»; снявшего трубку перебивает только прямое указание; подсказок руководству и расшифровке нет.",
   },
+  // Владелец 16.12.2026: «чини полностью все дыры, чтобы он не тратил так много» (счёт Google $165 за месяц).
+  callTranscribeTalkedOnlyEnabled: {
+    title: "Расшифровывать только состоявшиеся разговоры",
+    on: "Звонок, на который клиент не ответил (станция прямо сообщила, что ответа не было), дорогой моделью не расшифровывается: в записи только гудки и автоответчик оператора. Запись остаётся в карточке, расшифровать её можно кнопкой. Если станция не сообщила, ответил ли клиент, запись расшифровывается как раньше.",
+    off: "Как до 17.12.2026: расшифровывается каждая запись больше 2 КБ, в том числе гудки без ответа клиента.",
+  },
   // Владелец 27.11.2026: «кто оставил номер, должен попасть в CRM сам» (26.11 бот молчал, ~15 переписок WhatsApp без карточки).
   chatUnansweredCardEnabled: {
     title: "Клиент в WhatsApp без ответа бота: карточка сама",
@@ -695,7 +702,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "ai",
     title: "ИИ решает за агента",
-    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "recordingsWaitMp3Enabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
+    keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "recordingsWaitMp3Enabled", "callTranscribeTalkedOnlyEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
   { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {

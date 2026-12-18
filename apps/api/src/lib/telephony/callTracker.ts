@@ -853,7 +853,7 @@ export async function reconcileOrphanedOutgoingCalls(liveStationChannelIds: Read
     // Запись забирается и здесь (E1 глубокой проверки 02.10.2026): настоящий
     // ChannelDestroyed после этого выйдет по «уже ended», и без этой строки
     // разговор, кончившийся в разрыв связи, оставался без записи навсегда.
-    collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), Boolean(call.answerConfirmed));
+    collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), call.answerConfirmed ? true : undefined);
   }
   return orphaned.length;
 }
@@ -875,7 +875,8 @@ export async function reconcileOrphanedOutgoingCalls(liveStationChannelIds: Read
 export function collectRecordingAfterFinish(
   channelId: string,
   call: ActiveCall | undefined,
-  clientAnswered: boolean
+  /** true — станция подтвердила ответ клиента; false — точно не ответил; undefined — неизвестно. */
+  clientAnswered: boolean | undefined
 ): void {
   if (call?.interactionId && call.answeredAt && call.agentExtension && call.clientPhone) {
     void ingestCallRecording({
@@ -987,7 +988,7 @@ export async function sweepStaleLiveCalls(
       `Звонок агента висел дольше ${STALE_LIVE_CALL_MINUTES} минут без события «канал закончен» — кнопка «Позвонить» у него была заблокирована; снят по таймауту`,
       { dedupKey: `stale-live-call:${call.agentId}` }
     );
-    collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), Boolean(call.answerConfirmed));
+    collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), call.answerConfirmed ? true : undefined);
   }
   return stale.length;
 }

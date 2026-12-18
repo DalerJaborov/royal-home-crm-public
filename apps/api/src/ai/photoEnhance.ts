@@ -10,7 +10,7 @@ import { resolveGeminiRuntime } from "./geminiSettings.js";
 import { explainFailure } from "./coverImage.js";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../lib/describeError.js";
-import { emptyUsage, logAiCall } from "./shared.js";
+import { geminiUsageToSpent, logAiCall } from "./shared.js";
 
 /**
  * УЛУЧШЕНИЕ ФОТО ОБЪЕКТА ИИ — пункт 7 очереди, 23.08.2026.
@@ -153,7 +153,7 @@ export async function enhancePropertyPhoto(photoId: string, requestedBy: string)
       }
       const data = (await res.json()) as {
         candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[];
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
       };
       const inline = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
       if (!inline?.data) {
@@ -186,11 +186,7 @@ export async function enhancePropertyPhoto(photoId: string, requestedBy: string)
       void logAiCall({
         endpoint: "photo-enhance:gemini",
         model,
-        spent: {
-          ...emptyUsage(),
-          inputTokens: data.usageMetadata?.promptTokenCount ?? 0,
-          outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0,
-        },
+        spent: geminiUsageToSpent(data.usageMetadata, { imageOutput: true }),
         ms: Date.now() - started,
         ok: true,
       });
@@ -235,7 +231,7 @@ export async function enhancePhotoBuffer(source: Buffer, mimeType: string): Prom
       }
       const data = (await res.json()) as {
         candidates?: { content?: { parts?: { inlineData?: { data?: string } }[] } }[];
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
       };
       const inline = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
       if (!inline?.data) {
@@ -245,7 +241,7 @@ export async function enhancePhotoBuffer(source: Buffer, mimeType: string): Prom
       void logAiCall({
         endpoint: "cover-retouch:gemini",
         model,
-        spent: { ...emptyUsage(), inputTokens: data.usageMetadata?.promptTokenCount ?? 0, outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0 },
+        spent: geminiUsageToSpent(data.usageMetadata, { imageOutput: true }),
         ms: Date.now() - started,
         ok: true,
       });

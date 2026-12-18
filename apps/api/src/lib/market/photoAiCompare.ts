@@ -28,6 +28,13 @@ export const AI_SAME_MIN_CONFIDENCE = 90;
 export const AI_MAYBE_MIN_CONFIDENCE = 70;
 export const AI_PAIRS_PER_DAY = 50;
 export const AI_RECHECK_DAYS = 7;
+/**
+ * УВЕРЕННОЕ «РАЗНЫЕ» ПЕРЕПРОВЕРЯЕТСЯ РАЗ В МЕСЯЦ, А НЕ В НЕДЕЛЮ (17.12.2026, разбор счёта Google).
+ * Пара «разные» с уверенностью ≥ AI_MAYBE_MIN_CONFIDENCE остаётся «возможно» по другим признакам и раньше
+ * каждые 7 дней снова уходила модели (до 50 пар в сутки, ~$0,04 за пару): те же фото — тот же ответ.
+ * Объявление может обновить фото, поэтому не «никогда», а раз в 30 дней. «Не уверена» и слабое «разные» — как было.
+ */
+export const AI_FINAL_RECHECK_DAYS = 30;
 /** Сбой сверки (нет фото, пустой или испорченный ответ модели): повтор не раньше чем через столько часов. */
 export const AI_ERROR_RETRY_HOURS = 24;
 export const AI_ERROR = "error";
@@ -129,7 +136,18 @@ export async function runPhotoAiChecks(
       property: { status: "AVAILABLE", deletedAt: null, photos: { some: {} } },
       OR: [
         { aiCheckedAt: null },
-        { aiVerdict: { not: AI_ERROR }, aiCheckedAt: { lt: new Date(now.getTime() - AI_RECHECK_DAYS * 86_400_000) } },
+        { aiVerdict: { in: ["same", "unsure"] }, aiCheckedAt: { lt: new Date(now.getTime() - AI_RECHECK_DAYS * 86_400_000) } },
+        {
+          aiVerdict: "different",
+          OR: [{ aiConfidence: null }, { aiConfidence: { lt: AI_MAYBE_MIN_CONFIDENCE } }],
+          aiCheckedAt: { lt: new Date(now.getTime() - AI_RECHECK_DAYS * 86_400_000) },
+        },
+        // Уверенное «разные» — не раз в неделю, а раз в месяц (см. AI_FINAL_RECHECK_DAYS).
+        {
+          aiVerdict: "different",
+          aiConfidence: { gte: AI_MAYBE_MIN_CONFIDENCE },
+          aiCheckedAt: { lt: new Date(now.getTime() - AI_FINAL_RECHECK_DAYS * 86_400_000) },
+        },
         { aiVerdict: AI_ERROR, aiCheckedAt: { lt: new Date(now.getTime() - AI_ERROR_RETRY_HOURS * 3_600_000) } },
       ],
     },
