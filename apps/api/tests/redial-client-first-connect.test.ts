@@ -89,6 +89,12 @@ describe("предохранитель: путь установлен на ст�
     amiMock.mockResolvedValue({ ok: false, error: "timeout" });
     expect(await rc.stationRedialConnectStatus()).toBe("unknown");
   });
+  it("без кэша: секции убрали со станции (откат) — следующий же вопрос видит «нет»", async () => {
+    amiMock.mockResolvedValueOnce({ ok: true, packets: [packet(rc.REDIAL_CONNECT_CONTEXT, rc.REDIAL_ACK_CONTEXT)] });
+    expect(await rc.stationRedialConnectStatus()).toBe("present");
+    amiMock.mockResolvedValueOnce({ ok: true, packets: [packet("royalhome-agent-route")] });
+    expect(await rc.stationRedialConnectStatus()).toBe("missing");
+  });
   it("управление станцией не настроено: no_station", async () => {
     amiCreds = false;
     expect(await rc.stationRedialConnectStatus()).toBe("no_station");

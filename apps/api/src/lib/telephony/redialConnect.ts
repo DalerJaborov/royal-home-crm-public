@@ -1,5 +1,5 @@
-import { loadAmiCredentials } from "./amiClient.js";
-import { stationHasContext } from "./dialplanContext.js";
+import { amiActionRetrying, loadAmiCredentials } from "./amiClient.js";
+import { packetHasCategory, ROUTE_DIALPLAN_FILE } from "./dialplanContext.js";
 
 /**
  * ПУТЬ «РОБОТ СОЕДИНЯЕТ КЛИЕНТА С АГЕНТОМ НА МОБИЛЬНЫЙ» НА СТАНЦИИ (19.12.2026, автодозвон «сначала клиент»).
@@ -38,16 +38,18 @@ export type RedialConnectStatus = "present" | "missing" | "unknown" | "no_statio
 /**
  * Установлен ли путь на станции: ОБЕ секции в extensions_custom.conf. «Станция не ответила» — не «да»:
  * путь не проверен, и клиент не должен попасть в непроверенный диалплан.
+ *
+ * БЕЗ КЭША, в отличие от stationHasContext (там подтверждённое «есть» живёт 30 минут). Откат здесь — удалить
+ * секции со станции, и с кэшем CRM ещё полчаса уводила бы клиентов в контекст, которого нет. Один GetConfig
+ * (~0,2 с) на решение тика и один на сам перевод — не чаще раза в минуту.
  */
 export async function stationRedialConnectStatus(): Promise<RedialConnectStatus> {
   const ami = await loadAmiCredentials();
   if (!ami) return "no_station";
-  const main = await stationHasContext(ami, REDIAL_CONNECT_CONTEXT);
-  if (!("present" in main)) return "unknown";
-  if (!main.present) return "missing";
-  const ack = await stationHasContext(ami, REDIAL_ACK_CONTEXT);
-  if (!("present" in ack)) return "unknown";
-  return ack.present ? "present" : "missing";
+  const result = await amiActionRetrying(ami, "GetConfig", { Filename: ROUTE_DIALPLAN_FILE }, { timeoutMs: 3_000 });
+  if (!result.ok) return "unknown";
+  const has = (context: string) => result.packets.some((packet) => packetHasCategory(packet, context));
+  return has(REDIAL_CONNECT_CONTEXT) && has(REDIAL_ACK_CONTEXT) ? "present" : "missing";
 }
 
 /** Дополнительные переменные канала для этого пути (к общим RH_ROUTE_* перевода). */
