@@ -27,6 +27,9 @@ import {
   sourceBranch,
   waitForMergeReadiness,
   waitCloudWorkflow,
+  waitCloudRunThroughOutages,
+  failedOnlyByNetwork,
+  NETWORK_STEPS,
   holdProcessUntilSettled,
   statusDescription,
   shipTrailer,
@@ -99,7 +102,7 @@ test("ключи разбираются, незнакомый — ошибка, 
 test("правило пачки: только сайт или скрипты — без полного прогона сервера", () => {
   assert.equal(needsFullApiRun(["apps/web/src/pages/Home.tsx", "docs/journal/x.md"]).full, false);
   assert.equal(needsFullApiRun(["apps/api/tests/lead-carousel.test.ts"]).full, true);
-  assert.equal(needsFullApiRun(["scripts/ship.mjs"]).full, false);
+  assert.equal(needsFullApiRun(["scripts/health-watch.mjs"]).full, false);
 });
 
 test("правило пачки: сервер, общая часть, обвязка тестов, зависимости — полный прогон", () => {
@@ -112,6 +115,9 @@ test("правило пачки: сервер, общая часть, обвяз
     "packages/shared/src/money.ts",
     "package-lock.json",
     "package.json",
+    "scripts/ship.mjs", // ворота проверяют сами себя
+    ".github/workflows/ship-tests.yml",
+    ".github/scripts/pull-image.sh",
   ]) {
     assert.equal(needsFullApiRun(["apps/web/src/a.tsx", f]).full, true, f);
   }
@@ -231,6 +237,7 @@ test("облако: чужой sha, недоделанный, красный и�
     [{ run: { ...ok, head_sha: other }, reportSha: sha, report: greenApiReport() }, /проверял bbbbbbbbb/],
     [{ run: ok, reportSha: other, report: greenApiReport() }, /отчёт облачного прогона про bbbbbbbbb/],
     [{ run: ok, reportSha: null, report: greenApiReport() }, /отчёт облачного прогона/],
+    [{ run: { ...ok, conclusion: "failure" }, reportSha: null, report: null }, /не дошёл до отчёта/],
     [{ run: { ...ok, conclusion: "failure" }, reportSha: sha, report: greenApiReport() }, /failure/],
     [{ run: { ...ok, conclusion: "startup_failure" }, reportSha: sha, report: greenApiReport() }, /--local-tests/],
     [{ run: ok, reportSha: sha, report: null }, /отчёт некорректен/],
@@ -322,6 +329,91 @@ test("cloud workflow cannot accept a completed response arriving beyond the tota
   };
   await assert.rejects(waitCloudWorkflow(fixture.options), /90 минут/);
   assert.equal(fixture.elapsed(), 90 * 60_000);
+});
+
+const redJob = (name, ...steps) => ({ name, conclusion: "failure",
+  steps: [{ name: "Зависимости", conclusion: "success" }, ...steps.map((step) => ({ name: step, conclusion: "failure" }))] });
+const TEST_STEP = "Тесты сервера — доля этой машины";
+
+test("облако: обрыв связи отличается от упавшего теста", () => {
+  const green = { name: "машина 1", conclusion: "success", steps: [] };
+  const total = redJob("итог", "Свести и вынести вердикт");
+  assert.equal(failedOnlyByNetwork([green, redJob("машина 2", "Get the source from GitHub"), redJob("машина 3", "Start Postgres"), total]), true);
+  assert.equal(failedOnlyByNetwork([redJob("source checks and plan", "Get the source (last try)"), { name: "итог", conclusion: "skipped" }]), true);
+  assert.equal(failedOnlyByNetwork([green, redJob("итог", "Отчёты всех машин")]), true);
+  for (const jobs of [
+    [redJob("машина 2", "Get the source from GitHub"), redJob("машина 3", TEST_STEP), total],
+    [redJob("машина 2", TEST_STEP, "Отчёт машины"), total],
+    [redJob("source checks and plan", "Run npm run precheck -- --no-tests")],
+    [redJob("машина 2", "Зависимости")], [green, total], [{ name: "машина 2", conclusion: "failure" }],
+    [{ ...redJob("машина 2", "Start Postgres"), conclusion: "cancelled" }], [green], [], null,
+  ]) assert.equal(failedOnlyByNetwork(jobs), false);
+});
+
+function outageFixture({ step, healsAt, lostReply = false }) {
+  const fixture = cloudWaitFixture({ appearAfter: 0, finishAfter: 0 });
+  let attempt = 1, stale = 0;
+  const reruns = [];
+  const base = fixture.options.gh.call;
+  fixture.options.gh.call = async (method, url) => {
+    if (method === "POST") {
+      assert.equal(url, "/{repo}/actions/runs/101/rerun-failed-jobs"); reruns.push(url); attempt++; stale = lostReply ? 0 : 1;
+      if (lostReply) throw new Error("ECONNRESET");
+      return null;
+    }
+    if (url.endsWith(`/101/attempts/${attempt}/jobs?per_page=100`)) return { jobs: [redJob("машина 2", step), redJob("итог", "Свести и вынести вердикт")] };
+    const body = await base(method, url);
+    if (!url.endsWith("/101")) return body;
+    // Первый ответ после перезапуска — ещё прошлая попытка.
+    const shown = stale-- > 0 ? attempt - 1 : attempt;
+    return { ...body, run_attempt: shown, conclusion: shown >= healsAt ? "success" : "failure" };
+  };
+  return { fixture, reruns };
+}
+
+test("облако: обрыв связи перезапускается сам и не принимает итог прошлой попытки", async () => {
+  const { fixture, reruns } = outageFixture({ step: "Get the source from GitHub", healsAt: 2 });
+  const run = await waitCloudRunThroughOutages(fixture.options);
+  assert.equal(run.conclusion, "success"); assert.equal(run.run_attempt, 2); assert.equal(reruns.length, 1);
+});
+
+test("облако: GitHub принял перезапуск, а ответ потерялся — второй раз не просим", async () => {
+  const { fixture, reruns } = outageFixture({ step: "Start Postgres", healsAt: 2, lostReply: true });
+  assert.equal((await waitCloudRunThroughOutages(fixture.options)).conclusion, "success");
+  assert.equal(reruns.length, 1);
+});
+
+test("вливание: обязательная проверка правки перезапускается только после обрыва связи", async () => {
+  const headSha = "a".repeat(40), mainSha = "b".repeat(40);
+  for (const [step, expected] of [["Pull the base image", 1], ["Build API image and verify Prisma without network", 0]]) {
+    let time = 0, posts = 0;
+    const gh = { call: async (method, url) => {
+      if (method === "POST") { assert.equal(url, "/{repo}/actions/runs/7/rerun-failed-jobs"); posts++; return null; }
+      if (url.includes("/pulls/")) return { head: { sha: headSha }, base: { sha: mainSha }, mergeable_state: posts ? "clean" : "blocked" };
+      if (url.includes("actions/runs?")) return { workflow_runs: [{ id: 7, path: ".github/workflows/ci.yml", status: "completed", conclusion: "failure", created_at: "2026-12-19T00:00:00Z" }] };
+      return { jobs: [redJob("precheck", step)] };
+    } };
+    const waiting = waitForMergeReadiness({ gh, number: 2, headSha, mainSha, now: () => time, sleep: async (ms) => { time += ms; }, timeoutMs: 5 * 60_000 });
+    if (expected) await waiting; else await assert.rejects(waiting, /не разрешил вливание/);
+    assert.equal(posts, expected);
+  }
+});
+
+test("облако: упавший тест не перезапускается, а долгий обрыв — не больше двух раз", async () => {
+  const red = outageFixture({ step: TEST_STEP, healsAt: 2 });
+  assert.equal((await waitCloudRunThroughOutages(red.fixture.options)).conclusion, "failure");
+  assert.equal(red.reruns.length, 0);
+  const outage = outageFixture({ step: "Start Postgres", healsAt: 99 });
+  assert.equal((await waitCloudRunThroughOutages(outage.fixture.options)).conclusion, "failure");
+  assert.equal(outage.reruns.length, 2);
+});
+
+test("облако: каждый шаг скачивания из списка действительно есть в workflow", () => {
+  const source = ["ship-tests.yml", "ci.yml"].map((f) => readFileSync(new URL(`../.github/workflows/${f}`, import.meta.url), "utf8")).join("\n");
+  for (const name of NETWORK_STEPS) {
+    if (name === "Set up job") continue;
+    assert(source.includes(name.startsWith("Run ") ? `uses: ${name.slice(4)}` : `name: ${name}`), name);
+  }
 });
 
 test("cloud workflow also waits for the genuine delayed source-only workflow", async () => {

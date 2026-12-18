@@ -107988,7 +107988,7 @@
           },
           {
            "k": "do",
-           "t": "collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), Boolean(call.answerConfirmed));",
+           "t": "collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), call.answerConfirmed ? true : u…",
            "a": [
             "зовёт collectRecordingAfterFinish()"
            ],

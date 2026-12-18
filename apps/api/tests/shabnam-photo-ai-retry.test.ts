@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const { prisma } = await import("../src/db.js");
 const { createTestAgent } = await import("./helpers/ownAgent.js");
 const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
-const { runPhotoAiChecks, AI_ERROR, AI_ERROR_RETRY_HOURS } = await import("../src/lib/market/photoAiCompare.js");
+const { runPhotoAiChecks, AI_ERROR, AI_ERROR_RETRY_HOURS, AI_RECHECK_DAYS, AI_FINAL_RECHECK_DAYS } = await import("../src/lib/market/photoAiCompare.js");
 
 const runId = Date.now();
 const photoUrl = `https://example.test/photo-ai-retry-${runId}.jpg`;
@@ -102,5 +102,20 @@ describe("сверка фото: модель не ответила", () => {
     const next = stubCompare(null);
     await runPhotoAiChecks(isMaybe, new Date(later.getTime() + (AI_ERROR_RETRY_HOURS + 1) * 3_600_000), next.fn);
     expect(next.ourCalls()).toBe(0);
+
+    // Уверенное «разные» (95%) не перепроверяется через неделю — те же фото дали бы тот же ответ
+    // и те же деньги (17.12.2026) — а через месяц перепроверяется: объявление могло сменить фото.
+    const week = stubCompare({ verdict: "different", confidence: 95 });
+    await runPhotoAiChecks(isMaybe, new Date(later.getTime() + (AI_RECHECK_DAYS + 1) * 86_400_000), week.fn);
+    expect(week.ourCalls()).toBe(0);
+    const month = stubCompare({ verdict: "unsure", confidence: 40 });
+    const monthAt = new Date(later.getTime() + (AI_FINAL_RECHECK_DAYS + 1) * 86_400_000);
+    await runPhotoAiChecks(isMaybe, monthAt, month.fn);
+    expect(month.ourCalls()).toBe(1);
+
+    // «Не уверена» — как и раньше, через неделю снова.
+    const unsureWeek = stubCompare({ verdict: "different", confidence: 50 });
+    await runPhotoAiChecks(isMaybe, new Date(monthAt.getTime() + (AI_RECHECK_DAYS + 1) * 86_400_000), unsureWeek.fn);
+    expect(unsureWeek.ourCalls()).toBe(1);
   });
 });

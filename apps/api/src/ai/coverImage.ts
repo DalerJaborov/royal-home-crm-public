@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { geminiGenerateUrlFor, geminiProxyHeaders } from "./geminiTransport.js";
 import { resolveGeminiRuntime } from "./geminiSettings.js";
 import { logSystemError } from "../lib/systemError.js";
-import { emptyUsage, logAiCall } from "./shared.js";
+import { geminiUsageToSpent, logAiCall } from "./shared.js";
 
 /**
  * ОБЛОЖКИ ДЛЯ СТАТЕЙ БЛОГА — рисует CRM, показывает сайт.
@@ -120,7 +120,7 @@ export async function generateCoverImage(topic: string): Promise<CoverImageResul
       }
       const data = (await res.json()) as {
         candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[];
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
       };
       const inline = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
       if (!inline?.data) {
@@ -138,11 +138,7 @@ export async function generateCoverImage(topic: string): Promise<CoverImageResul
       void logAiCall({
         endpoint: "cover-image:gemini",
         model,
-        spent: {
-          ...emptyUsage(),
-          inputTokens: data.usageMetadata?.promptTokenCount ?? 0,
-          outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0,
-        },
+        spent: geminiUsageToSpent(data.usageMetadata, { imageOutput: true }),
         ms: Date.now() - started,
         ok: true,
       });

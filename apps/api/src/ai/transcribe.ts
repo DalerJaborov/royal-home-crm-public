@@ -39,7 +39,7 @@ import {
   sleep,
 } from "./geminiTransport.js";
 import { logSystemError } from "../lib/systemError.js";
-import { logAiCall } from "./shared.js";
+import { geminiUsageToSpent, logAiCall } from "./shared.js";
 
 /**
  * РАСШИФРОВКА — ОТДЕЛЬНАЯ, БОЛЕЕ ДОРОГАЯ МОДЕЛЬ ПЕРВОЙ В ОЧЕРЕДИ (19.08.2026).
@@ -770,7 +770,7 @@ export async function transcribeAudioResult(
           }
           const data = (await res.json()) as {
             candidates?: { content?: { parts?: { text?: string }[] } }[];
-            usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+            usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
           };
           /**
            * РАСШИФРОВКА ТОЖЕ СТОИТ ДЕНЕГ, и до 20.08.2026 её вызовы не попадали в
@@ -781,12 +781,7 @@ export async function transcribeAudioResult(
           void logAiCall({
             endpoint: "transcribe",
             model,
-            spent: {
-              inputTokens: data.usageMetadata?.promptTokenCount ?? 0,
-              outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0,
-              cacheWriteTokens: 0,
-              cacheReadTokens: 0,
-            },
+            spent: geminiUsageToSpent(data.usageMetadata),
             ms: Date.now() - attemptStartedAt,
             ok: true,
           });
