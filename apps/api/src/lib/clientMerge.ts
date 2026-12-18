@@ -146,6 +146,15 @@ export async function mergeClients(
     await tx.callbackRequest.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
     // Очередь автоперезвона пропущенным: запись остаётся при живой карточке (иначе итог попытки не найдёт клиента).
     await tx.missedCallRedial.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
+    // Автодозвон агента: одна живая строка на клиента (частичный уникальный индекс). Есть живая у основной —
+    // живую дубля закрываем (её задача агенту уже переехала вместе с Interaction), остальное переносим.
+    if (await tx.outboundRedial.findFirst({ where: { clientId: primaryId, status: "pending" }, select: { id: true } })) {
+      await tx.outboundRedial.updateMany({
+        where: { clientId: duplicateId, status: "pending" },
+        data: { status: "skipped", closedReason: "merged", settledAt: new Date() },
+      });
+    }
+    await tx.outboundRedial.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
     await tx.cardSuggestion.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
     await moveRemainingClientLinks(tx, duplicateId, primaryId);
     if (duplicate.telegramConversation) {
@@ -423,6 +432,7 @@ export const MERGE_LINKS_MOVED = [
   "PropertyShareLink.clientId",
   "CallbackRequest.clientId",
   "MissedCallRedial.clientId",
+  "OutboundRedial.clientId",
   "CardSuggestion.clientId",
   "TelegramConversation.clientId",
   "BotConversation.clientId",

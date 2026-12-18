@@ -181,8 +181,13 @@ export function resolveHeapMbPerWorker(workers: number): number {
    * unexpectedly»: делить бюджет строго пропорционально нельзя, потому что
    * нативная память клиента Prisma от числа файлов почти не зависит, а
    * освобождается только после сборщика. 768 доказано проходит весь список.
+   *
+   * 17.12.2026: после добавления тестовых файлов доля 59/60 (машина 20, второй из трёх
+   * процессов) стала падать на tests/audio-chunks.test.ts «heap out of memory» на 768, а на
+   * 1024 проходит все 36 файлов (замер здесь). Нижняя граница поднята до 1024: три процесса
+   * по 1 ГБ на машине GitHub в 7 ГБ памяти укладываются с запасом.
    */
-  return Math.max(768, Math.floor(PROVEN_CAP_MB / Math.max(1, workers)));
+  return Math.max(1024, Math.floor(PROVEN_CAP_MB / Math.max(1, workers)));
 }
 
 type ParsedUrl = { url: URL; database: string };

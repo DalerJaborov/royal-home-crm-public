@@ -58,7 +58,7 @@ export const SAFETY_PUSH_AFTER_MS = 3 * 60 * 60_000;
 export const QUESTION_TTL_MS = 3 * 24 * 60 * 60_000;
 /** Часы, когда агента можно спросить (те же, что у напоминаний агенту, meetingReminders.ts). */
 export const AGENT_ASK_START = "08:00";
-export const AGENT_ASK_END = "22:00";
+export const AGENT_ASK_END = "21:30"; // владелец 17.12.2026: после 21:30 агентов не беспокоим
 
 const LIST_LIMIT = 20;
 

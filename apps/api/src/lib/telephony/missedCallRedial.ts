@@ -11,6 +11,8 @@ import { beginOrigination, endOrigination, hasLiveCall } from "./callTracker.js"
 import { AUTO_CONNECT_MAX_AGE_MS, dialOperatorThenClient, loadDutyOperator } from "./callbackConnect.js";
 import { isCompanyPhone } from "./missedCallFollowup.js";
 import { phoneTail } from "../clientPhones.js";
+import { computeNextAttemptAt } from "./redialSchedule.js";
+import { outboundRedialRecentlyDialed } from "./redialCrossQueue.js";
 
 /**
  * АВТОПЕРЕЗВОН ПРОПУЩЕННЫМ (28.11.2026, решения владельца: попытки через 5/30/120 минут в
@@ -60,7 +62,6 @@ const VOICEMAIL_LOOKBACK_FALLBACK_MS = 15 * 60 * 1000;
 /** Дежурный после набора БЕЗ карточки не виден в карте живых звонков: считаем его занятым это время. */
 export const REDIAL_NO_CARD_OPERATOR_HOLD_MS = 5 * 60 * 1000;
 
-const MINUTE_MS = 60 * 1000;
 const operatorHold = new Map<string, number>();
 
 /**
@@ -79,15 +80,8 @@ export function parseRedialDelays(raw: string | null | undefined): number[] {
   return parsed.length > 0 ? parsed : [...REDIAL_DEFAULT_DELAYS_MIN];
 }
 
-/**
- * КОГДА СЛЕДУЮЩАЯ ПОПЫТКА (чистая функция). `from` + пауза; если выпало вне рабочего окна по
- * Душанбе (UTC+5), то на ближайшее начало окна. Окно «HH:MM» как в Settings.workHoursStart/End.
- */
-export function computeNextAttemptAt(from: Date, delayMinutes: number, workStart: string, workEnd: string): Date {
-  const candidate = new Date(from.getTime() + delayMinutes * MINUTE_MS);
-  if (isWithinDushanbeWindow(workStart, workEnd, candidate)) return candidate;
-  return dushanbeNextOccurrence(workStart, candidate);
-}
+/** Расписание попыток живёт в чистом листе redialSchedule.ts (общий с автодозвоном агента); здесь реэкспорт. */
+export { computeNextAttemptAt };
 
 /** Итог набранной попытки. null: итога ещё нет, ждём. */
 export type RedialAttemptResult = "answered" | "no_answer" | "operator_no_pickup" | "unknown" | null;
@@ -219,7 +213,7 @@ export async function scheduleMissedCallRedial(input: {
   }
 }
 
-export type RedialTickStatus = "disabled" | "idle" | "off_hours" | "no_operator" | "operator_busy" | "dialed" | "closed" | "failed";
+export type RedialTickStatus = "disabled" | "idle" | "off_hours" | "no_operator" | "operator_busy" | "cross_queue" | "dialed" | "closed" | "failed";
 
 type Row = Prisma.MissedCallRedialGetPayload<object>;
 
@@ -421,6 +415,13 @@ export async function runMissedCallRedialTick(now: Date = new Date()): Promise<R
   if (!isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)) {
     await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(settings.workStart, now) } });
     return "off_hours";
+  }
+
+  // Автодозвон агента только что звонил этому клиенту (или звонок ещё идёт): второй звонок поверх не нужен,
+  // попытку не тратим (redialCrossQueue.ts, 17.12.2026).
+  if (await outboundRedialRecentlyDialed(row.clientId, row.phone, now)) {
+    await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: new Date(now.getTime() + REDIAL_BUSY_RETRY_MS) } });
+    return "cross_queue";
   }
 
   const operator = await loadDutyOperator();

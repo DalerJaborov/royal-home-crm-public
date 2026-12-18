@@ -17,6 +17,7 @@
  */
 
 import { prisma } from "../db.js";
+import { REDIAL_PROMISE_PREFIX } from "./telephony/outboundRedialPlan.js";
 
 /**
  * Закрыть все открытые (nextAction != null, completedAt == null) подсказки
@@ -36,7 +37,9 @@ export async function closeStaleNextActions(
   /** Одна запись или список: пропущенный звонок оставляет открытой и свою новую запись, и уже
    *  существующую задачу «перезвонить», которую только что продлил (18.11.2026). */
   excludeInteractionId?: string | null | ReadonlyArray<string | null | undefined>,
-  now: Date = new Date()
+  now: Date = new Date(),
+  /** Событие — дело самого человека (агент написал клиенту): тогда гасится и «CRM перезвонит сама». */
+  opts: { includeRedialPromise?: boolean } = {}
 ): Promise<number> {
   if (!clientId) return 0;
   const excluded = (Array.isArray(excludeInteractionId) ? excludeInteractionId : [excludeInteractionId]).filter((id): id is string => !!id);
@@ -46,6 +49,11 @@ export async function closeStaleNextActions(
       nextAction: { not: null },
       completedAt: null, taskCancelledAt: null,
       ...(excluded.length > 0 ? { id: { notIn: excluded } } : {}),
+      // «CRM перезвонит сама» — обещание станции, а не дело агента: его ведёт очередь автодозвона
+      // (lib/telephony/outboundRedial.ts) и снимает разговор или закрытие серии. Чужое событие (недозвон другой
+      // очереди, сообщение бота, показ) его не гасит: иначе тик принимал закрытие за «агент сам занялся» и бросал
+      // серию (второе ревью автодозвона 17.12.2026, п.2). Агент сам написал клиенту — это его дело, гасим.
+      ...(opts.includeRedialPromise ? {} : { NOT: { nextAction: { startsWith: REDIAL_PROMISE_PREFIX } } }),
     },
     data: { completedAt: now },
   });

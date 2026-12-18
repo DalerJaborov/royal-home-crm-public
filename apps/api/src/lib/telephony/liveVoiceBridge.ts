@@ -1900,6 +1900,8 @@ interface PendingLiveVoiceCall {
   tools?: LiveVoiceFunctionDeclaration[];
   greetingTrigger?: string;
   onFinished?: (result: LiveVoiceScenarioResult) => Promise<void>;
+  /** Обработчик своих функций сценария (см. LiveVoiceCallTask.onToolCall). */
+  onToolCall?: LiveVoiceCallTask["onToolCall"];
   /** Нормализованный номер (см. normalizeDialNumber) — нужен, чтобы снять
    *  резерв в activeCallsByNumber, когда сессия реально стартует/заканчивается
    *  (см. LiveVoiceSession.phoneNumber, защита от двойного дозвона 13.09.2026). */
@@ -2325,6 +2327,8 @@ export async function originateLiveVoiceScenarioCall(
     /** П3: зачем звонок (приглашение с назначенным временем суточный предел не держит). */
     purpose?: "interview_invite";
     onFinished?: (result: LiveVoiceScenarioResult) => Promise<void>;
+    /** Свои функции сценария (17.12.2026, автодозвон «сначала клиент»): обработчик вызова из `tools`. null — функция общая, её ведёт мост. */
+    onToolCall?: LiveVoiceCallTask["onToolCall"];
     /** Голос на весь звонок. Пусто — как у остальных сценариев
      *  (resolveLiveVoiceVoiceName). Сценарий, знающий язык собеседника, выбирает
      *  голос сам (приглашение кандидата, 25.09.2026). */
@@ -2405,6 +2409,7 @@ export async function originateLiveVoiceScenarioCall(
     tools: task.tools,
     greetingTrigger: task.greetingTrigger,
     onFinished: task.onFinished,
+    onToolCall: task.onToolCall,
   });
   setTimeout(() => {
     const channelId = result.channelId!;
@@ -2442,6 +2447,7 @@ type StartOptions = {
   tools?: LiveVoiceFunctionDeclaration[];
   greetingTrigger?: string;
   onFinished?: (result: LiveVoiceScenarioResult) => Promise<void>;
+  onToolCall?: LiveVoiceCallTask["onToolCall"];
   /** Задание от прикладной части (см. LiveVoiceCallTask) — промис, запущенный
    *  вызывающим ДО подъёма моста: чтение базы идёт параллельно с Asterisk, а не
    *  после него, и приветствие не задерживается. null — работать как без него. */
@@ -3143,7 +3149,7 @@ async function startLiveVoiceSessionInner(event: AriEvent, ctx: StartContext): P
       callKind: task ? "consultant" : options.callKind ?? "sales",
       investigationOnly: options.investigationOnly === true,
       scenarioFinish: task?.onFinished ?? options.onFinished ?? null,
-      toolHandler: task?.onToolCall ?? null,
+      toolHandler: task?.onToolCall ?? options.onToolCall ?? null,
       transcriptionObserver: task?.onTranscription ?? null,
       contactProfileId: task?.contactProfileId ?? null,
       callerNumber: options.callerNumber ?? null,
@@ -5431,6 +5437,7 @@ async function processLiveVoiceAriEvent(event: AriEvent): Promise<void> {
       tools: pendingCall?.tools,
       greetingTrigger: pendingCall?.greetingTrigger,
       onFinished: pendingCall?.onFinished,
+      onToolCall: pendingCall?.onToolCall,
       forceRussianOnly: pendingCall?.forceRussianOnly ?? settings?.liveVoiceForceRussianOnly ?? true,
       language: pendingCall?.language,
       phoneNumber: pendingCall?.phoneNumber,

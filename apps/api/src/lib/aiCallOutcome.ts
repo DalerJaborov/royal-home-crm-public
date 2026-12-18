@@ -27,6 +27,11 @@
 import { CALL_OUTCOME_CHOICES, SELLER_CALL_OUTCOME_CHOICES, MIN_ANALYZED_TRANSCRIPT_CHARS } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { notifyNoAnswerEscalation, planNoAnswerStep } from "./noAnswerStreak.js";
+import { enqueueOutboundRedial } from "./telephony/outboundRedialQueue.js";
+import { claimAutoTaskSlot } from "./autoTasks.js";
+
+/** Итог записи уже занят живым исходом: транзакция откатывается целиком (вместе с продлённой автозадачей). */
+class AiOutcomeTaken extends Error {}
 
 /**
  * ПОРОГ ДОВЕРИЯ СТРОЖЕ, ЧЕМ ПОРОГ РАЗБОРА (MIN_ANALYZED_TRANSCRIPT_CHARS).
@@ -139,8 +144,16 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
   // считается уверенным исходом — applyAiCallOutcome для него не вызывается
   // вовсе (см. callAnalysis.ts), поэтому эта функция сама показ не создаёт.
 
-  const noAnswerStep = outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id) : null;
-  const autoNextAction = noAnswerStep && !noAnswerStep.escalated ? noAnswerStep.nextAction : null;
+  const noAnswerStep = outcome === "NO_ANSWER" ? await planNoAnswerStep(client.id, new Date(), { agentId: input.agentId, source: "ai_outcome" }) : null;
+  // Автодозвон берётся, только если задачей станет именно его расписание: клиент назвал время или агент
+  // написал своё — их слово сильнее. Тогда и текст «CRM перезвонит сама» не пишем: звонка станции не будет.
+  const redialPlanned = !!noAnswerStep?.redial && !input.callbackAt && !input.nextAction?.trim();
+  const autoNextAction =
+    noAnswerStep && !noAnswerStep.escalated
+      ? noAnswerStep.redial && !redialPlanned
+        ? "Перезвонить клиенту: он не ответил"
+        : noAnswerStep.nextAction
+      : null;
   const autoNextActionDate = noAnswerStep && !noAnswerStep.escalated ? noAnswerStep.nextActionDate : null;
 
   const base = interaction.notes?.trim() || "";
@@ -187,6 +200,15 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
   // (антифрод «продавец без объекта» и метрика скорости первого итога живут
   // именно на этих полях) или наоборот.
   const updated = await prisma.$transaction(async (tx) => {
+    // «CRM перезвонит сама» — автозадача no_answer_retry, одна на клиента, как у звонка через CRM и ручной записи
+    // (второе ревью 17.12, п.4): уже открыта — обновляем её, а этой записи задачу не даём; нет — эта запись её и
+    // несёт, с видом. Иначе у агента висели две задачи, и вторую не снимали ни разговор, ни закрытие серии.
+    let redialSlotOnRecord = false;
+    if (redialPlanned && nextActionForThisRecord && nextActionDateForThisRecord) {
+      const slot = await claimAutoTaskSlot(client.id, "no_answer_retry", nextActionForThisRecord, nextActionDateForThisRecord, tx);
+      redialSlotOnRecord = slot.assignToNewRecord;
+    }
+    const taskOnRecord = !redialPlanned || redialSlotOnRecord;
     const res = await tx.interaction.updateMany({
       // updateMany с условием "outcome не занят живым исходом" — тот же приём,
       // что уникальность у CallAnalysis.create: если агент успел записать итог
@@ -200,11 +222,17 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
         notes: base ? `${base}. ${noteText}` : noteText,
         outcome: outcome as never,
         outcomeSource: "AI_AUTO",
-        nextAction: nextActionForThisRecord,
-        nextActionDate: nextActionDateForThisRecord,
+        ...(taskOnRecord
+          ? {
+              nextAction: nextActionForThisRecord,
+              nextActionDate: nextActionDateForThisRecord,
+              ...(redialSlotOnRecord ? { autoTaskKind: "no_answer_retry" as const } : {}),
+            }
+          : {}),
       },
     });
-    if (res.count === 0) return false;
+    // Итог уже занят (агент или другой проход успели раньше): откат, в том числе продлённой выше задачи.
+    if (res.count === 0) throw new AiOutcomeTaken();
 
     if (!client.firstOutcomeAt) {
       await tx.client.update({ where: { id: client.id }, data: { firstOutcomeAt: new Date() } });
@@ -218,9 +246,15 @@ export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boo
          он к окнам отношения не имел. */
     }
     return true;
+  }).catch((err) => {
+    if (err instanceof AiOutcomeTaken) return false;
+    throw err;
   });
   if (!updated) return false;
 
+  // Только если задачей стал именно автодозвон: время, названное клиентом, и слово агента сильнее расписания.
+  // Очередь не встала: enqueueOutboundRedial сам заменит обещание в задаче на «перезвоните сами».
+  if (redialPlanned && noAnswerStep?.redial) await enqueueOutboundRedial(client.id, noAnswerStep.redial);
   if (noAnswerStep?.escalated) {
     void notifyNoAnswerEscalation(client, input.agentId, noAnswerStep.maxAttempts).catch((err) =>
       console.error("[ии-итог] уведомление о недозвонах:", err instanceof Error ? err.message : err)

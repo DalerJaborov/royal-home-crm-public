@@ -8629,6 +8629,16 @@ model Settings {
   missedCallRedialDelays       String   @default("5,30,120")
   /// После трёх неудач и 7 дней тишины закрыть открытую автозадачу «перезвонить» (карточки не трогаем).
   missedCallRedialJunkEnabled  Boolean  @default(false)
+  /// АВТОДОЗВОН АГЕНТА по исходящим без ответа клиента (17.12.2026, lib/telephony/outboundRedial.ts).
+  /// ВЫКЛ по умолчанию: выключено, и «попытка N из 3» работает как раньше. Включено: станция сама
+  /// перезванивает клиенту агента по причине недозвона (занято 5 мин, не ответил 30 мин и 2 ч,
+  /// выключен 2 ч и утром), только в рабочие часы; вместо «попытки N из 3» агент видит «CRM перезвонит в ЧЧ:ММ».
+  outboundRedialEnabled        Boolean  @default(false)
+  /// Порядок «сначала клиент» (звонит робот, потом соединяет с агентом). ВЫКЛ: всегда «сначала агент».
+  /// Не проверен живым звонком; включать только под присмотром.
+  outboundRedialClientFirst    Boolean  @default(false)
+  /// Не больше стольких автодозвонов одному клиенту за сутки (по Душанбе).
+  outboundRedialDailyMax       Int      @default(3)
   /// РЕЖИМ МАРШРУТИЗАЦИИ НЕЗНАКОМЫХ ЗВОНКОВ (владелец 20.08.2026) — заготовка на
   /// будущее, а не переключатель поведения станции. Сейчас на линии реально
   /// действует только "assigned_then_forward" (клиента с ответственным уводит
@@ -13069,6 +13079,41 @@ model MissedCallRedial {
 
   @@index([status, nextAttemptAt])
   @@index([phone])
+}
+
+/// ОЧЕРЕДЬ АВТОДОЗВОНА АГЕНТА (17.12.2026, lib/telephony/outboundRedial.ts): исходящий звонок агента клиенту
+/// не дошёл, станция сама повторяет по причине недозвона. Одна живая (pending) строка на клиента:
+/// частичный индекс OutboundRedial_client_pending_key из миграции.
+/// status: pending | done | gave_up | skipped. lastOutcome: answered | no_answer | agent_no_pickup | unknown.
+model OutboundRedial {
+  id                String    @id @default(uuid())
+  clientId          String
+  agentId           String
+  phone             String
+  /// BUSY | NOANSWER | CHANUNAVAIL: причина последнего недозвона (DIALSTATUS станции).
+  reason            String    @default("NOANSWER")
+  /// Сколько автодозвонов клиенту УЖЕ набрано (звонки, где дежурил не агент, не считаются).
+  attempts          Int       @default(0)
+  /// Сколько раз не снял трубку сам агент: это не попытка клиента.
+  agentNoPickups    Int       @default(0)
+  status            String    @default("pending")
+  nextAttemptAt     DateTime
+  lastAttemptAt     DateTime?
+  lastInteractionId String?
+  /// agent_first | client_first: как набирали в последний раз.
+  mode              String?
+  lastOutcome       String?
+  /// Когда тик разобрал итог последней попытки (null: итог ещё не разобран).
+  settledAt         DateTime?
+  /// Сутки по Душанбе (ГГГГ-ММ-ДД) и сколько автодозвонов набрано за них: суточный предел на клиента.
+  dayKey            String?
+  dayCalls          Int       @default(0)
+  closedReason      String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([clientId])
 }
 
 /// ТРЕНИРОВКА СТАЖЁРА (29.11.2026, режим «Стажёр», lib/trainee/*). Шабнам играет учебного клиента

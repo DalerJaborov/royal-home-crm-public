@@ -84,6 +84,11 @@ export function redialDelaysText(raw: string | null | undefined): string {
   return `Через ${joined}`;
 }
 
+/** 1 звонка, 2 звонков... после «не больше»: родительный падеж. Число берётся из настройки, не зашито. */
+export function callsWord(n: number): string {
+  return n % 10 === 1 && n % 100 !== 11 ? "звонка" : "звонков";
+}
+
 export function MissedCallSetting() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
@@ -91,6 +96,9 @@ export function MissedCallSetting() {
   const taskOn = settings?.missedCallCallbackTaskEnabled ?? false;
   const redialOn = settings?.missedCallRedialEnabled ?? false;
   const junkOn = settings?.missedCallRedialJunkEnabled ?? false;
+  const agentRedialOn = settings?.outboundRedialEnabled ?? false;
+  const clientFirstOn = settings?.outboundRedialClientFirst ?? false;
+  const agentRedialDailyMax = settings?.outboundRedialDailyMax ?? 3;
 
   return (
     <>
@@ -141,6 +149,28 @@ export function MissedCallSetting() {
               : "Задача «перезвонить» остаётся, пока её не закроют вручную."
           }
           onToggle={() => updateSettings.mutate({ missedCallRedialJunkEnabled: !junkOn })}
+        />
+      )}
+      <SwitchRow
+        title="Клиент не ответил агенту: перезвонить самим"
+        on={agentRedialOn}
+        hint={
+          agentRedialOn
+            ? `Если агент позвонил, а клиент не ответил, станция перезванивает сама, только в рабочие часы. Занято: через 5 минут. Не ответил: через 30 минут и 2 часа. Телефон выключен: через 2 часа и утром. Иностранный номер или сеть не пропускает: звонить не будем, агенту подскажем написать в WhatsApp. Не больше ${agentRedialDailyMax} ${callsWord(agentRedialDailyMax)} одному клиенту в день. Вместо «попытка 1 из 3» агент видит «CRM перезвонит сама в 14:30».`
+            : "Агент перезванивает клиенту сам: после недозвона ему ставится задача «Перезвонить, клиент не ответил (попытка 1 из 3)»."
+        }
+        onToggle={() => updateSettings.mutate({ outboundRedialEnabled: !agentRedialOn })}
+      />
+      {agentRedialOn && (
+        <SwitchRow
+          title="Сначала позвонить клиенту, потом соединить с агентом (не проверено на живом звонке)"
+          on={clientFirstOn}
+          hint={
+            clientFirstOn
+              ? "Если агент в сети и свободен, звонит голосовой помощник: клиент снял, слышит «соединяю со специалистом», и станция звонит агенту 15 секунд. Агент не взял: клиент попадает на голосовую почту, а агенту ставится задача перезвонить. Агент не в сети: звонит агенту первым, как обычно. Включайте только при проверке одним клиентом."
+              : "Станция всегда сначала звонит агенту, потом клиенту. Агент слышит гудки впустую, если клиент так и не ответил."
+          }
+          onToggle={() => updateSettings.mutate({ outboundRedialClientFirst: !clientFirstOn })}
         />
       )}
     </>
