@@ -24995,8 +24995,10 @@
       - если hasLiveCall(agent.id) || (held && held.until > now.getTime())
         - continue;
           · переходит к следующему
-      - const order = chooseRedialOrder({ clientFirstEnabled: settings.clientFirst, agentBusy: false, agentOnline: se…
+      - const order = chooseRedialOrder(orderInput);
         · зовёт chooseRedialOrder()
+      - const skip = settings.clientFirst && order === "agent_first" ? clientFirstSkipReason(orderInput) : null;
+        · зовёт clientFirstSkipReason()
       - если result === "postponed"
         - continue;
           · переходит к следующему
