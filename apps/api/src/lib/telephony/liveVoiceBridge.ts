@@ -2301,6 +2301,19 @@ export async function originateLiveVoiceCallToClient(
   return { ok: true, channelId: result.channelId };
 }
 
+/** Как набрать клиента в сценарии робота. */
+export type ScenarioOriginateOptions = {
+  callerId?: string;
+  channelId?: string;
+  beforeOriginate?: () => Promise<void>;
+  /**
+   * Войти в робота через диалплан: контекст сам зовёт Stasis, а не набор прямо в приложение
+   * (19.12.2026, автодозвон «сначала клиент»). Нужно сценарию, который потом уводит канал дальше по
+   * диалплану командой continue: канал, набранный прямо в приложение, после выхода из него станция вешает.
+   */
+  dialplanEntry?: { context: string; extension: string };
+};
+
 /**
  * СЦЕНАРНЫЙ ИСХОДЯЩИЙ ЗВОНОК (16.09.2026) — общий путь для разговоров, которые
  * ведёт не продающая персона: опрос покупателя после показа и проверка
@@ -2338,17 +2351,7 @@ export async function originateLiveVoiceScenarioCall(
     /** Язык собеседника, если сценарий его знает (см. PendingLiveVoiceCall.language). */
     language?: LiveVoiceLanguage;
   },
-  options?: {
-    callerId?: string;
-    channelId?: string;
-    beforeOriginate?: () => Promise<void>;
-    /**
-     * Войти в робота через диалплан (контекст со Stasis внутри), а не набором прямо в Stasis-приложение
-     * (19.12.2026, автодозвон «сначала клиент»). Нужно сценарию, который потом уводит канал дальше по
-     * диалплану (continue): канал, набранный прямо в приложение, после выхода из него станция вешает.
-     */
-    dialplanEntry?: { context: string; extension: string };
-  }
+  options?: ScenarioOriginateOptions
 ): Promise<LiveVoiceClientCallResult> {
   // П3: одна дверь «можно ли звонить роботом» (lib/robotCallPolicy.ts).
   { const refusal = await robotCallRefusal({ phone: phoneNumber, clientId: task.clientId, conversationId: task.conversationId, contactProfileId: task.contactProfileId, purpose: task.purpose, kind: "scenario" }); if (refusal) return refusal; }

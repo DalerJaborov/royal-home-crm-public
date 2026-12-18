@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4711,
+  "forks": 4719,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -82911,6 +82911,100 @@
     },
     {
      "k": "do",
+     "t": "const prompt = await findStationPrompt(req.params.name);",
+     "a": [
+      "зовёт findStationPrompt()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "prompt",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const promptPath = whisperFilePath(prompt.fileName, \"wav\");",
+       "a": [
+        "зовёт whisperFilePath()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!fs.existsSync(promptPath)",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return res.status(404).end();",
+         "a": [
+          "ответ 404"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "res.type(\"audio/wav\");",
+       "a": [
+        "ставит заголовок ответа"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return res.sendFile(path.basename(promptPath), { root: path.dirname(promptPath) }, (err)",
+       "a": [
+        "ответ 404",
+        "запись в журнал ошибок"
+       ],
+       "c": [
+        {
+         "k": "if",
+         "t": "err",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!res.headersSent",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "res.status(404).end();",
+             "a": [
+              "ответ 404"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "return;",
+           "a": [
+            "дальше не идёт, ничего не меняя"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "void markStationPromptFetched(prompt.fileName, prompt.digest).catch((markErr)",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "do",
      "t": "const row = (await prisma.callWhisper.findUnique({ where: { fileName: req.params.name }, select: { fileName: …",
      "a": [
       "читает в базе: callWhisper",
@@ -133546,6 +133640,145 @@
      "t": "пробует",
      "a": [],
      "c": [
+      {
+       "k": "do",
+       "t": "const prompts = await syncStationPrompts();",
+       "a": [
+        "зовёт syncStationPrompts()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const rows = await prisma.stationPrompt.findMany();",
+         "a": [
+          "читает в базе: stationPrompt"
+         ],
+         "c": []
+        },
+        {
+         "k": "loop",
+         "t": "для каждого: const key of STATION_PROMPT_KEYS",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const digest = stationPromptDigest(key);",
+           "a": [
+            "зовёт stationPromptDigest()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "const fileName = stationPromptFileName(key);",
+           "a": [
+            "зовёт stationPromptFileName()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "row?.digest === digest && (await whisperFilesExist(fileName))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "continue;",
+             "a": [
+              "переходит к следующему"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "try",
+           "t": "пробует",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const { durationMs, skipped } = await assembleWhisper([text], { language, voice: CALL_WHISPER_VOICE, fileName…",
+             "a": [
+              "зовёт assembleWhisper()"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "skipped > 0",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "throw new Error(\"синтез не прочитал фразу\");",
+               "a": [
+                "ошибка Error — «синтез не прочитал фразу»"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "await prisma.stationPrompt.upsert({ where: { key }, create: { key, fileName, digest, text, durationMs }, upda…",
+             "a": [
+              "создаёт или меняет в базе: stationPrompt"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "catch",
+           "t": "если сорвалось",
+           "a": [],
+           "c": [
+            {
+             "k": "if",
+             "t": "err instanceof WhisperQuotaPausedError",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "break;",
+               "a": [
+                "прекращает перебор"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "await logSystemError(\"telephony\", `Фраза станции «${key}» не озвучилась: ${describeError(err)}`, { dedupKey: …",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "syncStationPrompts() — apps/api/src/lib/telephony/stationPrompts.ts"
+      },
+      {
+       "k": "if",
+       "t": "prompts.rendered || prompts.failed",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Фразы станции: озвучено ${prompts.rendered}, отказов ${prompts.failed}`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      },
       {
        "k": "do",
        "t": "const { rendered, removed, failed } = await syncWhispers();",

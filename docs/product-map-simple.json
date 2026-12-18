@@ -16,10 +16,10 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4672,
-  "untranslatedUnique": 562,
-  "untranslatedTotal": 710,
-  "partialUnique": 1244,
+  "conditions": 4680,
+  "untranslatedUnique": 564,
+  "untranslatedTotal": 712,
+  "partialUnique": 1247,
   "translatedShare": 85
  },
  "untranslated": [
@@ -123,6 +123,7 @@
   "!fs.existsSync(filePath)",
   "!fs.existsSync(from)",
   "!fs.existsSync(inputPath)",
+  "!fs.existsSync(promptPath)",
   "!group || group.chatMode?.toUpperCase() === \"LISTEN\" || (group.proactiveMutedUntil && group.proactiveMutedUnt…",
   "!groupKnown || (await groupPostExists(`deal:${d.id}`))",
   "!hasBuyerCriteria(wants)",
@@ -528,6 +529,7 @@
   "row.status !== status",
   "row.type in byType",
   "row.unanswered ? acceptedUnanswered >= MAX_UNANSWERED_ACCEPTS_PER_TICK : accepted >= MAX_AUTO_ACCEPTS_PER_TICK",
+  "row?.digest === digest && (await whisperFilesExist(fileName))",
   "row?.factsInputHash === inputHash",
   "scheduledAt.getTime() > now.getTime()",
   "scopeAgentId && !(await contactProfileBelongsTo(req.params.id, scopeAgentId))",
@@ -63715,6 +63717,56 @@
      ]
     },
     {
+     "t": "если есть prompt",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "если !fs.existsSync(promptPath)",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "отказ: не нашли",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ],
+       "raw": "!fs.existsSync(promptPath)"
+      },
+      {
+       "t": "отказ: не нашли",
+       "k": "do",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": [
+        {
+         "t": "если есть ошибка",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если нет: headers отправленных",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
      "t": "если нет: строка",
      "k": "if",
      "a": [],
@@ -85981,6 +86033,48 @@
      "k": "try",
      "a": [],
      "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "и так по каждому",
+         "k": "loop",
+         "a": [],
+         "c": [
+          {
+           "t": "если row?.digest === digest && (await whisperFilesExist(fileName))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "row?.digest === digest && (await whisperFilesExist(fileName))",
+           "more": true
+          },
+          {
+           "t": "пробует сделать",
+           "k": "try",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если не получилось",
+           "k": "catch",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "если есть rendered или есть failed",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
       {
        "t": "внутри этого шага",
        "k": "do",
