@@ -72,19 +72,53 @@ export function planRedialStep(input: {
 export type RedialOrder = "client_first" | "agent_first" | "wait";
 
 /**
- * В каком порядке набирать. «Сначала клиент» (робот набирает клиента, потом соединяет с агентом) только когда
- * рубильник включён, агент в сети (SIP зарегистрирован) и свободен, а робот готов. Агент не в сети: «сначала агент»
- * (станция звонит агенту, потом клиенту; на мобильный, если так настроено). Агент сейчас в разговоре: ждать.
+ * Почему «сначала клиент» не выбран (19.12.2026). Порядок проверки = порядок в clientFirstSkipReason.
+ *  · robot_not_ready: голос робота выключен, линия занята, нет звука со станции или поставщик на паузе;
+ *  · route_missing: на станции нет пути royalhome-redial-connect (диалплан не установлен);
+ *  · route_unknown: станция не ответила, установлен ли путь (не «да»: клиента в непроверенный путь не ведём);
+ *  · agent_unreachable: перевести некуда (в режиме «мобильный» нет мобильного, в «аппарат» он не в сети).
  */
-export function chooseRedialOrder(input: {
+export type ClientFirstSkip = "robot_not_ready" | "route_missing" | "route_unknown" | "agent_unreachable";
+
+export type RedialOrderInput = {
   clientFirstEnabled: boolean;
   agentBusy: boolean;
-  agentOnline: boolean;
+  /** Перевод есть куда вести: та же проверка, что у перевода (resolveDialTarget), а не «SIP в сети». */
+  agentReachable: boolean;
+  /** Путь станции для этого звонка: установлен ("present"), нет ("missing"), станция не ответила ("unknown"). */
+  connectRoute: "present" | "missing" | "unknown";
   robotReady: boolean;
-}): RedialOrder {
+};
+
+export function clientFirstSkipReason(input: RedialOrderInput): ClientFirstSkip | null {
+  if (!input.robotReady) return "robot_not_ready";
+  if (input.connectRoute === "missing") return "route_missing";
+  if (input.connectRoute !== "present") return "route_unknown";
+  if (!input.agentReachable) return "agent_unreachable";
+  return null;
+}
+
+/**
+ * В каком порядке набирать. «Сначала клиент» (робот набирает клиента, потом соединяет с агентом на мобильный)
+ * только когда рубильник включён, путь станции установлен, агенту есть куда звонить и робот готов. Иначе
+ * «сначала агент» (станция звонит агенту, потом клиенту), как до 19.12.2026. Агент сейчас в разговоре: ждать.
+ */
+export function chooseRedialOrder(input: RedialOrderInput): RedialOrder {
   if (input.agentBusy) return "wait";
-  if (input.clientFirstEnabled && input.agentOnline && input.robotReady) return "client_first";
+  if (input.clientFirstEnabled && clientFirstSkipReason(input) === null) return "client_first";
   return "agent_first";
+}
+
+/** Одна строка в журнал процесса: почему не «сначала клиент». Без номера телефона, только номер карточки. */
+export function clientFirstSkipLogLine(reason: ClientFirstSkip | string, clientShortId: number | null): string {
+  const why: Record<ClientFirstSkip, string> = {
+    robot_not_ready: "робот не готов (голос выключен, линия занята или нет звука)",
+    route_missing: "на станции не установлен путь royalhome-redial-connect",
+    route_unknown: "станция не ответила, установлен ли путь royalhome-redial-connect",
+    agent_unreachable: "агенту некуда звонить (нет мобильного или аппарат не в сети)",
+  };
+  const text = (why as Record<string, string>)[reason] ?? reason;
+  return `[автодозвон] клиент ${clientShortId ?? "?"}: сначала агент, не «сначала клиент» — ${text}`;
 }
 
 /** Достигнут ли суточный предел звонков одному клиенту. */
