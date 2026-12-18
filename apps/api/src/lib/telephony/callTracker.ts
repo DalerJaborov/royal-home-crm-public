@@ -270,12 +270,14 @@ export function confirmClientAnswer(channelId: string): void {
 }
 
 /**
- * Агент нажал 1 на пути «сначала клиент» (событие ChannelVarset RH_RC_ACK, значение — id канала клиента).
- * С этой секунды идёт разговор: от неё считается длительность. Повтор события ничего не меняет.
+ * Клиента соединили с агентом после его кнопки 1 на пути «сначала клиент» (событие ChannelVarset RH_RC_ACK на
+ * канале Local в royalhome-redial-bridged, значение — id канала клиента). С этой секунды идёт разговор: от неё
+ * считается длительность (не от ответа агента — он ещё слушает подсказку). Повтор события ничего не меняет.
  */
 export function noteRobotConnectAck(clientChannelId: string): boolean {
   const call = calls.get(clientChannelId);
-  if (!call || !call.robotConnect || call.state === "ended" || call.answeredAt) return false;
+  // Станция уже пошла по ветке «не соединили» (robotStage) — запоздалое событие соединения не разговор.
+  if (!call || !call.robotConnect || call.state === "ended" || call.answeredAt || call.robotStage) return false;
   call.state = "talking";
   call.clientRang = true;
   call.answeredAt = new Date();

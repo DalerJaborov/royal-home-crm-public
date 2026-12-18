@@ -109,7 +109,7 @@ describe("normalizeRedialReason", () => {
 });
 
 describe("порядок звонка: сначала клиент или сначала агент", () => {
-  const base = { clientFirstEnabled: true, agentBusy: false, agentReachable: true, connectRoute: "present" as const, robotReady: true };
+  const base = { clientFirstEnabled: true, agentBusy: false, agentReachable: true, connectRoute: "present" as const, promptsReady: true, robotReady: true };
   it("всё готово: сначала клиент", () => {
     expect(chooseRedialOrder(base)).toBe("client_first");
     expect(clientFirstSkipReason(base)).toBeNull();
@@ -128,6 +128,10 @@ describe("порядок звонка: сначала клиент или сна
   it("станция не ответила про путь: не «да», сначала агент", () => {
     expect(chooseRedialOrder({ ...base, connectRoute: "unknown" })).toBe("agent_first");
     expect(clientFirstSkipReason({ ...base, connectRoute: "unknown" })).toBe("route_unknown");
+  });
+  it("путь есть, но станция ещё не скачала фразы: сначала агент (агент не услышит английский, клиент — тишину)", () => {
+    expect(chooseRedialOrder({ ...base, promptsReady: false })).toBe("agent_first");
+    expect(clientFirstSkipReason({ ...base, promptsReady: false })).toBe("prompts_missing");
   });
   it("робот не готов: сначала агент", () => {
     expect(chooseRedialOrder({ ...base, robotReady: false })).toBe("agent_first");

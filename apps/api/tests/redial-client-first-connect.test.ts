@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Автодозвон «сначала клиент» на станции (19.12.2026): предохранитель «путь установлен», перевод робота своим
- * путём royalhome-redial-connect, учёт звонка робот → агент, возврат клиента к роботу. Станция и голос подменены.
+ * Автодозвон «сначала клиент» на станции (19.12.2026, ревью PR #626): предохранитель «путь установлен» (пять секций
+ * и фразы на станции), вход робота через диалплан, перевод своим путём royalhome-redial-connect, учёт звонка
+ * робот → агент. Станция и голос подменены.
  */
 const amiMock = vi.fn();
 vi.mock("../src/lib/telephony/amiClient.js", async (importOriginal) => ({
@@ -11,13 +12,14 @@ vi.mock("../src/lib/telephony/amiClient.js", async (importOriginal) => ({
   amiActionRetrying: (...args: unknown[]) => amiMock(...args),
 }));
 const originateMock = vi.fn();
-const expectReturnMock = vi.fn();
-const cancelReturnMock = vi.fn();
 vi.mock("../src/lib/telephony/liveVoiceBridge.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/telephony/liveVoiceBridge.js")>()),
   originateLiveVoiceScenarioCall: (...args: unknown[]) => originateMock(...args),
-  expectScenarioReturn: (...args: unknown[]) => expectReturnMock(...args),
-  cancelScenarioReturn: (...args: unknown[]) => cancelReturnMock(...args),
+}));
+const promptsMock = vi.fn();
+vi.mock("../src/lib/telephony/stationPrompts.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/telephony/stationPrompts.js")>()),
+  redialPromptFiles: (...args: unknown[]) => promptsMock(...args),
 }));
 const transferMock = vi.fn();
 vi.mock("../src/lib/telephony/liveCallTransfer.js", async (importOriginal) => ({
@@ -33,6 +35,7 @@ const { startClientFirstCall, CONNECT_TOOL_NAME } = await import("../src/lib/tel
 const { getCall, resetCalls } = await import("../src/lib/telephony/callTracker.js");
 const { reserveExtensionBase } = await import("./helpers/extensionBase.js");
 
+const PROMPTS = { press: "rhaaaaaaaaaaaaaaaa", missedTg: "rhbbbbbbbbbbbbbbbb", missedRu: "rhcccccccccccccccc" };
 const packet = (...categories: string[]) => Object.fromEntries(categories.map((c, i) => [`category-${String(i).padStart(6, "0")}`, c]));
 const stamp = String(Date.now()).slice(-5);
 let agent: { id: string; fullName: string; sipExtension: string; phone: string | null };
@@ -55,8 +58,9 @@ beforeEach(async () => {
   amiCreds = true;
   resetDialplanContextCache();
   resetCalls();
-  for (const m of [amiMock, originateMock, expectReturnMock, cancelReturnMock, transferMock]) m.mockReset();
+  for (const m of [amiMock, originateMock, transferMock, promptsMock]) m.mockReset();
   originateMock.mockResolvedValue({ ok: true, channelId: "robot-1" });
+  promptsMock.mockResolvedValue(PROMPTS);
   await prisma.outboundRedial.deleteMany({ where: { clientId: client.id } });
   const row = await prisma.outboundRedial.create({
     data: { clientId: client.id, agentId: agent.id, phone: client.phone, nextAttemptAt: new Date(), attempts: 1, lastAttemptAt: new Date(), mode: "client_first" },
@@ -73,9 +77,15 @@ afterAll(async () => {
 });
 
 describe("предохранитель: путь установлен на станции", () => {
-  it("обе секции в файле: present", async () => {
-    amiMock.mockResolvedValue({ ok: true, packets: [packet("royalhome-agent-route", rc.REDIAL_CONNECT_CONTEXT, rc.REDIAL_ACK_CONTEXT)] });
+  it("все пять секций в файле: present", async () => {
+    amiMock.mockResolvedValue({ ok: true, packets: [packet("royalhome-agent-route", ...rc.REDIAL_STATION_CONTEXTS)] });
     expect(await rc.stationRedialConnectStatus()).toBe("present");
+  });
+  it("не хватает любой одной секции (например, входа робота через диалплан): missing", async () => {
+    for (const skip of rc.REDIAL_STATION_CONTEXTS) {
+      amiMock.mockResolvedValueOnce({ ok: true, packets: [packet(...rc.REDIAL_STATION_CONTEXTS.filter((c) => c !== skip))] });
+      expect(await rc.stationRedialConnectStatus()).toBe("missing");
+    }
   });
   it("только старые секции (сегодняшняя станция): missing", async () => {
     amiMock.mockResolvedValue({ ok: true, packets: [packet("royalhome-agent-route", "royalhome-inbound")] });
@@ -90,7 +100,7 @@ describe("предохранитель: путь установлен на ст�
     expect(await rc.stationRedialConnectStatus()).toBe("unknown");
   });
   it("без кэша: секции убрали со станции (откат) — следующий же вопрос видит «нет»", async () => {
-    amiMock.mockResolvedValueOnce({ ok: true, packets: [packet(rc.REDIAL_CONNECT_CONTEXT, rc.REDIAL_ACK_CONTEXT)] });
+    amiMock.mockResolvedValueOnce({ ok: true, packets: [packet(...rc.REDIAL_STATION_CONTEXTS)] });
     expect(await rc.stationRedialConnectStatus()).toBe("present");
     amiMock.mockResolvedValueOnce({ ok: true, packets: [packet("royalhome-agent-route")] });
     expect(await rc.stationRedialConnectStatus()).toBe("missing");
@@ -113,8 +123,15 @@ async function dialRobot() {
   return task;
 }
 
+describe("робот набирает клиента через диалплан", () => {
+  it("вход — контекст royalhome-redial-robot, а не прямо в приложение (иначе continue кладёт клиента)", async () => {
+    await dialRobot();
+    expect(originateMock.mock.calls[0][2]).toEqual({ dialplanEntry: { context: rc.REDIAL_ROBOT_CONTEXT, extension: rc.REDIAL_ROBOT_EXTEN } });
+  });
+});
+
 describe("перевод робота своим путём", () => {
-  it("кладёт возврат к роботу ДО перевода, звонит 30 с через royalhome-redial-connect, звонок встаёт в общий учёт", async () => {
+  it("звонит 30 с через royalhome-redial-connect с файлами фраз, звонок встаёт в общий учёт", async () => {
     transferMock.mockImplementation(async (input: { onMoved?: () => void }) => {
       input.onMoved?.();
       return { ok: true };
@@ -123,15 +140,15 @@ describe("перевод робота своим путём", () => {
     expect(task.tools.map((t) => t.name)).toEqual([CONNECT_TOOL_NAME, "end_call"]);
     const res = await task.onToolCall({ name: CONNECT_TOOL_NAME }, { channelId: "robot-1", transcript: [] });
     expect(res).toMatchObject({ response: { ok: true }, scheduling: "SILENT" });
-    expect(expectReturnMock).toHaveBeenCalledTimes(1);
-    expect(expectReturnMock.mock.calls[0][0]).toBe("robot-1");
-    expect(expectReturnMock.mock.invocationCallOrder[0]).toBeLessThan(transferMock.mock.invocationCallOrder[0]);
     const input = transferMock.mock.calls[0][0];
     expect(input.ringSeconds).toBe(30);
     expect(input.route).toMatchObject({ context: rc.REDIAL_CONNECT_CONTEXT, extension: rc.REDIAL_CONNECT_EXTEN });
     expect(input.route.extraVariables).toEqual([
       [rc.REDIAL_CLIENT_VAR, client.phone.replace(/\D/g, "")],
       [rc.REDIAL_EXT_VAR, agent.sipExtension],
+      [rc.REDIAL_PRESS_VAR, PROMPTS.press],
+      [rc.REDIAL_MISSED_TG_VAR, PROMPTS.missedTg],
+      [rc.REDIAL_MISSED_RU_VAR, PROMPTS.missedRu],
     ]);
     // Путь проверяется на самом переводе тоже: станция без секций — отказ, не перевод.
     amiMock.mockResolvedValue({ ok: true, packets: [packet("royalhome-agent-route")] });
@@ -140,19 +157,29 @@ describe("перевод робота своим путём", () => {
     expect(tracked).toMatchObject({ robotConnect: true, outboundRedialId: redialId, agentId: agent.id, agentExtension: agent.sipExtension });
     await vi.waitFor(() => expect(tracked.interactionId).toBeTruthy());
     expect((await prisma.interaction.findUniqueOrThrow({ where: { id: tracked.interactionId! } })).type).toBe("CALL");
-    // Подтверждение или конец звонка освобождают линию робота.
-    tracked.onAck?.();
-    expect(cancelReturnMock).toHaveBeenCalledWith("robot-1");
   });
 
-  it("перевести не вышло: возврат снят, робот говорит «перезвонит сам», звонок не встаёт в учёт", async () => {
-    transferMock.mockResolvedValue({ ok: false, reason: "offline" });
-    vi.spyOn(console, "log").mockImplementationOnce(() => {});
+  it("фразы пропали со станции между тиком и переводом: не переводим, робот говорит «перезвонит сам»", async () => {
+    promptsMock.mockResolvedValue(null);
+    const quiet = vi.spyOn(console, "log").mockImplementation(() => {});
     const task = await dialRobot();
     const res = await task.onToolCall({ name: CONNECT_TOOL_NAME }, { channelId: "robot-1", transcript: [] });
+    quiet.mockRestore();
     expect(res?.response.ok).toBe(false);
-    expect(cancelReturnMock).toHaveBeenCalledWith("robot-1");
+    expect(transferMock).not.toHaveBeenCalled();
     expect(getCall("robot-1")).toBeUndefined();
+  });
+
+  it("перевести не вышло, клиент молчал: обещано «перезвонит» — client_waiting, а не повторный набор (п.5)", async () => {
+    transferMock.mockResolvedValue({ ok: false, reason: "offline" });
+    const quiet = vi.spyOn(console, "log").mockImplementation(() => {});
+    const task = await dialRobot();
+    const res = await task.onToolCall({ name: CONNECT_TOOL_NAME }, { channelId: "robot-1", transcript: [] });
+    quiet.mockRestore();
+    expect(res?.response.ok).toBe(false);
+    expect(getCall("robot-1")).toBeUndefined();
+    await task.onFinished({ channelId: "robot-1", transcript: [], reason: "end_call", clientSpoke: false, transferred: false });
+    expect((await prisma.outboundRedial.findUniqueOrThrow({ where: { id: redialId } })).lastOutcome).toBe("client_waiting");
   });
 
   it("итог робота после перевода не пишется: его запишет звонок робот → агент", async () => {
@@ -164,13 +191,10 @@ describe("перевод робота своим путём", () => {
   });
 });
 
-describe("фраза робота, когда агент не подтвердил", () => {
-  it("на «вы», без «агент» и «лутфан», и кладёт трубку", () => {
-    const prompt = rc.buildRedialMissedPrompt();
-    expect(prompt).toContain("перезвонит вам сам");
-    expect(prompt).toContain("end_call");
-    for (const text of [rc.REDIAL_MISSED_RU, rc.REDIAL_MISSED_TG]) {
-      expect(text.toLowerCase()).not.toMatch(/агент|лутфан|\bты\b|\bту\b/);
+describe("фразы клиенту и агенту", () => {
+  it("на «вы»/«шумо», без «агент» и «лутфан», числа словами", () => {
+    for (const text of [rc.REDIAL_MISSED_RU, rc.REDIAL_MISSED_TG, rc.REDIAL_PRESS_RU, rc.REDIAL_PRESS_TG]) {
+      expect(text.toLowerCase()).not.toMatch(/агент|лутфан|(^|[\s,.!?])(ты|ту)([\s,.!?]|$)|\d/u);
     }
   });
 });
