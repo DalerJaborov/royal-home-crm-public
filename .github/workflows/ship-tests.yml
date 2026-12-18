@@ -94,11 +94,58 @@ jobs:
           echo "per_machine=$per" >> "$GITHUB_OUTPUT"
           echo "matrix=[$(seq -s, 1 "$machines")]" >> "$GITHUB_OUTPUT"
           echo "проверяется $sha на $machines машинах по $per процесса"
-      - uses: actions/checkout@v4
+      # actions/checkout gives up after three tries within about 35 seconds. A short
+      # github.com outage (18.12.2026) then fails the whole run, so wait and repeat.
+      - name: Get the source (try 1)
+        id: source1
+        continue-on-error: true
+        uses: actions/checkout@v4
         with:
           ref: ${{ steps.p.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Wait for github.com (1)
+        if: steps.source1.outcome == 'failure'
+        run: sleep 60
+      - name: Get the source (try 2)
+        id: source2
+        if: steps.source1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.p.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Wait for github.com (2)
+        if: steps.source1.outcome == 'failure' && steps.source2.outcome == 'failure'
+        run: sleep 180
+      - name: Get the source (last try)
+        if: steps.source1.outcome == 'failure' && steps.source2.outcome == 'failure'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.p.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pack the source for the test machines
+        env:
+          SHA: ${{ steps.p.outputs.sha }}
+        run: |
+          src="$RUNNER_TEMP/ship-source"
+          git init --quiet "$src"
+          git -C "$src" remote add origin "https://github.com/$GITHUB_REPOSITORY"
+          git -C "$src" fetch --quiet --depth=1 "file://$GITHUB_WORKSPACE" "$SHA"
+          git -C "$src" checkout --quiet --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$SHA"
+          tar -cf "$RUNNER_TEMP/ship-source.tar" -C "$src" .git
+      - name: Share the source
+        uses: actions/upload-artifact@v4
+        with:
+          name: ship-source
+          path: ${{ runner.temp }}/ship-source.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -141,6 +188,7 @@ jobs:
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
+          overwrite: true
 
   tests:
     name: машина ${{ matrix.machine }}
@@ -151,20 +199,6 @@ jobs:
       fail-fast: false
       matrix:
         machine: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: user
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: royal_home_crm
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U user -d royal_home_crm"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     env:
       DATABASE_URL: postgresql://user:password@localhost:5432/royal_home_crm?schema=public
       JWT_ACCESS_SECRET: ci-access-secret
@@ -183,10 +217,48 @@ jobs:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       PUPPETEER_SKIP_DOWNLOAD: "1"
     steps:
-      - uses: actions/checkout@v4
+      # The source comes from this run's own artifact: one github.com download in the
+      # plan job instead of twenty simultaneous ones. Checkout is only the fallback.
+      - name: Download the shared source
+        id: source
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ship-source
+          path: ${{ runner.temp }}/ship-source
+      - name: Unpack the shared source
+        id: unpacked
+        if: steps.source.outcome == 'success'
+        continue-on-error: true
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          tar -xf "$RUNNER_TEMP/ship-source/ship-source.tar" -C "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git reset --hard --quiet "$SHA"
+          test -z "$(git status --porcelain)"
+      - name: Get the source from GitHub
+        if: steps.unpacked.outcome != 'success'
+        uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
+
+      # Not `services:`: that block can pull only from one registry and fails the
+      # job before any step runs. The script falls back between three registries.
+      - name: Start Postgres
+        run: |
+          bash .github/scripts/pull-image.sh postgres:16-alpine
+          docker run --detach --name ship-postgres --publish 5432:5432 \
+            --env POSTGRES_USER=user --env POSTGRES_PASSWORD=password --env POSTGRES_DB=royal_home_crm \
+            postgres:16-alpine
+          # Over TCP: the image's own setup phase listens only on the socket.
+          for _ in $(seq 1 60); do
+            if docker exec ship-postgres pg_isready --host 127.0.0.1 --username user --dbname royal_home_crm; then exit 0; fi
+            sleep 1
+          done
+          docker logs ship-postgres
+          exit 1
 
       - uses: actions/setup-node@v4
         with:
@@ -257,6 +329,7 @@ jobs:
           path: ${{ runner.temp }}/out
           retention-days: 1
           if-no-files-found: ignore
+          overwrite: true
 
   verdict:
     name: итог
@@ -265,14 +338,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      # The source comes from this run's own artifact: one github.com download in the
+      # plan job instead of twenty simultaneous ones. Checkout is only the fallback.
+      - name: Download the shared source
+        id: source
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ship-source
+          path: ${{ runner.temp }}/ship-source
+      - name: Unpack the shared source
+        id: unpacked
+        if: steps.source.outcome == 'success'
+        continue-on-error: true
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          tar -xf "$RUNNER_TEMP/ship-source/ship-source.tar" -C "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "$SHA"
+          git reset --hard --quiet "$SHA"
+          test -z "$(git status --porcelain)"
+      - name: Get the source from GitHub
+        if: steps.unpacked.outcome != 'success'
+        uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
-          sparse-checkout: |
-            scripts/cloud-test-report.mjs
-            apps/api/tests/runParallelVerdict.ts
-          sparse-checkout-cone-mode: false
 
       - uses: actions/setup-node@v4
         with:
@@ -301,3 +392,4 @@ jobs:
           path: total
           retention-days: 1
           if-no-files-found: ignore
+          overwrite: true

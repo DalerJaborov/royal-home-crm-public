@@ -198,6 +198,33 @@ export function requireSourceRunPassed({run, jobs, sha}) {
 }
 
 /**
+ * Шаги, которые только СКАЧИВАЮТ или передают файлы: код, базу, пакеты, отчёты.
+ * Их падение — обрыв связи у GitHub, а не ответ про наш код. Сюда нельзя вносить
+ * шаги, которые собирают, проверяют или тестируют: их красное — настоящее.
+ */
+export const NETWORK_STEPS = new Set([
+  "Set up job", "Get the source (last try)", "Get the source from GitHub", "Share the source", "Start Postgres",
+  "Run actions/setup-node@v4", "Run actions/download-artifact@v4", "Share the downloaded test packages",
+  "ffmpeg and PDF inspection", "Отчёт машины", "Отчёты всех машин", "Итоговый отчёт", "Pull the base image",
+]);
+export const CLOUD_NETWORK_RERUNS = 2;
+
+/**
+ * Прогон красный ТОЛЬКО из-за связи? Да — если в каждом упавшем задании упали одни
+ * шаги скачивания. Задание «итог» краснеет следом за машинами и само ничего не
+ * доказывает. Любое сомнение (нет шагов, незнакомый шаг, отмена) — «нет».
+ */
+export function failedOnlyByNetwork(jobs) {
+  const red = (Array.isArray(jobs) ? jobs : []).filter((j) => j.conclusion !== "success" && j.conclusion !== "skipped");
+  const networkOnly = (job) => {
+    const steps = (job.steps ?? []).filter((s) => s.conclusion !== "success" && s.conclusion !== "skipped");
+    return job.conclusion === "failure" && steps.length > 0 && steps.every((s) => s.conclusion === "failure" && NETWORK_STEPS.has(s.name));
+  };
+  const causes = red.filter((j) => j.name !== "итог");
+  return causes.length > 0 ? causes.every(networkOnly) : red.length > 0 && red.every(networkOnly);
+}
+
+/**
  * Вердикт облачного прогона. Верим не слову «success» у GitHub, а отчёту:
  * прогон завершён и успешен, он про НАШ sha (и по GitHub, и по файлу внутри
  * артефакта), а отчёт проходит ту же проверку, что и локальный.
@@ -206,6 +233,13 @@ export function requireCloudRunPassed({ run, reportSha, report, sha }) {
   if (!run || run.status !== "completed") throw new Stop("облачный прогон не завершён — считать его пройденным нельзя");
   if (run.head_sha !== sha) {
     throw new Stop(`облачный прогон проверял ${String(run.head_sha).slice(0, 9)}, а уезжает ${sha.slice(0, 9)}`);
+  }
+  if (run.conclusion !== "success" && reportSha == null) {
+    throw new Stop(
+      run.conclusion === "startup_failure"
+        ? "GitHub не запустил облачный прогон (startup_failure — обычно биллинг учётки). Выкат без облака: npm run ship -- --local-tests"
+        : `облачный прогон не дошёл до отчёта о тестах (${run.conclusion}) — ${run.html_url}`,
+    );
   }
   if (String(reportSha ?? "").trim() !== sha) {
     throw new Stop(`отчёт облачного прогона про ${String(reportSha ?? "?").trim().slice(0, 9)}, а не про ${sha.slice(0, 9)}`);
@@ -314,7 +348,7 @@ function startCloudTests({ gh, run, repo, sha, branch = cloudBranch(sha) }) {
 }
 
 /** Дождаться облачного прогона, скачать итоговый отчёт и проверить его здесь. */
-export async function waitCloudWorkflow({ gh, sha, cloudRun, workflow = CLOUD_WORKFLOW,
+export async function waitCloudWorkflow({ gh, sha, cloudRun, workflow = CLOUD_WORKFLOW, minAttempt = 1,
   now = Date.now, sleep = sleepMs, log = console.log }) {
   const deadline = cloudRun.startedAt + CLOUD_TOTAL_MS;
   const requireTimeRemaining = () => {
@@ -350,7 +384,8 @@ export async function waitCloudWorkflow({ gh, sha, cloudRun, workflow = CLOUD_WO
     if (cloudRun.id) {
       runInfo = await gh.call("GET", `/{repo}/actions/runs/${cloudRun.id}`);
       requireTimeRemaining();
-      if (runInfo.status === "completed") break;
+      // После перезапуска GitHub ещё отдаёт прошлую попытку — её итог не в счёт.
+      if (runInfo.status === "completed" && (runInfo.run_attempt ?? 1) >= minAttempt) break;
       if (now() - lastNote > 60_000) {
         lastNote = now();
         const jobs = await gh.call("GET", `/{repo}/actions/runs/${cloudRun.id}/jobs?per_page=100`);
@@ -367,14 +402,33 @@ export async function waitCloudWorkflow({ gh, sha, cloudRun, workflow = CLOUD_WO
   return runInfo;
 }
 
+/**
+ * Дождаться прогона, а упавшие из-за связи задания перезапустить самим (до двух раз).
+ * Вердикт не смягчается: отчёт и sha проверяются потом так же строго, а упавший тест,
+ * сборка или проверка перезапуска не получают.
+ */
+export async function waitCloudRunThroughOutages(options) {
+  const { gh, cloudRun, log = console.log, sleep = sleepMs } = options;
+  let runInfo = await waitCloudWorkflow(options);
+  for (let rerun = 1; rerun <= CLOUD_NETWORK_RERUNS && runInfo.conclusion === "failure"; rerun++) {
+    const result = await gh.call("GET", `/{repo}/actions/runs/${cloudRun.id}/jobs?per_page=100`);
+    if (!failedOnlyByNetwork(result?.jobs)) break;
+    log(`  упало только скачивание (связь у GitHub), тесты ни при чём — перезапускаю упавшие задания, ${rerun} из ${CLOUD_NETWORK_RERUNS}`);
+    await sleep(60_000 * rerun);
+    await gh.call("POST", `/{repo}/actions/runs/${cloudRun.id}/rerun-failed-jobs`, {});
+    runInfo = await waitCloudWorkflow({ ...options, minAttempt: (runInfo.run_attempt ?? 1) + 1 });
+  }
+  return runInfo;
+}
+
 async function waitSourceChecks({gh, sha, cloudRun}) {
-  const run = await waitCloudWorkflow({gh,sha,cloudRun,workflow:SOURCE_WORKFLOW});
+  const run = await waitCloudRunThroughOutages({gh,sha,cloudRun,workflow:SOURCE_WORKFLOW});
   const result = await gh.call("GET", `/{repo}/actions/runs/${cloudRun.id}/jobs?per_page=100`);
   return requireSourceRunPassed({run,jobs:result?.jobs,sha});
 }
 
 async function waitCloudTests({ gh, repo, token, sha, cloudRun }) {
-  const runInfo = await waitCloudWorkflow({gh,sha,cloudRun});
+  const runInfo = await waitCloudRunThroughOutages({gh,sha,cloudRun});
 
   // Отчёт скачиваем и при красном итоге: имена упавших тестов — первое, что нужно.
   const { dir, result: dl } = await downloadCloudArtifact({ runId: cloudRun.id, repo, token });
