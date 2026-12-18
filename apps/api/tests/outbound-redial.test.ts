@@ -14,9 +14,11 @@ vi.mock("../src/lib/telephony/ariClient.js", async (importOriginal) => ({
 }));
 const clientFirstMock = vi.fn();
 const robotReadyMock = vi.fn();
+const readinessMock = vi.fn();
 vi.mock("../src/lib/telephony/outboundRedialClientFirst.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/telephony/outboundRedialClientFirst.js")>()),
   clientFirstRobotReady: () => robotReadyMock(),
+  clientFirstReadiness: (...args: unknown[]) => readinessMock(...args),
   startClientFirstCall: (...args: unknown[]) => clientFirstMock(...args),
 }));
 
@@ -28,7 +30,9 @@ const { applyAiCallOutcome } = await import("../src/lib/aiCallOutcome.js");
 const { dushanbeWeekday } = await import("@royal-home/shared");
 const { runOutboundRedialTick, resetOutboundRedialMemory } = await import("../src/lib/telephony/outboundRedial.js");
 const { recordOutboundRedialOutcome } = await import("../src/lib/telephony/outboundRedialResult.js");
-const { beginOrigination, endOrigination, trackCall, applyStationDialResult, finishCall, resetCalls } = await import("../src/lib/telephony/callTracker.js");
+const { beginOrigination, endOrigination, trackCall, applyStationDialResult, finishCall, resetCalls, getCall } = await import("../src/lib/telephony/callTracker.js");
+const { handleAriEvent } = await import("../src/lib/telephony/ariEvents.js");
+const { REDIAL_ACK_VAR } = await import("../src/lib/telephony/redialConnect.js");
 const { outcomeFromRobotResult } = await import("../src/lib/telephony/outboundRedialClientFirst.js");
 const { runMissedCallRedialTick } = await import("../src/lib/telephony/missedCallRedial.js");
 const { mergeClients } = await import("../src/lib/clientMerge.js");
@@ -91,6 +95,8 @@ beforeEach(async () => {
   clientFirstMock.mockResolvedValue({ outcome: "started", interactionId: null });
   robotReadyMock.mockReset();
   robotReadyMock.mockResolvedValue(true);
+  readinessMock.mockReset();
+  readinessMock.mockResolvedValue({ robotReady: true, connectRoute: "present", agentReachable: true });
   endpointsMock.mockReset();
   endpointsMock.mockResolvedValue([{ resource: agentExt, state: "online" }]);
   await prisma.outboundRedial.deleteMany({});
@@ -256,12 +262,44 @@ describe("порядок: сначала клиент", () => {
     expect(dialMock).not.toHaveBeenCalled();
     expect((await rowFor(c.id))!.mode).toBe("client_first");
   });
-  it("агент не в сети: сначала агент", async () => {
-    endpointsMock.mockResolvedValue([{ resource: agentExt, state: "offline" }]);
-    await dueRow(await client());
+  it("на станции нет пути royalhome-redial-connect: сначала агент, как сегодня, причина в журнале", async () => {
+    readinessMock.mockResolvedValue({ robotReady: true, connectRoute: "missing", agentReachable: false });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const c = await client();
+    await dueRow(c);
     expect(await runOutboundRedialTick(DAY)).toBe("dialed");
     expect(clientFirstMock).not.toHaveBeenCalled();
     expect(dialMock).toHaveBeenCalledTimes(1);
+    expect((await rowFor(c.id))!.mode).toBe("agent_first");
+    const lines = log.mock.calls.map((a) => String(a[0])).filter((l) => l.startsWith("[автодозвон]"));
+    log.mockRestore();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("royalhome-redial-connect");
+  });
+  it("станция не ответила, установлен ли путь: сначала агент", async () => {
+    readinessMock.mockResolvedValue({ robotReady: true, connectRoute: "unknown", agentReachable: false });
+    await dueRow(await client());
+    expect(await runOutboundRedialTick(DAY)).toBe("dialed");
+    expect(clientFirstMock).not.toHaveBeenCalled();
+  });
+  it("агенту некуда звонить: сначала агент", async () => {
+    readinessMock.mockResolvedValue({ robotReady: true, connectRoute: "present", agentReachable: false });
+    await dueRow(await client());
+    expect(await runOutboundRedialTick(DAY)).toBe("dialed");
+    expect(clientFirstMock).not.toHaveBeenCalled();
+  });
+  it("проверка готовности упала: сначала агент", async () => {
+    readinessMock.mockRejectedValue(new Error("down"));
+    vi.spyOn(console, "warn").mockImplementationOnce(() => {});
+    await dueRow(await client());
+    expect(await runOutboundRedialTick(DAY)).toBe("dialed");
+    expect(clientFirstMock).not.toHaveBeenCalled();
+  });
+  it("рубильник выключен: готовность станции даже не спрашиваем", async () => {
+    await setSettings({ outboundRedialClientFirst: false });
+    await dueRow(await client());
+    expect(await runOutboundRedialTick(DAY)).toBe("dialed");
+    expect(readinessMock).not.toHaveBeenCalled();
   });
   it("робот отказал до набора: запасной путь, сначала агент, попытка не потеряна", async () => {
     clientFirstMock.mockResolvedValue({ outcome: "refused", reason: "линия занята" });
@@ -270,12 +308,6 @@ describe("порядок: сначала клиент", () => {
     expect(await runOutboundRedialTick(DAY)).toBe("dialed");
     expect(dialMock).toHaveBeenCalledTimes(1);
     expect((await rowFor(c.id))!.mode).toBe("agent_first");
-  });
-  it("станция не отвечает на список трубок: сначала агент", async () => {
-    endpointsMock.mockRejectedValue(new Error("down"));
-    await dueRow(await client());
-    expect(await runOutboundRedialTick(DAY)).toBe("dialed");
-    expect(clientFirstMock).not.toHaveBeenCalled();
   });
 });
 
@@ -746,5 +778,111 @@ describe("захват строки перед набором (второе ре
     }
     expect(dialMock).not.toHaveBeenCalled();
     expect((await rowFor(c.id))!.attempts).toBe(1);
+  });
+});
+/**
+ * Звонок «робот соединяет клиента с агентом» в общем учёте звонков (19.12.2026, robotConnect): разговор только по
+ * кнопке 1 агента, ответ его трубки или автоответчика (DIALSTATUS=ANSWER плеча агента) разговором не считается.
+ */
+describe("сначала клиент: звонок робот → агент в карточке", () => {
+  async function robotCall(c: { id: string; shortId: number; fullName: string; phone: string }, channelId: string) {
+    const row = await dueRow(c, { attempts: 1, lastAttemptAt: new Date(Date.now() - 60_000), mode: "client_first" });
+    const call = await prisma.interaction.create({ data: { actorKind: "AGENT", agentId, clientId: c.id, type: "CALL", notes: "Автодозвон: робот соединил клиента с агентом: звоним" } });
+    trackCall({
+      channelId,
+      agentId,
+      clientId: c.id,
+      clientShortId: c.shortId,
+      clientName: c.fullName,
+      dialingTo: "900000000",
+      interactionId: call.id,
+      agentExtension: agentExt,
+      clientPhone: c.phone,
+      redial: true,
+      outboundRedialId: row.id,
+      robotConnect: true,
+    });
+    return { row, call };
+  }
+  const varset = (channelId: string, variable: string, value: string) =>
+    handleAriEvent({ type: "ChannelVarset", channel: { id: channelId }, variable, value } as never);
+  const destroyed = (channelId: string) => handleAriEvent({ type: "ChannelDestroyed", channel: { id: channelId } } as never);
+
+  it("агент нажал 1: CALL «разговор», серия закрыта, обещание снято", async () => {
+    const c = await client();
+    const ch = `rc-ok-${c.id}`;
+    const { call } = await robotCall(c, ch);
+    let acked = false;
+    getCall(ch)!.onAck = () => { acked = true; };
+    await varset(`agent-leg-${c.id}`, REDIAL_ACK_VAR, ch);
+    expect(acked).toBe(true);
+    expect(getCall(ch)!.state).toBe("talking");
+    getCall(ch)!.answeredAt = new Date(Date.now() - 42_000);
+    await destroyed(ch);
+    await vi.waitFor(async () => {
+      const rec = await prisma.interaction.findUniqueOrThrow({ where: { id: call.id } });
+      expect(rec.callAttempt).toBe("TALKED");
+      expect(rec.recordingDurationSec).toBeGreaterThanOrEqual(42);
+      expect(rec.notes).toContain("разговор с агентом");
+      expect((await rowFor(c.id))!.lastOutcome).toBe("answered");
+    });
+    await runOutboundRedialTick(DAY);
+    expect(await rowFor(c.id)).toMatchObject({ status: "done", closedReason: "answered" });
+  });
+
+  it("трубку агента снял автоответчик (ANSWER плеча агента), 1 не нажата: не разговор, клиенту роботом не звоним, агенту задача", async () => {
+    const c = await client();
+    const ch = `rc-vm-${c.id}`;
+    const { call } = await robotCall(c, ch);
+    let ended = false;
+    getCall(ch)!.onEnd = () => { ended = true; };
+    await handleAriEvent({ type: "Dial", caller: { id: ch }, peer: { id: `agent-leg-${c.id}` }, dialstring: "Local/900000000@from-internal/n", dialstatus: "ANSWER" } as never);
+    await varset(ch, "DIALSTATUS", "ANSWER");
+    await varset(ch, "ANSWEREDTIME", "20");
+    expect(getCall(ch)!.answeredAt).toBeUndefined();
+    await destroyed(ch);
+    expect(ended).toBe(true);
+    await vi.waitFor(async () => {
+      const rec = await prisma.interaction.findUniqueOrThrow({ where: { id: call.id } });
+      expect(rec.callAttempt).toBe("AGENT_NO_PICKUP");
+      expect(rec.outcome).toBeNull();
+      expect(rec.notes).toContain("клиенту сказали, что вы перезвоните");
+      expect((await rowFor(c.id))!.lastOutcome).toBe("client_waiting");
+    });
+    await runOutboundRedialTick(DAY);
+    expect(await rowFor(c.id)).toMatchObject({ status: "gave_up", closedReason: "robot_not_transferred" });
+    expect((await taskOf(c.id))?.nextAction).toContain("ждёт вашего звонка");
+    expect(clientFirstMock).not.toHaveBeenCalled();
+    expect(dialMock).not.toHaveBeenCalled();
+  });
+
+  it("агент не взял (NOANSWER его плеча): не «клиент не ответил», серия не повторяет звонок клиенту", async () => {
+    const c = await client();
+    const ch = `rc-na-${c.id}`;
+    const { call } = await robotCall(c, ch);
+    await varset(ch, "DIALSTATUS", "NOANSWER");
+    await destroyed(ch);
+    await vi.waitFor(async () => {
+      expect((await prisma.interaction.findUniqueOrThrow({ where: { id: call.id } })).callAttempt).toBe("AGENT_NO_PICKUP");
+      expect((await rowFor(c.id))!.lastOutcome).toBe("client_waiting");
+    });
+  });
+
+  it("пока идёт звонок робот → агент, агент занят: тик не набирает ему другого клиента", async () => {
+    const c = await client();
+    await robotCall(c, `rc-busy-${c.id}`);
+    const other = await client();
+    await dueRow(other);
+    expect(await runOutboundRedialTick(DAY)).toBe("postponed");
+    expect(dialMock).not.toHaveBeenCalled();
+    expect(clientFirstMock).not.toHaveBeenCalled();
+  });
+
+  it("подтверждение чужого канала ничего не трогает", async () => {
+    const c = await client();
+    const ch = `rc-x-${c.id}`;
+    await robotCall(c, ch);
+    await varset(`agent-leg-${c.id}`, REDIAL_ACK_VAR, "no-such-channel");
+    expect(getCall(ch)!.answeredAt).toBeUndefined();
   });
 });
