@@ -2208,7 +2208,7 @@ export async function originateLiveVoiceTestCall(phoneNumber: string): Promise<L
     voiceName: resolveLiveVoiceVoiceName(settings),
   });
   setTimeout(() => {
-    dropOriginatePending(result.channelId!);
+    pendingOutboundCalls.delete(result.channelId!);
     // StasisStart так и не пришёл (сорвавшийся Originate/канал не поднялся) —
     // сессия не завелась, снимаем резерв сами; если сессия стартовала, резерв
     // снимет endLiveVoiceSession при завершении звонка.
@@ -2294,7 +2294,7 @@ export async function originateLiveVoiceCallToClient(
     voiceName: resolveLiveVoiceVoiceName(settings),
   });
   setTimeout(() => {
-    dropOriginatePending(result.channelId!);
+    pendingOutboundCalls.delete(result.channelId!);
     if (!sessions.has(result.channelId!) && !startingChannels.has(result.channelId!)) activeCallsByNumber.delete(target);
     runDeferredListenerRestart();
   }, MANUAL_TEST_CHANNEL_TTL_MS).unref?.();
@@ -2338,7 +2338,17 @@ export async function originateLiveVoiceScenarioCall(
     /** Язык собеседника, если сценарий его знает (см. PendingLiveVoiceCall.language). */
     language?: LiveVoiceLanguage;
   },
-  options?: { callerId?: string; channelId?: string; beforeOriginate?: () => Promise<void> }
+  options?: {
+    callerId?: string;
+    channelId?: string;
+    beforeOriginate?: () => Promise<void>;
+    /**
+     * Войти в робота через диалплан (контекст со Stasis внутри), а не набором прямо в Stasis-приложение
+     * (19.12.2026, автодозвон «сначала клиент»). Нужно сценарию, который потом уводит канал дальше по
+     * диалплану (continue): канал, набранный прямо в приложение, после выхода из него станция вешает.
+     */
+    dialplanEntry?: { context: string; extension: string };
+  }
 ): Promise<LiveVoiceClientCallResult> {
   // П3: одна дверь «можно ли звонить роботом» (lib/robotCallPolicy.ts).
   { const refusal = await robotCallRefusal({ phone: phoneNumber, clientId: task.clientId, conversationId: task.conversationId, contactProfileId: task.contactProfileId, purpose: task.purpose, kind: "scenario" }); if (refusal) return refusal; }
@@ -2389,6 +2399,7 @@ export async function originateLiveVoiceScenarioCall(
   const result = await originateGuarded(target, creds, `Local/${target}@${DIALPLAN_CONTEXT}/n`, LIVE_VOICE_ARI_APP, {
     callerId: options?.callerId ?? "Royal Home",
     channelId: options?.channelId,
+    dialplan: options?.dialplanEntry,
   });
   if (!result.ok || !result.channelId) {
     activeCallsByNumber.delete(target);
@@ -2417,10 +2428,8 @@ export async function originateLiveVoiceScenarioCall(
     // только по ответу, и startLiveVoiceSession забирает задание сразу. Сказать
     // об этом сценарию НЕМЕДЛЕННО (02.10.2026, «Анкеты кандидатов»): без этого
     // HR узнавал о недозвоне только от 20-минутной уборки зависших CALLING.
-    // Под этим id уже лежит задание на возврат канала (expectScenarioReturn): трубку сняли, звонок
-    // переведён — это не недозвон, и задание не наше, чтобы его снимать.
-    const unanswered = scenarioReturnTimers.has(channelId) ? undefined : pendingOutboundCalls.get(channelId);
-    dropOriginatePending(channelId);
+    const unanswered = pendingOutboundCalls.get(channelId);
+    pendingOutboundCalls.delete(channelId);
     if (!sessions.has(channelId) && !startingChannels.has(channelId)) activeCallsByNumber.delete(target);
     if (unanswered?.onFinished && !sessions.has(channelId)) {
       const now = new Date();
@@ -2436,64 +2445,6 @@ export async function originateLiveVoiceScenarioCall(
     runDeferredListenerRestart();
   }, MANUAL_TEST_CHANNEL_TTL_MS).unref?.();
   return { ok: true, channelId: result.channelId };
-}
-
-/**
- * КАНАЛ ВЕРНЁТСЯ К РОБОТУ ИЗ ДИАЛПЛАНА — ЗАДАНИЕ КЛАДЁТСЯ ЗАРАНЕЕ (19.12.2026, автодозвон «сначала клиент»).
- *
- * Робот перевёл клиента агенту (royalhome-redial-connect), агент не подтвердил — станция возвращает тот же
- * канал в Stasis. Задание (что сказать) лежит под id канала тем же механизмом, что у нашего Originate:
- * StasisStart забирает его как свой исходящий, без проверок «входящего». Пока задание лежит, линия робота
- * считается занятой (liveVoiceLineBusy): робот должен быть свободен, когда клиент вернётся.
- * Снимается: возвратом канала, cancelScenarioReturn (агент подтвердил, канал кончился) или через ttlMs.
- */
-const scenarioReturnTimers = new Map<string, ReturnType<typeof setTimeout>>();
-
-/**
- * Таймер нашего Originate («StasisStart так и не пришёл», MANUAL_TEST_CHANNEL_TTL_MS) снимает задание звонка.
- * Но если робот за это время успел перевести звонок, под тем же id уже лежит задание на возврат канала:
- * его снимает только своя логика (cancelScenarioReturn или свой таймер), иначе клиент вернулся бы в тишину.
- */
-export function dropOriginatePending(channelId: string): void {
-  if (scenarioReturnTimers.has(channelId)) return;
-  pendingOutboundCalls.delete(channelId);
-}
-
-export function expectScenarioReturn(
-  channelId: string,
-  task: { clientId?: string; systemInstruction: string; greetingTrigger: string; tools: LiveVoiceFunctionDeclaration[] },
-  ttlMs: number
-): void {
-  cancelScenarioReturn(channelId);
-  pendingOutboundCalls.set(channelId, {
-    isManualTestCall: false,
-    clientId: task.clientId,
-    systemInstruction: task.systemInstruction,
-    callKind: "scenario",
-    tools: task.tools,
-    greetingTrigger: task.greetingTrigger,
-  });
-  const timer = setTimeout(() => {
-    scenarioReturnTimers.delete(channelId);
-    pendingOutboundCalls.delete(channelId);
-    runDeferredListenerRestart();
-  }, ttlMs);
-  timer.unref?.();
-  scenarioReturnTimers.set(channelId, timer);
-}
-
-export function cancelScenarioReturn(channelId: string): void {
-  const timer = scenarioReturnTimers.get(channelId);
-  if (!timer) return;
-  clearTimeout(timer);
-  scenarioReturnTimers.delete(channelId);
-  pendingOutboundCalls.delete(channelId);
-  runDeferredListenerRestart();
-}
-
-/** Только для тестов: лежит ли задание на возврат канала. */
-export function hasScenarioReturn(channelId: string): boolean {
-  return scenarioReturnTimers.has(channelId) && pendingOutboundCalls.has(channelId);
 }
 
 type StartOptions = {
@@ -5323,15 +5274,7 @@ async function processLiveVoiceAriEvent(event: AriEvent): Promise<void> {
     const channelId = event.channel?.id;
     const pendingOutboundCount = pendingOutboundCalls.size;
     const pendingCall = channelId ? pendingOutboundCalls.get(channelId) : undefined;
-    if (channelId && pendingCall) {
-      pendingOutboundCalls.delete(channelId);
-      // Задание на возврат канала (expectScenarioReturn) исполнено: его таймер больше не нужен.
-      const returnTimer = scenarioReturnTimers.get(channelId);
-      if (returnTimer) {
-        clearTimeout(returnTimer);
-        scenarioReturnTimers.delete(channelId);
-      }
-    }
+    if (channelId && pendingCall) pendingOutboundCalls.delete(channelId);
     const isOurOutboundCall = !!pendingCall;
     if (!isOurOutboundCall && !shouldAcceptLiveVoiceChannel(event, settings)) {
       // Диагностика исходящего звонка (12.09.2026): ждали ЭТОТ канал (только что

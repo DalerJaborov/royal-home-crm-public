@@ -8,9 +8,7 @@ import { ROBOT_CONNECT_NOTE_PREFIX, trackCall } from "./callTracker.js";
 import { resolveDialTarget } from "./inboundRouting.js";
 import { transferLiveCallToAgent, type TransferAgent } from "./liveCallTransfer.js";
 import {
-  cancelScenarioReturn,
   END_CALL_TOOL,
-  expectScenarioReturn,
   liveVoiceAudioPathDown,
   liveVoiceLineBusy,
   liveVoiceSelectedProviderPaused,
@@ -21,35 +19,33 @@ import {
 import { clientFirstSkipLogLine, OUTBOUND_REDIAL_NOTE_PREFIX } from "./outboundRedialPlan.js";
 import { recordOutboundRedialOutcome } from "./outboundRedialResult.js";
 import {
-  buildRedialMissedPrompt,
   REDIAL_CONNECT_CONTEXT,
   REDIAL_CONNECT_EXTEN,
   REDIAL_CONNECT_RING_SECONDS,
-  REDIAL_MISSED_TRIGGER,
-  REDIAL_RETURN_WAIT_MS,
+  REDIAL_ROBOT_CONTEXT,
+  REDIAL_ROBOT_EXTEN,
   redialConnectVariables,
   stationRedialConnectStatus,
 } from "./redialConnect.js";
+import { redialPromptFiles } from "./stationPrompts.js";
 
 /**
  * АВТОДОЗВОН «СНАЧАЛА КЛИЕНТ» (17.12.2026, идея владельца; доделан 19.12.2026 под агентов на мобильных).
- * НЕ ПРОВЕРЕН ЖИВЫМ ЗВОНКОМ. Работает, только когда на станции установлен путь royalhome-redial-connect
- * (redialConnect.ts): без него тик сам идёт «сначала агент», как раньше, даже при включённом рубильнике.
+ * НЕ ПРОВЕРЕН ЖИВЫМ ЗВОНКОМ. Работает, только когда на станции установлен путь (redialConnect.ts: пять секций)
+ * и станция скачала свои фразы (stationPrompts.ts): иначе тик сам идёт «сначала агент», как раньше.
  *
- * Как идёт звонок. Робот живого голоса набирает клиента (тот же путь, что у опроса после показа и приглашения
- * кандидата: originateLiveVoiceScenarioCall, со всеми его запретами «не беспокойте», часами, суточными пределами).
- * Клиент снял трубку, робот говорит одну фразу «соединяю со специалистом» (на «вы»/«шумо») и вызывает connect_specialist.
- * CRM уводит канал клиента в royalhome-redial-connect: станция 30 с звонит агенту на мобильный, клиент слышит музыку.
- * Агент снял — слышит подсказку о клиенте и «нажмите 1». Нажал: соединены, разговор пишется в файл с номером
- * клиента, в карточке звонок (CALL) с длительностью и записью тем же конвейером, что у звонка из карточки
- * (callTracker, robotConnect). Не взял или не нажал: канал возвращается к роботу (expectScenarioReturn),
- * робот говорит «специалист перезвонит вам сам», серия закрывается задачей агенту «клиент ждёт вашего звонка».
- * Перевести не вышло вовсе (агент занят, путь пропал): робот говорит то же, агенту та же задача.
+ * Как идёт звонок. Робот живого голоса набирает клиента (originateLiveVoiceScenarioCall, со всеми запретами
+ * «не беспокойте», часами и пределами) через контекст royalhome-redial-robot. Клиент снял трубку, робот говорит
+ * одну фразу «соединяю со специалистом» (на «вы»/«шумо») и вызывает connect_specialist. CRM уводит канал клиента
+ * в royalhome-redial-connect: клиент слышит музыку, станция 30 с звонит агенту на мобильный; агент снял —
+ * подсказка о клиенте и «нажмите один». Нажал — соединены, запись с номером клиента, в карточке CALL с
+ * длительностью от соединения и записью тем же конвейером, что у звонка из карточки (callTracker, robotConnect).
+ * Не соединили — станция сама говорит клиенту записанную фразу «специалист перезвонит» и кладёт трубку; серия
+ * закрывается задачей агенту «клиент ждёт вашего звонка», роботом клиенту больше не звоним.
+ * Перевести не вышло вовсе (агент занят, путь пропал): робот говорит то же сам, итог тот же.
  *
- * Зачем порядок «сначала клиент». Когда клиент не отвечает, агенту не звонят вообще: мобильный агента не звонит
- * впустую на каждую попытку. Цена: каждый снявший клиент слушает робота (платные минуты голоса).
- *
- * Любой отказ робота ДО набора (линия занята, запрет, выключен голос): очередь идёт запасным путём «сначала агент».
+ * Цена порядка: каждый снявший клиент слушает робота (платные минуты голоса); зато мобильный агента не звонит
+ * впустую, когда клиент не отвечает. Любой отказ робота ДО набора: очередь идёт запасным путём «сначала агент».
  */
 
 /** Сколько звонит мобильный агента при переводе (через транк, решение 19.12.2026). */
@@ -93,31 +89,38 @@ export async function clientFirstRobotReady(): Promise<boolean> {
  * вести (resolveDialTarget: мобильный в режиме «мобильный», аппарат в сети в режиме «аппарат»), а не «SIP в
  * сети»: агенты работают с обычных мобильных. Проверки дешёвые первыми; станция не ответила — «не готово».
  */
-export async function clientFirstReadiness(agent: { sipExtension: string; phone: string | null }): Promise<{
+export async function clientFirstReadiness(agent: { id: string; sipExtension: string; phone: string | null }): Promise<{
   robotReady: boolean;
   connectRoute: "present" | "missing" | "unknown";
+  promptsReady: boolean;
   agentReachable: boolean;
 }> {
   const robotReady = await clientFirstRobotReady();
-  if (!robotReady) return { robotReady, connectRoute: "unknown", agentReachable: false };
+  if (!robotReady) return { robotReady, connectRoute: "unknown", promptsReady: false, agentReachable: false };
   const status = await stationRedialConnectStatus();
   const connectRoute = status === "present" ? "present" : status === "missing" ? "missing" : "unknown";
-  if (connectRoute !== "present") return { robotReady, connectRoute, agentReachable: false };
+  if (connectRoute !== "present") return { robotReady, connectRoute, promptsReady: false, agentReachable: false };
+  const full = await prisma.agent.findUnique({ where: { id: agent.id }, select: { whisperLanguage: true } });
+  const promptsReady = (await redialPromptFiles(full?.whisperLanguage ?? null)) !== null;
+  if (!promptsReady) return { robotReady, connectRoute, promptsReady, agentReachable: false };
   const ari = await loadAriCredentials();
   const target = ari ? await resolveDialTarget(ari, agent.sipExtension, agent.phone) : null;
-  return { robotReady, connectRoute, agentReachable: !!target };
+  return { robotReady, connectRoute, promptsReady, agentReachable: !!target };
 }
 
 export type ClientFirstStart = { outcome: "started"; interactionId: string | null } | { outcome: "refused"; reason: string };
 
 /**
- * Что записать в очередь по итогу разговора робота. Достучались только при состоявшемся переводе. Клиент ответил,
- * а перевести не вышло (агент занят, не в сети): робот обещал «специалист наберёт сам», это задача агенту, а не
- * «дозвонились» (находка 2, 17.12.2026).
+ * Что записать в очередь по итогу разговора робота. Достучались только при состоявшемся переводе. Робот уже
+ * пытался соединить (значит клиент ответил и услышал «соединяю»), но перевести не вышло: обещано «специалист
+ * перезвонит» — это задача агенту, даже если клиент сам не сказал ни слова (ревью 19.12, п.5). Иначе по речи.
  */
-export function outcomeFromRobotResult(result: Pick<LiveVoiceScenarioResult, "clientSpoke" | "transferred">): "transferred" | "client_waiting" | "no_answer" {
+export function outcomeFromRobotResult(
+  result: Pick<LiveVoiceScenarioResult, "clientSpoke" | "transferred">,
+  connectRequested = false
+): "transferred" | "client_waiting" | "no_answer" {
   if (result.transferred === true) return "transferred";
-  return result.clientSpoke ? "client_waiting" : "no_answer";
+  return result.clientSpoke || connectRequested ? "client_waiting" : "no_answer";
 }
 
 export async function startClientFirstCall(input: {
@@ -130,37 +133,35 @@ export async function startClientFirstCall(input: {
   const full = await prisma.agent.findUnique({ where: { id: agent.id }, select: { whisperLanguage: true } });
   target.whisperLanguage = full?.whisperLanguage ?? null;
 
+  /** Робот вызвал соединение: клиент ответил и услышал «соединяю» — с этой секунды итог не «не ответил». */
+  let connectRequested = false;
   const onToolCall = async (call: { name: string }, ctx: LiveVoiceToolContext) => {
     if (call.name !== CONNECT_TOOL_NAME) return null;
-    // Агент не подтвердит — канал вернётся к роботу: задание «скажи, что перезвонят» кладём ДО перевода, линия
-    // робота с этой секунды занята под этого клиента.
-    expectScenarioReturn(
-      ctx.channelId,
-      { clientId: client.id, systemInstruction: buildRedialMissedPrompt(), greetingTrigger: REDIAL_MISSED_TRIGGER, tools: [END_CALL_TOOL] },
-      REDIAL_RETURN_WAIT_MS
-    );
-    const outcome = await transferLiveCallToAgent({
-      channel: { kind: "consultant", channelId: ctx.channelId },
-      agent: target,
-      clientId: client.id,
-      ringSeconds: CONNECT_RING_SECONDS,
-      // Свой путь станции решает сам, что делать без ответа (робот, не автоответчик): переменная не читается.
-      fallback: "hangup",
-      requireWorkingHours: false,
-      isCancelled: ctx.isCancelled,
-      route: {
-        context: REDIAL_CONNECT_CONTEXT,
-        extension: REDIAL_CONNECT_EXTEN,
-        extraVariables: redialConnectVariables({ clientPhone: client.phone, agentExtension: agent.sipExtension }),
-        installed: async () => (await stationRedialConnectStatus()) === "present",
-      },
-      // Канал ушёл к агенту: дальше звонок ведёт общий учёт звонков (callTracker), итог серии — от него.
-      onMoved: () => trackRobotConnect(ctx.channelId),
-    });
+    connectRequested = true;
+    const prompts = await redialPromptFiles(target.whisperLanguage);
+    const outcome = prompts
+      ? await transferLiveCallToAgent({
+          channel: { kind: "consultant", channelId: ctx.channelId },
+          agent: target,
+          clientId: client.id,
+          ringSeconds: CONNECT_RING_SECONDS,
+          // Свой путь станции решает сам, что делать без ответа (записанная фраза, не автоответчик).
+          fallback: "hangup",
+          requireWorkingHours: false,
+          isCancelled: ctx.isCancelled,
+          route: {
+            context: REDIAL_CONNECT_CONTEXT,
+            extension: REDIAL_CONNECT_EXTEN,
+            extraVariables: redialConnectVariables({ clientPhone: client.phone, agentExtension: agent.sipExtension, prompts }),
+            installed: async () => (await stationRedialConnectStatus()) === "present",
+          },
+          // Канал ушёл к агенту: дальше звонок ведёт общий учёт звонков (callTracker), итог серии — от него.
+          onMoved: () => trackRobotConnect(ctx.channelId),
+        })
+      : ({ ok: false, reason: "prompts_missing" } as const);
     if (!outcome.ok) {
-      cancelScenarioReturn(ctx.channelId);
       console.log(clientFirstSkipLogLine(`соединить не вышло (${outcome.reason}), клиент ждёт звонка агента`, client.shortId));
-      return { response: { ok: false, error: "соединить не получилось; скажи, что специалист наберёт сам, и попрощайся" }, scheduling: "INTERRUPT" as const };
+      return { response: { ok: false, error: "соединить не получилось; скажи, что специалист перезвонит сам, и попрощайся" }, scheduling: "INTERRUPT" as const };
     }
     return { response: { ok: true }, scheduling: "SILENT" as const };
   };
@@ -179,9 +180,6 @@ export async function startClientFirstCall(input: {
       redial: true,
       outboundRedialId: redialId,
       robotConnect: true,
-      // Агент нажал 1 или звонок кончился: канал к роботу уже не вернётся, линию робота освобождаем.
-      onAck: () => cancelScenarioReturn(channelId),
-      onEnd: () => cancelScenarioReturn(channelId),
     });
     void logTimeline({
       clientId: client.id,
@@ -211,12 +209,12 @@ export async function startClientFirstCall(input: {
         // Перевели агенту: итог серии запишет звонок робот → агент (callTracker, robotConnect), когда кончится.
         if (result.transferred === true) return;
         try {
-          await recordOutboundRedialOutcome({ redialId, outcome: outcomeFromRobotResult(result), dialStatus: "NOANSWER" });
+          await recordOutboundRedialOutcome({ redialId, outcome: outcomeFromRobotResult(result, connectRequested), dialStatus: "NOANSWER" });
         } catch (err) {
           void logSystemError("telephony", `Автодозвон «сначала клиент»: итог не записан: ${describeError(err)}`, { dedupKey: "outbound-redial-client-first-outcome" });
         }
       },
-    });
+    }, { dialplanEntry: { context: REDIAL_ROBOT_CONTEXT, extension: REDIAL_ROBOT_EXTEN } });
   } catch (err) {
     return { outcome: "refused", reason: describeError(err) };
   }

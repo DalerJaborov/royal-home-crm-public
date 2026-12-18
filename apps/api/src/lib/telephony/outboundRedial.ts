@@ -356,7 +356,7 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
     const orderInput = {
       clientFirstEnabled: settings.clientFirst,
       agentBusy: false,
-      ...(gate ?? { agentReachable: false, connectRoute: "missing" as const, robotReady: false }),
+      ...(gate ?? { agentReachable: false, connectRoute: "missing" as const, promptsReady: false, robotReady: false }),
     };
     const order = chooseRedialOrder(orderInput);
     const skip = settings.clientFirst && order === "agent_first" ? clientFirstSkipReason(orderInput) : null;
@@ -368,13 +368,13 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
 }
 
 /** Что нужно для «сначала клиент» прямо сейчас (робот, путь станции, куда звонить агенту). Сбой — «не готово». */
-async function clientFirstInputs(agent: RedialAgent): Promise<{ agentReachable: boolean; connectRoute: "present" | "missing" | "unknown"; robotReady: boolean }> {
+async function clientFirstInputs(agent: RedialAgent): Promise<{ agentReachable: boolean; connectRoute: "present" | "missing" | "unknown"; promptsReady: boolean; robotReady: boolean }> {
   try {
     const mod = await import("./outboundRedialClientFirst.js");
     return await mod.clientFirstReadiness(agent);
   } catch (err) {
     console.warn(`[автодозвон] готовность «сначала клиент» не проверена: ${describeError(err)}`);
-    return { agentReachable: false, connectRoute: "unknown", robotReady: false };
+    return { agentReachable: false, connectRoute: "unknown", promptsReady: false, robotReady: false };
   }
 }
 

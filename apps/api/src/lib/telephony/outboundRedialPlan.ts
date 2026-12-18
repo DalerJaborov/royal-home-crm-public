@@ -76,9 +76,10 @@ export type RedialOrder = "client_first" | "agent_first" | "wait";
  *  · robot_not_ready: голос робота выключен, линия занята, нет звука со станции или поставщик на паузе;
  *  · route_missing: на станции нет пути royalhome-redial-connect (диалплан не установлен);
  *  · route_unknown: станция не ответила, установлен ли путь (не «да»: клиента в непроверенный путь не ведём);
+ *  · prompts_missing: станция ещё не скачала свои фразы («нажмите один» агенту, «перезвонит» клиенту);
  *  · agent_unreachable: перевести некуда (в режиме «мобильный» нет мобильного, в «аппарат» он не в сети).
  */
-export type ClientFirstSkip = "robot_not_ready" | "route_missing" | "route_unknown" | "agent_unreachable";
+export type ClientFirstSkip = "robot_not_ready" | "route_missing" | "route_unknown" | "prompts_missing" | "agent_unreachable";
 
 export type RedialOrderInput = {
   clientFirstEnabled: boolean;
@@ -87,6 +88,8 @@ export type RedialOrderInput = {
   agentReachable: boolean;
   /** Путь станции для этого звонка: установлен ("present"), нет ("missing"), станция не ответила ("unknown"). */
   connectRoute: "present" | "missing" | "unknown";
+  /** Фразы этого пути уже лежат на станции (stationPrompts.ts, файл «нажмите один» на языке агента). */
+  promptsReady: boolean;
   robotReady: boolean;
 };
 
@@ -94,6 +97,7 @@ export function clientFirstSkipReason(input: RedialOrderInput): ClientFirstSkip 
   if (!input.robotReady) return "robot_not_ready";
   if (input.connectRoute === "missing") return "route_missing";
   if (input.connectRoute !== "present") return "route_unknown";
+  if (!input.promptsReady) return "prompts_missing";
   if (!input.agentReachable) return "agent_unreachable";
   return null;
 }
@@ -115,6 +119,7 @@ export function clientFirstSkipLogLine(reason: ClientFirstSkip | string, clientS
     robot_not_ready: "робот не готов (голос выключен, линия занята или нет звука)",
     route_missing: "на станции не установлен путь royalhome-redial-connect",
     route_unknown: "станция не ответила, установлен ли путь royalhome-redial-connect",
+    prompts_missing: "станция ещё не скачала фразы «нажмите один» и «перезвонит»",
     agent_unreachable: "агенту некуда звонить (нет мобильного или аппарат не в сети)",
   };
   const text = (why as Record<string, string>)[reason] ?? reason;

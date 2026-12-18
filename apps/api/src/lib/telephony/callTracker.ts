@@ -84,15 +84,16 @@ export interface ActiveCall {
   /**
    * Робот соединяет клиента с агентом (19.12.2026, автодозвон «сначала клиент», redialConnect.ts).
    * Отслеживаемый канал — канал КЛИЕНТА (он уже ответил роботу), второе плечо — к агенту. Поэтому события
-   * Dial и DIALSTATUS здесь про агента и в итог не идут: разговор начинается только с подтверждения агентом
-   * (кнопка 1, noteRobotConnectAck), иначе автоответчик оператора засчитался бы разговором.
-   * Не подтвердил — «агент не взял»: клиенту робот сказал, что перезвонят, серия закрывается задачей агенту.
+   * Dial и DIALSTATUS здесь про агента и в итог не идут: разговор начинается только с соединения клиента с
+   * агентом после его кнопки 1 (noteRobotConnectAck), иначе автоответчик оператора засчитался бы разговором.
+   * Не соединили — «агент не взял», серия закрывается задачей агенту; что слышал клиент — robotStage.
    */
   robotConnect?: boolean;
-  /** Вызывается один раз: агент подтвердил соединение (robotConnect). */
-  onAck?: () => void;
-  /** Вызывается один раз: звонок закончился (finishCall), до записи итога. */
-  onEnd?: () => void;
+  /**
+   * Что станция успела сделать, когда не соединили (RH_RC_STAGE, noteRobotConnectStage): missed — играет клиенту
+   * «специалист перезвонит», said — доиграла. Нет — клиент положил трубку, пока ждал соединения.
+   */
+  robotStage?: "missed" | "said";
   state: CallState;
   startedAt: Date;
   /**
@@ -279,13 +280,16 @@ export function noteRobotConnectAck(clientChannelId: string): boolean {
   call.clientRang = true;
   call.answeredAt = new Date();
   call.answerConfirmed = true;
-  const hook = call.onAck;
-  call.onAck = undefined;
-  try {
-    hook?.();
-  } catch (err) {
-    console.error("[звонок] подтверждение агента:", err instanceof Error ? err.message : err);
-  }
+  return true;
+}
+
+/** Стадия «не соединили» на канале клиента (событие ChannelVarset RH_RC_STAGE). Назад не откатывается. */
+export function noteRobotConnectStage(clientChannelId: string, stage: string): boolean {
+  const call = calls.get(clientChannelId);
+  if (!call || !call.robotConnect || call.answeredAt) return false;
+  if (stage !== "missed" && stage !== "said") return false;
+  if (call.robotStage === "said") return false;
+  call.robotStage = stage;
   return true;
 }
 
@@ -425,15 +429,7 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
   call.endedAt = new Date();
   const seconds = talkSeconds(call);
   call.state = "ended";
-  const endHook = call.onEnd;
-  call.onEnd = undefined;
-  call.onAck = undefined;
-  try {
-    endHook?.();
-  } catch (err) {
-    console.error("[звонок] конец звонка:", err instanceof Error ? err.message : err);
-  }
-  // Робот соединял, агент не подтвердил: клиент ответил роботу и услышал «специалист перезвонит» (robotConnect).
+  // Робот соединял, клиента с агентом не соединили (robotConnect): что именно слышал клиент — robotNotConnectedText.
   const robotNotConnected = !!call.robotConnect && !call.answeredAt;
   // Три разных итога, а не два: «агент не снял трубку» — это НЕ недозвон клиенту,
   // телефон клиента в этом случае не звонил (см. поле clientRang).
@@ -446,7 +442,7 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
   call.outcome = call.answeredAt
     ? `Поговорили ${formatDuration(seconds)}`
     : robotNotConnected
-      ? "Агент не взял: клиенту сказали, что перезвоните"
+      ? robotNotConnectedText(call.robotStage).short
       : cancelled
       ? "Вызов отменён"
       : call.clientRang
@@ -525,7 +521,7 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
       const outcomeText = call.answeredAt
         ? `разговор ${formatDuration(seconds)}`
         : robotNotConnected
-          ? ROBOT_NOT_CONNECTED_TEXT
+          ? robotNotConnectedText(call.robotStage).note
           : cancelled
           ? "звонок отменён агентом — телефон клиента уже звонил"
           : clientDidNotAnswer
@@ -564,7 +560,7 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
             : call.robotConnect
             ? call.answeredAt
               ? `${ROBOT_CONNECT_NOTE_PREFIX}: разговор с агентом ${formatDuration(seconds)}`
-              : `${ROBOT_CONNECT_NOTE_PREFIX}: ${ROBOT_NOT_CONNECTED_TEXT}`
+              : `${ROBOT_CONNECT_NOTE_PREFIX}: ${robotNotConnectedText(call.robotStage).note}`
             : call.answeredAt
             ? `Звонок через CRM, разговор ${formatDuration(seconds)}`
             : cancelled
@@ -866,7 +862,28 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
 
 /** Подпись звонка «робот соединяет клиента с агентом» в хронологии (автодозвон «сначала клиент»). */
 export const ROBOT_CONNECT_NOTE_PREFIX = "Автодозвон: робот соединил клиента с агентом";
-const ROBOT_NOT_CONNECTED_TEXT = "клиент ответил, агент не взял трубку или не нажал 1; клиенту сказали, что вы перезвоните";
+/**
+ * Честный итог «не соединили» (ревью 19.12.2026, п.7): «клиенту сказали» — только если станция доиграла фразу.
+ * Во всех случаях клиент ответил роботу и ждёт звонка агента (серия — client_waiting).
+ */
+export function robotNotConnectedText(stage: "missed" | "said" | undefined): { short: string; note: string } {
+  if (stage === "said") {
+    return {
+      short: "Агент не взял: клиенту сказали, что перезвоните",
+      note: "клиент ответил, вы не взяли трубку или не нажали 1; клиенту сказали, что вы перезвоните",
+    };
+  }
+  if (stage === "missed") {
+    return {
+      short: "Агент не взял, клиент не дослушал",
+      note: "клиент ответил, вы не взяли трубку или не нажали 1; клиент положил трубку, не дослушав, что вы перезвоните",
+    };
+  }
+  return {
+    short: "Клиент не дождался соединения",
+    note: "клиент ответил и положил трубку, пока ждал соединения с вами; перезвоните ему",
+  };
+}
 
 /** Только для тестов: полностью очистить состояние. */
 /**

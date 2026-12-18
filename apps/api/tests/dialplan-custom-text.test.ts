@@ -4,11 +4,19 @@ import { describe, expect, it } from "vitest";
 import {
   REDIAL_ACK_CONTEXT,
   REDIAL_ACK_VAR,
+  REDIAL_BRIDGED_CONTEXT,
   REDIAL_CLIENT_VAR,
+  REDIAL_CONFIRM_CONTEXT,
   REDIAL_CONNECT_CONTEXT,
   REDIAL_CONNECT_EXTEN,
   REDIAL_EXT_VAR,
-  REDIAL_MISSED_ARG,
+  REDIAL_MISSED_RU_VAR,
+  REDIAL_MISSED_TG_VAR,
+  REDIAL_PRESS_VAR,
+  REDIAL_ROBOT_CONTEXT,
+  REDIAL_ROBOT_EXTEN,
+  REDIAL_STAGE_VAR,
+  REDIAL_STATION_CONTEXTS,
 } from "../src/lib/telephony/redialConnect.js";
 
 /**
@@ -99,44 +107,92 @@ describe("extensions_custom.conf", () => {
 });
 
 /**
- * Путь «робот соединяет клиента с агентом» (19.12.2026, автодозвон «сначала клиент»). Ставится на станцию руками;
- * имена в файле и в CRM (redialConnect.ts) обязаны совпадать, иначе CRM сочтёт путь установленным, а станция
- * не поймёт переменных.
+ * Путь «робот соединяет клиента с агентом» (19.12.2026, автодозвон «сначала клиент», ревью PR #626). Ставится на
+ * станцию руками; имена в файле и в CRM (redialConnect.ts) обязаны совпадать, иначе CRM сочтёт путь
+ * установленным, а станция не поймёт переменных.
  */
-describe("extensions_custom.conf: royalhome-redial-connect", () => {
-  const connect = conf.slice(conf.indexOf(`[${REDIAL_CONNECT_CONTEXT}]`), conf.indexOf(`[${REDIAL_ACK_CONTEXT}]`));
-  const ack = conf.slice(conf.indexOf(`[${REDIAL_ACK_CONTEXT}]`), conf.indexOf("[royalhome-agent-wait]"));
-  const dials = connect.split("\n").filter((l) => l.includes(",Dial("));
+describe("extensions_custom.conf: автодозвон «сначала клиент»", () => {
+  const section = (name: string) => {
+    const from = conf.indexOf(`[${name}]`);
+    const next = conf.indexOf("\n[", from + 1);
+    return conf.slice(from, next < 0 ? undefined : next);
+  };
+  const robot = section(REDIAL_ROBOT_CONTEXT);
+  const connect = section(REDIAL_CONNECT_CONTEXT);
+  const confirm = section(REDIAL_CONFIRM_CONTEXT);
+  const ack = section(REDIAL_ACK_CONTEXT);
+  const bridged = section(REDIAL_BRIDGED_CONTEXT);
+  const lines = (sec: string) => sec.split("\n").filter((l) => /^\s*(exten|same)\s*=>/.test(l));
 
-  it("обе секции есть, вход — расширение CRM", () => {
-    expect(connect.length).toBeGreaterThan(50);
-    expect(ack.length).toBeGreaterThan(50);
+  it("все пять секций есть в файле — ровно те, что проверяет CRM", () => {
+    for (const name of REDIAL_STATION_CONTEXTS) expect(conf).toContain(`\n[${name}]\n`);
     expect(connect).toContain(`exten => ${REDIAL_CONNECT_EXTEN},1,`);
+    expect(confirm).toContain(`exten => ${REDIAL_CONNECT_EXTEN},1,`);
   });
-  it("запись с номером клиента и агента в имени файла, как у исходящего (findRecording: out-, номер, -ext-)", () => {
+  it("робот входит через диалплан: Stasis внутри контекста, после него — отбой", () => {
+    expect(robot).toContain(`exten => ${REDIAL_ROBOT_EXTEN},1,`);
+    expect(lines(robot).map((l) => l.replace(/^\s*(exten => \w+,1|same => n),/, ""))).toEqual([
+      "NoOp(RoyalHome: автодозвон, робот на линии)",
+      "Stasis(royalhome-live-voice)",
+      "Hangup()",
+    ]);
+  });
+  it("запись с номером клиента и агента, как у исходящего (findRecording: out-, номер, -ext-); FreePBX второй файл не пишет", () => {
     expect(connect).toContain(`FILTER(0123456789,\${${REDIAL_CLIENT_VAR}})`);
     expect(connect).toContain("__RH_REC=out-${RH_RC_NUM}-${" + REDIAL_EXT_VAR + "}-${STRFTIME(${EPOCH},,%Y%m%d-%H%M%S)}-${UNIQUEID}");
     expect(connect).toContain("MixMonitor(${STRFTIME(${EPOCH},,%Y/%m/%d)}/${RH_REC}.wav,b)");
+    expect(connect).toContain("Set(__REC_STATUS=RECORDING)");
     expect(connect).not.toContain("CALLERID(num)");
   });
-  it("агент подтверждает кнопкой 1, без опций g/t/T: переводов кнопками нет, конец разговора кладёт обоих", () => {
+  it("клиент звонит в цепочку подтверждения с музыкой; соединение — только после ответа Local (кнопка 1)", () => {
+    const dials = lines(connect).filter((l) => l.includes(",Dial("));
+    expect(dials).toHaveLength(1);
+    expect(dials[0]).toContain(`Dial(Local/${REDIAL_CONNECT_EXTEN}@${REDIAL_CONFIRM_CONTEXT}/n,`);
+    expect(dials[0]).toContain(`m(royalhome)gU(${REDIAL_BRIDGED_CONTEXT}^\${RH_RC_ID})`);
+    expect(dials[0]).not.toMatch(/[,)][tT]/);
+    // Ответ Local = соединили: дальше только отбой. Любой другой итог — фраза клиенту.
+    expect(connect).toContain('GotoIf($["${DIALSTATUS}" = "ANSWER"]?done)');
+    expect(walkBranch(connect, "done")).toEqual([" same => n(done),Hangup()"]);
+  });
+  it("агенту звонит Local (мобильный или аппарат), подсказка и «нажмите один» — на его плече (U)", () => {
+    const dials = lines(confirm).filter((l) => l.includes(",Dial("));
     expect(dials).toHaveLength(2);
+    expect(dials.some((l) => l.includes("Dial(Local/${RH_RC_TARGET}@from-internal/n,${RH_RC_T},"))).toBe(true);
     for (const d of dials) {
-      const opts = /Dial\([^,]+,\$\{RH_T\},([^U]*)U\(/.exec(d)?.[1] ?? "x";
-      expect(opts).toBe("m(royalhome)");
-      expect(d).toContain(`U(${REDIAL_ACK_CONTEXT}^\${RH_RC_ID}^\${RH_WHISPER})`);
+      expect(d).toContain(`U(${REDIAL_ACK_CONTEXT}^\${RH_RC_WHISPER}^\${RH_RC_PRESS})`);
+      expect(d).not.toContain("m(");
     }
-    expect(ack).toContain(`n(ok),Set(${REDIAL_ACK_VAR}=\${ARG1})`);
-    expect(ack).toContain("Set(GOSUB_RESULT=CONTINUE)");
+    // Всё, что нужно внутри Local, передаётся наследуемыми переменными (__).
+    for (const v of ["RH_RC_ID", "RH_RC_TARGET", "RH_RC_MOBILE", "RH_RC_T", "RH_RC_WHISPER", "RH_RC_PRESS"]) {
+      expect(connect).toContain(`Set(__${v}=`);
+    }
+  });
+  it("подтверждение: свой звук «нажмите один» из CRM, не английский press-1; нет звука — не соединяем", () => {
+    expect(ack).not.toContain("press-1");
+    expect(ack).toContain("Read(RH_DIGIT,royalhome/whisper/${ARG2},1,,1,6)");
+    expect(ack).toContain('GotoIf($["${ARG2}" = ""]?no)');
+    expect(ack).toContain("GotoIf($[!${STAT(e,/var/lib/asterisk/sounds/royalhome/whisper/${ARG2}.wav)}]?no)");
     expect(ack).toContain('GotoIf($["${RH_DIGIT}" = "1"]?ok)');
+    expect(ack).toContain("n(no),Set(GOSUB_RESULT=CONTINUE)");
   });
-  it("агент не подтвердил: клиента берёт робот, НЕ автоответчик и не очередь", () => {
+  it("момент соединения: id канала клиента для CRM — на Local, в royalhome-redial-bridged", () => {
+    expect(bridged).toContain(`Set(${REDIAL_ACK_VAR}=\${ARG1})`);
+    expect(ack).not.toContain(REDIAL_ACK_VAR);
+  });
+  it("не соединили: записанная фраза tg и ru, стадии для CRM; ни робота, ни автоответчика, ни очереди", () => {
     const missed = walkBranch(connect, "missed");
-    expect(missed.some((l) => l.includes(`Stasis(royalhome-live-voice,${REDIAL_MISSED_ARG})`))).toBe(true);
-    expect(connect).not.toMatch(/Record\(|Queue\(|vmreal|voicemail/);
+    const text = missed.join("\n");
+    expect(text).toContain(`Set(${REDIAL_STAGE_VAR}=missed)`);
+    expect(text).toContain(`Playback(royalhome/whisper/\${${REDIAL_MISSED_TG_VAR}})`);
+    expect(text).toContain(`Playback(royalhome/whisper/\${${REDIAL_MISSED_RU_VAR}})`);
+    expect(text.indexOf(REDIAL_MISSED_TG_VAR)).toBeLessThan(text.indexOf(REDIAL_MISSED_RU_VAR));
+    expect(text).toContain(`Set(${REDIAL_STAGE_VAR}=said)`);
+    expect(text).not.toContain("Stasis(");
+    for (const sec of [connect, confirm, ack]) expect(sec).not.toMatch(/Record\(|Queue\(|vmreal|voicemail|Stasis\(/);
   });
-  it("переменные перевода — те же, что кладёт CRM (routeVariables)", () => {
-    for (const v of ["RH_ROUTE_TARGET", "RH_ROUTE_MOBILE", "RH_ROUTE_TIMEOUT", "RH_WHISPER"]) expect(connect).toContain(`\${${v}}`);
-    expect(connect).toContain("Dial(Local/${RH_ROUTE_TARGET}@from-internal/n,");
+  it("переменные перевода — те же, что кладёт CRM (routeVariables + redialConnectVariables)", () => {
+    for (const v of ["RH_ROUTE_TARGET", "RH_ROUTE_MOBILE", "RH_ROUTE_TIMEOUT", "RH_WHISPER", REDIAL_PRESS_VAR, REDIAL_EXT_VAR]) {
+      expect(connect).toContain(`\${${v}}`);
+    }
   });
 });

@@ -10061,6 +10061,23 @@ model CallWhisper {
 /// «3-комнатная квартира, 80 квадратов, этаж 5 из 9, ориентир Садбарг, 85 тысяч
 /// долларов» — не номер: «агент номер не помнит». Озвучивается кроном заранее,
 /// как CallWhisper: на пути звонка синтеза нет, а станция забирает файлы раз в минуту.
+/// Постоянные фразы станции (19.12.2026, автодозвон «сначала клиент», lib/telephony/stationPrompts.ts):
+/// агенту «нажмите один», клиенту «специалист перезвонит». Станция забирает их тем же манифестом, что
+/// подсказки (routes/telephonyWhisper.ts); stationDigest = что станция скачала последним.
+model StationPrompt {
+  /// "redial-press:ru" и т.п.
+  key              String    @id
+  /// Имя файла на станции без расширения — в формате подсказок (rh + 16 hex).
+  fileName         String    @unique
+  digest           String
+  text             String
+  durationMs       Int
+  stationDigest    String?
+  stationFetchedAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
 model PropertyWhisper {
   id         String   @id @default(uuid())
   propertyId String
