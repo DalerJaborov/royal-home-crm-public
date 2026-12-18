@@ -6,6 +6,7 @@ import {
   confirmClientAnswer,
   finishCall,
   getCall,
+  noteRobotConnectAck,
   liveOutgoingCalls,
   reconcileOrphanedOutgoingCalls,
   setCallState,
@@ -35,6 +36,7 @@ import { closeNoAnswerPush } from "../noAnswerStreak.js";
 import { prisma } from "../../db.js";
 import type { AriChannel, AriEvent } from "./ariTypes.js";
 import { phoneTail } from "../clientPhones.js";
+import { REDIAL_ACK_VAR } from "./redialConnect.js";
 
 export type { AriChannel, AriEvent } from "./ariTypes.js";
 
@@ -723,6 +725,9 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
         (id) => id && getCall(id)
       );
       if (!ours) return;
+      // Робот соединяет клиента с агентом: этот Dial — плечо к АГЕНТУ, ответ его трубки (или автоответчика)
+      // не разговор. Разговор начинает только кнопка 1 (REDIAL_ACK_VAR ниже, callTracker.robotConnect).
+      if (getCall(ours)?.robotConnect) return;
       // Пока станция назвала обе стороны разом — запоминаем, чьё это плечо: дальше
       // DIALSTATUS может прийти именно на него (см. legOwner).
       rememberLeg(ours, event);
@@ -808,6 +813,12 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
       // номеру нельзя: FreePBX собирает его из внутреннего uniqueid канала, и
       // совпадение подсунуло бы в карточку чужой разговор (см. callRecordings.ts).
       if (!channelId || typeof event.value !== "string") return;
+      // Агент нажал 1 на пути «сначала клиент» (royalhome-redial-ack): переменная стоит на ЕГО плече,
+      // значение — id канала клиента, который мы отслеживаем (redialConnect.ts).
+      if (event.variable === REDIAL_ACK_VAR) {
+        if (event.value.trim()) noteRobotConnectAck(event.value.trim());
+        return;
+      }
       if (event.variable === "MIXMONITOR_FILENAME") {
         rememberRecordingPath(channelId, event.value);
         return;
@@ -927,7 +938,9 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
         // Тот же путь, что у подметалки и сверки после переподписки (callTracker.ts).
         // Тревожить людей пустой записью можно, только когда клиент ТОЧНО ответил —
         // это подтверждает сама станция, а не наша догадка по событиям.
-        collectRecordingAfterFinish(channelId, await finishCall(channelId), dialResult.status === "ANSWER");
+        // У «сначала клиент» DIALSTATUS — про плечо агента; разговор доказывает только его кнопка 1.
+        const clientAnswered = tracked.robotConnect ? !!tracked.answerConfirmed : dialResult.status === "ANSWER";
+        collectRecordingAfterFinish(channelId, await finishCall(channelId), clientAnswered);
       } finally {
         finishingChannels.delete(channelId);
       }
