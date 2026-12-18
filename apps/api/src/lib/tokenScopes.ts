@@ -194,6 +194,9 @@ export const TOKEN_SCOPE_CATALOG: Record<TokenKind, TokenScopeSpec> = {
     scopes: [
       { scope: "threads_basic", forWhat: "видеть аккаунт" },
       { scope: "threads_content_publish", forWhat: "публиковать посты" },
+      { scope: "threads_delete", forWhat: "удалять свой пост, когда объект снимают с публикации" },
+      { scope: "threads_read_replies", forWhat: "читать комментарии под нашими постами" },
+      { scope: "threads_manage_replies", forWhat: "отвечать на комментарии и скрывать их" },
       { scope: "threads_manage_insights", forWhat: "статистика (следующий шаг, задел на будущее)" },
     ],
   },
