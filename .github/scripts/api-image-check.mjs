@@ -7,7 +7,7 @@ const SHA = /^[a-f0-9]{40}$/;
 export function apiImageInputsChanged(files) {
   return files.some(file => !file.toLowerCase().endsWith('.md') && (
     ['package.json', 'package-lock.json', '.dockerignore', 'apps/web/package.json',
-      '.github/workflows/ci.yml', '.github/scripts/api-image-check.mjs'].includes(file) ||
+      '.github/workflows/ci.yml', '.github/scripts/api-image-check.mjs', '.github/scripts/pull-image.sh'].includes(file) ||
     file.startsWith('apps/api/') || file.startsWith('packages/shared/')));
 }
 export function apiImagePlan({ head, base, files, event }) {
