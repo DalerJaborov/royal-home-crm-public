@@ -102,7 +102,7 @@ test("ключи разбираются, незнакомый — ошибка, 
 test("правило пачки: только сайт или скрипты — без полного прогона сервера", () => {
   assert.equal(needsFullApiRun(["apps/web/src/pages/Home.tsx", "docs/journal/x.md"]).full, false);
   assert.equal(needsFullApiRun(["apps/api/tests/lead-carousel.test.ts"]).full, true);
-  assert.equal(needsFullApiRun(["scripts/ship.mjs"]).full, false);
+  assert.equal(needsFullApiRun(["scripts/health-watch.mjs"]).full, false);
 });
 
 test("правило пачки: сервер, общая часть, обвязка тестов, зависимости — полный прогон", () => {
@@ -115,6 +115,9 @@ test("правило пачки: сервер, общая часть, обвяз
     "packages/shared/src/money.ts",
     "package-lock.json",
     "package.json",
+    "scripts/ship.mjs", // ворота проверяют сами себя
+    ".github/workflows/ship-tests.yml",
+    ".github/scripts/pull-image.sh",
   ]) {
     assert.equal(needsFullApiRun(["apps/web/src/a.tsx", f]).full, true, f);
   }
@@ -347,14 +350,18 @@ test("облако: обрыв связи отличается от упавше
   ]) assert.equal(failedOnlyByNetwork(jobs), false);
 });
 
-function outageFixture({ step, healsAt }) {
+function outageFixture({ step, healsAt, lostReply = false }) {
   const fixture = cloudWaitFixture({ appearAfter: 0, finishAfter: 0 });
   let attempt = 1, stale = 0;
   const reruns = [];
   const base = fixture.options.gh.call;
   fixture.options.gh.call = async (method, url) => {
-    if (method === "POST") { assert.equal(url, "/{repo}/actions/runs/101/rerun-failed-jobs"); reruns.push(url); attempt++; stale = 1; return null; }
-    if (url.endsWith("/101/jobs?per_page=100")) return { jobs: [redJob("машина 2", step), redJob("итог", "Свести и вынести вердикт")] };
+    if (method === "POST") {
+      assert.equal(url, "/{repo}/actions/runs/101/rerun-failed-jobs"); reruns.push(url); attempt++; stale = lostReply ? 0 : 1;
+      if (lostReply) throw new Error("ECONNRESET");
+      return null;
+    }
+    if (url.endsWith(`/101/attempts/${attempt}/jobs?per_page=100`)) return { jobs: [redJob("машина 2", step), redJob("итог", "Свести и вынести вердикт")] };
     const body = await base(method, url);
     if (!url.endsWith("/101")) return body;
     // Первый ответ после перезапуска — ещё прошлая попытка.
@@ -368,6 +375,28 @@ test("облако: обрыв связи перезапускается сам 
   const { fixture, reruns } = outageFixture({ step: "Get the source from GitHub", healsAt: 2 });
   const run = await waitCloudRunThroughOutages(fixture.options);
   assert.equal(run.conclusion, "success"); assert.equal(run.run_attempt, 2); assert.equal(reruns.length, 1);
+});
+
+test("облако: GitHub принял перезапуск, а ответ потерялся — второй раз не просим", async () => {
+  const { fixture, reruns } = outageFixture({ step: "Start Postgres", healsAt: 2, lostReply: true });
+  assert.equal((await waitCloudRunThroughOutages(fixture.options)).conclusion, "success");
+  assert.equal(reruns.length, 1);
+});
+
+test("вливание: обязательная проверка правки перезапускается только после обрыва связи", async () => {
+  const headSha = "a".repeat(40), mainSha = "b".repeat(40);
+  for (const [step, expected] of [["Pull the base image", 1], ["Build API image and verify Prisma without network", 0]]) {
+    let time = 0, posts = 0;
+    const gh = { call: async (method, url) => {
+      if (method === "POST") { assert.equal(url, "/{repo}/actions/runs/7/rerun-failed-jobs"); posts++; return null; }
+      if (url.includes("/pulls/")) return { head: { sha: headSha }, base: { sha: mainSha }, mergeable_state: posts ? "clean" : "blocked" };
+      if (url.includes("actions/runs?")) return { workflow_runs: [{ id: 7, path: ".github/workflows/ci.yml", status: "completed", conclusion: "failure", created_at: "2026-12-19T00:00:00Z" }] };
+      return { jobs: [redJob("precheck", step)] };
+    } };
+    const waiting = waitForMergeReadiness({ gh, number: 2, headSha, mainSha, now: () => time, sleep: async (ms) => { time += ms; }, timeoutMs: 5 * 60_000 });
+    if (expected) await waiting; else await assert.rejects(waiting, /не разрешил вливание/);
+    assert.equal(posts, expected);
+  }
 });
 
 test("облако: упавший тест не перезапускается, а долгий обрыв — не больше двух раз", async () => {

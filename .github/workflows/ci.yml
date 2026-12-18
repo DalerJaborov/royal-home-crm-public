@@ -17,7 +17,7 @@ jobs:
   precheck:
     name: precheck
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       DATABASE_URL: postgresql://user:password@localhost:5432/royal_home_crm
       JWT_ACCESS_SECRET: ci-access-secret
@@ -30,6 +30,7 @@ jobs:
       - name: Get the source (try 1)
         id: source1
         continue-on-error: true
+        timeout-minutes: 4
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -42,6 +43,7 @@ jobs:
         id: source2
         if: steps.source1.outcome == 'failure'
         continue-on-error: true
+        timeout-minutes: 4
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -52,6 +54,7 @@ jobs:
         run: sleep 180
       - name: Get the source (last try)
         if: steps.source1.outcome == 'failure' && steps.source2.outcome == 'failure'
+        timeout-minutes: 4
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -84,7 +87,10 @@ jobs:
           API_IMAGE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node .github/scripts/api-image-check.mjs plan >> "$GITHUB_OUTPUT"
       - name: Pull the base image
+        id: base_image
         if: steps.api_image.outputs.required == 'true'
+        env:
+          PULL_ROUNDS: "2"
         run: bash .github/scripts/pull-image.sh node:24-slim
       - name: Build API image and verify Prisma without network
         if: steps.api_image.outputs.required == 'true'
@@ -93,7 +99,8 @@ jobs:
           API_IMAGE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node .github/scripts/api-image-check.mjs check
       - name: Retain exact API image verification
-        if: always() && steps.api_image.outputs.required == 'true'
+        # Without the base image there is no report: its absence must not look like a second failure.
+        if: always() && steps.api_image.outputs.required == 'true' && steps.base_image.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: api-image-offline-check

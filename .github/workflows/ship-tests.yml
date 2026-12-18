@@ -21,8 +21,9 @@
 # базы. Права токена — только чтение кода.
 #
 # Старые ci.yml / nightly-e2e.yml / gitleaks.yml идут на своём Windows-раннере
-# владельца и этим файлом не задеты; здесь — обычные Linux-машины GitHub, где
-# `services:` работают.
+# владельца и этим файлом не задеты; здесь — обычные Linux-машины GitHub.
+# Postgres поднимает шаг «Start Postgres», а не `services:` (19.12.2026): тот умеет
+# качать образ только из одного места.
 
 name: ship-tests
 run-name: "ship-tests ${{ inputs.sha || github.sha }}"
@@ -99,6 +100,7 @@ jobs:
       - name: Get the source (try 1)
         id: source1
         continue-on-error: true
+        timeout-minutes: 4
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.p.outputs.sha }}
@@ -111,6 +113,7 @@ jobs:
         id: source2
         if: steps.source1.outcome == 'failure'
         continue-on-error: true
+        timeout-minutes: 4
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.p.outputs.sha }}
@@ -121,6 +124,7 @@ jobs:
         run: sleep 180
       - name: Get the source (last try)
         if: steps.source1.outcome == 'failure' && steps.source2.outcome == 'failure'
+        timeout-minutes: 4
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.p.outputs.sha }}
@@ -239,6 +243,7 @@ jobs:
           test -z "$(git status --porcelain)"
       - name: Get the source from GitHub
         if: steps.unpacked.outcome != 'success'
+        timeout-minutes: 4
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
@@ -321,6 +326,10 @@ jobs:
           echo "$code" > "$RUNNER_TEMP/out/exit-code"
           exit "$code"
 
+      - name: Журнал Postgres при падении
+        if: failure()
+        run: docker logs --tail 300 ship-postgres || true
+
       - name: Отчёт машины
         if: always()
         uses: actions/upload-artifact@v4
@@ -360,6 +369,7 @@ jobs:
           test -z "$(git status --porcelain)"
       - name: Get the source from GitHub
         if: steps.unpacked.outcome != 'success'
+        timeout-minutes: 4
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.sha }}

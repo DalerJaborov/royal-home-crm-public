@@ -91,6 +91,10 @@ export function parseArgs(argv) {
   return opts;
 }
 
+const RELEASE_GATE_FILES = new Set([
+  ".github/workflows/ship-tests.yml", ".github/scripts/pull-image.sh", "scripts/ship.mjs", "scripts/cloud-test-report.mjs",
+]);
+
 /** Нужен ли полный прогон тестов сервера. Возвращает {full, why}. */
 export function needsFullApiRun(files) {
   const hit = files.find(
@@ -100,6 +104,9 @@ export function needsFullApiRun(files) {
       f === "package.json" ||
       f === "package-lock.json",
   );
+  // Правка самих ворот обязана пройти через себя: иначе её поломка всплывёт на чужом выкате.
+  const gate = files.find((f) => RELEASE_GATE_FILES.has(f));
+  if (gate) return { full: true, why: `правка меняет сам облачный прогон (${gate})` };
   if (hit) return { full: true, why: `правка задевает сервер или общую часть (${hit})` };
   return {
     full: false,
@@ -296,9 +303,9 @@ export function stateDrift(verified, now) {
 const sleepMs = (ms) => new Promise((res) => setTimeout(res, ms));
 
 export async function waitForMergeReadiness({gh, number, headSha, mainSha, sleep = sleepMs,
-  now = Date.now, timeoutMs = 10 * 60_000}) {
-  const deadline = now() + timeoutMs;
-  let noted = false;
+  now = Date.now, timeoutMs = 30 * 60_000}) {
+  const startedAt = now(), deadline = startedAt + timeoutMs;
+  let noted = false, lastCheck = startedAt, reruns = 0;
   for (;;) {
     const current = await gh.call("GET", `/{repo}/pulls/${number}`);
     if (current?.head?.sha !== headSha || current?.base?.sha !== mainSha) {
@@ -308,9 +315,44 @@ export async function waitForMergeReadiness({gh, number, headSha, mainSha, sleep
     if (current.mergeable_state === "dirty") throw new Stop("GitHub обнаружил конфликт с main");
     if (now() >= deadline) throw new Stop(`GitHub не разрешил вливание: ${current.mergeable_state ?? "unknown"}; обязательные проверки или правила ещё не выполнены`);
     if (!noted) { console.log("  жду завершения обязательных проверок и правил GitHub"); noted = true; }
+    // Обязательный precheck самой правки ship не запускал — но обрыв связи чинит и ему.
+    if (now() - lastCheck >= 60_000 && reruns < CLOUD_NETWORK_RERUNS) {
+      lastCheck = now();
+      const list = await gh.call("GET", `/{repo}/actions/runs?head_sha=${headSha}&event=pull_request&per_page=50`);
+      const own = (list?.workflow_runs ?? []).filter((r) => r.path === `.github/workflows/${SOURCE_WORKFLOW}`)
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+      if (own?.status === "completed" && own.conclusion === "failure" && failedOnlyByNetwork(await attemptJobs(gh, own))) {
+        reruns++;
+        console.log("  проверка правки упала на скачивании (связь у GitHub) — перезапускаю её");
+        await rerunFailedJobs(gh, own, sleep);
+      }
+    }
     await sleep(5_000);
   }
 }
+
+/** Задания ровно этой попытки: список прошлой после перезапуска выдал бы упавший тест за обрыв связи. */
+async function attemptJobs(gh, run) {
+  const result = await gh.call("GET", `/{repo}/actions/runs/${run.id}/attempts/${run.run_attempt ?? 1}/jobs?per_page=100`);
+  return result?.jobs;
+}
+
+/** Перезапуск тоже может попасть на обрыв: GitHub принял, а ответ не дошёл. Повторяем, только если попытка не выросла. */
+async function rerunFailedJobs(gh, run, sleep) {
+  const attempt = run.run_attempt ?? 1;
+  for (let i = 1; ; i++) {
+    try {
+      await gh.call("POST", `/{repo}/actions/runs/${run.id}/rerun-failed-jobs`, {});
+      return;
+    } catch (err) {
+      await sleep(15_000);
+      const current = await gh.call("GET", `/{repo}/actions/runs/${run.id}`);
+      if ((current?.run_attempt ?? 1) > attempt) return;
+      if (i === 3) throw err;
+    }
+  }
+}
+
 /** Сколько ждать, пока GitHub заведёт прогон после пуша, и весь прогон целиком. */
 const CLOUD_APPEAR_MS = 15 * 60_000;
 const CLOUD_TOTAL_MS = 90 * 60_000;
@@ -411,11 +453,11 @@ export async function waitCloudRunThroughOutages(options) {
   const { gh, cloudRun, log = console.log, sleep = sleepMs } = options;
   let runInfo = await waitCloudWorkflow(options);
   for (let rerun = 1; rerun <= CLOUD_NETWORK_RERUNS && runInfo.conclusion === "failure"; rerun++) {
-    const result = await gh.call("GET", `/{repo}/actions/runs/${cloudRun.id}/jobs?per_page=100`);
-    if (!failedOnlyByNetwork(result?.jobs)) break;
+    const failed = { ...runInfo, id: cloudRun.id };
+    if (!failedOnlyByNetwork(await attemptJobs(gh, failed))) break;
     log(`  упало только скачивание (связь у GitHub), тесты ни при чём — перезапускаю упавшие задания, ${rerun} из ${CLOUD_NETWORK_RERUNS}`);
     await sleep(60_000 * rerun);
-    await gh.call("POST", `/{repo}/actions/runs/${cloudRun.id}/rerun-failed-jobs`, {});
+    await rerunFailedJobs(gh, failed, sleep);
     runInfo = await waitCloudWorkflow({ ...options, minAttempt: (runInfo.run_attempt ?? 1) + 1 });
   }
   return runInfo;
