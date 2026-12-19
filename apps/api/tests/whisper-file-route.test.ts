@@ -138,6 +138,8 @@ describe("GET /api/v1/telephony/whisper/file/:name", () => {
       const manifest = await request(app).get("/api/v1/telephony/whisper/manifest").set("x-whisper-token", token);
       expect(manifest.status).toBe(200);
       expect(manifest.text.split("\n")).toContain(`${name} digest-${name}`);
+      // Скрипт станции читает `while read`: строка без перевода в конце им пропускается.
+      expect(manifest.text.endsWith("\n")).toBe(true);
       const file = await request(app).get(`/api/v1/telephony/whisper/file/${name}`).set("x-whisper-token", token);
       expect(file.status).toBe(200);
     } finally {
