@@ -135,7 +135,9 @@ telephonyWhisperRouter.get("/manifest", async (req, res) => {
     });
 
   res.setHeader("X-Whisper-Complete", complete ? "1" : "0");
-  res.type("text/plain").send(rows.map((row) => `${row.fileName} ${row.digest}`).join("\n"));
+  // Перевод строки после КАЖДОЙ строки, включая последнюю: `while read` на станции молча пропускает строку
+  // без него — так «нажмите один» по-таджикски не доезжала никогда (19.12.2026).
+  res.type("text/plain").send(rows.map((row) => `${row.fileName} ${row.digest}\n`).join(""));
 });
 
 /**
