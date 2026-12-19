@@ -1,7 +1,7 @@
 import { Suspense, type ComponentProps } from "react";
 import type { SettingsTabId } from "../../lib/settingsTabs";
 import { CompanySection, DistrictsSection, LandmarksSection } from "../../pages/settings/AgencyTab";
-import { CommissionSection, ExchangeRateSection } from "../../pages/settings/MoneyTab";
+import { AiDailySpendCapSection, CommissionSection, ExchangeRateSection } from "../../pages/settings/MoneyTab";
 import { LeadsTab } from "../../pages/settings/LeadsTab";
 import { MatchingTab } from "../../pages/settings/MatchingTab";
 import { DisciplineSection } from "../../pages/settings/DisciplineTab";
@@ -55,6 +55,7 @@ function CleanSettingsTaskBody({ task, agentRole }: { task: CleanSettingsTask; a
     case "agency/locations": return <><DistrictsSection /><LandmarksSection /></>;
     case "money/commission": return <CommissionSection part="commission" />;
     case "money/currency": return <ExchangeRateSection />;
+    case "money/ai-spend": return <AiDailySpendCapSection />;
     case "leads/intake": return <LeadsTab />;
     case "leads/distribution": return <><LeadDistributionSection /><SomonRecipientsSection /></>;
     case "leads/deadlines": return <><CommissionSection part="operations" /><DisciplineSection /></>;
@@ -109,6 +110,7 @@ function SettingsTabBody({ tab, agentRole }: { tab: SettingsTabId; agentRole: st
       <>
         <CommissionSection />
         <ExchangeRateSection />
+        <AiDailySpendCapSection />
         <DisciplineSection />
       </>
     );

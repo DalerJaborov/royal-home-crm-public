@@ -254,6 +254,8 @@ export async function shortAgentReply(
   const system = brandize(buildShortReplySystem(instruction, safeContext), brand);
   const r = await callAiText<{ reply?: string }>({
     endpoint: "lead-closing",
+    // Фразу видит клиент: дневной предел ИИ её не глушит (ai/dailySpendCap.ts).
+    customerCritical: true,
     system,
     // Разрывы во времени подмешиваются в текст реплик: без них разговор
     // трёхмесячной давности неотличим от начатого минуту назад (conversationTime.ts).

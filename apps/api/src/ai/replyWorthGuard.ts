@@ -45,6 +45,8 @@ const NEEDS_REPLY_SCHEMA = {
 export async function classifyNeedsReply(clientText: string, lastBotText: string): Promise<boolean> {
   const result = await callAiText<{ needsReply?: boolean }>({
     endpoint: "reply-worth-check",
+    // Решает, ответить ли клиенту по существу: дневной предел ИИ не трогает (ai/dailySpendCap.ts).
+    customerCritical: true,
     simple: true,
     system:
       "Заявка клиента риелторского агентства уже принята, бот попрощался. Клиент написал ещё раз. " +

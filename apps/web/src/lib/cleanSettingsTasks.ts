@@ -28,9 +28,10 @@ export const CLEAN_SETTINGS_TASKS: readonly CleanSettingsTask[] = [
   { tab: "agency", id: "locations", title: "Районы и ориентиры", hint: "Общие справочники адресов для объектов и подбора", topics: topics("agency", 1, 3) },
   { tab: "money", id: "commission", title: "Комиссия сделки", hint: "Доли компании, сотрудников и план комиссии", topics: [...topics("money", 0, 1), "План комиссии на месяц"] },
   { tab: "money", id: "currency", title: "Курс валют", hint: "Курс доллара к сомони и его обновление", topics: topics("money", 1, 2) },
+  { tab: "money", id: "ai-spend", title: "Расходы на ИИ", hint: "Дневной предел трат на ИИ", topics: topics("money", 2, 3) },
   { tab: "leads", id: "intake", title: "Приём клиентов", hint: "Приоритеты, занятость, лимиты и уведомления", topics: topics("leads") },
   { tab: "leads", id: "distribution", title: "Кому назначать клиентов", hint: "Правила распределения между сотрудниками", topics: topics("team", 1, 2) },
-  { tab: "leads", id: "deadlines", title: "Сроки, лимиты и возврат", hint: "Клиенты, подготовка объектов, резерв и повторная работа", topics: [...topics("money", 2), "Сроки и возврат клиентов"] },
+  { tab: "leads", id: "deadlines", title: "Сроки, лимиты и возврат", hint: "Клиенты, подготовка объектов, резерв и повторная работа", topics: [...topics("money", 3), "Сроки и возврат клиентов"] },
   { tab: "matching", id: "matching", title: "Правила подбора", hint: "Бюджет, комнаты, расстояние и оценка совпадения", topics: topics("matching") },
   { tab: "team", id: "people", title: "Сотрудники и доступ", hint: "Учётные записи, права и внутренние номера", topics: topics("team", 0, 1) },
   { tab: "team", id: "rating", title: "Рейтинг и показатели", hint: "Royal Score, состав KPI и события рейтинга", topics: topics("team", 2) },
@@ -64,7 +65,7 @@ export const CLEAN_SETTINGS_TASKS: readonly CleanSettingsTask[] = [
  */
 export const CLEAN_SETTINGS_GROUPS: Record<SettingsTabId, { label: string; shortLabel?: string }> = {
   agency: { label: "Компания", shortLabel: "Название, логотип, районы" },
-  money: { label: "Деньги", shortLabel: "Комиссия и курс доллара" },
+  money: { label: "Деньги", shortLabel: "Комиссия, курс, расходы на ИИ" },
   leads: { label: "Клиенты и правила работы", shortLabel: "Приём, распределение, сроки, лимиты" },
   matching: { label: "Подбор объектов", shortLabel: "Бюджет, комнаты, расстояние" },
   team: { label: "Сотрудники и права", shortLabel: "Доступ, права, рейтинг" },

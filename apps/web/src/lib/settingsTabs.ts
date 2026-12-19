@@ -18,7 +18,7 @@ export interface SettingsTabMeta {
 
 export const SETTINGS_TABS: SettingsTabMeta[] = [
   { id: "agency", label: "Агентство", hint: "Название, логотип, районы", icon: Building2 },
-  { id: "money", label: "Деньги", hint: "Комиссия и курс доллара", icon: Banknote },
+  { id: "money", label: "Деньги", hint: "Комиссия, курс доллара, расходы на ИИ", icon: Banknote },
   { id: "leads", label: "Заявки", hint: "Кому достаётся клиент, лимиты и уведомления", icon: Inbox },
   { id: "matching", label: "Подбор объектов", hint: "Автоподбор, допуски совпадения, радиус по карте", icon: Search },
   { id: "team", label: "Сотрудники", hint: "Люди, права, распределение заявок", icon: Users },

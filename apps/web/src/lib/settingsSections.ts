@@ -16,6 +16,7 @@ export const SETTINGS_SECTIONS: Record<SettingsTabId, readonly SettingsSectionMe
   ],
   money: [
     { title: "План комиссии" }, { title: "Курс доллара к сомони" },
+    { title: "Дневной предел расходов на ИИ", aliases: ["Расходы на ИИ", "Предел расходов"] },
     { title: "Сроки и лимиты по заявкам" }, { title: "Сроки подготовки объекта, дни" },
     { title: "Резерв объекта на сделке" }, { title: "Пауза «не принимаю заявки»", aliases: ["Дисциплина"] },
     { title: "Застой сделки" }, { title: "Светофор неактивных клиентов" },

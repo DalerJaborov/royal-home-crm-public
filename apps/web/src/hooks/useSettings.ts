@@ -626,6 +626,9 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   autoCleanupBotCountersDays?: number;
   autoCleanupOneTimeDays?: number;
   aiAssistantDeadlineSec?: number;
+  /** Дневной предел расходов на ИИ, долларов (19.12.2026). null — без предела. У сотрудников
+   *  без настроек поля нет. Правило — apps/api/src/ai/dailySpendCap.ts. */
+  aiDailyCostCapUsd?: number | null;
   /** Google Search grounding для справочных вопросов ассистента CRM (рынок/законы/
    *  налоги/ипотека Таджикистана вне данных CRM). Выключен по умолчанию. */
   groundedSearchEnabled: boolean;
