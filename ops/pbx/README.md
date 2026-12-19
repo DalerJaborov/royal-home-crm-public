@@ -26,6 +26,22 @@
 набора `DEVICE/1001|1003|1006/dial` (astdb и `asterisk.devices`) убраны мёртвые плечи
 `PJSIP/rh-web-*`, `PJSIP/rh-mobile-1003`.
 
+## Звуки из CRM идут по VPN (с 19.12.2026)
+
+Общего интернета у станции нет (маршрут только до сервера CRM), поэтому `royalhome-whisper-sync.sh`
+(подсказки «кто звонит», фразы автодозвона) и `royalhome-audio-sync.sh` (музыка, приветствия) с 28.09 по
+19.12 молча не достигали `crm.royalhome.tj`: 556 подсказок не доехали. Починено двумя правками:
+
+- станция, `/etc/hosts`: `10.9.0.1 crm.royalhome.tj`;
+- сервер, `/etc/caddy/Caddyfile`, сниппет `cloudflare_origin_only`: кроме Cloudflare пускается
+  `10.9.0.2` — только на `crm.royalhome.tj` и только `/api/v1/telephony/whisper/*`, `/uploads/telephony/*`.
+  Всё остальное со станции — 403. Восстанавливаете Caddyfile из старой копии — верните это исключение.
+
+Проверка: в базе `Settings.callWhisperFetchedAt` не старше пары минут; на станции
+`curl -sS -o /dev/null -w "%{http_code} %{remote_ip}" https://crm.royalhome.tj/uploads/telephony/greeting.wav`
+даёт `200 10.9.0.1`. Откат: удалить строку из `/etc/hosts`; на сервере вернуть копию
+`Caddyfile.bak-station-vpn-*` (если после неё Caddyfile не меняли) и `systemctl reload caddy`.
+
 ## Что стоит на сервере (`vps/`)
 
 | Файл | Куда | Зачем |
