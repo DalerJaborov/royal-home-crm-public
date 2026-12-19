@@ -2078,6 +2078,8 @@ export async function runQualifyTurn(
   const brand = await brandForAccount(options.accountId);
   const rawResult = await callAiText<unknown>({
     endpoint: "lead-qualify",
+    // Основной ответ бота клиенту (старый путь): дневной предел ИИ его не глушит (ai/dailySpendCap.ts).
+    customerCritical: true,
     systemStable: brandize(systemStable, brand),
     system: brandize(system, brand),
     // Разрывы во времени подмешиваются в текст реплик: без них разговор

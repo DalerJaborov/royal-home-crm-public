@@ -330,6 +330,8 @@ export async function extractIncomingCallLead(
 
     const raw = await callAiText<unknown>({
       endpoint: "incoming-call-lead",
+      // Заявка из входящего звонка клиента: дневной предел ИИ её не глушит (ai/dailySpendCap.ts).
+      customerCritical: true,
       // Извлечение полей из текста — простая задача: у Claude это Haiku, разница в
       // цене на порядок, а входящих в день десятки.
       simple: true,

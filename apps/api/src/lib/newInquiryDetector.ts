@@ -112,6 +112,8 @@ export async function detectNewInquiryFromKnownClient(
   try {
     result = await callAiText<DetectorResult>({
       endpoint: "new-inquiry-detect",
+      // Новая просьба уже принятого клиента не должна потеряться: дневной предел ИИ не трогает (ai/dailySpendCap.ts).
+      customerCritical: true,
       simple: true,
       maxTokens: 200,
       system: SYSTEM_PROMPT,

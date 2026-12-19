@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { Switch } from "../../components/Switch";
 import { useSettings, useUpdateSettings, useRefreshExchangeRate } from "../../hooks/useSettings";
 import { ExchangeRateWatchPanel } from "./ExchangeRateWatchPanel";
+import { AI_DAILY_CAP_MAX_USD, aiDailyCapFromInput } from "../../lib/aiDailyCap";
 
 /** Вкладка «Деньги»: план комиссии на месяц и курс доллара (проценты комиссии убраны
  *  25.11.2026: 1% компании и 1% агенту зашиты в shared, при закрытии сделки суммы
@@ -312,6 +313,104 @@ export function CommissionSection({ part }: { part?: "commission" | "operations"
         )}
       </div>
     </form>
+  );
+}
+
+/** Дневной предел расходов на ИИ (19.12.2026). У Google есть только месячный предел трат,
+ *  дневного нет — один неудачный день мог съесть весь месяц, и тогда Google отключает ИИ
+ *  целиком, включая ответы клиентам. Правило и список того, что предел НЕ останавливает, —
+ *  apps/api/src/ai/dailySpendCap.ts. Пусто или 0 — без предела. */
+export function AiDailySpendCapSection() {
+  const { data: settings } = useSettings();
+  const updateSettings = useUpdateSettings();
+  const [cap, setCap] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const loaded = !!settings;
+
+  useServerSyncedFields(
+    // Пока идёт сохранение, кэш настроек оптимистичный: откат не должен затирать набранное.
+    !updateSettings.isPending && settings ? { cap: settings.aiDailyCostCapUsd ? String(settings.aiDailyCostCapUsd) : "" } : undefined,
+    { cap: [cap, setCap] }
+  );
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    const value = aiDailyCapFromInput(cap);
+    if (value === undefined) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    try {
+      // 0 и пусто — «без предела»: в базу уходит null, как было до появления поля на экране.
+      await updateSettings.mutateAsync({ aiDailyCostCapUsd: value });
+    } catch {
+      // Ошибка сохранения показана ниже, у формы.
+    }
+  }
+
+  const current = settings?.aiDailyCostCapUsd;
+  return (
+    <section className="card">
+      <div className="sec-h stack">
+        <h2>Дневной предел расходов на ИИ</h2>
+        <span className="note">Чтобы один неудачный день не съел весь месячный бюджет Google</span>
+      </div>
+      <p className="sub" style={{ marginBottom: "var(--s3)" }}>
+        Если за сутки по Душанбе расход на ИИ дойдёт до этой суммы, до полуночи встанут на паузу фоновые
+        разборы: разбор звонков, заполнение карточек, оценка клиентов, сводки, тексты для объявлений и
+        кнопки ИИ у сотрудников. Ответы бота клиентам, ответы под постами и приём заявок работают как
+        обычно. Шабнам, обложки и ролики, озвучка и сравнение с рынком считаются в сумму расхода, но
+        этим пределом не останавливаются — у помощницы и живого голоса свои собственные пределы.
+        Пусто или 0 — без предела.
+      </p>
+      <form onSubmit={handleSave} className="mod">
+        <div className="t">
+          <b>Предел в сутки</b>
+          <span>{current ? `Сейчас: $${current} в сутки.` : "Сейчас предела нет."}</span>
+        </div>
+        <div className="acts">
+          <span className="nf">
+            <input
+              type="number"
+              step="0.5"
+              min="0"
+              max={AI_DAILY_CAP_MAX_USD}
+              inputMode="decimal"
+              value={cap}
+              onChange={(e) => {
+                // Неверный промежуточный ввод («5-», «1e») браузер отдаёт как value="" —
+                // без этой проверки он молча сохранился бы как «без предела» (аудит 19.12.2026).
+                if (e.target.validity.badInput) {
+                  setInvalid(true);
+                  return;
+                }
+                setInvalid(false);
+                setCap(e.target.value);
+              }}
+              aria-label="Дневной предел расходов на ИИ, долларов"
+              aria-invalid={invalid || undefined}
+            />
+            <span className="u">$</span>
+          </span>
+          <button className="pill ghost sm" type="submit" disabled={updateSettings.isPending || !loaded}>
+            Сохранить
+          </button>
+        </div>
+      </form>
+      {invalid && (
+        <div className="quiet crit" role="alert">
+          <span className="dot crit" />
+          <span className="txt">Нужна сумма от 0 до 100 000 долларов.</span>
+        </div>
+      )}
+      {updateSettings.isError && (
+        <div className="quiet crit" role="alert">
+          <span className="txt">{updateSettings.error instanceof Error ? updateSettings.error.message : "Не удалось сохранить предел"}</span>
+        </div>
+      )}
+      {updateSettings.isSuccess && !invalid && <span className="saved on">Сохранено</span>}
+    </section>
   );
 }
 

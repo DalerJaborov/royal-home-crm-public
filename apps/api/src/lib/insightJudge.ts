@@ -5,8 +5,8 @@
  * см. баг №11 в §5 аудита) и возвращает вердикт: что агент сделал неверно
  * (с дословными цитатами), как надо было, краткое резюме для руководителя.
  *
- * checkDailyBudget читает Settings.aiDailyCostCapUsd и агрегирует AiLog за
- * сегодня по Душанбе. generateVerdicts проходит по кейсам без вердикта,
+ * checkDailyBudget — общий дневной предел расходов на ИИ (ai/dailySpendCap.ts,
+ * Settings.aiDailyCostCapUsd, расход за сегодня по Душанбе). generateVerdicts проходит по кейсам без вердикта,
  * проверяя бюджет перед каждым; при превышении пропускает (статус PARTIAL).
  */
 
@@ -14,7 +14,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { callAiText } from "../ai/client.js";
 import { logSystemError } from "./systemError.js";
-import { dushanbeStartOfToday } from "./dushanbeTime.js";
+import { checkAiDailySpendCap } from "../ai/dailySpendCap.js";
 
 export interface InsightCaseVerdict {
   wrong: { quote: string; why: string }[];
@@ -79,34 +79,15 @@ export async function judgeCase(
 
 /**
  * Проверяет дневной потолок расходов на ИИ. Возвращает true если лимит не
- * установлен (null) или текущие расходы за сегодня (по Душанбе) ниже потолка.
+ * установлен или текущие расходы за сегодня (по Душанбе) ниже потолка.
+ *
+ * Своей копии подсчёта здесь больше нет (19.12.2026): правило одно на всю CRM —
+ * ai/dailySpendCap.ts, его же применяет callAiText ко всем фоновым вызовам. Здесь
+ * проверка остаётся СВЕЖЕЙ (без минутного кэша), чтобы цикл по кейсам
+ * останавливался сразу, как только предел достигнут.
  */
 export async function checkDailyBudget(): Promise<boolean> {
-  try {
-    const settings = await prisma.settings.findUnique({
-      where: { id: "singleton" },
-      select: { aiDailyCostCapUsd: true },
-    });
-
-    const cap = settings?.aiDailyCostCapUsd;
-    if (cap == null) return true; // лимит не установлен
-
-    const startOfDay = dushanbeStartOfToday();
-    const agg = await prisma.aiLog.aggregate({
-      where: { createdAt: { gte: startOfDay } },
-      _sum: { costUsd: true },
-    });
-
-    const spent = Number(agg._sum.costUsd ?? 0);
-    return spent < Number(cap);
-  } catch (err) {
-    // При ошибке чтения настроек или AiLog — разрешаем (не блокируем работу).
-    void logSystemError(
-      "ai",
-      `[insights] checkDailyBudget ошибка: ${err instanceof Error ? err.message : String(err)}`,
-    );
-    return true;
-  }
+  return !(await checkAiDailySpendCap()).reached;
 }
 
 /**

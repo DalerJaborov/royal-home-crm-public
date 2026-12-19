@@ -1189,6 +1189,8 @@ async function decideOnComment(input: CommentPromptInput, context: MediaContext)
   const capabilities = commentDecisionCapabilities(input.channel);
   const decision = await callAiText<unknown>({
     endpoint: "instagram-comment",
+    // Публичный ответ клиенту и модерация под постом: дневной предел ИИ его не глушит (ai/dailySpendCap.ts).
+    customerCritical: true,
     // Условия агентства и правила работы с возражениями — те же, что в переписке.
     // Без них комментарии отвечали вслепую: на «арзон намекнен?» («подешевле не
     // будет?») бот выдал «кажется дорого, но цену мы поставили по рынку» — то есть

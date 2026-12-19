@@ -1,6 +1,7 @@
 import { logSystemError } from "../lib/systemError.js";
 import { type ChatMessage, type ImageInput } from "./shared.js";
 import type { ProviderOperation } from "./providerContract.js";
+import { aiDailySpendCapBlocks } from "./dailySpendCap.js";
 
 /**
  * ЕДИНАЯ ТОЧКА ТЕКСТОВОГО ВЫЗОВА ИИ.
@@ -54,8 +55,22 @@ export async function callAiText<T>(params: {
   providerOperation?: ProviderOperation;
   /** Вызывающий бросил ждать: запрос прерывается и повтора нет (см. callGemini). */
   signal?: AbortSignal;
+  /**
+   * Живой ответ клиенту или приём его заявки: дневной предел расходов на ИИ
+   * (ai/dailySpendCap.ts) этот вызов НЕ останавливает. Ставится только там, где
+   * без ответа модели клиент остаётся без ответа или его заявка теряется; список
+   * таких мест держит сторож apps/api/tests/ai-daily-spend-cap-exempt-callers.test.ts.
+   */
+  customerCritical?: true;
 }): Promise<T | null> {
   params.providerOperation?.check();
+  // Дневной предел расходов (19.12.2026). Управляемые операции клиентского агента
+  // (providerOperation) считают свой бюджет сами — второй предел здесь их не трогает.
+  // Исчерпан — null, ровно как при отказе поставщика: этот путь деградации уже
+  // проходят все вызывающие (на нём CRM жила во время 403 у Google 19.12).
+  if (!params.providerOperation && params.customerCritical !== true && (await aiDailySpendCapBlocks(params.endpoint))) {
+    return null;
+  }
   // Блокировка промта — решение по содержимому, а не по поставщику: повтор
   // ниже получит тот же blockReason на том же тексте, поэтому при блокировке
   // его пропускаем (15.09.2026) вместо того, чтобы гарантированно жечь вторую

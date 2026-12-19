@@ -1372,6 +1372,10 @@ const settingsUpdateSchema = z.object({
   semanticSearchEnabled: z.boolean().optional(),
   /** Сколько напоминаний подряд слать молчащему клиенту. 0 — не напоминать вовсе. */
   followUpMaxAttempts: z.number().int().min(0).max(3).optional(),
+  /** Дневной предел расходов на ИИ, долларов (19.12.2026, ai/dailySpendCap.ts). null или 0 — без
+   *  предела. Поле в базе с 02.09.2026, но до этого дня его не было ни в схеме правки, ни на
+   *  экране: задать его можно было только SQL-ом, поэтому на проде он был пуст. */
+  aiDailyCostCapUsd: z.number().min(0).max(100000).nullable().optional(),
   /** Окно инициативных сообщений бота, "HH:MM" по Душанбе. На ответы клиенту не влияет. */
   followUpWindowStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   followUpWindowEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),

@@ -136,6 +136,8 @@ const MAX_EARLIER = 6;
  */
 export function leadOnlyStructuredModel(spec: { endpoint: string; schema: Record<string, unknown>; maxTokens: number }): LeadOnlyIntentModel {
   return request => callAiText<unknown>({ endpoint: spec.endpoint, simple: true, maxTokens: spec.maxTokens,
+    // Ход клиента в режиме «только заявки» и оператор приёма: дневной предел ИИ не трогает (ai/dailySpendCap.ts).
+    customerCritical: true,
     system: request.system, user: request.user, schema: spec.schema, conversationId: request.conversationId ?? null,
     ...(request.signal ? { signal: request.signal } : {}) });
 }

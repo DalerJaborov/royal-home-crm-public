@@ -282,6 +282,8 @@ async function decideOnComment(text: string, postText: string, answered: number)
   const capabilities = commentDecisionCapabilities("TELEGRAM");
   const decision = await callAiText<unknown>({
     endpoint: "telegram-comment",
+    // Публичный ответ клиенту в группе: дневной предел ИИ его не глушит (ai/dailySpendCap.ts).
+    customerCritical: true,
     systemStable: companyInfoBlock() + SALES_FACTS + (await folkGeographyBlock()) + MANDATORY_BOT_RULES + (await propertyGeographyBlock()),
     system: buildTelegramCommentSystem(postText, answered),
     user: `Комментарий: «${text}»`,
