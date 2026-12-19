@@ -28,6 +28,12 @@
   `insight-judge`, `ai-client-retry`; фронт `npm run test:web`. Сторожа проверены нарочной
   поломкой: убранная пометка в `shortAgentReply.ts` и выключенная проверка в `client.ts` дают
   красное (4 падения), снятое исключение для `providerOperation`/`customerCritical` — 2 падения.
+  `npm run precheck`: все шаги зелёные, кроме `test:scripts` — шесть тестов `docker compose config`
+  (`scripts/bot-turn-trace-compose.test.mjs` и соседи): на этой машине нет Docker, к правке не относится.
+  Полный `test:api` здесь не прогонялся (27 тыс. тестов, его гоняет `ship`); вместо него 249 файлов тестов,
+  задевающих тронутые модули (3359 прошли). Упали 4 теста в 3 файлах (`customer-public-agent-postgres`,
+  `stuck-conversations-retry`, `instagram-dead-personal-key-page-route`) — ровно так же падают на коде
+  до правки (сверено на той же базе), то есть это окружение Windows, не правка.
 
 ## Проверено: какие пути НЕ гейтятся и почему
 
