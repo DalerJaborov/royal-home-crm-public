@@ -861,10 +861,15 @@ export async function continueStasisChannelToAgent(input: {
   fallback: RouteFallback;
   whisperFile?: string | null;
   failLabel: string;
+  /**
+   * Свой контекст вместо royalhome-agent-route (19.12.2026, автодозвон «сначала клиент»,
+   * redialConnect.ts): те же обязательные переменные плюс свои. Не передан — общий путь.
+   */
+  route?: { context: string; extension: string; extraVariables: [string, string][] };
 }): Promise<boolean> {
   const ari = await loadAriCredentials();
   if (!ari) return false;
-  for (const [name, value] of routeVariables(input)) {
+  for (const [name, value] of [...routeVariables(input), ...(input.route?.extraVariables ?? [])]) {
     const set = await setChannelVariable(ari, input.channelId, name, value);
     if (!set.ok) {
       void logSystemError("telephony", `${input.failLabel}: станция не приняла ${name}: ${set.error}`);
@@ -872,7 +877,11 @@ export async function continueStasisChannelToAgent(input: {
     }
   }
   if (input.whisperFile) await setChannelVariable(ari, input.channelId, ROUTE_WHISPER_VAR, input.whisperFile);
-  const moved = await continueInDialplan(ari, input.channelId, { context: ROUTE_CONTEXT, extension: ROUTE_EXTEN, priority: 1 });
+  const moved = await continueInDialplan(ari, input.channelId, {
+    context: input.route?.context ?? ROUTE_CONTEXT,
+    extension: input.route?.extension ?? ROUTE_EXTEN,
+    priority: 1,
+  });
   if (!moved.ok) {
     void logSystemError("telephony", `${input.failLabel}: ${moved.error}`);
     return false;

@@ -167,6 +167,16 @@ export async function transferLiveCallToAgent(input: {
   onMoved?: () => void;
   /** Вызов перевода отменён моделью или упёрся в потолок: канал к агенту не уводим (LIVE05). */
   isCancelled?: () => boolean;
+  /**
+   * Свой путь станции вместо royalhome-agent-route (19.12.2026, автодозвон «сначала клиент»):
+   * свой контекст, свои переменные и своя проверка, что он установлен. Только для kind "consultant".
+   */
+  route?: {
+    context: string;
+    extension: string;
+    extraVariables: [string, string][];
+    installed: () => Promise<boolean>;
+  };
 }): Promise<{ ok: true } | { ok: false; reason: TransferRefusal }> {
   const { agent } = input;
   if (input.requireWorkingHours && !(await isWithinConsultantHours()))
@@ -181,9 +191,14 @@ export async function transferLiveCallToAgent(input: {
   if (!ari || !ami) return { ok: false, reason: "no_station" };
   const dial = await resolveDialTarget(ari, agent.sipExtension, agent.phone);
   if (!dial) return { ok: false, reason: "offline" };
-  const dialplan = await stationHasRouteContext(ami);
-  if (!("present" in dialplan) || !dialplan.present)
-    return { ok: false, reason: "no_dialplan" };
+  if (input.route) {
+    if (input.channel.kind !== "consultant" || !(await input.route.installed()))
+      return { ok: false, reason: "no_dialplan" };
+  } else {
+    const dialplan = await stationHasRouteContext(ami);
+    if (!("present" in dialplan) || !dialplan.present)
+      return { ok: false, reason: "no_dialplan" };
+  }
 
   const byProperty = input.propertyId
     ? await propertyWhisperFile({
@@ -214,6 +229,7 @@ export async function transferLiveCallToAgent(input: {
           fallback: input.fallback,
           whisperFile,
           failLabel,
+          route: input.route,
         });
         if (moved) input.onMoved?.();
         return moved;

@@ -113,6 +113,7 @@ import { loadMorningNumbers } from "./lib/morningNumbers.js";
 import { ingestVoicemails } from "./lib/telephony/voicemailIngest.js";
 import { syncWhispers } from "./lib/telephony/whisperSync.js";
 import { syncPropertyWhispers } from "./lib/telephony/propertyWhisper.js";
+import { syncStationPrompts } from "./lib/telephony/stationPrompts.js";
 import { pruneWhisperClips } from "./lib/telephony/whisperClips.js";
 import { sweepIncomingCallsForLeads } from "./lib/telephony/autoLeadFromCall.js";
 import { adoptReferencedVoiceNotes, cleanupPrivateFiles } from "./lib/privateFiles.js";
@@ -1002,6 +1003,17 @@ export function startCronJobs() {
     if (isWhisperSyncRunning) return;
     isWhisperSyncRunning = true;
     try {
+      // Постоянные фразы станции (автодозвон «сначала клиент», stationPrompts.ts): четыре файла, синтез
+      // только при новом тексте — обычно ни одного запроса. Первыми: их ждёт звонок, а не карточка.
+      // Свой catch: их сбой не должен отнимать у этого прохода подсказки о клиентах.
+      try {
+        const prompts = await syncStationPrompts();
+        if (prompts.rendered || prompts.failed) {
+          console.log(`[cron] Фразы станции: озвучено ${prompts.rendered}, отказов ${prompts.failed}`);
+        }
+      } catch (err) {
+        reportCronTickError("Ошибка озвучки фраз станции", err);
+      }
       const { rendered, removed, failed } = await syncWhispers();
       if (rendered || removed || failed) {
         console.log(`[cron] Подсказки агенту: озвучено ${rendered}, убрано ${removed}, отказов ${failed}`);

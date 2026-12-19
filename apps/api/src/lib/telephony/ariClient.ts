@@ -502,14 +502,28 @@ export async function originateToStasisApp(
   creds: AriCredentials,
   endpoint: string,
   app: string,
-  options?: { callerId?: string; timeoutSeconds?: number; channelId?: string }
+  options?: {
+    callerId?: string;
+    timeoutSeconds?: number;
+    channelId?: string;
+    /**
+     * Ответивший канал идёт в диалплан (контекст сам зовёт Stasis), а не прямо в приложение. ARI не даёт
+     * задать и то и другое. Зачем: канал, набранный прямо в приложение, после continue станция кладёт
+     * (ОЦЕНКА по исходникам Asterisk: после приложения такой канал вешается) — а сценарию «сначала клиент»
+     * нужно увести клиента дальше по диалплану к агенту.
+     */
+    dialplan?: { context: string; extension: string };
+  }
 ): Promise<OriginateCallResult> {
   const auth = Buffer.from(`${creds.username}:${creds.password}`).toString("base64");
-  const params = new URLSearchParams({
-    endpoint,
-    app,
-    timeout: String(options?.timeoutSeconds ?? 30),
-  });
+  const params = new URLSearchParams({ endpoint, timeout: String(options?.timeoutSeconds ?? 30) });
+  if (options?.dialplan) {
+    params.set("context", options.dialplan.context);
+    params.set("extension", options.dialplan.extension);
+    params.set("priority", "1");
+  } else {
+    params.set("app", app);
+  }
   if (options?.callerId) params.set("callerId", options.callerId);
   if (options?.channelId) params.set("channelId", options.channelId);
   try {

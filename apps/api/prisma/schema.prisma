@@ -10055,6 +10055,23 @@ model CallWhisper {
   @@index([updatedAt])
 }
 
+/// Постоянные фразы станции (19.12.2026, автодозвон «сначала клиент», lib/telephony/stationPrompts.ts):
+/// агенту «нажмите один», клиенту «специалист перезвонит». Станция забирает их тем же манифестом, что
+/// подсказки (routes/telephonyWhisper.ts); stationDigest = что станция скачала последним.
+model StationPrompt {
+  /// "redial-press:ru" и т.п.
+  key              String    @id
+  /// Имя файла на станции без расширения — в формате подсказок (rh + 16 hex).
+  fileName         String    @unique
+  digest           String
+  text             String
+  durationMs       Int
+  stationDigest    String?
+  stationFetchedAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
 /// ПОДСКАЗКА АГЕНТУ ПО ПРИМЕТАМ ОБЪЕКТА (24.09.2026, решение Dan).
 /// Оператор переводит звонок с офисного телефона агенту объекта (код 7+номер),
 /// консультант — голосом; агент перед соединением слышит, О КАКОМ объекте речь:
