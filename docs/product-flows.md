@@ -29523,35 +29523,43 @@
   - return;
     · дальше не идёт, ничего не меняя
 - пробует
-  - const prompts = await syncStationPrompts();
-    · зовёт syncStationPrompts()
-    - const rows = await prisma.stationPrompt.findMany();
-      · читает в базе: stationPrompt
-    - для каждого: const key of STATION_PROMPT_KEYS
-      - const digest = stationPromptDigest(key);
-        · зовёт stationPromptDigest()
-      - const fileName = stationPromptFileName(key);
-        · зовёт stationPromptFileName()
-      - если row?.digest === digest && (await whisperFilesExist(fileName))
-        - continue;
-          · переходит к следующему
-      - пробует
-        - const { durationMs, skipped } = await assembleWhisper([text], { language, voice: CALL_WHISPER_VOICE, fileName…
-          · зовёт assembleWhisper()
-        - если skipped > 0
-          - throw new Error("синтез не прочитал фразу");
-            · ошибка Error — «синтез не прочитал фразу»
-        - await prisma.stationPrompt.upsert({ where: { key }, create: { key, fileName, digest, text, durationMs }, upda…
-          · создаёт или меняет в базе: stationPrompt
-      - если сорвалось
-        - если err instanceof WhisperQuotaPausedError
-          - break;
-            · прекращает перебор
-        - await logSystemError("telephony", `Фраза станции «${key}» не озвучилась: ${describeError(err)}`, { dedupKey: …
-          · запись в журнал ошибок
-  - если prompts.rendered || prompts.failed
-    - console.log(`[cron] Фразы станции: озвучено ${prompts.rendered}, отказов ${prompts.failed}`);
-      · пишет строку в журнал сервера
+  - пробует
+    - const prompts = await syncStationPrompts();
+      · зовёт syncStationPrompts()
+      - const rows = await prisma.stationPrompt.findMany();
+        · читает в базе: stationPrompt
+      - для каждого: const key of STATION_PROMPT_KEYS
+        - const digest = stationPromptDigest(key);
+          · зовёт stationPromptDigest()
+        - const fileName = stationPromptFileName(key);
+          · зовёт stationPromptFileName()
+        - если row?.digest === digest && (await whisperFilesExist(fileName))
+          - continue;
+            · переходит к следующему
+        - пробует
+          - const { durationMs, skipped } = await assembleWhisper([text], { language, voice: CALL_WHISPER_VOICE, fileName…
+            · зовёт assembleWhisper()
+          - если skipped > 0
+            - throw new Error("синтез не прочитал фразу");
+              · ошибка Error — «синтез не прочитал фразу»
+          - await prisma.stationPrompt.upsert({ where: { key }, create: { key, fileName, digest, text, durationMs }, upda…
+            · создаёт или меняет в базе: stationPrompt
+        - если сорвалось
+          - если err instanceof WhisperQuotaPausedError
+            - break;
+              · прекращает перебор
+          - await logSystemError("telephony", `Фраза станции «${key}» не озвучилась: ${describeError(err)}`, { dedupKey: …
+            · запись в журнал ошибок
+    - если prompts.rendered || prompts.failed
+      - console.log(`[cron] Фразы станции: озвучено ${prompts.rendered}, отказов ${prompts.failed}`);
+        · пишет строку в журнал сервера
+  - если сорвалось
+    - reportCronTickError("Ошибка озвучки фраз станции", err);
+      · зовёт reportCronTickError()
+      - const reason = markCronTickFailed(label, err);
+        · зовёт markCronTickFailed()
+      - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+        · запись в журнал ошибок
   - const { rendered, removed, failed } = await syncWhispers();
     · зовёт syncWhispers()
     - const settings = await loadWhisperSettings();

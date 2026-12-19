@@ -151,7 +151,7 @@ describe("extensions_custom.conf: автодозвон «сначала клие
     expect(dials[0]).toContain(`m(royalhome)gU(${REDIAL_BRIDGED_CONTEXT}^\${RH_RC_ID})`);
     expect(dials[0]).not.toMatch(/[,)][tT]/);
     // Ответ Local = соединили: дальше только отбой. Любой другой итог — фраза клиенту.
-    expect(connect).toContain('GotoIf($["${DIALSTATUS}" = "ANSWER"]?done)');
+    expect(connect).toContain('GotoIf($["${DIALSTATUS}" = "ANSWER" & "${DB(rhrc/${UNIQUEID})}" = "1"]?done)');
     expect(walkBranch(connect, "done")).toEqual([" same => n(done),Hangup()"]);
   });
   it("агенту звонит Local (мобильный или аппарат), подсказка и «нажмите один» — на его плече (U)", () => {
@@ -178,6 +178,14 @@ describe("extensions_custom.conf: автодозвон «сначала клие
   it("момент соединения: id канала клиента для CRM — на Local, в royalhome-redial-bridged", () => {
     expect(bridged).toContain(`Set(${REDIAL_ACK_VAR}=\${ARG1})`);
     expect(ack).not.toContain(REDIAL_ACK_VAR);
+  });
+  it("агент снял и сбросил на подсказке — не разговор: соединение только с отметкой «нажал 1», отметка убирается", () => {
+    // Отказ не должен проваливаться в ветку ok: между ними свой Return.
+    expect(ack).toContain("n(no),Set(GOSUB_RESULT=CONTINUE)\n same => n,Return()");
+    expect(ack).toContain("n(ok),Set(DB(rhrc/${RH_RC_ID})=1)\n same => n,Return()");
+    expect(ack.match(/Set\(DB\(rhrc/g)).toHaveLength(1);
+    expect(bridged).toContain(`ExecIf($["\${DB(rhrc/\${ARG1})}" = "1"]?Set(${REDIAL_ACK_VAR}=\${ARG1}))`);
+    expect(connect).toContain("exten => h,1,NoOp(RoyalHome: отбой на автодозвоне)\n same => n,Set(RH_RC_OK=${DB_DELETE(rhrc/${UNIQUEID})})");
   });
   it("не соединили: записанная фраза tg и ru, стадии для CRM; ни робота, ни автоответчика, ни очереди", () => {
     const missed = walkBranch(connect, "missed");

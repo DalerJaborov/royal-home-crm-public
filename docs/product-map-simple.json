@@ -17,8 +17,8 @@
   "cron": 175,
   "jobs": 37,
   "conditions": 4680,
-  "untranslatedUnique": 564,
-  "untranslatedTotal": 712,
+  "untranslatedUnique": 563,
+  "untranslatedTotal": 711,
   "partialUnique": 1247,
   "translatedShare": 85
  },
@@ -529,7 +529,6 @@
   "row.status !== status",
   "row.type in byType",
   "row.unanswered ? acceptedUnanswered >= MAX_UNANSWERED_ACCEPTS_PER_TICK : accepted >= MAX_AUTO_ACCEPTS_PER_TICK",
-  "row?.digest === digest && (await whisperFilesExist(fileName))",
   "row?.factsInputHash === inputHash",
   "scheduledAt.getTime() > now.getTime()",
   "scopeAgentId && !(await contactProfileBelongsTo(req.params.id, scopeAgentId))",
@@ -86034,46 +86033,51 @@
      "a": [],
      "c": [
       {
-       "t": "внутри этого шага",
-       "k": "do",
+       "t": "пробует сделать",
+       "k": "try",
        "a": [],
        "c": [
         {
-         "t": "и так по каждому",
-         "k": "loop",
+         "t": "внутри этого шага",
+         "k": "do",
          "a": [],
          "c": [
           {
-           "t": "если row?.digest === digest && (await whisperFilesExist(fileName))",
-           "k": "if",
-           "a": [],
-           "c": [],
-           "raw": "row?.digest === digest && (await whisperFilesExist(fileName))",
-           "more": true
-          },
-          {
-           "t": "пробует сделать",
-           "k": "try",
-           "a": [],
-           "c": [],
-           "more": true
-          },
-          {
-           "t": "если не получилось",
-           "k": "catch",
+           "t": "и так по каждому",
+           "k": "loop",
            "a": [],
            "c": [],
            "more": true
           }
          ]
+        },
+        {
+         "t": "если есть rendered или есть failed",
+         "k": "if",
+         "a": [],
+         "c": []
         }
        ]
       },
       {
-       "t": "если есть rendered или есть failed",
-       "k": "if",
+       "t": "если не получилось",
+       "k": "catch",
        "a": [],
-       "c": []
+       "c": [
+        {
+         "t": "внутри этого шага",
+         "k": "do",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        }
+       ]
       },
       {
        "t": "внутри этого шага",

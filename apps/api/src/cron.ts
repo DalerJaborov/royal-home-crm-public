@@ -1005,9 +1005,14 @@ export function startCronJobs() {
     try {
       // Постоянные фразы станции (автодозвон «сначала клиент», stationPrompts.ts): четыре файла, синтез
       // только при новом тексте — обычно ни одного запроса. Первыми: их ждёт звонок, а не карточка.
-      const prompts = await syncStationPrompts();
-      if (prompts.rendered || prompts.failed) {
-        console.log(`[cron] Фразы станции: озвучено ${prompts.rendered}, отказов ${prompts.failed}`);
+      // Свой catch: их сбой не должен отнимать у этого прохода подсказки о клиентах.
+      try {
+        const prompts = await syncStationPrompts();
+        if (prompts.rendered || prompts.failed) {
+          console.log(`[cron] Фразы станции: озвучено ${prompts.rendered}, отказов ${prompts.failed}`);
+        }
+      } catch (err) {
+        reportCronTickError("Ошибка озвучки фраз станции", err);
       }
       const { rendered, removed, failed } = await syncWhispers();
       if (rendered || removed || failed) {
