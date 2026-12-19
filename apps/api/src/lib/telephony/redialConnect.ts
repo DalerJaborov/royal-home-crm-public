@@ -64,7 +64,7 @@ export const REDIAL_CONNECT_RING_SECONDS = 30;
 export const REDIAL_PRESS_RU = "Клиент на линии. Чтобы соединиться, нажмите один.";
 export const REDIAL_PRESS_TG = "Мизоҷ дар хат аст. Барои пайваст шудан, якро пахш кунед.";
 export const REDIAL_MISSED_RU = "Специалист сейчас не смог ответить. Он перезвонит вам сам в ближайшее время. До свидания!";
-export const REDIAL_MISSED_TG = "Мутахассиси мо ҳозир ҷавоб дода натавонист. Ӯ ба зудӣ худаш ба шумо занг мезанад. Хайр!";
+export const REDIAL_MISSED_TG = "Мутахассиси мо ҳозир ҷавоб дода натавонист. Ӯ ба зудӣ худаш ба шумо занг мезанад.";
 
 export type RedialConnectStatus = "present" | "missing" | "unknown" | "no_station";
 
