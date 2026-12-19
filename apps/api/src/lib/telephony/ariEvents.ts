@@ -6,6 +6,8 @@ import {
   confirmClientAnswer,
   finishCall,
   getCall,
+  noteRobotConnectAck,
+  noteRobotConnectStage,
   liveOutgoingCalls,
   reconcileOrphanedOutgoingCalls,
   setCallState,
@@ -35,6 +37,7 @@ import { closeNoAnswerPush } from "../noAnswerStreak.js";
 import { prisma } from "../../db.js";
 import type { AriChannel, AriEvent } from "./ariTypes.js";
 import { phoneTail } from "../clientPhones.js";
+import { REDIAL_ACK_VAR, REDIAL_STAGE_VAR } from "./redialConnect.js";
 
 export type { AriChannel, AriEvent } from "./ariTypes.js";
 
@@ -723,6 +726,9 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
         (id) => id && getCall(id)
       );
       if (!ours) return;
+      // Робот соединяет клиента с агентом: этот Dial — плечо к АГЕНТУ, ответ его трубки (или автоответчика)
+      // не разговор. Разговор начинает только кнопка 1 (REDIAL_ACK_VAR ниже, callTracker.robotConnect).
+      if (getCall(ours)?.robotConnect) return;
       // Пока станция назвала обе стороны разом — запоминаем, чьё это плечо: дальше
       // DIALSTATUS может прийти именно на него (см. legOwner).
       rememberLeg(ours, event);
@@ -808,6 +814,17 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
       // номеру нельзя: FreePBX собирает его из внутреннего uniqueid канала, и
       // совпадение подсунуло бы в карточку чужой разговор (см. callRecordings.ts).
       if (!channelId || typeof event.value !== "string") return;
+      // «Сначала клиент» (redialConnect.ts). Клиент соединён с агентом после его кнопки 1 (royalhome-redial-bridged):
+      // переменная на канале Local, значение — id канала клиента, который мы отслеживаем.
+      if (event.variable === REDIAL_ACK_VAR) {
+        if (event.value.trim()) noteRobotConnectAck(event.value.trim());
+        return;
+      }
+      // Не соединили: стадия фразы «специалист перезвонит» на самом канале клиента — для честного итога.
+      if (event.variable === REDIAL_STAGE_VAR) {
+        noteRobotConnectStage(channelId, event.value.trim());
+        return;
+      }
       if (event.variable === "MIXMONITOR_FILENAME") {
         rememberRecordingPath(channelId, event.value);
         return;
@@ -904,6 +921,13 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
       // разбор у Gemini и второе предложение по карточке на один разговор.
       const tracked = getCall(channelId);
       if (!tracked || tracked.state === "ended") return;
+      /**
+       * «СНАЧАЛА КЛИЕНТ»: КАНАЛ КЛИЕНТА ВЫХОДИТ ИЗ STASIS РОБОТА, КОГДА РОБОТ ПЕРЕДАЁТ ЕГО ДИАЛПЛАНУ (ревью 19.12, п.1).
+       * Звонок при этом только начинается (агенту звонят), и StasisEnd может прийти уже после trackCall.
+       * Закрыть здесь — записать «агент не взял» раньше, чем агент услышал звонок, и потерять его кнопку 1.
+       * Конец такого звонка — только ChannelDestroyed.
+       */
+      if (event.type === "StasisEnd" && tracked.robotConnect) return;
       // Но `ended` finishCall ставит только после await ниже (опрос станции), и второе
       // событие конца, пришедшее за это время, проходило ту же проверку: запись
       // забиралась дважды (CALL-02, 04.10.2026). Канал занимается синхронно.
@@ -931,12 +955,16 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
         // точно не ответил, в файле гудки, расшифровка не нужна; не прочитан — неизвестно, расшифровываем.
         // Уже подтверждённый ответ (Dial/ANSWER клиента) не отменяется поздним CANCEL другого плеча
         // (перевод на коллегу, который не взял трубку) — ревью 17.12.2026.
+        // У «сначала клиент» DIALSTATUS — про плечо агента; разговор доказывает только его кнопка 1.
         const finishedCall = await finishCall(channelId);
-        collectRecordingAfterFinish(
-          channelId,
-          finishedCall,
-          finishedCall?.answerConfirmed || dialResult.status === "ANSWER" ? true : dialResult.status ? false : undefined
-        );
+        const clientAnswered = tracked.robotConnect
+          ? Boolean(finishedCall?.answerConfirmed ?? tracked.answerConfirmed)
+          : finishedCall?.answerConfirmed || dialResult.status === "ANSWER"
+            ? true
+            : dialResult.status
+              ? false
+              : undefined;
+        collectRecordingAfterFinish(channelId, finishedCall, clientAnswered);
       } finally {
         finishingChannels.delete(channelId);
       }

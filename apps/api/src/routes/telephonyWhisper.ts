@@ -7,6 +7,7 @@ import { decryptSecretSafe } from "../crypto.js";
 import { secretsMatch } from "../lib/secretCompare.js";
 import { whisperFilePath } from "../lib/telephony/whisperAudio.js";
 import { logSystemError } from "../lib/systemError.js";
+import { findStationPrompt, markStationPromptFetched, stationPromptManifest } from "../lib/telephony/stationPrompts.js";
 
 /**
  * ОТДАЧА ОЗВУЧЕННЫХ ПОДСКАЗОК СТАНЦИИ.
@@ -109,7 +110,10 @@ telephonyWhisperRouter.get("/manifest", async (req, res) => {
     if (page.length < PAGE) break;
     propertyCursor = page[page.length - 1]!.id;
   }
+  // Постоянные фразы станции (19.12.2026, автодозвон «сначала клиент», lib/telephony/stationPrompts.ts):
+  // четыре строки, вне предела — без них станция стёрла бы «нажмите один» у себя.
   const complete = rows.length < HARD_CAP;
+  rows.push(...(await stationPromptManifest()));
   if (!complete) {
     // Ветка «упёрлись в предел» — редкая и уже дорогая (страницы выбраны):
     // ждём запись, чтобы след в журнале не зависел от того, кто успел первым.
@@ -141,6 +145,24 @@ telephonyWhisperRouter.get("/manifest", async (req, res) => {
  */
 telephonyWhisperRouter.get("/file/:name", async (req, res) => {
   if (!(await stationAuthorized(req.headers[TOKEN_HEADER]))) return res.status(404).end();
+
+  // Постоянная фраза станции: отдать и отметить «станция скачала эту версию» (stationPrompts.ts) — по этой
+  // отметке автодозвон «сначала клиент» узнаёт, что звук на станции есть.
+  const prompt = await findStationPrompt(req.params.name);
+  if (prompt) {
+    const promptPath = whisperFilePath(prompt.fileName, "wav");
+    if (!fs.existsSync(promptPath)) return res.status(404).end();
+    res.type("audio/wav");
+    return res.sendFile(path.basename(promptPath), { root: path.dirname(promptPath) }, (err) => {
+      if (err) {
+        if (!res.headersSent) res.status(404).end();
+        return;
+      }
+      void markStationPromptFetched(prompt.fileName, prompt.digest).catch((markErr) =>
+        logSystemError("telephony", `Фраза станции: отметка «скачано» не записалась: ${String(markErr)}`, { dedupKey: "station-prompt-mark" })
+      );
+    });
+  }
 
   const row =
     (await prisma.callWhisper.findUnique({ where: { fileName: req.params.name }, select: { fileName: true } })) ??

@@ -709,7 +709,7 @@ export function noSpeechFarewellTrigger(handBack: boolean, forceRussianOnly = tr
  * и «звонок не завершается сам» (see LIVE_VOICE_MAX_SESSION_MS выше — тот
  * таймер остаётся подстраховкой, а не основным путём).
  */
-const END_CALL_TOOL: LiveVoiceFunctionDeclaration = {
+export const END_CALL_TOOL: LiveVoiceFunctionDeclaration = {
   name: "end_call",
   description:
     "Вызови это ПОСЛЕ того, как вслух попрощались с собеседником и разговор по сути закончен — например, номер взят и агент перезвонит, либо собеседник прощается сам. Это кладёт трубку, поэтому сначала произнеси прощание, а функцию вызови следующим действием.",
@@ -2301,6 +2301,19 @@ export async function originateLiveVoiceCallToClient(
   return { ok: true, channelId: result.channelId };
 }
 
+/** Как набрать клиента в сценарии робота. */
+export type ScenarioOriginateOptions = {
+  callerId?: string;
+  channelId?: string;
+  beforeOriginate?: () => Promise<void>;
+  /**
+   * Войти в робота через диалплан: контекст сам зовёт Stasis, а не набор прямо в приложение
+   * (19.12.2026, автодозвон «сначала клиент»). Нужно сценарию, который потом уводит канал дальше по
+   * диалплану командой continue: канал, набранный прямо в приложение, после выхода из него станция вешает.
+   */
+  dialplanEntry?: { context: string; extension: string };
+};
+
 /**
  * СЦЕНАРНЫЙ ИСХОДЯЩИЙ ЗВОНОК (16.09.2026) — общий путь для разговоров, которые
  * ведёт не продающая персона: опрос покупателя после показа и проверка
@@ -2338,7 +2351,7 @@ export async function originateLiveVoiceScenarioCall(
     /** Язык собеседника, если сценарий его знает (см. PendingLiveVoiceCall.language). */
     language?: LiveVoiceLanguage;
   },
-  options?: { callerId?: string; channelId?: string; beforeOriginate?: () => Promise<void> }
+  options?: ScenarioOriginateOptions
 ): Promise<LiveVoiceClientCallResult> {
   // П3: одна дверь «можно ли звонить роботом» (lib/robotCallPolicy.ts).
   { const refusal = await robotCallRefusal({ phone: phoneNumber, clientId: task.clientId, conversationId: task.conversationId, contactProfileId: task.contactProfileId, purpose: task.purpose, kind: "scenario" }); if (refusal) return refusal; }
@@ -2389,6 +2402,7 @@ export async function originateLiveVoiceScenarioCall(
   const result = await originateGuarded(target, creds, `Local/${target}@${DIALPLAN_CONTEXT}/n`, LIVE_VOICE_ARI_APP, {
     callerId: options?.callerId ?? "Royal Home",
     channelId: options?.channelId,
+    dialplan: options?.dialplanEntry,
   });
   if (!result.ok || !result.channelId) {
     activeCallsByNumber.delete(target);

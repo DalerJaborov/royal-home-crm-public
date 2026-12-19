@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2616**; вместе с задачами по расписанию и фоновыми заданиями — **4711**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2620**; вместе с задачами по расписанию и фоновыми заданиями — **4719**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -18558,6 +18558,27 @@
 - если !(await stationAuthorized(req.headers[TOKEN_HEADER]))
   - return res.status(404).end();
     · ответ 404
+- const prompt = await findStationPrompt(req.params.name);
+  · зовёт findStationPrompt()
+- если prompt
+  - const promptPath = whisperFilePath(prompt.fileName, "wav");
+    · зовёт whisperFilePath()
+  - если !fs.existsSync(promptPath)
+    - return res.status(404).end();
+      · ответ 404
+  - res.type("audio/wav");
+    · ставит заголовок ответа
+  - return res.sendFile(path.basename(promptPath), { root: path.dirname(promptPath) }, (err)
+    · ответ 404
+    · запись в журнал ошибок
+    - если err
+      - если !res.headersSent
+        - res.status(404).end();
+          · ответ 404
+      - return;
+        · дальше не идёт, ничего не меняя
+    - void markStationPromptFetched(prompt.fileName, prompt.digest).catch((markErr)
+      · запись в журнал ошибок
 - const row = (await prisma.callWhisper.findUnique({ where: { fileName: req.params.name }, select: { fileName: …
   · читает в базе: callWhisper
   · читает в базе: propertyWhisper
@@ -24995,8 +25016,10 @@
       - если hasLiveCall(agent.id) || (held && held.until > now.getTime())
         - continue;
           · переходит к следующему
-      - const order = chooseRedialOrder({ clientFirstEnabled: settings.clientFirst, agentBusy: false, agentOnline: se…
+      - const order = chooseRedialOrder(orderInput);
         · зовёт chooseRedialOrder()
+      - const skip = settings.clientFirst && order === "agent_first" ? clientFirstSkipReason(orderInput) : null;
+        · зовёт clientFirstSkipReason()
       - если result === "postponed"
         - continue;
           · переходит к следующему
@@ -29500,6 +29523,43 @@
   - return;
     · дальше не идёт, ничего не меняя
 - пробует
+  - пробует
+    - const prompts = await syncStationPrompts();
+      · зовёт syncStationPrompts()
+      - const rows = await prisma.stationPrompt.findMany();
+        · читает в базе: stationPrompt
+      - для каждого: const key of STATION_PROMPT_KEYS
+        - const digest = stationPromptDigest(key);
+          · зовёт stationPromptDigest()
+        - const fileName = stationPromptFileName(key);
+          · зовёт stationPromptFileName()
+        - если row?.digest === digest && (await whisperFilesExist(fileName))
+          - continue;
+            · переходит к следующему
+        - пробует
+          - const { durationMs, skipped } = await assembleWhisper([text], { language, voice: CALL_WHISPER_VOICE, fileName…
+            · зовёт assembleWhisper()
+          - если skipped > 0
+            - throw new Error("синтез не прочитал фразу");
+              · ошибка Error — «синтез не прочитал фразу»
+          - await prisma.stationPrompt.upsert({ where: { key }, create: { key, fileName, digest, text, durationMs }, upda…
+            · создаёт или меняет в базе: stationPrompt
+        - если сорвалось
+          - если err instanceof WhisperQuotaPausedError
+            - break;
+              · прекращает перебор
+          - await logSystemError("telephony", `Фраза станции «${key}» не озвучилась: ${describeError(err)}`, { dedupKey: …
+            · запись в журнал ошибок
+    - если prompts.rendered || prompts.failed
+      - console.log(`[cron] Фразы станции: озвучено ${prompts.rendered}, отказов ${prompts.failed}`);
+        · пишет строку в журнал сервера
+  - если сорвалось
+    - reportCronTickError("Ошибка озвучки фраз станции", err);
+      · зовёт reportCronTickError()
+      - const reason = markCronTickFailed(label, err);
+        · зовёт markCronTickFailed()
+      - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+        · запись в журнал ошибок
   - const { rendered, removed, failed } = await syncWhispers();
     · зовёт syncWhispers()
     - const settings = await loadWhisperSettings();

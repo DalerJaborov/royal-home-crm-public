@@ -81,6 +81,19 @@ export interface ActiveCall {
   redial?: boolean;
   /** Звонок автодозвона агента (outboundRedial.ts): итог по окончании пишется в строку очереди. */
   outboundRedialId?: string;
+  /**
+   * Робот соединяет клиента с агентом (19.12.2026, автодозвон «сначала клиент», redialConnect.ts).
+   * Отслеживаемый канал — канал КЛИЕНТА (он уже ответил роботу), второе плечо — к агенту. Поэтому события
+   * Dial и DIALSTATUS здесь про агента и в итог не идут: разговор начинается только с соединения клиента с
+   * агентом после его кнопки 1 (noteRobotConnectAck), иначе автоответчик оператора засчитался бы разговором.
+   * Не соединили — «агент не взял», серия закрывается задачей агенту; что слышал клиент — robotStage.
+   */
+  robotConnect?: boolean;
+  /**
+   * Что станция успела сделать, когда не соединили (RH_RC_STAGE, noteRobotConnectStage): missed — играет клиенту
+   * «специалист перезвонит», said — доиграла. Нет — клиент положил трубку, пока ждал соединения.
+   */
+  robotStage?: "missed" | "said";
   state: CallState;
   startedAt: Date;
   /**
@@ -256,9 +269,37 @@ export function confirmClientAnswer(channelId: string): void {
   call.answerConfirmed = true;
 }
 
+/**
+ * Клиента соединили с агентом после его кнопки 1 на пути «сначала клиент» (событие ChannelVarset RH_RC_ACK на
+ * канале Local в royalhome-redial-bridged, значение — id канала клиента). С этой секунды идёт разговор: от неё
+ * считается длительность (не от ответа агента — он ещё слушает подсказку). Повтор события ничего не меняет.
+ */
+export function noteRobotConnectAck(clientChannelId: string): boolean {
+  const call = calls.get(clientChannelId);
+  // Станция уже пошла по ветке «не соединили» (robotStage) — запоздалое событие соединения не разговор.
+  if (!call || !call.robotConnect || call.state === "ended" || call.answeredAt || call.robotStage) return false;
+  call.state = "talking";
+  call.clientRang = true;
+  call.answeredAt = new Date();
+  call.answerConfirmed = true;
+  return true;
+}
+
+/** Стадия «не соединили» на канале клиента (событие ChannelVarset RH_RC_STAGE). Назад не откатывается. */
+export function noteRobotConnectStage(clientChannelId: string, stage: string): boolean {
+  const call = calls.get(clientChannelId);
+  if (!call || !call.robotConnect || call.answeredAt) return false;
+  if (stage !== "missed" && stage !== "said") return false;
+  if (call.robotStage === "said") return false;
+  call.robotStage = stage;
+  return true;
+}
+
 export function setCallState(channelId: string, state: CallState): void {
   const call = calls.get(channelId);
   if (!call || call.state === "ended") return;
+  // Стадии «сначала клиент» ставит только подтверждение агента (noteRobotConnectAck): ответ его плеча — не разговор.
+  if (call.robotConnect) return;
   call.state = state;
   // Обе стадии означают, что агент уже на линии и станция набирает клиента:
   // "ringing_client" — телефон клиента звонит, "talking" — он ответил. Отмечаем и на
@@ -303,6 +344,8 @@ const NO_ANSWER_STATUSES = new Set(["BUSY", "NOANSWER", "CONGESTION", "CHANUNAVA
 export function applyStationDialResult(channelId: string, result: StationDialResult): void {
   const call = calls.get(channelId);
   if (!call || call.state === "ended" || !result.status) return;
+  // Второе плечо робота — к агенту, не к клиенту: его DIALSTATUS итог не решает (см. robotConnect).
+  if (call.robotConnect) return;
 
   if (NO_ANSWER_STATUSES.has(result.status)) {
     // Телефон клиента звонил (станция дошла до второго плеча) — значит это именно
@@ -388,6 +431,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
   call.endedAt = new Date();
   const seconds = talkSeconds(call);
   call.state = "ended";
+  // Робот соединял, клиента с агентом не соединили (robotConnect): что именно слышал клиент — robotNotConnectedText.
+  const robotNotConnected = !!call.robotConnect && !call.answeredAt;
   // Три разных итога, а не два: «агент не снял трубку» — это НЕ недозвон клиенту,
   // телефон клиента в этом случае не звонил (см. поле clientRang).
   /**
@@ -398,7 +443,9 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
   const cancelled = !!call.cancelledByAgent && !call.answeredAt;
   call.outcome = call.answeredAt
     ? `Поговорили ${formatDuration(seconds)}`
-    : cancelled
+    : robotNotConnected
+      ? robotNotConnectedText(call.robotStage).short
+      : cancelled
       ? "Вызов отменён"
       : call.clientRang
         ? capitalize(describeNoAnswerReason(call.dialStatus, call.clientPhone).short)
@@ -475,7 +522,9 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
       const noAnswerReason = describeNoAnswerReason(call.dialStatus, call.clientPhone);
       const outcomeText = call.answeredAt
         ? `разговор ${formatDuration(seconds)}`
-        : cancelled
+        : robotNotConnected
+          ? robotNotConnectedText(call.robotStage).note
+          : cancelled
           ? "звонок отменён агентом — телефон клиента уже звонил"
           : clientDidNotAnswer
             ? noAnswerReason.short
@@ -510,6 +559,10 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
             ? `Станция подтвердила завершение позже: ${outcomeText}`
             : call.archiveReview
             ? `${ARCHIVE_REVIEW_NOTE_PREFIX}: ${outcomeText}`
+            : call.robotConnect
+            ? call.answeredAt
+              ? `${ROBOT_CONNECT_NOTE_PREFIX}: разговор с агентом ${formatDuration(seconds)}`
+              : `${ROBOT_CONNECT_NOTE_PREFIX}: ${robotNotConnectedText(call.robotStage).note}`
             : call.answeredAt
             ? `Звонок через CRM, разговор ${formatDuration(seconds)}`
             : cancelled
@@ -585,7 +638,10 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
       if (!call.redial) recordAgentCallAttempt(call.agentId, call.clientId, callAttempt, call.endedAt);
       // Итог звонка автодозвона агента: строка очереди узнаёт, чем кончилась попытка (решает дальше тик).
       if (call.outboundRedialId) {
-        void recordOutboundRedialOutcome({ redialId: call.outboundRedialId, outcome: outcomeFromCallAttempt(callAttempt), dialStatus: call.dialStatus }).catch((err) =>
+        // Агент не подтвердил на пути «сначала клиент»: клиенту уже сказали, что перезвонят, роботом его больше
+        // не набираем, серия закрывается задачей агенту (client_waiting), а не повтором через 10 минут.
+        const redialOutcome = robotNotConnected ? "client_waiting" : outcomeFromCallAttempt(callAttempt);
+        void recordOutboundRedialOutcome({ redialId: call.outboundRedialId, outcome: redialOutcome, dialStatus: call.dialStatus }).catch((err) =>
           logSystemError("telephony", `Автодозвон агента: итог звонка не записан: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "outbound-redial-outcome" })
         );
       }
@@ -804,6 +860,31 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
 
   setTimeout(() => calls.delete(channelId), KEEP_ENDED_MS).unref?.();
   return call;
+}
+
+/** Подпись звонка «робот соединяет клиента с агентом» в хронологии (автодозвон «сначала клиент»). */
+export const ROBOT_CONNECT_NOTE_PREFIX = "Автодозвон: робот соединил клиента с агентом";
+/**
+ * Честный итог «не соединили» (ревью 19.12.2026, п.7): «клиенту сказали» — только если станция доиграла фразу.
+ * Во всех случаях клиент ответил роботу и ждёт звонка агента (серия — client_waiting).
+ */
+export function robotNotConnectedText(stage: "missed" | "said" | undefined): { short: string; note: string } {
+  if (stage === "said") {
+    return {
+      short: "Агент не взял: клиенту сказали, что перезвоните",
+      note: "клиент ответил, вы не взяли трубку или не нажали 1; клиенту сказали, что вы перезвоните",
+    };
+  }
+  if (stage === "missed") {
+    return {
+      short: "Агент не взял, клиент не дослушал",
+      note: "клиент ответил, вы не взяли трубку или не нажали 1; клиент положил трубку, не дослушав, что вы перезвоните",
+    };
+  }
+  return {
+    short: "Клиент не дождался соединения",
+    note: "клиент ответил и положил трубку, пока ждал соединения с вами; перезвоните ему",
+  };
 }
 
 /** Только для тестов: полностью очистить состояние. */

@@ -36,6 +36,8 @@ const REVIEWED_EVIDENCE_READERS = new Set([
   "lib/telephony/callbackConnect.ts",
   "lib/telephony/incomingCalls.ts",
   "lib/telephony/missedCallEscalation.ts",
+  // только заводит запись звонка робот → агент (автодозвон «сначала клиент»), звонков не читает
+  "lib/telephony/outboundRedialClientFirst.ts",
   "lib/telephony/voicemailIngest.ts",
   "routes/ai.ts",
   "services/leads/intake.ts",

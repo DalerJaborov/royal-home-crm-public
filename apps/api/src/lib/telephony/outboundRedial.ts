@@ -3,11 +3,12 @@ import { describeError } from "../describeError.js";
 import { dushanbeDateString } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
 import { phoneTail } from "../clientPhones.js";
-import { loadAriCredentials, listEndpoints, agentDeviceOnline } from "./ariClient.js";
 import { beginOrigination, endOrigination, hasLiveCall } from "./callTracker.js";
 import { AUTO_CONNECT_MAX_AGE_MS, dialOperatorThenClient } from "./callbackConnect.js";
 import {
   chooseRedialOrder,
+  clientFirstSkipLogLine,
+  clientFirstSkipReason,
   nextMorning,
   normalizeRedialReason,
   OUTBOUND_REDIAL_NOTE_PREFIX,
@@ -42,8 +43,9 @@ import { alignToRedialWindow, isRedialWorkingTime } from "./redialSchedule.js";
  *
  * ОДИН ПУТЬ ЗВОНКА. «Сначала агент»: dialOperatorThenClient (тот же, что у автоперезвона пропущенным и кнопки
  * «Позвонить»), только звонит не дежурному, а агенту этого клиента: запись, расшифровка, исход и хронология те же.
- * «Сначала клиент» (рубильник outboundRedialClientFirst, ВЫКЛ): outboundRedialClientFirst.ts, робот набирает клиента
- * и соединяет с агентом. Агент не в сети или робот не готов: «сначала агент».
+ * «Сначала клиент» (рубильник outboundRedialClientFirst): outboundRedialClientFirst.ts, робот набирает клиента
+ * и соединяет с агентом на мобильный путём станции royalhome-redial-connect. Путь не установлен на станции, агенту
+ * некуда звонить или робот не готов: «сначала агент», причина одной строкой в журнал процесса.
  *
  * ЗАДАЧА И ОЧЕРЕДЬ В СВЯЗКЕ. «CRM перезвонит сама» висит у агента, только пока живёт строка очереди: серия
  * закрылась без разговора (устарела, рубильник выключили, звонить некому) — задача становится «перезвоните сами».
@@ -310,7 +312,6 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
 
   const { workStart, workEnd } = settings;
   const companyCal = redialCalendar(settings);
-  let onlineCache: AgentOnlineProbe | null = null;
   for (const row of candidates) {
     const closedBy = await closeReasonBeforeDial(row);
     if (closedBy) {
@@ -351,44 +352,29 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
       await postpone(row, new Date(now.getTime() + OUTBOUND_REDIAL_BUSY_RETRY_MS), now);
       continue;
     }
-    onlineCache ??= makeOnlineProbe();
-    const order = chooseRedialOrder({
+    const gate = settings.clientFirst ? await clientFirstInputs(agent) : null;
+    const orderInput = {
       clientFirstEnabled: settings.clientFirst,
       agentBusy: false,
-      agentOnline: settings.clientFirst ? await onlineCache(agent.sipExtension) : false,
-      robotReady: settings.clientFirst ? await robotReady() : false,
-    });
-    const result = await dialRow(row, agent, order, now);
+      ...(gate ?? { agentReachable: false, connectRoute: "missing" as const, promptsReady: false, robotReady: false }),
+    };
+    const order = chooseRedialOrder(orderInput);
+    const skip = settings.clientFirst && order === "agent_first" ? clientFirstSkipReason(orderInput) : null;
+    const result = await dialRow(row, agent, order, now, skip);
     if (result === "postponed") continue;
     return result;
   }
   return "postponed";
 }
 
-type AgentOnlineProbe = (extension: string) => Promise<boolean>;
-
-/** SIP-трубка агента зарегистрирована на станции. Один запрос к станции на тик. */
-function makeOnlineProbe(): AgentOnlineProbe {
-  let endpoints: Awaited<ReturnType<typeof listEndpoints>> | null | undefined;
-  return async (extension) => {
-    if (endpoints === undefined) {
-      try {
-        const creds = await loadAriCredentials();
-        endpoints = creds ? await listEndpoints(creds) : null;
-      } catch {
-        endpoints = null;
-      }
-    }
-    return endpoints ? agentDeviceOnline(endpoints, extension) : false;
-  };
-}
-
-async function robotReady(): Promise<boolean> {
+/** Что нужно для «сначала клиент» прямо сейчас (робот, путь станции, куда звонить агенту). Сбой — «не готово». */
+async function clientFirstInputs(agent: RedialAgent): Promise<{ agentReachable: boolean; connectRoute: "present" | "missing" | "unknown"; promptsReady: boolean; robotReady: boolean }> {
   try {
     const mod = await import("./outboundRedialClientFirst.js");
-    return await mod.clientFirstRobotReady();
-  } catch {
-    return false;
+    return await mod.clientFirstReadiness(agent);
+  } catch (err) {
+    console.warn(`[автодозвон] готовность «сначала клиент» не проверена: ${describeError(err)}`);
+    return { agentReachable: false, connectRoute: "unknown", promptsReady: false, robotReady: false };
   }
 }
 
@@ -396,7 +382,9 @@ async function dialRow(
   row: Row,
   agent: RedialAgent,
   order: "client_first" | "agent_first" | "wait",
-  now: Date
+  now: Date,
+  /** Почему не «сначала клиент» при включённом рубильнике: одна строка в журнал процесса. */
+  clientFirstSkip: string | null = null
 ): Promise<OutboundRedialTickStatus | "postponed"> {
   if (order === "wait" || !beginOrigination(agent.id)) {
     await postpone(row, new Date(now.getTime() + OUTBOUND_REDIAL_BUSY_RETRY_MS), now);
@@ -434,6 +422,7 @@ async function dialRow(
       return "postponed";
     }
 
+    if (clientFirstSkip) console.log(clientFirstSkipLogLine(clientFirstSkip, client.shortId));
     let used: "client_first" | "agent_first" = order;
     let outcome: "connected" | "failed" | "not_dialable" = "failed";
     let interactionId: string | null = null;
@@ -446,6 +435,7 @@ async function dialRow(
         interactionId = started.interactionId;
       } else {
         // Робот не набрал (линия занята, запрет, сбой): запасной путь «сначала агент», попытка не потеряна.
+        console.log(clientFirstSkipLogLine(`робот отказал до набора: ${started.reason}`, client.shortId));
         robotHold.delete(agent.id);
         used = "agent_first";
       }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   chooseRedialOrder,
+  clientFirstSkipLogLine,
+  clientFirstSkipReason,
   normalizeRedialReason,
   nextMorning,
   OUTBOUND_REDIAL_MAX_CALLS,
@@ -107,22 +109,43 @@ describe("normalizeRedialReason", () => {
 });
 
 describe("порядок звонка: сначала клиент или сначала агент", () => {
-  const base = { clientFirstEnabled: true, agentBusy: false, agentOnline: true, robotReady: true };
+  const base = { clientFirstEnabled: true, agentBusy: false, agentReachable: true, connectRoute: "present" as const, promptsReady: true, robotReady: true };
   it("всё готово: сначала клиент", () => {
     expect(chooseRedialOrder(base)).toBe("client_first");
+    expect(clientFirstSkipReason(base)).toBeNull();
   });
   it("рубильник выключен: сначала агент", () => {
     expect(chooseRedialOrder({ ...base, clientFirstEnabled: false })).toBe("agent_first");
   });
-  it("агент не в сети: сначала агент", () => {
-    expect(chooseRedialOrder({ ...base, agentOnline: false })).toBe("agent_first");
+  it("агенту некуда звонить: сначала агент", () => {
+    expect(chooseRedialOrder({ ...base, agentReachable: false })).toBe("agent_first");
+    expect(clientFirstSkipReason({ ...base, agentReachable: false })).toBe("agent_unreachable");
+  });
+  it("на станции нет пути royalhome-redial-connect: сначала агент, как до 19.12 (предохранитель)", () => {
+    expect(chooseRedialOrder({ ...base, connectRoute: "missing" })).toBe("agent_first");
+    expect(clientFirstSkipReason({ ...base, connectRoute: "missing" })).toBe("route_missing");
+  });
+  it("станция не ответила про путь: не «да», сначала агент", () => {
+    expect(chooseRedialOrder({ ...base, connectRoute: "unknown" })).toBe("agent_first");
+    expect(clientFirstSkipReason({ ...base, connectRoute: "unknown" })).toBe("route_unknown");
+  });
+  it("путь есть, но станция ещё не скачала фразы: сначала агент (агент не услышит английский, клиент — тишину)", () => {
+    expect(chooseRedialOrder({ ...base, promptsReady: false })).toBe("agent_first");
+    expect(clientFirstSkipReason({ ...base, promptsReady: false })).toBe("prompts_missing");
   });
   it("робот не готов: сначала агент", () => {
     expect(chooseRedialOrder({ ...base, robotReady: false })).toBe("agent_first");
+    expect(clientFirstSkipReason({ ...base, robotReady: false })).toBe("robot_not_ready");
   });
   it("агент в разговоре: ждать, звонить не надо ни так ни так", () => {
     expect(chooseRedialOrder({ ...base, agentBusy: true })).toBe("wait");
     expect(chooseRedialOrder({ ...base, clientFirstEnabled: false, agentBusy: true })).toBe("wait");
+  });
+  it("строка журнала: причина словами и номер карточки, без телефона", () => {
+    const line = clientFirstSkipLogLine("route_missing", 463);
+    expect(line).toContain("463");
+    expect(line).toContain("royalhome-redial-connect");
+    expect(line).not.toMatch(/\d{9}/);
   });
 });
 
