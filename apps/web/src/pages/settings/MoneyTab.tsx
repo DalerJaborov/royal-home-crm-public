@@ -360,7 +360,9 @@ export function AiDailySpendCapSection() {
         Если за сутки по Душанбе расход на ИИ дойдёт до этой суммы, до полуночи встанут на паузу фоновые
         разборы: разбор звонков, заполнение карточек, оценка клиентов, сводки, тексты для объявлений и
         кнопки ИИ у сотрудников. Ответы бота клиентам, ответы под постами и приём заявок работают как
-        обычно. Пусто или 0 — без предела.
+        обычно. Шабнам, обложки и ролики, озвучка и сравнение с рынком считаются в сумму расхода, но
+        этим пределом не останавливаются — у помощницы и живого голоса свои собственные пределы.
+        Пусто или 0 — без предела.
       </p>
       <form onSubmit={handleSave} className="mod">
         <div className="t">
@@ -376,7 +378,16 @@ export function AiDailySpendCapSection() {
               max={AI_DAILY_CAP_MAX_USD}
               inputMode="decimal"
               value={cap}
-              onChange={(e) => setCap(e.target.value)}
+              onChange={(e) => {
+                // Неверный промежуточный ввод («5-», «1e») браузер отдаёт как value="" —
+                // без этой проверки он молча сохранился бы как «без предела» (аудит 19.12.2026).
+                if (e.target.validity.badInput) {
+                  setInvalid(true);
+                  return;
+                }
+                setInvalid(false);
+                setCap(e.target.value);
+              }}
               aria-label="Дневной предел расходов на ИИ, долларов"
               aria-invalid={invalid || undefined}
             />
