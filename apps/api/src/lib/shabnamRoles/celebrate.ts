@@ -5,7 +5,7 @@ import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeWallClock } from "../dushanbeTime.js";
 import { askBirthdayCheck, dateChangedToday } from "./birthdayCheck.js";
 import { renderCelebrationCard } from "./celebrateCard.js";
-import { groupPostExists, postToTeamGroup, recentGroupTexts, remindTeamGroupMissing, resolveTeamGroupChatId, VOICE_MAX_CHARS } from "./groupDoor.js";
+import { groupPostExists, postToTeamGroup, recentGroupTexts, remindTeamGroupMissing, resolveTeamGroupChatId, teamGroupQuietNow, VOICE_MAX_CHARS } from "./groupDoor.js";
 import { plainHumanText } from "./plainText.js";
 import { randomCelebrationSticker } from "./stickers.js";
 
@@ -143,6 +143,9 @@ export function voiceLine(html: string): string | null {
 
 export async function runCelebrations(now = new Date(), rand: () => number = Math.random): Promise<number> {
   if (!(await automationSwitchOn("shabnamCelebrateEnabled"))) return 0;
+  // Тихие часы группы (08:00–21:30): дверь ночью всё равно не пустит, так что открытку не рисуем и сделки не читаем
+  // впустую. Повод не сгорает: журнал поста не заведён, утренний тик смотрит сделки за сутки и отправит его один раз.
+  if (teamGroupQuietNow(now)) return 0;
   const voiceOn = await automationSwitchOn("shabnamGroupVoiceEnabled");
   const voice = (html: string) => (voiceOn && rand() < VOICE_SHARE ? voiceLine(html) : null);
   let sent = 0;
