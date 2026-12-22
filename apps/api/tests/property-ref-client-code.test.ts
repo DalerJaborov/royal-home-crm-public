@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import bcrypt from "bcrypt";
 import request from "supertest";
@@ -108,6 +108,24 @@ describe("чей номер: объекта, продавца или клиен�
     await prisma.property.update({ where: { id: second.id }, data: { deletedAt: new Date() } });
   });
 
+  it("кандидаты по продавцу и по словам: номер собственника в названии и адресе закрыт (ревью 22.12)", async () => {
+    const { resolveRefOrThrow } = await import("../src/ai/assistant/tools/propertyToolSupport.js");
+    const ownerPhone = "+992935001234";
+    const word = `кандидатслово${runId}`;
+    const seller = await prisma.client.create({
+      data: { fullName: `Продавец двух ${runId}`, phone: phone(), source: "PHONE_CALL", kind: "SELLER", assignedAgentId: owner.id, acceptedAt: new Date() },
+    });
+    clientIds.push(seller.id);
+    for (const n of [1, 2]) await mkProperty(`${word} ${n} звонить ${ownerPhone}`, { sellerClientId: seller.id, address: `Тестовая ${n}, собственник ${ownerPhone}` });
+    const actor = { agentId: owner.id, can: () => false };
+    for (const ref of [`ПР-${seller.shortId}`, word]) {
+      const err = await resolveRefOrThrow(ref, actor).then(() => null, (e: unknown) => e as { code: string; extra: { candidates: Array<{ title: string | null; address: string | null }> } });
+      expect(err?.code, ref).toBe("REF_AMBIGUOUS");
+      expect(err!.extra.candidates).toHaveLength(2);
+      expect(JSON.stringify(err!.extra.candidates), ref).not.toMatch(/935001234|935\s?00/);
+    }
+  });
+
   it("ОБ- и голый номер находят объект как раньше (поиск помощницы и списка CRM)", async () => {
     expect((await findPropertiesByRef(`ОБ-${sellerShortId}`)).properties[0]?.id).toBe(sameNumberProperty);
     expect((await findPropertiesByRef(String(sellerShortId))).properties[0]?.id).toBe(sameNumberProperty);
@@ -118,6 +136,20 @@ describe("чей номер: объекта, продавца или клиен�
     const ids = (body: { items?: { id: string }[] }) => (body.items ?? []).map((p) => p.id);
     expect(ids(await search(`ОБ-${String(sellerShortId).padStart(6, "0")}`))).toContain(sameNumberProperty);
     expect(ids(await search(`ПР-${String(sellerShortId).padStart(6, "0")}`))).not.toContain(sameNumberProperty);
+  });
+
+  it("сторож веба: ни один экран не ищет объект через parseShortCode (он срезает ПК/ПР), только parsePropertyShortCode", () => {
+    const web = path.resolve(__dirname, "../../web/src");
+    const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? (e.name === "node_modules" ? [] : walk(path.join(dir, e.name))) : /\.(ts|tsx)$/.test(e.name) && !/\.test\./.test(e.name) ? [path.join(dir, e.name)] : []);
+    const files = walk(web);
+    expect(files.length).toBeGreaterThan(100);
+    for (const file of files) expect(readFileSync(file, "utf8"), file).not.toMatch(/\bparseShortCode\(/);
+    // Строка из окна «Привязать объекты» считает номером только №/#/об/ob — ПК и ПР в неё не попадают.
+    expect(readFileSync(path.join(web, "lib/adPropertySearch.ts"), "utf8")).toMatch(/\(\?:№\|#\|n\|об\|ob\)\?/);
+    // Код из переписки (operatorShowingDetector): число или «ОБ-…», не «все цифры строки».
+    const detector = readFileSync(path.resolve(__dirname, "../src/lib/operatorShowingDetector.ts"), "utf8");
+    expect(detector).not.toMatch(/replace\(\/\[\^\\d\]\/g/);
   });
 
   it("сторож: двери поиска объекта не берут номер через parseShortCode (он срезает ПК/ПР)", () => {

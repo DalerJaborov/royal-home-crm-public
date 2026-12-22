@@ -256,6 +256,18 @@ export type PropertyRefResolution =
   | { ok: true; id: string; shortId: number }
   | { ok: false; reason: "NOT_FOUND" | "AMBIGUOUS" | "EMPTY"; message: string; candidates: PropertyRefCandidate[] };
 
+/**
+ * КАНДИДАТЫ ДЛЯ ОТВЕТА ЧЕЛОВЕКУ — ОДНО МЕСТО, где название и адрес объекта выходят из двери (ревью 22.12.2026:
+ * два одинаковых списка — для слов и для продавца — давали два вывода мимо сторожа). Текст объекта здесь СЫРОЙ:
+ * номер собственника в нём встречается, поэтому маска стоит у единственного читателя списка —
+ * `resolveRefOrThrow` (ai/assistant/tools/propertyToolSupport.ts) пропускает title и address через
+ * `previewPropertyField` (номер закрыт целиком, как в группе, для любого зрителя). Новый читатель `candidates`
+ * обязан делать то же. Продавец (ПР) и слова — один и тот же путь.
+ */
+function candidatesOf(rows: PropertyRefRecord[]): PropertyRefCandidate[] {
+  return rows.map((p) => ({ id: p.id, shortId: p.shortId, title: p.title, address: p.address }));
+}
+
 /** Предел кандидатов в ответе человеку. */
 const CANDIDATES_LIMIT = 5;
 const NOT_FOUND_MESSAGE = "Такой объект не найден. Укажите номер ОБ- из карточки.";
@@ -281,7 +293,7 @@ export async function resolvePropertyRef(rawRef: string, viewer?: PropertyRefVie
       ok: false,
       reason: "AMBIGUOUS",
       message: "У этого продавца несколько объектов — уточните номер ОБ-.",
-      candidates: rows.map((p) => ({ id: p.id, shortId: p.shortId, title: p.title, address: p.address })),
+      candidates: candidatesOf(rows),
     };
   }
   if (found.kind === "somon") return notFound("Ссылки Somon в карточке объекта не хранятся — укажите номер ОБ-.");
@@ -310,7 +322,7 @@ export async function resolvePropertyRef(rawRef: string, viewer?: PropertyRefVie
       ok: false,
       reason: "AMBIGUOUS",
       message: "Подходит несколько объектов — уточните номер ОБ-.",
-      candidates: rows.map((p) => ({ id: p.id, shortId: p.shortId, title: p.title, address: p.address })),
+      candidates: candidatesOf(rows),
     };
   }
   return notFound(found.kind === "instagram" ? "По этой ссылке на Instagram объект в CRM не найден." : NOT_FOUND_MESSAGE);
