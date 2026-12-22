@@ -49,7 +49,7 @@ function load() {
     // «Забудь про меня» (жизнь Шабнам): разбор фразы настоящий.
     "../lib/shabnamLife/memory.js": lifeMemory,
     "../lib/shabnamWords.js": { fixShabnamWords: async (text: string) => text },
-    "../lib/shabnamWordLearning.js": { noteWordCorrectionFromGroup: async () => ({ kind: "none" }), learnWordCorrection: async () => ({ kind: "none" }) },
+    "../lib/shabnamWordLearning.js": { noteWordCorrectionFromGroup: async () => ({ kind: "none" }) },
     "./assistantDialogState.js": { ...dialogState, mergeAssistantDialog: async () => undefined, clearAssistantDialog: async () => undefined, patchLiveAssistantDialog: async () => undefined },
     "./sentMessageLog.js": sentLog,
     "./staffClip.js": { handleStaffClipText: async () => false, handleStaffClipMessage: clip },

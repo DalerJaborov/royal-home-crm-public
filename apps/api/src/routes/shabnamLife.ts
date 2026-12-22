@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
+import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
 import { requireAuth } from "../auth/middleware.js";
 import { requireProductOwner } from "../lib/productOwner.js";
-import { resetWordFixCache } from "../lib/shabnamWords.js";
+import { resetWordFixCache, WORD_MEMORY_KIND } from "../lib/shabnamWords.js";
 
 /**
  * «МЫСЛИ ШАБНАМ» (29.11.2026, «жизнь Шабнам»): журнал порывов и её память — для экрана CRM рядом с личкой директора.
@@ -38,19 +39,24 @@ const memoryQuery = z.object({
 shabnamLifeRouter.get("/memories", requireAuth, requireProductOwner, async (req, res) => {
   const parsed = memoryQuery.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: "Неверные параметры" });
-  const items = await prisma.shabnamMemory.findMany({
-    where: parsed.data.kind ? { kind: parsed.data.kind } : {},
+  const list = (where: Prisma.ShabnamMemoryWhereInput) => prisma.shabnamMemory.findMany({
+    where,
     orderBy: { createdAt: "desc" },
     take: parsed.data.limit,
     select: { id: true, kind: true, text: true, quote: true, occurredAt: true, useCount: true, expiresAt: true },
   });
-  res.json({ items });
+  if (parsed.data.kind) return res.json({ items: await list({ kind: parsed.data.kind }) });
+  // Выученные слова действуют на все её тексты, поэтому всегда сверху: за пару недель их вытеснил бы ночной дневник.
+  const [words, rest] = await Promise.all([list({ kind: WORD_MEMORY_KIND }), list({ kind: { not: WORD_MEMORY_KIND } })]);
+  res.json({ items: [...words, ...rest] });
 });
 
 shabnamLifeRouter.delete("/memories/:id", requireAuth, requireProductOwner, async (req, res) => {
   const id = z.string().uuid().safeParse(req.params.id);
   if (!id.success) return res.status(400).json({ error: "Неверный номер" });
-  const removed = await prisma.shabnamMemory.deleteMany({ where: { id: id.data } });
+  const row = await prisma.shabnamMemory.findUnique({ where: { id: id.data }, select: { kind: true, text: true } });
+  // Слово стираем вместе с его двойниками, иначе пара продолжила бы действовать.
+  const removed = await prisma.shabnamMemory.deleteMany({ where: row?.kind === WORD_MEMORY_KIND ? { kind: row.kind, text: row.text } : { id: id.data } });
   if (!removed.count) return res.status(404).json({ error: "Не найдено" });
   // Удалили выученное слово: перестаёт действовать сразу, во втором процессе в пределах минуты.
   resetWordFixCache();

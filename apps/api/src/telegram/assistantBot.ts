@@ -2,7 +2,7 @@ import { handleCelebrationSticker, openStickerTeachWindow, stickerTeachRequest, 
 import { audioWithRequestPrompt, bareAudioQuestion, emojiChitChat, hasBareAudio, isBareAudioFile, isShortAnimation, reactionFor, rememberBareAudio, stickerTeachPrompt, takeBareAudio } from "./assistantPrivateHuman.js";
 import { handleTraineeTraining } from "./traineeTraining.js";
 import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
-import { learnWordCorrection, noteWordCorrectionFromGroup } from "../lib/shabnamWordLearning.js";
+import { noteWordCorrectionFromGroup } from "../lib/shabnamWordLearning.js";
 import { fixShabnamWords } from "../lib/shabnamWords.js";
 import { FORGET_REPLY_RU, FORGET_REPLY_TG, forgetPerson, isForgetMeRequest } from "../lib/shabnamLife/memory.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
@@ -1426,13 +1426,6 @@ export async function handleAssistantPrivate(
     if (turnIdentified && await assistantTurnReplied(privateTurnKey)) {
       console.log(`[telegram:assistant] ${privateTurnKey}: ответ уже отправлен, повторный ход пропущен`);
       return;
-    }
-    // Поправка слова в личке: сверяем с её прошлыми ответами этого разговора. Расшифровка голоса путает буквы сама, она не учит.
-    if (!forwardedEvidence && !fromVoice) {
-      void learnWordCorrection({
-        chatId, scope: "private", text, agentId: agent.id, telegramUserId: msg.from?.id ? String(msg.from.id) : null, toHer: true,
-        ownTexts: previous.filter((m) => m.role === "assistant").map((m) => m.content).reverse(),
-      });
     }
     const result = await runTurn({ agentId: agent.id, scope: "private", privateChatId: chatId, history, deny: send, moneyWallet, forwardedEvidence, allowPropertyCards: true,
       ownRequest: forwardedEvidence ? undefined : text,

@@ -1382,6 +1382,9 @@ export interface TelegramIncomingMessage extends TelegramMedia {
   /** Заполнено, если это ответ на другое сообщение группы — так отличаем
    *  комментарий «под постом» от случайной реплики в общем чате. */
   reply_to_message?: TelegramIncomingMessage;
+  /** Разметка текста и кнопки под сообщением: важен только факт, что они есть (lib/shabnamWordLearning.ts). */
+  entities?: unknown[];
+  reply_markup?: unknown;
   /** Ветка обсуждения. В группе-обсуждении канала Telegram ставит его КАЖДОМУ
    *  комментарию под постом и равным message_id зеркала поста — в том числе
    *  ответу на чужой комментарий и ответу на реплику бота, у которых

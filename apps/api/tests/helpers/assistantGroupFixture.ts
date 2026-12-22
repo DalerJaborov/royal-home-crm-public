@@ -186,7 +186,7 @@ export function assistantGroupFixture(options: { timerReactions?: boolean; liveS
     "../lib/shabnamRoles/birthdayCheck.js": { handleBirthdayDenial: async () => false, handleBirthdayCheckCallback: async () => false },
     // Роли Шабнам (28.11.2026): запись обещаний из группы и стикеры поздравлений к проверкам группы не относятся.
     "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
-    "../lib/shabnamWordLearning.js": { noteWordCorrectionFromGroup: async () => ({ kind: "none" }), learnWordCorrection: async () => ({ kind: "none" }) },
+    "../lib/shabnamWordLearning.js": { noteWordCorrectionFromGroup: async () => ({ kind: "none" }) },
     "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
     // «Забудь про меня» (жизнь Шабнам, 29.11.2026): своя проверка в shabnam-life-owner-and-forget; здесь — не просьба.
     "../lib/shabnamLife/memory.js": { isForgetMeRequest: () => false, forgetPerson: async () => 0, FORGET_REPLY_RU: () => "", FORGET_REPLY_TG: () => "" },

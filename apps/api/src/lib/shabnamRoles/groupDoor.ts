@@ -94,13 +94,11 @@ export const VOICE_MAX_CHARS = 200;
 
 export type GroupPostStatus = "sent" | "duplicate" | "no-group" | "muted" | "blocked" | "failed";
 
-/** Все слова серии — через поправки написания (lib/shabnamWords.ts), до проверок, журнала и озвучки. */
+/** Тексты серии — через поправки написания (lib/shabnamWords.ts), до проверок и журнала. Голос правит сама озвучка. */
 async function withFixedWords(input: GroupPostInput): Promise<GroupPostInput> {
   const followups = input.followups && await Promise.all(input.followups.map(async (f): Promise<GroupFollowup> =>
-    f.kind === "text" ? { ...f, html: await fixShabnamWords(f.html) }
-      : f.kind === "gif" && f.html ? { ...f, html: await fixShabnamWords(f.html) }
-      : f.kind === "voice" ? { ...f, voiceText: await fixShabnamWords(f.voiceText) } : f));
-  return { ...input, html: await fixShabnamWords(input.html), voiceText: input.voiceText && await fixShabnamWords(input.voiceText), followups };
+    (f.kind === "text" || f.kind === "gif") && f.html ? { ...f, html: await fixShabnamWords(f.html) } : f));
+  return { ...input, html: await fixShabnamWords(input.html), followups };
 }
 
 export async function postToTeamGroup(rawInput: GroupPostInput, now = new Date()): Promise<GroupPostStatus> {

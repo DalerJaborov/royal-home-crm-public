@@ -98,6 +98,8 @@ export async function forgetPerson(who: { telegramUserId?: string | null; agentI
     ...(who.agentId ? [{ authorAgentId: who.agentId }, { aboutAgentId: who.agentId }] : []),
   ];
   if (!or.length) return 0;
+  // Выученное слово — не личное и остаётся, но кто и какими словами поправил, забываем (ревью 22.12.2026).
+  await prisma.shabnamMemory.updateMany({ where: { kind: WORD_MEMORY_KIND, OR: or }, data: { quote: null, authorAgentId: null, authorTelegramId: null } });
   let removed = (await prisma.shabnamMemory.deleteMany({ where: { kind: { in: [...PERSONAL_MEMORY_KINDS] }, OR: or } })).count;
   // Без метки человека (дневник, шутка) — по имени сотрудника в тексте, ЦЕЛЫМ словом (третье ревью 29.11.2026: кусок
   // «Али» стирал «реалистично», «анализ», «Алишер»). База отбирает кандидатов подстрокой, решает граница слова.

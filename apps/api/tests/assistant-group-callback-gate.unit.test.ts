@@ -92,7 +92,7 @@ function fixture(type: "group" | "supergroup" | "private" = "supergroup") {
     "./assistantGroupNewcomer.js": { markGroupPeopleKnown: async () => undefined },
     "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
     "../lib/shabnamWords.js": { fixShabnamWords: async (text: string) => text },
-    "../lib/shabnamWordLearning.js": { noteWordCorrectionFromGroup: async () => ({ kind: "none" }), learnWordCorrection: async () => ({ kind: "none" }) },
+    "../lib/shabnamWordLearning.js": { noteWordCorrectionFromGroup: async () => ({ kind: "none" }) },
     "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
     // Имя по смыслу и текст без признаков ИИ (28.11.2026): модель имени не зовётся — нажатия кнопок имени не содержат.
     "./assistantNameModel.js": { assistantNameNeedsModel: () => false, assistantNameFastOther: () => false, classifyAssistantNameByModel: async () => "address", stripAssistantName: (t: string) => t },

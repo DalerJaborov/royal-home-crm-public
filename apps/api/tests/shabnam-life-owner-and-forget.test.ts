@@ -87,6 +87,22 @@ describe("«Мысли Шабнам» — только владелец", () => 
     expect(Array.isArray(res.body.items)).toBe(true);
   });
 
+  it("выученное слово всегда сверху списка, стирается вместе с двойником (22.12.2026)", async () => {
+    const chatId = `-100word${ownerId.slice(0, 8)}`;
+    const pair = { chatId, kind: "word", text: "намоши → намоиш", createdAt: new Date("2026-01-01T00:00:00Z") };
+    const word = await prisma.shabnamMemory.create({ data: pair });
+    await prisma.shabnamMemory.createMany({ data: [pair, { chatId, kind: "diary", text: "свежий дневник" }] });
+    try {
+      const list = await get(ownerId, "DIRECTOR", "/memories?limit=1");
+      expect(list.body.items.map((m: { kind: string }) => m.kind)).toEqual(["word", expect.not.stringMatching("word")]);
+      const del = await request(app).delete(`/api/v1/shabnam/life/memories/${word.id}`).set("Authorization", `Bearer ${signAccessToken({ sub: ownerId, role: "DIRECTOR" })}`);
+      expect(del.status).toBe(200);
+      expect((await prisma.shabnamMemory.findMany({ where: { chatId }, select: { kind: true } }))).toEqual([{ kind: "diary" }]);
+    } finally {
+      await prisma.shabnamMemory.deleteMany({ where: { chatId } });
+    }
+  });
+
   it("/me отдаёт признак владельца", async () => {
     const res = await request(app).get("/api/v1/me").set("Authorization", `Bearer ${signAccessToken({ sub: ownerId, role: "DIRECTOR" })}`);
     expect(res.body.isOwner).toBe(true);

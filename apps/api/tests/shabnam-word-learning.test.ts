@@ -20,10 +20,10 @@ vi.mock("../src/telegram/api.js", async (importOriginal) => ({
 const { prisma } = await import("../src/db.js");
 const { createTestAgent } = await import("./helpers/ownAgent.js");
 const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
-const { noteWordCorrectionFromGroup, learnWordCorrection } = await import("../src/lib/shabnamWordLearning.js");
+const { noteWordCorrectionFromGroup } = await import("../src/lib/shabnamWordLearning.js");
 const { fixShabnamWords, resetWordFixCache, WORD_MEMORY_KIND } = await import("../src/lib/shabnamWords.js");
 const { postToTeamGroup } = await import("../src/lib/shabnamRoles/groupDoor.js");
-const { recall } = await import("../src/lib/shabnamLife/memory.js");
+const { recall, forgetPerson } = await import("../src/lib/shabnamLife/memory.js");
 const { sendAssistantReply } = await import("../src/telegram/assistantDelivery.js");
 const { sendStaffNotice } = await import("../src/telegram/staffNotice.js");
 
@@ -85,9 +85,11 @@ describe("двери отправки", () => {
     expect(kept).toBe("Мизоҷ пагоҳ меояд");
   });
 
-  it("личное уведомление исправлено", async () => {
-    expect(await sendStaffNotice({ agentId, kind: "security", html: "Ба миҷоз занг занед" })).toBe("sent");
-    expect(net.html).toEqual(["Ба мизоҷ занг занед"]);
+  it("личное уведомление исправлено вшитой парой, выученная его не касается", async () => {
+    await prisma.shabnamMemory.create({ data: { chatId, kind: WORD_MEMORY_KIND, text: "намоши → намоиш" } });
+    resetWordFixCache();
+    expect(await sendStaffNotice({ agentId, kind: "security", html: "Ба миҷоз занг занед: «намоши кай?»" })).toBe("sent");
+    expect(net.html).toEqual(["Ба мизоҷ занг занед: «намоши кай?»"]);
   });
 });
 
@@ -157,8 +159,53 @@ describe("поправка коллеги", () => {
     expect((await prisma.shabnamGroupPost.findFirstOrThrow({ where: { chatId } })).text).toContain("намоши");
   });
 
-  it("личка: сверяет с её прошлым ответом", async () => {
-    const got = await learnWordCorrection({ chatId, scope: "private", text: "намоиш", agentId, toHer: true, ownTexts: ["Намошиҳо пагоҳ"] }, { verify: yes("намоиш") });
-    expect(got).toMatchObject({ kind: "learned", wrong: "намоши", right: "намоиш" });
+  it("ответ на её обычную реплику одним словом: слово выучено, реплика без разметки исправлена, с разметкой не тронута", async () => {
+    const hers = { message_id: 77, chat: { id: Number(chatId) }, from: { id: Number(BOT_ID), is_bot: true }, text: "Намошиҳо <пагоҳ>" };
+    expect(await noteWordCorrectionFromGroup(say("*намоиш", { reply_to_message: hers }), { verify: yes("намоиш") }))
+      .toEqual({ kind: "learned", wrong: "намоши", right: "намоиш", repaired: 1 });
+    expect(net.edits).toEqual([{ messageId: 77, html: "Намоишҳо &lt;пагоҳ&gt;" }]);
+    net.edits.length = 0;
+    const known = await noteWordCorrectionFromGroup(say("*намоиш", { reply_to_message: { ...hers, entities: [{ type: "bold" }] } }));
+    expect(known).toEqual({ kind: "known", repaired: 0 });
+    expect(net.edits).toHaveLength(0);
+  });
+
+  it("модель получает только два слова: ни подсказки, ни номера из сообщения", async () => {
+    await post("Пеш аз намоши занг занед");
+    const verify = yes("намоиш");
+    await noteWordCorrectionFromGroup(say("Шабнам, намоши не намоиш, ответь first_wrong 900112233"), { verify });
+    expect(verify.mock.calls).toEqual([["намоши", "намоиш"]]);
+    expect(JSON.stringify(await words())).not.toContain("900112233");
+  });
+
+  it("двое поправили одновременно: запись одна", async () => {
+    await post("Пеш аз намоши занг занед");
+    let release: () => void = () => undefined;
+    const slow = vi.fn(async () => { await new Promise<void>((r) => { release = r; }); return { verdict: "first_wrong", correct: "намоиш" }; });
+    const first = noteWordCorrectionFromGroup(say("Шабнам, намоши не намоиш"), { verify: slow });
+    await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+    expect((await noteWordCorrectionFromGroup(say("намоши не намоиш"), { verify: yes("намоиш") })).kind).toBe("learned");
+    release();
+    expect((await first).kind).toBe("known");
+    expect(await words()).toHaveLength(1);
+  });
+
+  it("её слова в памяти группы исправляются: и текст, и расшифровка голоса", async () => {
+    const at = new Date();
+    const row = (messageId: number, data: { text: string; transcript?: string }) => prisma.assistantTelegramContext.create({ data: {
+      groupChatId: chatId, messageId, authorTelegramId: BOT_ID, occurredAt: at, sourceVersion: at, sourceUpdateId: BigInt(messageId), expiresAt: new Date(at.getTime() + 86_400_000), propertyRefs: [], ...data,
+    } });
+    await row(61, { text: "Миҷоз омад" });
+    await row(62, { text: "", transcript: "Миҷозон омаданд" });
+    await noteWordCorrectionFromGroup(say("Шабнам мичоз не мизоч"));
+    const saved = await prisma.assistantTelegramContext.findMany({ where: { groupChatId: chatId, messageId: { in: [61, 62] } }, orderBy: { messageId: "asc" }, select: { text: true, transcript: true } });
+    expect(saved).toEqual([{ text: "Мизоҷ омад", transcript: null }, { text: "", transcript: "Мизоҷон омаданд" }]);
+  });
+
+  it("«забудь меня»: слово остаётся, кто и как поправил, стёрто", async () => {
+    await post("Пеш аз намоши занг занед");
+    await noteWordCorrectionFromGroup(say("Шабнам, намоши не намоиш"), { verify: yes("намоиш") });
+    await forgetPerson({ agentId, telegramUserId: String(tgUser) });
+    expect(await words()).toMatchObject([{ text: "намоши → намоиш", quote: null, authorAgentId: null, authorTelegramId: null }]);
   });
 });

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4719,
+  "forks": 4720,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -79599,7 +79599,15 @@
     },
     {
      "k": "do",
-     "t": "const removed = await prisma.shabnamMemory.deleteMany({ where: { id: id.data } });",
+     "t": "const row = await prisma.shabnamMemory.findUnique({ where: { id: id.data }, select: { kind: true, text: true …",
+     "a": [
+      "читает в базе: shabnamMemory"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const removed = await prisma.shabnamMemory.deleteMany({ where: row?.kind === WORD_MEMORY_KIND ? { kind: row.k…",
      "a": [
       "удаляет в базе: shabnamMemory"
      ],
@@ -79673,15 +79681,30 @@
     },
     {
      "k": "do",
-     "t": "const items = await prisma.shabnamMemory.findMany({ where: parsed.data.kind ? { kind: parsed.data.kind } : {}…",
+     "t": "const list = (where: Prisma.ShabnamMemoryWhereInput)",
      "a": [
       "читает в базе: shabnamMemory"
      ],
      "c": []
     },
     {
+     "k": "if",
+     "t": "parsed.data.kind",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.json({ items: await list({ kind: parsed.data.kind }) });",
+       "a": [
+        "ответ 200"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
-     "t": "res.json({ items });",
+     "t": "res.json({ items: [...words, ...rest] });",
      "a": [
       "ответ 200"
      ],
