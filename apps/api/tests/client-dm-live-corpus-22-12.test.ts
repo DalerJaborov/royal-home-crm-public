@@ -246,3 +246,31 @@ describe("7. роль «аренда» и «работа» проверяет к
     expect(turn.understanding.role).toBe("job");
   });
 });
+
+// ── 8. «Это точно скажет специалист» — только на вопрос, а не на перечень пожеланий ──────────────────────────────────────
+describe("8. перечень пожеланий — не вопрос специалисту", () => {
+  const BUYER = { role: "buyer", roleQuote: "" } as const;
+  it.each([
+    ["tg без особых букв, WhatsApp", ["Мехохам хона харам", "Дар тарафи Водонасос аз 60 то 70 квадрат ба нархи аз 500 то 600 хазор доми нав бошад"], {},
+      { question: "property_price", area: "60-70", district: "Водонасос" }],
+    ["tg, Instagram", ["Салом", "Мо хонаи 2-хонагӣ даркор дорем"], { channel: "INSTAGRAM" }, { question: "property_other", rooms: "2" }],
+    ["tg без особых букв, Instagram", ["Салом", "Мода хона дар тарафи 33 микрорайон даркор"], { channel: "INSTAGRAM" },
+      { question: "property_other", district: "33 микрорайон" }],
+    ["ru, Facebook", ["Добрый день", "Нужна 2-комнатная в Сино до 500 тысяч"], { channel: "FACEBOOK" },
+      { question: "property_price", rooms: "2", district: "Сино" }],
+    ["латиница", ["Salom", "Mo xonai 2 xonagi dar Sino darkor dorem"], { channel: "INSTAGRAM" }, { question: "property_other", rooms: "2", district: "Сино" }],
+  ])("%s: подтвердить и спросить недостающее, без «это скажет специалист»", async (_lang, lines, over, model) => {
+    const turns = await dialog(lines as string[], over as Partial<Ctx>, [null, { ...BUYER, roleQuote: (lines as string[])[1].split(" ")[0], ...(model as object) }]);
+    const last = turns[1];
+    expect(keys(last)).not.toContain("details_by_agent");
+    expect(last.text).toBeTruthy();
+  });
+
+  it.each([
+    ["tg", "Манзилро чӣ тавр санҷам, то харам?"],
+    ["ru", "Какие документы нужны для покупки?"],
+  ])("%s: настоящий вопрос без ответа у бота — по-прежнему «скажет специалист»", async (_lang, text) => {
+    const turn = (await dialog([text], { channel: "INSTAGRAM" }, [{ question: "other", role: "buyer", roleQuote: text.split(" ")[0] }]))[0];
+    expect(keys(turn).some(key => key === "details_by_agent" || key === "topic_by_agent")).toBe(true);
+  });
+});

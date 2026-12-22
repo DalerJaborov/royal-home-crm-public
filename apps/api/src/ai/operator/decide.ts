@@ -912,13 +912,15 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       // Объект не определён: на вопрос — честный ответ, а не голая просьба номера (владелец 21.11.2026, прод fc9996a9).
       if (!answers.length && contactPathOpen()) {
         if (placeAsked) answers.push(draft("place_by_agent"));
-        else if (QUESTION_FOR_AGENT.has(u.question) || (u.aboutThisProperty && u.question !== "none")) answers.push(draft(u.agentTopic ? "topic_by_agent" : "details_by_agent"));
+        else if ((QUESTION_FOR_AGENT.has(u.question) || (u.aboutThisProperty && u.question !== "none")) && askedForReal(u)) {
+          answers.push(draft(u.agentTopic ? "topic_by_agent" : "details_by_agent"));
+        }
       }
     }
     // Объект известен, его строка уже звучала, а клиент спрашивает другое («документы готовы?»): не голая просьба номера.
     // «Конкретней» / «сколько комнат?», а в карточке этого нет — честное «скажет агент» (живая находка 34).
     if (facts && !answers.length && !flow.length && (QUESTION_FOR_AGENT.has(u.question) || propertyFactsWanted(s, u, facts)) &&
-      u.question !== "property_price" && contactPathOpen()) {
+      u.question !== "property_price" && askedForReal(u) && contactPathOpen()) {
       answers.push(draft(u.agentTopic ? "topic_by_agent" : "details_by_agent"));
     }
     contact();
@@ -978,8 +980,17 @@ function propertyFactsStep(s: OperatorState, u: Understanding, focus: OperatorCo
  */
 /** Вопросы клиенту, которые бот не задаёт после жалобы: разговор уже у человека. */
 const ASK_AFTER_COMPLAINT: ReadonlySet<PhraseKey> = new Set<PhraseKey>(["ask_role", "ask_role_brand", "ask_phone", "ask_phone_seller", "ask_property_ref", "role_details_buyer", "role_details_seller", "role_details_missing"]);
+/**
+ * ВОПРОС ИЛИ ПЕРЕЧЕНЬ ПОЖЕЛАНИЙ (охота 22.12.2026: «Инро аниқ агенти мо мегӯяд» 38 раз за 10 дней, часто не на вопрос).
+ * «Дар тарафи Водонасос 60–70 квадрат, нархаш то 600 ҳазор бошад», «Мо 2-хонага даркор» — клиент перечисляет, что ищет; модель
+ * метит такое «вопросом об объекте» (property_price / property_other), и бот отвечал «это скажет специалист» на то, что ему
+ * просто сообщили. Вопрос — это «?», вопрос о месте, тема агента (документы, ипотека) или вопрос о самом объекте (код узнал
+ * его объект). Перечень с деталями без этого — не вопрос: бот подтверждает и спрашивает недостающее обычным ходом.
+ */
 function askedForReal(u: Understanding): boolean {
-  return u.question !== "other" || !u.hasDetails || /[?؟]/u.test(u.quote) || !!u.placeQuestion || !!u.agentTopic;
+  if (!u.hasDetails || /[?؟]/u.test(u.quote) || !!u.placeQuestion || !!u.agentTopic) return true;
+  if (u.question === "other") return false;
+  return !QUESTION_FOR_AGENT.has(u.question) || u.aboutThisProperty;
 }
 
 /**
