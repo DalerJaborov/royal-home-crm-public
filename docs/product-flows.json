@@ -6701,7 +6701,7 @@
        "c": [
         {
          "k": "do",
-         "t": "sendEvent(\"error\", { error: assistantErrorMessage(outcome.code, parsed.data.messages), code: outcome.code, re…",
+         "t": "sendEvent(\"error\", { error: assistantErrorMessage(outcome.code, parsed.data.messages, { settingsAdmin: can(re…",
          "a": [
           "дословно из кода"
          ],

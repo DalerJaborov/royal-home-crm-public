@@ -1499,7 +1499,7 @@
     - sendEvent("done", { reply: outcome.reply });
       · дословно из кода
   - иначе если outcome.code !== "aborted"
-    - sendEvent("error", { error: assistantErrorMessage(outcome.code, parsed.data.messages), code: outcome.code, re…
+    - sendEvent("error", { error: assistantErrorMessage(outcome.code, parsed.data.messages, { settingsAdmin: can(re…
       · дословно из кода
 - если сорвалось
   - console.error("[ai:assistant:sse]", err instanceof Error ? err.message : err);
