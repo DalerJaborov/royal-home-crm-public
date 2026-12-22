@@ -184,3 +184,28 @@ describe("5. неузнанная ссылка на объект", () => {
     expect(last.text ?? "").toMatch(/скриншот/u);
   });
 });
+
+// ── 6. «Подешевле есть?» — подбор, а не торг ──────────────────────────────────────────────────────────────────────────
+describe("6. «есть подешевле?» — подбор", () => {
+  it.each([
+    ["ru", "Подешевле есть?"],
+    ["tg", "Ягон хонаи қуттӣ арзон надорӣ"],
+    ["tg без особых букв", "Арзонтараш хаст?"],
+    ["латиница", "arzontar dored?"],
+  ])("%s: «%s» — без строки про торг, вопрос о бюджете покупателя", async (_lang, text) => {
+    for (const model of [null, { bargain: true, question: "other" }] as ModelAnswer[]) {
+      const turn = (await dialog([text], {}, [model]))[0];
+      expect(turn.understanding.bargain).toBe(false);
+      expect(keys(turn)).not.toContain("bargain");
+      expect(keys(turn)).not.toContain("details_by_agent");
+    }
+  });
+
+  it.each([
+    ["ru", "Дорого, можно дешевле?"],
+    ["ru", "Скидка будет?"],
+    ["tg", "Нархаш кам мешавад?"],
+  ])("%s: «%s» — это торг", async (_lang, text) => {
+    expect((await dialog([text]))[0].understanding.bargain).toBe(true);
+  });
+});

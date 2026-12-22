@@ -31,7 +31,7 @@ import { looksLikeRentRequest } from "../rentGuard.js";
 import { adTemplatePhraseCut, clientSaidNothingSubstantive, isAdTemplateOpener } from "../adTemplatePhrase.js";
 import { customerSearchIntent } from "../customerAgentSearchIntent.js";
 import { customerDmAbuseKind } from "../customerAgentAbuse.js";
-import { customerPolicyTermAsked } from "../customerAgentPolicyAsked.js";
+import { customerCheaperSearch, customerPolicyTermAsked } from "../customerAgentPolicyAsked.js";
 import { contactWhenQuestionOnly, customerComplaintAnchor, looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../complaintGuard.js";
 import { extractVolunteeredPhone } from "../../lib/shared/phoneText.js";
 import { classifyCustomerPropertyFactIntent } from "../../lib/customerPropertyFactIntent.js";
@@ -649,6 +649,8 @@ function codeFacts(input: OperatorTurnInput) {
     servicesQuestion: !isAdTemplateOpener(own) && SERVICES_WORD.test(folded),
     installmentQuestion: !isAdTemplateOpener(own) && INSTALLMENT_WORD.test(folded) && !INSTALLMENT_NOT.test(folded) &&
       (/[?؟]/u.test(own) || INSTALLMENT_ASK.test(folded) || QUESTION_HINT.test(folded)) && !customerRoleSignals(own).sell,
+    // «Есть подешевле?», «арзонтар доред?» — подбор (покупатель, бюджет), а не торг и не вопрос агенту (охота 22.12.2026).
+    cheaperSearch: !isAdTemplateOpener(own) && customerCheaperSearch(own),
     stockQuestion: !isAdTemplateOpener(own) && HOUSE_WORD.test(folded) && STOCK_PLACE.test(folded) && STOCK_HAVE.test(folded) &&
       (/[?؟]/u.test(own) || QUESTION_HINT.test(folded)),
     nextStepQuestion: !isAdTemplateOpener(own) && NEXT_STEP.test(folded),
@@ -711,7 +713,8 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
   const language = ownLanguage ?? state.language ?? code.languageHint ?? "ru";
   const intent = leadOnlyIntentFallback(code.own);
   const baseRole: Understanding["role"] = intent.role === "buyer" ? "buyer" : intent.role === "seller" ? "seller"
-    : intent.role === "renter" || intent.role === "landlord" ? "rent" : intent.role === "job" ? "job" : answered?.role ?? null;
+    : intent.role === "renter" || intent.role === "landlord" ? "rent" : intent.role === "job" ? "job" : answered?.role ??
+      (code.cheaperSearch ? "buyer" : null);
   const role = roleWithOwnerRules(baseRole, code);
   const facts = classifyCustomerPropertyFactIntent(code.own, { hasPropertyContext: true });
   const aboutThisProperty = !code.adOpener && (THIS_PROPERTY.test(code.folded) || (!!facts && !code.fee) || placeAboutProperty(code, ctx) ||
@@ -724,6 +727,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     : HOURS_QUESTION.test(code.folded) ? "hours"
     : staff && !botQuestion ? "staff"
     : codeAskedArea(code, aboutThisProperty) ? "area"
+    : code.cheaperSearch ? "none"
     : IDENTITY_ASK.test(code.folded) && !botQuestion && !HOUSE_WORD.test(code.folded) ? "identity"
     : /[?]/u.test(code.own) && !code.adOpener && !code.greetingOnly ? "other" : "none";
   const details = role === "job" || role === "rent" ? {} : detailsFromSearch(code.own, language);
@@ -983,6 +987,8 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   // «Где работаете?» — только по словам клиента (аудит недели 06.12.2026, К3): без вопроса о городе или месте работы метка
   // модели отбрасывается, вопрос — по запасным правилам (там `area` не бывает вовсе).
   if (question === "area" && !code.areaQuestion) { rejected.push("question"); question = fallback.question; }
+  // «Есть подешевле?» — подбор: вопрос агенту из него не делаем (охота 22.12.2026).
+  if (code.cheaperSearch && question === "other") question = "none";
   // Код сам узнал вопрос о городе или «кто вы?», а модель назвала его «другим» или промолчала — берём вопрос кода (22.12.2026).
   if ((fallback.question === "area" || fallback.question === "identity") && (question === "other" || question === "none")) question = fallback.question;
   // Жалоба закрывает разговор для бота: метка модели — только с якорем в словах клиента (связь, ожидание, упрёк) и не на
@@ -1024,7 +1030,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
       languageHint: code.languageHint, contextLanguage: code.contextLanguage, greeting: code.greeting, greetingOnly: code.greetingOnly,
       reaction: code.reaction, agreeSign: code.agreeSign, greetingLanguage: code.greetingLanguage,
       ackOnly: code.ackOnly, thanksOnly: code.thanksOnly, adOpener: code.adOpener,
-      bargain: answer.bargain || fallback.bargain,
+      bargain: (answer.bargain && !code.cheaperSearch) || fallback.bargain,
       // Грубость и жалоба закрывают разговор для бота: модель ИЛИ код; лишний раз позвать человека дешевле, чем спорить.
       rude: answer.rude || code.rude, complaint: modelComplaint || fallback.complaint,
       botQuestion: answer.botQuestion || fallback.botQuestion,

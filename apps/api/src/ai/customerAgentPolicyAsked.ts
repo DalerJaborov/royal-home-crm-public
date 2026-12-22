@@ -67,8 +67,25 @@ export function customerAgencyTermsAsked(text: string): boolean {
 
 const POLICY_ASKED: Partial<Record<CustomerAgentCompanyPolicyTopic, RegExp>> = {
   payment: asked(`рассрочк${L}|ипотек${L}|кредит${L}|кисм${L}|насия${L}|банк${L}|частями|по частям`),
-  negotiation: asked(`торг${L}|скидк${L}|уступ${L}|дешевле|дорого|тахфиф${L}|арзон${L}|савдо${L}|кам (?:мекун|кун)${L}`),
+  negotiation: asked(`торг${L}|скидк${L}|уступ${L}|дешевле|дорого|тахфиф${L}|арзон${L}|савдо${L}|кам (?:мекун|кун|мешав|шав)${L}`),
 };
+
+/**
+ * «ПОДЕШЕВЛЕ ЕСТЬ?» — ПОДБОР, А НЕ ТОРГ (охота 22.12.2026). «Есть подешевле?», «арзонтар доред?», «хонаи арзон надорӣ?» просят
+ * другой, дешёвый вариант: ответ про торг с собственником («цену обсуждает агент») тут мимо. Торг — когда рядом слово торга
+ * («скидка», «уступите», «можно дешевле», «кам мекунед», «мешавад») или нет слова наличия.
+ */
+const CHEAPER_WORD = asked(`дешевле|подешевле|дешев${L}|арзон${L}`);
+const EXISTS_WORD = asked(`есть|имеется|найдется|найдётся|вариант${L}|бор|дорен|доред|дори|дорин|надори|надоред|надорен|хаст|нест|ест`);
+const BARGAIN_WORD = asked(`торг${L}|скидк${L}|уступ${L}|тахфиф${L}|савдо${L}|кам\\s+(?:мекун|кун)${L}|можно|отдад${L}|отдаст${L}|сдела${L}|` +
+  `скин${L}|мешава${L}|мекуне${L}|кунед|кунен|карда|мумкин`);
+function cheaperSearchOnly(words: string): boolean {
+  return CHEAPER_WORD.test(words) && EXISTS_WORD.test(words) && !BARGAIN_WORD.test(words);
+}
+/** Своими словами клиента: «есть подешевле?», «арзонтар доред?» — просьба подобрать дешёвый вариант (оператор заявок). */
+export function customerCheaperSearch(text: string): boolean {
+  return cheaperSearchOnly(ownWords(text));
+}
 
 /** The customer's earlier messages in this chat, oldest first (the rental rule looks at the last three, #267). */
 export function customerRecentUserTexts(context?: { turns: readonly { role: string; text: string }[] } | null): string[] {
@@ -86,5 +103,7 @@ export function customerPolicyTermAsked(topic: CustomerAgentCompanyPolicyTopic, 
   if (topic === "rental") return recentTurns ? customerRentalAskedRecently(text, recentTurns) : customerRentalAsked(text);
   if (topic === "commission") return customerCommissionWordsAsked(text) || customerAgencyTermsAsked(text);
   const pattern = POLICY_ASKED[topic];
-  return !!pattern && pattern.test(ownWords(text));
+  const words = ownWords(text);
+  if (topic === "negotiation" && cheaperSearchOnly(words)) return false;
+  return !!pattern && pattern.test(words);
 }
