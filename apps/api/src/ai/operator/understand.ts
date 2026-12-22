@@ -948,6 +948,15 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   // Своё жильё рядом с нашим объектом без слов продажи и покупки (код): «покупателя» модели не берём — спор.
   else if (fallback.roleConflict && role === "buyer") { rejected.push("role"); role = null; roleConflict = true; }
   else if (!role) { role = fallback.role; roleConflict = fallback.roleConflict === true; }
+  // АРЕНДА И РАБОТА ОТ МОДЕЛИ — ТОЛЬКО СО СЛОВАМИ КЛИЕНТА (охота 22.12.2026): продавец квартиры получал «с арендой не работаем»,
+  // реклама чужих услуг — «номер получил» как кандидат. Код не видит слов аренды (словарь аренды и роли) или работы (словарь
+  // найма, реклама вакансии, разговор кандидата, названная открытая вакансия) — роль не ставим, бот спросит сам.
+  const roleSignals = customerRoleSignals(code.own);
+  if (role === "rent" && !code.rent && !roleSignals.rent && !roleSignals.landlord) { rejected.push("role"); role = side(fallback.role) ? fallback.role : null; }
+  if (role === "job" && !code.job && ctx.ad.topic !== "job" && state.role !== "job" &&
+    !selectedRecruitmentPosition(ctx.vacancies.open, [code.own, answer.jobPosition].join(" "))) {
+    rejected.push("role"); role = side(fallback.role) ? fallback.role : null;
+  }
   role = roleWithOwnerRules(role, code);
 
   const details: Partial<OperatorDetails> = {};

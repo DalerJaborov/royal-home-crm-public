@@ -209,3 +209,40 @@ describe("6. «есть подешевле?» — подбор", () => {
     expect((await dialog([text]))[0].understanding.bargain).toBe(true);
   });
 });
+
+// ── 7. Аренда и работа от модели — только со словами клиента ─────────────────────────────────────────────────────────
+describe("7. роль «аренда» и «работа» проверяет код", () => {
+  it.each([
+    ["tg", "Хона дар Диагностика, бари донишгоҳи тиҷоратӣ, ошёнаи 8, нархаш 560 ҳазор сомонӣ"],
+    ["tg без особых букв", "Хона дар Диагностика бари донишгохи тичорати 8 этаж нархаш 560 хазор"],
+  ])("%s: «тиҷоратӣ» (торговый) — не аренда, и метку модели «аренда» код не берёт", async (_lang, text) => {
+    for (const model of [null, { role: "rent", roleQuote: "тиҷоратӣ" }] as ModelAnswer[]) {
+      const turn = (await dialog([text], {}, [model]))[0];
+      expect(turn.understanding.role).not.toBe("rent");
+      expect(keys(turn)).not.toContain("rent_refusal");
+    }
+  });
+
+  it.each([
+    ["ru", "Мы делаем рекламу в соцсетях, напишите нам"],
+    ["tg", "Мо реклама дар Instagram мекунем, нависед"],
+  ])("%s: реклама чужих услуг — не кандидат на работу", async (_lang, text) => {
+    const turn = (await dialog([text], {}, [{ role: "job", roleQuote: text.split(" ")[1] }]))[0];
+    expect(turn.understanding.role).not.toBe("job");
+    expect(turn.handoff).toBeUndefined();
+  });
+
+  it.each([
+    ["ru", "Хочу снять квартиру"],
+    ["tg", "Хона ба иҷора даркор"],
+    ["tg без особых букв", "Хона ба ичора даркор"],
+  ])("%s: настоящая аренда — по-прежнему «арендой не занимаемся»", async (_lang, text) => {
+    const turn = (await dialog([text], {}, [{ role: "rent", roleQuote: text }]))[0];
+    expect(keys(turn)).toContain("rent_refusal");
+  });
+
+  it("кандидат («кор лозим») — по-прежнему к рекрутеру", async () => {
+    const turn = (await dialog(["Ассалому алейкум, кор лозим"], {}, [{ role: "job", roleQuote: "кор лозим" }]))[0];
+    expect(turn.understanding.role).toBe("job");
+  });
+});
