@@ -7676,6 +7676,8 @@ model Settings {
   shabnamDailyTipEnabled                Boolean @default(true)
   /// Личная переписка с этим же человеком в ответе в группе, только если он сам сослался на личку (12.12.2026). ВЫКЛ по умолчанию.
   shabnamGroupPrivateMemoryEnabled      Boolean @default(false)
+  /// Шабнам запоминает поправки слов от коллег (22.12.2026, lib/shabnamWordLearning.ts). ВКЛ по умолчанию.
+  shabnamWordLearningEnabled            Boolean @default(true)
   shabnamPacingReactionMinSec           Int     @default(2)
   shabnamPacingReactionMaxSec           Int     @default(10)
   shabnamPacingPauseMinSec              Int     @default(2)

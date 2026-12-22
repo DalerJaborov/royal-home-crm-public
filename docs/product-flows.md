@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2620**; вместе с задачами по расписанию и фоновыми заданиями — **4719**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4720**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -17783,11 +17783,15 @@
 - если !id.success
   - return res.status(400).json({ error: "Неверный номер" });
     · ответ 400 — «Неверный номер»
-- const removed = await prisma.shabnamMemory.deleteMany({ where: { id: id.data } });
+- const row = await prisma.shabnamMemory.findUnique({ where: { id: id.data }, select: { kind: true, text: true …
+  · читает в базе: shabnamMemory
+- const removed = await prisma.shabnamMemory.deleteMany({ where: row?.kind === WORD_MEMORY_KIND ? { kind: row.k…
   · удаляет в базе: shabnamMemory
 - если !removed.count
   - return res.status(404).json({ error: "Не найдено" });
     · ответ 404 — «Не найдено»
+- resetWordFixCache();
+  · зовёт resetWordFixCache()
 - res.json({ ok: true });
   · ответ 200
 
@@ -17798,9 +17802,12 @@
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные параметры" });
     · ответ 400 — «Неверные параметры»
-- const items = await prisma.shabnamMemory.findMany({ where: parsed.data.kind ? { kind: parsed.data.kind } : {}…
+- const list = (where: Prisma.ShabnamMemoryWhereInput)
   · читает в базе: shabnamMemory
-- res.json({ items });
+- если parsed.data.kind
+  - return res.json({ items: await list({ kind: parsed.data.kind }) });
+    · ответ 200
+- res.json({ items: [...words, ...rest] });
   · ответ 200
 
 ## /api/v1/showing-questions

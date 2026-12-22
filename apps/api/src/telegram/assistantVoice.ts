@@ -13,6 +13,7 @@ import {
 import { sendChatAction, sendVoiceFile, sendAssistantVoiceId, TelegramApiError } from "./api.js";
 import { z } from "zod";
 import { applySpokenPronunciation } from "@royal-home/shared";
+import { fixShabnamWords } from "../lib/shabnamWords.js";
 import { logSystemError } from "../lib/systemError.js";
 import { cacheableAssistantSpeech, assistantVoiceCacheKey, cachedAssistantAudio, writeAssistantVoiceCache, isOggOpusAudio } from "./assistantVoiceCache.js";
 
@@ -174,7 +175,8 @@ export async function sendAssistantVoiceReply(
     return false;
   };
   try {
-    const plan = prepareAssistantReply(replyText, false, fallbackLanguage);
+    // Написание слов — и вслух (lib/shabnamWords.ts): общая точка для ответов, постов группы и карточек объектов.
+    const plan = prepareAssistantReply(await fixShabnamWords(replyText), false, fallbackLanguage);
     if (plan.language === "text-only") return false;
     const language = plan.language;
     const speech = plan.speech;

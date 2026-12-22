@@ -8,6 +8,7 @@ import { sendStaffNotice } from "../../telegram/staffNotice.js";
 import { doorTextBlock } from "../shabnamLife/publishGuards.js";
 import { reactPaced, runPacedSeries, type PacingConfig, type SeriesKind, type SeriesStep } from "../shabnamPacing.js";
 import { textHasPhone } from "../phoneTextMask.js";
+import { fixShabnamWords } from "../shabnamWords.js";
 
 /**
  * СООБЩЕНИЕ ШАБНАМ В ГРУППУ КОМАНДЫ ПО ЕЁ ПОЧИНУ — ОДНА ДВЕРЬ (28.11.2026). Поздравления и карточки, которые
@@ -93,7 +94,15 @@ export const VOICE_MAX_CHARS = 200;
 
 export type GroupPostStatus = "sent" | "duplicate" | "no-group" | "muted" | "blocked" | "failed";
 
-export async function postToTeamGroup(input: GroupPostInput, now = new Date()): Promise<GroupPostStatus> {
+/** Тексты серии — через поправки написания (lib/shabnamWords.ts), до проверок и журнала. Голос правит сама озвучка. */
+async function withFixedWords(input: GroupPostInput): Promise<GroupPostInput> {
+  const followups = input.followups && await Promise.all(input.followups.map(async (f): Promise<GroupFollowup> =>
+    (f.kind === "text" || f.kind === "gif") && f.html ? { ...f, html: await fixShabnamWords(f.html) } : f));
+  return { ...input, html: await fixShabnamWords(input.html), followups };
+}
+
+export async function postToTeamGroup(rawInput: GroupPostInput, now = new Date()): Promise<GroupPostStatus> {
+  const input = await withFixedWords(rawInput);
   const plain = input.html.replace(/<[^>]+>/g, "");
   // Все тексты серии (основной, голос, дополнительные) проходят одни и те же проверки.
   const extraTexts = (input.followups ?? []).flatMap((f) => (f.kind === "text" ? [f.html] : f.kind === "gif" ? [f.html ?? ""] : f.kind === "voice" ? [f.voiceText] : []))

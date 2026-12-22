@@ -4,6 +4,7 @@ import { prisma } from "../db.js";
 import { describeError } from "../lib/describeError.js";
 import { isKindMuted, kindLabel, mutedKindsOf, setKindMuted } from "../lib/notificationPrefs.js";
 import { maskPhonesForViewer, maskPhonesInHtmlForViewer, textHasPhone } from "../lib/phoneTextMask.js";
+import { fixBaseWords } from "../lib/shabnamWords.js";
 import { partitionByPermission } from "../lib/recipients.js";
 import { logSystemError } from "../lib/systemError.js";
 import { findAgentByTelegramChatId, findAgentByTelegramUserId } from "../lib/telegramAgentLink.js";
@@ -112,7 +113,8 @@ export async function sendStaffNotice(input: StaffNoticeInput): Promise<StaffNot
   if (input.dedupKey && own.length === 0) return "duplicate";
   const keys = [...own, ...(input.attachKeys ?? [])];
 
-  const rawPages = (Array.isArray(input.html) ? input.html : [input.html ?? ""]).filter((p) => p.trim());
+  // Часть уведомлений пишет модель («миҷоз» → «мизоҷ»). Только вшитые пары: здесь имена, адреса и цитаты из CRM.
+  const rawPages = (Array.isArray(input.html) ? input.html : [input.html ?? ""]).filter((p) => p.trim()).map(fixBaseWords);
   // Номер в тексте и в подписях кнопок — по праву получателя (lib/phoneTextMask.ts, 30.11.2026). Сообщение
   // несёт и текст объекта (номер собственника — право properties.viewOwners), и имя клиента (clients.viewPhone);
   // чей номер в строке, не известно, поэтому открыт он только при ОБОИХ правах.

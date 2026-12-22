@@ -2,6 +2,8 @@ import { handleCelebrationSticker, openStickerTeachWindow, stickerTeachRequest, 
 import { audioWithRequestPrompt, bareAudioQuestion, emojiChitChat, hasBareAudio, isBareAudioFile, isShortAnimation, reactionFor, rememberBareAudio, stickerTeachPrompt, takeBareAudio } from "./assistantPrivateHuman.js";
 import { handleTraineeTraining } from "./traineeTraining.js";
 import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
+import { noteWordCorrectionFromGroup } from "../lib/shabnamWordLearning.js";
+import { fixShabnamWords } from "../lib/shabnamWords.js";
 import { FORGET_REPLY_RU, FORGET_REPLY_TG, forgetPerson, isForgetMeRequest } from "../lib/shabnamLife/memory.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
@@ -841,7 +843,7 @@ async function sendTurnResult(
   if (split.reaction && ctx.reactTo) void reactPaced(chatId, ctx.reactTo, split.reaction);
   const avoidTechnicalNarration = maskPhones && (result.pending.length > 0 || result.propertyCard)
     && assistantGroupClarification(split.text, ctx.requestLanguage) !== null;
-  const rendered = avoidTechnicalNarration ? "" : renderAssistantForTelegram(split.text, { maskPhones });
+  const rendered = avoidTechnicalNarration ? "" : renderAssistantForTelegram(await fixShabnamWords(split.text), { maskPhones });
   // Записи уровня B исполнены сразу — человек должен видеть, что именно записано.
   const written = result.done.map((a) => sanitizeAssistantReply(`Записано: ${field(a.preview.title)}`, maskPhones));
   if (result.pending.length === 0) {
@@ -1846,6 +1848,8 @@ async function groupMontageReply(
 export async function handleAssistantGroupMessage(msg: TelegramIncomingMessage, updateId?: number): Promise<boolean> {
   // «Кто что обещал» (lib/shabnamRoles/promises.ts): только запись, ответ группе не меняет и не задерживает.
   void notePromiseFromGroup(msg).catch(() => undefined);
+  // «Шабнам, мичоз не мизоч» (lib/shabnamWordLearning.ts): слово запоминается, её сообщение с ошибкой правится на месте.
+  void noteWordCorrectionFromGroup(msg).catch(() => undefined);
   if (await handleAssistantGroupMessageCore(msg, updateId)) return true;
   if (!addressesAssistantByName(msg.text ?? msg.caption ?? "")) return false;
   return offerNewcomerHint(msg, "addressed");

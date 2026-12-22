@@ -43,6 +43,8 @@ export const SHABNAM_ROLE_SWITCH_KEYS = [
   "shabnamHumanPacingEnabled",
   // Переписка как у обычного человека (06.12.2026, telegram/assistantCasualText.ts).
   "shabnamCasualChatEnabled",
+  // Учится на поправках слов от коллег (22.12.2026, lib/shabnamWordLearning.ts).
+  "shabnamWordLearningEnabled",
 ] as const;
 
 export type ShabnamRoleSwitchKey = (typeof SHABNAM_ROLE_SWITCH_KEYS)[number];
@@ -192,6 +194,11 @@ export const SHABNAM_ROLE_SWITCH_LABELS: Record<ShabnamRoleSwitchKey, { title: s
     title: "Шабнам переписывается как обычный человек",
     on: "В беседе Шабнам пишет просто: «ахаха», коротко, без точки в конце и без дежурной вежливости вроде «рада поднять вам настроение». Цены, объекты, подтверждения действий и тексты, которые просят написать, остаются грамотными.",
     off: "Шабнам и в беседе пишет по всем правилам, как раньше.",
+  },
+  shabnamWordLearningEnabled: {
+    title: "Шабнам запоминает поправки слов",
+    on: "Если сотрудник в рабочей группе поправил слово («мизоҷ, а не миҷоз»), Шабнам проверяет написание, запоминает его и исправляет своё сообщение, если это простой текст. Выученные слова видны и удаляются на экране «Мысли Шабнам», вкладка «Что помнит».",
+    off: "Новые слова не запоминает, выученные не применяет. Известная ошибка «миҷоз» исправляется всегда.",
   },
 };
 

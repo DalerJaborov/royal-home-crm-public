@@ -12,6 +12,7 @@ import * as assistantLimits from "../../src/telegram/assistantLimits.js";
 import * as assistantName from "../../src/telegram/assistantName.js";
 import * as groupPrivacy from "../../src/telegram/assistantGroupPrivacy.js";
 import * as phoneTextMask from "../../src/lib/phoneTextMask.js";
+import { applyWordFixes, BASE_WORD_FIXES } from "../../src/lib/shabnamWords.js";
 import * as groupQuiet from "../../src/telegram/assistantGroupQuiet.js";
 import * as nameModelModule from "../../src/telegram/assistantNameModel.js";
 import { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel } from "../../src/telegram/assistantGroupSenses.js";
@@ -185,6 +186,7 @@ export function assistantGroupFixture(options: { timerReactions?: boolean; liveS
     "../lib/shabnamRoles/birthdayCheck.js": { handleBirthdayDenial: async () => false, handleBirthdayCheckCallback: async () => false },
     // Роли Шабнам (28.11.2026): запись обещаний из группы и стикеры поздравлений к проверкам группы не относятся.
     "../lib/shabnamRoles/promises.js": { notePromiseFromGroup: async () => null },
+    "../lib/shabnamWordLearning.js": { noteWordCorrectionFromGroup: async () => ({ kind: "none" }) },
     "../lib/shabnamRoles/stickers.js": { handleCelebrationSticker: async () => false },
     // «Забудь про меня» (жизнь Шабнам, 29.11.2026): своя проверка в shabnam-life-owner-and-forget; здесь — не просьба.
     "../lib/shabnamLife/memory.js": { isForgetMeRequest: () => false, forgetPerson: async () => 0, FORGET_REPLY_RU: () => "", FORGET_REPLY_TG: () => "" },
@@ -198,6 +200,8 @@ export function assistantGroupFixture(options: { timerReactions?: boolean; liveS
     "./assistantGroupSenses.js": { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel, livePictureOf: livePicture, describeGroupVideo: describeVideo, groupConversationBlock: conversationBlock, privateDialogBlock: async () => "" },
     // Текст без признаков ИИ (28.11.2026): рубильник по умолчанию ВКЛ, как в базе.
     "./assistantHumanText.js": { humanizeAssistantText, humanizeAssistantTextIfOn: async (text: string) => switchesOff.has("shabnamHumanTextEnabled") ? text : humanizeAssistantText(text) },
+    // Написание слов (22.12.2026): настоящая правка со вшитыми парами, без базы.
+    "../lib/shabnamWords.js": { fixShabnamWords: async (text: string) => applyWordFixes(text, BASE_WORD_FIXES) },
     "./assistantCasualText.js": { casualizeChatTextIfOn: async (text: string, ctx: Parameters<typeof casualizeChatText>[1]) => switchesOff.has("shabnamCasualChatEnabled") ? text : casualizeChatText(text, ctx) },
     "../lib/automationSwitches.js": { automationSwitchOn: async (key: string) => switchesOff.has(key) ? false : key === "shabnamGroupLiveEnabled" ? false : key !== "shabnamGroupUnaddressedEnabled" || unaddressedOn },
     "../lib/telegramAgentLink.js": { findAgentByTelegramUserId: async (id: string) => groupLinked ? { id: `test-${id}`, fullName: "Fixture" } : null },

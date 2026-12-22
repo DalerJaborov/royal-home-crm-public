@@ -4,6 +4,7 @@ import { GEMINI_EMBEDDING_MODEL } from "../../ai/geminiTransport.js";
 import { memoryBlocked } from "./checks.js";
 import { BW, EW } from "../../ai/wordBoundary.js";
 import { hidePhonesCompletely } from "../phoneTextMask.js";
+import { WORD_MEMORY_KIND } from "../shabnamWords.js";
 
 /**
  * ВЕЧНАЯ ПАМЯТЬ ШАБНАМ (29.11.2026, владелец: «будет вечная память, грамотно сделанная… всегда помнит и использует,
@@ -64,7 +65,8 @@ export interface RecalledMemory { id: string; kind: string; text: string; quote:
  */
 export async function recall(chatId: string, query: string, k = 8, now = new Date()): Promise<RecalledMemory[]> {
   const rows = await prisma.shabnamMemory.findMany({
-    where: { chatId, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+    // Поправки слов (lib/shabnamWords.ts) — словарь для кода, а не воспоминание к разговору.
+    where: { chatId, kind: { not: WORD_MEMORY_KIND }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     orderBy: { createdAt: "desc" },
     take: SCAN_LIMIT,
     select: { id: true, kind: true, text: true, quote: true, occurredAt: true, embedding: true },
@@ -96,6 +98,8 @@ export async function forgetPerson(who: { telegramUserId?: string | null; agentI
     ...(who.agentId ? [{ authorAgentId: who.agentId }, { aboutAgentId: who.agentId }] : []),
   ];
   if (!or.length) return 0;
+  // Выученное слово — не личное и остаётся, но кто и какими словами поправил, забываем (ревью 22.12.2026).
+  await prisma.shabnamMemory.updateMany({ where: { kind: WORD_MEMORY_KIND, OR: or }, data: { quote: null, authorAgentId: null, authorTelegramId: null } });
   let removed = (await prisma.shabnamMemory.deleteMany({ where: { kind: { in: [...PERSONAL_MEMORY_KINDS] }, OR: or } })).count;
   // Без метки человека (дневник, шутка) — по имени сотрудника в тексте, ЦЕЛЫМ словом (третье ревью 29.11.2026: кусок
   // «Али» стирал «реалистично», «анализ», «Алишер»). База отбирает кандидатов подстрокой, решает граница слова.

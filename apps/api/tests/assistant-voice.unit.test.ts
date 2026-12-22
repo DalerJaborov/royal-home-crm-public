@@ -8,6 +8,11 @@ const { logError } = vi.hoisted(() => ({ logError: vi.fn() }));
 vi.mock("../src/lib/systemError.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/lib/systemError.js")>()), logSystemError: logError }));
 const { query, settings, savedVoice, sendVoice, sendVoiceId, chatAction, fetchMock } = vi.hoisted(() => ({ query: vi.fn(), settings: vi.fn(), savedVoice: vi.fn(), sendVoice: vi.fn(), sendVoiceId: vi.fn(), chatAction: vi.fn(), fetchMock: vi.fn() }));
 vi.mock("../src/db.js", () => ({ prisma: { $disconnect: vi.fn(), $queryRaw: query, settings: { findUnique: settings }, assistantVoiceConfig: { findUnique: savedVoice } } }));
+// Выученные слова читаются из базы раз в минуту и к чтению настроек голоса не относятся: здесь только вшитая пара.
+vi.mock("../src/lib/shabnamWords.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/lib/shabnamWords.js")>();
+  return { ...real, fixShabnamWords: async (text: string) => real.fixBaseWords(text) };
+});
 vi.mock("../src/ai/liveVoiceProvider.js", () => ({ resolveElevenLabsKey: (key: string) => key }));
 vi.mock("../src/lib/audioTranscode.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/audioTranscode.js")>()),
@@ -62,6 +67,11 @@ it('successful Turbo synthesis charges before fetch and sends audio', async () =
     ["test", undefined, "upload_voice"],
   ]);
   expect(chatAction.mock.invocationCallOrder[1]).toBeLessThan(sendVoice.mock.invocationCallOrder[0]);
+});
+it("вслух тоже «мизоҷ», а не «миҷоз» (22.12.2026)", async () => {
+  vi.stubEnv("ASSISTANT_TTS_VOICE_ID_TG", "voice-tg");
+  expect(await sendAssistantVoiceReply("test", "Миҷозҳоямон пагоҳ меоянд.", undefined, "tg")).toBe(true);
+  expect(fetchMock.mock.calls[0][1].body).toContain("Мизоҷҳоямон");
 });
 it("synthesizes markerless Russian from a trusted explicit conversation hint", async () => {
   const phrase = "Сначала проверь карточку.";

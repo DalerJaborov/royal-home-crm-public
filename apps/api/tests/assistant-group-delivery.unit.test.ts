@@ -17,6 +17,7 @@ vi.mock("../src/db.js", async importOriginal => ({
 import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
 import { casualizeChatText } from "../src/telegram/assistantCasualText.js";
 import { pacingStub } from "./helpers/pacingStub.js";
+import { applyWordFixes, BASE_WORD_FIXES } from "../src/lib/shabnamWords.js";
 
 const deliverySource = ts.transpileModule(
   readFileSync(new URL("../src/telegram/assistantDelivery.ts", import.meta.url), "utf8"),
@@ -52,6 +53,8 @@ function fixture() {
     "../db.js": { prisma: { agent: { findFirst: async () => null } } },
     // Текст без признаков ИИ (28.11.2026): настоящая чистка, рубильник ВКЛ.
     "./assistantHumanText.js": { humanizeAssistantTextIfOn: async (text: string) => humanizeAssistantText(text) },
+    // Написание слов (22.12.2026): настоящая правка со вшитыми парами, без базы.
+    "../lib/shabnamWords.js": { fixShabnamWords: async (text: string) => applyWordFixes(text, BASE_WORD_FIXES) },
     "./assistantCasualText.js": { casualizeChatTextIfOn: async (text: string, ctx: Parameters<typeof casualizeChatText>[1]) => casualizeChatText(text, ctx) },
   };
   const delivery = {} as typeof import("../src/telegram/assistantDelivery.js");

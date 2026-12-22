@@ -144,6 +144,8 @@ it("reports incomplete private replay without claiming a voice-only answer is al
     "./assistantChatCommands.js": chatCommands,
     // «Забудь про меня» (жизнь Шабнам, 29.11.2026): разбор фразы настоящий, без базы на этом тексте.
     "../lib/shabnamLife/memory.js": lifeMemory,
+    "../lib/shabnamWords.js": { fixShabnamWords: async (text: string) => text },
+    "../lib/shabnamWordLearning.js": { noteWordCorrectionFromGroup: async () => ({ kind: "none" }) },
     // Не-просьбы в личке (29.11.2026) — настоящий модуль: чистые функции и окна в памяти процесса.
     "./assistantPrivateHuman.js": privateHuman,
     // Разбор «добавь стикер в поздравления» (29.11.2026) — настоящий: для текста он чистый, базы не трогает.

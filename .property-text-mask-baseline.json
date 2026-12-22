@@ -630,6 +630,10 @@
       "danger": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
+    "apps/api/src/lib/metaConnectCheck.ts": {
+      "count": 1,
+      "reason": "title — название аккаунта Threads из Настроек (16.12.2026), не поле объекта"
+    },
     "apps/api/src/lib/metaEternalTokens.ts": {
       "count": 10,
       "danger": 8,
@@ -916,8 +920,8 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/shabnamRoles/groupDoor.ts": {
-      "danger": 4,
-      "reason": "Голос поста и дополнительные сообщения серии: перед отправкой каждое проверяет textHasPhone в этой же двери, пост с номером не уходит"
+      "danger": 6,
+      "reason": "Голос поста и дополнительные сообщения серии: перед отправкой каждое проверяет textHasPhone в этой же двери, пост с номером не уходит. Плюс две копии поста с исправленным написанием слов (lib/shabnamWords.ts): делаются ДО этой проверки"
     },
     "apps/api/src/lib/shabnamRoles/marketCompare.ts": {
       "danger": 2,
@@ -930,6 +934,10 @@
     "apps/api/src/lib/shabnamRoles/videoStatsSnapshot.ts": {
       "count": 1,
       "reason": "Заголовок свободного ролика (VideoPost без объекта) в снимке статистики; вывод модели идёт через propertyTextFor в shabnamBrainTools"
+    },
+    "apps/api/src/lib/shabnamWordLearning.ts": {
+      "danger": 2,
+      "reason": "Расшифровка ЕЁ собственного голосового (не текст объекта, номера закрыты при записи в память группы): сверка слова и правка той же строки базы, наружу не уходит"
     },
     "apps/api/src/lib/showingBooking.ts": {
       "count": 12,
@@ -957,17 +965,9 @@
       "danger": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
-    "apps/api/src/lib/metaConnectCheck.ts": {
-      "count": 1,
-      "reason": "title — название аккаунта Threads из Настроек (16.12.2026), не поле объекта"
-    },
     "apps/api/src/lib/socialVideoChannels.ts": {
       "count": 18,
       "reason": "учтено при вводе сторожа: служебная библиотека; +2 — название аккаунта Threads (16.12.2026), не поле объекта; +7 — название Страницы Facebook из MessengerAccount (16.12.2026)"
-    },
-    "apps/api/src/lib/threadsAccounts.ts": {
-      "count": 2,
-      "reason": "title — название аккаунта Threads (16.12.2026), не поле объекта"
     },
     "apps/api/src/lib/socialVideoPosts.ts": {
       "count": 6,
@@ -1063,6 +1063,10 @@
     "apps/api/src/lib/telephony/telephonyBaseline.ts": {
       "danger": 1,
       "reason": "учтено при вводе сторожа: телефония"
+    },
+    "apps/api/src/lib/threadsAccounts.ts": {
+      "count": 2,
+      "reason": "title — название аккаунта Threads (16.12.2026), не поле объекта"
     },
     "apps/api/src/lib/tiktokInsights.ts": {
       "count": 1,

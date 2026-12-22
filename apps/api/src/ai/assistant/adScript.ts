@@ -7,6 +7,7 @@ import { ASSISTANT_TAJIK_MODEL } from "./languageRouting.js";
 import { createAssistantMoneyGuard, type AssistantMoneyWallet } from "./moneyBudget.js";
 import { createAssistantAttemptLimit } from "./attemptLimit.js";
 import { reserveAssistantGeminiAttempt } from "./attemptBudget.js";
+import { fixShabnamWords } from "../../lib/shabnamWords.js";
 
 /**
  * РЕКЛАМНЫЙ ТЕКСТ ДЛЯ ОЗВУЧКИ ИЗ СЫРЫХ ФАКТОВ (23.11.2026, просьба владельца: «сделай рекламный текст и озвучь»).
@@ -156,7 +157,7 @@ export async function generateAdScript(input: { facts: string; wallet: Assistant
     if (result.calls.length !== 1 || result.calls[0].name !== "write_ad_script") { reason = "модель не вернула текст"; continue; }
     const parsed = scriptShape.safeParse(result.calls[0].args);
     if (!parsed.success) { reason = "модель вернула текст в неверном виде"; continue; }
-    const script = tidyAdScript(parsed.data.script, lang);
+    const script = await fixShabnamWords(tidyAdScript(parsed.data.script, lang));
     const violation = adScriptViolation(script, facts, input.maxChars);
     if (!violation) return { status: "OK", script, lang };
     reason = violation;
@@ -243,7 +244,7 @@ export async function generateTopicScript(input: { request: string; wallet: Assi
     if (result.calls.length !== 1 || result.calls[0].name !== "write_ad_script") { reason = "модель не вернула текст"; continue; }
     const parsed = scriptShape.safeParse(result.calls[0].args);
     if (!parsed.success) { reason = "модель вернула текст в неверном виде"; continue; }
-    const script = tidyAdScript(parsed.data.script, lang);
+    const script = await fixShabnamWords(tidyAdScript(parsed.data.script, lang));
     const violation = topicScriptViolation(script, request, input.maxChars);
     if (!violation) return { status: "OK", script, lang };
     reason = violation;
