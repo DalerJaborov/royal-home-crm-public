@@ -360,6 +360,20 @@ describe("Ответ — одна дверь для CRM и Шабнам", () => 
     expect(await listShowingQuestions(agents.tg.id, { clientId: client.id, now: new Date(NOW.getTime() + 2 * 60_000) })).toHaveLength(0);
     expect((await prisma.showingQuestion.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("CLOSED");
   });
+
+  it("тот же клиент и время из звонка и из переписки — один вопрос, пока первый открыт (охота 22.12)", async () => {
+    const client = await mkClient(agents.tg.id);
+    const base = { agentId: agents.tg.id, clientId: client.id, proposedAt: DAY_AFTER_15, propertyId: null, now: NOW };
+    expect(await askShowingAgreement({ ...base, sourceType: "CALL", sourceId: `dup-call-${client.id}` })).toBe("created");
+    expect(await askShowingAgreement({ ...base, sourceType: "CONVERSATION", sourceId: `dup-chat-${client.id}` })).toBe("exists");
+    // Другое время — другой повод, спрашиваем.
+    const other = new Date(DAY_AFTER_15.getTime() + HOUR);
+    expect(await askShowingAgreement({ ...base, proposedAt: other, sourceType: "CALL", sourceId: `dup-call2-${client.id}` })).toBe("created");
+    // Первый отвечен — новый повод на то же время снова спрашивается.
+    await prisma.showingQuestion.updateMany({ where: { clientId: client.id, proposedAt: DAY_AFTER_15 }, data: { status: "ANSWERED" } });
+    expect(await askShowingAgreement({ ...base, sourceType: "CALL", sourceId: `dup-call3-${client.id}` })).toBe("created");
+    expect(await prisma.showingQuestion.count({ where: { clientId: client.id } })).toBe(3);
+  });
 });
 
 describe("Правки слепого ревью 22.11", () => {

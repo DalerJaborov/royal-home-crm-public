@@ -43,6 +43,14 @@ export interface AgreementQuestionInput {
  */
 export async function askShowingAgreement(input: AgreementQuestionInput): Promise<"created" | "exists"> {
   const now = input.now ?? new Date();
+  // Тот же агент, тот же клиент, то же время показа, а первый вопрос ещё открыт — второй не заводим
+  // (охота 22.12.2026: о договорённости из звонка и из переписки спрашивали дважды). Ответ на первый
+  // закроет и этот повод; новый вопрос — только когда первый уже отвечен или время другое.
+  const open = await prisma.showingQuestion.findFirst({
+    where: { kind: "AGREEMENT", status: "OPEN", agentId: input.agentId, clientId: input.clientId, proposedAt: input.proposedAt },
+    select: { id: true },
+  });
+  if (open) return "exists";
   try {
     await prisma.showingQuestion.create({
       data: {
