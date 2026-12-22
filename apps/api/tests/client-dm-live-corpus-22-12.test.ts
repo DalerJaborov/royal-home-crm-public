@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from "vitest";
+
+/**
+ * ЖИВОЙ КОРПУС ЛИЧКИ КЛИЕНТОВ (охота на ошибки 22.12.2026, поток B: WhatsApp, Instagram, Facebook).
+ *
+ * Каждая строка — пересказ живого разговора за 10–22.12 (без имён и номеров, репозиторий публичный), по классу ошибки:
+ * русский, таджикский кириллицей, таджикский без особых букв, латиница. Оператор заявок идёт целиком (understand → decide →
+ * phrases): модель либо молчит (запасные правила), либо отвечает заданной меткой — так проверяется и проверка метки кодом.
+ */
+const callAiText = vi.fn(async (): Promise<unknown> => { throw new Error("нет ключа"); });
+vi.mock("../src/ai/client.js", async (o) => ({ ...(await o<typeof import("../src/ai/client.js")>()), callAiText }));
+vi.mock("../src/lib/systemError.js", async (o) => ({ ...(await o<typeof import("../src/lib/systemError.js")>()), logSystemError: vi.fn(async () => undefined) }));
+const { runOperatorTurn } = await import("../src/ai/operator/index.js");
+type Ctx = import("../src/ai/operator/types.js").OperatorContext;
+type Turn = Awaited<ReturnType<typeof runOperatorTurn>>;
+
+const ctx = (over: Partial<Ctx> = {}): Ctx => ({
+  channel: "WHATSAPP", phoneKnown: false, leadExists: false, leadPending: false, cardAgentActive: true,
+  noAgentWhen: { ru: "завтра с 09:30", tg: "пагоҳ аз соати 09:30" }, recruiterPath: true, ad: { topic: null, propertyId: null },
+  focus: null, callbackWhen: { ru: "в ближайшее время", tg: "ба зудӣ" }, maxPhoneAsks: 2,
+  vacancies: { open: [], contactPhone: "+992 00 000 00 01" }, brandName: "Royal Home", officePhone: "+992 00 000 00 02",
+  sellerCommissionPercent: 2, outOfArea: false, ...over,
+} as Ctx);
+
+/** Ответ модели по умолчанию: «ничего не поняла»; строка корпуса задаёт только свои поля. */
+const MODEL_BASE = {
+  role: "none", roleQuote: "", question: "none", aboutThisProperty: false, rooms: "", district: "", budget: "", area: "", floor: "",
+  renovation: "", price: "", units: "", callbackWhen: "", callbackQuote: "", textOnly: false, noCall: false, language: "none",
+  bargain: false, rude: false, botQuestion: false, offTopic: false, complaint: false, jobPosition: "", outsidePlace: "",
+};
+type ModelAnswer = Partial<Record<keyof typeof MODEL_BASE, unknown>> | null;
+
+async function dialog(lines: string[], over: Partial<Ctx> = {}, models: ModelAnswer[] = []): Promise<Turn[]> {
+  let stored: unknown = null; let leadExists = false; const turns: Turn[] = [];
+  for (const [i, line] of lines.entries()) {
+    const m = models[i] ?? null;
+    const r = await runOperatorTurn({
+      storedState: stored as never, input: { current: line },
+      ctx: ctx({ ...over, ...(leadExists ? { leadExists: true } : {}) }), model: async () => (m ? { ...MODEL_BASE, ...m } : null),
+    });
+    if (r.actions.some(a => a.type === "accept_lead")) leadExists = true;
+    stored = r.stored; turns.push(r);
+  }
+  return turns;
+}
+const keys = (t: Turn) => t.steps.map(s => s.key);
+const reasons = (t: Turn) => t.actions.map(a => `${a.type}${(a as { reason?: string }).reason ? `:${(a as { reason?: string }).reason}` : ""}`);
+
+// ── 1. «Когда позвонят?» — вопрос, а не жалоба; после жалобы бот не молчит ─────────────────────────────────────────────
+describe("1. «когда позвонят?» после заявки", () => {
+  const PHONE = "+992 90 000 00 11";
+  it.each([
+    ["ru", ["Куплю 2-комнатную в Сино", PHONE, "Когда мне позвонят?"]],
+    ["tg", ["Хонаи 2-хонагӣ мехарам дар Сино", PHONE, "Кай занг мезанед?"]],
+    ["tg без особых букв", ["Хонаи 2 хонаги мехарам дар Сино", PHONE, "Кай занг мезанен?"]],
+    ["латиница", ["Xonai 2 xonagi meharam dar Sino", PHONE, "Kay zang mezanen?"]],
+  ])("%s: спокойный вопрос — «напомнил специалисту, в рабочее время», разговор открыт", async (_lang, lines) => {
+    const turns = await dialog(lines);
+    const last = turns[2];
+    expect(keys(last)).toContain("lead_status");
+    expect(keys(last)).not.toContain("complaint_ack");
+    expect(reasons(last)).not.toContain("call_staff:complaint");
+    expect(last.text ?? "").toMatch(/рабочее время|вақти корӣ/u);
+    expect(last.state.closed).toBe(false);
+  });
+
+  it("второй такой же вопрос — уже жалоба (руководителю)", async () => {
+    const turns = await dialog(["Куплю квартиру в Сино", PHONE, "Когда мне позвонят?", "Когда позвонят?"]);
+    expect(keys(turns[3])).toContain("complaint_ack");
+    expect(reasons(turns[3])).toContain("call_staff:complaint");
+  });
+
+  it.each([
+    ["ru", "Почему до сих пор никто не звонит?"],
+    ["tg", "Чаро ҳанӯз занг назадед?"],
+  ])("%s: упрёк — жалоба сразу", async (_lang, reproach) => {
+    const turns = await dialog(["Куплю квартиру в Сино", PHONE, reproach]);
+    expect(keys(turns[2])).toContain("complaint_ack");
+  });
+
+  it("после жалобы новый вопрос по делу не остаётся без ответа", async () => {
+    const turns = await dialog(["Куплю квартиру в Сино", PHONE, "Почему до сих пор никто не звонит?", "А 3-комнатная в Шохмансуре есть?"]);
+    expect(turns[3].text).toBeTruthy();
+    expect(reasons(turns[3])).toContain("call_staff:closed_followup");
+  });
+
+  it("метка модели «жалоба» без якоря в словах клиента отбрасывается", async () => {
+    const turns = await dialog(["Как подать заявку?"], {}, [{ complaint: true }]);
+    expect(keys(turns[0])).not.toContain("complaint_ack");
+    expect(turns[0].understanding.complaint).toBe(false);
+  });
+});

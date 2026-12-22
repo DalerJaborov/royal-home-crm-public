@@ -264,7 +264,10 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // Чужой пост при неизвестном языке — таджикский (SPEC, случай 20); язык разговора от этого не меняется.
   const language: OperatorLanguage = s.language ?? u.contextLanguage ?? (u.attachments.foreignPost ? "tg" : "ru");
   let yielded = false;
+  let reopenedAfterComplaint = false;
   const finish = () => {
+    // После жалобы разговор ведёт человек: бот отвечает на вопрос по делу, но сам ничего не выспрашивает (22.12.2026).
+    if (reopenedAfterComplaint) for (let i = flow.length - 1; i >= 0; i--) if (ASK_AFTER_COMPLAINT.has(flow[i]!.key)) flow.splice(i, 1);
     // Справочный ответ (где работаем, часы, «вы бот?», «для покупателя бесплатно», «кто вы») звучит в разговоре ОДИН раз:
     // повторять его — пластинка (живые диалоги 12–14.11: «работаем только в Душанбе» по три раза). Повтор вопроса — без
     // той же фразы; если сказать больше нечего — сигнал человеку (ревью #333, часовая сверка 20.11).
@@ -322,9 +325,18 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   if (ctx.outOfArea) s.outOfArea = true;
   if (u.bargain) s.flags.bargainAsked = true;
 
+  // «Когда позвонят?» второй раз (уже звучало «напомнил специалисту» или была жалоба): это уже не вопрос, а жалоба (22.12.2026).
+  const complaint = u.complaint || (u.question === "status" && s.leadAccepted && (said("lead_status") || said("complaint_ack")) && !u.deniesRequest);
+  // После жалобы бот не молчит на новые сообщения по делу (владелец 20.11.2026: «бот не должен же молчать»): вопрос, детали,
+  // приветствие идут обычным путём, сотрудник по-прежнему получает сигнал. Новая жалоба, «ок», «спасибо» — тишина, как была.
+  if (s.closed && s.flags.closedBy === "complaint" && !complaint && !u.rude && !u.ackOnly && !u.thanksOnly && !u.reaction &&
+    (u.hasText || u.attachments.media || u.attachments.ownPost || u.attachments.foreignPost || u.attachments.voice !== "none")) {
+    s.closed = false; s.step = s.leadAccepted ? "done" : "start"; reopenedAfterComplaint = true;
+    actions.push({ type: "call_staff", reason: "closed_followup" });
+  }
   if (s.closed) {
-    // Разговор ведёт человек (грубость, жалоба): бот молчит, но номер клиента — всегда заявка, а новая деталь — заметка;
-    // человек узнаёт и о новом сообщении (один сигнал на эпизод, держит дверь).
+    // Разговор ведёт человек (грубость; после жалобы — её повтор): бот молчит, но номер клиента — всегда заявка, а новая
+    // деталь — заметка; человек узнаёт и о новом сообщении (один сигнал на эпизод, держит дверь).
     if (u.phone && !s.leadAccepted) acceptLeadSilently(s, u, ctx, actions);
     else if (s.leadAccepted && (u.phone || u.hasDetails)) actions.push({ type: "append_note", note: operatorLeadNote(s, u, ctx), phone: u.phone });
     // Повтор — не новая жалоба: агенту (копия руководству была один раз, при самой жалобе) (ревью #333, четвёртый круг).
@@ -336,7 +348,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     answers.push(draft("rude_calm")); callStaff("rude"); s.closed = true; s.flags.closedBy = "rude"; s.step = "handoff";
     return finish();
   }
-  if (u.complaint) {
+  if (complaint) {
     answers.push(draft("complaint_ack")); callStaff("complaint"); s.closed = true; s.flags.closedBy = "complaint"; s.step = "handoff";
     return finish();
   }
@@ -964,6 +976,8 @@ function propertyFactsStep(s: OperatorState, u: Understanding, focus: OperatorCo
  * Клиент правда спросил, а не рассказал: «1 хонаги аз хучанд» модель метит «other», и бот отвечал «Инро аниқ агенти мо мегӯяд»
  * на перечень деталей (прод 24.11.2026, 7d0df9a4). Детали без «?» — рассказ, а не вопрос.
  */
+/** Вопросы клиенту, которые бот не задаёт после жалобы: разговор уже у человека. */
+const ASK_AFTER_COMPLAINT: ReadonlySet<PhraseKey> = new Set<PhraseKey>(["ask_role", "ask_role_brand", "ask_phone", "ask_phone_seller", "ask_property_ref", "role_details_buyer", "role_details_seller", "role_details_missing"]);
 function askedForReal(u: Understanding): boolean {
   return u.question !== "other" || !u.hasDetails || /[?؟]/u.test(u.quote) || !!u.placeQuestion || !!u.agentTopic;
 }

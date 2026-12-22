@@ -32,7 +32,7 @@ import { adTemplatePhraseCut, clientSaidNothingSubstantive, isAdTemplateOpener }
 import { customerSearchIntent } from "../customerAgentSearchIntent.js";
 import { customerDmAbuseKind } from "../customerAgentAbuse.js";
 import { customerPolicyTermAsked } from "../customerAgentPolicyAsked.js";
-import { looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../complaintGuard.js";
+import { contactWhenQuestionOnly, customerComplaintAnchor, looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../complaintGuard.js";
 import { extractVolunteeredPhone } from "../../lib/shared/phoneText.js";
 import { classifyCustomerPropertyFactIntent } from "../../lib/customerPropertyFactIntent.js";
 import { mentionsRudakiDistrict, RUDAKI_ANY_SOURCE } from "../../lib/serviceArea.js";
@@ -527,7 +527,9 @@ export function operatorContextLanguage(recent: OperatorTurnInput["recent"]): Op
 
 /** «Когда позвонят?», «где агент?», «кай занг мезанед?», «что с заявкой?» (сложенный алфавит, без \w и \b). */
 const STATUS_QUESTION = new RegExp(`${BW}(?:когда|скоро\\s+ли|кай|кадай|кай\\s+вакт)${EW}[^.!?]{0,30}(?:(?:по|пере)?звон${TAIL}|свяж${TAIL}|занг${TAIL}|тамос${TAIL}|агент${TAIL})` +
-  `|${BW}(?:что|чи)\\s+(?:с|бо)\\s+(?:заявк${TAIL}|дархост${TAIL})|${BW}(?:где|кучо|куҷо)\\s+(?:агент${TAIL}|ваш\\s+агент)`, "u");
+  `|${BW}(?:что|чи)\\s+(?:с|бо)\\s+(?:заявк${TAIL}|дархост${TAIL})|${BW}(?:где|кучо|куҷо)\\s+(?:агент${TAIL}|ваш\\s+агент)` +
+  // Латиница (22.12.2026): «Kay zang mezanen?» — тот же вопрос о сроке звонка.
+  `|${BW}(?:kay|kai|kadai|qachon)${EW}[^.!?]{0,30}${BW}(?:zang|tamos|zvon)${TAIL}`, "u");
 /**
  * Клиент отрицает, что о чём-то просил: «Какой дархост, я же ничего ещё не сказал», «какая заявка?», «я ничего не просил»,
  * «кадом дархост», «ман ҳеҷ чиз нагуфтам» (живой случай 27.11.2026, 1a59f7b1). Это не вопрос о заявке: ни «напомнил агенту»,
@@ -713,7 +715,8 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     reaction: code.reaction, agreeSign: code.agreeSign, greetingLanguage: code.greetingLanguage,
     ackOnly: code.ackOnly, thanksOnly: code.thanksOnly, adOpener: code.adOpener,
     bargain: customerPolicyTermAsked("negotiation", code.own), rude: code.rude, botQuestion,
-    offTopic: code.spam, complaint: looksLikeNoContactComplaint(code.own),
+    // «Когда позвонят?» без упрёка — вопрос о статусе, а не жалоба (22.12.2026); повтор делает жалобой decide.ts.
+    offTopic: code.spam, complaint: looksLikeNoContactComplaint(code.own) && !contactWhenQuestionOnly(code.own),
     job: { asked: null, openKey: position?.key ?? null },
     attachments: code.attachments, hasText: code.hasText, outsidePlace: outsidePlaceOf(code.own), quote: code.quote,
     placeQuestion: code.placeQuestion, officeQuestion: code.officeQuestion, agencyPhoneQuestion: code.agencyPhoneQuestion, bothRoles: role === "seller" && customerRoleSignals(code.own).both,
@@ -946,6 +949,10 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   // «Где работаете?» — только по словам клиента (аудит недели 06.12.2026, К3): без вопроса о городе или месте работы метка
   // модели отбрасывается, вопрос — по запасным правилам (там `area` не бывает вовсе).
   if (question === "area" && !code.areaQuestion) { rejected.push("question"); question = fallback.question; }
+  // Жалоба закрывает разговор для бота: метка модели — только с якорем в словах клиента (связь, ожидание, упрёк) и не на
+  // спокойное «когда позвонят?» (охота 22.12.2026: «Как подать заявку?», вложение без слов → «увидит руководитель»).
+  const modelComplaint = answer.complaint && !code.deniesRequest && customerComplaintAnchor(code.own) && !contactWhenQuestionOnly(code.own);
+  if (answer.complaint && !modelComplaint) rejected.push("complaint");
   const codeTime = code.callbackTime && (when || rejected.includes("callbackWhen") || operatorAsksCall(code.own)) ? code.callbackTime : null;
   const preference = { textOnly: answer.textOnly || fallback.callback.textOnly, noCall: (answer.noCall || fallback.callback.noCall) && !answer.textOnly };
   return {
@@ -983,7 +990,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
       ackOnly: code.ackOnly, thanksOnly: code.thanksOnly, adOpener: code.adOpener,
       bargain: answer.bargain || fallback.bargain,
       // Грубость и жалоба закрывают разговор для бота: модель ИЛИ код; лишний раз позвать человека дешевле, чем спорить.
-      rude: answer.rude || code.rude, complaint: (answer.complaint && !code.deniesRequest) || fallback.complaint,
+      rude: answer.rude || code.rude, complaint: modelComplaint || fallback.complaint,
       botQuestion: answer.botQuestion || fallback.botQuestion,
       // Ипотека, рассрочка, «дома в Душанбе есть?» — наше дело, ответ знаем (прод 23.11.2026): модель метит «кредит» как не по теме.
       offTopic: (answer.offTopic && !code.installmentQuestion && !code.stockQuestion || code.spam) && role === null,

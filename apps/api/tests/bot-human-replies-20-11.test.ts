@@ -62,7 +62,7 @@ describe("1. после заявки бот не молчит, но и не пр
   });
   it("«когда позвонят?» — напоминание агенту заметкой и «напомнил агенту», без срока", () => {
     const t = run(ctx({ leadExists: true }), [tg({ question: "status", quote: "Кай занг мезанед?" })], afterLead())[0]!;
-    expect(t.text).toBe("Ба мутахассис дар бораи шумо хотиррасон кардам, ӯ бо шумо тамос мегирад.");
+    expect(t.text).toBe("Ба мутахассис дар бораи шумо хотиррасон кардам, ӯ дар вақти корӣ бо шумо тамос мегирад.");
     expect(t.actions[0]).toMatchObject({ type: "append_note" });
   });
   it("приветствие после заявки — ответное приветствие и «заявка у агента», один раз", () => {
@@ -182,10 +182,16 @@ describe("5. номер → заявка всегда; обещание звон
     const t = run(FB(), [ru({ offTopic: true, phone: "+992900000001" })])[0]!;
     expect(t.actions.filter(a => a.type === "accept_lead")).toHaveLength(1);
   });
-  it("после грубости или жалобы бот молчит, но номер клиента становится заявкой", () => {
-    const turns = run(FB(), [ru({ complaint: true }), ru({ phone: "+992900000001" })]);
+  it("после грубости бот молчит, но номер клиента становится заявкой", () => {
+    const turns = run(FB(), [ru({ rude: true }), ru({ phone: "+992900000001" })]);
     expect(turns[1]!.silent).toBe(true);
     expect(turns[1]!.actions.filter(a => a.type === "accept_lead")).toHaveLength(1);
+  });
+  it("после жалобы номер — заявка, и бот не молчит (владелец 20.11: тишина только когда ведёт сотрудник; охота 22.12)", () => {
+    const turns = run(FB(), [ru({ complaint: true }), ru({ phone: "+992900000001" })]);
+    expect(turns[1]!.silent).toBe(false);
+    expect(turns[1]!.actions.filter(a => a.type === "accept_lead")).toHaveLength(1);
+    expect(turns[1]!.actions.some(a => a.type === "call_staff")).toBe(true);
   });
   it("запасной ход после сбоя: номер без ясной роли — заявка, а не вопрос «купить или продать?»", async () => {
     const turn = await runOperatorTurn({ storedState: null, ctx: { ...FB(), ad: undefined as never }, model: async () => null,
