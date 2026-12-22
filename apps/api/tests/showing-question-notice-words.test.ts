@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { messageIsAboutOtherThing } from "../src/telegram/showingQuestionNotice.js";
+import { messageIsAboutOtherThing, SHOWING_ANSWER_EXAMPLES } from "../src/telegram/showingQuestionNotice.js";
 
 /**
  * СПРАВКА О ПОКАЗАХ: КОГДА ОСТАВЛЯТЬ, КОГДА ОТБРАСЫВАТЬ (проверка владельца 22.12.2026).
@@ -18,7 +18,19 @@ const KEEP = [
   "ҳа, намоиш шуд, нархаш 85000 доллар",
   "ха, намоиш шуд, нархаш 85000 доллар",
   "показ был, его номер 935001234",
-  "не договорились, клиент берёт ПК-000999 в другом месте",
+  "не договорились, клиент берёт другую квартиру у другого агента",
+  "да, ОБ-123 завтра в 18:00",
+  "Да, покажу ОБ-123 завтра в 15:00",
+  "ҳа, пагоҳ соати 10 ОБ-000123",
+  "нет, другой объект, ОБ-123, послезавтра в 11",
+  "перенёс на завтра 16:00, ОБ-270",
+  "смотрели ОБ-270",
+  "придёт завтра смотреть ОБ-270",
+  "клиент отказался, хочет подешевле до 50000",
+  "не получилось встретиться",
+  "хона дида шуд",
+  "омад, дид, маъқул нашуд",
+  "клиенты пришли на показ ОБ-270",
   "нишон додам, ОБ-000555 пагоҳ",
   "розӣ шуд, ОБ-000777",
   "не пришёл, ОБ-000300 перенесли на 17:00",
@@ -36,6 +48,13 @@ const DROP = [
   "ПР-464 найди объект",
   "цена 85 тыс",
   "договор по ОБ-000300 пришлите",
+  "поменяй цену ОБ-259 на 1200000",
+  "нархи 256-ро 1 миллиону 198 ҳазор кун",
+  "ОБ-263 удали",
+  "ОБ-259-ро ба гурӯҳ фирист",
+  "ПК-000999 найди и скинь",
+  "ПР-777 его объекты",
+  "ОБ-259 нишон дех",
 ];
 
 describe("messageIsAboutOtherThing: слова о показе держат справку", () => {
@@ -45,10 +64,14 @@ describe("messageIsAboutOtherThing: слова о показе держат сп
   it.each(DROP)("отбрасывает справку: %s", (text) => {
     expect(messageIsAboutOtherThing(text, known)).toBe(true);
   });
+  it("сторож: примеры ответа из текстов бота справку не отбрасывают", () => {
+    for (const example of SHOWING_ANSWER_EXAMPLES) expect(messageIsAboutOtherThing(example, known), example).toBe(false);
+  });
   it("«по 2» и «об 5» — не код: без дефиса или № префикс из двух букв номером не считается", () => {
     expect(messageIsAboutOtherThing("по 2 комнаты", known)).toBe(false);
     expect(messageIsAboutOtherThing("по№12 поменяй цену", known)).toBe(true);
     expect(messageIsAboutOtherThing("ПО-12", known)).toBe(true);
+    expect(messageIsAboutOtherThing("ПО-463", known)).toBe(false);
     expect(messageIsAboutOtherThing("ОБ-120", known)).toBe(false);
   });
 });
