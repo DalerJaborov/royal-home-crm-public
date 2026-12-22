@@ -1,6 +1,6 @@
 import { clientLanguageScores as baseClientLanguageScores, detectClientLanguage as detectRawClientLanguage, isUnreadableLatin, stripNonLanguage,
   type ClientLanguage, type ClientLanguageExtension } from "./clientLanguage.js";
-import { foldCustomerText } from "./customerAgentRole.js";
+import { foldCustomerText, foldCustomerTextForRole } from "./customerAgentRole.js";
 import { clientOwnWords } from "./untrustedContent.js";
 import { BW, EW } from "./wordBoundary.js";
 import { adTemplateLanguage, adTemplatePhraseCut, isAdTemplateOpener, SALAAM_WORDS } from "./adTemplatePhrase.js";
@@ -140,7 +140,7 @@ export function customerColloquialTajikLanguage(input: string): boolean {
   const own = stripNonLanguage(clientOwnWords(input)).replace(/«[^»]*»|“[^”]*”|"[^"]*"/gu, " ");
   if (/по[-\s]русски|на русском/iu.test(own)) return false;
   const words = foldCustomerText(own).split(" ");
-  const hints = words.filter(word => /^(?:схемаша|схемаш|планировкаша|партоен|партоед|фурухта|шуд|шуда|кичода|кичо|кучода|кучо|бехтарин|макон|хами|хамин|хонара|хонаша|хонаро|видеоша|видеоро|дорен|доред|дорин)$/u.test(word)).length;
+  const hints = words.filter(word => /^(?:схемаша|схемаш|планировкаша|партоен|партоед|фурухта|шуд|шуда|кичода|кичо|кучода|кучо|бехтарин|макон|хами|хамин|хонара|хонаша|хонаро|видеоша|видеоро|дорен|доред|дорин|гичо|гичода|бошан|бошад|бошем)$/u.test(word)).length;
   return hints > clientLanguageScores(own).russian;
 }
 
@@ -162,9 +162,22 @@ function majority(text: string): "ru" | "tg" | null {
   return tajik === russian ? null : tajik > russian ? "tg" : "ru";
 }
 
+/**
+ * ПЕРСИДСКИЙ — ОТВЕТ ПО-ТАДЖИКСКИ (разбор 22.12.2026). Персидский пишут арабскими буквами; таджикский — тот же язык кириллицей,
+ * русского у такого клиента нет. Раньше «می‌توانم قرار ملاقاتی رزرو کنم؟» получал ответ по-русски: язык решал один знак «؟».
+ * Решает только текст без кириллицы и латиницы, хотя бы две арабские буквы.
+ */
+export function persianScriptLanguage(text: string): "tg" | null {
+  const own = clientOwnWords(text ?? "");
+  if (/[\p{Script=Cyrillic}\p{Script=Latin}]/u.test(own)) return null;
+  return (own.match(/\p{L}/gu) ?? []).filter(letter => /\p{Script=Arabic}/u.test(letter)).length >= 2 ? "tg" : null;
+}
+
 function decisiveLanguage(text: string): "ru" | "tg" | null {
   const preference = customerDmLanguagePreference(text);
   if (preference) return preference;
+  const persian = persianScriptLanguage(text);
+  if (persian) return persian;
   if (isNeutralShortReply(text)) return null;
   if (customerColloquialTajikLanguage(text)) return "tg";
   const detected: ClientLanguage = detectClientLanguage(text);
@@ -195,6 +208,8 @@ export function resolveCustomerDmLanguage(text: string, priorUserTexts: readonly
   const earlier = prior.map(decisiveLanguage).find((value): value is "ru" | "tg" => value !== null) ?? stored
     ?? prior.filter(isNeutralShortReply).map(detectClientLanguage).find((value): value is "ru" | "tg" => value === "ru" || value === "tg");
   if (isAdTemplateOpener(text)) return earlier ?? adTemplateLanguage(text);
+  const persian = persianScriptLanguage(text);
+  if (persian) return persian;
   if (isNeutralShortReply(text)) return earlier ?? (detectClientLanguage(text) === "tg" ? "tg" : "ru");
   if (customerColloquialTajikLanguage(text)) return "tg";
   const detected = detectClientLanguage(text);
@@ -221,13 +236,28 @@ function customerLanguageWords(raw: string): string {
  * русского. Латиница, кнопка рекламы, короткое «ок/салом», текст без маркеров — null: решает модель (живой случай 19.11:
  * «телефон номера нависед» модель назвала русским, а у кода тут маркер «нависед»).
  */
+/**
+ * ТАДЖИКСКИЙ ЛАТИНИЦЕЙ (разбор 22.12.2026): «salom, dom sozo gicho boshan», «man xona meharam» — таджикский, даже если модель
+ * сказала «русский». Решают только таджикские слова после перевода в кириллицу (тот же алфавит, что у роли) и ни одного
+ * русского; английский и прочее — null (решают прежние правила).
+ */
+function latinTajikLanguage(own: string): "tg" | null {
+  if (!/\p{Script=Latin}/u.test(own)) return null;
+  const folded = foldCustomerTextForRole(own);
+  const { tajik, russian } = clientLanguageScores(folded);
+  return customerColloquialTajikLanguage(folded) || (tajik > 0 && russian === 0) ? "tg" : null;
+}
+
 export function groundedCustomerDmLanguage(input: string): "ru" | "tg" | null {
   const text = customerLanguageWords(input);
   const preference = customerDmLanguagePreference(text);
   if (preference) return preference;
-  if (!text || isAdTemplateOpener(text) || isNeutralShortReply(text)) return null;
+  if (!text || isAdTemplateOpener(text)) return null;
+  const persian = persianScriptLanguage(text);
+  if (persian) return persian;
+  if (isNeutralShortReply(text)) return null;
   const own = stripNonLanguage(clientOwnWords(text));
-  if (!/[а-яёҳҷӣӯқғ]/iu.test(own)) return null;
+  if (!/[а-яёҳҷӣӯқғ]/iu.test(own)) return latinTajikLanguage(own);
   const decided = decisiveLanguage(text);
   if (!decided) return null;
   const { tajik, russian } = clientLanguageScores(own);

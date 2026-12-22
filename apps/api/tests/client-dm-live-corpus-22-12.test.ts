@@ -149,3 +149,24 @@ describe("3. вопрос о городе работы и «кто вы?» по�
     }
   });
 });
+
+// ── 4. Язык: персидский и таджикская латиница — ответ по-таджикски ────────────────────────────────────────────────────
+describe("4. язык ответа", () => {
+  it.each([
+    ["персидский: запись на встречу", ["می‌توانم قرار ملاقاتی رزرو کنم؟"]],
+    ["персидский: приветствие", ["سلام"]],
+    ["таджикская латиница", ["Salom man xona meharam dar Sino"]],
+    ["таджикская латиница, разговорная", ["salom aleykum dom sozo gicho boshan"]],
+  ])("%s → таджикский", async (_case, lines) => {
+    for (const model of [null, { language: "ru" }] as ModelAnswer[]) {
+      const turn = (await dialog(lines, {}, [model]))[0];
+      expect(turn.understanding.language).toBe("tg");
+      expect(turn.text ?? "").not.toMatch(/Вы хотите|Напишите|Здравствуйте/u);
+    }
+  });
+
+  it("язык разговора держится на нейтральном («ок», номер): таджикский разговор не переходит на русский", async () => {
+    const turns = await dialog(["Хона мехарам дар Сино", "ок", "+992 90 000 00 12"], { channel: "INSTAGRAM", phoneKnown: false });
+    for (const turn of turns) if (turn.text) expect(turn.text).not.toMatch(/Спасибо|Напишите|специалист/u);
+  });
+});
