@@ -310,6 +310,18 @@ function tajikHint(own: string): OperatorLanguage | null {
 /** Слово о жилье рядом с вопросом о месте: «хони заминитон», «эта квартира», «дом». */
 const HOUSE_WORD = new RegExp(`${BW}(?:хон(?:а|и|е)${TAIL}|хавли${TAIL}|замин${TAIL}|квартир${TAIL}|дом${TAIL}|участ${TAIL}|${PROPERTY_OBJECT_STEM}${TAIL})`, "u");
 /** «Вы бот?», «это робот?», «шумо бот?» — вопрос о том, с кем говорит клиент (сложенный алфавит). */
+/**
+ * ВОПРОСЫ, КОТОРЫЕ КОД УЗНАЁТ И БЕЗ МОДЕЛИ (разбор 22.12.2026). Модель упала или промолчала — запасные правила не теряют вопрос
+ * о городе работы агентства и «кто вы?»: раньше «Шумо дар кудом шаҳр кор мекунед?» получал вопрос «купить или продать?».
+ * Город — только вместе с рамкой «работаете / офис / находитесь / в каком городе»: голое название города — место объекта.
+ */
+const AGENCY_AREA_ASK = new RegExp(`${BW}(?:работа${TAIL}|кор\\s+мекун${TAIL}|офис${TAIL}|находит${TAIL}|расположен${TAIL})` +
+  `|${BW}(?:как(?:ой|ом|их|ие|ая)|кадом|кудам|кудом|кодом|кадум|чи)\\s+(?:город${TAIL}|шахр${TAIL}|вилоят${TAIL}|регион${TAIL}|област${TAIL})` +
+  `|${BW}шумо\\s+(?:дар|аз)\\s+кучо${EW}|${BW}(?:где|кучо)\\s+(?:вы|шумо)${EW}|${BW}(?:вы|шумо)\\s+(?:где|кучо)${EW}`, "u");
+/** «Кто вы?», «Что за компания?», «Шумо кистед?», «Ин чи ширкат?» — об агентстве, не о боте (бот — BOT_WORD). */
+const IDENTITY_ASK = new RegExp(`${BW}(?:кто\\s+вы|вы\\s+кто|что\\s+(?:это\\s+)?за\\s+(?:компани${TAIL}|агентств${TAIL}|организаци${TAIL}|фирм${TAIL})` +
+  `|как(?:ая|ое)\\s+(?:это\\s+)?(?:компани${TAIL}|агентств${TAIL}|организаци${TAIL})|шумо\\s+(?:ки|кй|кий)(?:\\s+хаст${TAIL})?|шумо\\s+кист${TAIL}` +
+  `|кистед|ки\\s+хастед|ин\\s+(?:чи|кадом)\\s+(?:ширкат${TAIL}|агентств${TAIL}|ташкилот${TAIL}))${EW}`, "u");
 const BOT_WORD = new RegExp(`${BW}(?:бот|робот|bot|нейросет${TAIL}|chatgpt)${EW}`, "u");
 const PERSON_WORD = new RegExp(`${BW}(?:живо${TAIL}\\s+человек${TAIL}|одами\\s+зинда)`, "u");
 /** «Пишите / напишите / нависед» рядом с местом переписки: клиент просит писать, а не звонить. */
@@ -643,7 +655,8 @@ function codeFacts(input: OperatorTurnInput) {
     // Только вопросом и не о номере: «запишите мой номер» — номер для звонка, а не запись на приём.
     appointmentQuestion: !isAdTemplateOpener(own) && APPOINTMENT_WORD.test(folded) && !phone && !APPOINTMENT_NOT.test(folded) &&
       codeQuestionSignal(own, folded),
-    areaQuestion: AREA_QUESTION.test(folded),
+    // Латиница («dar kudom shahr») — тем же свёрнутым алфавитом, что и роль (22.12.2026).
+    areaQuestion: AREA_QUESTION.test(folded) || AREA_QUESTION.test(foldCustomerTextForRole(own)),
     deniesRequest: DENIES_REQUEST.test(folded),
     // Одна ссылка (Reels, пост) без своих слов — не вопрос: «Это точно скажет агент» на голую ссылку бессмысленно (прод c319ee90).
     linkOnly: /https?:\/\/|www\./iu.test(own) && letterCount(own.replace(/(?:https?:\/\/|www\.)\S+/giu, " ")) < 2,
@@ -709,7 +722,10 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     : aboutThisProperty ? (priceWordIn(code.folded) || facts?.includes("price") ? "property_price" : "property_other")
     : STATUS_QUESTION.test(code.folded) ? "status"
     : HOURS_QUESTION.test(code.folded) ? "hours"
-    : staff && !botQuestion ? "staff" : /[?]/u.test(code.own) && !code.adOpener && !code.greetingOnly ? "other" : "none";
+    : staff && !botQuestion ? "staff"
+    : codeAskedArea(code, aboutThisProperty) ? "area"
+    : IDENTITY_ASK.test(code.folded) && !botQuestion && !HOUSE_WORD.test(code.folded) ? "identity"
+    : /[?]/u.test(code.own) && !code.adOpener && !code.greetingOnly ? "other" : "none";
   const details = role === "job" || role === "rent" ? {} : detailsFromSearch(code.own, language);
   const position = role === "job" ? selectedRecruitmentPosition(ctx.vacancies.open, code.own) : null;
   const preference = textPreference(code.own);
@@ -752,6 +768,13 @@ function ownHouseOnly(role: Understanding["role"], code: ReturnType<typeof codeF
  * Утверждение без вопроса («Купит квартира», «Покупаем») — роль словами, а не вопрос (разбор суток 23.11.2026, C10: модель
  * пометила его вопросом из-за кнопки рекламы выше, и интерес отменился — «Это точно скажет агент» вместо заявки).
  */
+/** Вопрос о городе работы агентства словами клиента (запасные правила и проверка метки модели). */
+function codeAskedArea(code: ReturnType<typeof codeFacts>, aboutThisProperty: boolean): boolean {
+  const latin = foldCustomerTextForRole(code.own);
+  return code.areaQuestion && (AGENCY_AREA_ASK.test(code.folded) || AGENCY_AREA_ASK.test(latin)) && !aboutThisProperty && !code.officeQuestion &&
+    !HOUSE_WORD.test(code.folded) && (/[?؟]/u.test(code.own) || QUESTION_WORD.test(code.folded) || QUESTION_WORD.test(latin) ||
+    /(?:^|\s)(?:кудом|кудам|кодом|кадум)\s/u.test(` ${latin} `));
+}
 function roleByQuestion(role: Understanding["role"], question: OperatorQuestion, own: string, questionSignal: boolean): boolean {
   return role === "buyer" && question !== "none" && questionSignal && customerRoleSignals(own).strong !== "buyer" && !customerRoleSignals(own).buyWeak;
 }
@@ -960,6 +983,8 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   // «Где работаете?» — только по словам клиента (аудит недели 06.12.2026, К3): без вопроса о городе или месте работы метка
   // модели отбрасывается, вопрос — по запасным правилам (там `area` не бывает вовсе).
   if (question === "area" && !code.areaQuestion) { rejected.push("question"); question = fallback.question; }
+  // Код сам узнал вопрос о городе или «кто вы?», а модель назвала его «другим» или промолчала — берём вопрос кода (22.12.2026).
+  if ((fallback.question === "area" || fallback.question === "identity") && (question === "other" || question === "none")) question = fallback.question;
   // Жалоба закрывает разговор для бота: метка модели — только с якорем в словах клиента (связь, ожидание, упрёк) и не на
   // спокойное «когда позвонят?» (охота 22.12.2026: «Как подать заявку?», вложение без слов → «увидит руководитель»).
   const modelComplaint = answer.complaint && !code.deniesRequest && customerComplaintAnchor(code.own) && !contactWhenQuestionOnly(code.own);

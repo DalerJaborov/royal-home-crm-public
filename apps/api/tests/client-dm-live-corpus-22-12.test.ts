@@ -116,3 +116,36 @@ describe("2. отказ — не роль и не повторный вопро�
     expect((await dialog(["Квартира на продажу"]))[0].understanding.role).toBe("seller");
   });
 });
+
+// ── 3. «В каком городе работаете?», «кто вы?» без модели — ответ, а не вопрос о роли вместо ответа ────────────────────
+describe("3. вопрос о городе работы и «кто вы?» понимаются и без модели", () => {
+  it.each([
+    ["ru", "В каком городе вы работаете?"],
+    ["ru", "Вы где работаете?"],
+    ["tg", "Шумо дар кадом шаҳр кор мекунед?"],
+    ["tg без особых букв", "Дар кудом шахр кор мекунед"],
+    ["латиница", "Shumo dar kudom shahr kor mekuned"],
+  ])("%s: «%s» — где работаем", async (_lang, text) => {
+    for (const model of [null, { question: "other" }] as ModelAnswer[]) {
+      const turn = (await dialog([text], {}, [model]))[0];
+      expect(turn.understanding.question).toBe("area");
+      expect(keys(turn)).toContain("where_work");
+    }
+  });
+
+  it.each([
+    ["ru", "Кто вы?"],
+    ["ru", "Что за компания?"],
+    ["tg", "Шумо кистед?"],
+    ["tg без особых букв", "Ин чи ширкат?"],
+  ])("%s: «%s» — кто мы", async (_lang, text) => {
+    const turn = (await dialog([text]))[0];
+    expect(keys(turn)).toContain("identity");
+  });
+
+  it("город объекта («квартира в каком городе?», «хона дар Душанбе ҳаст?») — не вопрос о работе агентства", async () => {
+    for (const text of ["Квартира в каком городе?", "Хона дар Душанбе ҳаст?"]) {
+      expect((await dialog([text]))[0].understanding.question).not.toBe("area");
+    }
+  });
+});
