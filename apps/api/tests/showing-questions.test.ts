@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatClientCode } from "@royal-home/shared";
 import bcrypt from "bcrypt";
 import request from "supertest";
 
@@ -44,7 +45,7 @@ const { dushanbeStartOfToday } = await import("../src/lib/dushanbeTime.js");
 const {
   answerShowingQuestion, askShowingAgreement, closedByFact, listShowingQuestions, loadQuestionDetails, planShowingOutcomeQuestions,
 } = await import("../src/lib/showingQuestions.js");
-const { handleShowingQuestionCallback, renderShowingQuestion, runShowingQuestionsTick, showingQuestionContext } = await import(
+const { handleShowingQuestionCallback, messageIsAboutOtherThing, renderShowingQuestion, runShowingQuestionsTick, showingQuestionContext } = await import(
   "../src/telegram/showingQuestionNotice.js"
 );
 const { findAssistantToolPlugin, listAssistantToolPlugins } = await import("../src/ai/assistant/tools/index.js");
@@ -484,6 +485,30 @@ describe("Кнопки в Шабнам", () => {
     expect(context).toContain(`reschedule_showing(interactionId=${q.showingId})`);
     expect(context).not.toContain("complete_task");
     expect(context).not.toContain(client.fullName);
+  });
+
+  it("справка не прилипает к чужой теме и идёт после слов сотрудника (охота 22.12)", async () => {
+    await prisma.showingQuestion.updateMany({ where: { agentId: agents.other.id, status: "OPEN" }, data: { status: "CLOSED" } });
+    const { client } = await mkOutcomeQuestion(agents.other.id, { telegram: true });
+    const q = await prisma.showingQuestion.findFirstOrThrow({ where: { clientId: client.id } });
+    const d = (await loadQuestionDetails(q))!;
+    const own = formatClientCode(client.shortId, "BUYER");
+    // Ответ о показе — справка нужна, в том числе «цена высокая» без суммы и свой клиент по номеру.
+    for (const text of ["да, был", "перенесли на завтра в 18:00", "был, но цена ему высокая", `по ${own}: был`]) {
+      expect(await showingQuestionContext(agents.other.id, NOW, text), text).toContain("answer_showing_question");
+    }
+    // Явно о другом: чужой объект или клиент, цена с суммой, длинное число.
+    const otherProperty = (d.property?.shortId ?? 0) + 7;
+    for (const text of [`ОБ-${String(otherProperty).padStart(6, "0")} цену на 520 000`, "поменяй нарх 450000", `ПР-${client.shortId + 1} найди объект`, "цена 85 тыс"]) {
+      expect(await showingQuestionContext(agents.other.id, NOW, text), text).toBe("");
+    }
+    expect(messageIsAboutOtherThing("клиент думает, цена высокая", { propertyShortIds: new Set(), clientShortIds: new Set() })).toBe(false);
+
+    const { withModelContext } = await import("../src/telegram/assistantBot.js");
+    const context = await showingQuestionContext(agents.other.id, NOW, "да, был");
+    const [turn] = withModelContext([{ role: "user" as const, content: "да, был" }], context);
+    expect(turn.content.startsWith("да, был\n\n[Справка CRM")).toBe(true);
+    expect(context).toContain("Если сообщение выше");
   });
 });
 

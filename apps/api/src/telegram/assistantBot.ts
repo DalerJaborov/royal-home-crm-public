@@ -506,8 +506,10 @@ interface TurnParams {
 /** История для модели: справка перед последней репликой сотрудника; сама история не меняется. */
 export function withModelContext<T extends { role: "user" | "assistant"; content: string }>(history: T[], context?: string): T[] {
   const last = history[history.length - 1];
-  if (!context || last?.role !== "user") return history;
-  return [...history.slice(0, -1), { ...last, content: context + last.content }];
+  if (!context?.trim() || last?.role !== "user") return history;
+  // Справка ПОСЛЕ слов человека (охота 22.12.2026): впереди она отодвигала сам вопрос, и модель
+  // начинала со справки, а журнал хода видел только её начало.
+  return [...history.slice(0, -1), { ...last, content: `${last.content}\n\n${context.trim()}` }];
 }
 
 /** Чаще, чем Telegram гасит «печатает…» (~5 с), но без лишних вызовов API. */
@@ -1472,7 +1474,7 @@ export async function handleAssistantPrivate(
     // Открытые вопросы Шабнам о показах (22.11.2026): «да, был», «перенесли на завтра в шесть» без
     // справки не к чему привязать. Пусто, если вопросов нет; пересланное — чужие слова, справка не нужна.
     // Справка уходит только в запрос к модели (modelContext): в истории остаются слова сотрудника целиком.
-    const showingContext = forwardedEvidence ? "" : await showingQuestionContext(agent.id).catch(() => "");
+    const showingContext = forwardedEvidence ? "" : await showingQuestionContext(agent.id, new Date(), text).catch(() => "");
     const history = [...previous, { role: "user" as const, content: attachedRequest(text, attachedFileText).slice(0, 4000) }];
     // Повторная доставка того же сообщения (перезапуск, сброс отметки «в работе»): ответ на него уже ушёл,
     // в том числе частичный после срыва потока, — второй ход не запускаем (lib/assistantTurnReplied.ts).

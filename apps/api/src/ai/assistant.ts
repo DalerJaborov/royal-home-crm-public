@@ -1789,7 +1789,8 @@ export async function runAssistantDetailed(
     turnLog.replyChars = reply.length;
     return { ok: true, reply };
   };
-  const turnQuestion = [...trimAssistantHistory(messages)].reverse().find((m) => m.role === "user")?.content ?? null;
+  // В журнал — слова человека, а не склейка со справкой (охота 22.12.2026: справка съедала вопрос).
+  const turnQuestion = options.ownRequest ?? [...trimAssistantHistory(messages)].reverse().find((m) => m.role === "user")?.content ?? null;
 
   // Один сигнал на весь диалог: срок ИЛИ уход клиента, что раньше.
   const stopper = new AbortController();

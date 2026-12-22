@@ -1,4 +1,4 @@
-import { formatClientCode, formatPropertyCode, isReadOnlyRole, SHOWING_NEXT_STEP_LABELS, type ShowingNextStep, type ShowingQuestionAnswer } from "@royal-home/shared";
+import { classifyShortCode, formatClientCode, formatPropertyCode, isReadOnlyRole, SHOWING_NEXT_STEP_LABELS, type ShowingNextStep, type ShowingQuestionAnswer } from "@royal-home/shared";
 import { loadAgentAccess } from "../auth/middleware.js";
 import { prisma } from "../db.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
@@ -25,6 +25,34 @@ import { answerCallbackQuery, editHtmlMessage, type TelegramCallbackQuery, type 
 import { escapeHtml } from "./assistantReply.js";
 import { clickerOf, sendStaffNotice } from "./staffNotice.js";
 import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
+import { BW, EW } from "../ai/wordBoundary.js";
+
+/** Номер карточки в словах человека: «ОБ-000120», «ПР 1299», «pk-12». */
+const CARD_CODE_RE = new RegExp(`${BW}(?:об|ob|пк|pk|пр|pr|по|po|кл|kl)[\\s.\\-–—№#]*\\d{1,8}${EW}`, "giu");
+/** Разговор о цене с суммой: «цену на 520 000», «нарх 500000», «$85 000». «Цена высокая» без суммы — ещё ответ о показе. */
+const PRICE_WORD_RE = new RegExp(`${BW}(?:цен[аеуыой]\\p{L}*|нарх\\p{L}*|сомон\\p{L}*|доллар\\p{L}*)${EW}|\\$`, "iu");
+const SUM_RE = new RegExp(`${BW}\\d{3,}${EW}|${BW}\\d+(?:[.,]\\d+)?\\s*(?:к|тыс\\p{L}*|млн|ҳазор)${EW}`, "iu");
+const LONG_NUMBER_RE = new RegExp(`${BW}\\d{5,}${EW}`, "u");
+
+/**
+ * СПРАВКА О ПОКАЗАХ — ТОЛЬКО К ОТВЕТУ НА НЕЁ (охота 22.12.2026: 26 ходов из 199 со справкой о чужом).
+ * Сообщение явно о другом — номер объекта или клиента, которых нет в открытых вопросах, или цена с
+ * суммой — справку не прикладываем: модель отвлекалась на показы посреди правки цены.
+ */
+export function messageIsAboutOtherThing(text: string, known: { propertyShortIds: Set<number>; clientShortIds: Set<number> }): boolean {
+  // «520 000» и «520000» — одно число.
+  const joined = text.replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/gu, "$1");
+  // Цифры номеров карточек — не суммы: «ПК-000346» разбирается ниже как номер.
+  const plain = joined.replace(CARD_CODE_RE, " ");
+  if ((PRICE_WORD_RE.test(plain) && SUM_RE.test(plain)) || LONG_NUMBER_RE.test(plain)) return true;
+  for (const m of text.matchAll(CARD_CODE_RE)) {
+    const code = classifyShortCode(m[0]);
+    if (!code) continue;
+    const ids = code.kind === "property" ? known.propertyShortIds : known.clientShortIds;
+    if (!ids.has(code.shortId)) return true;
+  }
+  return false;
+}
 
 /**
  * ВОПРОСЫ О ПОКАЗЕ В ШАБНАМ (владелец 22.11.2026: «лучше показы делать уведомлением с
@@ -340,7 +368,7 @@ const CONTEXT_WINDOW_MS = 24 * 60 * 60_000;
  * привязать. Только коды и id, без имени клиента: имя пришло извне (ник Instagram) и
  * в справке, которую модель читает как нашу, ему не место. Пусто — вопросов нет.
  */
-export async function showingQuestionContext(agentId: string, now: Date = new Date()): Promise<string> {
+export async function showingQuestionContext(agentId: string, now: Date = new Date(), request?: string): Promise<string> {
   const rows = await prisma.showingQuestion.findMany({
     where: { agentId, status: "OPEN", telegramSentAt: { gte: new Date(now.getTime() - CONTEXT_WINDOW_MS) } },
     orderBy: { telegramSentAt: "desc" },
@@ -348,9 +376,13 @@ export async function showingQuestionContext(agentId: string, now: Date = new Da
   });
   if (rows.length === 0) return "";
   const lines: string[] = [];
+  const known = { propertyShortIds: new Set<number>(), clientShortIds: new Set<number>() };
   for (const q of rows) {
     const d = await loadQuestionDetails(q);
     if (!d) continue;
+    known.clientShortIds.add(d.client.shortId);
+    if (d.property) known.propertyShortIds.add(d.property.shortId);
+    for (const o of d.options) known.propertyShortIds.add(o.shortId);
     const time = questionTimeLabel(d.at) ?? "время не понято";
     const client = `${formatClientCode(d.client.shortId, d.client.kind)} (clientId ${d.client.id})`;
     // Каждый инструмент назван вместе с ТЕМИ id, которые он принимает (`имя(поле=id)`): сторож в
@@ -371,6 +403,8 @@ export async function showingQuestionContext(agentId: string, now: Date = new Da
     }
   }
   if (lines.length === 0) return "";
+  if (request !== undefined && messageIsAboutOtherThing(request, known)) return "";
+  // Справка идёт ПОСЛЕ слов сотрудника (withModelContext): «сообщение выше».
   return `[Справка CRM, не слова сотрудника] Вы недавно спросили сотрудника о показах:\n${lines.join("\n")}\n` +
-    "Если сообщение ниже — ответ на один из этих вопросов, исполните его этими инструментами. Если нет — справку не упоминайте.\n\n";
+    "Если сообщение выше — ответ на один из этих вопросов, исполните его этими инструментами. Если нет — справку не упоминайте.";
 }
