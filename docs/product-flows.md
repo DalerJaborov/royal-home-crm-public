@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4720**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4721**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -26582,6 +26582,9 @@
     - если !(await automationSwitchOn("shabnamCelebrateEnabled"))
       - return 0;
         · дословно из кода
+    - если teamGroupQuietNow(now)
+      - return 0;
+        · дословно из кода
     - const voiceOn = await automationSwitchOn("shabnamGroupVoiceEnabled");
       · зовёт automationSwitchOn()
     - const sticker = ()
@@ -26840,7 +26843,7 @@
       - если feed.lastLines.some((line) => liveTopicBlocked(line))
         - return { kind: "dispute" };
           · дословно из кода
-      - const night = isLifeNight(now);
+      - const night = isLifeNight(now) || teamGroupQuietNow(now);
         · зовёт isLifeNight()
       - const forms = night ? (await availableForms()).filter((f)
         · зовёт availableForms()

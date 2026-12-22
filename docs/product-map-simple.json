@@ -16,9 +16,9 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4681,
-  "untranslatedUnique": 563,
-  "untranslatedTotal": 711,
+  "conditions": 4682,
+  "untranslatedUnique": 564,
+  "untranslatedTotal": 712,
   "partialUnique": 1247,
   "translatedShare": 85
  },
@@ -558,6 +558,7 @@
   "stored?.state === \"done\" && (canManageProperty(req, property) || (await canManageOrIsHandoffMontajer(req, pro…",
   "stuck + reminded > 0",
   "targetId === actor.id",
+  "teamGroupQuietNow(now)",
   "ticket?.agentRevisionId === row.agentRevisionId && ticket.providerOperationId && ticket.originalConversationI…",
   "tiktokRefreshToken && !skip.has(\"TIKTOK\") && params.localVideoPath.startsWith(\"/uploads/\")",
   "toAgentId === from.id",
@@ -80516,6 +80517,13 @@
          "a": [],
          "c": [],
          "raw": "!(await automationSwitchOn(\"shabnamCelebrateEnabled\"))"
+        },
+        {
+         "t": "если teamGroupQuietNow(now)",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "teamGroupQuietNow(now)"
         },
         {
          "t": "и так по каждому",
