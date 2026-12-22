@@ -1,4 +1,4 @@
-import { isForeignPhone, stationDialRefusal } from "@royal-home/shared";
+import { isForeignPhone, REDIAL_MAX_DIALS, stationDialRefusal } from "@royal-home/shared";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../db.js";
 import { closeAutoTasks } from "../autoTasks.js";
@@ -15,8 +15,8 @@ import { computeNextAttemptAt } from "./redialSchedule.js";
 import { outboundRedialRecentlyDialed } from "./redialCrossQueue.js";
 
 /**
- * АВТОПЕРЕЗВОН ПРОПУЩЕННЫМ (28.11.2026, решения владельца: попытки через 5/30/120 минут в
- * рабочие часы, дежурный = Settings.callbackOperatorAgentId).
+ * АВТОПЕРЕЗВОН ПРОПУЩЕННЫМ (28.11.2026, решения владельца: попытки через 5 и 30 минут в
+ * рабочие часы, всего не больше двух наборов (22.12.2026, REDIAL_MAX_DIALS), дежурный = Settings.callbackOperatorAgentId).
  *
  * Пропущенный входящий ставит номер в очередь. Тик раз в минуту (в процессе api, рядом с картой
  * живых звонков: callMemoryTicks.ts) звонит дежурному оператору, станция соединяет его с клиентом:
@@ -32,8 +32,9 @@ import { outboundRedialRecentlyDialed } from "./redialCrossQueue.js";
  * в очередь и никому не звонится.
  */
 
-export const REDIAL_DEFAULT_DELAYS_MIN = [5, 30, 120] as const;
-export const REDIAL_MAX_ATTEMPTS = 5;
+export const REDIAL_DEFAULT_DELAYS_MIN = [5, 30] as const;
+/** Больше пауз из настройки не берём, как бы длинна ни была строка. */
+export const REDIAL_MAX_ATTEMPTS = REDIAL_MAX_DIALS;
 /** Дежурный занят: не жжём попытку, возвращаемся через это время. */
 export const REDIAL_BUSY_RETRY_MS = 2 * 60 * 1000;
 /** Дежурного нет: смотрим снова через это время. */
@@ -47,13 +48,9 @@ export const REDIAL_JUNK_QUIET_MS = 7 * 24 * 60 * 60 * 1000;
 /** После закрытой серии новую для того же номера не начинаем так долго. */
 export const REDIAL_RESERIES_COOLDOWN_MS = 12 * 60 * 60 * 1000;
 
-/** Дежурный не снял трубку: попытка клиента не тратится, пробуем снова через это время... */
-export const REDIAL_OPERATOR_NO_PICKUP_RETRY_MS = 2 * 60 * 1000;
-/** ...но не больше стольких раз подряд быстро, дальше пауза подлиннее... */
-export const REDIAL_OPERATOR_NO_PICKUP_QUICK_TRIES = 3;
-export const REDIAL_OPERATOR_NO_PICKUP_LONG_RETRY_MS = 30 * 60 * 1000;
-/** ...и после стольких молчаний дежурного серию закрываем: звонить некому. */
-export const REDIAL_OPERATOR_NO_PICKUP_GIVE_UP = 8;
+/** Дежурный не снял трубку: попытка клиента не тратится, пробуем снова через это время. Набор при этом
+ *  входит в общий предел REDIAL_MAX_DIALS. */
+export const REDIAL_OPERATOR_NO_PICKUP_RETRY_MS = 10 * 60 * 1000;
 
 /** Запас к началу звонка при поиске голосового сообщения. */
 export const VOICEMAIL_SLACK_MS = 5 * 60 * 1000;
@@ -230,6 +227,16 @@ function attemptsWord(n: number): string {
   return n === 1 ? "попытку" : n < 5 ? "попытки" : "попыток";
 }
 
+/** Строка в хронологии карточки: серия кончилась. Без карточки писать некуда. */
+async function noteGiveUp(clientId: string | null, notes: string): Promise<void> {
+  if (!clientId) return;
+  try {
+    await logTimeline({ clientId, actor: { kind: "system", source: "missed-call-redial" }, type: "SYSTEM", notes });
+  } catch (err) {
+    void logSystemError("telephony", `Автоперезвон: итог «не дозвонились» не записан в хронологию: ${describeError(err)}`);
+  }
+}
+
 /** Разобрать итог набранной попытки. true — строка продвинулась. */
 async function settleAttempt(row: Row, settings: RedialSettings, now: Date): Promise<boolean> {
   const lastAt = row.lastAttemptAt;
@@ -253,31 +260,21 @@ async function settleAttempt(row: Row, settings: RedialSettings, now: Date): Pro
   if (verdict === "operator_no_pickup") {
     // Попытка клиента не потрачена: снимаем её и переносим, как при занятом дежурном.
     const misses = row.operatorNoPickups + 1;
-    if (misses >= REDIAL_OPERATOR_NO_PICKUP_GIVE_UP) {
-      await closeRow(row.id, "gave_up", "operator_unreachable", { attempts: Math.max(0, row.attempts - 1), operatorNoPickups: misses, lastOutcome: verdict });
+    const attempts = Math.max(0, row.attempts - 1);
+    if (attempts + misses >= REDIAL_MAX_DIALS) {
+      await closeRow(row.id, "gave_up", "operator_unreachable", { attempts, operatorNoPickups: misses, lastOutcome: verdict });
+      await noteGiveUp(row.clientId, "Автоперезвон пропущенному: дежурный не снял трубку, больше не набираем. Свяжитесь с клиентом сами");
       return true;
     }
-    const wait = misses <= REDIAL_OPERATOR_NO_PICKUP_QUICK_TRIES ? REDIAL_OPERATOR_NO_PICKUP_RETRY_MS : REDIAL_OPERATOR_NO_PICKUP_LONG_RETRY_MS;
     await prisma.missedCallRedial.update({
       where: { id: row.id },
-      data: { attempts: Math.max(0, row.attempts - 1), operatorNoPickups: misses, lastOutcome: verdict, nextAttemptAt: new Date(now.getTime() + wait) },
+      data: { attempts, operatorNoPickups: misses, lastOutcome: verdict, nextAttemptAt: new Date(now.getTime() + REDIAL_OPERATOR_NO_PICKUP_RETRY_MS) },
     });
     return true;
   }
-  if (row.attempts >= settings.delays.length) {
+  if (row.attempts >= settings.delays.length || row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS) {
     await closeRow(row.id, "gave_up", "attempts_exhausted", { lastOutcome: verdict });
-    if (row.clientId) {
-      try {
-        await logTimeline({
-          clientId: row.clientId,
-          actor: { kind: "system", source: "missed-call-redial" },
-          type: "SYSTEM",
-          notes: `Автоперезвон пропущенному: не дозвонились, ${row.attempts} ${attemptsWord(row.attempts)}`,
-        });
-      } catch (err) {
-        void logSystemError("telephony", `Автоперезвон: итог «не дозвонились» не записан в хронологию: ${describeError(err)}`);
-      }
-    }
+    await noteGiveUp(row.clientId, `Автоперезвон пропущенному: не дозвонились, ${row.attempts} ${attemptsWord(row.attempts)}`);
     return true;
   }
   await prisma.missedCallRedial.update({
@@ -412,6 +409,12 @@ export async function runMissedCallRedialTick(now: Date = new Date()): Promise<R
     return "closed";
   }
 
+  // Предел наборов уже выбран (в том числе строки, заведённые при прежних пределах): больше не звоним.
+  if (row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS) {
+    await closeRow(row.id, "gave_up", "attempts_exhausted");
+    return "closed";
+  }
+
   if (!isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)) {
     await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(settings.workStart, now) } });
     return "off_hours";
@@ -467,7 +470,7 @@ export async function runMissedCallRedialTick(now: Date = new Date()): Promise<R
     const base = { attempts, lastAttemptAt: now, clientId: client?.id ?? row.clientId };
     if (dialed.outcome === "failed") {
       // Станция не набрала: считаем попыткой, иначе сбой станции крутил бы очередь бесконечно.
-      if (attempts >= settings.delays.length) {
+      if (attempts >= settings.delays.length || attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS) {
         await closeRow(row.id, "gave_up", "station_failed", { ...base, lastOutcome: "failed" });
       } else {
         await prisma.missedCallRedial.update({

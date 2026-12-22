@@ -204,12 +204,20 @@ describe("звонок: сначала агент", () => {
     expect(dialMock).not.toHaveBeenCalled();
     expect((await rowFor(c.id))!.attempts).toBe(0);
   });
-  it("суточный предел: четвёртый звонок за день переносится на утро", async () => {
+  it("суточный предел: после двух звонков за день серия закрыта, на завтра не переносим", async () => {
     const c = await client();
-    await dueRow(c, { dayKey: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dushanbe" }).format(DAY), dayCalls: 3 });
-    expect(await runOutboundRedialTick(DAY)).toBe("postponed");
+    await dueRow(c, { dayKey: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dushanbe" }).format(DAY), dayCalls: 2 });
+    expect(await runOutboundRedialTick(DAY)).toBe("closed");
     expect(dialMock).not.toHaveBeenCalled();
-    expect((await rowFor(c.id))!.nextAttemptAt.getTime()).toBeGreaterThan(DAY.getTime());
+    expect(await rowFor(c.id)).toMatchObject({ status: "gave_up", closedReason: "daily_limit" });
+  });
+  it("два набора по серии уже были: третьего нет, агенту задача", async () => {
+    const c = await client();
+    await dueRow(c, { attempts: 1, agentNoPickups: 1, lastAttemptAt: min(DAY, -40), settledAt: min(DAY, -35), lastOutcome: "no_answer" });
+    expect(await runOutboundRedialTick(DAY)).toBe("closed");
+    expect(dialMock).not.toHaveBeenCalled();
+    expect(await rowFor(c.id)).toMatchObject({ status: "gave_up", closedReason: "whatsapp_exhausted" });
+    expect((await taskOf(c.id))?.nextAction).toContain("позвоните сами");
   });
   it("клиент уже поговорил с кем-то: закрываем без звонка и снимаем задачу", async () => {
     const c = await client();
@@ -367,8 +375,8 @@ describe("итоги попыток", () => {
     expect(after).toMatchObject({ status: "pending", attempts: 0, agentNoPickups: 1 });
     expect(after.nextAttemptAt.getTime()).toBe(min(DAY, 10).getTime());
   });
-  it("агент молчит три раза: серию закрываем, звонить некому", async () => {
-    const { c, row } = await dialedRow("NOANSWER", { agentNoPickups: 2 });
+  it("агент молчит два раза: серию закрываем, звонить некому", async () => {
+    const { c, row } = await dialedRow("NOANSWER", { agentNoPickups: 1 });
     await recordOutboundRedialOutcome({ redialId: row.id, outcome: "agent_no_pickup" });
     await runOutboundRedialTick(DAY);
     expect((await rowFor(c.id))!.closedReason).toBe("agent_unreachable");
@@ -747,12 +755,12 @@ describe("ручные записи агента (второе ревью 17.12,
 });
 
 describe("переносы двигают время в задаче (второе ревью 17.12, п.6)", () => {
-  it("суточный предел: «CRM перезвонит сама завтра в 09:30»", async () => {
+  it("суточный предел: обещание звонка в задаче заменяется на «позвоните сами»", async () => {
     const c = await client();
-    await dueRow(c, { dayKey: dayKeyOf(DAY), dayCalls: 3 });
+    await dueRow(c, { dayKey: dayKeyOf(DAY), dayCalls: 2 });
     await promiseTask(c);
-    expect(await runOutboundRedialTick(DAY)).toBe("postponed");
-    expect((await taskOf(c.id))?.nextAction).toBe("CRM перезвонит сама завтра в 09:30");
+    expect(await runOutboundRedialTick(DAY)).toBe("closed");
+    expect((await taskOf(c.id))?.nextAction).toContain("позвоните сами");
   });
   it("агент не снял трубку: время в задаче +10 минут", async () => {
     const c = await client();

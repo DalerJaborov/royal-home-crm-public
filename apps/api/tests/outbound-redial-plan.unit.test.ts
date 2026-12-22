@@ -53,6 +53,11 @@ describe("паузы по причине недозвона", () => {
   it("не больше трёх звонков в серии, даже у занято", () => {
     expect(plan("BUSY", OUTBOUND_REDIAL_MAX_CALLS - 1, NOON).kind).toBe("call");
     expect(plan("BUSY", OUTBOUND_REDIAL_MAX_CALLS, NOON)).toEqual({ kind: "whatsapp", why: "exhausted" });
+    // Набор, где агент не снял трубку, тоже в общем пределе «2 раза и всё».
+    expect(
+      planRedialStep({ reason: "NOANSWER", phone: "+992900000001", callsDone: 1, agentMisses: 1, from: NOON, workStart: "09:30", workEnd: "18:00" })
+    ).toEqual({ kind: "whatsapp", why: "exhausted" });
+    expect(OUTBOUND_REDIAL_MAX_CALLS).toBe(2);
   });
 });
 
