@@ -1,4 +1,5 @@
 import { formatClientCode, formatPropertyCode, parsePropertyShortCode } from "@royal-home/shared";
+import { findActiveAgentByName } from "../../../lib/agentNameLookup.js";
 import { z } from "zod";
 import { prisma } from "../../../db.js";
 import { automationSwitchOn } from "../../../lib/automationSwitches.js";
@@ -41,12 +42,20 @@ function since(days: number, now = new Date()): Date {
   return new Date(now.getTime() - days * 86_400_000);
 }
 
-/** Чей срез: свой или выбранного по имени (если право позволяет видеть чужих). null — нет такого. */
-async function scopeAgent(actor: AssistantActor, canAll: boolean, name?: string): Promise<{ agentId?: string; label: string } | null> {
+type AgentScope = { agentId?: string; label: string };
+
+/**
+ * Чей срез: свой или выбранного по имени (если право позволяет видеть чужих). Имя — через дверь lib/agentNameLookup.ts
+ * (охота 22.12.2026: «Маруф» не находил «Маъруфа», а при двух однофамильцах молча брался любой). Совпало несколько —
+ * ошибка с вариантами, человек уточняет; нет такого — ошибка «не нашла».
+ */
+async function scopeAgent(actor: AssistantActor, canAll: boolean, name?: string): Promise<AgentScope | { error: string; options?: string[] }> {
   if (!canAll) return { agentId: actor.id, label: "ваши" };
   if (!name) return { label: "вся команда" };
-  const a = await prisma.agent.findFirst({ where: { fullName: { contains: name, mode: "insensitive" }, isActive: true }, select: { id: true, fullName: true } });
-  return a ? { agentId: a.id, label: a.fullName } : null;
+  const match = await findActiveAgentByName(name);
+  if (match.kind === "one") return { agentId: match.agent.id, label: match.agent.fullName };
+  if (match.kind === "many") return { error: "Нашла несколько сотрудников, уточните, о ком речь", options: match.candidates.map((c) => c.fullName) };
+  return { error: `Не нашла сотрудника «${name}».` };
 }
 
 async function propertyIdOf(ref: string): Promise<{ id: string; shortId: number; assignedAgentId: string | null } | null> {
@@ -81,7 +90,7 @@ export const getCallCoachingTool: AssistantReadToolPlugin = {
     const canAll = has(actor, "calls.transcripts") || isLeader(actor);
     if (!canAll && !has(actor, "calls.ownTranscripts")) return { error: "Разбор звонков вам не открыт." };
     const scope = await scopeAgent(actor, canAll, args.agent);
-    if (!scope) return { error: `Не нашла сотрудника «${args.agent}».` };
+    if ("error" in scope) return scope;
     const days = args.days ?? 7;
     const rows = await prisma.callAnalysis.findMany({
       where: { createdAt: { gte: since(days) }, ...(scope.agentId ? { agentId: scope.agentId } : {}) },
@@ -227,7 +236,7 @@ export const getPostShowingResultsTool: AssistantReadToolPlugin = {
     const args = periodArgs.parse(raw ?? {});
     const canAll = actor.canViewAllClients || isLeader(actor);
     const scope = await scopeAgent(actor, canAll, args.agent);
-    if (!scope) return { error: `Не нашла сотрудника «${args.agent}».` };
+    if ("error" in scope) return scope;
     const p = args.propertyId ? await propertyIdOf(args.propertyId) : null;
     if (args.propertyId && !p) return { error: "Объект не найден" };
     const rows = await prisma.postShowingCall.findMany({
@@ -275,7 +284,7 @@ export const getScoreEventsTool: AssistantReadToolPlugin = {
     const args = periodArgs.parse(raw ?? {});
     const canAll = has(actor, "team.viewFull") || isLeader(actor);
     const scope = await scopeAgent(actor, canAll, args.agent);
-    if (!scope) return { error: `Не нашла сотрудника «${args.agent}».` };
+    if ("error" in scope) return scope;
     const from = since(args.days ?? 7);
     if (!scope.agentId) {
       const grouped = await prisma.royalScoreEvent.groupBy({ by: ["agentId"], where: { at: { gte: from } }, _sum: { delta: true }, orderBy: { _sum: { delta: "desc" } }, take: 30 });
