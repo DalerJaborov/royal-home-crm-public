@@ -94,7 +94,7 @@ export const ASSISTANT_LESSON_TOPIC_MAP: readonly { topic: string; tools: readon
   { topic: "задачи", tools: ["create_task", "list_my_tasks", "find_open_tasks", "complete_task"] },
   { topic: "заметка в карточке клиента", tools: ["add_client_note"] },
   { topic: "клиенты и заявки", tools: ["create_client", "find_clients", "get_client_card", "change_client_agent"] },
-  { topic: "показы", tools: ["book_showing", "reschedule_showing", "cancel_showing"] },
+  { topic: "показы", tools: ["book_showing", "reschedule_showing", "cancel_showing", "answer_showing_question"] },
   { topic: "объекты", tools: ["find_property", "get_property_card", "start_property_draft", "change_property_price", "change_property_status", "request_property_change"] },
   { topic: "сделки", tools: ["create_deal", "change_deal_stage", "close_deal"] },
   { topic: "расходы и отчёты", tools: ["list_expenses", "update_expense", "send_finance_report_pdf"] },

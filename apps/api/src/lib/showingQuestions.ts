@@ -308,7 +308,8 @@ interface AnswerInput {
   actorId: string;
   /** Руководство (clients.assign) отвечает и за чужие вопросы. */
   canActForOthers: boolean;
-  via: "telegram" | "crm";
+  /** telegram — кнопка под вопросом; crm — экран CRM; assistant — ответ словами помощнице (answer_showing_question). */
+  via: "telegram" | "crm" | "assistant";
   answer: ShowingQuestionAnswer;
   now?: Date;
 }
@@ -356,8 +357,8 @@ export async function answerShowingQuestion(input: AnswerInput): Promise<AnswerR
       return result;
     }
     if (result.showingId) await prisma.showingQuestion.update({ where: { id: q.id }, data: { showingId: result.showingId } });
-    // Ответили в CRM — в Шабнам кнопки снимаются тем же текстом (в Шабнам их правит сам обработчик кнопки).
-    if (input.via === "crm") await markTelegramAnswered(q, `✅ ${result.message} (ответ в CRM)`);
+    // Ответили в CRM или словами — в Шабнам кнопки снимаются тем же текстом (под нажатой кнопкой их правит сам обработчик).
+    if (input.via !== "telegram") await markTelegramAnswered(q, `✅ ${result.message} (${input.via === "crm" ? "ответ в CRM" : "ответ словами"})`);
     return { ok: true, message: result.message };
   } catch (err) {
     await release();

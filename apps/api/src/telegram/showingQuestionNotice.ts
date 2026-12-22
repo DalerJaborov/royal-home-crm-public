@@ -42,7 +42,7 @@ import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
  *
  * Свободный ответ («да, у нас показ завтра в шесть», голосом) идёт обычным ходом
  * помощницы: showingQuestionContext даёт ей открытые вопросы, она исполняет их своими
- * инструментами (book_showing, complete_task, reschedule_showing…), вопрос снимается фактом.
+ * инструментами (book_showing, answer_showing_question, reschedule_showing…), вопрос снимается фактом.
  */
 
 const PREFIX = "sq:";
@@ -353,13 +353,21 @@ export async function showingQuestionContext(agentId: string, now: Date = new Da
     if (!d) continue;
     const time = questionTimeLabel(d.at) ?? "время не понято";
     const client = `${formatClientCode(d.client.shortId, d.client.kind)} (clientId ${d.client.id})`;
+    // Каждый инструмент назван вместе с ТЕМИ id, которые он принимает (`имя(поле=id)`): сторож в
+    // tests/showing-questions.test.ts зовёт каждый такой вызов и требует, чтобы инструмент id принял.
+    // Было (охота 22.12): «был — complete_task с id показа», а complete_task показы не закрывает.
     if (q.kind === "OUTCOME") {
-      lines.push(`- «У вас был показ?» ${client}, ${d.property ? `${formatPropertyCode(d.property.shortId)} (propertyId ${d.property.id})` : "объект не указан"}, ${time}, id показа ${q.showingId}. ` +
-        "Был — complete_task с этим id показа (и create_task, если назван следующий шаг); перенесли — reschedule_showing; отменили — cancel_showing.");
+      lines.push(`- «У вас был показ?» ${client}, ${d.property ? `${formatPropertyCode(d.property.shortId)} (propertyId ${d.property.id})` : "объект не указан"}, ${time}. ` +
+        `Был — answer_showing_question(questionId=${q.id}, answer=held) и что дальше; ` +
+        `перенесли — reschedule_showing(interactionId=${q.showingId}); отменили — cancel_showing(interactionId=${q.showingId}).`);
     } else {
       const property = d.property ? `${formatPropertyCode(d.property.shortId)} (propertyId ${d.property.id})`
         : d.options.length ? `объект не понят, подходят: ${d.options.map((o) => `${formatPropertyCode(o.shortId)} (propertyId ${o.id})`).join(", ")}` : "объект не понят";
-      lines.push(`- «Договорились о показе?» ${client}, ${property}, ${time}. Договорились — book_showing с этим clientId, объектом и временем, которые назвал сотрудник.`);
+      lines.push(`- «Договорились о показе?» ${client}, ${property}, ${time}. ` +
+        `Договорились — book_showing(clientId=${d.client.id}) с объектом и временем, которые назвал сотрудник; ` +
+        `не договорились — answer_showing_question(questionId=${q.id}, answer=no). ` +
+        "Названное время уже прошло — в календарь показ не записать: скажите это прямо; если показ уже был, его добавляют записью «Показ» " +
+        "в карточке клиента в CRM, а если договорились на другое время — пусть назовёт его.");
     }
   }
   if (lines.length === 0) return "";
