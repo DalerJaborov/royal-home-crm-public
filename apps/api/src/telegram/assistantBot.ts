@@ -882,7 +882,7 @@ async function bindConfirmation(agentId: string, actionIds: string[]): Promise<C
 async function sendTurnResult(
   chatId: string,
   result: TurnResult,
-  ctx: { agentId: string; authorName: string; scope: "private" | "group"; replyTo?: number; messageThreadId?: number; source?: string; fromVoice?: boolean; addressedGroupVoice?: boolean; mode?: AssistantReplyMode; reactTo?: number; requestLanguage?: ReturnType<typeof assistantLanguage>; voiceLanguage?: AssistantSpeechLanguage;
+  ctx: { agentId: string; authorName: string; scope: "private" | "group"; replyTo?: number; messageThreadId?: number; source?: string; fromVoice?: boolean; addressedGroupVoice?: boolean; privateSent?: boolean; mode?: AssistantReplyMode; reactTo?: number; requestLanguage?: ReturnType<typeof assistantLanguage>; voiceLanguage?: AssistantSpeechLanguage;
     /** Язык рамки карточки подтверждения (личка: язык сообщения человека). */
     cardLanguage?: ReturnType<typeof assistantLanguage>;
     /** Для переписки (assistantDelivery.ts): слова человека и обратный вызов с реально отправленным текстом. */
@@ -910,7 +910,7 @@ async function sendTurnResult(
     }
     await sendAssistantReply(chatId, split.text, {
       scope: ctx.scope, fromVoice: ctx.fromVoice, structured: result.structured,
-      addressedGroupVoice: ctx.addressedGroupVoice,
+      addressedGroupVoice: ctx.addressedGroupVoice, privateSent: ctx.privateSent,
       requestLanguage: ctx.requestLanguage, voiceLanguage: ctx.voiceLanguage,
       mode: result.failed ? "text" : ctx.mode, replyTo: ctx.replyTo, messageThreadId: ctx.messageThreadId, written,
       failed: result.failed, request: ctx.request, chatLanguage: ctx.cardLanguage, onRewrite: ctx.onRewrite,
@@ -2818,6 +2818,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         authorName: sender.fullName,
         scope: "group",
         fromVoice,
+        privateSent: phoneLine === GROUP_PHONE_SENT.ru || phoneLine === GROUP_PHONE_SENT.tg,
         addressedGroupVoice: !phoneLine && addressed && fromVoice && !forwardedEvidence && shortNativeVoice,
         mode: phoneLine ? "text" : preference?.mode ?? "auto",
         voiceLanguage: preference?.voiceLanguage,

@@ -10,6 +10,7 @@ import { maskAssistantContacts } from "../../src/lib/assistantContacts.js";
 import * as participation from "../../src/telegram/assistantGroupParticipation.js";
 import * as assistantLimits from "../../src/telegram/assistantLimits.js";
 import * as assistantName from "../../src/telegram/assistantName.js";
+import * as groupDmClaim from "../../src/telegram/assistantGroupDmClaim.js";
 import * as groupPrivacy from "../../src/telegram/assistantGroupPrivacy.js";
 import * as phoneTextMask from "../../src/lib/phoneTextMask.js";
 import { applyWordFixes, BASE_WORD_FIXES } from "../../src/lib/shabnamWords.js";
@@ -196,6 +197,7 @@ export function assistantGroupFixture(options: { timerReactions?: boolean; liveS
     "../lib/phoneTextMask.js": phoneTextMask,
     "./staffNotice.js": { recipientSeesPhones: async () => permissions.has("clients.viewPhone") && permissions.has("properties.viewOwners") },
     "./assistantGroupQuiet.js": groupQuiet,
+    "./assistantGroupDmClaim.js": groupDmClaim,
     "./assistantNameModel.js": { ...nameModelModule, classifyAssistantNameByModel: nameModel },
     "./assistantGroupSenses.js": { GROUP_VIDEO_TOO_BIG, groupVideoOf, groupVideoTooBig, liveMediaLabel, livePictureOf: livePicture, describeGroupVideo: describeVideo, groupConversationBlock: conversationBlock, privateDialogBlock: async () => "" },
     // Текст без признаков ИИ (28.11.2026): рубильник по умолчанию ВКЛ, как в базе.

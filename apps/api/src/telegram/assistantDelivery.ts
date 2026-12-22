@@ -24,6 +24,7 @@ import { prisma } from "../db.js";
 import { maskPhonesInText, textHasPhone } from "../lib/phoneTextMask.js";
 import { fixShabnamWords } from "../lib/shabnamWords.js";
 import { recipientSeesPhones } from "./staffNotice.js";
+import { stripFalsePrivateClaim } from "./assistantGroupDmClaim.js";
 
 const MAX_CARD_BUTTONS = 5;
 const TEXT_LAYOUT = /\p{N}|^\s*[-•▪*]\s|\n\s*\n/mu;
@@ -161,6 +162,8 @@ export interface AssistantReplyContext {
   request?: string;
   /** Язык разговора целиком (личка): только для переписки, на выбор голоса не влияет. */
   chatLanguage?: ClientLanguage;
+  /** В личку в этом ходе что-то реально ушло (номер): только тогда в группе можно сказать «отправила в личку». */
+  privateSent?: boolean;
   /** Ход сорвался: текст об ошибке или частичный ответ уходит как есть. */
   failed?: boolean;
   /** Переписка изменила текст: вот что реально уходит (для истории разговора). */
@@ -190,6 +193,12 @@ async function deliverAssistantReply(chatId: string, text: string, ctx: Assistan
   if (spelled !== text) ctx.onRewrite?.(spelled);
   text = spelled;
   const maskPhones = ctx.scope === "group";
+  // Группа: «ответила в личку» без реальной личной отправки в этом ходе — ложь (assistantGroupDmClaim.ts).
+  if (maskPhones && !ctx.failed) {
+    const honest = stripFalsePrivateClaim(text, { privateSent: ctx.privateSent === true });
+    if (honest !== text) ctx.onRewrite?.(honest);
+    text = honest;
+  }
   // Последняя проверка в личке: номер в готовом ответе (в том числе словами) — по праву получателя.
   // Группу закрывает prepareAssistantReply ниже. Стоит ПОСЛЕ переписки: она меняет текст.
   if (!maskPhones && (textHasPhone(text) || ctx.written.some((w) => textHasPhone(w))) && !(await privateChatSeesPhones(chatId))) {

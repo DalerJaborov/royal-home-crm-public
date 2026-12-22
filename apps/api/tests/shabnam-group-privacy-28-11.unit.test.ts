@@ -118,6 +118,27 @@ describe("номер из группы — только в личку (28.11.202
     expect(actor.permissions?.has("clients.viewPhone") ?? false).toBe(false);
   });
 
+  it("ложное «ответила вам в личку» (в личку ничего не ушло) заменяется на «Спросите меня в личке»", async () => {
+    const f = fixture();
+    f.setPermissions(["clients.viewPhone", "clients.viewAll"]);
+    phoneTurn(f, "Про клиентов лучше в личке. Ответила вам в личку.");
+    await f.send("Шабнам, расскажи про клиентку Мадину");
+    const sent = sentMessages(f);
+    const group = sent.filter((m) => m.chatId === "-100").map((m) => m.text).join("\n");
+    expect(group).toContain("Спросите меня в личке");
+    expect(group).not.toMatch(/Ответила вам в личку/);
+    expect(sent.some((m) => m.chatId === "dm-1")).toBe(false);
+  });
+
+  it("настоящая отправка номера в личку честную строку «отправила» не трогает", async () => {
+    const f = fixture();
+    f.setPermissions(["clients.viewPhone", "clients.viewAll", "properties.viewOwners"]);
+    phoneTurn(f);
+    await f.send("Шабнам, дай номер клиента Мадины");
+    const group = sentMessages(f).filter((m) => m.chatId === "-100").map((m) => m.text).join("\n");
+    expect(group).toContain(GROUP_PHONE_SENT.ru);
+  });
+
   it("рубильник ВЫКЛ — прежнее: номер под маской, в личку ничего", async () => {
     const f = fixture();
     f.setSwitch("shabnamGroupPrivacyStrictEnabled", false);
