@@ -15,7 +15,7 @@ import { visibleInteractionWhere } from "../lib/investigationPrivacy.js";
 import { buildExpenseSummary } from "../lib/expenseQueries.js";
 import { prisma } from "../db.js";
 import { geminiFunctionResponsePart } from "./providerContract.js";
-import { formatClientName, parsePropertyShortCode, parseShortCode, PROPERTY_STAGES, trimAssistantHistory, type AssistantTokenEvent } from "@royal-home/shared";
+import { dushanbeDayKey, formatClientName, parsePropertyShortCode, parseShortCode, PROPERTY_STAGES, trimAssistantHistory, type AssistantTokenEvent } from "@royal-home/shared";
 import type { Prisma, PropertyStatus } from "../generated/prisma/client.js";
 import { toSearchTokens, toTokenVariants } from "../lib/searchTokens.js";
 import {
@@ -51,6 +51,7 @@ import { findTurnWrite, recordTurnWrite } from "../lib/assistantTurnWrites.js";
 import { isShuttingDown } from "../lib/shutdownState.js";
 import { loadLessonCatalog } from "../lib/lessons/catalog.js";
 import { ASSISTANT_DEADLINE_SEC, ASSISTANT_MAX_ROUNDS, type AssistantTurnOutcome } from "@royal-home/shared";
+import { BW, EW } from "./wordBoundary.js";
 import { logSystemError } from "../lib/systemError.js";
 import { groundedExtraMicroUsd } from "./assistant/moneyPolicy.js";
 import { noteGroundedQueries, groundedDayQuotaReached } from "./assistant/groundedUsage.js";
@@ -1342,11 +1343,13 @@ export const ASSISTANT_ERROR_MESSAGES: Record<AssistantErrorCode, string> = {
   too_large: ASSISTANT_LIMIT_TEXTS.too_large.ru,
   daily_limit: ASSISTANT_LIMIT_TEXTS.daily_limit.ru,
   unavailable: ASSISTANT_LIMIT_TEXTS.unavailable.ru,
-  no_key: "ИИ недоступен: ключ Gemini не настроен (Настройки → ИИ)",
+  // Ключ и отказ Google — сотруднику без «проверьте ключ» (охота 22.12.2026): чинить ему нечего, а
+  // руководство узнаёт пушем (failure → logSystemError с ключом дня). Про ключ — ASSISTANT_ADMIN_ERROR_MESSAGES.
+  no_key: "Сейчас не могу ответить: ИИ не подключён. Руководитель уже знает.",
   deadline: "ИИ отвечал слишком долго — повторите вопрос или задайте его короче",
   aborted: "Запрос отменён",
   provider_unavailable: "ИИ сейчас перегружен — повторите через несколько секунд",
-  provider_rejected: "ИИ отклонил запрос: проверьте ключ и модель Gemini в Настройках",
+  provider_rejected: "Сейчас не могу ответить: сервис ИИ не принимает запросы. Руководитель уже знает, чиним.",
   empty_reply: "Не нашла, что ответить. Переформулируйте вопрос, пожалуйста",
   stream_interrupted: "Ответ оборвался на полуслове — повторите вопрос",
   internal: "ИИ недоступен, попробуйте позже",
@@ -1357,15 +1360,39 @@ export const ASSISTANT_ERROR_MESSAGES_TG: Record<AssistantErrorCode, string> = {
   too_large: ASSISTANT_LIMIT_TEXTS.too_large.tg,
   daily_limit: ASSISTANT_LIMIT_TEXTS.daily_limit.tg,
   unavailable: ASSISTANT_LIMIT_TEXTS.unavailable.tg,
-  no_key: "ИИ дастрас нест: калиди Gemini танзим нашудааст (Танзимот → ИИ).",
+  no_key: "Ҳоло ҷавоб дода наметавонам: ИИ пайваст нест. Роҳбар аллакай медонад.",
   deadline: "ИИ хеле дер ҷавоб дод. Лутфан саволро такрор кунед ё кӯтоҳтар нависед.",
   aborted: "Дархост бекор шуд.",
   provider_unavailable: "ИИ ҳоло банд аст. Лутфан баъди чанд сония такрор кунед.",
-  provider_rejected: "ИИ дархостро рад кард: калид ва модели Gemini-ро дар Танзимот санҷед.",
+  provider_rejected: "Ҳоло ҷавоб дода наметавонам: хизмати ИИ дархостҳоро қабул намекунад. Роҳбар аллакай медонад, ислоҳ мекунем.",
   empty_reply: "ИИ ҷавоб наёфт. Лутфан саволро бо калимаҳои дигар нависед.",
   stream_interrupted: "Ҷавоб нимкора монд. Лутфан саволро такрор кунед.",
   internal: "ИИ дастрас нест, лутфан баъдтар кӯшиш кунед.",
 };
+
+/**
+ * Про ключ и оплату Google — только тому, кто может это починить (право settings.manage) и не при
+ * всех в группе (охота 22.12.2026: восемь сотрудников за день читали «проверьте ключ Gemini»).
+ */
+export const ASSISTANT_ADMIN_ERROR_MESSAGES: Partial<Record<AssistantErrorCode, { ru: string; tg: string }>> = {
+  no_key: {
+    ru: "ИИ недоступен: ключ Gemini не настроен (Настройки → ИИ).",
+    tg: "ИИ дастрас нест: калиди Gemini танзим нашудааст (Танзимот → ИИ).",
+  },
+  provider_rejected: {
+    ru: "Google отклонил запрос. Проверьте оплату проекта Google и ключ Gemini (Настройки → ИИ).",
+    tg: "Google дархостро рад кард. Пардохти лоиҳаи Google ва калиди Gemini-ро санҷед (Танзимот → ИИ).",
+  },
+};
+
+/** Подсказка, если человек хотел сменить цену: это делается и без помощницы. */
+const PRICE_REQUEST_RE = new RegExp(`${BW}(?:цен[аеуыой]\\p{L}*|подешев\\p{L}*|подорож\\p{L}*|нарх\\p{L}*|арзон\\p{L}*|қимат\\p{L}*)${EW}`, "iu");
+const PRICE_HINT = {
+  ru: "Цену можно поменять самому в карточке объекта в CRM.",
+  tg: "Нархро худатон дар корти объект дар CRM иваз карда метавонед.",
+};
+/** Отказы, при которых помощница не может ничего — тут и уместна подсказка «сделайте сами». */
+const SELF_SERVICE_HINT_CODES = new Set<AssistantErrorCode>(["no_key", "provider_rejected"]);
 
 /**
  * Текст отказа на языке собеседника — одна дверь для CRM и Telegram (assistantLanguage +
@@ -1373,10 +1400,17 @@ export const ASSISTANT_ERROR_MESSAGES_TG: Record<AssistantErrorCode, string> = {
  * Не распознан язык короткой фразы («проверь данные клиента») — русский, как и раньше, а не
  * язык старых реплик того же чата.
  */
-export function assistantErrorMessage(code: AssistantErrorCode, messages: readonly { role: string; content: string }[]): string {
+export function assistantErrorMessage(
+  code: AssistantErrorCode,
+  messages: readonly { role: string; content: string }[],
+  audience: { settingsAdmin?: boolean; ownRequest?: string } = {},
+): string {
   const last = [...messages].reverse().find((m) => m.role === "user");
   const tajik = last ? repliesInTajik(assistantLanguage([last])) : false;
-  return (tajik ? ASSISTANT_ERROR_MESSAGES_TG : ASSISTANT_ERROR_MESSAGES)[code];
+  const admin = audience.settingsAdmin ? ASSISTANT_ADMIN_ERROR_MESSAGES[code] : undefined;
+  const base = admin ? admin[tajik ? "tg" : "ru"] : (tajik ? ASSISTANT_ERROR_MESSAGES_TG : ASSISTANT_ERROR_MESSAGES)[code];
+  const asked = audience.ownRequest ?? last?.content ?? "";
+  return SELF_SERVICE_HINT_CODES.has(code) && PRICE_REQUEST_RE.test(asked) ? `${base} ${PRICE_HINT[tajik ? "tg" : "ru"]}` : base;
 }
 
 export interface RunAssistantOptions {
@@ -2194,6 +2228,14 @@ export async function runAssistantDetailed(
       if (failure.code === "too_large") {
         void logSystemError("ai", `Ассистент CRM не ответил (${failure.reason}): ${describeError(cause)}`, {
           dedupKey: `assistant-refusal:${failure.reason}`, silent: true,
+        });
+      } else if (failure.code === "no_key" || failure.code === "provider_rejected") {
+        // Сотруднику сказано «руководитель уже знает» — значит, пуш директорам должен уйти и в этот
+        // день, а не только при первом появлении за всю историю (ключ дня, как у limitNotice.ts).
+        const status = err instanceof ModelCallError && err.status !== undefined ? ` HTTP ${err.status}` : "";
+        void logSystemError("ai", `Ассистент CRM не ответил (${failure.code}${status}): ${describeError(cause)}`, {
+          dedupKey: `assistant-${failure.code}:${dushanbeDayKey(Date.now())}`,
+          dedupWindowMs: 60 * 60 * 1000,
         });
       } else if (failure.code !== "daily_limit" && failure.code !== "unavailable") {
         void logSystemError("ai", `Ассистент CRM не ответил (${failure.reason ?? failure.code}): ${describeError(cause)}`);

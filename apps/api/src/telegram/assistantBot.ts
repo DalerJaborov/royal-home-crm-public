@@ -809,7 +809,9 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   const pending = all.filter((a) => a.status === "PENDING");
   const done = all.filter((a) => a.status === "EXECUTED");
   if (!outcome.ok) {
-    return { reply: assistantErrorMessage(outcome.code, params.history), pending, done, failed: true };
+    // Про ключ и оплату Google — только администратору и не при всех в группе (охота 22.12.2026).
+    const settingsAdmin = access.permissions.has("settings.manage") && params.scope === "private";
+    return { reply: assistantErrorMessage(outcome.code, params.history, { settingsAdmin, ownRequest: params.ownRequest }), pending, done, failed: true };
   }
   // Модель не решает, работает ли голос: такие фразы вырезаются до отправки и до истории.
   // Метку `[голос]` (модель поняла просьбу ответить голосом) снимаем здесь же — в историю и

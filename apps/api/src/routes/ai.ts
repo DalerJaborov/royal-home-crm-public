@@ -191,7 +191,8 @@ aiRouter.post("/assistant", requireAuth, assistantLimiter, async (req, res) => {
       // Код и «повтор поможет» — рядом с текстом (задача 1.2): интерфейс решает по
       // ним, предлагать ли «Повторить», а не гадает по строке.
       sendEvent("error", {
-        error: assistantErrorMessage(outcome.code, parsed.data.messages),
+        // Про ключ и оплату Google — только тому, кто правит Настройки (охота 22.12.2026).
+        error: assistantErrorMessage(outcome.code, parsed.data.messages, { settingsAdmin: can(req, "settings.manage") }),
         code: outcome.code,
         retryable: outcome.retryable,
       });
