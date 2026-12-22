@@ -173,7 +173,7 @@ describe("video link and answer", () => {
       .toEqual({ agentPromised: false, text: "Бале, видеои объекти №178 ҳаст. Ин ҳавола: https://www.instagram.com/p/FICTIONAL2/" });
   });
   it("without a video: «the agent will send it», flagged so the turn signals the agent itself", () => {
-    expect(renderCustomerPropertyVideoAnswer(178, null, "ru")).toEqual({ agentPromised: true, text: "Видео объекта №178 пришлёт вам наш агент." });
+    expect(renderCustomerPropertyVideoAnswer(178, null, "ru")).toEqual({ agentPromised: true, text: "Видео объекта №178 пришлёт вам наш специалист." });
     expect(customerReplyCallsStaff(renderCustomerPropertyVideoAnswer(178, null, "ru").text)).toBe(false);
   });
 });
@@ -199,10 +199,10 @@ describe("review #225, second pass", () => {
   });
   it("N1/N2: a video that exists but may not be linked → «there is a video, the agent will send it» + the agent is called", () => {
     const ru = renderCustomerPropertyVideoAnswer(178, null, "ru", true);
-    expect(ru).toEqual({ agentPromised: true, text: "Да, видео объекта №178 есть. Наш агент пришлёт его вам." });
+    expect(ru).toEqual({ agentPromised: true, text: "Да, видео объекта №178 есть. Наш специалист пришлёт его вам." });
     expect(ru.text).not.toMatch(/https?:/u);
     const tg = renderCustomerPropertyVideoAnswer(178, null, "tg", true);
-    expect(tg).toEqual({ agentPromised: true, text: "Бале, видеои объекти №178 ҳаст. Агенти мо онро ба шумо мефиристад." });
+    expect(tg).toEqual({ agentPromised: true, text: "Бале, видеои объекти №178 ҳаст. Мутахассиси мо онро ба шумо мефиристад." });
     expect(customerReplyCallsStaff(ru.text)).toBe(false);
     expect(customerReplyCallsStaff(tg.text)).toBe(false);
   });

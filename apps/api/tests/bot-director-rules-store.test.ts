@@ -242,7 +242,7 @@ describe("разбор переписки", () => {
     const conv = await prisma.botConversation.create({ data: { channel: "FACEBOOK", subscriberId: `dir-${runId}`, name: `Клиент ${runId}`,
       lastMessageAt: new Date(), messages: [
         { role: "user", content: `У нас дом в Худжанде ${runId}`, at: at(30) },
-        { role: "assistant", content: "Ташаккур, акс ва видеоро агент худаш мегирад.", at: at(29), by: { kind: "bot" } },
+        { role: "assistant", content: "Ташаккур, акс ва видеоро мутахассис худаш мегирад.", at: at(29), by: { kind: "bot" } },
         { role: "assistant", content: "Узр, мо танҳо дар Душанбе кор мекунем.", at: at(20), by: { kind: "manual" } },
         { role: "user", content: "Хорошо, понял", at: at(10) },
       ] } });

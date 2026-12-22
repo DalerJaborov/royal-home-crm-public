@@ -45,7 +45,7 @@ const FORBIDDEN = /выше|дар\s+боло|такрор|повтор|уже\s
 const COMMISSION_TG = "Ҳаққи хизмат барои фурӯшанда 2%, барои харидор 0% аст.";
 const SERVICE_TG = "Барои хариду фурӯши хона дар Душанбе ва ноҳияи Рӯдакӣ кӯмак мекунем. Дар шаҳрҳои дигар кор намекунем.";
 const SELLER_Q_TG = "Хонаатон чанд ҳуҷра, чанд квадрат, дар куҷо, кадом ошёна, бо таъмир ё каробка ва нархаш чанд?";
-const ASK_TG = "Инро аниқ агенти мо мегӯяд. Рақами телефонатонро нависед, то агенти мо занг занад.";
+const ASK_TG = "Инро аниқ мутахассиси мо мегӯяд. Рақами телефонатонро нависед, то мутахассиси мо занг занад.";
 const ASKS_PHONE = /рақами\s+телефон|номер\s+телефона/iu;
 
 describe("class б: never «I already wrote above» or «I repeat», and never silence instead", () => {
@@ -137,13 +137,13 @@ describe("class г: a call only with a phone, the phone asked once (review С6)"
     expect(render(trade)).toBe(ASK_TG);
   });
   it("no phone, already asked in this chat: no second request", () => {
-    const text = render(trade, { turns: [user("салом"), bot("Рақами телефонатонро нависед, то агенти мо занг занад."), user("баъд")] })!;
-    expect(text).toBe("Инро аниқ агенти мо мегӯяд.");
+    const text = render(trade, { turns: [user("салом"), bot("Рақами телефонатонро нависед, то мутахассиси мо занг занад."), user("баъд")] })!;
+    expect(text).toBe("Инро аниқ мутахассиси мо мегӯяд.");
     expect(text).not.toMatch(ASKS_PHONE);
   });
   it("phone known: the agent calls, nothing is asked", () => {
     const text = render(trade, { phone: "scoped_contact" })!;
-    expect(text).toBe("Инро аниқ агенти мо мегӯяд. Агенти мо дар вақти корӣ ба шумо занг мезанад.");
+    expect(text).toBe("Инро аниқ мутахассиси мо мегӯяд. Мутахассиси мо дар вақти корӣ ба шумо занг мезанад.");
     expect(customerReplyCallsStaff(text)).toBe(true);
   });
   it("every fixed line that promises a call or a staff member is a hand-off line (the turn signals a person)", () => {
@@ -231,14 +231,14 @@ describe("an empty search goes to an agent with the phone question, the old «п
     policyHash: "c".repeat(64), cards: [] } as unknown as CustomerAgentObservation }];
   it("nothing fits (live case 7): honest line, the phone asked, no budget question", () => {
     const text = render("Салом ман барои салон помишеня харидани хастам то 30 40 квадрат", { evidence: search(false), decision: { refs: ["e0"], question: "budget" } })!;
-    expect(text).toBe("Дар интихоби ҷорӣ варианти мувофиқ ёфт нашуд.\nРақами телефонатонро нависед, то агенти мо занг занад.");
+    expect(text).toBe("Дар интихоби ҷорӣ варианти мувофиқ ёфт нашуд.\nРақами телефонатонро нависед, то мутахассиси мо занг занад.");
     expect(customerReplyCallsStaff(text)).toBe(true);
   });
   it("no new options: no promise of a call without a phone", () => {
     expect(render("боз?", { language: "ru", evidence: search(true), decision: { refs: ["e0"] } }))
-      .toBe("Новых вариантов по этому запросу сейчас нет.\nАгент подберёт варианты вручную. Напишите, пожалуйста, ваш номер телефона, чтобы агент вам позвонил.");
+      .toBe("Новых вариантов по этому запросу сейчас нет.\nСпециалист подберёт варианты вручную. Напишите, пожалуйста, ваш номер телефона, чтобы специалист вам позвонил.");
     expect(render("боз?", { language: "ru", evidence: search(true), decision: { refs: ["e0"] }, phone: "scoped_contact" }))
-      .toBe("Новых вариантов по этому запросу сейчас нет.\nАгент подберёт варианты вручную и позвонит вам в рабочее время.");
+      .toBe("Новых вариантов по этому запросу сейчас нет.\nСпециалист подберёт варианты вручную и позвонит вам в рабочее время.");
   });
 });
 

@@ -459,6 +459,15 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // «Где ваш офис?», «Сурогаи офисатонро» — адрес офиса, а не «Мы работаем в Душанбе» (аудит личек 09.12.2026, класс 1).
     if (u.officeQuestion) answers.push(draft("office_address", { address: officeStreetAddress(language) }));
     else if (u.question === "area") answers.push(draft("where_work"));
+    // «Дайте номер», «номерои увора бген», «номер скрыт» — номер компании, а не «передал специалисту» (владелец 10.12.2026).
+    // И сразу просим номер клиента, в WhatsApp тоже; номер уже в словах клиента или две просьбы позади — только наш номер.
+    // Кандидату на вакансию номер НЕ просим никогда и номер компании не даём: ему — контакт для кандидатов RECRUITMENT_CONTACT (jobAnswer::job_contact).
+    const jobTurn = u.role === "job" || (u.role === null && !u.aboutThisProperty && (s.role === "job" || (s.role === "unknown" && ctx.ad.topic === "job")));
+    if (u.agencyPhoneQuestion && !jobTurn && !said("our_phone") && !said("our_phone_ask")) {
+      const askToo = !u.phone && !s.noCall && s.asked.phone < Math.min(ctx.maxPhoneAsks, 2);
+      answers.push(draft(askToo ? "our_phone_ask" : "our_phone", { phone: ctx.officePhone }));
+      if (askToo) { s.asked.phone += 1; s.flags.phoneAskTurn = s.flags.clientTurns ?? 0; }
+    }
     // Ответы, которые знаем сами (владелец 22.11.2026: «на простые вопросы отвечает сам»): ипотеки и рассрочки нет; в Душанбе
     // объекты есть (не продавцу: «есть квартира в Душанбе» от продавца — о своём); после заявки делать ничего не нужно.
     if (u.installmentQuestion && !u.offTopic && u.role !== "seller" && s.role !== "seller") answers.push(draft("no_installment"));

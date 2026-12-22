@@ -1139,13 +1139,13 @@ describe("never silence (16.11.2026)", () => {
     const f = await fixture("Мо харидори аникем, фахмонен, рафта бинем, гучо равем?");
     f.setReplies([[{ text: JSON.stringify({ kind: "escalate", reason: "needs_staff" }) }]]);
     const first = await textOf(await runCustomerDmAgentTurn(f.eventKey));
-    expect(first).toEqual({ kind: "text", text: "Инро аниқ агенти мо мегӯяд. Рақами телефонатонро нависед, то агенти мо занг занад." });
+    expect(first).toEqual({ kind: "text", text: "Инро аниқ мутахассиси мо мегӯяд. Рақами телефонатонро нависед, то мутахассиси мо занг занад." });
     const parts = await prisma.customerOutboxPart.findMany({ where: { ticketEventKey: f.eventKey } });
     await prisma.backgroundJob.updateMany({ where: { dedupeKey: { in: parts.map(p => `customer-outbox-dispatch:${p.id}`) } }, data: { runAt: new Date("2099-01-01") } });
     expect(await dispatchCustomerOutboxPart(parts[0].id)).toEqual({ status: "accepted" });
     f.setReplies([[{ text: JSON.stringify({ kind: "escalate", reason: "needs_staff" }) }]]);
     const second = await textOf(await runCustomerDmAgentTurn(await f.receive("Гучо равем?")));
-    expect(second).toEqual({ kind: "text", text: "Инро аниқ агенти мо мегӯяд." });
+    expect(second).toEqual({ kind: "text", text: "Инро аниқ мутахассиси мо мегӯяд." });
   });
   it("a reply the shield WOULD cut (said twice already) becomes the hand-off line, and the person is signalled", async () => {
     const f = await fixture("Хона даркор");
@@ -1157,7 +1157,7 @@ describe("never silence (16.11.2026)", () => {
     }
     const result = await runCustomerDmAgentTurn(f.eventKey);
     expect(await textOf(result)).toEqual({ kind: "text",
-      text: "Инро аниқ агенти мо мегӯяд. Рақами телефонатонро нависед, то агенти мо занг занад." });
+      text: "Инро аниқ мутахассиси мо мегӯяд. Рақами телефонатонро нависед, то мутахассиси мо занг занад." });
     const ticket = await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: f.eventKey } });
     await waitFor(async () => !!(await prisma.botConversation.findUniqueOrThrow({ where: { id: ticket.conversationId! } })).silenceAlertFor);
   });

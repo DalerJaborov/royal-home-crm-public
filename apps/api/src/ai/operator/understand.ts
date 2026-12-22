@@ -14,6 +14,7 @@
  * дверей режима и ядра, своего словаря здесь почти нет (две короткие регулярки: «этот объект» и «вы бот?», плюс разбор
  * «с 11 до 2.30»).
  */
+import { customerRequestedAgencyContact } from "../customerAgentConversationPolicy.js";
 import { z } from "zod";
 import { BW, EW, TAIL } from "../wordBoundary.js";
 import { PROPERTY_OBJECT_STEM } from "../propertyObjectWord.js";
@@ -617,6 +618,7 @@ function codeFacts(input: OperatorTurnInput) {
       (/[?؟]/u.test(own) || QUESTION_HINT.test(folded) || CONDITIONS_HOW.test(folded))),
     placeQuestion: !isAdTemplateOpener(own) && PLACE_WORD.test(folded) && !looksLikeOfficeQuestion(own, folded),
     officeQuestion: !isAdTemplateOpener(own) && looksLikeOfficeQuestion(own, folded),
+    agencyPhoneQuestion: !isAdTemplateOpener(own) && customerRequestedAgencyContact(own),
     agentTopic: !isAdTemplateOpener(own) && AGENT_TOPIC.test(folded) && (/[?؟]/u.test(own) || QUESTION_HINT.test(folded)),
     // Знак «?» — по сырому тексту: сложенный текст его уже не несёт (голое «Фото?» иначе не ловилось, ревью #418).
     photoRequest: !isAdTemplateOpener(own) && PHOTO_WORD.test(folded) && !PHOTO_SELF_SEND.test(folded) &&
@@ -714,7 +716,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     offTopic: code.spam, complaint: looksLikeNoContactComplaint(code.own),
     job: { asked: null, openKey: position?.key ?? null },
     attachments: code.attachments, hasText: code.hasText, outsidePlace: outsidePlaceOf(code.own), quote: code.quote,
-    placeQuestion: code.placeQuestion, officeQuestion: code.officeQuestion, bothRoles: role === "seller" && customerRoleSignals(code.own).both,
+    placeQuestion: code.placeQuestion, officeQuestion: code.officeQuestion, agencyPhoneQuestion: code.agencyPhoneQuestion, bothRoles: role === "seller" && customerRoleSignals(code.own).both,
     showing: code.showing, agrees: code.agrees, declines: code.declines || code.refusalOnly, refusalOnly: code.refusalOnly,
     roleByQuestion: roleByQuestion(role, question, code.own, code.questionSignal),
     agentTopic: code.agentTopic, languageSwitchOk: code.languageSwitchOk, languagePreference: code.languagePreference,
@@ -951,7 +953,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
     understanding: {
       source: "model", role, question: code.linkOnly ? "none" : code.servicesQuestion && (question === "other" || question === "none") ? "services" : question === "none" && code.agentTopic ? "other" : question,
       aboutThisProperty: !code.adOpener && (answer.aboutThisProperty || fallback.aboutThisProperty),
-      placeQuestion: code.placeQuestion, officeQuestion: code.officeQuestion, bothRoles: role === "seller" && fallback.bothRoles === true,
+      placeQuestion: code.placeQuestion, officeQuestion: code.officeQuestion, agencyPhoneQuestion: code.agencyPhoneQuestion, bothRoles: role === "seller" && fallback.bothRoles === true,
       showing: code.showing, agrees: code.agrees, declines: code.declines || code.refusalOnly, refusalOnly: code.refusalOnly,
       ...(roleConflict ? { roleConflict: true } : {}),
       agentTopic: code.agentTopic, languageSwitchOk: code.languageSwitchOk, languagePreference: code.languagePreference,

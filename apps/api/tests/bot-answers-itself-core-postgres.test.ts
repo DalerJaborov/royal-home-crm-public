@@ -299,7 +299,7 @@ describe("«бот отвечает сам»: ответ ядра звал аг�
     await prisma.settings.update({ where: { id: "singleton" }, data: { botAnswersItself: false } });
     const f = await coreFixture(TRADE_IN, "WHATSAPP");
     const text = await plannedText(f.eventKey);
-    expect(text).toMatch(/агенти мо/u);
+    expect(text).toMatch(/мутахассиси мо/u);
     expect(await intakeJob(f.eventKey)).toBeNull();
   });
 });
@@ -375,7 +375,7 @@ describe("ЗАКРЕПЛЕНИЕ: оба тумблера ВЫКЛ — личн�
   it("Instagram без карточки: «это подскажет агент» уходит как в main, человек узнаёт, заявки нет", async () => {
     const f = await coreFixture("Мошин ҳам қабул мекунед?", "INSTAGRAM");
     const text = await plannedText(f.eventKey);
-    expect(text).toMatch(/агенти мо/u);
+    expect(text).toMatch(/мутахассиси мо/u);
     expect(text).not.toBe(SELF_ASK_PHONE.tg);
     expect(await intakeJob(f.eventKey)).toBeNull();
     const id = await conversationOf(f.eventKey);

@@ -950,7 +950,7 @@ export function describeProperty(p: {
   const head = propertyHeadline(p);
   // Цена — одной дверью (@royal-home/shared customerShownPropertyPrice, ревью 09.12.2026): сомнительную модель не видит и не называет.
   const shown = customerShownPropertyPrice(p);
-  const price = shown === null ? "цену уточнит агент (цену не называй)" : `${shown.toLocaleString("ru-RU")} ${p.currency === "USD" ? "$" : "с."}`;
+  const price = shown === null ? "цену уточнит специалист (цену не называй)" : `${shown.toLocaleString("ru-RU")} ${p.currency === "USD" ? "$" : "с."}`;
   const sold = p.status !== "AVAILABLE" ? ", УЖЕ НЕ В ПРОДАЖЕ" : "";
   const place = p.district?.name ? `, ${p.district.name}` : "";
   // «Новостройка/вторичка» — только у квартиры и коммерции (propertyTypeFields.ts).

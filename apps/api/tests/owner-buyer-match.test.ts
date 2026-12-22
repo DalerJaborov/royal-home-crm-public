@@ -127,7 +127,7 @@ describe("письмо собственнику — число покупате�
     expect(ownerDmText(false, 9)).toContain("несколько покупателей");
     expect(ownerDmText(false, 9)).not.toContain("9");
     expect(ownerDmText(true, 2)).toContain("ду харидор");
-    expect(ownerDmText(false, 2)).toContain("наш агент позвонит");
+    expect(ownerDmText(false, 2)).toContain("наш специалист позвонит");
   });
 });
 

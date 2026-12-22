@@ -72,16 +72,16 @@ describe("фраза только там, где клиенту нужен от�
 describe("страховочная фраза — проверенные строки двери «это скажет агент»", () => {
   it("без номера просит номер один раз; дальше — без второй просьбы; с номером — агент позвонит", () => {
     const first = customerSafetyLine("tg", "none", customerSafetyMemory([]));
-    expect(first).toBe("Инро аниқ агенти мо мегӯяд. Рақами телефонатонро нависед, то агенти мо занг занад.");
+    expect(first).toBe("Инро аниқ мутахассиси мо мегӯяд. Рақами телефонатонро нависед, то мутахассиси мо занг занад.");
     const second = customerSafetyLine("tg", "none", customerSafetyMemory([first]));
-    expect(second).toBe("Инро аниқ агенти мо мегӯяд.");
-    expect(customerSafetyLine("ru", "scoped_contact", customerSafetyMemory([]))).toBe("Это точно подскажет наш агент. Он позвонит вам в рабочее время.");
+    expect(second).toBe("Инро аниқ мутахассиси мо мегӯяд.");
+    expect(customerSafetyLine("ru", "scoped_contact", customerSafetyMemory([]))).toBe("Это точно подскажет наш специалист. Он позвонит вам в рабочее время.");
     // every line the door produces is a staff line: the turn MUST signal the responsible person
     for (const line of [first, second]) expect(customerReplyCallsStaff(line)).toBe(true);
   });
   it("строка, которую щит вырезал бы как повтор, не выбирается", () => {
-    const memory = customerSafetyMemory(["Рақами телефонатонро нависед"], line => line === "Инро аниқ агенти мо мегӯяд.");
-    expect(customerSafetyLine("tg", "none", memory)).toBe("Агенти мо ҳамаи тафсилотро ба шумо мегӯяд.");
+    const memory = customerSafetyMemory(["Рақами телефонатонро нависед"], line => line === "Инро аниқ мутахассиси мо мегӯяд.");
+    expect(customerSafetyLine("tg", "none", memory)).toBe("Мутахассиси мо ҳамаи тафсилотро ба шумо мегӯяд.");
   });
 });
 

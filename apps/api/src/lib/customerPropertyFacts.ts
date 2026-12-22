@@ -89,7 +89,7 @@ function noteImplausiblePrice(row: { id: string; shortId: number; price: { toStr
   if (last !== undefined && now - last < IMPLAUSIBLE_NOTE_WINDOW_MS) return;
   if (implausibleNotedAt.size >= 5000) implausibleNotedAt.clear();
   implausibleNotedAt.set(row.id, now);
-  void logSystemError("ai", `Цена объекта №${row.shortId} ${why}: бот её клиентам не называет и говорит «цену уточнит агент». ` +
+  void logSystemError("ai", `Цена объекта №${row.shortId} ${why}: бот её клиентам не называет и говорит «цену уточнит специалист». ` +
     "Проверьте цену и валюту в карточке объекта.", { dedupKey: `property-price-implausible:${row.id}`, dedupWindowMs: IMPLAUSIBLE_NOTE_WINDOW_MS })
     .catch(() => undefined);
 }
@@ -116,8 +116,8 @@ export function renderCustomerPropertyFacts(facts: CustomerPropertyFacts, kinds:
   for (const kind of [...new Set(kinds)]) {
     if (kind === "price") lines.push(language === "tg"
       // Цены нет или она сомнительна (класс 2, 09.12.2026): «уточнит агент», а не «не указана» (цена в карточке может быть).
-      ? price ? `Нархи объект №${facts.shortId}: ${price}.` : `Нархи аниқи объекти №${facts.shortId}-ро агент мегӯяд.`
-      : price ? `Цена объекта №${facts.shortId}: ${price}.` : `Точную цену объекта №${facts.shortId} уточнит агент.`);
+      ? price ? `Нархи объект №${facts.shortId}: ${price}.` : `Нархи аниқи объекти №${facts.shortId}-ро мутахассис мегӯяд.`
+      : price ? `Цена объекта №${facts.shortId}: ${price}.` : `Точную цену объекта №${facts.shortId} уточнит специалист.`);
     if (kind === "address") lines.push(language === "tg"
       ? facts.publicAddress ? `Ҷойгиршавӣ: ${facts.publicAddress}.` : "Ҷойгиршавӣ дар карточка нишон дода нашудааст."
       : facts.publicAddress ? `Расположение: ${facts.publicAddress}.` : "Расположение в карточке не указано.");

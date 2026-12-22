@@ -39,6 +39,8 @@ export const OPERATOR_PHRASE_KEYS = [
   "greet", "greet_assalom", "ask_role", "ask_role_brand", "buyer_free", "identity", "bot_identity",
   "seller_intro", "seller_commission",
   "lead_and_details_seller", "lead_and_details_buyer", "lead_and_details_missing", "office_phone",
+  // Клиент просит НАШ номер («дайте номер», «номерои увора бген», «номер скрыт»): номер компании и просьба его номера (10.12.2026).
+  "our_phone", "our_phone_ask",
   "property_price", "property_no_price", "property_sold", "bargain",
   "lead_known_phone", "lead_callback", "lead_text_only", "ask_phone", "phone_received", "out_of_area_accepted",
   "callback_noted", "text_only_noted", "note_added", "welcome", "where_work", "rent_refusal", "photo_ack",
@@ -243,6 +245,8 @@ export interface Understanding {
   placeQuestion?: boolean;
   /** Спрашивает адрес ОФИСА агентства («где ваш офис?», «сурогаи офисатонро», «адрестон партоен») — код (аудит личек 09.12.2026). */
   officeQuestion?: boolean;
+  /** Просит НАШ номер («дайте номер», «как позвонить», «номерои увора бген», «номер скрыт») — код (владелец 10.12.2026). */
+  agencyPhoneQuestion?: boolean;
   /** «И продать, и купить» одним сообщением (код): заявка продавца, покупка — в заметке агенту (21.11.2026). */
   bothRoles?: boolean;
   /** Хочет посмотреть объект («показ», «посмотреть», «дидан», «бинам») — код (21.11.2026). */

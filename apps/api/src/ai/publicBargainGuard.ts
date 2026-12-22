@@ -44,8 +44,8 @@ const TAJIK_WORD = new RegExp(
 );
 
 export const PUBLIC_BARGAIN_FALLBACK = {
-  ru: "Цену агент обсуждает с собственником.",
-  tg: "Нархро агенти мо бо соҳибхона муҳокима мекунад.",
+  ru: "Цену специалист обсуждает с собственником.",
+  tg: "Нархро мутахассиси мо бо соҳибхона муҳокима мекунад.",
 } as const;
 
 export function promisesBargain(sentence: string): boolean {

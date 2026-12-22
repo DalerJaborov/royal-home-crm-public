@@ -66,6 +66,8 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   lead_and_details_buyer: "заявка покупателя принята, просьба рассказать, что ищет",
   lead_and_details_missing: "заявка принята, просьба дописать недостающее",
   office_phone: "номер офиса, если клиент не дал свой",
+  our_phone: "наш номер, когда клиент сам его просит",
+  our_phone_ask: "наш номер по просьбе клиента и просьба его номера",
   property_price: "номер объекта и цена",
   property_no_price: "номер объекта без цены",
   property_sold: "объект уже продан",

@@ -105,7 +105,7 @@ describe("пути к клиенту: сомнительная цена не у�
     const line = describeProperty({ rooms: 2, type: "APARTMENT", areaSqm: "59", price: "6500", currency: "TJS", status: "AVAILABLE",
       district: { name: "Сино" }, shortId: 236 });
     expect(line).not.toMatch(/6\s?500/u);
-    expect(line).toMatch(/уточнит агент/u);
+    expect(line).toMatch(/уточнит специалист/u);
     const ok = describeProperty({ rooms: 2, type: "APARTMENT", areaSqm: "64", price: "520000", currency: "TJS", status: "AVAILABLE",
       district: { name: "Сино" }, shortId: 237 });
     expect(ok).toMatch(/520\s000 с\./u);

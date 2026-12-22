@@ -730,8 +730,10 @@ export async function runCustomerAgentTurn(original: CustomerCoreFrame, ports: C
       // Skip/escalation must not hide a committed business result. The adapter
       // receives it as HELD for receipt reconciliation, never silent success.
       if (["skip", "escalate", "moderation_proposal"].includes(d.kind) && evidence.some(e => e.value.kind === "receipt")) return held("receipt_requires_reconciliation");
-      if (frame.surface === "public_comment" && customerRequestedAgencyContact(frame.inputText) && (d.kind === "reply" || d.kind === "clarify") &&
-          ["phone", "name", "callback_consent"].includes(d.question) && !evidence.some(e => e.value.kind === "agency_contact") &&
+      // Клиент просит НАШ номер: в комментарии (как раньше) и в личке (владелец 10.12.2026: «Номерои увора бген» в WhatsApp
+      // получило «Ба агент расондам»). Номер читает сервер, а не решение модели.
+      if (customerRequestedAgencyContact(frame.inputText) && (d.kind === "reply" || d.kind === "clarify") &&
+          (frame.surface === "dm" || ["phone", "name", "callback_consent"].includes(d.question)) && !evidence.some(e => e.value.kind === "agency_contact") &&
           frame.tools.some(tool => tool.name === "get_agency_contact")) {
         await execute({ name: "get_agency_contact", args: {} });
       }

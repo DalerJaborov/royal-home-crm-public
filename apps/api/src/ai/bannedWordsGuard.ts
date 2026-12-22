@@ -1,4 +1,5 @@
 import { guardFired } from "./guardMetrics.js";
+import { agentWordsIn, replaceAgentWord } from "./specialistWord.js";
 
 /**
  * СЛОВА, ЗАПРЕЩЁННЫЕ ПОИМЁННО В <language_and_slang> (ai/leadQualifier.ts,
@@ -27,10 +28,10 @@ import { guardFired } from "./guardMetrics.js";
  * специалист»), и точное совпадение промахивалось бы на каждой второй форме —
  * тот же приём и та же причина, что и у questionStems в ai/replyGuards.ts.
  *
- * «МУТАХАССИС» ЗАМЕНЯЕТСЯ, А НЕ ВЫРЕЗАЕТСЯ: в правилах прямая замена на «агент»
- * («агенти мо занг мезанад»), и вырезание оставило бы фразу без подлежащего.
- * Хвост (изафет/суффикс) переносится на замену: «мутахассиси» → «агенти», а не
- * «агент» — иначе «мутахассиси мо» превратилось бы в «агент мо».
+ * «АГЕНТ» ЗАМЕНЯЕТСЯ, А НЕ ВЫРЕЗАЕТСЯ (решение владельца 10.12.2026, прежняя замена
+ * «мутахассис» → «агент» отменена): клиенту — «специалист» / «мутахассис», с той же
+ * формой слова («агенти мо» → «мутахассиси мо», «агенту» → «специалисту»). Одно место
+ * замены — ai/specialistWord.ts; вырезание оставило бы фразу без подлежащего.
  *
  * «ЛУТФАН» ВЫРЕЗАЕТСЯ ЦЕЛИКОМ — по тому же принципу, что и stripForeignWords
  * (ai/replyGuards.ts): это вежливая частица («пожалуйста»), у неё нет второго
@@ -43,15 +44,11 @@ import { guardFired } from "./guardMetrics.js";
 const LEFT = "(^|[\\s,.!?;:«»\"'()\\-–—])";
 const RIGHT = "([\\s,.!?;:«»\"'()\\-–—]|$)";
 
-/** Заменяется на «агент» — без подстановки предложение остаётся без подлежащего.
- *  Хвост (группа 2) переносится на замену: «мутахассиси» → «агенти». */
-const MUTAKHASSIS_RE = new RegExp(`${LEFT}мутахассис(\\p{L}*)${RIGHT}`, "giu");
-
 /** Вырезается целиком, соседние границы схлопываются в одну (см. stripForeignWords). */
 const LUTFAN_RE = new RegExp(`${LEFT}лутфан${RIGHT}`, "giu");
 
 export function stripBannedWords(text: string): string {
-  let out = text.replace(MUTAKHASSIS_RE, (_m, left: string, tail: string, right: string) => `${left}агент${tail}${right}`);
+  let out = replaceAgentWord(text);
   // Проход повторяется, пока текст меняется — та же причина, что у
   // stripForeignWords: у соседних запрещённых слов общая граница, и один проход
   // съедает её только у первого совпадения.
@@ -88,8 +85,8 @@ export function stripBannedWords(text: string): string {
  * следующую реплику. Те же регулярки, что у stripBannedWords: одно место.
  */
 export function findBannedWords(text: string): string[] {
-  const found: string[] = [];
-  for (const re of [MUTAKHASSIS_RE, LUTFAN_RE]) {
+  const found: string[] = agentWordsIn(text);
+  for (const re of [LUTFAN_RE]) {
     for (const m of text.matchAll(re)) {
       const word = m[0].replace(/^[\s,.!?;:«»"'()\-–—]+|[\s,.!?;:«»"'()\-–—]+$/g, "").toLowerCase();
       if (word && !found.includes(word)) found.push(word);

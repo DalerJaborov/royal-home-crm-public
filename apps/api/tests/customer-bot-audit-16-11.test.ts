@@ -178,7 +178,7 @@ describe("5. квитанции человеческими словами, од�
 });
 
 describe("3. сторож: запрещённые владельцем слова ни в одной строке рендера (tajik-phrasebook, do-not-say)", () => {
-  const BANNED = /лутфан|безаҳмат|безахмат|хоҳиш\s+мекунем|мутахассис|муфассал|ёрӣ\s+медиҳем|\s—\s/iu;
+  const BANNED = /лутфан|безаҳмат|безахмат|хоҳиш\s+мекунем|(?<![\p{L}])агент(?:у|а|ом|ы|он)?(?![\p{L}])|муфассал|ёрӣ\s+медиҳем|\s—\s/iu;
   const retired = new Set([...RETIRED_TEMPLATE_LINES, ...retiredRecruitmentPhoneLines(), ...customerAgentRetiredRepeatLines()]);
   it("все фиксированные строки, которые рендер может сказать сейчас", () => {
     const live = [...customerAgentFixedLines()].filter(line => !retired.has(line) && !/Барои фурӯш .*-ро нависед/u.test(line));

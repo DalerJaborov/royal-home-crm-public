@@ -13,7 +13,7 @@ import type { OperatorStepOut } from "../src/ai/operator/index.js";
  * формулировки уже звучали — тишина с сигналом человеку (как у собственного сторожа повтора оператора).
  *
  * Живой сценарий: после заявки клиент трижды за день пишет «ну что там?» с разговором между ними; оператор каждый раз
- * отвечает напоминанием «Ваша заявка у агента, он с вами свяжется.» (сторож оператора видит только два последних ответа).
+ * отвечает напоминанием «Ваша заявка у специалиста, он с вами свяжется.» (сторож оператора видит только два последних ответа).
  */
 
 function plan(steps: OperatorStepOut[], language: "ru" | "tg" = "ru", extra: Partial<CustomerLeadOnlyTurnPlan> = {}): CustomerLeadOnlyTurnPlan {
@@ -35,21 +35,21 @@ describe("ответ оператора и щит повторов", () => {
 
   it("щит вырежет первый вариант — уходит второй вариант той же фразы, смысл тот же", async () => {
     const p = plan([reminder]);
-    const out = await leadOnlyPlanAvoidingShieldRepeat(p, blockedSet("Ваша заявка у агента, он с вами свяжется."));
-    expect(out.text).toBe("Заявка у агента, он свяжется с вами.");
+    const out = await leadOnlyPlanAvoidingShieldRepeat(p, blockedSet("Ваша заявка у специалиста, он с вами свяжется."));
+    expect(out.text).toBe("Заявка у специалиста, он свяжется с вами.");
     expect(out.signal).toBeUndefined();
   });
 
   it("таджикский — так же", async () => {
     const p = plan([reminder], "tg");
     const out = await leadOnlyPlanAvoidingShieldRepeat(p, blockedSet(p.text!));
-    expect(out.text).toBe("Дархостатон ба агент расидааст, ӯ бо шумо тамос мегирад.");
+    expect(out.text).toBe("Дархостатон ба мутахассис расидааст, ӯ бо шумо тамос мегирад.");
   });
 
   it("все варианты уже звучали — тишина и сигнал человеку, а не невидимый отказ на транспорте; заявка хода не теряется", async () => {
     const intake = { eventKey: "e1" } as never;
     const p = plan([reminder], "ru", { intakes: [intake] });
-    const out = await leadOnlyPlanAvoidingShieldRepeat(p, blockedSet("Ваша заявка у агента, он с вами свяжется.", "Заявка у агента, он свяжется с вами."));
+    const out = await leadOnlyPlanAvoidingShieldRepeat(p, blockedSet("Ваша заявка у специалиста, он с вами свяжется.", "Заявка у специалиста, он свяжется с вами."));
     expect(out.text).toBeNull();
     expect(out.signal).toEqual({ kind: "follow_up", reason: "repeat_shield" });
     expect(out.intakes).toEqual([intake]);
@@ -57,13 +57,13 @@ describe("ответ оператора и щит повторов", () => {
 
   it("сигнал оператора без причины заменяется на repeat_shield: бот молчит, «бот ответил, что уточнит агент» было бы неправдой", async () => {
     const p = plan([reminder], "ru", { signal: { kind: "follow_up" } });
-    const out = await leadOnlyPlanAvoidingShieldRepeat(p, blockedSet("Ваша заявка у агента, он с вами свяжется.", "Заявка у агента, он свяжется с вами."));
+    const out = await leadOnlyPlanAvoidingShieldRepeat(p, blockedSet("Ваша заявка у специалиста, он с вами свяжется.", "Заявка у специалиста, он свяжется с вами."));
     expect(out.signal).toEqual({ kind: "follow_up", reason: "repeat_shield" });
   });
 
   it("уже назначенный сигнал (грубость, жалоба) не перетирается", async () => {
     const p = plan([reminder], "ru", { signal: { kind: "follow_up", reason: "complaint" } });
-    const out = await leadOnlyPlanAvoidingShieldRepeat(p, blockedSet("Ваша заявка у агента, он с вами свяжется.", "Заявка у агента, он свяжется с вами."));
+    const out = await leadOnlyPlanAvoidingShieldRepeat(p, blockedSet("Ваша заявка у специалиста, он с вами свяжется.", "Заявка у специалиста, он свяжется с вами."));
     expect(out.signal).toEqual({ kind: "follow_up", reason: "complaint" });
   });
 

@@ -45,7 +45,7 @@ export async function handoffInstruction(clientId: string, at: Date = new Date()
   const when = callbackPromise(at, hours, client?.assignedAgent?.weeklyDaysOff);
   const full = client?.assignedAgent?.fullName?.trim();
   const name = full ? full.split(/\s+/)[0] : null;
-  const who = name ? `клиенту позвонит наш агент ${name}` : "клиенту позвонит наш агент";
+  const who = name ? `клиенту позвонит наш специалист ${name}` : "клиенту позвонит наш специалист";
   return (
     `Одной короткой фразой повтори, что клиент ищет (по черновику заявки, без выдумок), и скажи, что ${who} ` +
     `${when.ru} (по-таджикски: «${when.tg}»). Других имён и сроков не придумывай, «скоро», «прямо сейчас» и минуты не пиши.`

@@ -92,7 +92,7 @@ describe("таблица случаев SPEC.md (1–26)", () => {
     expect(leads(turns.slice(0, 1))).toHaveLength(0);
     expect(turns[1]!.keys).toEqual(["lead_known_phone"]);
     // Срок звонка не называем никогда (владелец 22.11.2026), номер — тот, с которого пишут в WhatsApp.
-    expect(turns[1]!.text).toBe("Спасибо, передаю агенту, он позвонит вам на этот номер WhatsApp.");
+    expect(turns[1]!.text).toBe("Спасибо, передаю специалисту, он позвонит вам на этот номер WhatsApp, а другой номер для звонка можно прислать сюда.");
     expect(turns.map(t => t.text).join(" ")).not.toMatch(/удобно|купить или продать|сегодня|завтра|\d{1,2}:\d{2}/iu);
     expect(leads(turns)).toHaveLength(1);
     expect(leads(turns)[0]).toMatchObject({ role: "seller", outOfArea: false });
@@ -138,7 +138,7 @@ describe("таблица случаев SPEC.md (1–26)", () => {
     expect(leads(turns.slice(0, 1))).toHaveLength(0);
     expect(turns[1]!.keys).toEqual(["lead_known_phone"]);
     expect(leads(turns.slice(1))[0]).toMatchObject({ role: "buyer", propertyId: null });
-    expect(turns[1]!.text).toBe("Ташаккур, ба агент мерасонам, ӯ ба ҳамин рақами WhatsApp занг мезанад.");
+    expect(turns[1]!.text).toBe("Ташаккур, ба мутахассис мерасонам, ӯ ба ҳамин рақами WhatsApp занг мезанад, рақами дигари зангро метавонед ҳамин ҷо равон кунед.");
     // Без подборки: ни номера объекта, ни ссылок (слово «вариантҳо» в вопросе по сути — обещание агента, не список).
     expect(turns.map(t => t.text).join(" ")).not.toMatch(/№|https?:/u);
     expect(leads(turns)).toHaveLength(1);
@@ -360,7 +360,7 @@ describe("пределы и запреты", () => {
   it("вопрос о деталях один раз, только про недостающее, ПОСЛЕ заявки, любой ответ принимается (20.11.2026)", () => {
     const partial = one(ctx(), ru({ role: "buyer", details: { rooms: "2" }, hasDetails: true }));
     expect(partial.keys).toEqual(["lead_and_details_missing"]);
-    expect(partial.text).toBe("Спасибо, передаю агенту, он с вами свяжется, а пока можете добавить район и бюджет.");
+    expect(partial.text).toBe("Спасибо, передаю специалисту, он с вами свяжется, а пока можете добавить район и бюджет.");
     // Номера нет (21.11.2026): первым ответом — один вопрос только про недостающее, номер — следующим ходом.
     const ig = one(IG(), ru({ role: "buyer", details: { rooms: "2" }, hasDetails: true }));
     expect(ig.text).toBe("Напишите, пожалуйста, район и бюджет, и расскажем подробнее.");
@@ -385,7 +385,7 @@ describe("пределы и запреты", () => {
     // В соседнем ходе номер не просим — короткое «понял»; вторая просьба — через два содержательных хода.
     expect(turns[2]!.keys).toEqual(["got_it"]);
     expect(turns[3]!.keys).toEqual(["ask_phone_seller"]);
-    expect(turns[3]!.text).toBe("Оставьте номер, и агент сам вам позвонит, оценит и всё обсудит.");
+    expect(turns[3]!.text).toBe("Оставьте номер, и специалист сам вам позвонит, оценит и всё обсудит.");
     // «Ок» сразу на просьбу — согласие без номера: одна короткая просьба «куда позвонить» (слепое ревью #345, второй круг).
     expect(turns[4]!.text).toBe("Напишите, пожалуйста, номер, куда позвонить.");
     expect(turns.slice(0, 5).flatMap(t => t.actions)).toEqual([]);
@@ -465,7 +465,7 @@ describe("пределы и запреты", () => {
     const photo = u({ hasText: false, attachments: { voice: "none", ownPost: false, foreignPost: false, media: true } });
     const turns = run(ctx(), [ru({ role: "seller", details: { district: "Сино" }, hasDetails: true }), photo, photo]);
     expect(turns[1]!.keys).toEqual(["photo_ack"]);
-    expect(turns[1]!.text).toBe("Спасибо, фото и видео агент снимет сам.");
+    expect(turns[1]!.text).toBe("Спасибо, фото и видео специалист снимет сам.");
     expect(turns[2]!.silent).toBe(true);
     expect(turns[2]!.state.step).toBe("done");
     const ownPost = one(IG({ focus: focus164 }), u({ hasText: false, attachments: { voice: "none", ownPost: true, foreignPost: false, media: true } }));
@@ -534,7 +534,7 @@ describe("ревью 19.11: Р1–Р8 и путь рекрутёра", () => {
     expect(turns[0]!.keys).toEqual(["no_call_ack"]);
     expect(leads(turns.slice(0, 1))).toHaveLength(0);
     expect(turns[1]!.keys).toEqual(["lead_text_only"]);
-    expect(turns[1]!.text).toBe("Спасибо, передаю агенту, он напишет вам в WhatsApp.");
+    expect(turns[1]!.text).toBe("Спасибо, передаю специалисту, он напишет вам в WhatsApp.");
     const [lead] = leads(turns);
     expect(lead).toMatchObject({ noCall: true });
     expect(lead && "note" in lead ? lead.note : "").toContain("Просит не звонить");
@@ -569,7 +569,7 @@ describe("ревью 19.11: Р1–Р8 и путь рекрутёра", () => {
   it("Р8: торгуется продавец — «Условия агент обсудит с вами…», не «с собственником»", () => {
     const turns = run(IG(), [ru({ role: "seller" }), ru({ bargain: true })]);
     expect(turns[1]!.keys[0]).toBe("bargain_seller");
-    expect(turns[1]!.text).toMatch(/^Условия агент обсудит с вами, передам ему ваш вопрос\./u);
+    expect(turns[1]!.text).toMatch(/^Условия специалист обсудит с вами, передам ему ваш вопрос\./u);
     expect(turns[1]!.text).not.toMatch(/собственник/u);
   });
 
