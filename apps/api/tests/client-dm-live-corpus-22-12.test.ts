@@ -8,8 +8,9 @@ import { describe, expect, it, vi } from "vitest";
  * phrases): модель либо молчит (запасные правила), либо отвечает заданной меткой — так проверяется и проверка метки кодом.
  */
 const callAiText = vi.fn(async (): Promise<unknown> => { throw new Error("нет ключа"); });
-vi.mock("../src/ai/client.js", async (o) => ({ ...(await o<typeof import("../src/ai/client.js")>()), callAiText }));
-vi.mock("../src/lib/systemError.js", async (o) => ({ ...(await o<typeof import("../src/lib/systemError.js")>()), logSystemError: vi.fn(async () => undefined) }));
+vi.mock("../src/ai/client.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/ai/client.js")>()), callAiText }));
+vi.mock("../src/lib/systemError.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/lib/systemError.js")>()),
+  logSystemError: vi.fn(async () => undefined) }));
 const { runOperatorTurn } = await import("../src/ai/operator/index.js");
 type Ctx = import("../src/ai/operator/types.js").OperatorContext;
 type Turn = Awaited<ReturnType<typeof runOperatorTurn>>;
