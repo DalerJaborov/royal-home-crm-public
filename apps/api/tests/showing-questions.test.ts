@@ -376,6 +376,16 @@ describe("Ответ — одна дверь для CRM и Шабнам", () => 
     expect(await prisma.showingQuestion.count({ where: { clientId: client.id } })).toBe(3);
   });
 
+  it("звонок и переписка одновременно про один показ — ровно один вопрос (замок на пару агент+клиент)", async () => {
+    const client = await mkClient(agents.tg.id);
+    const base = { agentId: agents.tg.id, clientId: client.id, proposedAt: DAY_AFTER_15, propertyId: null, now: NOW };
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => askShowingAgreement({ ...base, sourceType: i % 2 ? "CALL" : "CONVERSATION", sourceId: `race-${i}-${client.id}` })),
+    );
+    expect(results.filter((r) => r === "created")).toHaveLength(1);
+    expect(await prisma.showingQuestion.count({ where: { clientId: client.id } })).toBe(1);
+  });
+
   it("брошенный вопрос без времени не глушит новые по клиенту вечно: срок жизни и объект (ревью 22.12)", async () => {
     const client = await mkClient(agents.tg.id);
     const propA = await mkProperty("ask-a");

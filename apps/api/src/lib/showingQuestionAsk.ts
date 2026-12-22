@@ -53,36 +53,41 @@ export async function askShowingAgreement(input: AgreementQuestionInput): Promis
   // вопрос уже не открыт по сути: его снимает крон, новый заводим.
   // Ни времени, ни объекта — склеивать нечего: это неизвестный показ, а не тот же.
   const sameShowing = input.proposedAt ? { proposedAt: input.proposedAt } : input.propertyId ? { proposedAt: null, propertyId: input.propertyId } : null;
-  const open = sameShowing
-    ? await prisma.showingQuestion.findFirst({
-        where: {
+  try {
+    // Проверка и запись — под замком на пару агент+клиент (как callbackRequests.ts): два повода одной договорённости
+    // (звонок и переписка), пришедшие одновременно, иначе оба не видят друг друга и заводят два вопроса.
+    return await prisma.$transaction(async (tx): Promise<"created" | "exists"> => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`showing-agreement:${input.agentId}:${input.clientId}`})::bigint)`;
+      const open = sameShowing
+        ? await tx.showingQuestion.findFirst({
+            where: {
+              kind: "AGREEMENT",
+              status: "OPEN",
+              agentId: input.agentId,
+              clientId: input.clientId,
+              askAt: { gte: new Date(now.getTime() - QUESTION_TTL_MS) },
+              ...sameShowing,
+            },
+            select: { id: true },
+          })
+        : null;
+      if (open) return "exists";
+      await tx.showingQuestion.create({
+        data: {
           kind: "AGREEMENT",
-          status: "OPEN",
+          dedupKey: `agreement:${input.sourceType}:${input.sourceId}`,
           agentId: input.agentId,
           clientId: input.clientId,
-          askAt: { gte: new Date(now.getTime() - QUESTION_TTL_MS) },
-          ...sameShowing,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId,
+          proposedAt: input.proposedAt,
+          propertyId: input.propertyId,
+          quote: shortQuote(input.quote),
+          askAt: new Date(now.getTime() + AGREEMENT_ASK_DELAY_MS),
         },
-        select: { id: true },
-      })
-    : null;
-  if (open) return "exists";
-  try {
-    await prisma.showingQuestion.create({
-      data: {
-        kind: "AGREEMENT",
-        dedupKey: `agreement:${input.sourceType}:${input.sourceId}`,
-        agentId: input.agentId,
-        clientId: input.clientId,
-        sourceType: input.sourceType,
-        sourceId: input.sourceId,
-        proposedAt: input.proposedAt,
-        propertyId: input.propertyId,
-        quote: shortQuote(input.quote),
-        askAt: new Date(now.getTime() + AGREEMENT_ASK_DELAY_MS),
-      },
+      });
+      return "created";
     });
-    return "created";
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return "exists";
     throw err;
