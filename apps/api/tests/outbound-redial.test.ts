@@ -211,6 +211,16 @@ describe("звонок: сначала агент", () => {
     expect(dialMock).not.toHaveBeenCalled();
     expect(await rowFor(c.id)).toMatchObject({ status: "gave_up", closedReason: "daily_limit" });
   });
+  it("звонки по пропущенным входят в суточный предел клиента", async () => {
+    const c = await client();
+    await dueRow(c);
+    await prisma.missedCallRedial.create({
+      data: { phone: c.phone, clientId: c.id, attempts: 2, status: "gave_up", lastAttemptAt: min(DAY, -60), nextAttemptAt: min(DAY, -60) },
+    });
+    expect(await runOutboundRedialTick(DAY)).toBe("closed");
+    expect(dialMock).not.toHaveBeenCalled();
+    expect(await rowFor(c.id)).toMatchObject({ status: "gave_up", closedReason: "daily_limit" });
+  });
   it("два набора по серии уже были: третьего нет, агенту задача", async () => {
     const c = await client();
     await dueRow(c, { attempts: 1, agentNoPickups: 1, lastAttemptAt: min(DAY, -40), settledAt: min(DAY, -35), lastOutcome: "no_answer" });

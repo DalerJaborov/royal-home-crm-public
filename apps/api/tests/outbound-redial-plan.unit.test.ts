@@ -185,7 +185,7 @@ describe("итоги звонков автодозвона", () => {
     expect(outcomeFromCallAttempt("TALKED")).toBe("answered");
     expect(outcomeFromCallAttempt("NO_ANSWER")).toBe("no_answer");
     expect(outcomeFromCallAttempt("AGENT_NO_PICKUP")).toBe("agent_no_pickup");
-    expect(outcomeFromCallAttempt("CANCELLED")).toBe("agent_no_pickup");
+    expect(outcomeFromCallAttempt("CANCELLED")).toBe("no_answer");
   });
   it("робот: достучались только при переводе; ответил без перевода, значит ждёт звонка агента (находка 2, 17.12)", () => {
     expect(outcomeFromRobotResult({ clientSpoke: true, transferred: false })).toBe("client_waiting");

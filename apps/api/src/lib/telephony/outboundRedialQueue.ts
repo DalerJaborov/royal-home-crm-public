@@ -160,10 +160,14 @@ export async function planOutboundRedialForNoAnswer(input: {
   }
 }
 
-/** Сколько автодозвонов этому клиенту уже набрано сегодня (по Душанбе), во всех сериях. */
+/** Сколько раз CRM сама уже звонила этому клиенту сегодня (по Душанбе): по недозвону агента и по пропущенным. */
 export async function redialCallsToday(clientId: string, now: Date): Promise<number> {
   const rows = await prisma.outboundRedial.findMany({ where: { clientId, dayKey: dushanbeDateString(now) }, select: { dayCalls: true } });
-  return rows.reduce((sum, r) => sum + r.dayCalls, 0);
+  const missed = await prisma.missedCallRedial.findMany({
+    where: { clientId, lastAttemptAt: { gte: dushanbeStartOfToday(now) } },
+    select: { attempts: true },
+  });
+  return rows.reduce((sum, r) => sum + r.dayCalls, 0) + missed.reduce((sum, r) => sum + r.attempts, 0);
 }
 
 /** Текст и срок задачи агенту по плану (для вызывающих, у которых уже есть nextAction). */

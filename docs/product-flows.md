@@ -24912,7 +24912,7 @@
       - await closeRow(row.id, closedBy.status, closedBy.reason);
         · зовёт closeRow()
     - если row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS
-      - await closeRow(row.id, "gave_up", "attempts_exhausted");
+      - await closeRow(row.id, "gave_up", row.operatorNoPickups > 0 ? "operator_unreachable" : "attempts_exhausted");
         · зовёт closeRow()
     - если !isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)
       - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(s…

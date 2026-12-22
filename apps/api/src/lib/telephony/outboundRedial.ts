@@ -170,6 +170,16 @@ async function settleRow(row: Row, settings: OutboundRedialSettings, now: Date):
     workEnd: settings.workEnd,
     calendar: redialCalendar(settings, await loadAgentDaysOff(row.agentId)),
   });
+  if (
+    step.kind === "call" &&
+    dushanbeDateString(step.at) === dushanbeDateString(now) &&
+    redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)
+  ) {
+    // Сегодня клиенту уже звонили сколько можно: звонок на сегодня не обещаем, дальше человек.
+    await closeRow(row.id, "gave_up", "daily_limit");
+    await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "exhausted" }, now), now);
+    return;
+  }
   if (step.kind === "call") {
     await prisma.outboundRedial.update({ where: { id: row.id }, data: { settledAt: now, nextAttemptAt: step.at } });
     await refreshAgentTask(row.clientId, step, now);

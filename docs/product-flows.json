@@ -112090,7 +112090,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await closeRow(row.id, \"gave_up\", \"attempts_exhausted\");",
+           "t": "await closeRow(row.id, \"gave_up\", row.operatorNoPickups > 0 ? \"operator_unreachable\" : \"attempts_exhausted\");",
            "a": [
             "зовёт closeRow()"
            ],

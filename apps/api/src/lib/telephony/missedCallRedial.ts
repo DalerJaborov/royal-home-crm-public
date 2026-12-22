@@ -411,7 +411,9 @@ export async function runMissedCallRedialTick(now: Date = new Date()): Promise<R
 
   // Предел наборов уже выбран (в том числе строки, заведённые при прежних пределах): больше не звоним.
   if (row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS) {
-    await closeRow(row.id, "gave_up", "attempts_exhausted");
+    // Дежурный не снимал: клиенту звонили меньше, чем положено, задачу «перезвонить» чистка закрывать не должна.
+    await closeRow(row.id, "gave_up", row.operatorNoPickups > 0 ? "operator_unreachable" : "attempts_exhausted");
+    await noteGiveUp(row.clientId, "Автоперезвон пропущенному: два набора уже были, больше не набираем. Свяжитесь с клиентом сами");
     return "closed";
   }
 
