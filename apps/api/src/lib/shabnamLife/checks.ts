@@ -177,6 +177,11 @@ export function hasPhone(text: string): boolean {
 }
 
 const INFORMAL = new RegExp(`${BW}(?:ты|тебе|тебя|тобой|твой|твоя|твоё|твое|твои|твоего|твоей|твоих|ту|туро)${EW}`, "iu");
+/**
+ * «Ты» без местоимения (охота 22.12.2026: «давай», «слушай» в группе): повелительные формы на «ты». На «вы» — «давайте»,
+ * «слушайте», они проходят. Таджикские (бигӯ, кун, бубин…) перенесены сюда из совета дня: одна проверка для «жизни» и совета.
+ */
+const INFORMAL_IMPERATIVE = new RegExp(`${BW}(?:давай|слушай|смотри|послушай|посмотри|глянь|представь|прикинь|знаешь|понимаешь|скажи|подумай|запомни|держись|бигӯ|бигу|кун|бикун|бубин|бибин|биё|бирав|бидеҳ|бидех|бигир|бинавис|бифиристод)${EW}`, "iu");
 
 /**
  * Чистка её текста: тире и штампы — общей функцией (assistantHumanText.ts), без ссылок, на «вы»/«шумо».
@@ -188,7 +193,7 @@ export function cleanLifeText(raw: string): { text: string } | { blocked: string
   if (text.length > LIFE_TEXT_MAX) return { blocked: "too-long" };
   if (/https?:\/\/|www\.|t\.me\//iu.test(text)) return { blocked: "link" };
   if (hasPhone(text)) return { blocked: "phone" };
-  if (INFORMAL.test(text)) return { blocked: "informal" };
+  if (INFORMAL.test(text) || INFORMAL_IMPERATIVE.test(text)) return { blocked: "informal" };
   return { text };
 }
 
