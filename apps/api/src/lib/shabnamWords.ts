@@ -49,7 +49,7 @@ const LETTERS: Record<string, string> = { ӣ: "и", ӯ: "у", ҳ: "х", қ: "к"
 export const foldWord = (word: string): string => word.toLowerCase().replace(/[ӣӯҳқғҷё]/gu, (c) => LETTERS[c]!);
 
 /** Окончания таджикские (намоишҳоро, намоишҳоямон) и русские; в свёрнутых буквах. */
-const TAJIK_ENDING = /^(?:он|гон|хо)?(?:и|е|я?(?:м|т|ш|мон|тон|шон)|ам|ат|аш|амон|атон|ашон)?(?:ро|у|ю)?(?:аст|анд|ем|ед)?$/u;
+const TAJIK_ENDING = /^(?:он|гон|хо)?(?:и|е|я(?:м|т|ш|мон|тон|шон)|ам|ат|аш|амон|атон|ашон)?(?:ро|у|ю)?(?:аст|анд|ем|ед)?$/u;
 const RUSSIAN_ENDING = /^(?:а|у|ы|и|е|о|я|ю|ом|ем|ой|ей|ам|ям|ами|ями|ах|ях|ов|ев|ый|ий|ая|ое|ые|ие|ого|его|ому|ему|ую|ым|им|ых|их|ыми|ими)?$/u;
 export const isWordEnding = (rest: string): boolean => TAJIK_ENDING.test(foldWord(rest)) || RUSSIAN_ENDING.test(foldWord(rest));
 
@@ -70,11 +70,11 @@ const NOT_BEFORE = new RegExp(`${BW}(?:не|на|вместо|ба\\s+ҷои|б�
 const QUOTED_BEFORE = new RegExp(`${QUOTE_OPEN}$`, "u");
 const QUOTED_AFTER = /^(?:[»"”“]|&(?:quot|raquo|rdquo|ldquo);)/u;
 /** Теги HTML, моноширинное (коды, номера) и ссылки не трогаем. */
-const UNTOUCHED = /<code>[^<]*<\/code>|<[^>]*>|https?:\/\/\S+/gu;
-const MID_SENTENCE = /[\p{L}\p{N},;)»"”-]$/u;
-/** Заглавная буква посреди фразы — скорее имя, улица или ЖК, чем слово. */
+const UNTOUCHED = /<(code|pre)\b[^>]*>[^<]*<\/\1>|<[^>]*>|https?:\/\/\S+/gu;
+const SENTENCE_START = /(?:^|[.!?…])$/u;
+/** Заглавная буква не в начале фразы («Клиент: Самон», «1) Самон») — скорее имя, улица или ЖК, чем слово. */
 function looksLikeName(token: string, before: string): boolean {
-  return token[0] !== token[0]!.toLowerCase() && MID_SENTENCE.test(before.replace(/<[^>]*>/gu, "").replace(/[ \t«“„]+$/u, ""));
+  return token[0] !== token[0]!.toLowerCase() && !SENTENCE_START.test(before.replace(/<[^>]*>/gu, "").replace(/[\s«“„]+$/u, ""));
 }
 
 /** Чистая функция: исправляет написание по парам. */
