@@ -85,10 +85,68 @@ describe("1. «когда позвонят?» после заявки", () => {
     expect(reasons(turns[3])).toContain("call_staff:closed_followup");
   });
 
-  it("метка модели «жалоба» без якоря в словах клиента отбрасывается", async () => {
-    const turns = await dialog(["Как подать заявку?"], {}, [{ complaint: true }]);
-    expect(keys(turns[0])).not.toContain("complaint_ack");
-    expect(turns[0].understanding.complaint).toBe(false);
+  it.each([
+    ["спокойный вопрос о звонке", "Когда мне позвонят?"],
+    ["отрицание просьбы", "Я ничего не просил"],
+  ])("метка модели «жалоба» снимается при явном противоречии: %s", async (_case, text) => {
+    const turns = await dialog(["Куплю квартиру в Сино", PHONE, text], {}, [null, null, { complaint: true }]);
+    expect(keys(turns[2])).not.toContain("complaint_ack");
+    expect(turns[2].understanding.complaint).toBe(false);
+  });
+});
+
+// ── 1–3. Метку модели («жалоба», «работа», «аренда») код снимает только при ЯВНОМ противоречии (проверка ветки 22.12) ─────
+describe("1–3. метка модели без слова из словаря остаётся, если слова клиента ей не противоречат", () => {
+  const SELLER = ["Хонаамро мефурӯшам", "4 хуҷра 146 м2 Автоцентр 1 600 000 сомонӣ"];
+  it.each([
+    ["ru", "Обещали приехать и не приехали"],
+    ["tg", "Ака, баҳогузор наомад"],
+    ["tg без особых букв", "Се руз шуд касе наомад"],
+    ["tg", "Шумо куҷо шудед?"],
+    ["латиница", "Va'da dodet, nayomadet"],
+  ])("%s: жалоба «%s» доходит до руководителя", async (_lang, text) => {
+    const turns = await dialog([...SELLER, text], { phoneKnown: true }, [null, null, { complaint: true }]);
+    expect(keys(turns[2])).toContain("complaint_ack");
+    expect(reasons(turns[2])).toContain("call_staff:complaint");
+  });
+
+  it.each([
+    ["ru", "Работа есть?"],
+    ["ru", "Хочу устроиться к вам"],
+    ["tg", "Дар шумо кор кунам"],
+    ["tg без особых букв", "Барои кор навиштам"],
+    ["латиница", "Dar shumo kor kunam mumkin?"],
+  ])("%s: соискатель «%s» — роль «работа», без «купить или продать?»", async (_lang, text) => {
+    const turn = (await dialog([text], { channel: "INSTAGRAM" }, [{ role: "job", roleQuote: text, question: "other" }]))[0];
+    expect(turn.understanding.role).toBe("job");
+    expect(keys(turn)).not.toContain("ask_role");
+    expect(reasons(turn)).not.toContain("accept_lead");
+  });
+
+  it.each([
+    ["ru", "На месяц квартира нужна"],
+    ["ru", "На сутки"],
+    ["ru", "Сдаётся?"],
+    ["tg", "Барои зиндагӣ муваққатан хона лозим"],
+    ["tg без особых букв", "Мувакатан хона лозим"],
+    ["латиница", "kiroya xona"],
+    ["tg, сумма аренды", "2 хонага бюджет 3000-4000 сомони"],
+  ])("%s: аренда «%s» — «арендой не занимаемся», а не покупатель", async (_lang, text) => {
+    const turn = (await dialog([text], { channel: "INSTAGRAM" }, [{ role: "rent", roleQuote: text, question: "other" }]))[0];
+    expect(keys(turn)).toContain("rent_refusal");
+    expect(turn.understanding.role).toBe("rent");
+  });
+
+  it.each([
+    ["продавец с суммой продажи", "rent", "Хона дар Диагностика, ошёнаи 8, нархаш 560 ҳазор сомонӣ", null],
+    ["продавец словами", "rent", "Продаю квартиру в Сино", "seller"],
+    ["покупатель словами", "job", "Хочу купить квартиру", "buyer"],
+    ["реклама услуг", "job", "Мы делаем рекламу в соцсетях, напишите нам", null],
+    ["реклама услуг tg", "job", "Мо реклама дар Instagram мекунем, нависед", null],
+  ])("противоречие «%s»: метка «%s» снята", async (_case, label, text, expected) => {
+    const turn = (await dialog([text], { channel: "INSTAGRAM" }, [{ role: label, roleQuote: text, question: "other" }]))[0];
+    expect(turn.understanding.role).toBe(expected);
+    expect(keys(turn)).not.toContain("rent_refusal");
   });
 });
 

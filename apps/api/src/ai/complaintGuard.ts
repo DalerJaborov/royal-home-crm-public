@@ -18,7 +18,7 @@
 import { isAckOnlyMessage } from "./ackOnly.js";
 import { BW, EW, TAIL } from "./wordBoundary.js";
 import { clientOwnWords } from "./untrustedContent.js";
-import { customerAsksForHuman, customerComplainsNoContact, customerRefusesHuman, customerTalksAboutContact, foldCustomerText } from "./customerAskSignals.js";
+import { customerAsksForHuman, customerComplainsNoContact, customerRefusesHuman, foldCustomerText } from "./customerAskSignals.js";
 
 const rx = (parts: string[]): RegExp => new RegExp(parts.join("|"), "iu");
 
@@ -140,21 +140,4 @@ export function looksLikeWantsHumanAgent(clientText: string): boolean {
   // «пригласите руководителя», «передайте агенту, пусть позвонит».
   // Старый список отрицания не видел: «агент не нужен» ловился как «нужен агент».
   return (WANTS_HUMAN_AGENT.test(text) && !customerRefusesHuman(text)) || customerAsksForHuman(text);
-}
-
-/**
- * ЯКОРЬ ЖАЛОБЫ ДЛЯ РЕШЕНИЯ МОДЕЛИ (охота 22.12.2026). Метка модели «жалоба» закрывает разговор оператора заявок для бота
- * («Ваше сообщение увидит руководитель», дальше сотрудник). Живые случаи: «Как подать заявку?», вложение без слов, вопрос о
- * комиссии получили эту фразу. Модель предлагает, код проверяет: в словах самого клиента должна быть связь с людьми
- * («звон», «агент», «занг», «тамос»…), ожидание, просьба человека или слово упрёка. Иначе метка модели отбрасывается и ход
- * идёт обычным путём (ответ по делу). Тот же принцип, что у передачи человеку (lib/customerMutationIntent.ts).
- */
-const COMPLAINT_WORD = new RegExp(`${BW}(?:обман|обманул|нахам|хамит|хамство|хамск|груб|жалоб|жалуюсь|недовол|претензи|безобраз|позор|` +
-  `мошенн|кидал|игнор|издева|надоел|бесит|отврат|некомпетент|непрофессионал|ужасн|фиреб|дуруг|шикоят|нарози|бешарм|беинсоф|` +
-  `хиёнат|obman|moshen|firib|shikoyat|norozi|besharm)${TAIL}|${BW}(?:сколько\\s+можно|вы\\s+что|что\\s+за\\s+(?:отношени|сервис|работ))`, "iu");
-export function customerComplaintAnchor(clientText: string): boolean {
-  const text = ownText(clientText);
-  if (!text) return false;
-  return looksLikeNoContactComplaint(text) || looksLikeWantsHumanAgent(text) || customerTalksAboutContact(text) ||
-    COMPLAINT_WORD.test(foldCustomerText(text));
 }

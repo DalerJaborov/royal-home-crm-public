@@ -32,7 +32,8 @@ import { adTemplatePhraseCut, clientSaidNothingSubstantive, isAdTemplateOpener }
 import { customerSearchIntent } from "../customerAgentSearchIntent.js";
 import { customerDmAbuseKind } from "../customerAgentAbuse.js";
 import { customerCheaperSearch, customerPolicyTermAsked } from "../customerAgentPolicyAsked.js";
-import { contactWhenQuestionOnly, customerComplaintAnchor, looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../complaintGuard.js";
+import { contactWhenQuestionOnly, looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../complaintGuard.js";
+import { modelLabelContradiction } from "./modelLabelCheck.js";
 import { extractVolunteeredPhone } from "../../lib/shared/phoneText.js";
 import { classifyCustomerPropertyFactIntent } from "../../lib/customerPropertyFactIntent.js";
 import { mentionsRudakiDistrict, RUDAKI_ANY_SOURCE } from "../../lib/serviceArea.js";
@@ -948,13 +949,12 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   // Своё жильё рядом с нашим объектом без слов продажи и покупки (код): «покупателя» модели не берём — спор.
   else if (fallback.roleConflict && role === "buyer") { rejected.push("role"); role = null; roleConflict = true; }
   else if (!role) { role = fallback.role; roleConflict = fallback.roleConflict === true; }
-  // АРЕНДА И РАБОТА ОТ МОДЕЛИ — ТОЛЬКО СО СЛОВАМИ КЛИЕНТА (охота 22.12.2026): продавец квартиры получал «с арендой не работаем»,
-  // реклама чужих услуг — «номер получил» как кандидат. Код не видит слов аренды (словарь аренды и роли) или работы (словарь
-  // найма, реклама вакансии, разговор кандидата, названная открытая вакансия) — роль не ставим, бот спросит сам.
-  const roleSignals = customerRoleSignals(code.own);
-  if (role === "rent" && !code.rent && !roleSignals.rent && !roleSignals.landlord) { rejected.push("role"); role = side(fallback.role) ? fallback.role : null; }
-  if (role === "job" && !code.job && ctx.ad.topic !== "job" && state.role !== "job" &&
-    !selectedRecruitmentPosition(ctx.vacancies.open, [code.own, answer.jobPosition].join(" "))) {
+  // АРЕНДА И РАБОТА ОТ МОДЕЛИ — СНИМАЕМ ТОЛЬКО ПРИ ЯВНОМ ПРОТИВОРЕЧИИ (одна дверь: ./modelLabelCheck.ts, проверка 22.12.2026):
+  // продавец с суммой продажи не арендатор, реклама чужих услуг не кандидат; «На месяц квартира», «Хочу устроиться к вам»
+  // словарь не знает, а модель понимает — метка остаётся. Реклама вакансии и разговор кандидата роль «работа» не снимают.
+  const labelFacts = { own: code.own, refusalOnly: code.refusalOnly, deniesRequest: code.deniesRequest, rent: code.rent, job: code.job, spam: code.spam };
+  if (role === "rent" && modelLabelContradiction("rent", labelFacts)) { rejected.push("role"); role = side(fallback.role) ? fallback.role : null; }
+  if (role === "job" && ctx.ad.topic !== "job" && state.role !== "job" && modelLabelContradiction("job", labelFacts)) {
     rejected.push("role"); role = side(fallback.role) ? fallback.role : null;
   }
   role = roleWithOwnerRules(role, code);
@@ -1000,9 +1000,10 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   if (code.cheaperSearch && question === "other") question = "none";
   // Код сам узнал вопрос о городе или «кто вы?», а модель назвала его «другим» или промолчала — берём вопрос кода (22.12.2026).
   if ((fallback.question === "area" || fallback.question === "identity") && (question === "other" || question === "none")) question = fallback.question;
-  // Жалоба закрывает разговор для бота: метка модели — только с якорем в словах клиента (связь, ожидание, упрёк) и не на
-  // спокойное «когда позвонят?» (охота 22.12.2026: «Как подать заявку?», вложение без слов → «увидит руководитель»).
-  const modelComplaint = answer.complaint && !code.deniesRequest && customerComplaintAnchor(code.own) && !contactWhenQuestionOnly(code.own);
+  // Жалоба: метку модели снимает только явное противоречие (./modelLabelCheck.ts): спокойное «когда позвонят?», отрицание
+  // просьбы, отказ. Обязательного слова из словаря нет (проверка 22.12.2026: «Обещали приехать и не приехали», «Ака
+  // бахогузор наомад» руководитель не видел).
+  const modelComplaint = answer.complaint && !modelLabelContradiction("complaint", labelFacts);
   if (answer.complaint && !modelComplaint) rejected.push("complaint");
   const codeTime = code.callbackTime && (when || rejected.includes("callbackWhen") || operatorAsksCall(code.own)) ? code.callbackTime : null;
   const preference = { textOnly: answer.textOnly || fallback.callback.textOnly, noCall: (answer.noCall || fallback.callback.noCall) && !answer.textOnly };
