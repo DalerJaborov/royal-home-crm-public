@@ -35,7 +35,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import { loadAgentAccess, type AgentAccess } from "../auth/middleware.js";
 import { actorFromAccess, type AssistantActor } from "../ai/assistant/actor.js";
 import { assistantTurnReplied, markAssistantTurnReplied } from "../lib/assistantTurnReplied.js";
-import { assistantErrorMessage, isAiAssistantEnabled, runAssistantDetailed } from "../ai/assistant.js";
+import { ASSISTANT_CORE_TOOL_NAMES, assistantErrorMessage, isAiAssistantEnabled, runAssistantDetailed } from "../ai/assistant.js";
 import { stripDeliveryNarration, toolReplyNotNeeded } from "../ai/assistant/toolReply.js";
 import { deletionRefusalReply, isBareDeletionRefusal } from "../ai/assistant/deletionRefusal.js";
 import { assistantLanguage } from "../ai/assistant/languageRouting.js";
@@ -194,11 +194,47 @@ const GROUP_HIDDEN_PERMISSIONS: readonly PermissionId[] = [
 ];
 
 /**
- * Инструменты, закрытые в общей группе: комиссия по СВОИМ сделкам отдаётся и без
- * finance.view (статистика, сделки), а запись уровня B исполняется без кнопки —
- * при чужих глазах и без «Отменить» это не нужно.
+ * ОБЩАЯ ГРУППА — СПИСОК РАЗРЕШЁННОГО (охота за ошибками 22.12.2026). Раньше здесь был только список
+ * запретов, и всё новое открывалось в группе само: list_my_tasks назвал личные задачи сотрудника при
+ * всех, разборы звонков, баллы и рейтинги тоже были открыты. Теперь в группе объявляется и исполняется
+ * только то, что стоит здесь; инструмент, которого нет в этом списке, в группе закрыт сам
+ * (groupHiddenTools). Каждый инструмент обязан стоять в одном из двух списков — это держит сторож
+ * tests/assistant-group-tool-allowlist.test.ts: автор нового инструмента решает, где ему место.
+ * Сюда — общее для команды: объекты, рынок, знания, уроки, разговор самой группы. Личное сотрудника
+ * (задачи, показы, оценки, баллы, деньги) и подробности клиента (заметки, пожелания) — только в личке.
  */
-const GROUP_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+const GROUP_TOOLS: ReadonlySet<string> = new Set([
+  // Пользовались в группе за 30 дней до 22.12.2026 (журнал ходов): остаются.
+  "find_clients", "find_properties_by_place", "shabnam_subscription", "search_company_knowledge", "get_property_work_status",
+  "send_lesson", "find_lessons", "find_property", "send_all_lessons", "change_property_price", "search_properties",
+  // Объекты и рынок — общее для команды (номер собственника закрыт правами группы и маской).
+  "search_clients", "get_property_card", "market_property_price", "get_construction_registry", "get_property_interest",
+  "get_market_watch", "get_video_stats", "compare_market", "why_not_selling",
+  "request_property_change", "send_to_remake", "delete_property", "restore_property", "start_property_draft",
+  // Общие знания и уроки.
+  "save_company_knowledge", "archive_company_knowledge", "send_academy_link",
+  // Разговор самой группы: «помолчи», «это наша группа», картинка к шутке.
+  "set_group_quiet", "set_team_group", "send_fun_media",
+]);
+
+/**
+ * Инструменты только для лички — явно, чтобы сторож видел решение по каждому. Для защиты не нужен:
+ * всё, чего нет в GROUP_TOOLS, в группе закрыто и так. Комиссия по СВОИМ сделкам отдаётся и без
+ * finance.view (статистика, сделки), а запись уровня B исполняется без кнопки — при чужих глазах и
+ * без «Отменить» это не нужно.
+ */
+const GROUP_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
+  // Личное сотрудника (охота 22.12.2026): задачи, показы, разборы звонков, баллы и рейтинги, итоги показов.
+  "list_my_tasks", "find_open_tasks", "complete_task", "get_upcoming_showings", "get_call_coaching", "get_score_events",
+  "get_post_showing_results", "book_showing", "reschedule_showing", "cancel_showing", "answer_showing_question",
+  // Подробности клиента (заметки, пожелания, бюджет, следующая задача) — как market_for_client: только в личке.
+  "get_client_card", "get_client_history", "create_client", "change_client_agent",
+  // Реклама и её расходы — деньги.
+  "get_ad_performance",
+  // Своё уже закрытое в группе своими allowed(): группы Telegram, новички, стажёры, PDF отчёта, индекс знаний (только CRM).
+  "list_telegram_groups", "invite_to_group", "remove_from_group", "pin_group_message", "delete_group_messages",
+  "newcomer_status", "resend_newcomer_links", "trainee_progress", "trainee_set", "trainee_settings",
+  "send_finance_report_pdf", "index_company_knowledge",
   "search_deals",
   // Платный справочный поиск Google (29.11.2026) — только в личке, в группах не объявляется.
   "web_reference",
@@ -267,9 +303,26 @@ const GROUP_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "explain_bot_conversation", "preview_bot_rule", "list_bot_rules", "enable_bot_rule", "switch_bot_rule", "report_bot_problem",
 ]);
 
+/**
+ * Что закрыто в общей группе: явный список лички и ВСЁ зарегистрированное, чего нет в GROUP_TOOLS
+ * (защита по умолчанию: новый инструмент без решения в группе не объявляется и не исполняется).
+ */
+function groupHiddenTools(): Set<string> {
+  const hidden = new Set(GROUP_PRIVATE_TOOLS);
+  for (const plugin of listAssistantToolPlugins()) if (!GROUP_TOOLS.has(plugin.name)) hidden.add(plugin.name);
+  // Песочница тестов может подменить модуль ядра без этого списка — тогда закрываем только плагины.
+  for (const name of ASSISTANT_CORE_TOOL_NAMES ?? []) if (!GROUP_TOOLS.has(name)) hidden.add(name);
+  return hidden;
+}
+
 /** Для теста-сторожа: что закрыто в общей группе. */
 export function groupHiddenToolsForTests(): ReadonlySet<string> {
-  return GROUP_HIDDEN_TOOLS;
+  return groupHiddenTools();
+}
+
+/** Для теста-сторожа: что разрешено в общей группе и что явно отнесено к личке. */
+export function groupToolListsForTests(): { group: ReadonlySet<string>; privateOnly: ReadonlySet<string> } {
+  return { group: GROUP_TOOLS, privateOnly: GROUP_PRIVATE_TOOLS };
 }
 
 /** Актор помощника для ЧТЕНИЯ: в группе — без телефонов клиентов, финансов и отчётов. */
@@ -281,7 +334,7 @@ export function assistantActorFor(
   if (scope === "private") return actorFromAccess(agentId, access, "telegram-private");
   const permissions = new Set(access.permissions);
   for (const hidden of GROUP_HIDDEN_PERMISSIONS) permissions.delete(hidden);
-  return { ...actorFromAccess(agentId, { role: access.role, permissions }, "telegram-group"), hiddenTools: GROUP_HIDDEN_TOOLS };
+  return { ...actorFromAccess(agentId, { role: access.role, permissions }, "telegram-group"), hiddenTools: groupHiddenTools() };
 }
 
 /**
@@ -617,7 +670,7 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
     actor.groupPhoneToDm = true;
   }
   if (params.readOnlyGroup || params.onlyGroupConfirmation || (params.scope === "group" && params.forwardedEvidence)) {
-    actor.hiddenTools = new Set([...GROUP_HIDDEN_TOOLS, "get_client_history", "get_client_card", "web_reference"]);
+    actor.hiddenTools = new Set([...groupHiddenTools(), "get_client_history", "get_client_card", "web_reference"]);
   }
   if (params.attachedFile) actor.hiddenTools = new Set([...(actor.hiddenTools ?? []), ...attachedFileHiddenTools()]);
   // Мастер объекта (уровень A, но пишет в черновик) — только на собственную просьбу сотрудника: пересланный

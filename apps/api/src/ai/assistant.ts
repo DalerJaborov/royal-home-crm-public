@@ -1191,6 +1191,9 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
   return { error: `Неизвестный инструмент: ${name}` };
 }
 
+/** Имена встроенных инструментов ядра (не плагинов): для списка разрешённого в группе Telegram и его сторожа. */
+export const ASSISTANT_CORE_TOOL_NAMES: readonly string[] = TOOLS.map((t) => t.name);
+
 /** Инструменты в том виде, в каком их принимает Gemini. Поле в объявлении зовётся
  *  `parameters` (у Anthropic было input_schema) — перевод форм живёт в geminiClient. */
 const GEMINI_TOOLS: GeminiToolDefinition[] = TOOLS.map((t) => ({
