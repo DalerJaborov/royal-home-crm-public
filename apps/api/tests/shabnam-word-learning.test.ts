@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+// Дверь группы молчит в тихие часы (22.12.2026): проверки двери — в рабочее время, не по часам машины.
+const DAYTIME = new Date("2026-12-22T06:00:00Z");
 
 /**
  * ШАБНАМ УЧИТСЯ НА ПОПРАВКАХ (22.12.2026, lib/shabnamWordLearning.ts) и двери отправки с поправками слов
@@ -72,7 +74,7 @@ afterAll(async () => {
 
 describe("двери отправки", () => {
   it("своё сообщение в группу уходит и ложится в журнал уже исправленным", async () => {
-    expect(await postToTeamGroup({ kind: "daily_tip", dedupKey: `word-door:${runId}`, html: "Бо миҷоз оҳиста гап занед", followups: [{ kind: "text", html: "Миҷозро гӯш кунед" }] })).toBe("sent");
+    expect(await postToTeamGroup({ kind: "daily_tip", dedupKey: `word-door:${runId}`, html: "Бо миҷоз оҳиста гап занед", followups: [{ kind: "text", html: "Миҷозро гӯш кунед" }] }, DAYTIME)).toBe("sent");
     expect(net.html).toEqual(["Бо мизоҷ оҳиста гап занед", "Мизоҷро гӯш кунед"]);
     expect((await prisma.shabnamGroupPost.findFirstOrThrow({ where: { chatId } })).text).toBe("Бо мизоҷ оҳиста гап занед");
   });
