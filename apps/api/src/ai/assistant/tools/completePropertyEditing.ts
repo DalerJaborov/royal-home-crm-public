@@ -150,7 +150,7 @@ export const completePropertyEditingExecutor: AssistantActionExecutor<Args> = {
   // упадёт — брокер это переносит (отката у выхода в продажу нет), повтор получает сохранённый итог.
   async snapshot(args, actor): Promise<Snap> {
     await loadWriterRole(actor.agentId);
-    const { id } = await resolveRefOrThrow(args.ref);
+    const { id } = await resolveRefOrThrow(args.ref, actor);
     const property = await loadProperty(id);
     const failure = checkCompleteEditing(property, { agentId: actor.agentId, can: actor.can }, { withoutInstagram: args.withoutInstagram });
     if (failure) throw refusal(failure, property);

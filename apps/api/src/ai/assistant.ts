@@ -15,7 +15,7 @@ import { visibleInteractionWhere } from "../lib/investigationPrivacy.js";
 import { buildExpenseSummary } from "../lib/expenseQueries.js";
 import { prisma } from "../db.js";
 import { geminiFunctionResponsePart } from "./providerContract.js";
-import { formatClientName, parseShortCode, PROPERTY_STAGES, trimAssistantHistory, type AssistantTokenEvent } from "@royal-home/shared";
+import { formatClientName, parsePropertyShortCode, parseShortCode, PROPERTY_STAGES, trimAssistantHistory, type AssistantTokenEvent } from "@royal-home/shared";
 import type { Prisma, PropertyStatus } from "../generated/prisma/client.js";
 import { toSearchTokens, toTokenVariants } from "../lib/searchTokens.js";
 import {
@@ -341,7 +341,7 @@ const TOOLS: AssistantTool[] = [
     parameters: {
       type: "object",
       properties: {
-        shortId: { type: "number", description: "Номер объекта числом: «ОБ-000088» → 88. Необязательно." },
+        shortId: { type: "number", description: "Номер объекта числом: «ОБ-000088» → 88. Номера клиентов ПК-, ПР-, ПО- сюда не передавай: это не объекты. Необязательно." },
         query: {
           type: "string",
           description:
@@ -635,7 +635,8 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
     const shortIdInput = Number.isSafeInteger(Number(input.shortId)) && Number(input.shortId) > 0 ? Number(input.shortId) : null;
     const textQuery = typeof input.query === "string" ? input.query.trim() : "";
     const lookupByIdOrText = shortIdInput !== null || textQuery.length > 0;
-    const shortIdMatch = shortIdInput ?? (textQuery ? parseShortCode(textQuery) : null);
+    // Только номер ОБЪЕКТА: «ПР-000123» — продавец №123, а не объект №123 (охота 22.12.2026).
+    const shortIdMatch = shortIdInput ?? (textQuery ? parsePropertyShortCode(textQuery) : null);
     const tokenConditions: Prisma.PropertyWhereInput[] = (textQuery ? toSearchTokens(textQuery) : []).map((token) => ({
       OR: toTokenVariants(token).flatMap((variant) => [
         { title: { contains: variant, mode: "insensitive" as const } },

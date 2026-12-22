@@ -150,8 +150,8 @@ export function makeChangeRequestExecutor<A extends { ref: string }>(
 ): AssistantActionExecutor<A> {
   const kindOf = (args: A): PropertyChangeKind => (typeof spec.kind === "function" ? spec.kind(args) : spec.kind);
 
-  async function loadProperty(snapshotOrRef: { propertyId: string } | { ref: string }, db: TxClient = prisma): Promise<PropertyRecord> {
-    const id = "propertyId" in snapshotOrRef ? snapshotOrRef.propertyId : (await resolveRefOrThrow(snapshotOrRef.ref)).id;
+  async function loadProperty(snapshotOrRef: { propertyId: string } | { ref: string }, db: TxClient = prisma, actor?: AssistantActionActor): Promise<PropertyRecord> {
+    const id = "propertyId" in snapshotOrRef ? snapshotOrRef.propertyId : (await resolveRefOrThrow(snapshotOrRef.ref, actor)).id;
     const property = await db.property.findUnique({ where: { id } });
     if (!property || property.deletedAt) throw new AssistantActionError(404, "ENTITY_NOT_FOUND", "Объект не найден");
     return property;
@@ -215,7 +215,7 @@ export function makeChangeRequestExecutor<A extends { ref: string }>(
 
     async snapshot(args, actor) {
       await loadWriterRole(actor.agentId);
-      const property = await loadProperty({ ref: args.ref });
+      const property = await loadProperty({ ref: args.ref }, prisma, actor);
       return snapshotForProperty(args, property, prisma);
     },
 

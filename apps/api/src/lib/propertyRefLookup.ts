@@ -4,7 +4,7 @@
  *
  * Агент говорит «ОБ-000088», «88», кидает ссылку на пост Instagram или называет адрес.
  * Один разбор на всё:
- *  - номер карточки — `parseShortCode` (@royal-home/shared), тот же, что у списка
+ *  - номер карточки — `parsePropertyShortCode` (@royal-home/shared), тот же, что у списка
  *    объектов (routes/properties/list.ts) и поиска клиентов;
  *  - ссылка Instagram — по КОДУ поста (`propertyIdsByInstagramLink` ниже, одна дверь с быстрым путём):
  *    один пост приходит десятком разных ссылок (www, /reel/ и /p/, хвост `?igsh=`);
@@ -18,7 +18,7 @@
  * Ссылок Somon в карточке объекта НЕТ (поля в схеме нет): отдельный признак
  * `somonLink`, чтобы помощник честно сказал «в карточке не хранится».
  */
-import { formatPropertyCode, parseShortCode } from "@royal-home/shared";
+import { classifyShortCode, formatClientCode, formatPropertyCode, parsePropertyShortCode } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { toSearchTokens, toTokenVariants } from "./searchTokens.js";
@@ -36,11 +36,19 @@ export type PropertyRefRecord = Prisma.PropertyGetPayload<{
   omit: { embedding: true; embeddingV2: true };
 }>;
 
-export type PropertyRefKind = "id" | "shortId" | "instagram" | "text" | "somon" | "empty";
+export type PropertyRefKind = "id" | "shortId" | "instagram" | "text" | "somon" | "empty" | "seller" | "clientCode";
 
 export interface PropertyRefResult {
   kind: PropertyRefKind;
   properties: PropertyRefRecord[];
+  /** Назвали номер клиента (ПК/ПО) или продавца (ПР), а не объекта: что сказать человеку. */
+  note?: string;
+}
+
+/** Кто ищет: по номеру продавца (ПР) объекты отдаются, только если ему виден сам продавец. */
+export interface PropertyRefViewer {
+  id: string;
+  canViewAllClients: boolean;
 }
 
 const SOMON_RE = /somon\.tj/i;
@@ -58,8 +66,43 @@ export function parseExactPropertyRef(ref: string): { id: string } | { shortId: 
   const href = raw.match(PROPERTY_HREF_RE);
   const text = href ? href[1] : raw;
   if (UUID_RE.test(text)) return { id: text.toLowerCase() };
-  const shortId = parseShortCode(text);
+  const shortId = parsePropertyShortCode(text);
   return shortId === null ? null : { shortId };
+}
+
+/**
+ * НОМЕР КЛИЕНТА ИЛИ ПРОДАВЦА ВМЕСТО НОМЕРА ОБЪЕКТА (охота 22.12.2026). У клиентов и объектов свои
+ * номера: «ПР-000123» — продавец №123, а не объект №123. ПК/ПО — не объект вовсе; ПР — объекты этого
+ * продавца, если человеку виден сам продавец (свой принятый или право видеть всех): права на чужого
+ * клиента поиск объекта не расширяет. null — это номер объекта или не номер вовсе.
+ */
+async function clientCodeRef(
+  text: string,
+  viewer: PropertyRefViewer | undefined,
+  load: (where: Prisma.PropertyWhereInput) => Promise<PropertyRefRecord[]>,
+): Promise<PropertyRefResult | null> {
+  const code = classifyShortCode(text);
+  if (!code || code.kind === "property") return null;
+  const label = formatClientCode(code.shortId, code.kind === "seller" ? "SELLER" : "BUYER");
+  if (code.kind === "seller" && viewer) {
+    const seller = await prisma.client.findFirst({
+      where: { shortId: code.shortId, deletedAt: null },
+      select: { id: true, assignedAgentId: true, acceptedAt: true },
+    });
+    if (seller && (viewer.canViewAllClients || (seller.assignedAgentId === viewer.id && seller.acceptedAt !== null))) {
+      const properties = await load({ sellerClientId: seller.id });
+      return properties.length
+        ? { kind: "seller", properties, note: `${label} — номер продавца; это его объекты.` }
+        : { kind: "seller", properties, note: `У продавца ${label} нет объектов в CRM. Назовите номер ОБ-.` };
+    }
+  }
+  return {
+    kind: "clientCode",
+    properties: [],
+    note: code.kind === "seller"
+      ? `${label} — номер продавца, а не объекта. Назовите номер объекта ОБ-.`
+      : `${label} — номер клиента, а не объекта. Назовите номер объекта ОБ-.`,
+  };
 }
 
 
@@ -131,7 +174,7 @@ export async function findTrashedPropertyByRef(ref: string): Promise<TrashedProp
  */
 export async function findPropertiesByRef(
   ref: string,
-  scope: { hideOwnPendingDeleteFor?: string; limit?: number } = {}
+  scope: { hideOwnPendingDeleteFor?: string; limit?: number; viewer?: PropertyRefViewer } = {}
 ): Promise<PropertyRefResult> {
   const text = ref.trim();
   const limit = Math.min(Math.max(scope.limit ?? 5, 1), 20);
@@ -165,8 +208,10 @@ export async function findPropertiesByRef(
   }
 
   // 2. Номер карточки. «ОБ-000088» с префиксом — только номер; голое «88» — сперва
-  // карточка №88, затем объекты со словом «88» в названии/адресу.
-  const shortId = parseShortCode(text);
+  // карточка №88, затем объекты со словом «88» в названии/адресу. ПК/ПО/ПР — номер клиента, не объекта.
+  const clientCode = await clientCodeRef(text, scope.viewer, (where) => load(where));
+  if (clientCode) return clientCode;
+  const shortId = parsePropertyShortCode(text);
   const hasPrefix = shortId !== null && !/^\d+$/.test(text.trim());
   const exact = shortId !== null ? await load({ shortId }, 1) : [];
   if (hasPrefix) return { kind: "shortId", properties: exact };
@@ -215,7 +260,7 @@ export type PropertyRefResolution =
 const CANDIDATES_LIMIT = 5;
 const NOT_FOUND_MESSAGE = "Такой объект не найден. Укажите номер ОБ- из карточки.";
 
-export async function resolvePropertyRef(rawRef: string): Promise<PropertyRefResolution> {
+export async function resolvePropertyRef(rawRef: string, viewer?: PropertyRefViewer): Promise<PropertyRefResolution> {
   const ref = rawRef.trim();
   if (!ref) return { ok: false, reason: "EMPTY", message: "Укажите номер объекта (например, ОБ-000088).", candidates: [] };
   const notFound = (message = NOT_FOUND_MESSAGE): PropertyRefResolution => ({
@@ -225,7 +270,20 @@ export async function resolvePropertyRef(rawRef: string): Promise<PropertyRefRes
     candidates: [],
   });
 
-  const found = await findPropertiesByRef(ref, { limit: CANDIDATES_LIMIT });
+  const found = await findPropertiesByRef(ref, { limit: CANDIDATES_LIMIT, viewer });
+  // Номер клиента вместо объекта — не угадываем объект с тем же числом (охота 22.12.2026).
+  if (found.kind === "clientCode") return notFound(found.note);
+  if (found.kind === "seller") {
+    const rows = found.properties;
+    if (rows.length === 1) return { ok: true, id: rows[0].id, shortId: rows[0].shortId };
+    if (rows.length === 0) return notFound(found.note);
+    return {
+      ok: false,
+      reason: "AMBIGUOUS",
+      message: "У этого продавца несколько объектов — уточните номер ОБ-.",
+      candidates: rows.map((p) => ({ id: p.id, shortId: p.shortId, title: p.title, address: p.address })),
+    };
+  }
   if (found.kind === "somon") return notFound("Ссылки Somon в карточке объекта не хранятся — укажите номер ОБ-.");
   // Номер удалённого объекта: «в Корзине», а не «не найден» (пачка 2) — менять его нельзя,
   // пока не восстановят. Справка о Корзине открыта всем сотрудникам (lib/trashAccess.ts).
@@ -242,7 +300,7 @@ export async function resolvePropertyRef(rawRef: string): Promise<PropertyRefRes
     return exact ? { ok: true, id: exact.id, shortId: exact.shortId } : notFoundOrTrashed();
   }
   // Номер без такой карточки и слишком короткие слова — не угадываем по адресу.
-  if (parseShortCode(ref) !== null) return notFoundOrTrashed();
+  if (parsePropertyShortCode(ref) !== null) return notFoundOrTrashed();
   if (found.kind === "text" && ref.length < 3) return notFound();
 
   const rows = found.properties;

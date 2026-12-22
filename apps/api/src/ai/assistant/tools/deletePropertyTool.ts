@@ -40,7 +40,7 @@ interface Snap {
 async function load(actor: AssistantActionActor, ref: string) {
   const role = await loadWriterRole(actor.agentId);
   if (isReadOnlyRole(role)) throw new AssistantActionError(403, "READ_ONLY_ROLE", "Только просмотр");
-  const { id } = await resolveRefOrThrow(ref);
+  const { id } = await resolveRefOrThrow(ref, actor);
   const property = await prisma.property.findUnique({ where: { id } });
   if (!property || property.deletedAt) throw new AssistantActionError(404, "ENTITY_NOT_FOUND", "Объект не найден");
   // Удаляет ведущий или приёмщик (не просто создатель карточки, передавший объект коллеге) либо руководство.

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { numberToWords, parseShortCode } from "@royal-home/shared";
+import { numberToWords, parsePropertyShortCode } from "@royal-home/shared";
 import { loadAgentAccess } from "../auth/middleware.js";
 import { actorFromAccess } from "../ai/assistant/actor.js";
 import { isAiAssistantEnabled, runTool } from "../ai/assistant.js";
@@ -163,7 +163,7 @@ export function propertySelection(name: string, result: unknown, args?: Record<s
   const byPlace = name === "find_properties_by_place";
   const candidates = parseCandidates(rows, byPlace ? PLACE_CAP : SEARCH_CAP);
   if (!candidates.length) return null;
-  const exactQuery = typeof args?.query === "string" && parseShortCode(args.query) !== null;
+  const exactQuery = typeof args?.query === "string" && parsePropertyShortCode(args.query) !== null;
   const parsed = name === "search_properties" && args && args.shortId === undefined && !exactQuery ? filters.safeParse(args) : null;
   const capped = byPlace ? placeHasMore(result) : Array.isArray(rows) && rows.length >= SEARCH_CAP;
   const notice = byPlace ? placeNotice(result) : undefined;

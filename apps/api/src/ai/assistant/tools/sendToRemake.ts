@@ -76,7 +76,7 @@ export const sendToRemakeExecutor = {
 
   async snapshot(args: Args, actor: AssistantActionActor): Promise<Snap> {
     await loadWriterRole(actor.agentId);
-    const { id } = await resolveRefOrThrow(args.ref);
+    const { id } = await resolveRefOrThrow(args.ref, actor);
     const property = await prisma.property.findUnique({
       where: { id },
       select: {

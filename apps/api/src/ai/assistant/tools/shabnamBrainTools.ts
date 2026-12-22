@@ -1,4 +1,4 @@
-import { formatClientCode, formatPropertyCode, parseShortCode } from "@royal-home/shared";
+import { formatClientCode, formatPropertyCode, parsePropertyShortCode } from "@royal-home/shared";
 import { z } from "zod";
 import { prisma } from "../../../db.js";
 import { automationSwitchOn } from "../../../lib/automationSwitches.js";
@@ -50,7 +50,7 @@ async function scopeAgent(actor: AssistantActor, canAll: boolean, name?: string)
 }
 
 async function propertyIdOf(ref: string): Promise<{ id: string; shortId: number; assignedAgentId: string | null } | null> {
-  const short = parseShortCode(ref);
+  const short = parsePropertyShortCode(ref); // номер клиента (ПК/ПР) — не объект (22.12.2026)
   return prisma.property.findFirst({
     where: short != null ? { shortId: short } : { id: ref },
     select: { id: true, shortId: true, assignedAgentId: true },

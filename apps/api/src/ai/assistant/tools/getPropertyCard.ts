@@ -35,10 +35,16 @@ export const getPropertyCardTool: AssistantReadToolPlugin = {
     const canDelete = actor.permissions?.has("properties.delete") ?? false;
     const found = await findPropertiesByRef(parsed.data.propertyId, {
       hideOwnPendingDeleteFor: canDelete ? undefined : actor.id,
-      limit: 1,
+      limit: 2,
+      viewer: { id: actor.id, canViewAllClients: actor.canViewAllClients },
     });
-    // Карточка — только по точному id/номеру: подставить «похожий по адресу» объект нельзя.
-    const property = found.kind === "id" || found.kind === "shortId" ? found.properties[0] : undefined;
+    // Карточка — только по точному id/номеру или единственному объекту названного продавца (ПР):
+    // подставить «похожий по адресу» объект или объект с тем же числом, что у клиента, нельзя.
+    const property = found.kind === "id" || found.kind === "shortId" || (found.kind === "seller" && found.properties.length === 1)
+      ? found.properties[0] : undefined;
+    if (!property && found.note) {
+      return { error: found.kind === "seller" && found.properties.length > 1 ? "У этого продавца несколько объектов — найдите их через find_property и уточните номер ОБ-" : found.note };
+    }
     if (!property) {
       // Номер удалённого объекта — справка «в Корзине», а не «не найден» (пачка 2, lib/trashAccess.ts).
       const trash = trashActorOf(actor);
