@@ -90,3 +90,29 @@ describe("1. «когда позвонят?» после заявки", () => {
     expect(turns[0].understanding.complaint).toBe(false);
   });
 });
+
+// ── 2. Отказ не понимался: «ҳичи», «ҳеҷ чӣ даркор нест», «на мехарам, на мефурӯшам» ─────────────────────────────────────
+describe("2. отказ — не роль и не повторный вопрос «купить или продать?»", () => {
+  it.each([
+    ["tg", "Ҳичи"],
+    ["tg", "Ҳеҷ чӣ даркор нест"],
+    ["tg", "На мехарам, на мефурӯшам"],
+    ["tg без особых букв", "Хичи даркор нест рахмат"],
+    ["tg без особых букв", "Хозир на, рахмат"],
+    ["латиница", "na meharam na mefurusham"],
+    ["ru", "Ничего не надо, спасибо"],
+  ])("%s: «%s» после вопроса о роли — мягко попрощаться, роль не ставить", async (_lang, refusal) => {
+    for (const model of [null, { role: "seller", roleQuote: refusal }] as ModelAnswer[]) {
+      const turns = await dialog(["Салом", refusal], {}, [null, model]);
+      expect(turns[1].understanding.role).toBeNull();
+      expect(keys(turns[1])).not.toContain("ask_role");
+      expect(keys(turns[1])).not.toContain("seller_commission");
+      expect(keys(turns[1])).not.toContain("seller_intro");
+    }
+  });
+
+  it("«на Сино», «на продажу» — не отрицание", async () => {
+    expect((await dialog(["Хона мехарам на Сино"]))[0].understanding.role).toBe("buyer");
+    expect((await dialog(["Квартира на продажу"]))[0].understanding.role).toBe("seller");
+  });
+});

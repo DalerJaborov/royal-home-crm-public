@@ -171,11 +171,20 @@ const DECLINE_WORD = new RegExp(`^(?:(?:да|ха|ну)\\s+)?(?:нет|неа|н
  * (сложенный алфавит; разбор суток 23.11.2026, C1 — на такой ответ бот снова спросил «купить или продать?»). Все слова — из
  * отказа и вежливости, и хотя бы одно — само отказ. «Нет, хочу узнать цену» сюда не попадает: там дело.
  */
-const REFUSAL_NEGATION = new Set(["нет", "неа", "не", "ненадо", "нест", "намехохам", "намехохем", "нахохам", "лозим", "даркор"]);
+// «Ҳичи», «ҳеҷ чӣ даркор нест», «ничего не надо» (разбор 22.12.2026): «ничего» тоже отказ, а не повод снова спросить роль.
+const REFUSAL_NEGATION = new Set(["нет", "неа", "не", "ненадо", "нест", "намехохам", "намехохем", "нахохам", "лозим", "даркор",
+  "хичи", "хеч", "хич", "хечи", "хеччи", "хиччи", "ничего", "ниче", "ничо", "на"]);
 const REFUSAL_POLITE = new Set([...REFUSAL_NEGATION, "да", "ха", "ну", "надо", "нужно", "интересно", "хочу", "сейчас", "пока", "спасибо",
-  "спс", "благодарю", "рахмат", "ташаккур", "холо", "хозир", "ака", "апа", "брат", "бародар", "кор", "мне", "уже", "все", "всё"]);
+  "спс", "благодарю", "рахмат", "ташаккур", "холо", "хозир", "хозирашда", "хозирча", "ака", "апа", "брат", "бародар", "кор", "мне",
+  "уже", "все", "всё", "чи", "чиз", "чизе", "чизи"]);
+/**
+ * Таджикское «на … на …» («ни … ни …») прямо перед глаголом роли: «на мехарам, на мефурӯшам» — отказ от обеих ролей
+ * (разбор 22.12.2026: такой ответ становился продавцом с комиссией). «На Сино», «на продажу» — не отрицание: здесь только
+ * таджикский глагол роли.
+ */
+const NEITHER_ROLE = new RegExp(`${BW}на\\s+(?:(?:ме)?(?:хар|фур|фр|гир)\\p{L}*|харид\\p{L}*|фурух\\p{L}*)`, "gu");
 function refusalOnly(folded: string): boolean {
-  const words = folded.split(" ").filter(Boolean);
+  const words = folded.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(NEITHER_ROLE, " намехохам ").split(" ").filter(Boolean);
   return words.length > 0 && words.length <= 5 && words.every(word => REFUSAL_POLITE.has(word)) && words.some(word => REFUSAL_NEGATION.has(word));
 }
 /**
@@ -647,7 +656,7 @@ function codeFacts(input: OperatorTurnInput) {
     showing: !isAdTemplateOpener(own) && SHOWING_WORD.test(folded),
     // Вопрос («Не далеко от центра?», «Нет, а где он?») — не отказ, а вопрос по делу.
     agrees: (AGREE_WORD.test(folded) || AGREE_SIGN.test(own)) && !DECLINE_WORD.test(folded), declines: DECLINE_WORD.test(folded) && !/[?؟]/u.test(own),
-    refusalOnly: refusalOnly(folded) && !/[?؟]/u.test(own),
+    refusalOnly: (refusalOnly(folded) || refusalOnly(foldCustomerTextForRole(own))) && !/[?؟]/u.test(own),
     quote: own.replace(/\s+/gu, " ").slice(0, 200),
     questionSignal: codeQuestionSignal(own, folded),
     callbackTime: operatorCallbackTime(own),
@@ -896,6 +905,8 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   let role: Understanding["role"] = answer.role === "none" ? null : answer.role;
   let roleConflict = false;
   if (role && !leadOnlyQuoteFound(answer.roleQuote.slice(0, 200), clientTexts)) { rejected.push("role"); role = null; }
+  // Отказ («ҳичи», «на мехарам, на мефурӯшам», «ничего не надо») — не роль, даже если глагол роли в тексте есть (22.12.2026).
+  if (role && code.refusalOnly) { rejected.push("role"); role = null; }
   // Реклама объекта: «продавца» от модели без единого слова продажи в тексте клиента не принимаем молча и не угадываем
   // покупателя — спрашиваем «купить или продать?» (ревью #345, второй и третий круг): так и покупатель не получит комиссию 2 %,
   // и продавец, написавший словами, которых нет в словаре, не станет покупателем объекта.

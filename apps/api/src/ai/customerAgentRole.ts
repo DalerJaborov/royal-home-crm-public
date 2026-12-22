@@ -185,11 +185,18 @@ const NEGATED_BEFORE = new RegExp(`(?:^|\\s)(?:не|ни|намех\\p{L}*)\\s+(
 
 /** Фраза кончается отрицанием: «Мефурӯшам не», «продаю нет» (слепое ревью #345). Только в самом конце: «продаю не дорого» — продаёт. */
 const NEGATED_AFTER = /^ (?:не|нет|нест)$/u;
+/**
+ * Таджикское «на» («ни») прямо перед таджикским глаголом роли: «на мехарам, на мефурӯшам» — ни покупаю, ни продаю (разбор
+ * 22.12.2026). Только перед глаголом: «на Сино», «на продажу» (русское) — не отрицание.
+ */
+const NA_BEFORE = /(?:^|[\s,.!?])на\s+$/u;
+const TAJIK_ROLE_VERB = /^(?:ме|на)?(?:хар|фур|фр|гир)|^харид|^фурух/u;
 /** True when at least one match is not negated: "не"/"намехоҳам" before (one filler word, not a role verb), "не" at the very end. */
 function plain(norm: string, patterns: RegExp | readonly RegExp[]): boolean {
   for (const pattern of Array.isArray(patterns) ? patterns : [patterns]) {
     for (const match of norm.matchAll(pattern)) {
       if (NEGATED_BEFORE.test(norm.slice(Math.max(0, match.index - 30), match.index))) continue;
+      if (NA_BEFORE.test(norm.slice(Math.max(0, match.index - 4), match.index)) && TAJIK_ROLE_VERB.test(match[0])) continue;
       if (NEGATED_AFTER.test(norm.slice(match.index + match[0].length))) continue;
       return true;
     }
