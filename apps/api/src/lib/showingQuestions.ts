@@ -22,6 +22,7 @@ import { dushanbeDateString, dushanbeInputToDate, dushanbeStartOfToday, dushanbe
 import { findMatchingPropertiesForClient } from "../routes/matching.js";
 import { editHtmlMessage } from "../telegram/api.js";
 import { describeError } from "./describeError.js";
+import { QUESTION_TTL_MS } from "./showingQuestionAsk.js";
 
 /**
  * ВОПРОСЫ АГЕНТУ О ПОКАЗЕ — ОДНА ДВЕРЬ (владелец 22.11.2026).
@@ -54,8 +55,6 @@ export const OUTCOME_ASK_AFTER_MS = 60 * 60_000;
 export const OUTCOME_LOOKBACK_MS = 18 * 60 * 60_000;
 /** Спросили в Шабнам и нет ответа столько — тот же вопрос пушем в CRM (страховка). */
 export const SAFETY_PUSH_AFTER_MS = 3 * 60 * 60_000;
-/** Вопрос без ответа дольше этого снимается: договорённость и показ давно в прошлом. */
-export const QUESTION_TTL_MS = 3 * 24 * 60 * 60_000;
 /** Часы, когда агента можно спросить (те же, что у напоминаний агенту, meetingReminders.ts). */
 export const AGENT_ASK_START = "08:00";
 export const AGENT_ASK_END = "21:30"; // владелец 17.12.2026: после 21:30 агентов не беспокоим
@@ -66,7 +65,7 @@ export type ShowingQuestionRow = ShowingQuestion;
 
 // Завести «Договорились о показе?» — lib/showingQuestionAsk.ts (лёгкий модуль без зависимостей:
 // его зовут разбор звонка и детектор переписки, а здешние двери показов замкнули бы круг импортов).
-export { AGREEMENT_ASK_DELAY_MS, askShowingAgreement, type AgreementQuestionInput } from "./showingQuestionAsk.js";
+export { AGREEMENT_ASK_DELAY_MS, QUESTION_TTL_MS, askShowingAgreement, type AgreementQuestionInput } from "./showingQuestionAsk.js";
 
 /**
  * Показ записан с часом, а не «на день». Дата без часа хранится полночью UTC (форма без

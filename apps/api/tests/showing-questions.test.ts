@@ -43,7 +43,7 @@ const { prisma } = await import("../src/db.js");
 const { app } = await import("../src/app.js");
 const { dushanbeStartOfToday } = await import("../src/lib/dushanbeTime.js");
 const {
-  answerShowingQuestion, askShowingAgreement, closedByFact, listShowingQuestions, loadQuestionDetails, planShowingOutcomeQuestions,
+  answerShowingQuestion, askShowingAgreement, closedByFact, listShowingQuestions, loadQuestionDetails, planShowingOutcomeQuestions, QUESTION_TTL_MS,
 } = await import("../src/lib/showingQuestions.js");
 const { handleShowingQuestionCallback, messageIsAboutOtherThing, renderShowingQuestion, runShowingQuestionsTick, showingQuestionContext } = await import(
   "../src/telegram/showingQuestionNotice.js"
@@ -374,6 +374,28 @@ describe("Ответ — одна дверь для CRM и Шабнам", () => 
     await prisma.showingQuestion.updateMany({ where: { clientId: client.id, proposedAt: DAY_AFTER_15 }, data: { status: "ANSWERED" } });
     expect(await askShowingAgreement({ ...base, sourceType: "CALL", sourceId: `dup-call3-${client.id}` })).toBe("created");
     expect(await prisma.showingQuestion.count({ where: { clientId: client.id } })).toBe(3);
+  });
+
+  it("брошенный вопрос без времени не глушит новые по клиенту вечно: срок жизни и объект (ревью 22.12)", async () => {
+    const client = await mkClient(agents.tg.id);
+    const propA = await mkProperty("ask-a");
+    const propB = await mkProperty("ask-b");
+    const base = { agentId: agents.tg.id, clientId: client.id, now: NOW };
+    // Без времени и без объекта: два повода — два вопроса (null с null не склеиваем).
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: null, sourceType: "CALL", sourceId: `ttl-1-${client.id}` })).toBe("created");
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: null, sourceType: "CALL", sourceId: `ttl-2-${client.id}` })).toBe("created");
+    // Без времени, но один и тот же объект — один вопрос; другой объект — новый.
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: propA.id, sourceType: "CALL", sourceId: `ttl-3-${client.id}` })).toBe("created");
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: propA.id, sourceType: "CONVERSATION", sourceId: `ttl-4-${client.id}` })).toBe("exists");
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: propB.id, sourceType: "CALL", sourceId: `ttl-5-${client.id}` })).toBe("created");
+    // То же время по той же паре — не задаём; но брошенный (старше срока жизни) уже не мешает.
+    expect(await askShowingAgreement({ ...base, proposedAt: DAY_AFTER_15, propertyId: null, sourceType: "CALL", sourceId: `ttl-6-${client.id}` })).toBe("created");
+    expect(await askShowingAgreement({ ...base, proposedAt: DAY_AFTER_15, propertyId: null, sourceType: "CONVERSATION", sourceId: `ttl-7-${client.id}` })).toBe("exists");
+    await prisma.showingQuestion.updateMany({
+      where: { clientId: client.id, proposedAt: DAY_AFTER_15 },
+      data: { askAt: new Date(NOW.getTime() - QUESTION_TTL_MS - HOUR) },
+    });
+    expect(await askShowingAgreement({ ...base, proposedAt: DAY_AFTER_15, propertyId: null, sourceType: "CONVERSATION", sourceId: `ttl-8-${client.id}` })).toBe("created");
   });
 });
 

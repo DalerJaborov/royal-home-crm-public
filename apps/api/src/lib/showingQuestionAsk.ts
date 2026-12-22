@@ -15,6 +15,9 @@ import { maskPhonesInText } from "./clientPhone.js";
 /** Через сколько после разбора разговора спросить «Договорились о показе?». */
 export const AGREEMENT_ASK_DELAY_MS = 60_000;
 
+/** Вопрос без ответа дольше этого снимается: договорённость и показ давно в прошлом. Живёт здесь (лёгкий модуль), lib/showingQuestions.ts его реэкспортирует. */
+export const QUESTION_TTL_MS = 3 * 24 * 60 * 60_000;
+
 const QUOTE_MAX = 300;
 
 /** Цитата для агента — коротко, одной строкой, номера и контакты маской (номера видит только директор, 18.11.2026). */
@@ -43,13 +46,26 @@ export interface AgreementQuestionInput {
  */
 export async function askShowingAgreement(input: AgreementQuestionInput): Promise<"created" | "exists"> {
   const now = input.now ?? new Date();
-  // Тот же агент, тот же клиент, то же время показа, а первый вопрос ещё открыт — второй не заводим
-  // (охота 22.12.2026: о договорённости из звонка и из переписки спрашивали дважды). Ответ на первый
-  // закроет и этот повод; новый вопрос — только когда первый уже отвечен или время другое.
-  const open = await prisma.showingQuestion.findFirst({
-    where: { kind: "AGREEMENT", status: "OPEN", agentId: input.agentId, clientId: input.clientId, proposedAt: input.proposedAt },
-    select: { id: true },
-  });
+  // Тот же агент, тот же клиент и тот же показ, а первый вопрос ещё открыт — второй не заводим
+  // (охота 22.12.2026: о договорённости из звонка и из переписки спрашивали дважды). «Тот же показ» — то же
+  // время; без времени (proposedAt=null) — только если и объект тот же (null с null не склеивать: брошенный
+  // вопрос без времени иначе навсегда глушил бы новые по клиенту). Просроченный (старше QUESTION_TTL_MS)
+  // вопрос уже не открыт по сути: его снимает крон, новый заводим.
+  // Ни времени, ни объекта — склеивать нечего: это неизвестный показ, а не тот же.
+  const sameShowing = input.proposedAt ? { proposedAt: input.proposedAt } : input.propertyId ? { proposedAt: null, propertyId: input.propertyId } : null;
+  const open = sameShowing
+    ? await prisma.showingQuestion.findFirst({
+        where: {
+          kind: "AGREEMENT",
+          status: "OPEN",
+          agentId: input.agentId,
+          clientId: input.clientId,
+          askAt: { gte: new Date(now.getTime() - QUESTION_TTL_MS) },
+          ...sameShowing,
+        },
+        select: { id: true },
+      })
+    : null;
   if (open) return "exists";
   try {
     await prisma.showingQuestion.create({
