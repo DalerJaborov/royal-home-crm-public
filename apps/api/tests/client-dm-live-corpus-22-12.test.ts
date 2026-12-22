@@ -170,3 +170,17 @@ describe("4. язык ответа", () => {
     for (const turn of turns) if (turn.text) expect(turn.text).not.toMatch(/Спасибо|Напишите|специалист/u);
   });
 });
+
+// ── 5. Ссылка уже прислана, а бот просит ссылку ────────────────────────────────────────────────────────────────────────
+describe("5. неузнанная ссылка на объект", () => {
+  it.each([
+    ["ru", ["Здравствуйте", "https://www.instagram.com/reel/EXAMPLE1/"]],
+    ["tg", ["Ассалому алайкум", "https://www.instagram.com/p/EXAMPLE2/"]],
+  ])("%s: не просить ссылку снова, а номер объекта или скриншот", async (_lang, lines) => {
+    const turns = await dialog(lines, { channel: "INSTAGRAM", propertyRefUnknown: true });
+    const last = turns[1];
+    expect(keys(last)).toContain("ask_property_ref");
+    expect(last.text ?? "").not.toMatch(/ссылк|пайванд/u);
+    expect(last.text ?? "").toMatch(/скриншот/u);
+  });
+});
