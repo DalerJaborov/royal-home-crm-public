@@ -282,6 +282,23 @@ describe("Разбор договорённости о показе в ручн�
     expect(sendPushToAgent).not.toHaveBeenCalled();
   });
 
+  it("код клиента или продавца вместо кода объекта («ПК-N») объектом не считается: Шабнам спросит агента, а не «бот не смог» (ревью 22.12.2026)", async () => {
+    await makeConversation([
+      { role: "user", content: "Хочу посмотреть квартиру" },
+      { role: "assistant", content: "Давайте завтра в 15:00?", by: agentSender() },
+      { role: "user", content: "Да, буду" },
+    ]);
+    callAiText.mockResolvedValue({ found: true, day: "tomorrow", time: "15:00", propertyCode: `ПК-${String(propertyShortId).padStart(6, "0")}` });
+    const target = { kind: "bot" as const, id: conversationId, channel: "WHATSAPP", subscriberId: "x", accountId: null };
+    const before = await prisma.showingQuestion.count({ where: { clientId, kind: "AGREEMENT", sourceType: "CONVERSATION" } });
+    await detectOperatorShowingAgreement(target, "Давайте завтра в 15:00?", agentSender());
+    await flush();
+    // Объект не доказан: показ сам не ставится, вместо «бот не смог назначить» — вопрос агенту.
+    expect(await prisma.interaction.count({ where: { clientId, type: "SHOWING", propertyId } })).toBe(0);
+    expect(await prisma.showingQuestion.count({ where: { clientId, kind: "AGREEMENT", sourceType: "CONVERSATION" } })).toBe(before + 1);
+    expect(sendPushToAgent).not.toHaveBeenCalled();
+  });
+
   it("показ уже записан (бот или агент раньше), реплика «до встречи» без кода — вопроса нет", async () => {
     await prisma.interaction.create({
       data: { clientId, agentId, type: "SHOWING", propertyId, notes: "Показ объекта", nextAction: "Показ объекта", nextActionDate: new Date(Date.now() + 26 * 3600_000) },

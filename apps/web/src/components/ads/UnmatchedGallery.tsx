@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { parseShortCode } from "@royal-home/shared";
+import { parsePropertyShortCode } from "@royal-home/shared";
 import { Check, ExternalLink, Image as ImageIcon, Layers, Search } from "lucide-react";
 import { useCanWriteAds, useLinkAd, useProperties } from "../../hooks/useAds";
 import type { AdSheetTarget } from "./AdPropertiesSheet";
@@ -56,7 +56,7 @@ function AdCard({ ad, onEditProperties }: { ad: UnmatchedAd; onEditProperties: (
   const canEdit = useCanWriteAds();
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  const { data: found, isFetching: searchingNow } = useProperties(query, searching && (query.trim().length > 1 || parseShortCode(query) !== null));
+  const { data: found, isFetching: searchingNow } = useProperties(query, searching && (query.trim().length > 1 || parsePropertyShortCode(query) !== null));
   const [linkedTo, setLinkedTo] = useState<string | null>(null);
 
   const attach = async (propertyId: string, label: string) => {
