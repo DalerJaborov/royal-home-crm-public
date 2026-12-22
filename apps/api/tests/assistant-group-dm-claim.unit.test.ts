@@ -15,6 +15,20 @@ const FALSE_CLAIMS = [
   "Ҷавобро ба паёми шахсии шумо фиристодам.",
   "Ба паёми шахсӣ навиштам.",
   "Ba payomi shaxsi firistodam.",
+  "Мадина, отправила вам в личку.",
+  "Номер отправила в личные сообщения!",
+  "Ответ отправлен вам в личку.",
+];
+/** Рассказ о других людях и о клиентах: заявления о себе нет, вырезать нечего. */
+const ABOUT_OTHERS = [
+  "Вчера в личку написали 12 клиентов.",
+  "Клиент написал в личку в 14:00, ответьте ему.",
+  "Мадина отправила фото в личку клиенту.",
+  "Клиентка написала в личку Instagram.",
+  "Она ответила ему в личке.",
+  "Кто написал в личку?",
+  "Бот ответил клиенту в личке.",
+  "Мизоҷ ба личка навишт, ҷавоб диҳед.",
 ];
 const HONEST = [
   "Спросите меня в личке.",
@@ -40,7 +54,7 @@ describe("ложное «ответила в личку»", () => {
     expect(stripFalsePrivateClaim(GROUP_PHONE_SENT.tg, { privateSent: true })).toBe(GROUP_PHONE_SENT.tg);
   });
   it("честные фразы и подсказки о личке не трогаются; подсказка не обещает «там сделаю/отправлю»", () => {
-    for (const text of HONEST) expect(stripFalsePrivateClaim(text, { privateSent: false }), text).toBe(text);
+    for (const text of [...HONEST, ...ABOUT_OTHERS]) expect(stripFalsePrivateClaim(text, { privateSent: false }), text).toBe(text);
     for (const text of [GROUP_PHONE_ASK_DM.ru, GROUP_PHONE_ASK_DM.tg]) expect(text).not.toMatch(/там|он ҷо|отправл|мефиристам/i);
   });
 });

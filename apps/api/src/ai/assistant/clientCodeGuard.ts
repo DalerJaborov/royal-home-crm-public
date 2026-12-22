@@ -31,10 +31,17 @@ export const CLIENT_NUMBER_AS_OBJECT_ERROR = {
   code: "CLIENT_NUMBER_NOT_OBJECT",
 };
 
-/** Голое число в аргументах вызова, которое человек называл только номером клиента/продавца. */
+/**
+ * Аргументы, где инструменты ждут ОБЪЕКТ. Номер клиента в аргументе клиента (`clientId: "346"` для «заметка ПК-346») —
+ * верный вызов, его не трогаем.
+ */
+const PROPERTY_ARGS = ["ref", "propertyId", "propertyRef", "property"] as const;
+
+/** Голое число в аргументе объекта, которое человек называл только номером клиента/продавца. */
 export function clientNumberUsedAsObject(args: Record<string, unknown> | undefined, named: NamedNumbers | undefined): boolean {
   if (!args || !named || named.client.size === 0) return false;
-  for (const value of Object.values(args)) {
+  for (const key of PROPERTY_ARGS) {
+    const value = args[key];
     if (typeof value !== "string") continue;
     const m = /^\s*0*(\d{1,8})\s*$/.exec(value);
     if (!m) continue;

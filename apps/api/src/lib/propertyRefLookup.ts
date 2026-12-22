@@ -59,16 +59,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PROPERTY_HREF_RE = /\/properties\/(\d+)\/?$/;
 
 /**
- * ТОЧНАЯ ССЫЛКА НА ОДИН ОБЪЕКТ: id, номер («ОБ-000130», «130») или href карточки. Адрес и слова —
- * не точная ссылка (null). Один разбор на Корзину: восстановление (restore_property) и ответ
- * «в Корзине» вместо «не найден» (findTrashedPropertyByRef).
- */
-/**
  * НОМЕР В НАЧАЛЕ ССЫЛКИ (ревью 22.12.2026): «259-а», «264-ро», «ОБ-000259.», «ОБ-000259 Зарафшон», «объект 259». После
  * необязательного «ОБ/объект/объекти» число — номер, а не слова адреса. Без приставки только число с хвостом-частицей
  * (до двух букв после дефиса: «-а», «-ро») или знаком конца: «2-комнатная» и «Айни 259» номером не считаются.
+ * «Объект 2-комнатный», «объект 3 этаж», «объект 12/3» — описание или адрес, ищутся словами.
  */
-const LOOSE_NUMBER_RE = /^(?:(?:об(?:ъект|ьект)?[иы]?|ob)\s*[-–—№#.:]*\s*(\d{1,9})(?![\d\p{L}])|(\d{1,9})(?:-\p{L}{1,2}|[.,;:!?])?\s*$)/iu;
+const LOOSE_NUMBER_RE = /^(?:(?:об(?:ъект|ьект)?[иы]?|ob)\s*[-–—№#.:]*\s*(\d{1,9})(?![\d\p{L}/]|\s*[-–—]\s*(?:\d|\p{L}{3})|\s*(?:-\s*)?(?:комн|хона|этаж|ош[её]на|мкр|микрор|квартал|кв|м2|м²|сот|подъезд|дом))|(\d{1,9})(?:-\p{L}{1,2}|[.,;:!?])?\s*$)/iu;
 export function looseObjectNumber(text: string): number | null {
   const m = LOOSE_NUMBER_RE.exec(text.trim());
   const n = Number(m?.[1] ?? m?.[2]);
@@ -80,6 +76,11 @@ function objectNumberOf(text: string): number | null {
   return parsePropertyShortCode(text) ?? looseObjectNumber(text);
 }
 
+/**
+ * ТОЧНАЯ ССЫЛКА НА ОДИН ОБЪЕКТ: id, номер («ОБ-000130», «130») или href карточки. Адрес и слова —
+ * не точная ссылка (null). Один разбор на Корзину: восстановление (restore_property) и ответ
+ * «в Корзине» вместо «не найден» (findTrashedPropertyByRef).
+ */
 export function parseExactPropertyRef(ref: string): { id: string } | { shortId: number } | null {
   const raw = ref.trim();
   const href = raw.match(PROPERTY_HREF_RE);
@@ -89,12 +90,6 @@ export function parseExactPropertyRef(ref: string): { id: string } | { shortId: 
   return shortId === null ? null : { shortId };
 }
 
-/**
- * НОМЕР КЛИЕНТА ИЛИ ПРОДАВЦА ВМЕСТО НОМЕРА ОБЪЕКТА (охота 22.12.2026). У клиентов и объектов свои
- * номера: «ПР-000123» — продавец №123, а не объект №123. ПК/ПО — не объект вовсе; ПР — объекты этого
- * продавца, если человеку виден сам продавец (свой принятый или право видеть всех): права на чужого
- * клиента поиск объекта не расширяет. null — это номер объекта или не номер вовсе.
- */
 /** Продавец с этим номером, если он виден спрашивающему (свой принятый или право видеть всех клиентов). */
 async function visibleSeller(shortId: number, viewer: PropertyRefViewer | undefined): Promise<{ id: string } | null> {
   if (!viewer) return null;
@@ -105,6 +100,12 @@ async function visibleSeller(shortId: number, viewer: PropertyRefViewer | undefi
   return seller && (viewer.canViewAllClients || (seller.assignedAgentId === viewer.id && seller.acceptedAt !== null)) ? { id: seller.id } : null;
 }
 
+/**
+ * НОМЕР КЛИЕНТА ИЛИ ПРОДАВЦА ВМЕСТО НОМЕРА ОБЪЕКТА (охота 22.12.2026). У клиентов и объектов свои
+ * номера: «ПР-000123» — продавец №123, а не объект №123. ПК/ПО — не объект вовсе; ПР — объекты этого
+ * продавца, если человеку виден сам продавец (свой принятый или право видеть всех): права на чужого
+ * клиента поиск объекта не расширяет. null — это номер объекта или не номер вовсе.
+ */
 async function clientCodeRef(
   text: string,
   viewer: PropertyRefViewer | undefined,

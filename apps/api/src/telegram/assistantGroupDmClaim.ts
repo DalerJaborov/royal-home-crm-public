@@ -12,20 +12,33 @@ export const ASK_ME_PRIVATELY: Record<"ru" | "tg", string> = {
   tg: "Дар паёми шахсӣ аз ман пурсед.",
 };
 
-const RU_CLAIM = new RegExp(
-  `${BW}(?:ответил[аи]?|отправил[аи]?|написал[аи]?|прислал[аи]?|скинул[аи]?|переслал[аи]?|выслал[аи]?|отослал[аи]?|направил[аи]?)${EW}[^.!?\\n]*${BW}(?:в\\s+(?:личк\\p{L}*|лс|личные\\s+сообщения|личные|личный\\s+чат|личном\\s+чате)|лично\\s+вам)${EW}`,
-  "iu",
-);
-const RU_CLAIM_REVERSED = new RegExp(`${BW}в\\s+(?:личк\\p{L}*|лс)${EW}[^.!?\\n]*${BW}(?:ответил[аи]?|отправил[аи]?|написал[аи]?|прислал[аи]?|скинул[аи]?)${EW}`, "iu");
+const SENTENCE_END = /(?<=[.!?\n])/u;
+
+/**
+ * Только слова Шабнам О СЕБЕ: женский род («отправила») или «отправлено вам», по-таджикски первое лицо («навиштам»).
+ * «Клиент написал в личку», «в личку написали 12 клиентов», «мизоҷ ба личка навишт» — рассказ о других, его не трогаем.
+ */
+const RU_VERB = "(?:ответила|отправила|написала|прислала|скинула|переслала|выслала|отослала|направила)";
+const RU_PASSIVE = "(?:отправлен|выслан|переслан|скинут)[аоы]?";
+const RU_PRIVATE = "(?:в\\s+(?:личк\\p{L}*|лс|личные\\s+сообщения|личные|личный\\s+чат|личном\\s+чате)|лично\\s+(?:вам|тебе))";
+const RU_CLAIMS = [
+  new RegExp(`${BW}${RU_VERB}${EW}[^.!?\\n]*${BW}${RU_PRIVATE}${EW}`, "iu"),
+  new RegExp(`${BW}${RU_PRIVATE}${EW}[^.!?\\n]*${BW}${RU_VERB}${EW}`, "iu"),
+  new RegExp(`${BW}${RU_PASSIVE}\\s+(?:вам|тебе)${EW}[^.!?\\n]*${BW}${RU_PRIVATE}${EW}`, "iu"),
+];
+/** Перед глаголом назван кто-то другой: «Мадина отправила…» (имя без запятой), «она», «клиентка», «кто». Обращение «Мадина, …» — не он. */
+const RU_OTHER_ACTOR = new RegExp(`${BW}(?:она|кто|клиентка|покупательница|продавщица|хозяйка|коллега|стажёрка|стажерка)${EW}[^.!?\\n]*${BW}${RU_VERB}${EW}`, "iu");
+const RU_NAMED_ACTOR = new RegExp(`${BW}\\p{Lu}\\p{Ll}+[ая]\\s+(?:[^,.!?\\n]*\\s)?${RU_VERB}${EW}`, "u");
 const TG_CLAIM = new RegExp(
-  `(?:ба|дар)\\s+(?:паём(?:и|и\\s+шахс[иӣ])|чат(?:и)?\\s+шахс[иӣ]|паёми\\s+шахс[иӣ]|лич?к\\p{L}*)[^.!?\\n]*${BW}(?:фиристод\\p{L}*|навишт\\p{L}*|ҷавоб\\s+дод\\p{L}*|javob\\s+dodam|firistodam|navishtam|чавоб\\s+дод\\p{L}*)${EW}` +
-    `|(?:ba|dar)\\s+(?:payomi|payomi|chati)\\s+(?:shaxsi|shakhsi|shahsi)[^.!?\\n]*(?:firistodam|navishtam|javob\\s+dodam)`,
+  `(?:ба|дар)\\s+(?:паём(?:и|и\\s+шахс[иӣ])|чат(?:и)?\\s+шахс[иӣ]|лич?к\\p{L}*)[^.!?\\n]*${BW}(?:фиристода?[ае]м|фиристода\\s+шуд|навишта?[ае]м|[ҷч]авоб\\s+дода?[ае]м)${EW}` +
+    `|(?:ba|dar)\\s+(?:payomi|chati)\\s+(?:shaxsi|shakhsi|shahsi)[^.!?\\n]*(?:firistodam|navishtam|javob\\s+dodam)`,
   "iu",
 );
 
 /** Есть ли в тексте заявление «ответила/отправила в личку». */
 export function claimsPrivateReply(text: string): boolean {
-  return RU_CLAIM.test(text) || RU_CLAIM_REVERSED.test(text) || TG_CLAIM.test(text);
+  return text.split(SENTENCE_END).some((part) =>
+    TG_CLAIM.test(part) || (RU_CLAIMS.some((re) => re.test(part)) && !RU_OTHER_ACTOR.test(part) && !RU_NAMED_ACTOR.test(part)));
 }
 
 /** Заменить предложения-заявления на «Спросите меня в личке»; остальной текст не трогаем. */
@@ -33,7 +46,7 @@ export function stripFalsePrivateClaim(text: string, opts: { privateSent: boolea
   if (opts.privateSent || !claimsPrivateReply(text)) return text;
   const tg = opts.language === "tg" || (opts.language === undefined && /[ҳқғӣӯҷ]/iu.test(text));
   const replacement = ASK_ME_PRIVATELY[tg ? "tg" : "ru"];
-  const parts = text.split(/(?<=[.!?\n])/u);
+  const parts = text.split(SENTENCE_END);
   const out: string[] = [];
   let replaced = false;
   for (const part of parts) {

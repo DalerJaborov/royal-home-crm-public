@@ -129,7 +129,7 @@ describe("чей номер: объекта, продавца или клиен�
   it("число в начале ссылки — номер, а не слова: «259-а», «264-ро», «ОБ-000259.», «ОБ-000259 Зарафшон», «объект 259»", async () => {
     const { looseObjectNumber } = await import("../src/lib/propertyRefLookup.js");
     for (const t of ["259-а", "264-ро", "ОБ-000259.", "ОБ-000259 Зарафшон", "объект 259", "объекти 259", "259."]) expect(looseObjectNumber(t) ?? parsePropertyShortCode(t), t).toBe(Number(/\d+/.exec(t)![0]));
-    for (const t of ["Айни 259", "2-комнатная Рудаки", "3 хона Сино", "259 Айни", "ПК-259"]) expect(looseObjectNumber(t), t).toBeNull();
+    for (const t of ["Айни 259", "2-комнатная Рудаки", "3 хона Сино", "259 Айни", "ПК-259", "объект 2-комнатный Сино", "объект 2 комнаты Сино", "объекти 3-хонагӣ", "объект 3 этаж", "объект 12/3 Айни", "объект 102 мкр"]) expect(looseObjectNumber(t), t).toBeNull();
     // Объект с номером N находится по «N-а», а не чужой объект с адресом «Айни N».
     const target = await prisma.property.findUniqueOrThrow({ where: { id: sellerProperty }, select: { shortId: true } });
     const trap = await mkProperty(`Ловушка адреса ${runId}`, { address: `Айни ${target.shortId}` });
@@ -173,6 +173,13 @@ describe("чей номер: объекта, продавца или клиен�
       expect(clientNumberUsedAsObject({ ref: "1299" }, numbersNamedByPerson(t)), t).toBe(false);
     }
     expect(clientNumberUsedAsObject({ ref: "1299" }, numbersNamedByPerson("по 1299 сомони"))).toBe(false);
+    // Номер клиента в аргументе клиента — верный вызов: заметка, передача, показ клиенту не блокируются.
+    for (const [t, args] of [
+      ["Добавь заметку клиенту ПК-346: думает", { clientId: "346", note: "думает" }],
+      ["Передай ПК-000346 Маруфу", { clientId: "346", agentName: "Маруф" }],
+      ["Запиши показ ПК-346 на ОБ-259 завтра", { clientId: "346", propertyId: "259" }],
+    ] as const) expect(clientNumberUsedAsObject(args, numbersNamedByPerson(t)), t).toBe(false);
+    expect(clientNumberUsedAsObject({ clientId: "346", propertyId: "346" }, numbersNamedByPerson("показ ПК-346"))).toBe(true);
     // Настоящий вызов через общую дверь запускающего инструменты.
     const { runAuditedTool } = await import("../src/ai/assistant.js");
     const out = await runAuditedTool(
