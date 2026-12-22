@@ -17788,6 +17788,8 @@
 - если !removed.count
   - return res.status(404).json({ error: "Не найдено" });
     · ответ 404 — «Не найдено»
+- resetWordFixCache();
+  · зовёт resetWordFixCache()
 - res.json({ ok: true });
   · ответ 200
 

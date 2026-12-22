@@ -16,7 +16,7 @@ interface Memory { id: string; kind: string; text: string; quote: string | null;
 
 const ACTION: Record<string, string> = { say: "Сказала", note: "Отложила", silent: "Промолчала", blocked: "Не пропустила проверка" };
 const KIND: Record<string, string> = {
-  person: "О человеке", property: "Объект", client: "Клиент", joke: "Шутка", promise: "Обещание", event: "Событие", taste: "Что заходит", diary: "Дневник",
+  person: "О человеке", property: "Объект", client: "Клиент", joke: "Шутка", promise: "Обещание", event: "Событие", taste: "Что заходит", diary: "Дневник", word: "Поправка слова",
 };
 
 const when = (iso: string) => new Date(iso).toLocaleString("ru-RU", { timeZone: "Asia/Dushanbe", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });

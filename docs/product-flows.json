@@ -79622,6 +79622,14 @@
     },
     {
      "k": "do",
+     "t": "resetWordFixCache();",
+     "a": [
+      "зовёт resetWordFixCache()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "res.json({ ok: true });",
      "a": [
       "ответ 200"

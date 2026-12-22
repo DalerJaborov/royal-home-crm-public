@@ -4,6 +4,7 @@ import { GEMINI_EMBEDDING_MODEL } from "../../ai/geminiTransport.js";
 import { memoryBlocked } from "./checks.js";
 import { BW, EW } from "../../ai/wordBoundary.js";
 import { hidePhonesCompletely } from "../phoneTextMask.js";
+import { WORD_MEMORY_KIND } from "../shabnamWords.js";
 
 /**
  * ВЕЧНАЯ ПАМЯТЬ ШАБНАМ (29.11.2026, владелец: «будет вечная память, грамотно сделанная… всегда помнит и использует,
@@ -64,7 +65,8 @@ export interface RecalledMemory { id: string; kind: string; text: string; quote:
  */
 export async function recall(chatId: string, query: string, k = 8, now = new Date()): Promise<RecalledMemory[]> {
   const rows = await prisma.shabnamMemory.findMany({
-    where: { chatId, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+    // Поправки слов (lib/shabnamWords.ts) — словарь для кода, а не воспоминание к разговору.
+    where: { chatId, kind: { not: WORD_MEMORY_KIND }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     orderBy: { createdAt: "desc" },
     take: SCAN_LIMIT,
     select: { id: true, kind: true, text: true, quote: true, occurredAt: true, embedding: true },

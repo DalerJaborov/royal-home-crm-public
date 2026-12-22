@@ -22,6 +22,7 @@ import {
 } from "../lib/shabnamPacing.js";
 import { prisma } from "../db.js";
 import { maskPhonesInText, textHasPhone } from "../lib/phoneTextMask.js";
+import { fixShabnamWords } from "../lib/shabnamWords.js";
 import { recipientSeesPhones } from "./staffNotice.js";
 
 const MAX_CARD_BUTTONS = 5;
@@ -183,6 +184,11 @@ async function deliverAssistantReply(chatId: string, text: string, ctx: Assistan
     if (casual !== text) ctx.onRewrite?.(casual);
     text = casual;
   }
+  // Слова, на которых она ошибается («миҷоз» → «мизоҷ», lib/shabnamWords.ts): и текст, и голос. В историю разговора идёт
+  // исправленное, иначе модель повторит свою же ошибку.
+  const spelled = await fixShabnamWords(text);
+  if (spelled !== text) ctx.onRewrite?.(spelled);
+  text = spelled;
   const maskPhones = ctx.scope === "group";
   // Последняя проверка в личке: номер в готовом ответе (в том числе словами) — по праву получателя.
   // Группу закрывает prepareAssistantReply ниже. Стоит ПОСЛЕ переписки: она меняет текст.

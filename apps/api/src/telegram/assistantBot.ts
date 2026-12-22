@@ -2,6 +2,8 @@ import { handleCelebrationSticker, openStickerTeachWindow, stickerTeachRequest, 
 import { audioWithRequestPrompt, bareAudioQuestion, emojiChitChat, hasBareAudio, isBareAudioFile, isShortAnimation, reactionFor, rememberBareAudio, stickerTeachPrompt, takeBareAudio } from "./assistantPrivateHuman.js";
 import { handleTraineeTraining } from "./traineeTraining.js";
 import { notePromiseFromGroup } from "../lib/shabnamRoles/promises.js";
+import { learnWordCorrection, noteWordCorrectionFromGroup } from "../lib/shabnamWordLearning.js";
+import { fixShabnamWords } from "../lib/shabnamWords.js";
 import { FORGET_REPLY_RU, FORGET_REPLY_TG, forgetPerson, isForgetMeRequest } from "../lib/shabnamLife/memory.js";
 import { assistantInstagramLink, dropVoiceAvailabilityClaims, renderAssistantForTelegram, requestedAssistantReplyMode, requestedAssistantReplyPreference, sanitizeAssistantReply, splitReaction, splitVoiceMarker,
   type AssistantReplyMode, type AssistantSpeechLanguage } from "./assistantReply.js";
@@ -841,7 +843,7 @@ async function sendTurnResult(
   if (split.reaction && ctx.reactTo) void reactPaced(chatId, ctx.reactTo, split.reaction);
   const avoidTechnicalNarration = maskPhones && (result.pending.length > 0 || result.propertyCard)
     && assistantGroupClarification(split.text, ctx.requestLanguage) !== null;
-  const rendered = avoidTechnicalNarration ? "" : renderAssistantForTelegram(split.text, { maskPhones });
+  const rendered = avoidTechnicalNarration ? "" : renderAssistantForTelegram(await fixShabnamWords(split.text), { maskPhones });
   // Записи уровня B исполнены сразу — человек должен видеть, что именно записано.
   const written = result.done.map((a) => sanitizeAssistantReply(`Записано: ${field(a.preview.title)}`, maskPhones));
   if (result.pending.length === 0) {
@@ -1425,6 +1427,13 @@ export async function handleAssistantPrivate(
       console.log(`[telegram:assistant] ${privateTurnKey}: ответ уже отправлен, повторный ход пропущен`);
       return;
     }
+    // Поправка слова в личке: сверяем с её прошлыми ответами этого разговора. Расшифровка голоса путает буквы сама, она не учит.
+    if (!forwardedEvidence && !fromVoice) {
+      void learnWordCorrection({
+        chatId, scope: "private", text, agentId: agent.id, telegramUserId: msg.from?.id ? String(msg.from.id) : null, toHer: true,
+        ownTexts: previous.filter((m) => m.role === "assistant").map((m) => m.content).reverse(),
+      });
+    }
     const result = await runTurn({ agentId: agent.id, scope: "private", privateChatId: chatId, history, deny: send, moneyWallet, forwardedEvidence, allowPropertyCards: true,
       ownRequest: forwardedEvidence ? undefined : text,
       attachedFile: Boolean(attachedFileText.trim()), modelContext: showingContext || undefined, capClaimed: privateCapClaimed,
@@ -1846,6 +1855,8 @@ async function groupMontageReply(
 export async function handleAssistantGroupMessage(msg: TelegramIncomingMessage, updateId?: number): Promise<boolean> {
   // «Кто что обещал» (lib/shabnamRoles/promises.ts): только запись, ответ группе не меняет и не задерживает.
   void notePromiseFromGroup(msg).catch(() => undefined);
+  // «Шабнам, мичоз не мизоч» (lib/shabnamWordLearning.ts): слово запоминается, её сообщение с ошибкой правится на месте.
+  void noteWordCorrectionFromGroup(msg).catch(() => undefined);
   if (await handleAssistantGroupMessageCore(msg, updateId)) return true;
   if (!addressesAssistantByName(msg.text ?? msg.caption ?? "")) return false;
   return offerNewcomerHint(msg, "addressed");

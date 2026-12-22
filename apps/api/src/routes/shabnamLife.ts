@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { requireAuth } from "../auth/middleware.js";
 import { requireProductOwner } from "../lib/productOwner.js";
+import { resetWordFixCache } from "../lib/shabnamWords.js";
 
 /**
  * «МЫСЛИ ШАБНАМ» (29.11.2026, «жизнь Шабнам»): журнал порывов и её память — для экрана CRM рядом с личкой директора.
@@ -51,5 +52,7 @@ shabnamLifeRouter.delete("/memories/:id", requireAuth, requireProductOwner, asyn
   if (!id.success) return res.status(400).json({ error: "Неверный номер" });
   const removed = await prisma.shabnamMemory.deleteMany({ where: { id: id.data } });
   if (!removed.count) return res.status(404).json({ error: "Не найдено" });
+  // Удалили выученное слово: перестаёт действовать сразу, во втором процессе в пределах минуты.
+  resetWordFixCache();
   res.json({ ok: true });
 });
