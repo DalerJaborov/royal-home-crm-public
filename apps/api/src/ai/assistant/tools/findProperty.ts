@@ -33,7 +33,7 @@ export const findPropertyTool: AssistantReadToolPlugin = {
   parameters: {
     type: "object",
     properties: {
-      ref: { type: "string", description: "Номер ОБ-000088 или 88, ссылка Instagram, либо слова адреса/названия" },
+      ref: { type: "string", description: "Номер ОБ-000088 или 88, ссылка Instagram, либо слова адреса/названия. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" },
     },
     required: ["ref"],
   },

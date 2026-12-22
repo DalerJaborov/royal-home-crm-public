@@ -126,6 +126,63 @@ describe("чей номер: объекта, продавца или клиен�
     }
   });
 
+  it("число в начале ссылки — номер, а не слова: «259-а», «264-ро», «ОБ-000259.», «ОБ-000259 Зарафшон», «объект 259»", async () => {
+    const { looseObjectNumber } = await import("../src/lib/propertyRefLookup.js");
+    for (const t of ["259-а", "264-ро", "ОБ-000259.", "ОБ-000259 Зарафшон", "объект 259", "объекти 259", "259."]) expect(looseObjectNumber(t) ?? parsePropertyShortCode(t), t).toBe(Number(/\d+/.exec(t)![0]));
+    for (const t of ["Айни 259", "2-комнатная Рудаки", "3 хона Сино", "259 Айни", "ПК-259"]) expect(looseObjectNumber(t), t).toBeNull();
+    // Объект с номером N находится по «N-а», а не чужой объект с адресом «Айни N».
+    const target = await prisma.property.findUniqueOrThrow({ where: { id: sellerProperty }, select: { shortId: true } });
+    const trap = await mkProperty(`Ловушка адреса ${runId}`, { address: `Айни ${target.shortId}` });
+    expect(trap.id).not.toBe(sellerProperty);
+    for (const ref of [`${target.shortId}-а`, `ОБ-${String(target.shortId).padStart(6, "0")}.`, `объект ${target.shortId}`]) {
+      expect(await resolvePropertyRef(ref), ref).toMatchObject({ ok: true, id: sellerProperty });
+    }
+    // Адрес «Айни N» по-прежнему ищется словами.
+    expect((await findPropertiesByRef(`Айни ${target.shortId}`)).properties.map((x) => x.id)).toContain(trap.id);
+  });
+
+  it("голое «1299» вместо «ПР-001299»: объекта нет, продавец виден — подсказка с его объектами, без выбора; чужому продавцу — «не найден»", async () => {
+    const shortId = 8_000_000 + Math.floor(Math.random() * 900_000);
+    const seller = await prisma.client.create({
+      data: { shortId, fullName: `Продавец подсказки ${runId}`, phone: phone(), source: "PHONE_CALL", kind: "SELLER", assignedAgentId: owner.id, acceptedAt: new Date() },
+    } as never);
+    clientIds.push(seller.id);
+    const mine = await mkProperty(`Подсказка объект ${runId}`, { sellerClientId: seller.id });
+    const viewer = { id: owner.id, canViewAllClients: false };
+    const res = await resolvePropertyRef(String(shortId), viewer);
+    expect(res).toMatchObject({ ok: false, reason: "NOT_FOUND" });
+    expect(res.ok ? "" : res.message).toContain(`ПР-${String(shortId).padStart(6, "0")}`);
+    expect(res.ok ? [] : res.candidates.map((c) => c.id)).toEqual([mine.id]);
+    const read = await findPropertiesByRef(String(shortId), { viewer });
+    expect(read.properties).toEqual([]);
+    expect(read.note).toContain("Это он?");
+    // Чужой продавец и спрашивающий без прав: обычное «не найден», существование продавца не раскрыто.
+    const foreign = await resolvePropertyRef(String(shortId), { id: stranger.id, canViewAllClients: false });
+    expect(foreign).toMatchObject({ ok: false, reason: "NOT_FOUND", candidates: [] });
+    expect(foreign.ok ? "" : foreign.message).not.toContain("ПР-");
+    expect((await resolvePropertyRef(String(shortId))).ok).toBe(false);
+  });
+
+  it("запись: человек сказал «ПР-N», модель передала «N» — вызов не исполняется; «ОБ-N» и «объект N» проходят", async () => {
+    const { clientNumberUsedAsObject, numbersNamedByPerson } = await import("../src/ai/assistant/clientCodeGuard.js");
+    const named = numbersNamedByPerson("Поменяй цену ПР-001299 на 80000");
+    expect(clientNumberUsedAsObject({ ref: "1299", newPrice: 80000 }, named)).toBe(true);
+    expect(clientNumberUsedAsObject({ ref: "ОБ-001299" }, named)).toBe(false);
+    expect(clientNumberUsedAsObject({ ref: "1300" }, named)).toBe(false);
+    for (const t of ["цена ОБ-001299 и ПР-001299", "объект 1299, продавец ПР-1299", "№1299 ПК-1299"]) {
+      expect(clientNumberUsedAsObject({ ref: "1299" }, numbersNamedByPerson(t)), t).toBe(false);
+    }
+    expect(clientNumberUsedAsObject({ ref: "1299" }, numbersNamedByPerson("по 1299 сомони"))).toBe(false);
+    // Настоящий вызов через общую дверь запускающего инструменты.
+    const { runAuditedTool } = await import("../src/ai/assistant.js");
+    const out = await runAuditedTool(
+      { name: "change_property_price", args: { ref: "1299", newPrice: 80000 } } as never,
+      { id: owner.id, role: "AGENT", surface: "telegram-private" } as never,
+      { confirmUi: true, writeBudget: { left: 5 }, channel: "telegram", namedNumbers: named } as never,
+    );
+    expect(out).toMatchObject({ code: "CLIENT_NUMBER_NOT_OBJECT" });
+  });
+
   it("ОБ- и голый номер находят объект как раньше (поиск помощницы и списка CRM)", async () => {
     expect((await findPropertiesByRef(`ОБ-${sellerShortId}`)).properties[0]?.id).toBe(sameNumberProperty);
     expect((await findPropertiesByRef(String(sellerShortId))).properties[0]?.id).toBe(sameNumberProperty);

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CLIENT_NUMBER_AS_OBJECT_ERROR, clientNumberUsedAsObject, numbersNamedByPerson, type NamedNumbers } from "./assistant/clientCodeGuard.js";
 import type { EmbeddingRequestOptions } from "./embeddings.js";
 import { createAssistantMoneyWallet, createAssistantMoneyGuard, createAssistantEmbeddingMoneyGuard } from "./assistant/moneyBudget.js";
 import { assistantStyle } from "./assistant/personaStyle.js";
@@ -1588,6 +1589,8 @@ export type RoundHooks = RunPluginHooks & {
   embedding?: EmbeddingRequestOptions;
   /** Человек в этом ходе отказался от удаления («удали не надо», «отмена»): удаляющие инструменты не исполняются. */
   deletionRefused?: boolean;
+  /** Номера, названные человеком в этом ходе (клиент/продавец и объект): записи с номером клиента вместо объекта не идут. */
+  namedNumbers?: NamedNumbers;
 };
 
 /** Длина одной строки аргумента в журнале обращений: это след, а не копия переписки. */
@@ -1650,6 +1653,8 @@ export async function runAuditedTool(call: GeminiToolCall, actor: AssistantActor
   // его имя (старая история, выдуманный вызов) — отказ здесь, до исполнения. Объявление — подсказка, не защита.
   if (hooks.deletionRefused && isDeletionCall(call.name, call.args)) {
     result = { ...DELETION_REFUSED_TOOL_ERROR };
+  } else if ((isWriteTool(call.name) || (plugin && plugin.level !== "A")) && clientNumberUsedAsObject(call.args, hooks.namedNumbers)) {
+    result = { ...CLIENT_NUMBER_AS_OBJECT_ERROR };
   } else if (hooks.readOnly && isWriteTool(call.name)) {
     result = { error: "Этот запрос можно только прочитать. Для записи попросите отдельным сообщением.", code: "READ_ONLY_TURN" };
   } else if (plugin && !assistantPluginAllowed(plugin, actor)) {
@@ -2136,6 +2141,7 @@ export async function runAssistantDetailed(
         question: lastUserText,
         turnKey: options.turnKey,
         deletionRefused: refusedDeletion,
+        namedNumbers: numbersNamedByPerson(options.ownRequest ?? lastUserText),
       });
       const roundResults = new Map<string, unknown>();
       freshResults.forEach((result, k) => {

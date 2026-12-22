@@ -251,7 +251,7 @@ export const completePropertyEditingPlugin: AssistantWriteToolPlugin = {
   parameters: {
     type: "object",
     properties: {
-      ref: { type: "string", description: "Номер объекта: «ОБ-000193», «193» или id" },
+      ref: { type: "string", description: "Номер объекта: «ОБ-000193», «193» или id. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" },
       withoutInstagram: {
         type: "boolean",
         description:
