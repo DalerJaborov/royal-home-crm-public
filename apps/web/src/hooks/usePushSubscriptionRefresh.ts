@@ -2,8 +2,33 @@ import { useEffect } from "react";
 import { api } from "../lib/api";
 import { registerOnServer, urlBase64ToUint8Array, type PushConfig } from "./usePushNotifications";
 
-const KEY = "rh:push-refreshed-at";
+/**
+ * Ключ суток освежения. «-v2» (23.12.2026): подписка на сервере теперь привязана к сеансу
+ * устройства, и новое имя заставляет каждое устройство один раз зарегистрировать подписку
+ * заново при первом открытии после выката, не дожидаясь суток.
+ */
+const KEY = "rh:push-refreshed-at-v2";
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Вход на этом устройстве (новый сеанс): подписку нужно перепривязать к нему сразу, а не через
+ * сутки, иначе коды входа пушем на это устройство до тех пор не пойдут. Хранилище недоступно — молча.
+ */
+export function markPushRefreshDue(storage: Pick<Storage, "removeItem"> | null = safeLocalStorage()): void {
+  try {
+    storage?.removeItem(KEY);
+  } catch {
+    // Приватный режим: освежение и так пойдёт при открытии.
+  }
+}
+
+function safeLocalStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 /** Пора ли освежать подписку: не чаще раза в сутки. Хранилище недоступно — освежаем. */
 export function pushRefreshDue(nowMs: number, storage: Pick<Storage, "getItem"> | null): boolean {

@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { prisma } from "../db.js";
 import { isSettingsMaintenancePath, settingsMaintenanceUntil, settingsMaintenanceWindowUntil } from "./settingsMaintenance.js";
+import { currentSessionIdFor } from "./requestActor.js";
 
 /**
  * Step-up авторизация («sudo-режим») для критичных разделов — Настройки CRM и
@@ -29,31 +30,68 @@ function elevationTtlMs(minutes?: number | null): number {
   return safe * 60 * 1000;
 }
 
+/**
+ * ОКНО — У СЕАНСА УСТРОЙСТВА, А НЕ У СОТРУДНИКА (23.12.2026). Ключ «agentId|sid»: подтверждение
+ * или вход на одном устройстве не открывает защищённое на другом. sid — из токена доступа
+ * (req.agent.sid); у старого токена без sid — своё окно «-», общее только для таких токенов.
+ * Ключ «agentId|*» (на все сеансы) ставит только grantElevation — для тестов; рабочий код
+ * открывает окно через grantSessionElevation (сторож tests/step-up-per-session.test.ts).
+ */
 const elevations = new Map<string, number>();
+const ALL_SESSIONS = "*";
+const NO_SESSION = "-";
 
+function elevationKey(agentId: string, sid: string | null | undefined): string {
+  return `${agentId}|${sid || NO_SESSION}`;
+}
+
+/** Окно на все сеансы сотрудника — только тесты (рабочий код: grantSessionElevation). */
 export function grantElevation(agentId: string, minutes?: number | null): void {
-  elevations.set(agentId, Date.now() + elevationTtlMs(minutes));
+  elevations.set(`${agentId}|${ALL_SESSIONS}`, Date.now() + elevationTtlMs(minutes));
+}
+
+/** Открыть окно подтверждения одному сеансу устройства (вход, /auth/step-up). */
+export function grantSessionElevation(agentId: string, sid: string | null | undefined, minutes?: number | null): void {
+  elevations.set(elevationKey(agentId, sid), Date.now() + elevationTtlMs(minutes));
 }
 
 export { DEFAULT_ELEVATION_MINUTES, MAX_ELEVATION_MINUTES };
 
-export function isElevated(agentId: string): boolean {
-  const until = elevations.get(agentId);
-  if (!until) return false;
+function liveUntil(key: string): number | null {
+  const until = elevations.get(key);
+  if (!until) return null;
   if (until < Date.now()) {
-    elevations.delete(agentId);
-    return false;
+    elevations.delete(key);
+    return null;
   }
-  return true;
+  return until;
+}
+
+/**
+ * Открыто ли окно для этого сеанса. sid не передан — берётся сеанс текущего запроса этого же
+ * сотрудника (lib/requestActor.ts); вне запроса окна сеанса нет — отказ по умолчанию.
+ */
+export function isElevated(agentId: string, sid: string | null | undefined = currentSessionIdFor(agentId)): boolean {
+  return elevatedUntil(agentId, sid) !== null;
 }
 
 /** До какого момента подтверждение действует; null — не подтверждено или истекло. */
-export function elevatedUntil(agentId: string): Date | null {
-  return isElevated(agentId) ? new Date(elevations.get(agentId)!) : null;
+export function elevatedUntil(agentId: string, sid: string | null | undefined = currentSessionIdFor(agentId)): Date | null {
+  const until = Math.max(liveUntil(elevationKey(agentId, sid)) ?? 0, liveUntil(`${agentId}|${ALL_SESSIONS}`) ?? 0);
+  return until > 0 ? new Date(until) : null;
 }
 
-export function revokeElevation(agentId: string): void {
-  elevations.delete(agentId);
+/** Закрыть все окна сотрудника (увольнение, сброс второго фактора, «выйти везде»); exceptSid — кроме этого сеанса. */
+export function revokeElevation(agentId: string, exceptSid?: string): void {
+  const prefix = `${agentId}|`;
+  for (const key of [...elevations.keys()]) {
+    if (key.startsWith(prefix) && (!exceptSid || key !== elevationKey(agentId, exceptSid))) elevations.delete(key);
+  }
+}
+
+/** Закрыть окно одного сеанса (выход на устройстве, отзыв устройства). */
+export function revokeSessionElevation(agentId: string, sid: string | null | undefined): void {
+  elevations.delete(elevationKey(agentId, sid));
 }
 
 /**
@@ -73,7 +111,8 @@ export function stepUpExemptRole(role: string | null | undefined): boolean {
 export async function requireElevation<P>(req: Request<P>, res: Response, next: NextFunction) {
   if (!req.agent) return res.status(401).json({ error: "Не авторизован" });
   if (stepUpExemptRole(req.agent.role)) return next();
-  if (!isElevated(req.agent.id) && isSettingsMaintenancePath(req.originalUrl) && settingsMaintenanceWindowUntil()) {
+  const sid = req.agent.sid;
+  if (!isElevated(req.agent.id, sid) && isSettingsMaintenancePath(req.originalUrl) && settingsMaintenanceWindowUntil()) {
     try {
       const actor = await prisma.agent.findUnique({ where: { id: req.agent.id },
         select: { role: true, permissions: true, isActive: true, totpEnabled: true, fullName: true } });
@@ -88,7 +127,7 @@ export async function requireElevation<P>(req: Request<P>, res: Response, next: 
       }
     } catch (error) { return next(error); }
   }
-  if (!isElevated(req.agent.id)) {
+  if (!isElevated(req.agent.id, sid)) {
     return res.status(428).json({ error: "Требуется подтверждение личности", stepUpRequired: true });
   }
   next();

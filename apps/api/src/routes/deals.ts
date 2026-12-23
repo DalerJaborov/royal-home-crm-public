@@ -6,6 +6,7 @@ import { can, requireAuth, scopeDealsToOwnAgent } from "../auth/middleware.js";
 import { dealTextPhoneSafe, withMaskedClient } from "../lib/clientPhone.js";
 import { createDealFor, seesDealMoneyFor, updateDealFor } from "../lib/dealWrites.js";
 
+import { maskNestedPropertyTitle } from "../lib/ownerContact.js";
 /**
  * Раздел «Сделки». Создание и правка — одна дверь в lib/dealWrites.ts (10.11.2026):
  * роут разбирает запрос и отдаёт ответ, правила живут там же, где их зовёт
@@ -181,7 +182,9 @@ dealsRouter.get("/", requireAuth, async (req, res) => {
   // Свободный текст сделки (заметка, причина отмены, отметка выплаты) — тот же
   // номер «не в том поле», что и в заметках клиента (18.11.2026): include отдаёт все
   // колонки Deal, а РОП с deals.viewAll читает заметки всех агентов.
-  res.json(deals.map((d) => serializeDealMoney(withMaskedClient(dealTextPhoneSafe(d, seesClientContacts), seesClientContacts), seesDealMoney(req, d))));
+  // Название объекта — по праву на контакты собственников (23.12.2026, lib/ownerContact.ts).
+  const canViewOwners = can(req, "properties.viewOwners");
+  res.json(deals.map((d) => serializeDealMoney(withMaskedClient(dealTextPhoneSafe(maskNestedPropertyTitle(d, canViewOwners), seesClientContacts), seesClientContacts), seesDealMoney(req, d))));
 });
 
 dealsRouter.post("/", requireAuth, async (req, res) => {

@@ -3,6 +3,7 @@ import type { Request } from "express";
 import { prisma } from "../db.js";
 import { resolveDeviceKey } from "./deviceKey.js";
 import { clientIp } from "./ip.js";
+import { revokeElevation, revokeSessionElevation } from "./stepUp.js";
 
 /**
  * Максимум одновременно «живых» устройств на аккаунт — вход сверх лимита не
@@ -84,7 +85,10 @@ export async function createOrRefreshSession(req: Request, agentId: string): Pro
     const alive = (await tx.session.findMany({ where: { agentId, revokedAt: null } })).filter(isAlive);
     if (alive.length >= MAX_DEVICES) {
       const oldest = alive.reduce((a, b) => (a.lastSeenAt < b.lastSeenAt ? a : b));
-      await tx.session.update({ where: { id: oldest.id }, data: { revokedAt: new Date() } });
+      await tx.session.update({ where: { id: oldest.id }, data: { revokedAt: new Date(), revokeReason: "evicted" } });
+      // Вытесненное устройство вышло: его подписка уходит вместе с сеансом (как при выходе).
+      await tx.pushSubscription.deleteMany({ where: { agentId, sessionId: oldest.id } });
+      revokeSessionElevation(agentId, oldest.id);
     }
 
     // Два конкурентных логина с одного и того же нового устройства могут оба
@@ -100,7 +104,7 @@ export async function createOrRefreshSession(req: Request, agentId: string): Pro
     const session = await tx.session.upsert({
       where: { agentId_deviceKey: { agentId, deviceKey: key } },
       create: { agentId, deviceKey: key, device: label, ip, userAgent: truncatedUa },
-      update: { device: label, ip, userAgent: truncatedUa, lastSeenAt: new Date(), revokedAt: null },
+      update: { device: label, ip, userAgent: truncatedUa, lastSeenAt: new Date(), revokedAt: null, revokeReason: null },
     });
     return { id: session.id };
   });
@@ -116,7 +120,7 @@ export async function touchSession(req: Request, sessionId: string): Promise<boo
   const session = await prisma.session.findUnique({ where: { id: sessionId } });
   if (!session || session.revokedAt) return false;
   if (Date.now() - session.lastSeenAt.getTime() > SESSION_INACTIVITY_MS) {
-    await prisma.session.update({ where: { id: sessionId }, data: { revokedAt: new Date() } });
+    await prisma.session.update({ where: { id: sessionId }, data: { revokedAt: new Date(), revokeReason: "idle" } });
     return false;
   }
   await prisma.session.update({
@@ -128,10 +132,17 @@ export async function touchSession(req: Request, sessionId: string): Promise<boo
 
 /** Отзыв конкретного устройства — «выйти» удалённо (например, старый телефон сдох,
  * а сессия в нём всё ещё активна). Только своя сессия — id чужой сессии здесь не найдётся. */
-export async function revokeSession(agentId: string, sessionId: string): Promise<boolean> {
+/** reason: "logout" — обычный выход на самом устройстве (доверие для кода входа сохраняется), иначе удалённый отзыв. */
+export async function revokeSession(agentId: string, sessionId: string, reason: "logout" | "revoked" = "revoked"): Promise<boolean> {
   const session = await prisma.session.findUnique({ where: { id: sessionId } });
   if (!session || session.agentId !== agentId) return false;
-  await prisma.session.update({ where: { id: sessionId }, data: { revokedAt: new Date() } });
+  await prisma.$transaction([
+    prisma.session.update({ where: { id: sessionId }, data: { revokedAt: new Date(), revokeReason: reason } }),
+    // Подписка на уведомления живёт вместе с сеансом (23.12.2026): вышедшее устройство не
+    // получает ни уведомлений, ни кодов входа.
+    prisma.pushSubscription.deleteMany({ where: { agentId, sessionId } }),
+  ]);
+  revokeSessionElevation(agentId, sessionId);
   return true;
 }
 
@@ -153,9 +164,22 @@ export async function listActiveSessions(agentId: string) {
  * сессия жила ещё неделю с прежним refresh-токеном.
  */
 export async function revokeOtherSessions(agentId: string, keepSessionId?: string): Promise<number> {
-  const res = await prisma.session.updateMany({
-    where: { agentId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
-    data: { revokedAt: new Date() },
+  return prisma.$transaction(async (tx) => {
+    const res = await tx.session.updateMany({
+      where: { agentId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
+      data: { revokedAt: new Date(), revokeReason: "revoked" },
+    });
+    // Устройства, где раньше просто вышли, после «выйти везде» тоже перестают быть знакомыми.
+    await tx.session.updateMany({
+      where: { agentId, revokedAt: { not: null }, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
+      data: { revokeReason: "revoked" },
+    });
+    // Подписки отозванных сеансов — вместе с ними. Подписки без сеанса (до 23.12.2026) не трогаем:
+    // по ним не уходит код входа, а обычные уведомления рабочего устройства пропасть не должны.
+    await tx.pushSubscription.deleteMany({
+      where: { agentId, sessionId: { not: null, ...(keepSessionId ? { notIn: [keepSessionId] } : {}) } },
+    });
+    revokeElevation(agentId, keepSessionId);
+    return res.count;
   });
-  return res.count;
 }

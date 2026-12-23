@@ -3,18 +3,28 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { signAccessToken, signRefreshToken, verifyRefreshToken, refreshTtlMs } from "../auth/jwt.js";
-import { signPending2faToken, verifyPending2faToken } from "../lib/pending-2fa.js";
+import { pending2faDeviceMark, pendingDeviceMark, signPending2faToken, verifyPending2faToken } from "../lib/pending-2fa.js";
 import { verifyTotpCode } from "../lib/totp.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { requireAuth } from "../auth/middleware.js";
-import { elevatedUntil, grantElevation, revokeElevation, stepUpExemptRole } from "../lib/stepUp.js";
+import { elevatedUntil, grantSessionElevation, revokeSessionElevation, stepUpExemptRole } from "../lib/stepUp.js";
 import { settingsMaintenanceUntil } from "../lib/settingsMaintenance.js";
 import { recordLogin } from "../lib/loginLog.js";
 import { createOrRefreshSession, touchSession, revokeSession } from "../lib/sessions.js";
 import { isTransientDbError } from "../lib/concurrency.js";
 import { logSystemError } from "../lib/systemError.js";
 import { clearLoginFailures, recordLoginFailure, throttleLoginIfNeeded } from "../lib/loginThrottle.js";
-import { ackLoginCodePush, issueLoginCode, maskPhoneForHint, verifyLoginCode } from "../lib/loginSmsCode.js";
+import {
+  ackLoginCodePush,
+  codeSourceFor,
+  issueLoginCode,
+  issueUnknownPhoneCode,
+  maskPhoneForHint,
+  OTHER_DEVICE_CODE_ERROR,
+  verifyLoginCode,
+  verifyUnknownPhoneCode,
+} from "../lib/loginSmsCode.js";
+import { clientDeviceId } from "../lib/deviceKey.js";
 import { staffPhoneLookupForms } from "@royal-home/shared";
 import { buildAuthenticationOptions, verifyAuthentication, passkeyLoginEnabled } from "../lib/passkeys.js";
 import { STEP_UP_MINUTES } from "../lib/settingsConstants.js";
@@ -53,14 +63,24 @@ type SessionAgent = {
   preferences: unknown;
 };
 
-export async function issueSession(req: import("express").Request, res: import("express").Response, agent: SessionAgent) {
+/**
+ * `elevate` — вход кодом, кодом из приложения или отпечатком: это и есть свежее подтверждение
+ * личности, окно открывается СЕАНСУ этого входа (23.12.2026), а не всем устройствам сотрудника.
+ */
+export async function issueSession(
+  req: import("express").Request,
+  res: import("express").Response,
+  agent: SessionAgent,
+  opts: { elevate?: boolean } = {}
+) {
   // Журнал входов + уведомление о новом устройстве — в фоне, вход не тормозим.
   void recordLogin(req, { id: agent.id, fullName: agent.fullName, role: agent.role });
   // Сессия устройства — создаёт/продлевает строку Session и, если уже 3 живых
   // устройства, вытесняет самое залежавшееся (см. lib/sessions.ts). Синхронно —
   // sid должен попасть в refresh-токен ДО того, как он подписан и уйдёт в cookie.
   const session = await createOrRefreshSession(req, agent.id);
-  const accessToken = signAccessToken({ sub: agent.id, role: agent.role as never });
+  if (opts.elevate) grantSessionElevation(agent.id, session.id, STEP_UP_MINUTES);
+  const accessToken = signAccessToken({ sub: agent.id, role: agent.role as never, sid: session.id });
   const refreshToken = signRefreshToken({ sub: agent.id, sid: session.id });
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, refreshCookieOptions());
   res.json({
@@ -76,18 +96,14 @@ export async function issueSession(req: import("express").Request, res: import("
   });
 }
 
-/**
+/*
  * Вход кодом, кодом из приложения или отпечатком — это и есть свежее подтверждение
- * личности: человек секунду назад доказал, кто он. Поэтому сразу открываем окно
- * подтверждения (то же, что даёт /auth/step-up), и привязать отпечаток можно без
- * второго кода. Срок — константа STEP_UP_MINUTES (lib/settingsConstants.ts).
+ * личности: человек секунду назад доказал, кто он. Поэтому окно подтверждения (то же,
+ * что даёт /auth/step-up) открывается сразу, и привязать отпечаток можно без второго
+ * кода. С 23.12.2026 — только сеансу этого входа: issueSession(..., { elevate: true }).
+ * Срок — константа STEP_UP_MINUTES (lib/settingsConstants.ts).
  */
-async function grantFreshElevation(agentId: string): Promise<void> {
-  // Срок окна — константа с 01.11.2026 (lib/settingsConstants.ts).
-  grantElevation(agentId, STEP_UP_MINUTES);
-}
 
-const DUMMY_HINT = maskPhoneForHint("000000000");
 
 /**
  * ВХОД ПО КОДУ — ШАГ 1 (19.10.2026, пароли убраны решением владельца).
@@ -97,7 +113,8 @@ const DUMMY_HINT = maskPhoneForHint("000000000");
  * уходит ничего, а ответ ему такой же, как своему: по ответу нельзя узнать,
  * чей номер есть в CRM, и нельзя заставить нас тратить СМС на чужие номера.
  * Подобрать код нельзя: 5 попыток на код, 5 кодов в час, общий лимит по адресу
- * (authLimiter на /auth/login в app.ts).
+ * (authLimiter на /auth/login в app.ts), суточный предел неверных кодов (23.12.2026,
+ * lib/loginSmsCode.ts). Пределы считаются раздельно для знакомого устройства и незнакомых.
  */
 const loginCodeSchema = z.object({
   phone: z.string().trim().min(5).max(32),
@@ -118,9 +135,11 @@ function phoneCandidates(raw: string): string[] {
  * экран входа показывает время по Душанбе. Поля
  * добавочные: старые клиенты читают только `error`.
  */
-function blockedBody(blockedUntilMs: number | undefined): Record<string, unknown> {
+function blockedBody(blockedUntilMs: number | undefined, reason?: string): Record<string, unknown> {
   if (blockedUntilMs === undefined) return {};
-  return { retryAt: new Date(blockedUntilMs).toISOString() };
+  // reason (23.12.2026): "hour" — 5 кодов за час, "day-codes"/"day-wrong" — суточные пределы
+  // (lib/loginSmsCode.ts); экран подбирает по нему подсказку.
+  return { retryAt: new Date(blockedUntilMs).toISOString(), ...(reason ? { reason } : {}) };
 }
 
 authRouter.post("/login/code", async (req, res) => {
@@ -135,27 +154,38 @@ authRouter.post("/login/code", async (req, res) => {
   });
   if (!agent) {
     recordLoginFailure(phone);
-    // Тот же вид ответа, что у настоящей учётки. Токен подписан на несуществующий
-    // id — проверка кода по нему всегда скажет «Неверный код».
+    // Тот же вид ответа, что у настоящей учётки (23–24.12.2026): подсказка — цифры набранного номера,
+    // пауза, часовой и суточные пределы — те же (issueUnknownPhoneCode). Канал и признак Telegram честные: сотрудник с опечаткой в номере не
+    // должен ждать уведомление, которого не будет. Токен — на подставной id (unknownPhoneSubject).
+    const emulated = issueUnknownPhoneCode(phone);
+    if (!emulated.ok) {
+      if (emulated.retryAfterSec !== undefined) {
+        res.set("Retry-After", String(emulated.retryAfterSec));
+        return res.status(429).json({ error: emulated.error, resendAfterSec: emulated.retryAfterSec });
+      }
+      return res.status(503).json({ error: emulated.error, ...blockedBody(emulated.blockedUntilMs, emulated.blockReason) });
+    }
     return res.json({
-      pendingToken: signPending2faToken(`none:${randomUUID()}`, "sms"),
+      pendingToken: signPending2faToken(emulated.subject, "sms", clientDeviceId(req)),
       channel: "sms",
-      phoneHint: DUMMY_HINT,
+      phoneHint: maskPhoneForHint(phone),
       resendAfterSec: 60,
       telegramAvailable: false,
     });
   }
 
-  const issued = await issueLoginCode(agent, channel);
+  // Знакомое устройство (с него уже входили) считает пределы своим запасом (23.12.2026).
+  const source = await codeSourceFor(agent.id, clientDeviceId(req));
+  const issued = await issueLoginCode(agent, channel, { source });
   if (!issued.ok) {
     if (issued.retryAfterSec !== undefined) {
       res.set("Retry-After", String(issued.retryAfterSec));
       return res.status(429).json({ error: issued.error, resendAfterSec: issued.retryAfterSec });
     }
-    return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs) });
+    return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) });
   }
   res.json({
-    pendingToken: signPending2faToken(agent.id, "sms"),
+    pendingToken: signPending2faToken(agent.id, "sms", clientDeviceId(req)),
     channel: issued.channel,
     phoneHint: maskPhoneForHint(agent.phone),
     resendAfterSec: issued.resendAfterSec ?? 60,
@@ -189,10 +219,22 @@ authRouter.post("/login/verify-code", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Введите шесть цифр кода" });
   const agentId = verifyPending2faToken(parsed.data.pendingToken, "sms");
   if (!agentId) return res.status(401).json({ error: "Время входа истекло, запросите код заново" });
+  // Код вводится на том устройстве, где его запросили (24.12.2026): иначе честный текст, одинаковый
+  // для сотрудника и номера без учётки (проверка до базы).
+  // Рубильник: LOGIN_CODE_SAME_DEVICE=0 выключает сверку (код снова принимается с любого устройства).
+  const mark = process.env.LOGIN_CODE_SAME_DEVICE === "0" ? undefined : pending2faDeviceMark(parsed.data.pendingToken);
+  if (mark !== undefined && mark !== pendingDeviceMark(clientDeviceId(req))) {
+    return res.status(401).json({ error: OTHER_DEVICE_CODE_ERROR });
+  }
+  // Токен до 24.12.2026 для номера без учётки.
   if (agentId.startsWith("none:")) return res.status(401).json({ error: "Неверный код" });
   const agent = await prisma.agent.findUnique({ where: { id: agentId } });
-  if (!agent || !agent.isActive) return res.status(401).json({ error: "Неверный код" });
-  const checked = await verifyLoginCode(agent.id, parsed.data.code);
+  if (!agent || !agent.isActive) {
+    const unknown = verifyUnknownPhoneCode(agentId);
+    if (unknown.phone) recordLoginFailure(unknown.phone);
+    return res.status(401).json({ error: unknown.error });
+  }
+  const checked = await verifyLoginCode(agent.id, parsed.data.code, "login", await codeSourceFor(agent.id, clientDeviceId(req)));
   if (!checked.ok) {
     recordLoginFailure(agent.phone);
     return res.status(401).json({ error: checked.error });
@@ -201,8 +243,7 @@ authRouter.post("/login/verify-code", async (req, res) => {
   if (agent.totpEnabled) {
     return res.json({ requiresTotp: true, pendingToken: signPending2faToken(agent.id) });
   }
-  await grantFreshElevation(agent.id);
-  await issueSession(req, res, agent);
+  await issueSession(req, res, agent, { elevate: true });
 });
 
 /** Вход по паролю убран 19.10.2026. Старая вкладка получает понятный ответ. */
@@ -229,8 +270,7 @@ authRouter.post("/login/verify-totp", async (req, res) => {
   if (!verifyTotpCode(agent.phone, secret, parsed.data.code)) {
     return res.status(401).json({ error: "Неверный код" });
   }
-  await grantFreshElevation(agent.id);
-  await issueSession(req, res, agent);
+  await issueSession(req, res, agent, { elevate: true });
 });
 
 authRouter.post("/refresh", async (req, res) => {
@@ -266,7 +306,7 @@ authRouter.post("/refresh", async (req, res) => {
       res.clearCookie(REFRESH_COOKIE_NAME, { path: REFRESH_COOKIE_PATH });
       return res.status(401).json({ error: "Агент не найден или деактивирован" });
     }
-    const accessToken = signAccessToken({ sub: agent.id, role: agent.role });
+    const accessToken = signAccessToken({ sub: agent.id, role: agent.role, sid: payload.sid });
     // СКОЛЬЗЯЩИЙ СРОК: refresh-cookie перевыпускается на каждое обновление.
     //
     // Без этого срок отсчитывался от ввода пароля и никогда не сдвигался: строка
@@ -372,7 +412,7 @@ authRouter.post("/logout", async (req, res) => {
       if (loggingOutAgentId && loggingOutAgentId !== payload.sub) {
         return res.status(204).end();
       }
-      if (payload.sid) await revokeSession(payload.sub, payload.sid);
+      if (payload.sid) await revokeSession(payload.sub, payload.sid, "logout");
       // Подписка удаляется ТОЛЬКО вместе с agentId из токена: сам по себе endpoint —
       // это данные из тела запроса, и без такой привязки любой, кто его узнал, мог бы
       // отключить уведомления чужому устройству без всякой авторизации.
@@ -386,14 +426,12 @@ authRouter.post("/logout", async (req, res) => {
       // всегда ложным: подтверждённая элевация продолжала действовать ~10 минут ПОСЛЕ
       // выхода (на общем компьютере этого достаточно, чтобы править Настройки и
       // сотрудников без повторного подтверждения). Берём id из refresh-токена, который
-      // здесь и так разбирается.
-      revokeElevation(payload.sub);
+      // здесь и так разбирается. С 23.12.2026 окно у сеанса — гасим окно этого устройства.
+      revokeSessionElevation(payload.sub, payload.sid);
     } catch {
       // Токен уже недействителен — отзывать нечего.
     }
   }
-  // Подстраховка на случай запроса с валидным access-токеном, но без cookie.
-  if (req.agent) revokeElevation(req.agent.id);
   res.clearCookie(REFRESH_COOKIE_NAME, { path: REFRESH_COOKIE_PATH });
   res.status(204).end();
 });
@@ -405,7 +443,7 @@ authRouter.get("/step-up", requireAuth, async (req, res) => {
     select: { totpEnabled: true, role: true, permissions: true, isActive: true },
   });
   // expiresAt — для строки «раздел открыт до 13:17» в шапке Настроек (макет владельца).
-  const until = elevatedUntil(req.agent!.id);
+  const until = elevatedUntil(req.agent!.id, req.agent!.sid);
   res.json({
     elevated: until !== null || stepUpExemptRole(agent?.role),
     method: agent?.totpEnabled ? "totp" : "code",
@@ -440,13 +478,14 @@ authRouter.post("/step-up/send-code", requireAuth, async (req, res) => {
   const issued = await issueLoginCode(agent, parsed.data.channel, {
     purpose: "step-up",
     excludePushEndpoint: parsed.data.pushEndpoint,
+    source: await codeSourceFor(agent.id, clientDeviceId(req)),
   });
   if (!issued.ok) {
     if (issued.retryAfterSec !== undefined) {
       res.set("Retry-After", String(issued.retryAfterSec));
       return res.status(429).json({ error: issued.error, resendAfterSec: issued.retryAfterSec });
     }
-    return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs) });
+    return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) });
   }
   res.json({
     channel: issued.channel,
@@ -479,7 +518,7 @@ authRouter.post("/step-up", requireAuth, async (req, res) => {
       return res.status(401).json({ error: "Неверный код из приложения-аутентификатора" });
     }
   } else {
-    const checked = await verifyLoginCode(agent.id, parsed.data.code);
+    const checked = await verifyLoginCode(agent.id, parsed.data.code, "step-up", await codeSourceFor(agent.id, clientDeviceId(req)));
     if (!checked.ok) return res.status(401).json({ error: checked.error });
   }
 
@@ -488,7 +527,8 @@ authRouter.post("/step-up", requireAuth, async (req, res) => {
   // 01.08.2026). Отказ базы не повод не пустить — просто действует значение по
   // умолчанию, оно же самое строгое.
   // Срок окна — константа с 01.11.2026 (lib/settingsConstants.ts).
-  grantElevation(agent.id, STEP_UP_MINUTES);
+  // Окно — только этому сеансу устройства (23.12.2026): другие устройства сотрудника подтверждаются сами.
+  grantSessionElevation(agent.id, req.agent!.sid, STEP_UP_MINUTES);
   res.json({ elevated: true });
 });
 
@@ -527,6 +567,5 @@ authRouter.post("/passkey/login/verify", async (req, res) => {
 
   // Второй фактор здесь не спрашиваем намеренно: ключ устройства уже подтверждён
   // отпечатком или лицом — это и есть два фактора (устройство + биометрия).
-  await grantFreshElevation(agent.id);
-  await issueSession(req, res, agent);
+  await issueSession(req, res, agent, { elevate: true });
 });

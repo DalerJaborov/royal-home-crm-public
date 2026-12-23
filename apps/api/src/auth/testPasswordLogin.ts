@@ -15,7 +15,7 @@ import bcrypt from "bcrypt";
 import { prisma } from "../db.js";
 import { issueSession } from "../routes/auth.js";
 import { signPending2faToken } from "../lib/pending-2fa.js";
-import { grantElevation } from "../lib/stepUp.js";
+import { grantSessionElevation } from "../lib/stepUp.js";
 import { requireAuth } from "./middleware.js";
 import { STEP_UP_MINUTES } from "../lib/settingsConstants.js";
 
@@ -42,6 +42,6 @@ testPasswordLoginRouter.post("/step-up", requireAuth, async (req, res, next) => 
     return res.status(401).json({ error: "Неверный пароль" });
   }
   // Срок окна — константа с 01.11.2026 (lib/settingsConstants.ts).
-  grantElevation(agent.id, STEP_UP_MINUTES);
+  grantSessionElevation(agent.id, req.agent!.sid, STEP_UP_MINUTES);
   res.json({ elevated: true });
 });

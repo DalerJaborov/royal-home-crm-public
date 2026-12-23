@@ -619,7 +619,8 @@ meRouter.patch("/", requireAuth, async (req, res) => {
      * молча уводила бы вход навсегда. Нужно свежее подтверждение личности кодом на
      * СТАРЫЙ номер (/auth/step-up).
      */
-    if (!isElevated(req.agent!.id)) {
+    // Окно — этого сеанса (23.12.2026): подтверждение на другом устройстве номер здесь не открывает.
+    if (!isElevated(req.agent!.id, req.agent!.sid)) {
       return res.status(428).json({ error: "Подтвердите личность кодом, чтобы сменить номер", stepUpRequired: true });
     }
     const conflict = await prisma.agent.findFirst({ where: { phone: { in: staffPhoneLookupForms(rest.phone) }, id: { not: req.agent!.id } } });

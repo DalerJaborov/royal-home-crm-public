@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4724**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2625**; вместе с задачами по расписанию и фоновыми заданиями — **4728**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -35,7 +35,7 @@
   - если !result
     - return res.status(409).json({ error: "Проход уже идёт, подождите минуту" });
       · ответ 409 — «Проход уже идёт, подождите минуту»
-  - res.json({ result, overview: await buildOverview() });
+  - res.json({ result, overview: await buildOverview(can(req, "properties.viewOwners")) });
     · ответ 200
 - если сорвалось
   - res.status(500).json({ error: `Проход не удался: ${describeError(err)}` });
@@ -46,7 +46,7 @@
 `apps/api/src/routes/adsReelsAutoBoost.ts` · на входе: guards.read · **вход не требуется**
 
 - пробует
-  - res.json(await buildOverview());
+  - res.json(await buildOverview(can(req, "properties.viewOwners")));
     · ответ 200
 - если сорвалось
   - res.status(500).json({ error: `Не удалось прочитать автопродвижение: ${describeError(err)}` });
@@ -73,7 +73,7 @@
   · меняет в базе: settings
 - logAudit(req, "SETTINGS_UPDATE", "Settings", "singleton", { reelsAutoBoost: patch });
   · зовёт logAudit()
-- res.json(await buildOverview());
+- res.json(await buildOverview(can(req, "properties.viewOwners")));
   · ответ 200
 
 ## /api/v1/ads
@@ -1870,9 +1870,21 @@
 - если !agent
   - recordLoginFailure(phone);
     · зовёт recordLoginFailure()
-  - return res.json({ pendingToken: signPending2faToken(`none:${randomUUID()}`, "sms"), channel: "sms", phoneHint…
+  - const emulated = issueUnknownPhoneCode(phone);
+    · зовёт issueUnknownPhoneCode()
+  - если !emulated.ok
+    - если emulated.retryAfterSec !== undefined
+      - res.set("Retry-After", String(emulated.retryAfterSec));
+        · ставит заголовок ответа
+      - return res.status(429).json({ error: emulated.error, resendAfterSec: emulated.retryAfterSec });
+        · ответ 429
+    - return res.status(503).json({ error: emulated.error, ...blockedBody(emulated.blockedUntilMs, emulated.blockRe…
+      · ответ 503
+  - return res.json({ pendingToken: signPending2faToken(emulated.subject, "sms", clientDeviceId(req)), channel: "…
     · ответ 200
-- const issued = await issueLoginCode(agent, channel);
+- const source = await codeSourceFor(agent.id, clientDeviceId(req));
+  · зовёт codeSourceFor()
+- const issued = await issueLoginCode(agent, channel, { source });
   · зовёт issueLoginCode()
 - если !issued.ok
   - если issued.retryAfterSec !== undefined
@@ -1880,9 +1892,9 @@
       · ставит заголовок ответа
     - return res.status(429).json({ error: issued.error, resendAfterSec: issued.retryAfterSec });
       · ответ 429
-  - return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs) });
+  - return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) …
     · ответ 503
-- res.json({ pendingToken: signPending2faToken(agent.id, "sms"), channel: issued.channel, phoneHint: maskPhoneF…
+- res.json({ pendingToken: signPending2faToken(agent.id, "sms", clientDeviceId(req)), channel: issued.channel, …
   · ответ 200
 
 ### POST /api/v1/auth/login/verify-code
@@ -1899,15 +1911,25 @@
 - если !agentId
   - return res.status(401).json({ error: "Время входа истекло, запросите код заново" });
     · ответ 401 — «Время входа истекло, запросите код заново»
+- const mark = process.env.LOGIN_CODE_SAME_DEVICE === "0" ? undefined : pending2faDeviceMark(parsed.data.pendin…
+  · зовёт pending2faDeviceMark()
+- если mark !== undefined && mark !== pendingDeviceMark(clientDeviceId(req))
+  - return res.status(401).json({ error: OTHER_DEVICE_CODE_ERROR });
+    · ответ 401
 - если agentId.startsWith("none:")
   - return res.status(401).json({ error: "Неверный код" });
     · ответ 401 — «Неверный код»
 - const agent = await prisma.agent.findUnique({ where: { id: agentId } });
   · читает в базе: agent
 - если !agent || !agent.isActive
-  - return res.status(401).json({ error: "Неверный код" });
-    · ответ 401 — «Неверный код»
-- const checked = await verifyLoginCode(agent.id, parsed.data.code);
+  - const unknown = verifyUnknownPhoneCode(agentId);
+    · зовёт verifyUnknownPhoneCode()
+  - если unknown.phone
+    - recordLoginFailure(unknown.phone);
+      · зовёт recordLoginFailure()
+  - return res.status(401).json({ error: unknown.error });
+    · ответ 401
+- const checked = await verifyLoginCode(agent.id, parsed.data.code, "login", await codeSourceFor(agent.id, clie…
   · зовёт verifyLoginCode()
 - если !checked.ok
   - recordLoginFailure(agent.phone);
@@ -1919,7 +1941,7 @@
 - если agent.totpEnabled
   - return res.json({ requiresTotp: true, pendingToken: signPending2faToken(agent.id) });
     · ответ 200
-- await issueSession(req, res, agent);
+- await issueSession(req, res, agent, { elevate: true });
   · зовёт issueSession()
 
 ### POST /api/v1/auth/login/verify-totp
@@ -1946,7 +1968,7 @@
 - если !verifyTotpCode(agent.phone, secret, parsed.data.code)
   - return res.status(401).json({ error: "Неверный код" });
     · ответ 401 — «Неверный код»
-- await issueSession(req, res, agent);
+- await issueSession(req, res, agent, { elevate: true });
   · зовёт issueSession()
 
 ### POST /api/v1/auth/login
@@ -1988,17 +2010,14 @@
       - return res.status(204).end();
         · ответ 204
     - если payload.sid
-      - await revokeSession(payload.sub, payload.sid);
+      - await revokeSession(payload.sub, payload.sid, "logout");
         · зовёт revokeSession()
     - если pushEndpoint
       - await prisma.pushSubscription .deleteMany({ where: { endpoint: pushEndpoint, agentId: payload.sub } }) .catch…
         · удаляет в базе: pushSubscription
-    - revokeElevation(payload.sub);
-      · зовёт revokeElevation()
+    - revokeSessionElevation(payload.sub, payload.sid);
+      · зовёт revokeSessionElevation()
   - если сорвалось
-- если req.agent
-  - revokeElevation(req.agent.id);
-    · зовёт revokeElevation()
 - res.clearCookie(REFRESH_COOKIE_NAME, { path: REFRESH_COOKIE_PATH });
   · стирает cookie входа
 - res.status(204).end();
@@ -2038,7 +2057,7 @@
 - если !agent || !agent.isActive
   - return res.status(401).json({ error: "Не удалось войти по ключу устройства" });
     · ответ 401 — «Не удалось войти по ключу устройства»
-- await issueSession(req, res, agent);
+- await issueSession(req, res, agent, { elevate: true });
   · зовёт issueSession()
 
 ### POST /api/v1/auth/refresh
@@ -2076,7 +2095,7 @@
       · стирает cookie входа
     - return res.status(401).json({ error: "Агент не найден или деактивирован" });
       · ответ 401 — «Агент не найден или деактивирован»
-  - const accessToken = signAccessToken({ sub: agent.id, role: agent.role });
+  - const accessToken = signAccessToken({ sub: agent.id, role: agent.role, sid: payload.sid });
     · зовёт signAccessToken()
   - issueRefreshCookie(res, agent.id, payload.sid);
     · зовёт issueRefreshCookie()
@@ -2130,7 +2149,7 @@
       · ставит заголовок ответа
     - return res.status(429).json({ error: issued.error, resendAfterSec: issued.retryAfterSec });
       · ответ 429
-  - return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs) });
+  - return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) …
     · ответ 503
 - res.json({ channel: issued.channel, phoneHint: maskPhoneForHint(agent.phone), resendAfterSec: issued.resendAf…
   · ответ 200
@@ -2141,7 +2160,7 @@
 
 - const agent = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { totpEnabled: true, role…
   · читает в базе: agent
-- const until = elevatedUntil(req.agent!.id);
+- const until = elevatedUntil(req.agent!.id, req.agent!.sid);
   · зовёт elevatedUntil()
 - res.json({ elevated: until !== null || stepUpExemptRole(agent?.role), method: agent?.totpEnabled ? "totp" : "…
   · ответ 200
@@ -2158,8 +2177,8 @@
 - если !agent || agent.totpEnabled || !agent.passwordHash || !(await bcrypt.compare(password, agent.passwordHash))
   - return res.status(401).json({ error: "Неверный пароль" });
     · ответ 401 — «Неверный пароль»
-- grantElevation(agent.id, STEP_UP_MINUTES);
-  · зовёт grantElevation()
+- grantSessionElevation(agent.id, req.agent!.sid, STEP_UP_MINUTES);
+  · зовёт grantSessionElevation()
 - res.json({ elevated: true });
   · ответ 200
 
@@ -2184,13 +2203,13 @@
     - return res.status(401).json({ error: "Неверный код из приложения-аутентификатора" });
       · ответ 401 — «Неверный код из приложения-аутентификатора»
 - иначе
-  - const checked = await verifyLoginCode(agent.id, parsed.data.code);
+  - const checked = await verifyLoginCode(agent.id, parsed.data.code, "step-up", await codeSourceFor(agent.id, cl…
     · зовёт verifyLoginCode()
   - если !checked.ok
     - return res.status(401).json({ error: checked.error });
       · ответ 401
-- grantElevation(agent.id, STEP_UP_MINUTES);
-  · зовёт grantElevation()
+- grantSessionElevation(agent.id, req.agent!.sid, STEP_UP_MINUTES);
+  · зовёт grantSessionElevation()
 - res.json({ elevated: true });
   · ответ 200
 
@@ -9361,6 +9380,8 @@
   - если !p || p.deletedAt
     - return null;
       · дословно из кода
+  - return { id: p.id, shortId: p.shortId, title: maskPropertyTextForViewer(p.title, can(req, "properties.viewOwn…
+    · зовёт maskPropertyTextForViewer()
 - const freeVideos = page === 1 ? ( await prisma.socialVideoPost.findMany({ where: { deletedAt: null, finishedA…
   · читает в базе: socialVideoPost
 - res.json({ items, freeVideos, total, page, pageSize, windowDays: RECENTLY_PUBLISHED_WINDOW_DAYS });
@@ -10277,7 +10298,7 @@
     - data.birthdayOnboardedAt = new Date();
       · дословно из кода
 - если rest.phone && rest.phone !== existing.phone
-  - если !isElevated(req.agent!.id)
+  - если !isElevated(req.agent!.id, req.agent!.sid)
     - return res.status(428).json({ error: "Подтвердите личность кодом, чтобы сменить номер", stepUpRequired: true …
       · ответ 428 — «Подтвердите личность кодом, чтобы сменить номер»
   - const conflict = await prisma.agent.findFirst({ where: { phone: { in: staffPhoneLookupForms(rest.phone) }, id…
@@ -15107,6 +15128,11 @@
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные данные подписки", details: parsed.error.flatten() });
     · ответ 400 — «Неверные данные подписки»
+- если pushEndpointAllowlistEnabled() && !isAllowedPushEndpoint(endpoint)
+  - void logSystemError("api", `Подписка на уведомления отклонена: адрес вне списка пуш-сервисов (${pushEndpointH…
+    · запись в журнал ошибок
+  - return res.status(400).json({ error: "Этот браузер не поддерживает уведомления CRM. Вход и коды по СМС работа…
+    · ответ 400 — «Этот браузер не поддерживает уведомления CRM. Вход и коды по СМС…»
 - await prisma.pushSubscription.upsert({ where: { endpoint }, update: { agentId: req.agent!.id, p256dh: keys.p2…
   · создаёт или меняет в базе: pushSubscription
 - res.status(201).json({ ok: true });
@@ -17905,7 +17931,7 @@
 - const [items, total] = await Promise.all([ prisma.siteEditNotification.findMany({ where: unresolved, orderBy:…
   · читает в базе: siteEditNotification
   · считает в базе: siteEditNotification
-- res.json({ items, total, page, pageSize });
+- res.json({ items: items.map((n)
   · ответ 200
 
 ## /api/v1/sms

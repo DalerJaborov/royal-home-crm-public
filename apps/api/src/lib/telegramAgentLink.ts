@@ -29,7 +29,7 @@ import { claimCallback } from "./telegramCallbackClaim.js";
 import { ASSISTANT_LINK_ASK_CONTACT, ASSISTANT_LINK_RESULT, bothLanguages } from "../telegram/assistantGroupPhrases.js";
 import { staffPhoneLookupForms } from "@royal-home/shared";
 import { automationSwitchOn } from "./automationSwitches.js";
-import { issueLoginCode, LOGIN_SMS_CODE_TTL_MS, maskPhoneForHint, verifyLoginCode } from "./loginSmsCode.js";
+import { issueLoginCode, LOGIN_SMS_CODE_TTL_MS, maskPhoneForHint, telegramLinkCodeSource, verifyLoginCode } from "./loginSmsCode.js";
 import { sendPushToAgent } from "../push.js";
 import { logAgentAudit } from "./audit.js";
 import { dushanbeDateTimeString } from "./dushanbeTime.js";
@@ -277,7 +277,7 @@ export async function tryLinkAgentByContact(msg: TelegramIncomingMessage): Promi
     return true;
   }
   // Подтверждение номера кодом — та же дверь, что вход в CRM (лимиты, одноразовость, HMAC в базе).
-  const issued = await issueLoginCode({ id: agent.id, phone: agent.phone, telegramChatId: null }, undefined, { purpose: "telegram-link" })
+  const issued = await issueLoginCode({ id: agent.id, phone: agent.phone, telegramChatId: null }, undefined, { purpose: "telegram-link", source: telegramLinkCodeSource(telegramUserId) })
     .catch((err) => {
       void logSystemError("telegram", `Код привязки Telegram по номеру не выдан: ${err instanceof Error ? err.message : String(err)}`, {
         dedupKey: "telegram-link-by-phone-code",
@@ -319,7 +319,7 @@ export async function tryConfirmStaffLinkCode(msg: TelegramIncomingMessage): Pro
     await answer(ASSISTANT_LINK_RESULT.codeExpired);
     return true;
   }
-  const verified = await verifyLoginCode(agentId, code, "telegram-link");
+  const verified = await verifyLoginCode(agentId, code, "telegram-link", telegramLinkCodeSource(telegramUserId));
   if (!verified.ok) {
     const final = !/^Неверный код/.test(verified.error);
     // Неверные цифры — окно возвращаем с прежним сроком (попытки считает сам код: пять и всё), если

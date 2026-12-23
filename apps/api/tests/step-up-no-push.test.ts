@@ -54,8 +54,14 @@ const sendCode = (agentId: string, body: Record<string, unknown> = {}) =>
     .set("Authorization", `Bearer ${signAccessToken({ sub: agentId, role: "AGENT" })}`)
     .send(body);
 
+/** Подписка вошедшего устройства: с 23.12.2026 код пушем уходит только на подписку живого сеанса. */
 async function addSub(agentId: string, endpoint: string) {
-  await prisma.pushSubscription.create({ data: { agentId, endpoint, p256dh: "p", auth: "a", lastSeenAt: new Date() } });
+  const session = await prisma.session.upsert({
+    where: { agentId_deviceKey: { agentId, deviceKey: endpoint } },
+    create: { agentId, deviceKey: endpoint, device: "Тест" },
+    update: { revokedAt: null, lastSeenAt: new Date() },
+  });
+  await prisma.pushSubscription.create({ data: { agentId, endpoint, p256dh: "p", auth: "a", lastSeenAt: new Date(), sessionId: session.id } });
 }
 
 beforeAll(async () => {
@@ -76,6 +82,7 @@ beforeEach(async () => {
 afterAll(async () => {
   await prisma.loginSmsCode.deleteMany({ where: { agentId: { in: [tajikId, foreignId] } } });
   await prisma.pushSubscription.deleteMany({ where: { agentId: { in: [tajikId, foreignId] } } });
+  await prisma.session.deleteMany({ where: { agentId: { in: [tajikId, foreignId] } } });
   await prisma.agent.deleteMany({ where: { id: { in: [tajikId, foreignId] } } }).catch(() => {});
 });
 

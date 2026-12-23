@@ -5,6 +5,7 @@ import { can, requireAuth, requirePermission } from "../auth/middleware.js";
 import { canViewInvestigations } from "@royal-home/shared";
 import { GIVEN_UP_MAX, listStuckWork, retryStuckWorkItem } from "../lib/stuckWork.js";
 
+import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 /** Сколько сдавшихся показать: экран растит это число кнопкой «Показать ещё». */
 const listQuerySchema = z.object({
   givenUpLimit: z.coerce.number().int().min(1).max(GIVEN_UP_MAX).optional(),
@@ -43,6 +44,7 @@ stuckWorkRouter.get("/", requireAuth, requirePermission("auditLog.view"), async 
     }),
   ]);
 
+  const canViewOwners = can(req, "properties.viewOwners");
   res.json({
     givenUp: queue.givenUp,
     hanging: queue.hanging,
@@ -54,7 +56,7 @@ stuckWorkRouter.get("/", requireAuth, requirePermission("auditLog.view"), async 
       error: c.error,
       createdAt: c.createdAt,
       propertyShortId: c.property.shortId,
-      propertyTitle: c.property.title,
+      propertyTitle: maskPropertyTextForViewer(c.property.title, canViewOwners),
     })),
   });
 });

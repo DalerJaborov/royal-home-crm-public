@@ -244,3 +244,19 @@ test("реальное дерево apps/api/src зелёное и разбир�
   assert.equal(r.status, 0, r.stderr);
   assert.ok(Date.now() - t0 < 30_000);
 });
+
+const ROUTE = "apps/api/src/routes/listX.ts";
+const NESTED = 'const rows = await prisma.deal.findMany({ include: { property: { select: { id: true, title: true } } } });\n';
+
+test("ответ REST со вложенным названием объекта без маски в файле — красное", () => {
+  const problems = red({ [ROUTE]: `${NESTED}res.json(rows);\n` });
+  assert.ok(problems.some((p) => p.startsWith(`${ROUTE}: вложенный объект`)), problems.join("\n"));
+});
+
+test("вложенное название через maskNestedPropertyTitle — зелёное", () => {
+  assert.deepEqual(red({ [ROUTE]: `${NESTED}res.json(rows.map((r) => maskNestedPropertyTitle(r, canViewOwners)));\n` }), []);
+});
+
+test("вложенный select без текстовых полей — не нарушение", () => {
+  assert.deepEqual(red({ [ROUTE]: 'const rows = await prisma.deal.findMany({ include: { property: { select: { id: true, shortId: true, photos: { select: { title: true } } } } } });\nres.json(rows);\n' }), []);
+});

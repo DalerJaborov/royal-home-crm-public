@@ -162,6 +162,8 @@ declare global {
         sipExtension: string | null;
         /** Короткая проверка права в теле роута, когда middleware недостаточно. */
         can: (permission: PermissionId) => boolean;
+        /** Сеанс устройства из токена доступа (Session.id); нет у служебных и старых токенов. */
+        sid?: string;
       };
     }
   }
@@ -173,8 +175,11 @@ export async function requireAuth<P>(req: Request<P>, res: Response, next: NextF
     return res.status(401).json({ error: "Требуется авторизация" });
   }
   let agentId: string;
+  let sid: string | undefined;
   try {
-    agentId = verifyAccessToken(header.slice("Bearer ".length)).sub;
+    const payload = verifyAccessToken(header.slice("Bearer ".length));
+    agentId = payload.sub;
+    sid = payload.sid;
   } catch {
     return res.status(401).json({ error: "Недействительный или истёкший токен" });
   }
@@ -199,6 +204,7 @@ export async function requireAuth<P>(req: Request<P>, res: Response, next: NextF
       permissions: access.permissions,
       sipExtension: access.sipExtension,
       can: (permission) => access.permissions.has(permission),
+      ...(sid ? { sid } : {}),
     };
     touchLastSeen(agentId);
 
@@ -215,7 +221,7 @@ export async function requireAuth<P>(req: Request<P>, res: Response, next: NextF
     // Дальше запрос живёт «от имени» сотрудника: AsyncLocalStorage переживает
     // await, и журнал переходов (db.ts) видит, КТО перевёл статус, из любой
     // глубины кода без протаскивания agentId через сигнатуры.
-    runAsActor(agentId, () => next());
+    runAsActor(agentId, () => next(), sid);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[auth] Не удалось проверить доступ:", message);
