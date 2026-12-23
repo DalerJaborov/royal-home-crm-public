@@ -75,3 +75,27 @@ describe("литералы служебных пометок — только в
     expect(offenders).toEqual([]);
   });
 });
+
+describe("пометки вложений человеческими словами — одна функция на все показы (владелец 24.12.2026)", () => {
+  it("превью списка чатов: служебное слово Meta не видно", async () => {
+    const { chatPreviewText } = await import("@royal-home/shared");
+    expect(chatPreviewText("[вложение: ig_reel]", "INSTAGRAM")).toBe("Видео из Instagram");
+    expect(chatPreviewText("[вложение: share]", "INSTAGRAM")).toBe("Публикация");
+    expect(chatPreviewText("[вложение: sticker]")).toBe("Стикер");
+    expect(chatPreviewText("[вложение: audio]")).toBe("Голосовое");
+    expect(chatPreviewText("[вложение: unsupported]", "INSTAGRAM")).toBe("Сообщение, которое Instagram не показывает");
+    expect(chatPreviewText("[вложение: unsupported]", "WHATSAPP")).toBe("Сообщение, которое WhatsApp не показывает");
+    expect(chatPreviewText("[вложение: template]")).toBe("Карточка");
+    expect(chatPreviewText("[вложение: image, video]")).toBe("Фото, видео");
+    expect(chatPreviewText("[вложение: weird_new_kind]")).toBe("Вложение");
+    expect(chatPreviewText("вот квартира\n[вложение: image]")).toBe("вот квартира\nфото");
+  });
+
+  it("текст клиента и прежние пометки не меняются", async () => {
+    const { chatPreviewText, humanizeAttachmentMarkers } = await import("@royal-home/shared");
+    expect(chatPreviewText("Салом, есть 2к?")).toBe("Салом, есть 2к?");
+    expect(chatPreviewText(BARE_ATTACHMENT_MARKER, "WHATSAPP")).toBe("Клиент прислал файл");
+    expect(humanizeAttachmentMarkers("[вложение: template]", { outgoing: true })).toBe("наша карточка с кнопкой");
+    expect(describeForStaff("[вложение: ig_reel]")).toBe("Клиент прислал видео из Instagram — откройте чат");
+  });
+});

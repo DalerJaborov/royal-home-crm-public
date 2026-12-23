@@ -1,3 +1,4 @@
+import { MESSAGE_PHONE_MASK } from "./maskContacts.js";
 /**
  * Служебные пометки вместо текста сообщения и то, как их называть человеку (20.11.2026, кадры владельца).
  *
@@ -60,7 +61,6 @@ export function describeServiceMarker(
  */
 export const NO_TEXT_NOTE = "Клиент прислал сообщение без текста (файл, голосовое или реакцию) — откройте чат";
 
-const KIND_WORD: Record<string, string> = { image: "фото", video: "видео", audio: "голосовое", file: "файл", document: "документ", sticker: "стикер", location: "место", contact: "контакт" };
 
 /**
  * Слова для push сотрудникам вместо служебной строки бота (`[вложение: image]`, `[сообщение без текста]`, пусто).
@@ -75,8 +75,54 @@ export function describeForStaff(excerpt: string | null | undefined): string {
   if (serviceMarkerKind(text) === "attachment") return NO_TEXT_NOTE;
   const kinds = /^\[вложение:\s*([^\]]+)\]$/u.exec(text);
   if (kinds) {
-    const words = [...new Set(kinds[1].split(",").map((k) => KIND_WORD[k.trim().toLowerCase()] ?? "файл"))];
+    const words = [...new Set(kinds[1].split(",").map((k) => attachmentWord(k).replace(/^вложение$/u, "файл")))];
     return `Клиент прислал ${words.join(", ")} — откройте чат`;
   }
   return text;
+}
+
+/**
+ * ТИП ВЛОЖЕНИЯ ОТ META — СЛОВАМИ (владелец 24.12.2026: в списке чатов висело «[вложение: unsupported]»,
+ * «[вложение: ig_reel]», «[вложение: template]»). Сервер пишет в историю `[вложение: <тип Meta>]`, когда текста нет;
+ * хранимый текст не меняется (на него опирается бот), меняется только показ. Одна таблица на все места: превью
+ * списка, пузырь переписки, push сотрудникам. Неизвестный тип — просто «вложение», без служебного слова.
+ */
+const ATTACHMENT_WORD: Record<string, string> = {
+  image: "фото", photo: "фото", video: "видео", audio: "голосовое", voice: "голосовое", file: "файл", document: "документ",
+  sticker: "стикер", location: "геометка", contact: "контакт", contacts: "контакт", template: "карточка",
+  share: "публикация", post: "публикация", ig_post: "публикация", reel: "видео из Instagram", ig_reel: "видео из Instagram",
+  story_mention: "упоминание в истории", ig_story: "история", story: "история",
+};
+const OWN_TEMPLATE_WORD = "наша карточка с кнопкой";
+const PLATFORM: Record<string, string> = { WHATSAPP: "WhatsApp", INSTAGRAM: "Instagram", FACEBOOK: "Messenger", MESSENGER: "Messenger", TELEGRAM: "Telegram", TELEGRAM_DIRECT: "Telegram" };
+
+/** Одно слово для типа вложения. `outgoing` — реплика наша (карточка с кнопкой — наша). */
+export function attachmentWord(kind: string, opts: { outgoing?: boolean; channel?: string | null } = {}): string {
+  const type = kind.trim().toLowerCase();
+  if (type === "template" && opts.outgoing) return OWN_TEMPLATE_WORD;
+  if (type === "unsupported") {
+    const name = opts.channel ? PLATFORM[opts.channel.toUpperCase()] : undefined;
+    return `сообщение, которое ${name ?? "мессенджер"} не показывает`;
+  }
+  return ATTACHMENT_WORD[type] ?? "вложение";
+}
+
+const ATTACHMENT_MARKER = /\[вложение:\s*([^\]\n]+)\]/gu;
+
+/** Все `[вложение: a, b]` в тексте — словами («фото, видео»). Остальной текст не трогается. */
+export function humanizeAttachmentMarkers(content: string, opts: { outgoing?: boolean; channel?: string | null } = {}): string {
+  if (!content.includes("[вложение:")) return content;
+  return content.replace(ATTACHMENT_MARKER, (_all, kinds: string) =>
+    [...new Set(kinds.split(",").map((k) => attachmentWord(k, opts)))].join(", "));
+}
+
+/**
+ * Текст последней реплики для превью в списке чатов, на главной и в блоках «Сегодня»: служебная пометка бота и тип
+ * вложения — словами, реплика целиком из пометки — с большой буквы. Скрытый номер — словами «номер скрыт».
+ */
+export function chatPreviewText(content: string, channel?: string | null, opts: { outgoing?: boolean } = {}): string {
+  const marker = describeServiceMarker(content, { channel, attachmentsUnknown: true });
+  let text = marker ?? humanizeAttachmentMarkers(content, { channel, outgoing: opts.outgoing });
+  if (marker === null && text !== content && /^\s*\[вложение:[^\]]+\]\s*$/u.test(content)) text = text.trim().charAt(0).toUpperCase() + text.trim().slice(1);
+  return text.split(MESSAGE_PHONE_MASK).join("номер скрыт");
 }
