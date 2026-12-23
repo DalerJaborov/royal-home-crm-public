@@ -124,6 +124,7 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   services_intro: "чем мы занимаемся",
   appointment_by_phone: "ответ на «можно записаться?» (встречу агент назначит по телефону)",
   office_address: "адрес офиса (на «где ваш офис?»)",
+  ask_phone_whatsapp: "«да, напишите номер WhatsApp» (клиент за рубежом или спросил про WhatsApp)",
   photo_by_agent: "фото и видео пришлёт агент",
   callback_time_noted: "удобное время записано словами клиента",
   lead_callback_time: "заявка принята со временем клиента",

@@ -34,6 +34,7 @@ import { customerDmAbuseKind } from "../customerAgentAbuse.js";
 import { customerCheaperSearch, customerPolicyTermAsked } from "../customerAgentPolicyAsked.js";
 import { contactWhenQuestionOnly, looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../complaintGuard.js";
 import { modelLabelContradiction } from "./modelLabelCheck.js";
+import { detectServiceOffer } from "../serviceOfferGuard.js";
 import { extractVolunteeredPhone } from "../../lib/shared/phoneText.js";
 import { classifyCustomerPropertyFactIntent } from "../../lib/customerPropertyFactIntent.js";
 import { mentionsRudakiDistrict, RUDAKI_ANY_SOURCE } from "../../lib/serviceArea.js";
@@ -184,6 +185,12 @@ const REFUSAL_POLITE = new Set([...REFUSAL_NEGATION, "да", "ха", "ну", "н
  * таджикский глагол роли.
  */
 const NEITHER_ROLE = new RegExp(`${BW}на\\s+(?:(?:ме)?(?:хар|фур|фр|гир)\\p{L}*|харид\\p{L}*|фурух\\p{L}*)`, "gu");
+/**
+ * «На, мехарам», «Не, мехарам» (проверка ветки 22.12.2026): знак после «на / не» отделяет ответ «нет» от глагола — это «нет,
+ * покупаю», а не «ни покупаю» и не отказ. Такое «нет,» снимается один раз в начале разбора; без знака («на мехарам, на мефурӯшам»)
+ * правило «ни … ни …» прежнее.
+ */
+const NO_THEN_ROLE = /(^|[^\p{L}])(?:на|не|нет|no|ne)\s*[,.!;:\-–]+\s*(?=(?:(?:ман|мо|мы|я|man|mo)\s+)?(?:ме|me)?(?:х|ҳ|x)ар|(?:ме|me)?(?:ф(?:у|ӯ)?р|fur))/giu;
 function refusalOnly(folded: string): boolean {
   const words = folded.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(NEITHER_ROLE, " намехохам ").split(" ").filter(Boolean);
   return words.length > 0 && words.length <= 5 && words.every(word => REFUSAL_POLITE.has(word)) && words.some(word => REFUSAL_NEGATION.has(word));
@@ -201,6 +208,11 @@ const AGENT_TOPIC = new RegExp(`${BW}(?:документ${TAIL}|хуччат${TA
  */
 const INSTALLMENT_WORD = new RegExp(`${BW}(?:ипотек${TAIL}|ипатек${TAIL}|кредит${TAIL}|карз${TAIL}|рассрочк${TAIL}|расрочк${TAIL}|насия${TAIL}|` +
   `бо\\s+кисм${TAIL}|хармох${TAIL}|хар\\s+мох${TAIL}|мохона${TAIL}|ежемесячн${TAIL}|помесячн${TAIL}\\s+(?:оплат${TAIL}|плат${TAIL})|бо\\s+банк${TAIL}|через\\s+банк${TAIL})`, "u");
+/**
+ * Свой долг клиента — не вопрос о рассрочке (проверка ветки 22.12.2026: продавец «…зудтар бинед, қарздор шудаем» получил «ипотеки и
+ * насии нет»). «Қарздор», «қарз дорам», «қарзам» вычитаются из текста до поиска слова рассрочки; «бо қарз мешавад?» остаётся.
+ */
+const OWN_DEBT = new RegExp(`${BW}(?:карздор${TAIL}|карз(?:ам|амон|ем|хо|хоям)${EW}|карз\\s+дор(?:ам|ем|ед|ад|ан)${EW})`, "gu");
 /**
  * «Есть ли у вас дома в Душанбе?», «хонаи фурушитон дар шаҳри Душанбе ҳаст?» (прод 23.11.2026, 2cc65bc3: ответ «скажет агент» на
  * вопрос, ответ на который мы знаем — да). Слово о жилье + Душанбе/«в городе» + вопрос наличия.
@@ -234,11 +246,14 @@ const AREA_QUESTION = new RegExp(`${BW}(?:город${TAIL}|шахр${TAIL}|ви
   `|${BW}(?:вы|ваш${TAIL}|шумо)${EW}[^.!?]{0,15}${BW}(?:где|кучо)${EW}[^.!?]{0,15}(?:находит${TAIL}|расположен${TAIL})` +
   // «Шумо дар кучо?», «Шумо аз кучо?» — где вы / откуда вы; «Вы в каком районе работаете?».
   `|${BW}шумо\\s+(?:дар|аз)\\s+кучо${EW}` +
-  // Голое «А где вы?», «Вы где?», «Шумо кучо?» в конце сообщения (знаки препинания сложение текста убирает,
-  // поэтому граница — конец строки): иначе «Где вы видели эту квартиру?» тоже стало бы вопросом о городе.
-  `|${BW}(?:где|кучо)\\s+(?:вы|шумо)(?:\\s+хаст${TAIL})?$|${BW}(?:вы|шумо)\\s+(?:где|кучо)(?:\\s+хаст${TAIL})?$` +
   `|${BW}район${TAIL}[^.!?]{0,20}(?:работа${TAIL}|кор\\s+мекун${TAIL})` +
   `|${BW}(?:работа${TAIL}|кор\\s+мекун${TAIL})[^.!?]{0,20}район${TAIL}`, "u");
+/**
+ * Голое «А где вы?», «Вы где?», «Шумо кучо?» в конце сообщения (знаки препинания сложение текста убирает, поэтому граница —
+ * конец строки): иначе «Где вы видели эту квартиру?» тоже стало бы вопросом о городе. До заявки это вопрос о месте работы;
+ * ПОСЛЕ заявки — «куда пропали?», вопрос специалисту, а не «работаем по Душанбе» (проверка ветки 22.12.2026).
+ */
+const BARE_WHERE_YOU = new RegExp(`${BW}(?:где|кучо)\\s+(?:вы|шумо)(?:\\s+хаст${TAIL})?$|${BW}(?:вы|шумо)\\s+(?:где|кучо)(?:\\s+хаст${TAIL})?$`, "u");
 /** Вопрос или желание об ипотеке: «есть?», «можно?», «хочу», «бо банк харем», «ҳаст / ҳастай / мешавад / медиҳед». */
 const INSTALLMENT_ASK = new RegExp(`${BW}(?:есть|можно|хочу|хотим|хотел${TAIL}|нужн${TAIL}|даете|даёте|возможн${TAIL}|хаст(?:ай|ми)?|мешава${TAIL}|` +
   `медихед|медихад|доред|дорен|мумкин|харем|харам|харидан|мехарам|мехарем|мехохам|мехохем|лозим|даркор)${EW}`, "u");
@@ -488,11 +503,25 @@ function priceWordIn(folded: string): boolean {
   return PRICE_WORD.test(folded) || PRICE_WORD.test(foldCustomerTextForRole(folded)) || PRICE_ASK_LATIN.test(folded);
 }
 
+/**
+ * ЦЕНА ЗА КВАДРАТ (проверка ветки 22.12.2026, живой диалог: «Квадрат чанд пул аст» на рекламе объекта получил «ошёна: 8 аз 20»).
+ * Слово площади БЕЗ числа перед ним рядом с вопросом цены — спрошена цена метра. В карточке её нет (только цена объекта), поэтому
+ * отвечает специалист. «56 кв, 14-й этаж, сколько стоит?» — площадь названа числом: это вопрос о цене объекта.
+ */
+const SQUARE = `(?:квадрат(?:и|а|ы|аш|ро)?|кв|м2|метр(?:и|а)?(?:\\s+квадрат\\p{L}*)?)`;
+const PER_SQUARE_PRICE = new RegExp(
+  `(?:(?<!\\d\\s?)${BW}|${BW}(?:1|як|один|за|барои)\\s+)${SQUARE}${EW}(?:\\s+(?:за|по|ба))?\\s+(?:чанд|почем|сколько|нарх${TAIL}|цен${TAIL}|стои${TAIL})` +
+  `|${BW}(?:цен${TAIL}|нарх${TAIL}|стоимост${TAIL}|стои${TAIL}|почем)\\s+(?:за\\s+|барои\\s+)?(?:1\\s+|як\\s+|один\\s+|одного\\s+)?${SQUARE}${EW}`, "u");
+function perSquarePriceAsked(folded: string): boolean {
+  return priceAskedIn(folded) && PER_SQUARE_PRICE.test(folded);
+}
 /** Какой вопрос о фактах объекта задан (код): «подробнее», названная характеристика или поиск по своему запросу. */
 function propertyFactsKind(own: string, folded: string): Understanding["propertyFacts"] {
   const words = folded.split(" ").filter(Boolean).length;
   if (MORE_DETAILS.test(folded) && !/\d/u.test(folded) && !OWN_NEED.test(folded) && (words <= 4 || DETAILS_ASK.test(folded) || /[?؟]/u.test(own))) return "all";
   if (!FACT_WORD.test(folded) || !codeQuestionSignal(own, folded)) return null;
+  // «56 кв, ошёнаи 14, чанд пул мешавад?» — клиент НАЗЫВАЕТ площадь и этаж и спрашивает цену: ответ — цена, а не этаж карточки.
+  if (priceAskedIn(folded) && (/\d/u.test(folded) || perSquarePriceAsked(folded))) return null;
   const signals = customerRoleSignals(own);
   if (signals.sell || signals.ownHouse) return null;
   return /\d/u.test(folded) && (SEARCH_HAVE.test(folded) || OWN_NEED.test(folded)) ? "search" : "asked";
@@ -584,6 +613,53 @@ const QUESTION_WORD = new RegExp(`${BW}(?:как|какой|какая|каки�
  * видеоро агент худаш мегирад»). Стикер (лайк Messenger, стикер WhatsApp) не скачивается, в ход он приходит служебной пометкой
  * «[вложение: sticker]» (routes/webhooks.ts). Её буквы — не слова клиента: без этой поправки пометка считалась текстом.
  */
+/**
+ * «ГДЕ» ПО-ДИАЛЕКТНОМУ — ОДНИМ СЛОВОМ (проверка ветки 22.12.2026): «кӯчодай», «гичода», «куҷояй», «kijo», «kujo» — то же «куҷо».
+ * Все правила оператора о месте (адрес объекта, офис, «где работаете?», «вы где?») написаны через «кучо»: диалект сводится к нему
+ * один раз здесь, а не дописывается в каждое правило.
+ */
+const WHERE_DIALECT = /(?<![\p{L}\p{N}])(?:кучо|кчо|кичо|гичо|kujo|kijo|kucho|kicho|gicho|gijo)(?:дай|да|ай|яй|ей|й|ба|ст|и|day|da|ay|i|st|ba)?(?![\p{L}\p{N}])/gu;
+function whereFolded(folded: string): string {
+  return folded.replace(WHERE_DIALECT, "кучо");
+}
+/** Слова нужды и поиска (свёрнутый текст): «даркор», «лозим», «мехоҳам», «нужна», «ищу» — перечень пожеланий, не вопрос. */
+const NEED_WORD = new RegExp(`${BW}(?:даркор${TAIL}|лозим${TAIL}|мехох${TAIL}|мехост${TAIL}|мечу${TAIL}|мекоб${TAIL}|нужн${TAIL}|ищу|ищем|хочу|хотим)${EW}`, "u");
+/**
+ * «2хонага», «3комнатная» слитно (проверка ветки 22.12.2026: «Мо 2хонага даркорай» без модели получал «купить или продать?»):
+ * число комнат отделяем пробелом один раз здесь, до всех словарей роли и деталей.
+ */
+const ROOM_COUNT_FUSED = /(\d)(?=(?:хона|хонаг|хучр|хуҷр|ҳуҷр|комнат|xona|komnat)\p{L}*)/giu;
+/**
+ * «Не по теме» настолько ясно, что и номер в сообщении не делает его заявкой: реклама или предложение услуг по словам кода;
+ * метка модели — только на текст от четырёх слов без номера и без слова о жилье («Курсы английского, скидка, звоните …»).
+ * Короткое «Позвоните мне 90…» с той же меткой модели остаётся заявкой: потерять клиента дороже лишней карточки.
+ */
+function offTopicSure(code: { spam: boolean; serviceOffer: boolean; own: string; folded: string }, modelSaid: boolean): boolean {
+  if (code.spam || code.serviceOffer) return true;
+  const body = code.own.replace(/\+?\d[\d\s\-().]{5,}\d/gu, " ");
+  return modelSaid && (body.match(/\p{L}{2,}/gu) ?? []).length >= 4 && !HOUSE_WORD.test(code.folded) && !CALL_ME.test(code.folded);
+}
+/** «Позвоните мне», «ба ман занг занед», «мне перезвоните» — просьба о СВОЁМ звонке: такой номер всегда заявка. */
+const CALL_ME = new RegExp(`${BW}(?:мне|ба\\s+ман|манро)${EW}(?:\\s+\\S+){0,2}\\s+(?:(?:пере|по)?звон|набер|свяж|занг)` +
+  `|${BW}(?:(?:пере|по)?звон|набер|свяж|занг)${TAIL}(?:\\s+\\S+){0,2}\\s+(?:мне|ба\\s+ман|манро)${EW}`, "u");
+/**
+ * СВЯЗЬ ЧЕРЕЗ WHATSAPP (проверка ветки 22.12.2026, живой диалог: «Ман дар Москва қарор дорам», «Ватсап мешава» на рекламе —
+ * дважды тишина). «WhatsApp можно?» или «я в Москве / в России» — клиенту звонить в WhatsApp, номер может быть не наш (+7 …).
+ * Свёрнутый текст (ҳ→х, қ→к) и латиница как есть.
+ */
+const WA_WORD = new RegExp(`${BW}(?:ватсап${TAIL}|вотсап${TAIL}|ватцап${TAIL}|вацап${TAIL}|вотцап${TAIL}|whats\\s?app${TAIL}|wats?app${TAIL}|vatsap${TAIL})`, "u");
+const WA_ASK = new RegExp(`[?؟]|${BW}(?:мешав${TAIL}|мешад|можно|можете|мумкин${TAIL}|метавон${TAIL}|звон${TAIL}|позвон${TAIL}|напиш${TAIL}|пиши${TAIL}|` +
+  `пишите|занг${TAIL}|навис${TAIL}|тамос${TAIL}|свяж${TAIL}|mesha${TAIL}|mumkin${TAIL})`, "u");
+const ABROAD_PLACE = `(?:москв\\p{L}*|росси\\p{L}*|руси\\p{L}*|русия\\p{L}*|питер\\p{L}*|петербург\\p{L}*|екатеринбург\\p{L}*|новосибирск\\p{L}*|` +
+  `казахстан\\p{L}*|алмат\\p{L}*|турци\\p{L}*|туркия\\p{L}*|дубай\\p{L}*|америк\\p{L}*|корея\\p{L}*|германи\\p{L}*|европ\\p{L}*|moskv\\p{L}*|rossi\\p{L}*)`;
+const ABROAD = new RegExp(`${BW}(?:ман|я|мо|мы|man)${EW}(?:\\s+\\S+){0,2}\\s+(?:дар|в|во|da|dar)\\s+${ABROAD_PLACE}` +
+  `|${BW}(?:дар|в|во|da|dar)\\s+${ABROAD_PLACE}(?:\\s+\\S+)?\\s+(?:карор${TAIL}|кор\\s+мекун${TAIL}|живу|живем|живём|нахожусь|находимся|работаю|` +
+  `истикомат${TAIL}|мебош${TAIL}|хастам|хастем|qaror${TAIL}|karor${TAIL})` +
+  `|${BW}(?:за\\s+границ${TAIL}|дар\\s+хорич${TAIL}|хоричи\\s+кишвар|мухочир${TAIL})`, "u");
+function whatsappContactAsked(own: string, folded: string): boolean {
+  const lower = own.toLowerCase();
+  return (WA_WORD.test(folded) || WA_WORD.test(lower)) && (WA_ASK.test(folded) || WA_ASK.test(lower)) || ABROAD.test(folded) || ABROAD.test(lower);
+}
 const STICKER_MARK = /\[вложение:\s*sticker\]/giu;
 export function operatorStickerOnly(text: string): { sticker: boolean; rest: string } {
   const sticker = new RegExp(STICKER_MARK.source, "iu").test(text);
@@ -593,8 +669,8 @@ export function operatorStickerOnly(text: string): { sticker: boolean; rest: str
 /** Общая часть понимания — только код: номер, вложения, вежливость, кнопка рекламы, язык, запреты владельца. */
 function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
   const sticker = operatorStickerOnly(operatorClientWords(input.current));
-  const own = sticker.rest;
-  const folded = foldCustomerText(own);
+  const own = sticker.rest.replace(ROOM_COUNT_FUSED, "$1 ").replace(NO_THEN_ROLE, "$1");
+  const folded = whereFolded(foldCustomerText(own));
   const phone = extractVolunteeredPhone(own);
   const letters = letterCount(own);
   const neutral = isNeutralShortReply(own);
@@ -617,6 +693,7 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
     foreignQuiet: !!input.attachments?.foreignPost && !input.attachments?.ownPost && !!input.attachments?.foreignQuiet,
     media: !!input.attachments?.media, files: cleanFileCounts(input.attachments?.files) } as Understanding["attachments"];
   const abuse = customerDmAbuseKind(own);
+  const bareWhere = BARE_WHERE_YOU.test(folded) || BARE_WHERE_YOU.test(foldCustomerTextForRole(own));
   return {
     own, folded, phone, letters, adOpener, attachments, langOwn, templateCut,
     hasText: letters >= 2 || !!phone,
@@ -636,6 +713,8 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
     greetingLanguage: greetingLanguageOf(folded),
     rent: looksLikeRentRequest(own), job: customerRecruitmentRequested(own),
     rude: abuse === "threat" || abuse === "insult", spam: abuse === "spam",
+    // Предлагает свои услуги (реклама, ремонт, сайты): не покупатель и не продавец (ai/serviceOfferGuard.ts), соискатель — нет.
+    serviceOffer: detectServiceOffer(own)?.reason !== undefined && detectServiceOffer(own)?.reason !== "ищет работу",
     // «Шартҳояш чихел, хизматрасонӣ чи гуна?», «какие у вас условия?» — тот же вопрос о цене услуг (прод 21.11.2026, b0c0290a:
     // ответ «Саволатонро ба агент расондам», хотя ответ знаем: покупателю бесплатно, продавцу комиссия).
     fee: leadOnlyAgencyFeeQuestion(own) || (CONDITIONS_WORD.test(folded) && !HOUSE_WORD.test(folded) && !/\d/u.test(folded) &&
@@ -648,7 +727,7 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
     photoRequest: !isAdTemplateOpener(own) && PHOTO_WORD.test(folded) && !PHOTO_SELF_SEND.test(folded) &&
       (PHOTO_ASK.test(folded) || /[?؟]/u.test(own)),
     servicesQuestion: !isAdTemplateOpener(own) && SERVICES_WORD.test(folded),
-    installmentQuestion: !isAdTemplateOpener(own) && INSTALLMENT_WORD.test(folded) && !INSTALLMENT_NOT.test(folded) &&
+    installmentQuestion: !isAdTemplateOpener(own) && INSTALLMENT_WORD.test(folded.replace(OWN_DEBT, " ")) && !INSTALLMENT_NOT.test(folded) &&
       (/[?؟]/u.test(own) || INSTALLMENT_ASK.test(folded) || QUESTION_HINT.test(folded)) && !customerRoleSignals(own).sell,
     // «Есть подешевле?», «арзонтар доред?» — подбор (покупатель, бюджет), а не торг и не вопрос агенту (охота 22.12.2026).
     // Объект в разговоре (реклама объекта, карточка): голое «Дешевле?» — торг; пожелание («арзонтар бошад») — подбор (22.12.2026).
@@ -660,7 +739,9 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
     appointmentQuestion: !isAdTemplateOpener(own) && APPOINTMENT_WORD.test(folded) && !phone && !APPOINTMENT_NOT.test(folded) &&
       codeQuestionSignal(own, folded),
     // Латиница («dar kudom shahr») — тем же свёрнутым алфавитом, что и роль (22.12.2026).
-    areaQuestion: AREA_QUESTION.test(folded) || AREA_QUESTION.test(foldCustomerTextForRole(own)),
+    areaQuestion: AREA_QUESTION.test(folded) || AREA_QUESTION.test(foldCustomerTextForRole(own)) || bareWhere,
+    // Только голое «вы где?» без города, работы и офиса: после заявки это «куда пропали?» (decide: вопрос специалисту).
+    bareWhere: bareWhere && !AREA_QUESTION.test(folded) && !AREA_QUESTION.test(foldCustomerTextForRole(own)),
     deniesRequest: DENIES_REQUEST.test(folded),
     // Одна ссылка (Reels, пост) без своих слов — не вопрос: «Это точно скажет агент» на голую ссылку бессмысленно (прод c319ee90).
     linkOnly: /https?:\/\/|www\./iu.test(own) && letterCount(own.replace(/(?:https?:\/\/|www\.)\S+/giu, " ")) < 2,
@@ -668,7 +749,10 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
     // переход на русский — по русской фразе без таджикских букв (ревью #358).
     languagePreference: customerDmLanguagePreference(own),
     // Вопрос со знаком «?» без таджикских букв и слов («Документы готовы?») — тоже фраза, а не перечень.
-    languageSwitchOk: !!customerDmLanguagePreference(own) || (!TAJIK_LETTER.test(langOwn) && (RUSSIAN_SENTENCE.test(foldCustomerTextForRole(langOwn)) ||
+    // Общие короткие слова («да» — и русское «да», и говорное таджикское «дар»: «Якта дачай да норакай») фразы не делают
+    // (проверка ветки 22.12.2026: таджикский разговор получил ответ по-русски).
+    languageSwitchOk: !!customerDmLanguagePreference(own) || (!TAJIK_LETTER.test(langOwn) &&
+      (RUSSIAN_SENTENCE.test(foldCustomerTextForRole(langOwn).replace(SHARED_SHORT_WORDS, " ")) ||
       /[?؟]/u.test(langOwn) && !TAJIK_WORD.test(foldCustomerTextForRole(langOwn)))),
     showing: !isAdTemplateOpener(own) && SHOWING_WORD.test(folded),
     // Вопрос («Не далеко от центра?», «Нет, а где он?») — не отказ, а вопрос по делу.
@@ -680,7 +764,10 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
     // «Конкретней», «подробнее», «батафсил» (кнопка рекламы «можно поподробнее» — тоже, decide.ts берёт её только после строки
     // объекта); названная характеристика — только вопросом и не о своём жилье продавца.
     propertyFacts: propertyFactsKind(own, folded),
-    priceAsked: priceAskedIn(folded),
+    priceAsked: priceAskedIn(folded) && !perSquarePriceAsked(folded),
+    perSquarePrice: perSquarePriceAsked(folded),
+    statesNeed: NEED_WORD.test(folded) && !/[?؟]/u.test(own),
+    whatsappContact: !isAdTemplateOpener(own) && whatsappContactAsked(own, folded),
   };
 }
 
@@ -724,14 +811,15 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
   const staff = looksLikeWantsHumanAgent(code.own);
   const botQuestion = BOT_WORD.test(code.folded) && (/[?]/u.test(code.own) || PERSON_WORD.test(code.folded)) || PERSON_WORD.test(code.folded);
   const question: OperatorQuestion = code.fee ? "fee"
-    : aboutThisProperty ? (priceWordIn(code.folded) || facts?.includes("price") ? "property_price" : "property_other")
+    : aboutThisProperty ? (!code.perSquarePrice && (priceWordIn(code.folded) || facts?.includes("price")) ? "property_price" : "property_other")
     : STATUS_QUESTION.test(code.folded) ? "status"
     : HOURS_QUESTION.test(code.folded) ? "hours"
     : staff && !botQuestion ? "staff"
+    : code.bareWhere && (state.leadAccepted || ctx.leadExists) ? "other"
     : codeAskedArea(code, aboutThisProperty) ? "area"
     : code.cheaperSearch ? "none"
     : IDENTITY_ASK.test(code.folded) && !botQuestion && !HOUSE_WORD.test(code.folded) ? "identity"
-    : /[?]/u.test(code.own) && !code.adOpener && !code.greetingOnly ? "other" : "none";
+    : /[?]/u.test(code.own) && !code.adOpener && !code.greetingOnly && !code.whatsappContact ? "other" : "none";
   const details = role === "job" || role === "rent" ? {} : detailsFromSearch(code.own, language);
   const position = role === "job" ? selectedRecruitmentPosition(ctx.vacancies.open, code.own) : null;
   const preference = textPreference(code.own);
@@ -747,7 +835,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     ackOnly: code.ackOnly, thanksOnly: code.thanksOnly, adOpener: code.adOpener,
     bargain: !code.cheaperSearch && customerPolicyTermAsked("negotiation", code.own), rude: code.rude, botQuestion,
     // «Когда позвонят?» без упрёка — вопрос о статусе, а не жалоба (22.12.2026); повтор делает жалобой decide.ts.
-    offTopic: code.spam, complaint: looksLikeNoContactComplaint(code.own) && !contactWhenQuestionOnly(code.own),
+    offTopic: (code.spam || code.serviceOffer) && role === null, offTopicSure: offTopicSure(code, false), complaint: looksLikeNoContactComplaint(code.own) && !contactWhenQuestionOnly(code.own),
     job: { asked: null, openKey: position?.key ?? null },
     attachments: code.attachments, hasText: code.hasText, outsidePlace: outsidePlaceOf(code.own), quote: code.quote,
     placeQuestion: code.placeQuestion, officeQuestion: code.officeQuestion, agencyPhoneQuestion: code.agencyPhoneQuestion, bothRoles: role === "seller" && customerRoleSignals(code.own).both,
@@ -756,7 +844,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     agentTopic: code.agentTopic, languageSwitchOk: code.languageSwitchOk, languagePreference: code.languagePreference,
     installmentQuestion: code.installmentQuestion, stockQuestion: code.stockQuestion, nextStepQuestion: code.nextStepQuestion, photoRequest: code.photoRequest,
     deniesRequest: code.deniesRequest, appointmentQuestion: code.appointmentQuestion,
-    propertyFacts: code.propertyFacts, priceAsked: code.priceAsked,
+    propertyFacts: code.propertyFacts, priceAsked: code.priceAsked, statesNeed: code.statesNeed, whatsappContact: code.whatsappContact,
     // «Ман ҳам хона дорам, нархаш чанд?», «у меня в этом доме квартира, сколько стоит?» — своё жильё без слов продажи и покупки:
     // ни продавец, ни покупатель объекта — вопрос «купить или продать?» (третий круг ревью #345).
     ...(ownHouseOnly(role, code) ? { roleConflict: true } : {}),
@@ -1001,6 +1089,12 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   if (code.cheaperSearch && question === "other") question = "none";
   // Код сам узнал вопрос о городе или «кто вы?», а модель назвала его «другим» или промолчала — берём вопрос кода (22.12.2026).
   if ((fallback.question === "area" || fallback.question === "identity") && (question === "other" || question === "none")) question = fallback.question;
+  // «Вы где?» после заявки — «куда пропали?»: вопрос специалисту, а не «работаем по Душанбе» (проверка 22.12.2026).
+  if (question === "area" && code.bareWhere && (state.leadAccepted || ctx.leadExists)) question = "other";
+  // Цена квадрата: в карточке её нет — «цена объекта» была бы ответом не на тот вопрос (проверка 22.12.2026).
+  if (question === "property_price" && code.perSquarePrice) question = "property_other";
+  // «Ватсап мешава?» — вопрос о способе связи, на него отвечает ask_phone_whatsapp, а не «это скажет специалист».
+  if (question === "other" && code.whatsappContact) question = "none";
   // Жалоба: метку модели снимает только явное противоречие (./modelLabelCheck.ts): спокойное «когда позвонят?», отрицание
   // просьбы, отказ. Обязательного слова из словаря нет (проверка 22.12.2026: «Обещали приехать и не приехали», «Ака
   // бахогузор наомад» руководитель не видел).
@@ -1019,7 +1113,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
       agentTopic: code.agentTopic, languageSwitchOk: code.languageSwitchOk, languagePreference: code.languagePreference,
       installmentQuestion: code.installmentQuestion, stockQuestion: code.stockQuestion, nextStepQuestion: code.nextStepQuestion, photoRequest: code.photoRequest,
     deniesRequest: code.deniesRequest, appointmentQuestion: code.appointmentQuestion,
-      propertyFacts: code.propertyFacts, priceAsked: code.priceAsked,
+      propertyFacts: code.propertyFacts, priceAsked: code.priceAsked, statesNeed: code.statesNeed, whatsappContact: code.whatsappContact,
       roleByQuestion: roleByQuestion(role, question, code.own, code.questionSignal),
       details, hasDetails: Object.keys(details).length > 0 || fallback.hasDetails,
       phone: code.phone,
@@ -1046,7 +1140,8 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
       rude: answer.rude || code.rude, complaint: modelComplaint || fallback.complaint,
       botQuestion: answer.botQuestion || fallback.botQuestion,
       // Ипотека, рассрочка, «дома в Душанбе есть?» — наше дело, ответ знаем (прод 23.11.2026): модель метит «кредит» как не по теме.
-      offTopic: (answer.offTopic && !code.installmentQuestion && !code.stockQuestion || code.spam) && role === null,
+      offTopic: (answer.offTopic && !code.installmentQuestion && !code.stockQuestion || code.spam || code.serviceOffer) && role === null,
+      offTopicSure: offTopicSure(code, answer.offTopic && !code.installmentQuestion && !code.stockQuestion),
       job: { asked, openKey: position?.key ?? null },
       attachments: code.attachments, hasText: code.hasText, outsidePlace, quote: code.quote,
     },

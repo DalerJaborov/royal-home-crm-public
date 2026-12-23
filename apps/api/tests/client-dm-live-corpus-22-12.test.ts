@@ -392,3 +392,170 @@ describe("8. перечень пожеланий — не вопрос спец�
     expect(keys(turn).some(key => key === "details_by_agent" || key === "topic_by_agent")).toBe(true);
   });
 });
+
+// ── Б2 (проверка ветки 22.12.2026), пункты 6–14: каждый класс с соседями, которые меняться не должны ─────────────────────
+const B2_PHONE = "+992 90 000 00 11";
+const B2_PID = "11111111-1111-4111-8111-111111111111";
+const B2_AD = (channel: Ctx["channel"] = "INSTAGRAM"): Partial<Ctx> => ({
+  channel, ad: { topic: "property", propertyId: B2_PID },
+  focus: { propertyId: B2_PID, shortId: 265, priceText: { ru: "420 000 сомони", tg: "420 000 сомонӣ" }, sold: false, place: "Сино, Душанбе",
+    characteristics: { type: "APARTMENT", rooms: 2, areaSqm: "56", landAreaSotka: null, floor: 8, totalFloors: 20, condition: null,
+      marketType: null, stage: null } } as Ctx["focus"],
+});
+const leadNote = (t: Turn) => (t.actions.find(a => a.type === "accept_lead") as { note?: string } | undefined)?.note ?? "";
+
+describe("Б2-6. «вы где?» после заявки — вопрос специалисту, а не «работаем по Душанбе»", () => {
+  it.each([["ru", "Вы где?"], ["ru", "Ну где вы"], ["tg", "Шумо куҷо?"], ["tg без особых букв", "Шумо кучо"], ["латиница", "Shumo kujo?"]])(
+    "%s «%s»", async (_lang, text) => {
+      for (const model of [null, { question: "area" }]) {
+        const last = (await dialog(["Куплю 2-комнатную в Сино", B2_PHONE, text], { channel: "INSTAGRAM" }, [null, null, model]))[2];
+        expect(keys(last)).not.toContain("where_work");
+        expect(keys(last)).toContain("question_noted");
+      }
+    });
+  it("соседи: до заявки «Вы где?» — город работы; «Где вы находитесь?» после заявки — адрес офиса", async () => {
+    expect(keys((await dialog(["Вы где?"], { channel: "INSTAGRAM" }))[0])).toContain("where_work");
+    expect(keys((await dialog(["Куплю 2-комнатную в Сино", B2_PHONE, "Где вы находитесь?"], { channel: "INSTAGRAM" }))[2])).toContain("office_address");
+  });
+});
+
+describe("Б2-7. «Мо 2-хонагаи даркор» на рекламе объекта — пожелание, а не вопрос специалисту", () => {
+  it.each(["Мо 2-хонагаи даркор", "Мо 2хонага даркор", "Мо 2-хонагӣ даркор", "Ман 3хонага мехохам"])("«%s»", async (text) => {
+    const withModel = (await dialog([text], B2_AD(), [{ role: "buyer", roleQuote: text, question: "property_other", aboutThisProperty: true }]))[0];
+    expect(keys(withModel)).not.toContain("details_by_agent");
+    const noModel = (await dialog(["Салом", text], { channel: "INSTAGRAM" }))[1];
+    expect(keys(noModel)).not.toContain("ask_role");
+  });
+  it("сосед: вопрос со знаком «?» на рекламе — по-прежнему ответ по объекту", async () => {
+    const turn = (await dialog(["Ремонт какой?"], B2_AD(), [{ question: "property_other", aboutThisProperty: true }]))[0];
+    expect(keys(turn).some(k => k === "details_by_agent" || k.startsWith("property_details"))).toBe(true);
+  });
+});
+
+describe("Б2-8. рассылка или реклама с номером — не заявка", () => {
+  it.each([
+    ["код: реклама услуг", "Мы делаем рекламу в Instagram, тел +992 90 123 45 67", null],
+    ["код: ремонт под ключ", "Ремонт квартир под ключ, звоните 901234567", null],
+    ["модель: курсы", "Курсы английского языка, скидка 50%! Звоните +992 90 123 45 67", { offTopic: true }],
+    ["модель: доставка", "Акция! Доставка воды бесплатно 901234567", { offTopic: true }],
+  ])("%s", async (_kind, text, model) => {
+    const turn = (await dialog([text], { channel: "WHATSAPP" }, [model]))[0];
+    expect(reasons(turn)).not.toContain("accept_lead");
+    expect(keys(turn)).toContain("off_topic");
+  });
+  it.each(["Позвоните мне 901234567", "Хона мехарам, рақамам 901234567", "Мне перезвоните пожалуйста по номеру 901234567"])(
+    "сосед: «%s» с меткой модели «не по теме» — всё равно заявка", async (text) => {
+      expect(reasons((await dialog([text], { channel: "WHATSAPP" }, [{ offTopic: true }]))[0])).toContain("accept_lead");
+    });
+});
+
+describe("Б2-9. свой долг продавца — не вопрос о рассрочке", () => {
+  it.each([
+    ["tg", ["Мефурӯшам", "Пул даркор, зуд бояд фурӯшам. Илтимос зудтар бинед, қарздор шудаем"]],
+    ["tg без особых букв", ["Салом", "Карздорам, хонаро чанд мегиред?"]],
+    ["tg", ["Салом", "Қарз дорам, зуд ёрдам медиҳед?"]],
+    ["tg", ["Салом", "Қарзам зиёд, хонаро кай мебинед?"]],
+  ])("%s", async (_lang, lines) => {
+    const turns = await dialog(lines, { channel: "WHATSAPP", phoneKnown: true });
+    expect(turns.flatMap(keys)).not.toContain("no_installment");
+  });
+  it.each(["Насия хаст?", "Бо қарз мешавад?", "Кредит есть?", "Ипотека ҳаст?"])("сосед: «%s» — «ипотеки и рассрочки нет»", async (text) => {
+    expect(keys((await dialog([text], { channel: "INSTAGRAM" }))[0])).toContain("no_installment");
+  });
+});
+
+describe("Б2-10. вопрос цены на рекламе объекта — цена, а не этаж; цена квадрата — специалист", () => {
+  it.each([
+    ["tg без особых букв", "56 КВ ошенаи 14 тахминан чанд пул мешавад бо 50 фоиз пешпардохт"],
+    ["ru", "4 этаж, 67 квадрат, сколько стоит?"],
+    ["tg", "67 м2, 4 ошёна, чанд пул мешавад?"],
+  ])("%s: «%s» — цена объекта", async (_lang, text) => {
+    for (const model of [null, { question: "property_price", aboutThisProperty: true }]) {
+      const turn = (await dialog([text], B2_AD("WHATSAPP"), [model]))[0];
+      expect(keys(turn).some(k => k.startsWith("property_price") || k === "property_place_price")).toBe(true);
+      expect(keys(turn).some(k => k.startsWith("property_details"))).toBe(false);
+    }
+  });
+  it.each([["tg", "Квадрат чанд пул аст"], ["tg", "Нархи як метри квадрат чанд?"], ["ru", "Цена за квадрат?"], ["ru", "Сколько стоит квадрат?"]])(
+    "%s: «%s» — цены метра в карточке нет: специалист, без цены объекта и без этажа", async (_lang, text) => {
+      for (const model of [null, { question: "property_price", aboutThisProperty: true }]) {
+        const turn = (await dialog([text], B2_AD(), [model]))[0];
+        expect(keys(turn)).toContain("details_by_agent");
+        expect(keys(turn).some(k => k.startsWith("property_price") || k.startsWith("property_details"))).toBe(false);
+      }
+    });
+  it("соседи: «Сколько стоит?» — цена; «Этаж какой?» — факты карточки", async () => {
+    expect(keys((await dialog(["Сколько стоит?"], B2_AD()))[0])).toContain("property_price");
+    expect(keys((await dialog(["Этаж какой?"], B2_AD()))[0]).some(k => k.startsWith("property_details"))).toBe(true);
+  });
+});
+
+describe("Б2-11. клиент за рубежом или спрашивает WhatsApp — «да, напишите номер WhatsApp», агенту пометка", () => {
+  it.each([
+    ["tg без особых букв", ["Куплю квартиру в Сино", "Ватсап мешава?"]],
+    ["tg", ["Хона мехарам", "Ман дар Москва қарор дорам"]],
+    ["ru", ["Хочу купить квартиру", "Я в Москве, можно в WhatsApp?"]],
+    ["латиница", ["Xona meharam", "Man dar Moskva qaror doram"]],
+  ])("%s", async (_lang, lines) => {
+    const last = (await dialog(lines, { channel: "INSTAGRAM" }))[1];
+    expect(keys(last)).toContain("ask_phone_whatsapp");
+    expect(keys(last)).not.toContain("details_by_agent");
+    expect(keys(last)).not.toContain("our_phone_ask");
+  });
+  it("живой разговор на рекламе: «я в Москве», потом «ватсап можно» — оба раза ответ, без тишины", async () => {
+    const turns = await dialog(["Салом алейкум", "Ичозати ремонт хаст ё не холи", "Ман дар Москва карор дорам", "Ватсап мешава"], B2_AD());
+    expect(turns[2].text).toBeTruthy();
+    expect(turns[3].text).toBeTruthy();
+    expect(keys(turns[3])).toContain("ask_phone_whatsapp");
+  });
+  it.each([
+    ["международный номер", ["Хочу купить квартиру", "Я в Москве, мой номер +7 916 123 45 67"], { channel: "INSTAGRAM" }],
+    ["WhatsApp", ["Хочу купить квартиру в Сино", "Я живу в России, звоните в WhatsApp"], { channel: "WHATSAPP", phoneKnown: true }],
+  ])("%s: заявка, и агенту пометка «звонить в WhatsApp» (в заявке или заметкой к ней)", async (_kind, lines, over) => {
+    const turns = await dialog(lines, over as Partial<Ctx>);
+    expect(turns.some(t => reasons(t).includes("accept_lead"))).toBe(true);
+    expect(JSON.stringify(turns[1].actions)).toMatch(/звонить в WhatsApp/u);
+  });
+  it("сосед: обычный покупатель без WhatsApp и заграницы — без этой фразы и пометки", async () => {
+    const turns = await dialog(["Хочу купить квартиру в Сино", B2_PHONE], { channel: "INSTAGRAM" });
+    expect(turns.flatMap(keys)).not.toContain("ask_phone_whatsapp");
+    expect(leadNote(turns[1])).not.toMatch(/WhatsApp/u);
+  });
+});
+
+describe("Б2-12. «где» по-диалектному — вопрос о месте объекта", () => {
+  it.each([["tg", "Кӯчодай?"], ["tg без особых букв", "Хона гичода?"], ["tg", "Куҷояй?"], ["латиница", "Kijo?"]])("%s «%s»", async (_lang, text) => {
+    const turn = (await dialog([text], B2_AD()))[0];
+    expect(keys(turn).some(k => k === "property_place" || k === "property_place_price")).toBe(true);
+    expect(keys(turn)).not.toContain("details_by_agent");
+  });
+  it("сосед: без объекта «Хона гичода?» — место скажет специалист", async () => {
+    expect(keys((await dialog(["Хона гичода?"], { channel: "INSTAGRAM" }))[0])).toContain("place_by_agent");
+  });
+});
+
+describe("Б2-14. мелочи: «на, мехарам», повтор «номер дайте», язык при метке «none»", () => {
+  it.each(["На, мехарам", "Не, мехарам", "На, ман мехарам"])("«%s» — покупатель, а не отказ", async (text) => {
+    const last = (await dialog(["Салом", text], { channel: "INSTAGRAM" }))[1];
+    expect(keys(last)).toContain("role_details_buyer");
+    expect(keys(last)).not.toContain("no_call_ack");
+  });
+  it("сосед: «на мехарам, на мефурӯшам» без знака — отказ, как раньше", async () => {
+    expect(keys((await dialog(["Салом", "на мехарам, на мефурушам"], { channel: "INSTAGRAM" }))[1])).toContain("no_call_ack");
+  });
+  it("«Номер дайте» второй раз — наш номер ещё раз, третий раз — нет", async () => {
+    const turns = await dialog(["Хочу купить квартиру", "Дайте ваш номер", "Номер дайте пожалуйста", "Номер дайте"], { channel: "INSTAGRAM" });
+    expect(keys(turns[2])).toContain("our_phone");
+    expect(keys(turns[3])).not.toContain("our_phone");
+  });
+  it("таджикский разговор, модель не назвала язык: ответ по-таджикски", async () => {
+    const turns = await dialog(["Мефурушем", "Якта дачай да норакай"], { channel: "INSTAGRAM" },
+      [{ role: "seller", roleQuote: "Мефурушем", language: "tg" }, { language: "none" }]);
+    expect(turns[1].text).toMatch(/[ӣӯҳқҷғ]/u);
+  });
+  it("сосед: русская фраза в таджикском разговоре язык меняет", async () => {
+    const turns = await dialog(["Мефурушем", "Да, хочу продать дачу"], { channel: "INSTAGRAM" },
+      [{ role: "seller", roleQuote: "Мефурушем", language: "tg" }, { language: "ru" }]);
+    expect(turns[1].text).not.toMatch(/[ӣӯҳқҷғ]/u);
+  });
+});
