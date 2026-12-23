@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2625**; вместе с задачами по расписанию и фоновыми заданиями — **4728**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2625**; вместе с задачами по расписанию и фоновыми заданиями — **4730**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -26754,7 +26754,7 @@
       - const recent = await recentGroupTexts("daily_tip", 30);
         · зовёт recentGroupTexts()
       - для каждого: let attempt = 0; attempt < ATTEMPTS; attempt++
-        - const user = neutralizeFence(`Тема совета на сегодня: ${topic}.${hint}\nНедавно ты уже писала такое (не повто…
+        - const user = neutralizeFence(`Тема совета на сегодня: ${topic}.${hint}\nНедавние советы (не повторяй ни начал…
           · зовёт neutralizeFence()
         - const out = await generate(system, user).catch((err)
           - lastReason = `model: ${describeError(err)}`;
@@ -26768,6 +26768,9 @@
           - continue;
             · переходит к следующему
         - если repeated
+          - continue;
+            · переходит к следующему
+        - если thoughtRepeated
           - continue;
             · переходит к следующему
         - const status = await postToTeamGroup({ kind: "daily_tip", dedupKey, html: escapeHtml(checked.text) }, now);
@@ -30037,6 +30040,9 @@
   - lastIdx--;
     · дословно из кода
 - если !last || last.role !== "user" || !last.content
+  - return;
+    · дальше не идёт, ничего не меняя
+- если typeof last.quietDecision === "string"
   - return;
     · дальше не идёт, ничего не меняя
 - const capOn = await automationSwitchOn("botRetryCapEnabled");

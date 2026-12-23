@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4728,
+  "forks": 4730,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -120699,7 +120699,7 @@
            "c": [
             {
              "k": "do",
-             "t": "const user = neutralizeFence(`Тема совета на сегодня: ${topic}.${hint}\\nНедавно ты уже писала такое (не повто…",
+             "t": "const user = neutralizeFence(`Тема совета на сегодня: ${topic}.${hint}\\nНедавние советы (не повторяй ни начал…",
              "a": [
               "зовёт neutralizeFence()"
              ],
@@ -120761,6 +120761,21 @@
             {
              "k": "if",
              "t": "repeated",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "thoughtRepeated",
              "a": [],
              "c": [
               {
@@ -136056,6 +136071,21 @@
     {
      "k": "if",
      "t": "!last || last.role !== \"user\" || !last.content",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return;",
+       "a": [
+        "дальше не идёт, ничего не меняя"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "typeof last.quietDecision === \"string\"",
      "a": [],
      "c": [
       {
