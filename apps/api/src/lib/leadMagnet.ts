@@ -26,6 +26,7 @@ import { CustomerScopeDenied, ensureCustomerEndpoint, findScopedBotConversation,
 import { isOperatorPauseActive } from "./conversationState.js";
 import { isBotEnabledForChannel } from "../messengers/botChannels.js";
 import { OPERATOR_PHRASES } from "../ai/operator/phrases.js";
+import { botWelcomeDelivered, readOperatorState } from "../ai/operator/state.js";
 
 /**
  * ВОРОНКА «КОММЕНТАРИЙ → ЧЕК-ЛИСТ В ДИРЕКТ».
@@ -1515,6 +1516,8 @@ async function send(
 interface SaidMessage {
   text: string;
   mid?: string | null;
+  /** Вопрос «купить или продать?»: оператор заявок считает его уже заданным (state.ts::botWelcomeDelivered). */
+  botWelcome?: boolean;
 }
 
 /**
@@ -1569,6 +1572,7 @@ async function recordInConversation(
           content: o.text,
           by: { kind: "system" as const },
           ...(o.mid ? { mid: o.mid } : {}),
+          ...(o.botWelcome ? { botWelcome: true } : {}),
         })),
     ]);
     return conversationId;
@@ -1787,6 +1791,15 @@ async function roleQuestionAfterGuide(lang: "ru" | "tg", accountId: string | nul
   return brand ? OPERATOR_PHRASES.ask_role_brand[lang][0].replace("{brand}", brand) : OPERATOR_PHRASES.ask_role[lang][0];
 }
 
+/** Спрашивать «купить или продать?» только того, кто этого ещё не сказал и кого бот об этом ещё не спрашивал. */
+async function roleStillUnknown(conversation: DirectConversation | null): Promise<boolean> {
+  if (!conversation) return true;
+  if (conversation.clientId) return false;
+  const row = await prisma.botConversation.findUnique({ where: { id: conversation.id }, select: { leadOnlyPending: true, messages: true } });
+  const state = readOperatorState(row?.leadOnlyPending ?? null);
+  return state.role === "unknown" && state.asked.role === 0 && !state.leadAccepted && !botWelcomeDelivered(row?.messages);
+}
+
 /** Состояние разговора, от которого зависит, говорит ли бот (те же поля и функции, что у обычного хода). */
 interface DirectConversation {
   id: string;
@@ -1962,11 +1975,11 @@ async function tryDirectGuide(msg: LeadMagnetMessage & { channel: DirectChannel 
     .catch((err) => void logSystemError("meta", `Гайд в ${msg.channel}: запись выдачи не обновлена: ${describeError(err)}`));
 
   // Голая просьба нового человека: после файла — готовый вопрос бота, чтобы заявка оформилась, как обычно.
-  if (result.sent && takesTurn && !conversation?.clientId) {
+  if (result.sent && takesTurn && (await roleStillUnknown(conversation))) {
     try {
       const question = await roleQuestionAfterGuide(lang, account.id);
       const mid = await sendMessage(msg.channel, msg.senderId, question, account.token, { ...FUNNEL_TEMPLATE_SEND, transport });
-      result.said.push({ text: question, mid });
+      result.said.push({ text: question, mid, botWelcome: true });
     } catch (err) {
       void logSystemError("meta", `Гайд в ${msg.channel}: вопрос после файла не ушёл: ${describeError(err)}`);
     }

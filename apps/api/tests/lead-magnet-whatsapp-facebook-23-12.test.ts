@@ -140,6 +140,7 @@ afterEach(async () => {
   invalidateLeadMagnetCache();
 });
 
+const { botWelcomeDelivered, readOperatorState, saveOperatorStateTx } = await import("../src/ai/operator/state.js");
 const peer = (suffix: string) => `99290${Math.floor(Math.random() * 1e7).toString().padStart(7, "0")}${suffix.length}`;
 
 describe("гайд в WhatsApp: слово из рекламы — файл сразу, без подписки", () => {
@@ -302,6 +303,35 @@ describe("гайд уже получен — чужой разговор вор�
     expect(await tryLeadMagnetMessage(message(facebook, peer("sokht"), "Маводи сохтмон доред?"))).toBe(false);
     expect(await tryLeadMagnetMessage(message(facebook, peer("doma"), "Этажность 1, 2 дома в одном хавли"))).toBe(false);
     expect(posts).toEqual([]);
+  });
+});
+
+describe("вопрос после гайда не звучит дважды (ревью 23.12.2026)", () => {
+  const ROLE_QUESTION = /мехаред ё мефурӯшед|купить или продать/u;
+
+  it("вопрос записан как уже заданный ботом: оператор на «Ташаккур» его не повторит", async () => {
+    const who = peer("asked");
+    await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"));
+    const row = await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: who }, select: { messages: true } });
+    expect(botWelcomeDelivered(row.messages)).toBe(true);
+  });
+
+  it("человек уже сказал, что покупает, — после гайда не спрашиваем", async () => {
+    const who = peer("buyer");
+    const conversation = await whatsapp.ensureConversation(who);
+    await saveOperatorStateTx(prisma, conversation.id, { ...readOperatorState(null), role: "buyer" });
+    await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"));
+    expect(seen()[0]?.kind).toBe("document");
+    expect(seen().some((o) => ROLE_QUESTION.test(o.text ?? ""))).toBe(false);
+  });
+
+  it("бот уже спрашивал — второй раз не спрашиваем", async () => {
+    const who = peer("already");
+    const conversation = await whatsapp.ensureConversation(who);
+    const state = readOperatorState(null);
+    await saveOperatorStateTx(prisma, conversation.id, { ...state, asked: { ...state.asked, role: 1 } });
+    await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"));
+    expect(seen().some((o) => ROLE_QUESTION.test(o.text ?? ""))).toBe(false);
   });
 });
 
