@@ -538,7 +538,9 @@ export function detectSellerAdvert(text: string, options: { withoutPhone: boolea
   if (listing) return { reason: listing.reason, listing: true };
   // Модерация (withoutPhone=false): объявление нового детектора — только с чужим контактом (номер, ссылка, @). Без контакта
   // это не seller_ad: не скрываем, не удаляем, «как продавцу» не пишем (ревью 23.12). Текст ответа (withoutPhone=true) —
-  // как в main: продавец своим словом («дорем», «продаю») получает приглашение в личку.
+  // как в main (ревью #418): продавец по первому лицу («дорем», «продаю», «мефурӯшам») или по своему номеру получает
+  // приглашение в личку; безличное «Хонаи фуруши …» без номера — нет (известный пробел main).
   if (!detectSellerOffer(text)) return null;
-  return options.withoutPhone || sellerContactInText(text) ? { reason: "объявление продавца", listing: false } : null;
+  const contact = sellerContactInText(text);
+  return contact || (options.withoutPhone && SELLER_SELF.test(text)) ? { reason: "объявление продавца", listing: false } : null;
 }
