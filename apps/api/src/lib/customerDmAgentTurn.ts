@@ -48,7 +48,7 @@ import { customerForeignShareSettled } from "./customerSharedPublication.js";
 import { clearCustomerSpamMute, readCustomerSpamMute, recordCustomerSpamTurn } from "./customerSpamMuteStore.js";
 import { logSystemError } from "./systemError.js";
 import { perceiveCustomerMediaSafely } from "./customerMediaPerceptionSafe.js";
-import { alarmProviderRefused, noteProviderRefusedLine, providerRefusedCause, providerRefusedLineAllowed } from "./customerProviderRefused.js";
+import { alarmProviderRefused, claimProviderRefusedLine, providerRefusedCause, providerRefusedLineSwitchOn, releaseProviderRefusedLine } from "./customerProviderRefused.js";
 import { notifyEscalatedCustomerTurn } from "./customerHeldMessage.js";
 import { customerReplyCallsStaff } from "../ai/customerAgentStaffFollowUp.js";
 import { loadBotAnswersItself } from "./botAnswersItself.js";
@@ -509,10 +509,13 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
     };
     providerRefusedLine = async () => {
       const conversationId = lane.ticket.conversationId;
-      if (!conversationId || !customerSafetyLineFits("turn_unavailable", fullInput(), clientTalksBusiness, lastBotAsked()) ||
-        !await providerRefusedLineAllowed(conversationId)) return null;
-      const planned = await planSafetyLine("provider_refused");
-      if (planned) await noteProviderRefusedLine(conversationId);
+      // Ничего не записано этим ходом (ревью 23.12, В4): и для пути «ход удержан», и для исключения.
+      if (!conversationId || mutations.committedReceipts.length > 0 ||
+        !customerSafetyLineFits("turn_unavailable", fullInput(), clientTalksBusiness, lastBotAsked())) return null;
+      // Отметка атомарно ДО планирования (М1); не вышло спланировать — снять.
+      if (!await claimProviderRefusedLine(conversationId)) return null;
+      const planned = await planSafetyLine("provider_refused").catch(() => null);
+      if (!planned) await releaseProviderRefusedLine(conversationId);
       return planned;
     };
     if (leadOnly.enabled) {
@@ -810,7 +813,8 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
       // Google refused payment (HTTP 402/403, 23.12.2026): one verified line per conversation, a person is told, the directors once
       // a day; never the ordinary safety line again on the next message — the provider refuses every turn until someone pays.
       const refused = result.status === "held" ? result.cause : undefined;
-      if (providerRefusedCause(refused) && mutations.committedReceipts.length === 0) {
+      // Рубильник выключен — полностью прежний путь ниже (страховочная фраза, сигнал), без тревоги (ревью 23.12, В2).
+      if (providerRefusedCause(refused) && mutations.committedReceipts.length === 0 && await providerRefusedLineSwitchOn()) {
         void alarmProviderRefused(refused);
         const planned = await providerRefusedLine();
         if (planned) return planned;
@@ -1006,7 +1010,7 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
     heldCause = safeCauseCode(error);
     // Google refused payment outside the model turn (prod 13–14.12: «customer_core_unavailable (provider_http_402)»): the same
     // one line per conversation and the directors' alarm as the held path above (lib/customerProviderRefused.ts).
-    if (providerRefusedCause(heldCause)) {
+    if (providerRefusedCause(heldCause) && await providerRefusedLineSwitchOn()) {
       void alarmProviderRefused(heldCause);
       const planned = providerRefusedLine ? await providerRefusedLine().catch(() => null) : null;
       if (planned) return planned;

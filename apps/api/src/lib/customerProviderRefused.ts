@@ -37,22 +37,29 @@ export async function alarmProviderRefused(cause: "provider_http_402" | "provide
     .catch(() => undefined);
 }
 
-/** Можно ли сказать клиенту фразу «ИИ-сервис не работает»: рубильник ВКЛ и в этой переписке её ещё не было. */
-export async function providerRefusedLineAllowed(conversationId: string | null | undefined): Promise<boolean> {
-  if (!conversationId) return false;
+/**
+ * Рубильник «ИИ-сервис не работает: короткий ответ клиенту». Выключен — полностью прежний путь (ревью 23.12, В2): обычная
+ * страховочная фраза (lib/customerNoSilence.ts), сигнал сотруднику, без тревоги руководству. Сбой чтения — как выключен.
+ */
+export async function providerRefusedLineSwitchOn(): Promise<boolean> {
+  return automationSwitchOn("botProviderRefusedLineEnabled").catch(() => false);
+}
+
+/**
+ * Занять фразу для переписки АТОМАРНО до планирования (ревью 23.12, М1): два почти одновременных сообщения при 402 не дают
+ * двух фраз — отметку получает только одно. true — эта переписка фразы ещё не слышала и теперь она наша.
+ */
+export async function claimProviderRefusedLine(conversationId: string): Promise<boolean> {
   try {
-    if (!(await automationSwitchOn("botProviderRefusedLineEnabled"))) return false;
-    const said = await prisma.processedMessage.findUnique({ where: { channel_messageId: { channel: LINE_MARK, messageId: conversationId } },
-      select: { id: true } });
-    return !said;
+    const rows = await prisma.$queryRaw<Array<{ id: string }>>`INSERT INTO "ProcessedMessage" ("id","channel","messageId","createdAt","completedAt")
+      VALUES (${randomUUID()}, ${LINE_MARK}, ${conversationId}, now(), now()) ON CONFLICT ("channel","messageId") DO NOTHING RETURNING "id"`;
+    return rows.length === 1;
   } catch {
     return false;
   }
 }
 
-/** Фраза поставлена в очередь: второй раз в этой переписке её не будет. Не бросает. */
-export async function noteProviderRefusedLine(conversationId: string): Promise<void> {
-  await prisma.$executeRaw`INSERT INTO "ProcessedMessage" ("id","channel","messageId","createdAt","completedAt")
-    VALUES (${randomUUID()}, ${LINE_MARK}, ${conversationId}, now(), now()) ON CONFLICT ("channel","messageId") DO NOTHING`
-    .catch(() => undefined);
+/** Фразу спланировать не вышло: снять отметку, следующий ход сможет сказать её. Не бросает. */
+export async function releaseProviderRefusedLine(conversationId: string): Promise<void> {
+  await prisma.processedMessage.deleteMany({ where: { channel: LINE_MARK, messageId: conversationId } }).catch(() => undefined);
 }
