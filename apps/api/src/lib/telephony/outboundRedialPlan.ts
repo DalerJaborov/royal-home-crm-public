@@ -1,4 +1,4 @@
-import { isForeignPhone, stationDialRefusal } from "@royal-home/shared";
+import { isForeignPhone, REDIAL_MAX_DIALS, stationDialRefusal } from "@royal-home/shared";
 import { dushanbeDateString, dushanbeNextOccurrence, dushanbeStartOfToday, dushanbeTimeString } from "../dushanbeTime.js";
 import { alignToRedialWindow, type RedialCalendar } from "./redialSchedule.js";
 
@@ -25,8 +25,8 @@ export const REDIAL_PAUSES: Record<"BUSY" | "NOANSWER" | "CHANUNAVAIL", readonly
   CHANUNAVAIL: [120, "morning"],
 };
 
-/** Не больше стольких автодозвонов в одной серии, как бы ни была длинна таблица. */
-export const OUTBOUND_REDIAL_MAX_CALLS = 3;
+/** Не больше стольких наборов в одной серии, как бы ни была длинна таблица. */
+export const OUTBOUND_REDIAL_MAX_CALLS = REDIAL_MAX_DIALS;
 /** Подпись записи в хронологии: по ней же считается суточный предел звонков клиенту. */
 export const OUTBOUND_REDIAL_NOTE_PREFIX = "Автодозвон по недозвону";
 
@@ -53,6 +53,8 @@ export function planRedialStep(input: {
   reason: RedialReason;
   phone: string | null | undefined;
   callsDone: number;
+  /** Наборы серии, где трубку не взял агент: клиенту не звонили, но в общий предел они тоже входят. */
+  agentMisses?: number;
   from: Date;
   workStart: string;
   workEnd: string;
@@ -62,7 +64,7 @@ export function planRedialStep(input: {
   const phone = (input.phone ?? "").trim();
   if (!phone || isForeignPhone(phone) || stationDialRefusal(phone)) return { kind: "whatsapp", why: "foreign" };
   if (input.reason === "CONGESTION") return { kind: "whatsapp", why: "network" };
-  if (input.callsDone >= OUTBOUND_REDIAL_MAX_CALLS) return { kind: "whatsapp", why: "exhausted" };
+  if (input.callsDone + (input.agentMisses ?? 0) >= OUTBOUND_REDIAL_MAX_CALLS) return { kind: "whatsapp", why: "exhausted" };
   const pause = REDIAL_PAUSES[input.reason][input.callsDone];
   if (pause === undefined) return { kind: "whatsapp", why: "exhausted" };
   const candidate = pause === "morning" ? nextMorning(input.from, input.workStart) : new Date(input.from.getTime() + pause * 60 * 1000);

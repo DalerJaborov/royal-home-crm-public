@@ -377,7 +377,7 @@ describe("замечания ревью 28.11", () => {
     expect(dialMock).toHaveBeenCalledTimes(1);
   });
 
-  it("дежурный не снял трубку: попытка клиента не тратится, пауза 2 минуты, потом 30, потом сдаёмся", async () => {
+  it("дежурный не снял трубку: попытка клиента не тратится, повтор через 10 минут, после второго набора всё", async () => {
     const phone = mobile();
     const c = await client(phone);
     const call = await prisma.interaction.create({
@@ -387,23 +387,24 @@ describe("замечания ревью 28.11", () => {
     const at = min(DAY, 1);
     await runMissedCallRedialTick(at);
     let cur = await prisma.missedCallRedial.findUnique({ where: { id: row.id } });
-    expect(cur?.attempts).toBe(0);
-    expect(cur?.operatorNoPickups).toBe(1);
-    expect(cur?.status).toBe("pending");
-    expect(cur?.nextAttemptAt).toEqual(min(at, 2));
+    expect(cur).toMatchObject({ attempts: 0, operatorNoPickups: 1, status: "pending" });
+    expect(cur?.nextAttemptAt).toEqual(min(at, 10));
 
-    // Четвёртое молчание подряд: пауза подлиннее.
-    await prisma.missedCallRedial.update({ where: { id: row.id }, data: { attempts: 1, operatorNoPickups: 3, lastOutcome: null, lastAttemptAt: DAY } });
+    // Второй набор тоже без ответа дежурного: предел выбран, больше не звоним.
+    await prisma.missedCallRedial.update({ where: { id: row.id }, data: { attempts: 1, lastOutcome: null, lastAttemptAt: DAY } });
     await runMissedCallRedialTick(at);
     cur = await prisma.missedCallRedial.findUnique({ where: { id: row.id } });
-    expect(cur?.nextAttemptAt).toEqual(min(at, 30));
+    expect(cur).toMatchObject({ status: "gave_up", closedReason: "operator_unreachable", operatorNoPickups: 2 });
+    expect(await prisma.interaction.count({ where: { clientId: c.id, notes: { contains: "дежурный не снял трубку" } } })).toBe(1);
+    expect(dialMock).not.toHaveBeenCalled();
+  });
 
-    // Восьмое: звонить некому.
-    await prisma.missedCallRedial.update({ where: { id: row.id }, data: { attempts: 1, operatorNoPickups: 7, lastOutcome: null, lastAttemptAt: DAY } });
-    await runMissedCallRedialTick(at);
-    cur = await prisma.missedCallRedial.findUnique({ where: { id: row.id } });
-    expect(cur?.status).toBe("gave_up");
-    expect(cur?.closedReason).toBe("operator_unreachable");
+  it("два набора уже были (один из них без дежурного): третьего нет", async () => {
+    const phone = mobile();
+    const c = await client(phone);
+    const row = await dueRow(phone, { clientId: c.id, attempts: 1, operatorNoPickups: 1, lastAttemptAt: min(DAY, -40), lastOutcome: "no_answer" });
+    expect(await runMissedCallRedialTick(DAY)).toBe("closed");
+    expect((await prisma.missedCallRedial.findUnique({ where: { id: row.id } }))?.status).toBe("gave_up");
     expect(dialMock).not.toHaveBeenCalled();
   });
 

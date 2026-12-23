@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4720**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4722**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -24911,6 +24911,9 @@
     - если closedBy
       - await closeRow(row.id, closedBy.status, closedBy.reason);
         · зовёт closeRow()
+    - если row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS
+      - await closeRow(row.id, "gave_up", row.operatorNoPickups > 0 ? "operator_unreachable" : "attempts_exhausted");
+        · зовёт closeRow()
     - если !isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)
       - await prisma.missedCallRedial.update({ where: { id: row.id }, data: { nextAttemptAt: dushanbeNextOccurrence(s…
         · меняет в базе: missedCallRedial
@@ -24939,7 +24942,7 @@
         - await closeRow(row.id, "skipped", "not_dialable");
           · зовёт closeRow()
       - если dialed.outcome === "failed"
-        - если attempts >= settings.delays.length
+        - если attempts >= settings.delays.length || attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS
           - await closeRow(row.id, "gave_up", "station_failed", { ...base, lastOutcome: "failed" });
             · зовёт closeRow()
         - иначе
@@ -24999,15 +25002,22 @@
           · зовёт closeRow()
         - await closeRedialPromises(row.clientId, now);
           · зовёт closeRedialPromises()
+      - если row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS
+        - await closeRow(row.id, "gave_up", "whatsapp_exhausted");
+          · зовёт closeRow()
+        - await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "exhausted" }, now), now);
+          · зовёт leaveAgentTask()
       - если !isRedialWorkingTime(now, workStart, workEnd, companyCal)
         - continue;
           · переходит к следующему
       - если await missedRedialPendingFor(row.clientId, row.phone)
         - continue;
           · переходит к следующему
-      - если redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)
-        - continue;
-          · переходит к следующему
+      - если redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)
+        - await closeRow(row.id, "gave_up", "daily_limit");
+          · зовёт closeRow()
+        - await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "exhausted" }, now), now);
+          · зовёт leaveAgentTask()
       - const agent = await resolveRedialAgent(row.clientId, row.agentId);
         · зовёт resolveRedialAgent()
       - если !agent

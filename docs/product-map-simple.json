@@ -16,9 +16,9 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4681,
-  "untranslatedUnique": 563,
-  "untranslatedTotal": 711,
+  "conditions": 4683,
+  "untranslatedUnique": 565,
+  "untranslatedTotal": 713,
   "partialUnique": 1247,
   "translatedShare": 85
  },
@@ -506,7 +506,7 @@
   "rawId.startsWith(TG_PREFIX)",
   "recordCheckFailure(check.name, check.ok === false)",
   "recruitmentRecoveryHash({ text }) !== row.payloadHash",
-  "redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)",
+  "redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)",
   "req.agent!.id !== deal.agentId",
   "req.agent!.id !== result.deal.agentId",
   "req.agent!.role !== \"ADMIN\" && req.agent!.role !== \"DIRECTOR\" && (client.assignmentCompletedAt || client.dele…",
@@ -523,6 +523,8 @@
   "row.answeredAt || row.closedAt || row.supersededAt || !slot || slot.status !== \"committed\" || slot.generation…",
   "row.anyComment && !row.postUrl?.trim() && row.postUrls.every((u) => !u.trim())",
   "row.attemptAt && Date.now() - row.attemptAt.getTime() > 120_000",
+  "row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS",
+  "row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS",
   "row.client.aiInsightAt && startedAt - row.client.aiInsightAt.getTime() < NIGHTLY_SCORING_FRESH_MS",
   "row.doneAt || row.supersededAt || !intent || intent.status !== \"committed\" || intent.generation !== row.gener…",
   "row.groupChatId && row.groupChatId !== settings.discussionGroupId",
@@ -77071,6 +77073,13 @@
          "c": []
         },
         {
+         "t": "если row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS"
+        },
+        {
          "t": "если это не внутри dushanbe окно",
          "k": "if",
          "a": [],
@@ -77264,6 +77273,14 @@
            "more": true
           },
           {
+           "t": "если row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS",
+           "more": true
+          },
+          {
            "t": "если это не redial рабочие время",
            "k": "if",
            "a": [],
@@ -77279,11 +77296,11 @@
            "more": true
           },
           {
-           "t": "если redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)",
+           "t": "если redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)",
            "k": "if",
            "a": [],
            "c": [],
-           "raw": "redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)",
+           "raw": "redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)",
            "more": true
           },
           {

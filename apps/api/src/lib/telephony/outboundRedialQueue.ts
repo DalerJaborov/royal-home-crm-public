@@ -1,12 +1,13 @@
-import { normalizeCompanyHolidays, normalizeDaysOff } from "@royal-home/shared";
+import { normalizeCompanyHolidays, normalizeDaysOff, REDIAL_MAX_DIALS } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { closeAutoTasks, upsertAutoTask } from "../autoTasks.js";
 import { describeError } from "../describeError.js";
-import { dushanbeStartOfToday } from "../dushanbeTime.js";
+import { dushanbeDateString, dushanbeStartOfToday } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
 import {
   normalizeRedialReason,
   planRedialStep,
+  redialDailyLimitReached,
   REDIAL_PROMISE_PREFIX,
   redialTaskDate,
   redialTaskText,
@@ -47,7 +48,8 @@ export async function loadOutboundRedialSettings(): Promise<OutboundRedialSettin
   return {
     enabled: s?.outboundRedialEnabled === true,
     clientFirst: s?.outboundRedialClientFirst === true,
-    dailyMax: s?.outboundRedialDailyMax ?? 3,
+    // Настройка может только уменьшить предел: больше REDIAL_MAX_DIALS клиенту за сутки не звоним.
+    dailyMax: Math.min(s?.outboundRedialDailyMax ?? REDIAL_MAX_DIALS, REDIAL_MAX_DIALS),
     workStart: s?.workHoursStart ?? "09:30",
     workEnd: s?.workHoursEnd ?? "18:00",
     companyDaysOff: normalizeDaysOff(s?.companyDaysOff),
@@ -134,22 +136,38 @@ export async function planOutboundRedialForNoAnswer(input: {
     const client = await prisma.client.findUnique({ where: { id: input.clientId }, select: { phone: true } });
     const phone = (input.phone ?? client?.phone ?? "").trim();
     if (!phone) return null;
-    const existing = await prisma.outboundRedial.findFirst({ where: { clientId: input.clientId, status: "pending" }, select: { attempts: true } });
+    const existing = await prisma.outboundRedial.findFirst({ where: { clientId: input.clientId, status: "pending" }, select: { attempts: true, agentNoPickups: true } });
     const reason = normalizeRedialReason(input.dialStatus);
-    const step = planRedialStep({
+    const planned = planRedialStep({
       reason,
       phone,
       callsDone: existing?.attempts ?? 0,
+      agentMisses: existing?.agentNoPickups ?? 0,
       from: now,
       workStart: settings.workStart,
       workEnd: settings.workEnd,
       calendar: redialCalendar(settings, agent.weeklyDaysOff),
     });
+    // Клиенту сегодня уже звонили сколько можно (в прошлой серии): новую не обещаем, дальше человек.
+    const step: RedialStep =
+      planned.kind === "call" && redialDailyLimitReached(await redialCallsToday(input.clientId, now), settings.dailyMax)
+        ? { kind: "whatsapp", why: "exhausted" }
+        : planned;
     return { step, agentId: agent.id, reason, phone, taskText: redialTaskText(step, now), taskDate: redialTaskDate(step, now) };
   } catch (err) {
     void logSystemError("telephony", `Автодозвон агента: план не построен: ${describeError(err)}`, { dedupKey: "outbound-redial-plan" });
     return null;
   }
+}
+
+/** Сколько раз CRM сама уже звонила этому клиенту сегодня (по Душанбе): по недозвону агента и по пропущенным. */
+export async function redialCallsToday(clientId: string, now: Date): Promise<number> {
+  const rows = await prisma.outboundRedial.findMany({ where: { clientId, dayKey: dushanbeDateString(now) }, select: { dayCalls: true } });
+  const missed = await prisma.missedCallRedial.findMany({
+    where: { clientId, lastAttemptAt: { gte: dushanbeStartOfToday(now) } },
+    select: { attempts: true },
+  });
+  return rows.reduce((sum, r) => sum + r.dayCalls, 0) + missed.reduce((sum, r) => sum + r.attempts, 0);
 }
 
 /** Текст и срок задачи агенту по плану (для вызывающих, у которых уже есть nextAction). */
