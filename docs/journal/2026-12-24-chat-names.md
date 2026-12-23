@@ -88,3 +88,11 @@
 - Без права на источник ник канала не превращает название в «Клиент»: `chatDisplayName` сам убирает ник и показывает
   подпись интереса (или «Клиент, 24 дек»).
 - Покраска фона под слоем — только при `data-screen-tail` (iPhone с экрана «Домой»), остальные телефоны не тронуты.
+- Ник сотрудникам: пуши и колокольчик (`phoneLeadWatchdog`, `clientWaitingAlert`, `customerHeldMessage`), сводка
+  «попросили номер» и Шабнам (`botConversationExplain`) берут имя чата через `chatNameForStaff` (lib/clientOrigin.ts):
+  «@ник» → прежний запасной текст. Сторож — tests/chat-name-for-staff.test.ts. Не трогал: `JobApplication.contactName`
+  («имя профиля» кандидата по замыслу схемы) и сводку сверки Meta (там имя из Meta, не из чата).
+- Имя ядра пишет воркер после FINAL (`customerDmCoreContext` → `rememberCorePeerNameForConversation`, в отрыве);
+  вебхук кладёт только подсказку WhatsApp в память и больше не зовёт `resolveIncomingAccount` ради имени.
+- Имя ядра уходит в карточку через `acceptLead` (lib/customerLeadOnlyCore.ts): так и нужно; ник — в `socialUsername`,
+  не в `fullName` (тест accept-lead-stuck-claim «ник Instagram не становится именем карточки»).

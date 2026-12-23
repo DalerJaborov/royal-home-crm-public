@@ -12,6 +12,7 @@ import { recordScopedCustomerInput } from "./customerQualifierLedger.js";
 import { loadCustomerDmCoreQualifierLane, refreshCustomerQualifierProjection, type ScopedCustomerQualifierLane } from "./customerQualifierContext.js";
 import { loadCustomerTransportForConversation } from "./customerConversationScope.js";
 import { noteRealInbound } from "./outboundShield.js";
+import { rememberCorePeerNameForConversation } from "./chatPeerName.js";
 
 export type PreparedCustomerDmCoreContext =
   | { status: "prepared"; lane: ScopedCustomerQualifierLane; focus: CustomerPropertyTurnContext | null;
@@ -45,6 +46,12 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
     const evidence = inspectAuthenticatedCustomerInput(input);
     if (!evidence || !["INSTAGRAM", "FACEBOOK", "WHATSAPP", "WEBSITE"].includes(evidence.channel)) {
       return { status: "held", reason: "unsupported_channel" };
+    }
+    // Имя собеседника — теперь, когда строка чата точно есть (ревью 24.12.2026). В отрыве: ход не ждёт сети,
+    // ошибка не доходит; пишется только пустое `BotConversation.name` (lib/chatPeerName.ts).
+    if (evidence.channel !== "WEBSITE") {
+      void rememberCorePeerNameForConversation({ conversationId: ticket.conversationId, channel: evidence.channel,
+        subscriberId: evidence.peer, accountId: ticket.accountId ?? null }).catch(() => undefined);
     }
     const pending = await recoverCustomerPendingEnvelope(parsed.data);
     const payload = pending.status === "pending" ? inspectRecoveredCustomerPendingEnvelope(pending.envelope) : null;

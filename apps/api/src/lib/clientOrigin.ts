@@ -92,6 +92,16 @@ export function looksLikeSocialUsername(value: string): boolean {
 }
 
 /** Имя клиента в том виде, в каком его можно показать этому сотруднику. */
+/**
+ * Имя чата в текст сотруднику (пуш, колокольчик, сводка, Шабнам): настоящее имя или null — тогда прежний запасной текст
+ * места («диалог Instagram», «клиент из WhatsApp»). Ник канала агентам не показываем (владелец 17.08.2026); с 24.12 имя
+ * пишется и в чаты ядра, у Instagram без имени профиля — «@ник» (ревью 24.12.2026). Сторож — tests/chat-name-for-staff.test.ts.
+ */
+export function chatNameForStaff(name: string | null | undefined): string | null {
+  const trimmed = name?.trim();
+  return trimmed && !looksLikeHandle(trimmed) ? trimmed : null;
+}
+
 export function clientNameFor(fullName: string, canSeeOrigin: CanSeeOrigin): string {
   if (canSeeOrigin) return fullName;
   return looksLikeHandle(fullName) ? HIDDEN_ORIGIN_NAME : fullName;

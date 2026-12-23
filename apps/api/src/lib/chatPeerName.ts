@@ -78,3 +78,54 @@ export async function rememberChatPeerName(input: ChatPeerNameInput, deps: ChatP
     // Имя не узнали или не записали — чат работает без него; следующее сообщение попробует снова (WhatsApp).
   }
 }
+
+/**
+ * ЯДРО: ИМЯ ПИШЕТСЯ, КОГДА ЧАТ УЖЕ ЕСТЬ (ревью 24.12.2026). Раньше вебхук сам искал строку чата и аккаунт
+ * (`resolveIncomingAccount`, а тот умеет записать получателя за аккаунтом) и приходил раньше воркера: у чата из
+ * одного сообщения строки ещё не было, имя терялось. Теперь вебхук кладёт только подсказку в память (имя WhatsApp из
+ * самого вебхука), а воркер ядра после FINAL, когда `conversationId` известен, зовёт дверь в отрыве от хода.
+ * ОЦЕНКА: вебхук и воркер — один процесс API; в другом процессе подсказки нет, и WhatsApp-имя придёт со следующим
+ * сообщением, если оно попадёт в тот же процесс.
+ */
+const HINT_TTL_MS = 10 * 60 * 1000;
+const hints = new Map<string, { name: string; at: number }>();
+
+export function notePeerNameHint(channel: string, subscriberId: string, name: string | null | undefined): void {
+  if (!name?.trim() || channel !== "WHATSAPP") return;
+  const key = `${channel}:${subscriberId}`;
+  if (hints.size >= MAX_ATTEMPTS_REMEMBERED && !hints.has(key)) hints.delete(hints.keys().next().value as string);
+  hints.set(key, { name: name.trim(), at: Date.now() });
+}
+
+function takeHint(channel: string, subscriberId: string): string | null {
+  const key = `${channel}:${subscriberId}`;
+  const hint = hints.get(key);
+  if (!hint) return null;
+  hints.delete(key);
+  return Date.now() - hint.at < HINT_TTL_MS ? hint.name : null;
+}
+
+export async function rememberCorePeerNameForConversation(
+  input: { conversationId: string; channel: string; subscriberId: string; accountId: string | null },
+  deps: ChatPeerNameDeps = {},
+): Promise<void> {
+  try {
+    const webhookName = input.channel === "WHATSAPP" ? takeHint(input.channel, input.subscriberId) : null;
+    if (input.channel === "WHATSAPP" && !webhookName) return;
+    const fetchProfile = deps.fetchProfile ?? (input.channel === "INSTAGRAM" || input.channel === "FACEBOOK"
+      ? async (id: string) => {
+        // Только чтение: токен аккаунта этого чата, без поиска получателя (accountTokenById не пишет базу).
+        const [{ accountTokenById }, meta] = await Promise.all([import("../messengers/accounts.js"), import("../messengers/meta.js")]);
+        const account = await accountTokenById(input.accountId, input.channel);
+        if (account.disabled) return undefined;
+        return input.channel === "FACEBOOK"
+          ? { name: await meta.fetchMessengerName(id, account.token ?? undefined) }
+          : meta.fetchInstagramProfile(id, account.token ?? undefined);
+      }
+      : undefined);
+    await rememberChatPeerName({ conversationId: input.conversationId, channel: input.channel, subscriberId: input.subscriberId, webhookName },
+      { ...deps, ...(fetchProfile ? { fetchProfile } : {}) });
+  } catch {
+    // Имя — украшение переписки: ни ошибка, ни отказ Meta не доходят до хода.
+  }
+}

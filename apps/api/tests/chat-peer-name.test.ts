@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
-import { rememberChatPeerName, resetChatPeerNameAttempts } from "../src/lib/chatPeerName.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { notePeerNameHint, rememberChatPeerName, rememberCorePeerNameForConversation, resetChatPeerNameAttempts } from "../src/lib/chatPeerName.js";
 
 /**
  * ИМЯ СОБЕСЕДНИКА ДЛЯ ЧАТОВ ЯДРА (владелец 24.12.2026: «почему чаты приходят без имени»). Имя писал только старый путь
@@ -60,5 +62,49 @@ describe("rememberChatPeerName", () => {
 
   it("сбой базы не бросается: ход клиента не падает из-за имени", async () => {
     await expect(rememberChatPeerName({ conversationId: "не-uuid", channel: "WHATSAPP", subscriberId: "x", webhookName: "Имя" }, {})).resolves.toBeUndefined();
+  });
+});
+
+describe("ядро: имя пишется, когда чат уже есть (ревью 24.12.2026)", () => {
+  const src = (f: string) => readFileSync(join(__dirname, "..", "src", f), "utf8");
+
+  it("первое сообщение нового чата WhatsApp получает имя из подсказки вебхука; привязка не меняется", async () => {
+    const peer = `99291${String(runId).slice(-7)}`;
+    // Вебхук пришёл раньше, чем воркер создал строку чата: только подсказка в памяти, без базы.
+    notePeerNameHint("WHATSAPP", peer, "гулнора");
+    const c = await conv("WHATSAPP", peer);
+    const all = async () => {
+      const row = await prisma.botConversation.findUnique({ where: { id: c.id } });
+      const { name: _n, updatedAt: _u, ...rest } = row as Record<string, unknown>;
+      return JSON.stringify(rest, (_k, v) => (typeof v === "bigint" ? String(v) : v));
+    };
+    const before = await all();
+    await rememberCorePeerNameForConversation({ conversationId: c.id, channel: "WHATSAPP", subscriberId: peer, accountId: null });
+    expect(await nameOf(c.id)).toBe("Гулнора");
+    // clientId, contactProfileId, accountId и всё прочее в строке чата — как было.
+    expect(await all()).toBe(before);
+    // bindingRevision живёт в CustomerInquiry: дверь эту таблицу не трогает вовсе и пишет одно поле.
+    const door = src("lib/chatPeerName.ts").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    expect(door).not.toMatch(/customerInquiry|contactProfileId|clientId\s*:/);
+    expect([...door.matchAll(/\.update(Many)?\(/g)]).toHaveLength(1);
+    expect(door).toMatch(/updateMany\(\{ where: \{ id: input\.conversationId, OR: \[\{ name: null \}, \{ name: "" \}\] \}, data: \{ name \} \}\)/);
+  });
+
+  it("ошибка не бросается и не ждёт сети: без подсказки и без профиля имя просто не пишется", async () => {
+    const c = await conv("WHATSAPP", `nohint-${runId}`);
+    await expect(rememberCorePeerNameForConversation({ conversationId: c.id, channel: "WHATSAPP", subscriberId: c.subscriberId, accountId: null })).resolves.toBeUndefined();
+    expect(await nameOf(c.id)).toBeNull();
+    await expect(rememberCorePeerNameForConversation({ conversationId: "нет-такого", channel: "INSTAGRAM", subscriberId: "x", accountId: null },
+      { fetchProfile: async () => { throw new Error("сеть"); } })).resolves.toBeUndefined();
+  });
+
+  it("вебхук не ищет аккаунт и не пишет базу ради имени; воркер ядра зовёт дверь после FINAL, в отрыве", () => {
+    const hook = src("routes/webhooks.ts");
+    const fn = /function rememberCorePeerName[\s\S]*?\n}\n/.exec(hook)?.[0] ?? "";
+    expect(fn).toBe("");
+    expect(hook).toMatch(/notePeerNameHint\(message\.channel, message\.senderId, message\.name\)/);
+    const worker = src("lib/customerDmCoreContext.ts");
+    expect(worker).toMatch(/void rememberCorePeerNameForConversation\(/);
+    expect(worker.indexOf("void rememberCorePeerNameForConversation(")).toBeGreaterThan(worker.indexOf("recoverAndFinalizeCustomerInboxInput(parsed.data)"));
   });
 });

@@ -96,7 +96,7 @@ import { handleWhatsappCallEvents } from "../messengers/whatsappCalls.js";
 import { handleWhatsappServiceEvents } from "../messengers/whatsappServiceEvents.js";
 import { ingestInstagramComments, reactionHeart, RUDE_EMOJI } from "../messengers/comments.js";
 import { resolveIncomingAccount } from "../messengers/accounts.js";
-import { rememberChatPeerName } from "../lib/chatPeerName.js";
+import { notePeerNameHint } from "../lib/chatPeerName.js";
 import { brandForAccount } from "../ai/brandName.js";
 import { outgoingContentKey, wasRecentlySentText, wasSentByUs } from "../messengers/outgoingMids.js";
 import { isOwnInFlightEcho, type EchoHistoryEntry } from "../messengers/inFlightEcho.js";
@@ -1403,19 +1403,7 @@ async function sendReactionOrEmoji(
  * `senderName`), а сообщения ядра до него не доходят. Здесь только `name` и только в пустое поле
  * (lib/chatPeerName.ts); чат ищется по точной тройке канал + собеседник + наш аккаунт, неоднозначно — не пишем.
  */
-function rememberCorePeerName(message: { channel: MetaChannel; senderId: string; accountExternalId?: string; name?: string }): void {
-  void (async () => {
-    const account = await resolveIncomingAccount(message.channel, message.accountExternalId, message.senderId);
-    const rows = await prisma.botConversation.findMany({
-      where: { channel: message.channel, subscriberId: message.senderId, accountId: account.id }, select: { id: true }, take: 2 });
-    if (rows.length !== 1) return;
-    await rememberChatPeerName({ conversationId: rows[0]!.id, channel: message.channel, subscriberId: message.senderId, webhookName: message.name }, {
-      fetchProfile: async (id) => message.channel === "FACEBOOK"
-        ? { name: await fetchMessengerName(id, account.token ?? undefined) }
-        : fetchInstagramProfile(id, account.token ?? undefined),
-    });
-  })().catch(() => undefined);
-}
+/* Имя пишет воркер ядра после FINAL (lib/chatPeerName.ts → rememberCorePeerNameForConversation); здесь только подсказка. */
 
 async function resolveInstagramName(channel: MetaChannel, senderId: string, tokenOverride?: string, accountId?: string | null,
   transport?: import("../lib/customerConversationScope.js").CustomerTransportReference): Promise<string | undefined> {
@@ -1924,8 +1912,8 @@ webhooksRouter.post("/meta", requireMetaSignature, metaChatLimiter, async (req, 
               const spent = peekAdReferral(message.channel, message.senderId, message.accountExternalId);
               if (spent) consumeAdReferral(message.channel, message.senderId, message.accountExternalId, spent);
             }
-            // Имя собеседника ядро не пишет — дверь lib/chatPeerName.ts, в отрыве: ход и разбор пачки не ждут.
-            if (originalRoute.execution.lane === "CORE") rememberCorePeerName(message);
+            // Имя собеседника: подсказка в память (WhatsApp), запись — воркером ядра, когда строка чата уже есть.
+            if (originalRoute.execution.lane === "CORE") notePeerNameHint(message.channel, message.senderId, message.name);
             continue; // P11 owns CORE; HELD never falls through.
           }
           // The first referral can precede any namespace. Remember only an
