@@ -31,6 +31,7 @@ export function makeTestExecutor(
     undoWindowMs?: number;
     failWith?: Error;
     channels?: AssistantActionChannel[];
+    stepUp?: true;
   } = {}
 ) {
   const store = new Map<string, FakeProperty>();
@@ -48,6 +49,7 @@ export function makeTestExecutor(
     tool,
     requires: opts.requires,
     channels: opts.channels,
+    stepUp: opts.stepUp,
     undoWindowMs: opts.undoWindowMs,
     parseArgs: (raw) => argsSchema.parse(raw),
     async snapshot(args) {

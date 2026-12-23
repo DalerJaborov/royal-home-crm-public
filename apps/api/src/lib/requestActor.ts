@@ -22,7 +22,12 @@ const actorStorage = new AsyncLocalStorage<{ agentId: string; sessionId?: string
  * `runAsActor(id, async () => await prisma.x.y())`.
  */
 export function runAsActor<T>(agentId: string, fn: () => T, sessionId?: string): T {
-  return actorStorage.run(sessionId ? { agentId, sessionId } : { agentId }, fn);
+  // Без явного сеанса — сеанс внешнего контекста, если это тот же сотрудник (24.12.2026): двери
+  // действий Шабнам заново ставят «кто действует» внутри запроса и иначе затирали сеанс, а с ним
+  // окно подтверждения личности (lib/stepUp.ts). Чужой сеанс не наследуется.
+  const outer = actorStorage.getStore();
+  const sid = sessionId ?? (outer?.agentId === agentId ? outer.sessionId : undefined);
+  return actorStorage.run(sid ? { agentId, sessionId: sid } : { agentId }, fn);
 }
 
 /** Выполнить от имени самой CRM — даже внутри чужого запроса (автоодобрение при
