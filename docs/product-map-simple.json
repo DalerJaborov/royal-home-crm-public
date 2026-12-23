@@ -16,7 +16,7 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4681,
+  "conditions": 4682,
   "untranslatedUnique": 563,
   "untranslatedTotal": 711,
   "partialUnique": 1247,
@@ -84508,6 +84508,19 @@
      "c": [
       {
        "t": "если refreshed количество больше 0",
+       "k": "if",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если есть Google месяцы количество",
        "k": "if",
        "a": [],
        "c": []

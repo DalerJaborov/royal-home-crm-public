@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4720**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4721**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -28824,8 +28824,16 @@
   - если refreshed.length > 0
     - console.log(`[cron] Маркеры продлены: ${refreshed.join(", ")}`);
       · пишет строку в журнал сервера
+- const aiMonths = new Set(recentMonths(2));
+  · зовёт recentMonths()
+- await step("Расходы Google из биллинга не обновлены", "api", async ()
+  - const googleMonths = await syncGoogleBillingExpenses();
+    · зовёт syncGoogleBillingExpenses()
+  - если googleMonths.length
+    - console.log(`[cron] Расходы Google из биллинга обновлены (${googleMonths.join(", ")})`);
+      · пишет строку в журнал сервера
 - await step("Расходы на ИИ не обновлены", "api", async ()
-  - const aiRows = await upsertAiExpenses(recentMonths(2));
+  - const aiRows = await upsertAiExpenses([...aiMonths]);
     · зовёт upsertAiExpenses()
   - если aiRows
     - console.log(`[cron] Расходы на ИИ обновлены (${aiRows} мес.)`);

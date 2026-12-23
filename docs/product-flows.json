@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4720,
+  "forks": 4721,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -130394,12 +130394,50 @@
     },
     {
      "k": "do",
+     "t": "const aiMonths = new Set(recentMonths(2));",
+     "a": [
+      "зовёт recentMonths()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "await step(\"Расходы Google из биллинга не обновлены\", \"api\", async ()",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const googleMonths = await syncGoogleBillingExpenses();",
+       "a": [
+        "зовёт syncGoogleBillingExpenses()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "googleMonths.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Расходы Google из биллинга обновлены (${googleMonths.join(\", \")})`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "do",
      "t": "await step(\"Расходы на ИИ не обновлены\", \"api\", async ()",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "const aiRows = await upsertAiExpenses(recentMonths(2));",
+       "t": "const aiRows = await upsertAiExpenses([...aiMonths]);",
        "a": [
         "зовёт upsertAiExpenses()"
        ],
