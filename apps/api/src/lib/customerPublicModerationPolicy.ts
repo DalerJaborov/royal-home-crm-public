@@ -29,16 +29,21 @@ export interface CustomerPublicModerationSwitches {
   deleteAfterRefusedHide: boolean;
 }
 export async function loadCustomerPublicModerationSwitches(): Promise<CustomerPublicModerationSwitches> {
-  const s = await prisma.settings.findUnique({ where: { id: "singleton" },
-    select: { commentSmearModerationEnabled: true, commentDeleteAfterRefusedHideEnabled: true } });
-  return { smear: s?.commentSmearModerationEnabled ?? true, deleteAfterRefusedHide: s?.commentDeleteAfterRefusedHideEnabled ?? false };
+  try {
+    const s = await prisma.settings.findUnique({ where: { id: "singleton" },
+      select: { commentSmearModerationEnabled: true, commentDeleteAfterRefusedHideEnabled: true } });
+    return { smear: s?.commentSmearModerationEnabled ?? true, deleteAfterRefusedHide: s?.commentDeleteAfterRefusedHideEnabled ?? false };
+  } catch {
+    // Настройки не прочитались: скрытие (обратимо) — как по умолчанию, удаления по новому рубильнику нет (23.12).
+    return { smear: true, deleteAfterRefusedHide: false };
+  }
 }
 
 /** Existing conservative classifiers, not a model's permission to delete.
  * Seller adverts are hidden before DM; irreversible removal follows its receipt.
  * Criticism/direct seller requests are not advertisements.
  * Smear (09.12.2026): hidden (reversible) and shown to staff, never deleted. Foreign business
- * adverts: deleted only with a strong advert sign AND a competitor's contact, otherwise hidden. */
+ * adverts: hidden only (23.12: no new kind of deletion by default; see DELETE_AFTER_REFUSED_HIDE). */
 export function customerPublicModerationPlan(text: string, switches: CustomerPublicModerationSwitches): CustomerPublicModerationPlan | null {
   return decidePublicComment(text, switches).plan;
 }
@@ -93,13 +98,18 @@ export function decidePublicComment(text: string, switches: CustomerPublicModera
   if (seller) {
     const note = advert?.reason ?? "объявление продавца";
     if (!AGENCY_FACTS.rent && looksLikeRentRequest(text)) return { plan: { category: "spam", steps: ["hide"] }, buyerIntent, noBuyerLead: true, note };
-    return { plan: { category: "seller_ad", steps: ["hide", "private_reply", "delete"] }, buyerIntent, noBuyerLead: true, note };
+    // УДАЛЕНИЕ НЕ ШИРЕ, ЧЕМ ДО 09.12 (диспетчер 23.12, обещание владельцу: новое удаление — только по отдельному рубильнику).
+    // Объявление старого детектора (номер и два признака) удаляется, как и было; найденное новым (без номера) — только
+    // скрыть и написать продавцу; удалить — лишь если Meta не дала скрыть и включён «удалять, если не дали скрыть».
+    return { plan: { category: "seller_ad", steps: advert?.listing ? ["hide", "private_reply", "delete"] : ["hide", "private_reply"] },
+      buyerIntent, noBuyerLead: true, note };
   }
   // After the property-advert checks: a seller who also writes "обращайтесь" keeps
   // the seller outreach (DM) instead of a plain removal.
   const ad = switches.smear ? detectForeignAd(text) : null;
   if (ad) {
-    return { plan: { category: "foreign_ad", steps: ad.deletable ? ["hide", "delete"] : ["hide"], reason: ad.reason }, buyerIntent,
+    // Чужая реклама — только скрыть (её можно вернуть); удалить — лишь по рубильнику «удалять, если не дали скрыть».
+    return { plan: { category: "foreign_ad", steps: ["hide"], reason: ad.reason }, buyerIntent,
       noBuyerLead: true, note: ad.reason };
   }
   return { plan: null, buyerIntent, noBuyerLead: false };

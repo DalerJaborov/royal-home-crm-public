@@ -74,7 +74,7 @@ export const SETTINGS_SWITCHES = [
   {
     key: "commentDeleteAfterRefusedHideEnabled",
     label: "Удалять объявления продавцов, которые Instagram не дал скрыть",
-    hint: "Включите — если Instagram или Facebook откажет скрыть объявление продавца или чужую рекламу, бот удалит его. Удаление нельзя отменить.",
+    hint: "Включите — если Instagram или Facebook откажет скрыть объявление продавца или чужую рекламу, бот удалит его. Удалённый комментарий не вернуть.",
     defaultOn: false,
   },
   {

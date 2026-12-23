@@ -389,8 +389,6 @@ const RECOMMENDS_US = re(
 export function commentRecommendsUs(text: string): boolean {
   return RECOMMENDS_US.test(text);
 }
-/** Цена услуги: «массаж 100 сомони», «укол 30 смн», «нарх 50». Для удаления рекламы услуг — вместе с контактом. */
-const SERVICE_PRICE = re(`(\\d\\s*(сомон${TAIL}|смн|с\\.|сом${EW}|\\$|долл${TAIL})|${BW}нарх${TAIL}\\s+\\d)`);
 /**
  * Призыв сменить веру или «изучить таухид» (e07c96ec). Само «Машаллах», «Иншаллах», «Ла илаҳа
  * иллаллоҳ» под постом про дом — благословение, его не трогаем: нужен ПРИЗЫВ.
@@ -402,12 +400,7 @@ const AGITATION = re(
 
 export interface ForeignAdVerdict {
   reason: string;
-  /**
-   * Можно ли УДАЛИТЬ (необратимо), а не только скрыть. Решение диспетчера 09.12: только при сильном
-   * признаке рекламы («реклама», 📢, сетевой маркетинг, цена услуги) И чужом контакте (не номер автора,
-   * не отметка друга). Намерение покупателя сюда не доходит вовсе (customerCommentIntent).
-   */
-  deletable: boolean;
+  /* Удаления у чужой рекламы нет (23.12.2026: новое удаление — только по рубильнику «удалять, если не дали скрыть»). */
 }
 
 /** Реклама чужого бизнеса, услуг, сетевого маркетинга или агитация — или null. */
@@ -417,8 +410,7 @@ export function detectForeignAd(text: string): ForeignAdVerdict | null {
   const contact = competitorContact(trimmed);
   const mlm = MLM.filter((r) => r.test(trimmed)).length;
   const service = SERVICE.filter((r) => r.test(trimmed)).length;
-  const strong = AD_STRONG.test(trimmed) || mlm >= 2 || (service >= 1 && SERVICE_PRICE.test(trimmed));
-  const verdict = (reason: string): ForeignAdVerdict => ({ reason, deletable: strong && contact !== null });
+  const verdict = (reason: string): ForeignAdVerdict => ({ reason });
   if (AGITATION.test(trimmed)) return verdict("агитация не по теме");
   const recommendsUs = RECOMMENDS_US.test(trimmed);
   // Пометка рекламы + чужой контакт: вопросы в рекламе риторические («Кор ё коргар меҷӯед?»).
@@ -509,9 +501,9 @@ export function detectSellerOffer(text: string): boolean {
  * `detectSellerOffer` (`withoutPhone`: под рубильником чужой рекламы у модерации, всегда — у текста ответа).
  * Продавец, который просит НАС помочь («продаю квартиру, помогите»), — клиент, не объявление: null.
  */
-export function detectSellerAdvert(text: string, options: { withoutPhone: boolean }): { reason: string } | null {
+export function detectSellerAdvert(text: string, options: { withoutPhone: boolean }): { reason: string; listing: boolean } | null {
   if (!text.trim() || commentAsksUsToSell(text)) return null;
   const listing = detectListingAd(text);
-  if (listing) return { reason: listing.reason };
-  return options.withoutPhone && detectSellerOffer(text) ? { reason: "объявление продавца" } : null;
+  if (listing) return { reason: listing.reason, listing: true };
+  return options.withoutPhone && detectSellerOffer(text) ? { reason: "объявление продавца", listing: false } : null;
 }

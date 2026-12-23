@@ -415,7 +415,8 @@ it("actual skip and moderation proposal use fresh scoped terminal CAS without Gr
 });
 
 const sellerAdvert = "Продаю квартиру 2 комнаты, 65 м2, цена 650000 сомони, +992987654321";
-function moderationWire(f: Fixture, fault: "none" | "unknown_dm" | "false_hide" | "changed_during_hide" | "invalid_dm_mid" = "none") {
+function moderationWire(f: Fixture, fault: "none" | "unknown_dm" | "false_hide" | "changed_during_hide" | "invalid_dm_mid" = "none",
+  deleteRefused: () => boolean = () => false) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (target: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(target));
@@ -438,7 +439,9 @@ function moderationWire(f: Fixture, fault: "none" | "unknown_dm" | "false_hide" 
       return new Response(JSON.stringify({ message_id: fault === "invalid_dm_mid" ? " " : `synthetic-owner-${f.ref.id}`,recipient_id:`native-dm-${f.ref.id}` }));
     }
     if (url.pathname === `/v23.0/${f.commentId}` && init?.method === "DELETE") {
-      calls.push("delete"); return new Response(JSON.stringify({ success: true }));
+      calls.push("delete");
+      return deleteRefused() ? new Response(JSON.stringify({error:{code:190,message:"Synthetic expired token"}}),{status:400})
+        : new Response(JSON.stringify({ success: true }));
     }
     throw new Error("Unexpected wire: model or other target is forbidden");
   }));
@@ -587,42 +590,28 @@ it("hide refused + switch ON never deletes smear: only the hide is retried (hunt
   } finally { await prisma.settings.update({where:{id:"singleton"},data:{commentDeleteAfterRefusedHideEnabled:false}}); }
 });
 it("an ACCEPTED step is resumed, not repeated, when a later step is refused (09.12)", async () => {
-  const f=await fixture("📢 РЕКЛАМА РОЙГОН Хизматрасонӣ ё мол доред? Ба WhatsApp муроҷиат кунед. +992 000 000 106");
-  let deleteRefused=true; const calls:string[]=[];
-  vi.stubGlobal("fetch", vi.fn(async (target: string | URL | Request, init?: RequestInit) => {
-    const url=new URL(String(target));
-    if (url.pathname===`/v23.0/${f.commentId}` && init?.method==="POST") { calls.push("hide"); return new Response(JSON.stringify({success:true})); }
-    if (url.pathname===`/v23.0/${f.commentId}` && init?.method==="DELETE") {
-      calls.push("delete");
-      return deleteRefused ? new Response(JSON.stringify({error:{code:190,message:"Synthetic expired token"}}),{status:400})
-        : new Response(JSON.stringify({success:true}));
-    }
-    throw new Error("Unexpected wire");
-  }));
-  await handle(f); expect(calls).toEqual(["hide","delete"]);
+  // 23.12: foreign adverts are hide-only by default; a seller listing (main's deletion set) exercises the resume.
+  const f=await fixture(sellerAdvert); let deleteRefused=true;
+  const calls=moderationWire(f,"none",()=>deleteRefused);
+  await handle(f); expect(calls).toEqual(["hide","private_reply","delete"]);
   expect((await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})).status).toBe("PENDING");
   await prisma.instagramComment.update({where:{id:f.ref.id},data:{status:"WORKING"}});
   deleteRefused=false;
   const retry={...f,row:await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})};
-  expect(await handle(retry)).toBe("deleted"); expect(calls).toEqual(["hide","delete","delete"]);
+  expect(await handle(retry)).toBe("deleted"); expect(calls).toEqual(["hide","private_reply","delete","delete"]);
   const done=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
-  expect(done.note).toMatch(/^managed_core:foreign_ad;hide:accepted;delete:accepted/);
+  expect(done.note).toMatch(/^managed_core:seller_ad;hide:accepted;private_reply:accepted;delete:accepted/);
 });
 it("hide reached Meta, delete ran out of window: recorded HIDDEN, no 'hide it by hand' push (review 09.12)", async () => {
-  const f=await fixture("📢 РЕКЛАМА РОЙГОН Хизматрасонӣ ё мол доред? Ба WhatsApp муроҷиат кунед. +992 000 000 106");
-  vi.stubGlobal("fetch", vi.fn(async (target: string | URL | Request, init?: RequestInit) => {
-    const url=new URL(String(target));
-    if (url.pathname===`/v23.0/${f.commentId}` && init?.method==="POST") return new Response(JSON.stringify({success:true}));
-    if (url.pathname===`/v23.0/${f.commentId}` && init?.method==="DELETE") return new Response(JSON.stringify({error:{code:190,message:"Synthetic expired token"}}),{status:400});
-    throw new Error("Unexpected wire");
-  }));
+  const f=await fixture(sellerAdvert); moderationWire(f,"none",()=>true);
   await handle(f);
-  expect((await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})).status).toBe("PENDING");
+  expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).status).toBe("PENDING");
   vi.spyOn(Date,"now").mockReturnValue(Date.now()+16*60_000);
   try {
     expect(await expireUnsentPublicAgentPlans()).toBeGreaterThanOrEqual(1);
     const row=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
-    expect(row).toMatchObject({status:"HIDDEN",note:"managed_core:foreign_ad;hide:accepted;moderation_window_expired"});
+    expect(row.status).toBe("HIDDEN");
+    expect(row.note).toMatch(/^managed_core:seller_ad;hide:accepted;.*moderation_window_expired$/);
     expect(row.hiddenAt).not.toBeNull();
   } finally {vi.restoreAllMocks();}
 });
