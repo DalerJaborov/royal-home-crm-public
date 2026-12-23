@@ -63,7 +63,9 @@ describe("по умолчанию удаляется только то, что �
   });
   it("чужая реклама и объявление без номера — без удаления; объявление с номером и рекламу агентства с номером main удалял", () => {
     expect(customerPublicModerationPlan(EXAMPLES[0]!, DEFAULTS)).toMatchObject({ category: "foreign_ad", steps: ["hide"] });
-    expect(customerPublicModerationPlan(EXAMPLES[7]!, DEFAULTS)).toMatchObject({ category: "seller_ad", steps: ["hide", "private_reply"] });
+    expect(customerPublicModerationPlan(EXAMPLES[7]!, DEFAULTS)).toBeNull();
+    expect(customerPublicModerationPlan("Хавлии фуруши дорем 6 сотих, @dom_example", DEFAULTS))
+      .toMatchObject({ category: "seller_ad", steps: ["hide", "private_reply"] });
     expect(customerPublicModerationPlan(EXAMPLES[6]!, DEFAULTS)?.steps).toContain("delete");
     expect(customerPublicModerationPlan(EXAMPLES[5]!, DEFAULTS)?.steps).toEqual(["delete"]);
   });

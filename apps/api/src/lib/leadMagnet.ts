@@ -864,6 +864,10 @@ export function funnelWriteToDmReply(keywords: readonly string[], language: "ru"
  * в личку. Только кампании с включённой выдачей в Facebook; иначе null (решает обычный путь).
  */
 export async function facebookCommentGuideKeywords(text: string): Promise<string[] | null> {
+  // Ревью 23.12.2026: только комментарий из самого слова-просьбы (одно-два слова, без вопроса). «Нарх чанд, дастур ҳам
+  // доред?» — вопрос: отвечает обычный путь. Такой короткий текст не бывает рекламой, поэтому модерация ему не нужна.
+  const words = text.normalize("NFKC").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/u).filter(Boolean);
+  if (words.length === 0 || words.length > 2 || /[?؟]/u.test(text)) return null;
   const campaigns = (await loadCampaigns()).filter((c) => c.enabled && c.deliverInFacebook && c.keywords.length > 0);
   const asked = campaigns.find((c) => directGuideAsk(text, c.keywords) !== null);
   return asked ? asked.keywords : null;

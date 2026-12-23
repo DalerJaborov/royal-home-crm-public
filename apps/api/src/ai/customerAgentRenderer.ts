@@ -556,6 +556,8 @@ export function customerBuyerGuideFollowText(language: "ru" | "tg"): string {
  * чтобы печать и отправка видели одно решение; показчик повторяет тот же отбор вторым поясом.
  */
 const PUBLIC_PROPERTY_EVIDENCE: ReadonlySet<string> = new Set(["facts", "publication_properties", "property_unresolved"]);
+const PUBLIC_QUESTION_MARK = /[?؟]/u;
+const PUBLIC_TO_US = new RegExp(`${BW}(?:вы|вас|вам|ваш\\p{L}*|шумо|доред|доре|мекунед|метавонед|royal|роял)${EW}`, "iu");
 const PUBLIC_KEPT_QUESTIONS: ReadonlySet<string> = new Set(["budget", "budget_currency", "location", "rooms", "preferences"]);
 function publicFactsUnasked(input: { surface: CustomerAgentSurface; requestedFacts?: readonly CustomerPropertyFactKind[]; decision: CustomerAgentDecision;
   inputText?: string }): boolean {
@@ -573,7 +575,12 @@ export function customerPublicUnaskedFacts(input: { decision: CustomerAgentDecis
   // Вопрос покупателю (бюджет, район, комнаты, пожелания) и вопрос о работе — не карточка, они остаются.
   const question = d.question.startsWith("job_") || PUBLIC_KEPT_QUESTIONS.has(d.question) ? d.question : "none";
   const social = d.social === "greet" || d.social === "thank" ? d.social : "none";
-  if (!refs.length && question === "none" && social === "none") return { kind: "skip", reason: "no_reply_needed" };
+  if (!refs.length && question === "none" && social === "none") {
+    // Человек явно спрашивает НАС, а вид вопроса не распознан («у вас ипотека есть?», «шумо ... доред?»): не молчим и не
+    // шлём карточку — сотруднику (ревью 23.12.2026). Без вопроса к нам («Аминь», шутка) — молчание.
+    return PUBLIC_QUESTION_MARK.test(input.inputText) && PUBLIC_TO_US.test(input.inputText)
+      ? { kind: "escalate", reason: "needs_staff" } : { kind: "skip", reason: "no_reply_needed" };
+  }
   return { kind: "reply", refs, social, question, ...(d.say !== undefined ? { say: d.say } : {}), ...(d.answer !== undefined ? { answer: d.answer } : {}) };
 }
 

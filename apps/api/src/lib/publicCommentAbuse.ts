@@ -252,7 +252,7 @@ const OTHER_TARGET = re(
 const WARNING = re(
   `(${BW}рисковать\\s+на\\s?кун${TAIL}|${BW}не\\s+(рискуйте|покупайте|берите|верьте|ведитесь|связывайтесь)${EW}|` +
     `${BW}(берегитесь|остерегайтесь)${EW}|${BW}(харид|бовар)\\s+на\\s?кун(ед|ен|етон)${EW}|${BW}нахар(ед|ен)${EW}|` +
-    `${BW}(э[хҳ]тиёт|эхтиет)\\s+шав(ед|ен)${EW}|${BW}фирефта\\s+нашав(ед|ен)${EW})`
+    `${BW}(э[хҳ]тиёт|эхтиет|e[hx]tiyot|extiyot)\\s+(шав(ед|ен)|shav(ed|en))${EW}|${BW}фирефта\\s+нашав(ед|ен)${EW})`
 );
 /** «Я из этой махалли»: «духтари махала» (dbde5648), «бачаи маҳалла», «я живу рядом», «соседи». */
 const LOCAL_WITNESS = re(
@@ -284,12 +284,16 @@ const PERSONAL_PAST = re(
 );
 const ROLE_WORD = re(`${BW}(агент${TAIL}|менеджер${TAIL}|сотрудник${TAIL}|договор${TAIL}|риелтор${TAIL}|риэлтор${TAIL})`);
 
-/** Личная жалоба клиента с резким словом: не прятать, а показать сотруднику (ревью 09.12). */
+/** Жалоба клиента с резким словом: не прятать, а показать сотруднику (ревью 09.12 и 23.12). */
 export function detectCustomerComplaint(text: string): boolean {
   const trimmed = text.trim();
   if (!trimmed || !accusationFound(trimmed)) return false;
   const personal = PERSONAL.test(trimmed);
-  return GRIEVANCE_DEAL.test(trimmed) || (personal && (PERSONAL_PAST.test(trimmed) || ROLE_WORD.test(trimmed)));
+  // Ревью 23.12.2026: обвинение БЕЗ призыва к другим («Ваши агенты врут про цену», «Фото фейк», «Дурӯғгӯянд инҳо») —
+  // жалоба: её видит сотрудник, бот не спорит и не скрывает. Скрывается только призыв («не покупайте», «идите к другим»).
+  const callToOthers = WARNING.test(trimmed) || REDIRECT.test(trimmed);
+  return GRIEVANCE_DEAL.test(trimmed) || !callToOthers ||
+    (personal && (PERSONAL_PAST.test(trimmed) || ROLE_WORD.test(trimmed)));
 }
 
 export interface SmearVerdict {
@@ -310,7 +314,9 @@ export function detectSmear(text: string): SmearVerdict | null {
   if (QUESTIONISH.test(trimmed) || DEFENCE.test(trimmed) || OTHER_TARGET.test(trimmed)) return null;
   const accusation = accusationFound(trimmed);
   const warning = WARNING.test(trimmed), local = LOCAL_WITNESS.test(trimmed), redirect = REDIRECT.test(trimmed);
-  if (!(accusation || redirect || (warning && local))) return null;
+  // Ревью 23.12.2026: скрываем только ПРИЗЫВ к другим: «не рискуйте/не покупайте» вместе с обвинением или увод к
+  // конкуренту. Одно обвинение без призыва — жалоба (detectCustomerComplaint выше), её видит сотрудник.
+  if (!(redirect || (accusation && warning))) return null;
   const signs = [accusation && "обвинение во лжи/обмане", warning && "отговаривает покупать", local && "«я местный»",
     redirect && "уводит к другому агентству"].filter(Boolean);
   return { reason: `клевета: ${signs.join(", ")}` };
@@ -484,9 +490,31 @@ const SELL_TG = re(`(${BW}ф[уӯ]р[уӯ]хта\\s+мешав${TAIL}|${BW}ме(
 const HAVE_PROPERTY = re(`${BW}(хона|[хҳ]авл[иӣ]|квартира|замин|участ(ок|ка)|котлован|катлаван)${TAIL}\\s+(\\p{L}+\\s+){0,2}(дорем|дорам|дорум)${EW}`);
 const HOUSE_SPEC = re(`(\\d\\s*-?\\s*(хонаг${TAIL}|комн${TAIL}|ош[её]на${TAIL}|этаж${TAIL}|сот${TAIL}|кв${EW}|м2|м²)|${BW}(хонагӣ|хонага|сотик|сотих|сотиқ|ошёна|ошена|этаж)${TAIL})`);
 
+/**
+ * Слово цены БЕЗ суммы — вопрос покупателя (ревью 23.12.2026: «Продается квартира 2 комнаты цена», «Продается 3 комн
+ * 5 этаж сколько», «Эта квартира продается 3 комнаты нарх» уходили в seller_ad). Сумма — число с валютой или «тыс/ҳазор»,
+ * либо «нарх 310», «цена 650000».
+ */
+const PRICE_ASK_WORD = re(`${BW}(сколько|скока|цен(а|у|ы)?|почем|почём|стоит|нарх${TAIL}|чанд${TAIL}|narx${TAIL}|narh${TAIL}|chand)${EW}`);
+const PRICE_AMOUNT = re(
+  `(\\d[\\d\\s.,]*\\s*(сомон${TAIL}|смн|сом${EW}|с${EW}|\\$|долл${TAIL}|тыс${TAIL}|т\\.?\\s?с|[хҳ]азор${TAIL}|млн)|` +
+    `${BW}(цен(а|ой)|нарх${TAIL}|narx${TAIL})\\s*[:\\-]?\\s*\\d{3}|${BW}(договорн${TAIL}|созиш${TAIL}|торг${TAIL}))`
+);
+/** Продавец о себе: «продаю», «продам», «мефурӯшам», «фуруши дорем», «хозяин», «собственник». */
+const SELLER_SELF = re(`${BW}(продаю|продам|продаём|продаем|мефур[уӯ]шам|мефур[уӯ]шем|хозяин|собственник|со[хҳ]иб${TAIL})${EW}|` +
+  `${BW}фур[уӯ]ши[йӣ]?\\s+(дорем|дорам|дорим)${EW}`);
+export function priceQuestionWithoutAmount(text: string): boolean {
+  return PRICE_ASK_WORD.test(text) && !PRICE_AMOUNT.test(text);
+}
+/** Есть ли в тексте чужой контакт: номер (не наш), ссылка, @страница. Без него объявление не модерируется (ревью 23.12). */
+export function sellerContactInText(text: string): boolean {
+  return foreignPhones(text).length > 0 || competitorContact(text) !== null;
+}
+
 /** Объявление продавца недвижимости (для плана модерации, не для заявки) — или false. */
 export function detectSellerOffer(text: string): boolean {
   const trimmed = text.trim();
+  if (priceQuestionWithoutAmount(trimmed)) return false;
   // «касе харидан мехохад, занг занед» — продавец зовёт покупателей, а не покупатель (S29 ревью 09.12).
   if (!trimmed || trimmed.includes("?") || (BUYER.test(trimmed) && !CALL_TO_BUYERS.test(trimmed))) return false;
   if (SELL_ADJ.test(trimmed)) return SELLER_HAS.test(trimmed) || SELLER_SIGN.test(trimmed) || foreignPhones(trimmed).length > 0;
@@ -503,7 +531,14 @@ export function detectSellerOffer(text: string): boolean {
  */
 export function detectSellerAdvert(text: string, options: { withoutPhone: boolean }): { reason: string; listing: boolean } | null {
   if (!text.trim() || commentAsksUsToSell(text)) return null;
+  // «Продается квартира 2 комнаты цена, мой номер …» — вопрос покупателя, а не объявление (ревью 23.12.2026): слово цены без
+  // суммы и без «продаю/дорем/хозяин» не скрываем и не удаляем. «Цена договорная, позвоните …» — продавец (сумма-заменитель).
+  if (priceQuestionWithoutAmount(text) && !SELLER_SELF.test(text)) return null;
   const listing = detectListingAd(text);
   if (listing) return { reason: listing.reason, listing: true };
-  return options.withoutPhone && detectSellerOffer(text) ? { reason: "объявление продавца", listing: false } : null;
+  // Модерация (withoutPhone=false): объявление нового детектора — только с чужим контактом (номер, ссылка, @). Без контакта
+  // это не seller_ad: не скрываем, не удаляем, «как продавцу» не пишем (ревью 23.12). Текст ответа (withoutPhone=true) —
+  // как в main: продавец своим словом («дорем», «продаю») получает приглашение в личку.
+  if (!detectSellerOffer(text)) return null;
+  return options.withoutPhone || sellerContactInText(text) ? { reason: "объявление продавца", listing: false } : null;
 }

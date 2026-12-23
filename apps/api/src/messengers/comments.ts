@@ -1439,12 +1439,22 @@ async function processClaimedComment(row: QueuedComment, stats: CommentRunStats)
  * приглашение уходит private reply, выдача — в Direct. null — комментарий не
  * воронки, разбор идёт дальше обычным путём.
  */
+const FB_GUIDE_CLAIM_NOTE = "lm_fb_write_dm_claim";
 async function tryFunnelComment(row: QueuedComment): Promise<keyof CommentRunStats | null> {
   if (row.channel === "FACEBOOK" && !row.parentId) {
     // Кодовое слово под постом Facebook (охота 22.12.2026): личное отсюда не уходит, поэтому только «напишите нам
     // в личку слово …» — без модели, которая обещала «мефиристем».
     const keywords = await facebookCommentGuideKeywords(row.text);
     if (!keywords) return null;
+    // Модерация раньше кодового слова (ревью 23.12.2026): мат, реклама, клевета идут обычным путём.
+    if (decidePublicComment(row.text, await loadCustomerPublicModerationSwitches()).plan) return null;
+    // Отметка ДО публикации: упали между ответом и записью — второго ответа не будет, строку смотрит человек.
+    const claimed = await prisma.instagramComment.updateMany({
+      where: { id: row.id, OR: [{ note: null }, { note: { not: FB_GUIDE_CLAIM_NOTE } }] }, data: { note: FB_GUIDE_CLAIM_NOTE } });
+    if (claimed.count !== 1) {
+      await finish(row.id, { status: "ESCALATED", note: "lm_fb_write_dm_unconfirmed" });
+      return "escalated";
+    }
     const account = await resolveIncomingAccount(row.channel, row.accountExternalId ?? undefined);
     const text = funnelWriteToDmReply(keywords, funnelReplyLanguage(row.text, keywords));
     const replyCommentId = await postCommentReply(row, text, account.token);

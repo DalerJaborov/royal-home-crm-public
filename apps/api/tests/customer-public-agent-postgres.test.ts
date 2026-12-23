@@ -1,5 +1,5 @@
 import { createHmac, createHash, randomUUID } from "node:crypto";
-import { finishStuckPublicReplies } from "../src/lib/publicCommentStuck.js";
+import { finishExhaustedComments, finishStuckPublicReplies } from "../src/lib/publicCommentStuck.js";
 import { commentSignalKind, plainCommentReason } from "../src/lib/commentWaitingAlert.js";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
@@ -764,10 +764,21 @@ it("a reply stuck in delivery (UNKNOWN or SUPPRESSED) and a row WORKING for 30+ 
   await prisma.instagramComment.update({ where: { id: f.ref.id }, data: { status: "WORKING" } });
   await prisma.$executeRaw`UPDATE "InstagramComment" SET "updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
   expect(await finishStuckPublicReplies(cut)).toBe(0);
-  // A comment older than two days stays as it is after a release: old rows are not processed in a batch.
+  // A comment older than two days is closed silently after a release (review 23.12): no staff summary about the past.
   await prisma.customerOutboxPart.update({ where: { id: (await part(f)).id }, data: { status: "SUPPRESSED" } });
   await prisma.$executeRaw`UPDATE "InstagramComment" SET "createdAt"=${new Date(Date.now() - 3 * 24 * 60 * 60_000)} WHERE "id"=${f.ref.id}`;
-  expect(await finishStuckPublicReplies(cut)).toBe(0);
+  expect(await finishStuckPublicReplies(cut)).toBe(1);
+  expect(await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } }))
+    .toMatchObject({ status: "SKIPPED", note: "stuck_old_closed", replyText: null });
+  expect(commentSignalKind("SKIPPED", "stuck_old_closed", null)).not.toBe("unanswered");
+  // Exhausted retries: fresh → FAILED for a person, older than two days → closed silently.
+  await prisma.instagramComment.update({ where: { id: f.ref.id }, data: { status: "WORKING", attempts: 9 } });
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishExhaustedComments(cut, 3)).toBe(1);
+  expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).status).toBe("SKIPPED");
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "status"='WORKING',"createdAt"=${new Date()},"updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishExhaustedComments(cut, 3)).toBe(1);
+  expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).status).toBe("FAILED");
   expect(commentSignalKind("ESCALATED", "managed_core:reply_not_sent", null)).toBe("unanswered");
   expect(plainCommentReason("ESCALATED", "managed_core:reply_not_sent")).toMatch(/ответа нет/u);
 });

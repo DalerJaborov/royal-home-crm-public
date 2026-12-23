@@ -17,15 +17,25 @@ describe("объявление продавца — скрыть (план selle
     "Хонаи фуруши дар 103-мкр 3-хонага 90-кв дар доми 15-ошиёна, ремонти замонави, харидора дар ватсап нависен 900000001",
     // Анкета «• Этаж: 13 … ТЕЛ:».
     "ХОНАИ ФУРУШИ СРОЧНА\n• Район: Шохмансур\n• Ремонт: коробка\n• Количество комнат: 2\n• Площадь: 67 м\n• Этаж: 13\nТЕЛ: 900000001",
-    // Без номера.
+  ])("%s", text => {
+    expect(detectSellerAdvert(text, { withoutPhone: true })).not.toBeNull();
+    expect(decidePublicComment(text, ON).plan?.category).toBe("seller_ad");
+    expect(customerPublicSellerOffer(text)).toBe(true);
+  });
+});
+
+// Ревью 23.12.2026: без чужого контакта объявление не модерируется (не скрываем и не удаляем); ответ — как в main:
+// продавцу своим словом бот предлагает написать в личку.
+describe("объявление без номера, ссылки и @ — не скрывать", () => {
+  it.each([
     "Салом катлавани фуруши дорем дар Апачон",
     "ХОНАИ ФУРУШИ ДАР 112МКР НАВАСТРОЙКА 6 ЭТАЖ 68КВ 2ХОНАГА СРОЧНО",
     "Дар Руссия хонаи замини фурухта мешавад 10 сотик 5 дара хона",
     "Мефурӯшам хонаамро, 3 хонагӣ, 6 ошёна",
     "Мо хавли дорем 6 сотих, хама шароит",
   ])("%s", text => {
-    expect(detectSellerAdvert(text, { withoutPhone: true })).not.toBeNull();
-    expect(decidePublicComment(text, ON).plan?.category).toBe("seller_ad");
+    expect(decidePublicComment(text, ON).plan).toBeNull();
+    expect(detectSellerAdvert(text, { withoutPhone: false })).toBeNull();
     expect(customerPublicSellerOffer(text)).toBe(true);
   });
 });

@@ -1212,6 +1212,27 @@ describe("Facebook: кодовое слово воронки — просьба 
     await prisma.leadMagnetCampaign.update({ where: { id: campaignId }, data: { deliverInFacebook: true } });
     invalidateLeadMagnetCache();
   });
+  it("кодовое слово рядом с вопросом — отвечает обычный путь, не воронка (ревью 23.12)", async () => {
+    const { facebookCommentGuideKeywords } = await import("../src/lib/leadMagnet.js");
+    expect(await facebookCommentGuideKeywords("Нарх чанд, Санчиш ҳам доред?")).toBeNull();
+    expect(await facebookCommentGuideKeywords("Санчиш лозим аст, нарх чанд пул мешавад")).toBeNull();
+    expect(await facebookCommentGuideKeywords("Санчиш!")).toEqual(["Санҷиш"]);
+  });
+  it("после падения между ответом и записью второй ответ не уходит (ревью 23.12)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: { body?: unknown; method?: string }) => {
+      graphCalls.push({ url: String(url), body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined,
+        method: init?.method });
+      return jsonResponse({ id: `fb-our-reply-${graphCalls.length}` });
+    }));
+    const row = (await prisma.instagramComment.create({ data: {
+      channel: "FACEBOOK", commentId: `fbk-${fbRunId}-3`, mediaId: `pageid_fbk${fbRunId}`, authorId: `fbk-author3-${fbRunId}`,
+      authorName: "synthetic", text: "Санчиш", replyDueAt: new Date(), note: "lm_fb_write_dm_claim",
+    } })) as QueuedComment;
+    const before = graphCalls.length;
+    expect(await handleComment(row)).toBe("escalated");
+    expect(graphCalls.slice(before).filter((c) => c.method === "POST")).toHaveLength(0);
+    expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: row.id } })).note).toBe("lm_fb_write_dm_unconfirmed");
+  });
 });
 
 /**

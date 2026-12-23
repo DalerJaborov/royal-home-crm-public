@@ -70,7 +70,10 @@ export function decidePublicComment(text: string, switches: CustomerPublicModera
     return { plan: spamOrHate(text), buyerIntent: true, noBuyerLead: false };
   }
   // Одна дверь «объявление продавца» с ответом бота (охота 22.12.2026, publicCommentAbuse.ts::detectSellerAdvert).
-  const advert = detectSellerAdvert(text, { withoutPhone: switches.smear });
+  const advert = switches.smear ? detectSellerAdvert(text, { withoutPhone: false }) : (() => {
+    const listing = detectSellerAdvert(text, { withoutPhone: false });
+    return listing?.listing ? listing : null;
+  })();
   const seller = !!advert;
   const agency = detectAgencyAd(text);
   // Contact words ("позвоните", "мой номер", "занг занед") cancel moderation only when the text has no
