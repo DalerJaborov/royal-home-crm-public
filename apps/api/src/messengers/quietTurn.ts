@@ -22,6 +22,15 @@ export function quietTurn(reason: BotQuietReason, fields: Omit<MessengerTurnResu
   return { reply: "", ...fields, ...quietFields(reason) };
 }
 
+/**
+ * Молчание внутреннего шага, после которого ход идёт дальше и ещё может ответить (оператор заявок принял номер по
+ * истории и сам решает, что сказать): в журнал хода «без ответа» НЕ пишется (ревью 23.12, М2). Финальное молчание
+ * такого хода пишет его собственный quietTurn.
+ */
+export function quietStep(reason: BotQuietReason, fields: Omit<MessengerTurnResult, "reply" | "shouldReply" | "quiet">): MessengerTurnResult {
+  return { reply: "", ...fields, shouldReply: false, quiet: reason };
+}
+
 /** Поля молчания для внутренних путей хода со своим типом результата; та же запись причины в трассу. */
 export function quietFields(reason: BotQuietReason): { shouldReply: false; quiet: BotQuietReason } {
   traceNoReply(reason);

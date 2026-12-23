@@ -20,6 +20,8 @@ const { processMessengerTurn } = await import("../src/messengers/conversation.js
 const { findStuckConversations } = await import("../src/lib/stuckConversations.js");
 const { operatorQuietReason } = await import("../src/messengers/quietTurn.js");
 const { BOT_QUIET_REASONS } = await import("@royal-home/shared");
+const { acceptLead } = await import("../src/messengers/conversation.js");
+const { withBotTurnTrace } = await import("../src/lib/botTurnTrace.js");
 
 const runId = Date.now().toString(36);
 let whatsapp: CustomerMessengerFixture;
@@ -73,5 +75,15 @@ describe("род причин молчания", () => {
     expect(last.quietDecision).toBeUndefined();
     await prisma.botConversation.update({ where: { id: conv.id }, data: { lastMessageAt: ago(31) } });
     expect((await findStuckConversations()).map((r) => r.id)).toContain(conv.id);
+  });
+
+  it("приём заявки оператором по истории (fromHistory): в журнал хода не пишется ложное «без ответа» — ход ещё может ответить (М2)", async () => {
+    const conversation = await whatsapp.ensureConversation(`99299${runId.slice(-4)}03`);
+    const rows: Array<{ outcome: string; outcomeReason?: string | null }> = [];
+    const result = await withBotTurnTrace({ channel: "WHATSAPP", source: "webhook" }, () => acceptLead(conversation.id, "WHATSAPP", null,
+      "+992 90 123 45 67", { stage: "chatting" }, [], { silent: true, fromHistory: true }),
+      { enabled: true, secret: "fictional-db-trace-key-only-for-tests-0000", text: false, write: (row) => { rows.push(row as never); } });
+    expect(result).toMatchObject({ shouldReply: false, quiet: "lead_silent" });
+    expect({ outcome: rows.at(-1)?.outcome, reason: rows.at(-1)?.outcomeReason ?? null }).toEqual({ outcome: "completed", reason: null });
   });
 });

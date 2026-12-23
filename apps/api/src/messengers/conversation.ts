@@ -12,7 +12,7 @@ import { processScopedCustomerQualifierTurn } from "./customerQualifierTurn.js";
 import { recordScopedCustomerInput } from "../lib/customerQualifierLedger.js";
 import { keepIncomingMediaForStaff } from "../lib/customerInputMedia.js";
 import type { MessengerChannel, MessengerTurnInput, MessengerTurnResult } from "./turnTypes.js";
-import { operatorQuietReason, quietFields, quietIsDecision, quietTurn, stampQuietDecision } from "./quietTurn.js";
+import { operatorQuietReason, quietFields, quietIsDecision, quietTurn, quietStep, stampQuietDecision } from "./quietTurn.js";
 export type { MessengerChannel, MessengerTurnInput, MessengerTurnResult } from "./turnTypes.js";
 import { boundedCustomerPropertyBatch, customerPropertyPromptHistory, customerPropertyTurnTerminal } from "../lib/customerPropertyHistory.js";
 import { classifyCustomerPropertyFactIntent } from "../lib/customerPropertyFactIntent.js";
@@ -874,11 +874,14 @@ export async function acceptLead(
     commentPhoneHoldUntil?: Date;
   }
 ): Promise<MessengerTurnResult> {
+  // Оператор заявок (fromHistory) после приёма идёт дальше и может ответить сам: его шаг не пишет в журнал хода
+  // «без ответа» (ревью 23.12, М2). Живой ход и тихий приём — прежняя дверь quietTurn.
+  const leadQuiet = options?.fromHistory ? quietStep : quietTurn;
   // ПРОВЕРЯЮЩИЙ ИЗ НАСТРОЕК (20.11.2026, lib/botReviewers.ts) — одна дверь для всех путей приёма: живой ход, ядро, сторож
   // лидов. Тестовая заявка карточкой не становится и агентам не уходит; номер сотрудника по-прежнему отсекает приём ниже.
   if (await isReviewerPhone(phone, options?.whatsappPhone)) {
     console.log(`[lead] проверяющий: заявка не заводится (диалог ${conversationId})`);
-    return quietTurn("lead_silent", { ready: false, accepted: false, reviewer: true });
+    return leadQuiet("lead_silent", { ready: false, accepted: false, reviewer: true });
   }
   // Без учёта регистра, общим правилом на все каналы (ночная проверка
   // 24.09.2026): раньше здесь стояло точное сравнение, и «сино» из разговора
@@ -1218,7 +1221,8 @@ export async function acceptLead(
      * бы денег ради фразы, которую никто не отправит, а запись реплики и сдвиг
      * lastMessageAt и были той самой петлёй (см. `fromHistory` выше).
      */
-    if (options?.fromHistory) return quietTurn("lead_silent", { ready: false, accepted: false });
+    // Оператор заявок идёт дальше и может ответить сам: шаг без записи «без ответа» в журнал хода (ревью 23.12, М2).
+    if (options?.fromHistory) return leadQuiet("lead_silent", { ready: false, accepted: false });
     if (options?.silent) {
       // Тихий приём: бот молчит по правилам выше, но слова клиента обязаны быть
       // видны агенту. Модель не зовём — отправлять всё равно нечего.
@@ -1236,7 +1240,7 @@ export async function acceptLead(
         where: { id: conversationId },
         data: { lastMessageAt: new Date(), readAt: null },
       });
-      return quietTurn("lead_silent", { ready: false, accepted: false });
+      return leadQuiet("lead_silent", { ready: false, accepted: false });
     }
     /**
      * НОМЕР — ЭТО НЕ КОНЕЦ РАЗГОВОРА С КАНДИДАТОМ (владелец 17.09.2026: «ИИ не
@@ -1359,7 +1363,7 @@ export async function acceptLead(
           `не удался. Реплика клиента с номером сохранена в переписку, карточка не заведена: откройте переписку и заведите её руками.`
       );
     }
-    return quietTurn("lead_silent", { ready: true, accepted: true });
+    return leadQuiet("lead_silent", { ready: true, accepted: true });
   }
 
   let lead: { clientId: string; created: boolean };
@@ -1595,7 +1599,7 @@ export async function acceptLead(
         data: { lastMessageAt: new Date(), readAt: null },
       });
     }
-    return quietTurn("lead_silent", { ready: true, accepted: true });
+    return leadQuiet("lead_silent", { ready: true, accepted: true });
   }
   /**
    * НИКАКОГО «АГЕНТ СВЯЖЕТСЯ» ДЛЯ ЛЮБОГО kind=OTHER (владелец 17.09.2026, доразбор
