@@ -102,10 +102,12 @@ const FOLLOW_ASK: Record<string, string> = {
   ru: "Этот файл мы отправляем подписчикам. Подпишитесь на нашу страницу, и я сразу пришлю.",
 };
 
-const FILE_CAPTION: Record<string, string> = {
+/** Подпись после файла. Одна на все пути выдачи гайда (здесь и в lib/leadMagnet.ts, WhatsApp/Facebook). */
+export const GUIDE_FILE_CAPTION: Record<"ru" | "tg", string> = {
   tg: "Фиристодам, дар он ҳама чиз навишта шудааст.",
   ru: "Отправил, там всё подробно расписано.",
 };
+const FILE_CAPTION = GUIDE_FILE_CAPTION;
 
 /**
  * Отдаёт гид, если он нужен, ещё не уходил и человек подписан.

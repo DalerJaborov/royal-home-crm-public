@@ -10229,6 +10229,11 @@ model LeadMagnetCampaign {
   /// пришедших берёт файл и уходит: платить за ход модели каждому «спасибо»
   /// незачем, а живой вопрос всё равно увидит агент в переписке.
   handoffToBot         Boolean           @default(true)
+  /// Выдавать файл в WhatsApp и Facebook Messenger сразу, без подписки (решение
+  /// владельца 23.12.2026). Человек пишет слово из рекламы в эти каналы, и файл
+  /// уходит в ответ; подписаться там не на что. Instagram этими полями не меняется.
+  deliverInWhatsapp    Boolean           @default(true)
+  deliverInFacebook    Boolean           @default(true)
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   createdById          String?
@@ -10245,8 +10250,12 @@ model LeadMagnetDelivery {
   id              String             @id @default(uuid())
   campaignId      String
   campaign        LeadMagnetCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  /// Идентификатор человека в Instagram. У комментария и у личного сообщения он
-  /// один и тот же, поэтому по нему и связываются два конца воронки.
+  /// Канал выдачи: INSTAGRAM (воронка с подпиской), WHATSAPP или FACEBOOK (файл
+  /// сразу, 23.12.2026). Все выдачи до этого дня — Instagram, им и ставится умолчание.
+  channel         String             @default("INSTAGRAM")
+  /// Идентификатор человека В ЭТОМ КАНАЛЕ: в Instagram IGSID (у комментария и у
+  /// личного сообщения он один и тот же), в WhatsApp номер, в Messenger PSID.
+  /// Имя поля историческое; без `channel` рядом оно ничего не значит.
   igUserId        String
   username        String?
   /// Комментарий, с которого всё началось, и его текст — для журнала.
@@ -10283,7 +10292,7 @@ model LeadMagnetDelivery {
   lastError       String?
   updatedAt       DateTime           @updatedAt
 
-  @@unique([campaignId, igUserId])
+  @@unique([campaignId, channel, igUserId])
   @@index([igUserId, state])
   @@index([campaignId, state])
 }

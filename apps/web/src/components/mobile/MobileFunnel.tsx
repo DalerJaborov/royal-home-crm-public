@@ -7,7 +7,7 @@ import { DismissibleHint } from "../ui/DismissibleHint";
 import { Pagination } from "../Pagination";
 import { useCan } from "../../lib/permissions";
 import { relativeTime } from "../../lib/format";
-import { journalTotals, resolveEditingCampaign } from "../../lib/leadMagnetView";
+import { deliveryWho, followLabel, journalTotals, resolveEditingCampaign } from "../../lib/leadMagnetView";
 import {
   useDeleteLeadMagnet,
   useDuplicateLeadMagnet,
@@ -18,7 +18,7 @@ import {
 } from "../../hooks/useLeadMagnets";
 import { FunnelEditor } from "../../pages/settings/FunnelEditor";
 import { FunnelRehearsal } from "../../pages/settings/FunnelRehearsal";
-import { campaignTerms, deliveryChip, followLabel } from "../../pages/settings/FunnelTab";
+import { campaignTerms, deliveryChip } from "../../pages/settings/FunnelTab";
 import { useRoyalSectionName } from "../look/clients/RoyalSection";
 
 /**
@@ -97,7 +97,7 @@ export function MobileFunnel() {
           <DismissibleHint id="funnel-intro-mobile">
             Instagram разрешает по комментарию отправить <b>одно</b> сообщение, поэтому первым уходит не файл, а
             кнопка. Если бот в Instagram выключен, новых людей воронка не ловит; тем, кого уже пригласили, файл
-            уходит в любом случае.
+            уходит в любом случае. В WhatsApp и Facebook файл уходит сразу, без подписки.
           </DismissibleHint>
         </div>
 
@@ -453,10 +453,10 @@ function Journal({
                   <b>
                     {d.clientShortId ? (
                       <Link className="lk" to={`/clients/${d.clientShortId}`}>
-                        {d.username ? `@${d.username}` : "Подписчик"}
+                        {deliveryWho(d)}
                       </Link>
                     ) : (
-                      (d.username ? `@${d.username}` : "Подписчик")
+                      deliveryWho(d)
                     )}
                   </b>
                   <span>

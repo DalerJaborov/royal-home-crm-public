@@ -68,6 +68,9 @@ type Draft = {
   deliveredText: string;
   link: string;
   handoffToBot: boolean;
+  /** WhatsApp и Facebook: файл сразу, без подписки (23.12.2026). */
+  deliverInWhatsapp: boolean;
+  deliverInFacebook: boolean;
 };
 
 function toDraft(campaign: LeadMagnetCampaignRow | null): Draft {
@@ -93,6 +96,8 @@ function toDraft(campaign: LeadMagnetCampaignRow | null): Draft {
     deliveredText: campaign?.deliveredText ?? LEAD_MAGNET_DEFAULTS.deliveredText,
     link: campaign?.link ?? "",
     handoffToBot: campaign?.handoffToBot ?? true,
+    deliverInWhatsapp: campaign?.deliverInWhatsapp ?? true,
+    deliverInFacebook: campaign?.deliverInFacebook ?? true,
   };
 }
 
@@ -365,6 +370,40 @@ export function FunnelEditor({
               }
               warning={!draft.requireFollow ? "Сначала включите «Требовать подписку» — без проверки подписки кнопки «Я подписался» человек не увидит." : null}
             />
+          </Card>
+
+          {/* Решение владельца 23.12.2026: реклама обещает гайд и в WhatsApp, и в
+              Messenger, а выдавал его только Instagram — 12 человек за три дня
+              остались ни с чем. Подписываться там не на что, поэтому файл сразу. */}
+          <Card title="WhatsApp и Facebook" note="Файл сразу, без подписки">
+            <SwitchRow
+              title="Выдавать в WhatsApp"
+              on={draft.deliverInWhatsapp}
+              onToggle={() => set("deliverInWhatsapp", !draft.deliverInWhatsapp)}
+              hint={
+                draft.deliverInWhatsapp
+                  ? "Человек пишет в WhatsApp ключевое слово или просит гайд своими словами («дастур», «санҷиш», «15 қоида», «гайд») — сразу получает файл. Подписку не спрашиваем."
+                  : "В WhatsApp файл не выдаём: на просьбу гайда отвечает обычный бот."
+              }
+            />
+            <SwitchRow
+              title="Выдавать в Facebook"
+              on={draft.deliverInFacebook}
+              onToggle={() => set("deliverInFacebook", !draft.deliverInFacebook)}
+              hint={
+                draft.deliverInFacebook
+                  ? "То же в Messenger: ключевое слово или просьба гайда — файл сразу, без подписки."
+                  : "В Messenger файл не выдаём: на просьбу гайда отвечает обычный бот."
+              }
+            />
+            <div className="quiet">
+              <span className="dot" />
+              <span className="txt">
+                Туда уходит файл на языке человека, а после него «Отправил, там всё подробно расписано». Не ушёл файл —
+                отправим ссылку. Не ушла и она — человеку честно скажем, что не получилось, в выдачах появится строка «Не дошло», а в журнале ошибок — запись. После файла
+                разговор продолжает обычный бот.
+              </span>
+            </div>
           </Card>
 
           {/* Три вида выдачи, и ни один не «правильнее» другого. Пишем это прямо,
