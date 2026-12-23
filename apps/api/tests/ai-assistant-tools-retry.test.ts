@@ -112,6 +112,51 @@ describe("1.2 — повторы на пути инструментов", () => 
     expect(outcome).toMatchObject({ ok: false, code: "stream_interrupted", retryable: true });
   });
 
+  // 23.12.2026 (охота на ошибки 22.12: 3 обрыва ответа Шабнам за 14 дней): один автоповтор шага, только если в ходе не было записи.
+  const cut = () => new Response(JSON.stringify({
+    candidates: [{ content: { parts: [{ text: "обрыв" }] }, finishReason: "MAX_TOKENS" }],
+    usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 3 },
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+  it("обрыв (MAX_TOKENS) без записи в ходе: один автоповтор шага, человек получает ответ", async () => {
+    resetAssistantRuntimeCache();
+    let generations = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith(":countTokens")) return new Response(JSON.stringify({ totalTokens: 1000 }));
+      return ++generations === 1 ? cut() : textResponse("Готово.");
+    }));
+    expect(await runAssistantDetailed([{ role: "user", content: "Сколько у меня клиентов?" }], actor)).toEqual({ ok: true, reply: "Готово." });
+    expect(generations).toBe(2);
+  });
+
+  it("обрыв дважды подряд: автоповтор один, дальше прежнее «повторите»", async () => {
+    resetAssistantRuntimeCache();
+    let generations = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith(":countTokens")) return new Response(JSON.stringify({ totalTokens: 1000 }));
+      generations++;
+      return cut();
+    }));
+    expect(await runAssistantDetailed([{ role: "user", content: "Сводка" }], actor)).toMatchObject({ ok: false, code: "stream_interrupted" });
+    expect(generations).toBe(2);
+  });
+
+  it("обрыв после вызова пишущего инструмента: автоповтора нет (запись могла пройти)", async () => {
+    resetAssistantRuntimeCache();
+    let generations = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith(":countTokens")) return new Response(JSON.stringify({ totalTokens: 1000 }));
+      if (++generations === 1) {
+        return new Response(JSON.stringify({
+          candidates: [{ content: { parts: [{ functionCall: { name: "create_task", args: { title: "Позвонить клиенту", dueAt: "2026-12-24T09:00:00+05:00" } } }] }, finishReason: "STOP" }],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 3 },
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return generations === 2 ? cut() : textResponse("Готово.");
+    }));
+    await runAssistantDetailed([{ role: "user", content: "Поставь задачу позвонить клиенту завтра" }], actor);
+    expect(generations).toBe(2);
+  });
+
   it("503 без конца — повторы укладываются в срок, после него ни попытки, ни паузы", async () => {
     const fetchMock = vi.fn(async () => new Response("overloaded", { status: 503 }));
     vi.stubGlobal("fetch", fetchMock);

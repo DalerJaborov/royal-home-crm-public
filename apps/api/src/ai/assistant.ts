@@ -1788,6 +1788,8 @@ export async function runAssistantDetailed(
   // failureOf отличает «вопрос велик» от «Google повторял после сбоя».
   let sizeRefusals = 0;
   let attemptsUsed = 0;
+  // Один автоповтор шага на ход при обрыве ответа самой моделью (MAX_TOKENS / MALFORMED_FUNCTION_CALL), 23.12.2026.
+  let cutRetried = false;
   const replied = (reply: string, outcome: AssistantTurnOutcome, reason: string | null = null): AssistantOutcome => {
     turnLog.outcome = outcome;
     turnLog.reason = reason ?? (shrinkEvents > 0 ? "input_shrunk" : null);
@@ -1978,6 +1980,21 @@ export async function runAssistantDetailed(
           );
           break;
         } catch (err) {
+          /**
+           * ОБРЫВ ОТВЕТА САМОЙ МОДЕЛЬЮ — ОДИН АВТОПОВТОР (23.12.2026, охота на ошибки 22.12: 3 обрыва за 14 дней, человек
+           * получал «повторите вопрос»). Обрыв вероятностный: тот же шаг со второго раза обычно проходит. Только если:
+           *  - в ходе НЕ вызывался пишущий инструмент (запись могла пройти — повтор шага мог бы сделать её второй раз);
+           *  - ответ не идёт потоком (часть текста уже у человека, повтор дал бы её дважды);
+           *  - это первый такой повтор в ходе. Попытка идёт через тот же beforeAttempt: счётчик вызовов и кошелёк хода.
+           */
+          const cutCause = (err instanceof ModelCallError ? err.original : null) as { code?: unknown; finishReason?: unknown } | null;
+          if (!cutRetried && !onToken && cutCause?.code === "assistant_incomplete_turn"
+            && (cutCause.finishReason === "MAX_TOKENS" || cutCause.finishReason === "MALFORMED_FUNCTION_CALL")
+            && !collected.some((entry) => isWriteTool(entry.name)) && turnWrites.done.length === 0 && turnWrites.pending.length === 0) {
+            cutRetried = true;
+            console.warn("[ai:assistant] ответ оборван моделью, один повтор шага:", cutCause.finishReason);
+            continue;
+          }
           const measure = assistantLimitMeasureOf(err instanceof ModelCallError ? err.original : null);
           const sizeReason = limitReasonOf(err);
           // «Велик вход» и «конверт хода кончается, но ужатый запрос влезет в остаток» (у второго
