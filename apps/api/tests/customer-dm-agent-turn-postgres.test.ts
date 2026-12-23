@@ -901,7 +901,7 @@ describe("actual durable DM common core", () => {
     const parts = await prisma.customerOutboxPart.findMany({ where: { ticketEventKey: f.eventKey } });
     expect(parts).toHaveLength(1);
     expect(decodeCustomerOutboxPayload(parts[0])).toEqual({ kind: "text",
-      text: "Это точно подскажет наш агент. Напишите, пожалуйста, ваш номер телефона, чтобы агент вам позвонил." });
+      text: "Это точно подскажет наш специалист. Напишите, пожалуйста, ваш номер телефона, чтобы специалист вам позвонил." });
   });
   it("keeps the accepted model usage but holds OUT when an employee pauses the original native during generation", async () => {
     const f = await fixture(); f.setOnGenerate(async () => {
@@ -1133,7 +1133,7 @@ describe("never silence (16.11.2026)", () => {
     const f = await fixture("Мне назначили собеседование сегодня в 11. Я подошёл, а тут никто не в курсе");
     f.setReplies([[{ text: JSON.stringify({ kind: "escalate", reason: "needs_staff" }) }]]);
     expect(await textOf(await runCustomerDmAgentTurn(f.eventKey))).toEqual({ kind: "text",
-      text: "Это точно подскажет наш агент. Напишите, пожалуйста, ваш номер телефона, чтобы агент вам позвонил." });
+      text: "Это точно подскажет наш специалист. Напишите, пожалуйста, ваш номер телефона, чтобы специалист вам позвонил." });
   });
   it("Tajik buyer ready to go to the showing: the Tajik line («шумо»), and the second time no second phone request", async () => {
     const f = await fixture("Мо харидори аникем, фахмонен, рафта бинем, гучо равем?");
@@ -1171,14 +1171,14 @@ describe("never silence (16.11.2026)", () => {
         const parts = await prisma.customerOutboxPart.findMany({ where: { id: { in: result.partIds } } });
         for (const part of parts) {
           const payload = decodeCustomerOutboxPayload(part);
-          expect(payload.kind === "text" ? payload.text : "").not.toContain("агенти мо");
-          expect(payload.kind === "text" ? payload.text : "").not.toContain("наш агент");
+          expect(payload.kind === "text" ? payload.text : "").not.toContain("мутахассиси мо");
+          expect(payload.kind === "text" ? payload.text : "").not.toContain("наш специалист");
         }
       }
       // and a real question with the same cut reply DOES get the line (the branch is alive)
       const g = await fixture("Хона даркор, нархаш чанд?");
       expect(await textOf(await runCustomerDmAgentTurn(g.eventKey))).toMatchObject({ kind: "text",
-        text: expect.stringContaining("агенти мо") });
+        text: expect.stringContaining("мутахассиси мо") });
     } finally { spy.mockRestore(); }
   });
   it("«Хорошо, спасибо» with the model insisting on skip: no hand-off line, no outbox (review #205, В-1)", async () => {

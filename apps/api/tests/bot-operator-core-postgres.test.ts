@@ -274,12 +274,12 @@ describe("оператор приёма заявок на настоящем п�
     const second = await f.receive("С 11 до 2.30 удобно");
     // Пожелание клиента повторяем его словами (живая находка 33, 25.11.2026); своего срока бот не называет.
     // Часы не досчитываем: «с 11 до 2:30» — слова клиента (ревью #425).
-    expect(await plannedText(second)).toBe("Записал для агента удобное вам время: «с 11 до 2:30».");
+    expect(await plannedText(second)).toBe("Записал для специалиста удобное вам время: «с 11 до 2:30».");
     expect((await intakeJob(second, true))?.payload).toMatchObject({ scenario: "note" });
     coreModelUntouched(f);
   });
 
-  it("случай 6, WhatsApp по-таджикски: покупатель — заявка сразу, ответ «2 хонага…» — «Ба агент расондам.», без списка", async () => {
+  it("случай 6, WhatsApp по-таджикски: покупатель — заявка сразу, ответ «2 хонага…» — «Ба мутахассис расондам.», без списка", async () => {
     understandModel.mockImplementation(async (request: { user: string }) => {
       const current = (JSON.parse(request.user) as { currentClientMessage: string }).currentClientMessage;
       return current.startsWith("Хона") ? { ...EMPTY_ANSWER, role: "buyer", roleQuote: "Хона мехарам", district: "Сино", language: "tg" } : null;
@@ -293,7 +293,7 @@ describe("оператор приёма заявок на настоящем п�
     await settle(f.eventKey);
     const second = await f.receive("2 хонага, ремонт, 700 ҳазор");
     const text = await plannedText(second);
-    expect(text).toBe("Ба агент расондам.");
+    expect(text).toBe("Ба мутахассис расондам.");
     expect(text).not.toMatch(/№|https?:/u);
     coreModelUntouched(f);
   });
@@ -308,11 +308,11 @@ describe("оператор приёма заявок на настоящем п�
     await prisma.botConversation.update({ where: { id: conversationId }, data: { adPropertyId: propertyId, adTopic: "property" } });
     // 24.11.2026 (находка 17, 71178348): вопрос об услугах — ответ об услугах, а не цена объекта.
     expect(await plannedText(f.eventKey)).toBe("Для покупателя наши услуги бесплатны. " +
-      "Если хотите, агент позвонит, всё подробно расскажет и покажет.");
+      "Если хотите, специалист позвонит, всё подробно расскажет и покажет.");
     await settle(f.eventKey);
     const second = await f.receive("918 22 33 47");
     // Аудит личек 09.12.2026, класс 1: голый номер цену не спрашивает — строки объекта с ценой нет, заявка по объекту есть.
-    expect(await plannedText(second)).toBe("Спасибо, номер получил, агент вам позвонит.");
+    expect(await plannedText(second)).toBe("Спасибо, номер получил, специалист вам позвонит.");
     const lead = await intakeJob(second);
     expect(lead?.payload).toMatchObject({ scenario: "property", propertyId });
     await settle(second);
@@ -351,7 +351,7 @@ describe("оператор приёма заявок на настоящем п�
     await settle(answer);
     const second = await f.receive("Я хочу продоват свою квартиру");
     // 20.11.2026: после заявки не тишина — «Ваша заявка у агента…» (язык разговора — по последним словам клиента).
-    expect(await plannedText(second)).toMatch(/^(?:Ваша заявка у агента, он с вами свяжется\.|Дархостатон назди мутахассис аст, ӯ бо шумо тамос мегирад\.)$/u);
+    expect(await plannedText(second)).toMatch(/^(?:Ваша заявка у специалиста, он с вами свяжется\.|Дархостатон назди мутахассис аст, ӯ бо шумо тамос мегирад\.)$/u);
     expect(await operatorStateOf(await conversationOf(f.eventKey))).toMatchObject({ version: 2, role: "seller", leadAccepted: true });
     coreModelUntouched(f);
   });
@@ -408,7 +408,7 @@ describe("ревью 19.11: недостающие тесты подключен
     await settle(f.eventKey);
     const second = await f.receive("918 22 33 49");
     // Вопрос о деталях уже звучал первым ответом — строка заявки его не повторяет.
-    expect(await plannedText(second)).toBe("Спасибо, номер получил, агент вам позвонит.");
+    expect(await plannedText(second)).toBe("Спасибо, номер получил, специалист вам позвонит.");
     expect((await intakeJob(second))?.payload).toMatchObject({ scenario: "seller", propertyId: null });
     coreModelUntouched(f);
   });
