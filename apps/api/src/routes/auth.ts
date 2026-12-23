@@ -3,7 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { signAccessToken, signRefreshToken, verifyRefreshToken, refreshTtlMs } from "../auth/jwt.js";
-import { signPending2faToken, verifyPending2faToken } from "../lib/pending-2fa.js";
+import { pending2faDeviceMark, pendingDeviceMark, signPending2faToken, verifyPending2faToken } from "../lib/pending-2fa.js";
 import { verifyTotpCode } from "../lib/totp.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { requireAuth } from "../auth/middleware.js";
@@ -14,7 +14,16 @@ import { createOrRefreshSession, touchSession, revokeSession } from "../lib/sess
 import { isTransientDbError } from "../lib/concurrency.js";
 import { logSystemError } from "../lib/systemError.js";
 import { clearLoginFailures, recordLoginFailure, throttleLoginIfNeeded } from "../lib/loginThrottle.js";
-import { ackLoginCodePush, codeSourceFor, issueLoginCode, issueUnknownPhoneCode, maskPhoneForHint, verifyLoginCode } from "../lib/loginSmsCode.js";
+import {
+  ackLoginCodePush,
+  codeSourceFor,
+  issueLoginCode,
+  issueUnknownPhoneCode,
+  maskPhoneForHint,
+  OTHER_DEVICE_CODE_ERROR,
+  verifyLoginCode,
+  verifyUnknownPhoneCode,
+} from "../lib/loginSmsCode.js";
 import { clientDeviceId } from "../lib/deviceKey.js";
 import { staffPhoneLookupForms } from "@royal-home/shared";
 import { buildAuthenticationOptions, verifyAuthentication, passkeyLoginEnabled } from "../lib/passkeys.js";
@@ -145,10 +154,9 @@ authRouter.post("/login/code", async (req, res) => {
   });
   if (!agent) {
     recordLoginFailure(phone);
-    // Тот же вид ответа, что у настоящей учётки (23.12.2026): подсказка — цифры набранного номера,
-    // пауза до повтора и предел за час — те же (issueUnknownPhoneCode). Канал и признак Telegram
-    // честные: сотрудник с опечаткой в номере не должен ждать уведомление, которого не будет.
-    // Токен подписан на несуществующий id — проверка кода по нему всегда скажет «Неверный код».
+    // Тот же вид ответа, что у настоящей учётки (23–24.12.2026): подсказка — цифры набранного номера,
+    // пауза, часовой и суточные пределы — те же (issueUnknownPhoneCode). Канал и признак Telegram честные: сотрудник с опечаткой в номере не
+    // должен ждать уведомление, которого не будет. Токен — на подставной id (unknownPhoneSubject).
     const emulated = issueUnknownPhoneCode(phone);
     if (!emulated.ok) {
       if (emulated.retryAfterSec !== undefined) {
@@ -158,7 +166,7 @@ authRouter.post("/login/code", async (req, res) => {
       return res.status(503).json({ error: emulated.error, ...blockedBody(emulated.blockedUntilMs, emulated.blockReason) });
     }
     return res.json({
-      pendingToken: signPending2faToken(`none:${randomUUID()}`, "sms"),
+      pendingToken: signPending2faToken(emulated.subject, "sms", clientDeviceId(req)),
       channel: "sms",
       phoneHint: maskPhoneForHint(phone),
       resendAfterSec: 60,
@@ -177,7 +185,7 @@ authRouter.post("/login/code", async (req, res) => {
     return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) });
   }
   res.json({
-    pendingToken: signPending2faToken(agent.id, "sms"),
+    pendingToken: signPending2faToken(agent.id, "sms", clientDeviceId(req)),
     channel: issued.channel,
     phoneHint: maskPhoneForHint(agent.phone),
     resendAfterSec: issued.resendAfterSec ?? 60,
@@ -211,9 +219,21 @@ authRouter.post("/login/verify-code", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "Введите шесть цифр кода" });
   const agentId = verifyPending2faToken(parsed.data.pendingToken, "sms");
   if (!agentId) return res.status(401).json({ error: "Время входа истекло, запросите код заново" });
+  // Код вводится на том устройстве, где его запросили (24.12.2026): иначе честный текст, одинаковый
+  // для сотрудника и номера без учётки (проверка до базы).
+  // Рубильник: LOGIN_CODE_SAME_DEVICE=0 выключает сверку (код снова принимается с любого устройства).
+  const mark = process.env.LOGIN_CODE_SAME_DEVICE === "0" ? undefined : pending2faDeviceMark(parsed.data.pendingToken);
+  if (mark !== undefined && mark !== pendingDeviceMark(clientDeviceId(req))) {
+    return res.status(401).json({ error: OTHER_DEVICE_CODE_ERROR });
+  }
+  // Токен до 24.12.2026 для номера без учётки.
   if (agentId.startsWith("none:")) return res.status(401).json({ error: "Неверный код" });
   const agent = await prisma.agent.findUnique({ where: { id: agentId } });
-  if (!agent || !agent.isActive) return res.status(401).json({ error: "Неверный код" });
+  if (!agent || !agent.isActive) {
+    const unknown = verifyUnknownPhoneCode(agentId);
+    if (unknown.phone) recordLoginFailure(unknown.phone);
+    return res.status(401).json({ error: unknown.error });
+  }
   const checked = await verifyLoginCode(agent.id, parsed.data.code, "login", await codeSourceFor(agent.id, clientDeviceId(req)));
   if (!checked.ok) {
     recordLoginFailure(agent.phone);
@@ -392,7 +412,7 @@ authRouter.post("/logout", async (req, res) => {
       if (loggingOutAgentId && loggingOutAgentId !== payload.sub) {
         return res.status(204).end();
       }
-      if (payload.sid) await revokeSession(payload.sub, payload.sid);
+      if (payload.sid) await revokeSession(payload.sub, payload.sid, "logout");
       // Подписка удаляется ТОЛЬКО вместе с agentId из токена: сам по себе endpoint —
       // это данные из тела запроса, и без такой привязки любой, кто его узнал, мог бы
       // отключить уведомления чужому устройству без всякой авторизации.

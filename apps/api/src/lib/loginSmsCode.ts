@@ -70,17 +70,31 @@ export const UNTRUSTED_SOURCE: CodeSource = Object.freeze({ key: "new", trusted:
 
 /**
  * Источник по случайному id устройства (заголовок X-Device-Id, lib/deviceKey.ts::clientDeviceId):
- * знакомое — если с этого id уже был вход в эту учётку (строка Session, даже вышедшая). id хранится
+ * знакомое — если с этого id уже был вход в эту учётку и сеанс не отозван удалённо (24.12.2026). id хранится
  * в браузере сотрудника и снаружи не виден; в базу кода пишется только его хеш.
  */
+const DEVICE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TRUSTED_CLOSE_REASONS = new Set(["logout", "idle", "evicted"]);
+/** Знакомое устройство, не работавшее дольше этого срока, снова считается незнакомым. */
+export const TRUSTED_DEVICE_IDLE_MS = 90 * DAY_MS;
+
 export async function codeSourceFor(agentId: string, deviceId: string | null | undefined): Promise<CodeSource> {
   const id = deviceId?.trim().slice(0, 100);
   if (!id) return UNTRUSTED_SOURCE;
+  // Только случайный id формата UUID (lib/deviceId.ts на вебе): старые ключи по браузеру
+  // («chrome|windows», «unknown») одинаковы у тысяч устройств и доверия не дают (24.12.2026).
+  if (!DEVICE_UUID.test(id)) return UNTRUSTED_SOURCE;
   const known = await prisma.session.findUnique({
     where: { agentId_deviceKey: { agentId, deviceKey: id } },
-    select: { id: true },
+    select: { revokedAt: true, revokeReason: true, lastSeenAt: true },
   });
+  // Сеанс создаётся только завершённым входом (routes/auth.ts::issueSession). Доверие — пока он
+  // жив или закрыт обычным путём (выход, неактивность, вытеснение новым устройством); отозванный
+  // удалённо (потеря телефона, «выйти везде», увольнение) или старый закрытый без причины — нет.
+  // И не дольше TRUSTED_DEVICE_IDLE_MS с последней работы.
   if (!known) return UNTRUSTED_SOURCE;
+  if (known.revokedAt && !TRUSTED_CLOSE_REASONS.has(known.revokeReason ?? "")) return UNTRUSTED_SOURCE;
+  if (Date.now() - known.lastSeenAt.getTime() > TRUSTED_DEVICE_IDLE_MS) return UNTRUSTED_SOURCE;
   return { key: `dev:${createHash("sha256").update(id).digest("hex").slice(0, 32)}`, trusted: true };
 }
 
@@ -223,6 +237,11 @@ function hashCode(agentId: string, code: string): string {
 }
 
 /** Номер для подсказки на экране: •• ••• 06 61. */
+/** Код не найден в источнике этого устройства (24.12.2026): одинаково для сотрудника и номера без учётки. */
+export const OTHER_DEVICE_CODE_ERROR =
+  "Код истёк или запрошен на другом устройстве. Введите его там, где запрашивали, или запросите новый код здесь";
+
+const TOO_MANY_ATTEMPTS_ERROR = "Слишком много неверных попыток. Запросите новый код";
 const RESEND_ERROR = "Код уже отправлен. Дождитесь окончания таймера перед повторной отправкой.";
 
 /** Блок «5 кодов за час»: снимется, когда самый ранний из пяти выйдет из окна; вверх до минуты. */
@@ -237,32 +256,91 @@ function hourBlock(fifthNewestMs: number) {
 }
 
 /**
- * НОМЕР БЕЗ УЧЁТКИ ОТВЕЧАЕТ ТЕМИ ЖЕ ПРЕДЕЛАМИ (23.12.2026): пауза до повтора и 5 кодов за час, как у
- * сотрудника с незнакомого устройства, — иначе по второму запросу видно, есть ли учётка. Код никуда не
- * уходит; счёт в памяти процесса по последним девяти цифрам, не больше UNKNOWN_PHONE_KEYS_MAX номеров.
- * Суточные пределы здесь не повторяются: до них раньше срабатывает часовой.
+ * НОМЕР БЕЗ УЧЁТКИ ОТВЕЧАЕТ ТЕМИ ЖЕ ПРЕДЕЛАМИ, ЧТО СОТРУДНИК С НЕЗНАКОМОГО УСТРОЙСТВА (23–24.12.2026):
+ * пауза до повтора, 5 кодов за час, суточные пределы кодов и неверных вводов, 5 попыток на код, «код
+ * истёк» через 5 минут. Иначе по ответам видно, есть ли учётка. Код никуда не уходит.
+ * Токен входа подписан на «подставной id» — UUID из HMAC номера (unknownPhoneSubject): он не отличается
+ * от id сотрудника, постоянен для номера (потолок частоты ввода в app.ts считается так же, как у
+ * сотрудника), и по нему проверка ввода находит счёт этого номера. Счёт — в памяти процесса,
+ * не больше UNKNOWN_PHONE_KEYS_MAX номеров; перезапуск сервера его обнуляет (как и потолки в app.ts).
  */
-const unknownPhoneIssues = new Map<string, number[]>();
+type UnknownPhoneState = { phone: string; issues: number[]; wrong: number[]; attempts: number; expiresAt: number };
+const unknownPhones = new Map<string, UnknownPhoneState>();
 const UNKNOWN_PHONE_KEYS_MAX = 5000;
+
+export function unknownPhoneSubject(phone: string): string {
+  const hex = createHmac("sha256", process.env.JWT_ACCESS_SECRET ?? "")
+    .update(`unknown-phone:${phone.replace(/\D/g, "").slice(-9)}`)
+    .digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${"89ab"[parseInt(hex[16], 16) % 4]}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function unknownPhoneState(subject: string, now: number): UnknownPhoneState | undefined {
+  const state = unknownPhones.get(subject);
+  if (!state) return undefined;
+  state.issues = state.issues.filter((t) => now - t < DAY_MS && t <= now);
+  state.wrong = state.wrong.filter((t) => now - t < DAY_MS && t <= now);
+  return state;
+}
+
+function rememberUnknownPhone(subject: string, state: UnknownPhoneState, now: number): void {
+  unknownPhones.delete(subject);
+  if (unknownPhones.size >= UNKNOWN_PHONE_KEYS_MAX) {
+    for (const [k, s] of unknownPhones) {
+      if (Math.max(s.issues[0] ?? 0, s.wrong.at(-1) ?? 0) <= now - DAY_MS) unknownPhones.delete(k);
+    }
+    while (unknownPhones.size >= UNKNOWN_PHONE_KEYS_MAX) unknownPhones.delete(unknownPhones.keys().next().value!);
+  }
+  unknownPhones.set(subject, state);
+}
+
+/** Суточный блок номера без учётки — те же правила и тексты, что loginCodeDayBlock для незнакомых устройств. */
+function unknownPhoneDayBlock(state: UnknownPhoneState, forIssue: boolean): DayBlock | null {
+  if (state.wrong.length >= UNTRUSTED_WRONG_PER_DAY) {
+    const holder = state.wrong[state.wrong.length - UNTRUSTED_WRONG_PER_DAY];
+    return { reason: "day-wrong", untilMs: ceilMinute(holder + DAY_MS), error: DAY_WRONG_ERROR_UNTRUSTED };
+  }
+  if (forIssue && state.issues.length >= UNTRUSTED_CODES_PER_DAY) {
+    const holder = state.issues[UNTRUSTED_CODES_PER_DAY - 1];
+    return { reason: "day-codes", untilMs: ceilMinute(holder + DAY_MS), error: DAY_CODES_ERROR };
+  }
+  return null;
+}
 
 export function issueUnknownPhoneCode(
   phone: string,
   now = Date.now()
-): { ok: true } | { ok: false; error: string; retryAfterSec?: number; blockedUntilMs?: number; blockReason?: "hour" } {
-  const key = phone.replace(/\D/g, "").slice(-9);
-  const recent = (unknownPhoneIssues.get(key) ?? []).filter((t) => now - t < 60 * 60 * 1000 && t <= now);
-  if (recent[0] !== undefined && now - recent[0] < LOGIN_SMS_RESEND_MS) {
-    return { ok: false, error: RESEND_ERROR, retryAfterSec: Math.ceil((LOGIN_SMS_RESEND_MS - (now - recent[0])) / 1000) };
+):
+  | { ok: true; subject: string }
+  | { ok: false; error: string; retryAfterSec?: number; blockedUntilMs?: number; blockReason?: "hour" | DayBlock["reason"] } {
+  const subject = unknownPhoneSubject(phone);
+  const state = unknownPhoneState(subject, now) ?? { phone, issues: [], wrong: [], attempts: 0, expiresAt: 0 };
+  const latest = state.issues[0];
+  if (latest !== undefined && now - latest < LOGIN_SMS_RESEND_MS) {
+    return { ok: false, error: RESEND_ERROR, retryAfterSec: Math.ceil((LOGIN_SMS_RESEND_MS - (now - latest)) / 1000) };
   }
-  if (recent.length >= LOGIN_SMS_PER_HOUR) return hourBlock(recent[LOGIN_SMS_PER_HOUR - 1]);
-  recent.unshift(now);
-  unknownPhoneIssues.delete(key);
-  if (unknownPhoneIssues.size >= UNKNOWN_PHONE_KEYS_MAX) {
-    for (const [k, times] of unknownPhoneIssues) if (!times.length || now - times[0] >= 60 * 60 * 1000) unknownPhoneIssues.delete(k);
-    while (unknownPhoneIssues.size >= UNKNOWN_PHONE_KEYS_MAX) unknownPhoneIssues.delete(unknownPhoneIssues.keys().next().value!);
-  }
-  unknownPhoneIssues.set(key, recent);
-  return { ok: true };
+  const hour = state.issues.filter((t) => now - t < 60 * 60 * 1000);
+  if (hour.length >= LOGIN_SMS_PER_HOUR) return hourBlock(hour[LOGIN_SMS_PER_HOUR - 1]);
+  const dayBlock = unknownPhoneDayBlock(state, true);
+  if (dayBlock) return { ok: false, error: dayBlock.error, blockedUntilMs: dayBlock.untilMs, blockReason: dayBlock.reason };
+  state.issues.unshift(now);
+  state.attempts = 0;
+  state.expiresAt = now + LOGIN_SMS_CODE_TTL_MS;
+  rememberUnknownPhone(subject, state, now);
+  return { ok: true, subject };
+}
+
+/** Ввод кода по токену номера без учётки: тот же порядок отказов, что у verifyLoginCode. phone — для потолка неудач. */
+export function verifyUnknownPhoneCode(subject: string, now = Date.now()): { error: string; phone?: string } {
+  const state = unknownPhoneState(subject, now);
+  if (!state) return { error: "Неверный код" };
+  const dayBlock = unknownPhoneDayBlock(state, false);
+  if (dayBlock) return { error: dayBlock.error, phone: state.phone };
+  if (now > state.expiresAt) return { error: OTHER_DEVICE_CODE_ERROR, phone: state.phone };
+  if (state.attempts >= LOGIN_SMS_MAX_ATTEMPTS) return { error: TOO_MANY_ATTEMPTS_ERROR, phone: state.phone };
+  state.attempts += 1;
+  state.wrong.push(now);
+  return { error: "Неверный код", phone: state.phone };
 }
 
 export function maskPhoneForHint(phone: string): string {
@@ -590,35 +668,45 @@ export async function verifyLoginCode(
   purpose: CodePurpose = "login",
   source: CodeSource = UNTRUSTED_SOURCE
 ): Promise<VerifyResult> {
-  // Суточный предел неверных кодов (23.12.2026): после него не принимается даже верный код —
-  // иначе предел ничего бы не ограничивал. Знакомое устройство считает свои ошибки отдельно.
-  const block = await loginCodeDayBlock(prisma, agentId, source, { forIssue: false });
-  if (block) return { ok: false, error: block.error };
-  // Последний код — в своём источнике (23.12.2026); коды до правки (source null) действуют свои 5 минут.
-  const latest = await prisma.loginSmsCode.findFirst({
-    where: { agentId, purpose: codeKind(purpose), OR: [{ source: source.key }, { source: null }] },
-    orderBy: { createdAt: "desc" },
+  // ПОД БЛОКИРОВКОЙ СОТРУДНИКА (24.12.2026), той же, что у выдачи кода: суточный предел, поиск кода и
+  // занятие попытки идут одной транзакцией, попытка занимается ДО сравнения условным UPDATE. Без этого
+  // параллельные вводы читали одно и то же «попыток 0» и проходили мимо предела десятками.
+  const outcome = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Agent" WHERE id = ${agentId} FOR UPDATE`;
+    // Суточный предел неверных кодов (23.12.2026): после него не принимается даже верный код —
+    // иначе предел ничего бы не ограничивал. Знакомое устройство считает свои ошибки отдельно.
+    const block = await loginCodeDayBlock(tx, agentId, source, { forIssue: false });
+    if (block) return { result: { ok: false as const, error: block.error }, wrongNow: false };
+    // Последний код — в своём источнике (23.12.2026); коды до правки (source null) действуют свои 5 минут.
+    const latest = await tx.loginSmsCode.findFirst({
+      where: { agentId, purpose: codeKind(purpose), OR: [{ source: source.key }, { source: null }] },
+      orderBy: { createdAt: "desc" },
+    });
+    if (latest?.consumedAt) return { result: { ok: false as const, error: "Код уже использован. Запросите новый" }, wrongNow: false };
+    if (!latest || latest.expiresAt.getTime() < Date.now()) {
+      // В этом источнике живого кода нет: истёк или запрошен на другом устройстве (24.12.2026).
+      return { result: { ok: false as const, error: OTHER_DEVICE_CODE_ERROR }, wrongNow: false };
+    }
+    const claimed = await tx.loginSmsCode.updateMany({
+      where: { id: latest.id, consumedAt: null, attempts: { lt: LOGIN_SMS_MAX_ATTEMPTS } },
+      data: { attempts: { increment: 1 } },
+    });
+    if (claimed.count === 0) {
+      return { result: { ok: false as const, error: TOO_MANY_ATTEMPTS_ERROR }, wrongNow: false };
+    }
+    if (!secretsMatch(hashCode(agentId, code), latest.codeHash)) {
+      return { result: { ok: false as const, error: "Неверный код" }, wrongNow: true };
+    }
+    // Верный код неверной попыткой не считается: занятую попытку возвращаем и гасим код.
+    await tx.loginSmsCode.update({ where: { id: latest.id }, data: { attempts: { decrement: 1 }, consumedAt: new Date() } });
+    return { result: { ok: true as const }, wrongNow: false };
   });
-  if (!latest || latest.consumedAt || latest.expiresAt.getTime() < Date.now()) {
-    return { ok: false, error: "Код истёк. Запросите новый" };
-  }
-  if (latest.attempts >= LOGIN_SMS_MAX_ATTEMPTS) {
-    return { ok: false, error: "Слишком много неверных попыток. Запросите новый код" };
-  }
-  if (!secretsMatch(hashCode(agentId, code), latest.codeHash)) {
-    await prisma.loginSmsCode.update({ where: { id: latest.id }, data: { attempts: { increment: 1 } } });
+  if (outcome.wrongNow) {
     noteLoginCodeRefusal(agentId, "wrong-code");
     // Предел только что достигнут — тревога руководству сразу (одна в сутки на сотрудника).
     if (await loginCodeDayBlock(prisma, agentId, source, { forIssue: false })) noteLoginCodeDayLimit(agentId, source.trusted);
-    return { ok: false, error: "Неверный код" };
   }
-  // Гасим условно: два одновременных запроса с верным кодом — сессию получит один.
-  const consumed = await prisma.loginSmsCode.updateMany({
-    where: { id: latest.id, consumedAt: null },
-    data: { consumedAt: new Date() },
-  });
-  if (consumed.count === 0) return { ok: false, error: "Код уже использован. Запросите новый" };
-  return { ok: true };
+  return outcome.result;
 }
 
 /**

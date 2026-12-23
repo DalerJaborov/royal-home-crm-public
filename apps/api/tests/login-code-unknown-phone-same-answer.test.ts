@@ -15,7 +15,16 @@ vi.mock("../src/lib/sms/index.js", async (importOriginal) => {
 
 const { app } = await import("../src/app.js");
 const { prisma } = await import("../src/db.js");
-const { maskPhoneForHint, issueUnknownPhoneCode, LOGIN_SMS_PER_HOUR } = await import("../src/lib/loginSmsCode.js");
+const {
+  maskPhoneForHint,
+  issueUnknownPhoneCode,
+  verifyUnknownPhoneCode,
+  unknownPhoneSubject,
+  LOGIN_SMS_PER_HOUR,
+  LOGIN_SMS_MAX_ATTEMPTS,
+  UNTRUSTED_CODES_PER_DAY,
+  UNTRUSTED_WRONG_PER_DAY,
+} = await import("../src/lib/loginSmsCode.js");
 
 const tail = String(Date.now()).slice(-7);
 const staffPhone = `+99267${tail}`;
@@ -63,5 +72,34 @@ describe("ответ на запрос кода", () => {
     expect(blocked).toMatchObject({ ok: false, blockReason: "hour" });
     expect(blocked.ok ? 0 : blocked.blockedUntilMs).toBe(t0 + 60 * 60 * 1000 + 60_000);
     expect(issueUnknownPhoneCode(phone, t0 + 61 * 60 * 1000).ok).toBe(true);
+  });
+
+  it("токен не выдаёт, что учётки нет: подставной id выглядит как id сотрудника и постоянен для номера", async () => {
+    const unknown = await ask(`+99262${tail}`);
+    const sub = JSON.parse(Buffer.from(String(unknown.body.pendingToken).split(".")[1], "base64url").toString()).sub as string;
+    expect(sub).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(sub).toBe(unknownPhoneSubject(`+99262${tail}`));
+  });
+
+  it("попытки на код и суточные пределы — как у сотрудника с незнакомого устройства", () => {
+    const phone = `+99261${tail}`;
+    const sub = unknownPhoneSubject(phone);
+    const t0 = Date.UTC(2026, 11, 24, 6, 0, 0);
+    expect(issueUnknownPhoneCode(phone, t0).ok).toBe(true);
+    for (let i = 0; i < LOGIN_SMS_MAX_ATTEMPTS; i++) expect(verifyUnknownPhoneCode(sub, t0 + 1000 + i).error).toBe("Неверный код");
+    expect(verifyUnknownPhoneCode(sub, t0 + 2000).error).toMatch(/Слишком много неверных попыток/);
+    expect(verifyUnknownPhoneCode(sub, t0 + 6 * 60_000).error).toMatch(/Код истёк или запрошен на другом устройстве/);
+    // Ещё один код и неверные вводы до суточного предела: дальше и выдача, и ввод отвечают суточным отказом.
+    expect(issueUnknownPhoneCode(phone, t0 + 70 * 60_000).ok).toBe(true);
+    for (let i = LOGIN_SMS_MAX_ATTEMPTS; i < UNTRUSTED_WRONG_PER_DAY; i++) verifyUnknownPhoneCode(sub, t0 + 71 * 60_000 + i);
+    expect(verifyUnknownPhoneCode(sub, t0 + 72 * 60_000).error).toMatch(/неверных кодов за сутки/);
+    expect(issueUnknownPhoneCode(phone, t0 + 140 * 60_000)).toMatchObject({ ok: false, blockReason: "day-wrong" });
+  });
+
+  it("кодов за сутки не больше предела — 503 day-codes, как у сотрудника", () => {
+    const phone = `+99260${tail}`;
+    const t0 = Date.UTC(2026, 11, 24, 0, 0, 0);
+    for (let i = 0; i < UNTRUSTED_CODES_PER_DAY; i++) expect(issueUnknownPhoneCode(phone, t0 + i * 61 * 60_000).ok).toBe(true);
+    expect(issueUnknownPhoneCode(phone, t0 + UNTRUSTED_CODES_PER_DAY * 61 * 60_000)).toMatchObject({ ok: false, blockReason: "day-codes" });
   });
 });

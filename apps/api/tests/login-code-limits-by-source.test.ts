@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 
@@ -38,7 +39,8 @@ const {
 const { resetLoginCodeWatch } = await import("../src/lib/loginCodeWatch.js");
 
 const tail = String(Date.now()).slice(-6);
-const OWN = `own-device-${tail}`;
+// Случайный id устройства формата UUID — как у веба (lib/deviceId.ts); ключи по браузеру доверия не дают.
+const OWN = randomUUID();
 // Свой сотрудник на каждый тест: потолки частоты запросов (app.ts) живут в памяти процесса по номеру.
 const agents: string[] = [];
 let seq = 0;
@@ -76,7 +78,7 @@ beforeEach(async () => {
   phone = `+9926${String(++seq).padStart(2, "0")}${tail}`;
   agentId = (await prisma.agent.create({ data: { fullName: `Агент пределы кода ${tail}-${seq}`, phone, role: "AGENT" } })).id;
   agents.push(agentId);
-  await prisma.session.create({ data: { agentId, deviceKey: OWN, device: "Свой телефон", revokedAt: new Date() } });
+  await prisma.session.create({ data: { agentId, deviceKey: OWN, device: "Свой телефон", revokedAt: new Date(), revokeReason: "logout" } });
 });
 
 afterAll(async () => {
@@ -141,12 +143,14 @@ describe("суточные пределы", () => {
     let wrong = 0;
     let pending = "";
     while (wrong < UNTRUSTED_WRONG_PER_DAY) {
-      const asked = await ask(phone, `guess-${wrong}`);
+      const asked = await ask(phone, "guess-device");
       expect(asked.status).toBe(200);
       pending = asked.body.pendingToken;
       // По 4 на код: у последнего кода попытки ещё остаются, и держит именно суточный предел.
+      // Сами вводы — прямо в дверь (lib/loginSmsCode.ts): потолок частоты app.ts (8 за 5 минут на все
+      // незнакомые устройства) живёт в памяти и проверен отдельно (login-code-guess-limits).
       for (let i = 0; i < 4 && wrong < UNTRUSTED_WRONG_PER_DAY; i++, wrong++) {
-        expect((await verify(pending, wrongOf(lastCode(phone)), `guess-${wrong}`)).status).toBe(401);
+        expect(await verifyLoginCode(agentId, wrongOf(lastCode(phone)))).toEqual({ ok: false, error: "Неверный код" });
       }
       await age(agentId, 2);
     }
@@ -156,7 +160,7 @@ describe("суточные пределы", () => {
     expect(refused.body.reason).toBe("day-wrong");
     const last = await prisma.loginSmsCode.findFirstOrThrow({ where: { agentId, source: "new" }, orderBy: { createdAt: "desc" } });
     expect(last.attempts).toBeLessThan(5);
-    const correctButBlocked = await verify(pending, lastCode(phone), "guess-x");
+    const correctButBlocked = await verify(pending, lastCode(phone), "guess-device");
     expect(correctButBlocked.status).toBe(401);
     expect(correctButBlocked.body.error).toMatch(/неверных кодов за сутки/);
     await vi.waitFor(async () => {

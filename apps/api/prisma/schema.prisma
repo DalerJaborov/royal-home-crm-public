@@ -718,6 +718,10 @@ model Session {
   createdAt  DateTime  @default(now())
   lastSeenAt DateTime  @default(now())
   revokedAt  DateTime?
+  /// Почему закрыт (24.12.2026): logout — обычный выход, idle — по неактивности, evicted — вытеснен
+  /// новым устройством, revoked — отозван удалённо (профиль, «выйти везде», увольнение). Доверие
+  /// устройству для кода входа (lib/loginSmsCode.ts::codeSourceFor) — только не после revoked.
+  revokeReason String?
 
   @@unique([agentId, deviceKey])
   @@index([agentId])

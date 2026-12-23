@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import jwt from "jsonwebtoken";
 
 // Короткоживущий токен, доказывающий "этот запрос уже прошёл проверку пароля
@@ -15,8 +16,27 @@ const SECRET = process.env.JWT_ACCESS_SECRET!;
 const PURPOSES = { totp: "totp-pending", sms: "sms-pending" } as const;
 export type Pending2faKind = keyof typeof PURPOSES;
 
-export function signPending2faToken(agentId: string, kind: Pending2faKind = "totp"): string {
-  return jwt.sign({ sub: agentId, purpose: PURPOSES[kind] }, SECRET, { expiresIn: "5m" });
+/**
+ * Отпечаток устройства, запросившего код (24.12.2026): код вводится там же, где его запросили.
+ * Хеш случайного id устройства (X-Device-Id), пусто — клиент без заголовка. Сам id в токен не кладётся.
+ */
+export function pendingDeviceMark(deviceId: string | null | undefined): string {
+  return createHash("sha256").update(`pending-device:${deviceId ?? ""}`).digest("base64url").slice(0, 16);
+}
+
+export function signPending2faToken(agentId: string, kind: Pending2faKind = "totp", deviceId?: string | null): string {
+  const device = deviceId === undefined ? {} : { d: pendingDeviceMark(deviceId) };
+  return jwt.sign({ sub: agentId, purpose: PURPOSES[kind], ...device }, SECRET, { expiresIn: "5m" });
+}
+
+/** Отпечаток устройства из токена; undefined — токен выпущен без него (до 24.12.2026 или не под код). */
+export function pending2faDeviceMark(token: string): string | undefined {
+  try {
+    const payload = jwt.verify(token, SECRET) as { d?: unknown };
+    return typeof payload.d === "string" ? payload.d : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** kind "any" — только для ключа лимитера попыток (app.ts): там важно, чей
