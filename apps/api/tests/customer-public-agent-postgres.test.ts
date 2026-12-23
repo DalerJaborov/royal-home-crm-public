@@ -470,7 +470,7 @@ async function signedDmPrincipal(f:Fixture,peer:string,expectHeld=false):Promise
   if(expectHeld){
     // Phase-A global peer collision guard intentionally refuses the same peer
     // on another account. Do not forge a principal to get past that boundary.
-    expect(captured).toEqual({status:"unavailable",reason:"routing_held"});return null;
+    expect(captured).toEqual({status:"unavailable",reason:"routing_held:legacy_native_scope_collision"});return null;
   }
   expect(captured.status,JSON.stringify(captured)).toBe("persisted");if(captured.status!=="persisted")throw Error("Signed DM missing");
   const ticket=captured.tickets[0];dmEvents.push(ticket.eventKey);
