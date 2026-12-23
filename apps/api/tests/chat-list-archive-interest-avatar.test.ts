@@ -235,9 +235,10 @@ describe("имя безымянного чата по интересу", () => {
     expect(row.unnamed).toBe(false);
   });
 
-  it("про интерес ничего не собрано: имени по интересу нет", async () => {
+  it("про интерес ничего не собрано: запасное название «канал, день» (владелец 24.12.2026), а не «Без имени»", async () => {
     const row = await item("nothing");
-    expect(row.name).toBeNull();
+    // Канал теста не настоящий — вместо его названия «Чат».
+    expect(row.name).toMatch(/^Чат, \d{1,2} [а-я]+$/u);
     expect(row.interest).toBeNull();
     expect(row.unnamed).toBe(true);
   });

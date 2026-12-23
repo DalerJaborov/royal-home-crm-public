@@ -25,6 +25,7 @@ const ALLOWED: Readonly<Record<string, { max: number; why: string }>> = {
   "messengers/turnTypes.ts": { max: 1, why: "тип входа хода: объект из метки рекламы этого сообщения" },
   "messengers/conversation.ts": { max: 15, why: "старый путь: запись первого касания, след хода, вызовы двери (turnAdPropertyId)" },
   "messengers/websiteChat.ts": { max: 1, why: "чат сайта: объект страницы, на которой открыт чат, — вход хода" },
+  "lib/chatTitle.ts": { max: 1, why: "подпись чата в списке («Спрашивает №256»): только показ, решений по объекту нет" },
   "routes/webhooks.ts": { max: 7, why: "вебхук: факт метки рекламы этого сообщения, передаётся ходу как вход" },
   "ai/propertyMentionGuard.ts": { max: 1, why: "только комментарий" },
   "messengers/metaPeerMemory.ts": { max: 1, why: "только комментарий" },

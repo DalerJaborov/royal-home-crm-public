@@ -59,6 +59,7 @@ import {
 import { z } from "zod";
 import { givenUpVisibleWhere } from "../lib/stuckWork.js";
 import { visibleNewCandidatesWhere } from "../lib/vacancyVisibility.js";
+import { chatNameForStaff } from "../lib/clientOrigin.js";
 
 /**
  * «Вся компания на ладони» — единый агрегирующий экран для ADMIN/DIRECTOR
@@ -395,7 +396,7 @@ async function buildLive(ctx: McContext) {
         items.push({
           id: s.id,
           severity: "warn",
-          text: `${s.name ? clientNamePhoneSafe(s.name, canSeePhone) : "Диалог"}: попросили номер ${s.hoursSince} ч назад — тишина`,
+          text: `${chatNameForStaff(s.name) ? clientNamePhoneSafe(chatNameForStaff(s.name)!, canSeePhone) : "Диалог"}: попросили номер ${s.hoursSince} ч назад — тишина`,
           href: "/messages",
         });
       }

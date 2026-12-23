@@ -72,4 +72,10 @@ export interface SellerObjectSummary {
   facts: SellerObjectFacts | null;
   /** Объекты, уже заведённые из этого продавца (без удалённых). */
   properties: { id: string; shortId: number; title: string }[];
+  /**
+   * Что продавец уже рассказал боту — та же подпись, что у чата в списке («Продаёт 3к · Сино · 55 тыс. $»,
+   * lib/chatInterest.ts). Фоновый разбор фактов (sellerFacts) видит не все чаты; без этой подписи полоса
+   * писала «пока не присылал», хотя продавец всё рассказал (24.12.2026, BRIEF-N N1.5). Номер — по праву.
+   */
+  chatSummary?: string | null;
 }

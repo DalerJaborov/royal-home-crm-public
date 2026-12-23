@@ -1,3 +1,4 @@
+import { chatName } from "../../../lib/chatName";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Calendar, ChevronRight, Phone, PhoneCall, UsersRound } from "lucide-react";
@@ -120,7 +121,7 @@ export function MobileManagerHome() {
                   {initials(c.name ?? "?")}
                 </span>
                 <span className="t" style={{ textAlign: "left" }}>
-                  <span className="n">{c.name ?? "Без имени"}</span>
+                  <span className="n">{chatName(c)}</span>
                   <span className="s crit">
                     {c.awaitingHumanSince
                       ? `ждёт ответа ${relativeTime(c.awaitingHumanSince)}`

@@ -761,7 +761,7 @@ aiRouter.get("/insights", requireAuth, async (req, res) => {
  * TelegramConversation.id (см. jobs/telegramReplyRetry.ts), поэтому префикс
  * снимаем здесь же, перед агрегатом, а не заставляем каждого вызывающего
  * помнить, что нужна именно голая форма — найдено 17.09.2026 при разборе
- * похожего рассинхрона у POST /conversations/:id/translate.
+ * похожего рассинхрона у POST /conversations/:id/translate (маршрут убран 24.12.2026).
  */
 aiRouter.get("/cost", requireAuth, requirePermission("finance.view"), async (req, res) => {
   const rawId = typeof req.query.conversationId === "string" ? req.query.conversationId : "";

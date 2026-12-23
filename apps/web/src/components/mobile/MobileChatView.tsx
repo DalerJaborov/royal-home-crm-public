@@ -58,7 +58,7 @@ import { ChatObjectPicker } from "../ChatObjectPicker";
 import { relativeTime } from "../../lib/format";
 import { dushanbeDate, dushanbeDayLabel, dushanbeTime } from "../../lib/date";
 import { stripBotHints, humanizeAttachmentTags } from "../../lib/botMessages";
-import { TranslatableMessageText } from "../MessageTranslateToggle";
+import { MessageText } from "../MessageText";
 import { PAUSE_OPTIONS, pausedUntilIso } from "../../lib/botPauseOptions";
 import { conversationBotState } from "../../lib/conversationBotState";
 import { useCan, useIsReadOnly } from "../../lib/permissions";
@@ -168,8 +168,8 @@ const MobileMessageList = memo(function MobileMessageList({
   /** Для кнопки звонка на месте маски телефона (MessageText). Не меняется при
    *  печати, так что мемоизация не страдает; null у диалога без карточки. */
   clientId: string | null;
-  /** Для «Показать перевод на русский» (TranslatableMessageText) — тот же `id`,
-   *  которым MobileChatView поднял этот диалог через useConversation(id). */
+  /** Тот же `id`, которым MobileChatView поднял этот диалог через useConversation(id)
+   *  (кнопка перевода реплик убрана 24.12.2026). */
   conversationId: string;
   readOnly: boolean;
   /** Открыть просмотрщик ВСЕХ фото переписки (21.09.2026) — см. Messages.tsx,
@@ -266,7 +266,7 @@ const MobileMessageList = memo(function MobileMessageList({
                 (m.sourceChannel === "TELEGRAM_DIRECT" ? content : searchQuery ? (
                   highlightText(content, searchQuery, isActiveSearchMatch)
                 ) : (
-                  <TranslatableMessageText content={content} message={m} conversationId={m.sourceConversationId ?? conversationId} clientId={clientId} readOnly={readOnly} />
+                  <MessageText content={content} clientId={clientId} readOnly={readOnly} />
                 ))}
               <MessageAttachments
                 attachments={m.attachments}

@@ -429,6 +429,9 @@
  * кто ответил — в «Сведениях о сообщении» (долгое нажатие, правая кнопка, стрелка).
  */
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub:not(.ry-cont) { margin-top: 6px; }
+/* Слитый отступ группы — свой ноль: старое правило телефона (theme-2026-mobile-chat.css) тянуло пузырь на `3px − 12px`,
+   а здесь gap ленты 2 px — пузыри наезжали на 7 px (24.12.2026). */
+:root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub.ry-cont { margin-top: 0; }
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub.ry-tail:not(.me) { border-bottom-left-radius: var(--rh-r-sm); }
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub.me.ry-tail { border-bottom-right-radius: var(--rh-r-sm); }
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub .tm { margin-top: 2px; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -523,7 +526,10 @@
 }
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-send-wrap > button[title="Записать голосовое"]:hover:not(:disabled) { background: var(--rh-ui-primary-hover); color: var(--rh-ui-primary-fg); }
 /* Значок канала ответа на круглой кнопке (общий чат с несколькими каналами). */
-:root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-send-wrap > .ry-chat-ch { right: -2px; bottom: -2px; pointer-events: none; }
+:root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-send-wrap > .ry-chat-ch {
+  /* Над микрофоном (24.12.2026): у `.vr-mic` z-index 6 (voiceRecorder.css), без своего значка уходил под кнопку. */
+  right: -2px; bottom: -2px; z-index: 7; pointer-events: none; box-shadow: 0 0 0 2px var(--rh-ui-card);
+}
 
 /* Сведения о контакте: объект продавца — блоком, без полосы над перепиской. */
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-contact-object > .pane-b {
@@ -618,6 +624,9 @@
   /* Список — обычной страницей: прокручивается весь экран, а не коробка внутри. */
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .two > section[aria-label="Диалоги"] { height: auto; overflow: visible; }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] section[aria-label="Диалоги"] > .pane-scroll { overflow: visible; }
+  /* Карточка списка здесь не обрезает детей (обычная страница): нижнюю строку скругляем сами, иначе её белые углы
+     торчали из-под скругления карточки (кадр 390 px, 24.12.2026). У строки свой overflow: hidden — ряд кнопок свайпа тоже. */
+  :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] section[aria-label="Диалоги"] .ry-chat-item:last-child { border-bottom-left-radius: var(--rh-r-lg); border-bottom-right-radius: var(--rh-r-lg); }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-chats-seg button { padding: 0 4px; font-size: var(--rh-fs-md); }
 
   /* Переписка — на весь экран поверх меню, как в мессенджере (тот же приём, что
@@ -631,6 +640,9 @@
   }
   /* Клавиатура открыта: полоски жеста «домой» нет — запас под неё не нужен, поле стоит вплотную к клавиатуре. */
   :root[data-ui-look="royal"][data-clean-keyboard] .ry-chats[data-ry-section="chats"] .ry-chat-compose { padding-bottom: 8px !important; }
+  /* Хвост экрана iPhone (theme-2026-mobile-shell.css, п. 9): полоска «домой» лежит в хвосте, запас safe-area не нужен. */
+  :root[data-ui-look="royal"][data-screen-tail] .ry-chats[data-ry-section="chats"] .ry-chat-compose { padding-bottom: 8px !important; }
+  :root[data-ui-look="royal"][data-screen-tail] .ry-chats[data-ry-section="chats"] .clean-conversation .suggest.ry-chat-pausepick { padding-bottom: 10px; }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-chat-head { gap: 4px; padding: calc(8px + var(--clean-safe-top, env(safe-area-inset-top, 0px))) 8px 8px 4px; min-height: 64px; }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-chat-who { gap: 10px; padding: 2px 4px; }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-chat-who-tx b { font-size: var(--rh-fs-lg); }

@@ -2,8 +2,10 @@ import { Router } from "express";
 import { z } from "zod";
 import type { SellerObjectSummary } from "@royal-home/shared";
 import { prisma } from "../../db.js";
-import { canAccessAssignedAgent, requireAuth, scopeToOwnAgent } from "../../auth/middleware.js";
+import { can, canAccessAssignedAgent, requireAuth, scopeToOwnAgent } from "../../auth/middleware.js";
 import { getSellerObjectFacts, isSellerClient } from "../../lib/sellerFacts.js";
+import { loadChatRowFacts } from "../../lib/chatTitle.js";
+import { clientNamePhoneSafe } from "../../lib/clientPhone.js";
 
 /**
  * ПОЛОСА «ОБЪЕКТ ПРОДАВЦА» В ЧАТЕ (владелец 21.09.2026) — сводка того, что уже
@@ -86,7 +88,7 @@ sellerObjectRouter.get("/:id/seller-object", requireAuth, async (req, res) => {
       where: { clientId: client.id },
       orderBy: { lastMessageAt: "desc" },
       take: MAX_CONVERSATIONS_PER_CHANNEL,
-      select: { messages: true },
+      select: { id: true, messages: true },
     }),
     prisma.telegramConversation.findUnique({ where: { clientId: client.id }, select: { messages: true } }),
     prisma.telegramDirectConversation.findMany({
@@ -103,9 +105,15 @@ sellerObjectRouter.get("/:id/seller-object", requireAuth, async (req, res) => {
     ...directConversations,
   ]);
 
+  // Подпись из памяти бота — один запрос на до пяти диалогов (lib/chatTitle.ts), первая непустая по свежести.
+  const rowFacts = await loadChatRowFacts(botConversations.map((c) => c.id));
+  // Только подпись продавца: «Ищет 2к» того же человека в полосе объекта продавца — неправда (ревью 24.12.2026).
+  const spoken = botConversations.map((c) => rowFacts.get(c.id)?.interest).find((i) => i?.kind === "sell")?.title ?? null;
+
   const summary: SellerObjectSummary = {
     clientId: client.id,
     isSeller: true,
+    chatSummary: spoken ? clientNamePhoneSafe(spoken, can(req, "clients.viewPhone")) : null,
     photoCount,
     // Планировки различает только оценка снимков (ChatPhotoInsight), а её ключ —
     // sha256 СОДЕРЖИМОГО файла: чтобы сопоставить, пришлось бы читать с диска все

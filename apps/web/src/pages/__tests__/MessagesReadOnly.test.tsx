@@ -39,7 +39,6 @@ import { ClientChatPanel } from "../../components/ClientChatPanel";
 import { ConversationView } from "../Messages";
 import { MobileChatView } from "../../components/mobile/MobileChatView";
 import { MessageText } from "../../components/MessageText";
-import { TranslatableMessageText } from "../../components/MessageTranslateToggle";
 import { ContactProfilePanel } from "../../components/ContactProfilePanel";
 
 function renderToStaticMarkup(node: ReactNode) {
@@ -56,7 +55,7 @@ function desktop(clean: boolean) {
 }
 describe("read-only chat actors", () => {
   for (const readOnly of [true, false]) {
-    it(`client-card chat preserves history and translations for ${readOnly ? "shareholder" : "operator"}`, () => {
+    it(`client-card chat preserves history (original words, no translation) for ${readOnly ? "shareholder" : "operator"}`, () => {
       h.readOnly = readOnly; h.narrow = false; h.mutation.mockClear();
       const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(ClientChatPanel, {
         clientId: "client", clientShortId: 1, clientName: "Клиент", onClose: () => {}, autoFocusReply: true,
@@ -66,8 +65,10 @@ describe("read-only chat actors", () => {
           { role: "user", content: "Непереведённое сообщение: мехоҳам", at: new Date().toISOString() },
         ] }],
       })));
-      expect(html).toContain("Хочу квартиру");
-      expect(html).toContain("Как сказал клиент");
+      // Перевод в переписке убран (24.12.2026): всегда слова клиента, сохранённый `translatedRu` не показывается.
+      expect(html).toContain("Ман хона мехоҳам");
+      expect(html).not.toContain("Хочу квартиру");
+      expect(html).not.toContain("Как сказал клиент");
       expect(html).toContain("Непереведённое сообщение");
       if (readOnly) {
         expect(html).toContain("Режим просмотра");
@@ -77,7 +78,7 @@ describe("read-only chat actors", () => {
       } else {
         expect(html).toContain("<textarea");
         expect(html).toContain("Голосовое");
-        expect(html).toContain("Показать перевод на русский");
+        expect(html).not.toContain("Показать перевод на русский");
       }
       expect(h.mutation).not.toHaveBeenCalled();
     });
@@ -183,14 +184,6 @@ describe("read-only chat actors", () => {
     } finally {
       h.groupedConversation = null;
     }
-  });
-  it("permits an existing translation as local reading, but cannot request a new translation", () => {
-    const message = { role: "user" as const, content: "Ман хона мехоҳам", at: new Date().toISOString() };
-    const untranslated = renderToStaticMarkup(createElement(TranslatableMessageText, { content: message.content, message, conversationId: "chat", readOnly: true }));
-    expect(untranslated).not.toContain("Показать перевод на русский");
-    const translated = renderToStaticMarkup(createElement(TranslatableMessageText, { content: message.content, message: { ...message, translatedRu: "Хочу квартиру" }, conversationId: "chat", readOnly: true }));
-    expect(translated).toContain("Хочу квартиру");
-    expect(translated).toContain("Как сказал клиент");
   });
   it("retains contact facts without category-edit controls", () => {
     const contact = { id: "profile", category: "BUYER", categorySetAt: null, categoryHistory: [], displayName: "Клиент", nameSource: null, language: null, firstSeenAt: new Date().toISOString(), channels: [], inboundMessages: 1, facts: Object.fromEntries(CONTACT_FACT_DOMAINS.map(domain => [domain, []])), pendingLinks: [] } as unknown as ContactProfileView;

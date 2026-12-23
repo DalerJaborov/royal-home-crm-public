@@ -27,6 +27,7 @@ import { insertSettlementPlaceholder, keepIngressMediaInBackground } from "./cus
 import { findAgentsWithPermission } from "./recipients.js";
 import { logSystemError } from "./systemError.js";
 import { leadOnlyQuietBeforeLead } from "./leadOnlyConfig.js";
+import { chatNameForStaff } from "./clientOrigin.js";
 
 export type CustomerHeldMessage = {
   reason: string; channel: string; peer: string; accountExternalId: string | null;
@@ -210,7 +211,7 @@ async function pushStaffAboutChat(input: { conversationId: string; channel: stri
     select: { name: true, client: { select: { fullName: true, deletedAt: true, assignedAgent: { select: { id: true, isActive: true } } } } } });
   // The client is in the trash: the text is kept in the hidden chat, nobody is called.
   if (!chat || chat.client?.deletedAt) return "skipped";
-  const name = chat.client?.fullName?.trim() || chat.name?.trim() || `клиент из ${CHANNEL_NAME[input.channel] ?? input.channel}`;
+  const name = chat.client?.fullName?.trim() || chatNameForStaff(chat.name) || `клиент из ${CHANNEL_NAME[input.channel] ?? input.channel}`;
   // An inactive (dismissed) responsible agent gets no push: fall back to everyone who reads all chats.
   const owner = chat.client?.assignedAgent?.isActive ? chat.client.assignedAgent.id : null;
   const recipients = owner ? [owner] : await findAgentsWithPermission("messages.view");

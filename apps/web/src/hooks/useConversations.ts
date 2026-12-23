@@ -169,6 +169,9 @@ export interface ConversationDetail {
   /** Миниатюра и закреплённый цвет собеседника — те же, что у строки списка (шапка переписки). */
   avatarUrl?: string | null;
   avatarSeed?: string | null;
+  /** Имени нет: название собрано из интереса или канала (сервер, lib/chatTitle.ts); кружок — lib/chatName.ts → chatAvatar. */
+  unnamed?: boolean;
+  interest?: { title: string; budget: string | null; badge: string | null; kind: "buy" | "rent" | "sell" | "job" | null } | null;
   /** Source metadata for messages in a grouped timeline. */
   grouped?: boolean;
   sources?: Array<{ id: string; channel: string | null; canReply: boolean; pausedUntil: string | null }>;

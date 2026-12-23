@@ -128,9 +128,10 @@
     height: 13px;
   }
   /* Подряд идущие сообщения одной стороны — теснее, как группа (лента даёт gap
-     var(--s3) между всеми детьми; здесь отступ внутри группы 3 px). */
-  .rh2 .scr .thread .bub.me + .bub.me,
-  .rh2 .scr .thread .bub:not(.me) + .bub:not(.me) {
+     var(--s3) между всеми детьми; здесь отступ внутри группы 3 px). Пузырь с видимой подписью канала
+     начинает новую группу и держит обычный отступ (24.12.2026: WhatsApp, затем Instagram — наезд). */
+  .rh2 .scr .thread .bub.me + .bub.me:not(:has(> [data-message-channel]:not(.sr-only))),
+  .rh2 .scr .thread .bub:not(.me) + .bub:not(.me):not(:has(> [data-message-channel]:not(.sr-only))) {
     margin-top: calc(3px - var(--s3));
   }
   .rh2 .scr .thread .bub.me + .bub.me {
