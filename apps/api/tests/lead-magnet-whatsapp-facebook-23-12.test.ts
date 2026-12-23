@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { createCustomerMessengerFixture, type CustomerMessengerFixture } from "./helpers/customerMessengerFixture.js";
+import { createSettingsMessengerFixture, type SettingsMessengerFixture } from "./helpers/settingsMessengerFixture.js";
 import { invalidateLeadMagnetCache, tryLeadMagnetMessage } from "../src/lib/leadMagnet.js";
 import { leadMagnetCoreStep, leadMagnetOwnsCoreMessage } from "../src/lib/leadMagnetCoreDm.js";
 
@@ -19,13 +20,19 @@ import { leadMagnetCoreStep, leadMagnetOwnsCoreMessage } from "../src/lib/leadMa
  * каналах даёт файл сразу; фраза «отправил» звучит только ПОСЛЕ принятого файла; повтор
  * вебхука и два сообщения подряд не дают двух гайдов; переспросил потом — ссылка ещё раз
  * без новой записи; файл не ушёл — ссылка; не ушла и она — честная фраза, а не «отправил».
+ *
+ * Ревью 23.12.2026: все сценарии идут на подключении через Настройки БЕЗ строки MessengerAccount — так на проде
+ * работают 333 из 334 чатов WhatsApp и все чаты Facebook (accountId NULL). Первая версия проверялась только на
+ * строке аккаунта и не видела, что разговор не заводится («account_unknown»).
  */
 
 const runId = `lmwa-${Date.now().toString(36)}`;
 const savedPublicUrl = process.env.CRM_PUBLIC_URL;
 
-let whatsapp: CustomerMessengerFixture;
-let facebook: CustomerMessengerFixture;
+let whatsapp: SettingsMessengerFixture;
+let facebook: SettingsMessengerFixture;
+/** Второй номер WhatsApp отдельной строкой «не по умолчанию» (как номер «Арван»). */
+let otherNumber: CustomerMessengerFixture;
 let campaignId = "";
 
 /** Что ушло в Graph API (только отправки; GET профиля тоже считаем — его быть не должно). */
@@ -92,20 +99,22 @@ const CAMPAIGN = {
   fileNameTg: "Пеш аз харид.pdf",
 };
 
-function message(fixture: CustomerMessengerFixture, peer: string, text: string) {
+function message(fixture: SettingsMessengerFixture | CustomerMessengerFixture, peer: string, text: string) {
   return { channel: fixture.turnInput(peer).channel, senderId: peer, accountExternalId: fixture.externalId, text };
 }
 
 beforeAll(async () => {
   process.env.CRM_PUBLIC_URL = "https://crm.test";
-  whatsapp = await createCustomerMessengerFixture("WHATSAPP");
-  facebook = await createCustomerMessengerFixture("FACEBOOK");
+  whatsapp = await createSettingsMessengerFixture("WHATSAPP");
+  facebook = await createSettingsMessengerFixture("FACEBOOK");
+  otherNumber = await createCustomerMessengerFixture("WHATSAPP");
 });
 
 afterAll(async () => {
   await prisma.leadMagnetCampaign.deleteMany({ where: { name: { startsWith: runId } } });
   await whatsapp.dispose();
   await facebook.dispose();
+  await otherNumber.dispose();
   if (savedPublicUrl === undefined) delete process.env.CRM_PUBLIC_URL;
   else process.env.CRM_PUBLIC_URL = savedPublicUrl;
 });
@@ -123,10 +132,11 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
-  await prisma.leadMagnetDelivery.deleteMany({ where: { campaignId } });
-  await prisma.leadMagnetCampaign.deleteMany({ where: { id: campaignId } });
+  await prisma.leadMagnetDelivery.deleteMany({ where: { campaign: { name: { startsWith: runId } } } });
+  await prisma.leadMagnetCampaign.deleteMany({ where: { name: { startsWith: runId } } });
   await whatsapp.cleanupConversations();
   await facebook.cleanupConversations();
+  await otherNumber.cleanupConversations();
   invalidateLeadMagnetCache();
 });
 
@@ -155,7 +165,9 @@ describe("гайд в WhatsApp: слово из рекламы — файл ср
     // «Отправил» — только ПОСЛЕ принятого файла, и на языке человека.
     expect(out[1]?.kind).toBe("text");
     expect(out[1]?.text).toMatch(lang === "ru" ? /^Отправил/ : /^Фиристодам/);
-    expect(out).toHaveLength(2);
+    // Дальше — готовый вопрос оператора заявок (ai/operator/phrases.ts, ask_role): заявка оформится, как у обычного бота.
+    expect(out[2]?.text).toBe(lang === "ru" ? "Вы хотите купить или продать недвижимость?" : "Шумо хона мехаред ё мефурӯшед?");
+    expect(out).toHaveLength(3);
     // Текст про подписку из Instagram сюда не попадает.
     expect(out.map((o) => o.text ?? "").join(" ")).not.toMatch(/обун|подпис/i);
 
@@ -213,7 +225,8 @@ describe("один гайд одному человеку", () => {
     ]);
     expect(both).toEqual([true, true]);
     expect(seen().filter((o) => o.kind === "document")).toHaveLength(1);
-    expect(seen().filter((o) => o.kind === "text")).toHaveLength(1);
+    expect(seen().filter((o) => /^Фиристодам/.test(o.text ?? ""))).toHaveLength(1);
+    expect(seen().filter((o) => o.text === "Шумо хона мехаред ё мефурӯшед?")).toHaveLength(1);
     expect(await prisma.leadMagnetDelivery.count({ where: { campaignId, igUserId: who } })).toBe(1);
   });
 
@@ -222,7 +235,7 @@ describe("один гайд одному человеку", () => {
     expect(await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"))).toBe(true);
     expect(await tryLeadMagnetMessage(message(whatsapp, who, "Кани феҳрист"))).toBe(true);
     expect(seen().filter((o) => o.kind === "document")).toHaveLength(1);
-    expect(posts).toHaveLength(2);
+    expect(posts).toHaveLength(3);
   });
 
   it("переспросил позже — ссылка ещё раз, без файла и без новой записи", async () => {
@@ -298,7 +311,7 @@ describe("не ушло — честно", () => {
     const who = peer("nofile");
     expect(await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"))).toBe(true);
     const out = seen();
-    expect(out.map((o) => o.kind)).toEqual(["document", "text", "text"]);
+    expect(out.map((o) => o.kind)).toEqual(["document", "text", "text", "text"]);
     expect(out[1]?.text).toBe(`https://crm.test${TG_FILE}`);
     expect(out[2]?.text).toMatch(/^Фиристодам/);
     const row = await prisma.leadMagnetDelivery.findFirstOrThrow({ where: { campaignId, igUserId: who } });
@@ -361,5 +374,156 @@ describe("личка ядра пускает WhatsApp и Facebook", () => {
     expect(posts).toEqual([]);
     expect(await leadMagnetCoreStep(payload, new Date())).toBe(true);
     expect(seen()[0]?.kind).toBe("document");
+  });
+});
+
+describe("блокер 1: вопрос клиента не пропадает (ревью 23.12.2026)", () => {
+  it.each([
+    ["WhatsApp", "Санҷиш, квартираи 2 хонага чанд?", "document"],
+    ["Facebook", "пришлите гайд и сколько стоит двушка", "file"],
+  ])("%s: просьба вместе с вопросом — файл уходит, а ход остаётся боту", async (channelName, text, kind) => {
+    const fixture = channelName === "WhatsApp" ? whatsapp : facebook;
+    const who = channelName === "WhatsApp" ? peer("mixed") : `psid-${runId}-mixed`;
+    expect(await tryLeadMagnetMessage(message(fixture, who, text))).toBe(false);
+    const out = seen();
+    expect(out[0]?.kind).toBe(kind);
+    expect(out[1]?.text).toMatch(/^(Фиристодам|Отправил)/);
+    // Вопрос о роли тут не задаём: на вопрос клиента отвечает бот, второй вопрос подряд был бы лишним.
+    expect(out).toHaveLength(2);
+    // Бот видит отметку и второй раз гайд не шлёт (lib/buyerGuide.ts, ядро — guideSentAt).
+    const conversation = await prisma.botConversation.findFirstOrThrow({ where: { channel: fixture === whatsapp ? "WHATSAPP" : "FACEBOOK", subscriberId: who },
+      select: { guideSentAt: true, messages: true } });
+    expect(conversation.guideSentAt).not.toBeNull();
+    // Вопрос клиента в переписку запишет обычный ход бота; воронка пишет только свои реплики (без дубля).
+    expect(JSON.stringify(conversation.messages)).toContain("[файл:");
+    expect(JSON.stringify(conversation.messages)).not.toContain(text);
+
+    // Тот же вопрос ещё раз (повтор вебхука) — ни второго файла, ни тишины: ход снова боту.
+    posts = [];
+    expect(await tryLeadMagnetMessage(message(fixture, who, text))).toBe(false);
+    expect(posts).toEqual([]);
+  });
+
+  it.each([
+    "Санҷиш кардам", "Памятка по ипотеке есть?", "Дастури истифодаи лифт", "Рохнамо лозим", "Феҳристи нархҳо", "Гаидар", "Гайдук",
+    "Дастур лозим нест", "Коидаи харид чӣ хел?", "Санчиши ҳуҷҷатҳо",
+  ])("название без просьбы — воронка не вмешивается: %s", async (text) => {
+    expect(await tryLeadMagnetMessage(message(whatsapp, peer(text), text))).toBe(false);
+    expect(posts).toEqual([]);
+    expect(await prisma.leadMagnetDelivery.count({ where: { campaignId } })).toBe(0);
+  });
+
+  it("сразу после гайда: «Раҳмат, дастурро гирифтам. Хона чанд?» отвечает бот, а не тишина", async () => {
+    const who = peer("thanks");
+    expect(await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"))).toBe(true);
+    posts = [];
+    expect(await tryLeadMagnetMessage(message(whatsapp, who, "Раҳмат, дастурро гирифтам. Хона чанд?"))).toBe(false);
+    expect(posts).toEqual([]);
+  });
+
+  it.each(["Где файл договора аренды", "Файли ҳуҷҷатҳоро кай мефиристед"])("чужой файл после гайда — не наш: %s", async (text) => {
+    const who = peer(text);
+    await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"));
+    await prisma.leadMagnetDelivery.updateMany({ where: { campaignId, igUserId: who }, data: { deliveredAt: new Date(Date.now() - 2 * 60 * 1000) } });
+    posts = [];
+    expect(await tryLeadMagnetMessage(message(whatsapp, who, text))).toBe(false);
+    expect(posts).toEqual([]);
+  });
+});
+
+describe("блокер 2: подключение через Настройки (accountId NULL) — разговор, выдача и отметка пишутся", () => {
+  it.each([["WHATSAPP", "Санҷиш"], ["FACEBOOK", "Кани феҳрист"]] as const)("%s: новый клиент получает файл, разговор заведён в пространстве Настроек", async (channel, text) => {
+    const fixture = channel === "WHATSAPP" ? whatsapp : facebook;
+    const who = channel === "WHATSAPP" ? peer("settings") : `psid-${runId}-settings`;
+    expect(await tryLeadMagnetMessage(message(fixture, who, text))).toBe(true);
+    const conversation = await prisma.botConversation.findFirstOrThrow({ where: { channel, subscriberId: who },
+      select: { accountId: true, endpointScopeId: true, guideSentAt: true, messages: true } });
+    expect(conversation.accountId).toBeNull();
+    expect(conversation.endpointScopeId).toBe(await fixture.scopeId());
+    expect(conversation.guideSentAt).not.toBeNull();
+    expect(JSON.stringify(conversation.messages)).toContain(text);
+    // Отправка ушла маркером из Настроек, на номер/Страницу из Настроек.
+    expect(posts[0]?.url).toContain(fixture.externalId);
+    expect((await prisma.leadMagnetDelivery.findFirstOrThrow({ where: { campaignId, igUserId: who } })).state).toBe("DELIVERED");
+  });
+});
+
+describe("пауза бота, отказ клиента и рубильник бота — гайд не уходит, как у обычного бота", () => {
+  it("в разговоре сотрудник (пауза бота)", async () => {
+    const who = peer("pause");
+    const conversation = await whatsapp.ensureConversation(who);
+    await prisma.botConversation.update({ where: { id: conversation.id },
+      data: { pausedUntil: new Date(Date.now() + 60 * 60 * 1000), botPausedAt: new Date() } });
+    expect(await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"))).toBe(false);
+    expect(posts).toEqual([]);
+    expect(await prisma.leadMagnetDelivery.count({ where: { campaignId } })).toBe(0);
+  });
+
+  it("клиент просил больше не писать (optedOutAt)", async () => {
+    const who = peer("optout");
+    const conversation = await whatsapp.ensureConversation(who);
+    await prisma.botConversation.update({ where: { id: conversation.id }, data: { optedOutAt: new Date() } });
+    expect(await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"))).toBe(false);
+    expect(posts).toEqual([]);
+  });
+
+  it("бот в WhatsApp выключен в Настройках — гайд не уходит; Facebook работает", async () => {
+    const before = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { botWhatsappEnabled: true } });
+    await prisma.settings.update({ where: { id: "singleton" }, data: { botWhatsappEnabled: false } });
+    try {
+      expect(await tryLeadMagnetMessage(message(whatsapp, peer("botoff"), "Санҷиш"))).toBe(false);
+      expect(posts).toEqual([]);
+      expect(await tryLeadMagnetMessage(message(facebook, `psid-${runId}-boton`, "Санҷиш"))).toBe(true);
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: before });
+    }
+  });
+});
+
+describe("кампании по номерам", () => {
+  it("клиент второго номера не получает гайд кампании основного подключения", async () => {
+    expect(await tryLeadMagnetMessage(message(otherNumber, peer("other"), "Санҷиш"))).toBe(false);
+    expect(posts).toEqual([]);
+  });
+
+  it("кампания второго номера выдаётся только там", async () => {
+    const own = await prisma.leadMagnetCampaign.create({ data: { ...CAMPAIGN, name: `${runId} второй номер`, accountId: otherNumber.id,
+      filePath: "/uploads/lead-magnets/11111111-ru.pdf", filePathTg: "/uploads/lead-magnets/11111111-tj.pdf" } });
+    await prisma.leadMagnetCampaign.update({ where: { id: campaignId }, data: { enabled: false } });
+    invalidateLeadMagnetCache();
+    expect(await tryLeadMagnetMessage(message(otherNumber, peer("own"), "Санҷиш"))).toBe(true);
+    expect(seen()[0]?.url).toBe("https://crm.test/uploads/lead-magnets/11111111-tj.pdf");
+    posts = [];
+    expect(await tryLeadMagnetMessage(message(whatsapp, peer("main"), "Санҷиш"))).toBe(false);
+    expect(posts).toEqual([]);
+    expect(await prisma.leadMagnetDelivery.count({ where: { campaignId: own.id } })).toBe(1);
+  });
+});
+
+describe("две включённые кампании: выдаётся та, у которой свои слова", () => {
+  it.each(["Санҷиш", "Кани феҳрист"])("%s — файл кампании со словами, а не копии без слов", async (text) => {
+    // Копия без слов и со старым файлом создана РАНЬШЕ: «первая по порядку» отдала бы её.
+    await prisma.leadMagnetCampaign.create({ data: { ...CAMPAIGN, name: `${runId} копия`, keywords: [],
+      filePath: "/uploads/lead-magnets/22222222-ru.pdf", filePathTg: "/uploads/lead-magnets/22222222-tj.pdf",
+      createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) } });
+    invalidateLeadMagnetCache();
+    expect(await tryLeadMagnetMessage(message(whatsapp, peer(text), text))).toBe(true);
+    expect(seen()[0]?.url).toBe(`https://crm.test${TG_FILE}`);
+  });
+});
+
+describe("заявка: после голой просьбы — готовый вопрос бота, один раз", () => {
+  it("клиент уже в CRM (у разговора есть карточка) — вопроса нет", async () => {
+    const who = peer("client");
+    const conversation = await whatsapp.ensureConversation(who);
+    const client = await prisma.client.create({ data: { fullName: `${runId} клиент`, phone: `+992${who.slice(-9)}`, source: "WHATSAPP" } as never });
+    try {
+      await prisma.botConversation.update({ where: { id: conversation.id }, data: { clientId: client.id } });
+      expect(await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"))).toBe(true);
+      expect(seen().map((o) => o.kind)).toEqual(["document", "text"]);
+    } finally {
+      await prisma.botConversation.update({ where: { id: conversation.id }, data: { clientId: null } });
+      await prisma.client.delete({ where: { id: client.id } }).catch(() => undefined);
+    }
   });
 });
