@@ -1,3 +1,5 @@
+import { chatPreviewText } from "@royal-home/shared";
+import { chatName } from "../lib/chatName";
 import type { ConversationListItem } from "../hooks/useConversations";
 import { channelMeta, initialsFromName } from "../lib/channelMeta";
 import { senderPrefix } from "./MessageSenderBadge";
@@ -88,11 +90,11 @@ export function Rh2DialogRow({
         </span>
       </span>
       <span className="t">
-        <b>{c.name ?? "Без имени"}</b>
+        <b>{chatName(c)}</b>
         {c.lastMessage && (
           <span className="last">
             {c.lastMessage.role === "assistant" ? `${senderPrefix(c.lastMessage.by)}: ` : ""}
-            {c.lastMessage.content}
+            {chatPreviewText(c.lastMessage.content, c.channel, { outgoing: c.lastMessage.role !== "user" })}
           </span>
         )}
       </span>

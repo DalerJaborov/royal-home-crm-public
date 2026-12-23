@@ -29,6 +29,8 @@ export interface ClientLabel {
   name: string;
   anchor: string | null;
   code: string | null;
+  /** Имя карточки — заглушка («Продавец из Instagram»), настоящего имени нет. */
+  nameIsStub: boolean;
 }
 
 const MAX_IDS = 500;
@@ -63,7 +65,7 @@ export async function loadClientDisplayLabels(
     const parts = clientNameParts(input, full ? facts.get(c.id) : undefined);
     out.set(c.id, {
       displayName: clientDisplayName(input, full ? facts.get(c.id) : undefined),
-      name: parts.name, anchor: parts.anchor, code: parts.code,
+      name: parts.name, anchor: parts.anchor, code: parts.code, nameIsStub: parts.nameIsStub,
     });
   }
   return out;

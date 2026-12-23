@@ -1,5 +1,6 @@
 import { memo } from "react";
-import { MESSAGE_PHONE_MASK, describeServiceMarker } from "@royal-home/shared";
+import { chatPreviewText } from "@royal-home/shared";
+import { chatName } from "../../../lib/chatName";
 import { Bot, Flame, Tag } from "lucide-react";
 import type { ConversationListItem } from "../../../hooks/useConversations";
 import { exactDateTime, listTime } from "../../../lib/format";
@@ -46,9 +47,8 @@ function pauseWaitHours(c: ConversationListItem, now: number): number | null {
  * Отдельно от подписи отправителя, чтобы её можно было менять, не трогая текст.
  */
 export function previewText(content: string, channel?: string | null): string {
-  // Служебная пометка бота — словами (одна функция на все места: @royal-home/shared/serviceMarkers).
-  const marker = describeServiceMarker(content, { channel, attachmentsUnknown: true });
-  return (marker ?? content).split(MESSAGE_PHONE_MASK).join("номер скрыт");
+  // Служебная пометка бота и тип вложения — словами (одна функция на все места: @royal-home/shared/serviceMarkers).
+  return chatPreviewText(content, channel);
 }
 
 /**
@@ -105,7 +105,7 @@ export const RoyalDialogRow = memo(function RoyalDialogRow({ conversation: c, se
         <RoyalChannelBadge channel={c.channel} />
       </span>
       <span className="ry-chat-tx">
-        <span className="ry-chat-name" title={c.name ?? undefined}>{c.name ?? "Без имени"}</span>
+        <span className="ry-chat-name" title={chatName(c)}>{chatName(c)}</span>
         <span className="ry-chat-last">
           {attention && <b className="ry-chat-flag"><Flame aria-hidden="true" />Просит агента · </b>}
           {accountLabel && <span className="ry-chat-acc">{accountLabel} · </span>}

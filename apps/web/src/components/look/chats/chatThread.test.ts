@@ -17,7 +17,7 @@ describe("chatTitle — имя в шапке переписки", () => {
   });
   it("keeps a real name as is", () => {
     expect(chatTitle("Нигина Юсуфи", "INSTAGRAM")).toEqual({ title: "Нигина Юсуфи", code: null });
-    expect(chatTitle("  ", "INSTAGRAM").title).toBe("Без имени");
+    expect(chatTitle("  ", "INSTAGRAM").title).toBe("Чат");
   });
 });
 

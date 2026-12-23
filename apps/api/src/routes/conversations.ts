@@ -11,8 +11,8 @@ import {
   conversationClientLinkSchema,
   maskPhonesForReader,
   clientDisplayName,
+  clientNameParts,
   type ConversationMessage,
-  type ContactFacts,
   type ClientKind,
   type ClientSource,
   uploadErrorBody,
@@ -50,7 +50,8 @@ import { anyParams } from "../lib/routeParams.js";
 import { logAudit } from "../lib/audit.js";
 import { TG_PREFIX } from "../lib/conversationId.js";
 import { chatArchiveCutoff, chatArchivedSql } from "../lib/chatArchive.js";
-import { buildChatInterest, type ChatInterest } from "../lib/chatInterest.js";
+import type { ChatInterest } from "../lib/chatInterest.js";
+import { chatTitle, loadChatRowFacts, type ChatRowFacts } from "../lib/chatTitle.js";
 import { contactAvatarLink } from "../lib/contactAvatar.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { setChatArchiveMark, CHAT_ARCHIVE_MARKED, CHAT_ARCHIVE_RESTORED } from "../lib/chatArchiveMark.js";
@@ -297,12 +298,23 @@ conversationsRouter.get("/groups/:groupId", requireAuth, async (req, res) => {
     return at - bt || a.sourceOrder - b.sourceOrder;
   });
   const channelNames = [...new Set(sources.map((source) => source.channel))];
+  // Название — той же дверью, что строка списка (conversationTitle): самый свежий источник, как в списке.
+  const latest = sources.reduce((a, b) => ((b.lastMessageAt ?? b.createdAt) > (a.lastMessageAt ?? a.createdAt) ? b : a), sources[0]!);
+  const [groupFacts, groupLabels] = await Promise.all([
+    loadDetailFacts(sourceList.map((source) => source.id), req.agent!.id),
+    loadClientDisplayLabels([clientDetails?.id], { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
+  ]);
+  const groupTitle = conversationTitle({
+    clientId: clientDetails?.id ?? null, clientFullName: clientDetails?.fullName ?? null, clientKind: null, clientSource: null,
+    clientShortId: clientDetails?.shortId ?? null, name: latest.name, channel: latest.channel, subscriberId: null,
+    createdAt: sources.reduce((first, source) => source.createdAt < first ? source.createdAt : first, sources[0]!.createdAt),
+  }, canSeeOrigin, canSeePhone, groupLabels, groupFacts.interest);
   res.json({
     id: key,
     channel: canSeeOrigin ? (channelNames.length === 1 ? channelNames[0] : "MULTI") : null,
-    name: clientDetails
-      ? (canSeeOrigin ? clientNamePhoneSafe(clientDetails.fullName, canSeePhone) : "Клиент")
-      : (canSeeOrigin ? sources[0]?.name ?? "Без имени" : "Клиент"),
+    name: groupTitle.name,
+    unnamed: groupTitle.unnamed,
+    interest: groupTitle.unnamed ? groupFacts.interest : null,
     profileName: null,
     subscriberId: null,
     clientId: clientDetails?.id ?? null,
@@ -313,7 +325,8 @@ conversationsRouter.get("/groups/:groupId", requireAuth, async (req, res) => {
     shieldPause: null,
     messages: messages.map(({ sourceOrder: _sourceOrder, ...message }) => message),
     contact: null,
-    ...(await loadDetailAvatar(sourceList.map((source) => source.id), req.agent!.id)),
+    avatarUrl: groupFacts.avatarUrl,
+    avatarSeed: groupFacts.avatarSeed,
     grouped: true,
     sources: sourceList,
   });
@@ -770,10 +783,12 @@ async function loadInboxAlerts(
   // висел мёртвый чат (66363 мин ≈ 46 суток), которого никто уже не ждёт. Старше
   // суток — это уже строка «бот на паузе больше суток» ниже.
   const dayAgoWaiting = new Date(Date.now() - PAUSED_OVER_DAY_MS);
-  type WaitingRow = { id: string; clientId: string | null; clientFullName: string | null; name: string | null; lastMessageAt: Date };
+  type WaitingRow = { id: string; clientId: string | null; clientFullName: string | null; clientShortId: number | null; name: string | null;
+    channel: string; subscriberId: string | null; createdAt: Date; lastMessageAt: Date };
   const [botWaiting, tgWaiting] = await Promise.all([
     prisma.$queryRaw<WaitingRow[]>`
-      SELECT c.id, c."clientId", cl."fullName" AS "clientFullName", c.name, c."lastMessageAt"
+      SELECT c.id, c."clientId", cl."fullName" AS "clientFullName", cl."shortId" AS "clientShortId", c.name, c."lastMessageAt",
+             c.channel, c."subscriberId", c."createdAt"
       FROM "BotConversation" c
       LEFT JOIN "Client" cl ON cl.id = c."clientId"
       WHERE (${waitingForHumanSql(conversationWaitingParts())})
@@ -785,9 +800,9 @@ async function loadInboxAlerts(
       LIMIT 1
     `,
     prisma.$queryRaw<WaitingRow[]>`
-      SELECT ${TG_PREFIX} || c.id AS id, c."clientId", cl."fullName" AS "clientFullName",
+      SELECT ${TG_PREFIX} || c.id AS id, c."clientId", cl."fullName" AS "clientFullName", cl."shortId" AS "clientShortId",
              CASE WHEN c.username IS NULL THEN NULL ELSE '@' || c.username END AS name,
-             c."lastMessageAt"
+             c."lastMessageAt", ${TELEGRAM_CHANNEL}::text AS channel, c."chatId" AS "subscriberId", c."createdAt"
       FROM "TelegramConversation" c
       LEFT JOIN "Client" cl ON cl.id = c."clientId"
       WHERE (${waitingForHumanSql(conversationWaitingParts())})
@@ -802,15 +817,18 @@ async function loadInboxAlerts(
   const oldest = [...botWaiting, ...tgWaiting].sort(
     (a, b) => a.lastMessageAt.getTime() - b.lastMessageAt.getTime()
   )[0];
-  const waitingLabels = oldest?.clientId
-    ? await loadClientDisplayLabels([oldest.clientId], { ownAgentId: ownAgentId ?? undefined, canSeeOrigin })
-    : new Map<string, ClientLabel>();
+  const [waitingLabels, waitingFacts] = oldest
+    ? await Promise.all([
+        loadClientDisplayLabels([oldest.clientId], { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
+        loadChatRowFacts([oldest.id]),
+      ])
+    : [new Map<string, ClientLabel>(), new Map<string, ChatRowFacts>()];
   const longestWaitingHuman = oldest
     ? {
         id: oldest.id,
-        name: oldest.clientFullName
-          ? clientNamePhoneSafe(waitingLabels.get(oldest.clientId ?? "")?.displayName ?? oldest.clientFullName, canSeePhone)
-          : (canSeeOrigin && oldest.name ? clientNamePhoneSafe(oldest.name, canSeePhone) : null),
+        // То же название, что у строки списка (conversationTitle), а не своё правило.
+        name: conversationTitle({ ...oldest, clientKind: null, clientSource: null }, canSeeOrigin, canSeePhone, waitingLabels,
+          waitingFacts.get(oldest.id)?.interest ?? null).name,
         waitingMinutes: Math.max(0, Math.round((Date.now() - oldest.lastMessageAt.getTime()) / 60_000)),
       }
     : null;
@@ -832,31 +850,34 @@ async function loadInboxAlerts(
     prisma.telegramConversation.count({ where: tgScopeWhere }),
     prisma.botConversation.findMany({
       where: botScopeWhere,
-      select: { name: true, botPausedAt: true, client: { select: { fullName: true } } },
+      select: { id: true, channel: true, subscriberId: true, createdAt: true, name: true, botPausedAt: true, client: { select: { id: true, shortId: true, fullName: true } } },
       orderBy: { botPausedAt: "asc" },
       take: PAUSED_OVER_DAY_NAMES_LIMIT,
     }),
     prisma.telegramConversation.findMany({
       where: tgScopeWhere,
-      select: { username: true, botPausedAt: true, client: { select: { fullName: true } } },
+      select: { id: true, chatId: true, createdAt: true, username: true, botPausedAt: true, client: { select: { id: true, shortId: true, fullName: true } } },
       orderBy: { botPausedAt: "asc" },
       take: PAUSED_OVER_DAY_NAMES_LIMIT,
     }),
   ]);
 
-  const names = [
-    ...botPausedSample.map((r) => ({
-      name: (r.client?.fullName ? clientNamePhoneSafe(r.client.fullName, canSeePhone) : (canSeeOrigin && r.name ? clientNamePhoneSafe(r.name, canSeePhone) : null)) ?? "Без имени",
-      at: r.botPausedAt as Date,
-    })),
-    ...tgPausedSample.map((r) => ({
-      name:
-        (r.client?.fullName
-          ? clientNamePhoneSafe(r.client.fullName, canSeePhone)
-          : (canSeeOrigin && r.username ? clientNamePhoneSafe(`@${r.username}`, canSeePhone) : null)) ?? "Без имени",
-      at: r.botPausedAt as Date,
-    })),
-  ]
+  // Названия — той же дверью, что строки списка (conversationTitle): данные выборки одним набором запросов.
+  const pausedSources: Array<TitleSource & { id: string; at: Date }> = [
+    ...botPausedSample.map((r) => ({ id: r.id, channel: r.channel, subscriberId: r.subscriberId, createdAt: r.createdAt, name: r.name, at: r.botPausedAt as Date,
+      clientId: r.client?.id ?? null, clientFullName: r.client?.fullName ?? null, clientShortId: r.client?.shortId ?? null, clientKind: null, clientSource: null })),
+    ...tgPausedSample.map((r) => ({ id: `${TG_PREFIX}${r.id}`, channel: TELEGRAM_CHANNEL, subscriberId: r.chatId, createdAt: r.createdAt,
+      name: r.username ? `@${r.username}` : null, at: r.botPausedAt as Date,
+      clientId: r.client?.id ?? null, clientFullName: r.client?.fullName ?? null, clientShortId: r.client?.shortId ?? null, clientKind: null, clientSource: null })),
+  ];
+  const [pausedLabels, pausedFacts] = await Promise.all([
+    loadClientDisplayLabels(pausedSources.map((r) => r.clientId), { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
+    loadChatRowFacts(pausedSources.map((r) => r.id)),
+  ]);
+  const names = pausedSources.map((r) => ({
+    name: conversationTitle(r, canSeeOrigin, canSeePhone, pausedLabels, pausedFacts.get(r.id)?.interest ?? null).name,
+    at: r.at,
+  }))
     .sort((a, b) => a.at.getTime() - b.at.getTime())
     .slice(0, PAUSED_OVER_DAY_NAMES_LIMIT)
     .map((r) => r.name);
@@ -939,10 +960,15 @@ async function loadUnreadCounts(rows: ListRow[]): Promise<Map<string, number>> {
   return new Map(result.map((r) => [r.id, Number(r.n)]));
 }
 
-function presentListRow(c: ListRow, canSeeOrigin: boolean, phonesAllowed: boolean, unreadCounts: Map<string, number>, labels?: Map<string, ClientLabel>) {
-  const lastAt = c.lastMessageAt ?? c.updatedAt;
-  const last = c.lastMessage && typeof c.lastMessage === "object" ? c.lastMessage : null;
-  const unread = last?.role === "user" && (!c.readAt || lastAt.getTime() > c.readAt.getTime());
+/** Поля диалога, из которых складывается его название (строка списка, открытая переписка, плашки). */
+type TitleSource = Pick<ListRow, "clientId" | "clientFullName" | "clientKind" | "clientSource" | "clientShortId" | "name" | "channel" | "createdAt"> & { subscriberId: string | null };
+
+/**
+ * НАЗВАНИЕ ДИАЛОГА — ОДНО НА ВСЕ ЭКРАНЫ (владелец 24.12.2026): список ПК и телефона, архив, блоки «Сегодня», шапка
+ * открытой переписки и плашки «ждёт человека» зовут эту функцию, а она — lib/chatTitle.ts. Сторож —
+ * tests/chat-title-one-door.test.ts. Канал возвращается уже скрытым по праву `clients.viewOrigin`.
+ */
+function conversationTitle(c: TitleSource, canSeeOrigin: boolean, phonesAllowed: boolean, labels?: Map<string, ClientLabel>, interest: ChatInterest | null = null): { name: string; unnamed: boolean; channel: string | null } {
   // Заглушку («Продавец ПР-000388») в имени диалога подменяем на «Продавец из
   // WhatsApp» той же функцией, что и в списке клиентов (владелец 21.09.2026) —
   // только когда имя пришло от Client, а не от самого мессенджера (c.name).
@@ -956,14 +982,32 @@ function presentListRow(c: ListRow, canSeeOrigin: boolean, phonesAllowed: boolea
   // ТОЛЬКО каноническую заглушку («Продавец ПР-000388»), а «Входящий +992918…»
   // ей не является и проходит насквозь. Тот же обход, что везде — номер в имени.
   const safeName = displayName ? (phonesAllowed ? displayName : clientNamePhoneSafe(displayName, false)) : null;
+  // Карточка без настоящего имени («Продавец из Instagram»): имя из канала и подпись по интересу говорят больше
+  // (владелец 24.12.2026). Заглушка остаётся последним запасом — в ней хотя бы роль и ориентир.
+  const stubCard = !!c.clientFullName && (label ? label.nameIsStub : clientNameParts({ fullName: c.clientFullName }).nameIsStub);
+  const profileName = c.name ? clientNamePhoneSafe(c.name, phonesAllowed) : null;
   const shown = withHiddenConversationOrigin(
-    { channel: c.channel, name: safeName ?? (c.name ? clientNamePhoneSafe(c.name, phonesAllowed) : null) },
+    { channel: c.channel, name: stubCard ? profileName : safeName ?? profileName },
     canSeeOrigin
   );
+  // Название — одной дверью (lib/chatTitle.ts): имя, иначе интерес, иначе номер WhatsApp по праву, иначе «Instagram, 24 дек».
+  const title = stubCard && !shown.name && !interest && safeName
+    ? { name: withHiddenConversationOrigin({ name: safeName }, canSeeOrigin).name!, unnamed: true }
+    : chatTitle({ name: shown.name, interest, channel: c.channel, subscriberId: c.subscriberId, createdAt: c.createdAt, canSeeOrigin, phonesAllowed });
+  return { ...title, channel: shown.channel ?? null };
+}
+
+function presentListRow(c: ListRow, canSeeOrigin: boolean, phonesAllowed: boolean, unreadCounts: Map<string, number>, labels?: Map<string, ClientLabel>, interest: ChatInterest | null = null) {
+  const lastAt = c.lastMessageAt ?? c.updatedAt;
+  const last = c.lastMessage && typeof c.lastMessage === "object" ? c.lastMessage : null;
+  const unread = last?.role === "user" && (!c.readAt || lastAt.getTime() > c.readAt.getTime());
+  const title = conversationTitle(c, canSeeOrigin, phonesAllowed, labels, interest);
   return {
     id: c.id,
-    channel: shown.channel,
-    name: shown.name,
+    channel: title.channel,
+    name: title.name,
+    unnamed: title.unnamed,
+    interest: title.unnamed ? interest : null,
     clientShortId: c.clientShortId ?? null,
     // Маскируем ДО обрезки, а не после: обрезка на 160-м символе может разрубить
     // номер пополам, и половина цифр перестанет быть номером для maskPhones —
@@ -1243,7 +1287,7 @@ async function loadGroupedInboxRows(input: {
   const [unreadCounts, labels, enrichment] = await Promise.all([
     loadUnreadCounts(pageRows.flatMap(({ sources }) => sources)),
     loadClientDisplayLabels(pageRows.flatMap(({ sources }) => sources.map((r) => r.clientId)), { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
-    loadRowEnrichment(pageRows.flatMap(({ sources }) => sources.map((r) => r.id))),
+    loadChatRowFacts(pageRows.flatMap(({ sources }) => sources.map((r) => r.id))),
   ]);
   const items = pageRows.map(({ sources, meta }) => {
     const latest = sources[0]!;
@@ -1270,18 +1314,14 @@ async function loadGroupedInboxRows(input: {
       unreadCount: groupUnreadCount,
       awaitingHumanSince: meta.awaitingHumanSince,
     };
-    const present = presentListRow(row, canSeeOrigin, phonesAllowed, new Map(), labels);
-    // Имя безымянного чата по интересу и миниатюра собеседника (lib/chatInterest.ts, lib/contactAvatar.ts).
+    // Имя безымянного чата по интересу и миниатюра собеседника (lib/chatTitle.ts, lib/contactAvatar.ts).
     const enriched = sources.map((source) => enrichment.get(source.id));
     const interest = enriched.find((e) => e?.interest)?.interest ?? null;
     const avatarKey = enriched.find((e) => e?.avatarKey)?.avatarKey ?? null;
-    const unnamed = !present.name;
+    const present = presentListRow(row, canSeeOrigin, phonesAllowed, new Map(), labels, interest);
     return {
       ...present,
       id: row.id,
-      name: present.name ?? interest?.title ?? null,
-      unnamed,
-      interest,
       avatarUrl: contactAvatarLink(avatarKey, input.viewerAgentId),
       // Цвет кружка закреплён за человеком: за досье, а не за строкой, которая меняется при привязке карточки.
       avatarSeed: enriched.find((e) => e?.profileId)?.profileId ?? row.id,
@@ -1301,53 +1341,14 @@ async function loadGroupedInboxRows(input: {
   return { items, total: summary ? Number(summary.countAll) : 0, counts, truncated: false };
 }
 
-interface RowEnrichment {
-  interest: ChatInterest | null;
-  avatarKey: string | null;
-  profileId: string | null;
-}
-
-/**
- * Интерес и миниатюра для строк ОДНОЙ страницы списка: три запроса по первичному ключу (сорок id), а не
- * лишние колонки в объединении всех переписок. Ключ результата: id источника в том виде, как он в списке
- * (`tg_…`, `td_…` или обычный id диалога бота).
- */
-async function loadRowEnrichment(sourceIds: string[]): Promise<Map<string, RowEnrichment>> {
-  const out = new Map<string, RowEnrichment>();
-  if (sourceIds.length === 0) return out;
-  const bot = sourceIds.filter((id) => !id.startsWith(TG_PREFIX) && !id.startsWith("td_"));
-  const telegram = sourceIds.filter((id) => id.startsWith(TG_PREFIX)).map((id) => id.slice(TG_PREFIX.length));
-  const direct = sourceIds.filter((id) => id.startsWith("td_")).map((id) => id.slice(3));
-  type Row = { id: string; draft: unknown; profileId: string | null; category: string | null; facts: unknown; avatarKey: string | null };
-  const pick = (table: "BotConversation" | "TelegramConversation" | "TelegramDirectConversation", ids: string[], prefix: string) =>
-    ids.length === 0
-      ? Promise.resolve([] as Row[])
-      : prisma.$queryRaw<Row[]>(Prisma.sql`
-          SELECT ${prefix}::text || c.id AS id, c."leadDraft" AS draft, p.id AS "profileId", p.category, p.facts, p."avatarKey"
-          FROM ${Prisma.raw(`"${table}"`)} c LEFT JOIN "ContactProfile" p ON p.id = c."contactProfileId"
-          WHERE c.id = ANY(${ids}::text[])`);
-  const [a, b, c] = await Promise.all([pick("BotConversation", bot, ""), pick("TelegramConversation", telegram, TG_PREFIX), pick("TelegramDirectConversation", direct, "td_")]);
-  for (const row of [...a, ...b, ...c]) {
-    out.set(row.id, {
-      interest: buildChatInterest({
-        draft: row.draft as Record<string, unknown> | null,
-        category: row.category,
-        facts: row.facts as ContactFacts | null,
-      }),
-      avatarKey: row.avatarKey,
-      profileId: row.profileId,
-    });
-  }
-  return out;
-}
-
 /** Миниатюра собеседника и закреплённый за ним цвет для шапки открытой переписки (те же, что у строки списка). */
-async function loadDetailAvatar(sourceIds: string[], viewerAgentId: string): Promise<{ avatarUrl: string | null; avatarSeed: string | null }> {
-  const found = await loadRowEnrichment(sourceIds);
+async function loadDetailFacts(sourceIds: string[], viewerAgentId: string): Promise<{ avatarUrl: string | null; avatarSeed: string | null; interest: ChatInterest | null }> {
+  const found = await loadChatRowFacts(sourceIds);
   const all = sourceIds.map((id) => found.get(id));
   return {
     avatarUrl: contactAvatarLink(all.find((e) => e?.avatarKey)?.avatarKey ?? null, viewerAgentId),
     avatarSeed: all.find((e) => e?.profileId)?.profileId ?? null,
+    interest: all.find((e) => e?.interest)?.interest ?? null,
   };
 }
 
@@ -1437,10 +1438,15 @@ conversationsRouter.get("/", requireAuth, async (req, res) => {
   // Непрочитанные числом считаются ПО СТРАНИЦЕ, уже после нарезки: один запрос
   // на двадцать строк вместо разворота jsonb у всех кандидатов (см. loadUnreadCounts).
   const pageRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const unreadCounts = await loadUnreadCounts(pageRows);
-  const labels = await loadClientDisplayLabels(pageRows.map((r) => r.clientId), { ownAgentId: ownAgentId ?? undefined, canSeeOrigin });
+  // Три дозапроса по строкам страницы независимы — параллельно. Название чата — та же дверь, что у «Чатов»
+  // (lib/chatTitle.ts): блоки «Сегодня» на главной читают этот список и называют чат так же.
+  const [unreadCounts, labels, rowFacts] = await Promise.all([
+    loadUnreadCounts(pageRows),
+    loadClientDisplayLabels(pageRows.map((r) => r.clientId), { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
+    loadChatRowFacts(pageRows.map((r) => r.id)),
+  ]);
   res.json({
-    items: pageRows.map((r) => presentListRow(r, canSeeOrigin, phonesAllowed, unreadCounts, labels)),
+    items: pageRows.map((r) => presentListRow(r, canSeeOrigin, phonesAllowed, unreadCounts, labels, rowFacts.get(r.id)?.interest ?? null)),
     total,
     page,
     pageSize: PAGE_SIZE,
@@ -1575,16 +1581,17 @@ conversationsRouter.get("/:id", requireAuth, async (req, res) => {
   const signedLinks = can(req, "clients.viewAll")
     ? attachmentLinkSigner(req, null)
     : attachmentLinkSigner(req, owner && !owner.deletedAt ? owner.assignedAgentId : undefined);
-  const shown = withHiddenConversationOrigin(
-    {
-      channel: conversation.channel,
-      // Имя диалога закрывает номер в имени тем же правом, что и clientPhone ниже.
-      name: conversation.client?.fullName
-        ? clientNamePhoneSafe(conversation.client.fullName, canSeePhoneDetail)
-        : conversation.name ? clientNamePhoneSafe(conversation.name, canSeePhoneDetail) : null,
-    },
-    canSeeOrigin
-  );
+  // Шапка переписки называет чат той же дверью, что строка списка (conversationTitle): номер в имени — по праву
+  // на телефон, канал — по праву на источник.
+  const [detailFacts, detailLabels] = await Promise.all([
+    loadDetailFacts([req.params.id], req.agent!.id),
+    loadClientDisplayLabels([conversation.client?.id], { ownAgentId: chatScopeAgentId(req) ?? undefined, canSeeOrigin }),
+  ]);
+  const shown = conversationTitle({
+    clientId: conversation.client?.id ?? null, clientFullName: conversation.client?.fullName ?? null, clientKind: null, clientSource: null,
+    clientShortId: conversation.client?.shortId ?? null, name: conversation.name, channel: conversation.channel,
+    subscriberId: conversation.subscriberId, createdAt: conversation.createdAt,
+  }, canSeeOrigin, canSeePhoneDetail, detailLabels, detailFacts.interest);
 
   /**
    * ПОЧЕМУ БОТ ЗАМОЛЧАЛ (17.09.2026, lib/outboundShield.ts).
@@ -1653,7 +1660,10 @@ conversationsRouter.get("/:id", requireAuth, async (req, res) => {
     /** Что бот знает о человеке вообще — см. lib/contactProfileView.ts. */
     contact,
     // Та же миниатюра, что в списке: шапка переписки не должна показывать буквы, когда у собеседника есть фото.
-    ...(await loadDetailAvatar([req.params.id], req.agent!.id)),
+    avatarUrl: detailFacts.avatarUrl,
+    avatarSeed: detailFacts.avatarSeed,
+    unnamed: shown.unnamed,
+    interest: shown.unnamed ? detailFacts.interest : null,
   });
 });
 

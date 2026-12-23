@@ -33,7 +33,7 @@ const CHANNEL_SOURCE: Record<string, ClientSource> = {
  */
 export function chatTitle(name: string | null | undefined, channel: string | null | undefined): { title: string; code: string | null } {
   const raw = (name ?? "").trim();
-  if (!raw) return { title: "Без имени", code: null };
+  if (!raw) return { title: "Чат", code: null };
   const code = raw.match(CARD_CODE)?.[1]?.toUpperCase().replace(/\s/g, "-") ?? null;
   if (!code) return { title: raw, code: null };
   const role = raw.slice(0, raw.length - raw.match(CARD_CODE)![0].length).trim().toLowerCase();
