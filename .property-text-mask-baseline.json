@@ -681,8 +681,8 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/ownerContact.ts": {
-      "danger": 5,
-      "reason": "учтено при вводе сторожа: служебная библиотека"
+      "danger": 7,
+      "reason": "учтено при вводе сторожа: служебная библиотека; maskNestedPropertyTitle (23.12.2026) копирует строку и вложенный объект уже с замаскированным названием — сама маска, не вывод"
     },
     "apps/api/src/lib/ownerQuestions.ts": {
       "count": 1,
@@ -1172,16 +1172,10 @@
       "reason": "учтено при вводе сторожа: уведомление"
     },
     "apps/api/src/routes/ads.ts": {
-      "count": 3,
-      "danger": 2,
-      "reason": "учтено при вводе сторожа: ответ REST"
-    },
-    "apps/api/src/routes/adsReelsAutoBoost.ts": {
-      "count": 1,
+      "danger": 1,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/ai.ts": {
-      "count": 3,
       "danger": 6,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
@@ -1238,7 +1232,7 @@
       "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/expenses.ts": {
-      "count": 2,
+      "count": 1,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/import.ts": {
@@ -1246,7 +1240,6 @@
       "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/instagramComments.ts": {
-      "count": 1,
       "danger": 1,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
@@ -1276,7 +1269,7 @@
       "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/marketing.ts": {
-      "count": 6,
+      "count": 4,
       "danger": 1,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
@@ -1367,12 +1360,8 @@
       "danger": 1,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
-    "apps/api/src/routes/stuckWork.ts": {
-      "count": 1,
-      "reason": "учтено при вводе сторожа: ответ REST"
-    },
     "apps/api/src/routes/team.ts": {
-      "danger": 5,
+      "danger": 4,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/webhooks.ts": {

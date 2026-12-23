@@ -11,7 +11,8 @@ import {
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { withAuthenticatedManualCustomerReply } from "../lib/customerManualDeliveryIntent.js";
-import { requireAuth, requirePermission } from "../auth/middleware.js";
+import { can, requireAuth, requirePermission } from "../auth/middleware.js";
+import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 import { logAudit } from "../lib/audit.js";
 import { logSystemError } from "../lib/systemError.js";
 import { describeError } from "../messengers/meta.js";
@@ -88,7 +89,7 @@ interface PostRef {
  * отвечал под этим постом, обязана пережить удаление карточки, иначе история
  * молча теряет половину контекста.
  */
-async function loadPosts(propertyIds: (string | null)[]): Promise<Map<string, PostRef>> {
+async function loadPosts(propertyIds: (string | null)[], canViewOwners: boolean): Promise<Map<string, PostRef>> {
   const ids = [...new Set(propertyIds.filter((id): id is string => Boolean(id)))];
   if (ids.length === 0) return new Map();
   const properties = await prisma.property.findMany({
@@ -99,7 +100,7 @@ async function loadPosts(propertyIds: (string | null)[]): Promise<Map<string, Po
   return new Map(
     properties.map((p) => [
       p.id,
-      { propertyId: p.id, propertyShortId: p.shortId, propertyTitle: p.title, instagramUrl: p.instagramUrl },
+      { propertyId: p.id, propertyShortId: p.shortId, propertyTitle: maskPropertyTextForViewer(p.title, canViewOwners), instagramUrl: p.instagramUrl },
     ])
   );
 }
@@ -134,7 +135,8 @@ instagramCommentsRouter.get("/", async (req, res) => {
     prisma.instagramComment.groupBy({ by: ["status"], _count: { _all: true } }),
   ]);
 
-  const posts = await loadPosts(rows.map((r) => r.propertyId));
+  // Название объекта — по праву на контакты собственников (23.12.2026, lib/ownerContact.ts).
+  const posts = await loadPosts(rows.map((r) => r.propertyId), can(req, "properties.viewOwners"));
 
   // Нулевые счётчики тоже нужны: вкладка «Скрытые (0)» честнее исчезающей вкладки,
   // по которой не понять, ничего не скрыто или раздел сломался.

@@ -2,7 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
-import { requireAuth, requirePermission } from "../auth/middleware.js";
+import { can, requireAuth, requirePermission } from "../auth/middleware.js";
+import { maskNestedPropertyTitle } from "../lib/ownerContact.js";
 import { isSiteListedStatus, syncPropertiesToSite } from "../lib/siteSync.js";
 import { resolveDistrict } from "./webhooks.js";
 import {
@@ -53,7 +54,9 @@ siteNotificationsRouter.get("/", requireAuth, requirePermission("siteChanges.vie
     }),
     prisma.siteEditNotification.count({ where: unresolved }),
   ]);
-  res.json({ items, total, page, pageSize });
+  // Название объекта — по праву на контакты собственников (23.12.2026, lib/ownerContact.ts).
+  const canViewOwners = can(req, "properties.viewOwners");
+  res.json({ items: items.map((n) => maskNestedPropertyTitle(n, canViewOwners)), total, page, pageSize });
 });
 
 const resolveSchema = z.object({ resolution: z.enum(["ACCEPTED", "REJECTED"]) });

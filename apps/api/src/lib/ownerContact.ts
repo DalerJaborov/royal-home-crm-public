@@ -90,6 +90,17 @@ export function maskPropertyTextForViewer<T extends string | null | undefined>(t
   return HIDDEN_TEXT as T;
 }
 
+/**
+ * Строка ответа, несущая вложенный объект `property` (сделка, уведомление, контейнер…), — то же правило
+ * для его названия (23.12.2026): без права — «[текст скрыт]», если в названии номер.
+ */
+export function maskNestedPropertyTitle<T extends { property?: { title: string } | null }>(row: T, canViewOwners: boolean): T {
+  if (canViewOwners || !row.property) return row;
+  const title = maskPropertyTextForViewer(row.property.title, false);
+  if (title === row.property.title) return row;
+  return Object.assign({}, row, { property: Object.assign({}, row.property, { title }) });
+}
+
 /** Значение, которое форма вернула без изменений после скрытия, — не правка. */
 export function isHiddenTextEcho(value: unknown): boolean {
   return value === HIDDEN_TEXT;

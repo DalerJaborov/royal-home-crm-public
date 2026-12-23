@@ -85,6 +85,9 @@ export const SANITIZERS = new Set([
   // Карточка объекта Шабнам (telegram/assistantPropertyCardText.ts): номер вырезается целиком той же маской
   // (replacePhonesInText), ники и ссылки — тоже. Тест: tests/shabnam-property-cards-29-11.test.ts.
   "cardField", "stripPhoneRuns",
+  // Вложенный объект строки ответа (сделка, уведомление…): название по праву properties.viewOwners
+  // (lib/ownerContact.ts, 23.12.2026). Тест: apps/api/tests/property-title-mask-more-routes.test.ts.
+  "maskNestedPropertyTitle",
 ]);
 /** Вызовы, которые не выводят текст наружу (проверки, логи). */
 // logAudit/logSystemAudit — запись журнала, который видят в CRM, это вывод, а не лог.
@@ -406,6 +409,39 @@ function walk(dir, out = []) {
   return out;
 }
 
+/**
+ * ПРАВИЛО 2 (23.12.2026): ответ REST отдаёт строку Prisma целиком, а в ней вложенный объект с названием
+ * (`include: { property: { select: { title: true } } }` → `res.json(rows)`). Разбор потока выше такой путь
+ * не видит: поле не читается по имени. Поэтому файл в routes/, где вложенный `property`/`properties` выбирает
+ * title/address/description/landmark, обязан звать хоть одну маску из SANITIZERS. Исключение — в
+ * NESTED_SELECT_ALLOW с причиной (пусто: все такие места проходят маску).
+ */
+export const NESTED_SELECT_ALLOW = {};
+const NESTED_SELECT = /\b(?:property|properties)\s*:\s*\{\s*select\s*:\s*\{/g;
+const NESTED_TEXT_FIELD = /\b(?:title|address|description|landmark)\s*:\s*true\b/;
+
+export function nestedSelectProblems(root = HERE) {
+  const problems = [];
+  const door = new RegExp(`\\b(?:${[...SANITIZERS].join("|")})\\s*\\(`);
+  for (const full of walk(join(root, SRC, "routes"))) {
+    const rel = relative(root, full).replace(/\\/g, "/");
+    if (NESTED_SELECT_ALLOW[rel]) continue;
+    const text = stripComments(readFileSync(full, "utf8"));
+    const lines = [];
+    for (const m of text.matchAll(NESTED_SELECT)) {
+      let i = m.index + m[0].length;
+      let depth = 1;
+      while (i < text.length && depth > 0) { if (text[i] === "{") depth++; else if (text[i] === "}") depth--; i++; }
+      const own = text.slice(m.index + m[0].length, i - 1).replace(/\{[^{}]*\}/g, "");
+      if (NESTED_TEXT_FIELD.test(own)) lines.push(text.slice(0, m.index).split("\n").length);
+    }
+    if (lines.length && !door.test(text)) {
+      problems.push(`${rel}: вложенный объект выбирает название/адрес (строки ${lines.join(", ")}), а маски в файле нет — ответ отдаст номер собственника. Название — maskPropertyTextForViewer или maskNestedPropertyTitle (lib/ownerContact.ts) по праву properties.viewOwners.`);
+    }
+  }
+  return problems;
+}
+
 /** Считает нарушения по всему дереву: Map<относительный путь, { count, danger, fields, lines }>. */
 export function scan(root = HERE) {
   const result = new Map();
@@ -457,6 +493,7 @@ export function check(root = HERE) {
       if (count < allowed) problems.push(`${rel}: совпадений «${kind}» стало ${count}, в ${BASELINE} записано ${allowed} — уменьшите число (список только убывает).`);
     }
   }
+  problems.push(...nestedSelectProblems(root));
   const reply = read(root, "apps/api/src/telegram/assistantReply.ts");
   if (reply !== null && !/hidePhonesCompletely\(protectedText\)/.test(reply)) {
     problems.push("apps/api/src/telegram/assistantReply.ts: групповая маска ответа должна закрывать номер целиком (hidePhonesCompletely(protectedText)).");

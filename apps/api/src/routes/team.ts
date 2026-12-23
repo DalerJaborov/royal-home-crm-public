@@ -30,6 +30,7 @@ import {
   RECENT_EVENTS_MS,
 } from "./oversight.js";
 
+import { maskNestedPropertyTitle, maskPropertyTextForViewer } from "../lib/ownerContact.js";
 export const teamRouter = Router();
 
 // Управленческий взгляд на команду — директор, админ, менеджер.
@@ -635,10 +636,17 @@ agentOverviewRouter.get("/:id/overview", requireAuth, requirePermission("team.vi
   // проверка 24.09.2026, №159/М4): карточка открыта team.viewFull (у менеджера
   // оно есть), а деньги — отдельное finance.view.
   const seesMoney = can(req, "finance.view");
+  // Название объекта — по праву на контакты собственников (23.12.2026, lib/ownerContact.ts).
+  const canViewOwners = can(req, "properties.viewOwners");
 
   res.json({
     agent,
-    properties: { total: propertiesTotal, available: propertiesAvailable, created: propertiesCreated, last: lastProperties },
+    properties: {
+      total: propertiesTotal,
+      available: propertiesAvailable,
+      created: propertiesCreated,
+      last: lastProperties.map((p) => ({ id: p.id, shortId: p.shortId, title: maskPropertyTextForViewer(p.title, canViewOwners), price: p.price, currency: p.currency, status: p.status, createdAt: p.createdAt })),
+    },
     // Карточка сотрудника открыта руководству (team.viewFull), но телефоны его
     // клиентов — отдельное право: раздел «кто как работает» не обязан быть выгрузкой
     // контактов. См. lib/clientPhone.ts.
@@ -654,7 +662,7 @@ agentOverviewRouter.get("/:id/overview", requireAuth, requirePermission("team.vi
       completed: dealsByStage["COMPLETED"] ?? 0,
       cancelled: dealsByStage["CANCELLED"] ?? 0,
       commissionTotal: seesMoney ? commissionTotal : null,
-      last: lastDeals.map((d) => ({ ...d, commissionAmount: seesMoney ? d.commissionAmount : null, client: maskName(d.client) })),
+      last: lastDeals.map((d) => ({ ...maskNestedPropertyTitle(d, canViewOwners), commissionAmount: seesMoney ? d.commissionAmount : null, client: maskName(d.client) })),
     },
     // История KPI — по убыванию даты (свежие первыми), максимум месяц.
     kpiHistory,
@@ -683,7 +691,7 @@ agentOverviewRouter.get("/:id/overview", requireAuth, requirePermission("team.vi
     // а ответа от агента с тех пор не было — не тревога с порогом, а снимок.
     activity: {
       recentInteractions: recentInteractions.map((i) => ({
-        ...i,
+        ...maskNestedPropertyTitle(i, canViewOwners),
         notes: maskText(i.notes),
         client: maskName(i.client),
       })),

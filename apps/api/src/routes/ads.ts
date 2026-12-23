@@ -10,7 +10,8 @@ import {
   type AdTrendPoint,
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
-import { requireAuth } from "../auth/middleware.js";
+import { can, requireAuth } from "../auth/middleware.js";
+import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 import { logAgentAudit, logAudit } from "../lib/audit.js";
 import { buildAdSpendReport, currentMonth } from "../lib/ads/adSpendReport.js";
 import { adSpendToTjsCents, centsToTjs, fromCents, loadMoneyContext, toCents } from "../lib/money.js";
@@ -222,7 +223,7 @@ adsRouter.get("/unmatched", requireAdsRead, async (req, res) => {
     prisma.ad.count({ where }),
   ]);
 
-  const enriched = await enrichUnmatched(items);
+  const enriched = await enrichUnmatched(items, can(req, "properties.viewOwners"));
   res.json({ items: enriched, total, page: parsed.data.page, pageSize });
 });
 
@@ -525,6 +526,8 @@ adsRouter.get("/board", requireAdsRead, async (req, res) => {
   if (!period) return res.status(400).json({ error: "Неверный период: несуществующая календарная дата" });
   const { from, to, label } = period;
 
+  // Название объекта — по праву на контакты собственников (23.12.2026, lib/ownerContact.ts).
+  const canViewOwners = can(req, "properties.viewOwners");
   const BOARD_LIMIT = 500;
   /** Комиссия компании и окупаемость — только с finance.view (раздел открыт маркетингу). */
   const seesCompanyMoney = req.agent!.permissions.has("finance.view");
@@ -638,7 +641,7 @@ adsRouter.get("/board", requireAdsRead, async (req, res) => {
       properties.push({
         id: p.id,
         shortId: p.shortId,
-        title: p.title,
+        title: maskPropertyTextForViewer(p.title, canViewOwners),
         status: p.status,
         thumbUrl: p.photos[0]?.thumbUrl ?? null,
         share: weightSum > 0 ? item.weight / weightSum : 0,
@@ -685,7 +688,7 @@ adsRouter.get("/board", requireAdsRead, async (req, res) => {
         ? {
             id: primary.id,
             shortId: primary.shortId,
-            title: primary.title,
+            title: maskPropertyTextForViewer(primary.title, canViewOwners),
             status: primary.status,
             coverUrl: primary.thumbUrl,
           }
@@ -891,7 +894,7 @@ adsRouter.get("/leaderboard", requireAdsRead, async (req, res) => {
     .map((r) => ({
       propertyId: r.property!.id,
       shortId: r.property!.shortId,
-      title: r.property!.title,
+      title: maskPropertyTextForViewer(r.property!.title, can(req, "properties.viewOwners")),
       spendTjs: r.spendTjs,
       conversations: r.conversations,
       costPerConversationTjs: r.conversations > 0 ? fromCents(Math.round(toCents(r.spendTjs) / r.conversations)) : null,
@@ -1238,7 +1241,9 @@ async function enrichUnmatched(
     caption: string | null;
     lastSyncedAt: Date;
     spend: { spend: unknown; currency: string; conversations: number; impressions: number }[];
-  }[]
+  }[],
+  /** Право на контакты собственников: без него название объекта с номером скрыто (lib/ownerContact.ts). */
+  canViewOwners: boolean
 ) {
   const [feed, properties] = await Promise.all([
     getAllOwnMedia().catch(() => null),
@@ -1295,7 +1300,7 @@ async function enrichUnmatched(
       caption,
       /** Публикация нашлась в нашей ленте — значит это точно наш пост. */
       isOurPost: !!post,
-      candidates: caption ? suggestProperties(caption, properties) : [],
+      candidates: caption ? suggestProperties(caption, properties, canViewOwners) : [],
     };
   });
 }
@@ -1321,7 +1326,9 @@ export function suggestProperties(
     status: string;
     district: { name: string } | null;
     photos: { thumbUrl: string }[];
-  }[]
+  }[],
+  /** Право на контакты собственников: без него название и адрес с номером скрыты (lib/ownerContact.ts). */
+  canViewOwners = false
 ) {
   const text = caption.toLowerCase();
 
@@ -1351,8 +1358,8 @@ export function suggestProperties(
     .map((s) => ({
       id: s.p.id,
       shortId: s.p.shortId,
-      title: s.p.title,
-      address: s.p.address,
+      title: maskPropertyTextForViewer(s.p.title, canViewOwners),
+      address: maskPropertyTextForViewer(s.p.address, canViewOwners),
       status: s.p.status,
       coverUrl: s.p.photos[0]?.thumbUrl ?? null,
       score: s.score,

@@ -24,6 +24,7 @@ import { z } from "zod";
 import { prisma } from "../../db.js";
 import { buildPropertyDeleteDossiers, presentPropertyDeleteDossier } from "../../lib/propertyDeleteDossier.js";
 import { requireAuth, requirePermission, can } from "../../auth/middleware.js";
+import { maskNestedPropertyTitle } from "../../lib/ownerContact.js";
 import { logAudit } from "../../lib/audit.js";
 import { canManageProperty } from "./shared.js";
 import { enqueueDirectorAlert } from "../../lib/directorAlertQueue.js";
@@ -102,7 +103,8 @@ deleteRequestsRouter.get(
         decisionNote: r.decisionNote,
         requestedBy: r.requestedBy,
         decidedBy: r.decidedBy,
-        property: r.property,
+        // Название — по праву на контакты собственников (23.12.2026, lib/ownerContact.ts).
+        property: maskNestedPropertyTitle(r, can(req, "properties.viewOwners")).property,
         ...(seesDossier ? { dossier: presentPropertyDeleteDossier(dossiers.get(r.property.id), can(req, "clients.viewPhone")) } : {}),
       })),
     });

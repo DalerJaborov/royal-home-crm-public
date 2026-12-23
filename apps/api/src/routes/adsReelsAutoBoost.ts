@@ -6,7 +6,9 @@ import {
   type ReelsAutoBoostStatus,
 } from "@royal-home/shared";
 import { prisma } from "../db.js";
+import { can } from "../auth/middleware.js";
 import { logAudit } from "../lib/audit.js";
+import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 import { describeError } from "../lib/describeError.js";
 import { loadReelsAutoBoostSettings, runReelsAutoBoostGuarded } from "../lib/ads/reelsAutoBoost.js";
 
@@ -20,7 +22,8 @@ const ROWS_LIMIT = 60;
 
 type Guard = (req: Request, res: Response, next: NextFunction) => unknown;
 
-async function buildOverview(): Promise<ReelsAutoBoostOverview> {
+/** canViewOwners — право на контакты собственников: без него название объекта с номером скрыто (lib/ownerContact.ts). */
+async function buildOverview(canViewOwners: boolean): Promise<ReelsAutoBoostOverview> {
   const [settings, grouped, rows] = await Promise.all([
     loadReelsAutoBoostSettings(),
     prisma.reelAutoBoostAd.groupBy({ by: ["status"], _count: { _all: true } }),
@@ -39,7 +42,7 @@ async function buildOverview(): Promise<ReelsAutoBoostOverview> {
       id: r.id,
       propertyId: r.propertyId,
       propertyShortId: r.property?.shortId ?? null,
-      propertyTitle: r.property?.title ?? null,
+      propertyTitle: maskPropertyTextForViewer(r.property?.title ?? null, canViewOwners),
       instagramMediaId: r.instagramMediaId,
       metaAdId: r.metaAdId,
       status: r.status as ReelsAutoBoostStatus,
@@ -55,9 +58,9 @@ async function buildOverview(): Promise<ReelsAutoBoostOverview> {
 export function createReelsAutoBoostRouter(guards: { read: Guard; write: Guard }): Router {
   const router = Router();
 
-  router.get("/", guards.read, async (_req, res) => {
+  router.get("/", guards.read, async (req, res) => {
     try {
-      res.json(await buildOverview());
+      res.json(await buildOverview(can(req, "properties.viewOwners")));
     } catch (err) {
       res.status(500).json({ error: `Не удалось прочитать автопродвижение: ${describeError(err)}` });
     }
@@ -100,15 +103,15 @@ export function createReelsAutoBoostRouter(guards: { read: Guard; write: Guard }
       },
     });
     logAudit(req, "SETTINGS_UPDATE", "Settings", "singleton", { reelsAutoBoost: patch });
-    res.json(await buildOverview());
+    res.json(await buildOverview(can(req, "properties.viewOwners")));
   });
 
   /** «Проверить сейчас» — один проход вне расписания (в пробном режиме безопасен). */
-  router.post("/run", guards.write, async (_req, res) => {
+  router.post("/run", guards.write, async (req, res) => {
     try {
       const result = await runReelsAutoBoostGuarded();
       if (!result) return res.status(409).json({ error: "Проход уже идёт, подождите минуту" });
-      res.json({ result, overview: await buildOverview() });
+      res.json({ result, overview: await buildOverview(can(req, "properties.viewOwners")) });
     } catch (err) {
       res.status(500).json({ error: `Проход не удался: ${describeError(err)}` });
     }
