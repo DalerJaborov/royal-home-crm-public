@@ -20,29 +20,8 @@ export async function createCustomerMessengerFixture(channel: "INSTAGRAM" | "FAC
   }));
   const { subscriberId: _probe, ...transport } = endpoint;
   const peers = new Set<string>(), profileIds = new Set<string>();
-  const identityKind = channel === "INSTAGRAM" ? "IG_ID" : channel === "FACEBOOK" ? "FB_PSID" : "WA_ID";
-  async function cleanupConversations() {
-    await drainBackgroundTasks(2000);
-    const natives = await prisma.botConversation.findMany({ where: { endpointScopeId: transport.endpointScopeId },
-      select: { id: true, contactProfileId: true } });
-    const nativeIds = natives.map(row => row.id);
-    for (const row of natives) if (row.contactProfileId) profileIds.add(row.contactProfileId);
-    await prisma.backgroundJob.deleteMany({ where: { dedupeKey: { in: nativeIds.map(nativeId => `ai-reply-retry:${nativeId}`) } } });
-    await prisma.botConversation.deleteMany({ where: { id: { in: nativeIds } } });
-    // Native deletion tombstones Inquiry instead of deleting it.
-    await prisma.customerInquiry.deleteMany({ where: { endpointScopeId: transport.endpointScopeId } });
-    await prisma.outboundShieldState.deleteMany({ where: { endpointScopeId: transport.endpointScopeId } });
-    // A pointer from our native is not ownership of a shared dossier. Only an
-    // explicitly captured channel/peer identity set qualifies; extra PHONE or
-    // other-channel identities preserve the profile even after Client unlink.
-    const ownedIdentity = { kind: identityKind, value: { in: [...peers] } };
-    await prisma.contactProfile.deleteMany({ where: { id: { in: [...profileIds] }, clientId: null, mergedIntoId: null,
-      identities: { some: ownedIdentity, every: ownedIdentity },
-      botConversations: { none: {} }, telegramConversations: { none: {} }, telegramDirectConversations: { none: {} },
-      incomingCalls: { none: {} }, jobApplications: { none: {} }, mergedFrom: { none: {} },
-      linkCandidatesLeft: { none: {} }, linkCandidatesRight: { none: {} }, mergesIn: { none: {} }, mergesOut: { none: {} },
-    } });
-  }
+  const identityKind = identityKindFor(channel);
+  const cleanupConversations = () => cleanupScopeConversations(transport.endpointScopeId, peers, profileIds, identityKind);
   return {
     id, externalId, token, transport,
     sign(body: unknown) {
@@ -73,3 +52,33 @@ export async function createCustomerMessengerFixture(channel: "INSTAGRAM" | "FAC
 }
 
 export type CustomerMessengerFixture = Awaited<ReturnType<typeof createCustomerMessengerFixture>>;
+
+export function identityKindFor(channel: "INSTAGRAM" | "FACEBOOK" | "WHATSAPP") {
+  return channel === "INSTAGRAM" ? "IG_ID" : channel === "FACEBOOK" ? "FB_PSID" : "WA_ID";
+}
+
+/** Удаляет разговоры одного пространства клиента и досье, созданные ими (общая уборка заготовок). */
+export async function cleanupScopeConversations(endpointScopeId: string, peers: Set<string>, profileIds: Set<string>,
+  identityKind: ReturnType<typeof identityKindFor>) {
+  const transport = { endpointScopeId };
+  await drainBackgroundTasks(2000);
+  const natives = await prisma.botConversation.findMany({ where: { endpointScopeId: transport.endpointScopeId },
+    select: { id: true, contactProfileId: true } });
+  const nativeIds = natives.map(row => row.id);
+  for (const row of natives) if (row.contactProfileId) profileIds.add(row.contactProfileId);
+  await prisma.backgroundJob.deleteMany({ where: { dedupeKey: { in: nativeIds.map(nativeId => `ai-reply-retry:${nativeId}`) } } });
+  await prisma.botConversation.deleteMany({ where: { id: { in: nativeIds } } });
+  // Native deletion tombstones Inquiry instead of deleting it.
+  await prisma.customerInquiry.deleteMany({ where: { endpointScopeId: transport.endpointScopeId } });
+  await prisma.outboundShieldState.deleteMany({ where: { endpointScopeId: transport.endpointScopeId } });
+  // A pointer from our native is not ownership of a shared dossier. Only an
+  // explicitly captured channel/peer identity set qualifies; extra PHONE or
+  // other-channel identities preserve the profile even after Client unlink.
+  const ownedIdentity = { kind: identityKind, value: { in: [...peers] } };
+  await prisma.contactProfile.deleteMany({ where: { id: { in: [...profileIds] }, clientId: null, mergedIntoId: null,
+    identities: { some: ownedIdentity, every: ownedIdentity },
+    botConversations: { none: {} }, telegramConversations: { none: {} }, telegramDirectConversations: { none: {} },
+    incomingCalls: { none: {} }, jobApplications: { none: {} }, mergedFrom: { none: {} },
+    linkCandidatesLeft: { none: {} }, linkCandidatesRight: { none: {} }, mergesIn: { none: {} }, mergesOut: { none: {} },
+  } });
+}

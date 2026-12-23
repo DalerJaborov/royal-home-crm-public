@@ -95,6 +95,8 @@ describe("п.2 the last door cuts only a consent word that stands alone", () => 
     "apps/api/src/ai/customerDmLanguage.ts": ["ок", "окей", "хорошо", "ладно", "да", "ага", "отлично", "хуб", "майлаш", "бале", "ха"],
     // A status label of the staff screens («Принято» = request accepted), not a customer text.
     "packages/shared/src/propertyChangeRequest.ts": ["Принято"],
+    // Words of a guide REQUEST the funnel recognises in the client's message (directGuideAsk), never a customer text.
+    "packages/shared/src/leadMagnet.ts": ["мумкин", "можно"],
   };
   it("guard: the last door changes no Cyrillic literal of the renderer / core import graph but the explicit list", () => {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..").split("\\").join("/") + "/";

@@ -2,6 +2,7 @@
  * Чистая логика экрана «Воронка» (десктоп FunnelTab и телефон MobileFunnel
  * считают одно и то же, поэтому живёт она здесь, а не в двух копиях).
  */
+import { LEAD_MAGNET_CHANNEL_LABELS, type LeadMagnetChannel } from "@royal-home/shared";
 
 interface HasId {
   id: string;
@@ -48,4 +49,21 @@ export function resolveEditingCampaign<T extends HasId>(editing: { campaign: T |
   if (!editing || !editing.campaign) return null;
   const snapshot = editing.campaign;
   return campaigns?.find((c) => c.id === snapshot.id) ?? snapshot;
+}
+
+/** Подписка человека одной строкой — колонка «Подписка» эталона. */
+export function followLabel(d: { wasFollowing: boolean | null; followChecks: number; channel?: LeadMagnetChannel }): string {
+  // WhatsApp и Facebook выдают сразу, без подписки (23.12.2026): «не проверяли» звучало бы как недосмотр.
+  if (d.channel && d.channel !== "INSTAGRAM") return "не нужна";
+  if (d.wasFollowing === true) return "есть";
+  if (d.wasFollowing === false) return "нет";
+  if (d.followChecks > 0) return `спросили ${d.followChecks} раз`;
+  return "не проверяли";
+}
+
+/** Кто получил: @ник из Instagram или канал, откуда пришла просьба (WhatsApp, Facebook). */
+export function deliveryWho(d: { username: string | null; channel?: LeadMagnetChannel }): string {
+  if (d.username) return `@${d.username}`;
+  if (d.channel && d.channel !== "INSTAGRAM") return `Из ${LEAD_MAGNET_CHANNEL_LABELS[d.channel]}`;
+  return "Подписчик";
 }

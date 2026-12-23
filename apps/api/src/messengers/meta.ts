@@ -3119,8 +3119,10 @@ async function sendFileImpl(
   const token = bound?.token || tokenOverride || fallbackToken;
   if (!token) throw new Error(`Маркер доступа для ${channel} не задан в Настройках`);
   try {
-    const res = await callGraph<{ message_id?: string }>(url, token, body, "POST", undefined, captured);
-    return await rememberedMid(res?.message_id ?? null);
+    // WhatsApp отвечает messages[0].id, Instagram/Messenger — message_id (как у sendMessage). Без этого
+    // документ в WhatsApp уходил без mid, и эхо собственной отправки не узнавалось (23.12.2026).
+    const res = await callGraph<{ message_id?: string; messages?: { id?: string }[] }>(url, token, body, "POST", undefined, captured);
+    return await rememberedMid(res?.message_id ?? res?.messages?.[0]?.id ?? null);
   } catch (err) {
     logMetaSendError(`Файл в ${channel} не отправлен`, err);
     throw err;

@@ -48,6 +48,15 @@ export const LEAD_MAGNET_NAME_MAX = 80;
 export const LEAD_MAGNET_STATES = ["INVITED", "AWAITING_FOLLOW", "DELIVERED", "FAILED"] as const;
 export type LeadMagnetState = (typeof LEAD_MAGNET_STATES)[number];
 
+/** Где выдаётся файл. Instagram — с подпиской; WhatsApp и Facebook — сразу (23.12.2026). */
+export const LEAD_MAGNET_CHANNELS = ["INSTAGRAM", "WHATSAPP", "FACEBOOK"] as const;
+export type LeadMagnetChannel = (typeof LEAD_MAGNET_CHANNELS)[number];
+export const LEAD_MAGNET_CHANNEL_LABELS: Record<LeadMagnetChannel, string> = {
+  INSTAGRAM: "Instagram",
+  WHATSAPP: "WhatsApp",
+  FACEBOOK: "Facebook",
+};
+
 export const LEAD_MAGNET_STATE_LABELS: Record<LeadMagnetState, string> = {
   INVITED: "Написали в директ",
   AWAITING_FOLLOW: "Просим подписаться",
@@ -106,6 +115,9 @@ export const leadMagnetCampaignInputSchema = z
     /** Запасная ссылка на файл — уходит, если файла нет или Meta его не приняла. */
     link: z.string().trim().url().max(500).nullish(),
     handoffToBot: z.boolean().default(true),
+    /** WhatsApp и Facebook: файл сразу, без подписки (владелец 23.12.2026). Включено. */
+    deliverInWhatsapp: z.boolean().default(true),
+    deliverInFacebook: z.boolean().default(true),
   })
   .superRefine((v, ctx) => {
     // Кампания без единого ключевого слова и без «любого комментария» не
@@ -162,6 +174,8 @@ export interface LeadMagnetCampaign {
   fileSize: number | null;
   link: string | null;
   handoffToBot: boolean;
+  deliverInWhatsapp: boolean;
+  deliverInFacebook: boolean;
   createdAt: string;
   updatedAt: string;
   /** Счётчики воронки: сколько человек дошло до каждой ступени. */
@@ -190,6 +204,9 @@ export interface LeadMagnetDelivery {
   id: string;
   campaignId: string;
   campaignName: string;
+  /** Канал выдачи: INSTAGRAM, WHATSAPP или FACEBOOK. */
+  channel: LeadMagnetChannel;
+  /** Идентификатор человека в этом канале (IGSID, номер WhatsApp, PSID). */
   igUserId: string;
   username: string | null;
   commentText: string | null;
@@ -345,4 +362,187 @@ function normalizeForMatch(value: string): string {
   s = s.replace(/[ҷғқӯҳӣё]/g, (ch) => TAJIK_FOLD[ch] ?? ch);
   for (const [from, to] of LATIN_PAIRS) s = s.split(from).join(to);
   return s.replace(/[a-z]/g, (ch) => LATIN_SINGLE[ch] ?? ch);
+}
+
+/**
+ * ПРОСЬБА ГАЙДА В WHATSAPP И FACEBOOK (23.12.2026; правило переписано после ревью того же дня).
+ *
+ * Живые просьбы 16–18.12.2026: «Санҷиш», «15 қоидаҳо мехарам», «Кани феҳрист», «Кани маводхо?» и два готовых
+ * вопроса рекламы. Первое правило («название гайда в сообщении до 12 слов») забирало ход у любого вопроса с этим
+ * словом: «Санҷиш, квартираи 2 хонага чанд?» получал файл, а на цену бот молчал. Теперь решает СПИСОК СЛОВ:
+ * сообщение режется на части (по точке, запятой, «?»), и часть — просьба, если в ней название гайда и рядом только
+ * приветствие, вежливость и слова просьбы («ройгон», «пришлите», «кани»…) или в ней прямое слово просьбы.
+ *  - «bare» — кроме просьбы в сообщении ничего нет: ход забирает воронка;
+ *  - «withQuestion» — просьба и другой вопрос: файл уходит, на вопрос отвечает бот;
+ *  - null — название без просьбы («Санҷиш кардам», «Дастур лозим нест», «Феҳристи нархҳо»): воронка не вмешивается.
+ * В Instagram не применяется: там по-прежнему решают слова кампании (matchesDmKeyword).
+ *
+ * Все списки хранятся в скелете normalizeForMatch: «санҷиш», «санчиш» и «sanjish» — одно слово.
+ */
+/** Готовые вопросы рекламы (подсказка кнопки объявления): приходят вместе с карточкой рекламы (Instagram 17–18.12). */
+const AD_READY_QUESTIONS = [
+  "Шумо дастури ройгон барои харидани манзили дастрас медиҳед?",
+  "Манзил чиро бояд санҷид, то онро харида шавам?",
+].map(wordsSkeleton);
+
+/** Скелет без знаков препинания: готовый вопрос сравнивается целиком, запятая и «?» не мешают. */
+function wordsSkeleton(text: string): string {
+  return normalizeForMatch(text.replace(/[^\p{L}\p{N}\s]+/gu, " "));
+}
+
+/** Названия гайда из роликов — с формами слова, а не «с начала слова»: «Гаидар» и «Гайдук» — люди, не гайд. */
+const GUIDE_NAME_FORMS: ReadonlyArray<{ re: RegExp; word: string; language: "ru" | "tg" }> = [
+  { re: /^дастур(и|ро|хо|хои|хоро|ам|атон)?$/u, word: "дастур", language: "tg" },
+  { re: /^санчиш(и|ро|хо)?$/u, word: "санчиш", language: "tg" },
+  { re: /^\d*коида(и|ро|хо|хои|хоро)?$/u, word: "коида", language: "tg" },
+  { re: /^фехрист(и|ро)?$/u, word: "фехрист", language: "tg" },
+  { re: /^рохнамо(и|ро|хо)?$/u, word: "рохнамо", language: "tg" },
+  { re: /^мавод(и|ро|хо|хои|хоро)?$/u, word: "мавод", language: "tg" },
+  { re: /^(гайд|гаид)(а|у|е|ом|ы)?$/u, word: "гайд", language: "ru" },
+  { re: /^гуиде$/u, word: "гайд", language: "ru" },
+  { re: /^чеклист(а|у|е|ом|ы)?$/u, word: "чеклист", language: "ru" },
+  { re: /^памятк(а|у|и|е|ой)$/u, word: "памятк", language: "ru" },
+  { re: /^\d*правил$/u, word: "15правил", language: "ru" },
+];
+/** «Наш файл» для переспроса того, кто гайд уже получал («Файл наомад», «PDF не открывается»). */
+const FILE_WORD_FORMS: ReadonlyArray<{ re: RegExp; word: string; language: "ru" | "tg" }> = [
+  { re: /^файл(и|ро|а|у)?$/u, word: "файл", language: "tg" },
+  { re: /^(пдф|пдфро)$/u, word: "пдф", language: "tg" },
+];
+/** «Феҳрист» рядом с жильём — просьба подборки, «мавод» рядом со стройкой — стройматериал. */
+const LISTING_NEAR_FEHRIST = /хона|квартир|манзил|ҳуҷра|хучра|объект|ҳавлӣ|хавли/iu;
+const BUILDING_NEAR_MAVOD = /сохтмон|строит|бино|таъмир|ремонт/iu;
+
+const GREETING_WORDS = new Set(["салом", "саломалейкум", "ассалом", "ассалому", "ассаламу", "алейкум", "алайкум", "алейкуму",
+  "валейкум", "ваалейкум", "салам", "здравствуйте", "здраствуйте", "здрасте", "привет", "добрый", "доброе", "день", "утро", "вечер",
+  "ака", "апа", "акачон", "апачон"].map(normalizeForMatch));
+/** Вежливость и связки: сами по себе ни о чём не спрашивают. */
+const FILLER_WORDS = new Set(["лутфан", "илтимос", "пожалуйста", "пожалуста", "рахмат", "спасибо", "ташаккур", "шумо", "ман", "мо",
+  "ба", "ин", "хамон", "ро", "хам", "ва", "и", "мне", "нам", "я", "вы", "ваш", "вашу", "ваши", "этот", "эту", "барои", "мумкин",
+  "можно", "не", "бошад", "please"].map(normalizeForMatch));
+/** «Где он?», «не пришёл» — просьба нашего файла у того, кто его ждёт. */
+const MISSING_WORDS = new Set(["кани", "где", "кучо", "кучост", "наомад", "нарасид", "нафиристодед", "нафиристодаед", "пришел", "пришло",
+  "пришла", "получил", "получила", "открывается", "открылся", "открылось", "пришлите", "отправьте", "фиристед"].map(normalizeForMatch));
+/** Прямые слова просьбы. «Лозим» («нужно») сюда нарочно не входит: «Рохнамо лозим» — разговор, а не просьба файла. */
+const ASK_WORDS = new Set(["ройгон", "медихед", "медихедми", "дихед", "фирист", "фиристонед", "пришли", "скиньте", "скинь",
+  "отправь", "дайте", "дай", "хочу", "хотел", "хотела", "хотим", "мехохам", "мехостам", "получить"].map(normalizeForMatch));
+/** «Мехарам» («покупаю») — просьба только рядом с «15 қоида»: так называли гайд в ролике. */
+const BUY_WORDS = new Set(["мехарам", "харидан"].map(normalizeForMatch));
+
+export interface DirectGuideAsk {
+  kind: "bare" | "withQuestion";
+  /** Просьба узнана по слову кампании, а не только по названию из рекламы. */
+  viaKeyword: boolean;
+  /** Язык просьбы — для выбора файла. */
+  language: "ru" | "tg";
+  /** Сказано, что файла нет или где он («кани», «наомад», «не пришёл»). */
+  missing: boolean;
+}
+
+function isAskWord(skeleton: string): boolean {
+  return ASK_WORDS.has(skeleton) || MISSING_WORDS.has(skeleton) || skeleton.startsWith("бесплатн");
+}
+
+function keywordHit(piece: string, keywords: readonly string[]): boolean {
+  return keywords.some((k) => {
+    const needle = normalizeForMatch(k);
+    if (!needle) return false;
+    if (piece === needle) return true;
+    return needle.length >= DM_TYPO_MIN_LENGTH && piece[0] === needle[0] && Math.abs(piece.length - needle.length) <= 1 &&
+      withinOneEdit(piece, needle);
+  });
+}
+
+interface ClauseRead { names: Array<{ word: string; language: "ru" | "tg" | null; viaKeyword: boolean }>; ask: boolean; missing: boolean;
+  buy: boolean; other: boolean }
+
+function readClause(clause: string, keywords: readonly string[], fileWords: boolean): ClauseRead {
+  const tokens = clause.toLowerCase().split(/[^\p{L}\p{N}\-_]+/u).filter(Boolean);
+  const out: ClauseRead = { names: [], ask: false, missing: false, buy: false, other: false };
+  const forms = fileWords ? [...GUIDE_NAME_FORMS, ...FILE_WORD_FORMS] : GUIDE_NAME_FORMS;
+  for (let i = 0; i < tokens.length;) {
+    let taken = 0;
+    // «чек лист», «15 правил» — название из двух-трёх слов склеивается.
+    for (let n = Math.min(3, tokens.length - i); n >= 1 && !taken; n--) {
+      const piece = normalizeForMatch(tokens.slice(i, i + n).join(""));
+      const form = forms.find((f) => f.re.test(piece));
+      const viaKeyword = keywordHit(piece, keywords);
+      if (form || viaKeyword) {
+        out.names.push({ word: form?.word ?? piece, language: form?.language ?? null, viaKeyword });
+        taken = n;
+      }
+    }
+    if (taken) { i += taken; continue; }
+    const word = normalizeForMatch(tokens[i]);
+    i++;
+    if (/^\d+$/u.test(word) || GREETING_WORDS.has(word) || FILLER_WORDS.has(word)) continue;
+    if (BUY_WORDS.has(word)) { out.buy = true; continue; }
+    if (isAskWord(word)) { out.ask = true; if (MISSING_WORDS.has(word)) out.missing = true; continue; }
+    out.other = true;
+  }
+  return out;
+}
+
+/**
+ * Просьба гайда в WhatsApp или Facebook (см. комментарий выше). `keywords` — слова кампании владельца,
+ * они считаются названием гайда наравне со словами из рекламы. `fileWords` — ещё и «файл», «PDF»: только
+ * для того, кто гайд уже получал (asksMissingGuideFile).
+ */
+export function directGuideAsk(messageText: string, keywords: readonly string[], opts: { fileWords?: boolean } = {}): DirectGuideAsk | null {
+  // Пометки кода («[вложение]», «(комментарий под нашим постом)») — не слова человека.
+  const own = messageText.replace(/\[[^\]]*\]/gu, " ").replace(/\((?:комментари|comment)[^)]*\)/giu, " ").trim();
+  if (!own) return null;
+  const listing = LISTING_NEAR_FEHRIST.test(own);
+  const building = BUILDING_NEAR_MAVOD.test(own);
+  let requests = 0, questions = 0, viaKeyword = false, missing = false;
+  let language: "ru" | "tg" | null = null;
+  for (const sentence of own.split(/[.!?;\n]+/u)) {
+    if (!sentence.trim()) continue;
+    if (AD_READY_QUESTIONS.includes(wordsSkeleton(sentence))) {
+      requests++;
+      language ??= "tg";
+      viaKeyword ||= keywords.length > 0 && readClause(sentence, keywords, false).names.some((n) => n.viaKeyword);
+      continue;
+    }
+    for (const clause of sentence.split(/,/u)) {
+      const read = readClause(clause, keywords, opts.fileWords === true);
+      // «Феҳристи хонаҳо» — подборка; «маводи сохтмонӣ» — стройка: такое название не считается.
+      const names = read.names.filter((n) => !(n.word === "фехрист" && listing) && !(n.word === "мавод" && building));
+      const buyAsks = read.buy && names.some((n) => n.word === "коида");
+      const otherWords = read.other || (read.buy && !buyAsks);
+      const isRequest = names.length > 0 && (read.ask || buyAsks || !otherWords);
+      if (isRequest) {
+        requests++;
+        if (otherWords) questions++;
+        viaKeyword ||= names.some((n) => n.viaKeyword);
+        missing ||= read.missing;
+        language ??= names.find((n) => n.language)?.language ?? null;
+      } else if (otherWords || names.length > 0) {
+        questions++;
+      }
+    }
+  }
+  if (requests === 0) return null;
+  const detected: "ru" | "tg" = language ?? (/[ҷғқӯҳӣ]/iu.test(own) || /^[\x00-\x7f]*$/u.test(own) ? "tg" : /[а-яё]/iu.test(own) ? "ru" : "tg");
+  return { kind: questions > 0 ? "withQuestion" : "bare", viaKeyword, language: detected, missing };
+}
+
+/** Просьба гайда в WhatsApp или Facebook: голая или вместе с вопросом (directGuideAsk). */
+export function matchesDirectGuideRequest(messageText: string, keywords: readonly string[]): boolean {
+  return directGuideAsk(messageText, keywords) !== null;
+}
+
+/**
+ * «Файл наомад», «PDF не открывается», «Дастур куҷост?» — переспрос того, кто гайд уже получал: названо наше
+ * (гайд, файл, PDF), сказано, что его нет, и больше ничего. «Где файл договора аренды» — чужой файл, не наш.
+ */
+export function asksMissingGuideFile(messageText: string): boolean {
+  const ask = directGuideAsk(messageText, [], { fileWords: true });
+  return ask?.kind === "bare" && ask.missing;
+}
+
+/** Слово-название гайда и его язык (для выбора файла); null — просьбы нет. */
+export function guideNameWord(messageText: string): { word: string; language: "ru" | "tg" } | null {
+  const ask = directGuideAsk(messageText, []);
+  return ask ? { word: "", language: ask.language } : null;
 }

@@ -64,6 +64,8 @@ const CAMPAIGN_FIELDS = {
   fileNameTg: true,
   link: true,
   handoffToBot: true,
+  deliverInWhatsapp: true,
+  deliverInFacebook: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -104,24 +106,25 @@ async function loadLeadCounts(campaignIds: string[]): Promise<Map<string, number
 
   const delivered = await prisma.leadMagnetDelivery.findMany({
     where: { campaignId: { in: campaignIds }, state: "DELIVERED" },
-    select: { campaignId: true, igUserId: true },
+    select: { campaignId: true, channel: true, igUserId: true },
     // Предел выборки: на большой рекламе выдач десятки тысяч, и считать точное
     // число лидов ценой выгрузки всей таблицы в память не стоит ни одного лида.
     take: 5000,
   });
   if (delivered.length === 0) return out;
 
+  // Канал + собеседник (23.12.2026): номер WhatsApp и IGSID — разные люди даже при равной строке.
   const withClient = await prisma.botConversation.findMany({
     where: {
-      channel: "INSTAGRAM",
+      channel: { in: [...new Set(delivered.map((d) => d.channel))] },
       subscriberId: { in: [...new Set(delivered.map((d) => d.igUserId))] },
       clientId: { not: null },
     },
-    select: { subscriberId: true },
+    select: { channel: true, subscriberId: true },
   });
-  const clients = new Set(withClient.map((c) => c.subscriberId));
+  const clients = new Set(withClient.map((c) => `${c.channel}:${c.subscriberId}`));
   for (const d of delivered) {
-    if (clients.has(d.igUserId)) out.set(d.campaignId, (out.get(d.campaignId) ?? 0) + 1);
+    if (clients.has(`${d.channel}:${d.igUserId}`)) out.set(d.campaignId, (out.get(d.campaignId) ?? 0) + 1);
   }
   return out;
 }
@@ -184,6 +187,7 @@ leadMagnetsRouter.get("/deliveries", requirePermission("settings.view"), async (
       select: {
         id: true,
         campaignId: true,
+        channel: true,
         igUserId: true,
         username: true,
         commentText: true,
@@ -201,10 +205,14 @@ leadMagnetsRouter.get("/deliveries", requirePermission("settings.view"), async (
 
   // Карточка клиента, если человек уже дошёл до неё, — одним запросом на страницу.
   const conversations = await prisma.botConversation.findMany({
-    where: { channel: "INSTAGRAM", subscriberId: { in: rows.map((r) => r.igUserId) }, clientId: { not: null } },
-    select: { subscriberId: true, client: { select: { id: true, shortId: true } } },
+    where: {
+      channel: { in: [...new Set(rows.map((r) => r.channel))] },
+      subscriberId: { in: rows.map((r) => r.igUserId) },
+      clientId: { not: null },
+    },
+    select: { channel: true, subscriberId: true, client: { select: { id: true, shortId: true } } },
   });
-  const byUser = new Map(conversations.map((c) => [c.subscriberId, c.client]));
+  const byUser = new Map(conversations.map((c) => [`${c.channel}:${c.subscriberId}`, c.client]));
 
   res.json({
     page,
@@ -214,8 +222,8 @@ leadMagnetsRouter.get("/deliveries", requirePermission("settings.view"), async (
       ...row,
       campaignName: campaign.name,
       igUserId,
-      clientId: byUser.get(igUserId)?.id ?? null,
-      clientShortId: byUser.get(igUserId)?.shortId ?? null,
+      clientId: byUser.get(`${row.channel}:${igUserId}`)?.id ?? null,
+      clientShortId: byUser.get(`${row.channel}:${igUserId}`)?.shortId ?? null,
     })),
   });
 });
@@ -542,6 +550,8 @@ function toData(input: z.output<typeof leadMagnetCampaignInputSchema>) {
     deliveredText: input.deliveredText,
     link: input.link?.trim() || null,
     handoffToBot: input.handoffToBot,
+    deliverInWhatsapp: input.deliverInWhatsapp,
+    deliverInFacebook: input.deliverInFacebook,
   };
 }
 
