@@ -77,6 +77,11 @@ export const COMMENT_STUCK_MS = 30 * 60_000;
 export function isSmearModerationNote(note: string | null): boolean {
   return /^managed_core:(smear|spam;model);|(^|; )smear: /.test(note ?? "");
 }
+/** Отметка «отправляем» стоит, а подтверждения нет: ответ мог уйти, повторять нельзя, под пост смотрит человек.
+ *  Два вида: ответ ядра и гайд по кодовому слову под Facebook. */
+export function isUnconfirmedReplyNote(note: string | null): boolean {
+  return note === UNCONFIRMED_REPLY_NOTE || (note ?? "").startsWith("lm_fb_write_dm_unconfirmed");
+}
 /** Комментарий исчез у площадки (автор удалил): ядро пишет `hide:gone`, прежний путь — `gone`. Звать некуда. */
 const GONE_NOTE = /(^|[;\s:])gone(?![a-z_])/;
 export function commentNeed(status: string, note: string | null): CommentNeed {
@@ -100,7 +105,7 @@ export function commentNeed(status: string, note: string | null): CommentNeed {
  * решению модели) или спорная модерация — `bot_choice`, как раньше (решение владельца 18.11 «Бот отвечает сам»).
  */
 export function commentSignalKind(status: string, note: string | null, replyText: string | null): "unanswered" | "bot_choice" {
-  if (status === "FAILED" || isSmearModerationNote(note) || note === UNCONFIRMED_REPLY_NOTE || note === REPLY_NOT_SENT_NOTE) return "unanswered";
+  if (status === "FAILED" || isSmearModerationNote(note) || isUnconfirmedReplyNote(note) || note === REPLY_NOT_SENT_NOTE) return "unanswered";
   if (status === "ESCALATED" && !replyText?.trim() && (note ?? "").includes("duplicate_public_reply")) return "unanswered";
   return "bot_choice";
 }
@@ -129,7 +134,7 @@ export function plainCommentReason(status: string, note: string | null): string 
     }
     return "бот не смог скрыть комментарий с клеветой или чужой рекламой. Скройте его вручную";
   }
-  if (note === UNCONFIRMED_REPLY_NOTE) return "ответ бота мог уйти под пост, а мог и нет — проверьте под постом и ответьте, если ответа нет";
+  if (isUnconfirmedReplyNote(note)) return "ответ бота мог уйти под пост, а мог и нет — проверьте под постом и ответьте, если ответа нет";
   if (note === REPLY_NOT_SENT_NOTE) return "Meta не приняла ответ бота, под постом ответа нет — ответьте вручную";
   if (note === STUCK_RETRIES_NOTE) return "бот много раз не смог разобрать комментарий — ответьте вручную";
   if (note?.startsWith("managed_core:failed:moderation_expired")) return "бот не смог скрыть спам или клевету: Meta не дала доступ — скройте комментарий вручную";

@@ -780,6 +780,8 @@ it("a reply stuck in delivery (UNKNOWN or SUPPRESSED) and a row WORKING for 30+ 
   expect(await finishExhaustedComments(cut, 3)).toBe(1);
   expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).status).toBe("FAILED");
   expect(commentSignalKind("ESCALATED", "managed_core:reply_not_sent", null)).toBe("unanswered");
+  expect(commentSignalKind("ESCALATED", "lm_fb_write_dm_unconfirmed", null)).toBe("unanswered");
+  expect(plainCommentReason("ESCALATED", "lm_fb_write_dm_unconfirmed")).toContain("проверьте под постом");
   expect(plainCommentReason("ESCALATED", "managed_core:reply_not_sent")).toMatch(/ответа нет/u);
 });
 it("UNKNOWN physical public receipt stays durable and cannot regenerate/repost on same source", async () => {
