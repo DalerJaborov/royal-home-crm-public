@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **828**. Развилок в самих путях: **2622**; вместе с задачами по расписанию и фоновыми заданиями — **4727**. Модулей: **92**.
+Путей: **828**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4726**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -19723,9 +19723,6 @@
         - если spent
           - consumeAdReferral(message.channel, message.senderId, message.accountExternalId, spent);
             · зовёт consumeAdReferral()
-      - если originalRoute.execution.lane === "CORE"
-        - notePeerNameHint(message.channel, message.senderId, message.name);
-          · зовёт notePeerNameHint()
       - continue;
         · переходит к следующему
     - если message.referralOnly

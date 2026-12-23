@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { notePeerNameHint, rememberChatPeerName, rememberCorePeerNameForConversation, resetChatPeerNameAttempts } from "../src/lib/chatPeerName.js";
+import { rememberChatPeerName, rememberCorePeerNameForConversation, resetChatPeerNameAttempts } from "../src/lib/chatPeerName.js";
 
 /**
  * ИМЯ СОБЕСЕДНИКА ДЛЯ ЧАТОВ ЯДРА (владелец 24.12.2026: «почему чаты приходят без имени»). Имя писал только старый путь
@@ -70,8 +70,6 @@ describe("ядро: имя пишется, когда чат уже есть (р
 
   it("первое сообщение нового чата WhatsApp получает имя из подсказки вебхука; привязка не меняется", async () => {
     const peer = `99291${String(runId).slice(-7)}`;
-    // Вебхук пришёл раньше, чем воркер создал строку чата: только подсказка в памяти, без базы.
-    notePeerNameHint("WHATSAPP", peer, "гулнора");
     const c = await conv("WHATSAPP", peer);
     const all = async () => {
       const row = await prisma.botConversation.findUnique({ where: { id: c.id } });
@@ -79,7 +77,7 @@ describe("ядро: имя пишется, когда чат уже есть (р
       return JSON.stringify(rest, (_k, v) => (typeof v === "bigint" ? String(v) : v));
     };
     const before = await all();
-    await rememberCorePeerNameForConversation({ conversationId: c.id, channel: "WHATSAPP", subscriberId: peer, accountId: null });
+    await rememberCorePeerNameForConversation({ conversationId: c.id, channel: "WHATSAPP", subscriberId: peer, accountId: null, webhookName: "гулнора" });
     expect(await nameOf(c.id)).toBe("Гулнора");
     // clientId, contactProfileId, accountId и всё прочее в строке чата — как было.
     expect(await all()).toBe(before);
@@ -102,9 +100,12 @@ describe("ядро: имя пишется, когда чат уже есть (р
     const hook = src("routes/webhooks.ts");
     const fn = /function rememberCorePeerName[\s\S]*?\n}\n/.exec(hook)?.[0] ?? "";
     expect(fn).toBe("");
-    expect(hook).toMatch(/notePeerNameHint\(message\.channel, message\.senderId, message\.name\)/);
+    expect(hook).not.toMatch(/chatPeerName/);
+    // api и worker — разные процессы: имя WhatsApp идёт через сохранённый конверт, не через память.
+    expect(src("lib/chatPeerName.ts")).not.toMatch(/const hints|notePeerNameHint/);
+    expect(src("lib/customerIngressNormalize.ts")).toMatch(/message\.name \? \{ displayName: message\.name \}/);
     const worker = src("lib/customerDmCoreContext.ts");
-    expect(worker).toMatch(/void rememberCorePeerNameForConversation\(/);
+    expect(worker).toMatch(/void rememberCorePeerNameForConversation\([\s\S]{0,260}webhookName: payload\.payload\.displayName/);
     expect(worker.indexOf("void rememberCorePeerNameForConversation(")).toBeGreaterThan(worker.indexOf("recoverAndFinalizeCustomerInboxInput(parsed.data)"));
   });
 });

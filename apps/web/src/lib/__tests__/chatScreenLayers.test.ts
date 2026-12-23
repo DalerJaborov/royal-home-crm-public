@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { lazyLookSectionsIn } from "../lazyLookLayers";
 
 /**
  * ЭКРАН ПЕРЕПИСКИ: СЛОИ (владелец 24.12.2026, BRIEF-N N1.1–N1.2).
@@ -50,5 +51,11 @@ describe("экран переписки: слои", () => {
     const badge = zIndex(rulesFor(css("theme-look-royal-chats.css"), /\.ry-send-wrap\s*>\s*\.ry-chat-ch\s*$/).join(";"));
     expect(mic).toBeGreaterThan(0);
     expect(badge).toBeGreaterThan(mic);
+  });
+
+  it("стартовые файлы стилей не упоминают ленивые слои нового вида (иначе падает сборка сайта)", () => {
+    for (const file of ["theme-2026-mobile-shell.css", "theme-2026-clean-messages.css", "theme-2026-mobile-chat.css", "theme-2026-clean.css", "theme-look-royal.css"]) {
+      expect(lazyLookSectionsIn(css(file).replace(/\/\*[\s\S]*?\*\//g, "")), file).toEqual([]);
+    }
   });
 });

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 828,
-  "forks": 4727,
+  "forks": 4726,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -87986,21 +87986,6 @@
                "c": []
               }
              ]
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "originalRoute.execution.lane === \"CORE\"",
-           "a": [],
-           "c": [
-            {
-             "k": "do",
-             "t": "notePeerNameHint(message.channel, message.senderId, message.name);",
-             "a": [
-              "зовёт notePeerNameHint()"
-             ],
-             "c": []
             }
            ]
           },

@@ -47,12 +47,6 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
     if (!evidence || !["INSTAGRAM", "FACEBOOK", "WHATSAPP", "WEBSITE"].includes(evidence.channel)) {
       return { status: "held", reason: "unsupported_channel" };
     }
-    // Имя собеседника — теперь, когда строка чата точно есть (ревью 24.12.2026). В отрыве: ход не ждёт сети,
-    // ошибка не доходит; пишется только пустое `BotConversation.name` (lib/chatPeerName.ts).
-    if (evidence.channel !== "WEBSITE") {
-      void rememberCorePeerNameForConversation({ conversationId: ticket.conversationId, channel: evidence.channel,
-        subscriberId: evidence.peer, accountId: ticket.accountId ?? null }).catch(() => undefined);
-    }
     const pending = await recoverCustomerPendingEnvelope(parsed.data);
     const payload = pending.status === "pending" ? inspectRecoveredCustomerPendingEnvelope(pending.envelope) : null;
     if (!payload || payload.eventKey !== ticket.eventKey || payload.order !== ticket.order ||
@@ -60,6 +54,14 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
         payload.payload.eventId !== evidence.eventId || payload.payload.inputText !== evidence.inputText ||
         payload.verification.accountId !== ticket.accountId || payload.verification.endpointScopeId !== ticket.endpointScopeId ||
         payload.verification.issuedAt !== evidence.issuedAt) return { status: "held", reason: "payload_binding_unavailable" };
+    // Имя собеседника — теперь, когда строка чата точно есть (ревью 24.12.2026). В отрыве: ход не ждёт сети,
+    // ошибка не доходит; пишется только пустое `BotConversation.name` (lib/chatPeerName.ts). Имя WhatsApp берём из
+    // сохранённого конверта: вебхук принимает api, а ход ведёт отдельный процесс worker, память у них разная.
+    if (evidence.channel !== "WEBSITE") {
+      void rememberCorePeerNameForConversation({ conversationId: ticket.conversationId, channel: evidence.channel,
+        subscriberId: evidence.peer, accountId: ticket.accountId ?? null,
+        webhookName: payload.payload.displayName ?? null }).catch(() => undefined);
+    }
     const canonicalTicket = { ...ticket, evidence: payload.payload.propertyEvidence };
     if (!await recordScopedCustomerInput({ channel: evidence.channel, subscriberId: evidence.peer,
       skipSaveIncoming: false, replyToMessageId: payload.payload.replyToMessageId }, input, canonicalTicket,

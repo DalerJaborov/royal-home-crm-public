@@ -96,7 +96,6 @@ import { handleWhatsappCallEvents } from "../messengers/whatsappCalls.js";
 import { handleWhatsappServiceEvents } from "../messengers/whatsappServiceEvents.js";
 import { ingestInstagramComments, reactionHeart, RUDE_EMOJI } from "../messengers/comments.js";
 import { resolveIncomingAccount } from "../messengers/accounts.js";
-import { notePeerNameHint } from "../lib/chatPeerName.js";
 import { brandForAccount } from "../ai/brandName.js";
 import { outgoingContentKey, wasRecentlySentText, wasSentByUs } from "../messengers/outgoingMids.js";
 import { isOwnInFlightEcho, type EchoHistoryEntry } from "../messengers/inFlightEcho.js";
@@ -1398,13 +1397,6 @@ async function sendReactionOrEmoji(
   await sendCustomerReaction(channel, senderId, messageId, reactionHeart(messageId ?? senderId), token, customerTransport);
 }
 
-/**
- * ИМЯ ДЛЯ ЧАТА ЯДРА (владелец 24.12.2026, «почему чаты приходят без имени»). Старый путь пишет имя сам (ниже,
- * `senderName`), а сообщения ядра до него не доходят. Здесь только `name` и только в пустое поле
- * (lib/chatPeerName.ts); чат ищется по точной тройке канал + собеседник + наш аккаунт, неоднозначно — не пишем.
- */
-/* Имя пишет воркер ядра после FINAL (lib/chatPeerName.ts → rememberCorePeerNameForConversation); здесь только подсказка. */
-
 async function resolveInstagramName(channel: MetaChannel, senderId: string, tokenOverride?: string, accountId?: string | null,
   transport?: import("../lib/customerConversationScope.js").CustomerTransportReference): Promise<string | undefined> {
   if (channel !== "INSTAGRAM" && channel !== "FACEBOOK") return undefined;
@@ -1912,8 +1904,6 @@ webhooksRouter.post("/meta", requireMetaSignature, metaChatLimiter, async (req, 
               const spent = peekAdReferral(message.channel, message.senderId, message.accountExternalId);
               if (spent) consumeAdReferral(message.channel, message.senderId, message.accountExternalId, spent);
             }
-            // Имя собеседника: подсказка в память (WhatsApp), запись — воркером ядра, когда строка чата уже есть.
-            if (originalRoute.execution.lane === "CORE") notePeerNameHint(message.channel, message.senderId, message.name);
             continue; // P11 owns CORE; HELD never falls through.
           }
           // The first referral can precede any namespace. Remember only an

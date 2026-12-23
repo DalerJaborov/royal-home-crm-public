@@ -80,37 +80,16 @@ export async function rememberChatPeerName(input: ChatPeerNameInput, deps: ChatP
 }
 
 /**
- * ЯДРО: ИМЯ ПИШЕТСЯ, КОГДА ЧАТ УЖЕ ЕСТЬ (ревью 24.12.2026). Раньше вебхук сам искал строку чата и аккаунт
- * (`resolveIncomingAccount`, а тот умеет записать получателя за аккаунтом) и приходил раньше воркера: у чата из
- * одного сообщения строки ещё не было, имя терялось. Теперь вебхук кладёт только подсказку в память (имя WhatsApp из
- * самого вебхука), а воркер ядра после FINAL, когда `conversationId` известен, зовёт дверь в отрыве от хода.
- * ОЦЕНКА: вебхук и воркер — один процесс API; в другом процессе подсказки нет, и WhatsApp-имя придёт со следующим
- * сообщением, если оно попадёт в тот же процесс.
+ * ЯДРО: ИМЯ ПИШЕТСЯ, КОГДА ЧАТ УЖЕ ЕСТЬ (ревью 24.12.2026). Зовёт воркер ядра после FINAL, в отрыве от хода.
+ * Имя WhatsApp приходит только в вебхуке, а вебхук (api) и воркер (worker) на проде — РАЗНЫЕ процессы, поэтому
+ * берётся из сохранённого конверта приёма (`displayName`, lib/customerIngressPayload.ts), а не из памяти процесса.
  */
-const HINT_TTL_MS = 10 * 60 * 1000;
-const hints = new Map<string, { name: string; at: number }>();
-
-export function notePeerNameHint(channel: string, subscriberId: string, name: string | null | undefined): void {
-  if (!name?.trim() || channel !== "WHATSAPP") return;
-  const key = `${channel}:${subscriberId}`;
-  if (hints.size >= MAX_ATTEMPTS_REMEMBERED && !hints.has(key)) hints.delete(hints.keys().next().value as string);
-  hints.set(key, { name: name.trim(), at: Date.now() });
-}
-
-function takeHint(channel: string, subscriberId: string): string | null {
-  const key = `${channel}:${subscriberId}`;
-  const hint = hints.get(key);
-  if (!hint) return null;
-  hints.delete(key);
-  return Date.now() - hint.at < HINT_TTL_MS ? hint.name : null;
-}
-
 export async function rememberCorePeerNameForConversation(
-  input: { conversationId: string; channel: string; subscriberId: string; accountId: string | null },
+  input: { conversationId: string; channel: string; subscriberId: string; accountId: string | null; webhookName?: string | null },
   deps: ChatPeerNameDeps = {},
 ): Promise<void> {
   try {
-    const webhookName = input.channel === "WHATSAPP" ? takeHint(input.channel, input.subscriberId) : null;
+    const webhookName = input.channel === "WHATSAPP" ? input.webhookName?.trim() || null : null;
     if (input.channel === "WHATSAPP" && !webhookName) return;
     const fetchProfile = deps.fetchProfile ?? (input.channel === "INSTAGRAM" || input.channel === "FACEBOOK"
       ? async (id: string) => {

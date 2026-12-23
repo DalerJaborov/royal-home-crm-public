@@ -727,10 +727,11 @@ html[data-shell="clean"] .rh2 .scr .sheet[tabindex="-1"]:is(:focus, :focus-visib
    телефоне, нижняя шторка, ассистент) И хвост найден (`data-screen-tail`, только iPhone с экрана «Домой»), фон html и
    body — цвет этого слоя, в обеих темах; закрыли — вернулся прежний. Остальные телефоны и вкладка Safari не тронуты
    (ревью 24.12.2026). Хвост считает
-   lib/keyboardInset.ts (`data-screen-tail`, `--rh-screen-tail`); слои до screen.height НЕ растягиваем. */
+   lib/keyboardInset.ts (`data-screen-tail`, `--rh-screen-tail`); слои до screen.height НЕ растягиваем.
+   Метку раздела чатов здесь не писать: стартовый CSS с меткой ленивого слоя валит сборку (lib/lazyLookLayers.ts). */
 @media (max-width: 819.98px) {
-  html[data-screen-tail]:has(.ry-chats[data-ry-section="chats"] .two > section.clean-conversation:not(.clean-conversation-placeholder)),
-  html[data-screen-tail]:has(.ry-chats[data-ry-section="chats"] .two > section.clean-conversation:not(.clean-conversation-placeholder)) body,
+  html[data-screen-tail]:has(.ry-chats .two > section.clean-conversation:not(.clean-conversation-placeholder)),
+  html[data-screen-tail]:has(.ry-chats .two > section.clean-conversation:not(.clean-conversation-placeholder)) body,
   html[data-mobile-ux][data-screen-tail]:has(.rh2 .scr .sheet.bottom),
   html[data-mobile-ux][data-screen-tail]:has(.rh2 .scr .sheet.bottom) body,
   html[data-mobile-ux][data-screen-tail]:has(.rh2 .scr .cw.assistant-cw),
