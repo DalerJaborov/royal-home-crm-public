@@ -203,8 +203,12 @@ html[data-shell="clean"] .clean-messages .compose textarea:focus-visible {
 [data-shell="clean"] .clean-jump-latest > button {
   position: absolute;
   bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
+  /* По центру и по ширине надписи: при `left: 50%` кнопке доставалась половина ширины, и надпись ломалась в две строки. */
+  left: 0;
+  right: 0;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin-inline: auto;
   white-space: nowrap;
   pointer-events: auto;
 }
