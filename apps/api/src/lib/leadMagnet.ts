@@ -1,4 +1,4 @@
-import { matchesDmKeyword, matchesKeyword } from "@royal-home/shared";
+import { guideNameWord, matchesDirectGuideRequest, matchesDmKeyword, matchesKeyword, type LeadMagnetChannel } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { logSystemError } from "./systemError.js";
 import { publicUploadUrl } from "./crmPublicUrl.js";
@@ -20,6 +20,8 @@ import {
   type QuickReplyButton,
 } from "../messengers/meta.js";
 import { brandForAccount, brandize } from "../ai/brandName.js";
+import { detectClientLanguage } from "../ai/clientLanguage.js";
+import { GUIDE_FILE_CAPTION } from "./buyerGuide.js";
 
 /**
  * ВОРОНКА «КОММЕНТАРИЙ → ЧЕК-ЛИСТ В ДИРЕКТ».
@@ -173,6 +175,9 @@ export interface ActiveCampaign {
   fileNameTg: string | null;
   link: string | null;
   handoffToBot: boolean;
+  /** WhatsApp и Facebook: файл сразу, без подписки (23.12.2026). */
+  deliverInWhatsapp: boolean;
+  deliverInFacebook: boolean;
 }
 
 const CAMPAIGN_FIELDS = {
@@ -204,6 +209,8 @@ const CAMPAIGN_FIELDS = {
   fileNameTg: true,
   link: true,
   handoffToBot: true,
+  deliverInWhatsapp: true,
+  deliverInFacebook: true,
 } as const;
 
 /** Сбрасывается при любой правке кампаний (routes/leadMagnets.ts): включённая
@@ -362,7 +369,7 @@ async function leadMagnetInUse(): Promise<boolean> {
  */
 export async function hasPendingLeadMagnetDelivery(igUserId: string): Promise<boolean> {
   const pending = await prisma.leadMagnetDelivery.findFirst({
-    where: { igUserId, state: { in: ["INVITED", "AWAITING_FOLLOW"] } },
+    where: { channel: "INSTAGRAM", igUserId, state: { in: ["INVITED", "AWAITING_FOLLOW"] } },
     select: { id: true },
   });
   return Boolean(pending);
@@ -452,7 +459,7 @@ export async function tryLeadMagnetComment(
    * ensureConversationId внутри дедуплицирует по паре (channel, subscriberId) — тот
    * же приём, что и в comments.ts, повторный комментарий второй карточки не заводит.
    */
-  await recordInConversation(row.authorId, row.authorName, null, [], account);
+  await recordInConversation("INSTAGRAM", row.authorId, row.authorName, null, [], account);
 
   if (Date.now() - row.createdAt.getTime() > PRIVATE_REPLY_WINDOW_MS) {
     return {
@@ -479,6 +486,7 @@ export async function tryLeadMagnetComment(
     data: [
       {
         campaignId: campaign.id,
+        channel: "INSTAGRAM",
         igUserId: row.authorId,
         username: row.authorName,
         commentId: row.commentId,
@@ -507,7 +515,7 @@ export async function tryLeadMagnetComment(
      * он всё ещё ждёт файл.
      */
     const stuck = await prisma.leadMagnetDelivery.findUnique({
-      where: { campaignId_igUserId: { campaignId: campaign.id, igUserId: row.authorId } },
+      where: { campaignId_channel_igUserId: { campaignId: campaign.id, channel: "INSTAGRAM", igUserId: row.authorId } },
       select: { id: true, state: true, askedFollowAt: true, deliveredAt: true, updatedAt: true },
     });
     const inviteNeverReached = stuck?.state === "FAILED" && !stuck.askedFollowAt && !stuck.deliveredAt;
@@ -623,6 +631,7 @@ export async function tryLeadMagnetComment(
 
   if (dmSent)
     await recordInConversation(
+      "INSTAGRAM",
       row.authorId,
       row.authorName,
       null,
@@ -647,7 +656,7 @@ export async function tryLeadMagnetComment(
   if (dmSent && inviteMid) {
     try {
       await prisma.leadMagnetDelivery.updateMany({
-        where: { campaignId: campaign.id, igUserId: row.authorId },
+        where: { campaignId: campaign.id, channel: "INSTAGRAM", igUserId: row.authorId },
         data: { inviteMid },
       });
     } catch (err) {
@@ -888,8 +897,11 @@ async function followsAllAccounts(senderId: string, fallbackToken?: string): Pro
 }
 
 export async function tryLeadMagnetMessage(msg: LeadMagnetMessage): Promise<boolean> {
-  // Воронка живёт в Instagram: приглашение отправляется ответом на комментарий, а
-  // комментарии есть только там. В WhatsApp этого пути нет вовсе.
+  // WhatsApp и Facebook: гайд сразу, без подписки (владелец 23.12.2026, см. tryDirectGuide).
+  // До этого дня здесь стоял выход для всех каналов, кроме Instagram, и 12 человек
+  // из WhatsApp и Messenger 16–18.12 остались без обещанного рекламой файла.
+  if (isDirectChannel(msg.channel)) return tryDirectGuide({ ...msg, channel: msg.channel });
+  // Instagram: приглашение по комментарию, проверка подписки — прежняя воронка.
   if (msg.channel !== "INSTAGRAM") return false;
   if (!(await leadMagnetInUse())) return false;
   const account = await resolveIncomingAccount("INSTAGRAM", msg.accountExternalId);
@@ -897,6 +909,7 @@ export async function tryLeadMagnetMessage(msg: LeadMagnetMessage): Promise<bool
   const fromPayload = campaignIdFromPayload(msg.payload);
   const candidates = await prisma.leadMagnetDelivery.findMany({
     where: {
+      channel: "INSTAGRAM",
       igUserId: msg.senderId,
       // FAILED здесь нарочно, наравне с незакрытыми. Это человек, которого воронка
       // однажды отпустила: спросили про подписку столько раз, сколько разрешено, и
@@ -930,7 +943,7 @@ export async function tryLeadMagnetMessage(msg: LeadMagnetMessage): Promise<bool
   try {
     if (!campaign.requireFollow) {
       said.push(...(await deliver(delivery.id, campaign, msg.senderId, null, account.token)));
-      await recordInConversation(msg.senderId, delivery.username, msg.text, said, account);
+      await recordInConversation("INSTAGRAM", msg.senderId, delivery.username, msg.text, said, account);
       return true;
     }
 
@@ -971,7 +984,7 @@ export async function tryLeadMagnetMessage(msg: LeadMagnetMessage): Promise<bool
 
     if (following === true) {
       said.push(...(await deliver(delivery.id, campaign, msg.senderId, true, account.token)));
-      await recordInConversation(msg.senderId, profile.username ?? delivery.username, msg.text, said, account);
+      await recordInConversation("INSTAGRAM", msg.senderId, profile.username ?? delivery.username, msg.text, said, account);
       return true;
     }
 
@@ -985,7 +998,7 @@ export async function tryLeadMagnetMessage(msg: LeadMagnetMessage): Promise<bool
      */
     if (following === undefined && campaign.deliverIfUnsure) {
       said.push(...(await deliver(delivery.id, campaign, msg.senderId, null, account.token)));
-      await recordInConversation(msg.senderId, profile.username ?? delivery.username, msg.text, said, account);
+      await recordInConversation("INSTAGRAM", msg.senderId, profile.username ?? delivery.username, msg.text, said, account);
       return true;
     }
 
@@ -1040,7 +1053,7 @@ export async function tryLeadMagnetMessage(msg: LeadMagnetMessage): Promise<bool
       !gaveUp;
     if (saysFollowedAgain) {
       said.push(...(await deliver(delivery.id, campaign, msg.senderId, false, account.token)));
-      await recordInConversation(msg.senderId, profile.username ?? delivery.username, msg.text, said, account);
+      await recordInConversation("INSTAGRAM", msg.senderId, profile.username ?? delivery.username, msg.text, said, account);
       void logSystemError(
         "meta",
         `Воронка «${campaign.name}»: ${profile.username ?? delivery.username ?? msg.senderId} второй раз подтвердил подписку, ` +
@@ -1135,6 +1148,7 @@ export async function tryLeadMagnetMessage(msg: LeadMagnetMessage): Promise<bool
       throw sendErr;
     }
     await recordInConversation(
+      "INSTAGRAM",
       msg.senderId,
       profile.username ?? delivery.username,
       msg.text,
@@ -1194,6 +1208,7 @@ async function openDeliveryByDmKeyword(msg: LeadMagnetMessage, accountId: string
     data: [
       {
         campaignId: campaign.id,
+        channel: "INSTAGRAM",
         igUserId: msg.senderId,
         commentId: null,
         commentText: `[личка] ${text}`.slice(0, 500),
@@ -1203,7 +1218,7 @@ async function openDeliveryByDmKeyword(msg: LeadMagnetMessage, accountId: string
     skipDuplicates: true,
   });
   const row = await prisma.leadMagnetDelivery.findUnique({
-    where: { campaignId_igUserId: { campaignId: campaign.id, igUserId: msg.senderId } },
+    where: { campaignId_channel_igUserId: { campaignId: campaign.id, channel: "INSTAGRAM", igUserId: msg.senderId } },
     include: { campaign: { select: CAMPAIGN_FIELDS } },
   });
   if (!row || row.state === "DELIVERED") return null;
@@ -1248,7 +1263,7 @@ async function tryRedeliver(
   account: { id: string | null; token?: string }
 ): Promise<boolean> {
   const delivery = await prisma.leadMagnetDelivery.findFirst({
-    where: { igUserId: msg.senderId, state: "DELIVERED" },
+    where: { channel: "INSTAGRAM", igUserId: msg.senderId, state: "DELIVERED" },
     orderBy: { deliveredAt: "desc" },
     include: { campaign: { select: CAMPAIGN_FIELDS } },
   });
@@ -1283,7 +1298,7 @@ async function tryRedeliver(
 
   try {
     const said = await send(delivery.id, campaign, msg.senderId, delivery.wasFollowing, account.token);
-    await recordInConversation(msg.senderId, delivery.username, text, said, account);
+    await recordInConversation("INSTAGRAM", msg.senderId, delivery.username, text, said, account);
     return true;
   } catch (err) {
     void logSystemError(
@@ -1519,6 +1534,8 @@ interface SaidMessage {
  * строка в истории — меньшая беда, чем исключение посреди воронки.
  */
 async function recordInConversation(
+  /** Канал переписки: Instagram, а с 23.12.2026 и WhatsApp/Facebook (tryDirectGuide). */
+  channel: LeadMagnetChannel,
   igUserId: string,
   username: string | null,
   incoming: string | null,
@@ -1526,10 +1543,10 @@ async function recordInConversation(
   /** Аккаунт, узнанный по получателю; догадка «по умолчанию» (certain=false) не
    *  переписывает уже привязанный диалог (02.10.2026, upsertConversation). */
   account?: { id: string | null; certain?: boolean }
-): Promise<void> {
+): Promise<string | null> {
   try {
     const conversationId = await ensureConversationId(
-      "INSTAGRAM",
+      channel,
       igUserId,
       username ? `@${username}` : undefined,
       account?.id,
@@ -1546,18 +1563,302 @@ async function recordInConversation(
           ...(o.mid ? { mid: o.mid } : {}),
         })),
     ]);
+    return conversationId;
   } catch (err) {
     void logSystemError("meta", `Воронка: реплики не записались в переписку: ${describeError(err)}`);
+    return null;
   }
 }
 
 async function markFailed(campaignId: string, igUserId: string, error: string): Promise<void> {
   await prisma.leadMagnetDelivery
     .update({
-      where: { campaignId_igUserId: { campaignId, igUserId } },
+      where: { campaignId_channel_igUserId: { campaignId, channel: "INSTAGRAM", igUserId } },
       data: { state: "FAILED", lastError: error.slice(0, 300) },
     })
     .catch(() => {});
+}
+
+// ─── WhatsApp и Facebook: гайд сразу, без подписки (23.12.2026) ─────────────
+
+/**
+ * ПОЧЕМУ ОТДЕЛЬНАЯ ВЕТКА, А НЕ ТА ЖЕ ВОРОНКА (решение владельца 23.12.2026: «Да» на
+ * «Выдавать гайд в WhatsApp и Facebook без подписки на Instagram?»).
+ *
+ * Instagram-воронка держится на двух вещах, которых в этих каналах нет: приглашении
+ * ответом на комментарий и проверке подписки. В WhatsApp и Messenger человек пишет
+ * сам, окно переписки уже открыто его сообщением (24 часа по правилам Meta), и
+ * подписываться там не на что. Поэтому шаг один: узнали просьбу — отдали файл.
+ *
+ * Общее с Instagram — запись выдачи (та же таблица, ключ кампания + канал + человек),
+ * замок от повтора и журнал выдач на экране кампаний. Instagram эта ветка не трогает.
+ */
+type DirectChannel = "WHATSAPP" | "FACEBOOK";
+
+function isDirectChannel(channel: string): channel is DirectChannel {
+  return channel === "WHATSAPP" || channel === "FACEBOOK";
+}
+
+function directChannelOn(campaign: ActiveCampaign, channel: DirectChannel): boolean {
+  return channel === "WHATSAPP" ? campaign.deliverInWhatsapp : campaign.deliverInFacebook;
+}
+
+/**
+ * «Файл не пришёл», «где PDF» без слова из рекламы. Своё, а не FILE_REQUEST_RE
+ * Instagram: там есть голое «куҷо» («где?»), и в WhatsApp, где идёт обычный разговор о
+ * квартирах, «Куҷо ҷойгир аст?» спустя неделю после гайда получило бы файл вместо ответа.
+ */
+const DIRECT_FILE_ASK_RE = /\bpdf\b|файл|нафирист|наомад|не\s*пришл|не\s*получил/iu;
+
+/** Тот же промежуток, что у повторной выдачи в Instagram (REDELIVER_COOLDOWN_MS). */
+const DIRECT_REDELIVER_COOLDOWN_MS = REDELIVER_COOLDOWN_MS;
+
+/** Захват выдачи, брошенный упавшим процессом, через столько считается свободным. */
+const DIRECT_STALE_CLAIM_MS = 5 * 60 * 1000;
+
+/** Meta разрешает свободный ответ только в течение суток после сообщения человека. */
+export const DIRECT_REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Файл не ушёл ни файлом, ни ссылкой. Без «отправил»: правда и что сделано (запись в
+ * журнал, который видит руководитель). Новых обещаний («пришлём завтра») нет.
+ */
+const GUIDE_NOT_DELIVERED: Record<"ru" | "tg", string> = {
+  ru: "Извините, файл сейчас отправить не получилось. Я сообщил сотруднику.",
+  tg: "Бубахшед, файлро ҳозир фиристода натавонистам. Ба корманд гуфтам.",
+};
+
+/** Язык файла и фраз: русский, если человек пишет по-русски, иначе таджикский. */
+function guideLanguage(text: string): "ru" | "tg" {
+  const detected = detectClientLanguage(text);
+  if (detected === "ru") return "ru";
+  if (detected === "tg" || detected === "mixed") return "tg";
+  return guideNameWord(text)?.language ?? "tg";
+}
+
+function guideFileFor(campaign: ActiveCampaign, lang: "ru" | "tg"): { path: string; name?: string } | null {
+  const ru = campaign.filePath ? { path: campaign.filePath, name: campaign.fileName ?? undefined } : null;
+  const tg = campaign.filePathTg
+    ? { path: campaign.filePathTg, name: campaign.fileNameTg ?? campaign.fileName ?? undefined }
+    : null;
+  return lang === "tg" ? (tg ?? ru) : (ru ?? tg);
+}
+
+/** Дешёвый вопрос до любых запросов к базе: может ли это сообщение быть просьбой гайда. */
+export async function directGuideMayClaim(channel: string, text: string | undefined): Promise<boolean> {
+  if (!isDirectChannel(channel) || !text?.trim()) return false;
+  const campaigns = (await loadCampaigns()).filter((c) => c.enabled && directChannelOn(c, channel));
+  if (campaigns.length === 0) return false;
+  return DIRECT_FILE_ASK_RE.test(text) || campaigns.some((c) => matchesDirectGuideRequest(text, c.keywords));
+}
+
+interface DirectSendResult {
+  said: SaidMessage[];
+  /** Человек получил файл или ссылку. */
+  sent: boolean;
+  asFile: boolean;
+  error: string | null;
+}
+
+/**
+ * Отправка в WhatsApp/Messenger. Порядок — правило честности: сначала файл (документ в
+ * WhatsApp, вложение-файл в Messenger), не ушёл — ссылка; и ТОЛЬКО после принятой
+ * отправки фраза «Фиристодам». Не ушло ничего — честная фраза и запись руководителю.
+ *
+ * Форматы сверены с документацией Meta 23.12.2026: WhatsApp Cloud API `type: "document"`
+ * с `link` и `filename` (PDF до 100 МБ); Messenger — вложение `type: "file"` по адресу,
+ * тот же формат, что у картинки. Обе платформы дают свободный ответ только в течение
+ * 24 часов после сообщения человека, а здесь мы всегда отвечаем на только что пришедшее.
+ */
+async function sendDirectGuide(input: {
+  campaign: ActiveCampaign;
+  channel: DirectChannel;
+  peer: string;
+  token?: string;
+  lang: "ru" | "tg";
+  /** false — человек уже получал гайд: только ссылка, без второго файла. */
+  withFile: boolean;
+}): Promise<DirectSendResult> {
+  const { campaign, channel, peer, token, lang } = input;
+  const said: SaidMessage[] = [];
+  const errors: string[] = [];
+  const file = guideFileFor(campaign, lang);
+  const fileUrl = file ? publicUploadUrl(file.path) : null;
+  let sent = false;
+  let asFile = false;
+
+  if (input.withFile && file && fileUrl) {
+    try {
+      const mid = await sendFile(channel, peer, fileUrl, token, file.name);
+      said.push({ text: `[файл: ${file.name ?? "гайд"}]`, mid });
+      sent = asFile = true;
+    } catch (err) {
+      errors.push(`файл: ${describeError(err)}`);
+    }
+  }
+  if (!sent) {
+    const link = campaign.link?.trim() || fileUrl;
+    if (link) {
+      try {
+        const mid = await sendMessage(channel, peer, link, token, FUNNEL_TEMPLATE_SEND);
+        said.push({ text: link, mid });
+        sent = true;
+      } catch (err) {
+        errors.push(`ссылка: ${describeError(err)}`);
+      }
+    } else {
+      errors.push(
+        campaign.filePath || campaign.filePathTg
+          ? "не задан публичный адрес CRM (CRM_PUBLIC_URL), а запасной ссылки нет"
+          : "в кампании нет ни файла, ни ссылки"
+      );
+    }
+  }
+
+  if (sent) {
+    try {
+      const caption = GUIDE_FILE_CAPTION[lang];
+      const mid = await sendMessage(channel, peer, caption, token, FUNNEL_TEMPLATE_SEND);
+      said.push({ text: caption, mid });
+    } catch (err) {
+      // Файл или ссылка у человека уже есть: без подписи досадно, но не ложь.
+      void logSystemError("meta", `Гайд в ${channel}: подпись после файла не ушла: ${describeError(err)}`);
+    }
+  } else {
+    try {
+      const sorry = GUIDE_NOT_DELIVERED[lang];
+      const mid = await sendMessage(channel, peer, sorry, token, FUNNEL_TEMPLATE_SEND);
+      said.push({ text: sorry, mid });
+    } catch {
+      // Канал не принял ничего: остаётся запись ниже.
+    }
+    void logSystemError(
+      "meta",
+      `Гайд «${campaign.name}» клиенту в ${channel === "WHATSAPP" ? "WhatsApp" : "Facebook"} не ушёл: ${errors.join("; ")}. ` +
+        `Строка «Не дошло» — в выдачах кампании: отправьте файл вручную из переписки.`
+    );
+  }
+  return { said, sent, asFile, error: sent ? null : errors.join("; ").slice(0, 300) || "не отправлено" };
+}
+
+/**
+ * Ход в WhatsApp/Messenger. `true` — сообщение разобрала воронка (обычному боту и
+ * оператору заявок отвечать на него не нужно), `false` — не наше.
+ *
+ * Один гайд одному человеку: новая запись выдачи заводится один раз на кампанию,
+ * канал и человека (ограничение базы, не проверка кодом); тот же вебхук дважды или
+ * два сообщения подряд упираются в атомарный захват. Получивший гайд и попросивший
+ * снова получает ссылку ещё раз, не чаще раза в 10 минут и без новой записи.
+ */
+async function tryDirectGuide(msg: LeadMagnetMessage & { channel: DirectChannel }): Promise<boolean> {
+  const text = msg.text ?? "";
+  if (!(await directGuideMayClaim(msg.channel, text))) return false;
+  const campaigns = (await loadCampaigns()).filter((c) => c.enabled && directChannelOn(c, msg.channel));
+  const asked = campaigns.find((c) => matchesDirectGuideRequest(text, c.keywords)) ?? null;
+  const account = await resolveIncomingAccount(msg.channel, msg.accountExternalId);
+  const lang = guideLanguage(text);
+
+  // Уже получал гайд воронкой в этом канале — ссылка ещё раз, без новой записи.
+  const delivered = await prisma.leadMagnetDelivery.findFirst({
+    where: { channel: msg.channel, igUserId: msg.senderId, state: "DELIVERED" },
+    orderBy: { deliveredAt: "desc" },
+    include: { campaign: { select: CAMPAIGN_FIELDS } },
+  });
+  if (delivered) {
+    const claimed = await prisma.leadMagnetDelivery.updateMany({
+      where: {
+        id: delivered.id,
+        OR: [
+          { deliveredAt: null },
+          { deliveredAt: { lte: new Date(Date.now() - DIRECT_REDELIVER_COOLDOWN_MS) } },
+        ],
+      },
+      data: { deliveredAt: new Date() },
+    });
+    // Только что отдали (повтор вебхука, второе сообщение подряд): молчим, ход наш.
+    if (claimed.count === 0) return true;
+    const campaign = await brandedCampaign(delivered.campaign, account.id);
+    const result = await sendDirectGuide({ campaign, channel: msg.channel, peer: msg.senderId, token: account.token, lang, withFile: false });
+    await recordInConversation(msg.channel, msg.senderId, null, text, result.said, account);
+    return true;
+  }
+
+  // Гайд уже отдал бот в разговоре (lib/buyerGuide.ts, ядро): тоже ссылка, без записи выдачи.
+  const guideCampaign = asked ?? campaigns.find((c) => c.filePath || c.filePathTg || c.link) ?? null;
+  const botSent = await prisma.botConversation.findFirst({
+    where: { channel: msg.channel, subscriberId: msg.senderId, guideSentAt: { not: null } },
+    select: { id: true },
+  });
+  if (botSent && guideCampaign) {
+    const claimed = await prisma.botConversation.updateMany({
+      where: { id: botSent.id, guideSentAt: { lte: new Date(Date.now() - DIRECT_REDELIVER_COOLDOWN_MS) } },
+      data: { guideSentAt: new Date() },
+    });
+    if (claimed.count === 0) return true;
+    const campaign = await brandedCampaign(guideCampaign, account.id);
+    const result = await sendDirectGuide({ campaign, channel: msg.channel, peer: msg.senderId, token: account.token, lang, withFile: false });
+    await recordInConversation(msg.channel, msg.senderId, null, text, result.said, account);
+    return true;
+  }
+
+  // «Файл не пришёл» от того, кому мы ничего не отдавали, — не наш вопрос.
+  if (!asked) return false;
+
+  await prisma.leadMagnetDelivery.createMany({
+    data: [
+      {
+        campaignId: asked.id,
+        channel: msg.channel,
+        igUserId: msg.senderId,
+        // Просьба человека — видна в выдачах кампании под строкой «Из WhatsApp/Facebook».
+        commentText: text.slice(0, 500),
+        state: "INVITED",
+      },
+    ],
+    skipDuplicates: true,
+  });
+  const row = await prisma.leadMagnetDelivery.findUnique({
+    where: { campaignId_channel_igUserId: { campaignId: asked.id, channel: msg.channel, igUserId: msg.senderId } },
+    select: { id: true, state: true },
+  });
+  if (!row) return false;
+  if (row.state === "DELIVERED") return true;
+
+  /**
+   * ЗАХВАТ ДО ОТПРАВКИ (тот же приём, что у deliver() Instagram): из двух одновременных
+   * обработчиков файл шлёт тот, кто занял `deliveredAt`. Захват, брошенный упавшим
+   * процессом, через пять минут снова свободен, иначе человек ждал бы файл вечно.
+   */
+  const claimed = await prisma.leadMagnetDelivery.updateMany({
+    where: {
+      id: row.id,
+      state: { not: "DELIVERED" },
+      OR: [{ deliveredAt: null }, { deliveredAt: { lte: new Date(Date.now() - DIRECT_STALE_CLAIM_MS) } }],
+    },
+    data: { deliveredAt: new Date() },
+  });
+  if (claimed.count === 0) return true;
+
+  const campaign = await brandedCampaign(asked, account.id);
+  const result = await sendDirectGuide({ campaign, channel: msg.channel, peer: msg.senderId, token: account.token, lang, withFile: true });
+  await prisma.leadMagnetDelivery
+    .update({
+      where: { id: row.id },
+      data: result.sent
+        ? { state: "DELIVERED", deliveredAt: new Date(), deliveredAsFile: result.asFile, wasFollowing: null, lastError: null }
+        : // Не ушло: запись FAILED и захват снят — следующая просьба пробует снова.
+          { state: "FAILED", deliveredAt: null, lastError: result.error },
+    })
+    .catch((err) => void logSystemError("meta", `Гайд в ${msg.channel}: запись выдачи не обновлена: ${describeError(err)}`));
+
+  const conversationId = await recordInConversation(msg.channel, msg.senderId, null, text, result.said, account);
+  // Бот в разговоре (lib/buyerGuide.ts, ядро) смотрит на эту отметку и второй раз файл не шлёт.
+  if (result.sent && conversationId) {
+    await prisma.botConversation
+      .updateMany({ where: { id: conversationId, guideSentAt: null }, data: { guideSentAt: new Date() } })
+      .catch(() => {});
+  }
+  return true;
 }
 
 // ─── Репетиция ──────────────────────────────────────────────────────────────
@@ -1696,7 +1997,7 @@ export async function leadMagnetSilencesBot(channel: string, senderId: string): 
   if (channel !== "INSTAGRAM") return false;
   try {
     const delivery = await prisma.leadMagnetDelivery.findFirst({
-      where: { igUserId: senderId, state: "DELIVERED" },
+      where: { channel: "INSTAGRAM", igUserId: senderId, state: "DELIVERED" },
       orderBy: { deliveredAt: "desc" },
       select: { campaign: { select: { handoffToBot: true } } },
     });

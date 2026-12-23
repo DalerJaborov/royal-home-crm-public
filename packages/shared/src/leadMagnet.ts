@@ -48,6 +48,15 @@ export const LEAD_MAGNET_NAME_MAX = 80;
 export const LEAD_MAGNET_STATES = ["INVITED", "AWAITING_FOLLOW", "DELIVERED", "FAILED"] as const;
 export type LeadMagnetState = (typeof LEAD_MAGNET_STATES)[number];
 
+/** Где выдаётся файл. Instagram — с подпиской; WhatsApp и Facebook — сразу (23.12.2026). */
+export const LEAD_MAGNET_CHANNELS = ["INSTAGRAM", "WHATSAPP", "FACEBOOK"] as const;
+export type LeadMagnetChannel = (typeof LEAD_MAGNET_CHANNELS)[number];
+export const LEAD_MAGNET_CHANNEL_LABELS: Record<LeadMagnetChannel, string> = {
+  INSTAGRAM: "Instagram",
+  WHATSAPP: "WhatsApp",
+  FACEBOOK: "Facebook",
+};
+
 export const LEAD_MAGNET_STATE_LABELS: Record<LeadMagnetState, string> = {
   INVITED: "Написали в директ",
   AWAITING_FOLLOW: "Просим подписаться",
@@ -106,6 +115,9 @@ export const leadMagnetCampaignInputSchema = z
     /** Запасная ссылка на файл — уходит, если файла нет или Meta его не приняла. */
     link: z.string().trim().url().max(500).nullish(),
     handoffToBot: z.boolean().default(true),
+    /** WhatsApp и Facebook: файл сразу, без подписки (владелец 23.12.2026). Включено. */
+    deliverInWhatsapp: z.boolean().default(true),
+    deliverInFacebook: z.boolean().default(true),
   })
   .superRefine((v, ctx) => {
     // Кампания без единого ключевого слова и без «любого комментария» не
@@ -162,6 +174,8 @@ export interface LeadMagnetCampaign {
   fileSize: number | null;
   link: string | null;
   handoffToBot: boolean;
+  deliverInWhatsapp: boolean;
+  deliverInFacebook: boolean;
   createdAt: string;
   updatedAt: string;
   /** Счётчики воронки: сколько человек дошло до каждой ступени. */
@@ -190,6 +204,9 @@ export interface LeadMagnetDelivery {
   id: string;
   campaignId: string;
   campaignName: string;
+  /** Канал выдачи: INSTAGRAM, WHATSAPP или FACEBOOK. */
+  channel: LeadMagnetChannel;
+  /** Идентификатор человека в этом канале (IGSID, номер WhatsApp, PSID). */
   igUserId: string;
   username: string | null;
   commentText: string | null;
@@ -304,6 +321,46 @@ export function matchesDmKeyword(messageText: string, keywords: readonly string[
       (p) => p[0] === needle[0] && Math.abs(p.length - needle.length) <= 1 && withinOneEdit(p, needle)
     );
   });
+}
+
+/**
+ * КАК ГАЙД НАЗЫВАЛИ В РЕКЛАМЕ — ПРОСЬБА О НЁМ В WHATSAPP И FACEBOOK (23.12.2026).
+ *
+ * Живые просьбы 16–18.12.2026 (WhatsApp и Messenger): «Санҷиш», «Шумо дастури ройгон
+ * барои харидани манзили дастрас медиҳед?» (готовый текст кнопки рекламы), «15 қоидаҳо
+ * мехарам», «Кани феҳрист». Слова кампании владельца (`keywords`) остаются главными;
+ * эти — названия самого гайда в роликах, без которых человек, написавший «феҳрист»,
+ * снова получил бы «покупаете или продаёте?». В Instagram не применяются: там всё
+ * по-прежнему решают слова кампании.
+ *
+ * Сравнение — тем же скелетом, что и ключевые слова (normalizeForMatch): «санҷиш»,
+ * «санчиш» и «sanjish» — одно слово. Хранятся уже в скелете.
+ */
+const GUIDE_NAME_WORDS_TG = ["дастур", "санчиш", "коида", "фехрист", "рохнамо"] as const;
+const GUIDE_NAME_WORDS_RU = ["гайд", "гаид", "гуиде", "чеклист", "памятк", "15правил"] as const;
+/** «Феҳрист» бывает и «списком квартир»: рядом с жильём это просьба подборки, а не гайда. */
+const LISTING_NEAR_FEHRIST = /хона|квартир|манзил|ҳуҷра|хучра|объект|ҳавлӣ|хавли/iu;
+/** Длинное сообщение — уже рассказ или вопрос, а не просьба файла (у слов кампании предел свой, 8). */
+export const DIRECT_GUIDE_MAX_WORDS = 12;
+
+/** Какое слово-название гайда в сообщении; null — просьбы гайда нет. */
+export function guideNameWord(messageText: string): { word: string; language: "ru" | "tg" } | null {
+  const words = messageText.toLowerCase().split(/[^\p{L}\p{N}\-_]+/u).filter(Boolean);
+  if (words.length === 0 || words.length > DIRECT_GUIDE_MAX_WORDS) return null;
+  const haystack = normalizeForMatch(messageText);
+  const tg = GUIDE_NAME_WORDS_TG.find((w) => haystack.includes(w));
+  const ru = GUIDE_NAME_WORDS_RU.find((w) => haystack.includes(w));
+  if (!tg && !ru) return null;
+  if (tg === "фехрист" && !ru && LISTING_NEAR_FEHRIST.test(messageText)) return null;
+  return tg ? { word: tg, language: "tg" } : { word: ru!, language: "ru" };
+}
+
+/**
+ * Просьба гайда в WhatsApp или Facebook: слово кампании (то же строгое правило лички,
+ * matchesDmKeyword) или название гайда из рекламы (guideNameWord).
+ */
+export function matchesDirectGuideRequest(messageText: string, keywords: readonly string[]): boolean {
+  return matchesDmKeyword(messageText, keywords) || guideNameWord(messageText) !== null;
 }
 
 /** Расстояние Дамерау–Левенштейна не больше единицы (с перестановкой соседних букв). */
