@@ -12,7 +12,7 @@ import { recordScopedCustomerInput } from "./customerQualifierLedger.js";
 import { loadCustomerDmCoreQualifierLane, refreshCustomerQualifierProjection, type ScopedCustomerQualifierLane } from "./customerQualifierContext.js";
 import { loadCustomerTransportForConversation } from "./customerConversationScope.js";
 import { noteRealInbound } from "./outboundShield.js";
-import { rememberCorePeerNameForConversation } from "./chatPeerName.js";
+import { scheduleCorePeerName } from "./chatPeerName.js";
 
 export type PreparedCustomerDmCoreContext =
   | { status: "prepared"; lane: ScopedCustomerQualifierLane; focus: CustomerPropertyTurnContext | null;
@@ -58,9 +58,9 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
     // ошибка не доходит; пишется только пустое `BotConversation.name` (lib/chatPeerName.ts). Имя WhatsApp берём из
     // сохранённого конверта: вебхук принимает api, а ход ведёт отдельный процесс worker, память у них разная.
     if (evidence.channel !== "WEBSITE") {
-      void rememberCorePeerNameForConversation({ conversationId: ticket.conversationId, channel: evidence.channel,
+      scheduleCorePeerName({ conversationId: ticket.conversationId, channel: evidence.channel,
         subscriberId: evidence.peer, accountId: ticket.accountId ?? null,
-        webhookName: payload.payload.displayName ?? null }).catch(() => undefined);
+        webhookName: payload.payload.displayName ?? null });
     }
     const canonicalTicket = { ...ticket, evidence: payload.payload.propertyEvidence };
     if (!await recordScopedCustomerInput({ channel: evidence.channel, subscriberId: evidence.peer,

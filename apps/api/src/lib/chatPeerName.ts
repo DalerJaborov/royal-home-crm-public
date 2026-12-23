@@ -108,3 +108,13 @@ export async function rememberCorePeerNameForConversation(
     // Имя — украшение переписки: ни ошибка, ни отказ Meta не доходят до хода.
   }
 }
+
+/**
+ * Запуск из хода ядра «в отрыве». Под Vitest молчит, как `scheduleContactAvatar` (lib/contactAvatar.ts): фоновый запрос
+ * профиля иначе уходит в подменённую сеть ЧУЖИХ тестов бота (ship #640: 8 наборов красные, «лишний запрос наружу»).
+ * Сама дверь `rememberCorePeerNameForConversation` проверяется тестами напрямую.
+ */
+export function scheduleCorePeerName(input: Parameters<typeof rememberCorePeerNameForConversation>[0]): void {
+  if (process.env.VITEST && process.env.CONTACT_AVATAR_IN_TESTS !== "1") return;
+  void rememberCorePeerNameForConversation(input).catch(() => undefined);
+}

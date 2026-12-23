@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { rememberChatPeerName, rememberCorePeerNameForConversation, resetChatPeerNameAttempts } from "../src/lib/chatPeerName.js";
+import { rememberChatPeerName, rememberCorePeerNameForConversation, resetChatPeerNameAttempts, scheduleCorePeerName } from "../src/lib/chatPeerName.js";
 
 /**
  * ИМЯ СОБЕСЕДНИКА ДЛЯ ЧАТОВ ЯДРА (владелец 24.12.2026: «почему чаты приходят без имени»). Имя писал только старый путь
@@ -105,7 +105,20 @@ describe("ядро: имя пишется, когда чат уже есть (р
     expect(src("lib/chatPeerName.ts")).not.toMatch(/const hints|notePeerNameHint/);
     expect(src("lib/customerIngressNormalize.ts")).toMatch(/message\.name \? \{ displayName: message\.name \}/);
     const worker = src("lib/customerDmCoreContext.ts");
-    expect(worker).toMatch(/void rememberCorePeerNameForConversation\([\s\S]{0,260}webhookName: payload\.payload\.displayName/);
-    expect(worker.indexOf("void rememberCorePeerNameForConversation(")).toBeGreaterThan(worker.indexOf("recoverAndFinalizeCustomerInboxInput(parsed.data)"));
+    expect(worker).toMatch(/scheduleCorePeerName\([\s\S]{0,260}webhookName: payload\.payload\.displayName/);
+    expect(worker.indexOf("scheduleCorePeerName(")).toBeGreaterThan(worker.indexOf("recoverAndFinalizeCustomerInboxInput(parsed.data)"));
+  });
+
+  it("запуск из хода: в чужих тестах молчит, а включённый пишет имя из конверта в пустое поле", async () => {
+    const c = await conv("WHATSAPP", `sched-${runId}`);
+    const input = { conversationId: c.id, channel: "WHATSAPP", subscriberId: c.subscriberId, accountId: null, webhookName: "гулнора" };
+    scheduleCorePeerName(input);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(await nameOf(c.id)).toBeNull();
+    process.env.CONTACT_AVATAR_IN_TESTS = "1";
+    try {
+      scheduleCorePeerName(input);
+      await expect.poll(() => nameOf(c.id), { timeout: 5000 }).toBe("Гулнора");
+    } finally { delete process.env.CONTACT_AVATAR_IN_TESTS; }
   });
 });
