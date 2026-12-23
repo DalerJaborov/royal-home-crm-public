@@ -58,3 +58,14 @@
   ClientChatPanel держал pre-wrap). Одно правило `.bub { white-space: pre-line }` (theme-2026-clean-messages.css),
   текст прибирает `tidyMessageLines` внутри `humanizeAttachmentTags` (пачка пустых строк → одна, края, \r\n).
 - Тест: `lib/__tests__/messageLines.test.ts`.
+
+## N1.1–N1.2: слои экрана переписки
+- «К последним сообщениям»: обёртка высотой 0 и без касаний, кнопка `position: absolute` над низом ленты
+  (theme-2026-clean-messages.css); старый отступ полосы в theme-2026-clean.css убран. Лента больше не прыгает.
+- Значок канала на круглой кнопке: `z-index: 7` (у `.vr-mic` — 6), белая обводка. Сторож: `chatScreenLayers.test.ts`.
+
+## N1.5: полоса «объект продавца»
+- Корень: полоса читала только фоновый разбор `sellerFacts`, а чаты ядра пишут то, что сказал продавец, в память
+  оператора (`leadOnlyPending`). `GET /clients/:id/seller-object` теперь отдаёт `chatSummary` — ту же подпись, что
+  у чата в списке (`loadChatRowFacts`, один запрос на до пяти диалогов; номер по праву). Полоса показывает её,
+  если разбор фактов пуст. Тесты: `chat-title-one-door` (API), `SellerObjectStrip.test.tsx`.

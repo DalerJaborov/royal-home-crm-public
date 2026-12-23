@@ -145,3 +145,12 @@ describe("chatTitle: чистое правило", () => {
     expect(chatTitle({ ...base, channel: "INSTAGRAM", canSeeOrigin: true, phonesAllowed: false, interest }).name).not.toContain("123 4567");
   });
 });
+
+describe("полоса «объект продавца» в переписке (BRIEF-N N1.5)", () => {
+  it("продавец рассказал об объекте боту — полоса берёт ту же подпись, что и список, а не «пока не присылал»", async () => {
+    const r = await request(app).get(`/api/v1/clients/${clientId}/seller-object`).set("Authorization", `Bearer ${adminToken}`);
+    expect(r.status).toBe(200);
+    expect(r.body.isSeller).toBe(true);
+    expect(r.body.chatSummary).toBe("Продаёт 6к · Варзоб");
+  });
+});

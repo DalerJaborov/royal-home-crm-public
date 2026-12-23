@@ -27,7 +27,8 @@ export function SellerObjectStrip({ clientId }: { clientId: string | null | unde
   const addUrl = `/properties/new?fromClient=${clientId}`;
   const existing = data.properties[0];
   const media = sellerMediaSummary(data);
-  const facts = sellerFactsSummary(data);
+  // Разбор фактов (sellerFacts) видит не все чаты; что продавец рассказал боту — та же подпись, что в списке чатов.
+  const facts = sellerFactsSummary(data) || data.chatSummary || "";
 
   return (
     <div
