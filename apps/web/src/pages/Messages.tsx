@@ -54,7 +54,7 @@ import { ConversationClientLink } from "../components/ConversationClientLink";
 import { relativeTime } from "../lib/format";
 import { dushanbeDate, dushanbeDayLabel, dushanbeTime } from "../lib/date";
 import { stripBotHints, humanizeAttachmentTags } from "../lib/botMessages";
-import { TranslatableMessageText } from "../components/MessageTranslateToggle";
+import { MessageText } from "../components/MessageText";
 import { PAUSE_OPTIONS, pausedUntilIso } from "../lib/botPauseOptions";
 import { conversationBotState } from "../lib/conversationBotState";
 import { useDismissableMenu } from "../hooks/useDismissableMenu";
@@ -987,8 +987,7 @@ const ConversationMessageList = memo(function ConversationMessageList({
    *  печати — тот же диалог, тот же клиент, — так что мемоизация не страдает.
    *  null у диалога без карточки (общая очередь разбора, ещё не сопоставлен). */
   clientId: string | null;
-  /** Для «Показать перевод на русский» (TranslatableMessageText) — тот же id,
-   *  которым useConversation(id) поднял этот диалог. */
+  /** Тот же id, которым useConversation(id) поднял этот диалог (кнопка перевода реплик убрана 24.12.2026). */
   conversationId: string;
   readOnly: boolean;
   /** Открыть просмотрщик ВСЕХ фото переписки (21.09.2026) на кадре
@@ -1101,7 +1100,7 @@ const ConversationMessageList = memo(function ConversationMessageList({
                     {m.sourceChannel === "TELEGRAM_DIRECT" ? content : searchQuery ? (
                       highlightText(content, searchQuery, isActiveSearchMatch)
                     ) : (
-                      <TranslatableMessageText content={content} message={m} conversationId={m.sourceConversationId ?? conversationId} clientId={clientId} readOnly={readOnly} quietMask />
+                      <MessageText content={content} clientId={clientId} readOnly={readOnly} quietMask />
                     )}
                   </span>
                 )}
@@ -1160,7 +1159,7 @@ const ConversationMessageList = memo(function ConversationMessageList({
             (m.sourceChannel === "TELEGRAM_DIRECT" ? <span>{content}</span> : searchQuery ? (
               highlightText(content, searchQuery, isActiveSearchMatch)
             ) : (
-              <TranslatableMessageText content={content} message={m} conversationId={m.sourceConversationId ?? conversationId} clientId={clientId} readOnly={readOnly} />
+              <MessageText content={content} clientId={clientId} readOnly={readOnly} />
             ))}
           {/* Фото, голосовые и видео клиента прямо в пузыре: раньше от них
               оставалась только пометка «[вложение: image]». */}

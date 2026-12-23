@@ -45,3 +45,10 @@
   фон html и body = цвет слоя (`:has`), в обеих темах. При хвосте запас safe-area под строкой ввода и подвалом
   шторки 8 px. Высоту слоёв до screen.height не тянем (поле ввода ушло бы за экран). На /ui-check — хвост и признак.
 - Тест: `lib/__tests__/screenTail.test.ts` (62; клавиатура, Safari-вкладка, Android, поворот, щипок — 0).
+
+## N1.4: «Показать перевод на русский» убран (решение владельца 24.12.2026)
+- Три ленты (Messages, MobileChatView, ClientChatPanel) рисуют обычный `MessageText`: всегда слова клиента.
+- Удалены `components/MessageTranslateToggle.tsx`, маршрут `POST /conversations/:id/translate`,
+  `messengers/translateChatMessage.ts` и его тест (других вызовов в репозитории нет — поиск по apps, packages, e2e).
+- Поле `translatedRu` в данных не трогаем, миграции нет. Перевод расшифровок звонков (CallDetails/TranscriptView,
+  `POST /interactions/:id/translate`) не тронут. Сторож: `chatPresentation.test.tsx` (красный при возврате кнопки).

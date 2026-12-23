@@ -1755,58 +1755,8 @@ conversationsRouter.post("/:id/send-properties", requireAuth, async (req, res) =
   res.status(outcome.status).json(outcome.body);
 });
 
-const translateMessageSchema = z.object({ at: z.string().min(1) });
-
-/**
- * Перевод ОДНОЙ реплики клиента на русский, по клику (13.09.2026) — тот же приём,
- * что и звонки (POST /interactions/:id/translate, см. routes/interactions.ts):
- * перевод не готов заранее, а считается, только когда сотрудник его запросил —
- * переписки на порядок больше, чем звонков, автоматический перевод каждой
- * таджикской реплики был бы той же ошибкой экономии токенов, что уже
- * исправляли 19.08.2026 для звонков, только дороже.
- *
- * ТОЛЬКО BotConversation (Instagram/WhatsApp/сайт). Telegram — отдельная таблица
- * и отдельный путь доставки; перевод для неё не реализован, честно отвечаем 400,
- * а не молчим и не притворяемся, что перевели.
- *
- * Право — общий гейт роутера (messages.view/messages.viewOwn, см. заголовок файла)
- * и скоуп по `.use("/:id", …)` выше: то же самое, что открывает саму переписку.
- * Перевод — чтение, не смена поведения бота, повышенное право (как у /pause) ему
- * не нужно.
- */
-conversationsRouter.post("/:id/translate", requireAuth, async (req, res) => {
-  const parsed = translateMessageSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
-  }
-  const rawId = req.params.id;
-  if (rawId.startsWith(TG_PREFIX)) {
-    return res.status(400).json({ error: "Перевод пока не поддержан для Telegram" });
-  }
-
-  const conversation = await prisma.botConversation.findUnique({
-    where: { id: rawId },
-    select: { id: true, messages: true },
-  });
-  if (!conversation) return res.status(404).json({ error: "Диалог не найден" });
-
-  const messages = Array.isArray(conversation.messages)
-    ? (conversation.messages as { role?: unknown; content?: unknown; at?: unknown }[])
-    : [];
-  // Ищем С КОНЦА: `at` не уникален железно (см. translateChatMessage.ts), а
-  // реплика, которую сотрудник видит на экране, — самая свежая с этим штампом.
-  const target = [...messages]
-    .reverse()
-    .find((m) => m.role === "user" && m.at === parsed.data.at && typeof m.content === "string");
-  if (!target) return res.status(404).json({ error: "Реплика не найдена" });
-
-  const { translateChatMessage } = await import("../messengers/translateChatMessage.js");
-  const translated = await translateChatMessage(rawId, parsed.data.at, target.content as string);
-  // Свежий перевод — по праву на телефон, как и сохранённый в presentMessages
-  // (22.09.2026): клиент диктует номер в переписку, и кнопка «Перевести»
-  // оставалась обходом запрета — тот же случай, что закрыт для расшифровок.
-  res.json({ translatedRu: phoneSafeText(translated, can(req, "clients.viewPhone")) });
-});
+// «Показать перевод на русский» в переписке убран (владелец 24.12.2026: «зачем он нам нужен»): всегда оригинал.
+// Сохранённое поле `translatedRu` у старых реплик не трогаем; перевод расшифровок звонков остаётся (routes/interactions.ts).
 
 /**
  * Голосовое сообщение из инбокса (16.08.2026, Telegram — 19.08.2026): «всегда
