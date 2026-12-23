@@ -130,4 +130,23 @@ describe("Молчание по решению — не «зависшая» п�
     } });
     expect(await stuckIds()).toContain(conv.id);
   });
+
+  it("помеченная реплика, за которой лежит неудачный ответ бота: не поднимается каждые полчаса (ревью 23.12, М3)", async () => {
+    const peer = `quiet-failed-tail-${runId}`;
+    const conv = await instagram.ensureConversation(peer);
+    const at = minutesAgo(31).toISOString();
+    await prisma.botConversation.update({ where: { id: conv.id }, data: {
+      lastMessageAt: minutesAgo(31),
+      messages: [
+        { role: "user", content: "ок", at, mid: `mid-q-${runId}`, quietDecision: "ack_only" },
+        { role: "assistant", content: "Хорошо.", at, deliveryStatus: "failed" },
+      ],
+    } });
+    expect(await stuckIds()).not.toContain(conv.id);
+    // Контроль: без отметки такой хвост по-прежнему «завис» (неудачный ответ надо повторить).
+    const messages = await messagesOf(conv.id);
+    delete messages[0].quietDecision;
+    await prisma.botConversation.update({ where: { id: conv.id }, data: { messages: messages as never } });
+    expect(await stuckIds()).toContain(conv.id);
+  });
 });

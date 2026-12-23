@@ -166,6 +166,15 @@ function stuckWhere(): Prisma.Sql {
           -- задание ai-reply-retry, если оно вообще было поставлено.
           (bc.messages -> (jsonb_array_length(bc.messages) - 1) ->> 'role') = 'assistant'
           AND (bc.messages -> (jsonb_array_length(bc.messages) - 1) ->> 'deliveryStatus') = 'failed'
+          -- Реплика перед неудачным хвостом, на которой бот РЕШИЛ молчать (quietDecision), повтор не берёт: он её
+          -- проигрывает и сразу заканчивает «без ответа» — и так каждые полчаса до конца суток (ревью 23.12, М3).
+          AND (
+            SELECT m.elem ->> 'quietDecision'
+            FROM jsonb_array_elements(bc.messages) WITH ORDINALITY AS m(elem, ord)
+            WHERE NOT (m.elem ->> 'role' = 'assistant' AND m.elem ->> 'deliveryStatus' = 'failed')
+            ORDER BY m.ord DESC
+            LIMIT 1
+          ) IS NULL
           -- ЗАКРЫТОЕ ОКНО 24 ЧАСОВ — ПОВТОР БЕССМЫСЛЕН (аналог isMessagingWindowClosedError
           -- из lib/messagingWindow.ts, здесь по данным диалога, а не по тексту ошибки
           -- Graph API: сам вызов сети к моменту выборки уже давно случился и не
