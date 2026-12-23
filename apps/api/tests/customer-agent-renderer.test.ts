@@ -17,7 +17,12 @@ describe("CustomerAgentRenderer draft verified-segment obligations", () => {
     expect(text).toBe("Здравствуйте!");
   });
   it.each(["Номер?", "Как с вами связаться?", "Напишите ваш телефон", "Можно номер телефона?", "номер телефона чанд боша", "Рақаматон чанд?", "Номертонро нависед", "Как вам позвонить?", "Ваш WhatsApp?", "Цена и ваш номер?"])("preserves an explicit contact request: %s", inputText => {
+    // DM (owner 10.12.2026): our number AND, once, the customer's number — the number they write from is not always the one to call.
     expect(render([{ ref: "e0", value: { kind: "agency_contact", contact: { ...PUBLIC_AGENCY_CONTACT } } }], { inputText }))
+      .toBe(`Позвоните: ${PUBLIC_AGENCY_CONTACT.phone}.
+Какой номер телефона вы хотите оставить для связи?`);
+    // Phone already known: only our number.
+    expect(render([{ ref: "e0", value: { kind: "agency_contact", contact: { ...PUBLIC_AGENCY_CONTACT } } }], { inputText, knownPhoneSource: "current_input" }))
       .toBe(`Позвоните: ${PUBLIC_AGENCY_CONTACT.phone}.`);
   });
   it("keeps exact decimal currency and only public geography", () => {

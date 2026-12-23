@@ -91,12 +91,12 @@ export function renderCustomerPropertyVideoAnswer(shortId: number, link: string 
   }
   if (videoExists) {
     return { agentPromised: true, text: language === "tg"
-      ? `Бале, видеои объекти №${shortId} ҳаст. Агенти мо онро ба шумо мефиристад.`
-      : `Да, видео объекта №${shortId} есть. Наш агент пришлёт его вам.` };
+      ? `Бале, видеои объекти №${shortId} ҳаст. Мутахассиси мо онро ба шумо мефиристад.`
+      : `Да, видео объекта №${shortId} есть. Наш специалист пришлёт его вам.` };
   }
   return { agentPromised: true, text: language === "tg"
-    ? `Видеои объекти №${shortId}-ро агенти мо ба шумо мефиристад.`
-    : `Видео объекта №${shortId} пришлёт вам наш агент.` };
+    ? `Видеои объекти №${shortId}-ро мутахассиси мо ба шумо мефиристад.`
+    : `Видео объекта №${shortId} пришлёт вам наш специалист.` };
 }
 
 /** CRM read for the object in focus. null when the object may not be offered (sold, hidden, deleted) or the asked

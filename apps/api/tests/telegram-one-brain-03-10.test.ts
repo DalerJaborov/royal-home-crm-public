@@ -277,7 +277,7 @@ describe("Telegram: «заявка принята» — на языке клие
     expect(sent.join(" ")).not.toMatch(/Спасибо|Заявка принята/);
     // Сама модель получила указание с реальным сроком звонка (lib/handoffPromise.ts).
     const closingCall = callAiText.mock.calls.find((c) => (c[0] as { endpoint: string }).endpoint === "lead-closing");
-    expect((closingCall?.[0] as { system: string }).system).toMatch(/клиенту позвонит наш агент/);
+    expect((closingCall?.[0] as { system: string }).system).toMatch(/клиенту позвонит наш специалист/);
     const messages = await tgMessages(chatId);
     expect(messages.at(-1)).toMatchObject({ role: "assistant", content: FALLBACK_ACCEPTED.tg });
     expect(messages.some((m) => m.role === "user" && m.content.includes(phoneFor(2)))).toBe(true);

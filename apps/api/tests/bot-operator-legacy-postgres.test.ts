@@ -75,7 +75,7 @@ describe("оператор приёма заявок, старый путь", ()
     const peer = digits();
     const first = await turn(peer, "Здравствуйте, хочу продать свою квартиру, 2 комнаты");
     // «Здравствуйте» клиента — приветствие в ответ (SPEC п. 4, 21.11.2026); роль и комнаты — заявка сразу, без срока звонка (24.11.2026).
-    expect(first.reply).toBe("Здравствуйте! Поможем с продажей, комиссия агентства 2%. Спасибо, передаю агенту, он с вами свяжется, " +
+    expect(first.reply).toBe("Здравствуйте! Поможем с продажей, комиссия агентства 2%. Спасибо, передаю специалисту, он с вами свяжется, " +
       "а пока можете рассказать о квартире: район, сколько комнат и цену.");
     const conv = await conversationOf(peer);
     expect(conv.clientId).not.toBeNull();
@@ -84,7 +84,7 @@ describe("оператор приёма заявок, старый путь", ()
     expect(client.kind).toBe("SELLER");
     expect(conv.leadOnlyPending).toMatchObject({ version: 2, role: "seller", leadAccepted: true });
     const second = await turn(peer, "Сино, 3 комнаты, 5 этаж, 80 кв, 90 000$");
-    expect(second.reply).toBe("Передал агенту.");
+    expect(second.reply).toBe("Передал специалисту.");
     const third = await turn(peer, "ок");
     expect(third.reply).toBe("");
     expect(third.shouldReply).toBe(false);
@@ -94,7 +94,7 @@ describe("оператор приёма заявок, старый путь", ()
   it("WhatsApp, наш пост объекта: объект и цена из базы, заявка уходит агенту-хозяину объекта", async () => {
     const peer = digits();
     const result = await turn(peer, "Интересует эта квартира", { sharedPropertyId: propertyId });
-    expect(result.reply).toBe(`Это объект №${propertyShortId}, цена 450 000 сомони. Спасибо, передаю агенту, он позвонит вам на этот номер WhatsApp.`);
+    expect(result.reply).toBe(`Это объект №${propertyShortId}, цена 450 000 сомони. Спасибо, передаю специалисту, он позвонит вам на этот номер WhatsApp, а другой номер для звонка можно прислать сюда.`);
     const conv = await conversationOf(peer);
     const client = await prisma.client.findUniqueOrThrow({ where: { id: conv.clientId! } });
     expect(client.assignedAgentId).toBe(ownerId);

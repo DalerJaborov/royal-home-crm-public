@@ -101,8 +101,13 @@ function protectedMetaEndpoint(grant: ProtectedPhoneFrame): boolean {
     grant.protectedMetaAccountId === grant.fence.endpoint.accountId;
 }
 type ProtectedPhoneCandidate = { phone: string; source: "current_input" | "scoped_contact" };
+/**
+ * `whatsappSender`: the WhatsApp sender's own number counts as a callback target for writing the lead (callbackPhone), but
+ * NOT as «the phone is already known» for the reply (owner 10.12.2026: «номер спрашивать всегда, и в WhatsApp» — the number
+ * a customer writes from is not always the one to call); observeProtectedInquiryPhone passes false.
+ */
 async function protectedPhoneCandidate(db: CustomerStateDb, inquiry: InquiryRow, grant: ProtectedPhoneFrame,
-  statedPhones: string[]): Promise<ProtectedPhoneCandidate | null> {
+  statedPhones: string[], whatsappSender = true): Promise<ProtectedPhoneCandidate | null> {
   if (statedPhones.length > 0) return statedPhones.length === 1 && contactPhoneAllowed(statedPhones[0])
     ? { phone: statedPhones[0], source: "current_input" } : null;
   // A signed Meta account/peer is an actual protected transport namespace.
@@ -142,7 +147,7 @@ async function protectedPhoneCandidate(db: CustomerStateDb, inquiry: InquiryRow,
         AND t."endpointScopeId"=${grant.fence.endpoint.endpointScopeId}) AS valid`;
     if (evidence?.valid && contactPhoneAllowed(contact.data.phone)) return { phone: contact.data.phone, source: "scoped_contact" };
   }
-  if (grant.fence.endpoint.channel === "WHATSAPP" && /^\d{7,15}$/.test(grant.fence.endpoint.peerId)) {
+  if (whatsappSender && grant.fence.endpoint.channel === "WHATSAPP" && /^\d{7,15}$/.test(grant.fence.endpoint.peerId)) {
     const phone = normalizedPhone(grant.fence.endpoint.peerId);
     return contactPhoneAllowed(phone) ? { phone, source: "current_input" } : null;
   }
@@ -154,14 +159,14 @@ async function callbackPhone(tx: TxClient, inquiry: InquiryRow, grant: Protected
 }
 
 export type ProtectedInquiryPhoneObservation =
-  // current_input includes an exact strongly authenticated current WA envelope
-  // whose sender is an allowed callback target; it is not private identity.
+  // current_input: a phone in the customer's own words this turn. The WA sender number is not reported here since
+  // 10.12.2026 (the bot asks for a callback number in WhatsApp too); it stays the lead's callback target (callbackPhone).
   | { status: "current"; knownPhoneSource: "none" | "current_input" | "scoped_contact" }
   | { status: "held"; reason: "input_or_ticket_unverified" | "accepted_frame_changed" | "state_or_namespace_changed" | "observation_unavailable" };
 
 /** Server-only prompt availability, not a phone/private-identity projection or
- * write grant. current_input includes the genuinely verified current WA event
- * envelope (same target validation as callbackPhone), never a raw peer string.
+ * write grant. The WhatsApp sender number does not make the phone «known» here
+ * (owner 10.12.2026); callbackPhone still writes the lead with it.
  * The caller must revalidate its original principal after awaiting
  * this observation. Website/public-envelope literal current text is handled by
  * the caller separately; these namespaces cannot discover stored contact. */
@@ -191,7 +196,7 @@ export async function observeProtectedInquiryPhone(input: AuthenticatedCustomerI
       protectedMetaEndpointScopeId: evidence.protectedMetaEndpointScopeId, protectedMetaAccountId: evidence.protectedMetaAccountId };
     const protectedInput = evidence.assurance === "protected_namespace" && protectedMetaEndpoint(frame) &&
       evidence.issuerScopeRevision === fence.scopeRevision && evidence.issuerPolicyRevision === fence.policyRevision;
-    const candidate = protectedInput ? await protectedPhoneCandidate(db, inquiry, frame, extractAllPhones(ownText(evidence.inputText))) : null;
+    const candidate = protectedInput ? await protectedPhoneCandidate(db, inquiry, frame, extractAllPhones(ownText(evidence.inputText)), false) : null;
     // No adoption of a newer state after a contact/journal/namespace await.
     const checked = await assertCustomerFence(db, fence, "public_read");
     if (checked.status !== "current" || !authenticatedInputMatchesFence(input, checked.snapshot.fence)) {

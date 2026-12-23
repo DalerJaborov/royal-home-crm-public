@@ -388,7 +388,8 @@ describe("СТОРОЖ: заявка ВКЛ, разговор и «бот отв
       const digits = freshDigits(); phones.push(digits);
       const turn = await instagramTurn(`Цена? ${digits}`, { action: "reply", reply: "Салом! Агент ба шумо занг мезанад." }, { channel });
       expect(await turn.run()).toBe("replied");
-      expect(publicReplies().map((b) => b!.message)).toEqual(["Салом! Агент ба шумо занг мезанад"]);
+      // Слово «агент» в ответе модели клиенту заменяется на «мутахассис» (владелец 10.12.2026, ai/specialistWord.ts).
+      expect(publicReplies().map((b) => b!.message)).toEqual(["Салом! Мутахассис ба шумо занг мезанад"]);
       expect(mocks.privateReply).not.toHaveBeenCalled();
       expect(hides()).toHaveLength(0);
       expect(mocks.graph.mock.calls.filter((call) => call[3] === "DELETE")).toHaveLength(0);

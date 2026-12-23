@@ -59,7 +59,7 @@ describe("actual canonical public company source, draft", () => {
   });
   it("TG negotiation is conditional, no invented owner agreement or completed contact", () => {
     const text = render({ kind: "company_policy", topic: "negotiation", sourceHash, knowledge }, "property", "tg");
-    expect(text).toContain("агент бо соҳибмулк"); expect(text).toContain("тасдиқ карда наметавонам");
+    expect(text).toContain("мутахассис бо соҳибмулк"); expect(text).toContain("тасдиқ карда наметавонам");
     expect(text).toContain("Рақами объект"); expect(text?.match(/[?？]/gu)).toHaveLength(1);
     expect(text).not.toMatch(/розӣ шуд|занг зад|сабт шуд|%/u);
   });
@@ -107,7 +107,7 @@ describe("bounded public search DTO and useful truthful output, draft", () => {
     const text = render({ ...search(), cards: [] });
     // 15.11.2026: nothing fits → a person searches by hand; no phone yet, so the phone is asked.
     expect(text).toBe("В текущей подборке подходящих вариантов не найдено." + "\n" +
-      "Агент подберёт варианты вручную. Напишите, пожалуйста, ваш номер телефона, чтобы агент вам позвонил.");
+      "Специалист подберёт варианты вручную. Напишите, пожалуйста, ваш номер телефона, чтобы специалист вам позвонил.");
   });
   it.each([
     { type: "APARTMENT", budget: { max: "100000" } },

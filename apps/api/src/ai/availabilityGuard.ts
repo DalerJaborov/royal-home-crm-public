@@ -172,8 +172,8 @@ export function guardAvailability(bubbles: string[], hasProperties: boolean): Av
 export function availabilityGuardFallbackReply(language: ClientLanguage): string[] {
   // Ревизия 02.10.2026: без «вернусь с ответом» (обещание, которого никто не
   // помнит) и без двух языков встык для смеси — см. priceGuardFallbackReply.
-  const ru = "Подходящих вариантов сейчас нет. Наш агент подскажет, что есть похожего.";
-  const tg = "Ҳоло вариантҳои мувофиқ надорем. Агенти мо мегӯяд, ки чӣ монанд ҳаст.";
+  const ru = "Подходящих вариантов сейчас нет. Наш специалист подскажет, что есть похожего.";
+  const tg = "Ҳоло вариантҳои мувофиқ надорем. Мутахассиси мо мегӯяд, ки чӣ монанд ҳаст.";
   if (language === "tg" || language === "mixed") return [tg];
   return [ru];
 }

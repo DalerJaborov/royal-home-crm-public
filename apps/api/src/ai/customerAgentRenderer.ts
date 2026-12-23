@@ -36,7 +36,7 @@ import { RUDAKI_ERA_SERVICE_AREA_LINES, serviceAreaBuyerOffer, serviceAreaIn } f
 import { stripBannedWords } from "./bannedWordsGuard.js";
 import { stripCallTimePromise } from "./callTimePromiseGuard.js";
 import { customerPolicyTermAsked, customerRecentUserTexts } from "./customerAgentPolicyAsked.js";
-import { customerRecruitmentFollowUp, recruitmentFollowUpLine, recruitmentFollowUpFixedLines, RETIRED_TEMPLATE_LINES, AD_OPEN_QUESTION,
+import { customerRecruitmentFollowUp, recruitmentFollowUpLine, recruitmentScheduleLine, recruitmentFollowUpFixedLines, RETIRED_TEMPLATE_LINES, AD_OPEN_QUESTION,
   customerAdOpening, customerGreetingLine, customerAlreadyGreeted, customerInputHasLink,
   customerSubstantiveInput, GREETING_REPLY_LINES, RECEIPT_AGAIN } from "./customerAgentLiveWording.js";
 
@@ -217,6 +217,10 @@ export function customerAgentRenderedQuestion(input: { decision: CustomerAgentDe
       (d.refs.includes(e.ref) || !!input.requestedFacts?.length))) return "property";
   if (d.question === "property" && input.evidence.some(e => e.value.kind === "publication_properties" &&
       e.value.cards.length === 1 && (d.refs.includes(e.ref) || !!input.requestedFacts?.length))) return "none";
+  // A job candidate is NEVER asked for a number, in any channel (owner 10.12.2026): the recruitment contact (RECRUITMENT_CONTACT) is the answer. Only buyers
+  // and sellers are asked — in WhatsApp too, since the sender number no longer counts as «known» (lib/customerActionJournal.ts).
+  if (d.question === "phone" && (input.verifiedContext?.publicState.topic === "job" || !!input.verifiedContext?.publicState.jobPositionKey ||
+      customerRecruitmentRequested(input.inputText ?? ""))) return "none";
   if ((d.question === "phone" && input.knownPhoneSource !== "none") ||
       (input.surface === "public_comment" && ["phone", "name", "callback_consent"].includes(d.question))) return "none";
   if (input.surface === "dm") {
@@ -246,7 +250,7 @@ const questions: Record<CustomerAgentQuestion, { ru: string; tg: string }> = {
   location: { ru: "Какой район вам подходит?", tg: "Кадом тарафи шаҳрро мехоҳед?" },
   rooms: { ru: "Сколько комнат вам нужно?", tg: "Чанд ҳуҷра?" },
   name: { ru: "Как к вам обращаться?", tg: "Номи шумо чист?" },
-  phone: { ru: "Какой номер телефона вы хотите оставить для связи?", tg: "Рақами телефонатонро нависед, то агенти мо занг занад." },
+  phone: { ru: "Какой номер телефона вы хотите оставить для связи?", tg: "Рақами телефонатонро нависед, то мутахассиси мо занг занад." },
   callback_consent: { ru: "Вы хотите, чтобы сотрудник вам позвонил?", tg: "Мехоҳед корманд ба шумо занг занад?" },
   topic: { ru: "Вы хотите узнать о недвижимости или о работе?", tg: "Шумо дар бораи амвол маълумот мехоҳед ё дар бораи кор?" },
   role: { ru: "Вы хотите купить или продать недвижимость?", tg: "Шумо хона мехаред ё мефурӯшед?" },
@@ -381,8 +385,8 @@ function policySegment(value: CustomerAgentCompanyPolicyObservation, language: "
   ].join(" ");
   // No discount percentage or promise that the owner was contacted/agreed.
   if (value.topic === "negotiation") return tg
-    ? "Масъалаи савдоро агент бо соҳибмулк муҳокима мекунад. Андозаи тахфифро ҳоло тасдиқ карда наметавонам."
-    : "Вопрос торга агент обсуждает с собственником. Размер скидки пока не могу подтвердить.";
+    ? "Масъалаи савдоро мутахассис бо соҳибмулк муҳокима мекунад. Андозаи тахфифро ҳоло тасдиқ карда наметавонам."
+    : "Вопрос торга специалист обсуждает с собственником. Размер скидки пока не могу подтвердить.";
   if (value.topic === "legal") return k.guarantees
     ? tg ? "Шартҳои кафолати ҳуқуқиро бояд дақиқ кунем." : "Условия юридических гарантий нужно уточнить."
     : tg ? "Покии ҳуқуқии объектро кафолат дода наметавонам." : "Не могу гарантировать юридическую чистоту объекта.";
@@ -585,7 +589,13 @@ function renderDecisionCore(input: {
   const mandatory = input.requestedFacts.length ? input.evidence.filter(e => e.value.kind === "facts" || e.value.kind === "property_unresolved" || e.value.kind === "publication_properties") : [];
   const publicContactQuestion = input.surface === "public_comment" && d.kind !== "propose" && ["phone", "name", "callback_consent"].includes(d.question);
   const requestedContact = customerRequestedAgencyContact(input.inputText ?? "");
-  const contact = publicContactQuestion && requestedContact ? input.evidence.filter(e => e.value.kind === "agency_contact") : [];
+  // «Дайте номер», «номерои увора бген», «номер скрыт» в личке (владелец 10.12.2026): публичный номер компании, а не «передал
+  // специалисту», — в комментарии и в личке одинаково.
+  // A job candidate gets the recruitment contact instead (RECRUITMENT_CONTACT, the recruitment lines below), never the agency's.
+  const jobChat = input.verifiedContext?.publicState.topic === "job" || !!input.verifiedContext?.publicState.jobPositionKey ||
+    customerRecruitmentRequested(input.inputText ?? "");
+  const contact = (publicContactQuestion || input.surface === "dm" && !jobChat) && requestedContact
+    ? input.evidence.filter(e => e.value.kind === "agency_contact") : [];
   const company = customerCompanyInformationRequested(input.inputText ?? "") ? input.evidence.filter(e => e.value.kind === "company_information") : [];
   // The office address and hours are printed only for a customer who asked about the agency (30.10.2026: "Лайк камент паделится"
   // got the full address). A model-chosen read nobody asked for is dropped here, silently. A job candidate
@@ -846,7 +856,9 @@ function renderDecisionCore(input: {
       return line.length <= input.maxOutputChars ? line : null;
     }
     const content = lines.filter(line => line && !isSocialLine(line));
-    if ((jobScheduleAsked || nozaAlreadyGiven && kind === "ask") && !content.length) {
+    // «График?» not in the vacancy facts (owner 10.12.2026): «Всё про график расскажет <RECRUITMENT_CONTACT>: <номер>», nothing asked.
+    if (jobScheduleAsked && !content.length) lines.push(recruitmentScheduleLine(lang, nozaSaidBefore));
+    else if (nozaAlreadyGiven && kind === "ask" && !content.length) {
       lines.push(recruitmentFollowUpLine("ask", lang));
       if (!nozaSaidBefore) pushRecruitmentPhone();
     } else if (nozaAlreadyGiven && !content.length && !receiptSaidBefore) lines.push(recruitmentFollowUpLine("thanks", lang));
@@ -888,8 +900,12 @@ function renderDecisionCore(input: {
   // (an unshown catalog used to leave "Какая должность вас интересует?" asked after the customer named the role).
   const questionEvidence = [...evidence.filter((e): e is CustomerAgentEvidence => !!e),
     ...input.evidence.filter(e => e.value.kind === "open_vacancies" && e.value.positions.length > 0 && !evidence.includes(e))];
-  const question = followRequest || languagePermissionOnly || furnitureOnly || guideFollowPrompt || outsideRefusal || emptySearch ? "none"
+  const chosenQuestion = followRequest || languagePermissionOnly || furnitureOnly || guideFollowPrompt || outsideRefusal || emptySearch ? "none"
     : customerAgentRenderedQuestion({ ...input, ...material, evidence: questionEvidence });
+  // Дали наш номер в личке — и сразу просим номер клиента (владелец 10.12.2026, WhatsApp тоже: номер, с которого пишут, не
+  // всегда тот, на который звонить). Один раз за разговор: просьба уже звучала — второй раз не просим.
+  const question = chosenQuestion === "none" && input.surface === "dm" && contact.length > 0 && input.knownPhoneSource === "none" &&
+    !followUpMemory(input).phoneAsked && !jobConversation ? "phone" as const : chosenQuestion;
   const intake = intakeProgress(input);
   // Suppress only the redundant/private question, preserve useful verified
   // facts or a local receipt. No whole-answer erasure or invented success.

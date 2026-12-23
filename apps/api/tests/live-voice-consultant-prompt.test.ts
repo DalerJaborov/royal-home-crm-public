@@ -119,11 +119,11 @@ describe("роль консультанта на входящих", () => {
     // следующий рабочий день — понедельник, а не воскресенье.
     const nightPromise = callbackPromise(new Date("2026-10-10T18:30:00Z"), { ...hours, daysOff: [0] });
     const night = buildConsultantSystemPrompt({ knowledge, caller: stranger, withinWorkingHours: false, forceRussianOnly: true, callbackPromise: nightPromise });
-    expect(night).toContain("КОГДА ПОЗВОНИТ АГЕНТ: в понедельник после 10:00");
+    expect(night).toContain("КОГДА ПОЗВОНИТ СПЕЦИАЛИСТ: в понедельник после 10:00");
     expect(night).not.toContain("перезвонит утром");
     const dayPromise = callbackPromise(new Date("2026-10-06T07:00:00Z"), hours);
     const day = buildConsultantSystemPrompt({ knowledge, caller: stranger, withinWorkingHours: true, forceRussianOnly: true, callbackPromise: dayPromise });
-    expect(day).toContain("КОГДА ПОЗВОНИТ АГЕНТ: сегодня");
+    expect(day).toContain("КОГДА ПОЗВОНИТ СПЕЦИАЛИСТ: сегодня");
     expect(day).toContain("«прямо сейчас» и минуты не обещай");
   });
 

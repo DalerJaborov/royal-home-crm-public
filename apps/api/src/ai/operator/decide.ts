@@ -60,7 +60,7 @@ export const ONCE_PER_CONVERSATION: ReadonlySet<PhraseKey> = new Set(["where_wor
 /** Отметки «передал агенту» после заявки: клиент дописывает подряд — отмечаем один раз на серию. */
 const ACK_KEYS: ReadonlySet<PhraseKey> = new Set(["note_added", "question_noted", "lead_status", "no_agent_noted"]);
 /** Фразы, после которых короткое «да» / «+» / «👍» — согласие на звонок (повторное ревью 23.11.2026). */
-const OFFER_KEYS: ReadonlySet<PhraseKey> = new Set(["offer_call", "ask_phone", "ask_phone_seller", "phone_where"]);
+const OFFER_KEYS: ReadonlySet<PhraseKey> = new Set(["offer_call", "ask_phone", "ask_phone_seller", "phone_where", "ask_phone_whatsapp"]);
 /** Вопросы, на которые у бота до заявки фактов нет: ответ «скажет агент», а не голая просьба номера (владелец 21.11.2026). */
 const QUESTION_FOR_AGENT: ReadonlySet<Understanding["question"]> = new Set(["other", "property_other", "property_price"]);
 /** Шагов в ответе не больше двух: одна мысль на сообщение, не больше двух предложений (SPEC, правило 10 и «Тон»). */
@@ -103,6 +103,7 @@ export function operatorLeadNote(s: OperatorState, u: Understanding, ctx: Operat
   if (s.callback.when) parts.push(`Когда звонить: «${s.callback.when}»`);
   if (s.callback.textOnly) parts.push(textOnlyNote(ctx));
   else if (s.noCall) parts.push("Просит не звонить");
+  if (s.flags.whatsappCall) parts.push(WHATSAPP_CALL_NOTE);
   if (u.quote) parts.push(`Слова клиента: «${u.quote}»`);
   return parts.join(". ").slice(0, 600);
 }
@@ -264,7 +265,10 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // Чужой пост при неизвестном языке — таджикский (SPEC, случай 20); язык разговора от этого не меняется.
   const language: OperatorLanguage = s.language ?? u.contextLanguage ?? (u.attachments.foreignPost ? "tg" : "ru");
   let yielded = false;
+  let reopenedAfterComplaint = false;
   const finish = () => {
+    // После жалобы разговор ведёт человек: бот отвечает на вопрос по делу, но сам ничего не выспрашивает (22.12.2026).
+    if (reopenedAfterComplaint) for (let i = flow.length - 1; i >= 0; i--) if (ASK_AFTER_COMPLAINT.has(flow[i]!.key)) flow.splice(i, 1);
     // Справочный ответ (где работаем, часы, «вы бот?», «для покупателя бесплатно», «кто вы») звучит в разговоре ОДИН раз:
     // повторять его — пластинка (живые диалоги 12–14.11: «работаем только в Душанбе» по три раза). Повтор вопроса — без
     // той же фразы; если сказать больше нечего — сигнал человеку (ревью #333, часовая сверка 20.11).
@@ -315,6 +319,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   const newTextOnly = u.callback.textOnly && !s.callback.textOnly;
   if (u.callback.when) s.callback.when = u.callback.when;
   if (u.callback.textOnly) s.callback.textOnly = true;
+  const newWhatsapp = !!u.whatsappContact && !s.flags.whatsappCall;
+  if (u.whatsappContact) s.flags.whatsappCall = true;
   // Клиент сам дал номер — это согласие на звонок: прежнее «не звоните» снимается.
   if (u.phone) s.noCall = false;
   const newOutOfArea = !!u.outsidePlace && !s.outOfArea;
@@ -322,9 +328,18 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   if (ctx.outOfArea) s.outOfArea = true;
   if (u.bargain) s.flags.bargainAsked = true;
 
+  // «Когда позвонят?» второй раз (уже звучало «напомнил специалисту» или была жалоба): это уже не вопрос, а жалоба (22.12.2026).
+  const complaint = u.complaint || (u.question === "status" && s.leadAccepted && (said("lead_status") || said("complaint_ack")) && !u.deniesRequest);
+  // После жалобы бот не молчит на новые сообщения по делу (владелец 20.11.2026: «бот не должен же молчать»): вопрос, детали,
+  // приветствие идут обычным путём, сотрудник по-прежнему получает сигнал. Новая жалоба, «ок», «спасибо» — тишина, как была.
+  if (s.closed && s.flags.closedBy === "complaint" && !complaint && !u.rude && !u.ackOnly && !u.thanksOnly && !u.reaction &&
+    (u.hasText || u.attachments.media || u.attachments.ownPost || u.attachments.foreignPost || u.attachments.voice !== "none")) {
+    s.closed = false; s.step = s.leadAccepted ? "done" : "start"; reopenedAfterComplaint = true;
+    actions.push({ type: "call_staff", reason: "closed_followup" });
+  }
   if (s.closed) {
-    // Разговор ведёт человек (грубость, жалоба): бот молчит, но номер клиента — всегда заявка, а новая деталь — заметка;
-    // человек узнаёт и о новом сообщении (один сигнал на эпизод, держит дверь).
+    // Разговор ведёт человек (грубость; после жалобы — её повтор): бот молчит, но номер клиента — всегда заявка, а новая
+    // деталь — заметка; человек узнаёт и о новом сообщении (один сигнал на эпизод, держит дверь).
     if (u.phone && !s.leadAccepted) acceptLeadSilently(s, u, ctx, actions);
     else if (s.leadAccepted && (u.phone || u.hasDetails)) actions.push({ type: "append_note", note: operatorLeadNote(s, u, ctx), phone: u.phone });
     // Повтор — не новая жалоба: агенту (копия руководству была один раз, при самой жалобе) (ревью #333, четвёртый круг).
@@ -336,7 +351,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     answers.push(draft("rude_calm")); callStaff("rude"); s.closed = true; s.flags.closedBy = "rude"; s.step = "handoff";
     return finish();
   }
-  if (u.complaint) {
+  if (complaint) {
     answers.push(draft("complaint_ack")); callStaff("complaint"); s.closed = true; s.flags.closedBy = "complaint"; s.step = "handoff";
     return finish();
   }
@@ -459,6 +474,20 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // «Где ваш офис?», «Сурогаи офисатонро» — адрес офиса, а не «Мы работаем в Душанбе» (аудит личек 09.12.2026, класс 1).
     if (u.officeQuestion) answers.push(draft("office_address", { address: officeStreetAddress(language) }));
     else if (u.question === "area") answers.push(draft("where_work"));
+    // «Дайте номер», «номерои увора бген», «номер скрыт» — номер компании, а не «передал специалисту» (владелец 10.12.2026).
+    // И сразу просим номер клиента, в WhatsApp тоже; номер уже в словах клиента или две просьбы позади — только наш номер.
+    // Кандидату на вакансию номер НЕ просим никогда и номер компании не даём: ему — контакт для кандидатов RECRUITMENT_CONTACT (jobAnswer::job_contact).
+    const jobTurn = u.role === "job" || (u.role === null && !u.aboutThisProperty && (s.role === "job" || (s.role === "unknown" && ctx.ad.topic === "job")));
+    // Повторная просьба («Номер дайте» ещё раз, проверка ветки 22.12.2026: был вопрос о роли, «понял» или тишина) — номер ещё раз,
+    // без новой просьбы номера клиента; всего не больше двух раз за разговор.
+    const ourPhoneGiven = (s.spoken.our_phone ?? 0) + (s.spoken.our_phone_ask ?? 0);
+    if (u.agencyPhoneQuestion && !jobTurn && ourPhoneGiven === 1) answers.push(draft("our_phone", { phone: ctx.officePhone }));
+    else if (u.agencyPhoneQuestion && !jobTurn && ourPhoneGiven === 0) {
+      // «WhatsApp можно?» в том же сообщении — номер клиента попросит ask_phone_whatsapp: здесь только наш номер.
+      const askToo = !u.phone && !s.noCall && !u.whatsappContact && s.asked.phone < Math.min(ctx.maxPhoneAsks, 2);
+      answers.push(draft(askToo ? "our_phone_ask" : "our_phone", { phone: ctx.officePhone }));
+      if (askToo) { s.asked.phone += 1; s.flags.phoneAskTurn = s.flags.clientTurns ?? 0; }
+    }
     // Ответы, которые знаем сами (владелец 22.11.2026: «на простые вопросы отвечает сам»): ипотеки и рассрочки нет; в Душанбе
     // объекты есть (не продавцу: «есть квартира в Душанбе» от продавца — о своём); после заявки делать ничего не нужно.
     if (u.installmentQuestion && !u.offTopic && u.role !== "seller" && s.role !== "seller") answers.push(draft("no_installment"));
@@ -556,6 +585,9 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     } else if (newTextOnly) {
       note(textOnlyNote(ctx));
       noted("text_only_noted", { where: operatorWhereVar(ctx.channel) }, false);
+    } else if (newWhatsapp && !u.phone) {
+      note(`${WHATSAPP_CALL_NOTE}${u.quote ? `. Слова клиента: «${u.quote}»` : ""}`);
+      noted("note_added");
     } else if (newCallback) {
       note(`Когда звонить: «${s.callback.when}»${u.callback.time && u.quote ? `. Слова клиента: «${u.quote}»` : ""}`);
       // Время, разобранное кодом из слов клиента, повторяем как ЕГО пожелание (не наш срок); иначе — без времени, оно в заметке.
@@ -633,7 +665,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   }
 
   // ── не по теме: одна фраза, второй раз молчим (случай 24) ─────────────────
-  if (u.offTopic && !u.role && !u.phone) {
+  // Номер в рекламе или рассылке (offTopicSure) — не заявка: роль не названа, речь не о жилье (проверка 22.12.2026).
+  if (u.offTopic && !u.role && (!u.phone || u.offTopicSure)) {
     if (!said("off_topic")) answers.push(draft("off_topic"));
     return finish();
   }
@@ -767,7 +800,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   const roleInterest = ((s.role === "buyer" || s.role === "seller") && !(u.roleByQuestion && leadRole(prev.role) !== leadRole(s.role))) ||
     ((u.role === "buyer" || u.role === "seller") && !u.roleByQuestion);
   const strongInterest = !!u.phone || roleInterest || u.showing === true || agreedToCall || u.bargain ||
-    askedAgain || u.question === "staff" || u.botQuestion || detailsInterest || !!u.callback.when || u.callback.textOnly;
+    askedAgain || u.question === "staff" || u.botQuestion || detailsInterest || !!u.callback.when || u.callback.textOnly || !!u.whatsappContact;
   /**
    * За ответом «скажет агент» пойдёт номер или заявка: иначе это обещание без пути (клиент просил не звонить, номер не дали,
    * или интереса нет, а предложение звонка уже звучало — тогда «скажет агент» не обещаем).
@@ -802,6 +835,11 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       // продолжение того же шага, не новая просьба; слепое ревью #345). Дальше — по правилу пауз.
       const justAsked = s.asked.phone > 0 && s.step === "contact" && (s.flags.clientTurns ?? 0) - (s.flags.phoneAskTurn ?? 0) <= 1;
       if (justAsked && (u.agrees || u.ackOnly) && !u.declines && !said("phone_where")) { flow.push(draft("phone_where")); return; }
+    }
+    // «WhatsApp можно?», «я в Москве» — ответ на вопрос клиента, а не навязанная просьба: пауза между просьбами номера не держит.
+    if (u.whatsappContact && s.asked.phone < phoneAsksMax) {
+      flow.push(draft("ask_phone_whatsapp")); s.asked.phone += 1; s.flags.phoneAskTurn = s.flags.clientTurns ?? 0; s.step = "contact";
+      return;
     }
     if (s.asked.phone < phoneAsksMax) {
       if (!phoneAskCooled()) {
@@ -891,13 +929,15 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       // Объект не определён: на вопрос — честный ответ, а не голая просьба номера (владелец 21.11.2026, прод fc9996a9).
       if (!answers.length && contactPathOpen()) {
         if (placeAsked) answers.push(draft("place_by_agent"));
-        else if (QUESTION_FOR_AGENT.has(u.question) || (u.aboutThisProperty && u.question !== "none")) answers.push(draft(u.agentTopic ? "topic_by_agent" : "details_by_agent"));
+        else if ((QUESTION_FOR_AGENT.has(u.question) || (u.aboutThisProperty && u.question !== "none")) && askedForReal(u)) {
+          answers.push(draft(u.agentTopic ? "topic_by_agent" : "details_by_agent"));
+        }
       }
     }
     // Объект известен, его строка уже звучала, а клиент спрашивает другое («документы готовы?»): не голая просьба номера.
     // «Конкретней» / «сколько комнат?», а в карточке этого нет — честное «скажет агент» (живая находка 34).
     if (facts && !answers.length && !flow.length && (QUESTION_FOR_AGENT.has(u.question) || propertyFactsWanted(s, u, facts)) &&
-      u.question !== "property_price" && contactPathOpen()) {
+      u.question !== "property_price" && askedForReal(u) && contactPathOpen()) {
       answers.push(draft(u.agentTopic ? "topic_by_agent" : "details_by_agent"));
     }
     contact();
@@ -955,8 +995,21 @@ function propertyFactsStep(s: OperatorState, u: Understanding, focus: OperatorCo
  * Клиент правда спросил, а не рассказал: «1 хонаги аз хучанд» модель метит «other», и бот отвечал «Инро аниқ агенти мо мегӯяд»
  * на перечень деталей (прод 24.11.2026, 7d0df9a4). Детали без «?» — рассказ, а не вопрос.
  */
+/** Вопросы клиенту, которые бот не задаёт после жалобы: разговор уже у человека. */
+const ASK_AFTER_COMPLAINT: ReadonlySet<PhraseKey> = new Set<PhraseKey>(["ask_role", "ask_role_brand", "ask_phone", "ask_phone_seller", "ask_property_ref", "role_details_buyer", "role_details_seller", "role_details_missing"]);
+/**
+ * ВОПРОС ИЛИ ПЕРЕЧЕНЬ ПОЖЕЛАНИЙ (охота 22.12.2026: «Инро аниқ агенти мо мегӯяд» 38 раз за 10 дней, часто не на вопрос).
+ * «Дар тарафи Водонасос 60–70 квадрат, нархаш то 600 ҳазор бошад», «Мо 2-хонага даркор» — клиент перечисляет, что ищет; модель
+ * метит такое «вопросом об объекте» (property_price / property_other), и бот отвечал «это скажет специалист» на то, что ему
+ * просто сообщили. Вопрос — это «?», вопрос о месте, тема агента (документы, ипотека) или вопрос о самом объекте (код узнал
+ * его объект). Перечень с деталями без этого — не вопрос: бот подтверждает и спрашивает недостающее обычным ходом.
+ */
 function askedForReal(u: Understanding): boolean {
-  return u.question !== "other" || !u.hasDetails || /[?؟]/u.test(u.quote) || !!u.placeQuestion || !!u.agentTopic;
+  if (!u.hasDetails || /[?؟]/u.test(u.quote) || !!u.placeQuestion || !!u.agentTopic) return true;
+  // Перечень нужного («Мо 2-хонагаи даркор» на рекламе объекта) — пожелание, даже если модель назвала его вопросом об объекте.
+  if (u.statesNeed) return false;
+  if (u.question === "other") return false;
+  return !QUESTION_FOR_AGENT.has(u.question) || u.aboutThisProperty;
 }
 
 /**
@@ -989,6 +1042,9 @@ function acceptLeadSilently(s: OperatorState, u: Understanding, ctx: OperatorCon
     textOnly: s.callback.textOnly, noCall: s.noCall });
   s.leadAccepted = true; s.step = "done"; s.flags.leadHere = true;
 }
+
+/** Пометка агенту (22.12.2026): клиент за рубежом или сам просит WhatsApp — звонить туда, номер может быть не таджикский. */
+const WHATSAPP_CALL_NOTE = "Клиент за рубежом или просит WhatsApp: звонить в WhatsApp";
 
 function textOnlyNote(ctx: OperatorContext): string {
   return ctx.channel === "WHATSAPP" ? "Просит писать в WhatsApp, не звонить" : "Просит писать в переписке, не звонить";

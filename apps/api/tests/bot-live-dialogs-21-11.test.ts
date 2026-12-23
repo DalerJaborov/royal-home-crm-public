@@ -45,7 +45,7 @@ describe("fc9996a9: на вопрос клиента — ответ, потом 
     expect(t.text).not.toMatch(/рақам/u);
     expect(t.d.language).toBe("tg");
     expect(t.text).toMatch(/^Ваалайкум ассалом!/u);
-    expect(t.text).toMatch(/агент/u);
+    expect(t.text).toMatch(/мутахассис/u);
     expect(t.d.actions).toEqual([]);
   });
   // Аудит личек 09.12.2026 (класс 1): на вопрос о месте — место без цены; цена звучит только на вопрос о цене.

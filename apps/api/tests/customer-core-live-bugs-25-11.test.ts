@@ -73,7 +73,7 @@ describe("п.33 IG 39ef4246 (реклама №217): время звонка к�
       const time = byText("Пагоҳ ба соатои 13 : 00 занг зананд");
       expect(time.u.callback.time).toEqual({ day: "tomorrow", part: null, relation: "at", clock: "13:00", clockTo: null, confident: true });
       expect(time.keys).toEqual(["callback_time_noted"]);
-      expect(time.text).toBe("Вақти дар назар доштаатонро ба агент навиштам: «пагоҳ соати 13:00».");
+      expect(time.text).toBe("Вақти дар назар доштаатонро ба мутахассис навиштам: «пагоҳ соати 13:00».");
       // Агенту в карточку — и разобранное время, и слова клиента целиком.
       expect(time.d.actions).toContainEqual({ type: "append_note", phone: null,
         note: "Когда звонить: «завтра в 13:00». Слова клиента: «Пагоҳ ба соатои 13 : 00 занг зананд»" });
@@ -135,7 +135,7 @@ describe("п.33 IG 39ef4246 (реклама №217): время звонка к�
     expect(u.callback.when).toBe("завтра в 13:00");
     const d = decide(lead, u, c);
     expect(d.steps.map(s => s.key)).toEqual(["callback_time_noted"]);
-    expect(renderOperatorReply(d.steps, d.language)).toBe("Вақти дар назар доштаатонро ба агент навиштам: «пагоҳ соати 13:00».");
+    expect(renderOperatorReply(d.steps, d.language)).toBe("Вақти дар назар доштаатонро ба мутахассис навиштам: «пагоҳ соати 13:00».");
   });
 });
 
@@ -304,7 +304,7 @@ describe("п.34 WA 71b59168 (реклама №214): шаблон Meta не ре
     const [search] = dialog(c, ["У вас есть 3 комнатные?"]);
     expect(search!.u.propertyFacts).toBe("search");
     expect(search!.keys[0]).toBe("property_details_other");
-    expect(search!.text).toMatch(/^У объекта №214 комнат: 3, другие варианты подберёт агент\./u);
+    expect(search!.text).toMatch(/^У объекта №214 комнат: 3, другие варианты подберёт специалист\./u);
     // Цену не называли — объект «названным» не помечен.
     expect(search!.d.state.flags.propertyLineFor).toBeNull();
   });

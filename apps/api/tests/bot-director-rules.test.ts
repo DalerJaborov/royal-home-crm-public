@@ -307,13 +307,13 @@ describe("узнать шаг по тексту бота и контрольны
   });
 
   it("ход из переписки восстанавливается только без подстановок", () => {
-    expect(stepsFromBotText("Ташаккур, акс ва видеоро агент худаш мегирад.")).toEqual({ language: "tg", steps: [{ key: "photo_ack", vars: {}, variant: 0 }] });
+    expect(stepsFromBotText("Ташаккур, акс ва видеоро мутахассис худаш мегирад.")).toEqual({ language: "tg", steps: [{ key: "photo_ack", vars: {}, variant: 0 }] });
     expect(stepsFromBotText("Это объект №217, цена 235 000 USD.")).toBeNull();
   });
 
   it("контрольные примеры сходятся с текущим кодом и расходятся, если текст стал другим", () => {
     const r = rule({ stepKey: "photo_ack", textRu: "Спасибо, фото снимет агент.", textTg: "Ташаккур, аксро агент мегирад." });
-    const controls = buildDirectorRuleControls(r, stepsFromBotText("Спасибо, фото и видео агент снимет сам. Вы хотите купить или продать недвижимость?"));
+    const controls = buildDirectorRuleControls(r, stepsFromBotText("Спасибо, фото и видео специалист снимет сам. Вы хотите купить или продать недвижимость?"));
     expect(controls).toHaveLength(3);
     expect(checkDirectorRuleControls(r, JSON.parse(JSON.stringify(controls)))).toEqual({ total: 3, ok: 3, diverged: [] });
     const changed = checkDirectorRuleControls({ ...r, textRu: "Другое." }, controls);

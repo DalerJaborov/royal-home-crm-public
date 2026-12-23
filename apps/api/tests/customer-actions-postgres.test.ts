@@ -179,8 +179,10 @@ describe("Customer local action SQL boundary", () => {
       .toEqual({ status: "current", knownPhoneSource: "none" });
     const waAccount = await meta("WHATSAPP");
     const wa = await freshInput("Какой адрес?", "callback", { account: waAccount, peer: "992910044990" });
+    // Владелец 10.12.2026: номер отправителя WhatsApp не считается «номер известен» для ответа (бот спрашивает номер для
+    // звонка и в WhatsApp); заявку он по-прежнему заводит на этот номер (callbackPhone).
     expect(await observeProtectedInquiryPhone(wa.input, wa.ticket))
-      .toEqual({ status: "current", knownPhoneSource: "current_input" });
+      .toEqual({ status: "current", knownPhoneSource: "none" });
     const weakWa = await freshInput("Какой адрес?", "callback", { account: waAccount, peer: "992910044990", publicEnvelope: true });
     expect(await observeProtectedInquiryPhone(weakWa.input, weakWa.ticket))
       .toEqual({ status: "current", knownPhoneSource: "none" });

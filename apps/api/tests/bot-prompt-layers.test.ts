@@ -104,7 +104,7 @@ describe("в личности остаётся только то, чем рас�
 describe("бот-консультант, а не назначатель показов", () => {
   it("роль описана как консультация плюс передача агенту", () => {
     expect(DEFAULT_BOT_PERSONA).toContain("КОНСУЛЬТИРОВАТЬ");
-    expect(DEFAULT_BOT_PERSONA).toContain("ПЕРЕДАТЬ АГЕНТУ");
+    expect(DEFAULT_BOT_PERSONA).toContain("ПЕРЕДАТЬ СПЕЦИАЛИСТУ");
     expect(DEFAULT_BOT_PERSONA).toContain("НЕ назначаешь встречи");
   });
 
@@ -307,7 +307,7 @@ describe("голос агентства общий у всех аккаунто�
   it("роль и цель в голос НЕ попали: их аккаунт заменяет своими", () => {
     // Эти строки — про продажу и передачу агенту. Окажись они в общем голосе,
     // информационный аккаунт продолжал бы выпытывать номер, чего от него не ждут.
-    expect(AGENCY_VOICE).not.toContain("ПЕРЕДАТЬ АГЕНТУ");
+    expect(AGENCY_VOICE).not.toContain("ПЕРЕДАТЬ СПЕЦИАЛИСТУ");
     expect(AGENCY_VOICE).not.toContain("<system_role>");
   });
 
@@ -494,7 +494,7 @@ describe("экономия промта по намерению", () => {
       const text = buildStableSystem(parts({ intent: "buy", canBookShowings: false }));
       for (const marker of showingMarkers) expect(text).not.toContain(marker);
       // Разговор при этом не обессмысливается: цель просто другая.
-      expect(text).toContain("Передать агенту");
+      expect(text).toContain("Передать специалисту");
     });
 
     it("показы включены — тактика на месте целиком", () => {

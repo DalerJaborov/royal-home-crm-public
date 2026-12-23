@@ -63,7 +63,7 @@ import { extractAllPhones, extractTypedPhone, extractVolunteeredPhone, unreadabl
 import { lastClientLanguage } from "../ai/shortAgentReply.js";
 import { loadLeadOnlyConfig, leadOnlyWhen } from "../lib/leadOnlySettings.js";
 import { withoutAgreementOpenings } from "../ai/customerAgentHumanText.js";
-import { leadOnlyAppliesTo, leadOnlyEscalateLine, leadOnlyFilterReply, leadOnlyOutgoing, leadOnlyStripPhoneAsk } from "../ai/leadOnlyMode.js";
+import { leadOnlyAppliesTo, leadOnlyEscalateLine, leadOnlyFilterReply, leadOnlyOutgoing } from "../ai/leadOnlyMode.js";
 import { alarmLeadOnlyIntake, leadOnlyCardAgentActive, noteLeadOnlyNewPhone, noteLeadOnlyOnCard } from "../lib/leadOnlyHandover.js";
 import { leadOnlyQuietBeforeLead } from "../lib/leadOnlyConfig.js";
 import { runOperatorTurn, type OperatorTurnInput } from "../ai/operator/index.js";
@@ -3697,7 +3697,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   const noContactHint =
     conversation.clientId && looksLikeNoContactComplaint(merged)
       ? "\n[клиент жалуется, что с ним не связались. Один раз коротко извинись и скажи, что передал(а) " +
-        "это агенту ещё раз. НЕ обещай «скоро свяжется», не называй никакого срока и не проси номер, " +
+        "это специалисту ещё раз. НЕ обещай «скоро свяжется», не называй никакого срока и не проси номер, " +
         "если он у нас уже есть.]"
       : "";
 
@@ -4230,16 +4230,9 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
         await replaceWithLeadOnlyEscalate();
       }
     }
-    // WhatsApp с рубильником «номер WhatsApp»: номер не спрашиваем, второй слой после правила промпта (второе ревью 13.11, №6).
-    // Ответ состоял из одной просьбы номера — модель хотела взять заявку: номер WhatsApp есть, значит заявка (тот же ответ режима).
-    // Кандидату на вакансию номер нужен анкетой рекрутера (Ноза ведёт прежним путём): его ответ не трогаем.
-    if (capabilities.leadOnlyWhatsappNumber && mergedDraft.intent !== "job" && !vacancyTopic) {
-      const first = leadOnlyStripPhoneAsk(reply), second = reply2 ? leadOnlyStripPhoneAsk(reply2) : { text: "", changed: false };
-      if (first.changed || second.changed) {
-        reply = first.text; reply2 = second.text;
-        if (!reply.trim() && !reply2.trim()) await replaceWithLeadOnlyEscalate();
-      }
-    }
+    // WhatsApp с рубильником «номер WhatsApp»: просьбу номера больше НЕ вырезаем (владелец 10.12.2026: «номер спрашивать
+    // всегда, и в WhatsApp» — номер, с которого пишут, не всегда тот, на который звонить). Заявка по-прежнему заводится на
+    // номер WhatsApp, если другого клиент не дал.
     // The last door for the old path in lead-only mode (review #262): the old bot's free text — whatever local edit came
     // before (phone-ask strip, filters) — never opens with a consent word («Хорошо, …», «Хуб, …»), as the mode's own lines
     // and the core already don't. A reply left empty by the cut becomes the mode's escalate line.

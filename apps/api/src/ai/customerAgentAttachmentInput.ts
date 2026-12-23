@@ -45,8 +45,8 @@ export const BUSINESS_QUESTION = {
 } as const;
 /** A disappearing (one-time) photo or video cannot be kept by anybody: ask for an ordinary one. */
 export const EPHEMERAL_PHOTO_LINE = {
-  ru: "Пришлите, пожалуйста, обычным фото, так агент его сохранит.",
-  tg: "Ҳамчун акси оддӣ фиристед, агент онро нигоҳ медорад.",
+  ru: "Пришлите, пожалуйста, обычным фото, так специалист его сохранит.",
+  tg: "Ҳамчун акси оддӣ фиристед, мутахассис онро нигоҳ медорад.",
 } as const;
 const ATTACHMENT_OBJECT_QUESTION = { ru: "Что хотите узнать об этом объекте?", tg: "Дар бораи ин объект чиро донистан мехоҳед?" };
 const ATTACHMENT_QUESTIONS = {

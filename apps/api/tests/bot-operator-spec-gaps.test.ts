@@ -94,11 +94,13 @@ describe("4. язык решает код, модель — только ког�
     expect(checked.understanding.language).toBe("tg");
   });
 
-  it("Facebook, первый ход: ответ по-таджикски «Шумо хона мехаред ё мефурӯшед?»", async () => {
+  // «Телефон номера нависед» — просьба НАШЕГО номера (владелец 10.12.2026): по-таджикски номер компании и просьба номера клиента.
+  it("Facebook, первый ход: ответ по-таджикски — наш номер и просьба номера клиента", async () => {
     const result = await runOperatorTurn({ storedState: null, input: { current: "телефон номера нависед" },
       ctx: ctx({ channel: "FACEBOOK", phoneKnown: false }), model: async () => answer({ language: "ru" }) });
     expect(result.language).toBe("tg");
-    expect(result.text).toBe("Шумо хона мехаред ё мефурӯшед?");
+    expect(result.text).toMatch(/^(?:Рақами мо|Ба мо занг занед): /u);
+    expect(result.text).toMatch(/нависед/u);
   });
 
   it("класс: кириллица с признаками языка — по коду, модель не перекрашивает ни в одну сторону", () => {

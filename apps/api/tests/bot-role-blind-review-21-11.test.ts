@@ -110,7 +110,7 @@ describe("3. цепочка вопросов на рекламе объекта 
     const turns = dialog(IG_AD(), QUESTIONS);
     expect(turns[0]!.keys).toEqual(["greet", "property_price", "offer_call"]);
     expect(turns[1]!.keys).toEqual(["property_place", "ask_phone"]); // место без повтора цены (класс 1, 09.12.2026)
-    expect(turns[1]!.text).toMatch(/агент занг зада|агент худаш занг мезанад/u);
+    expect(turns[1]!.text).toMatch(/мутахассис занг зада|мутахассис худаш занг мезанад/u);
     expect(turns.filter(t => t.keys.some(PHONE_ASK))).toHaveLength(2);
     // Ни одного хода «скажет агент» без пути к агенту: номер просили, а в конце — номер офиса.
     expect(turns.at(-1)!.keys).toContain("office_phone");

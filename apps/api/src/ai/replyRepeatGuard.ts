@@ -1,3 +1,4 @@
+import { replaceAgentWord } from "./specialistWord.js";
 import { mentionsPhoneRequest } from "./replyGuards.js";
 
 /**
@@ -33,8 +34,8 @@ export const MAX_PHONE_ASKS = 3;
  * читает такие две реплики как одну и ту же.
  */
 export function normalizeForRepeatCheck(text: string): string {
-  return text
-    .toLowerCase()
+  // «агент» и «специалист» — одно слово: в истории лежат реплики, отправленные до замены (specialistWord.ts).
+  return replaceAgentWord(text.toLowerCase())
     // Эмодзи и прочие символы вне букв/цифр — в пробел. \p{L}\p{N} с флагом u:
     // таджикская кириллица с диакритикой (ҷ, ӯ, ҳ) обязана остаться буквами.
     .replace(/[^\p{L}\p{N}]+/gu, " ")

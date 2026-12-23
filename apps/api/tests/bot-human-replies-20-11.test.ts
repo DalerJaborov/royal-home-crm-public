@@ -50,7 +50,7 @@ describe("1. после заявки бот не молчит, но и не пр
     const t = run(ctx({ leadExists: true }), [ru({ question: "other", quote: "А адрес офиса какой?" })], afterLead())[0]!;
     expect(t.silent).toBe(false);
     expect(t.keys).toEqual(["question_noted"]);
-    expect(t.text).toBe("Передал ваш вопрос агенту, он вам ответит.");
+    expect(t.text).toBe("Передал ваш вопрос специалисту, он вам ответит.");
     expect(t.actions).toEqual([{ type: "append_note", note: "Вопрос клиента: «А адрес офиса какой?»", phone: null }]);
   });
   it("«Звоните завтра днём» после «номер получил» (живой диалог 19.11) — время в заметку, ответ без срока", () => {
@@ -62,12 +62,12 @@ describe("1. после заявки бот не молчит, но и не пр
   });
   it("«когда позвонят?» — напоминание агенту заметкой и «напомнил агенту», без срока", () => {
     const t = run(ctx({ leadExists: true }), [tg({ question: "status", quote: "Кай занг мезанед?" })], afterLead())[0]!;
-    expect(t.text).toBe("Ба агент дар бораи шумо хотиррасон кардам, ӯ бо шумо тамос мегирад.");
+    expect(t.text).toBe("Ба мутахассис дар бораи шумо хотиррасон кардам, ӯ дар вақти корӣ бо шумо тамос мегирад.");
     expect(t.actions[0]).toMatchObject({ type: "append_note" });
   });
   it("приветствие после заявки — ответное приветствие и «заявка у агента», один раз", () => {
     const [first, second] = run(ctx({ leadExists: true }), [ru({ greetingOnly: true, greeting: "ru" }), ru({ greetingOnly: true, greeting: "ru" })], afterLead());
-    expect(first!.text).toBe("Здравствуйте! Ваша заявка у агента, он с вами свяжется.");
+    expect(first!.text).toBe("Здравствуйте! Ваша заявка у специалиста, он с вами свяжется.");
     expect(second!.silent).toBe(true);
   });
   it("«ок» и смайлик после заявки — тишина (живой администратор на «ок» не отвечает)", () => {
@@ -121,7 +121,7 @@ describe("2. без «одним сообщением» и без допроса
     expect(turns[1]!.actions.filter(a => a.type === "accept_lead")).toHaveLength(1);
     // Вопрос о деталях уже прозвучал первым ответом (21.11.2026) — строка заявки его не повторяет.
     expect(turns[0]!.keys).toEqual(["seller_intro", "role_details_seller"]);
-    expect(turns[1]!.text).toBe("Ташаккур, рақамро гирифтам, агент ба шумо занг мезанад.");
+    expect(turns[1]!.text).toBe("Ташаккур, рақамро гирифтам, мутахассис ба шумо занг мезанад.");
     expect(turns[2]!.keys).toEqual(["note_added"]);
   });
 });
@@ -135,11 +135,13 @@ describe("3. своими словами: модель пишет, код про
     expect(result).toEqual({ text: live, source: "model" });
   });
   it("модель добавила цифру, вопрос, обещание или сменила язык — уходит готовая фраза", () => {
-    expect(checkComposedReply("Агент позвонит через 10 минут.", "Передал агенту.", "ru")).toBe("digits");
-    expect(checkComposedReply("Передал агенту. Какой у вас бюджет?", "Передал агенту.", "ru")).toBe("question");
-    expect(checkComposedReply("Передал агенту, он вам позвонит.", "Передал агенту.", "ru")).toBe("promise");
-    expect(checkComposedReply("Ба агент расондам, ташаккур.", "Передал агенту.", "ru")).toBe("language");
-    expect(checkComposedReply("Пришлите фото квартиры.", "Передал агенту.", "ru")).toBe("banned");
+    // С 10.12.2026 сотрудник для клиента — «специалист»: «агент» в ответе модели — запретное слово (compose.ts BANNED).
+    expect(checkComposedReply("Специалист позвонит через 10 минут.", "Передал специалисту.", "ru")).toBe("digits");
+    expect(checkComposedReply("Передал специалисту. Какой у вас бюджет?", "Передал специалисту.", "ru")).toBe("question");
+    expect(checkComposedReply("Передал специалисту, он вам позвонит.", "Передал специалисту.", "ru")).toBe("promise");
+    expect(checkComposedReply("Ба мутахассис расондам, ташаккур.", "Передал специалисту.", "ru")).toBe("language");
+    expect(checkComposedReply("Пришлите фото квартиры.", "Передал специалисту.", "ru")).toBe("banned");
+    expect(checkComposedReply("Передал агенту.", "Передал специалисту.", "ru")).toBe("banned");
     expect(checkComposedReply("Для покупателя комиссия 2%.", "Для покупателя наши услуги бесплатны.", "ru")).not.toBeNull();
   });
   it("рубильник выключен — модель не зовётся вовсе; молчание модели — готовая фраза", async () => {
@@ -180,10 +182,16 @@ describe("5. номер → заявка всегда; обещание звон
     const t = run(FB(), [ru({ offTopic: true, phone: "+992900000001" })])[0]!;
     expect(t.actions.filter(a => a.type === "accept_lead")).toHaveLength(1);
   });
-  it("после грубости или жалобы бот молчит, но номер клиента становится заявкой", () => {
-    const turns = run(FB(), [ru({ complaint: true }), ru({ phone: "+992900000001" })]);
+  it("после грубости бот молчит, но номер клиента становится заявкой", () => {
+    const turns = run(FB(), [ru({ rude: true }), ru({ phone: "+992900000001" })]);
     expect(turns[1]!.silent).toBe(true);
     expect(turns[1]!.actions.filter(a => a.type === "accept_lead")).toHaveLength(1);
+  });
+  it("после жалобы номер — заявка, и бот не молчит (владелец 20.11: тишина только когда ведёт сотрудник; охота 22.12)", () => {
+    const turns = run(FB(), [ru({ complaint: true }), ru({ phone: "+992900000001" })]);
+    expect(turns[1]!.silent).toBe(false);
+    expect(turns[1]!.actions.filter(a => a.type === "accept_lead")).toHaveLength(1);
+    expect(turns[1]!.actions.some(a => a.type === "call_staff")).toBe(true);
   });
   it("запасной ход после сбоя: номер без ясной роли — заявка, а не вопрос «купить или продать?»", async () => {
     const turn = await runOperatorTurn({ storedState: null, ctx: { ...FB(), ad: undefined as never }, model: async () => null,
