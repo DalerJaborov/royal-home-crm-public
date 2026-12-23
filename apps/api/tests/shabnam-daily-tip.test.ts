@@ -190,6 +190,30 @@ describe("сообщение в группу", () => {
     expect(sent.html[0]).toContain("Запишите итог звонка");
   });
 
+  it("прошлые мысли дня модель видит целиком и отдельно от советов, даже после длинного совета (23.12.2026)", async () => {
+    const longTip = "Перед каждым показом заранее проверьте ключи, свет и воду в квартире, договоритесь с хозяином о времени и предупредите клиента, где удобнее встретиться у подъезда.";
+    await prisma.shabnamGroupPost.create({ data: { chatId, kind: "daily_tip", dedupKey: "daily-tip:2026-12-11",
+      text: `${longTip}\n\nТерпение на показе строит доверие быстрее любых слов.` } });
+    const users: string[] = [];
+    await dt.runDailyTip(at("2026-12-14"), { generate: async (_s: string, user: string) => { users.push(user); return GOOD; } });
+    expect(users[0]).toContain("Терпение на показе строит доверие быстрее любых слов.");
+    expect(users[0]).toMatch(/мысл/iu);
+  });
+
+  it("та же мысль дня под новым советом не уходит: вторая попытка с другой мыслью (23.12.2026)", async () => {
+    await prisma.shabnamGroupPost.create({ data: { chatId, kind: "daily_tip", dedupKey: "daily-tip:2026-12-11",
+      text: "Звоните клиенту в день показа.\n\nТерпение на показе строит доверие быстрее любых слов." } });
+    const seq = [
+      { tip: "Запишите итог звонка сразу, пока помните детали.", thought: "Терпение на показе строит доверие быстрее любых слов." },
+      { tip: "Запишите итог звонка сразу, пока помните детали.", thought: "Хороший вопрос клиенту стоит длинного рассказа." },
+    ];
+    let i = 0;
+    const r = await dt.runDailyTip(at("2026-12-14"), { generate: async () => seq[Math.min(i++, 1)]! });
+    expect(r).toEqual({ kind: "sent" });
+    expect(i).toBe(2);
+    expect(sent.html[0]).toContain("Хороший вопрос клиенту");
+  });
+
   it("повтор по смыслу (эмбеддинг ≥ 0,9): не уходит", async () => {
     await prisma.shabnamGroupPost.create({ data: { chatId, kind: "daily_tip", dedupKey: "daily-tip:2026-12-10", text: "Совет ДУБЛЬ про звонок." } });
     const r = await dt.runDailyTip(at("2026-12-14"), { generate: async () => ({ tip: "Другие слова про звонок ДУБЛЬ клиенту.", thought: "Мысль дня." }) });

@@ -130,6 +130,29 @@ function plainOf(html: string): string {
   return html.replace(/<[^>]+>/gu, "").trim();
 }
 
+/**
+ * Прошлое сообщение — совет и мысль раздельно (в группу они уходят через пустую строку, checkDailyTipText).
+ * 23.12.2026 (охота на ошибки 22.12): модель видела прошлые тексты целиком, обрезанными до 140 знаков, и мысль после
+ * длинного совета не видела вовсе, поэтому мысли повторялись. Теперь мысли показываются отдельно и сверяются отдельно.
+ */
+export function splitDailyTip(text: string): { tip: string; thought: string } {
+  const parts = text.split(/\n\s*\n/u).map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return { tip: parts[0] ?? "", thought: "" };
+  return { tip: parts.slice(0, -1).join(" "), thought: parts.at(-1)! };
+}
+
+/** Мысль дня повторяет недавнюю мысль: то же начало или похожесть по смыслу ≥ порога. */
+async function thoughtRepeatBlock(text: string, recentHtml: readonly string[]): Promise<"thought" | null> {
+  const thought = splitDailyTip(text).thought;
+  const past = recentHtml.map((t) => splitDailyTip(plainOf(t)).thought).filter(Boolean);
+  if (!thought || !past.length) return null;
+  if (repeatsOpening(thought, past)) return "thought";
+  const vectors = await embedTextsBatch([thought, ...past], "RETRIEVAL_DOCUMENT", { ledger: "shabnam-daily-tip" }).catch(() => null);
+  if (!vectors) return null;
+  const [own, ...others] = vectors;
+  return maxSimilarity(own ?? null, others.filter((v): v is number[] => Array.isArray(v))) >= LIFE_REPEAT_SIMILARITY ? "thought" : null;
+}
+
 /** Повтор недавних: то же начало из трёх слов или похожесть по смыслу ≥ порога (проверки «жизни Шабнам»). */
 async function repeatBlock(text: string, recentHtml: readonly string[]): Promise<"opening" | "repeat" | null> {
   const recent = recentHtml.map(plainOf).filter(Boolean);
@@ -181,7 +204,9 @@ export async function runDailyTip(
     let lastReason = "no-text";
     let hint = "";
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-      const user = neutralizeFence(`Тема совета на сегодня: ${topic}.${hint}\nНедавно ты уже писала такое (не повторяй ни началом, ни смыслом):\n${recent.slice(0, 8).map((t) => `- ${plainOf(t).slice(0, 140)}`).join("\n") || "- пока ничего"}`);
+      const past = recent.slice(0, 8).map((t) => splitDailyTip(plainOf(t)));
+      const tips = past.map((p) => p.tip).filter(Boolean), thoughts = past.map((p) => p.thought).filter(Boolean);
+      const user = neutralizeFence(`Тема совета на сегодня: ${topic}.${hint}\nНедавние советы (не повторяй ни началом, ни смыслом):\n${tips.map((t) => `- ${t.slice(0, 300)}`).join("\n") || "- пока ничего"}\nНедавние мысли дня (сегодняшняя мысль о другом и начинается иначе):\n${thoughts.map((t) => `- ${t.slice(0, 200)}`).join("\n") || "- пока ничего"}`);
       const out = await generate(system, user).catch((err) => {
         lastReason = `model: ${describeError(err)}`;
         return null;
@@ -197,6 +222,12 @@ export async function runDailyTip(
       if (repeated) {
         lastReason = repeated;
         hint = "\nПрошлый вариант похож на недавние. Возьми другой угол и начни по-другому.";
+        continue;
+      }
+      const thoughtRepeated = await thoughtRepeatBlock(checked.text, recent);
+      if (thoughtRepeated) {
+        lastReason = thoughtRepeated;
+        hint = "\nМысль дня повторяет недавнюю. Напиши другую мысль, о другом и с другим началом.";
         continue;
       }
       const status = await postToTeamGroup({ kind: "daily_tip", dedupKey, html: escapeHtml(checked.text) }, now);
