@@ -25,6 +25,10 @@ vi.mock("../src/messengers/meta.js", async (importOriginal) => ({
 const { prisma } = await import("../src/db.js");
 const { processMessengerTurn } = await import("../src/messengers/conversation.js");
 const { findStuckConversations, retryStuckConversation } = await import("../src/lib/stuckConversations.js");
+const { admitLegacyPhysicalPost, legacyPhysicalDigest } = await import("../src/lib/customerLegacyPhysical.js");
+const { legacyMetaDmSourceHash } = await import("../src/lib/customerLegacyPhysicalSource.js");
+const { cleanupLegacyPhysicalFixture } = await import("./helpers/cleanupLegacyPhysicalFixture.js");
+const attempts: string[] = [];
 
 const runId = Date.now().toString(36);
 let instagram: CustomerMessengerFixture;
@@ -36,7 +40,7 @@ beforeEach(() => {
   sendMessage.mockClear();
 });
 afterEach(async () => { await instagram.cleanupConversations(); });
-afterAll(async () => { await instagram.dispose(); await prisma.$disconnect(); });
+afterAll(async () => { await cleanupLegacyPhysicalFixture({ ids: attempts }); await instagram.dispose(); await prisma.$disconnect(); });
 
 type Msg = { role: string; content: string; quietDecision?: string; mid?: string; at?: string };
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60 * 1000);
@@ -89,6 +93,31 @@ describe("Молчание по решению — не «зависшая» п�
     expect(outcome).toBe("no-reply");
     expect(callAi).not.toHaveBeenCalled();
     expect((await messagesOf(conv.id)).at(-1)).toMatchObject({ role: "user", content: "Рахмат", quietDecision: expect.stringMatching(/^(ack_only|repeat_thanks)$/) });
+    expect(await stuckIds()).not.toContain(conv.id);
+  });
+
+  it("ответ на эту реплику уже уходил в Meta (already_attempted): повтор ставит отметку один раз, а не каждые полчаса", async () => {
+    // Прод 09–18.12: «already_attempted» ×6 и «3 пустых повтора» — та же реплика выбиралась снова и снова, хотя второй
+    // отправки на неё не будет никогда (защита от двойного ответа, lib/customerLegacyPhysical.ts).
+    const peer = `quiet-sent-${runId}`, mid = `mid-sent-${runId}`;
+    const conv = await instagram.ensureConversation(peer);
+    await prisma.botConversation.update({ where: { id: conv.id }, data: {
+      lastMessageAt: minutesAgo(31),
+      messages: [{ role: "user", content: "Нархи хона чанд аст?", at: minutesAgo(31).toISOString(), mid }],
+    } });
+    const scope = await prisma.customerEndpointScope.findUniqueOrThrow({ where: { id: instagram.transport.endpointScopeId }, select: { scopeRevision: true } });
+    const sourceHash = legacyMetaDmSourceHash(mid)!;
+    attempts.push(await admitLegacyPhysicalPost({ endpointScopeId: instagram.transport.endpointScopeId, scopeRevision: scope.scopeRevision.toString(),
+      channel: "INSTAGRAM", surface: "dm", targetDigest: legacyPhysicalDigest(`t-${runId}`), payloadDigest: legacyPhysicalDigest(`p-${runId}`),
+      effectKey: legacyPhysicalDigest(`e-${runId}`), sourceHash }));
+    expect(await stuckIds()).toContain(conv.id);
+    const stored = await prisma.botConversation.findUniqueOrThrow({ where: { id: conv.id } });
+    const outcome = await retryStuckConversation({ id: conv.id, channel: "INSTAGRAM", subscriberId: peer, name: null,
+      accountId: stored.accountId, lastText: "Нархи хона чанд аст?", lastMid: mid, lastMessageAt: stored.lastMessageAt! }, "ai_retry");
+    expect(outcome).toBe("no-reply");
+    expect(callAi).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect((await messagesOf(conv.id)).at(-1)).toMatchObject({ role: "user", quietDecision: "reply_attempted" });
     expect(await stuckIds()).not.toContain(conv.id);
   });
 

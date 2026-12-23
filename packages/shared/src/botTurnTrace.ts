@@ -23,6 +23,8 @@ export const BOT_QUIET_REASONS = {
   bot_off: "decision", silent_input: "decision", spam: "decision", repeat_thanks: "decision", ack_only: "decision",
   bare_share_repeat: "decision", off_topic: "decision", ai_budget: "decision", operator_silent: "decision",
   photo_ack_repeat: "decision", channel_off: "decision",
+  // Ответ на эту реплику уже уходил в Meta: второй отправки не будет никогда (защита от двойного ответа).
+  reply_attempted: "decision",
   paused: "wait", staff_took_over: "wait", superseded: "wait", merged_into_other_turn: "wait", property_managed: "wait",
   lane_core: "wait", lane_held: "wait", scope_denied: "wait", lead_silent: "wait", accept_failed: "wait",
   no_outgoing: "wait", ai_unavailable: "wait",

@@ -5,6 +5,7 @@ import { customerPropertyTurnTerminal } from "./customerPropertyHistory.js";
 import { currentTurnHasCustomerOutbox } from "./customerOutbox.js";
 import { withLegacyMetaDmSource } from "./customerLegacyPhysicalSource.js";
 import { legacyMetaDmSourceAlreadyAttempted } from "./customerLegacyPhysical.js";
+import { stampQuietDecision } from "../messengers/quietTurn.js";
 import { loadCustomerTransportForConversation, type CustomerTransportReference } from "./customerConversationScope.js";
 import { sendManagedCustomerPropertyReply } from "./customerPropertyDelivery.js";
 import { withBotTurnTrace, traceOutcome, traceNoReply, traceBindAccount, traceDeferUntil } from "./botTurnTrace.js";
@@ -282,7 +283,12 @@ async function retryStuckConversationBody(row: StuckRow, originalMid?: string, a
     }
     const customerTransport = await loadCustomerTransportForConversation(row.id);
     if (!customerTransport) { traceNoReply("no_transport"); return "no-reply"; }
-    if (metaChannel && await legacyMetaDmSourceAlreadyAttempted(customerTransport.endpointScopeId, originalMid)) { traceNoReply("already_attempted"); return "no-reply"; }
+    if (metaChannel && await legacyMetaDmSourceAlreadyAttempted(customerTransport.endpointScopeId, originalMid)) {
+      // Ответ на эту реплику уже уходил (или его исход неизвестен): повтора не будет никогда. Отметка снимает переписку
+      // с выборки «зависших» — без неё она выбиралась каждые полчаса до «3 пустых повтора» (прод 09–18.12, 23.12.2026).
+      await stampQuietDecision(row.id, "reply_attempted", originalMid ? { mid: originalMid } : { content: row.lastText });
+      traceNoReply("already_attempted"); return "no-reply";
+    }
     deliveryTransport = customerTransport;
     /**
      * META НЕ ПРОПУСКАЕТ ОТПРАВКУ АККАУНТА (18.11.2026, lib/metaSendBlock.ts). Реплика
