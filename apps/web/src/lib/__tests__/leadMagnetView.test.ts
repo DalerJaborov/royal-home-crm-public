@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { journalTotals, resolveEditingCampaign } from "../leadMagnetView";
+import { deliveryWho, followLabel, journalTotals, resolveEditingCampaign } from "../leadMagnetView";
 
 const camp = (id: string, failed: number, extra: Record<string, unknown> = {}) => ({
   id,
@@ -62,5 +62,20 @@ describe("WEB-PAGES13/14/15: оба экрана, десктоп и телефо
     expect(src).toContain("useToggleLeadMagnetEnabled");
     // тумблер больше не шлёт весь снимок кампании
     expect(src).not.toContain("...input, enabled: !campaign.enabled");
+  });
+});
+
+describe("выдачи из WhatsApp и Facebook (23.12.2026)", () => {
+  it("человек без ника назван каналом, а не «Подписчиком»", () => {
+    expect(deliveryWho({ username: null, channel: "WHATSAPP" })).toBe("Из WhatsApp");
+    expect(deliveryWho({ username: null, channel: "FACEBOOK" })).toBe("Из Facebook");
+    expect(deliveryWho({ username: null, channel: "INSTAGRAM" })).toBe("Подписчик");
+    expect(deliveryWho({ username: "ali", channel: "INSTAGRAM" })).toBe("@ali");
+  });
+
+  it("подписка в WhatsApp и Facebook не нужна, Instagram — как раньше", () => {
+    expect(followLabel({ wasFollowing: null, followChecks: 0, channel: "WHATSAPP" })).toBe("не нужна");
+    expect(followLabel({ wasFollowing: null, followChecks: 0, channel: "INSTAGRAM" })).toBe("не проверяли");
+    expect(followLabel({ wasFollowing: true, followChecks: 1 })).toBe("есть");
   });
 });

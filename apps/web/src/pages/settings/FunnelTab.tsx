@@ -7,7 +7,7 @@ import { DismissibleHint } from "../../components/ui/DismissibleHint";
 import { Pagination } from "../../components/Pagination";
 import { useCan } from "../../lib/permissions";
 import { relativeTime } from "../../lib/format";
-import { journalTotals, resolveEditingCampaign } from "../../lib/leadMagnetView";
+import { deliveryWho, followLabel, journalTotals, resolveEditingCampaign } from "../../lib/leadMagnetView";
 import {
   useDeleteLeadMagnet,
   useDuplicateLeadMagnet,
@@ -95,7 +95,8 @@ export function FunnelTab() {
             кнопка: нажатие открывает переписку, и уже после него проверяется подписка и уходит PDF. ИИ здесь не
             участвует, токены не тратятся. Если бот в Instagram выключен (вкладка «Бот»), новых людей воронка не
             ловит: она отвечает публично под постом, а выключенный бот молчит везде. Тем, кого уже пригласили, файл
-            уходит в любом случае, даже если кампанию потом выключить.
+            уходит в любом случае, даже если кампанию потом выключить. В WhatsApp и Facebook проще: человек пишет
+            слово или просит гайд — файл уходит сразу, без подписки (переключатели в настройках кампании).
           </DismissibleHint>
         </div>
 
@@ -239,7 +240,10 @@ export function campaignTerms(campaign: LeadMagnetCampaignRow): string {
   if (campaign.fileName) parts.push(`Отдаём файлом «${campaign.fileName}»`);
   else if (campaign.link) parts.push("Отдаём ссылкой");
   else parts.push("Отдаём текстом");
-  parts.push(campaign.requireFollow ? "Только подписчикам" : "Без подписки");
+  parts.push(campaign.requireFollow ? "В Instagram только подписчикам" : "В Instagram без подписки");
+  // WhatsApp и Facebook — сразу, без подписки (23.12.2026): назвать, где включено.
+  const direct = [campaign.deliverInWhatsapp && "WhatsApp", campaign.deliverInFacebook && "Facebook"].filter(Boolean);
+  if (direct.length) parts.push(`В ${direct.join(" и ")} сразу`);
   if (!campaign.postUrl && !campaign.postUrls?.length) parts.push("Под всеми публикациями");
   else if (campaign.postUrls?.length) parts.push(`Публикаций: ${campaign.postUrls.length + (campaign.postUrl ? 1 : 0)}`);
   return `${parts.join(". ")}.`;
@@ -396,13 +400,6 @@ export function deliveryChip(state: LeadMagnetState): string {
   return "chip mute";
 }
 
-/** Подписка человека одной строкой — колонка «Подписка» эталона. */
-export function followLabel(d: { wasFollowing: boolean | null; followChecks: number }): string {
-  if (d.wasFollowing === true) return "есть";
-  if (d.wasFollowing === false) return "нет";
-  if (d.followChecks > 0) return `спросили ${d.followChecks} раз`;
-  return "не проверяли";
-}
 
 /** Журнал выдач: кто пришёл по рекламе и чем кончилось. */
 function Journal({
@@ -512,10 +509,10 @@ function Journal({
                     <td>
                       {d.clientShortId ? (
                         <Link className="lk" to={`/clients/${d.clientShortId}`}>
-                          {d.username ? `@${d.username}` : "Подписчик"}
+                          {deliveryWho(d)}
                         </Link>
                       ) : (
-                        <span style={{ fontWeight: 600, color: "var(--ink)" }}>{d.username ? `@${d.username}` : "Подписчик"}</span>
+                        <span style={{ fontWeight: 600, color: "var(--ink)" }}>{deliveryWho(d)}</span>
                       )}
                       {d.commentText && (
                         <span style={{ display: "block", fontSize: "var(--fs-12)", color: "var(--faint)" }}>«{d.commentText}»</span>
