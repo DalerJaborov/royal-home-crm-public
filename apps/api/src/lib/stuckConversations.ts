@@ -141,6 +141,10 @@ function stuckWhere(): Prisma.Sql {
           -- Реплика, задержанная маршрутизацией (13.11.2026): лежит для сотрудника,
           -- ни один бот на неё не отвечает — это решение, а не зависание.
           AND COALESCE(bc.messages -> (jsonb_array_length(bc.messages) - 1) ->> 'heldRouting', 'false') <> 'true'
+          -- БОТ РЕШИЛ МОЛЧАТЬ (23.12.2026, messengers/quietTurn.ts): чужой ролик, нераспознанное вложение, спам, «ок» после
+          -- нашей реплики, канал выключен. Повтор проигрывал ход без признаков живого хода, и модель отвечала через полчаса
+          -- там, где бот сам решил промолчать (прод 16–18.12, 5 из 5). Сбой («wait»: ИИ лежал, пауза) отметки не ставит.
+          AND (bc.messages -> (jsonb_array_length(bc.messages) - 1) ->> 'quietDecision') IS NULL
           -- ЖИВОЙ ХОД ЕЩЁ ИДЁТ — ЭТО НЕ «ЗАВИС» (28.09.2026, жалоба владельца: три
           -- реплики бота подряд на одно «Ман сохибхона»). Реплика клиента пишется в
           -- историю ДО вызова модели, а ответ бота — после: окно склейки (до 90 с) и
@@ -227,6 +231,8 @@ async function retryStuckConversationImpl(row: StuckRow, attempt?: number, obser
   while (last >= 0 && history[last].role === "assistant" && history[last].deliveryStatus === "failed") last--;
   const original = history[last];
   if (original?.heldRouting === true) { traceNoReply("held_routing"); return "no-reply"; } // held by routing: no bot answers it (13.11.2026)
+  // The bot already decided to stay silent on this message (messengers/quietTurn.ts): a replay must not answer it (23.12.2026).
+  if (original?.role === "user" && typeof original.quietDecision === "string") { traceNoReply("quiet_decision"); return "no-reply"; }
   if (!stored || stored.channel !== row.channel || stored.subscriberId !== row.subscriberId || stored.accountId !== row.accountId ||
     stored.lastMessageAt?.getTime() !== row.lastMessageAt.getTime() || original?.role !== "user" ||
     original.content !== row.lastText || (original.mid ?? null) !== (row.lastMid ?? null)) { traceNoReply("turn_changed"); return "no-reply"; }
