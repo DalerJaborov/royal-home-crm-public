@@ -1,3 +1,4 @@
+import { PROPERTY_OBJECT_STEM } from "../propertyObjectWord.js";
 import { BW, EW } from "../wordBoundary.js";
 
 /**
@@ -11,7 +12,7 @@ import { BW, EW } from "../wordBoundary.js";
 
 /** Приставка из двух букв считается номером только с дефисом или № (как в справке о показах): «по 2» — не код. */
 const CLIENT_CODE_RE = new RegExp(`${BW}(?:пк|pk|пр|pr|по|po|кл|kl)\\s*(?:[-–—]|№|#)\\s*0*(\\d{1,8})${EW}`, "giu");
-const OBJECT_CODE_RE = new RegExp(`${BW}(?:об|ob)\\s*(?:[-–—]|№|#)?\\s*0*(\\d{1,8})${EW}|${BW}объект\\p{L}*\\s*(?:№|#)?\\s*0*(\\d{1,8})${EW}|№\\s*0*(\\d{1,8})${EW}`, "giu");
+const OBJECT_CODE_RE = new RegExp(`${BW}(?:об|ob)\\s*(?:[-–—]|№|#)?\\s*0*(\\d{1,8})${EW}|${BW}${PROPERTY_OBJECT_STEM}\\p{L}*\\s*(?:№|#)?\\s*0*(\\d{1,8})${EW}|№\\s*0*(\\d{1,8})${EW}`, "giu");
 
 export interface NamedNumbers {
   client: Set<number>;

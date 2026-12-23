@@ -18,6 +18,7 @@
  * Ссылок Somon в карточке объекта НЕТ (поля в схеме нет): отдельный признак
  * `somonLink`, чтобы помощник честно сказал «в карточке не хранится».
  */
+import { PROPERTY_OBJECT_STEM } from "../ai/propertyObjectWord.js";
 import { classifyShortCode, formatClientCode, formatPropertyCode, parsePropertyShortCode } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import type { Prisma } from "../generated/prisma/client.js";
@@ -64,7 +65,7 @@ const PROPERTY_HREF_RE = /\/properties\/(\d+)\/?$/;
  * (до двух букв после дефиса: «-а», «-ро») или знаком конца: «2-комнатная» и «Айни 259» номером не считаются.
  * «Объект 2-комнатный», «объект 3 этаж», «объект 12/3» — описание или адрес, ищутся словами.
  */
-const LOOSE_NUMBER_RE = /^(?:(?:об(?:ъект|ьект)?[иы]?|ob)\s*[-–—№#.:]*\s*(\d{1,9})(?![\d\p{L}/]|\s*[-–—]\s*(?:\d|\p{L}{3})|\s*(?:-\s*)?(?:комн|хона|этаж|ош[её]на|мкр|микрор|квартал|кв|м2|м²|сот|подъезд|дом))|(\d{1,9})(?:-\p{L}{1,2}|[.,;:!?])?\s*$)/iu;
+const LOOSE_NUMBER_RE = new RegExp(`^(?:(?:${PROPERTY_OBJECT_STEM}[иы]?|об|ob)\\s*[-–—№#.:]*\\s*(\\d{1,9})(?![\\d\\p{L}/]|\\s*[-–—]\\s*(?:\\d|\\p{L}{3})|\\s*(?:-\\s*)?(?:комн|хона|этаж|ош[её]на|мкр|микрор|квартал|кв|м2|м²|сот|подъезд|дом))|(\\d{1,9})(?:-\\p{L}{1,2}|[.,;:!?])?\\s*$)`, "iu");
 export function looseObjectNumber(text: string): number | null {
   const m = LOOSE_NUMBER_RE.exec(text.trim());
   const n = Number(m?.[1] ?? m?.[2]);

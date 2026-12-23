@@ -106,7 +106,7 @@ const PERIODS: PulsePeriod[] = ["today", "week", "month", "year"];
  * запроса ради одного экрана — лишние четыре обхода базы.
  */
 /** Автострока месяца: реклама из кабинета или оценка ИИ — у неё нет дня, только месяц. */
-const isMonthlyAutoRow = (e: { autoKey: string | null }) => !!e.autoKey && (e.autoKey.startsWith("ads:") || e.autoKey.startsWith("ai:"));
+const isMonthlyAutoRow = (e: { autoKey: string | null }) => !!e.autoKey && (e.autoKey.startsWith("ads:") || e.autoKey.startsWith("ai:") || e.autoKey.startsWith("google:"));
 
 /**
  * РЕКЛАМА И ИИ ЗА ДЕНЬ/НЕДЕЛЮ — ИЗ ДНЕВНЫХ ИСТОЧНИКОВ (аудит денег 17.11.2026).
@@ -155,10 +155,12 @@ async function monthSegmentAutoSpendTjs(month: string, from: Date, to: Date, mon
     skip(`ai:${month}`) ? Promise.resolve([]) : prisma.aiLog.groupBy({ by: ["provider", "model"], where: { createdAt: { gte: from, lt: to }, costUsd: { not: null } }, _sum: { costUsd: true } }),
     prisma.expense.findMany({
       where: { month: monthDate, deletedAt: null, status: "PAID", coversAiUsage: true, vendor: { in: [...AI_ESTIMATE_VENDORS] } },
-      select: { vendor: true }, distinct: ["vendor"],
+      select: { vendor: true, autoKey: true },
     }),
   ]);
-  const split = splitAiEstimate(ai.map((g) => ({ provider: g.provider, model: g.model, costUsd: g._sum.costUsd })), bills.flatMap((b) => (b.vendor ? [b.vendor] : [])));
+  // Сумма Google из биллинга известна только за месяц и в день и неделю не попадает (isMonthlyAutoRow),
+  // поэтому за них Gemini остаётся по журналу обращений: иначе расход дня показывал бы без ИИ.
+  const split = splitAiEstimate(ai.map((g) => ({ provider: g.provider, model: g.model, costUsd: g._sum.costUsd })), bills.flatMap((b) => (b.vendor && !b.autoKey?.startsWith("google:") ? [b.vendor] : [])));
   return fromCents(adSpendToTjsCents(ads, money) + centsToTjs(split.countedCents, "USD", money));
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { REDIAL_MAX_DIALS } from "@royal-home/shared";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { SwitchRow } from "../../components/Switch";
 
@@ -69,7 +70,8 @@ export function redialDelaysText(raw: string | null | undefined): string {
     .split(",")
     .map((x) => Number(x.trim()))
     .filter((n) => Number.isInteger(n) && n >= 1);
-  const list = nums.length > 0 ? nums : [5, 30, 120];
+  // Больше REDIAL_MAX_DIALS пауз CRM не берёт: подпись не должна обещать лишние звонки.
+  const list = (nums.length > 0 ? nums : [5, 30]).slice(0, REDIAL_MAX_DIALS);
   const part = (m: number) => {
     if (m % 60 === 0) {
       const h = m / 60;
@@ -98,7 +100,7 @@ export function MissedCallSetting() {
   const junkOn = settings?.missedCallRedialJunkEnabled ?? false;
   const agentRedialOn = settings?.outboundRedialEnabled ?? false;
   const clientFirstOn = settings?.outboundRedialClientFirst ?? false;
-  const agentRedialDailyMax = settings?.outboundRedialDailyMax ?? 3;
+  const agentRedialDailyMax = Math.min(settings?.outboundRedialDailyMax ?? REDIAL_MAX_DIALS, REDIAL_MAX_DIALS);
 
   return (
     <>
@@ -134,7 +136,7 @@ export function MissedCallSetting() {
         on={redialOn}
         hint={
           redialOn
-            ? `${redialDelaysText(settings?.missedCallRedialDelays)} станция сначала звонит тому, кто принимает звонки (пункт «Кто принимает звонки, когда никто не взял»), и соединяет его с клиентом. Только в рабочие часы. Кто оставил сообщение на автоответчике или уже ждёт ответа от агента, не получает перезвон. Если не дозвонились, в карточке остаётся запись «не дозвонились», больше ничего не происходит.`
+            ? `${redialDelaysText(settings?.missedCallRedialDelays)} станция сначала звонит тому, кто принимает звонки (пункт «Кто принимает звонки, когда никто не взял»), и соединяет его с клиентом. Только в рабочие часы. Всего не больше ${REDIAL_MAX_DIALS} наборов, даже если трубку не взял наш сотрудник. Кто оставил сообщение на автоответчике или уже ждёт ответа от агента, не получает перезвон. Если не дозвонились, в карточке остаётся запись «не дозвонились», больше ничего не происходит.`
             : "Пропущенному клиенту никто не перезванивает сам."
         }
         onToggle={() => updateSettings.mutate({ missedCallRedialEnabled: !redialOn })}
@@ -156,7 +158,7 @@ export function MissedCallSetting() {
         on={agentRedialOn}
         hint={
           agentRedialOn
-            ? `Если агент позвонил, а клиент не ответил, станция перезванивает сама, только в рабочие часы. Занято: через 5 минут. Не ответил: через 30 минут и 2 часа. Телефон выключен: через 2 часа и утром. Иностранный номер или сеть не пропускает: звонить не будем, агенту подскажем написать в WhatsApp. Не больше ${agentRedialDailyMax} ${callsWord(agentRedialDailyMax)} одному клиенту в день. Вместо «попытка 1 из 3» агент видит «CRM перезвонит сама в 14:30».`
+            ? `Если агент позвонил, а клиент не ответил, станция перезванивает сама, только в рабочие часы. Занято: через 5 минут. Не ответил: через 30 минут и 2 часа. Телефон выключен: через 2 часа и утром. Иностранный номер или сеть не пропускает: звонить не будем, агенту подскажем написать в WhatsApp. Всего не больше ${REDIAL_MAX_DIALS} наборов по одному недозвону, даже если трубку не взял агент, и не больше ${agentRedialDailyMax} ${callsWord(agentRedialDailyMax)} одному клиенту в день. Потом не звоним, агенту ставится задача. Вместо «попытка 1 из 3» агент видит «CRM перезвонит сама в 14:30».`
             : "Агент перезванивает клиенту сам: после недозвона ему ставится задача «Перезвонить, клиент не ответил (попытка 1 из 3)»."
         }
         onToggle={() => updateSettings.mutate({ outboundRedialEnabled: !agentRedialOn })}
