@@ -38,6 +38,13 @@ describe("экран переписки: слои", () => {
     for (const sel of merge.join(",").split(",")) expect(sel).toMatch(/:not\(:has\(> \[data-message-channel\]:not\(\.sr-only\)\)\)/);
   });
 
+  it("телефон: нижняя строка списка скруглена, как карточка (белые углы торчали из-под скругления)", () => {
+    // Список на телефоне — обычная страница (overflow: visible), карточка своих детей не обрезает.
+    const last = rulesFor(css("theme-look-royal-chats.css"), /section\[aria-label="Диалоги"\]\s+\.ry-chat-item:last-child\s*$/).join(";");
+    expect(last).toMatch(/border-bottom-left-radius:\s*var\(--rh-r-lg\)/);
+    expect(last).toMatch(/border-bottom-right-radius:\s*var\(--rh-r-lg\)/);
+  });
+
   it("значок канала лежит над кнопкой микрофона", () => {
     const mic = zIndex(rulesFor(css("components/voiceRecorder.css"), /^\s*\.vr-mic\s*$/).join(";"));
     const badge = zIndex(rulesFor(css("theme-look-royal-chats.css"), /\.ry-send-wrap\s*>\s*\.ry-chat-ch\s*$/).join(";"));

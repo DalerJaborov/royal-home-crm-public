@@ -624,6 +624,9 @@
   /* Список — обычной страницей: прокручивается весь экран, а не коробка внутри. */
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .two > section[aria-label="Диалоги"] { height: auto; overflow: visible; }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] section[aria-label="Диалоги"] > .pane-scroll { overflow: visible; }
+  /* Карточка списка здесь не обрезает детей (обычная страница): нижнюю строку скругляем сами, иначе её белые углы
+     торчали из-под скругления карточки (кадр 390 px, 24.12.2026). У строки свой overflow: hidden — ряд кнопок свайпа тоже. */
+  :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] section[aria-label="Диалоги"] .ry-chat-item:last-child { border-bottom-left-radius: var(--rh-r-lg); border-bottom-right-radius: var(--rh-r-lg); }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-chats-seg button { padding: 0 4px; font-size: var(--rh-fs-md); }
 
   /* Переписка — на весь экран поверх меню, как в мессенджере (тот же приём, что
