@@ -190,10 +190,23 @@ html[data-shell="clean"] .clean-messages .compose textarea:focus-visible {
     grid-row: 1;
   }
 }
+/* «К последним сообщениям» плавает над низом ленты (24.12.2026, BRIEF-N N1.1): раньше это была полоса между
+   лентой и строкой ввода — лента прыгала по высоте, когда кнопка появлялась. Обёртка без высоты и без касаний,
+   кнопка поднята над ней; видна только когда читают старое, поэтому последнее сообщение она не закрывает. */
 [data-shell="clean"] .clean-jump-latest {
-  padding: 8px 16px;
-  display: flex;
-  justify-content: center;
+  position: relative;
+  z-index: 5;
+  height: 0;
+  padding: 0;
+  pointer-events: none;
+}
+[data-shell="clean"] .clean-jump-latest > button {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  pointer-events: auto;
 }
 [data-shell="clean"] .clean-chat-empty {
   margin: auto;

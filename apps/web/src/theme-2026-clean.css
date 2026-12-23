@@ -319,7 +319,6 @@ html[data-shell="clean"][data-theme="royal-home-2026-night"] .rh2 .scr .card.rh-
   html[data-shell="clean"] .clean-messages .compose { flex-wrap: wrap; align-items: end; padding: 16px 20px; }
   html[data-shell="clean"] .clean-messages .compose textarea { flex-basis: 100%; min-height: 48px; max-height: 120px; padding: 12px 14px; border-radius: 14px; background: var(--c-row-alt); resize: none; }
   html[data-shell="clean"] .clean-messages .compose>button:last-child { margin-left: auto; }
-  html[data-shell="clean"] .clean-messages .clean-jump-latest { padding: 4px 20px 8px; text-align: right; }
   html[data-shell="clean"] .clean-messages .clean-conversation-state { padding: 28px; }
   html[data-shell="clean"] .clean-messages .clean-conversation-state h2 { font-size: 22px; }
   html[data-shell="clean"] .clean-messages .clean-conversation-state p { margin: 16px 0; }

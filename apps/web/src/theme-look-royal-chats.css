@@ -523,7 +523,10 @@
 }
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-send-wrap > button[title="Записать голосовое"]:hover:not(:disabled) { background: var(--rh-ui-primary-hover); color: var(--rh-ui-primary-fg); }
 /* Значок канала ответа на круглой кнопке (общий чат с несколькими каналами). */
-:root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-send-wrap > .ry-chat-ch { right: -2px; bottom: -2px; pointer-events: none; }
+:root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-send-wrap > .ry-chat-ch {
+  /* Над микрофоном (24.12.2026): у `.vr-mic` z-index 6 (voiceRecorder.css), без своего значка уходил под кнопку. */
+  right: -2px; bottom: -2px; z-index: 7; pointer-events: none; box-shadow: 0 0 0 2px var(--rh-ui-card);
+}
 
 /* Сведения о контакте: объект продавца — блоком, без полосы над перепиской. */
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-contact-object > .pane-b {
