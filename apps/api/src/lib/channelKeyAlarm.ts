@@ -117,6 +117,11 @@ export interface CriticalAlarmInput {
   everyMs?: number;
   /** «К сведению»: колокольчик сразу, звонок телефона только в часы алармов (не срочно). */
   quiet?: boolean;
+  /**
+   * Вместе с quiet: запись остаётся в разделе срочных колокольчика (не серая «к сведению»), а звонок — всё так же только
+   * в часы алармов. Для поломок, которые чинит только человек и которые нельзя потерять в сером (23.12.2026).
+   */
+  pinned?: boolean;
   /** Кому; по умолчанию директор и администратор. */
   recipientRoles?: ReadonlyArray<"DIRECTOR" | "ADMIN" | "HEAD_OF_SALES">;
   now?: Date;
@@ -143,16 +148,18 @@ export async function raiseCriticalAlarm(input: CriticalAlarmInput): Promise<{ a
         select: { id: true },
       });
       if (already) return false;
+      const urgency = input.quiet
+        ? { level: input.pinned ? "CRITICAL" as const : undefined, severity: "info" as const }
+        : { level: "CRITICAL" as const, severity: "critical" as const };
       const params = {
         title: input.title,
         body: input.body.replace(/\s+/g, " ").slice(0, 220),
         url: input.url ?? SILENT_FAILURE_URL,
-        level: "CRITICAL" as const,
-        severity: "critical" as const,
+        ...urgency,
         tag,
         recipientRoles: input.recipientRoles ? [...input.recipientRoles] : ["DIRECTOR" as const, "ADMIN" as const],
       };
-      return enqueueDirectorAlert(input.quiet ? { ...params, level: undefined, severity: "info" as const } : params, tx);
+      return enqueueDirectorAlert(params, tx);
     });
     return { alerted };
   } catch (err) {

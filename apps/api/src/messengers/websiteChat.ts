@@ -40,6 +40,7 @@ import type { ChatMessage, PropertyCard } from "../ai/shared.js";
 /** Канал в BotConversation.channel. Строка, а не enum: канал в схеме — строка,
  *  и это то самое место, где новый канал добавляется без миграции. */
 import { WEBSITE_CHANNEL } from "./channels.js";
+import { quietTurn } from "./quietTurn.js";
 export { WEBSITE_CHANNEL };
 
 import { WEBSITE_SESSION_RE } from "../lib/shared/websiteSession.js";
@@ -178,7 +179,7 @@ export async function handleWebsiteChatTurn(input: {
       name: input.name,
       silent: true,
     });
-    return { reply: "", ready: false, accepted: false, shouldReply: false };
+    return quietTurn("silent_input", { ready: false, accepted: false });
   }
 
   const viewedPropertyId = await recordPageInterest(input.pageUrl, WEBSITE_CHANNEL, input.sessionId);

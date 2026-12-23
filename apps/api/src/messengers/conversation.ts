@@ -4,7 +4,7 @@ import { readCustomerDmSubjectExecution } from "../lib/customerAgentEnrollment.j
 import { prisma } from "../db.js";
 import { CustomerScopeDenied, resolveCustomerEndpoint, loadCustomerTransportForConversation,
   type CustomerTransportReference, type CustomerTransportHint } from "../lib/customerConversationScope.js";
-import type { CustomerPropertyAdmission, CustomerPropertyAdmissionResult, ManagedCustomerPropertyReply } from "@royal-home/shared";
+import type { BotQuietReason, CustomerPropertyAdmission, CustomerPropertyAdmissionResult, ManagedCustomerPropertyReply } from "@royal-home/shared";
 import { customerPropertyTurnAlreadyManaged, prepareCustomerPropertyAdmission, resolveCustomerPropertyTurnContext } from "../lib/customerPropertyTurnContext.js";
 import { customerPropertyContextEnabled } from "../lib/customerPropertyContextFlag.js";
 import { loadCustomerQualifierLane } from "../lib/customerQualifierContext.js";
@@ -12,6 +12,7 @@ import { processScopedCustomerQualifierTurn } from "./customerQualifierTurn.js";
 import { recordScopedCustomerInput } from "../lib/customerQualifierLedger.js";
 import { keepIncomingMediaForStaff } from "../lib/customerInputMedia.js";
 import type { MessengerChannel, MessengerTurnInput, MessengerTurnResult } from "./turnTypes.js";
+import { operatorQuietReason, quietFields, quietIsDecision, quietTurn, quietStep, stampQuietDecision } from "./quietTurn.js";
 export type { MessengerChannel, MessengerTurnInput, MessengerTurnResult } from "./turnTypes.js";
 import { boundedCustomerPropertyBatch, customerPropertyPromptHistory, customerPropertyTurnTerminal } from "../lib/customerPropertyHistory.js";
 import { classifyCustomerPropertyFactIntent } from "../lib/customerPropertyFactIntent.js";
@@ -873,11 +874,14 @@ export async function acceptLead(
     commentPhoneHoldUntil?: Date;
   }
 ): Promise<MessengerTurnResult> {
+  // Оператор заявок (fromHistory) после приёма идёт дальше и может ответить сам: его шаг не пишет в журнал хода
+  // «без ответа» (ревью 23.12, М2). Живой ход и тихий приём — прежняя дверь quietTurn.
+  const leadQuiet = options?.fromHistory ? quietStep : quietTurn;
   // ПРОВЕРЯЮЩИЙ ИЗ НАСТРОЕК (20.11.2026, lib/botReviewers.ts) — одна дверь для всех путей приёма: живой ход, ядро, сторож
   // лидов. Тестовая заявка карточкой не становится и агентам не уходит; номер сотрудника по-прежнему отсекает приём ниже.
   if (await isReviewerPhone(phone, options?.whatsappPhone)) {
     console.log(`[lead] проверяющий: заявка не заводится (диалог ${conversationId})`);
-    return { reply: "", ready: false, accepted: false, shouldReply: false, reviewer: true };
+    return leadQuiet("lead_silent", { ready: false, accepted: false, reviewer: true });
   }
   // Без учёта регистра, общим правилом на все каналы (ночная проверка
   // 24.09.2026): раньше здесь стояло точное сравнение, и «сино» из разговора
@@ -1217,7 +1221,8 @@ export async function acceptLead(
      * бы денег ради фразы, которую никто не отправит, а запись реплики и сдвиг
      * lastMessageAt и были той самой петлёй (см. `fromHistory` выше).
      */
-    if (options?.fromHistory) return { reply: "", ready: false, accepted: false, shouldReply: false };
+    // Оператор заявок идёт дальше и может ответить сам: шаг без записи «без ответа» в журнал хода (ревью 23.12, М2).
+    if (options?.fromHistory) return leadQuiet("lead_silent", { ready: false, accepted: false });
     if (options?.silent) {
       // Тихий приём: бот молчит по правилам выше, но слова клиента обязаны быть
       // видны агенту. Модель не зовём — отправлять всё равно нечего.
@@ -1235,7 +1240,7 @@ export async function acceptLead(
         where: { id: conversationId },
         data: { lastMessageAt: new Date(), readAt: null },
       });
-      return { reply: "", ready: false, accepted: false, shouldReply: false };
+      return leadQuiet("lead_silent", { ready: false, accepted: false });
     }
     /**
      * НОМЕР — ЭТО НЕ КОНЕЦ РАЗГОВОРА С КАНДИДАТОМ (владелец 17.09.2026: «ИИ не
@@ -1358,7 +1363,7 @@ export async function acceptLead(
           `не удался. Реплика клиента с номером сохранена в переписку, карточка не заведена: откройте переписку и заведите её руками.`
       );
     }
-    return { reply: "", ready: true, accepted: true, shouldReply: false };
+    return leadQuiet("lead_silent", { ready: true, accepted: true });
   }
 
   let lead: { clientId: string; created: boolean };
@@ -1594,7 +1599,7 @@ export async function acceptLead(
         data: { lastMessageAt: new Date(), readAt: null },
       });
     }
-    return { reply: "", ready: true, accepted: true, shouldReply: false };
+    return leadQuiet("lead_silent", { ready: true, accepted: true });
   }
   /**
    * НИКАКОГО «АГЕНТ СВЯЖЕТСЯ» ДЛЯ ЛЮБОГО kind=OTHER (владелец 17.09.2026, доразбор
@@ -1743,15 +1748,15 @@ export function processMessengerTurn(input: MessengerTurnInput): Promise<Messeng
           // Ядро запишет реплику позже, в своей очереди, и файл качает только ради
           // модели: сохраняем его для сотрудника сейчас, пока ссылка Meta жива (25.11.2026).
           keepIncomingMediaForStaff(input);
-          traceNoReply("dm_lane_core"); return { reply: "", ready: false, accepted: false, shouldReply: false, silenced: "held" };
+          traceNoReply("dm_lane_core"); return quietTurn("lane_core", { ready: false, accepted: false, silenced: "held" });
         }
       }
-      if (!input.fromStaff && await customerPropertyTurnAlreadyManaged(input)) return { reply: "", ready: false, accepted: false, shouldReply: false };
+      if (!input.fromStaff && await customerPropertyTurnAlreadyManaged(input)) return quietTurn("property_managed", { ready: false, accepted: false });
       // Staff/echo history is not a new customer intent or property generation.
       const prepared = input.fromStaff ? { admission: undefined, batch: [] } : await prepareCustomerPropertyAdmission(input);
       const admission = prepared.admission;
       if (admission?.status === "denied" && (admission.reason === "already_managed" || admission.reason === "account_mismatch" || input.skipSaveIncoming)) {
-        return { reply: "", ready: false, accepted: false, shouldReply: false };
+        return quietTurn("property_managed", { ready: false, accepted: false });
       }
       const lane = await loadCustomerQualifierLane({ ...input, customerPropertyAdmission: admission });
       if (lane.mode === "held") {
@@ -1761,7 +1766,7 @@ export function processMessengerTurn(input: MessengerTurnInput): Promise<Messeng
           keepIncomingMediaForStaff(input);
         }
         traceNoReply("dm_lane_held");
-        return { reply: "", ready: false, accepted: false, shouldReply: false, silenced: "held" };
+        return quietTurn("lane_held", { ready: false, accepted: false, silenced: "held" });
       }
       const preparedInput = { ...input, customerPropertyAdmission: admission, customerPropertyBatch: prepared.batch };
       const result = lane.mode === "scoped" ? await processScopedCustomerQualifierTurn(preparedInput, lane)
@@ -1774,7 +1779,7 @@ export function processMessengerTurn(input: MessengerTurnInput): Promise<Messeng
       // back to a default account, legacy history or model/action execution.
       if (!(error instanceof CustomerScopeDenied)) throw error;
       traceNoReply();
-      return { reply: "", ready: false, accepted: false, shouldReply: false, silenced: "held" };
+      return quietTurn("scope_denied", { ready: false, accepted: false, silenced: "held" });
     }
   });
 }
@@ -1869,7 +1874,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     // (как в main, #273): ответ остановит дверь отправки и передаст переписку человеку (HANDOFF #283, 20.11).
     if (await isCustomerAgentTurnOff({ channel, accountId: account.id, conversationId: resolved.id })) {
       await appendConversationMessages(resolved.id, [{ role: "user", content: text }]).catch(() => {});
-      return { reply: "", ready: true, accepted: true, shouldReply: false };
+      return quietTurn("channel_off", { ready: true, accepted: true });
     }
     // Записываем ход в историю сам — обычный путь ниже (debounceAndMerge/AI)
     // здесь не выполняется, и без этого реплика клиента и наш ответ выпали
@@ -2054,7 +2059,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
 
   const conversation = resolved;
   const rawHistory = (conversation.messages as unknown as ChatMessage[]) ?? [];
-  if (input.skipSaveIncoming && customerPropertyTurnTerminal(rawHistory)) return { reply: "", ready: false, accepted: !!conversation.clientId, shouldReply: false };
+  if (input.skipSaveIncoming && customerPropertyTurnTerminal(rawHistory)) return quietTurn("property_managed", { ready: false, accepted: !!conversation.clientId });
   const history = customerPropertyPromptHistory(rawHistory);
   /**
    * ПОСТОЯННАЯ ПАУЗА ИГНОРИРУЕТСЯ, ЕСЛИ ЛИД ПОТЕРЯН/БРОШЕН (18.08.2026, уточнение
@@ -2464,6 +2469,20 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   };
 
   /**
+   * ОДНА ДВЕРЬ МОЛЧАНИЯ ЭТОГО ХОДА (messengers/quietTurn.ts, 23.12.2026). Причина-решение («decision») ставит на реплику
+   * клиента отметку quietDecision: повтор «зависших» через полчаса её не берёт. Своя реплика — то, что записал saveIncoming
+   * (по mid или тексту); повтор зависшего реплику не пишет и знает её текст.
+   */
+  const quiet = async (reason: BotQuietReason, fields: Omit<MessengerTurnResult, "reply" | "shouldReply" | "quiet">): Promise<MessengerTurnResult> => {
+    if (quietIsDecision(reason)) {
+      const own = savedIncoming as ChatMessage | null;
+      await stampQuietDecision(conversation.id, reason, own ? { mid: own.mid, content: own.content }
+        : input.skipSaveIncoming ? { content: input.text } : { mid: turnMid });
+    }
+    return quietTurn(reason, fields);
+  };
+
+  /**
    * БЮДЖЕТ ХОДОВ ИИ ИСЧЕРПАН — МОДЕЛЬ НЕ ЗОВЁМ, КЛИЕНТА ОТДАЁМ ЖИВОМУ ЧЕЛОВЕКУ
    * (решение владельца 21.08.2026, см. lib/aiDailyBudget.ts).
    *
@@ -2505,7 +2524,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     // случайно (тот же приём, что у отсечки не по теме выше).
     if (save) await saveIncoming(`${clientText}\n[⛔ суточный предел ходов ИИ — бот передал диалог агенту]`.trim());
     // Рубильник канала: ни строки клиенту, ни пуша об исчерпанном пределе.
-    if (botQuiet) return { reply: "", ready: false, accepted: !!conversation.clientId, shouldReply: false };
+    if (botQuiet) return await quiet("ai_budget", { ready: false, accepted: !!conversation.clientId });
     const notice = await noticeAiBudgetHandover(
       conversation,
       channel,
@@ -2515,7 +2534,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     const accepted = !!conversation.clientId;
     // Сегодня уже предупреждали — второй раз ту же фразу не шлём: она превратилась
     // бы в такой же автоответчик, только вежливый.
-    if (!notice) return { reply: "", ready: false, accepted, shouldReply: false };
+    if (!notice) return await quiet("ai_budget", { ready: false, accepted });
     await appendConversationMessages(conversation.id, [
       {
         role: "assistant",
@@ -2602,7 +2621,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     const captured = await captureLeadWhileSilent("рубильник канала выключен");
     if (captured) return captured;
     await saveIncoming(historyText);
-    return { reply: "", ready: true, accepted: !!conversation.clientId, shouldReply: false };
+    return await quiet("bot_off", { ready: true, accepted: !!conversation.clientId });
   }
 
   // Пустая реакция: записываем и молчим (см. silent в MessengerTurnInput). Стоит
@@ -2624,13 +2643,11 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
      * проверок в этой функции менялся не раз, и молчаливое предположение о
      * недостижимости кода — сам по себе источник новой находки того же класса.
      */
-    return {
-      reply: "",
+    return await quiet("silent_input", {
       ready: false,
       accepted: !!conversation.clientId,
-      shouldReply: false,
       silenced: !botEnabled ? "disabled" : isPaused ? "paused" : spam ? "spam" : null,
-    };
+    });
   }
 
   // Спам сохраняем в переписку, но не отвечаем. Именно сохраняем, а не выбрасываем:
@@ -2645,7 +2662,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
         ? " Заблокировать программно нельзя (Instagram такого не даёт) — откройте эту переписку в приложении Instagram и заблокируйте отправителя вручную."
         : "";
     await saveIncoming(`${historyText}\n[⛔ похоже на рассылку: ${spam.reason} — бот не отвечал.${blockHint}]`.trim());
-    return { reply: "", ready: true, accepted: false, shouldReply: false };
+    return await quiet("spam", { ready: true, accepted: false });
   }
 
   /**
@@ -2672,7 +2689,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   const repeatThanks = botSpeaks && alreadyThanked && images.length === 0 && saved.length === 0 && isClosingMessage(text);
   if (repeatThanks) {
     await saveIncoming(historyText);
-    return { reply: "", ready: true, accepted: !!conversation.clientId, shouldReply: false, reactOnly: true };
+    return await quiet("repeat_thanks", { ready: true, accepted: !!conversation.clientId, reactOnly: true });
   }
 
   /**
@@ -2698,7 +2715,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   if (ackOnly) {
     guardFired("ack_only");
     await saveIncoming(historyText);
-    return { reply: "", ready: true, accepted: !!conversation.clientId, shouldReply: false, reactOnly: true };
+    return await quiet("ack_only", { ready: true, accepted: !!conversation.clientId, reactOnly: true });
   }
 
   /**
@@ -2710,7 +2727,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   if (botSpeaks && images.length === 0 && saved.length === 0 && shouldStaySilentOnBareShare(text, history)) {
     guardFired("bare_share_repeat");
     await saveIncoming(historyText);
-    return { reply: "", ready: true, accepted: !!conversation.clientId, shouldReply: false };
+    return await quiet("bare_share_repeat", { ready: true, accepted: !!conversation.clientId });
   }
 
   /**
@@ -2816,13 +2833,13 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
           }`
         );
       }
-      return { reply: "", ready: true, accepted: false, shouldReply: false };
+      return await quiet("off_topic", { ready: true, accepted: false });
     }
 
     await prisma.botConversation
       .update({ where: { id: conversation.id }, data: { offTopicReplies: hitCount } })
       .catch(() => {});
-    return { reply: "", ready: true, accepted: false, shouldReply: false };
+    return await quiet("off_topic", { ready: true, accepted: false });
   }
   // Заговорил о деле — счётчик обнуляется, и бот снова разговаривает как обычно.
   if ((conversation.offTopicReplies ?? 0) > 0) {
@@ -2841,7 +2858,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     const captured = await captureLeadWhileSilent("диалог на паузе у оператора");
     if (captured) return captured;
     await saveIncoming(historyText);
-    return { reply: "", ready: true, accepted: !!conversation.clientId, shouldReply: false };
+    return await quiet("paused", { ready: true, accepted: !!conversation.clientId });
   }
 
   /**
@@ -3118,7 +3135,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     if (said && customerSpamTurn({ inputText: said }) && await spamFilterApplies(conversation.id, channel)) {
       await recordCustomerSpamTurn(conversation.id, { eventKey: `legacy:${conversation.id}:${contactReceivedAt.getTime()}` }).catch(() => undefined);
       void noteSpamFiltered().catch(() => undefined);
-      return { reply: "", ready: false, accepted: !!conversation.clientId, shouldReply: false };
+      return await quiet("spam", { ready: false, accepted: !!conversation.clientId });
     }
     // Объект ЭТОГО сообщения (пост, реклама, ссылка), иначе фокус разговора, иначе объект чата агента; объект рекламы
     // разговора оператор берёт сам запасным фокусом — через дверь lib/conversationProperty.ts.
@@ -3217,8 +3234,9 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     }
     const linkedNow = await prisma.botConversation.findUnique({ where: { id: conversation.id }, select: { clientId: true } })
       .then((row) => !!row?.clientId).catch(() => !!conversation.clientId);
-    // Тишина оператора — его решение (ок после заявки, третий вопрос о роли): ответа нет, и это не сбой.
-    return reply ? { reply, ready: true, accepted: linkedNow } : { reply: "", ready: false, accepted: linkedNow, shouldReply: false };
+    // Тишина оператора: «решение» только по содержанию (ок после заявки, третий вопрос о роли); уступил сотруднику, сбой
+    // понимания или тишина по содержанию после заявки — «ожидание» (messengers/quietTurn.ts::operatorQuietReason).
+    return reply ? { reply, ready: true, accepted: linkedNow } : await quiet(operatorQuietReason(operator), { ready: false, accepted: linkedNow });
   };
   // ЗАЯВКА СОЗДАЁТСЯ ТОЛЬКО ПО НОМЕРУ, КОТОРЫЙ ЧЕЛОВЕК НАЗВАЛ САМ.
   //
@@ -3287,7 +3305,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
       });
     } catch (err) {
       console.error("[messenger] acceptLead", err instanceof Error ? err.message : err);
-      if (botQuiet) return { reply: "", ready: false, accepted: false, shouldReply: false };
+      if (botQuiet) return await quiet("accept_failed", { ready: false, accepted: false });
       return {
         reply: inClientLanguage(FALLBACK_ACCEPT_ERROR, saidWithPhone, text, lastClientWords(history)),
         ready: false,
@@ -3307,7 +3325,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
       // Выключенный канал: та же одна строка передачи за эпизод и сигнал человеку, что у двери старого бота.
       const lines = [customerAgentHandoverLine("ru"), customerAgentHandoverLine("tg")];
       const verdict = await handOverChannelOffTurn({ channel, conversationId: conversation.id, handoverLines: lines });
-      if (verdict === "silent") return { reply: "", ready: false, accepted: !!conversation.clientId, shouldReply: false };
+      if (verdict === "silent") return await quiet("channel_off", { ready: false, accepted: !!conversation.clientId });
       return { reply: customerAgentHandoverLine(lastClientLanguage(history) === "ru" ? "ru" : "tg"), ready: false, accepted: !!conversation.clientId };
     }
     if (leadOnlyChannel) {
@@ -3410,7 +3428,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
         mergeQuickRepeats: !!conversation.clientId && (await quickRepeatMergeEnabled()),
       })
     );
-    if (batch === null) return { reply: "", ready: true, accepted: !!conversation.clientId, shouldReply: false };
+    if (batch === null) return await quiet("merged_into_other_turn", { ready: true, accepted: !!conversation.clientId });
     /**
      * Пачка могла собраться из НЕСКОЛЬКИХ ходов, и файлы проигравших остались бы без
      * хозяина: их ход вышел молча, а отвечать за присланное теперь нам. Забираем и
@@ -3467,17 +3485,17 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     const languageRaw = detectClientLanguage(merged);
     const language = languageRaw === "unknown" ? lastClientLanguage(history) : languageRaw;
     if (factKinds && !vacancyTopic && !sellerTopic && draft.intent !== "job" && draft.intent !== "sell") {
-      if (propertyContext?.superseded) return { reply: "", ready: false, accepted: !!conversation.clientId, shouldReply: false };
+      if (propertyContext?.superseded) return await quiet("property_managed", { ready: false, accepted: !!conversation.clientId });
       const reply = propertyContext?.facts ? renderCustomerPropertyFacts(propertyContext.facts, factKinds, language === "ru" ? "ru" : "tg")
         : renderMissingCustomerProperty(propertyContext?.snapshot.focus.status === "ambiguous" ? "ambiguous" : "missing", language === "ru" ? "ru" : "tg");
       const part = managedCustomerPropertyReply({ id: conversation.id, channel: channel as ManagedCustomerPropertyReply["channel"], subscriberId,
         accountId: account.id, endpointScopeId: input.customerTransport?.endpointScopeId, accountExternalId: input.accountExternalId }, propertyContext, reply, propertyAdmission);
-      if (!await persistManagedCustomerPropertyReply(part, propertyBatch)) return { reply: "", ready: false, accepted: !!conversation.clientId, shouldReply: false };
+      if (!await persistManagedCustomerPropertyReply(part, propertyBatch)) return await quiet("property_managed", { ready: false, accepted: !!conversation.clientId });
       if (channel === "WEBSITE") {
         const visibleAt = websiteReplyVisibleAt(channel)!;
         await new Promise((resolve) => setTimeout(resolve, Math.max(0, Date.parse(visibleAt) - Date.now())));
         const publication = await publishManagedCustomerPropertyReply(part);
-        if (publication !== "accepted") return { reply: "", ready: false, accepted: !!conversation.clientId, shouldReply: false, customerPropertyReply: part };
+        if (publication !== "accepted") return await quiet("property_managed", { ready: false, accepted: !!conversation.clientId, customerPropertyReply: part });
       }
       return { reply, ready: false, accepted: !!conversation.clientId, customerPropertyReply: part };
     }
@@ -3528,7 +3546,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   const lastBotBeforeTurn = [...promptHistory].reverse().find((m) => m.role === "assistant");
   if (photoAlreadyAcknowledged(merged, lastBotBeforeTurn)) {
     guardFired("photo_ack_repeat");
-    return { reply: "", ready: true, accepted: !!conversation.clientId, shouldReply: false };
+    return await quiet("photo_ack_repeat", { ready: true, accepted: !!conversation.clientId });
   }
 
   // Короткое окно приветствия истекло, и в пачке по-прежнему только оно — никто
@@ -4131,7 +4149,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     const newerPending = newerClientMessagePending(lateRow, !!input.skipSaveIncoming);
     if (newerPending) {
       guardFired("superseded_by_newer_message");
-      return { reply: "", ready: mergedDraft.stage === "awaiting_phone", shouldReply: false };
+      return { reply: "", ready: mergedDraft.stage === "awaiting_phone", ...quietFields("superseded") };
     }
     if (
       pauseNow &&
@@ -4139,7 +4157,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
       pauseNow.getTime() !== (conversation.pausedUntil?.getTime() ?? null)
     ) {
       console.log(`[бот] ${channel}: пока готовился ответ, диалог взял сотрудник — ответ не отправляем (диалог ${conversation.id})`);
-      return { reply: "", ready: mergedDraft.stage === "awaiting_phone", shouldReply: false };
+      return { reply: "", ready: mergedDraft.stage === "awaiting_phone", ...quietFields("staff_took_over") };
     }
     // Объект, который бот решил показать в этом ходе: фотографии из нашей базы (а в
     // Instagram — ссылка на нашу публикацию) уходят клиенту ПЕРЕД текстом ответа, потому
@@ -4307,7 +4325,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
       reply,
       reply2,
       ready: mergedDraft.stage === "awaiting_phone",
-      ...(outgoing ? {} : { shouldReply: false }),
+      ...(outgoing ? {} : quietFields("no_outgoing")),
       ...(replyVoiceWav ? { replyVoiceWav } : {}),
       // Обещан звонок клиенту с номером — сигнал агенту шлёт отправитель ПОСЛЕ доставки
       // (routes/webhooks.ts → lib/agentAttention.ts), а не здесь: ответ ещё может не уйти.
@@ -4354,7 +4372,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
       dedupeKey: `ai-reply-retry:${conversation.id}`,
       maxAttempts: AI_REPLY_RETRY_MAX_ATTEMPTS,
     });
-    return { reply: "", ready: false, accepted: !!conversation.clientId, shouldReply: false, aiUnavailable: true };
+    return await quiet("ai_unavailable", { ready: false, accepted: !!conversation.clientId, aiUnavailable: true });
   }
 
   const finished = await finishQualifyTurn(result);

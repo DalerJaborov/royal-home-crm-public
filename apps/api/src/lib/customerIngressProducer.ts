@@ -49,7 +49,10 @@ export async function persistVerifiedCustomerIngressBatch(request: Request): Pro
     // A race, a redelivery of an already-sourced MID or the collision guard keeps
     // the old 503 for the whole body; new held texts above are already in their
     // chats (idempotent), so the retry Meta sends loses nothing.
-    if (held.some(hold => customerRoutingHoldDisposition(hold.reason) === "unavailable")) return { status: "unavailable", reason: "routing_held" };
+    // The concrete reason travels with the 503 (23.12.2026, bug hunt 22.12: 87 lines «routing_held» in 10 days, eight
+    // possible causes, none named): the journal line and its key (customerRoutingHold.ts) now say which one.
+    const retryHold = held.find(hold => customerRoutingHoldDisposition(hold.reason) === "unavailable");
+    if (retryHold) return { status: "unavailable", reason: `routing_held:${retryHold.reason}` };
     const result = await persistRoutedCustomerIngress(request, routing, owned);
     return holds.length && (result.status === "persisted" || result.status === "bypass") ? { ...result, held: holds } : result;
   } catch (error) {

@@ -88,7 +88,7 @@ it("captured_scope_changed answers 503, writes nothing, is logged, and the redel
   expect(legacySpy).not.toHaveBeenCalled();
   expect(await prisma.customerAgentRolloutAssignment.count({ where: { endpointScopeId: scopeId } })).toBe(0);
   expect(await prisma.botConversation.count({ where: { endpointScopeId: scopeId } })).toBe(0);
-  await waitFor(async () => (await prisma.errorLog.count({ where: { dedupKey: "meta-webhook-503:dm:routing_held",
+  await waitFor(async () => (await prisma.errorLog.count({ where: { dedupKey: "meta-webhook-503:dm:routing_held:captured_scope_changed",
     message: { contains: account.externalId } } })) > 0, { label: "строка журнала о 503 для этого аккаунта" });
   const retry = await post(raw);
   expect(retry.status, JSON.stringify(retry.body)).toBe(200); await drainBackgroundTasks(15000);

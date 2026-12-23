@@ -30,6 +30,7 @@ import { waitFor } from "./helpers/waitFor.js";
 import * as heldMessageModule from "../src/lib/customerHeldMessage.js";
 import { admitOutbound } from "../src/lib/outboundShield.js";
 import * as outboundShieldModule from "../src/lib/outboundShield.js";
+import * as botTurnTraceModule from "../src/lib/botTurnTrace.js";
 
 // Actual signed durable intake → FINAL → elected owner → real counted model
 // adapter → tools → encrypted P12 plan. Only external HTTP is synthetic.
@@ -97,6 +98,7 @@ async function fixture(text = "Здравствуйте, хочу купить �
   const eventKey = stored.tickets[0].eventKey; events.push(eventKey);
   const io: string[] = [], bodies: unknown[] = [];
   let generated = 0, countOk = true;
+  let generateFail: number | null = null;
   let missingMetaMid = false;
   let followerState = true;
   let onGenerate: (() => Promise<void>) | undefined;
@@ -144,6 +146,8 @@ async function fixture(text = "Здравствуйте, хочу купить �
     }
     if (u.pathname === "/gemini/v1beta/models/gemini-3.6-flash:generateContent") {
       io.push("generate"); bodies.push(JSON.parse(String(init.body)));
+      if (generateFail !== null) return new Response(JSON.stringify({ error: { code: generateFail, status: "RESOURCE_EXHAUSTED",
+        message: "Your prepayment credits are depleted (synthetic)." } }), { status: generateFail, headers: { "content-type": "application/json" } });
       await onGenerate?.();
       const parts = replies[generated++];
       if (!parts) throw new Error("Unexpected extra model round");
@@ -155,6 +159,7 @@ async function fixture(text = "Здравствуйте, хочу купить �
   return { eventKey, io, bodies, peer, accountId: id, setCountInvalid() { countOk = false; }, setMissingMetaMid(value = true) { missingMetaMid = value; },
     setReplies(value: unknown[][]) { replies = value; generated = 0; }, setOnGenerate(value: () => Promise<void>) { onGenerate = value; },
     setFollowerState(value: boolean) { followerState = value; },
+    setGenerateFail(status: number | null) { generateFail = status; },
     setSiteRead(value: NonNullable<typeof siteRead>) { siteRead = value; },
     async receive(text: string) {
       const nextId = randomUUID();
@@ -461,6 +466,71 @@ describe("actual durable DM common core", () => {
     expect(f.io.filter(value => value === "count")).toHaveLength(1);
     expect(f.io.filter(value => value === "generate")).toHaveLength(1);
     expect(await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: f.eventKey } })).toMatchObject({ processingState: "PLANNED", leaseOwner: null });
+  });
+  it("Google refuses payment (HTTP 402/403): one honest fixed line, a person is told, directors once a day; never twice in a chat", async () => {
+    // Own disposable DB, but a previous run of this test may have left today's alarm line: start from none.
+    await prisma.errorLog.deleteMany({ where: { dedupKey: { startsWith: "customer-provider-refused:" } } });
+    const f = await fixture("Нархи хонаи дуҳуҷрагӣ дар Сино чанд аст?");
+    f.setGenerateFail(402);
+    const result = await runCustomerDmAgentTurn(f.eventKey);
+    expect(result.status, JSON.stringify(result)).toBe("planned"); if (result.status !== "planned") throw new Error(JSON.stringify(result));
+    expect(result.partIds).toHaveLength(1);
+    const payload = decodeCustomerOutboxPayload(await prisma.customerOutboxPart.findUniqueOrThrow({ where: { id: result.partIds[0] } }));
+    if (payload.kind !== "text") throw new Error("Text expected");
+    // Honest and short, in the customer's language (Tajik here), no cause, no time, no technical words.
+    expect(payload.text).not.toMatch(/google|gemini|сбой|ошибк|хато|техник|соат|дақиқа|минут|час|\d/iu);
+    expect(f.io.filter(value => value === "generate")).toHaveLength(1);
+    // The directors' alarm: one line keyed by the Dushanbe day (the same door as the staff assistant's provider refusal).
+    const alarms = await prisma.errorLog.findMany({ where: { dedupKey: { startsWith: "customer-provider-refused:" } } });
+    expect(alarms.length).toBe(1);
+    expect(alarms[0].message).toMatch(/оплат/iu);
+    // Google still refuses on the next message of the SAME chat: no second line (once per conversation), the turn stays held.
+    const next = await f.receive("Ипотека ҳам ҳаст?");
+    const second = await runCustomerDmAgentTurn(next);
+    expect(second.status, JSON.stringify(second)).toBe("held");
+    expect(await prisma.errorLog.count({ where: { dedupKey: { startsWith: "customer-provider-refused:" } } })).toBe(1);
+  });
+  // Ревью 23.12 (В2, В4): настоящий случай 13–14.12 шёл через исключение (customer_core_unavailable), рубильник выключен —
+  // полностью прежний путь.
+  const refusedAlarms = () => prisma.errorLog.count({ where: { dedupKey: { startsWith: "customer-provider-refused:" } } });
+  const refusal402 = () => Object.assign(new Error("Gemini HTTP 402: managed_provider_http_error"), { status: 402 });
+  it("Google 402 thrown after the model turn (outer catch): the same one line, alarm, no second line", async () => {
+    await prisma.errorLog.deleteMany({ where: { dedupKey: { startsWith: "customer-provider-refused:" } } });
+    const f = await fixture("Нархи хонаи сеҳуҷрагӣ чанд аст?");
+    const trace = vi.spyOn(botTurnTraceModule, "traceCustomerCoreResult").mockImplementation(() => { throw refusal402(); });
+    try {
+      const result = await runCustomerDmAgentTurn(f.eventKey);
+      expect(result.status, JSON.stringify(result)).toBe("planned"); if (result.status !== "planned") throw new Error(JSON.stringify(result));
+      expect(result.partIds).toHaveLength(1);
+      expect(await refusedAlarms()).toBe(1);
+      const second = await runCustomerDmAgentTurn(await f.receive("Ипотека ҳаст?"));
+      expect(second).toEqual({ status: "held", reason: "customer_core_unavailable" });
+    } finally { trace.mockRestore(); }
+  });
+  it("Google 402 thrown before the turn is built (runtime open): old held path, directors still told, no line", async () => {
+    await prisma.errorLog.deleteMany({ where: { dedupKey: { startsWith: "customer-provider-refused:" } } });
+    const f = await fixture("Хона мехарам");
+    const open = vi.spyOn(runtimeModule, "openPinnedCustomerAgentRuntime").mockImplementation(async () => { throw refusal402(); });
+    try {
+      expect(await runCustomerDmAgentTurn(f.eventKey)).toEqual({ status: "held", reason: "customer_core_unavailable" });
+      expect(await prisma.customerOutboxPart.count({ where: { ticketEventKey: f.eventKey } })).toBe(0);
+      expect(await refusedAlarms()).toBe(1);
+    } finally { open.mockRestore(); }
+  });
+  it("switch OFF: Google 402 takes the old path — the ordinary safety line, no directors alarm, no per-chat mark", async () => {
+    await prisma.errorLog.deleteMany({ where: { dedupKey: { startsWith: "customer-provider-refused:" } } });
+    await prisma.settings.update({ where: { id: "singleton" }, data: { botProviderRefusedLineEnabled: false } });
+    try {
+      const f = await fixture("Нархи хонаи дуҳуҷрагӣ дар Сино чанд аст?");
+      f.setGenerateFail(402);
+      const result = await runCustomerDmAgentTurn(f.eventKey);
+      expect(result.status, JSON.stringify(result)).toBe("planned");
+      expect(await refusedAlarms()).toBe(0);
+      const conversationId = (await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: f.eventKey } })).conversationId!;
+      expect(await prisma.processedMessage.count({ where: { channel: "customer-provider-refused-line", messageId: conversationId } })).toBe(0);
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { botProviderRefusedLineEnabled: true } });
+    }
   });
   it("keeps explicit photo requests text-only while media execution is OFF", async () => {
     expect(process.env.CUSTOMER_PROPERTY_MEDIA_EXECUTION_MODE).toBe("OFF");

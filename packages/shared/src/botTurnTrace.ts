@@ -13,7 +13,33 @@ export const traceOutcomeSchema = z.enum(["incomplete", "completed", "duplicate"
  * WHY a turn ended `blocked` or `no_reply` (prod review 24.11.2026: 350 blocked turns had no reason at all, and the stuck-chat
  * retry's `no_reply` loops could not be told apart). A closed list of codes, never text or data; an unknown cause is `other`.
  */
+/**
+ * WHY the legacy customer turn chose silence (messengers/quietTurn.ts, the one door of `shouldReply: false`; 23.12.2026).
+ * `decision` — the bot DECIDED this message gets no text reply (spam, a foreign reel, «ok» after our line, the channel was
+ * off…): the message is stamped `quietDecision`, and the 30-minute stuck-chat retry never answers it later.
+ * `wait` — the bot could not answer NOW (staff pause, a newer message, the model was down…): the retry may still answer.
+ */
+export const BOT_QUIET_REASONS = {
+  // «Решение» — только по содержанию реплики: повтор её больше не берёт (отметка quietDecision навсегда).
+  silent_input: "decision", spam: "decision", repeat_thanks: "decision", ack_only: "decision",
+  bare_share_repeat: "decision", off_topic: "decision", operator_silent: "decision", photo_ack_repeat: "decision",
+  // «Ожидание» — условие меняется (бот или канал включат, лимит ИИ обновится, окно сотрудника кончится, модель оживёт):
+  // повтор ведёт себя как до 23.12 (ревью 23.12, В1).
+  bot_off: "wait", channel_off: "wait", ai_budget: "wait",
+  operator_yields: "wait", operator_fallback: "wait", operator_content_silence: "wait",
+  // Ответ на эту реплику уже уходил в Meta: второй отправки не будет никогда (защита от двойного ответа).
+  reply_attempted: "decision",
+  paused: "wait", staff_took_over: "wait", superseded: "wait", merged_into_other_turn: "wait", property_managed: "wait",
+  lane_core: "wait", lane_held: "wait", scope_denied: "wait", lead_silent: "wait", accept_failed: "wait",
+  no_outgoing: "wait", ai_unavailable: "wait",
+} as const satisfies Record<string, "decision" | "wait">;
+export type BotQuietReason = keyof typeof BOT_QUIET_REASONS;
+const BOT_QUIET_REASON_CODES = Object.keys(BOT_QUIET_REASONS) as [BotQuietReason, ...BotQuietReason[]];
+export const botQuietReasonSchema = z.enum(BOT_QUIET_REASON_CODES);
 export const traceOutcomeReasonSchema = z.enum([
+  ...BOT_QUIET_REASON_CODES,
+  // the stuck-chat retry met a message the bot had already decided to leave unanswered (quietDecision)
+  "quiet_decision",
   // the customer DM belongs to the core / a held lane, not to this (legacy) path
   "dm_lane_held", "dm_lane_core",
   // the reply was ready, but its customer authority went stale / the core held it / the property reply was held

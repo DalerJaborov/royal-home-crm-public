@@ -37,6 +37,7 @@ export const AUTOMATION_SWITCH_KEYS = [
   "botSpamFilterEnabled",
   "botCoreFailAlertEnabled",
   "botRetryCapEnabled",
+  "botProviderRefusedLineEnabled",
   "shabnamSocialPublishEnabled",
   "shabnamGroupAutoMemoryEnabled",
   "chatMediaTranscodeEnabled",
@@ -368,6 +369,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Бот не может ответить: не повторять бесконечно",
     on: "Если бот трижды подряд решил, что на сообщение отвечать не нужно, он больше не повторяет попытку 6 часов. Если ключ канала не работает, бот сразу останавливается на 2 часа и сообщает ответственному. О клиенте без ответа напомнит сторож «клиент ждёт ответа», если он включён. Кнопка «Повторить зависшим» снимает остановку сразу.",
     off: "Бот повторяет попытку каждые полчаса, пока клиент не получит ответ: тратит ИИ, даже если ответ не может уйти.",
+  },
+  // 23.12.2026 (охота на ошибки 22.12): 13–14.12 Google отказал в оплате, и клиенты не слышали ничего.
+  botProviderRefusedLineEnabled: {
+    title: "ИИ-сервис не работает: короткий ответ клиенту",
+    on: "Если Google не принимает оплату и бот не может ответить, клиент получает одну короткую проверенную фразу без ИИ (агент свяжется или просьба номера), ответственный получает сигнал, а руководство — одно уведомление в день. В одной переписке такая фраза уходит не чаще одного раза.",
+    off: "Как до 23.12.2026: при отказе Google клиент не получает ничего, людям приходит обычный сигнал «клиент ждёт ответа».",
   },
   // Владелец 20.11.2026: «таким спамерам как то не отвечать или как то сэкономить токены».
   botSpamFilterEnabled: {
@@ -711,7 +718,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     keys: ["missedCallDutyPushEnabled", "shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "smsShortLinksEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled"] },
   { id: "shabnam", title: "Шабнам сама пишет и считает", keys: SHABNAM_ROLE_SWITCH_KEYS },
 ];
 

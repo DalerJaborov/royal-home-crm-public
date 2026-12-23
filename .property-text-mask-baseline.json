@@ -296,7 +296,7 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/channelKeyAlarm.ts": {
-      "count": 2,
+      "count": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/clientAutopilot.ts": {

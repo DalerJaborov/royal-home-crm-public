@@ -295,6 +295,20 @@ describe("1.6 — помощник целиком", () => {
     expect(fetchMock.mock.calls.map(([url]) => String(url).split(":").at(-1))).toEqual(["countTokens", "streamGenerateContent?alt=sse"]);
   });
 
+  it("панель CRM (поток): обрыв MAX_TOKENS без записи — один автоповтор, человек видит только итоговый ответ (ревью 23.12, В3)", async () => {
+    resetAssistantRuntimeCache();
+    let streams = 0;
+    const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => countResponse(url, init) ?? (++streams === 1
+      ? streamResponse(bytesInPieces(sse(textChunk("Оборван", { finishReason: "MAX_TOKENS" })), 7))
+      : streamResponse(bytesInPieces(sse(textChunk("Готово.", { finishReason: "STOP" })), 7))));
+    vi.stubGlobal("fetch", fetchMock);
+    const tokens: unknown[] = [];
+    const outcome = await runAssistantDetailed([{ role: "user", content: "Сколько у меня клиентов?" }], actor, { onToken: (t) => tokens.push(t) });
+    expect(outcome).toEqual({ ok: true, reply: "Готово." });
+    expect(streams).toBe(2);
+    expect(tokens).toEqual([{ text: "Готово." }]);
+  });
+
   it("без onToken — прежний generateContent, поток не используется", async () => {
     resetAssistantRuntimeCache();
     const fetchMock = vi.fn(
