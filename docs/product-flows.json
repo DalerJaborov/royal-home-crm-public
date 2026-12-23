@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4724,
+  "forks": 4726,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -8321,6 +8321,52 @@
       },
       {
        "k": "do",
+       "t": "const emulated = issueUnknownPhoneCode(phone);",
+       "a": [
+        "зовёт issueUnknownPhoneCode()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!emulated.ok",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "emulated.retryAfterSec !== undefined",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "res.set(\"Retry-After\", String(emulated.retryAfterSec));",
+           "a": [
+            "ставит заголовок ответа"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return res.status(429).json({ error: emulated.error, resendAfterSec: emulated.retryAfterSec });",
+           "a": [
+            "ответ 429"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "return res.status(503).json({ error: emulated.error, ...blockedBody(emulated.blockedUntilMs, emulated.blockRe…",
+         "a": [
+          "ответ 503"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
        "t": "return res.json({ pendingToken: signPending2faToken(`none:${randomUUID()}`, \"sms\"), channel: \"sms\", phoneHint…",
        "a": [
         "ответ 200"
@@ -8331,7 +8377,15 @@
     },
     {
      "k": "do",
-     "t": "const issued = await issueLoginCode(agent, channel);",
+     "t": "const source = await codeSourceFor(agent.id, clientDeviceId(req));",
+     "a": [
+      "зовёт codeSourceFor()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const issued = await issueLoginCode(agent, channel, { source });",
      "a": [
       "зовёт issueLoginCode()"
      ],
@@ -8367,7 +8421,7 @@
       },
       {
        "k": "do",
-       "t": "return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs) });",
+       "t": "return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) …",
        "a": [
         "ответ 503"
        ],
@@ -8490,7 +8544,7 @@
     },
     {
      "k": "do",
-     "t": "const checked = await verifyLoginCode(agent.id, parsed.data.code);",
+     "t": "const checked = await verifyLoginCode(agent.id, parsed.data.code, \"login\", await codeSourceFor(agent.id, clie…",
      "a": [
       "зовёт verifyLoginCode()"
      ],
@@ -8544,7 +8598,7 @@
     },
     {
      "k": "do",
-     "t": "await issueSession(req, res, agent);",
+     "t": "await issueSession(req, res, agent, { elevate: true });",
      "a": [
       "зовёт issueSession()"
      ],
@@ -8665,7 +8719,7 @@
     },
     {
      "k": "do",
-     "t": "await issueSession(req, res, agent);",
+     "t": "await issueSession(req, res, agent, { elevate: true });",
      "a": [
       "зовёт issueSession()"
      ],
@@ -8871,9 +8925,9 @@
         },
         {
          "k": "do",
-         "t": "revokeElevation(payload.sub);",
+         "t": "revokeSessionElevation(payload.sub, payload.sid);",
          "a": [
-          "зовёт revokeElevation()"
+          "зовёт revokeSessionElevation()"
          ],
          "c": []
         }
@@ -8883,21 +8937,6 @@
        "k": "catch",
        "t": "если сорвалось",
        "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "req.agent",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "revokeElevation(req.agent.id);",
-       "a": [
-        "зовёт revokeElevation()"
-       ],
        "c": []
       }
      ]
@@ -9073,7 +9112,7 @@
     },
     {
      "k": "do",
-     "t": "await issueSession(req, res, agent);",
+     "t": "await issueSession(req, res, agent, { elevate: true });",
      "a": [
       "зовёт issueSession()"
      ],
@@ -9243,7 +9282,7 @@
       },
       {
        "k": "do",
-       "t": "const accessToken = signAccessToken({ sub: agent.id, role: agent.role });",
+       "t": "const accessToken = signAccessToken({ sub: agent.id, role: agent.role, sid: payload.sid });",
        "a": [
         "зовёт signAccessToken()"
        ],
@@ -9481,7 +9520,7 @@
       },
       {
        "k": "do",
-       "t": "return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs) });",
+       "t": "return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) …",
        "a": [
         "ответ 503"
        ],
@@ -9527,7 +9566,7 @@
     },
     {
      "k": "do",
-     "t": "const until = elevatedUntil(req.agent!.id);",
+     "t": "const until = elevatedUntil(req.agent!.id, req.agent!.sid);",
      "a": [
       "зовёт elevatedUntil()"
      ],
@@ -9601,9 +9640,9 @@
     },
     {
      "k": "do",
-     "t": "grantElevation(agent.id, STEP_UP_MINUTES);",
+     "t": "grantSessionElevation(agent.id, req.agent!.sid, STEP_UP_MINUTES);",
      "a": [
-      "зовёт grantElevation()"
+      "зовёт grantSessionElevation()"
      ],
      "c": []
     },
@@ -9718,7 +9757,7 @@
      "c": [
       {
        "k": "do",
-       "t": "const checked = await verifyLoginCode(agent.id, parsed.data.code);",
+       "t": "const checked = await verifyLoginCode(agent.id, parsed.data.code, \"step-up\", await codeSourceFor(agent.id, cl…",
        "a": [
         "зовёт verifyLoginCode()"
        ],
@@ -9743,9 +9782,9 @@
     },
     {
      "k": "do",
-     "t": "grantElevation(agent.id, STEP_UP_MINUTES);",
+     "t": "grantSessionElevation(agent.id, req.agent!.sid, STEP_UP_MINUTES);",
      "a": [
-      "зовёт grantElevation()"
+      "зовёт grantSessionElevation()"
      ],
      "c": []
     },
@@ -42125,6 +42164,14 @@
          "c": []
         }
        ]
+      },
+      {
+       "k": "do",
+       "t": "return { id: p.id, shortId: p.shortId, title: maskPropertyTextForViewer(p.title, can(req, \"properties.viewOwn…",
+       "a": [
+        "зовёт maskPropertyTextForViewer()"
+       ],
+       "c": []
       }
      ]
     },
@@ -46503,7 +46550,7 @@
      "c": [
       {
        "k": "if",
-       "t": "!isElevated(req.agent!.id)",
+       "t": "!isElevated(req.agent!.id, req.agent!.sid)",
        "a": [],
        "c": [
         {
@@ -67496,6 +67543,29 @@
      ]
     },
     {
+     "k": "if",
+     "t": "pushEndpointAllowlistEnabled() && !isAllowedPushEndpoint(endpoint)",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "void logSystemError(\"api\", `Подписка на уведомления отклонена: адрес вне списка пуш-сервисов (${pushEndpointH…",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Этот браузер не поддерживает уведомления CRM. Вход и коды по СМС работа…",
+       "a": [
+        "ответ 400 — «Этот браузер не поддерживает уведомления CRM. Вход и коды по СМС…»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "do",
      "t": "await prisma.pushSubscription.upsert({ where: { endpoint }, update: { agentId: req.agent!.id, p256dh: keys.p2…",
      "a": [
@@ -80118,7 +80188,7 @@
     },
     {
      "k": "do",
-     "t": "res.json({ items, total, page, pageSize });",
+     "t": "res.json({ items: items.map((n)",
      "a": [
       "ответ 200"
      ],
@@ -91473,7 +91543,7 @@
       },
       {
        "k": "do",
-       "t": "res.json({ result, overview: await buildOverview() });",
+       "t": "res.json({ result, overview: await buildOverview(can(req, \"properties.viewOwners\")) });",
        "a": [
         "ответ 200"
        ],
@@ -91588,7 +91658,7 @@
      "c": [
       {
        "k": "do",
-       "t": "res.json(await buildOverview());",
+       "t": "res.json(await buildOverview(can(req, \"properties.viewOwners\")));",
        "a": [
         "ответ 200"
        ],
@@ -91705,7 +91775,7 @@
     },
     {
      "k": "do",
-     "t": "res.json(await buildOverview());",
+     "t": "res.json(await buildOverview(can(req, \"properties.viewOwners\")));",
      "a": [
       "ответ 200"
      ],
