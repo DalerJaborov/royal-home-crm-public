@@ -182,6 +182,8 @@ export interface MessengerTurnResult {
    * (обычная реакция в обычном разговоре), смайлик отправлять можно.
    */
   silenced?: "disabled" | "paused" | "spam" | "held" | null;
+  /** Почему ход прошёл молча — код из одной двери молчания (messengers/quietTurn.ts). Есть всегда при shouldReply=false. */
+  quiet?: import("@royal-home/shared").BotQuietReason;
   /** ИИ не ответил ни разу (после всех секундных повторов и резервной модели) —
    *  ход поставлен в персистентную очередь (jobs/aiReplyRetry.ts). Маркер нужен
    *  самому повтору: «модель всё ещё лежит» — повод ретраить, а обычное

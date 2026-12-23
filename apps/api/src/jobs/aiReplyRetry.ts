@@ -114,6 +114,8 @@ export const aiReplyRetryJob: JobHandler<z.infer<typeof schema>> = {
     while (lastIdx >= 0 && history[lastIdx].role === "assistant" && history[lastIdx].deliveryStatus === "failed") lastIdx--;
     const last = lastIdx >= 0 ? history[lastIdx] : undefined;
     if (!last || last.role !== "user" || !last.content) return;
+    // Бот решил молчать на эту реплику (messengers/quietTurn.ts, 23.12.2026): отвечать нечего, и это не «пустой повтор».
+    if (typeof last.quietDecision === "string") return;
 
     // Потолок повтора на реплику клиента (aiReplyRetryCap.ts): остановленный повтор — сразу конец, без ИИ и без трассы.
     const capOn = await automationSwitchOn("botRetryCapEnabled");

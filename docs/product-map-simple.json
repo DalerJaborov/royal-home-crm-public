@@ -16,9 +16,9 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4689,
-  "untranslatedUnique": 568,
-  "untranslatedTotal": 716,
+  "conditions": 4691,
+  "untranslatedUnique": 569,
+  "untranslatedTotal": 717,
   "partialUnique": 1248,
   "translatedShare": 85
  },
@@ -572,6 +572,7 @@
   "typeof data.phone === \"string\" && data.phone !== existing.phone",
   "typeof data.requirementsNotes === \"string\" && !can(req, \"clients.viewPhone\")",
   "typeof id !== \"string\"",
+  "typeof last.quietDecision === \"string\"",
   "typeof name !== \"string\" || name.length > 128",
   "typeof parsed.data.requirementsNotes === \"string\" && !can(req, \"clients.viewPhone\")",
   "typeof password !== \"string\"",
@@ -86930,6 +86931,13 @@
      "k": "if",
      "a": [],
      "c": []
+    },
+    {
+     "t": "если typeof last.quietDecision === \"string\"",
+     "k": "if",
+     "a": [],
+     "c": [],
+     "raw": "typeof last.quietDecision === \"string\""
     },
     {
      "t": "если capBase && await aiRetryStopped(capBase, startedAt)",

@@ -5,6 +5,7 @@ import { customerPropertyTurnTerminal } from "./customerPropertyHistory.js";
 import { currentTurnHasCustomerOutbox } from "./customerOutbox.js";
 import { withLegacyMetaDmSource } from "./customerLegacyPhysicalSource.js";
 import { legacyMetaDmSourceAlreadyAttempted } from "./customerLegacyPhysical.js";
+import { stampQuietDecision } from "../messengers/quietTurn.js";
 import { loadCustomerTransportForConversation, type CustomerTransportReference } from "./customerConversationScope.js";
 import { sendManagedCustomerPropertyReply } from "./customerPropertyDelivery.js";
 import { withBotTurnTrace, traceOutcome, traceNoReply, traceBindAccount, traceDeferUntil } from "./botTurnTrace.js";
@@ -141,6 +142,10 @@ function stuckWhere(): Prisma.Sql {
           -- Реплика, задержанная маршрутизацией (13.11.2026): лежит для сотрудника,
           -- ни один бот на неё не отвечает — это решение, а не зависание.
           AND COALESCE(bc.messages -> (jsonb_array_length(bc.messages) - 1) ->> 'heldRouting', 'false') <> 'true'
+          -- БОТ РЕШИЛ МОЛЧАТЬ (23.12.2026, messengers/quietTurn.ts): чужой ролик, нераспознанное вложение, спам, «ок» после
+          -- нашей реплики, канал выключен. Повтор проигрывал ход без признаков живого хода, и модель отвечала через полчаса
+          -- там, где бот сам решил промолчать (прод 16–18.12, 5 из 5). Сбой («wait»: ИИ лежал, пауза) отметки не ставит.
+          AND (bc.messages -> (jsonb_array_length(bc.messages) - 1) ->> 'quietDecision') IS NULL
           -- ЖИВОЙ ХОД ЕЩЁ ИДЁТ — ЭТО НЕ «ЗАВИС» (28.09.2026, жалоба владельца: три
           -- реплики бота подряд на одно «Ман сохибхона»). Реплика клиента пишется в
           -- историю ДО вызова модели, а ответ бота — после: окно склейки (до 90 с) и
@@ -161,6 +166,15 @@ function stuckWhere(): Prisma.Sql {
           -- задание ai-reply-retry, если оно вообще было поставлено.
           (bc.messages -> (jsonb_array_length(bc.messages) - 1) ->> 'role') = 'assistant'
           AND (bc.messages -> (jsonb_array_length(bc.messages) - 1) ->> 'deliveryStatus') = 'failed'
+          -- Реплика перед неудачным хвостом, на которой бот РЕШИЛ молчать (quietDecision), повтор не берёт: он её
+          -- проигрывает и сразу заканчивает «без ответа» — и так каждые полчаса до конца суток (ревью 23.12, М3).
+          AND (
+            SELECT m.elem ->> 'quietDecision'
+            FROM jsonb_array_elements(bc.messages) WITH ORDINALITY AS m(elem, ord)
+            WHERE NOT (m.elem ->> 'role' = 'assistant' AND m.elem ->> 'deliveryStatus' = 'failed')
+            ORDER BY m.ord DESC
+            LIMIT 1
+          ) IS NULL
           -- ЗАКРЫТОЕ ОКНО 24 ЧАСОВ — ПОВТОР БЕССМЫСЛЕН (аналог isMessagingWindowClosedError
           -- из lib/messagingWindow.ts, здесь по данным диалога, а не по тексту ошибки
           -- Graph API: сам вызов сети к моменту выборки уже давно случился и не
@@ -227,6 +241,8 @@ async function retryStuckConversationImpl(row: StuckRow, attempt?: number, obser
   while (last >= 0 && history[last].role === "assistant" && history[last].deliveryStatus === "failed") last--;
   const original = history[last];
   if (original?.heldRouting === true) { traceNoReply("held_routing"); return "no-reply"; } // held by routing: no bot answers it (13.11.2026)
+  // The bot already decided to stay silent on this message (messengers/quietTurn.ts): a replay must not answer it (23.12.2026).
+  if (original?.role === "user" && typeof original.quietDecision === "string") { traceNoReply("quiet_decision"); return "no-reply"; }
   if (!stored || stored.channel !== row.channel || stored.subscriberId !== row.subscriberId || stored.accountId !== row.accountId ||
     stored.lastMessageAt?.getTime() !== row.lastMessageAt.getTime() || original?.role !== "user" ||
     original.content !== row.lastText || (original.mid ?? null) !== (row.lastMid ?? null)) { traceNoReply("turn_changed"); return "no-reply"; }
@@ -276,7 +292,12 @@ async function retryStuckConversationBody(row: StuckRow, originalMid?: string, a
     }
     const customerTransport = await loadCustomerTransportForConversation(row.id);
     if (!customerTransport) { traceNoReply("no_transport"); return "no-reply"; }
-    if (metaChannel && await legacyMetaDmSourceAlreadyAttempted(customerTransport.endpointScopeId, originalMid)) { traceNoReply("already_attempted"); return "no-reply"; }
+    if (metaChannel && await legacyMetaDmSourceAlreadyAttempted(customerTransport.endpointScopeId, originalMid)) {
+      // Ответ на эту реплику уже уходил (или его исход неизвестен): повтора не будет никогда. Отметка снимает переписку
+      // с выборки «зависших» — без неё она выбиралась каждые полчаса до «3 пустых повтора» (прод 09–18.12, 23.12.2026).
+      await stampQuietDecision(row.id, "reply_attempted", originalMid ? { mid: originalMid } : { content: row.lastText });
+      traceNoReply("already_attempted"); return "no-reply";
+    }
     deliveryTransport = customerTransport;
     /**
      * META НЕ ПРОПУСКАЕТ ОТПРАВКУ АККАУНТА (18.11.2026, lib/metaSendBlock.ts). Реплика

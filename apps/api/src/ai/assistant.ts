@@ -1788,6 +1788,8 @@ export async function runAssistantDetailed(
   // failureOf отличает «вопрос велик» от «Google повторял после сбоя».
   let sizeRefusals = 0;
   let attemptsUsed = 0;
+  // Один автоповтор шага на ход при обрыве ответа самой моделью (MAX_TOKENS / MALFORMED_FUNCTION_CALL), 23.12.2026.
+  let cutRetried = false;
   const replied = (reply: string, outcome: AssistantTurnOutcome, reason: string | null = null): AssistantOutcome => {
     turnLog.outcome = outcome;
     turnLog.reason = reason ?? (shrinkEvents > 0 ? "input_shrunk" : null);
@@ -1978,6 +1980,25 @@ export async function runAssistantDetailed(
           );
           break;
         } catch (err) {
+          /**
+           * ОБРЫВ ОТВЕТА САМОЙ МОДЕЛЬЮ — ОДИН АВТОПОВТОР (23.12.2026, охота на ошибки 22.12: 3 обрыва за 14 дней, человек
+           * получал «повторите вопрос»). Обрыв вероятностный: тот же шаг со второго раза обычно проходит. Только если:
+           *  - в ходе НЕ вызывался пишущий инструмент (запись могла пройти — повтор шага мог бы сделать её второй раз);
+           *  - поток панели CRM не мешает: черновые токены человеку не показываются (modelTokenSink выше — пустой приёмник),
+           *    итоговый текст уходит в onToken только после проверки ответа, так что показанного текста нет (ревью 23.12, В3);
+           *  - это первый такой повтор в ходе. Попытка идёт через тот же beforeAttempt: счётчик вызовов и кошелёк хода.
+           */
+          type CutCause = { code?: unknown; finishReason?: unknown; original?: unknown } | null;
+          const outer = (err instanceof ModelCallError ? err.original : null) as CutCause;
+          // Поток оборачивает обрыв, случившийся после первых (непоказанных) токенов, в stream_interrupted: смотрим внутрь.
+          const cutCause = (outer?.code === "stream_interrupted" ? outer.original : outer) as CutCause;
+          if (!cutRetried && cutCause?.code === "assistant_incomplete_turn"
+            && (cutCause.finishReason === "MAX_TOKENS" || cutCause.finishReason === "MALFORMED_FUNCTION_CALL")
+            && !collected.some((entry) => isWriteTool(entry.name)) && turnWrites.done.length === 0 && turnWrites.pending.length === 0) {
+            cutRetried = true;
+            console.warn("[ai:assistant] ответ оборван моделью, один повтор шага:", cutCause.finishReason);
+            continue;
+          }
           const measure = assistantLimitMeasureOf(err instanceof ModelCallError ? err.original : null);
           const sizeReason = limitReasonOf(err);
           // «Велик вход» и «конверт хода кончается, но ужатый запрос влезет в остаток» (у второго

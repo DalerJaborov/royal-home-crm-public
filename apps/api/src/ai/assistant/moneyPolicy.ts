@@ -71,7 +71,7 @@ export function moneyError(
 ): AssistantAttemptLimitError {
   // Одна дверь журнала: любой отказ, о котором должно узнать руководство (дневной предел,
   // недоступный учёт, тарифы), пишется здесь, где бы его ни бросили (limitNotice.ts).
-  noteAssistantLimit(reason);
+  noteAssistantLimit(reason, Date.now(), message);
   return new AssistantAttemptLimitError(reason, message, measure);
 }
 
