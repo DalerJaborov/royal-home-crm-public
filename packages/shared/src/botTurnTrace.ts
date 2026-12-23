@@ -20,9 +20,13 @@ export const traceOutcomeSchema = z.enum(["incomplete", "completed", "duplicate"
  * `wait` — the bot could not answer NOW (staff pause, a newer message, the model was down…): the retry may still answer.
  */
 export const BOT_QUIET_REASONS = {
-  bot_off: "decision", silent_input: "decision", spam: "decision", repeat_thanks: "decision", ack_only: "decision",
-  bare_share_repeat: "decision", off_topic: "decision", ai_budget: "decision", operator_silent: "decision",
-  photo_ack_repeat: "decision", channel_off: "decision",
+  // «Решение» — только по содержанию реплики: повтор её больше не берёт (отметка quietDecision навсегда).
+  silent_input: "decision", spam: "decision", repeat_thanks: "decision", ack_only: "decision",
+  bare_share_repeat: "decision", off_topic: "decision", operator_silent: "decision", photo_ack_repeat: "decision",
+  // «Ожидание» — условие меняется (бот или канал включат, лимит ИИ обновится, окно сотрудника кончится, модель оживёт):
+  // повтор ведёт себя как до 23.12 (ревью 23.12, В1).
+  bot_off: "wait", channel_off: "wait", ai_budget: "wait",
+  operator_yields: "wait", operator_fallback: "wait", operator_content_silence: "wait",
   // Ответ на эту реплику уже уходил в Meta: второй отправки не будет никогда (защита от двойного ответа).
   reply_attempted: "decision",
   paused: "wait", staff_took_over: "wait", superseded: "wait", merged_into_other_turn: "wait", property_managed: "wait",

@@ -62,3 +62,17 @@ export async function stampQuietDecision(conversationId: string, reason: BotQuie
     return false;
   }
 }
+
+/**
+ * Причина тишины оператора приёма заявок (ревью 23.12, В1). «Решение» (operator_silent) — только когда модель поняла
+ * реплику и решила промолчать по содержанию. Бот уступил сотруднику (yielded), ход собран запасным путём (degraded) или
+ * понимание шло по запасным правилам (модель не ответила / не о чем спрашивать), тишина «по содержанию» после заявки
+ * (contentSilence, её видит сторож «клиент ждёт») — «ожидание»: повтор работает как раньше.
+ */
+export function operatorQuietReason(operator: { yielded?: boolean; degraded?: boolean; contentSilence?: boolean;
+  understanding: { source: "model" | "fallback" } }): BotQuietReason {
+  if (operator.yielded) return "operator_yields";
+  if (operator.degraded || operator.understanding.source === "fallback") return "operator_fallback";
+  if (operator.contentSilence) return "operator_content_silence";
+  return "operator_silent";
+}

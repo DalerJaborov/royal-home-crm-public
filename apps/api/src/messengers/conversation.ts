@@ -12,7 +12,7 @@ import { processScopedCustomerQualifierTurn } from "./customerQualifierTurn.js";
 import { recordScopedCustomerInput } from "../lib/customerQualifierLedger.js";
 import { keepIncomingMediaForStaff } from "../lib/customerInputMedia.js";
 import type { MessengerChannel, MessengerTurnInput, MessengerTurnResult } from "./turnTypes.js";
-import { quietFields, quietIsDecision, quietTurn, stampQuietDecision } from "./quietTurn.js";
+import { operatorQuietReason, quietFields, quietIsDecision, quietTurn, stampQuietDecision } from "./quietTurn.js";
 export type { MessengerChannel, MessengerTurnInput, MessengerTurnResult } from "./turnTypes.js";
 import { boundedCustomerPropertyBatch, customerPropertyPromptHistory, customerPropertyTurnTerminal } from "../lib/customerPropertyHistory.js";
 import { classifyCustomerPropertyFactIntent } from "../lib/customerPropertyFactIntent.js";
@@ -1870,7 +1870,6 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     // (как в main, #273): ответ остановит дверь отправки и передаст переписку человеку (HANDOFF #283, 20.11).
     if (await isCustomerAgentTurnOff({ channel, accountId: account.id, conversationId: resolved.id })) {
       await appendConversationMessages(resolved.id, [{ role: "user", content: text }]).catch(() => {});
-      await stampQuietDecision(resolved.id, "channel_off", { content: text });
       return quietTurn("channel_off", { ready: true, accepted: true });
     }
     // Записываем ход в историю сам — обычный путь ниже (debounceAndMerge/AI)
@@ -3231,8 +3230,9 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     }
     const linkedNow = await prisma.botConversation.findUnique({ where: { id: conversation.id }, select: { clientId: true } })
       .then((row) => !!row?.clientId).catch(() => !!conversation.clientId);
-    // Тишина оператора — его решение (ок после заявки, третий вопрос о роли): ответа нет, и это не сбой.
-    return reply ? { reply, ready: true, accepted: linkedNow } : await quiet("operator_silent", { ready: false, accepted: linkedNow });
+    // Тишина оператора: «решение» только по содержанию (ок после заявки, третий вопрос о роли); уступил сотруднику, сбой
+    // понимания или тишина по содержанию после заявки — «ожидание» (messengers/quietTurn.ts::operatorQuietReason).
+    return reply ? { reply, ready: true, accepted: linkedNow } : await quiet(operatorQuietReason(operator), { ready: false, accepted: linkedNow });
   };
   // ЗАЯВКА СОЗДАЁТСЯ ТОЛЬКО ПО НОМЕРУ, КОТОРЫЙ ЧЕЛОВЕК НАЗВАЛ САМ.
   //
