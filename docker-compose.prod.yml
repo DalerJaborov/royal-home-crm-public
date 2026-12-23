@@ -317,6 +317,10 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@royalhome.tj}
+      # Аварийные выключатели входа по коду (23.12.2026): пусто = включено, 0 = выключить.
+      LOGIN_CODE_SAME_DEVICE: "${LOGIN_CODE_SAME_DEVICE:-}"
+      LOGIN_PUSH_LEGACY_LAST_RESORT: "${LOGIN_PUSH_LEGACY_LAST_RESORT:-}"
+      PUSH_ENDPOINT_ALLOWLIST: "${PUSH_ENDPOINT_ALLOWLIST:-}"
       WEBSITE_LEAD_API_KEY: ${WEBSITE_LEAD_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       # Расходы Google из биллинга (lib/googleBilling.ts). Пусто — выключено, работает прежняя оценка ИИ.
