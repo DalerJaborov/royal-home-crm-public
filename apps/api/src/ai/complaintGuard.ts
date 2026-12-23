@@ -72,7 +72,7 @@ export function looksLikeNoContactComplaint(clientText: string): boolean {
   // Общий словарь (ai/customerAskSignals.ts, 14.11.2026): «мне никто не звонит»,
   // «почему никто не звонит», «вы обещали перезвонить», «агент так и не вышел на
   // связь» здешний список не знал.
-  return NO_CONTACT_COMPLAINT.test(text) || customerComplainsNoContact(text);
+  return NO_CONTACT_COMPLAINT.test(text) || customerComplainsNoContact(text) || contactWhenAfterWaiting(text);
 }
 
 /**
@@ -88,11 +88,34 @@ const CONTACT_WHEN_QUESTION = new RegExp(`${BW}(?:когда|скоро\\s+ли|
   `${BW}(?:(?:по|пере)?звон|свяж|занг|тамос|zang|tamos)${TAIL}`, "iu");
 /** Свёрнутый текст (ҳ→х, ӯ→у…): «ниҳоят», «ҳанӯз» пишутся и так, и так. */
 const CONTACT_WHEN_REPROACH = new RegExp(`${BW}(?:же|уже|ведь|вообще|наконец|ну|нихоят|охир|акнун|хануз|hali|hanuz)${EW}|[?!]{2,}`, "iu");
+/**
+ * Срок и ожидание рядом с «когда позвонят?» — уже жалоба (проверка ветки 22.12.2026: «Третий день жду, когда позвонят»,
+ * «Кай занг мезанед, ду рӯз шуд», «Kay zang mezaned 2 ruz shud» получали спокойное «напомнил специалисту»). Свёрнутый
+ * текст: «рӯз» → «руз», «ҳафта» → «хафта».
+ * Только ПРОШЕДШИЙ срок: «ду рӯз шуд», «уже два дня», «третий день», «3 руз боз»; вопрос о будущем («пагоҳ ё баъди ду рӯз?»,
+ * «через два дня?») не жалоба. «Вчера» — только рядом со связью («вчера писал», «дирӯз навиштам»): «Вчера смотрел квартиру,
+ * когда позвоните?» не жалоба.
+ */
+const WAIT_SPAN = `(?:\\d+|як|ду|се|чор|чахор|панч|один|одну|два|две|три|четыре|пять|несколько|целый|целую|bir|ikki|uch)\\s+` +
+  `(?:день|дня|дней|сутки|суток|недел\\p{L}*|руз\\p{L}*|хафта\\p{L}*|ruz\\p{L}*|hafta\\p{L}*|kun)`;
+const CONTACT_WAIT = new RegExp(
+  `${BW}${WAIT_SPAN}${EW}\\s*(?:шуд\\p{L}*|shud\\p{L}*|боз|boz|прошл\\p{L}*|уже|как|аст)${EW}` +
+  `|${BW}(?:уже|боз|boz|аллакай)\\s+${WAIT_SPAN}${EW}` +
+  `|${BW}(?:второй|третий|четвертый|пятый|вторую|третью|вторые|третьи)\\s+(?:день|сутки|недел\\p{L}*)${EW}` +
+  `|${BW}(?:жду|ждем|ждать|ждал|ждала|ждали|интизор\\p{L}*|мунтазир\\p{L}*|intizor\\p{L}*|muntazir\\p{L}*)${EW}` +
+  `|${BW}(?:вчера|позавчера|дируз|diruz|kecha)${EW}(?:\\s+\\S+){0,2}?\\s+(?:писал\\p{L}*|написал\\p{L}*|оставил\\p{L}*|` +
+  `отправил\\p{L}*|обещал\\p{L}*|сказал\\p{L}*|звонил\\p{L}*|навишт\\p{L}*|фиристод\\p{L}*|гуфт\\p{L}*|номер\\p{L}*|заявк\\p{L}*|` +
+  `yozdim|navisht\\p{L}*)`, "iu");
+function contactWhenAfterWaiting(clientText: string): boolean {
+  const folded = foldCustomerText(ownText(clientText));
+  return CONTACT_WHEN_QUESTION.test(folded) && CONTACT_WAIT.test(folded);
+}
 export function contactWhenQuestionOnly(clientText: string): boolean {
   const folded = foldCustomerText(ownText(clientText));
   if (!folded || !CONTACT_WHEN_QUESTION.test(folded)) return false;
   const rest = folded.replace(CONTACT_WHEN_QUESTION, " ");
-  return !IMPATIENCE.test(folded) && !CONTACT_WHEN_REPROACH.test(folded) && !NO_CONTACT_COMPLAINT.test(rest) && !customerComplainsNoContact(rest);
+  return !IMPATIENCE.test(folded) && !CONTACT_WHEN_REPROACH.test(folded) && !CONTACT_WAIT.test(folded) &&
+    !NO_CONTACT_COMPLAINT.test(rest) && !customerComplainsNoContact(rest);
 }
 
 /**

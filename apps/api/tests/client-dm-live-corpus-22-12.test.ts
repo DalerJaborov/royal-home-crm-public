@@ -79,6 +79,32 @@ describe("1. «когда позвонят?» после заявки", () => {
     expect(keys(turns[2])).toContain("complaint_ack");
   });
 
+  it.each([
+    ["ru", "Третий день жду, когда позвонят"],
+    ["ru", "Когда позвонят? Вчера писал"],
+    ["tg", "Кай занг мезанед, ду рӯз шуд"],
+    ["tg без особых букв", "Кай занг мезанен, 3 руз боз интизорам"],
+    ["латиница", "Kay zang mezaned 2 ruz shud"],
+  ])("%s: «когда позвонят» со сроком ожидания «%s» — жалоба сразу (и без модели, и с её меткой)", async (_lang, text) => {
+    for (const model of [null, { complaint: true, question: "status" }] as ModelAnswer[]) {
+      const turns = await dialog(["Куплю квартиру в Сино", PHONE, text], {}, [null, null, model]);
+      expect(keys(turns[2])).toContain("complaint_ack");
+      expect(reasons(turns[2])).toContain("call_staff:complaint");
+    }
+  });
+
+  it.each([
+    ["ru", "Вчера смотрел квартиру, когда позвоните?"],
+    ["tg", "Кай занг мезанед, пагоҳ ё баъди ду рӯз?"],
+    ["tg без особых букв", "Кай занг мезанед, пагох ё баъди ду руз?"],
+    ["ru", "Когда позвоните, завтра или через 2 дня?"],
+  ])("%s: «%s» — срок в будущем или не о связи, спокойный вопрос", async (_lang, text) => {
+    const turns = await dialog(["Куплю квартиру в Сино", PHONE, text]);
+    expect(keys(turns[2])).not.toContain("complaint_ack");
+    expect(reasons(turns[2])).not.toContain("call_staff:complaint");
+    expect(turns[2].state.closed).toBe(false);
+  });
+
   it("после жалобы новый вопрос по делу не остаётся без ответа", async () => {
     const turns = await dialog(["Куплю квартиру в Сино", PHONE, "Почему до сих пор никто не звонит?", "А 3-комнатная в Шохмансуре есть?"]);
     expect(turns[3].text).toBeTruthy();
