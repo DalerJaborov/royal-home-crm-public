@@ -1984,11 +1984,15 @@ export async function runAssistantDetailed(
            * ОБРЫВ ОТВЕТА САМОЙ МОДЕЛЬЮ — ОДИН АВТОПОВТОР (23.12.2026, охота на ошибки 22.12: 3 обрыва за 14 дней, человек
            * получал «повторите вопрос»). Обрыв вероятностный: тот же шаг со второго раза обычно проходит. Только если:
            *  - в ходе НЕ вызывался пишущий инструмент (запись могла пройти — повтор шага мог бы сделать её второй раз);
-           *  - ответ не идёт потоком (часть текста уже у человека, повтор дал бы её дважды);
+           *  - поток панели CRM не мешает: черновые токены человеку не показываются (modelTokenSink выше — пустой приёмник),
+           *    итоговый текст уходит в onToken только после проверки ответа, так что показанного текста нет (ревью 23.12, В3);
            *  - это первый такой повтор в ходе. Попытка идёт через тот же beforeAttempt: счётчик вызовов и кошелёк хода.
            */
-          const cutCause = (err instanceof ModelCallError ? err.original : null) as { code?: unknown; finishReason?: unknown } | null;
-          if (!cutRetried && !onToken && cutCause?.code === "assistant_incomplete_turn"
+          type CutCause = { code?: unknown; finishReason?: unknown; original?: unknown } | null;
+          const outer = (err instanceof ModelCallError ? err.original : null) as CutCause;
+          // Поток оборачивает обрыв, случившийся после первых (непоказанных) токенов, в stream_interrupted: смотрим внутрь.
+          const cutCause = (outer?.code === "stream_interrupted" ? outer.original : outer) as CutCause;
+          if (!cutRetried && cutCause?.code === "assistant_incomplete_turn"
             && (cutCause.finishReason === "MAX_TOKENS" || cutCause.finishReason === "MALFORMED_FUNCTION_CALL")
             && !collected.some((entry) => isWriteTool(entry.name)) && turnWrites.done.length === 0 && turnWrites.pending.length === 0) {
             cutRetried = true;
