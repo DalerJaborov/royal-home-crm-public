@@ -308,6 +308,8 @@ async function runChannelCoreTurnOnce(turn: ChannelCoreTurn, options: ChannelCor
         const knownPhoneSource = turn.phoneKnown ? "scoped_contact" as const
           : extractTypedPhone(inputText) || extractVolunteeredPhone(inputText) ? "current_input" as const : "none" as const;
         const toolNames = channelCoreToolNames(await channelCoreLeadOnly(turn.channel));
+        // requestedFacts — как в main: у YouTube нет инструмента объекта, и спрошенная цена уводила ход в отказ ядра
+        // (unavailable_tool → сотрудник) на первом же прогоне (ревью 23.12.2026). Карточек под YouTube и так нет.
         const result = await runCustomerAgentTurn({ surface, language, inputText, knownPhoneSource, requestedFacts: [], revision, startedAt,
           operation: runtime.operation, tools: customerAgentToolDefinitions([...toolNames]),
           ...(context.success ? { verifiedContext: context.data } : {}), ...(brand ? { brand } : {}),

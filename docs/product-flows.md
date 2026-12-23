@@ -19724,8 +19724,8 @@
           - consumeAdReferral(message.channel, message.senderId, message.accountExternalId, spent);
             · зовёт consumeAdReferral()
       - если originalRoute.execution.lane === "CORE"
-        - rememberCorePeerName(message);
-          · дословно из кода
+        - notePeerNameHint(message.channel, message.senderId, message.name);
+          · зовёт notePeerNameHint()
       - continue;
         · переходит к следующему
     - если message.referralOnly
@@ -25707,6 +25707,8 @@
             · дословно из кода
         - continue;
           · переходит к следующему
+      - const who = chatNameForStaff(row.name) || `диалог ${channelLabel(row.channel)}`;
+        · зовёт chatNameForStaff()
       - const payload = { kind: "oversight" as const, title: `📵 Заявка без карточки: ${who}`, body: `${dushanbeDateT…
         · зовёт dushanbeDateTimeString()
       - пробует

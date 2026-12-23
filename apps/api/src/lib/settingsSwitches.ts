@@ -66,6 +66,18 @@ export const SETTINGS_SWITCHES = [
     defaultOn: true,
   },
   {
+    key: "commentSmearModerationEnabled",
+    label: "Скрывать клевету и чужую рекламу под постами",
+    hint: "Выключите — «они врут, не покупайте», сетевой маркетинг и чужие услуги останутся под постами открытыми, а бот будет на них отвечать.",
+    defaultOn: true,
+  },
+  {
+    key: "commentDeleteAfterRefusedHideEnabled",
+    label: "Удалять объявления продавцов, которые Instagram не дал скрыть",
+    hint: "Включите — если Instagram или Facebook откажет скрыть объявление продавца или чужую рекламу, бот удалит его. Удалённый комментарий не вернуть.",
+    defaultOn: false,
+  },
+  {
     key: "ropTransferAlertEnabled",
     label: "Уведомлять директора о передачах РОП",
     hint: "Выключите — директор не получит кнопки «Подтвердить / Отклонить» на передачи клиентов от РОП.",

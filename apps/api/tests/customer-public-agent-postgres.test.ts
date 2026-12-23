@@ -1,4 +1,6 @@
 import { createHmac, createHash, randomUUID } from "node:crypto";
+import { finishExhaustedComments, finishStuckPublicReplies } from "../src/lib/publicCommentStuck.js";
+import { commentSignalKind, plainCommentReason } from "../src/lib/commentWaitingAlert.js";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { decryptSecret, encryptSecret } from "../src/crypto.js";
@@ -9,7 +11,8 @@ import { customerPrincipalAuthenticatedInput, type CustomerPrincipal } from "../
 import { persistVerifiedMetaPublicCommentBatch } from "../src/lib/customerPublicCommentProducer.js";
 import { prepareCustomerPublicAgentDraft, finishPublicAgentDecision, publicAgentCommentLane } from "../src/lib/customerPublicAgentTurn.js";
 import { finishUnsentPublicAgentFailure, expireUnsentPublicAgentPlans } from "../src/lib/customerPublicAgentFailure.js";
-import { handleComment } from "../src/messengers/comments.js";
+import { handleComment, selectDueComments } from "../src/messengers/comments.js";
+import { customerPublicModerationPlan, loadCustomerPublicModerationSwitches } from "../src/lib/customerPublicModerationPolicy.js";
 import { publicCommentOrigin, readPublicSourceRow } from "../src/lib/customerPublicCommentStore.js";
 import { ensurePublicCommentInstallation } from "../src/lib/customerPublicCommentStore.js";
 import { decodeCustomerOutboxPayload, decodeCustomerOutboxPublicData } from "../src/lib/customerOutbox.js";
@@ -248,7 +251,8 @@ it("actual publication-mapped price is useful, private street and CRM ID never r
   expect(w.stats()).toEqual({ counts: 1, generations: 1, unexpected: 0 });
   expect(decodeCustomerOutboxPublicData(await part(f))).toMatchObject({ observations: [
     { kind: "publication_properties", cards: [{ propertyId: property.id }] },
-  ] });
+  ] });  // Hunt 22.12: the post's object is remembered on the comment row (feed, DM transfer).
+  expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).propertyId).toBe(property.id);
 });
 it("actual publication-mapped floor answers the question without phone, private address or an unrelated questionnaire", async () => {
   const f=await fixture("Какой этаж?");
@@ -411,7 +415,8 @@ it("actual skip and moderation proposal use fresh scoped terminal CAS without Gr
 });
 
 const sellerAdvert = "Продаю квартиру 2 комнаты, 65 м2, цена 650000 сомони, +992987654321";
-function moderationWire(f: Fixture, fault: "none" | "unknown_dm" | "false_hide" | "changed_during_hide" | "invalid_dm_mid" = "none") {
+function moderationWire(f: Fixture, fault: "none" | "unknown_dm" | "false_hide" | "changed_during_hide" | "invalid_dm_mid" = "none",
+  deleteRefused: () => boolean = () => false) {
   const calls: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (target: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(target));
@@ -434,7 +439,9 @@ function moderationWire(f: Fixture, fault: "none" | "unknown_dm" | "false_hide" 
       return new Response(JSON.stringify({ message_id: fault === "invalid_dm_mid" ? " " : `synthetic-owner-${f.ref.id}`,recipient_id:`native-dm-${f.ref.id}` }));
     }
     if (url.pathname === `/v23.0/${f.commentId}` && init?.method === "DELETE") {
-      calls.push("delete"); return new Response(JSON.stringify({ success: true }));
+      calls.push("delete");
+      return deleteRefused() ? new Response(JSON.stringify({error:{code:190,message:"Synthetic expired token"}}),{status:400})
+        : new Response(JSON.stringify({ success: true }));
     }
     throw new Error("Unexpected wire: model or other target is forbidden");
   }));
@@ -548,11 +555,112 @@ it("the durable author receipt blocks outreach on a second signed comment even i
   expect(await handle(second)).toBe("deleted");expect(calls).toEqual(["hide","delete"]);
   expect(await prisma.customerPublicEffect.count({where:{sourceId:ref.id,kind:"private_reply"}})).toBe(0);
 });
-it("provider success:false cannot become hidden/deleted or authorize private outreach", async () => {
+it("provider success:false cannot become hidden/deleted or authorize private outreach; it is retried inside the moderation window (09.12)", async () => {
   const f=await fixture(sellerAdvert),calls=moderationWire(f,"false_hide");
   await handle(f);expect(calls).toEqual(["hide"]);
-  expect((await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})).status).toBe("SKIPPED");
-  expect(await prisma.customerPublicEffect.findFirst({where:{sourceId:f.ref.id}})).toMatchObject({status:"REFUSED"});
+  // Refused = provably not applied: back to the queue in a minute, never HIDDEN/DELETED, no DM.
+  const queued=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
+  expect(queued.status).toBe("PENDING"); expect(queued.hiddenAt).toBeNull();
+  expect(queued.replyDueAt.getTime()).toBeGreaterThan(Date.now());
+  expect(await prisma.customerPublicEffect.findMany({where:{sourceId:f.ref.id}})).toEqual([expect.objectContaining({kind:"hide",status:"REFUSED"})]);
+  // Next tick (claim → WORKING): the refused claim is replaced, the whole plan completes once.
+  await prisma.instagramComment.update({where:{id:f.ref.id},data:{status:"WORKING"}});
+  const retry={...f,row:await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})},again=moderationWire(retry);
+  expect(await handle(retry)).toBe("deleted"); expect(again).toEqual(["hide","private_reply","delete"]);
+  const effects=await prisma.customerPublicEffect.findMany({where:{sourceId:f.ref.id},orderBy:{createdAt:"asc"}});
+  expect(effects.map(e=>[e.kind,e.status])).toEqual([["hide","ACCEPTED"],["private_reply","ACCEPTED"],["delete","ACCEPTED"]]);
+  // A third run cannot repeat anything: every step is final and the source is closed.
+  const third=moderationWire(retry); expect(await handle(retry)).toBe("skipped"); expect(third).toEqual([]);
+});
+it("hide refused + 'delete if not hidden' switch ON: the seller advert is deleted at once, outreach first (hunt 22.12)", async () => {
+  await prisma.settings.update({where:{id:"singleton"},data:{commentDeleteAfterRefusedHideEnabled:true}});
+  try {
+    const f=await fixture(sellerAdvert),calls=moderationWire(f,"false_hide");
+    expect(await handle(f)).toBe("deleted"); expect(calls).toEqual(["hide","private_reply","delete"]);
+    const row=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
+    expect(row.note).toMatch(/^managed_core:seller_ad;hide:refused;delete_after_refused_hide;private_reply:accepted;delete:accepted/);
+    expect(row.hiddenAt).toBeNull();
+  } finally { await prisma.settings.update({where:{id:"singleton"},data:{commentDeleteAfterRefusedHideEnabled:false}}); }
+});
+it("hide refused + switch ON never deletes smear: only the hide is retried (hunt 22.12)", async () => {
+  await prisma.settings.update({where:{id:"singleton"},data:{commentDeleteAfterRefusedHideEnabled:true}});
+  try {
+    const f=await fixture("Не покупайте у них, они все врут и обманывают людей, мошенники"),calls=moderationWire(f,"false_hide");
+    await handle(f); expect(calls.filter(c=>c==="delete")).toEqual([]);
+  } finally { await prisma.settings.update({where:{id:"singleton"},data:{commentDeleteAfterRefusedHideEnabled:false}}); }
+});
+it("an ACCEPTED step is resumed, not repeated, when a later step is refused (09.12)", async () => {
+  // 23.12: foreign adverts are hide-only by default; a seller listing (main's deletion set) exercises the resume.
+  const f=await fixture(sellerAdvert); let deleteRefused=true;
+  const calls=moderationWire(f,"none",()=>deleteRefused);
+  await handle(f); expect(calls).toEqual(["hide","private_reply","delete"]);
+  expect((await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})).status).toBe("PENDING");
+  await prisma.instagramComment.update({where:{id:f.ref.id},data:{status:"WORKING"}});
+  deleteRefused=false;
+  const retry={...f,row:await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})};
+  expect(await handle(retry)).toBe("deleted"); expect(calls).toEqual(["hide","private_reply","delete","delete"]);
+  const done=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
+  expect(done.note).toMatch(/^managed_core:seller_ad;hide:accepted;private_reply:accepted;delete:accepted/);
+});
+it("hide reached Meta, delete ran out of window: recorded HIDDEN, no 'hide it by hand' push (review 09.12)", async () => {
+  const f=await fixture(sellerAdvert); moderationWire(f,"none",()=>true);
+  await handle(f);
+  expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).status).toBe("PENDING");
+  vi.spyOn(Date,"now").mockReturnValue(Date.now()+16*60_000);
+  try {
+    expect(await expireUnsentPublicAgentPlans()).toBeGreaterThanOrEqual(1);
+    const row=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
+    expect(row.status).toBe("HIDDEN");
+    expect(row.note).toMatch(/^managed_core:seller_ad;hide:accepted;.*moderation_window_expired$/);
+    expect(row.hiddenAt).not.toBeNull();
+  } finally {vi.restoreAllMocks();}
+});
+it("a customer's own complaint with a harsh word goes to a person, never hidden (review 09.12)", async () => {
+  const f=await fixture("Обещали перезвонить и обманули"),calls=moderationWire(f);
+  expect(await handle(f)).toBe("escalated"); expect(calls).toEqual([]);
+  const row=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
+  expect(row.status).toBe("ESCALATED"); expect(row.hiddenAt).toBeNull();
+  expect(await prisma.customerPublicEffect.count({where:{sourceId:f.ref.id}})).toBe(0);
+});
+// Audit 09.12, dbde5648: "I'm from this mahalla, they lie, don't risk it" got a sales answer and no person saw it.
+const smearText="Ман духтари махала ободкоронам инами сохтумон ай 2023 ховай дуруг меган бахудо рисковать накунен";
+it("smear is hidden by code before any model turn, never deleted without a competitor contact (09.12)", async () => {
+  const f=await fixture(smearText),calls=moderationWire(f);
+  expect(await handle(f)).toBe("hidden"); expect(calls).toEqual(["hide"]);
+  const row=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
+  expect(row.status).toBe("HIDDEN"); expect(row.note).toMatch(/^managed_core:smear;hide:accepted/); expect(row.replyText).toBeNull();
+  expect((await prisma.customerPublicEffect.findMany({where:{sourceId:f.ref.id}})).map(e=>[e.kind,e.category,e.status]))
+    .toEqual([["hide","smear","ACCEPTED"]]);
+  expect(await prisma.customerOutboxPart.count({where:{sourceKey:`meta:${f.ref.id}`}})).toBe(0);
+  // Owner switch OFF: the same text is no longer a moderation plan (goes to the bot as before).
+  await prisma.settings.update({where:{id:"singleton"},data:{commentSmearModerationEnabled:false}});
+  try {
+    const switches=await loadCustomerPublicModerationSwitches();
+    expect(switches).toEqual({smear:false,deleteAfterRefusedHide:false}); expect(customerPublicModerationPlan(smearText,switches)).toBeNull();
+  } finally { await prisma.settings.update({where:{id:"singleton"},data:{commentSmearModerationEnabled:true}}); }
+});
+it("moderation keeps its own 15-minute window past the model's 120 s deadline, then names it for a person (09.12)", async () => {
+  const f=await fixture(smearText),now=Date.now();
+  vi.spyOn(Date,"now").mockReturnValue(now+5*60_000);
+  try {
+    await expireUnsentPublicAgentPlans();
+    expect((await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})).status).toBe(f.row.status);
+    const calls=moderationWire(f); expect(await handle(f)).toBe("hidden"); expect(calls).toEqual(["hide"]);
+  } finally {vi.restoreAllMocks();}
+  const late=await fixture(smearText);
+  vi.spyOn(Date,"now").mockReturnValue(Date.now()+16*60_000);
+  try {
+    expect(await expireUnsentPublicAgentPlans()).toBeGreaterThanOrEqual(1);
+    expect(await prisma.instagramComment.findUniqueOrThrow({where:{id:late.ref.id}}))
+      .toMatchObject({status:"FAILED",note:"managed_core:failed:moderation_expired"});
+  } finally {vi.restoreAllMocks();}
+});
+it("WORKING with no attempts left is closed FAILED for a person instead of vanishing from the queue (09.12)", async () => {
+  const f=await fixture();
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "status"='WORKING',"attempts"=12,"updatedAt"=${new Date(Date.now()-11*60_000)} WHERE "id"=${f.ref.id}`;
+  const due=await selectDueComments();
+  expect(due.some(r=>r.id===f.ref.id)).toBe(false);
+  expect(await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}})).toMatchObject({status:"FAILED",note:"stuck_retries_exhausted"});
 });
 it("turning comments off during provider I/O retains the accepted receipt but stops DM/delete and stale UI projection", async () => {
   const f=await fixture(sellerAdvert),calls=moderationWire(f,"changed_during_hide");
@@ -632,6 +740,50 @@ it("unsupported model callback tool cannot create action/contact/native or any p
   expect(await prisma.botConversation.count({ where: { accountId: f.accountId } })).toBe(0);
   expect(await prisma.customerOutboxPart.count({ where: { sourceKey: `meta:${f.ref.id}` } })).toBe(0);
 });
+it("a reply stuck in delivery (UNKNOWN or SUPPRESSED) and a row WORKING for 30+ min closes for a person, no repost (hunt 22.12)", async () => {
+  const f = await fixture(), w = wire(f, commission, { missingMid: true });
+  expect(await handle(f)).toBe("skipped"); expect((await part(f)).status).toBe("UNKNOWN");
+  const stale = new Date(Date.now() - 2 * 60 * 60_000), cut = new Date(Date.now() - 30 * 60_000);
+  // Fresh WORKING is left alone: the core may still be on it.
+  await prisma.instagramComment.update({ where: { id: f.ref.id }, data: { status: "WORKING" } });
+  expect(await finishStuckPublicReplies(cut)).toBe(0);
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishStuckPublicReplies(cut)).toBe(1);
+  expect(await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } }))
+    .toMatchObject({ status: "ESCALATED", note: "managed_core:unconfirmed_reply", replyText: null });
+  // Provably not sent (SUPPRESSED only): a person answers, the bot never posts again.
+  await prisma.customerOutboxPart.update({ where: { id: (await part(f)).id }, data: { status: "SUPPRESSED" } });
+  await prisma.instagramComment.update({ where: { id: f.ref.id }, data: { status: "WORKING" } });
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishStuckPublicReplies(cut)).toBe(1);
+  expect(await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } }))
+    .toMatchObject({ status: "ESCALATED", note: "managed_core:reply_not_sent", replyText: null });
+  expect(w.posts).toHaveLength(1);
+  // An ACCEPTED part is a delivered answer: never touched.
+  await prisma.customerOutboxPart.update({ where: { id: (await part(f)).id }, data: { status: "ACCEPTED" } });
+  await prisma.instagramComment.update({ where: { id: f.ref.id }, data: { status: "WORKING" } });
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishStuckPublicReplies(cut)).toBe(0);
+  // A comment older than two days is closed silently after a release (review 23.12): no staff summary about the past.
+  await prisma.customerOutboxPart.update({ where: { id: (await part(f)).id }, data: { status: "SUPPRESSED" } });
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "createdAt"=${new Date(Date.now() - 3 * 24 * 60 * 60_000)} WHERE "id"=${f.ref.id}`;
+  expect(await finishStuckPublicReplies(cut)).toBe(1);
+  expect(await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } }))
+    .toMatchObject({ status: "SKIPPED", note: "stuck_old_closed", replyText: null });
+  expect(commentSignalKind("SKIPPED", "stuck_old_closed", null)).not.toBe("unanswered");
+  // Exhausted retries: fresh → FAILED for a person, older than two days → closed silently.
+  await prisma.instagramComment.update({ where: { id: f.ref.id }, data: { status: "WORKING", attempts: 9 } });
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishExhaustedComments(cut, 3)).toBe(1);
+  expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).status).toBe("SKIPPED");
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "status"='WORKING',"createdAt"=${new Date()},"updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishExhaustedComments(cut, 3)).toBe(1);
+  expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).status).toBe("FAILED");
+  expect(commentSignalKind("ESCALATED", "managed_core:reply_not_sent", null)).toBe("unanswered");
+  expect(commentSignalKind("ESCALATED", "lm_fb_write_dm_unconfirmed", null)).toBe("unanswered");
+  expect(plainCommentReason("ESCALATED", "lm_fb_write_dm_unconfirmed")).toContain("проверьте под постом");
+  expect(plainCommentReason("ESCALATED", "managed_core:reply_not_sent")).toMatch(/ответа нет/u);
+});
 it("UNKNOWN physical public receipt stays durable and cannot regenerate/repost on same source", async () => {
   const traceEnabled = process.env.BOT_TURN_TRACE_ENABLED, traceKey = process.env.BOT_TURN_TRACE_HMAC_KEY;
   const traces: BotTurnTracePayload[] = [];
@@ -643,7 +795,11 @@ it("UNKNOWN physical public receipt stays durable and cannot regenerate/repost o
   expect(await finishUnsentPublicAgentFailure(f.ref,"invalid_model_decision")).toBe(false);
   expect((await part(f)).status).toBe("UNKNOWN");
   expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).replyText).toBeNull();
-  expect(await handle(f)).toBe("skipped");
+  // 09.12.2026: the retry no longer circles WORKING forever — it closes for a person who checks under the post.
+  expect(await handle(f)).toBe("escalated");
+  expect(await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } }))
+    .toMatchObject({ status: "ESCALATED", note: "managed_core:unconfirmed_reply", replyText: null });
+  expect((await part(f)).status).toBe("UNKNOWN");
   expect(w.stats()).toEqual({ counts: 2, generations: 2, unexpected: 0 }); expect(w.posts).toHaveLength(1);
   const peer = await loadPeerAiBudget(`${f.row.channel}_COMMENTS`, f.row.authorId, null);
   expect(peer.row.aiTurnsToday).toBe(1); expect(peer.budget.known).toBe(false);

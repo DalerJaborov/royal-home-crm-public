@@ -216,7 +216,7 @@ ${question}`],
       publicAddress: null, publicLink: null, signature: String(n).repeat(64) });
     const value = { kind: "publication_properties", source: { channel: "INSTAGRAM", resourceId: "1", publicationId: "2" }, mappingSignature: "b".repeat(64),
       kinds: ["availability"], cards: [sold(1), sold(2)] } as CustomerAgentObservation;
-    expect(render([ev(value)], { surface: "public_comment", inputText: "Есть ещё?" })).toBe("Все объекты из этой подборки проданы. Подобрать похожие?");
+    expect(render([ev(value)], { surface: "public_comment", inputText: "Есть ещё?", requestedFacts: ["availability"] })).toBe("Все объекты из этой подборки проданы. Подобрать похожие?");
   });
 });
 

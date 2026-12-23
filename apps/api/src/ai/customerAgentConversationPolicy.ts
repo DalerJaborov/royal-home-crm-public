@@ -1,8 +1,9 @@
 /** Presentation intent only. Neither rule grants a tool, identity or send.
  * Public praise uses the same free social path as the legacy comment handler,
  * but a positive allowlist avoids thanking an angry/ambiguous reaction. */
-import {detectCustomerCoreLanguage as detectClientLanguage, customerColloquialTajikLanguage} from './customerDmLanguage.js';
+import {detectCustomerCoreLanguage as detectClientLanguage, groundedCustomerDmLanguage, resolveCustomerDmLanguage} from './customerDmLanguage.js';
 import {clientOwnWords} from './untrustedContent.js';
+import {commentAsksUsToSell,customerBuyerEvidence,detectSellerAdvert} from '../lib/publicCommentAbuse.js';
 const positiveEmoji = /(?:👍|👏|🙌|🤝|💪|🔥|✨|🌟|⭐|❤|🧡|💛|💚|💙|💜|🤍|🩷|💕|💖|💗|💓|💞|😍|🥰|🤩|😊|💐|🌹)[\uFE0F\u{1F3FB}-\u{1F3FF}]*/gu;
 const appreciation = /^(?:спасибо(?: большое| вам)?|большое спасибо|благодарю|благодарим|(?:очень )?красивая квартира|красиво|очень красиво|красота|класс|супер|круто|отлично|молодцы|рахмат|раҳмат|ташаккур|зур|зӯр|офарин|аҳсан|зебо(?: бдай)?|бисёр зебо|(?:бехтарин|беҳтарин)(?: (?:хона|макон)(?: бдай)?)?|(?:мутахасиси|мутахассиси|агенти|агентои|корманди|ширкати|хизмати|кори) (?:бехтарин|беҳтарин|хуб|зур|зӯр|олӣ|оли)(?: (?:ҳастед|хастед|ҳастен|хастен|аст))?)$/u;
 // ↑ «мутахасиси бехтарин» (прод 24.11.2026, находка 32: похвала ушла по-русски с «Не могу гарантировать юридическую чистоту»).
@@ -29,16 +30,22 @@ export function customerPublicReactionText(kind:'price_objection'|'appearance_ob
  */
 // Без русских повелительных на «-ай» (ревью #418: «Отдыхай»): -хай, -шай, -чай, -жай, -щай, -гай, -кай, -инай, -ывай, -ивай.
 const TAJIK_COPULA_WORD=/(?:^|[^\p{L}])(?!\p{L}*(?:[хшчжщгк]ай|инай|ывай|ивай)(?:$|[^\p{L}]))\p{L}{3,}[бзлмнстф]ай(?=$|[^\p{L}])/iu;
+/**
+ * ЯЗЫК ОТВЕТА ПОД ПОСТОМ — ДВЕРЬ ЯЗЫКА ЯДРА (ai/customerDmLanguage.ts, поток B 22.12.2026), своего детектора здесь нет
+ * (охота 22.12: 9 таджикских комментариев за 10 дней получили ответ по-русски — «Кисой шохмансурай», «Бехад кимат»,
+ * «400 та шава ма харидор»). Сначала язык, за который ядро ручается (`groundedCustomerDmLanguage`: просьба о языке,
+ * персидский, таджикская латиница, слова-маркеры); потом только комментарийные подсказки (связка «-ай», таджикская
+ * реакция или похвала); иначе — общий выбор ядра (`resolveCustomerDmLanguage`, по умолчанию русский).
+ */
 export function customerPublicLanguage(input:string):'ru'|'tg' {
   const text=input.replace(/@[\p{L}\p{N}_.-]+/gu,' ').trim();
-  const detected=detectClientLanguage(text);
-  if(detected==='tg')return 'tg';
-  if(customerColloquialTajikLanguage(text))return 'tg';
-  if(detected==='ru')return 'ru';
-  if(TAJIK_COPULA_WORD.test(text.toLowerCase()))return 'tg';
+  const grounded=groundedCustomerDmLanguage(text);
+  if(grounded)return grounded;
+  if(detectClientLanguage(text)!=='ru'&&TAJIK_COPULA_WORD.test(text.toLowerCase()))return 'tg';
   const tajikReaction=customerPublicReaction(text)&&/безеб|бе зеб|ика бардакай|кимат/iu.test(text);
   const tajikPraise=isCustomerPublicAppreciation(text)&&/зебо|бехтарин|офарин|зур/iu.test(text);
-  return tajikReaction||tajikPraise?'tg':'ru';
+  if(tajikReaction||tajikPraise)return 'tg';
+  return resolveCustomerDmLanguage(text);
 }
 
 /**
@@ -46,18 +53,14 @@ export function customerPublicLanguage(input:string):'ru'|'tg' {
  * получили ответ «Объекти №219: нархаш…» про НАШ объект). Признаки: слово продажи, вопроса нет, и есть своё — «дорем/дорам», номер,
  * площадь, этаж, сотки. «Хонаи фурӯшӣ доред?» (покупатель спрашивает) сюда не попадает: «доред» и «?».
  */
-// Ревью #418: продавец — только по первому лицу («дорем», «продаю», «мефурӯшам»); «Хонаи фурӯшӣ … нархаш чанд» и «Продается 3 комн …
-// сколько» — покупатель с вопросом. Второй признак — номер телефона (9 цифр, с 992 — 12): цена из семи цифр телефоном не считается.
-const SELL_WORD=/(?:^|[^\p{L}])(?:фур[уӯ]ш\p{L}*|фрӯш\p{L}*|фруш\p{L}*|продаю|продам|продаём|продаем|продается|продаётся|продаж\p{L}*)/iu;
-const FIRST_PERSON_SELL=/(?:^|[^\p{L}])(?:дорем|дорам|дорум|дорим|продаю|продаём|продаем|продам|продадим|мефур[уӯ]шам|мефур[уӯ]шем|мефрушам|мефрушем|фур[уӯ]шам|фур[уӯ]шем|есть\s+у\s+(?:меня|нас)|у\s+(?:меня|нас)\s+есть)(?=$|[^\p{L}])/iu;
-const BUYER_QUESTION=/(?:^|[^\p{L}])(?:чанд|нарх\p{L}*|сколько|скока|цена|цену|почём|почем|стоит|доред|дорен|есть\s+ли|продаёте|продаете|мефур[уӯ]шед|кучо\p{L}*|куҷо\p{L}*|где)(?=$|[^\p{L}])/iu;
-function phoneInText(text:string):boolean {
-  return (text.match(/\+?\d[\d\s-]{6,16}\d/gu)??[]).some(run=>{ const d=run.replace(/\D/gu,''); return d.length===9||(d.length===12&&d.startsWith('992')); });
-}
+// Одна дверь «объявление продавца» с модерацией (охота 22.12.2026, lib/publicCommentAbuse.ts::detectSellerAdvert): прежний свой
+// список здесь считал «нарх» словом покупателя, и «Хонаи фуруши … нарх 310, 9…» получал «Шумо кадом объектро дар назар доред?».
+// Продавец, который просит нас помочь, тоже получает приглашение в личку; покупатель с вопросом — нет.
 export function customerPublicSellerOffer(input:string):boolean {
-  const text=clientOwnWords(input??'').replace(/@[\p{L}\p{N}_.-]+/gu,' ').normalize('NFKC').toLowerCase();
-  if(!text.trim()||/[?؟]/u.test(text)||BUYER_QUESTION.test(text))return false;
-  return FIRST_PERSON_SELL.test(text)||(SELL_WORD.test(text)&&phoneInText(text));
+  const text=clientOwnWords(input??'').replace(/@[\p{L}\p{N}_.-]+/gu,' ').normalize('NFKC');
+  if(!text.trim())return false;
+  if(commentAsksUsToSell(text))return true;
+  return !!detectSellerAdvert(text,{withoutPhone:true})&&!customerBuyerEvidence(text);
 }
 export function customerPublicSellerOfferText(language:'ru'|'tg',phone:string):string {
   return language==='tg'

@@ -87996,9 +87996,9 @@
            "c": [
             {
              "k": "do",
-             "t": "rememberCorePeerName(message);",
+             "t": "notePeerNameHint(message.channel, message.senderId, message.name);",
              "a": [
-              "дословно из кода"
+              "зовёт notePeerNameHint()"
              ],
              "c": []
             }
@@ -115764,6 +115764,14 @@
              "c": []
             }
            ]
+          },
+          {
+           "k": "do",
+           "t": "const who = chatNameForStaff(row.name) || `диалог ${channelLabel(row.channel)}`;",
+           "a": [
+            "зовёт chatNameForStaff()"
+           ],
+           "c": []
           },
           {
            "k": "do",

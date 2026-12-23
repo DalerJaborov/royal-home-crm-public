@@ -81,7 +81,7 @@ const ENGLISH_WORDS =
  * английскими не бывают; «in»/«to» сюда НЕ входят, они двусмысленны и в английском счёте не участвуют.
  */
 const TAJIK_LATIN_WORDS =
-  /(^|[^a-z])(salom|assalomu|alaykum|alejkum|rahmat|tashakkur|khona|xona|hona|honai|khonai|xonai|chand|chandta|pul|kuja|kujo|kucho|kuchost|kujost|narkh|narx|narxi|narxash|nark|dorem|doram|dorad|darkor|nest|hast|ast|ki|va|bo|ba|az|dar|baroi|mekhokham|mexoham|mehocham|mekhoham|lozim|mumkin|khub|xub|chi|kay|arzon|qimat|kor|bormi|kvartira|ofis|ofisatonro?)([^a-z]|$)/gi;
+  /(^|[^a-z])(salom|assalomu|alaykum|alejkum|rahmat|tashakkur|khona|xona|hona|honai|khonai|xonai|chand|chandta|pul|kuja|kujo|kucho|kuchost|kujost|narkh|narx|narxi|narxash|narxw|narxsh|narhi|narhash|nark|dorem|doram|dorad|darkor|nest|hast|ast|ki|va|bo|ba|az|dar|baroi|mekhokham|mexoham|mehocham|mekhoham|lozim|mumkin|khub|xub|chi|kay|arzon|qimat|kor|bormi|kvartira|ofis|ofisatonro?)([^a-z]|$)/gi;
 const ENGLISH_STRONG_WORDS =
   /(^|[^a-z])(the|and|you|your|are|is|does|have|has|can|could|would|want|need|price|how|much|many|what|where|when|hello|please|thanks|thank|apartment|apartments|house|buy|sell|rent|for|with|about|of)([^a-z]|$)/gi;
 

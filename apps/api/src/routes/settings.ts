@@ -666,6 +666,8 @@ const secretField = (max: number, kind: SecretKind = "generic") =>
     })
     .optional();
 
+/** Рубильники комментариев под постами — в журнал действий одним списком (охота 22.12.2026). */
+const COMMENT_SWITCH_KEYS = ["commentFailureWatchEnabled", "commentSmearModerationEnabled", "commentDeleteAfterRefusedHideEnabled"] as const;
 const settingsUpdateSchema = z.object({
   /** ОБЛОЖКИ ДЛЯ СОЦСЕТЕЙ (23.09.2026): как выбирается шаблон на публикацию.
    *  FIXED — всегда `coverTemplateId`, RANDOM — случайный из отмеченных. */
@@ -831,6 +833,8 @@ const settingsUpdateSchema = z.object({
   botCanAnswerComments: z.boolean().optional(),
   /** Комментарий со сбоем бота (ИИ недоступен, отказ ядра, застрял) — сводкой человеку (15.11.2026). */
   commentFailureWatchEnabled: z.boolean().optional(),
+  commentSmearModerationEnabled: z.boolean().optional(),
+  commentDeleteAfterRefusedHideEnabled: z.boolean().optional(),
   /** Передача РОП: уведомлять директора с кнопками «Подтвердить» / «Отклонить» (16.11.2026). */
   ropTransferAlertEnabled: z.boolean().optional(),
   /** «Соедините с оператором»: бот записывает запрос звонка и зовёт агентов. */
@@ -2067,8 +2071,9 @@ settingsRouter.patch("/", requireAuth, requirePermission("settings.manage"), req
     // Выключенная сверка — «не дошедшее до CRM никто не увидит»: кто и когда, должно быть видно.
     ...(rest.messengerInboxReconcileEnabled !== undefined ? { messengerInboxReconcileEnabled: rest.messengerInboxReconcileEnabled } : {}),
     ...(rest.instagramInboxReconcileEnabled !== undefined ? { instagramInboxReconcileEnabled: rest.instagramInboxReconcileEnabled } : {}),
-    // Выключенный сторож — «комментарий со сбоем бота никто не заметит»: кто и когда, должно быть видно.
-    ...(rest.commentFailureWatchEnabled !== undefined ? { commentFailureWatchEnabled: rest.commentFailureWatchEnabled } : {}),
+    // Рубильники комментариев (сторож сбоев, скрытие клеветы, удаление объявления, которое Meta не дала скрыть):
+    // выключенный выглядит как поломка, включённое удаление необратимо — кто и когда, должно быть видно.
+    ...Object.fromEntries(COMMENT_SWITCH_KEYS.filter((k) => rest[k] !== undefined).map((k) => [k, rest[k]])),
     // Выключенное уведомление директору о передачах РОП — кто и когда выключил, должно быть видно.
     ...(rest.ropTransferAlertEnabled !== undefined ? { ropTransferAlertEnabled: rest.ropTransferAlertEnabled } : {}),
     // Смена весов KPI меняет и рейтинг, и распределение лидов — в журнале
