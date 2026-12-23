@@ -1,4 +1,4 @@
-import { hidePhonesCompletely } from "./phoneTextMask.js";
+import { hidePhonesCompletely, textHasPhone } from "./phoneTextMask.js";
 import type { ContactFacts } from "@royal-home/shared";
 
 /**
@@ -59,6 +59,19 @@ function text(value: unknown, max = 40): string | null {
   return typeof value === "string" && value.trim() ? value.trim().replace(/\s+/g, " ").slice(0, max) : null;
 }
 
+/**
+ * Место словами клиента или модели (район, «Хисор», ориентир): с номером внутри — не подпись (ревью 24.12.2026: «тел 93 123
+ * 45 67» в месте уходил в название чата мимо права на телефон). Номер не прячем внутри, а выкидываем место целиком.
+ */
+function placeText(value: unknown, max = 30): string | null {
+  const t = text(value, max);
+  return t && !textHasPhone(t) ? t : null;
+}
+
+/** Больше этого бюджет или цена не бывают: «931234567» — это номер, а не «до 931235 тыс.» (ревью 24.12.2026). */
+const AMOUNT_LIMIT = 50_000_000;
+const sane = (n: number | null) => (n && n <= AMOUNT_LIMIT ? n : null);
+
 /** «2», «2-комнатная», «2к»: первая отдельная цифра 1–9 — комнаты. Словами («двушка») не разбираем. */
 function roomsOf(value: unknown): number | null {
   if (typeof value === "number") return value >= 1 && value <= 9 ? Math.round(value) : null;
@@ -73,7 +86,9 @@ function fact(facts: ContactFacts | null | undefined, key: string): unknown {
 
 const fmt = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)} тыс.` : String(Math.round(n)));
 
-function money(max: number | null, min: number | null): string | null {
+function money(rawMax: number | null, rawMin: number | null): string | null {
+  const max = sane(rawMax);
+  const min = sane(rawMin);
   if (max) return `до ${fmt(max)}`;
   if (min) return `от ${fmt(min)}`;
   return null;
@@ -89,6 +104,7 @@ function amountWords(value: unknown): string | null {
   if (!Number.isFinite(base) || base <= 0) return null;
   const unit = (m[2] ?? "").toLowerCase();
   const n = unit === "млн" || unit === "mln" ? base * 1_000_000 : unit ? base * 1000 : base;
+  if (!sane(n)) return null;
   return `${fmt(n)}${/\$|долл|usd|dollar/iu.test(value) ? " $" : ""}`;
 }
 
@@ -110,8 +126,8 @@ function readOperator(raw: unknown): OperatorMemory | null {
   return {
     role: role && role !== "unknown" ? role : null,
     rooms: roomsOf(d.rooms),
-    district: text(d.district, 30),
-    place: text(Reflect.get(raw, "place"), 30),
+    district: placeText(d.district),
+    place: placeText(Reflect.get(raw, "place")),
     budget: amountWords(d.budget),
     price: amountWords(d.price),
   };
@@ -121,7 +137,9 @@ function propertyTitle(p: ChatInterestProperty): ChatInterest {
   const land = p.type === "LAND";
   const rooms = !land && p.rooms ? `${p.rooms}к` : null;
   // Ориентир пишут агенты руками — номер собственника туда тоже попадает: закрываем целиком (сторож audit:property-text-mask).
-  const where = text(p.landmark ? hidePhonesCompletely(p.landmark) : null, 30) ?? text(p.districtName, 30);
+  // Ориентир с номером внутри не показываем вовсе (маска оставила бы «тел ***» в названии чата).
+  const landmark = p.landmark ? hidePhonesCompletely(p.landmark) : null;
+  const where = (landmark && landmark === p.landmark ? placeText(landmark) : null) ?? placeText(p.districtName);
   const title = [`Спрашивает №${p.shortId}`, land ? "участок" : p.type === "HOUSE" ? "дом" : rooms, where].filter(Boolean).join(" · ");
   return { title, budget: null, badge: land ? "Уч." : rooms, kind: "buy" };
 }
@@ -137,25 +155,25 @@ export function buildChatInterest(input: {
 }): ChatInterest | null {
   const draft = input.draft && typeof input.draft === "object" ? input.draft : null;
   const op = readOperator(input.operator);
+  const intent = typeof draft?.intent === "string" ? draft.intent : null;
+  const kind: ChatInterest["kind"] =
+    (op?.role ? OPERATOR_KIND[op.role] ?? null : null) ??
+    (intent === "buy" || intent === "rent" || intent === "sell" || intent === "job" ? intent : CATEGORY_KIND[input.category ?? ""] ?? null);
 
-  // Объект разговора называет чат точнее всего, но только покупателю: у продавца свой объект, у соискателя — работа.
+  // Объект разговора называет чат точнее всего, но только покупателю: у продавца свой объект, у соискателя — работа
+  // (ревью 24.12.2026: «Спрашивает №…» стояло у продавца по черновику и категории досье, не только по памяти оператора).
   // Покупатель «вообще» (роль buyer) с собственными пожеланиями — по пожеланиям: объект мог быть лишь поводом написать.
-  if (input.property && (!op?.role || op.role === "buyer_property" || (op.role === "buyer" && !op.rooms && !op.district))) {
+  if (input.property && kind !== "sell" && kind !== "job" && (!op?.role || op.role === "buyer_property" || (op.role === "buyer" && !op.rooms && !op.district))) {
     return propertyTitle(input.property);
   }
 
   const rooms = op?.rooms ?? num(draft?.rooms) ?? num(fact(input.facts, "rooms"));
-  const district = op?.district ?? text(draft?.districtName) ?? text(fact(input.facts, "districtName") ?? fact(input.facts, "district"));
+  const district = op?.district ?? placeText(draft?.districtName) ?? placeText(fact(input.facts, "districtName") ?? fact(input.facts, "district"));
   // Место вне Душанбе словами клиента («Хисор»): когда района нет.
   const where = district ?? op?.place ?? null;
   const type = (text(draft?.type) ?? text(fact(input.facts, "type")) ?? "").toLowerCase();
   const max = num(draft?.budgetMax) ?? num(fact(input.facts, "budgetMax"));
   const min = num(draft?.budgetMin) ?? num(fact(input.facts, "budgetMin"));
-
-  const intent = typeof draft?.intent === "string" ? draft.intent : null;
-  const kind: ChatInterest["kind"] =
-    (op?.role ? OPERATOR_KIND[op.role] ?? null : null) ??
-    (intent === "buy" || intent === "rent" || intent === "sell" || intent === "job" ? intent : CATEGORY_KIND[input.category ?? ""] ?? null);
 
   const land = /участ|земл|замин/.test(type);
   const house = !land && /(^|\s)дом|ҳавлӣ|хавли|house/.test(type);

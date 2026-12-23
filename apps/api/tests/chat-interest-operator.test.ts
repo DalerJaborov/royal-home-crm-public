@@ -58,3 +58,31 @@ describe("подпись из памяти оператора", () => {
     expect(buildChatInterest({ operator: "мусор" })).toBeNull();
   });
 });
+
+describe("замечания ревью 24.12.2026", () => {
+  const property = { shortId: 256, rooms: 2, landmark: "Дом печати", districtName: "Сино", type: "APARTMENT" };
+
+  it("номер в месте, районе, ориентире не проходит ни в одно поле подписи", () => {
+    const fields = (r: ReturnType<typeof buildChatInterest>) => JSON.stringify(r);
+    expect(fields(buildChatInterest({ operator: op("seller", {}, { place: "тел 93 123 45 67" }) }))).not.toMatch(/123\D?45\D?67/);
+    expect(fields(buildChatInterest({ operator: op("buyer", { rooms: "2", district: "Сино 931234567" }) }))).not.toMatch(/931234567/);
+    expect(fields(buildChatInterest({ draft: { intent: "buy", districtName: "+992 93 123 45 67" } as never }))).not.toMatch(/123\D?45\D?67/);
+    expect(fields(buildChatInterest({ property: { ...property, landmark: null, districtName: "93 123 45 67" } }))).not.toMatch(/123\D?45\D?67/);
+  });
+
+  it("«Спрашивает №…» только у покупателя: продавцу и соискателю — их подпись", () => {
+    expect(buildChatInterest({ operator: op("seller", { rooms: "3", district: "Варзоб" }), property })?.title).toBe("Продаёт 3к · Варзоб");
+    expect(buildChatInterest({ draft: { intent: "sell" } as never, property })?.title).not.toMatch(/Спрашивает/);
+    expect(buildChatInterest({ category: "SELLER", property })?.title).not.toMatch(/Спрашивает/);
+    expect(buildChatInterest({ category: "JOB", property })?.title).toBe("Ищет работу");
+    expect(buildChatInterest({ property })?.title).toBe("Спрашивает №256 · 2к · Дом печати");
+  });
+
+  it("бюджет, похожий на номер или больше разумного, не показывается", () => {
+    expect(buildChatInterest({ operator: op("buyer", { rooms: "2", budget: "931234567" }) })?.budget).toBeNull();
+    expect(buildChatInterest({ operator: op("buyer", { rooms: "2", budget: "900 млн" }) })?.budget).toBeNull();
+    expect(buildChatInterest({ draft: { intent: "buy", rooms: 2, budgetMax: 931234567 } as never })?.budget).toBeNull();
+    expect(buildChatInterest({ operator: op("buyer", { rooms: "2", budget: "650000" }) })?.budget).toBe("до 650 тыс.");
+    expect(buildChatInterest({ operator: op("seller", { rooms: "3", price: "1,2 млн" }) })?.budget).toBe("1200 тыс.");
+  });
+});

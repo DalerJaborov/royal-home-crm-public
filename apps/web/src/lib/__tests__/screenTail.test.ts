@@ -25,3 +25,14 @@ describe("readScreenTail", () => {
     expect(readScreenTail({ ...iphone, vvHeight: 954 })).toBe(2);
   });
 });
+
+describe("покраска фона под слоем — только при найденном хвосте (ревью 24.12.2026)", () => {
+  it("каждое правило `html:has(...)` п. 9 ограничено признаком data-screen-tail", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const css = readFileSync(join(__dirname, "..", "..", "theme-2026-mobile-shell.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap((m) => m[1].split(",")).map((s) => s.trim()).filter((s) => /^html[^\s]*:has\(/.test(s));
+    expect(selectors.length).toBeGreaterThan(0);
+    for (const sel of selectors) expect(sel).toMatch(/^html[^\s:]*\[data-screen-tail\]/);
+  });
+});

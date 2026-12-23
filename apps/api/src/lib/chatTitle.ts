@@ -4,7 +4,7 @@ import type { ContactFacts } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { buildChatInterest, type ChatInterest, type ChatInterestProperty } from "./chatInterest.js";
 import { clientNamePhoneSafe, clientPhoneFor } from "./clientPhone.js";
-import { HIDDEN_ORIGIN_NAME } from "./clientOrigin.js";
+import { HIDDEN_ORIGIN_NAME, clientNameFor } from "./clientOrigin.js";
 
 /**
  * НАЗВАНИЕ ЧАТА — ОДНА ДВЕРЬ (владелец 24.12.2026: «почему чаты приходят без имени… чтобы было легче их находить»).
@@ -60,7 +60,10 @@ export interface ChatTitleInput {
 
 /** Название чата для показа и признак «настоящего имени нет» (кружок тогда несёт метку интереса). */
 export function chatDisplayName(input: ChatTitleInput): { name: string; unnamed: boolean } {
-  if (input.name) return { name: input.name, unnamed: false };
+  // Ник канала («@nick») без права на источник скрыт: это не имя, а след канала — дальше подпись интереса или «Клиент, день»
+  // (ревью 24.12.2026: раньше вместо подписи «Ищет 2к · Сино» стояло голое «Клиент»).
+  const name = input.name && (input.canSeeOrigin || clientNameFor(input.name, false) === input.name) ? input.name : null;
+  if (name) return { name, unnamed: false };
   if (input.interest?.title) return { name: clientNamePhoneSafe(input.interest.title, input.phonesAllowed), unnamed: true };
   const phone = input.canSeeOrigin && input.channel === "WHATSAPP" ? whatsappPhone(input.subscriberId) : null;
   if (phone) return { name: clientPhoneFor(phone, input.phonesAllowed), unnamed: true };

@@ -993,7 +993,8 @@ function conversationTitle(c: TitleSource, canSeeOrigin: boolean, phonesAllowed:
   // Название — одной дверью (lib/chatTitle.ts): имя, иначе интерес, иначе номер WhatsApp по праву, иначе «Instagram, 24 дек».
   const title = stubCard && !shown.name && !interest && safeName
     ? { name: withHiddenConversationOrigin({ name: safeName }, canSeeOrigin).name!, unnamed: true }
-    : chatDisplayName({ name: shown.name, interest, channel: c.channel, subscriberId: c.subscriberId, createdAt: c.createdAt, canSeeOrigin, phonesAllowed });
+    // Имя — до скрытия источника: ник без права на источник chatDisplayName уберёт сам и покажет подпись интереса.
+    : chatDisplayName({ name: stubCard ? profileName : safeName ?? profileName, interest, channel: c.channel, subscriberId: c.subscriberId, createdAt: c.createdAt, canSeeOrigin, phonesAllowed });
   return { ...title, channel: shown.channel ?? null };
 }
 

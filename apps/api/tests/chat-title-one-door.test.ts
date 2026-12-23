@@ -154,3 +154,28 @@ describe("полоса «объект продавца» в переписке (
     expect(r.body.chatSummary).toBe("Продаёт 6к · Варзоб");
   });
 });
+
+describe("замечания ревью 24.12.2026", () => {
+  const day = new Date("2026-12-24T08:00:00Z");
+  it("без права на источник ник не превращается в «Клиент»: у безымянного видна подпись интереса", () => {
+    const interest = { title: "Ищет 2к · Сино", budget: null, badge: "2к", kind: "buy" as const };
+    expect(chatDisplayName({ name: "@some.nick", interest, channel: "INSTAGRAM", subscriberId: "x", createdAt: day, canSeeOrigin: false, phonesAllowed: false }))
+      .toEqual({ name: "Ищет 2к · Сино", unnamed: true });
+    expect(chatDisplayName({ name: "@some.nick", interest: null, channel: "INSTAGRAM", subscriberId: "x", createdAt: day, canSeeOrigin: false, phonesAllowed: false }).name)
+      .toBe("Клиент, 24 дек");
+    expect(chatDisplayName({ name: "Мадина", interest, channel: "INSTAGRAM", subscriberId: "x", createdAt: day, canSeeOrigin: false, phonesAllowed: false }).name).toBe("Мадина");
+  });
+
+  it("полоса продавца берёт только подпись продавца, не покупателя", async () => {
+    const seller = await prisma.client.create({ data: { fullName: "Продавец ПР-000002", kind: "SELLER", phone: `fixture-title2-${runId}`, source: "INSTAGRAM", acceptedAt: new Date() } as never });
+    const c = await prisma.botConversation.create({ data: { subscriberId: `title-${runId}-buyer-of-seller`, channel: "INSTAGRAM", clientId: seller.id, messages: [], lastMessageAt: new Date(), leadOnlyPending: op("buyer", { rooms: "2", district: "Сино" }) } as never });
+    try {
+      const r = await request(app).get(`/api/v1/clients/${seller.id}/seller-object`).set("Authorization", `Bearer ${adminToken}`);
+      expect(r.status).toBe(200);
+      expect(r.body.chatSummary ?? null).toBeNull();
+    } finally {
+      await prisma.botConversation.delete({ where: { id: c.id } });
+      await prisma.client.delete({ where: { id: seller.id } });
+    }
+  });
+});

@@ -301,7 +301,7 @@
     },
     "apps/api/src/lib/chatTitle.ts": {
       "count": 1,
-      "reason": "interest.title — подпись чата из памяти бота («Продаёт 3к · Сино»), не поле объекта; номер закрывает clientNamePhoneSafe по праву clients.viewPhone, ориентир объекта уже прошёл hidePhonesCompletely"
+      "reason": "interest.title — подпись чата из памяти бота («Продаёт 3к · Сино»), не поле объекта: места с номером внутри buildChatInterest выкидывает целиком (placeText/textHasPhone), ориентир объекта сначала проходит hidePhonesCompletely, итог ещё раз закрывает clientNamePhoneSafe по праву clients.viewPhone; тест chat-interest-operator «номер в месте…»"
     },
     "apps/api/src/lib/clientAutopilot.ts": {
       "danger": 1,
@@ -1215,7 +1215,7 @@
     },
     "apps/api/src/routes/clients/sellerObject.ts": {
       "count": 1,
-      "reason": "interest.title — подпись чата из памяти бота («Продаёт 3к · Сино»), не поле объекта; номер закрывает clientNamePhoneSafe по праву clients.viewPhone, ориентир объекта уже прошёл hidePhonesCompletely"
+      "reason": "interest.title — подпись чата из памяти бота («Продаёт 3к · Сино»), не поле объекта: места с номером внутри buildChatInterest выкидывает целиком (placeText/textHasPhone), ориентир объекта сначала проходит hidePhonesCompletely, итог ещё раз закрывает clientNamePhoneSafe по праву clients.viewPhone; тест chat-interest-operator «номер в месте…»"
     },
     "apps/api/src/routes/clients/suggestions.ts": {
       "danger": 2,
