@@ -34,3 +34,9 @@
 - Сторож `scripts/audit-property-text-mask.mjs`: правило 2 — файл в `routes/`, где вложенный `property` выбирает название или адрес, обязан звать маску (разбор потока такие места не видел: строка Prisma уходит в ответ целиком). Числа в `.property-text-mask-baseline.json` уменьшены.
 - Осталось в базе сторожа (не входило в задачу): подписи в `lib/stuckWork.ts`, `lib/agentGlance.ts`, `lib/missionControlGaps.ts`, `lib/expenseQueries.ts` и др. `constructionRegistry.ts` и `expenseWorkspace.ts` отдают название стройки и контрагента, не объекта.
 - Тест: `tests/property-title-mask-more-routes.test.ts` (8), проверки сторожа в `scripts/audit-property-text-mask.test.mjs`.
+
+## 6. Одинаковый ответ на запрос кода для номера без учётки
+
+- Подсказка — последние цифры набранного номера (`maskPhoneForHint(phone)`), а не заглушка; пауза до повтора (429) и 5 кодов за час (503 с `retryAt`) — те же, что у сотрудника с незнакомого устройства (`issueUnknownPhoneCode` в `lib/loginSmsCode.ts`, счёт в памяти, не больше 5000 номеров).
+- Не выравнивалось нарочно: канал (`push`/`sms`) и `telegramAvailable` остаются честными — сотрудник с опечаткой в номере иначе ждал бы уведомление, которого не будет. Суточные пределы и время ответа тоже не повторяются.
+- Тест: `tests/login-code-unknown-phone-same-answer.test.ts`. В `login-code-push-session.test.ts` коды входа и обычные уведомления теперь считаются раздельно (обычное уведомление из фона соседнего шага делало проверку нестабильной).

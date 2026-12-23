@@ -14,7 +14,7 @@ import { createOrRefreshSession, touchSession, revokeSession } from "../lib/sess
 import { isTransientDbError } from "../lib/concurrency.js";
 import { logSystemError } from "../lib/systemError.js";
 import { clearLoginFailures, recordLoginFailure, throttleLoginIfNeeded } from "../lib/loginThrottle.js";
-import { ackLoginCodePush, codeSourceFor, issueLoginCode, maskPhoneForHint, verifyLoginCode } from "../lib/loginSmsCode.js";
+import { ackLoginCodePush, codeSourceFor, issueLoginCode, issueUnknownPhoneCode, maskPhoneForHint, verifyLoginCode } from "../lib/loginSmsCode.js";
 import { clientDeviceId } from "../lib/deviceKey.js";
 import { staffPhoneLookupForms } from "@royal-home/shared";
 import { buildAuthenticationOptions, verifyAuthentication, passkeyLoginEnabled } from "../lib/passkeys.js";
@@ -95,7 +95,6 @@ export async function issueSession(
  * Срок — константа STEP_UP_MINUTES (lib/settingsConstants.ts).
  */
 
-const DUMMY_HINT = maskPhoneForHint("000000000");
 
 /**
  * ВХОД ПО КОДУ — ШАГ 1 (19.10.2026, пароли убраны решением владельца).
@@ -146,12 +145,22 @@ authRouter.post("/login/code", async (req, res) => {
   });
   if (!agent) {
     recordLoginFailure(phone);
-    // Тот же вид ответа, что у настоящей учётки. Токен подписан на несуществующий
-    // id — проверка кода по нему всегда скажет «Неверный код».
+    // Тот же вид ответа, что у настоящей учётки (23.12.2026): подсказка — цифры набранного номера,
+    // пауза до повтора и предел за час — те же (issueUnknownPhoneCode). Канал и признак Telegram
+    // честные: сотрудник с опечаткой в номере не должен ждать уведомление, которого не будет.
+    // Токен подписан на несуществующий id — проверка кода по нему всегда скажет «Неверный код».
+    const emulated = issueUnknownPhoneCode(phone);
+    if (!emulated.ok) {
+      if (emulated.retryAfterSec !== undefined) {
+        res.set("Retry-After", String(emulated.retryAfterSec));
+        return res.status(429).json({ error: emulated.error, resendAfterSec: emulated.retryAfterSec });
+      }
+      return res.status(503).json({ error: emulated.error, ...blockedBody(emulated.blockedUntilMs, emulated.blockReason) });
+    }
     return res.json({
       pendingToken: signPending2faToken(`none:${randomUUID()}`, "sms"),
       channel: "sms",
-      phoneHint: DUMMY_HINT,
+      phoneHint: maskPhoneForHint(phone),
       resendAfterSec: 60,
       telegramAvailable: false,
     });

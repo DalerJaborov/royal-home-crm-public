@@ -223,6 +223,48 @@ function hashCode(agentId: string, code: string): string {
 }
 
 /** Номер для подсказки на экране: •• ••• 06 61. */
+const RESEND_ERROR = "Код уже отправлен. Дождитесь окончания таймера перед повторной отправкой.";
+
+/** Блок «5 кодов за час»: снимется, когда самый ранний из пяти выйдет из окна; вверх до минуты. */
+function hourBlock(fifthNewestMs: number) {
+  const rawUntil = fifthNewestMs + 60 * 60 * 1000;
+  return {
+    ok: false as const,
+    error: "Слишком много кодов за час. Попробуйте позже или обратитесь к директору",
+    blockedUntilMs: Math.floor(rawUntil / 60_000) * 60_000 + 60_000,
+    blockReason: "hour" as const,
+  };
+}
+
+/**
+ * НОМЕР БЕЗ УЧЁТКИ ОТВЕЧАЕТ ТЕМИ ЖЕ ПРЕДЕЛАМИ (23.12.2026): пауза до повтора и 5 кодов за час, как у
+ * сотрудника с незнакомого устройства, — иначе по второму запросу видно, есть ли учётка. Код никуда не
+ * уходит; счёт в памяти процесса по последним девяти цифрам, не больше UNKNOWN_PHONE_KEYS_MAX номеров.
+ * Суточные пределы здесь не повторяются: до них раньше срабатывает часовой.
+ */
+const unknownPhoneIssues = new Map<string, number[]>();
+const UNKNOWN_PHONE_KEYS_MAX = 5000;
+
+export function issueUnknownPhoneCode(
+  phone: string,
+  now = Date.now()
+): { ok: true } | { ok: false; error: string; retryAfterSec?: number; blockedUntilMs?: number; blockReason?: "hour" } {
+  const key = phone.replace(/\D/g, "").slice(-9);
+  const recent = (unknownPhoneIssues.get(key) ?? []).filter((t) => now - t < 60 * 60 * 1000 && t <= now);
+  if (recent[0] !== undefined && now - recent[0] < LOGIN_SMS_RESEND_MS) {
+    return { ok: false, error: RESEND_ERROR, retryAfterSec: Math.ceil((LOGIN_SMS_RESEND_MS - (now - recent[0])) / 1000) };
+  }
+  if (recent.length >= LOGIN_SMS_PER_HOUR) return hourBlock(recent[LOGIN_SMS_PER_HOUR - 1]);
+  recent.unshift(now);
+  unknownPhoneIssues.delete(key);
+  if (unknownPhoneIssues.size >= UNKNOWN_PHONE_KEYS_MAX) {
+    for (const [k, times] of unknownPhoneIssues) if (!times.length || now - times[0] >= 60 * 60 * 1000) unknownPhoneIssues.delete(k);
+    while (unknownPhoneIssues.size >= UNKNOWN_PHONE_KEYS_MAX) unknownPhoneIssues.delete(unknownPhoneIssues.keys().next().value!);
+  }
+  unknownPhoneIssues.set(key, recent);
+  return { ok: true };
+}
+
 export function maskPhoneForHint(phone: string): string {
   const d = phone.replace(/\D/g, "");
   return d.length >= 4 ? `•• ••• ${d.slice(-4, -2)} ${d.slice(-2)}` : "••••";
@@ -368,20 +410,13 @@ export async function issueLoginCode(agent: CodeAgent, channel?: LoginCodeChanne
     const latest = recent[0];
     if (latest && now - latest.createdAt.getTime() < LOGIN_SMS_RESEND_MS) {
       const retryAfterSec = Math.ceil((LOGIN_SMS_RESEND_MS - (now - latest.createdAt.getTime())) / 1000);
-      return { ok: false as const, error: "Код уже отправлен. Дождитесь окончания таймера перед повторной отправкой.", retryAfterSec };
+      return { ok: false as const, error: RESEND_ERROR, retryAfterSec };
     }
     if (recent.length >= LOGIN_SMS_PER_HOUR) {
       // Блок снимется, когда самый ранний из пяти кодов выйдет из часового окна
       // (recent — от новых к старым, пятый с краю и есть «самый ранний из пяти»).
       // Вверх до следующей минуты: экран показывает ЧЧ:ММ без секунд и не должен звать раньше срока.
-      const rawUntil = recent[LOGIN_SMS_PER_HOUR - 1].createdAt.getTime() + 60 * 60 * 1000;
-      const blockedUntilMs = Math.floor(rawUntil / 60_000) * 60_000 + 60_000;
-      return {
-        ok: false as const,
-        error: "Слишком много кодов за час. Попробуйте позже или обратитесь к директору",
-        blockedUntilMs,
-        blockReason: "hour" as const,
-      };
+      return hourBlock(recent[LOGIN_SMS_PER_HOUR - 1].createdAt.getTime());
     }
     const dayBlock = await loginCodeDayBlock(tx, agent.id, source, { forIssue: true });
     if (dayBlock) {

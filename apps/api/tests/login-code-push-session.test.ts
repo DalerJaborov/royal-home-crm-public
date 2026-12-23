@@ -12,13 +12,17 @@ import request from "supertest";
  */
 
 const sent: string[] = [];
+const regularSent: string[] = [];
 // Только подписки этого файла: тревоги руководству (журнал ошибок) уходят на чужие подписки базы.
-const sendNotification = vi.fn(async (sub: { endpoint: string }) => {
-  if (sub.endpoint.includes(`/sess-${tail}-`)) sent.push(sub.endpoint);
+// Коды входа и обычные уведомления — раздельно: обычное уведомление, ушедшее в фоне из соседнего
+// шага, не должно выглядеть как код входа на старую подписку.
+const sendNotification = vi.fn(async (sub: { endpoint: string }, body?: string) => {
+  if (!sub.endpoint.includes(`/sess-${tail}-`)) return {} as unknown;
+  (String(body ?? "").includes("login-code") ? sent : regularSent).push(sub.endpoint);
   return {} as unknown;
 });
 vi.mock("web-push", () => ({
-  default: { setVapidDetails: vi.fn(), sendNotification: (...args: unknown[]) => sendNotification(...(args as [{ endpoint: string }])) },
+  default: { setVapidDetails: vi.fn(), sendNotification: (...args: unknown[]) => sendNotification(...(args as [{ endpoint: string }, string])) },
 }));
 process.env.VAPID_PUBLIC_KEY = "тестовый-открытый-ключ";
 process.env.VAPID_PRIVATE_KEY = "тестовый-закрытый-ключ";
@@ -260,9 +264,9 @@ describe("подписки без сеанса (до 23.12.2026): мягкий �
     await legacy("old-5");
     const a = await login("regular-phone");
     await subscribe(a.accessToken, ep("regular"));
-    sent.length = 0;
+    regularSent.length = 0;
     await deliverPushToAgents([agentId], { title: "Новая заявка", body: "Проверка" });
-    expect(sent.sort()).toEqual([ep("old-5"), ep("regular")].sort());
+    expect(regularSent.sort()).toEqual([ep("old-5"), ep("regular")].sort());
   });
 
   it("выход со всех других устройств не снимает старые подписки (уведомления не пропадают), снимает подписки отозванных сеансов", async () => {
