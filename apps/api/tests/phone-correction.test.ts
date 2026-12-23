@@ -1,3 +1,4 @@
+import { normalizeForRepeatCheck } from "../src/ai/replyRepeatGuard.js";
 import { describe, expect, it } from "vitest";
 import { ASKED_FOR_NAME, PHONE_CORRECTION } from "../src/messengers/conversation.js";
 import { isRepeatOfLastReply, normalizeReplyBubbles } from "../src/ai/leadQualifier.js";
@@ -88,6 +89,11 @@ describe("повтор собственной фразы", () => {
     expect(isRepeatOfLastReply(asked, asked)).toBe(true);
     expect(isRepeatOfLastReply(asked + ".", asked)).toBe(true);
     expect(isRepeatOfLastReply(asked.toUpperCase(), asked)).toBe(true);
+  });
+
+  it("прошлая реплика ушла со словом «агент», новая — со «специалист»: это тот же повтор", () => {
+    expect(isRepeatOfLastReply(asked.replace("агенти", "мутахассиси"), asked)).toBe(true);
+    expect(normalizeForRepeatCheck("Специалист вам позвонит.")).toBe(normalizeForRepeatCheck("Агент вам позвонит"));
   });
 
   it("короткие согласия повторять можно — это не мысль, а «да»", () => {

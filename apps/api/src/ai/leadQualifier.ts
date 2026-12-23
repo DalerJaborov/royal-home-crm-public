@@ -127,6 +127,7 @@ import { mediaApologyDirective, stripRepeatedMediaApology } from "./mediaApology
 import { contactProfileBlock, type ContactProfileForPrompt } from "./contactProfileBlock.js";
 import { selectQualifierPromptMemory, type ScopedCustomerQualifierContext } from "./customerPromptMemory.js";
 import { stripPhonesForPublic } from "../lib/publicPropertyText.js";
+import { replaceAgentWord } from "./specialistWord.js";
 import {
   asksKnownSellerFact,
   collectSellerFacts,
@@ -350,8 +351,8 @@ export function summarizeDraft(draft: LeadDraft): string {
  * между ними ничего не меняет.
  */
 function replySkeleton(text: string): string {
-  return text
-    .toLowerCase()
+  // «агент» и «специалист» — одно слово: в истории лежат реплики, отправленные до замены (specialistWord.ts).
+  return replaceAgentWord(text.toLowerCase())
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
