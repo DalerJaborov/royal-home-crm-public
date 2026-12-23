@@ -32,6 +32,7 @@
  */
 
 import { BW, EW, TAIL } from "../ai/wordBoundary.js";
+import { PROPERTY_OBJECT_STEM } from "../ai/propertyObjectWord.js";
 import { extractAllPhones } from "./shared/phoneText.js";
 import { isOwnAgencyNumber } from "./publicAgencyContact.js";
 import { findPhoneSpans } from "./phoneTextMask.js";
@@ -155,7 +156,7 @@ const STRONG_BUYER = re(
   `(${BW}(хочу|хотим|хотел[аи]?|планирую|планируем)\\s+(бы\\s+)?(\\p{L}+\\s+){0,2}(купить|снять|посмотреть|приехать)${EW}|` +
     `${BW}(куплю|купим|покупаю|покупаем|ищу|ищем|нуж(ен|на|но|ны)|интересует|даркор|лозим|мехарам|мехарем|мехаридам|` +
     `харидан\\s+мехо[хҳ](ам|ем)|мехо[хҳ](ам|ем)\\s+харам)${EW}|` +
-    `${BW}(дидан|тамошо\\s+кардан)\\s+мехо[хҳ](ам|ем)${EW}|${BW}по\\s+объекту${EW}|${BW}объект${TAIL}\\s*№?\\s*\\d|№\\s*\\d)`
+    `${BW}(дидан|тамошо\\s+кардан)\\s+мехо[хҳ](ам|ем)${EW}|${BW}по\\s+${PROPERTY_OBJECT_STEM}у${EW}|${BW}${PROPERTY_OBJECT_STEM}${TAIL}\\s*№?\\s*\\d|№\\s*\\d)`
 );
 export function customerBuyerEvidence(text: string): boolean {
   return (STRONG_BUYER.test(text) && !CALL_TO_BUYERS.test(text)) || text.includes("?");
