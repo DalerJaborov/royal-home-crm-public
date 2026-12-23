@@ -720,3 +720,22 @@ html[data-mobile-ux][data-kb-open] .rh2 .scr .sheet.bottom[data-form]:not([role=
    внутри — прежняя. */
 .rh2 .scr .sheet[tabindex="-1"]:is(:focus, :focus-visible),
 html[data-shell="clean"] .rh2 .scr .sheet[tabindex="-1"]:is(:focus, :focus-visible) { outline: none; }
+
+/* 9. ХВОСТ ЭКРАНА iPhone (24.12.2026, кадр владельца 440×956: серая полоса ~62 px под строкой ввода).
+   В приложении с экрана «Домой» iOS отдаёт видимую область на высоту строки состояния короче экрана (WebKit
+   bug 313800), и ниже всех fixed-слоёв виден фон страницы. Главное: пока открыт полноэкранный белый слой
+   (переписка на телефоне, нижняя шторка, ассистент), фон html и body — цвет этого слоя, в обеих темах; закрыли —
+   вернулся прежний. Работает, даже если iOS не даёт fixed-слоям рисовать в хвосте. Хвост считает
+   lib/keyboardInset.ts (`data-screen-tail`, `--rh-screen-tail`); слои до screen.height НЕ растягиваем. */
+@media (max-width: 819.98px) {
+  html:has(.ry-chats[data-ry-section="chats"] .two > section.clean-conversation:not(.clean-conversation-placeholder)),
+  html:has(.ry-chats[data-ry-section="chats"] .two > section.clean-conversation:not(.clean-conversation-placeholder)) body,
+  html[data-mobile-ux]:has(.rh2 .scr .sheet.bottom),
+  html[data-mobile-ux]:has(.rh2 .scr .sheet.bottom) body,
+  html[data-mobile-ux]:has(.rh2 .scr .cw.assistant-cw),
+  html[data-mobile-ux]:has(.rh2 .scr .cw.assistant-cw) body {
+    background: var(--rh-ui-card, var(--card)) !important;
+  }
+  /* Жестовая полоска лежит в хвосте: запас safe-area под подвалом шторки не нужен, 8 px — чтобы пустоты не прибавилось. */
+  html[data-mobile-ux][data-screen-tail] .rh2 .scr .sheet.bottom { padding-bottom: calc(8px + var(--rh-vv-over, 0px)); }
+}

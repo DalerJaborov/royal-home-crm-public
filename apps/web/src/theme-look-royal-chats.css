@@ -631,6 +631,9 @@
   }
   /* Клавиатура открыта: полоски жеста «домой» нет — запас под неё не нужен, поле стоит вплотную к клавиатуре. */
   :root[data-ui-look="royal"][data-clean-keyboard] .ry-chats[data-ry-section="chats"] .ry-chat-compose { padding-bottom: 8px !important; }
+  /* Хвост экрана iPhone (theme-2026-mobile-shell.css, п. 9): полоска «домой» лежит в хвосте, запас safe-area не нужен. */
+  :root[data-ui-look="royal"][data-screen-tail] .ry-chats[data-ry-section="chats"] .ry-chat-compose { padding-bottom: 8px !important; }
+  :root[data-ui-look="royal"][data-screen-tail] .ry-chats[data-ry-section="chats"] .clean-conversation .suggest.ry-chat-pausepick { padding-bottom: 10px; }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-chat-head { gap: 4px; padding: calc(8px + var(--clean-safe-top, env(safe-area-inset-top, 0px))) 8px 8px 4px; min-height: 64px; }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-chat-who { gap: 10px; padding: 2px 4px; }
   :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .ry-chat-who-tx b { font-size: var(--rh-fs-lg); }

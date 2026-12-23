@@ -34,3 +34,14 @@
   не трогаются (их смена посреди хода — HELD). Отвечающий бот `name` не читает.
 - Тест: `tests/chat-peer-name.test.ts`. `bot-answers-itself-core-postgres.test.ts` красный (11) и на базе 0755b365f
   без правок — окружение, не эта правка.
+
+## П. 8: серая полоса под строкой ввода на iPhone (кадр владельца 440×956)
+- Корень: в приложении с экрана «Домой» iOS отдаёт visualViewport и innerHeight на высоту строки состояния (62 px)
+  короче экрана (WebKit bug 313800). `--rh-vv-over` (offsetTop + height − innerHeight) поэтому 0, правка 26.11 красила
+  safe-area, а полоса ниже неё — это фон body (#f3f5f7).
+- Одна дверь `lib/keyboardInset.ts`: `readScreenTail` (iOS standalone, портрет, клавиатура закрыта, без щипка; 2…100 px)
+  → `--rh-screen-tail` и `data-screen-tail` на <html>, пересчёт на resize/scroll/orientationchange/pageshow и после
+  клавиатуры. `theme-2026-mobile-shell.css` п. 9: пока открыта переписка на телефоне, нижняя шторка или ассистент,
+  фон html и body = цвет слоя (`:has`), в обеих темах. При хвосте запас safe-area под строкой ввода и подвалом
+  шторки 8 px. Высоту слоёв до screen.height не тянем (поле ввода ушло бы за экран). На /ui-check — хвост и признак.
+- Тест: `lib/__tests__/screenTail.test.ts` (62; клавиатура, Safari-вкладка, Android, поворот, щипок — 0).
