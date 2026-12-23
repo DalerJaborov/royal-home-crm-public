@@ -1,3 +1,5 @@
+import { chatPreviewText } from "@royal-home/shared";
+import { chatName } from "../../lib/chatName";
 import { todayLabel, pluralizeRu, relativeTime } from "../../lib/format";
 import { ROLE_LABELS } from "../../lib/roles";
 import { useRef, useState } from "react";
@@ -283,8 +285,8 @@ export function ManagerHome() {
                         {(c.name ?? "?")[0]?.toUpperCase() ?? "?"}
                       </span>
                       <div className="t">
-                        <b>{c.name ?? "Без имени"}</b>
-                        <span>{c.lastMessage?.content?.trim() || "новое сообщение"}</span>
+                        <b>{chatName(c)}</b>
+                        <span>{(c.lastMessage?.content?.trim() && chatPreviewText(c.lastMessage.content, c.channel, { outgoing: c.lastMessage.role !== "user" })) || "новое сообщение"}</span>
                       </div>
                       <span className="meta">{relativeTime(c.lastMessageAt)}</span>
                     </button>

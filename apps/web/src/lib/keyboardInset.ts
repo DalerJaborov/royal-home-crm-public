@@ -72,6 +72,44 @@ export function visibleFrame(vv: { height: number; offsetTop: number } | null | 
   return { top: Math.round(Math.min(Math.max(0, vv.offsetTop), maxTop)), height: Math.round(vv.height) };
 }
 
+/**
+ * ХВОСТ ЭКРАНА iPhone (владелец 24.12.2026, кадр 440×956: серая полоса ~62 px под строкой ввода переписки).
+ *
+ * В приложении с экрана «Домой» (standalone + black-translucent + viewport-fit=cover) iOS отдаёт и visualViewport,
+ * и innerHeight на высоту строки состояния короче экрана (WebKit bug 313800: screen.height 874, visualViewport.height
+ * 812). Поэтому расчёт `--rh-vv-over` (offsetTop + height − innerHeight) даёт 0: iOS занижает оба числа одинаково,
+ * а низ страницы не доходит до низа экрана, и там виден фон body. Хвост меряем от самого экрана: только iOS
+ * standalone, портрет, клавиатура закрыта, без щипка; 2…100 px, иначе 0. Высоту слоёв до screen.height НЕ тянем:
+ * если iOS режет fixed по своей границе, поле ввода ушло бы за экран. Вместо этого фон страницы красится в цвет
+ * открытого слоя (theme-2026-mobile-shell.css, п. 9), а запас safe-area под строкой ввода сжимается до 8 px.
+ */
+export interface ScreenTailInput {
+  ios: boolean;
+  standalone: boolean;
+  portrait: boolean;
+  keyboardOpen: boolean;
+  scale?: number;
+  screenHeight: number;
+  vvTop: number;
+  vvHeight: number;
+}
+
+export function readScreenTail(input: ScreenTailInput): number {
+  if (!input.ios || !input.standalone || !input.portrait || input.keyboardOpen || (input.scale ?? 1) > 1.02) return 0;
+  const gap = Math.round(input.screenHeight - (input.vvTop + input.vvHeight));
+  return gap >= 2 && gap <= 100 ? gap : 0;
+}
+
+/** iOS-признак standalone: `navigator.standalone` есть только у WebKit на iPhone/iPad. */
+function screenTailNow(keyboardOpen: boolean, vv: VisualViewport): number {
+  const nav = (typeof navigator === "undefined" ? {} : navigator) as Navigator & { standalone?: boolean };
+  const ios = typeof nav.standalone === "boolean";
+  const standalone = nav.standalone === true || !!window.matchMedia?.("(display-mode: standalone)").matches;
+  const portrait = (window.screen?.height ?? 0) >= (window.screen?.width ?? 0);
+  return readScreenTail({ ios, standalone, portrait, keyboardOpen, scale: vv.scale, screenHeight: window.screen?.height ?? 0,
+    vvTop: vv.offsetTop, vvHeight: vv.height });
+}
+
 let subscribers = 0;
 let stop: (() => void) | null = null;
 
@@ -82,10 +120,14 @@ function start(): () => void {
   let written = "";
   const apply = () => {
     const k = readKeyboard(layoutViewportHeight(), vv);
-    const key = `${k.open}|${k.inset}|${k.height}`;
+    const tail = screenTailNow(k.open, vv);
+    const key = `${k.open}|${k.inset}|${k.height}|${tail}`;
     if (key === written) return;
     written = key;
     root.style.setProperty("--rh-kb-inset", `${k.inset}px`);
+    root.style.setProperty("--rh-screen-tail", `${tail}px`);
+    if (tail > 0) root.dataset.screenTail = "1";
+    else delete root.dataset.screenTail;
     if (k.open) {
       root.style.setProperty("--rh-vv-h", `${k.height}px`);
       root.dataset.kbOpen = "1";
@@ -100,13 +142,22 @@ function start(): () => void {
   vv.addEventListener("resize", apply);
   vv.addEventListener("scroll", apply);
   document.addEventListener("focusout", onFocusOut);
+  // Хвост экрана меняется и без клавиатуры: поворот, возврат в приложение, смена размера окна.
+  window.addEventListener?.("resize", apply);
+  window.addEventListener?.("orientationchange", apply);
+  window.addEventListener?.("pageshow", apply);
   apply();
   return () => {
     clearTimeout(lateTimer);
     vv.removeEventListener("resize", apply);
     vv.removeEventListener("scroll", apply);
     document.removeEventListener("focusout", onFocusOut);
+    window.removeEventListener?.("resize", apply);
+    window.removeEventListener?.("orientationchange", apply);
+    window.removeEventListener?.("pageshow", apply);
     root.style.removeProperty("--rh-kb-inset");
+    root.style.removeProperty("--rh-screen-tail");
+    delete root.dataset.screenTail;
     root.style.removeProperty("--rh-vv-h");
     delete root.dataset.kbOpen;
   };

@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 829,
-  "forks": 4730,
+  "endpoints": 828,
+  "forks": 4726,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -16178,6 +16178,22 @@
     },
     {
      "k": "do",
+     "t": "const rowFacts = await loadChatRowFacts(botConversations.map((c)",
+     "a": [
+      "зовёт loadChatRowFacts()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const summary: SellerObjectSummary = { clientId: client.id, isSeller: true, chatSummary: spoken ? clientNameP…",
+     "a": [
+      "зовёт clientNamePhoneSafe()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "res.json(summary);",
      "a": [
       "ответ 200"
@@ -22511,120 +22527,6 @@
    ]
   },
   {
-   "method": "POST",
-   "path": "/:id/translate",
-   "mount": "/api/v1/conversations",
-   "full": "/api/v1/conversations/:id/translate",
-   "file": "apps/api/src/routes/conversations.ts",
-   "router": "conversationsRouter",
-   "top": "apps/api/src/routes/conversations.ts::conversationsRouter",
-   "guards": [
-    "предел частоты запросов",
-    "общий предел частоты запросов",
-    "idempotencyGuard",
-    "pultWriteRefresh",
-    "вход выполнен",
-    "(req, res, next) => { if (can(req, \"messages.view\") || can(req, \"messages.viewOwn\")) return next(",
-    "async (req, res, next) => { const agentId = chatScopeAgentId(req",
-    "вход выполнен"
-   ],
-   "handlerRef": null,
-   "tree": [
-    {
-     "k": "do",
-     "t": "const parsed = translateMessageSchema.safeParse(req.body);",
-     "a": [
-      "проверяет данные схемой translateMessageSchema"
-     ],
-     "c": []
-    },
-    {
-     "k": "if",
-     "t": "!parsed.success",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
-       "a": [
-        "ответ 400 — «Неверные данные»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "rawId.startsWith(TG_PREFIX)",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(400).json({ error: \"Перевод пока не поддержан для Telegram\" });",
-       "a": [
-        "ответ 400 — «Перевод пока не поддержан для Telegram»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "do",
-     "t": "const conversation = await prisma.botConversation.findUnique({ where: { id: rawId }, select: { id: true, mess…",
-     "a": [
-      "читает в базе: botConversation"
-     ],
-     "c": []
-    },
-    {
-     "k": "if",
-     "t": "!conversation",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(404).json({ error: \"Диалог не найден\" });",
-       "a": [
-        "ответ 404 — «Диалог не найден»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "if",
-     "t": "!target",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(404).json({ error: \"Реплика не найдена\" });",
-       "a": [
-        "ответ 404 — «Реплика не найдена»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "do",
-     "t": "const translated = await translateChatMessage(rawId, parsed.data.at, target.content as string);",
-     "a": [
-      "зовёт translateChatMessage()"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "res.json({ translatedRu: phoneSafeText(translated, can(req, \"clients.viewPhone\")) });",
-     "a": [
-      "ответ 200"
-     ],
-     "c": []
-    }
-   ]
-  },
-  {
    "method": "GET",
    "path": "/:id",
    "mount": "/api/v1/conversations",
@@ -22762,14 +22664,6 @@
      "t": "const signedLinks = can(req, \"clients.viewAll\") ? attachmentLinkSigner(req, null) : attachmentLinkSigner(req,…",
      "a": [
       "зовёт attachmentLinkSigner()"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const shown = withHiddenConversationOrigin( { channel: conversation.channel, name: conversation.client?.fullN…",
-     "a": [
-      "зовёт withHiddenConversationOrigin()"
      ],
      "c": []
     },
@@ -23365,14 +23259,6 @@
        "c": []
       }
      ]
-    },
-    {
-     "k": "do",
-     "t": "const labels = await loadClientDisplayLabels(pageRows.map((r)",
-     "a": [
-      "зовёт loadClientDisplayLabels()"
-     ],
-     "c": []
     },
     {
      "k": "do",
@@ -115863,6 +115749,14 @@
              "c": []
             }
            ]
+          },
+          {
+           "k": "do",
+           "t": "const who = chatNameForStaff(row.name) || `диалог ${channelLabel(row.channel)}`;",
+           "a": [
+            "зовёт chatNameForStaff()"
+           ],
+           "c": []
           },
           {
            "k": "do",

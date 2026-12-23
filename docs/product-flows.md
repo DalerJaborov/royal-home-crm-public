@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2625**; вместе с задачами по расписанию и фоновыми заданиями — **4730**. Модулей: **92**.
+Путей: **828**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4726**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -3655,6 +3655,10 @@
   · читает в базе: botConversation
   · читает в базе: telegramConversation
   · читает в базе: telegramDirectConversation
+- const rowFacts = await loadChatRowFacts(botConversations.map((c)
+  · зовёт loadChatRowFacts()
+- const summary: SellerObjectSummary = { clientId: client.id, isSeller: true, chatSummary: spoken ? clientNameP…
+  · зовёт clientNamePhoneSafe()
 - res.json(summary);
   · ответ 200
 
@@ -5097,31 +5101,6 @@
 - res.json({ ok: true });
   · ответ 200
 
-### POST /api/v1/conversations/:id/translate
-
-`apps/api/src/routes/conversations.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, (req, res, next) => { if (can(req, "messages.view") || can(req, "messages.viewOwn")) return next(, async (req, res, next) => { const agentId = chatScopeAgentId(req, вход выполнен
-
-- const parsed = translateMessageSchema.safeParse(req.body);
-  · проверяет данные схемой translateMessageSchema
-- если !parsed.success
-  - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
-    · ответ 400 — «Неверные данные»
-- если rawId.startsWith(TG_PREFIX)
-  - return res.status(400).json({ error: "Перевод пока не поддержан для Telegram" });
-    · ответ 400 — «Перевод пока не поддержан для Telegram»
-- const conversation = await prisma.botConversation.findUnique({ where: { id: rawId }, select: { id: true, mess…
-  · читает в базе: botConversation
-- если !conversation
-  - return res.status(404).json({ error: "Диалог не найден" });
-    · ответ 404 — «Диалог не найден»
-- если !target
-  - return res.status(404).json({ error: "Реплика не найдена" });
-    · ответ 404 — «Реплика не найдена»
-- const translated = await translateChatMessage(rawId, parsed.data.at, target.content as string);
-  · зовёт translateChatMessage()
-- res.json({ translatedRu: phoneSafeText(translated, can(req, "clients.viewPhone")) });
-  · ответ 200
-
 ### GET /api/v1/conversations/:id
 
 `apps/api/src/routes/conversations.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, (req, res, next) => { if (can(req, "messages.view") || can(req, "messages.viewOwn")) return next(, async (req, res, next) => { const agentId = chatScopeAgentId(req, вход выполнен
@@ -5151,8 +5130,6 @@
   · читает в базе: client
 - const signedLinks = can(req, "clients.viewAll") ? attachmentLinkSigner(req, null) : attachmentLinkSigner(req,…
   · зовёт attachmentLinkSigner()
-- const shown = withHiddenConversationOrigin( { channel: conversation.channel, name: conversation.client?.fullN…
-  · зовёт withHiddenConversationOrigin()
 - const shieldTransport = await loadCustomerTransportForConversation(conversation.id);
   · зовёт loadCustomerTransportForConversation()
 - const shield = shieldTransport ? await shieldPauseFor(conversation.channel, conversation.subscriberId, undefi…
@@ -5286,8 +5263,6 @@
     · ответ 200
   - return;
     · дальше не идёт, ничего не меняя
-- const labels = await loadClientDisplayLabels(pageRows.map((r)
-  · зовёт loadClientDisplayLabels()
 - res.json({ items: pageRows.map((r)
   · ответ 200
 
@@ -25729,6 +25704,8 @@
             · дословно из кода
         - continue;
           · переходит к следующему
+      - const who = chatNameForStaff(row.name) || `диалог ${channelLabel(row.channel)}`;
+        · зовёт chatNameForStaff()
       - const payload = { kind: "oversight" as const, title: `📵 Заявка без карточки: ${who}`, body: `${dushanbeDateT…
         · зовёт dushanbeDateTimeString()
       - пробует

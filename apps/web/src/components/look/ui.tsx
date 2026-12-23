@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { UserRound } from "lucide-react";
 import { OFFLINE_TEXT, loadView, type LoadQuery } from "../rh2/Rh2ErrorState";
 import { revealInStrip } from "../../lib/scrollStrip";
 import { RoyalBrandIcon, RoyalIcon } from "./RoyalIcon";
@@ -277,7 +278,7 @@ export function RhSwitch({ checked, onChange, label, disabled }: { checked: bool
 }
 
 /** Аватар: фото или инициалы на пастели, тон закреплён за именем. */
-export function RhAvatar({ name, src, size = 48, seed, label }: {
+export function RhAvatar({ name, src, size = 48, seed, label, icon = false }: {
   name: string;
   src?: string | null;
   size?: 44 | 48 | 64 | 96;
@@ -285,6 +286,8 @@ export function RhAvatar({ name, src, size = 48, seed, label }: {
   seed?: string;
   /** Что написать в кружке вместо инициалов (у безымянных чатов: «2к»). */
   label?: string;
+  /** Нейтральный значок человека вместо букв: имени нет, метки нет (lib/chatName.ts → chatAvatar). */
+  icon?: boolean;
 }) {
   const initials = label ?? name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
   let hash = 0;
@@ -292,7 +295,7 @@ export function RhAvatar({ name, src, size = 48, seed, label }: {
   const [broken, setBroken] = useState<string | null>(null);
   return (
     <span className="ry-avatar" data-tone={`a${hash % 6}`} data-size={size} aria-hidden="true">
-      {src && broken !== src ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)} /> : initials}
+      {src && broken !== src ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)} /> : icon ? <UserRound className="ry-avatar-person" aria-hidden="true" /> : initials}
     </span>
   );
 }

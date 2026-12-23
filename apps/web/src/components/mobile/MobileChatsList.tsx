@@ -1,3 +1,5 @@
+import { chatPreviewText } from "@royal-home/shared";
+import { chatName } from "../../lib/chatName";
 import { formatWaiting } from "../../lib/formatWaiting";
 import { useState } from "react";
 import { Search, X } from "lucide-react";
@@ -337,7 +339,7 @@ function MhChatRow({
   showAccount: boolean;
   onSelect: (id: string) => void;
 }) {
-  const name = c.name ?? "Без имени";
+  const name = chatName(c);
   const tone = avatarToneClass(name);
   // Красное время — у тех, кто ждёт живого человека: ровно то, что в артефакте
   // помечено `.tm.hot` (там это «41 мин» и «12 мин» у неотвеченных).
@@ -376,7 +378,7 @@ function MhChatRow({
           ) : (
             <span className="tx">
               {c.lastMessage
-                ? `${c.lastMessage.role === "assistant" ? `${senderPrefix(c.lastMessage.by)}: ` : ""}${c.lastMessage.content}`
+                ? `${c.lastMessage.role === "assistant" ? `${senderPrefix(c.lastMessage.by)}: ` : ""}${chatPreviewText(c.lastMessage.content, c.channel, { outgoing: c.lastMessage.role !== "user" })}`
                 : "Переписка пуста"}
             </span>
           )}

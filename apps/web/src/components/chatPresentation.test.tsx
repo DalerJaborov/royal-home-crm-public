@@ -2,7 +2,8 @@ import React from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ConversationMessage } from "@royal-home/shared";
-import { TranslatableMessageText } from "./MessageTranslateToggle";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { replySourceLabels as desktopLabels, messageTimeText as desktopTime, messageRenderKey as desktopKey } from "../pages/Messages";
 import { replySourceLabels as mobileLabels, messageTimeText as mobileTime, messageRenderKey as mobileKey } from "./mobile/MobileChatView";
 import { replyTargetLabels as clientLabels, messageTimeText as clientTime, messageRenderKey as clientKey } from "./ClientChatPanel";
@@ -36,22 +37,22 @@ describe("chat source labels and legacy timestamps", () => {
   });
 });
 
-describe("Telegram translation controls", () => {
-  const message: ConversationMessage = {
-    role: "user", content: "Салом, чӣ хел?", at: "2026-10-26T09:00:00.000Z", translatedRu: "TRANSLATION-SENTINEL",
-  };
-
-  it.each(["tg_dialog-id", "td_topic-id"])("shows ordinary original text without a translation toggle for %s", (conversationId) => {
-    const html = renderToStaticMarkup(<TranslatableMessageText content={message.content} message={message} conversationId={conversationId} />);
-    expect(html).toContain(message.content);
-    expect(html).not.toContain("TRANSLATION-SENTINEL");
-    expect(html).not.toContain("Как сказал клиент");
-    expect(html).not.toContain("Показать перевод на русский");
+describe("перевод реплик в переписке убран (владелец 24.12.2026)", () => {
+  // «Показать перевод на русский» не нужен: всегда оригинал. Перевод расшифровок звонков (CallDetails) остаётся.
+  const SRC = join(__dirname, "..");
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name);
+    return statSync(p).isDirectory() ? (name === "node_modules" || name === "__tests__" ? [] : walk(p)) : [p];
   });
-
-  it("keeps the translation toggle for supported conversations", () => {
-    const html = renderToStaticMarkup(<TranslatableMessageText content={message.content} message={message} conversationId="bot-conversation-id" />);
-    expect(html).toContain("TRANSLATION-SENTINEL");
-    expect(html).toContain("Как сказал клиент");
+  it("ни одна лента не рисует кнопку перевода и не зовёт /conversations/:id/translate", () => {
+    const offenders = walk(SRC)
+      .filter((p) => /\.(ts|tsx)$/.test(p) && !/\.test\.tsx?$/.test(p))
+      // Звонки: перевод расшифровки остаётся (CallDetails → TranscriptView, POST /interactions/:id/translate).
+      .filter((p) => !/[\\/](CallDetails|TranscriptView)\.tsx$/.test(p))
+      .filter((p) => {
+        const text = readFileSync(p, "utf8");
+        return text.includes("Показать перевод на русский") || /conversations\/\$\{[^}]+\}\/translate/.test(text) || text.includes("MessageTranslateToggle");
+      });
+    expect(offenders).toEqual([]);
   });
 });

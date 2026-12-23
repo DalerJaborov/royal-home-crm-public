@@ -1,3 +1,4 @@
+import { chatAvatar } from "../../../lib/chatName";
 import { useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
@@ -83,7 +84,7 @@ export function RoyalContactSheet({ conversationId, conversation, title, code, c
       </div>
       <header className="ry-csheet-hero">
         <span className="ry-chat-av">
-          <RhAvatar name={heroTitle} src={listItem?.avatarUrl} seed={listItem?.avatarSeed} label={unnamed ? interest?.badge ?? undefined : undefined} size={96} />
+          <RhAvatar name={heroTitle} src={listItem?.avatarUrl} seed={listItem?.avatarSeed} {...chatAvatar({ name: heroTitle, unnamed, interest })} size={96} />
           <RoyalChannelBadge channel={channel} />
         </span>
         <h2 className="clean-contact-title">{heroTitle}</h2>
