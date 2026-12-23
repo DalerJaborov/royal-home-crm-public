@@ -15,6 +15,12 @@ type ExpiresIn = SignOptions["expiresIn"];
 export interface AccessTokenPayload {
   sub: string;
   role: Role;
+  /**
+   * Сеанс устройства (Session.id), тот же, что в refresh-токене (23.12.2026). По нему подписка на
+   * уведомления и подтверждение личности привязаны к устройству, а не ко всей учётке. Необязательный:
+   * служебные токены внутри процесса и токены до этой правки его не несут.
+   */
+  sid?: string;
 }
 
 const ACCESS_SECRET = process.env.JWT_ACCESS_SECRET!;
@@ -46,7 +52,8 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
     payload === null ||
     "purpose" in payload ||
     typeof payload.sub !== "string" ||
-    typeof (payload as { role?: unknown }).role !== "string"
+    typeof (payload as { role?: unknown }).role !== "string" ||
+    ((payload as { sid?: unknown }).sid !== undefined && typeof (payload as { sid?: unknown }).sid !== "string")
   ) {
     throw new jwt.JsonWebTokenError("не токен доступа");
   }

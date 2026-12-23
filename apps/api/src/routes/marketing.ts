@@ -1,7 +1,8 @@
 import { visibleErrorLogs } from "../lib/systemErrorVisibility.js";
 import { Router } from "express";
 import { prisma } from "../db.js";
-import { requireAuth } from "../auth/middleware.js";
+import { can, requireAuth } from "../auth/middleware.js";
+import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 import { loadPipelineDeadlines, stageState } from "../lib/propertyPipeline.js";
 import {
   videoHandoffQueuePositions,
@@ -240,7 +241,9 @@ marketingRouter.get("/queue", requireMarketingRole, async (req, res) => {
  */
 const SCHEDULE_UPCOMING_LIMIT = 50;
 
-marketingRouter.get("/publish-schedule", requireMarketingRole, async (_req, res) => {
+marketingRouter.get("/publish-schedule", requireMarketingRole, async (req, res) => {
+  // Название объекта — по праву на контакты собственников (23.12.2026, lib/ownerContact.ts).
+  const canViewOwners = can(req, "properties.viewOwners");
   const now = new Date();
   const [loaded, settings, candidates] = await Promise.all([
     loadPublishScheduleRules(),
@@ -375,7 +378,7 @@ marketingRouter.get("/publish-schedule", requireMarketingRole, async (_req, res)
     upcoming: waiting.map((p) => ({
       propertyId: p.id,
       shortId: p.shortId,
-      title: p.title,
+      title: maskPropertyTextForViewer(p.title, canViewOwners),
       at: p.scheduledPublishAt?.toISOString() ?? null,
       reason: p.scheduledPublishReason,
       receivedAt: p.videoHandoffReceivedAt?.toISOString() ?? null,
@@ -698,7 +701,7 @@ marketingRouter.get("/recently-published", requireMarketingRole, async (req, res
       return {
         id: p.id,
         shortId: p.shortId,
-        title: p.title,
+        title: maskPropertyTextForViewer(p.title, can(req, "properties.viewOwners")),
         publishedAt: e.createdAt,
         publishedChannels: p.publishedChannels,
       };

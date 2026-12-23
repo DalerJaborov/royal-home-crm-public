@@ -1,6 +1,7 @@
 import { Router, type Response } from "express";
 import { prisma } from "../db.js";
-import { requireAuth, requirePermission } from "../auth/middleware.js";
+import { can, requireAuth, requirePermission } from "../auth/middleware.js";
+import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 import { logAudit } from "../lib/audit.js";
 import { buildExpenseForecast } from "../lib/financeAutomation.js";
 import { buildFinancePulse } from "../lib/financePulse.js";
@@ -128,6 +129,8 @@ expensesRouter.get("/summary", async (req, res) => {
  * Полная прозрачность: те же данные, что на экране, ничего скрытого.
  */
 expensesRouter.get("/export", async (req, res) => {
+  // Название объекта — по праву на контакты собственников (23.12.2026, lib/ownerContact.ts).
+  const canViewOwners = can(req, "properties.viewOwners");
   const monthsBack = Math.min(Math.max(Number(req.query.months) || 6, 1), 60);
   const from = dushanbeMonthStart(monthsBack - 1);
 
@@ -214,7 +217,7 @@ expensesRouter.get("/export", async (req, res) => {
       // Дата сделки — по Душанбе, как и месяц в сводке: иначе сделка, закрытая
       // 1-го числа ночью, попадала в августовскую сумму июльской строкой.
         d.closedAt ? dushanbeWallClock(d.closedAt).toISOString().slice(0, 10) : "",
-        d.property.title,
+        maskPropertyTextForViewer(d.property.title, canViewOwners),
         d.client.fullName,
         d.currency,
         // Цена ОБЪЕКТА конвертируется по валюте ОБЪЕКТА, а не сделки (аудит №4,

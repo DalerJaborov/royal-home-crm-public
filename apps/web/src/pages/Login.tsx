@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useNow } from "../hooks/useNow";
+import { markPushRefreshDue } from "../hooks/usePushSubscriptionRefresh";
 import { api } from "../lib/api";
 import { PhoneInput } from "../components/FormField";
 import { useAuthStore, type SessionAgent } from "../store/auth";
@@ -142,6 +143,8 @@ export function Login() {
 
   function applySession(data: { accessToken: string; agent: SessionAgent }) {
     setSession(data.agent, data.accessToken);
+    // Новый сеанс устройства: подписку на уведомления перепривязать к нему при первом открытии.
+    markPushRefreshDue();
     // force: мог войти другой сотрудник — его тема должна победить локальную.
     useUiPrefs.getState().hydrateFromServer(data.agent.preferences, true);
   }

@@ -9,6 +9,7 @@ import { consumeLeadActionToken } from "../lib/pushLeadActions.js";
 import { acceptLead } from "../lib/leadAccept.js";
 import { declineLead } from "../leads.js";
 import { logSystemError } from "../lib/systemError.js";
+import { isAllowedPushEndpoint, pushEndpointAllowlistEnabled, pushEndpointHost } from "../lib/pushEndpoint.js";
 import { clientNamePhoneSafe } from "../lib/clientPhone.js";
 import { partitionByPermission } from "../lib/recipients.js";
 
@@ -30,12 +31,22 @@ pushRouter.post("/subscribe", requireAuth, async (req, res) => {
     return res.status(400).json({ error: "Неверные данные подписки", details: parsed.error.flatten() });
   }
   const { endpoint, keys } = parsed.data;
+  // Только пуш-сервисы браузеров и https (23.12.2026, lib/pushEndpoint.ts): по адресу подписки потом
+  // ходит сам сервер. Узел отказа — в журнал ошибок: новый законный сервис надо добавить в список.
+  if (pushEndpointAllowlistEnabled() && !isAllowedPushEndpoint(endpoint)) {
+    void logSystemError("api", `Подписка на уведомления отклонена: адрес вне списка пуш-сервисов (${pushEndpointHost(endpoint) ?? "не ссылка"})`);
+    return res.status(400).json({ error: "Этот браузер не поддерживает уведомления CRM. Вход и коды по СМС работают как обычно" });
+  }
   // upsert по endpoint: тот же браузер может переподписаться (например, после смены агента
   // на общем устройстве) — тогда подписка должна перейти к текущему вошедшему агенту.
+  // Сеанс (23.12.2026) — из токена доступа этого же запроса: подписка живёт, пока жив сеанс
+  // устройства, и уходит вместе с ним при выходе (lib/sessions.ts). Токен без sid — старый,
+  // подписка остаётся без сеанса до следующей регистрации.
+  const sessionId = req.agent!.sid ?? null;
   await prisma.pushSubscription.upsert({
     where: { endpoint },
-    update: { agentId: req.agent!.id, p256dh: keys.p256dh, auth: keys.auth, lastSeenAt: new Date() },
-    create: { endpoint, agentId: req.agent!.id, p256dh: keys.p256dh, auth: keys.auth, lastSeenAt: new Date() },
+    update: { agentId: req.agent!.id, p256dh: keys.p256dh, auth: keys.auth, lastSeenAt: new Date(), sessionId },
+    create: { endpoint, agentId: req.agent!.id, p256dh: keys.p256dh, auth: keys.auth, lastSeenAt: new Date(), sessionId },
   });
   res.status(201).json({ ok: true });
 });

@@ -27,6 +27,19 @@ describe("блок «5 кодов за час» (503 с retryAt)", () => {
       "Код уже запрашивали 5 раз за час. Подождите до 12:05 (по Душанбе) или попросите директора сбросить блок."
     );
   });
+  it("суточные пределы (23.12.2026): своя подсказка, «завтра», если снимется на следующий день", () => {
+    const now = new Date("2026-11-25T07:00:00.000Z"); // 12:00 по Душанбе
+    const codes = loginBlockInfo(new ApiError("many", 503, { retryAt: "2026-11-26T05:30:00.000Z", reason: "day-codes" }));
+    expect(codes?.reason).toBe("day-codes");
+    expect(loginBlockText(codes!, now)).toBe(
+      "С нового устройства сегодня запрашивали слишком много кодов. Войдите с устройства, где вы уже входили, или подождите до завтра 10:30 (по Душанбе). Директор может сбросить блок."
+    );
+    const wrong = loginBlockInfo(new ApiError("many", 503, { retryAt: "2026-11-25T13:00:00.000Z", reason: "day-wrong" }));
+    expect(loginBlockText(wrong!, now)).toBe(
+      "Слишком много неверных кодов за сутки. Подождите до 18:00 (по Душанбе) или попросите директора сбросить блок."
+    );
+    expect(loginBlockInfo(new ApiError("many", 503, { retryAt: "2026-11-25T13:00:00.000Z", reason: "что-то" }))?.reason).toBeUndefined();
+  });
   it("без retryAt или с мусором — null, обычное сообщение остаётся", () => {
     expect(loginBlockInfo(new ApiError("many", 503, {}))).toBeNull();
     expect(loginBlockInfo(new ApiError("many", 503, { retryAt: "не дата" }))).toBeNull();

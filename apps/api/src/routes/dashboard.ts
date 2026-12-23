@@ -8,7 +8,7 @@ import { SUPERVISOR_ASSIGN_REASON } from "../lib/leadReason.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { ownChatClientWhere } from "../lib/chatScope.js";
 import { ownBotConversationWhere } from "../lib/ownBotConversationScope.js";
-import { presentProperty } from "../lib/ownerContact.js";
+import { maskNestedPropertyTitle, presentProperty } from "../lib/ownerContact.js";
 import { can, requireAuth, requirePermission, scopeToOwnAgent, scopeDealsToOwnAgent } from "../auth/middleware.js";
 import { computeDemandCounts } from "./matching.js";
 import { loadMoneyContext, roundMoney, toTjs } from "../lib/money.js";
@@ -1031,8 +1031,9 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     // лента у руководства идёт по всей компании. Тот же класс в календаре
     // закрыт 22.09.2026 (routes/calendar.ts) — общая точка выдачи записи
     // хронологии одна, lib/callTranscripts.ts.
+    // Название объекта задачи и записи ленты — по праву на контакты собственников (23.12.2026).
     tasksToday: presentInteractions(tasksToday, interactionAccess).map((task) =>
-      withMaskedClient(task, can(req, "clients.viewPhone"))
+      withMaskedClient(maskNestedPropertyTitle(task, can(req, "properties.viewOwners")), can(req, "clients.viewPhone"))
     ),
     // Срок первого звонка (см. вычисление выше) — секция «Мой фокус» на Главной
     // агента ставит самую срочную карточку первой строкой, пока крон не забрал
@@ -1044,7 +1045,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     // старых карточек лежит именно в имени, см. lib/clientPhone.ts.
     // Записи хронологии — через presentInteractions, см. tasksToday выше (A1).
     recentActivity: presentInteractions(recentInteractions, interactionAccess).map((i) =>
-      withMaskedClient(i, can(req, "clients.viewPhone"))
+      withMaskedClient(maskNestedPropertyTitle(i, can(req, "properties.viewOwners")), can(req, "clients.viewPhone"))
     ),
     // presentProperty: include тянет ВСЕ скаляры Property — и вектор 768 float, который
     // браузеру не нужен, и контакт собственника, который положен не каждому (22.09.2026:

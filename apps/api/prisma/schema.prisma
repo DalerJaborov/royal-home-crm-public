@@ -718,6 +718,10 @@ model Session {
   createdAt  DateTime  @default(now())
   lastSeenAt DateTime  @default(now())
   revokedAt  DateTime?
+  /// Почему закрыт (24.12.2026): logout — обычный выход, idle — по неактивности, evicted — вытеснен
+  /// новым устройством, revoked — отозван удалённо (профиль, «выйти везде», увольнение). Доверие
+  /// устройству для кода входа (lib/loginSmsCode.ts::codeSourceFor) — только не после revoked.
+  revokeReason String?
 
   @@unique([agentId, deviceKey])
   @@index([agentId])
@@ -1752,9 +1756,14 @@ model PushSubscription {
   /// Когда устройство в последний раз подтвердило, что живо (повторная регистрация
   /// подписки или подтверждение доставки кода входа). null — только createdAt.
   lastSeenAt DateTime?
+  /// Сеанс устройства (Session.id), из которого подписку зарегистрировали (23.12.2026). Код входа
+  /// пушем уходит только на подписки живого сеанса; выход и отзыв сеанса подписку удаляют.
+  /// null — подписка до этой правки: её привязывает следующее открытие CRM (/push/subscribe).
+  sessionId  String?
 
   @@index([agentId])
   @@index([agentId, lastSeenAt])
+  @@index([sessionId])
 }
 
 /// Лента уведомлений сотрудника (17-18.08.2026, макет design_handoff: экран
@@ -11288,9 +11297,14 @@ model LoginSmsCode {
   ackTokenHash   String?
   ackedAt        DateTime?
   fallbackSentAt DateTime?
+  /// Откуда запросили код (23.12.2026): "dev:<хеш>" — знакомое устройство (с него уже входили в эту
+  /// учётку), "new" — незнакомое, "tg:<id>" — привязка Telegram. Пределы выдачи и «последний код»
+  /// считаются в своём источнике; null — код до этой правки.
+  source         String?
 
   @@index([agentId, createdAt])
   @@index([agentId, purpose, createdAt])
+  @@index([agentId, source, createdAt])
   @@index([ackTokenHash])
 }
 

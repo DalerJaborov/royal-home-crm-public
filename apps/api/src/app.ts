@@ -110,6 +110,8 @@ import { eventsRouter } from "./routes/events.js";
 import { verifyAccessToken } from "./auth/jwt.js";
 import { isTransientDbError } from "./lib/concurrency.js";
 import { verifyPending2faToken } from "./lib/pending-2fa.js";
+import { clientDeviceId } from "./lib/deviceKey.js";
+import { codeSourceFor, UNTRUSTED_SOURCE } from "./lib/loginSmsCode.js";
 import { deepHealth } from "./lib/deepHealth.js";
 import { clientBuildWatchMiddleware } from "./lib/clientBuildWatch.js";
 // Побочный эффект: подписка модерации в Telegram на «объект ждёт проверки».
@@ -490,10 +492,17 @@ const totpLimiter = rateLimit({
    * директора на пять минут без единой неверной попытки (10.09.2026).
    */
   skip: (req) => req.method === "GET",
-  keyGenerator: (req) => {
+  keyGenerator: async (req) => {
     const pendingToken = (req.body as { pendingToken?: unknown } | undefined)?.pendingToken;
     if (typeof pendingToken === "string") {
       const agentId = verifyPending2faToken(pendingToken, "any");
+      // Ввод кода входа — по источнику (24.12.2026, lib/loginSmsCode.ts::codeSourceFor), а не по
+      // присланному заголовку: знакомое устройство — свой счётчик, все незнакомые — один общий.
+      // Заголовок выдумывает клиент: ключ по нему давал каждому запросу свой счётчик.
+      if (agentId && req.originalUrl.startsWith("/api/v1/auth/login/verify-code")) {
+        const source = await codeSourceFor(agentId, clientDeviceId(req)).catch(() => UNTRUSTED_SOURCE);
+        return `agent:${agentId}|${source.key}`;
+      }
       if (agentId) return `agent:${agentId}`;
     }
     const header = req.headers.authorization;

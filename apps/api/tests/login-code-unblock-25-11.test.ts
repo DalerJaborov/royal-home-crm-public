@@ -36,7 +36,7 @@ const auth = (id: string, role: Role) => ({ Authorization: `Bearer ${signAccessT
 const reset = (actor: { id: string; role: Role }, target: string) =>
   request(app).post(`/api/v1/agents/${target}/login-code/reset`).set(auth(actor.id, actor.role));
 
-/** Пять кодов за последний час: самый ранний — 50 минут назад. */
+/** Пять кодов за последний час: самый ранний — 50 минут назад. Запросы без id устройства — источник «new» (23.12.2026). */
 async function fillHour() {
   const now = Date.now();
   await prisma.loginSmsCode.createMany({
@@ -44,6 +44,7 @@ async function fillHour() {
       agentId: targetId,
       codeHash: `h${i}`,
       channel: "sms",
+      source: "new",
       expiresAt: new Date(now + 60_000),
       createdAt: new Date(now - (50 - i * 10) * 60_000),
     })),

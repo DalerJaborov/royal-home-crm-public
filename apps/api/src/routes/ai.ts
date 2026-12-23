@@ -34,6 +34,7 @@ import {
 } from "../lib/assistantActions.js";
 import { agentSpeechLimiter } from "../lib/agentSpeechLimiter.js";
 
+import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
 export const aiRouter = Router();
 
 /**
@@ -671,6 +672,9 @@ aiRouter.post("/score/:clientId", requireAuth, async (req, res) => {
 aiRouter.get("/insights", requireAuth, async (req, res) => {
   const ownAgentId = scopeToOwnAgent(req);
   const hotScoreThreshold = await loadHotScoreThreshold();
+  // Название объекта — по праву на контакты собственников (23.12.2026, lib/ownerContact.ts):
+  // агенты вписывают туда номер собственника, а подсказки видит любой сотрудник.
+  const canViewOwners = can(req, "properties.viewOwners");
   const [
     likelyDeals,
     staleProperties,
@@ -694,14 +698,14 @@ aiRouter.get("/insights", requireAuth, async (req, res) => {
       take: 3,
       select: { id: true, shortId: true, fullName: true, aiScore: true, aiScoreReason: true },
     }),
-    computeStalePropertyInsights(ownAgentId),
+    computeStalePropertyInsights(ownAgentId, canViewOwners),
     computeForgottenClients(ownAgentId),
     computeOverdueTasks(ownAgentId),
     computeStaleSellers(ownAgentId),
-    computeUnseenProperties(),
+    computeUnseenProperties(canViewOwners),
     // Сделки скоупит право на СДЕЛКИ (deals.viewAll), а не на клиентов (находка №157):
     // точечная галочка «все клиенты» не должна открывать чужие сделки.
-    computeStuckDeals(scopeDealsToOwnAgent(req)),
+    computeStuckDeals(scopeDealsToOwnAgent(req), canViewOwners),
     computeHotWithoutDeal(ownAgentId),
   ]);
 
@@ -866,7 +870,7 @@ async function computeStaleSellers(ownAgentId: string | undefined) {
 
 /** Объект опубликован на сайте неделю+, а просмотров ноль — отдельный сигнал от
  *  «нет показов»: тут дело скорее в видимости/рекламе, чем в цене. */
-async function computeUnseenProperties() {
+async function computeUnseenProperties(canViewOwners: boolean) {
   // 14 дней, не 7: viewsCount растёт только от записанных агентами ПОКАЗОВ
   // (Interaction SHOWING) — за одну неделю отсутствие показа ещё не сигнал.
   const cutoff = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
@@ -879,7 +883,7 @@ async function computeUnseenProperties() {
   return properties.map((p) => ({
     id: p.id,
     shortId: p.shortId,
-    title: p.title,
+    title: maskPropertyTextForViewer(p.title, canViewOwners),
     price: p.price,
     currency: p.currency,
     daysSincePublished: Math.floor((Date.now() - p.createdAt.getTime()) / 86400000),
@@ -887,7 +891,7 @@ async function computeUnseenProperties() {
 }
 
 /** Сделка открыта 14+ дней и не завершена/отменена — давно не двигается к финалу. */
-async function computeStuckDeals(ownAgentId: string | undefined) {
+async function computeStuckDeals(ownAgentId: string | undefined, canViewOwners: boolean) {
   const cutoff = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
   const deals = await prisma.deal.findMany({
     where: {
@@ -907,7 +911,7 @@ async function computeStuckDeals(ownAgentId: string | undefined) {
     stage: d.stage,
     daysOpen: Math.floor((Date.now() - d.startedAt.getTime()) / 86400000),
     propertyShortId: d.property.shortId,
-    propertyTitle: d.property.title,
+    propertyTitle: maskPropertyTextForViewer(d.property.title, canViewOwners),
     clientShortId: d.client.shortId,
     clientFullName: d.client.fullName,
   }));
@@ -945,7 +949,7 @@ async function computeHotWithoutDeal(ownAgentId: string | undefined) {
  * персональная подсказка, и сужать её до объектов одного агента исказило бы саму
  * оценку «дороже/дешевле рынка».
  */
-async function computeStalePropertyInsights(ownAgentId: string | undefined) {
+async function computeStalePropertyInsights(ownAgentId: string | undefined, canViewOwners: boolean) {
   const cutoff = new Date(Date.now() - 21 * 24 * 60 * 60 * 1000);
 
   const candidates = await prisma.property.findMany({
@@ -1002,7 +1006,7 @@ async function computeStalePropertyInsights(ownAgentId: string | undefined) {
     return {
       id: p.id,
       shortId: p.shortId,
-      title: p.title,
+      title: maskPropertyTextForViewer(p.title, canViewOwners),
       price: p.price,
       currency: p.currency,
       district: p.district?.name ?? "Без района",

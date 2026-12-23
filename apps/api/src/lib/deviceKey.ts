@@ -19,3 +19,15 @@ export function resolveDeviceKey(req: Request): { label: string; key: string } {
   const trimmed = clientId?.trim();
   return { label, key: trimmed ? trimmed.slice(0, 100) : uaKey };
 }
+
+/**
+ * Только случайный id устройства из заголовка X-Device-Id, без запасной UA-эвристики: по нему
+ * вход по коду узнаёт знакомое устройство (lib/loginSmsCode.ts::codeSourceFor). UA угадывается
+ * снаружи, id из хранилища браузера — нет. Нет заголовка — null.
+ */
+export function clientDeviceId(req: Request): string | null {
+  const header = req.headers["x-device-id"];
+  const clientId = typeof header === "string" ? header : Array.isArray(header) ? header[0] : undefined;
+  const trimmed = clientId?.trim();
+  return trimmed ? trimmed.slice(0, 100) : null;
+}
