@@ -13,7 +13,7 @@ import { looksTajik } from "../lib/listingAd.js";
 import { executeCustomerPublicModeration, requeueCustomerPublicModeration } from "../lib/customerPublicModeration.js";
 import { customerPublicDeleteAfterRefusedHide, decidePublicComment, loadCustomerPublicModerationSwitches,
   type CustomerPublicModerationPlan } from "../lib/customerPublicModerationPolicy.js";
-import { finishExhaustedComments, finishUnconfirmedPublicReply } from "../lib/publicCommentStuck.js";
+import { finishExhaustedComments, finishStuckPublicReplies, finishUnconfirmedPublicReply } from "../lib/publicCommentStuck.js";
 import { detectHate } from "../lib/commentHate.js";
 import { describeBuyerMatch, matchBuyersForListing, OWNER_NOTE_PREFIX } from "../lib/ownerBuyerMatch.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -361,6 +361,8 @@ const RETRY_DELAY_MS = 5 * 60 * 1000;
 /** Запись, застрявшая в WORKING (процесс упал посреди обработки), должна вернуться
  *  в очередь, а не пропасть навсегда. */
 const STUCK_AFTER_MS = 10 * 60 * 1000;
+/** Ответ под пост застрял в выдаче: столько ждём, пока ядро само не разберётся, потом закрываем для человека. */
+const STUCK_REPLY_FINAL_MS = 30 * 60 * 1000;
 
 // MAX_TEXT (обрезка текста при записи) переехал в commentsQueue.ts вместе с
 // enqueueComments — второго места, где строится строка очереди, больше нет.
@@ -3146,6 +3148,11 @@ export async function selectDueComments(now: Date = new Date()): Promise<QueuedC
     }).catch(() => ({ count: 0 }));
     if (closed.count > 0) console.warn(`[comments] ${closed.count} комментариев аккаунта без доступа закрыты «access_lost» (ждали дольше 3 суток)`);
   }
+  // Ответ под пост застрял (часть UNKNOWN или SUPPRESSED), строка WORKING полчаса без движения — финал и человек,
+  // без хода модели и без второго ответа (охота 22.12.2026).
+  await finishStuckPublicReplies(new Date(now.getTime() - STUCK_REPLY_FINAL_MS)).catch((err) => {
+    void logSystemError("meta", `Застрявшие ответы под постами не закрыты: ${describeError(err)}`, { dedupKey: "comments-stuck-reply-finish" });
+  });
   // WORKING with no attempts left is never selected below: close it for a human instead of losing it (09.12.2026).
   await finishExhaustedComments(new Date(now.getTime() - STUCK_AFTER_MS), AI_DOWN_MAX_ATTEMPTS).catch((err) => {
     void logSystemError("meta", `Застрявшие комментарии не закрыты: ${describeError(err)}`, { dedupKey: "comments-exhausted-finish" });

@@ -1,4 +1,6 @@
 import { createHmac, createHash, randomUUID } from "node:crypto";
+import { finishStuckPublicReplies } from "../src/lib/publicCommentStuck.js";
+import { commentSignalKind, plainCommentReason } from "../src/lib/commentWaitingAlert.js";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { decryptSecret, encryptSecret } from "../src/crypto.js";
@@ -747,6 +749,37 @@ it("unsupported model callback tool cannot create action/contact/native or any p
   expect(await prisma.customerAction.count()).toBe(before.actions); expect(await prisma.callbackRequest.count()).toBe(before.callbacks);
   expect(await prisma.botConversation.count({ where: { accountId: f.accountId } })).toBe(0);
   expect(await prisma.customerOutboxPart.count({ where: { sourceKey: `meta:${f.ref.id}` } })).toBe(0);
+});
+it("a reply stuck in delivery (UNKNOWN or SUPPRESSED) and a row WORKING for 30+ min closes for a person, no repost (hunt 22.12)", async () => {
+  const f = await fixture(), w = wire(f, commission, { missingMid: true });
+  expect(await handle(f)).toBe("skipped"); expect((await part(f)).status).toBe("UNKNOWN");
+  const stale = new Date(Date.now() - 2 * 60 * 60_000), cut = new Date(Date.now() - 30 * 60_000);
+  // Fresh WORKING is left alone: the core may still be on it.
+  await prisma.instagramComment.update({ where: { id: f.ref.id }, data: { status: "WORKING" } });
+  expect(await finishStuckPublicReplies(cut)).toBe(0);
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishStuckPublicReplies(cut)).toBe(1);
+  expect(await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } }))
+    .toMatchObject({ status: "ESCALATED", note: "managed_core:unconfirmed_reply", replyText: null });
+  // Provably not sent (SUPPRESSED only): a person answers, the bot never posts again.
+  await prisma.customerOutboxPart.update({ where: { id: (await part(f)).id }, data: { status: "SUPPRESSED" } });
+  await prisma.instagramComment.update({ where: { id: f.ref.id }, data: { status: "WORKING" } });
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishStuckPublicReplies(cut)).toBe(1);
+  expect(await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } }))
+    .toMatchObject({ status: "ESCALATED", note: "managed_core:reply_not_sent", replyText: null });
+  expect(w.posts).toHaveLength(1);
+  // An ACCEPTED part is a delivered answer: never touched.
+  await prisma.customerOutboxPart.update({ where: { id: (await part(f)).id }, data: { status: "ACCEPTED" } });
+  await prisma.instagramComment.update({ where: { id: f.ref.id }, data: { status: "WORKING" } });
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "updatedAt"=${stale} WHERE "id"=${f.ref.id}`;
+  expect(await finishStuckPublicReplies(cut)).toBe(0);
+  // A comment older than two days stays as it is after a release: old rows are not processed in a batch.
+  await prisma.customerOutboxPart.update({ where: { id: (await part(f)).id }, data: { status: "SUPPRESSED" } });
+  await prisma.$executeRaw`UPDATE "InstagramComment" SET "createdAt"=${new Date(Date.now() - 3 * 24 * 60 * 60_000)} WHERE "id"=${f.ref.id}`;
+  expect(await finishStuckPublicReplies(cut)).toBe(0);
+  expect(commentSignalKind("ESCALATED", "managed_core:reply_not_sent", null)).toBe("unanswered");
+  expect(plainCommentReason("ESCALATED", "managed_core:reply_not_sent")).toMatch(/ответа нет/u);
 });
 it("UNKNOWN physical public receipt stays durable and cannot regenerate/repost on same source", async () => {
   const traceEnabled = process.env.BOT_TURN_TRACE_ENABLED, traceKey = process.env.BOT_TURN_TRACE_HMAC_KEY;

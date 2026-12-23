@@ -25,7 +25,7 @@ import { logSystemError } from "./systemError.js";
 import { loadBotCapabilities } from "../messengers/botCapabilities.js";
 import { PUBLIC_AGENT_TECHNICAL_FAILURES } from "./customerPublicAgentFailure.js";
 import { loadBotAnswersItself, staffSignalAllowed } from "./botAnswersItself.js";
-import { STUCK_RETRIES_NOTE, UNCONFIRMED_REPLY_NOTE } from "./publicCommentStuck.js";
+import { REPLY_NOT_SENT_NOTE, STUCK_RETRIES_NOTE, UNCONFIRMED_REPLY_NOTE } from "./publicCommentStuck.js";
 
 /** Старый путь шлёт пуш сам сразу — даём ему время, чтобы не продублировать. */
 const MIN_AGE_MS = 3 * 60_000;
@@ -100,7 +100,7 @@ export function commentNeed(status: string, note: string | null): CommentNeed {
  * решению модели) или спорная модерация — `bot_choice`, как раньше (решение владельца 18.11 «Бот отвечает сам»).
  */
 export function commentSignalKind(status: string, note: string | null, replyText: string | null): "unanswered" | "bot_choice" {
-  if (status === "FAILED" || isSmearModerationNote(note) || note === UNCONFIRMED_REPLY_NOTE) return "unanswered";
+  if (status === "FAILED" || isSmearModerationNote(note) || note === UNCONFIRMED_REPLY_NOTE || note === REPLY_NOT_SENT_NOTE) return "unanswered";
   if (status === "ESCALATED" && !replyText?.trim() && (note ?? "").includes("duplicate_public_reply")) return "unanswered";
   return "bot_choice";
 }
@@ -130,6 +130,7 @@ export function plainCommentReason(status: string, note: string | null): string 
     return "бот не смог скрыть комментарий с клеветой или чужой рекламой. Скройте его вручную";
   }
   if (note === UNCONFIRMED_REPLY_NOTE) return "ответ бота мог уйти под пост, а мог и нет — проверьте под постом и ответьте, если ответа нет";
+  if (note === REPLY_NOT_SENT_NOTE) return "Meta не приняла ответ бота, под постом ответа нет — ответьте вручную";
   if (note === STUCK_RETRIES_NOTE) return "бот много раз не смог разобрать комментарий — ответьте вручную";
   if (note?.startsWith("managed_core:failed:moderation_expired")) return "бот не смог скрыть спам или клевету: Meta не дала доступ — скройте комментарий вручную";
   if (note?.includes("moderation")) return "бот не уверен, скрывать ли комментарий — решите сами";
