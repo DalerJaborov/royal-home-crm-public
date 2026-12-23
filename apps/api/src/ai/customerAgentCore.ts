@@ -5,7 +5,7 @@ import { customerAgentApprovedFileStateSchema, customerAgentDecisionSchema, cust
   type CustomerAgentToolCall, type CustomerAgentVerifiedContext, type CustomerPropertyFactKind, type CustomerAgentApprovedFileState } from "@royal-home/shared";
 import { customerCheaperVisibleCards, isCheaperThanSearch } from "./customerAgentCheaperCards.js";
 import { isProviderOperationError, type ProviderOperation } from "./providerContract.js";
-import { renderCustomerAgentDecisionChecked, customerAgentAnswerVerdict, customerAgentRenderedQuestion, isCanonicalAgencyContact, customerCompanyInformationRequested,
+import { renderCustomerAgentDecisionChecked, customerPublicUnaskedFacts, customerAgentAnswerVerdict, customerAgentRenderedQuestion, isCanonicalAgencyContact, customerCompanyInformationRequested,
   type CustomerAgentRenderedQuestion, type CustomerAgentEvidence, type CustomerAgentObservation } from "./customerAgentRenderer.js";
 import { isPinnedCompanyPolicy, isPublicPropertySearch, publicSearchProjection, isCustomerCompanyInformation } from "./customerAgentPublicProtocol.js";
 import { customerRequestedAgencyContact, isCustomerPublicAppreciation, customerPublicReaction } from "./customerAgentConversationPolicy.js";
@@ -711,6 +711,9 @@ export async function runCustomerAgentTurn(original: CustomerCoreFrame, ports: C
         d = customerAgentDecisionSchema.parse({ kind: "reply", refs: [proposedRef], social: d.social, question: "none" });
         fallbackReason = "invalid_model_decision"; fallbackCause = "repair_propose_search_to_reply";
       }
+      // Под постом без вопроса об объекте — без фактов объекта; ничего не осталось — молчание (охота 22.12.2026).
+      const unasked = customerPublicUnaskedFacts({ decision: d, evidence, surface: frame.surface, requestedFacts: frame.requestedFacts, inputText: frame.inputText });
+      if (unasked) d = unasked;
       if (d.kind === "moderation_proposal" || d.kind === "skip" && (d.reason === "no_reply_needed" || d.reason === "duplicate")) {
         suppressionDecisionSeen = true;
       }

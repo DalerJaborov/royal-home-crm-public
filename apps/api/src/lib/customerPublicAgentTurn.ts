@@ -12,7 +12,7 @@ import { runCustomerAgentTurn, safeCauseCode, customerCoreFailureTransient, type
 import type { CustomerAgentEvidence } from '../ai/customerAgentRenderer.js';
 import { customerAgentToolDefinitions, CUSTOMER_AGENT_PUBLIC_TOOLS } from '../ai/customerAgentToolDefinitions.js';
 import { customerPublicLanguage } from '../ai/customerAgentConversationPolicy.js';
-import { classifyCustomerPropertyFactIntent } from './customerPropertyFactIntent.js';
+import { classifyCustomerPropertyFactIntent, customerPublicRequestedFacts } from './customerPropertyFactIntent.js';
 import { loadPublicCommentPrincipal, inspectPublicCommentPrincipal, revalidatePublicCommentPrincipal,
   readPublicCommentFacts, type PublicCommentPrincipal } from './publicCommentSourceIssuer.js';
 import { readPublicSourceRow, publicCommentOrigin, lockPublicCommentSourceTx } from './customerPublicCommentStore.js';
@@ -139,7 +139,7 @@ export async function prepareCustomerPublicAgentDraft(ref: PublicSourceRef): Pro
       publicState: { ...(baseContext?.publicState ?? { language: 'unknown' as const, topic: 'unknown' as const, openQuestion: 'none' as const }),
         ...(recruitmentPositionKey ? { topic: 'job' as const, jobPositionKey: recruitmentPositionKey } : {}),
         addressee: customerPublicAddresseeLabel(addressee) } };
-    const requestedFacts = verifiedContext?.publicState.topic === 'job' ? [] : classifyCustomerPropertyFactIntent(original.text, { hasPropertyContext: !!catalog }) ?? [];
+    const requestedFacts = verifiedContext?.publicState.topic === 'job' ? [] : customerPublicRequestedFacts(original.text, { hasPropertyContext: !!catalog });
     const brand = await readCustomerAgentBrand(principal.installation.accountId);
     const result = await runCustomerAgentTurn({ surface: 'public_comment', language, inputText: original.text,
       ...(brand ? { brand } : {}),

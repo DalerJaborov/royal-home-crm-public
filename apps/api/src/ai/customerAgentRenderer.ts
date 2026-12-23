@@ -545,6 +545,38 @@ export function customerBuyerGuideFollowText(language: "ru" | "tg"): string {
     : "Этот файл доступен подписчикам страницы. Подпишитесь и напишите здесь.";
 }
 
+/**
+ * КАРТОЧКА ОБЪЕКТА ПОД ПОСТОМ — ТОЛЬКО НА ВОПРОС ОБ ОБЪЕКТЕ (охота 22.12.2026: 27 случаев за 10 дней — «Салом»,
+ * молитва, похвала, шутка, «Старый дом🤦», разговор людей между собой получали «цена, этаж, Бале, ҳоло дастрас аст»).
+ * Раньше пустой список спрошенного значил «показать все виды фактов, какие выбрала модель». Теперь пустой список под
+ * постом значит «об объекте не спросили» (что спросили, решает одна дверь lib/customerPropertyFactIntent.ts::
+ * customerPublicRequestedFacts): ссылки модели на факты объекта отбрасываются. Остаётся приветствие («Салом» →
+ * «Ассалому алайкум!») или спасибо; «Понял.»/«Извините.» сами по себе и голая ссылка без вопроса — молчание
+ * (skip `no_reply_needed`): сомнение под постом решается тишиной, а не карточкой. Вызывает ядро ДО слов модели,
+ * чтобы печать и отправка видели одно решение; показчик повторяет тот же отбор вторым поясом.
+ */
+const PUBLIC_PROPERTY_EVIDENCE: ReadonlySet<string> = new Set(["facts", "publication_properties", "property_unresolved"]);
+const PUBLIC_KEPT_QUESTIONS: ReadonlySet<string> = new Set(["budget", "budget_currency", "location", "rooms", "preferences"]);
+function publicFactsUnasked(input: { surface: CustomerAgentSurface; requestedFacts?: readonly CustomerPropertyFactKind[]; decision: CustomerAgentDecision;
+  inputText?: string }): boolean {
+  // «Бо чизу чорааш?» (с мебелью?) — тоже вопрос об объекте: ответ о мебели строится из его фактов.
+  return input.surface === "public_comment" && input.decision.kind !== "propose" && !input.requestedFacts?.length &&
+    !customerFurnitureQuestionRequested(input.inputText ?? "");
+}
+export function customerPublicUnaskedFacts(input: { decision: CustomerAgentDecision; evidence: readonly CustomerAgentEvidence[];
+  surface: CustomerAgentSurface; requestedFacts: readonly CustomerPropertyFactKind[]; inputText: string }): CustomerAgentDecision | null {
+  const d = input.decision;
+  if (!publicFactsUnasked(input) || (d.kind !== "reply" && d.kind !== "clarify")) return null;
+  const refs = d.refs.filter(ref => !PUBLIC_PROPERTY_EVIDENCE.has(input.evidence.find(e => e.ref === ref)?.value.kind ?? ""));
+  if (refs.length === d.refs.length) return null;
+  // «Какой объект вы имеете в виду?» под постом самого объекта — тот же промах: вопрос об объекте снимается вместе с фактами.
+  // Вопрос покупателю (бюджет, район, комнаты, пожелания) и вопрос о работе — не карточка, они остаются.
+  const question = d.question.startsWith("job_") || PUBLIC_KEPT_QUESTIONS.has(d.question) ? d.question : "none";
+  const social = d.social === "greet" || d.social === "thank" ? d.social : "none";
+  if (!refs.length && question === "none" && social === "none") return { kind: "skip", reason: "no_reply_needed" };
+  return { kind: "reply", refs, social, question, ...(d.say !== undefined ? { say: d.say } : {}), ...(d.answer !== undefined ? { answer: d.answer } : {}) };
+}
+
 /** No model prose can invent an amount, date, contact or completed action.
  * Public observations/receipts are supplied by server ports; this rendering
  * itself confers no authority, physical send or proposal-presentation proof. */
@@ -585,7 +617,9 @@ function renderDecisionCore(input: {
   const messengerChannelQuestion = mayOverrideConversation && input.surface === "dm" && customerMessengerChannelQuestion(input.inputText ?? "");
   const continuingRecruitment = mayOverrideConversation && input.surface === "dm" && input.verifiedContext?.publicState.topic === "job" &&
     input.verifiedContext.turns.some(turn => turn.role === "assistant");
-  const selected = d.kind === "propose" ? [d.ref] : d.refs;
+  // Под постом факты объекта — только на вопрос об объекте (охота 22.12.2026). Второй пояс к ядру (customerPublicUnaskedFacts).
+  const selected = (d.kind === "propose" ? [d.ref] : d.refs).filter(ref => !publicFactsUnasked(input) ||
+    !PUBLIC_PROPERTY_EVIDENCE.has(input.evidence.find(e => e.ref === ref)?.value.kind ?? ""));
   const mandatory = input.requestedFacts.length ? input.evidence.filter(e => e.value.kind === "facts" || e.value.kind === "property_unresolved" || e.value.kind === "publication_properties") : [];
   const publicContactQuestion = input.surface === "public_comment" && d.kind !== "propose" && ["phone", "name", "callback_consent"].includes(d.question);
   const requestedContact = customerRequestedAgencyContact(input.inputText ?? "");

@@ -1,3 +1,4 @@
+import { customerPublicRequestedFacts } from "./customerPropertyFactIntent.js";
 import { randomUUID } from "node:crypto";
 import { channelCoreMessageKey } from "./customerMessageKey.js";
 import { customerAgentVerifiedContextSchema, type CustomerAgentLegacyChannel, type CustomerAgentToolCall,
@@ -308,7 +309,9 @@ async function runChannelCoreTurnOnce(turn: ChannelCoreTurn, options: ChannelCor
         const knownPhoneSource = turn.phoneKnown ? "scoped_contact" as const
           : extractTypedPhone(inputText) || extractVolunteeredPhone(inputText) ? "current_input" as const : "none" as const;
         const toolNames = channelCoreToolNames(await channelCoreLeadOnly(turn.channel));
-        const result = await runCustomerAgentTurn({ surface, language, inputText, knownPhoneSource, requestedFacts: [], revision, startedAt,
+        // Под комментарием YouTube — та же дверь «что спросили об объекте», что у Instagram и Facebook (охота 22.12.2026).
+        const requestedFacts = surface === "public_comment" ? customerPublicRequestedFacts(inputText, { hasPropertyContext: true }) : [];
+        const result = await runCustomerAgentTurn({ surface, language, inputText, knownPhoneSource, requestedFacts, revision, startedAt,
           operation: runtime.operation, tools: customerAgentToolDefinitions([...toolNames]),
           ...(context.success ? { verifiedContext: context.data } : {}), ...(brand ? { brand } : {}),
           sayMode: options.mode === "shadow" ? "shadow" : customerAgentSayMode(),
