@@ -1,3 +1,4 @@
+import { chatAvatar } from "../lib/chatName";
 import { messageTimeText } from "../lib/messageTime";
 import { clearIfUnchanged } from "../lib/clearSentText";
 import { formatWaiting } from "../lib/formatWaiting";
@@ -1541,7 +1542,7 @@ export function ConversationView({ id, onBack, clean = false, royal = false, onP
             title="Сведения о контакте"
           >
             <span className="ry-chat-av">
-              <RhAvatar name={headerTitle.title} src={conversation?.avatarUrl} seed={conversation?.avatarSeed ?? undefined} size={44} />
+              <RhAvatar name={headerTitle.title} src={conversation?.avatarUrl} seed={conversation?.avatarSeed ?? undefined} {...chatAvatar({ name: headerTitle.title, unnamed: conversation?.unnamed, interest: conversation?.interest })} size={44} />
               <RoyalChannelBadge channel={isGroupedEntry && (!conversation?.channel || conversation.channel === "MULTI") ? "MULTI" : conversation?.channel} />
             </span>
             <span className="ry-chat-who-tx">

@@ -429,6 +429,9 @@
  * кто ответил — в «Сведениях о сообщении» (долгое нажатие, правая кнопка, стрелка).
  */
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub:not(.ry-cont) { margin-top: 6px; }
+/* Слитый отступ группы — свой ноль: старое правило телефона (theme-2026-mobile-chat.css) тянуло пузырь на `3px − 12px`,
+   а здесь gap ленты 2 px — пузыри наезжали на 7 px (24.12.2026). */
+:root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub.ry-cont { margin-top: 0; }
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub.ry-tail:not(.me) { border-bottom-left-radius: var(--rh-r-sm); }
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub.me.ry-tail { border-bottom-right-radius: var(--rh-r-sm); }
 :root[data-ui-look="royal"] .ry-chats[data-ry-section="chats"] .clean-conversation .bub .tm { margin-top: 2px; line-height: 1; font-variant-numeric: tabular-nums; }

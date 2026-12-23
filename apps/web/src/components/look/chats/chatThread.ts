@@ -81,9 +81,13 @@ export function autoReplySourceId(
   return replyable[replyable.length - 1].id;
 }
 
-/** Одна сторона разговора в один день: бот и сотрудник — одна сторона («мы»). */
+/**
+ * Одна сторона разговора в один день и в одном канале: бот и сотрудник — одна сторона («мы»). Смена канала
+ * (WhatsApp, затем Instagram) закрывает группу: у пузыря с новой подписью канала обычный отступ (24.12.2026).
+ */
 export function sameSide(a: ConversationMessage | undefined, b: ConversationMessage | undefined, sameDay: (x: string, y: string) => boolean): boolean {
   if (!a || !b || a.role !== b.role) return false;
+  if ((a.sourceChannel ?? null) !== (b.sourceChannel ?? null)) return false;
   return !(a.at && b.at && !sameDay(a.at, b.at));
 }
 

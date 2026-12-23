@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { chatPreviewText } from "@royal-home/shared";
-import { chatName } from "../../../lib/chatName";
+import { chatAvatar, chatName } from "../../../lib/chatName";
 import { Bot, Flame, Tag } from "lucide-react";
 import type { ConversationListItem } from "../../../hooks/useConversations";
 import { exactDateTime, listTime } from "../../../lib/format";
@@ -100,7 +100,7 @@ export const RoyalDialogRow = memo(function RoyalDialogRow({ conversation: c, se
       <span className="ry-chat-av">
         {/* Фото из профиля канала, иначе кружок с буквой; у безымянного: метка интереса («2к») вместо буквы.
             Цвет закреплён за человеком (avatarSeed), а не за именем, которое может смениться. */}
-        <RhAvatar name={c.name ?? "?"} src={c.avatarUrl} seed={c.avatarSeed} label={c.unnamed ? c.interest?.badge ?? undefined : undefined} size={48} />
+        <RhAvatar name={c.name ?? "?"} src={c.avatarUrl} seed={c.avatarSeed} {...chatAvatar(c)} size={48} />
         {c.unnamed && c.interest?.kind === "sell" && <span className="ry-chat-kind" role="img" aria-label="Продаёт"><Tag aria-hidden="true" /></span>}
         <RoyalChannelBadge channel={c.channel} />
       </span>

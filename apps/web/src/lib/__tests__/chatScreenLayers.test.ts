@@ -27,6 +27,17 @@ describe("экран переписки: слои", () => {
     expect(css("theme-2026-clean.css")).not.toMatch(/\.clean-jump-latest\s*\{[^}]*padding/);
   });
 
+  it("слитый отступ группы не наезжает: в новом виде у `.ry-cont` свой ноль, а старое правило не сливает пузырь с подписью канала", () => {
+    // Старое правило телефона (theme-2026-mobile-chat.css) тянет пузырь вверх на `3px − var(--s3)`, считая, что лента
+    // даёт gap 12 px; в новом виде gap 2 px — пузыри наезжали на 7 px (кадр 24.12.2026).
+    const royal = rulesFor(css("theme-look-royal-chats.css"), /\.bub\.ry-cont\s*$/).join(";");
+    expect(royal).toMatch(/margin-top:\s*0/);
+    const legacy = css("theme-2026-mobile-chat.css");
+    const merge = [...legacy.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /margin-top:\s*calc\(3px/.test(m[2])).map((m) => m[1]);
+    expect(merge.length).toBeGreaterThan(0);
+    for (const sel of merge.join(",").split(",")) expect(sel).toMatch(/:not\(:has\(> \[data-message-channel\]:not\(\.sr-only\)\)\)/);
+  });
+
   it("значок канала лежит над кнопкой микрофона", () => {
     const mic = zIndex(rulesFor(css("components/voiceRecorder.css"), /^\s*\.vr-mic\s*$/).join(";"));
     const badge = zIndex(rulesFor(css("theme-look-royal-chats.css"), /\.ry-send-wrap\s*>\s*\.ry-chat-ch\s*$/).join(";"));

@@ -641,6 +641,8 @@
 /* Крупное круглое фото сотрудника (карточка сотрудника, 22.11.2026): без рамки и тени. */
 :root[data-ui-look="royal"] .ry-avatar[data-size="96"] { width: 96px; height: 96px; border-radius: var(--rh-r-full); font-size: var(--rh-fs-2xl); }
 :root[data-ui-look="royal"] .ry-avatar img { width: 100%; height: 100%; object-fit: cover; }
+/* Нейтральный значок человека у чата без имени и без метки (lib/chatName.ts → chatAvatar, 24.12.2026). */
+:root[data-ui-look="royal"] .ry-avatar > .ry-avatar-person { width: 50%; height: 50%; stroke-width: 1.8; }
 :root[data-ui-look="royal"] .ry-avatar[data-tone="a1"] { background: var(--rh-ui-a1); color: var(--rh-ui-a1f); }
 :root[data-ui-look="royal"] .ry-avatar[data-tone="a2"] { background: var(--rh-ui-a2); color: var(--rh-ui-a2f); }
 :root[data-ui-look="royal"] .ry-avatar[data-tone="a3"] { background: var(--rh-ui-a3); color: var(--rh-ui-a3f); }

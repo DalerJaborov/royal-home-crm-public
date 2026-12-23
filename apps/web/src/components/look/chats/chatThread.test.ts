@@ -65,6 +65,14 @@ describe("isGroupTail — хвостик у последней реплики г
     expect(isGroupTail(u(10), undefined, sameDay)).toBe(true);
     expect(isGroupTail(u(10), u(11), sameDay)).toBe(false);
   });
+  it("смена канала закрывает группу: у пузыря с подписью канала обычный отступ (наезд на 7 px, 24.12.2026)", () => {
+    const wa = { ...u(10), sourceChannel: "WHATSAPP" } as ConversationMessage;
+    const ig = { ...u(11), sourceChannel: "INSTAGRAM" } as ConversationMessage;
+    expect(sameSide(wa, ig, sameDay)).toBe(false);
+    expect(isGroupTail(wa, ig, sameDay)).toBe(true);
+    expect(sameSide({ ...a(10), sourceChannel: "WHATSAPP" } as ConversationMessage, { ...a(11), sourceChannel: "INSTAGRAM" } as ConversationMessage, sameDay)).toBe(false);
+    expect(sameSide(ig, { ...u(12), sourceChannel: "INSTAGRAM" } as ConversationMessage, sameDay)).toBe(true);
+  });
 });
 
 describe("messageInfoRows — сведения о сообщении", () => {
