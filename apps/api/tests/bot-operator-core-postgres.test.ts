@@ -235,7 +235,7 @@ describe("оператор приёма заявок на настоящем п�
   it("случай 3, WhatsApp: заявка в этот же ход и вопрос о деталях; ответ — заметка; модель ядра не звалась; память v2 переживает приём", async () => {
     const f = await coreFixture("Хочу продать квартиру, 2 комнаты", "WHATSAPP");
     // 24.11.2026: роль и суть (комнаты) есть — заявка сразу; срок звонка не называем (владелец 22.11.2026).
-    expect(await plannedText(f.eventKey)).toBe("Поможем с продажей, комиссия агентства 2%. Спасибо, передаю агенту, он с вами свяжется, " +
+    expect(await plannedText(f.eventKey)).toBe("Поможем с продажей, комиссия агентства 2%. Спасибо, передаю специалисту, он с вами свяжется, " +
       "а пока можете рассказать о квартире: район, сколько комнат и цену.");
     const lead = await intakeJob(f.eventKey);
     expect(lead?.payload).toMatchObject({ scenario: "seller", propertyId: null });
@@ -252,7 +252,7 @@ describe("оператор приёма заявок на настоящем п�
     // П6: приём заявки стирает только прежнюю память (версия 1), память оператора остаётся с «заявка принята».
     expect(await operatorStateOf(conversationId)).toMatchObject({ version: 2, role: "seller", leadAccepted: true, step: "done" });
     const second = await f.receive("Сино, 3 комнаты, 5 этаж, 80 кв, ремонт есть, 90 000$");
-    expect(await plannedText(second)).toBe("Передал агенту.");
+    expect(await plannedText(second)).toBe("Передал специалисту.");
     const note = await intakeJob(second, true);
     expect(note?.payload).toMatchObject({ scenario: "note" });
     await settle(second);
@@ -274,12 +274,12 @@ describe("оператор приёма заявок на настоящем п�
     const second = await f.receive("С 11 до 2.30 удобно");
     // Пожелание клиента повторяем его словами (живая находка 33, 25.11.2026); своего срока бот не называет.
     // Часы не досчитываем: «с 11 до 2:30» — слова клиента (ревью #425).
-    expect(await plannedText(second)).toBe("Записал для агента удобное вам время: «с 11 до 2:30».");
+    expect(await plannedText(second)).toBe("Записал для специалиста удобное вам время: «с 11 до 2:30».");
     expect((await intakeJob(second, true))?.payload).toMatchObject({ scenario: "note" });
     coreModelUntouched(f);
   });
 
-  it("случай 6, WhatsApp по-таджикски: покупатель — заявка сразу, ответ «2 хонага…» — «Ба агент расондам.», без списка", async () => {
+  it("случай 6, WhatsApp по-таджикски: покупатель — заявка сразу, ответ «2 хонага…» — «Ба мутахассис расондам.», без списка", async () => {
     understandModel.mockImplementation(async (request: { user: string }) => {
       const current = (JSON.parse(request.user) as { currentClientMessage: string }).currentClientMessage;
       return current.startsWith("Хона") ? { ...EMPTY_ANSWER, role: "buyer", roleQuote: "Хона мехарам", district: "Сино", language: "tg" } : null;
@@ -287,13 +287,13 @@ describe("оператор приёма заявок на настоящем п�
     // 24.11.2026: роль и район — суть есть, заявка сразу (голая роль сначала получила бы вопрос по сути).
     const f = await coreFixture("Хона мехарам дар Сино", "WHATSAPP");
     const first = await plannedText(f.eventKey);
-    expect(first).toContain("ба агент мерасонам");
+    expect(first).toContain("ба мутахассис мерасонам");
     expect(first).toContain("чанд ҳуҷра ва то чанд пул");
     expect((await intakeJob(f.eventKey))?.payload).toMatchObject({ scenario: "buyer", propertyId: null });
     await settle(f.eventKey);
     const second = await f.receive("2 хонага, ремонт, 700 ҳазор");
     const text = await plannedText(second);
-    expect(text).toBe("Ба агент расондам.");
+    expect(text).toBe("Ба мутахассис расондам.");
     expect(text).not.toMatch(/№|https?:/u);
     coreModelUntouched(f);
   });
@@ -308,11 +308,11 @@ describe("оператор приёма заявок на настоящем п�
     await prisma.botConversation.update({ where: { id: conversationId }, data: { adPropertyId: propertyId, adTopic: "property" } });
     // 24.11.2026 (находка 17, 71178348): вопрос об услугах — ответ об услугах, а не цена объекта.
     expect(await plannedText(f.eventKey)).toBe("Для покупателя наши услуги бесплатны. " +
-      "Если хотите, агент позвонит, всё подробно расскажет и покажет.");
+      "Если хотите, специалист позвонит, всё подробно расскажет и покажет.");
     await settle(f.eventKey);
     const second = await f.receive("918 22 33 47");
     // Аудит личек 09.12.2026, класс 1: голый номер цену не спрашивает — строки объекта с ценой нет, заявка по объекту есть.
-    expect(await plannedText(second)).toBe("Спасибо, номер получил, агент вам позвонит.");
+    expect(await plannedText(second)).toBe("Спасибо, номер получил, специалист вам позвонит.");
     const lead = await intakeJob(second);
     expect(lead?.payload).toMatchObject({ scenario: "property", propertyId });
     await settle(second);
@@ -323,7 +323,7 @@ describe("оператор приёма заявок на настоящем п�
     expect(client.assignedAgentId).toBe(ownerId);
     coreModelUntouched(f);
     // Живой случай 26.11.2026 (Instagram): после «номер получил» клиент пишет «Ок» — ни текста (раньше оператор писал
-    // «Ваша заявка у агента, он с вами свяжется.»), ни понимания моделью; одна реакция «love» на это сообщение.
+    // «Ваша заявка у специалиста, он с вами свяжется.»), ни понимания моделью; одна реакция «love» на это сообщение.
     understandModel.mockClear();
     const ack = await f.receive("Ок");
     expect(await runCustomerDmAgentTurn(ack)).toEqual({ status: "held", reason: ACK_REACTION_HELD });
@@ -351,7 +351,7 @@ describe("оператор приёма заявок на настоящем п�
     await settle(answer);
     const second = await f.receive("Я хочу продоват свою квартиру");
     // 20.11.2026: после заявки не тишина — «Ваша заявка у агента…» (язык разговора — по последним словам клиента).
-    expect(await plannedText(second)).toMatch(/^(?:Ваша заявка у агента, он с вами свяжется\.|Дархостатон назди агент аст, ӯ бо шумо тамос мегирад\.)$/u);
+    expect(await plannedText(second)).toMatch(/^(?:Ваша заявка у специалиста, он с вами свяжется\.|Дархостатон назди мутахассис аст, ӯ бо шумо тамос мегирад\.)$/u);
     expect(await operatorStateOf(await conversationOf(f.eventKey))).toMatchObject({ version: 2, role: "seller", leadAccepted: true });
     coreModelUntouched(f);
   });
@@ -408,7 +408,7 @@ describe("ревью 19.11: недостающие тесты подключен
     await settle(f.eventKey);
     const second = await f.receive("918 22 33 49");
     // Вопрос о деталях уже звучал первым ответом — строка заявки его не повторяет.
-    expect(await plannedText(second)).toBe("Спасибо, номер получил, агент вам позвонит.");
+    expect(await plannedText(second)).toBe("Спасибо, номер получил, специалист вам позвонит.");
     expect((await intakeJob(second))?.payload).toMatchObject({ scenario: "seller", propertyId: null });
     coreModelUntouched(f);
   });

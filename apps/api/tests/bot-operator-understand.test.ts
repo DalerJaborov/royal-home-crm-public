@@ -186,7 +186,7 @@ describe("understandTurn и одна дверь runOperatorTurn", () => {
     const seller = await runOperatorTurn({ storedState: { ...serializeOperatorState({ ...initialOperatorState(), role: "seller" }) },
       input: { current: "Вы кто? Это не Фаррух?" }, ctx: broken, model });
     expect(seller.actions.map(a => a.type)).toEqual(["accept_lead"]);
-    expect(seller.text).toBe("Спасибо, передаю агенту, он позвонит вам на этот номер WhatsApp.");
+    expect(seller.text).toBe("Спасибо, передаю специалисту, он позвонит вам на этот номер WhatsApp, а другой номер для звонка можно прислать сюда.");
   });
 
   it("случай 3 через одну дверь: память переходит между ходами через jsonb, заявка одна, текст и шаги для compose", async () => {
@@ -209,7 +209,7 @@ describe("understandTurn и одна дверь runOperatorTurn", () => {
     const second = await runOperatorTurn({ storedState: JSON.parse(JSON.stringify(first.stored)),
       input: { current: "Сино, 3 комнаты, 80 кв, 5 этаж, ремонт, 90 000$", recent: [{ role: "user", text: "Хочу продать квартиру" }, { role: "assistant", text: first.text! }] },
       ctx: c, now, model });
-    expect(second.text).toBe("Спасибо, передаю агенту, он позвонит вам на этот номер WhatsApp.");
+    expect(second.text).toBe("Спасибо, передаю специалисту, он позвонит вам на этот номер WhatsApp, а другой номер для звонка можно прислать сюда.");
     expect(second.actions.filter(a => a.type === "accept_lead")).toHaveLength(1);
     const third = await runOperatorTurn({ storedState: second.stored, input: { current: "ок" }, ctx: { ...c, leadPending: true }, now, model });
     expect(third.text).toBeNull();

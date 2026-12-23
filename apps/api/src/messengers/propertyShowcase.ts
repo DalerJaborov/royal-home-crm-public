@@ -347,7 +347,7 @@ function toPropertyCard(property: NonNullable<Awaited<ReturnType<typeof findCard
   const title = property.rooms ? `${property.rooms}-комн` : PROPERTY_TYPE_LABELS[property.type] ?? property.type;
   // Цена — одной дверью (@royal-home/shared customerShownPropertyPrice): сомнительную карточка не показывает (ревью 09.12.2026).
   const shown = customerShownPropertyPrice(property);
-  const price = shown === null ? "Цену уточнит агент" : `${shown.toLocaleString("ru-RU")} ${property.currency === "USD" ? "$" : "с."}`;
+  const price = shown === null ? "Цену уточнит специалист" : `${shown.toLocaleString("ru-RU")} ${property.currency === "USD" ? "$" : "с."}`;
   const photoUrls = property.photos.map((p) => publicUploadUrl(p.url)).filter((url): url is string => url !== null);
   return {
     shortId: property.shortId,

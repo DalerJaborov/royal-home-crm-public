@@ -66,6 +66,8 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   lead_and_details_buyer: "заявка покупателя принята, просьба рассказать, что ищет",
   lead_and_details_missing: "заявка принята, просьба дописать недостающее",
   office_phone: "номер офиса, если клиент не дал свой",
+  our_phone: "наш номер, когда клиент сам его просит",
+  our_phone_ask: "наш номер по просьбе клиента и просьба его номера",
   property_price: "номер объекта и цена",
   property_no_price: "номер объекта без цены",
   property_sold: "объект уже продан",
@@ -122,6 +124,7 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   services_intro: "чем мы занимаемся",
   appointment_by_phone: "ответ на «можно записаться?» (встречу агент назначит по телефону)",
   office_address: "адрес офиса (на «где ваш офис?»)",
+  ask_phone_whatsapp: "«да, напишите номер WhatsApp» (клиент за рубежом или спросил про WhatsApp)",
   photo_by_agent: "фото и видео пришлёт агент",
   callback_time_noted: "удобное время записано словами клиента",
   lead_callback_time: "заявка принята со временем клиента",
@@ -129,7 +132,7 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   property_details_price: "факты объекта и цена",
   property_details_other: "факты объекта, другие подберёт агент",
   reviewer_reset: "служебная строка проверки",
-  ask_property_ref: "просьба прислать номер объекта или ссылку",
+  ask_property_ref: "просьба прислать номер объекта или скриншот объявления",
 };
 
 export function isDirectorRuleStepKey(key: string): key is PhraseKey {

@@ -1408,7 +1408,7 @@ describe("частное объявление под постом (24.09.2026)",
       expect(await handleComment(row)).toBe("hidden");
       const dmText = JSON.stringify(graphHit("/me/messages")[0]?.body ?? {});
       expect(dmText).toMatch(/Сейчас в нашей базе есть (покупатель|два покупателя|несколько покупателей)/);
-      expect(dmText).toContain("наш агент позвонит");
+      expect(dmText).toContain("наш специалист позвонит");
       expect(dmText).not.toContain(buyer.fullName);
       expect(dmText).not.toContain(buyerPhone.slice(4));
       expect(dmText).not.toContain("600");

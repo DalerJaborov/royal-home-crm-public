@@ -492,7 +492,7 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
           parts: [{ payload: { kind: "text" as const, text: line } }] }));
         // The model's own escalate keeps its push with the customer's words (caller); every other line is one follow_up.
         if (why !== "staff_or_supported_reply_required") void signalStaffFollowUp(lane.ticket.conversationId, claim.pin.receivedAt, jobTopicTurn,
-          lane.context.knownPhoneSource !== "none");
+          (lane.context.knownPhoneSource !== "none" || planningPrincipal.scope.channel === "WHATSAPP"));
         // «Бот отвечает сам» (ревью #283, (д)): человека не звали — журнал не пишет «ответственному — сигнал».
         void logSystemError("ai", selfAnswer
           ? `Бот не смог ответить по существу (${why}) — «бот отвечает сам»: клиенту ушла просьба номера, людей не звали`
@@ -567,7 +567,7 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
           // «Агент пришлёт» is true only if someone learns about it; a signal that did not go out is visible in the journal.
           // «Бот отвечает сам» это обещание не глушит (ревью #283, блокер 2 / видео): без сигнала оно было бы неправдой.
           void signalStaffFollowUp(lane.ticket.conversationId, claim.pin.receivedAt, jobTopicTurn,
-            lane.context.knownPhoneSource !== "none", true).then(outcome => {
+            (lane.context.knownPhoneSource !== "none" || planningPrincipal.scope.channel === "WHATSAPP"), true).then(outcome => {
             if (outcome === "skipped") void logSystemError("ai", "Бот пообещал клиенту видео от агента, но новый сигнал агенту не ушёл (уже был или некому). Откройте переписку.",
               { dedupKey: `customer-video-promise-skipped:${lane.ticket.conversationId}`, quietPult: true });
           });
@@ -575,12 +575,10 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         return { status: "planned", partIds };
       }
     }
-    // WhatsApp с рубильником «номер WhatsApp»: номер отправителя и есть номер для звонка (владелец 12–13.11), ядро номер
-    // не спрашивает: шаблон вопроса «оставьте номер» гасится так же, как при уже известном номере (второе ревью 13.11, №6).
-    // Анкета кандидата на вакансию — прежняя: там номер нужен рекрутеру.
-    const leadOnlyWhatsappNumber = leadOnly.enabled && leadOnly.useWhatsappNumber && planningPrincipal.scope.channel === "WHATSAPP" &&
-      remembered.context.publicState.topic !== "job";
-    const knownPhoneSource = leadOnlyWhatsappNumber && lane.context.knownPhoneSource === "none" ? "scoped_contact" as const : lane.context.knownPhoneSource;
+    // WhatsApp: номер для звонка спрашиваем, как в любом канале (владелец 10.12.2026: «номер спрашивать всегда, и в WhatsApp»).
+    // Прежде (12–13.11) номер отправителя считался уже известным и вопрос «оставьте номер» гасился. Заявка по-прежнему
+    // заводится на номер WhatsApp, если другого клиент не дал (lib/customerActionJournal.ts::callbackPhone).
+    const knownPhoneSource = lane.context.knownPhoneSource;
     const requestedFacts = remembered.context.publicState.topic === "job" ? [] : classifyCustomerPropertyFactIntent(fullInput(), { hasPropertyContext: focus?.snapshot.focus.status === "resolved" }) ??
       (!text.trim() && prepared.attachmentInput && (prepared.attachmentPropertyReference || mediaReferenceResolved) && focus?.snapshot.focus.status === "resolved"
         ? ["price" as const, "address" as const] : []);
@@ -808,7 +806,7 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
           if (result.status === "ready" && result.decision.kind === "escalate") {
             await notifyEscalatedCustomerTurn({ conversationId: lane.ticket.conversationId, channel: lane.principal.scope.channel,
               text: fullInput(), jobTopic: remembered.context.publicState.topic === "job", answered: true,
-              phoneKnown: lane.context.knownPhoneSource !== "none" && !safetyLineMadeLead });
+              phoneKnown: (lane.context.knownPhoneSource !== "none" || planningPrincipal.scope.channel === "WHATSAPP") && !safetyLineMadeLead });
           }
           return planned;
         }
@@ -981,7 +979,7 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
     // The reply is already planned; the signal never blocks it. The condition is the same pure check of the same sealed text
     // as `callsStaff` above, written as in main on purpose: tests/customer-bot-8-chats-15-11.test.ts pins this exact door call.
     if (customerReplyCallsStaff(sealed.text)) void signalStaffFollowUp(lane.ticket.conversationId, claim.pin.receivedAt, jobTopicTurn,
-      lane.context.knownPhoneSource !== "none", staffRequired);
+      (lane.context.knownPhoneSource !== "none" || planningPrincipal.scope.channel === "WHATSAPP"), staffRequired);
     return { status: "planned", partIds };
   } catch (error) {
     heldCause = safeCauseCode(error);

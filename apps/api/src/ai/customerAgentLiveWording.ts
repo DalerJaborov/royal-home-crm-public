@@ -110,6 +110,19 @@ const RECRUITMENT_ASK_NOZA: Pair = {
   ru: `Это подробно расскажет ${RECRUITMENT_CONTACT.name} по телефону.`,
   tg: `Инро аниқ ${RECRUITMENT_CONTACT.name} мегӯяд.`,
 };
+/** «График?» from a candidate, not in the vacancy facts (owner 10.12.2026): one short line WITH the recruitment contact (RECRUITMENT_CONTACT, since 16.12 Bahodur), nothing asked.
+ *  The number already said in this chat: the same line without it (the number goes once per chat, audit 16.11.2026). */
+const RECRUITMENT_SCHEDULE_CONTACT: Pair = {
+  ru: `Всё про график расскажет ${RECRUITMENT_CONTACT.name}: ${RECRUITMENT_CONTACT.phone}.`,
+  tg: `Ҳамаашро дар бораи ҷадвали кор ${RECRUITMENT_CONTACT.name} мегӯяд: ${RECRUITMENT_CONTACT.phone}.`,
+};
+const RECRUITMENT_SCHEDULE_CONTACT_AGAIN: Pair = {
+  ru: `Всё про график расскажет ${RECRUITMENT_CONTACT.name} по телефону.`,
+  tg: `Ҳамаашро дар бораи ҷадвали кор ${RECRUITMENT_CONTACT.name} мегӯяд.`,
+};
+export function recruitmentScheduleLine(language: Lang, numberSaidBefore = false): string {
+  return (numberSaidBefore ? RECRUITMENT_SCHEDULE_CONTACT_AGAIN : RECRUITMENT_SCHEDULE_CONTACT)[language];
+}
 /** The candidate wrote about themselves after Noza's number was given: thanks, and she tells the rest (no number again). */
 const RECRUITMENT_THANKS_NOZA: Pair = {
   ru: `Спасибо! Все подробности расскажет ${RECRUITMENT_CONTACT.name} по телефону.`,
@@ -126,7 +139,7 @@ export const RETIRED_AGREEMENT_LINES: readonly string[] = ["Хорошо, при
 /** Lines after which a person must be told (one door: lib/customerDmAgentTurn.ts::signalStaffFollowUp). */
 export const RECRUITMENT_FOLLOW_UP_LINES: readonly string[] = [RECRUITMENT_PHONE_TAKEN, RECRUITMENT_COMPLAINT].flatMap(pair => [pair.ru, pair.tg]);
 export function recruitmentFollowUpFixedLines(): string[] {
-  return [RECRUITMENT_PHONE_TAKEN, RECRUITMENT_COMPLAINT, RECRUITMENT_ASK_NOZA, RECRUITMENT_THANKS_NOZA, RECEIPT_AGAIN].flatMap(pair => [pair.ru, pair.tg]);
+  return [RECRUITMENT_PHONE_TAKEN, RECRUITMENT_COMPLAINT, RECRUITMENT_ASK_NOZA, RECRUITMENT_SCHEDULE_CONTACT, RECRUITMENT_SCHEDULE_CONTACT_AGAIN, RECRUITMENT_THANKS_NOZA, RECEIPT_AGAIN].flatMap(pair => [pair.ru, pair.tg]);
 }
 /** "I called and nobody answers" in ONE sentence (review #206 В1): a call word AND a no-answer word. «Когда собеседование?»,
  *  «Мне Ноза звонила, всё хорошо», «Хорошо, никто не против» are not complaints. */
@@ -187,8 +200,8 @@ export const RETIRED_TEMPLATE_LINES: readonly string[] = [
   ...RUDAKI_ERA_SERVICE_AREA_LINES,
   "Это наша публикация, но объект к ней не привязан. Напишите район и число комнат — подберу.",
   "Ин нашрияи мост, вале объект ба он пайваст нест. Минтақа ва шумораи ҳуҷраҳоро нависед — интихоб мекунам.",
-  "Пришлите, пожалуйста, обычным фото — так агент его сохранит.",
-  "Лутфан, ҳамчун акси оддӣ фиристед — агент онро нигоҳ медорад.",
+  "Пришлите, пожалуйста, обычным фото — так специалист его сохранит.",
+  "Лутфан, ҳамчун акси оддӣ фиристед — мутахассис онро нигоҳ медорад.",
   "Расскажите о вашем опыте. Если его пока нет, так и напишите — это не означает отказ.",
   "Дар бораи таҷрибаатон нависед. Агар таҷриба надошта бошед, ҳамин тавр нависед — ин маънои рад шуданро надорад.",
   ...RETIRED_AGREEMENT_LINES,

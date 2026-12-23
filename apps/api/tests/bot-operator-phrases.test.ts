@@ -35,6 +35,7 @@ const SAMPLE: Readonly<Record<PhraseKey, PhraseVars>> = {
   property_details_other: { id: 164, facts: "комнат: 2" },
   ask_property_ref: {},
   office_address: { address: officeStreetAddress("ru") },
+  our_phone: { phone: "+992 00 000 00 02" }, our_phone_ask: { phone: "+992 00 000 00 02" },
 };
 const LANGUAGES: readonly OperatorLanguage[] = ["ru", "tg"];
 /** Вопрос («?») — только у вопроса о роли: тогда в ответе из двух шагов вопрос всегда один. */
@@ -44,8 +45,9 @@ const MAX_LENGTH = 160;
 const SAME_VARIANTS_OK: ReadonlySet<string> = new Set(["greet/ru",
   // Текст продавцу дословно от коллег (владелец 28.11.2026): другой вариант был бы уже не тем текстом.
   "seller_intro/ru", "seller_intro/tg", "role_details_seller/ru", "role_details_seller/tg"]);
-/** Слова, запрещённые владельцем в таджикских текстах (tajik-phrasebook: do-not-say.md, SKILL.md). */
-const TG_BANNED = /(?:^|[^\p{L}])(?:лутфан|безахмат|мутахассис\p{L}*|муфассал\p{L}*|кулай\p{L}*|хохиш\s+мекунем|ту)(?![\p{L}])/u;
+/** Слова, запрещённые владельцем в таджикских текстах (tajik-phrasebook: do-not-say.md, SKILL.md). С 10.12.2026 «мутахассис» —
+ *  слово владельца для сотрудника, под запретом теперь «агент» (tests/bot-specialist-word-and-phone-10-12.test.ts). */
+const TG_BANNED = /(?:^|[^\p{L}])(?:лутфан|безахмат|агент|агентон|муфассал\p{L}*|кулай\p{L}*|хохиш\s+мекунем|ту)(?![\p{L}])/u;
 const RU_BANNED = /(?:^|[^\p{L}])(?:ты|тебе|тебя|уникальн\p{L}*|успейте|лучшие\s+условия|вернусь|через\s+\d+\s+минут\p{L}*|удобно\?)(?![\p{L}])/iu;
 const EMOJI = /\p{Extended_Pictographic}/u;
 

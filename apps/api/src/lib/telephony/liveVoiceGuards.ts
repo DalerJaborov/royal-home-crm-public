@@ -40,6 +40,7 @@
 import { spokenNumbersToDigits } from "@royal-home/shared";
 import { guardAvailability } from "../../ai/availabilityGuard.js";
 import { findBannedWords } from "../../ai/bannedWordsGuard.js";
+import { hasAgentWord } from "../../ai/specialistWord.js";
 import { findTimePromises, timePromiseCorrectionText } from "../../ai/timePromiseGuard.js";
 import {
   extractAreaClaims,
@@ -433,7 +434,9 @@ export class LiveVoiceReplyGuard {
     const discounts = guardDiscounts([digitized]).invented;
     // Запрещённые слова и дословный повтор — те же признаки, что у чата (ai/bannedWordsGuard.ts,
     // ai/replyRepeatGuard.ts; аудит 10.10.2026, P1-6). Звук уже в линии: только находка и поправка.
-    const bannedWords = findBannedWords(this.turnText);
+    // «агент» → «специалист/мутахассис» (10.12.2026) пока только в переписке: тексты голоса ещё говорят «агент»,
+    // и сторож голоса поправлял бы каждую реплику. Перевод голоса — отдельной правкой вместе с его промтом.
+    const bannedWords = findBannedWords(this.turnText).filter((word) => !hasAgentWord(word));
     const timePromises = findTimePromises(this.turnText);
     const repeated = !this.repeatReported && !this.lastTurnHadFinding && isVerbatimRepeat(this.turnText, this.lastTurnText);
     const fresh = <T>(prefix: string, items: T[]) => items.filter((v) => !this.reportedClaims.has(`${prefix}:${String(v).toLowerCase()}`));

@@ -69,7 +69,7 @@ describe("просьба о звонке (callbackRequest)", () => {
    * «завтра после …». «Прямо сейчас» не обещается: из переписки автодозвона нет (22.09).
    */
   it("днём обещается «сегодня», ночью — «завтра после начала окна», «сейчас» — никогда", () => {
-    expect(callbackPromptRule(DAY)).toContain("КОГДА ПОЗВОНИТ АГЕНТ: сегодня");
+    expect(callbackPromptRule(DAY)).toContain("КОГДА ПОЗВОНИТ СПЕЦИАЛИСТ: сегодня");
     expect(callbackPromptRule(NIGHT)).toContain("завтра после 10:00");
     for (const rule of [callbackPromptRule(DAY), callbackPromptRule(NIGHT)]) {
       expect(rule).not.toContain("ПРЯМО СЕЙЧАС");
@@ -187,7 +187,7 @@ describe("правила выключенных возможностей даю�
   it("вопросы собственнику выключены → отвечает агент по звонку", () => {
     // Решение владельца 16.08.2026: «пусть по таким вопросам агенты сами отвечают
     // по звонку». Модель обязана знать, ЧТО обещать вместо «уточню и вернусь».
-    expect(ASK_OWNER_DISABLED_RULE).toContain("агент");
+    expect(ASK_OWNER_DISABLED_RULE).toContain("специалист");
     expect(ASK_OWNER_DISABLED_RULE).toContain("Рақаматонро нависед");
     expect(ASK_OWNER_DISABLED_RULE).toContain("Выдумывать ответ запрещено");
   });
@@ -447,7 +447,7 @@ describe("правила выключенных возможностей даю�
   it("ссылки выключены → запрет явный, с заменой словами", () => {
     // Просто убрать ссылку из данных мало: модель её выдумает или пообещает.
     expect(LINKS_DISABLED_RULE).toContain("не обещай прислать ссылку");
-    expect(LINKS_DISABLED_RULE).toContain("Фото и ссылку пришлёт агент");
+    expect(LINKS_DISABLED_RULE).toContain("Фото и ссылку пришлёт специалист");
   });
 
   it("режим запуска — правила с числами, а не «будь скромнее»", () => {

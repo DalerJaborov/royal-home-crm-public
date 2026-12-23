@@ -95,7 +95,7 @@ it("M4/N2: no reel, but the CRM card has a ready clip — «there is a video, th
     const question = await burst(await f.owner(), [ours(property.shortId)], "Видео есть?");
     const alert = vi.spyOn(clientWaitingAlert, "alertClientWaiting").mockResolvedValue("agent");
     const result = await f.deliver(question);
-    expect(result.text).toBe(`Да, видео объекта №${property.shortId} есть. Наш агент пришлёт его вам.`);
+    expect(result.text).toBe(`Да, видео объекта №${property.shortId} есть. Наш специалист пришлёт его вам.`);
     expect(result.text).not.toMatch(/https?:|uploads|\?t=/u);
     await vi.waitFor(() => expect(alert).toHaveBeenCalledWith(expect.objectContaining({ trigger: "follow_up" })));
   } finally { if (previous === undefined) delete process.env.CRM_PUBLIC_URL; else process.env.CRM_PUBLIC_URL = previous; }
@@ -110,9 +110,9 @@ it("N1: the company switch «bot may send links» governs the video answer — t
       text: `Да, видео объекта №${property.shortId} есть. Вот ссылка: https://www.instagram.com/p/FICTIONALREELN1/` });
     await setLinks(false);
     const ru = await readCustomerPropertyVideoAnswer(property.id, "ru", "INSTAGRAM");
-    expect(ru).toEqual({ agentPromised: true, text: `Да, видео объекта №${property.shortId} есть. Наш агент пришлёт его вам.` });
+    expect(ru).toEqual({ agentPromised: true, text: `Да, видео объекта №${property.shortId} есть. Наш специалист пришлёт его вам.` });
     const tg = await readCustomerPropertyVideoAnswer(property.id, "tg", "INSTAGRAM");
-    expect(tg).toEqual({ agentPromised: true, text: `Бале, видеои объекти №${property.shortId} ҳаст. Агенти мо онро ба шумо мефиристад.` });
+    expect(tg).toEqual({ agentPromised: true, text: `Бале, видеои объекти №${property.shortId} ҳаст. Мутахассиси мо онро ба шумо мефиристад.` });
     expect(`${ru?.text}${tg?.text}`).not.toMatch(/https?:/u);
     // A price question beside it: the facts are rendered by the core door under the same switch, never a link from here.
     expect((await readCustomerPropertyVideoAnswer(property.id, "ru", "INSTAGRAM", ["price"]))?.text).not.toMatch(/instagram\.com/u);
@@ -131,7 +131,7 @@ it("no video in the CRM: «the agent will send it», and the agent is actually c
   const { property } = await f.publicCard(); // a photo post (/p/), no clip
   const question = await burst(await f.owner(), [ours(property.shortId)], "Хами хонара видеоша дорен");
   const alert = vi.spyOn(clientWaitingAlert, "alertClientWaiting").mockResolvedValue("agent");
-  expect((await f.deliver(question)).text).toBe(`Видеои объекти №${property.shortId}-ро агенти мо ба шумо мефиристад.`);
+  expect((await f.deliver(question)).text).toBe(`Видеои объекти №${property.shortId}-ро мутахассиси мо ба шумо мефиристад.`);
   await vi.waitFor(() => expect(alert).toHaveBeenCalledWith(expect.objectContaining({ trigger: "follow_up" })));
 });
 

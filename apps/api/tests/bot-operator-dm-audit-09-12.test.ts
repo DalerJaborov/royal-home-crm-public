@@ -147,7 +147,7 @@ describe("класс 2: цена, похожая на цену за м² или 
     expect(f244.price).toBeNull();
     expect(projectCustomerPropertyFacts(card({ price: "520000" }), "WHATSAPP")!.price).toBe("520000");
     const kinds = ["price"] as Parameters<typeof renderCustomerPropertyFacts>[1];
-    expect(renderCustomerPropertyFacts(f236, kinds, "ru")).toBe("Точную цену объекта №236 уточнит агент.");
+    expect(renderCustomerPropertyFacts(f236, kinds, "ru")).toBe("Точную цену объекта №236 уточнит специалист.");
     expect(renderCustomerPropertyFacts(f244, kinds, "tg")).not.toMatch(/126/u);
   });
 
@@ -178,7 +178,7 @@ describe("класс 2: цена, похожая на цену за м² или 
     const result = await turn("Сколько стоит квартира в новостройке?", { focus: { ...FOCUS, shortId: 236, priceText: null } });
     expect(result.text).toMatch(/№236/u);
     expect(result.text).not.toMatch(/6 500/u);
-    expect(result.text).toMatch(/агент/iu);
+    expect(result.text).toMatch(/специалист/iu);
   });
 });
 

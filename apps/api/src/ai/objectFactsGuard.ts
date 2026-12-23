@@ -98,6 +98,6 @@ export function guardRenovationClaims(bubbles: string[], propsBlock: string): { 
 /** Замена вырезанной выдумки про место: честно и на языке клиента. */
 export function placeAskAgentReply(language: string): string {
   return language === "ru"
-    ? "Точное расположение и состояние подскажет агент."
-    : "Ҷои аниқ ва ҳолати хонаро агенти мо мегӯяд.";
+    ? "Точное расположение и состояние подскажет специалист."
+    : "Ҷои аниқ ва ҳолати хонаро мутахассиси мо мегӯяд.";
 }

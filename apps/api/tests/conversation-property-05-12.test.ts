@@ -38,12 +38,14 @@ const turn = (c: OperatorContext, said: Understanding, start: OperatorState = in
 const LINK = "https://www.instagram.com/reel/UNKNOWN1234/";
 
 describe("(а) реклама А и ссылка на неизвестный ролик — объект А не назван, задан вопрос", () => {
-  it("WhatsApp, номер известен: просьба номера объекта или ссылки, без заявки и без «№519»", () => {
+  it("WhatsApp, номер известен: просьба номера объекта или скриншота, без заявки и без «№519»", () => {
     const t = turn(ctx({ propertyRefUnknown: true }), u({ quote: LINK }));
     expect(t.keys).toEqual(["ask_property_ref"]);
     expect(t.leads).toEqual([]);
     expect(t.text).not.toMatch(/№\s*519|900 000/u);
-    expect(t.text).toMatch(/номер объекта или ссылку/u);
+    // Ссылку клиент уже прислал: просим номер или скриншот, а не ссылку ещё раз (охота 22.12.2026).
+    expect(t.text).toMatch(/номер объекта или скриншот объявления/u);
+    expect(t.text).not.toMatch(/ссылк/u);
     expect(t.text).not.toMatch(/—/u);
     expect(t.state.propertyId).toBeNull();
   });

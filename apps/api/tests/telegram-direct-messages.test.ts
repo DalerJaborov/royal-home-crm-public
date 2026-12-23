@@ -140,7 +140,7 @@ describe("Direct Messages канала после заявки (ревизия 0
 
     const texts = sendMessage.mock.calls.map((call) => call[1]);
     expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain("Дархости шумо аллакай дар агент аст");
+    expect(texts[0]).toContain("Дархости шумо аллакай назди мутахассис аст");
 
     const row = await prisma.telegramDirectConversation.findUnique({
       where: { chatId_topicId: { chatId: String(DM_CHAT_ID), topicId: String(topic) } },

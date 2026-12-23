@@ -19,8 +19,8 @@ beforeAll(async () => { fixture = await createCustomerMessengerFixture(CHANNEL);
 afterAll(async () => { await fixture.dispose(); await prisma.$disconnect(); });
 
 const steps = [{ key: "lead_reminder" as const, vars: {}, variant: 0 }];
-const first = "Ваша заявка у агента, он с вами свяжется.";
-const second = "Заявка у агента, он свяжется с вами.";
+const first = "Ваша заявка у специалиста, он с вами свяжется.";
+const second = "Заявка у специалиста, он свяжется с вами.";
 function plan() {
   const text = renderOperatorReply(steps, "ru");
   return { text, intakes: [], baseUpdatedAt: null,

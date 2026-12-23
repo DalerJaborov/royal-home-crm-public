@@ -49,7 +49,7 @@ describe("указание модели называет агента, кото�
   it("с агентом — его имя и срок, без «скоро»", async () => {
     const text = await handoffInstruction(clientId, at("11:00"));
     expect(text).toContain("Фарход");
-    expect(text).toContain("клиенту позвонит наш агент Фарход сегодня");
+    expect(text).toContain("клиенту позвонит наш специалист Фарход сегодня");
     expect(text).toContain("«скоро», «прямо сейчас» и минуты не пиши");
   });
 
