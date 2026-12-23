@@ -949,6 +949,10 @@ describe("сбой не должен терять оплаченный лид", 
     sendFails = true;
     const failed = await tryLeadMagnetComment(comment("чеклист", "x"));
     expect(failed?.note).toBe("lm_dm_failed");
+    // Охота 22.12.2026 (пункт 4): личное не ушло — публично «отправил в директ» не пишем, просим написать слово в личку.
+    expect(failed?.publicReply).not.toBe(CAMPAIGN.publicReplies[0]);
+    expect(failed?.publicReply).toMatch(/«ЧЕКЛИСТ»/u);
+    expect(failed?.publicReply).not.toMatch(/отправ|фиристод|равон кард|—|лутфан/iu);
     expect((await prisma.leadMagnetDelivery.findFirst({ where: { campaignId } }))?.state).toBe("FAILED");
     // Приглашение не ушло (dmSent=false) — досье комментатора всё равно должно
     // быть заведено, находка 24.09.2026, тот же класс, что Б8 в comments.ts.

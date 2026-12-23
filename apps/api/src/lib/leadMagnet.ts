@@ -1,6 +1,7 @@
 import { asksMissingGuideFile, directGuideAsk, matchesDmKeyword, matchesKeyword, type DirectGuideAsk, type LeadMagnetChannel } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { logSystemError } from "./systemError.js";
+import { customerPublicLanguage } from "../ai/customerAgentConversationPolicy.js";
 import { publicUploadUrl } from "./crmPublicUrl.js";
 import { instagramShortcode } from "../messengers/sharedMedia.js";
 import { appendConversationMessages } from "../messengers/appendMessages.js";
@@ -630,6 +631,11 @@ export async function tryLeadMagnetComment(
     }
   }
 
+  // Приглашение в личку не ушло (охота 22.12.2026: «Равон кардем 📩» под постом, а в личке пусто). Публично обещать
+  // отправленное нельзя: вместо выбранного ответа — просьба написать нам в личку кодовое слово (там выдача работает
+  // по слову, openDeliveryByDmKeyword). Нечего было отвечать публично — молчим и сейчас.
+  if (!dmSent && publicReply) publicReply = funnelWriteToDmReply(campaign.keywords, funnelReplyLanguage(row.text, campaign.keywords));
+
   // Пометка в журнале комментариев: повторное приглашение видно отдельно от первого,
   // иначе «почему человеку ушло два письма» разбирается только по времени.
   if (reinvited && dmSent && note === "lead_magnet") note = "lm_reinvite";
@@ -831,6 +837,38 @@ async function rememberMediaId(campaignId: string, mediaId: string): Promise<voi
  * другой текст, а поведение не воспроизводится в тесте. Тот же приём, что у
  * ответов смайликом в messengers/comments.ts.
  */
+/**
+ * «НАПИШИТЕ НАМ В ЛИЧКУ СЛОВО …» — ЕДИНСТВЕННЫЙ ПУБЛИЧНЫЙ ОТВЕТ ВОРОНКИ, КОГДА ЛИЧНОЕ НЕ УШЛО (охота 22.12.2026, пункты 4
+ * и 8). Не говорит «отправили»: в личку ничего не ушло. Слово — первое кодовое слово кампании (по нему выдача в личке);
+ * у кампании без слов — просто «напишите нам в личку». На «вы» и «шумо».
+ */
+/** Язык ответа: комментарий вместе с кодовым словом кампании («Санчиш» само по себе не узнаётся, «Санҷиш» — таджикское). */
+export function funnelReplyLanguage(text: string, keywords: readonly string[]): "ru" | "tg" {
+  return customerPublicLanguage(`${text} ${keywords.find((k) => k.trim()) ?? ""}`);
+}
+
+export function funnelWriteToDmReply(keywords: readonly string[], language: "ru" | "tg"): string {
+  const word = keywords.map((k) => k.trim()).find(Boolean);
+  if (language === "tg") {
+    return word ? `Салом! Ба паёмҳои шахсии мо «${word}» нависед, маводро ҳамон ҷо мефиристем 📩`
+      : "Салом! Ба паёмҳои шахсии мо нависед, маводро ҳамон ҷо мефиристем 📩";
+  }
+  return word ? `Здравствуйте! Напишите нам в личные сообщения «${word}», и материал придёт туда 📩`
+    : "Здравствуйте! Напишите нам в личные сообщения, и материал придёт туда 📩";
+}
+
+/**
+ * КОДОВОЕ СЛОВО ПОД ПОСТОМ FACEBOOK (охота 22.12.2026, пункт 8). Личное по комментарию Facebook воронка не шлёт, а
+ * модель обещала публично «дастурро мефиристем», и человек потом спрашивал в Messenger «где материалы». Гайд в
+ * Messenger выдаётся по слову (PR 637, `directGuideMayClaim`), поэтому под постом — только просьба написать это слово
+ * в личку. Только кампании с включённой выдачей в Facebook; иначе null (решает обычный путь).
+ */
+export async function facebookCommentGuideKeywords(text: string): Promise<string[] | null> {
+  const campaigns = (await loadCampaigns()).filter((c) => c.enabled && c.deliverInFacebook && c.keywords.length > 0);
+  const asked = campaigns.find((c) => directGuideAsk(text, c.keywords) !== null);
+  return asked ? asked.keywords : null;
+}
+
 export function pickPublicReply(
   campaign: Pick<ActiveCampaign, "publicReplies">,
   commentId: string

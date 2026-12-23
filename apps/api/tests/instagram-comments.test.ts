@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomInt } from "node:crypto";
+import { invalidateLeadMagnetCache } from "../src/lib/leadMagnet.js";
 import { prisma } from "../src/db.js";
 import { createCustomerMessengerFixture, type CustomerMessengerFixture } from "./helpers/customerMessengerFixture.js";
 import {
@@ -1153,6 +1154,63 @@ describe("Facebook: объект находится по publishedPostIds.FACEBO
     const system = String(decide.mock.calls[0]?.[0]?.system ?? "");
     expect(system).toContain("ОБЪЕКТ ИЗВЕСТЕН");
     expect(system).not.toContain("Публикация не привязана к объекту");
+  });
+});
+
+/**
+ * КОДОВОЕ СЛОВО ПОД ПОСТОМ FACEBOOK (охота 22.12.2026, пункт 8): модель обещала «дастурро мефиристем», а личное
+ * по комментарию Facebook не уходит. Теперь — только «напишите нам в личку слово …», модель не зовётся.
+ */
+describe("Facebook: кодовое слово воронки — просьба написать в личку, без обещаний", () => {
+  const fbRunId = `${runId}fbk`;
+  let campaignId = "";
+  const savedPageToken = process.env.META_PAGE_TOKEN;
+  beforeAll(async () => {
+    process.env.META_PAGE_TOKEN = "test-page-token";
+    campaignId = (await prisma.leadMagnetCampaign.create({ data: {
+      name: `Тест-гайд-фб-${fbRunId}`, enabled: true, keywords: ["Санҷиш"], deliverInFacebook: true,
+      inviteText: "Салом!", followText: "Обуна шавед", notFollowingText: "Обуна нестед", deliveredText: "Марҳамат",
+    } })).id;
+    invalidateLeadMagnetCache();
+  });
+  afterAll(async () => {
+    await prisma.instagramComment.deleteMany({ where: { commentId: { startsWith: `fbk-${fbRunId}` } } });
+    await prisma.leadMagnetCampaign.deleteMany({ where: { id: campaignId } });
+    invalidateLeadMagnetCache();
+    if (savedPageToken === undefined) delete process.env.META_PAGE_TOKEN;
+    else process.env.META_PAGE_TOKEN = savedPageToken;
+  });
+  it("«Санчиш» под постом страницы — «Ба паёмҳои шахсии мо «Санҷиш» нависед», личного и модели нет", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: { body?: unknown; method?: string }) => {
+      graphCalls.push({ url: String(url), body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined,
+        method: init?.method });
+      return jsonResponse({ id: `fb-our-reply-${graphCalls.length}` });
+    }));
+    const row = (await prisma.instagramComment.create({ data: {
+      channel: "FACEBOOK", commentId: `fbk-${fbRunId}-1`, mediaId: `pageid_fbk${fbRunId}`, authorId: `fbk-author-${fbRunId}`,
+      authorName: "synthetic", text: "Санчиш", replyDueAt: new Date(),
+    } })) as QueuedComment;
+    expect(await handleComment(row)).toBe("replied");
+    const stored = await prisma.instagramComment.findUniqueOrThrow({ where: { id: row.id } });
+    expect(stored.note).toBe("lm_fb_write_dm");
+    expect(stored.replyText).toBe("Салом! Ба паёмҳои шахсии мо «Санҷиш» нависед, маводро ҳамон ҷо мефиристем 📩");
+    expect(stored.dmSentAt).toBeNull();
+    expectNoReplyModel();
+    expect(graphHit("/me/messages")).toHaveLength(0);
+  });
+  it("обычный вопрос под постом страницы воронка не забирает", async () => {
+    const row = (await prisma.instagramComment.create({ data: {
+      channel: "FACEBOOK", commentId: `fbk-${fbRunId}-2`, mediaId: `pageid_fbk${fbRunId}`, authorId: `fbk-author2-${fbRunId}`,
+      authorName: "synthetic", text: "Нарх чанд?", replyDueAt: new Date(),
+    } })) as QueuedComment;
+    const { facebookCommentGuideKeywords } = await import("../src/lib/leadMagnet.js");
+    expect(await facebookCommentGuideKeywords(row.text)).toBeNull();
+    expect(await facebookCommentGuideKeywords("Санчиш")).toEqual(["Санҷиш"]);
+    await prisma.leadMagnetCampaign.update({ where: { id: campaignId }, data: { deliverInFacebook: false } });
+    invalidateLeadMagnetCache();
+    expect(await facebookCommentGuideKeywords("Санчиш")).toBeNull();
+    await prisma.leadMagnetCampaign.update({ where: { id: campaignId }, data: { deliverInFacebook: true } });
+    invalidateLeadMagnetCache();
   });
 });
 

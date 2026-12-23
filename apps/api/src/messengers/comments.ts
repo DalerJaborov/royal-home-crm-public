@@ -50,6 +50,9 @@ import {
   isFunnelKeyword,
   leadMagnetActive,
   tryLeadMagnetComment,
+  facebookCommentGuideKeywords,
+  funnelReplyLanguage,
+  funnelWriteToDmReply,
 } from "../lib/leadMagnet.js";
 import { loadPeerAiBudget, spendAiTurns } from "../lib/aiDailyBudget.js";
 import { resolveIncomingAccount } from "./accounts.js";
@@ -1435,6 +1438,17 @@ async function processClaimedComment(row: QueuedComment, stats: CommentRunStats)
  * воронки, разбор идёт дальше обычным путём.
  */
 async function tryFunnelComment(row: QueuedComment): Promise<keyof CommentRunStats | null> {
+  if (row.channel === "FACEBOOK" && !row.parentId) {
+    // Кодовое слово под постом Facebook (охота 22.12.2026): личное отсюда не уходит, поэтому только «напишите нам
+    // в личку слово …» — без модели, которая обещала «мефиристем».
+    const keywords = await facebookCommentGuideKeywords(row.text);
+    if (!keywords) return null;
+    const account = await resolveIncomingAccount(row.channel, row.accountExternalId ?? undefined);
+    const text = funnelWriteToDmReply(keywords, funnelReplyLanguage(row.text, keywords));
+    const replyCommentId = await postCommentReply(row, text, account.token);
+    await finish(row.id, { status: "REPLIED", note: "lm_fb_write_dm", replyText: text, replyCommentId, repliedAt: new Date() });
+    return "replied";
+  }
   if (row.channel !== "INSTAGRAM" || !(await funnelMayClaimComment(row.mediaId, row.text))) return null;
   const account = await resolveIncomingAccount(row.channel, row.accountExternalId ?? undefined);
   // Маркер аккаунта поста обязателен: чужим Graph отвечает «Object with ID … does
