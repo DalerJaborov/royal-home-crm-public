@@ -128,6 +128,15 @@ describe("вопрос к нам без распознанного вида — 
   it("«У вас ипотека есть?» → escalate", () => {
     expect(customerPublicUnaskedFacts({ ...base, decision, inputText: "У вас ипотека есть?" })).toEqual({ kind: "escalate", reason: "needs_staff" });
   });
+  it("«Ипотека есть?» и «Шумо … доред?» → сотруднику; «Ты кто?» → молчание", () => {
+    for (const t of ["Ипотека есть? звоните 900000001", "Шумо хонаи 3 хонаги доред?"]) {
+      expect(customerPublicUnaskedFacts({ ...base, decision, inputText: t })).toEqual({ kind: "escalate", reason: "needs_staff" });
+    }
+    expect(customerPublicUnaskedFacts({ ...base, decision, inputText: "Ты кто?" })).toEqual({ kind: "skip", reason: "no_reply_needed" });
+  });
+  it("«Ин хона кадом махалла?» — вопрос об адресе", () => {
+    expect(customerPublicRequestedFacts("Ин хона кадом махалла? ман хамсоя", { hasPropertyContext: true })).toContain("address");
+  });
   it("«Аминь» → молчание", () => {
     expect(customerPublicUnaskedFacts({ ...base, decision, inputText: "Аминь" })).toEqual({ kind: "skip", reason: "no_reply_needed" });
   });

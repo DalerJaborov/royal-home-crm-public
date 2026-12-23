@@ -557,7 +557,8 @@ export function customerBuyerGuideFollowText(language: "ru" | "tg"): string {
  */
 const PUBLIC_PROPERTY_EVIDENCE: ReadonlySet<string> = new Set(["facts", "publication_properties", "property_unresolved"]);
 const PUBLIC_QUESTION_MARK = /[?؟]/u;
-const PUBLIC_TO_US = new RegExp(`${BW}(?:вы|вас|вам|ваш\\p{L}*|шумо|доред|доре|мекунед|метавонед|royal|роял)${EW}`, "iu");
+// «К нам»: «вы/шумо/доред» или вопрос о наличии услуги («Ипотека есть?», «Кредит хаст?», «Можно?»).
+const PUBLIC_TO_US = new RegExp(`${BW}(?:вы|вас|вам|ваш\\p{L}*|шумо|доред|доре|мекунед|метавонед|royal|роял|есть|хаст|ҳаст|мумкин|можно)${EW}`, "iu");
 const PUBLIC_KEPT_QUESTIONS: ReadonlySet<string> = new Set(["budget", "budget_currency", "location", "rooms", "preferences"]);
 function publicFactsUnasked(input: { surface: CustomerAgentSurface; requestedFacts?: readonly CustomerPropertyFactKind[]; decision: CustomerAgentDecision;
   inputText?: string }): boolean {
