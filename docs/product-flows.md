@@ -8603,7 +8603,7 @@
 - const [total, rows] = await Promise.all([ prisma.leadMagnetDelivery.count({ where }), prisma.leadMagnetDelive…
   · считает в базе: leadMagnetDelivery
   · читает в базе: leadMagnetDelivery
-- const conversations = await prisma.botConversation.findMany({ where: { channel: "INSTAGRAM", subscriberId: { …
+- const conversations = await prisma.botConversation.findMany({ where: { channel: { in: [...new Set(rows.map((r)
   · читает в базе: botConversation
 - res.json({ page, pageSize, total, items: rows.map(({ campaign, igUserId, ...row })
   · ответ 200

@@ -38705,7 +38705,7 @@
     },
     {
      "k": "do",
-     "t": "const conversations = await prisma.botConversation.findMany({ where: { channel: \"INSTAGRAM\", subscriberId: { …",
+     "t": "const conversations = await prisma.botConversation.findMany({ where: { channel: { in: [...new Set(rows.map((r)",
      "a": [
       "читает в базе: botConversation"
      ],
