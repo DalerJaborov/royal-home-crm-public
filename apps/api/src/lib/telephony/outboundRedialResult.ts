@@ -15,8 +15,9 @@ export type OutboundRedialOutcome = "answered" | "no_answer" | "agent_no_pickup"
 
 export function outcomeFromCallAttempt(callAttempt: string): OutboundRedialOutcome {
   if (callAttempt === "TALKED") return "answered";
-  if (callAttempt === "NO_ANSWER") return "no_answer";
-  // Отмена и «агент не снял трубку»: до клиента вызов не дошёл, попытка клиента не потрачена.
+  // Отмена агентом (CANCELLED): телефон клиента уже звонил, это звонок клиенту и в предел он входит.
+  if (callAttempt === "NO_ANSWER" || callAttempt === "CANCELLED") return "no_answer";
+  // «Агент не снял трубку»: до клиента вызов не дошёл, попытка клиента не потрачена.
   return "agent_no_pickup";
 }
 
