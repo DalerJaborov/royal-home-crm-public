@@ -255,6 +255,43 @@ describe("один гайд одному человеку", () => {
   });
 });
 
+describe("гайд уже получен — чужой разговор воронка не забирает (проверка перед выкладкой 23.12.2026)", () => {
+  const later = (who: string, ms: number) => prisma.leadMagnetDelivery.updateMany({
+    where: { campaignId, igUserId: who }, data: { deliveredAt: new Date(Date.now() - ms) } });
+
+  it.each([
+    ["жалоба: сотрудник не приехал", "Ака бахогузор наомад"],
+    ["жалоба: никто не пришёл", "Обещали показать, никто не пришёл"],
+    ["своё вложение клиента", "4 комнатная [📎 файл не открылся]"],
+    ["спасибо за файл", "Раҳмат, файлро дидам, хонаи 2 хонага мехарам"],
+  ])("%s — отвечает обычный бот", async (_label, text) => {
+    const who = peer(text);
+    await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"));
+    await later(who, 60 * 60 * 1000);
+    posts = [];
+    expect(await tryLeadMagnetMessage(message(whatsapp, who, text))).toBe(false);
+    expect(posts).toEqual([]);
+  });
+
+  it.each(["Файл наомад", "Где файл?", "PDF не пришёл", "Кани маводҳо?"])("«%s» через две минуты — ссылка, а не тишина", async (text) => {
+    const who = peer(text);
+    await tryLeadMagnetMessage(message(whatsapp, who, "Санҷиш"));
+    await later(who, 2 * 60 * 1000);
+    posts = [];
+    expect(await tryLeadMagnetMessage(message(whatsapp, who, text))).toBe(true);
+    expect(seen()[0]?.text).toMatch(/^https:\/\/crm\.test\/uploads/);
+  });
+
+  it("«Кани маводҳо?» от того, кто гайд не получал, — просьба гайда; строительные материалы — нет", async () => {
+    expect(await tryLeadMagnetMessage(message(facebook, peer("mavod"), "Кани маводҳо?"))).toBe(true);
+    expect(seen()[0]?.kind).toBe("file");
+    posts = [];
+    expect(await tryLeadMagnetMessage(message(facebook, peer("sokht"), "Маводи сохтмон доред?"))).toBe(false);
+    expect(await tryLeadMagnetMessage(message(facebook, peer("doma"), "Этажность 1, 2 дома в одном хавли"))).toBe(false);
+    expect(posts).toEqual([]);
+  });
+});
+
 describe("не ушло — честно", () => {
   it("файл не принят — уходит ссылка, и только потом «Фиристодам»", async () => {
     failKinds = new Set(["document"]);

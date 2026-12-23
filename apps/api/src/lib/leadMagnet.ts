@@ -1,4 +1,4 @@
-import { guideNameWord, matchesDirectGuideRequest, matchesDmKeyword, matchesKeyword, type LeadMagnetChannel } from "@royal-home/shared";
+import { DIRECT_GUIDE_MAX_WORDS, guideNameWord, matchesDirectGuideRequest, matchesDmKeyword, matchesKeyword, type LeadMagnetChannel } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { logSystemError } from "./systemError.js";
 import { publicUploadUrl } from "./crmPublicUrl.js";
@@ -1608,10 +1608,23 @@ function directChannelOn(campaign: ActiveCampaign, channel: DirectChannel): bool
  * Instagram: там есть голое «куҷо» («где?»), и в WhatsApp, где идёт обычный разговор о
  * квартирах, «Куҷо ҷойгир аст?» спустя неделю после гайда получило бы файл вместо ответа.
  */
-const DIRECT_FILE_ASK_RE = /\bpdf\b|файл|нафирист|наомад|не\s*пришл|не\s*получил/iu;
+const DIRECT_FILE_WORD = /(?<!\p{L})(?:pdf|пдф|файл|мавод|гайд|дастур)/iu;
+const DIRECT_FILE_MISSING = /наомад|нафирист|не\s*приш|не\s*получ|не\s*откр|(?<!\p{L})(?:где|кани|ку[ҷчж]о|пришлит|отправьте|фиристед)/iu;
+
+/**
+ * Просьба того, кто гайд уже получал: названо само (файл, PDF, мавод) И сказано, что его нет. Голого «наомад»
+ * («не пришёл») мало: «Ака, бахогузор наомад» — жалоба руководителю, а не просьба файла (живой случай, найден
+ * 23.12.2026 прогоном по 6 515 сообщениям). Пометки кода в скобках («[📎 файл не открылся]») — не слова клиента.
+ */
+function asksMissingFile(text: string): boolean {
+  const own = text.replace(/\[[^\]]*\]/gu, " ");
+  return DIRECT_FILE_WORD.test(own) && DIRECT_FILE_MISSING.test(own) && own.split(/\s+/u).filter(Boolean).length <= DIRECT_GUIDE_MAX_WORDS;
+}
 
 /** Тот же промежуток, что у повторной выдачи в Instagram (REDELIVER_COOLDOWN_MS). */
 const DIRECT_REDELIVER_COOLDOWN_MS = REDELIVER_COOLDOWN_MS;
+/** «Файл наомад» сразу после выдачи — человек его не видит: ссылка через минуту, а не тишина на десять. */
+const DIRECT_MISSING_COOLDOWN_MS = 60 * 1000;
 
 /** Захват выдачи, брошенный упавшим процессом, через столько считается свободным. */
 const DIRECT_STALE_CLAIM_MS = 5 * 60 * 1000;
@@ -1649,7 +1662,7 @@ export async function directGuideMayClaim(channel: string, text: string | undefi
   if (!isDirectChannel(channel) || !text?.trim()) return false;
   const campaigns = (await loadCampaigns()).filter((c) => c.enabled && directChannelOn(c, channel));
   if (campaigns.length === 0) return false;
-  return DIRECT_FILE_ASK_RE.test(text) || campaigns.some((c) => matchesDirectGuideRequest(text, c.keywords));
+  return asksMissingFile(text) || campaigns.some((c) => matchesDirectGuideRequest(text, c.keywords));
 }
 
 interface DirectSendResult {
@@ -1757,6 +1770,7 @@ async function tryDirectGuide(msg: LeadMagnetMessage & { channel: DirectChannel 
   const asked = campaigns.find((c) => matchesDirectGuideRequest(text, c.keywords)) ?? null;
   const account = await resolveIncomingAccount(msg.channel, msg.accountExternalId);
   const lang = guideLanguage(text);
+  const cooldownMs = asksMissingFile(text) ? DIRECT_MISSING_COOLDOWN_MS : DIRECT_REDELIVER_COOLDOWN_MS;
 
   // Уже получал гайд воронкой в этом канале — ссылка ещё раз, без новой записи.
   const delivered = await prisma.leadMagnetDelivery.findFirst({
@@ -1770,7 +1784,7 @@ async function tryDirectGuide(msg: LeadMagnetMessage & { channel: DirectChannel 
         id: delivered.id,
         OR: [
           { deliveredAt: null },
-          { deliveredAt: { lte: new Date(Date.now() - DIRECT_REDELIVER_COOLDOWN_MS) } },
+          { deliveredAt: { lte: new Date(Date.now() - cooldownMs) } },
         ],
       },
       data: { deliveredAt: new Date() },
@@ -1791,7 +1805,7 @@ async function tryDirectGuide(msg: LeadMagnetMessage & { channel: DirectChannel 
   });
   if (botSent && guideCampaign) {
     const claimed = await prisma.botConversation.updateMany({
-      where: { id: botSent.id, guideSentAt: { lte: new Date(Date.now() - DIRECT_REDELIVER_COOLDOWN_MS) } },
+      where: { id: botSent.id, guideSentAt: { lte: new Date(Date.now() - cooldownMs) } },
       data: { guideSentAt: new Date() },
     });
     if (claimed.count === 0) return true;

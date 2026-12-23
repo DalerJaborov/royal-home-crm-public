@@ -336,10 +336,12 @@ export function matchesDmKeyword(messageText: string, keywords: readonly string[
  * Сравнение — тем же скелетом, что и ключевые слова (normalizeForMatch): «санҷиш»,
  * «санчиш» и «sanjish» — одно слово. Хранятся уже в скелете.
  */
-const GUIDE_NAME_WORDS_TG = ["дастур", "санчиш", "коида", "фехрист", "рохнамо"] as const;
+const GUIDE_NAME_WORDS_TG = ["дастур", "санчиш", "коида", "фехрист", "рохнамо", "мавод"] as const;
 const GUIDE_NAME_WORDS_RU = ["гайд", "гаид", "гуиде", "чеклист", "памятк", "15правил"] as const;
 /** «Феҳрист» бывает и «списком квартир»: рядом с жильём это просьба подборки, а не гайда. */
 const LISTING_NEAR_FEHRIST = /хона|квартир|манзил|ҳуҷра|хучра|объект|ҳавлӣ|хавли/iu;
+/** «Мавод» — ещё и строительный материал. */
+const BUILDING_NEAR_MAVOD = /сохтмон|строит|бино|таъмир|ремонт/iu;
 /** Длинное сообщение — уже рассказ или вопрос, а не просьба файла (у слов кампании предел свой, 8). */
 export const DIRECT_GUIDE_MAX_WORDS = 12;
 
@@ -347,11 +349,18 @@ export const DIRECT_GUIDE_MAX_WORDS = 12;
 export function guideNameWord(messageText: string): { word: string; language: "ru" | "tg" } | null {
   const words = messageText.toLowerCase().split(/[^\p{L}\p{N}\-_]+/u).filter(Boolean);
   if (words.length === 0 || words.length > DIRECT_GUIDE_MAX_WORDS) return null;
-  const haystack = normalizeForMatch(messageText);
-  const tg = GUIDE_NAME_WORDS_TG.find((w) => haystack.includes(w));
-  const ru = GUIDE_NAME_WORDS_RU.find((w) => haystack.includes(w));
+  // Название — с НАЧАЛА слова: в склеенной строке «2 дома в одном хавли» читается «…мавод…» (живое сообщение
+  // продавца). Дальше слова склеены, чтобы «чек лист» и «15 правил» узнавались; цифры впереди («15қоида») допустимы.
+  const starts = words.flatMap((_, i) => {
+    const tail = normalizeForMatch(words.slice(i).join(" "));
+    return [tail, tail.replace(/^\d+/u, "")];
+  });
+  const named = (w: string) => starts.some((tail) => tail.startsWith(w));
+  const tg = GUIDE_NAME_WORDS_TG.find(named);
+  const ru = GUIDE_NAME_WORDS_RU.find(named);
   if (!tg && !ru) return null;
   if (tg === "фехрист" && !ru && LISTING_NEAR_FEHRIST.test(messageText)) return null;
+  if (tg === "мавод" && !ru && BUILDING_NEAR_MAVOD.test(messageText)) return null;
   return tg ? { word: tg, language: "tg" } : { word: ru!, language: "ru" };
 }
 
