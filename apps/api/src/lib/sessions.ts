@@ -3,6 +3,7 @@ import type { Request } from "express";
 import { prisma } from "../db.js";
 import { resolveDeviceKey } from "./deviceKey.js";
 import { clientIp } from "./ip.js";
+import { revokeElevation, revokeSessionElevation } from "./stepUp.js";
 
 /**
  * Максимум одновременно «живых» устройств на аккаунт — вход сверх лимита не
@@ -87,6 +88,7 @@ export async function createOrRefreshSession(req: Request, agentId: string): Pro
       await tx.session.update({ where: { id: oldest.id }, data: { revokedAt: new Date() } });
       // Вытесненное устройство вышло: его подписка уходит вместе с сеансом (как при выходе).
       await tx.pushSubscription.deleteMany({ where: { agentId, sessionId: oldest.id } });
+      revokeSessionElevation(agentId, oldest.id);
     }
 
     // Два конкурентных логина с одного и того же нового устройства могут оба
@@ -139,6 +141,7 @@ export async function revokeSession(agentId: string, sessionId: string): Promise
     // получает ни уведомлений, ни кодов входа.
     prisma.pushSubscription.deleteMany({ where: { agentId, sessionId } }),
   ]);
+  revokeSessionElevation(agentId, sessionId);
   return true;
 }
 
@@ -170,6 +173,7 @@ export async function revokeOtherSessions(agentId: string, keepSessionId?: strin
     await tx.pushSubscription.deleteMany({
       where: { agentId, sessionId: { not: null, ...(keepSessionId ? { notIn: [keepSessionId] } : {}) } },
     });
+    revokeElevation(agentId, keepSessionId);
     return res.count;
   });
 }

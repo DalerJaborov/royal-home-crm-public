@@ -7,7 +7,7 @@ import { signPending2faToken, verifyPending2faToken } from "../lib/pending-2fa.j
 import { verifyTotpCode } from "../lib/totp.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { requireAuth } from "../auth/middleware.js";
-import { elevatedUntil, grantElevation, revokeElevation, stepUpExemptRole } from "../lib/stepUp.js";
+import { elevatedUntil, grantSessionElevation, revokeSessionElevation, stepUpExemptRole } from "../lib/stepUp.js";
 import { settingsMaintenanceUntil } from "../lib/settingsMaintenance.js";
 import { recordLogin } from "../lib/loginLog.js";
 import { createOrRefreshSession, touchSession, revokeSession } from "../lib/sessions.js";
@@ -54,13 +54,23 @@ type SessionAgent = {
   preferences: unknown;
 };
 
-export async function issueSession(req: import("express").Request, res: import("express").Response, agent: SessionAgent) {
+/**
+ * `elevate` — вход кодом, кодом из приложения или отпечатком: это и есть свежее подтверждение
+ * личности, окно открывается СЕАНСУ этого входа (23.12.2026), а не всем устройствам сотрудника.
+ */
+export async function issueSession(
+  req: import("express").Request,
+  res: import("express").Response,
+  agent: SessionAgent,
+  opts: { elevate?: boolean } = {}
+) {
   // Журнал входов + уведомление о новом устройстве — в фоне, вход не тормозим.
   void recordLogin(req, { id: agent.id, fullName: agent.fullName, role: agent.role });
   // Сессия устройства — создаёт/продлевает строку Session и, если уже 3 живых
   // устройства, вытесняет самое залежавшееся (см. lib/sessions.ts). Синхронно —
   // sid должен попасть в refresh-токен ДО того, как он подписан и уйдёт в cookie.
   const session = await createOrRefreshSession(req, agent.id);
+  if (opts.elevate) grantSessionElevation(agent.id, session.id, STEP_UP_MINUTES);
   const accessToken = signAccessToken({ sub: agent.id, role: agent.role as never, sid: session.id });
   const refreshToken = signRefreshToken({ sub: agent.id, sid: session.id });
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, refreshCookieOptions());
@@ -77,16 +87,13 @@ export async function issueSession(req: import("express").Request, res: import("
   });
 }
 
-/**
+/*
  * Вход кодом, кодом из приложения или отпечатком — это и есть свежее подтверждение
- * личности: человек секунду назад доказал, кто он. Поэтому сразу открываем окно
- * подтверждения (то же, что даёт /auth/step-up), и привязать отпечаток можно без
- * второго кода. Срок — константа STEP_UP_MINUTES (lib/settingsConstants.ts).
+ * личности: человек секунду назад доказал, кто он. Поэтому окно подтверждения (то же,
+ * что даёт /auth/step-up) открывается сразу, и привязать отпечаток можно без второго
+ * кода. С 23.12.2026 — только сеансу этого входа: issueSession(..., { elevate: true }).
+ * Срок — константа STEP_UP_MINUTES (lib/settingsConstants.ts).
  */
-async function grantFreshElevation(agentId: string): Promise<void> {
-  // Срок окна — константа с 01.11.2026 (lib/settingsConstants.ts).
-  grantElevation(agentId, STEP_UP_MINUTES);
-}
 
 const DUMMY_HINT = maskPhoneForHint("000000000");
 
@@ -207,8 +214,7 @@ authRouter.post("/login/verify-code", async (req, res) => {
   if (agent.totpEnabled) {
     return res.json({ requiresTotp: true, pendingToken: signPending2faToken(agent.id) });
   }
-  await grantFreshElevation(agent.id);
-  await issueSession(req, res, agent);
+  await issueSession(req, res, agent, { elevate: true });
 });
 
 /** Вход по паролю убран 19.10.2026. Старая вкладка получает понятный ответ. */
@@ -235,8 +241,7 @@ authRouter.post("/login/verify-totp", async (req, res) => {
   if (!verifyTotpCode(agent.phone, secret, parsed.data.code)) {
     return res.status(401).json({ error: "Неверный код" });
   }
-  await grantFreshElevation(agent.id);
-  await issueSession(req, res, agent);
+  await issueSession(req, res, agent, { elevate: true });
 });
 
 authRouter.post("/refresh", async (req, res) => {
@@ -392,14 +397,12 @@ authRouter.post("/logout", async (req, res) => {
       // всегда ложным: подтверждённая элевация продолжала действовать ~10 минут ПОСЛЕ
       // выхода (на общем компьютере этого достаточно, чтобы править Настройки и
       // сотрудников без повторного подтверждения). Берём id из refresh-токена, который
-      // здесь и так разбирается.
-      revokeElevation(payload.sub);
+      // здесь и так разбирается. С 23.12.2026 окно у сеанса — гасим окно этого устройства.
+      revokeSessionElevation(payload.sub, payload.sid);
     } catch {
       // Токен уже недействителен — отзывать нечего.
     }
   }
-  // Подстраховка на случай запроса с валидным access-токеном, но без cookie.
-  if (req.agent) revokeElevation(req.agent.id);
   res.clearCookie(REFRESH_COOKIE_NAME, { path: REFRESH_COOKIE_PATH });
   res.status(204).end();
 });
@@ -411,7 +414,7 @@ authRouter.get("/step-up", requireAuth, async (req, res) => {
     select: { totpEnabled: true, role: true, permissions: true, isActive: true },
   });
   // expiresAt — для строки «раздел открыт до 13:17» в шапке Настроек (макет владельца).
-  const until = elevatedUntil(req.agent!.id);
+  const until = elevatedUntil(req.agent!.id, req.agent!.sid);
   res.json({
     elevated: until !== null || stepUpExemptRole(agent?.role),
     method: agent?.totpEnabled ? "totp" : "code",
@@ -495,7 +498,8 @@ authRouter.post("/step-up", requireAuth, async (req, res) => {
   // 01.08.2026). Отказ базы не повод не пустить — просто действует значение по
   // умолчанию, оно же самое строгое.
   // Срок окна — константа с 01.11.2026 (lib/settingsConstants.ts).
-  grantElevation(agent.id, STEP_UP_MINUTES);
+  // Окно — только этому сеансу устройства (23.12.2026): другие устройства сотрудника подтверждаются сами.
+  grantSessionElevation(agent.id, req.agent!.sid, STEP_UP_MINUTES);
   res.json({ elevated: true });
 });
 
@@ -534,6 +538,5 @@ authRouter.post("/passkey/login/verify", async (req, res) => {
 
   // Второй фактор здесь не спрашиваем намеренно: ключ устройства уже подтверждён
   // отпечатком или лицом — это и есть два фактора (устройство + биометрия).
-  await grantFreshElevation(agent.id);
-  await issueSession(req, res, agent);
+  await issueSession(req, res, agent, { elevate: true });
 });
