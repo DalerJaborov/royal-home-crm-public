@@ -40,7 +40,11 @@ export type AssistantLimitReason =
  */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function noteAssistantLimit(reason: AssistantLimitReason, now: number = Date.now()): void {
+/**
+ * `detail` — какая именно проверка не пропустила запрос (текст moneyError). 23.12.2026 (охота на ошибки 22.12):
+ * у «вне поддержанного вида» в журнале была только общая фраза, и по 2 отказам 13–14.12 нельзя было понять, что чинить.
+ */
+export function noteAssistantLimit(reason: AssistantLimitReason, now: number = Date.now(), detail?: string): void {
   if (reason === "money_daily" || reason === "attempts_daily") {
     const what = reason === "money_daily" ? "дневной предел расходов на ИИ" : "дневной предел числа вызовов ИИ";
     void logSystemError(
@@ -59,7 +63,8 @@ export function noteAssistantLimit(reason: AssistantLimitReason, now: number = D
         : "запрос к Gemini вне поддержанного тарифицируемого вида";
     // День в ключе (ревью 19.11): пуш «Новая проблема» уходит только на первое появление ключа
     // за всю историю, и без дня второй сбой учёта через месяц руководству бы не пришёл.
-    void logSystemError("ai", `Помощница временно недоступна: ${what}. Платные вызовы закрыты до починки.`, {
+    const why = detail?.trim() ? ` Что именно: ${detail.trim().slice(0, 200)}.` : "";
+    void logSystemError("ai", `Помощница временно недоступна: ${what}.${why} Платные вызовы закрыты до починки.`, {
       dedupKey: `assistant-${reason}:${dushanbeDayKey(now)}`,
     });
   }
