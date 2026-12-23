@@ -73,6 +73,19 @@ export function stripBotHints(content: string): string {
  */
 // Таблица слов — одна на все показы: @royal-home/shared (attachmentWord), 24.12.2026.
 
+/**
+ * Переносы строк в пузыре (24.12.2026, BRIEF-N N1.3): клиент пишет адрес и параметры столбиком — пузырь их
+ * показывает (`white-space: pre-line`, theme-2026-clean-messages.css), а пачку пустых строк сводит к одной,
+ * чтобы пузырь не раздувался. `\r\n` → `\n`, пустые строки по краям убраны. Ссылки и маску номера не трогает.
+ */
+export function tidyMessageLines(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .replace(/\n[ \t]*(?:\n[ \t]*)+\n/g, "\n\n")
+    .replace(/^(?:[ \t]*\n)+/, "")
+    .replace(/(?:\n[ \t]*)+$/, "");
+}
+
 /** `[вложение: image]` → `фото`. Неизвестный тип — просто «вложение», без служебного слова Meta. */
 export function humanizeAttachmentTags(content: string, opts: { outgoing?: boolean; hasAttachments?: boolean; channel?: string | null } = {}): string {
   const marker = describeServiceMarker(content, { hasAttachments: opts.hasAttachments, channel: opts.channel });
@@ -82,5 +95,5 @@ export function humanizeAttachmentTags(content: string, opts: { outgoing?: boole
     // говорим об этом спокойно словами, а не скобками (владелец 20.11.2026, кадр с iPhone).
     return marker;
   }
-  return humanizeAttachmentMarkers(content, { outgoing: opts.outgoing, channel: opts.channel });
+  return tidyMessageLines(humanizeAttachmentMarkers(content, { outgoing: opts.outgoing, channel: opts.channel }));
 }

@@ -52,3 +52,9 @@
   `messengers/translateChatMessage.ts` и его тест (других вызовов в репозитории нет — поиск по apps, packages, e2e).
 - Поле `translatedRu` в данных не трогаем, миграции нет. Перевод расшифровок звонков (CallDetails/TranscriptView,
   `POST /interactions/:id/translate`) не тронут. Сторож: `chatPresentation.test.tsx` (красный при возврате кнопки).
+
+## N1.3: переносы строк в пузыре
+- Корень: пузыри Messages и MobileChatView шли с обычным `white-space`, переводы строк схлопывались (только
+  ClientChatPanel держал pre-wrap). Одно правило `.bub { white-space: pre-line }` (theme-2026-clean-messages.css),
+  текст прибирает `tidyMessageLines` внутри `humanizeAttachmentTags` (пачка пустых строк → одна, края, \r\n).
+- Тест: `lib/__tests__/messageLines.test.ts`.

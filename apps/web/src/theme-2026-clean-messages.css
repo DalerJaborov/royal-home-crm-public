@@ -254,3 +254,8 @@ html[data-shell="clean"] .clean-messages .compose textarea:focus-visible {
     overflow-wrap: anywhere;
   }
 }
+
+/* Переносы строк в пузыре переписки (24.12.2026, BRIEF-N N1.3): клиент пишет столбиком — так и показываем.
+   pre-line держит переводы строк, а лишние пробелы по-прежнему схлопывает; пачку пустых строк сводит
+   lib/botMessages.ts → tidyMessageLines. Одно правило на все три ленты (Messages, MobileChatView, ClientChatPanel). */
+.bub { white-space: pre-line; overflow-wrap: anywhere; }

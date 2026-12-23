@@ -260,7 +260,7 @@ const ChatMessageList = memo(function ChatMessageList({
               className={`bub${m.role === "user" ? "" : " me"}${
                 m.role !== "user" && (!m.by || m.by.kind === "bot") ? " bot" : ""
               }`}
-              style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+              style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}
             >
               <span className="who">
                 {m.role === "assistant" ? (
