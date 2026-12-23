@@ -48,6 +48,7 @@ import { customerForeignShareSettled } from "./customerSharedPublication.js";
 import { clearCustomerSpamMute, readCustomerSpamMute, recordCustomerSpamTurn } from "./customerSpamMuteStore.js";
 import { logSystemError } from "./systemError.js";
 import { perceiveCustomerMediaSafely } from "./customerMediaPerceptionSafe.js";
+import { alarmProviderRefused, noteProviderRefusedLine, providerRefusedCause, providerRefusedLineAllowed } from "./customerProviderRefused.js";
 import { notifyEscalatedCustomerTurn } from "./customerHeldMessage.js";
 import { customerReplyCallsStaff } from "../ai/customerAgentStaffFollowUp.js";
 import { loadBotAnswersItself } from "./botAnswersItself.js";
@@ -165,6 +166,8 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
   const claim = elected.claim;
   traceCustomerManagedBinding({ revisionId: claim.pin.agentRevisionId, operationId: claim.pin.providerOperationId });
   let runtime: Extract<Awaited<ReturnType<typeof openPinnedCustomerAgentRuntime>>, { status: "ready" }>["runtime"] | undefined;
+  /** Google отказал в оплате (402/403): одна проверенная фраза на переписку (lib/customerProviderRefused.ts). Готова после planSafetyLine. */
+  let providerRefusedLine: (() => Promise<CustomerDmAgentTurnResult | null>) | null = null;
   try {
     let text = lane.context.history[0]?.content ?? "";
     // The customer's own typed words of this message, before any media transcript is appended (review #225 H1).
@@ -504,6 +507,14 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         return null;
       }
     };
+    providerRefusedLine = async () => {
+      const conversationId = lane.ticket.conversationId;
+      if (!conversationId || !customerSafetyLineFits("turn_unavailable", fullInput(), clientTalksBusiness, lastBotAsked()) ||
+        !await providerRefusedLineAllowed(conversationId)) return null;
+      const planned = await planSafetyLine("provider_refused");
+      if (planned) await noteProviderRefusedLine(conversationId);
+      return planned;
+    };
     if (leadOnly.enabled) {
       // Вложения хода — то, что ядро уже знает: расшифровка голосового (mediaPerception.transcript уже в `text`), наш пост
       // (объект определён этим сообщением или публикация найдена), чужой пост (предварительная метка ядра), фото и видео.
@@ -796,6 +807,16 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         await releaseHeldClaim(claim, NEWER_INPUT_PENDING);
         return { status: "held", reason: NEWER_INPUT_PENDING };
       }
+      // Google refused payment (HTTP 402/403, 23.12.2026): one verified line per conversation, a person is told, the directors once
+      // a day; never the ordinary safety line again on the next message — the provider refuses every turn until someone pays.
+      const refused = result.status === "held" ? result.cause : undefined;
+      if (providerRefusedCause(refused) && mutations.committedReceipts.length === 0) {
+        void alarmProviderRefused(refused);
+        const planned = await providerRefusedLine();
+        if (planned) return planned;
+        await releaseHeldClaim(claim, reason);
+        return { status: "held", reason };
+      }
       // Never silence (16.11.2026): nothing was written and the claim is still ours — one short verified line, and the
       // responsible person is told through the one door (follow_up). Planning failing keeps the old path below.
       if (customerSafetyLineAllowed(reason) && customerSafetyLineFits(reason, fullInput(), clientTalksBusiness, lastBotAsked()) &&
@@ -983,6 +1004,13 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
     return { status: "planned", partIds };
   } catch (error) {
     heldCause = safeCauseCode(error);
+    // Google refused payment outside the model turn (prod 13–14.12: «customer_core_unavailable (provider_http_402)»): the same
+    // one line per conversation and the directors' alarm as the held path above (lib/customerProviderRefused.ts).
+    if (providerRefusedCause(heldCause)) {
+      void alarmProviderRefused(heldCause);
+      const planned = providerRefusedLine ? await providerRefusedLine().catch(() => null) : null;
+      if (planned) return planned;
+    }
     // 24.11.2026 прод: «Customer delivery principal/fence stale» — чат сменился между началом хода и планом ответа; ход повторился и
     // ответил через 27 с. Это гонка, а не поломка: сигнал агенту не нужен (сторож молчания на 30 минут остаётся).
     staleRace = error instanceof Error && /^Customer delivery (?:principal|fence) stale$/u.test(error.message);
