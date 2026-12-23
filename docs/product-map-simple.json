@@ -16,9 +16,9 @@
   "paths": 829,
   "cron": 175,
   "jobs": 37,
-  "conditions": 4687,
-  "untranslatedUnique": 567,
-  "untranslatedTotal": 715,
+  "conditions": 4689,
+  "untranslatedUnique": 568,
+  "untranslatedTotal": 716,
   "partialUnique": 1248,
   "translatedShare": 85
  },
@@ -432,6 +432,7 @@
   "lockedFields.some((f) => !(PROPERTY_FIELDS_OPEN_AFTER_PUBLISH as readonly string[]).includes(f))",
   "loggingOutAgentId && loggingOutAgentId !== payload.sub",
   "mapDistrictPatch && mapDistrictPatch.id !== (data.districtId ?? existing.districtId)",
+  "mark !== undefined && mark !== pendingDeviceMark(clientDeviceId(req))",
   "mediaExecutionMode(\"NARRATION\") !== \"LIVE\"",
   "mediaExecutionMode(\"OWNER_REPORT\") !== \"LIVE\"",
   "meta.count + telegram.count === 0",
@@ -14846,6 +14847,20 @@
      ]
     },
     {
+     "t": "если mark !== undefined && mark !== pendingDeviceMark(clientDeviceId(req))",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: не вошёл в систему",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "mark !== undefined && mark !== pendingDeviceMark(clientDeviceId(req))"
+    },
+    {
      "t": "если agentId.startsWith(\"none:\")",
      "k": "if",
      "a": [],
@@ -14865,7 +14880,13 @@
      "a": [],
      "c": [
       {
-       "t": "отказ: не вошёл в систему: «Неверный код»",
+       "t": "если есть телефон",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "отказ: не вошёл в систему",
        "k": "do",
        "a": [],
        "c": []

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4726,
+  "forks": 4728,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -8367,7 +8367,7 @@
       },
       {
        "k": "do",
-       "t": "return res.json({ pendingToken: signPending2faToken(`none:${randomUUID()}`, \"sms\"), channel: \"sms\", phoneHint…",
+       "t": "return res.json({ pendingToken: signPending2faToken(emulated.subject, \"sms\", clientDeviceId(req)), channel: \"…",
        "a": [
         "ответ 200"
        ],
@@ -8431,7 +8431,7 @@
     },
     {
      "k": "do",
-     "t": "res.json({ pendingToken: signPending2faToken(agent.id, \"sms\"), channel: issued.channel, phoneHint: maskPhoneF…",
+     "t": "res.json({ pendingToken: signPending2faToken(agent.id, \"sms\", clientDeviceId(req)), channel: issued.channel, …",
      "a": [
       "ответ 200"
      ],
@@ -8505,6 +8505,29 @@
      ]
     },
     {
+     "k": "do",
+     "t": "const mark = process.env.LOGIN_CODE_SAME_DEVICE === \"0\" ? undefined : pending2faDeviceMark(parsed.data.pendin…",
+     "a": [
+      "зовёт pending2faDeviceMark()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "mark !== undefined && mark !== pendingDeviceMark(clientDeviceId(req))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(401).json({ error: OTHER_DEVICE_CODE_ERROR });",
+       "a": [
+        "ответ 401"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
      "k": "if",
      "t": "agentId.startsWith(\"none:\")",
      "a": [],
@@ -8534,9 +8557,32 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(401).json({ error: \"Неверный код\" });",
+       "t": "const unknown = verifyUnknownPhoneCode(agentId);",
        "a": [
-        "ответ 401 — «Неверный код»"
+        "зовёт verifyUnknownPhoneCode()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "unknown.phone",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "recordLoginFailure(unknown.phone);",
+         "a": [
+          "зовёт recordLoginFailure()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "return res.status(401).json({ error: unknown.error });",
+       "a": [
+        "ответ 401"
        ],
        "c": []
       }
@@ -8900,7 +8946,7 @@
          "c": [
           {
            "k": "do",
-           "t": "await revokeSession(payload.sub, payload.sid);",
+           "t": "await revokeSession(payload.sub, payload.sid, \"logout\");",
            "a": [
             "зовёт revokeSession()"
            ],

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **829**. Развилок в самих путях: **2623**; вместе с задачами по расписанию и фоновыми заданиями — **4726**. Модулей: **92**.
+Путей: **829**. Развилок в самих путях: **2625**; вместе с задачами по расписанию и фоновыми заданиями — **4728**. Модулей: **92**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1880,7 +1880,7 @@
         · ответ 429
     - return res.status(503).json({ error: emulated.error, ...blockedBody(emulated.blockedUntilMs, emulated.blockRe…
       · ответ 503
-  - return res.json({ pendingToken: signPending2faToken(`none:${randomUUID()}`, "sms"), channel: "sms", phoneHint…
+  - return res.json({ pendingToken: signPending2faToken(emulated.subject, "sms", clientDeviceId(req)), channel: "…
     · ответ 200
 - const source = await codeSourceFor(agent.id, clientDeviceId(req));
   · зовёт codeSourceFor()
@@ -1894,7 +1894,7 @@
       · ответ 429
   - return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) …
     · ответ 503
-- res.json({ pendingToken: signPending2faToken(agent.id, "sms"), channel: issued.channel, phoneHint: maskPhoneF…
+- res.json({ pendingToken: signPending2faToken(agent.id, "sms", clientDeviceId(req)), channel: issued.channel, …
   · ответ 200
 
 ### POST /api/v1/auth/login/verify-code
@@ -1911,14 +1911,24 @@
 - если !agentId
   - return res.status(401).json({ error: "Время входа истекло, запросите код заново" });
     · ответ 401 — «Время входа истекло, запросите код заново»
+- const mark = process.env.LOGIN_CODE_SAME_DEVICE === "0" ? undefined : pending2faDeviceMark(parsed.data.pendin…
+  · зовёт pending2faDeviceMark()
+- если mark !== undefined && mark !== pendingDeviceMark(clientDeviceId(req))
+  - return res.status(401).json({ error: OTHER_DEVICE_CODE_ERROR });
+    · ответ 401
 - если agentId.startsWith("none:")
   - return res.status(401).json({ error: "Неверный код" });
     · ответ 401 — «Неверный код»
 - const agent = await prisma.agent.findUnique({ where: { id: agentId } });
   · читает в базе: agent
 - если !agent || !agent.isActive
-  - return res.status(401).json({ error: "Неверный код" });
-    · ответ 401 — «Неверный код»
+  - const unknown = verifyUnknownPhoneCode(agentId);
+    · зовёт verifyUnknownPhoneCode()
+  - если unknown.phone
+    - recordLoginFailure(unknown.phone);
+      · зовёт recordLoginFailure()
+  - return res.status(401).json({ error: unknown.error });
+    · ответ 401
 - const checked = await verifyLoginCode(agent.id, parsed.data.code, "login", await codeSourceFor(agent.id, clie…
   · зовёт verifyLoginCode()
 - если !checked.ok
@@ -2000,7 +2010,7 @@
       - return res.status(204).end();
         · ответ 204
     - если payload.sid
-      - await revokeSession(payload.sub, payload.sid);
+      - await revokeSession(payload.sub, payload.sid, "logout");
         · зовёт revokeSession()
     - если pushEndpoint
       - await prisma.pushSubscription .deleteMany({ where: { endpoint: pushEndpoint, agentId: payload.sub } }) .catch…
