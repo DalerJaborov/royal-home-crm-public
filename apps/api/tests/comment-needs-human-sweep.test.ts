@@ -79,6 +79,43 @@ describe("runCommentNeedsHumanSweep", () => {
     expect(plainCommentReason("ESCALATED", "managed_core:moderation_hide_spam")).toContain("скрывать");
   });
 
+  it("09.12: клевета, скрытая кодом (ядро и прежний путь), — каждый раз человеку, сразу в «Комментарии»", async () => {
+    for (const [status, note] of [["HIDDEN", "managed_core:smear;hide:accepted"], ["HIDDEN", "moderation_hidden; smear: клевета: обвинение во лжи/обмане"],
+      ["SKIPPED", "smear: клевета: обвинение во лжи/обмане; refused"], ["HIDDEN", "managed_core:spam;model;hide:accepted"],
+      ["DELETED", "managed_core:smear;hide:accepted;delete:accepted"]] as const) {
+      sendPushToAgents.mockClear();
+      const id = await comment(status, { note });
+      await runCommentNeedsHumanSweep(now);
+      const pushes = pushesFor(id);
+      expect(pushes, note).toHaveLength(1);
+      const payload = pushes[0]![1] as { url: string; body: string };
+      expect(payload.url).toBe("/comments");
+      expect(payload.body).not.toMatch(/smear|managed_core/);
+      // Ревью 09.12: удалённое не вернуть, поэтому «верните» только для скрытого.
+      expect(payload.body).toMatch(status === "HIDDEN" ? /верните/ : status === "DELETED" ? /Вернуть его нельзя/ : /Скройте его вручную/);
+      if (status !== "HIDDEN") expect(payload.body).not.toMatch(/верните/);
+    }
+    // Клевета, которую автор удалил сам (Meta: gone), человека не зовёт: прятать и отвечать нечего.
+    sendPushToAgents.mockClear();
+    const gone = await comment("SKIPPED", { note: "managed_core:smear;hide:gone" });
+    await runCommentNeedsHumanSweep(now);
+    expect(pushesFor(gone)).toHaveLength(0);
+    // Обычный скрытый спам и мат человека по-прежнему не зовут.
+    sendPushToAgents.mockClear();
+    const spam = await comment("HIDDEN", { note: "managed_core:spam;hide:accepted" });
+    await runCommentNeedsHumanSweep(now);
+    expect(pushesFor(spam)).toHaveLength(0);
+  });
+
+  it("09.12: модерация не успела за 15 минут, ответ без подтверждения, попытки кончились — человеку при любом положении рубильника", () => {
+    expect(commentNeed("FAILED", "managed_core:failed:moderation_expired")).toBe("human");
+    expect(plainCommentReason("FAILED", "managed_core:failed:moderation_expired")).toMatch(/скройте комментарий вручную/);
+    expect(commentNeed("ESCALATED", "managed_core:unconfirmed_reply")).toBe("human");
+    expect(plainCommentReason("ESCALATED", "managed_core:unconfirmed_reply")).toMatch(/проверьте под постом/);
+    expect(commentNeed("FAILED", "stuck_retries_exhausted")).toBe("human");
+    expect(plainCommentReason("FAILED", "stuck_retries_exhausted")).toMatch(/ответьте вручную/);
+  });
+
   it("старый путь уже позвал человека (уведомление с тем же тегом) — второго пуша нет", async () => {
     const id = await comment("ESCALATED");
     await prisma.notification.create({ data: { agentId: staffId, kind: "message", title: "💬 Instagram: бот не знает ответа", body: "x", tag: commentTag(id) } });

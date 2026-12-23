@@ -2141,6 +2141,8 @@ function BotCommentsSection() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
   const failureWatchOn = settings?.commentFailureWatchEnabled ?? true;
+  const smearOn = settings?.commentSmearModerationEnabled ?? true;
+  const deleteFallbackOn = settings?.commentDeleteAfterRefusedHideEnabled ?? false;
 
   return (
     <SettingsSection icon={MessageCircle} title="Комментарии под постами Instagram">
@@ -2148,7 +2150,7 @@ function BotCommentsSection() {
         <span className="dot" />
         <span className="txt">
           Бот отвечает на комментарии под нашими публикациями и скрывает от подписчиков мат, травлю и рекламу чужих
-          услуг. Претензии и критику он не прячет — на них отвечает. Отвечает не сразу, а через 1–3 минуты, чтобы не
+          услуг. Жалобы покупателей на цену, сроки или агента он не прячет. Отвечает не сразу, а через 1–3 минуты, чтобы не
           выдавать робота.
         </span>
       </div>
@@ -2168,6 +2170,28 @@ function BotCommentsSection() {
           failureWatchOn
             ? "Если ИИ был недоступен, у бота сорвался ответ или комментарий висит без ответа дольше 30 минут — тем, кто читает переписки, уходит одна сводка: «ответьте вручную»."
             : "Не сообщаем: комментарий, на который бот не смог ответить из-за сбоя, останется без ответа, пока его не увидят в ленте."
+        }
+      />
+
+      <SwitchRow
+        title="Скрывать клевету и чужую рекламу"
+        on={smearOn}
+        onToggle={() => updateSettings.mutate({ commentSmearModerationEnabled: !smearOn })}
+        hint={
+          smearOn
+            ? "«Они врут, не рискуйте», сетевой маркетинг, чужие услуги и агитация скрываются до ответа бота, и их можно вернуть в разделе «Комментарии». О каждой клевете приходит уведомление: если это была настоящая жалоба, верните комментарий там же."
+            : "Не скрываем: такие комментарии останутся под постами открытыми, а бот ответит на них как на обычные."
+        }
+      />
+
+      <SwitchRow
+        title="Удалять объявления, которые Instagram не дал скрыть"
+        on={deleteFallbackOn}
+        onToggle={() => updateSettings.mutate({ commentDeleteAfterRefusedHideEnabled: !deleteFallbackOn })}
+        hint={
+          deleteFallbackOn
+            ? "Если Instagram или Facebook откажет скрыть объявление продавца или чужую рекламу, бот удалит его. Удалённый комментарий не вернуть. Вопросы и жалобы клиентов, клевету и рассылку бот так не удаляет."
+            : "Не удаляем: объявление, которое Instagram не дал скрыть, останется под постом, в ленте «Комментарии» видно, что скрыть не удалось. Если включить: удалённый комментарий не вернуть."
         }
       />
 

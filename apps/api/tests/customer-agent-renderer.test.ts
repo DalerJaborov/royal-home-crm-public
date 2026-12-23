@@ -97,7 +97,8 @@ describe("grounded free phrase (say) in the rendered answer (24.10)", () => {
     for (let i = 0; i < 5; i++) expect(withSay("Понял, вас интересует этот объект.")).toBe(first);
   });
   it("ignores the phrase outside a private message and for Tajik (off in v1)", () => {
-    expect(withSay("Понял, вас интересует этот объект.", { surface: "public_comment" })).toBe(price);
+    // Под постом цена — только на вопрос о цене (охота 22.12.2026): ядро передаёт спрошенное, здесь — то же.
+    expect(withSay("Понял, вас интересует этот объект.", { surface: "public_comment", requestedFacts: ["price"] })).toBe(price);
     expect(withSay("Фаҳмидам, шуморо ин объект ҷалб кардааст.", { language: "tg" })).not.toContain("Фаҳмидам");
   });
   it("checks the phrase against the customer's words and earlier bot turns carried in the context", () => {

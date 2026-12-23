@@ -1,17 +1,19 @@
 import { readCustomerPublicSourceExecution } from "./customerAgentEnrollment.js";
 import { customerAgentAssignmentSuperseded } from "./customerAgentLegacyCutover.js";
-import { customerPublicModerationPlan } from "./customerPublicModerationPolicy.js";
+import { customerPublicModerationPlan, loadCustomerPublicModerationSwitches } from "./customerPublicModerationPolicy.js";
+import { detectCustomerComplaint } from "./publicCommentAbuse.js";
 import { finishUnsentPublicAgentFailure, requeueUnsentPublicAgentPlan } from "./customerPublicAgentFailure.js";
 // Common core public adapter: source-specific authority stays in this closure.
 // No direct sender or legacy funnel dependency.
 import { isDeepStrictEqual } from 'node:util';
 import { prisma } from '../db.js';
+import { logSystemError } from './systemError.js';
 import { loadPeerAiBudget, spendAiTurns } from './aiDailyBudget.js';
 import { runCustomerAgentTurn, safeCauseCode, customerCoreFailureTransient, type CustomerAgentAwaitContext } from '../ai/customerAgentCore.js';
 import type { CustomerAgentEvidence } from '../ai/customerAgentRenderer.js';
 import { customerAgentToolDefinitions, CUSTOMER_AGENT_PUBLIC_TOOLS } from '../ai/customerAgentToolDefinitions.js';
 import { customerPublicLanguage } from '../ai/customerAgentConversationPolicy.js';
-import { classifyCustomerPropertyFactIntent } from './customerPropertyFactIntent.js';
+import { classifyCustomerPropertyFactIntent, customerPublicRequestedFacts } from './customerPropertyFactIntent.js';
 import { loadPublicCommentPrincipal, inspectPublicCommentPrincipal, revalidatePublicCommentPrincipal,
   readPublicCommentFacts, type PublicCommentPrincipal } from './publicCommentSourceIssuer.js';
 import { readPublicSourceRow, publicCommentOrigin, lockPublicCommentSourceTx } from './customerPublicCommentStore.js';
@@ -75,7 +77,12 @@ export async function prepareCustomerPublicAgentDraft(ref: PublicSourceRef): Pro
     const revision = decodeCustomerAgentRevision(stored);
     // Deterministic old policy takes precedence over model prose. The effect
     // executor separately verifies current compiled artifacts and its own claim.
-    if (customerPublicModerationPlan(original.text)) return { status: 'moderate', principal };
+    // Smear/foreign adverts (09.12.2026) are decided here too, BEFORE any model turn.
+    const moderationSwitches = await loadCustomerPublicModerationSwitches();
+    if (customerPublicModerationPlan(original.text, moderationSwitches)) return { status: 'moderate', principal };
+    // A customer's own complaint with a harsh word («меня обманули», «обещали перезвонить и обманули») is
+    // never hidden: a person sees it and answers (review 09.12). Same switch as smear.
+    if (moderationSwitches.smear && detectCustomerComplaint(original.text)) return { status: 'held', reason: 'staff_review_required', principal };
     // Someone else's conversation (reply under another person's comment, a tag of another account)
     // or a bare reaction, with no question to the company: an allowed no-reply, never an object card.
     const addressee = await readCustomerPublicAddressee(source);
@@ -127,13 +134,22 @@ export async function prepareCustomerPublicAgentDraft(ref: PublicSourceRef): Pro
         if (!catalog && code) recruitmentPositionKey = (await readRecruitmentPositions()).find(row => row.postCodes.includes(code))?.key;
       }
     }
+    // ОБЪЕКТ ПОСТА — В СТРОКУ КОММЕНТАРИЯ (охота 22.12.2026: propertyId был пуст у 252 из 252 комментариев ядра). Только когда
+    // публикация — ровно один объект; подборку не угадываем. Поле не входит в ревизию источника (триггер
+    // customer_public_source_revisions), поэтому ход не сбивает; ставится один раз. Его читают лента «Комментарии» и
+    // переход в личку (карточка объекта).
+    if (original.source.table === 'meta' && catalog?.ids.length === 1) {
+      await prisma.instagramComment.updateMany({ where: { id: original.source.id, propertyId: null }, data: { propertyId: catalog.ids[0] } })
+        .catch(err => void logSystemError('meta', `Объект поста не записан в комментарий: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300),
+          { dedupKey: 'public-comment-property-id' }));
+    }
     const baseContext = await loadCustomerPublicThreadContext(principal, revision);
     // The model also learns who the comment talks to (a server verdict; the skip itself was decided above).
     const verifiedContext = { ...(baseContext ?? { surface: 'public_comment' as const, revisionId: revision.id, turns: [] }),
       publicState: { ...(baseContext?.publicState ?? { language: 'unknown' as const, topic: 'unknown' as const, openQuestion: 'none' as const }),
         ...(recruitmentPositionKey ? { topic: 'job' as const, jobPositionKey: recruitmentPositionKey } : {}),
         addressee: customerPublicAddresseeLabel(addressee) } };
-    const requestedFacts = verifiedContext?.publicState.topic === 'job' ? [] : classifyCustomerPropertyFactIntent(original.text, { hasPropertyContext: !!catalog }) ?? [];
+    const requestedFacts = verifiedContext?.publicState.topic === 'job' ? [] : customerPublicRequestedFacts(original.text, { hasPropertyContext: !!catalog });
     const brand = await readCustomerAgentBrand(principal.installation.accountId);
     const result = await runCustomerAgentTurn({ surface: 'public_comment', language, inputText: original.text,
       ...(brand ? { brand } : {}),

@@ -2,7 +2,7 @@ import { prisma } from "../db.js";
 import { recruitmentKeyword } from "@royal-home/shared";
 import { BW, TAIL } from "../ai/wordBoundary.js";
 import { isCustomerPublicAppreciation, customerPublicReaction, customerRequestedAgencyContact } from "../ai/customerAgentConversationPolicy.js";
-import { classifyCustomerPropertyFactIntent } from "./customerPropertyFactIntent.js";
+import { classifyCustomerPropertyFactIntent, customerPublicRequestedFacts } from "./customerPropertyFactIntent.js";
 import { readRecruitmentPositions } from "./recruitmentPositions.js";
 
 /** Who a public comment is talking to. Server-side structure only (thread parent,
@@ -30,6 +30,7 @@ const COMPANY_HINT = new RegExp(`${BW}(?:цен|нарх|сколько|скок
 // Criticism, a complaint or a price/appearance remark is addressed to the company even when it tags
 // someone or sits under another person's comment: it is answered, never skipped.
 const CRITICISM = new RegExp(`${BW}(?:безеб|бе\\s+зеб|некрасив|не\\s+нравит|ужас|плох|обман|развод|мошенн|жалоб|недовол|разочар|стыд|позор|отврат|дорог|кимат|қимат|ика\\s+бардакай|бардакай|нархаш\\s+баланд${TAIL})`, "iu");
+const DIRECT_COMPANY = new RegExp(`${BW}(?:вакан|работ|кор\\s+(?:ҳаст|хаст|доред|дорен)|ипотек|рассроч|расроч|кредит|показ|просмотр|тамошо|запис|агентств|риелтор|royal|роял${TAIL})`, "iu");
 const PROMO =new RegExp(`(?:https?:\\/\\/|www\\.|t\\.me\\/|${BW}(?:подписывайс|подпишись|переходи|заходи\\s+на\\s+(?:мо|стран)|мой\\s+(?:профиль|канал|магазин)|в\\s+профиле|пиши\\s+в\\s+директ|заработок|раскрутк|накрутк)${TAIL})`, "iu");
 const MENTION = /@([\p{L}\p{N}_.-]+)/gu;
 const normalizeName = (value: string) => value.trim().replace(/^@/, "").toLowerCase();
@@ -47,7 +48,12 @@ export function classifyPublicCommentAddressee(input: { text: string; parent: Pu
   // A reply under another person's comment, or a comment that only tags someone
   // else, is their conversation unless it also asks the company something.
   const taggedOther = own.size > 0 && mentions.length > 0 && !mentionsCompany && /^\s*@/u.test(text);
-  if ((input.parent === "other_person" || taggedOther) && !companyQuestion) return { kind: "reply_to_other", companyQuestion, skip: true };
+  // Разговор людей между собой (охота 22.12.2026: «@друг шумо сохиби хонаен?» получило «Бале, объекти №220 ҳоло дастрас аст»):
+  // широкий COMPANY_HINT («хона», «дом», «есть») и знак вопроса здесь не в счёт. К нам — только отметка страницы, вопрос
+  // об объекте (та же дверь, что у показчика), просьба номера, номер, работа/показ/ипотека, критика или реакция на объект.
+  const toCompany = mentionsCompany || CRITICISM.test(text) || !!customerPublicReaction(text) || phoneLike || DIRECT_COMPANY.test(text) ||
+    customerPublicRequestedFacts(text, { hasPropertyContext: true }).length > 0 || customerRequestedAgencyContact(text);
+  if ((input.parent === "other_person" || taggedOther) && !toCompany) return { kind: "reply_to_other", companyQuestion, skip: true };
   // Bare non-praise emoji/punctuation. Praise and price/appearance remarks keep
   // their dedicated replies elsewhere (customerAgentCore).
   if (!hasLetters && !companyQuestion && !isCustomerPublicAppreciation(text) && !customerPublicReaction(text) && text.trim()) {
