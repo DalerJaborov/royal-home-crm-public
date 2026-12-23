@@ -187,10 +187,10 @@ const REFUSAL_POLITE = new Set([...REFUSAL_NEGATION, "да", "ха", "ну", "н
 const NEITHER_ROLE = new RegExp(`${BW}на\\s+(?:(?:ме)?(?:хар|фур|фр|гир)\\p{L}*|харид\\p{L}*|фурух\\p{L}*)`, "gu");
 /**
  * «На, мехарам», «Не, мехарам» (проверка ветки 22.12.2026): знак после «на / не» отделяет ответ «нет» от глагола — это «нет,
- * покупаю», а не «ни покупаю» и не отказ. Такое «нет,» снимается один раз в начале разбора; без знака («на мехарам, на мефурӯшам»)
- * правило «ни … ни …» прежнее.
+ * покупаю», а не «ни покупаю» и не отказ. Такое «нет,» снимается один раз в начале разбора, только перед глаголом роли («Не, хар
+ * рӯз…» — «каждый день», не трогается); без знака («на мехарам, на мефурӯшам») правило «ни … ни …» прежнее.
  */
-const NO_THEN_ROLE = /(^|[^\p{L}])(?:на|не|нет|no|ne)\s*[,.!;:\-–]+\s*(?=(?:(?:ман|мо|мы|я|man|mo)\s+)?(?:ме|me)?(?:х|ҳ|x)ар|(?:ме|me)?(?:ф(?:у|ӯ)?р|fur))/giu;
+const NO_THEN_ROLE = /(^|[^\p{L}])(?:на|не|нет|no|ne)\s*[,.!;:\-–]+\s*(?=(?:(?:ман|мо|мы|я|man|mo)\s+)?(?:(?:ме|me)(?:х|ҳ|x)ар|(?:х|ҳ|x)арид|(?:ме|me)?ф(?:у|ӯ|о)?р(?:у|ӯ|о)?(?:ш|хт)|fur|mefur|mexar|xarid))/giu;
 function refusalOnly(folded: string): boolean {
   const words = folded.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(NEITHER_ROLE, " намехохам ").split(" ").filter(Boolean);
   return words.length > 0 && words.length <= 5 && words.every(word => REFUSAL_POLITE.has(word)) && words.some(word => REFUSAL_NEGATION.has(word));
@@ -634,6 +634,10 @@ const ROOM_COUNT_FUSED = /(\d)(?=(?:хона|хонаг|хучр|хуҷр|ҳуҷ
  * метка модели — только на текст от четырёх слов без номера и без слова о жилье («Курсы английского, скидка, звоните …»).
  * Короткое «Позвоните мне 90…» с той же меткой модели остаётся заявкой: потерять клиента дороже лишней карточки.
  */
+function offersService(own: string): boolean {
+  const offer = detectServiceOffer(own);
+  return !!offer && offer.reason !== "ищет работу";
+}
 function offTopicSure(code: { spam: boolean; serviceOffer: boolean; own: string; folded: string }, modelSaid: boolean): boolean {
   if (code.spam || code.serviceOffer) return true;
   const body = code.own.replace(/\+?\d[\d\s\-().]{5,}\d/gu, " ");
@@ -713,8 +717,9 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
     greetingLanguage: greetingLanguageOf(folded),
     rent: looksLikeRentRequest(own), job: customerRecruitmentRequested(own),
     rude: abuse === "threat" || abuse === "insult", spam: abuse === "spam",
-    // Предлагает свои услуги (реклама, ремонт, сайты): не покупатель и не продавец (ai/serviceOfferGuard.ts), соискатель — нет.
-    serviceOffer: detectServiceOffer(own)?.reason !== undefined && detectServiceOffer(own)?.reason !== "ищет работу",
+    // Предлагает свои услуги (реклама, ремонт, сайты; ai/serviceOfferGuard.ts), соискатель — нет. «Не по теме» это только вместе с
+    // номером (объявление): «…хизматрасонии чи гуна аст» без номера — вопрос об услугах агентства (customer-core-live-bugs-24-11).
+    serviceOffer: offersService(own),
     // «Шартҳояш чихел, хизматрасонӣ чи гуна?», «какие у вас условия?» — тот же вопрос о цене услуг (прод 21.11.2026, b0c0290a:
     // ответ «Саволатонро ба агент расондам», хотя ответ знаем: покупателю бесплатно, продавцу комиссия).
     fee: leadOnlyAgencyFeeQuestion(own) || (CONDITIONS_WORD.test(folded) && !HOUSE_WORD.test(folded) && !/\d/u.test(folded) &&
@@ -730,8 +735,9 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
     installmentQuestion: !isAdTemplateOpener(own) && INSTALLMENT_WORD.test(folded.replace(OWN_DEBT, " ")) && !INSTALLMENT_NOT.test(folded) &&
       (/[?؟]/u.test(own) || INSTALLMENT_ASK.test(folded) || QUESTION_HINT.test(folded)) && !customerRoleSignals(own).sell,
     // «Есть подешевле?», «арзонтар доред?» — подбор (покупатель, бюджет), а не торг и не вопрос агенту (охота 22.12.2026).
+    // `ctx.ad` у старого пути и запасного хода после сбоя может не быть (bot-human-replies-20-11, legacy-тесты) — через `?.`.
     // Объект в разговоре (реклама объекта, карточка): голое «Дешевле?» — торг; пожелание («арзонтар бошад») — подбор (22.12.2026).
-    cheaperSearch: !isAdTemplateOpener(own) && customerCheaperSearch(own, { propertyInTalk: !!ctx.focus || !!ctx.ad.propertyId || ctx.ad.topic === "property" }),
+    cheaperSearch: !isAdTemplateOpener(own) && customerCheaperSearch(own, { propertyInTalk: !!ctx.focus || !!ctx.ad?.propertyId || ctx.ad?.topic === "property" }),
     stockQuestion: !isAdTemplateOpener(own) && HOUSE_WORD.test(folded) && STOCK_PLACE.test(folded) && STOCK_HAVE.test(folded) &&
       (/[?؟]/u.test(own) || QUESTION_HINT.test(folded)),
     nextStepQuestion: !isAdTemplateOpener(own) && NEXT_STEP.test(folded),
@@ -835,7 +841,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     ackOnly: code.ackOnly, thanksOnly: code.thanksOnly, adOpener: code.adOpener,
     bargain: !code.cheaperSearch && customerPolicyTermAsked("negotiation", code.own), rude: code.rude, botQuestion,
     // «Когда позвонят?» без упрёка — вопрос о статусе, а не жалоба (22.12.2026); повтор делает жалобой decide.ts.
-    offTopic: (code.spam || code.serviceOffer) && role === null, offTopicSure: offTopicSure(code, false), complaint: looksLikeNoContactComplaint(code.own) && !contactWhenQuestionOnly(code.own),
+    offTopic: (code.spam || code.serviceOffer && !!code.phone) && role === null, offTopicSure: offTopicSure(code, false), complaint: looksLikeNoContactComplaint(code.own) && !contactWhenQuestionOnly(code.own),
     job: { asked: null, openKey: position?.key ?? null },
     attachments: code.attachments, hasText: code.hasText, outsidePlace: outsidePlaceOf(code.own), quote: code.quote,
     placeQuestion: code.placeQuestion, officeQuestion: code.officeQuestion, agencyPhoneQuestion: code.agencyPhoneQuestion, bothRoles: role === "seller" && customerRoleSignals(code.own).both,
@@ -1140,7 +1146,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
       rude: answer.rude || code.rude, complaint: modelComplaint || fallback.complaint,
       botQuestion: answer.botQuestion || fallback.botQuestion,
       // Ипотека, рассрочка, «дома в Душанбе есть?» — наше дело, ответ знаем (прод 23.11.2026): модель метит «кредит» как не по теме.
-      offTopic: (answer.offTopic && !code.installmentQuestion && !code.stockQuestion || code.spam || code.serviceOffer) && role === null,
+      offTopic: (answer.offTopic && !code.installmentQuestion && !code.stockQuestion || code.spam || code.serviceOffer && !!code.phone) && role === null,
       offTopicSure: offTopicSure(code, answer.offTopic && !code.installmentQuestion && !code.stockQuestion),
       job: { asked, openKey: position?.key ?? null },
       attachments: code.attachments, hasText: code.hasText, outsidePlace, quote: code.quote,
