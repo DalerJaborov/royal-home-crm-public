@@ -169,6 +169,11 @@ export async function revokeOtherSessions(agentId: string, keepSessionId?: strin
       where: { agentId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
       data: { revokedAt: new Date(), revokeReason: "revoked" },
     });
+    // Устройства, где раньше просто вышли, после «выйти везде» тоже перестают быть знакомыми.
+    await tx.session.updateMany({
+      where: { agentId, revokedAt: { not: null }, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
+      data: { revokeReason: "revoked" },
+    });
     // Подписки отозванных сеансов — вместе с ними. Подписки без сеанса (до 23.12.2026) не трогаем:
     // по ним не уходит код входа, а обычные уведомления рабочего устройства пропасть не должны.
     await tx.pushSubscription.deleteMany({

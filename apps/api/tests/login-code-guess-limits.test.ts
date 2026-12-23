@@ -144,6 +144,16 @@ describe("знакомое устройство", () => {
     expect((await codeSourceFor(agentId, randomUUID())).trusted).toBe(false);
   });
 
+  it("«выйти везде» снимает доверие и с устройства, где раньше просто вышли; текущее остаётся", async () => {
+    const { revokeOtherSessions } = await import("../src/lib/sessions.js");
+    const [current, loggedOut] = [randomUUID(), randomUUID()];
+    const keep = await session(current);
+    await session(loggedOut, { revokedAt: new Date(), revokeReason: "logout" });
+    expect(await revokeOtherSessions(agentId, keep.id)).toBe(0);
+    expect((await codeSourceFor(agentId, loggedOut)).trusted).toBe(false);
+    expect((await codeSourceFor(agentId, current)).trusted).toBe(true);
+  });
+
   it("выход на устройстве оставляет его знакомым, отзыв из профиля — нет", async () => {
     const { revokeSession } = await import("../src/lib/sessions.js");
     const [a, b] = [randomUUID(), randomUUID()];
