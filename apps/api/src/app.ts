@@ -110,6 +110,7 @@ import { eventsRouter } from "./routes/events.js";
 import { verifyAccessToken } from "./auth/jwt.js";
 import { isTransientDbError } from "./lib/concurrency.js";
 import { verifyPending2faToken } from "./lib/pending-2fa.js";
+import { clientDeviceId } from "./lib/deviceKey.js";
 import { deepHealth } from "./lib/deepHealth.js";
 import { clientBuildWatchMiddleware } from "./lib/clientBuildWatch.js";
 // Побочный эффект: подписка модерации в Telegram на «объект ждёт проверки».
@@ -494,6 +495,13 @@ const totpLimiter = rateLimit({
     const pendingToken = (req.body as { pendingToken?: unknown } | undefined)?.pendingToken;
     if (typeof pendingToken === "string") {
       const agentId = verifyPending2faToken(pendingToken, "any");
+      // Ввод кода входа (23.12.2026) — ещё и по устройству или адресу: попытки с чужого
+      // устройства не исчерпывают потолок сотруднику, вводящему код со своего. Сколько всего
+      // неверных кодов за сутки, держит база (lib/loginSmsCode.ts::loginCodeDayBlock).
+      if (agentId && req.originalUrl.startsWith("/api/v1/auth/login/verify-code")) {
+        const device = clientDeviceId(req);
+        return `agent:${agentId}|${device ? `dev:${device}` : `ip:${ipKeyGenerator(req.ip ?? "unknown")}`}`;
+      }
       if (agentId) return `agent:${agentId}`;
     }
     const header = req.headers.authorization;

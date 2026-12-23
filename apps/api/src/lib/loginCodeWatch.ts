@@ -17,10 +17,11 @@ export const LOGIN_CODE_WATCH_WINDOW_MS = 15 * 60 * 1000;
 export const LOGIN_CODE_WATCH_THRESHOLD = 3;
 const MAX_TRACKED_AGENTS = 2000;
 
-export type LoginCodeRefusalKind = "hour-limit" | "send-failed" | "wrong-code";
+export type LoginCodeRefusalKind = "hour-limit" | "day-limit" | "send-failed" | "wrong-code";
 
 const KIND_TEXT: Record<LoginCodeRefusalKind, string> = {
   "hour-limit": "лимит кодов за час",
+  "day-limit": "суточный предел входа по коду",
   "send-failed": "код не удалось отправить",
   "wrong-code": "неверный код",
 };
@@ -62,9 +63,29 @@ export function noteLoginCodeRefusal(agentId: string, kind: LoginCodeRefusalKind
       .catch(() => null);
     await logSystemError(
       "api",
-      `Сотрудник ${agent?.fullName ?? agentId} не может получить код входа: ${list.length} отказа за 15 минут (${detail}). ${counts.has("hour-limit") ? "Если это он сам, снимите блок: карточка сотрудника, «Сбросить блок входа по коду»" : "Проверьте, что это сам сотрудник, а не чужой"}`,
+      `Сотрудник ${agent?.fullName ?? agentId} не может получить код входа: ${list.length} отказа за 15 минут (${detail}). ${counts.has("hour-limit") || counts.has("day-limit") ? "Если это он сам, снимите блок: карточка сотрудника, «Сбросить блок входа по коду»" : "Проверьте, что это сам сотрудник, а не чужой"}`,
       { dedupKey: `login-code-refusals:${agentId}:${dayKey(now)}`, dedupWindowMs: 60 * 60 * 1000 }
     );
   })().catch(() => undefined);
   return true;
+}
+
+/**
+ * СУТОЧНЫЙ ПРЕДЕЛ НЕВЕРНЫХ КОДОВ ДОСТИГНУТ (23.12.2026, lib/loginSmsCode.ts::loginCodeDayBlock).
+ * Это уже не «сотрудник промахнулся», поэтому тревога сразу, без порога 3 за 15 минут: та же
+ * дверь журнала ошибок, первая запись за сутки по сотруднику уходит директору пушем.
+ * Возвращает промис записи (нужно тестам); вызывающий не ждёт его.
+ */
+export function noteLoginCodeDayLimit(agentId: string, trusted: boolean, now = Date.now()): Promise<void> {
+  return (async () => {
+    const agent = await prisma.agent
+      .findUnique({ where: { id: agentId }, select: { fullName: true } })
+      .catch(() => null);
+    const where = trusted ? "на его устройстве" : "с незнакомых устройств";
+    await logSystemError(
+      "api",
+      `Вход по коду для сотрудника ${agent?.fullName ?? agentId} ${where} приостановлен на сутки: много неверных кодов. Свяжитесь с ним; если вводил он сам, снимите блок: карточка сотрудника, «Сбросить блок входа по коду»`,
+      { dedupKey: `login-code-day-limit:${agentId}:${trusted ? "own" : "new"}:${dayKey(now)}`, dedupWindowMs: 24 * 60 * 60 * 1000 }
+    );
+  })().catch(() => undefined);
 }

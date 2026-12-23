@@ -14,7 +14,8 @@ import { createOrRefreshSession, touchSession, revokeSession } from "../lib/sess
 import { isTransientDbError } from "../lib/concurrency.js";
 import { logSystemError } from "../lib/systemError.js";
 import { clearLoginFailures, recordLoginFailure, throttleLoginIfNeeded } from "../lib/loginThrottle.js";
-import { ackLoginCodePush, issueLoginCode, maskPhoneForHint, verifyLoginCode } from "../lib/loginSmsCode.js";
+import { ackLoginCodePush, codeSourceFor, issueLoginCode, maskPhoneForHint, verifyLoginCode } from "../lib/loginSmsCode.js";
+import { clientDeviceId } from "../lib/deviceKey.js";
 import { staffPhoneLookupForms } from "@royal-home/shared";
 import { buildAuthenticationOptions, verifyAuthentication, passkeyLoginEnabled } from "../lib/passkeys.js";
 import { STEP_UP_MINUTES } from "../lib/settingsConstants.js";
@@ -97,7 +98,8 @@ const DUMMY_HINT = maskPhoneForHint("000000000");
  * уходит ничего, а ответ ему такой же, как своему: по ответу нельзя узнать,
  * чей номер есть в CRM, и нельзя заставить нас тратить СМС на чужие номера.
  * Подобрать код нельзя: 5 попыток на код, 5 кодов в час, общий лимит по адресу
- * (authLimiter на /auth/login в app.ts).
+ * (authLimiter на /auth/login в app.ts), суточный предел неверных кодов (23.12.2026,
+ * lib/loginSmsCode.ts). Пределы считаются раздельно для знакомого устройства и незнакомых.
  */
 const loginCodeSchema = z.object({
   phone: z.string().trim().min(5).max(32),
@@ -118,9 +120,11 @@ function phoneCandidates(raw: string): string[] {
  * экран входа показывает время по Душанбе. Поля
  * добавочные: старые клиенты читают только `error`.
  */
-function blockedBody(blockedUntilMs: number | undefined): Record<string, unknown> {
+function blockedBody(blockedUntilMs: number | undefined, reason?: string): Record<string, unknown> {
   if (blockedUntilMs === undefined) return {};
-  return { retryAt: new Date(blockedUntilMs).toISOString() };
+  // reason (23.12.2026): "hour" — 5 кодов за час, "day-codes"/"day-wrong" — суточные пределы
+  // (lib/loginSmsCode.ts); экран подбирает по нему подсказку.
+  return { retryAt: new Date(blockedUntilMs).toISOString(), ...(reason ? { reason } : {}) };
 }
 
 authRouter.post("/login/code", async (req, res) => {
@@ -146,13 +150,15 @@ authRouter.post("/login/code", async (req, res) => {
     });
   }
 
-  const issued = await issueLoginCode(agent, channel);
+  // Знакомое устройство (с него уже входили) считает пределы своим запасом (23.12.2026).
+  const source = await codeSourceFor(agent.id, clientDeviceId(req));
+  const issued = await issueLoginCode(agent, channel, { source });
   if (!issued.ok) {
     if (issued.retryAfterSec !== undefined) {
       res.set("Retry-After", String(issued.retryAfterSec));
       return res.status(429).json({ error: issued.error, resendAfterSec: issued.retryAfterSec });
     }
-    return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs) });
+    return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) });
   }
   res.json({
     pendingToken: signPending2faToken(agent.id, "sms"),
@@ -192,7 +198,7 @@ authRouter.post("/login/verify-code", async (req, res) => {
   if (agentId.startsWith("none:")) return res.status(401).json({ error: "Неверный код" });
   const agent = await prisma.agent.findUnique({ where: { id: agentId } });
   if (!agent || !agent.isActive) return res.status(401).json({ error: "Неверный код" });
-  const checked = await verifyLoginCode(agent.id, parsed.data.code);
+  const checked = await verifyLoginCode(agent.id, parsed.data.code, "login", await codeSourceFor(agent.id, clientDeviceId(req)));
   if (!checked.ok) {
     recordLoginFailure(agent.phone);
     return res.status(401).json({ error: checked.error });
@@ -440,13 +446,14 @@ authRouter.post("/step-up/send-code", requireAuth, async (req, res) => {
   const issued = await issueLoginCode(agent, parsed.data.channel, {
     purpose: "step-up",
     excludePushEndpoint: parsed.data.pushEndpoint,
+    source: await codeSourceFor(agent.id, clientDeviceId(req)),
   });
   if (!issued.ok) {
     if (issued.retryAfterSec !== undefined) {
       res.set("Retry-After", String(issued.retryAfterSec));
       return res.status(429).json({ error: issued.error, resendAfterSec: issued.retryAfterSec });
     }
-    return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs) });
+    return res.status(503).json({ error: issued.error, ...blockedBody(issued.blockedUntilMs, issued.blockReason) });
   }
   res.json({
     channel: issued.channel,
@@ -479,7 +486,7 @@ authRouter.post("/step-up", requireAuth, async (req, res) => {
       return res.status(401).json({ error: "Неверный код из приложения-аутентификатора" });
     }
   } else {
-    const checked = await verifyLoginCode(agent.id, parsed.data.code);
+    const checked = await verifyLoginCode(agent.id, parsed.data.code, "step-up", await codeSourceFor(agent.id, clientDeviceId(req)));
     if (!checked.ok) return res.status(401).json({ error: checked.error });
   }
 

@@ -11293,9 +11293,14 @@ model LoginSmsCode {
   ackTokenHash   String?
   ackedAt        DateTime?
   fallbackSentAt DateTime?
+  /// Откуда запросили код (23.12.2026): "dev:<хеш>" — знакомое устройство (с него уже входили в эту
+  /// учётку), "new" — незнакомое, "tg:<id>" — привязка Telegram. Пределы выдачи и «последний код»
+  /// считаются в своём источнике; null — код до этой правки.
+  source         String?
 
   @@index([agentId, createdAt])
   @@index([agentId, purpose, createdAt])
+  @@index([agentId, source, createdAt])
   @@index([ackTokenHash])
 }
 
