@@ -80,7 +80,7 @@ export const narrationStatusPlugin: AssistantReadToolPlugin = {
     "Показать озвучку объекта: ТЕКСТ, который читает голос, какой голос и шаблон выбраны, готов ли файл и ждёт ли он одобрения; плюс список голосов и шаблонов, " +
     "из которых можно выбрать. Звать: «что там с озвучкой ОБ-205», «какой текст озвучки», «прочитай текст», «какие есть голоса». " +
     "Текст пересказывай дословно, ничего не добавляй. Послушать файл — send_narration_audio, сменить голос/шаблон/текст — request_narration, выпустить — approve_narration.",
-  parameters: { type: "object", properties: { ref: { type: "string", description: "Номер объекта: «ОБ-205», «205» или id" } }, required: ["ref"] },
+  parameters: { type: "object", properties: { ref: { type: "string", description: "Номер объекта: «ОБ-205», «205» или id. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" } }, required: ["ref"] },
   statusPhrase: "Смотрю озвучку…",
   allowed: usable,
   async run(raw, { actor }) {
@@ -138,7 +138,7 @@ export const sendNarrationAudioPlugin: AssistantReadToolPlugin = {
     type: "object",
     properties: {
       what: { type: "string", enum: ["current", "samples"], description: "current — озвучка объекта; samples — образцы голосов" },
-      ref: { type: "string", description: "Номер объекта: «ОБ-205» (нужен для what=current)" },
+      ref: { type: "string", description: "Номер объекта: «ОБ-205» (нужен для what=current). Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" },
       voice: { type: "string", description: "Имя одного голоса из списка (для what=samples); без него — все готовые" },
       lang: { type: "string", enum: ["ru", "tg"], description: "Язык образцов (what=samples): tg — таджикские, ru — русские; без него — язык чата" },
     },
@@ -293,7 +293,7 @@ export const requestNarrationPlugin: AssistantWriteToolPlugin = {
   parameters: {
     type: "object",
     properties: {
-      ref: { type: "string", description: "Номер объекта: «ОБ-205», «205» или id" },
+      ref: { type: "string", description: "Номер объекта: «ОБ-205», «205» или id. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" },
       voice: { type: "string", description: "Имя голоса из списка narration_status" },
       template: { type: "string", description: "Имя шаблона из списка narration_status" },
       reroll: { type: "boolean", description: "true — взять случайный другой шаблон и концовку" },
@@ -386,7 +386,7 @@ export const approveNarrationPlugin: AssistantWriteToolPlugin = {
     "Одобрить готовую озвучку объекта: после этого она идёт в ролик, а ролик выходит в соцсети. Звать: «выпускай», «одобряю озвучку 205», «всё хорошо, давай». " +
     "Одобряется только готовая озвучка последней версии; если её ещё нет или она не готова — отказ с причиной, перескажи её. " +
     "Если человек не слышал файл и не видел текст — предложи сначала послушать (send_narration_audio). После вызова ответь одной фразой: «Подтвердите».",
-  parameters: { type: "object", properties: { ref: { type: "string", description: "Номер объекта: «ОБ-205», «205» или id" } }, required: ["ref"] },
+  parameters: { type: "object", properties: { ref: { type: "string", description: "Номер объекта: «ОБ-205», «205» или id. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" } }, required: ["ref"] },
   statusPhrase: "Готовлю одобрение озвучки…",
   allowed: usable,
   executor: approveNarrationExecutor as unknown as AssistantWriteToolPlugin["executor"],

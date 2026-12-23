@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+// Дверь группы молчит в тихие часы (22.12.2026): проверки двери — в рабочее время, не по часам машины.
+const DAYTIME = new Date("2026-12-22T06:00:00Z");
 
 /**
  * РЕВЬЮ РОЛЕЙ ШАБНАМ (28.11.2026): группа команды только заданная (не угадываем), одно напоминание директору,
@@ -80,7 +82,7 @@ describe("группа команды: только заданная", () => {
     await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamTeamGroupChatId: null } });
     expect(await prisma.assistantTelegramGroup.count({ where: { chatId: otherGroup } })).toBe(1);
     expect(await resolveTeamGroupChatId()).toBeNull();
-    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-none`, html: "Ура" })).toBe("no-group");
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-none`, html: "Ура" }, DAYTIME)).toBe("no-group");
     expect(sent.html).toHaveLength(0);
   });
 
@@ -109,20 +111,32 @@ describe("однократность поздравления", () => {
   it("повтор того же повода не шлётся; сбой отправки отдаёт повод обратно", async () => {
     await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamTeamGroupChatId: chatId } });
     sent.fail = true;
-    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-a`, html: "Сделка" })).toBe("failed");
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-a`, html: "Сделка" }, DAYTIME)).toBe("failed");
     sent.fail = false;
-    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-a`, html: "Сделка" })).toBe("sent");
-    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-a`, html: "Сделка" })).toBe("duplicate");
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-a`, html: "Сделка" }, DAYTIME)).toBe("sent");
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-a`, html: "Сделка" }, DAYTIME)).toBe("duplicate");
     expect(sent.html).toHaveLength(1);
   });
 
+  it("тихие часы: в 21:30 и ночью пост не уходит и повод не сгорает — утром уходит (охота 22.12)", async () => {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { shabnamTeamGroupChatId: chatId } });
+    const before = sent.html.length;
+    const late = new Date("2026-12-22T16:30:00Z"); // 21:30 по Душанбе
+    const night = new Date("2026-12-22T21:00:00Z"); // 02:00
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-q`, html: "Сделка ночью" }, late)).toBe("quiet-hours");
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-q`, html: "Сделка ночью" }, night)).toBe("quiet-hours");
+    expect(await prisma.shabnamGroupPost.count({ where: { dedupKey: `review-${runId}-q` } })).toBe(0);
+    expect(sent.html.length).toBe(before);
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-q`, html: "Сделка ночью" }, new Date("2026-12-23T03:00:00Z"))).toBe("sent");
+  });
+
   it("телефон в тексте группы не проходит", async () => {
-    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-p`, html: "Звоните 93 123 45 67" })).toBe("blocked");
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-p`, html: "Звоните 93 123 45 67" }, DAYTIME)).toBe("blocked");
   });
 
   it("телефон только в голосе (текст чистый) — тоже не проходит", async () => {
-    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-v`, html: "Сделка", voiceText: "звоните 93 000 12 34" })).toBe("blocked");
-    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-w`, html: "Сделка", voiceText: "девять три пять пять пять один два три четыре" })).toBe("blocked");
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-v`, html: "Сделка", voiceText: "звоните 93 000 12 34" }, DAYTIME)).toBe("blocked");
+    expect(await postToTeamGroup({ kind: "deal", dedupKey: `review-${runId}-w`, html: "Сделка", voiceText: "девять три пять пять пять один два три четыре" }, DAYTIME)).toBe("blocked");
   });
 });
 

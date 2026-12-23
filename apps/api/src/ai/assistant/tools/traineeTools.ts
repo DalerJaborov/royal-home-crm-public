@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { findActiveAgentByName } from "../../../lib/agentNameLookup.js";
 import { prisma } from "../../../db.js";
 import type { AssistantActor } from "../actor.js";
 import type { AssistantReadToolPlugin } from "./types.js";
@@ -25,14 +26,11 @@ const GROUP_REFUSAL = { error: "Про стажёров отвечаю в лич
 
 async function findAgentByName(name: string): Promise<{ id: string; fullName: string } | { error: string; options?: string[] }> {
   const q = name.trim();
-  const rows = await prisma.agent.findMany({
-    where: { isActive: true, fullName: { contains: q, mode: "insensitive" } },
-    select: { id: true, fullName: true },
-    take: 6,
-  });
-  if (rows.length === 1) return rows[0];
-  if (!rows.length) return { error: `Сотрудника «${q}» не нашла` };
-  return { error: "Нашла несколько, уточните кого", options: rows.map((r) => r.fullName) };
+  // Одна дверь поиска сотрудника по имени (lib/agentNameLookup.ts): «Маруф» = «Маъруф», при нескольких — уточнить.
+  const match = await findActiveAgentByName(q);
+  if (match.kind === "one") return match.agent;
+  if (match.kind === "none") return { error: `Сотрудника «${q}» не нашла` };
+  return { error: "Нашла несколько, уточните кого", options: match.candidates.map((r) => r.fullName) };
 }
 
 const progressArgs = z.object({ name: z.string().trim().max(80).optional() });

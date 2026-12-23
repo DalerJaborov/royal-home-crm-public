@@ -29,8 +29,9 @@ export function changeActor(actor: AssistantActionActor): ChangeRequestActor {
 }
 
 /** Какой объект имелся в виду. Не нашли / несколько — отказ со списком кандидатов, выбирать за человека нельзя. */
-export async function resolveRefOrThrow(ref: string): Promise<{ id: string; shortId: number }> {
-  const found = await resolvePropertyRef(ref);
+export async function resolveRefOrThrow(ref: string, actor?: Pick<AssistantActionActor, "agentId" | "can">): Promise<{ id: string; shortId: number }> {
+  // Кто ищет — для номера продавца (ПР): его объекты отдаются, только если продавец виден этому человеку.
+  const found = await resolvePropertyRef(ref, actor ? { id: actor.agentId, canViewAllClients: actor.can("clients.viewAll") } : undefined);
   if (found.ok) return found;
   throw new AssistantActionError(found.reason === "AMBIGUOUS" ? 409 : 404, `REF_${found.reason}`, found.message, {
     candidates: found.candidates.map((c) => ({

@@ -145,10 +145,15 @@ export const marketPropertyPriceTool: AssistantReadToolPlugin = {
     const parsed = propertyArgs.safeParse(rawArgs);
     if (!parsed.success) return { error: "Укажите объект" };
     const canDelete = actor.permissions?.has("properties.delete") ?? false;
-    const found = await findPropertiesByRef(parsed.data.propertyId, { hideOwnPendingDeleteFor: canDelete ? undefined : actor.id, limit: 1 });
-    // Только по точному номеру/id: подставить «похожий по адресу» объект и назвать его цену рынком нельзя.
-    const property = found.kind === "id" || found.kind === "shortId" ? found.properties[0] : undefined;
-    if (!property) return { error: "Объект не найден — найдите его через find_property и передайте id или номер" };
+    const found = await findPropertiesByRef(parsed.data.propertyId, {
+      hideOwnPendingDeleteFor: canDelete ? undefined : actor.id, limit: 2, viewer: { id: actor.id, canViewAllClients: actor.canViewAllClients },
+    });
+    // Только по точному номеру/id или единственному объекту названного продавца (ПР): подставить «похожий
+    // по адресу» объект или объект с тем же числом, что у клиента, и назвать его цену рынком нельзя.
+    const property = found.kind === "id" || found.kind === "shortId" || (found.kind === "seller" && found.properties.length === 1)
+      ? found.properties[0] : undefined;
+    if (!property) return { error: found.note && !(found.kind === "seller" && found.properties.length > 1) ? found.note
+      : "Объект не найден — найдите его через find_property и передайте id или номер" };
 
     const result = await evaluatePropertyAgainstMarket(property, await loadMoneyContext());
     const base = { code: formatPropertyCode(property.shortId), shortId: property.shortId, href: propertyHref(property.shortId) };

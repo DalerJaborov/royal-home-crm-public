@@ -9,6 +9,7 @@ import { doorTextBlock } from "../shabnamLife/publishGuards.js";
 import { reactPaced, runPacedSeries, type PacingConfig, type SeriesKind, type SeriesStep } from "../shabnamPacing.js";
 import { textHasPhone } from "../phoneTextMask.js";
 import { fixShabnamWords } from "../shabnamWords.js";
+import { dushanbeWallClock } from "../dushanbeTime.js";
 
 /**
  * СООБЩЕНИЕ ШАБНАМ В ГРУППУ КОМАНДЫ ПО ЕЁ ПОЧИНУ — ОДНА ДВЕРЬ (28.11.2026). Поздравления и карточки, которые
@@ -92,7 +93,21 @@ function followupStep(chatId: string, extra: GroupFollowup, swallow: <T>(send: (
 /** Голосом в группу — только короткое: месячный лимит знаков ElevenLabs общий. */
 export const VOICE_MAX_CHARS = 200;
 
-export type GroupPostStatus = "sent" | "duplicate" | "no-group" | "muted" | "blocked" | "failed";
+export type GroupPostStatus = "sent" | "duplicate" | "no-group" | "muted" | "blocked" | "failed" | "quiet-hours";
+
+/**
+ * ТИХИЕ ЧАСЫ ГРУППЫ (охота за ошибками 22.12.2026): сама, без вопроса, Шабнам пишет в рабочую группу
+ * только с 08:00 до 21:30 по Душанбе, как и все её напоминания. Поздравление со сделкой в полночь
+ * будило всю команду. Повод не теряется: журнал поста не заводится, и утренний тик (поздравления
+ * смотрят сделки за сутки) отправит его. Ответы на вопросы в группе идут не через эту дверь.
+ */
+export const TEAM_GROUP_POST_HOURS = { fromMinutes: 8 * 60, toMinutes: 21 * 60 + 30 } as const;
+
+export function teamGroupQuietNow(now: Date): boolean {
+  const wall = dushanbeWallClock(now);
+  const minutes = wall.getUTCHours() * 60 + wall.getUTCMinutes();
+  return minutes < TEAM_GROUP_POST_HOURS.fromMinutes || minutes >= TEAM_GROUP_POST_HOURS.toMinutes;
+}
 
 /** Тексты серии — через поправки написания (lib/shabnamWords.ts), до проверок и журнала. Голос правит сама озвучка. */
 async function withFixedWords(input: GroupPostInput): Promise<GroupPostInput> {
@@ -113,6 +128,7 @@ export async function postToTeamGroup(rawInput: GroupPostInput, now = new Date()
   // Последняя линия (баг 30.11.2026): самостоятельное сообщение «жизни» не утверждает выполненное действие, служебный
   // текст («Почему:», метки порыва) не публикуется ни от кого. Голос и подпись гифки проверяются тем же текстом.
   if (doorTextBlock(input.kind, [plain, input.voiceText ?? "", ...extraTexts].join("\n"))) return "blocked";
+  if (teamGroupQuietNow(now)) return "quiet-hours";
   const chatId = await resolveTeamGroupChatId();
   if (!chatId) return "no-group";
   const group = await prisma.assistantTelegramGroup.findUnique({ where: { chatId }, select: { proactiveMutedUntil: true } });

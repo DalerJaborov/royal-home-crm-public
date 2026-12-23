@@ -1,4 +1,4 @@
-import type { ConversationMessage, MessageSender } from "@royal-home/shared";
+import { parsePropertyShortCode, type ConversationMessage, type MessageSender } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { callAiText, type ChatMessage } from "../ai/client.js";
 import { nowBlock } from "../ai/conversationTime.js";
@@ -210,7 +210,9 @@ export async function detectOperatorShowingAgreement(
 
 /** Объект по коду из переписки — только существующий и доступный для показа. */
 async function provenPropertyByCode(code: string | number | null | undefined): Promise<{ id: string } | null> {
-  const raw = String(code ?? "").replace(/[^\d]/g, "");
-  if (!/^\d{1,9}$/.test(raw)) return null;
-  return prisma.property.findFirst({ where: { shortId: Number(raw), deletedAt: null, status: "AVAILABLE" }, select: { id: true } });
+  // Число или «ОБ-…»; номер клиента или продавца («ПК-123», «ПР-123») объектом не становится (22.12.2026).
+  const text = String(code ?? "").trim();
+  const shortId = /^\d{1,9}$/.test(text) ? Number(text) : parsePropertyShortCode(text);
+  if (shortId === null || !Number.isSafeInteger(shortId) || shortId < 1) return null;
+  return prisma.property.findFirst({ where: { shortId, deletedAt: null, status: "AVAILABLE" }, select: { id: true } });
 }

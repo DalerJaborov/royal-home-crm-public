@@ -26,6 +26,9 @@ describe("чистка её текста", () => {
   });
   it("на «ты» не пишет", () => {
     expect(cleanLifeText("Ты молодец сегодня")).toEqual({ blocked: "informal" });
+    // «Ты» без местоимения и таджикские повелительные — та же проверка (охота 22.12.2026).
+    for (const t of ["Давай, ещё один показ", "Слушай, кофе остыл", "Смотри, какая погода", "Инро бубин, дӯстам"]) expect(cleanLifeText(t), t).toEqual({ blocked: "informal" });
+    for (const t of ["Давайте ещё один показ", "Слушайте, кофе остыл", "Смотрите, какая погода"]) expect(cleanLifeText(t), t).toEqual({ text: t });
   });
   it("ссылки не вставляет", () => {
     expect(cleanLifeText("Смотрите https://example.com")).toEqual({ blocked: "link" });

@@ -125,7 +125,9 @@ describe("реестр строек: охрана от утечки (стати�
 
   it("инструмент Шабнам открыт в рабочих группах (25.11.2026), но клиентский бот и голосовой робот его не знают", () => {
     const bot = readFileSync(path.resolve(SRC, "telegram/assistantBot.ts"), "utf8");
-    const hidden = /GROUP_HIDDEN_TOOLS[^=]*=\s*new Set\(\[([\s\S]*?)\]\)/.exec(bot)?.[1] ?? "";
+    const hidden = /GROUP_PRIVATE_TOOLS[^=]*=\s*new Set\(\[([\s\S]*?)\]\)/.exec(bot)?.[1] ?? "";
+    const allowed = /GROUP_TOOLS[^=]*=\s*new Set\(\[([\s\S]*?)\]\)/.exec(bot)?.[1] ?? "";
+    expect(allowed).toContain('"get_construction_registry"');
     expect(hidden.length).toBeGreaterThan(100);
     expect(hidden).not.toContain('"get_construction_registry"');
     // Запись «привяжи объект к застройщику» (уровень B, без кнопки) — только в личке (25.11.2026).

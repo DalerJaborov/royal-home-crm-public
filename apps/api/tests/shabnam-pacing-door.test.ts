@@ -5,6 +5,8 @@ import * as tg from "../src/telegram/api.js";
 import * as voice from "../src/telegram/assistantVoice.js";
 import { postToTeamGroup, reactInTeamGroup } from "../src/lib/shabnamRoles/groupDoor.js";
 import { DEFAULT_PACING, PACING_OFF, pendingReactionCount, resetPacingForTests } from "../src/lib/shabnamPacing.js";
+// Дверь группы молчит в тихие часы (22.12.2026): проверки двери — в рабочее время, не по часам машины.
+const DAYTIME = new Date("2026-12-22T06:00:00Z");
 
 // Человеческий темп на двери группы команды (30.11.2026): серия вперемешку (текст, голос, стикер, гифка), пауза и
 // «печатает…» между ними, «печатает…» 2–4 с перед самостоятельным постом, реакция уходит таймером.
@@ -60,7 +62,7 @@ describe("серия на двери группы", () => {
       kind: "life_text", dedupKey: `pace:${unique}:1`, html: "Дустон, доброе утро 🙂", voiceText: "Доброе утро, дустон", stickerFileId: "STK1",
       followups: [{ kind: "gif", animationUrl: "https://media.giphy.com/x.mp4" }, { kind: "text", html: "А вечером чай?" }],
       pacing: DEFAULT_PACING, pacingRand: () => 0.5, pacingSleep: sleep,
-    });
+    }, DAYTIME);
     expect(status).toBe("sent");
     expect(calls).toEqual(["text", "voice", "sticker", "gif", "text"]);
     // 2–4 секунды «печатает…» перед первым + 4 паузы между пятью сообщениями, каждая 2–7 секунд.
@@ -76,13 +78,13 @@ describe("серия на двери группы", () => {
     await postToTeamGroup({
       kind: "life_text", dedupKey: `pace:${unique}:2`, html: "Привет", stickerFileId: "STK1", followups: [{ kind: "text", html: "Ещё одно" }],
       pacing: PACING_OFF, pacingSleep: sleep,
-    });
+    }, DAYTIME);
     expect(calls).toEqual(["text", "sticker", "text"]);
     expect(sleeps).toEqual([]);
   });
   it("телефон и ложное «отправила» в дополнительном сообщении серии блокируют всю серию: ничего не уходит", async () => {
-    expect(await postToTeamGroup({ kind: "life_text", dedupKey: `pace:${unique}:3`, html: "Привет", followups: [{ kind: "text", html: "Звоните 93 123 45 67" }], pacing: PACING_OFF })).toBe("blocked");
-    expect(await postToTeamGroup({ kind: "life_text", dedupKey: `pace:${unique}:4`, html: "Привет", followups: [{ kind: "text", html: "Всё отправила в чат" }], pacing: PACING_OFF })).toBe("blocked");
+    expect(await postToTeamGroup({ kind: "life_text", dedupKey: `pace:${unique}:3`, html: "Привет", followups: [{ kind: "text", html: "Звоните 93 123 45 67" }], pacing: PACING_OFF }, DAYTIME)).toBe("blocked");
+    expect(await postToTeamGroup({ kind: "life_text", dedupKey: `pace:${unique}:4`, html: "Привет", followups: [{ kind: "text", html: "Всё отправила в чат" }], pacing: PACING_OFF }, DAYTIME)).toBe("blocked");
     expect(calls).toEqual([]);
   });
   it("реакция на двери: уходит не сразу, а таймером (в боевом режиме 2–10 с)", async () => {

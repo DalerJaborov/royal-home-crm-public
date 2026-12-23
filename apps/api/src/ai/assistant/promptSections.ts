@@ -94,7 +94,7 @@ export const ASSISTANT_LESSON_TOPIC_MAP: readonly { topic: string; tools: readon
   { topic: "задачи", tools: ["create_task", "list_my_tasks", "find_open_tasks", "complete_task"] },
   { topic: "заметка в карточке клиента", tools: ["add_client_note"] },
   { topic: "клиенты и заявки", tools: ["create_client", "find_clients", "get_client_card", "change_client_agent"] },
-  { topic: "показы", tools: ["book_showing", "reschedule_showing", "cancel_showing"] },
+  { topic: "показы", tools: ["book_showing", "reschedule_showing", "cancel_showing", "answer_showing_question"] },
   { topic: "объекты", tools: ["find_property", "get_property_card", "start_property_draft", "change_property_price", "change_property_status", "request_property_change"] },
   { topic: "сделки", tools: ["create_deal", "change_deal_stage", "close_deal"] },
   { topic: "расходы и отчёты", tools: ["list_expenses", "update_expense", "send_finance_report_pdf"] },
@@ -168,10 +168,12 @@ export function assistantChannelGuide(actor: AssistantActor): string {
   switch (actor.surface) {
     case "telegram-group":
       return "КАНАЛ: общая группа Telegram, при чужих глазах. Здесь СКРЫТЫ (даже если у человека есть право): деньги — " +
-        "расходы, сделки, комиссии, выплаты, финансы и отчёты; телефоны клиентов; сотрудники и их права; задачи и заметки " +
-        "клиентов; корзина клиентов; отключение уведомлений. Просят такое — это НЕ «нет доступа»: ответь, что сделаешь " +
-        "в личке — «Напишите мне в личку, там сделаю» (по-таджикски: «Ба ман дар паёми шахсӣ нависед, он ҷо иҷро " +
-        "мекунам»). «Нет доступа» здесь не говори вовсе." + (actor.groupPhoneToDm ? GROUP_PHONE_TO_DM_RULE : "") + (actor.groupChat
+        "расходы, сделки, комиссии, выплаты, финансы и отчёты; телефоны клиентов; сотрудники и их права; личное " +
+        "сотрудника — его задачи, показы, разборы звонков, баллы и рейтинги; карточка, заметки и пожелания клиентов; " +
+        "корзина клиентов; отключение уведомлений. Просят такое — это НЕ «нет доступа»: ответь «Спросите меня в " +
+        "личке» (по-таджикски: «Дар паёми шахсӣ аз ман пурсед»). Не обещай «там сделаю»: права в личке те же, что " +
+        "здесь, и там я отвечу ровно в их пределах. «Нет доступа» здесь не говори вовсе. «Ответила / отправила вам в личку» говори, только если " +
+        "инструмент в этом ходе сам сообщил, что отправил в личку; иначе — «Спросите меня в личке»." + (actor.groupPhoneToDm ? GROUP_PHONE_TO_DM_RULE : "") + (actor.groupChat
           ? " Просят замолчать («хватит писать», «хомӯш бош») — вызови set_group_quiet; без вызова НЕ говори «молчу», " +
             "«больше не пишу»: автоответы продолжатся."
           : " Просят замолчать — режим тишины здесь не меняется (не пересылка и не автоответ): не обещай «молчу».");

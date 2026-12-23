@@ -18,17 +18,17 @@ const at = (iso: string) => new Date(iso);
 
 describe("parseRedialDelays", () => {
   it("читает «5,30,120» и пробелы", () => {
-    expect(parseRedialDelays("5,30,120")).toEqual([5, 30, 120]);
+    expect(parseRedialDelays("5,30,120")).toEqual([5, 30]);
     expect(parseRedialDelays(" 10 , 60 ")).toEqual([10, 60]);
   });
   it("мусор отбрасывается, пусто или всё мусор: умолчание", () => {
     expect(parseRedialDelays("5,abc,0,-3,30")).toEqual([5, 30]);
-    expect(parseRedialDelays("")).toEqual([5, 30, 120]);
-    expect(parseRedialDelays(null)).toEqual([5, 30, 120]);
-    expect(parseRedialDelays("x,y")).toEqual([5, 30, 120]);
+    expect(parseRedialDelays("")).toEqual([5, 30]);
+    expect(parseRedialDelays(null)).toEqual([5, 30]);
+    expect(parseRedialDelays("x,y")).toEqual([5, 30]);
   });
-  it("не больше пяти попыток", () => {
-    expect(parseRedialDelays("1,2,3,4,5,6,7")).toEqual([1, 2, 3, 4, 5]);
+  it("не больше двух попыток (владелец 22.12.2026)", () => {
+    expect(parseRedialDelays("1,2,3,4,5,6,7")).toEqual([1, 2]);
   });
 });
 

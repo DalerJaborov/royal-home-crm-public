@@ -259,9 +259,9 @@ export const getPropertyWorkStatusTool: AssistantReadToolPlugin = {
     const hideOwnPendingDeleteFor = actor.permissions?.has("properties.delete") ? undefined : actor.id;
     const now = new Date();
     if (ref) {
-      const found = await findPropertiesByRef(ref, { hideOwnPendingDeleteFor, limit: 5 });
+      const found = await findPropertiesByRef(ref, { hideOwnPendingDeleteFor, limit: 5, viewer: { id: actor.id, canViewAllClients: actor.canViewAllClients } });
       const [row] = found.properties;
-      if (!row) return { total: 0, items: [] };
+      if (!row) return { total: 0, items: [], ...(found.note ? { note: found.note } : {}) };
       if (found.properties.length > 1 && found.kind !== "id" && found.kind !== "shortId") {
         return { needsClarification: true, items: found.properties.map((row) => identity(row, actor)) };
       }

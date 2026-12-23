@@ -50,7 +50,7 @@ interface LinkResult {
 }
 
 async function loadProperty(ref: string, agentId: string, can: AssistantActionActor["can"]) {
-  const { id } = await resolveRefOrThrow(ref);
+  const { id } = await resolveRefOrThrow(ref, { agentId, can });
   const property = await prisma.property.findFirst({
     where: { id, deletedAt: null },
     select: { id: true, shortId: true, title: true, address: true, lat: true, lng: true, intakeAgentId: true, assignedAgentId: true, createdById: true },

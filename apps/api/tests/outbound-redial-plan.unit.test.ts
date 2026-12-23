@@ -53,6 +53,11 @@ describe("паузы по причине недозвона", () => {
   it("не больше трёх звонков в серии, даже у занято", () => {
     expect(plan("BUSY", OUTBOUND_REDIAL_MAX_CALLS - 1, NOON).kind).toBe("call");
     expect(plan("BUSY", OUTBOUND_REDIAL_MAX_CALLS, NOON)).toEqual({ kind: "whatsapp", why: "exhausted" });
+    // Набор, где агент не снял трубку, тоже в общем пределе «2 раза и всё».
+    expect(
+      planRedialStep({ reason: "NOANSWER", phone: "+992900000001", callsDone: 1, agentMisses: 1, from: NOON, workStart: "09:30", workEnd: "18:00" })
+    ).toEqual({ kind: "whatsapp", why: "exhausted" });
+    expect(OUTBOUND_REDIAL_MAX_CALLS).toBe(2);
   });
 });
 
@@ -180,7 +185,7 @@ describe("итоги звонков автодозвона", () => {
     expect(outcomeFromCallAttempt("TALKED")).toBe("answered");
     expect(outcomeFromCallAttempt("NO_ANSWER")).toBe("no_answer");
     expect(outcomeFromCallAttempt("AGENT_NO_PICKUP")).toBe("agent_no_pickup");
-    expect(outcomeFromCallAttempt("CANCELLED")).toBe("agent_no_pickup");
+    expect(outcomeFromCallAttempt("CANCELLED")).toBe("no_answer");
   });
   it("робот: достучались только при переводе; ответил без перевода, значит ждёт звонка агента (находка 2, 17.12)", () => {
     expect(outcomeFromRobotResult({ clientSpoke: true, transferred: false })).toBe("client_waiting");

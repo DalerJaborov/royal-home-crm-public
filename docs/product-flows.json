@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 829,
-  "forks": 4720,
+  "forks": 4724,
   "mounts": 92,
   "cron": 175,
   "jobs": 37,
@@ -6701,7 +6701,7 @@
        "c": [
         {
          "k": "do",
-         "t": "sendEvent(\"error\", { error: assistantErrorMessage(outcome.code, parsed.data.messages), code: outcome.code, re…",
+         "t": "sendEvent(\"error\", { error: assistantErrorMessage(outcome.code, parsed.data.messages, { settingsAdmin: can(re…",
          "a": [
           "дословно из кода"
          ],
@@ -112085,6 +112085,21 @@
         },
         {
          "k": "if",
+         "t": "row.attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await closeRow(row.id, \"gave_up\", row.operatorNoPickups > 0 ? \"operator_unreachable\" : \"attempts_exhausted\");",
+           "a": [
+            "зовёт closeRow()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
          "t": "!isWithinDushanbeWindow(settings.workStart, settings.workEnd, now)",
          "a": [],
          "c": [
@@ -112217,7 +112232,7 @@
            "c": [
             {
              "k": "if",
-             "t": "attempts >= settings.delays.length",
+             "t": "attempts >= settings.delays.length || attempts + row.operatorNoPickups >= REDIAL_MAX_DIALS",
              "a": [],
              "c": [
               {
@@ -112511,6 +112526,29 @@
           },
           {
            "k": "if",
+           "t": "row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await closeRow(row.id, \"gave_up\", \"whatsapp_exhausted\");",
+             "a": [
+              "зовёт closeRow()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await leaveAgentTask(row.clientId, redialTaskText({ kind: \"whatsapp\", why: \"exhausted\" }, now), now);",
+             "a": [
+              "зовёт leaveAgentTask()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
            "t": "!isRedialWorkingTime(now, workStart, workEnd, companyCal)",
            "a": [],
            "c": [
@@ -112541,14 +112579,22 @@
           },
           {
            "k": "if",
-           "t": "redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)",
+           "t": "redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)",
            "a": [],
            "c": [
             {
              "k": "do",
-             "t": "continue;",
+             "t": "await closeRow(row.id, \"gave_up\", \"daily_limit\");",
              "a": [
-              "переходит к следующему"
+              "зовёт closeRow()"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await leaveAgentTask(row.clientId, redialTaskText({ kind: \"whatsapp\", why: \"exhausted\" }, now), now);",
+             "a": [
+              "зовёт leaveAgentTask()"
              ],
              "c": []
             }
@@ -119914,6 +119960,21 @@
          ]
         },
         {
+         "k": "if",
+         "t": "teamGroupQuietNow(now)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return 0;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
          "k": "do",
          "t": "const voiceOn = await automationSwitchOn(\"shabnamGroupVoiceEnabled\");",
          "a": [
@@ -121109,7 +121170,7 @@
           },
           {
            "k": "do",
-           "t": "const night = isLifeNight(now);",
+           "t": "const night = isLifeNight(now) || teamGroupQuietNow(now);",
            "a": [
             "зовёт isLifeNight()"
            ],
@@ -130394,12 +130455,50 @@
     },
     {
      "k": "do",
+     "t": "const aiMonths = new Set(recentMonths(2));",
+     "a": [
+      "зовёт recentMonths()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "await step(\"Расходы Google из биллинга не обновлены\", \"api\", async ()",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const googleMonths = await syncGoogleBillingExpenses();",
+       "a": [
+        "зовёт syncGoogleBillingExpenses()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "googleMonths.length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Расходы Google из биллинга обновлены (${googleMonths.join(\", \")})`);",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "do",
      "t": "await step(\"Расходы на ИИ не обновлены\", \"api\", async ()",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "const aiRows = await upsertAiExpenses(recentMonths(2));",
+       "t": "const aiRows = await upsertAiExpenses([...aiMonths]);",
        "a": [
         "зовёт upsertAiExpenses()"
        ],

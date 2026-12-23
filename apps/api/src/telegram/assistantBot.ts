@@ -35,7 +35,7 @@ import { Prisma } from "../generated/prisma/client.js";
 import { loadAgentAccess, type AgentAccess } from "../auth/middleware.js";
 import { actorFromAccess, type AssistantActor } from "../ai/assistant/actor.js";
 import { assistantTurnReplied, markAssistantTurnReplied } from "../lib/assistantTurnReplied.js";
-import { assistantErrorMessage, isAiAssistantEnabled, runAssistantDetailed } from "../ai/assistant.js";
+import { ASSISTANT_CORE_TOOL_NAMES, assistantErrorMessage, isAiAssistantEnabled, runAssistantDetailed } from "../ai/assistant.js";
 import { stripDeliveryNarration, toolReplyNotNeeded } from "../ai/assistant/toolReply.js";
 import { deletionRefusalReply, isBareDeletionRefusal } from "../ai/assistant/deletionRefusal.js";
 import { assistantLanguage } from "../ai/assistant/languageRouting.js";
@@ -194,11 +194,47 @@ const GROUP_HIDDEN_PERMISSIONS: readonly PermissionId[] = [
 ];
 
 /**
- * Инструменты, закрытые в общей группе: комиссия по СВОИМ сделкам отдаётся и без
- * finance.view (статистика, сделки), а запись уровня B исполняется без кнопки —
- * при чужих глазах и без «Отменить» это не нужно.
+ * ОБЩАЯ ГРУППА — СПИСОК РАЗРЕШЁННОГО (охота за ошибками 22.12.2026). Раньше здесь был только список
+ * запретов, и всё новое открывалось в группе само: list_my_tasks назвал личные задачи сотрудника при
+ * всех, разборы звонков, баллы и рейтинги тоже были открыты. Теперь в группе объявляется и исполняется
+ * только то, что стоит здесь; инструмент, которого нет в этом списке, в группе закрыт сам
+ * (groupHiddenTools). Каждый инструмент обязан стоять в одном из двух списков — это держит сторож
+ * tests/assistant-group-tool-allowlist.test.ts: автор нового инструмента решает, где ему место.
+ * Сюда — общее для команды: объекты, рынок, знания, уроки, разговор самой группы. Личное сотрудника
+ * (задачи, показы, оценки, баллы, деньги) и подробности клиента (заметки, пожелания) — только в личке.
  */
-const GROUP_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
+const GROUP_TOOLS: ReadonlySet<string> = new Set([
+  // Пользовались в группе за 30 дней до 22.12.2026 (журнал ходов): остаются.
+  "find_clients", "find_properties_by_place", "shabnam_subscription", "search_company_knowledge", "get_property_work_status",
+  "send_lesson", "find_lessons", "find_property", "send_all_lessons", "change_property_price", "search_properties",
+  // Объекты и рынок — общее для команды (номер собственника закрыт правами группы и маской).
+  "search_clients", "get_property_card", "market_property_price", "get_construction_registry", "get_property_interest",
+  "get_market_watch", "get_video_stats", "compare_market", "why_not_selling",
+  "request_property_change", "send_to_remake", "delete_property", "restore_property", "start_property_draft",
+  // Общие знания и уроки.
+  "save_company_knowledge", "archive_company_knowledge", "send_academy_link",
+  // Разговор самой группы: «помолчи», «это наша группа», картинка к шутке.
+  "set_group_quiet", "set_team_group", "send_fun_media",
+]);
+
+/**
+ * Инструменты только для лички — явно, чтобы сторож видел решение по каждому. Для защиты не нужен:
+ * всё, чего нет в GROUP_TOOLS, в группе закрыто и так. Комиссия по СВОИМ сделкам отдаётся и без
+ * finance.view (статистика, сделки), а запись уровня B исполняется без кнопки — при чужих глазах и
+ * без «Отменить» это не нужно.
+ */
+const GROUP_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
+  // Личное сотрудника (охота 22.12.2026): задачи, показы, разборы звонков, баллы и рейтинги, итоги показов.
+  "list_my_tasks", "find_open_tasks", "complete_task", "get_upcoming_showings", "get_call_coaching", "get_score_events",
+  "get_post_showing_results", "book_showing", "reschedule_showing", "cancel_showing", "answer_showing_question",
+  // Подробности клиента (заметки, пожелания, бюджет, следующая задача) — как market_for_client: только в личке.
+  "get_client_card", "get_client_history", "create_client", "change_client_agent",
+  // Реклама и её расходы — деньги.
+  "get_ad_performance",
+  // Своё уже закрытое в группе своими allowed(): группы Telegram, новички, стажёры, PDF отчёта, индекс знаний (только CRM).
+  "list_telegram_groups", "invite_to_group", "remove_from_group", "pin_group_message", "delete_group_messages",
+  "newcomer_status", "resend_newcomer_links", "trainee_progress", "trainee_set", "trainee_settings",
+  "send_finance_report_pdf", "index_company_knowledge",
   "search_deals",
   // Платный справочный поиск Google (29.11.2026) — только в личке, в группах не объявляется.
   "web_reference",
@@ -267,9 +303,26 @@ const GROUP_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "explain_bot_conversation", "preview_bot_rule", "list_bot_rules", "enable_bot_rule", "switch_bot_rule", "report_bot_problem",
 ]);
 
+/**
+ * Что закрыто в общей группе: явный список лички и ВСЁ зарегистрированное, чего нет в GROUP_TOOLS
+ * (защита по умолчанию: новый инструмент без решения в группе не объявляется и не исполняется).
+ */
+function groupHiddenTools(): Set<string> {
+  const hidden = new Set(GROUP_PRIVATE_TOOLS);
+  for (const plugin of listAssistantToolPlugins()) if (!GROUP_TOOLS.has(plugin.name)) hidden.add(plugin.name);
+  // Песочница тестов может подменить модуль ядра без этого списка — тогда закрываем только плагины.
+  for (const name of ASSISTANT_CORE_TOOL_NAMES ?? []) if (!GROUP_TOOLS.has(name)) hidden.add(name);
+  return hidden;
+}
+
 /** Для теста-сторожа: что закрыто в общей группе. */
 export function groupHiddenToolsForTests(): ReadonlySet<string> {
-  return GROUP_HIDDEN_TOOLS;
+  return groupHiddenTools();
+}
+
+/** Для теста-сторожа: что разрешено в общей группе и что явно отнесено к личке. */
+export function groupToolListsForTests(): { group: ReadonlySet<string>; privateOnly: ReadonlySet<string> } {
+  return { group: GROUP_TOOLS, privateOnly: GROUP_PRIVATE_TOOLS };
 }
 
 /** Актор помощника для ЧТЕНИЯ: в группе — без телефонов клиентов, финансов и отчётов. */
@@ -281,7 +334,7 @@ export function assistantActorFor(
   if (scope === "private") return actorFromAccess(agentId, access, "telegram-private");
   const permissions = new Set(access.permissions);
   for (const hidden of GROUP_HIDDEN_PERMISSIONS) permissions.delete(hidden);
-  return { ...actorFromAccess(agentId, { role: access.role, permissions }, "telegram-group"), hiddenTools: GROUP_HIDDEN_TOOLS };
+  return { ...actorFromAccess(agentId, { role: access.role, permissions }, "telegram-group"), hiddenTools: groupHiddenTools() };
 }
 
 /**
@@ -453,8 +506,10 @@ interface TurnParams {
 /** История для модели: справка перед последней репликой сотрудника; сама история не меняется. */
 export function withModelContext<T extends { role: "user" | "assistant"; content: string }>(history: T[], context?: string): T[] {
   const last = history[history.length - 1];
-  if (!context || last?.role !== "user") return history;
-  return [...history.slice(0, -1), { ...last, content: context + last.content }];
+  if (!context?.trim() || last?.role !== "user") return history;
+  // Справка ПОСЛЕ слов человека (охота 22.12.2026): впереди она отодвигала сам вопрос, и модель
+  // начинала со справки, а журнал хода видел только её начало.
+  return [...history.slice(0, -1), { ...last, content: `${last.content}\n\n${context.trim()}` }];
 }
 
 /** Чаще, чем Telegram гасит «печатает…» (~5 с), но без лишних вызовов API. */
@@ -617,7 +672,7 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
     actor.groupPhoneToDm = true;
   }
   if (params.readOnlyGroup || params.onlyGroupConfirmation || (params.scope === "group" && params.forwardedEvidence)) {
-    actor.hiddenTools = new Set([...GROUP_HIDDEN_TOOLS, "get_client_history", "get_client_card", "web_reference"]);
+    actor.hiddenTools = new Set([...groupHiddenTools(), "get_client_history", "get_client_card", "web_reference"]);
   }
   if (params.attachedFile) actor.hiddenTools = new Set([...(actor.hiddenTools ?? []), ...attachedFileHiddenTools()]);
   // Мастер объекта (уровень A, но пишет в черновик) — только на собственную просьбу сотрудника: пересланный
@@ -756,7 +811,9 @@ async function runTurn(params: TurnParams): Promise<TurnResult | null> {
   const pending = all.filter((a) => a.status === "PENDING");
   const done = all.filter((a) => a.status === "EXECUTED");
   if (!outcome.ok) {
-    return { reply: assistantErrorMessage(outcome.code, params.history), pending, done, failed: true };
+    // Про ключ и оплату Google — только администратору и не при всех в группе (охота 22.12.2026).
+    const settingsAdmin = access.permissions.has("settings.manage") && params.scope === "private";
+    return { reply: assistantErrorMessage(outcome.code, params.history, { settingsAdmin, ownRequest: params.ownRequest }), pending, done, failed: true };
   }
   // Модель не решает, работает ли голос: такие фразы вырезаются до отправки и до истории.
   // Метку `[голос]` (модель поняла просьбу ответить голосом) снимаем здесь же — в историю и
@@ -825,7 +882,7 @@ async function bindConfirmation(agentId: string, actionIds: string[]): Promise<C
 async function sendTurnResult(
   chatId: string,
   result: TurnResult,
-  ctx: { agentId: string; authorName: string; scope: "private" | "group"; replyTo?: number; messageThreadId?: number; source?: string; fromVoice?: boolean; addressedGroupVoice?: boolean; mode?: AssistantReplyMode; reactTo?: number; requestLanguage?: ReturnType<typeof assistantLanguage>; voiceLanguage?: AssistantSpeechLanguage;
+  ctx: { agentId: string; authorName: string; scope: "private" | "group"; replyTo?: number; messageThreadId?: number; source?: string; fromVoice?: boolean; addressedGroupVoice?: boolean; privateSent?: boolean; mode?: AssistantReplyMode; reactTo?: number; requestLanguage?: ReturnType<typeof assistantLanguage>; voiceLanguage?: AssistantSpeechLanguage;
     /** Язык рамки карточки подтверждения (личка: язык сообщения человека). */
     cardLanguage?: ReturnType<typeof assistantLanguage>;
     /** Для переписки (assistantDelivery.ts): слова человека и обратный вызов с реально отправленным текстом. */
@@ -853,7 +910,7 @@ async function sendTurnResult(
     }
     await sendAssistantReply(chatId, split.text, {
       scope: ctx.scope, fromVoice: ctx.fromVoice, structured: result.structured,
-      addressedGroupVoice: ctx.addressedGroupVoice,
+      addressedGroupVoice: ctx.addressedGroupVoice, privateSent: ctx.privateSent,
       requestLanguage: ctx.requestLanguage, voiceLanguage: ctx.voiceLanguage,
       mode: result.failed ? "text" : ctx.mode, replyTo: ctx.replyTo, messageThreadId: ctx.messageThreadId, written,
       failed: result.failed, request: ctx.request, chatLanguage: ctx.cardLanguage, onRewrite: ctx.onRewrite,
@@ -1417,7 +1474,7 @@ export async function handleAssistantPrivate(
     // Открытые вопросы Шабнам о показах (22.11.2026): «да, был», «перенесли на завтра в шесть» без
     // справки не к чему привязать. Пусто, если вопросов нет; пересланное — чужие слова, справка не нужна.
     // Справка уходит только в запрос к модели (modelContext): в истории остаются слова сотрудника целиком.
-    const showingContext = forwardedEvidence ? "" : await showingQuestionContext(agent.id).catch(() => "");
+    const showingContext = forwardedEvidence ? "" : await showingQuestionContext(agent.id, new Date(), text).catch(() => "");
     const history = [...previous, { role: "user" as const, content: attachedRequest(text, attachedFileText).slice(0, 4000) }];
     // Повторная доставка того же сообщения (перезапуск, сброс отметки «в работе»): ответ на него уже ушёл,
     // в том числе частичный после срыва потока, — второй ход не запускаем (lib/assistantTurnReplied.ts).
@@ -2761,6 +2818,7 @@ async function handleAssistantGroupMessageCore(msg: TelegramIncomingMessage, upd
         authorName: sender.fullName,
         scope: "group",
         fromVoice,
+        privateSent: phoneLine === GROUP_PHONE_SENT.ru || phoneLine === GROUP_PHONE_SENT.tg,
         addressedGroupVoice: !phoneLine && addressed && fromVoice && !forwardedEvidence && shortNativeVoice,
         mode: phoneLine ? "text" : preference?.mode ?? "auto",
         voiceLanguage: preference?.voiceLanguage,

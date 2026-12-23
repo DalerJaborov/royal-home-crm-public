@@ -96,7 +96,7 @@ describe("промт: умения — из списка инструменто�
     expect(system).not.toContain("Нет у тебя инструментов расходов");
     expect(system).not.toMatch(/Удаление, деньги, права, настройки/);
     expect(system).toMatch(/КАНАЛ: общая группа Telegram/);
-    expect(system).toMatch(/Напишите мне в личку/);
+    expect(system).toMatch(/Спросите меня в личке/);
     expect(system).not.toContain("{{CHANNEL}}");
   });
 

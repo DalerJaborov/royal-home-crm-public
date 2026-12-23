@@ -87,7 +87,13 @@ describe("баг 30.11: порыв на старой просьбе", () => {
     const stale = feed.text.split("\n").find((l) => l.includes("#1092"))!;
     const noza = feed.text.split("\n").find((l) => l.includes("#1200"))!;
     expect(stale).toContain("[давно]");
-    expect(noza).toContain("[давно]"); // 200 минут = больше трёх часов
+    expect(noza).toContain("[давно]"); // 200 минут
+    // Порог 45 минут (охота 22.12.2026): час назад — уже «давно», полчаса — ещё нет.
+    await groupMessage(1300, "Коллеги, кто сегодня на показах", 60, nozaId);
+    await groupMessage(1301, "Я на показе в Сино", 30, nozaId);
+    const lines = (await buildLifeFeed(chatId, noon)).text.split("\n");
+    expect(lines.find((l) => l.includes("#1300"))).toContain("[давно]");
+    expect(lines.find((l) => l.includes("#1301"))).not.toContain("[давно]");
     expect(feed.text).toContain("просьбы в ленте уже обработаны");
     expect(feed.othersTexts.some((t) => t.includes("Напоминание по CRM"))).toBe(true);
     expect(feed.freshAuthorNames).toEqual([]);

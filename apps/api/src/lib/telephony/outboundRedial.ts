@@ -1,5 +1,6 @@
 import { prisma } from "../../db.js";
 import { describeError } from "../describeError.js";
+import { REDIAL_MAX_DIALS } from "@royal-home/shared";
 import { dushanbeDateString } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
 import { phoneTail } from "../clientPhones.js";
@@ -9,7 +10,6 @@ import {
   chooseRedialOrder,
   clientFirstSkipLogLine,
   clientFirstSkipReason,
-  nextMorning,
   normalizeRedialReason,
   OUTBOUND_REDIAL_NOTE_PREFIX,
   planRedialStep,
@@ -24,6 +24,7 @@ import {
   loadAgentDaysOff,
   loadOutboundRedialSettings,
   redialCalendar,
+  redialCallsToday,
   refreshRedialPromise,
   resolveRedialAgent,
   withdrawRedialPromise,
@@ -60,8 +61,6 @@ import { alignToRedialWindow, isRedialWorkingTime } from "./redialSchedule.js";
 export const OUTBOUND_REDIAL_BUSY_RETRY_MS = 2 * 60 * 1000;
 /** Агент не снял трубку на автодозвоне: следующая проба через это время. */
 export const OUTBOUND_REDIAL_AGENT_NO_PICKUP_RETRY_MS = 10 * 60 * 1000;
-/** После стольких молчаний агента серию закрываем: звонить некому. */
-export const OUTBOUND_REDIAL_AGENT_NO_PICKUP_GIVE_UP = 3;
 /** Сколько ждём итог набранного звонка, прежде чем закрыть попытку «итог не виден». */
 export const OUTBOUND_REDIAL_OUTCOME_WAIT_MS = 15 * 60 * 1000;
 /** Агент ещё в разговоре: итог ждём дольше, но не бесконечно. */
@@ -137,7 +136,8 @@ async function settleRow(row: Row, settings: OutboundRedialSettings, now: Date):
     const misses = row.agentNoPickups + 1;
     // Попытка клиента не потрачена: клиенту не звонили.
     const attempts = Math.max(0, row.attempts - 1);
-    if (misses >= OUTBOUND_REDIAL_AGENT_NO_PICKUP_GIVE_UP) {
+    // Наборы, где агент не снял, тоже в общем пределе: по одному случаю не больше REDIAL_MAX_DIALS.
+    if (attempts + misses >= REDIAL_MAX_DIALS) {
       await closeRow(row.id, "gave_up", "agent_unreachable", { attempts, agentNoPickups: misses });
       await leaveAgentTask(row.clientId, "Автодозвон не смог соединить вас с клиентом: позвоните ему сами или напишите в WhatsApp", now);
       return;
@@ -164,11 +164,22 @@ async function settleRow(row: Row, settings: OutboundRedialSettings, now: Date):
     reason,
     phone: row.phone,
     callsDone: row.attempts,
+    agentMisses: row.agentNoPickups,
     from: lastAt,
     workStart: settings.workStart,
     workEnd: settings.workEnd,
     calendar: redialCalendar(settings, await loadAgentDaysOff(row.agentId)),
   });
+  if (
+    step.kind === "call" &&
+    dushanbeDateString(step.at) === dushanbeDateString(now) &&
+    redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)
+  ) {
+    // Сегодня клиенту уже звонили сколько можно: звонок на сегодня не обещаем, дальше человек.
+    await closeRow(row.id, "gave_up", "daily_limit");
+    await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "exhausted" }, now), now);
+    return;
+  }
   if (step.kind === "call") {
     await prisma.outboundRedial.update({ where: { id: row.id }, data: { settledAt: now, nextAttemptAt: step.at } });
     await refreshAgentTask(row.clientId, step, now);
@@ -220,12 +231,6 @@ async function closePendingWithTask(where: object, reason: string, now: Date): P
     await withdrawRedialPromise(row.clientId, now);
   }
   return rows.length;
-}
-
-/** Сколько автодозвонов этому клиенту уже набрано сегодня (по Душанбе), во всех сериях. */
-async function callsToday(clientId: string, now: Date): Promise<number> {
-  const rows = await prisma.outboundRedial.findMany({ where: { clientId, dayKey: dushanbeDateString(now) }, select: { dayCalls: true } });
-  return rows.reduce((sum, r) => sum + r.dayCalls, 0);
 }
 
 /** Условия, при которых звонить уже не нужно. */
@@ -320,6 +325,12 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
       await closeRedialPromises(row.clientId, now);
       return "closed";
     }
+    // Предел наборов по серии уже выбран (в том числе строки, заведённые при прежних пределах): больше не звоним.
+    if (row.attempts + row.agentNoPickups >= REDIAL_MAX_DIALS) {
+      await closeRow(row.id, "gave_up", "whatsapp_exhausted");
+      await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "exhausted" }, now), now);
+      return "closed";
+    }
     // Вне часов, общий выходной или праздник компании: на утро ближайшего рабочего дня (второе ревью 17.12, п.1).
     if (!isRedialWorkingTime(now, workStart, workEnd, companyCal)) {
       await postpone(row, alignToRedialWindow(now, workStart, workEnd, companyCal), now);
@@ -330,10 +341,11 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
       await postpone(row, alignToRedialWindow(new Date(now.getTime() + OUTBOUND_REDIAL_CROSS_QUEUE_RETRY_MS), workStart, workEnd, companyCal), now);
       continue;
     }
-    if (redialDailyLimitReached(await callsToday(row.clientId, now), settings.dailyMax)) {
-      // Сегодня хватит: клиенту не нужно десять звонков за день. Утром следующего рабочего дня.
-      await postpone(row, alignToRedialWindow(nextMorning(now, workStart), workStart, workEnd, companyCal), now);
-      continue;
+    if (redialDailyLimitReached(await redialCallsToday(row.clientId, now), settings.dailyMax)) {
+      // Клиенту сегодня уже звонили сколько можно: на завтра не переносим, дальше человек.
+      await closeRow(row.id, "gave_up", "daily_limit");
+      await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "exhausted" }, now), now);
+      return "closed";
     }
     const agent = await resolveRedialAgent(row.clientId, row.agentId);
     if (!agent) {

@@ -434,7 +434,7 @@ export async function freezeClosedAutoExpenseRates(now = new Date()): Promise<nu
   const result = await prisma.expense.updateMany({
     where: {
       month: { gte: FIRST_FROZEN_MONTH, lte: previous }, currency: "USD", exchangeRate: null, deletedAt: null,
-      OR: [{ autoKey: { startsWith: "ads:" } }, { autoKey: { startsWith: "ai:" } }],
+      OR: [{ autoKey: { startsWith: "ads:" } }, { autoKey: { startsWith: "ai:" } }, { autoKey: { startsWith: "google:" } }],
     },
     data: { exchangeRate: rate, rateCapturedAt: new Date() },
   });

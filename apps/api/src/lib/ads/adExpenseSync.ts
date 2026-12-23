@@ -5,7 +5,8 @@ import { centsToTjs, fromCents, loadMoneyContext, toCents } from "../money.js";
 import { dushanbeMonthRange, dushanbeWallClock } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
 import { warnManualOverlapsForAuto } from "../expenseAutoOverlap.js";
-import { AI_ESTIMATE_VENDORS, aiEstimateNote, splitAiEstimate } from "@royal-home/shared";
+import { fetchGoogleMonthCosts, readGoogleBillingConfig, type GoogleMonthCost } from "../googleBilling.js";
+import { AI_ESTIMATE_VENDORS, aiEstimateNote, splitAiEstimate, type ExpenseVendor } from "@royal-home/shared";
 
 /**
  * РЕКЛАМА И ИИ САМИ ПОПАДАЮТ В «ФИНАНСЫ → РАСХОДЫ».
@@ -171,6 +172,17 @@ export async function upsertAiExpenses(months: string[]): Promise<number> {
     // Расход на ИИ приходит долями цента (costUsd за один вызов), поэтому
     // округляем один раз на месяц, а не на каждом слагаемом.
     const spend = fromCents(split.countedCents);
+    // ЖУРНАЛ КОРОЧЕ ИСТОРИИ (23.12.2026): AiLog старше 90 дней стирается. Счёт Google, внесённый за
+    // сентябрь в декабре, пересчитал бы строку по пустому журналу и обнулил вместе с Gemini всё
+    // остальное (168,90 $). В журнале на 10 % меньше уже записанного — прежнюю сумму не трогаем.
+    const logged = split.countedCents + split.coveredCents;
+    const known = await prisma.expense.findUnique({ where: { autoKey: `ai:${month}` }, select: { amount: true, currency: true, deletedAt: true, manualEditedAt: true } });
+    if (range.to <= new Date() && known && !known.deletedAt && !known.manualEditedAt && known.currency === "USD" && logged < toCents(known.amount) * 0.9) {
+      void logSystemError("api", `Оценка ИИ за ${month} не пересчитана: журнал обращений за этот месяц уже стёрт (в журнале ${fromCents(logged)} $, в строке ${Number(known.amount)} $). Если счёт поставщика внесён, поправьте строку ИИ вручную.`, {
+        dedupKey: `ai-estimate-log-gone:${month}`, dedupWindowMs: 7 * 86_400_000,
+      });
+      continue;
+    }
     const changed = await upsertAutoExpense({
       autoKey: `ai:${month}`,
       month: from,
@@ -185,6 +197,83 @@ export async function upsertAiExpenses(months: string[]): Promise<number> {
   return touched;
 }
 
+/** Выгрузка Google отстаёт на часы; трое суток тишины в текущем месяце — уже поломка. */
+const GOOGLE_EXPORT_STALE_MS = 3 * 86_400_000;
+/** ИИ работает каждый день: первый расход позже 3-го числа — месяц в выгрузке неполный. */
+const GOOGLE_MONTH_START_SLACK_MS = 3 * 86_400_000;
+
+/**
+ * Строка «Google за месяц» — сумма из биллинга Google по всему платёжному счёту (владелец 23.12.2026:
+ * «весь мой аккаунт, все его расходы», кроме Google Ads). У строки поставщик GEMINI и отметка «счёт за
+ * ИИ самой CRM», поэтому оценка Gemini за этот месяц снимается сама (splitAiEstimate).
+ *
+ * Не заводится, если за месяц уже есть другой оплаченный счёт Gemini (октябрь 2026 внесён руками).
+ * Нет данных за месяц — строку не трогаем: пустой ответ не повод обнулить расход.
+ * Возвращает месяцы, за которые строка изменилась, — по ним пересчитывается оценка ИИ.
+ */
+export async function syncGoogleBillingExpenses(
+  months: string[] = lastMonths(2),
+  fetchCosts: ((months: string[]) => Promise<GoogleMonthCost[]>) | null = configuredGoogleFetch(),
+): Promise<string[]> {
+  if (!fetchCosts) return [];
+  const costs = await fetchCosts(months);
+  const touched: string[] = [];
+  for (const month of months) {
+    const rows = costs.filter((c) => c.month === month);
+    if (!rows.length) continue;
+    if (rows.length > 1 || (rows[0]!.currency !== "USD" && rows[0]!.currency !== "TJS")) {
+      void logSystemError("api", `Биллинг Google за ${month}: неожиданная валюта (${rows.map((r) => r.currency).join(", ")}), расход не записан`, { dedupKey: `google-billing-currency:${month}` });
+      continue;
+    }
+    const cost = rows[0]!;
+    const from = monthToDate(month);
+    const autoKey = `google:${month}`;
+    const [own, otherBill] = await Promise.all([
+      prisma.expense.findUnique({ where: { autoKey }, select: { id: true } }),
+      prisma.expense.findFirst({
+        where: { month: from, deletedAt: null, status: "PAID", coversAiUsage: true, vendor: "GEMINI", OR: [{ autoKey: null }, { autoKey: { not: autoKey } }] },
+        select: { id: true },
+      }),
+    ]);
+    // Счёт Gemini есть и в другой строке (вручную или из шаблона) — говорим вслух, что считаем, а что нет.
+    if (otherBill) {
+      void logSystemError("api", own
+        ? `Google за ${month}, возможно, учтён дважды: строка из биллинга и другой оплаченный счёт Gemini (id ${otherBill.id}). Лишнюю удалите в Финансы → Расходы.`
+        : `Сумма Google из биллинга за ${month} (${cost.amount} ${cost.currency}) не записана: за месяц уже внесён другой счёт Gemini (id ${otherBill.id}).`,
+      { dedupKey: `google-billing-other-bill:${month}`, dedupWindowMs: 7 * 86_400_000 });
+      if (!own) continue;
+    }
+    // Первые дни Google догружает историю: неполный месяц не должен снять оценку за весь месяц.
+    if (!own && cost.startedAt && cost.startedAt.getTime() > from.getTime() + GOOGLE_MONTH_START_SLACK_MS) continue;
+    const changed = await upsertAutoExpense({
+      autoKey, month: from, amount: cost.amount, currency: cost.currency, category: "OTHER", source: null,
+      vendor: "GEMINI", coversAiUsage: true,
+      note: "Google: сумма из биллинга Google по всему аккаунту, без Google Ads. Обновляется раз в сутки, данные Google отстают на несколько часов.",
+    });
+    if (changed) touched.push(month);
+  }
+  const current = lastMonths(1)[0]!;
+  const latest = Math.max(0, ...costs.map((c) => c.exportedAt?.getTime() ?? 0));
+  if (months.includes(current) && Date.now() - latest > GOOGLE_EXPORT_STALE_MS) {
+    void logSystemError("api", `Биллинг Google не присылал данные больше трёх суток (последние: ${latest ? new Date(latest).toISOString() : "нет"}). Проверьте оплату счёта Google и выгрузку в BigQuery.`, {
+      dedupKey: "google-billing-stale", dedupWindowMs: 86_400_000,
+    });
+  }
+  return touched;
+}
+
+function configuredGoogleFetch(): ((months: string[]) => Promise<GoogleMonthCost[]>) | null {
+  const config = readGoogleBillingConfig();
+  return config && ((months) => fetchGoogleMonthCosts(config, months));
+}
+
+/** Текущий месяц по Душанбе и предыдущие, всего `count`. */
+function lastMonths(count: number): string[] {
+  const wall = dushanbeWallClock();
+  return Array.from({ length: count }, (_, i) =>
+    new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() - i, 1)).toISOString().slice(0, 7));
+}
+
 /** Сумма для записи в базу — ровно два знака строкой (аудит денег 17.11: в базе 76.65000000000001). */
 const moneyString = (amount: number) => (toCents(amount) / 100).toFixed(2);
 
@@ -196,6 +285,9 @@ async function upsertAutoExpense(row: {
   category: "ADVERTISING" | "OTHER";
   source: ClientSource | null;
   note: string;
+  /** Настоящий счёт поставщика (Google), а не оценка. */
+  vendor?: ExpenseVendor;
+  coversAiUsage?: boolean;
 }): Promise<boolean> {
   try {
     const existing = await prisma.expense.findUnique({
@@ -242,6 +334,7 @@ async function upsertAutoExpense(row: {
         category: row.category,
         source: row.source,
         note: row.note,
+        ...(row.vendor ? { vendor: row.vendor, coversAiUsage: row.coversAiUsage ?? false } : {}),
       },
     });
     // Обратная сторона правила «расход дважды» (14.11.2026): ручная строка того же вида за этот

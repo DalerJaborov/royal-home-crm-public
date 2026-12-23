@@ -13,7 +13,7 @@ import { automationSwitchOn } from "../automationSwitches.js";
 import { dushanbeDateTimeString, dushanbeWallClock } from "../dushanbeTime.js";
 import { describeError } from "../describeError.js";
 import { logSystemError } from "../systemError.js";
-import { postToTeamGroup, reactInTeamGroup, resolveTeamGroupChatId, VOICE_MAX_CHARS, type GroupFollowup } from "../shabnamRoles/groupDoor.js";
+import { postToTeamGroup, reactInTeamGroup, resolveTeamGroupChatId, teamGroupQuietNow, VOICE_MAX_CHARS, type GroupFollowup } from "../shabnamRoles/groupDoor.js";
 import { giphyKey, gifQueryAllowed, searchGifs } from "./giphy.js";
 import { renderMeme } from "./meme.js";
 import { hasOwnStickers, isSeriousForSticker, pickOwnSticker, recordStickerUse } from "./stickerPick.js";
@@ -280,7 +280,9 @@ export async function runLifeTick(now = new Date(), rand: () => number = Math.ra
 
     // Ночью (23:00–07:00 Душанбе) сама — без звука: только реакция или мысль на потом (ревью 29.11.2026; «ночной
     // тишины нет» владельца — про ответы людям, не про её почин).
-    const night = isLifeNight(now);
+    // Ночь «жизни» (23:00–07:00) и тихие часы двери группы (до 08:00 и после 21:30): говорить нельзя — только реакция
+    // или мысль на потом. Иначе модель выбирала бы мем, гифку или текст, а дверь потом отказывала (работа впустую).
+    const night = isLifeNight(now) || teamGroupQuietNow(now);
     const forms = night ? (await availableForms()).filter((f) => f === "reaction") : await availableForms();
     // Ночью реакции выключены — говорить нечем: спит (иначе пустой список форм ломал запрос к модели).
     if (!forms.length) return { kind: "asleep" };
