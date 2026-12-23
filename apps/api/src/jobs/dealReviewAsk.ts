@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { initiativeOptedOut } from "../lib/customerOptOut.js";
 import { prisma } from "../db.js";
 import { logSystemError } from "../lib/systemError.js";
 import { findClientDeliveryTarget, deliverToConversation } from "../lib/conversationDelivery.js";
@@ -30,6 +31,8 @@ const REVIEW_QUESTION =
 async function askSide(dealId: string, clientId: string): Promise<void> {
   const target = await findClientDeliveryTarget(clientId);
   if (!target) return; // нет канала переписки — спросить негде, это не ошибка
+  // «Не пишите мне» в любом чате человека — опрос сами не начинаем (lib/customerOptOut.ts, поток O 24.12.2026).
+  if (target.kind === "bot" && await initiativeOptedOut(target.id)) return;
   const channel = target.kind === "telegram" ? "telegram" : target.channel;
   const created = await createDealReviewAsk({ dealId, clientId, channel });
   if (!created) return;

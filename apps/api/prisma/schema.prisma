@@ -7730,6 +7730,7 @@ model Settings {
   botRetryCapEnabled                    Boolean @default(true)
   /// Google отказал в оплате ИИ: клиенту одна короткая фраза без ИИ, людям сигнал (lib/customerProviderRefused.ts, 23.12.2026).
   botProviderRefusedLineEnabled         Boolean @default(true)
+  botOptOutReplyEnabled                 Boolean @default(true)
   shabnamGroupAutoMemoryEnabled         Boolean @default(true)
   /// Копия голосового/видео клиента в формате, который играет любой браузер (25.11.2026, ВКЛ).
   chatMediaTranscodeEnabled             Boolean @default(true)

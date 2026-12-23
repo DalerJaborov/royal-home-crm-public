@@ -23,7 +23,6 @@ export interface CustomerPrincipalSnapshot {
   knownProfileId: string | null;
   clientDeleted: boolean;
   profileMerged: boolean;
-  optedOut: boolean;
   pausedUntil: Date | null;
   propertyChatAgentId: string | null;
   outputRecorded: boolean;
@@ -43,7 +42,7 @@ const defaultStore: CustomerPrincipalStore = {
       endpointScopeId: true, managedOutputRecordedAt: true,
       conversation: { select: {
         channel: true, subscriberId: true, accountId: true, clientId: true, contactProfileId: true,
-        optedOutAt: true, pausedUntil: true, propertyChatAgentId: true,
+        pausedUntil: true, propertyChatAgentId: true,
         customerPropertyFocus: true, customerPropertyFocusRevision: true,
         account: { select: { id: true, channel: true, enabled: true, externalId: true, messagingId: true, extraExternalIds: true } },
         client: { select: { deletedAt: true } }, contactProfile: { select: { mergedIntoId: true } },
@@ -68,7 +67,7 @@ const defaultStore: CustomerPrincipalStore = {
         externalIds: [account.externalId, account.messagingId, ...account.extraExternalIds].filter((value): value is string => typeof value === "string" && value.length > 0) } : null,
       knownClientId: conversation.clientId, knownProfileId: conversation.contactProfileId,
       clientDeleted: !!conversation.client?.deletedAt, profileMerged: !!conversation.contactProfile?.mergedIntoId,
-      optedOut: !!conversation.optedOutAt, pausedUntil: conversation.pausedUntil,
+      pausedUntil: conversation.pausedUntil,
       propertyChatAgentId: conversation.propertyChatAgentId, outputRecorded: !!row.managedOutputRecordedAt,
       focus: conversation.customerPropertyFocus, focusRevision: conversation.customerPropertyFocusRevision, state };
   },
@@ -105,14 +104,15 @@ export type CustomerPrincipalLoadResult =
  * «original_context_changed» на восемь разных проверок, пауза и слияние профиля не различались). Решение «действует / нет»
  * от этого не меняется: код причины никогда не вход в права, только строка в билете (`heldDetail`) и в трассе.
  */
-export type CustomerPrincipalBlock = "client_deleted" | "profile_merged" | "opted_out" | "output_recorded" | "paused" | "fence_stale";
+/** «Не пишите мне» (optedOutAt) здесь НЕ причина (поток O, 24.12.2026): это отказ от нашей инициативы, на собственное
+ *  обращение человека бот отвечает (lib/customerOptOut.ts). Прежде отметка навсегда глушила ответ ядра. */
+export type CustomerPrincipalBlock = "client_deleted" | "profile_merged" | "output_recorded" | "paused" | "fence_stale";
 export type CustomerPrincipalDenial = CustomerPrincipalBlock | "not_issued" | "snapshot_missing" | "input_mismatch" | "binding_changed";
 /** Чистая: что из живого состояния переписки закрывает ход (тот же порядок проверок, что и раньше, одной функцией). */
-export function customerPrincipalBlock(snapshot: Pick<CustomerPrincipalSnapshot, "clientDeleted" | "profileMerged" | "optedOut" |
+export function customerPrincipalBlock(snapshot: Pick<CustomerPrincipalSnapshot, "clientDeleted" | "profileMerged" |
   "outputRecorded" | "pausedUntil">, now = Date.now()): CustomerPrincipalBlock | null {
   if (snapshot.clientDeleted) return "client_deleted";
   if (snapshot.profileMerged) return "profile_merged";
-  if (snapshot.optedOut) return "opted_out";
   if (snapshot.outputRecorded) return "output_recorded";
   if (snapshot.pausedUntil && snapshot.pausedUntil.getTime() > now) return "paused";
   return null;
@@ -121,7 +121,7 @@ export function customerPrincipalBlock(snapshot: Pick<CustomerPrincipalSnapshot,
 function bindingFingerprint(snapshot: CustomerPrincipalSnapshot): string {
   return createHash("sha256").update(JSON.stringify([
     snapshot.reference, snapshot.peer, snapshot.account, snapshot.transport, snapshot.knownClientId, snapshot.knownProfileId,
-    snapshot.clientDeleted, snapshot.profileMerged, snapshot.optedOut, snapshot.pausedUntil?.toISOString(),
+    snapshot.clientDeleted, snapshot.profileMerged, snapshot.pausedUntil?.toISOString(),
     snapshot.propertyChatAgentId, snapshot.outputRecorded,
     snapshot.state.fence, snapshot.state.ownerMode, snapshot.state.closedAt, snapshot.state.ownerLeaseUntil,
     snapshot.state.rolloutMode, snapshot.state.contractVersion, snapshot.state.capabilities,

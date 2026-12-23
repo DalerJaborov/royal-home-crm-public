@@ -21424,7 +21424,7 @@
       - если !conv
         - continue;
           · переходит к следующему
-      - если "optedOutAt" in conv && conv.optedOutAt
+      - если ("optedOutAt" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))
         - continue;
           · переходит к следующему
       - если conv.pausedUntil && conv.pausedUntil.getTime() > Date.now()
@@ -21637,7 +21637,7 @@
             · переходит к следующему
         - const fresh = await prisma.botConversation.findUnique({ where: { id: conv.id }, select: { lastMessageAt: true…
           · читает в базе: botConversation
-        - если !fresh || (fresh.pausedUntil && fresh.pausedUntil.getTime() > Date.now()) || fresh.optedOutAt || fresh.follow…
+        - если !fresh || (fresh.pausedUntil && fresh.pausedUntil.getTime() > Date.now()) || fresh.optedOutAt || (await initi…
           - continue;
             · переходит к следующему
         - если !(await botSwitches()).followUps
@@ -27336,6 +27336,9 @@
         - если !target
           - continue;
             · переходит к следующему
+        - если target.kind === "bot" && await initiativeOptedOut(target.id)
+          - continue;
+            · переходит к следующему
         - если isMessagingWindowClosedFor(target.kind === "bot" ? target.channel : "", await lastClientMessageAt(target))
           - continue;
             · переходит к следующему
@@ -30560,12 +30563,9 @@
 - если !target
   - return;
     · дальше не идёт, ничего не меняя
-- если target.kind === "bot"
-  - const conversation = await prisma.botConversation.findUnique({ where: { id: target.id }, select: { optedOutAt…
-    · читает в базе: botConversation
-  - если conversation?.optedOutAt
-    - return;
-      · дальше не идёт, ничего не меняя
+- если target.kind === "bot" && await initiativeOptedOut(target.id)
+  - return;
+    · дальше не идёт, ничего не меняя
 - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactivationMessage…
   · читает в базе: settings
 - const taskAgentId = await resolveReactivationTaskAgentId(client);

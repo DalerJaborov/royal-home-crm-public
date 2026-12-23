@@ -88,14 +88,14 @@ export async function customerPropertyReplyFactsFresh(part: ManagedCustomerPrope
 }
 async function checkCustomerPropertyReplyFresh(part: ManagedCustomerPropertyReply, db: Pick<TxClient, "botConversation" | "settings" | "property">, requirePendingProjection: boolean): Promise<boolean> {
   const row = await db.botConversation.findUnique({ where: { id: part.conversationId },
-    select: { channel: true, subscriberId: true, accountId: true, endpointScopeId: true, optedOutAt: true, pausedUntil: true,
+    select: { channel: true, subscriberId: true, accountId: true, endpointScopeId: true, pausedUntil: true,
       customerPropertyFocus: true, customerPropertyFocusRevision: true, messages: true,
       account: { select: { enabled: true } }, client: { select: { deletedAt: true } } } });
   if (!row || row.channel !== part.channel || row.subscriberId !== part.peer || row.accountId !== part.accountId ||
       (part.endpointScopeId && part.endpointScopeId !== row.endpointScopeId) ||
       (row.accountId === null && row.channel !== "WEBSITE" && !part.endpointScopeId) ||
       customerPropertyScopeKey(row.channel, row.subscriberId, row.accountId, row.endpointScopeId) !== part.delivery.scopeKey ||
-      row.optedOutAt || row.client?.deletedAt || row.account?.enabled === false ||
+      row.client?.deletedAt || row.account?.enabled === false ||
       (row.pausedUntil && row.pausedUntil.getTime() > Date.now())) return false;
   const settings = await db.settings.findUnique({ where: { id: "singleton" }, select: {
     botEnabled: true, botWhatsappEnabled: true, botInstagramEnabled: true, botFacebookEnabled: true, botWebsiteChatEnabled: true,

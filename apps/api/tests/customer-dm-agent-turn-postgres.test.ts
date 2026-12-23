@@ -544,7 +544,8 @@ describe("actual durable DM common core", () => {
     expect(decodeCustomerOutboxPayload(rows[0]).kind).toBe("text");
     expect(f.io).not.toContain("meta-image");
   });
-  it("plans the approved Instagram buyer-guide link after text, then suppresses it if the native opt-out changes", async () => {
+  // 24.12.2026 (поток O): «не пишите мне» больше не запрет ответа, а только нашей инициативы — хвост ответа гасит пауза сотрудника.
+  it("plans the approved Instagram buyer-guide link after text, then suppresses it if an employee pauses the chat", async () => {
     await withLiveGuide(async () => {
       await ownBuyerGuide();
       const f = await fixture("Хочу памятку по документам для покупки квартиры");
@@ -560,7 +561,7 @@ describe("actual durable DM common core", () => {
       expect(link).toMatchObject({ kind: "link", url: expect.stringMatching(/^https:\/\/crm-media\.synthetic\.example\/uploads\/msg-files\/customer-approved-/u),
         mediaWitness: { approvedFile: { sha256: expect.any(String), sourceId: expect.any(String), deliveryKind: "link" } } });
       expect(await dispatchCustomerOutboxPart(parts[0].id)).toEqual({ status: "accepted" });
-      await prisma.botConversation.update({ where: { id: parts[0].originalNativeId }, data: { optedOutAt: new Date() } });
+      await prisma.botConversation.update({ where: { id: parts[0].originalNativeId }, data: { pausedUntil: new Date(Date.now() + 60 * 60_000) } });
       expect(await dispatchCustomerOutboxPart(parts[1].id)).toEqual({ status: "suppressed" });
       expect(f.io.filter(value => value === "meta-text")).toHaveLength(1);
       expect(f.io).not.toContain("guide-link");
@@ -921,14 +922,9 @@ describe("actual durable DM common core", () => {
       expect(b.f.io).not.toContain("meta-image");
     });
   });
-  it("suppresses queued property images when customer opt-out or a manual pause is set after text acceptance", async () => {
+  // 24.12.2026 (поток O): отметка «не пишите мне» — запрет нашей инициативы, а не ответа; хвост ответа гасит пауза сотрудника.
+  it("suppresses queued property images when a manual pause is set after text acceptance", async () => {
     await withLivePhotoPolicy(async () => {
-      const optedOut = await mediaPlannedTurn();
-      expect(await dispatchCustomerOutboxPart(optedOut.parts[0].id)).toEqual({ status: "accepted" });
-      await prisma.botConversation.update({ where: { id: optedOut.parts[0].originalNativeId }, data: { optedOutAt: new Date() } });
-      expect(await dispatchCustomerOutboxPart(optedOut.parts[1].id)).toEqual({ status: "suppressed" });
-      expect(optedOut.f.io).not.toContain("meta-image");
-
       const paused = await mediaPlannedTurn();
       expect(await dispatchCustomerOutboxPart(paused.parts[0].id)).toEqual({ status: "accepted" });
       await prisma.botConversation.update({ where: { id: paused.parts[0].originalNativeId },

@@ -31,6 +31,11 @@ import { ensureScopedBotConversation } from "../src/lib/customerConversationScop
 import { drainBackgroundTasks } from "../src/lib/shutdownState.js";
 import { waitFor } from "./helpers/waitFor.js";
 import { ACK_REACTION_HELD } from "../src/ai/ackTurnDoor.js";
+import { OPT_OUT_QUIET } from "../src/lib/customerDmAgentTurn.js";
+import { OPT_OUT_REPLY_LINES } from "../src/lib/optOutPhrases.js";
+import { initiativeOptedOut } from "../src/lib/customerOptOut.js";
+import { hasOptedOutOfContact } from "../src/lib/robotCallPolicy.js";
+import { dushanbeDayKey } from "../src/lib/aiDailyBudget.js";
 
 /**
  * ОПЕРАТОР ПРИЁМА ЗАЯВОК НА НАСТОЯЩЕМ ПУТИ ЯДРА (этап 1.2): подписанный вход → билет → ход ядра (lib/customerDmAgentTurn.ts)
@@ -507,5 +512,112 @@ describe("ревью 19.11: недостающие тесты подключен
     expect(await noteLeadOnlyNewPhone({ conversationId: linked.id, phone: `+992${phone9()}`, note: "Клиент написал номер" })).toBe("noted");
     expect(await noteLeadOnlyNewPhone({ conversationId: linked.id, phone, note: "Клиент написал номер" })).toBe("known");
     expect(await noteLeadOnlyNewPhone({ conversationId: loose.id, phone, note: "Клиент написал номер" })).toBe("no_card");
+  });
+});
+
+describe("«не пишите мне» на настоящем пути ядра в режиме заявок (поток O, 24.12.2026)", () => {
+  beforeEach(() => { understandModel.mockReset(); understandModel.mockResolvedValue(null); });
+  const markOf = async (id: string) => (await prisma.botConversation.findUniqueOrThrow({ where: { id }, select: { optedOutAt: true } })).optedOutAt;
+  const revisionsOf = (conversationId: string) => prisma.customerInquiry.findFirstOrThrow({ where: { conversationId, closedAt: null },
+    select: { bindingRevision: true, ownershipEpoch: true } });
+
+  it("живой случай 18.12: отказ → одна фраза; повтор и «спасибо» → тишина; инициатива закрыта во всех чатах; «хочу 2-комнатную» → ответ, отметка снята", async () => {
+    const f = await coreFixture("Здравствуйте", "WHATSAPP");
+    await plannedText(f.eventKey); await settle(f.eventKey);
+    const conversationId = await conversationOf(f.eventKey);
+    // Карточка с агентом и второй чат того же человека (Instagram): отметка стоит на одном, инициатива закрыта в обоих.
+    const client = await prisma.client.create({ data: { fullName: "Клиент «не пишите»", phone: `+${f.peer}`, source: "WHATSAPP", assignedAgentId: ownerId } });
+    clientIds.push(client.id);
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: client.id } });
+    const sibling = await prisma.botConversation.create({ data: { channel: "INSTAGRAM", subscriberId: `opt-out-sibling-${randomUUID()}`, messages: [], clientId: client.id } });
+    nativeExtra.push(sibling.id);
+    const before = await revisionsOf(conversationId);
+    understandModel.mockClear();
+
+    const refusal = await f.receive("Я не хочу покупать дом. Удаляй меня");
+    expect(await plannedText(refusal)).toBe(OPT_OUT_REPLY_LINES.ru);
+    coreModelUntouched(f);
+    expect(understandModel).not.toHaveBeenCalled();
+    expect(await intakeJob(refusal)).toBeNull();
+    await waitFor(async () => !!(await markOf(conversationId)));
+    await settle(refusal);
+
+    const again = await f.receive("удалите меня");
+    expect(await runCustomerDmAgentTurn(again)).toEqual({ status: "held", reason: OPT_OUT_QUIET });
+    const thanks = await f.receive("спасибо");
+    expect(await runCustomerDmAgentTurn(thanks)).toEqual({ status: "held", reason: OPT_OUT_QUIET });
+    expect(await prisma.customerOutboxPart.count({ where: { ticketEventKey: { in: [again, thanks] } } })).toBe(0);
+
+    // Все, кто пишет первым (напоминания, реактивация, опрос сделки, подтверждение показа, просьба номера), спрашивают
+    // initiativeOptedOut; робот-звонки — hasOptedOutOfContact. Второй чат без своей отметки тоже закрыт.
+    expect(await markOf(sibling.id)).toBeNull();
+    expect(await initiativeOptedOut(conversationId)).toBe(true);
+    expect(await initiativeOptedOut(sibling.id)).toBe(true);
+    expect(await hasOptedOutOfContact({ clientId: client.id })).toBe(true);
+    const notes = await prisma.interaction.findMany({ where: { clientId: client.id, type: "SYSTEM" }, select: { notes: true, nextActionDate: true } });
+    expect(notes.filter(row => row.notes?.includes("попросил больше ему не писать"))).toHaveLength(1);
+    expect(notes.every(row => row.nextActionDate === null)).toBe(true);
+
+    const back = await f.receive("Хочу 2-комнатную в Сино");
+    const answer = await plannedText(back);
+    expect(answer).not.toBe(OPT_OUT_REPLY_LINES.ru);
+    expect(answer.length).toBeGreaterThan(0);
+    await waitFor(async () => !(await markOf(conversationId)));
+    expect(await initiativeOptedOut(sibling.id)).toBe(false);
+    expect(await revisionsOf(conversationId)).toEqual(before);
+    // Карточка и переписка на месте.
+    expect(await prisma.client.findUnique({ where: { id: client.id }, select: { deletedAt: true } })).toEqual({ deletedAt: null });
+    expect(await prisma.botConversation.count({ where: { id: { in: [conversationId, sibling.id] } } })).toBe(2);
+  });
+
+  it("рубильник выключен: отдельной фразы нет, отметка не ставится — обычный ход оператора", async () => {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { botOptOutReplyEnabled: false } });
+    try {
+      const f = await coreFixture("не пишите мне больше", "WHATSAPP");
+      const result = await runCustomerDmAgentTurn(f.eventKey);
+      if (result.status === "planned") {
+        const part = await prisma.customerOutboxPart.findUniqueOrThrow({ where: { id: result.partIds[0] } });
+        const payload = decodeCustomerOutboxPayload(part);
+        expect(payload.kind === "text" ? payload.text : "").not.toBe(OPT_OUT_REPLY_LINES.ru);
+      }
+      await drainBackgroundTasks(2000);
+      expect(await markOf(await conversationOf(f.eventKey))).toBeNull();
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { botOptOutReplyEnabled: true } });
+    }
+  });
+
+  it("таджикский отказ — фраза на «шумо»", async () => {
+    const f = await coreFixture("Дигар ба ман нанависед", "WHATSAPP");
+    expect(await plannedText(f.eventKey)).toBe(OPT_OUT_REPLY_LINES.tg);
+  });
+});
+
+describe("дневной потолок ИИ в режиме заявок (поток O, 24.12.2026; parity-24-12 п.2)", () => {
+  beforeEach(() => { understandModel.mockReset(); understandModel.mockResolvedValue(null); });
+
+  it("ход оператора тратит счётчик; на потолке модель не зовётся, клиенту одна фраза (дверь #638), дальше тишина с причиной", async () => {
+    const f = await coreFixture("Хочу купить квартиру, 2 комнаты", "WHATSAPP");
+    const today = dushanbeDayKey(new Date());
+    await plannedText(f.eventKey);
+    const conversationId = await conversationOf(f.eventKey);
+    expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { aiTurnsToday: true } })).aiTurnsToday).toBe(1);
+    await settle(f.eventKey);
+
+    // Незнакомец: жёсткий потолок = мягкий × 5 (lib/aiDailyBudget.ts). Ставим его прямо в счётчик.
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { aiBudgetDate: today, aiTurnsToday: 100_000 } });
+    understandModel.mockClear();
+    const capped = await f.receive("А какие районы есть?");
+    const result = await runCustomerDmAgentTurn(capped);
+    expect(understandModel).not.toHaveBeenCalled();
+    expect(result.status === "planned" || result.status === "held", JSON.stringify(result)).toBe(true);
+    if (result.status === "planned") {
+      const part = await prisma.customerOutboxPart.findUniqueOrThrow({ where: { id: result.partIds[0] } });
+      expect(decodeCustomerOutboxPayload(part).kind).toBe("text");
+      await settle(capped);
+    }
+    const next = await f.receive("Алло?");
+    expect(await runCustomerDmAgentTurn(next)).toMatchObject({ status: "held", reason: "customer_turn_budget_or_context" });
+    expect(understandModel).not.toHaveBeenCalled();
   });
 });

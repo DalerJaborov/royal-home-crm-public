@@ -84,7 +84,13 @@ import { customerHeldForChangedContext, customerSafetyCandidateLines, customerSa
 import { clientTalksBusiness } from "../messengers/sharedMedia.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { saveOperatorStateIsolatedTx, saveOperatorStateTx } from "../ai/operator/state.js";
+import { customerOptOutTurnStep, isOptOutMessage, optOutReplyLine, optOutSwitchOn, recordCustomerOptOut, type OptOutTurnStep } from "./customerOptOut.js";
 import type { OperatorFileCounts, OperatorStaffReason } from "../ai/operator/types.js";
+
+/** «Не пишите мне» повторно или «ок» после нашей фразы (lib/customerOptOut.ts): намеренная тишина. */
+export const OPT_OUT_QUIET = "opt_out_quiet";
+/** Дневной потолок ходов ИИ на переписку (lib/aiDailyBudget.ts) — тот же код, что у свободного пути. */
+const CUSTOMER_DAILY_CAP = "customer_turn_budget_or_context";
 
 export type CustomerDmAgentTurnResult = { status: "planned"; partIds: string[] } |
   /** `detail` — какая проверка не прошла (только диагностика, Б4 28.11.2026): пишется в билет `heldDetail`, в ответ потребителю не идёт. */
@@ -251,8 +257,24 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
     // агент её видит. Реакция — жест без записи в очередь отправки; не поставилась — тишина, ход всё равно закрыт.
     // Последняя реплика бота — из переписки и очереди отправки (lib/customerLastBotLine.ts), не из памяти модели: та не
     // видит шаблонных фраз оператора. Читаем только когда слова клиента похожи на «ок», чтобы не платить чтением каждый ход.
-    const botLine = ackReactionCandidate(fullInput()) ? await readLastBotLine(lane.ticket.conversationId, claim.pin.receivedAt) : null;
-    if (ackReactionCandidate(fullInput()) && ackReactionTurn({ text: fullInput(),
+    // «НЕ ПИШИТЕ МНЕ» (поток O, 24.12.2026; одна дверь lib/customerOptOut.ts, тот же шаг у старого хода): код, без модели.
+    // Отказ — одна вежливая фраза (ниже, когда готова сессия записи), повтор отказа и «ок / спасибо» после фразы —
+    // тишина. Любое другое сообщение — собственное обращение человека: обычный ответ. Отметку ставит/снимает дверь
+    // входящего (inboundSideEffects); «фраза уже звучала» узнаётся по нашей последней реплике, а не по отметке —
+    // так порядок записи отметки и этого хода ничего не решает.
+    const rememberedBotText = remembered.context.turns.filter(turn => turn.role === "assistant").at(-1)?.text;
+    const optOutStep = async (words: string): Promise<OptOutTurnStep> => {
+      if (!words.trim() || !await optOutSwitchOn()) return "none";
+      const marked = !!(await prisma.botConversation.findUnique({ where: { id: lane.ticket.conversationId }, select: { optedOutAt: true } }))?.optedOutAt;
+      if (!marked && !isOptOutMessage(words)) return "none";
+      const last = await readLastBotLine(lane.ticket.conversationId, claim.pin.receivedAt);
+      return customerOptOutTurnStep({ text: words, marked,
+        lastBotText: last?.text ?? rememberedBotText });
+    };
+    let optOut = await optOutStep(fullInput());
+    if (optOut === "quiet") { await releaseHeldClaim(claim, OPT_OUT_QUIET); return { status: "held", reason: OPT_OUT_QUIET }; }
+    const botLine = optOut === "none" && ackReactionCandidate(fullInput()) ? await readLastBotLine(lane.ticket.conversationId, claim.pin.receivedAt) : null;
+    if (optOut === "none" && ackReactionCandidate(fullInput()) && ackReactionTurn({ text: fullInput(),
       lastBotText: botLine?.text ?? remembered.context.turns.filter(turn => turn.role === "assistant").at(-1)?.text,
       lastBotAt: botLine?.at, now: claim.pin.receivedAt,
       jobTopic: jobTopicTurn,
@@ -377,6 +399,21 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
       authenticatedInput: lane.authenticatedInput, ticket: lane.ticket, agentClaim: claim, handoverAckLanguage: language });
     if (session.status !== "ready") { await releaseHeldClaim(claim, session.reason); return { status: "held", reason: session.reason }; }
     const mutations = session.session; activeMutations = mutations;
+    // Голосовое «не пишите мне»: слова известны только после расшифровки (она уже в `text`) — тот же шаг ещё раз.
+    if (optOut === "none" && text !== ownText) optOut = await optOutStep(fullInput());
+    if (optOut === "quiet") { await releaseHeldClaim(claim, OPT_OUT_QUIET); return { status: "held", reason: OPT_OUT_QUIET }; }
+    if (optOut === "reply") {
+      // Отметка: дверь входящего уже поставила её по тексту; здесь — для расшифровки голосового (повтор ничего не меняет).
+      await recordCustomerOptOut({ conversationId: lane.ticket.conversationId, text: fullInput(), at: new Date(claim.pin.receivedAt) })
+        .catch(error => console.error("[opt-out] отметка из хода ядра:", error instanceof Error ? error.message : error));
+      const line = optOutReplyLine(language);
+      if ((await customerReplyRepeatBlocked(mutations.principal, [line])).has(line) || !await current(linkWait)) {
+        await releaseHeldClaim(claim, OPT_OUT_QUIET); return { status: "held", reason: OPT_OUT_QUIET };
+      }
+      const partIds = await prisma.$transaction(tx => createCustomerOutboxPartsTx(tx, { principal: mutations.principal, agentClaim: claim,
+        parts: [{ payload: { kind: "text" as const, text: line } }] }));
+      return { status: "planned", partIds };
+    }
     // Режим «только заявки»: ВЕСЬ ход ведёт оператор приёма заявок (ai/operator, lib/customerLeadOnlyCore.ts, этап 1.2 от
     // 19.11.2026) — один хозяин разговора. Свободная модель ядра в режиме не вызывается никогда, сбой понимания — запасные
     // правила оператора. Режим действует в каналах BOT_LEAD_ONLY_CHANNELS (по умолчанию WhatsApp, Instagram, Facebook).
@@ -507,18 +544,38 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
         return null;
       }
     };
-    providerRefusedLine = async () => {
+    /** Одна проверенная фраза на переписку без ИИ + сигнал ответственному (PR #638): отказ Google в оплате и дневной потолок ИИ. */
+    const oneLinePerConversation = async (why: string): Promise<CustomerDmAgentTurnResult | null> => {
       const conversationId = lane.ticket.conversationId;
       // Ничего не записано этим ходом (ревью 23.12, В4): и для пути «ход удержан», и для исключения.
       if (!conversationId || mutations.committedReceipts.length > 0 ||
         !customerSafetyLineFits("turn_unavailable", fullInput(), clientTalksBusiness, lastBotAsked())) return null;
       // Отметка атомарно ДО планирования (М1); не вышло спланировать — снять.
       if (!await claimProviderRefusedLine(conversationId)) return null;
-      const planned = await planSafetyLine("provider_refused").catch(() => null);
+      const planned = await planSafetyLine(why).catch(() => null);
       if (!planned) await releaseProviderRefusedLine(conversationId);
       return planned;
     };
+    providerRefusedLine = () => oneLinePerConversation("provider_refused");
     if (leadOnly.enabled) {
+      // ДНЕВНОЙ ПОТОЛОК ИИ И В РЕЖИМЕ «ТОЛЬКО ЗАЯВКИ» (поток O, 24.12.2026; audit/parity-24-12 п.2). Оператор зовёт модель
+      // понимания (и слов) на каждое сообщение, а счётчик прежде тратил только свободный путь ниже: человек, шлющий сотни
+      // осмысленных строк, получал сотни платных вызовов. Ход оператора = ход ИИ. Потолок достигнут — модель не зовём;
+      // клиенту одна проверенная фраза на переписку и сигнал ответственному (та же дверь, что у отказа Google, #638),
+      // дальше — тишина с причиной (её видит сторож «клиент ждёт»).
+      const budgetRow = await prisma.botConversation.findUnique({ where: { id: lane.ticket.conversationId }, select: {
+        id: true, aiBudgetDate: true, aiTurnsToday: true, aiVoiceToday: true, aiPhotoToday: true, aiVideoToday: true, aiDocToday: true, aiLimitNoticeAt: true } });
+      const budget = budgetRow ? aiDailyBudgetOf({ ...budgetRow, clientId: null }) : null;
+      if (budget && budget.turnsLeft <= 0) {
+        void logSystemError("ai", `Клиент исчерпал дневной потолок ИИ (режим «только заявки», диалог ${lane.ticket.conversationId}): ` +
+          "до завтра бот не зовёт модель, клиенту одна короткая фраза, ответственному сигнал.",
+          { dedupKey: `customer-daily-cap:${lane.ticket.conversationId}:${budget.dayKey}`, quietPult: true });
+        const planned = await oneLinePerConversation(CUSTOMER_DAILY_CAP).catch(() => null);
+        if (planned) return planned;
+        await releaseHeldClaim(claim, CUSTOMER_DAILY_CAP);
+        return { status: "held", reason: CUSTOMER_DAILY_CAP };
+      }
+      if (budget) await spendAiTurns(lane.ticket.conversationId, budget.dayKey);
       // Вложения хода — то, что ядро уже знает: расшифровка голосового (mediaPerception.transcript уже в `text`), наш пост
       // (объект определён этим сообщением или публикация найдена), чужой пост (предварительная метка ядра), фото и видео.
       const kinds = prepared.attachmentInput?.kinds ?? [];

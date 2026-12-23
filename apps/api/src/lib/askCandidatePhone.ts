@@ -60,6 +60,7 @@ import { loadBotCapabilities } from "../messengers/botCapabilities.js";
 import { appendConversationMessages, appendTelegramConversationMessages } from "../messengers/appendMessages.js";
 import { sendMessage as sendTelegramMessage } from "../telegram/api.js";
 import { describeError } from "./describeError.js";
+import { initiativeOptedOut } from "./customerOptOut.js";
 
 /** Окно Meta: позже человеку инициативно не написать (то же ограничение, что у
  *  напоминаний молчащим в cron.ts). */
@@ -282,7 +283,7 @@ export async function askCandidatePhone(options: { apply: boolean; limit?: numbe
       result.skipped.push({ who, reason: "переписка не найдена" });
       continue;
     }
-    if ("optedOutAt" in conv && conv.optedOutAt) {
+    if (("optedOutAt" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))) {
       result.skipped.push({ who, reason: "человек просил ему не писать" });
       continue;
     }

@@ -17,9 +17,9 @@
   "cron": 175,
   "jobs": 37,
   "conditions": 4691,
-  "untranslatedUnique": 569,
-  "untranslatedTotal": 717,
-  "partialUnique": 1248,
+  "untranslatedUnique": 570,
+  "untranslatedTotal": 718,
+  "partialUnique": 1247,
   "translatedShare": 85
  },
  "untranslated": [
@@ -195,8 +195,8 @@
   "!z.string().uuid().safeParse(req.params.id).success || !parsed.success",
   "\"conflict\" in claim",
   "\"defaultRopAgentId\" in parsed.data.config && parsed.data.config.defaultRopAgentId",
-  "\"optedOutAt\" in conv && conv.optedOutAt",
   "\"reason\" in pick",
+  "(\"optedOutAt\" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))",
   "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
@@ -561,6 +561,7 @@
   "stopping || customerBusy[lane]",
   "stored?.state === \"done\" && (canManageProperty(req, property) || (await canManageOrIsHandoffMontajer(req, pro…",
   "stuck + reminded > 0",
+  "target.kind === \"bot\" && await initiativeOptedOut(target.id)",
   "targetId === actor.id",
   "teamGroupQuietNow(now)",
   "ticket?.agentRevisionId === row.agentRevisionId && ticket.providerOperationId && ticket.originalConversationI…",
@@ -70440,11 +70441,11 @@
            "more": true
           },
           {
-           "t": "если \"optedOutAt\" in conv && conv.optedOutAt",
+           "t": "если (\"optedOutAt\" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))",
            "k": "if",
            "a": [],
            "c": [],
-           "raw": "\"optedOutAt\" in conv && conv.optedOutAt",
+           "raw": "(\"optedOutAt\" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))",
            "more": true
           },
           {
@@ -87852,17 +87853,11 @@
      "c": []
     },
     {
-     "t": "если вид (получатель) — «bot»",
+     "t": "если target.kind === \"bot\" && await initiativeOptedOut(target.id)",
      "k": "if",
      "a": [],
-     "c": [
-      {
-       "t": "если есть opted out at",
-       "k": "if",
-       "a": [],
-       "c": []
-      }
-     ]
+     "c": [],
+     "raw": "target.kind === \"bot\" && await initiativeOptedOut(target.id)"
     },
     {
      "t": "внутри этого шага",

@@ -146,7 +146,8 @@ import { notifyPropertyChatMessage } from "../lib/propertyChatMessageAlert.js";
 import { propertyChatLeadPropertyId } from "../lib/ownBotConversationScope.js";
 import { firstTouchAdPatch, persistFirstTouchAdAttribution } from "../lib/adAttribution.js";
 import { scrubMentionedClientPhonesInText } from "../lib/clientPhoneMasking.js";
-import { isClosingMessage, isOptOutMessage } from "../lib/botFollowUps.js";
+import { isClosingMessage } from "../lib/botFollowUps.js";
+import { customerOptOutTurnStep, optOutReplyLine, optOutSwitchOn } from "../lib/customerOptOut.js";
 import { resolveWhatsAppLeadIdentity } from "../lib/whatsappPhone.js";
 import { dedupePhones, pickFreeExtraPhones } from "../lib/clientPhones.js";
 import { maskClientPhone, maskPhonesInFreeText } from "../lib/clientPhone.js";
@@ -173,7 +174,6 @@ import {
 import { contactProfileForPrompt, rememberContactTurn } from "../lib/contactProfileMemory.js";
 import { collectSellerFacts } from "../ai/sellerIntake.js";
 import { describeError } from "../lib/describeError.js";
-import { revokeRobotCallAllowOnOptOut } from "../lib/robotCallPolicy.js";
 import {
   aiDailyBudgetOf,
   noticeAiBudgetHandover,
@@ -1825,6 +1825,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     eventId: input.skipSaveIncoming ? null : input.messageId,
     countAudience: !input.skipSaveIncoming && !input.fromStaff,
     replay: !!input.skipSaveIncoming,
+    at: contactReceivedAt,
   });
   if (inboundEffects.status === "applied" && inboundEffects.clientId && inboundEffects.clientId !== resolved.clientId) {
     resolved = { ...resolved, clientId: inboundEffects.clientId };
@@ -1887,6 +1888,27 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     return { reply: inboundEffects.dealReview.reply, ready: true, accepted: true };
   }
 
+  /**
+   * «НЕ ПИШИТЕ МНЕ» (поток O, 24.12.2026) — тот же шаг, что у ядра (lib/customerOptOut.ts::customerOptOutTurnStep):
+   * одна вежливая фраза без модели, один раз; повтор отказа и «ок / спасибо» после фразы — тишина. Отметка уже
+   * записана дверью входящего выше; `resolved` прочитан ДО неё, поэтому «отмечен» здесь — прежнее состояние.
+   */
+  if (!input.fromStaff && !input.skipSaveIncoming && text && await optOutSwitchOn()) {
+    const history = Array.isArray(resolved.messages) ? (resolved.messages as Array<{ role?: unknown; content?: unknown }>) : [];
+    const lastBot = [...history].reverse().find((m) => m && m.role === "assistant");
+    const step = customerOptOutTurnStep({ text, marked: !!resolved.optedOutAt,
+      lastBotText: typeof lastBot?.content === "string" ? lastBot.content : null });
+    if (step === "reply" && !(await isCustomerAgentTurnOff({ channel, accountId: account.id, conversationId: resolved.id }))) {
+      const reply = optOutReplyLine(detectClientLanguage(text) === "tg" ? "tg" : "ru");
+      await appendConversationMessages(resolved.id, [{ role: "user", content: text }, { role: "assistant", content: reply }]).catch(() => {});
+      return { reply, ready: true, accepted: true };
+    }
+    if (step !== "none") {
+      await appendConversationMessages(resolved.id, [{ role: "user", content: text }]).catch(() => {});
+      return quietTurn("opt_out", { ready: true, accepted: true });
+    }
+  }
+
   // С какого объявления пришёл человек — первым касанием и без перезаписи:
   // атрибуция отвечает «какая реклама ПРИВЕЛА», а не «какую он видел последней».
   // Одно правило с новым ядром (lib/adAttribution.ts): объявление, ctwa_clid клика,
@@ -1930,21 +1952,8 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     });
   }
 
-  // «Не пишите мне» — и бот больше никогда не пишет первым: ни напоминаний, ни
-  // «вы ещё ищете?». На прямое обращение он по-прежнему отвечает — молчать в ответ
-  // на вопрос невежливо, а запрет касается именно инициативы с нашей стороны.
-  if (text && isOptOutMessage(text) && !resolved.optedOutAt) {
-    await prisma.botConversation
-      .update({ where: { id: resolved.id }, data: { optedOutAt: new Date() } })
-      .catch((err) => console.error("[messenger] отметка отказа от рассылки:", err instanceof Error ? err.message : err));
-  }
-  // Клиент снова просит не беспокоить — разрешение руководства звонить роботом вопреки
-  // прежней просьбе гаснет (П3; optedOutAt выше ставится только один раз).
-  if (text && isOptOutMessage(text)) {
-    await revokeRobotCallAllowOnOptOut(resolved.id).catch((err) =>
-      console.error("[messenger] отзыв разрешения робота:", err instanceof Error ? err.message : err)
-    );
-  }
+  // «Не пишите мне»: отметку (и отзыв разрешения робота) ставит общая дверь входящего выше
+  // (applyInboundSideEffects → lib/customerOptOut.ts, поток O 24.12.2026), ответ — шаг выше, после опроса о сделке.
 
   /**
    * Подсказка про ЭТОТ ход (см. turnHint в MessengerTurnInput). Приклеивается к
@@ -3475,7 +3484,13 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   if (leadOnlyChannel && !botQuiet) {
     const handled = await runLeadOnlyOperator(merged, { voice: voiceNotUnderstood ? "failed" : "none", ownPost: !!input.sharedPropertyId,
       media: saved.some((file) => file.kind === "image" || file.kind === "video") || images.length > 0 });
-    if (handled) return handled;
+    if (handled) {
+      // Ход оператора тоже ход ИИ: дневной счётчик растёт, иначе потолок выше (budget.turnsLeft) в режиме не срабатывал
+      // никогда (поток O, 24.12.2026; audit/parity-24-12 п.2). Вакансия (null) спишет ход ниже, на свободном пути.
+      await spendAiTurns(conversation.id, budget.dayKey).catch((err) =>
+        console.error("[ai-budget] ход оператора не списан:", err instanceof Error ? err.message : err));
+      return handled;
+    }
   }
 
   if (propertyAdmission && customerPropertyContextEnabled() && !botQuiet) {

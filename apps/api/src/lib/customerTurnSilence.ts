@@ -110,7 +110,7 @@ export async function reportUnansweredCustomerTurn(eventKey: string, reason: str
                 -- CASE, а не AND: порядок условий PostgreSQL не обещает, а приведение кривой строки к времени бросает.
                 AND CASE WHEN (o.elem ->> 'at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
                   THEN (o.elem ->> 'at')::timestamptz > now() - make_interval(hours => ${CLIENT_WAITING_REARM_HOURS}::int) ELSE false END)))
-            OR c."optedOutAt" IS NOT NULL OR c."propertyChatAgentId" IS NOT NULL
+            OR c."propertyChatAgentId" IS NOT NULL
             OR (c."messages" -> -1 ->> 'role') IS DISTINCT FROM 'user'))) AS "answered"
       FROM "CustomerPropertyIngressTicket" t LEFT JOIN "BotConversation" c ON c."id"=t."conversationId"
       WHERE t."eventKey"=${eventKey} AND t."tombstonedAt" IS NULL`;

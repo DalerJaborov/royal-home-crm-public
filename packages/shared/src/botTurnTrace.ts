@@ -23,6 +23,8 @@ export const BOT_QUIET_REASONS = {
   // «Решение» — только по содержанию реплики: повтор её больше не берёт (отметка quietDecision навсегда).
   silent_input: "decision", spam: "decision", repeat_thanks: "decision", ack_only: "decision",
   bare_share_repeat: "decision", off_topic: "decision", operator_silent: "decision", photo_ack_repeat: "decision",
+  // «Не пишите мне» повторно или «ок» после нашей фразы «больше не будем писать» (поток O, 24.12.2026).
+  opt_out: "decision",
   // «Ожидание» — условие меняется (бот или канал включат, лимит ИИ обновится, окно сотрудника кончится, модель оживёт):
   // повтор ведёт себя как до 23.12 (ревью 23.12, В1).
   bot_off: "wait", channel_off: "wait", ai_budget: "wait",

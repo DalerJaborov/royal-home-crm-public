@@ -7,6 +7,7 @@ import { dushanbeInputToDate, dushanbeStartOfToday } from "../lib/dushanbeTime.j
 import { findClientDeliveryTarget, deliverToConversation } from "../lib/conversationDelivery.js";
 import { resolveReactivationTaskAgentId, fillReactivationTemplate, reactivationCandidateWhere, reactivationCutoff } from "../lib/reactivationCampaign.js";
 import type { JobHandler } from "./registry.js";
+import { initiativeOptedOut } from "../lib/customerOptOut.js";
 
 /**
  * ОТПРАВКА ОДНОМУ КЛИЕНТУ (Пачка 12, 11.09.2026) — поставлено
@@ -91,10 +92,9 @@ export const clientReactivationJob: JobHandler<z.infer<typeof schema>> = {
     const target = await findClientDeliveryTarget(client.id);
     if (!target) return; // нет диалога, отправлять некуда
 
-    if (target.kind === "bot") {
-      const conversation = await prisma.botConversation.findUnique({ where: { id: target.id }, select: { optedOutAt: true } });
-      if (conversation?.optedOutAt) return; // «не пишите мне» — тик уже фильтрует, но диалог мог измениться позже отбора
-    }
+    // «Не пишите мне» — тик уже фильтрует, но диалог мог измениться позже отбора; проверка по всем чатам человека
+    // (lib/customerOptOut.ts, поток O 24.12.2026).
+    if (target.kind === "bot" && await initiativeOptedOut(target.id)) return;
 
     const settings = await prisma.settings.findUnique({
       where: { id: "singleton" },

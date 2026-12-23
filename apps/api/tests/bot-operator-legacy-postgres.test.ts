@@ -167,3 +167,32 @@ describe("ревью 19.11: старый путь", () => {
     expect(second.reply).toMatch(/^Записали, ваше сообщение увидит сотрудник\./u);
   });
 });
+
+describe("«не пишите мне» на старом пути (поток O, 24.12.2026)", () => {
+  it("отказ — одна фраза без модели и отметка; повтор и «спасибо» — тишина; «хочу 2-комнатную» — ответ и отметка снята; ход списан со счётчика", async () => {
+    const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
+    const peer = digits();
+    const first = await turn(peer, "Я не хочу покупать дом. Удаляй меня");
+    expect(first.reply).toBe(OPT_OUT_REPLY_LINES.ru);
+    const markOf = async () => (await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: peer }, select: { optedOutAt: true } })).optedOutAt;
+    expect(await markOf()).not.toBeNull();
+    for (const text of ["удалите меня", "спасибо"]) {
+      const quiet = await turn(peer, text);
+      expect(quiet.reply, text).toBe("");
+      expect(quiet.shouldReply, text).toBe(false);
+    }
+    expect(await markOf()).not.toBeNull();
+    const back = await turn(peer, "Хочу 2-комнатную в Сино");
+    expect(back.reply).not.toBe("");
+    expect(back.reply).not.toBe(OPT_OUT_REPLY_LINES.ru);
+    await waitFor(async () => (await markOf()) === null);
+    expect(replyModelCalls()).toEqual([]);
+    const budget = await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: peer }, select: { aiTurnsToday: true } });
+    expect(budget.aiTurnsToday).toBeGreaterThanOrEqual(1);
+  });
+
+  it("таджикский отказ — фраза на «шумо»", async () => {
+    const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
+    expect((await turn(digits(), "Дигар ба ман нанависед")).reply).toBe(OPT_OUT_REPLY_LINES.tg);
+  });
+});
