@@ -1,4 +1,4 @@
-import { formatClientCode, formatPropertyCode, isReadOnlyRole, SHOWING_NEXT_STEP_LABELS, type ShowingNextStep, type ShowingQuestionAnswer } from "@royal-home/shared";
+import { classifyShortCode, formatClientCode, formatPropertyCode, isReadOnlyRole, SHOWING_NEXT_STEP_LABELS, type ShowingNextStep, type ShowingQuestionAnswer } from "@royal-home/shared";
 import { loadAgentAccess } from "../auth/middleware.js";
 import { prisma } from "../db.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
@@ -25,6 +25,61 @@ import { answerCallbackQuery, editHtmlMessage, type TelegramCallbackQuery, type 
 import { escapeHtml } from "./assistantReply.js";
 import { clickerOf, sendStaffNotice } from "./staffNotice.js";
 import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
+import { BW, EW } from "../ai/wordBoundary.js";
+
+/**
+ * Номер карточки в словах человека: «ОБ-000120», «ПР-1299», «по№12», «pk-12». Двухбуквенный префикс считается кодом
+ * только с дефисом или № (#): «по 2», «об 5», «по 18:00» — обычные слова с числом, а не номер (охота 22.12.2026:
+ * «перенесли по 18:00» читалось как ПО-18 и справка пропадала).
+ */
+const CARD_CODE_RE = new RegExp(`${BW}(?:об|ob|пк|pk|пр|pr|по|po|кл|kl)\\s*(?:[-–—]|№|#)\\s*\\d{1,8}${EW}`, "giu");
+/** Разговор о цене с суммой: «цену на 520 000», «нарх 500000», «$85 000». «Цена высокая» без суммы — ещё ответ о показе. */
+const PRICE_WORD_RE = new RegExp(`${BW}(?:цен[аеуыой]\\p{L}*|нарх\\p{L}*|сомон\\p{L}*|доллар\\p{L}*)${EW}|\\$`, "iu");
+const SUM_RE = new RegExp(`${BW}\\d{3,}${EW}|${BW}\\d+(?:[.,]\\d+)?\\s*(?:к|тыс\\p{L}*|млн|ҳазор)${EW}`, "iu");
+const LONG_NUMBER_RE = new RegExp(`${BW}\\d{5,}${EW}`, "u");
+/** Примеры ответа, которые бот сам просит написать. Один источник для текста вопроса и для сторожа в тесте: бот не должен просить то, чего сам не поймёт. */
+export const SHOWING_ANSWER_EXAMPLES = ["да, ОБ-123 завтра в 18:00", "завтра в 18:00"] as const;
+
+/**
+ * Слова о показе или договорённости (русский и таджикский, в том числе без таджикских букв). С ними цена и длинное
+ * число не делают сообщение «другой темой»: «показ был, говорит цена высокая, хочет за 80 000».
+ * «Договор» (бумага) сюда не входит.
+ */
+const SHOWING_WORDS_RE = new RegExp(
+  `${BW}(?:показ\\p{L}*|покаж[уе]м?|был[аи]?|не\\s+приш[её]л\\p{L}*|придёт|придет|перен[её]с\\p{L}*|перенос\\p{L}*|смотрел\\p{L}*|посмотрел\\p{L}*|встреч\\p{L}*|отказал\\p{L}*|договорил\\p{L}*|договорен\\p{L}*|договорён\\p{L}*|намоиш\\p{L}*|нишон\\s+(?:дод|мед)\\p{L}*|нашуд|роз[иӣ]|(?:на)?омад|дид\\p{L}*|тамошо\\p{L}*)${EW}`,
+  "iu",
+);
+/**
+ * Явная ДРУГАЯ просьба: сказать, найти, поменять, удалить, отправить. Только она (и чужой клиент, и цена с суммой, и
+ * длинное число без слов о показе) отбрасывает справку: потерянная справка — потерянный ответ, лишняя — почти без вреда.
+ * Просьба рядом с рассказом о показе («показ был, найди ему похожие», «клиенты пришли на показ») — всё равно ответ.
+ */
+const REQUEST_RE = new RegExp(
+  `${BW}(?:покаж(?:и|ите)|найд(?:и|ите)|поменя(?:й|йте)|измени(?:те)?|постав(?:ь|ьте)|подбер(?:и|ите)|скин(?:ь|ьте)|удали(?:те)?|убери(?:те)?|отправ(?:ь|ьте)|запост(?:и|ите)|пришли(?:те)?|сколько|иваз\\s+кун\\p{L}*|равон\\s+кун\\p{L}*|фирист\\p{L}*|ёфта\\s+(?:де[ҳх]|те)\\p{L}*|нишон\\s+(?:де[ҳх]|те)\\p{L}*)${EW}`,
+  "iu",
+);
+
+/**
+ * СПРАВКА О ПОКАЗАХ — ТОЛЬКО К ОТВЕТУ НА НЕЁ (охота 22.12.2026: 26 ходов из 199 со справкой о чужом).
+ * Умолчание — ПРИКЛАДЫВАТЬ: бот сам просит ответить «да, ОБ-123 завтра в 18:00», а без справки модель не знает
+ * questionId. Отбрасываем только явно другую просьбу: слово-просьба, смена цены с суммой, номер чужого КЛИЕНТА
+ * (ПК/ПО/ПР), длинное число — всё, кроме чужого клиента, только без слов о показе. Номер чужого ОБЪЕКТА сам по себе не причина.
+ */
+export function messageIsAboutOtherThing(text: string, known: { propertyShortIds: Set<number>; clientShortIds: Set<number> }): boolean {
+  const aboutShowing = SHOWING_WORDS_RE.test(text);
+  if (!aboutShowing && REQUEST_RE.test(text)) return true;
+  // Номер чужого клиента или продавца — разговор о нём, а не ответ о показе.
+  for (const m of text.matchAll(CARD_CODE_RE)) {
+    const code = classifyShortCode(m[0]);
+    if (!code || code.kind === "property") continue;
+    if (!known.clientShortIds.has(code.shortId)) return true;
+  }
+  if (aboutShowing) return false;
+  // «520 000» и «520000» — одно число; цифры номеров карточек — не суммы.
+  const joined = text.replace(/(\d)[\s\u00a0](?=\d{3}(?!\d))/gu, "$1");
+  const plain = joined.replace(CARD_CODE_RE, " ");
+  return (PRICE_WORD_RE.test(plain) && SUM_RE.test(plain)) || LONG_NUMBER_RE.test(plain);
+}
 
 /**
  * ВОПРОСЫ О ПОКАЗЕ В ШАБНАМ (владелец 22.11.2026: «лучше показы делать уведомлением с
@@ -42,7 +97,7 @@ import { hidePhonesCompletely } from "../lib/phoneTextMask.js";
  *
  * Свободный ответ («да, у нас показ завтра в шесть», голосом) идёт обычным ходом
  * помощницы: showingQuestionContext даёт ей открытые вопросы, она исполняет их своими
- * инструментами (book_showing, complete_task, reschedule_showing…), вопрос снимается фактом.
+ * инструментами (book_showing, answer_showing_question, reschedule_showing…), вопрос снимается фактом.
  */
 
 const PREFIX = "sq:";
@@ -86,7 +141,7 @@ export function renderShowingQuestion(d: ShowingQuestionDetails): { html: string
   lines.push(
     canBook
       ? d.property ? "Нажмите «Да» — запишу показ." : "Выберите объект — запишу показ."
-      : "Ответьте мне своими словами, например: «да, ОБ-123 завтра в 18:00»."
+      : `Ответьте мне своими словами, например: «${SHOWING_ANSWER_EXAMPLES[0]}».`
   );
   if (canBook) lines.push("Если время или объект другие — напишите мне словами.");
   const buttons: TelegramInlineButton[][] = canBook
@@ -297,7 +352,7 @@ export async function handleShowingQuestionCallback(query: TelegramCallbackQuery
     }
     if (action === "r") {
       await answerCallbackQuery(query.id);
-      await editQuestion(query, `${head}\n\n📅 Напишите мне новое время, например «завтра в 18:00» — перенесу.`, null);
+      await editQuestion(query, `${head}\n\n📅 Напишите мне новое время, например «${SHOWING_ANSWER_EXAMPLES[1]}» — перенесу.`, null);
       return true;
     }
 
@@ -340,7 +395,7 @@ const CONTEXT_WINDOW_MS = 24 * 60 * 60_000;
  * привязать. Только коды и id, без имени клиента: имя пришло извне (ник Instagram) и
  * в справке, которую модель читает как нашу, ему не место. Пусто — вопросов нет.
  */
-export async function showingQuestionContext(agentId: string, now: Date = new Date()): Promise<string> {
+export async function showingQuestionContext(agentId: string, now: Date = new Date(), request?: string): Promise<string> {
   const rows = await prisma.showingQuestion.findMany({
     where: { agentId, status: "OPEN", telegramSentAt: { gte: new Date(now.getTime() - CONTEXT_WINDOW_MS) } },
     orderBy: { telegramSentAt: "desc" },
@@ -348,21 +403,35 @@ export async function showingQuestionContext(agentId: string, now: Date = new Da
   });
   if (rows.length === 0) return "";
   const lines: string[] = [];
+  const known = { propertyShortIds: new Set<number>(), clientShortIds: new Set<number>() };
   for (const q of rows) {
     const d = await loadQuestionDetails(q);
     if (!d) continue;
+    known.clientShortIds.add(d.client.shortId);
+    if (d.property) known.propertyShortIds.add(d.property.shortId);
+    for (const o of d.options) known.propertyShortIds.add(o.shortId);
     const time = questionTimeLabel(d.at) ?? "время не понято";
     const client = `${formatClientCode(d.client.shortId, d.client.kind)} (clientId ${d.client.id})`;
+    // Каждый инструмент назван вместе с ТЕМИ id, которые он принимает (`имя(поле=id)`): сторож в
+    // tests/showing-questions.test.ts зовёт каждый такой вызов и требует, чтобы инструмент id принял.
+    // Было (охота 22.12): «был — complete_task с id показа», а complete_task показы не закрывает.
     if (q.kind === "OUTCOME") {
-      lines.push(`- «У вас был показ?» ${client}, ${d.property ? `${formatPropertyCode(d.property.shortId)} (propertyId ${d.property.id})` : "объект не указан"}, ${time}, id показа ${q.showingId}. ` +
-        "Был — complete_task с этим id показа (и create_task, если назван следующий шаг); перенесли — reschedule_showing; отменили — cancel_showing.");
+      lines.push(`- «У вас был показ?» ${client}, ${d.property ? `${formatPropertyCode(d.property.shortId)} (propertyId ${d.property.id})` : "объект не указан"}, ${time}. ` +
+        `Был — answer_showing_question(questionId=${q.id}, answer=held) и что дальше; ` +
+        `перенесли — reschedule_showing(interactionId=${q.showingId}); отменили — cancel_showing(interactionId=${q.showingId}).`);
     } else {
       const property = d.property ? `${formatPropertyCode(d.property.shortId)} (propertyId ${d.property.id})`
         : d.options.length ? `объект не понят, подходят: ${d.options.map((o) => `${formatPropertyCode(o.shortId)} (propertyId ${o.id})`).join(", ")}` : "объект не понят";
-      lines.push(`- «Договорились о показе?» ${client}, ${property}, ${time}. Договорились — book_showing с этим clientId, объектом и временем, которые назвал сотрудник.`);
+      lines.push(`- «Договорились о показе?» ${client}, ${property}, ${time}. ` +
+        `Договорились — book_showing(clientId=${d.client.id}) с объектом и временем, которые назвал сотрудник; ` +
+        `не договорились — answer_showing_question(questionId=${q.id}, answer=no). ` +
+        "Названное время уже прошло — в календарь показ не записать: скажите это прямо; если показ уже был, его добавляют записью «Показ» " +
+        "в карточке клиента в CRM, а если договорились на другое время — пусть назовёт его.");
     }
   }
   if (lines.length === 0) return "";
+  if (request !== undefined && messageIsAboutOtherThing(request, known)) return "";
+  // Справка идёт ПОСЛЕ слов сотрудника (withModelContext): «сообщение выше».
   return `[Справка CRM, не слова сотрудника] Вы недавно спросили сотрудника о показах:\n${lines.join("\n")}\n` +
-    "Если сообщение ниже — ответ на один из этих вопросов, исполните его этими инструментами. Если нет — справку не упоминайте.\n\n";
+    "Если сообщение выше — ответ на один из этих вопросов, исполните его этими инструментами. Если нет — справку не упоминайте.";
 }

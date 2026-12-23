@@ -33,7 +33,7 @@ export const findPropertyTool: AssistantReadToolPlugin = {
   parameters: {
     type: "object",
     properties: {
-      ref: { type: "string", description: "Номер ОБ-000088 или 88, ссылка Instagram, либо слова адреса/названия" },
+      ref: { type: "string", description: "Номер ОБ-000088 или 88, ссылка Instagram, либо слова адреса/названия. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" },
     },
     required: ["ref"],
   },
@@ -45,6 +45,7 @@ export const findPropertyTool: AssistantReadToolPlugin = {
     const found = await findPropertiesByRef(parsed.data.ref, {
       hideOwnPendingDeleteFor: canDelete ? undefined : actor.id,
       limit: 5,
+      viewer: { id: actor.id, canViewAllClients: actor.canViewAllClients },
     });
     if (found.kind === "somon") {
       return { total: 0, items: [], note: "Ссылки Somon в карточке объекта не хранятся — найти объект по ним нельзя" };
@@ -65,7 +66,8 @@ export const findPropertyTool: AssistantReadToolPlugin = {
       total: items.length,
       matchedBy: found.kind,
       items,
-      ...(items.length === 0 ? { note: "Объект не найден" } : {}),
+      // Номер клиента или продавца вместо номера объекта — сказать это, а не «не найден» (охота 22.12.2026).
+      ...(found.note ? { note: found.note } : items.length === 0 ? { note: "Объект не найден" } : {}),
     };
   },
 };

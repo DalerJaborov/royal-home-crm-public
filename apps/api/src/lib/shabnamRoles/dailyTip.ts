@@ -88,8 +88,6 @@ ${language === "tg" ? TG_RULES : RU_RULES}
 const NUMBERS = /\d/u;
 // Границы слов по кириллице только через BW/EW (`\b` и `\w` по русскому и таджикскому молчат, ai/wordBoundary.ts).
 const BORROWED = new RegExp(`${BW}(?:как\\s+(?:говорил|говорила|сказал|сказала|писал|писала|говорится)|гласит|мудрец|философ|пословиц\\p{L}*|цитат\\p{L}*|афоризм\\p{L}*|гуфт(?:а|ааст)?|мегӯянд|мегуянд|гуфтаанд)${EW}`, "iu");
-// Таджикское «ту» в повелительных формах (бигӯ, кун, бубин…): checks.ts ловит только местоимения.
-const TG_INFORMAL = new RegExp(`${BW}(?:бигӯ|бигу|кун|бикун|бубин|бибин|биё|бирав|бидеҳ|бидех|бигир|бинавис|бифиристод)${EW}`, "iu");
 
 export type DailyTipBlock = "empty" | "too-long" | "link" | "phone" | "informal" | "digits" | "borrowed" | "action-claim" | "opening" | "repeat";
 
@@ -116,7 +114,6 @@ export function checkDailyTipText(tip: string, thought: string): { text: string 
   const text = fixEmoji(cleaned.text);
   if (!text) return { blocked: "empty" };
   if (text.length > DAILY_TIP_MAX_CHARS) return { blocked: "too-long" };
-  if (TG_INFORMAL.test(text)) return { blocked: "informal" };
   if (NUMBERS.test(text)) return { blocked: "digits" };
   if (BORROWED.test(text)) return { blocked: "borrowed" };
   if (claimsUnperformedAction(text)) return { blocked: "action-claim" };

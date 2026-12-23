@@ -1,3 +1,4 @@
+import { foldTajikLetters } from "@royal-home/shared";
 import { prisma } from "../db.js";
 
 /**
@@ -21,6 +22,12 @@ export type AgentNameMatch =
 
 const MAX_CANDIDATES = 6;
 const normalize = (text: string) => text.toLocaleLowerCase("ru").replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+/**
+ * Имя так, как его набирают (охота 22.12.2026): «Маруф» — это «Маъруф», «Шахноза» — «Шаҳноза».
+ * Таджикские буквы к русским близнецам (общая свёртка shared/geoText.ts), твёрдый и мягкий знак
+ * выпадают — их в чате пропускают. Сравнение в памяти: сотрудников десятки, не тысячи.
+ */
+const foldName = (text: string) => foldTajikLetters(normalize(text).normalize("NFC")).replace(/[ъь]/g, "");
 
 export async function findActiveAgentByName(rawName: string): Promise<AgentNameMatch> {
   return findStaffByName(rawName);
@@ -36,17 +43,18 @@ export async function findStaffByName(rawName: string, opts: { includeInactive?:
   if (name.length < 2) return { kind: "none" };
   const tokens = name.split(" ").filter((t) => t.length >= 2).slice(0, 4);
   if (tokens.length === 0) return { kind: "none" };
-  const rows = await prisma.agent.findMany({
-    where: {
-      ...(opts.includeInactive ? { NOT: { phone: { contains: "-deleted:" } } } : { isActive: true }),
-      AND: tokens.map((token) => ({ fullName: { contains: token, mode: "insensitive" as const } })),
-    },
+  const folded = tokens.map(foldName).filter(Boolean);
+  const staff = await prisma.agent.findMany({
+    where: opts.includeInactive ? { NOT: { phone: { contains: "-deleted:" } } } : { isActive: true },
     select: { id: true, fullName: true },
     orderBy: { fullName: "asc" },
-    take: MAX_CANDIDATES + 1,
+  });
+  const rows = staff.filter((row) => {
+    const full = foldName(row.fullName);
+    return folded.every((token) => full.includes(token));
   });
   if (rows.length === 0) return { kind: "none" };
-  const exact = rows.filter((row) => normalize(row.fullName) === normalize(name));
+  const exact = rows.filter((row) => foldName(row.fullName) === foldName(name));
   if (exact.length === 1) return { kind: "one", agent: exact[0] };
   if (rows.length === 1) return { kind: "one", agent: rows[0] };
   return { kind: "many", candidates: rows.slice(0, MAX_CANDIDATES) };

@@ -4,7 +4,7 @@ import { visibleErrorLogs } from "../../lib/systemErrorVisibility.js";
  * файле (см. комментарий у GET /trash и правило №8 чертежа в index.ts). */
 import { Router, type Request } from "express";
 import type { Prisma } from "../../generated/prisma/client.js";
-import { propertyQuerySchema, PROPERTY_PIPELINE_STATUSES, parseShortCode } from "@royal-home/shared";
+import { propertyQuerySchema, PROPERTY_PIPELINE_STATUSES, parsePropertyShortCode } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { can, requireAuth, requirePermission, scopeToOwnAgent } from "../../auth/middleware.js";
 import { decideClientCardAccess } from "../../lib/clientCardAccess.js";
@@ -183,7 +183,8 @@ listRouter.get("/", requireAuth, async (req, res) => {
   // нет: «ОБ-000088» распадался на слова «ОБ» и «000088», которых нет ни в названии,
   // ни в адресе, и ответ был пустым при существующем объекте. Номер ищется вместе
   // со словами (ИЛИ), а не вместо них: «103» бывает и числом в адресе.
-  const shortIdMatch = q ? parseShortCode(q) : null;
+  // Номер клиента («ПК-000123», «ПР-000123») — не номер объекта: объект №123 по нему не находится (22.12.2026).
+  const shortIdMatch = q ? parsePropertyShortCode(q) : null;
   const tokenConditions: Prisma.PropertyWhereInput[] = tokens.map((token) => ({
       OR: toTokenVariants(token).flatMap((variant) => [
         { title: { contains: variant, mode: "insensitive" as const } },

@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { parseShortCode, registrySourceCaption } from "@royal-home/shared";
+import { parsePropertyShortCode, registrySourceCaption } from "@royal-home/shared";
 import { LocateFixed, Home as HomeIcon, Navigation, X } from "lucide-react";
 import { lazyWithReload } from "../lib/lazyWithReload";
 import { Rh2Screen } from "../components/rh2/Rh2Screen";
@@ -383,7 +383,8 @@ export function PropertiesMap() {
     try {
       // Номер объекта («ОБ-000088», «№88», «88») — летим к самому объекту (05.10.2026).
       // Нет такого объекта — продолжаем обычным геопоиском (вдруг «88» — название места).
-      const shortId = parseShortCode(q);
+      // Только номер ОБЪЕКТА: «ПК-/ПР-/ПО-» — номер клиента или продавца, объект с тем же числом им не становится (22.12.2026).
+      const shortId = parsePropertyShortCode(q);
       if (shortId !== null) {
         const point = await resolvePropertyPoint(shortId);
         if (!searchSeq.isLatest(id)) return;

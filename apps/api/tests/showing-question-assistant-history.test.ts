@@ -71,7 +71,9 @@ it("справка идёт только в запрос к модели; в и�
   const toModel = seen.messages.at(-1)!;
   const lastToModel = toModel[toModel.length - 1]!.content;
   expect(lastToModel).toContain("[Справка CRM");
-  expect(lastToModel.endsWith("КОНЕЦ")).toBe(true);
+  // Справка идёт ПОСЛЕ слов сотрудника (охота 22.12.2026): сами слова — в начале, целиком, вместе с «КОНЕЦ».
+  expect(lastToModel.startsWith(text)).toBe(true);
+  expect(lastToModel.indexOf("КОНЕЦ")).toBeLessThan(lastToModel.indexOf("[Справка CRM"));
 
   const state = await prisma.telegramDialogState.findUnique({ where: { chatId: String(chatId) } });
   const saved = (state?.payload as { messages: { role: string; content: string }[] }).messages;

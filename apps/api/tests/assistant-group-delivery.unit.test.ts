@@ -16,6 +16,7 @@ vi.mock("../src/db.js", async importOriginal => ({
 
 import { humanizeAssistantText } from "../src/telegram/assistantHumanText.js";
 import { casualizeChatText } from "../src/telegram/assistantCasualText.js";
+import * as groupDmClaim from "../src/telegram/assistantGroupDmClaim.js";
 import { pacingStub } from "./helpers/pacingStub.js";
 import { applyWordFixes, BASE_WORD_FIXES } from "../src/lib/shabnamWords.js";
 
@@ -44,6 +45,7 @@ function fixture() {
     "./api.js": { sendHtmlMessage: html, sendMessage: plain, sendMessageWithButtons: plain, TelegramApiError },
     "./assistantReply.js": assistantReply,
     "./assistantGroupParticipation.js": participation,
+    "./assistantGroupDmClaim.js": groupDmClaim,
     "./assistantName.js": assistantName,
     "../lib/shabnamPacing.js": pacingStub(),
     "./assistantVoice.js": { sendAssistantVoiceReply: voice },

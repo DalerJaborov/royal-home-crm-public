@@ -150,7 +150,7 @@ export const completePropertyEditingExecutor: AssistantActionExecutor<Args> = {
   // упадёт — брокер это переносит (отката у выхода в продажу нет), повтор получает сохранённый итог.
   async snapshot(args, actor): Promise<Snap> {
     await loadWriterRole(actor.agentId);
-    const { id } = await resolveRefOrThrow(args.ref);
+    const { id } = await resolveRefOrThrow(args.ref, actor);
     const property = await loadProperty(id);
     const failure = checkCompleteEditing(property, { agentId: actor.agentId, can: actor.can }, { withoutInstagram: args.withoutInstagram });
     if (failure) throw refusal(failure, property);
@@ -251,7 +251,7 @@ export const completePropertyEditingPlugin: AssistantWriteToolPlugin = {
   parameters: {
     type: "object",
     properties: {
-      ref: { type: "string", description: "Номер объекта: «ОБ-000193», «193» или id" },
+      ref: { type: "string", description: "Номер объекта: «ОБ-000193», «193» или id. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" },
       withoutInstagram: {
         type: "boolean",
         description:

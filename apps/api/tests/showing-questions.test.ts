@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatClientCode } from "@royal-home/shared";
 import bcrypt from "bcrypt";
 import request from "supertest";
 
@@ -42,11 +43,14 @@ const { prisma } = await import("../src/db.js");
 const { app } = await import("../src/app.js");
 const { dushanbeStartOfToday } = await import("../src/lib/dushanbeTime.js");
 const {
-  answerShowingQuestion, askShowingAgreement, closedByFact, listShowingQuestions, loadQuestionDetails, planShowingOutcomeQuestions,
+  answerShowingQuestion, askShowingAgreement, closedByFact, listShowingQuestions, loadQuestionDetails, planShowingOutcomeQuestions, QUESTION_TTL_MS,
 } = await import("../src/lib/showingQuestions.js");
-const { handleShowingQuestionCallback, renderShowingQuestion, runShowingQuestionsTick, showingQuestionContext } = await import(
+const { handleShowingQuestionCallback, messageIsAboutOtherThing, renderShowingQuestion, runShowingQuestionsTick, showingQuestionContext } = await import(
   "../src/telegram/showingQuestionNotice.js"
 );
+const { findAssistantToolPlugin, listAssistantToolPlugins } = await import("../src/ai/assistant/tools/index.js");
+const { confirmAssistantAction, createPendingAssistantAction } = await import("../src/lib/assistantActions.js");
+const { loadAgentAccess } = await import("../src/auth/middleware.js");
 
 const PASSWORD = "testpass123";
 const runId = String(Date.now()).slice(-7);
@@ -164,6 +168,7 @@ afterAll(async () => {
   const agentIds = Object.values(agents).map((a) => a.id);
   await prisma.showingQuestion.deleteMany({ where: { OR: [{ agentId: { in: agentIds } }, { clientId: { in: clientIds } }] } });
   await prisma.staffNotice.deleteMany({ where: { agentId: { in: agentIds } } });
+  await prisma.assistantAction.deleteMany({ where: { agentId: { in: agentIds } } });
   await prisma.interaction.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
@@ -356,6 +361,52 @@ describe("Ответ — одна дверь для CRM и Шабнам", () => 
     expect(await listShowingQuestions(agents.tg.id, { clientId: client.id, now: new Date(NOW.getTime() + 2 * 60_000) })).toHaveLength(0);
     expect((await prisma.showingQuestion.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("CLOSED");
   });
+
+  it("тот же клиент и время из звонка и из переписки — один вопрос, пока первый открыт (охота 22.12)", async () => {
+    const client = await mkClient(agents.tg.id);
+    const base = { agentId: agents.tg.id, clientId: client.id, proposedAt: DAY_AFTER_15, propertyId: null, now: NOW };
+    expect(await askShowingAgreement({ ...base, sourceType: "CALL", sourceId: `dup-call-${client.id}` })).toBe("created");
+    expect(await askShowingAgreement({ ...base, sourceType: "CONVERSATION", sourceId: `dup-chat-${client.id}` })).toBe("exists");
+    // Другое время — другой повод, спрашиваем.
+    const other = new Date(DAY_AFTER_15.getTime() + HOUR);
+    expect(await askShowingAgreement({ ...base, proposedAt: other, sourceType: "CALL", sourceId: `dup-call2-${client.id}` })).toBe("created");
+    // Первый отвечен — новый повод на то же время снова спрашивается.
+    await prisma.showingQuestion.updateMany({ where: { clientId: client.id, proposedAt: DAY_AFTER_15 }, data: { status: "ANSWERED" } });
+    expect(await askShowingAgreement({ ...base, sourceType: "CALL", sourceId: `dup-call3-${client.id}` })).toBe("created");
+    expect(await prisma.showingQuestion.count({ where: { clientId: client.id } })).toBe(3);
+  });
+
+  it("звонок и переписка одновременно про один показ — ровно один вопрос (замок на пару агент+клиент)", async () => {
+    const client = await mkClient(agents.tg.id);
+    const base = { agentId: agents.tg.id, clientId: client.id, proposedAt: DAY_AFTER_15, propertyId: null, now: NOW };
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) => askShowingAgreement({ ...base, sourceType: i % 2 ? "CALL" : "CONVERSATION", sourceId: `race-${i}-${client.id}` })),
+    );
+    expect(results.filter((r) => r === "created")).toHaveLength(1);
+    expect(await prisma.showingQuestion.count({ where: { clientId: client.id } })).toBe(1);
+  });
+
+  it("брошенный вопрос без времени не глушит новые по клиенту вечно: срок жизни и объект (ревью 22.12)", async () => {
+    const client = await mkClient(agents.tg.id);
+    const propA = await mkProperty("ask-a");
+    const propB = await mkProperty("ask-b");
+    const base = { agentId: agents.tg.id, clientId: client.id, now: NOW };
+    // Без времени и без объекта: два повода — два вопроса (null с null не склеиваем).
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: null, sourceType: "CALL", sourceId: `ttl-1-${client.id}` })).toBe("created");
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: null, sourceType: "CALL", sourceId: `ttl-2-${client.id}` })).toBe("created");
+    // Без времени, но один и тот же объект — один вопрос; другой объект — новый.
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: propA.id, sourceType: "CALL", sourceId: `ttl-3-${client.id}` })).toBe("created");
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: propA.id, sourceType: "CONVERSATION", sourceId: `ttl-4-${client.id}` })).toBe("exists");
+    expect(await askShowingAgreement({ ...base, proposedAt: null, propertyId: propB.id, sourceType: "CALL", sourceId: `ttl-5-${client.id}` })).toBe("created");
+    // То же время по той же паре — не задаём; но брошенный (старше срока жизни) уже не мешает.
+    expect(await askShowingAgreement({ ...base, proposedAt: DAY_AFTER_15, propertyId: null, sourceType: "CALL", sourceId: `ttl-6-${client.id}` })).toBe("created");
+    expect(await askShowingAgreement({ ...base, proposedAt: DAY_AFTER_15, propertyId: null, sourceType: "CONVERSATION", sourceId: `ttl-7-${client.id}` })).toBe("exists");
+    await prisma.showingQuestion.updateMany({
+      where: { clientId: client.id, proposedAt: DAY_AFTER_15 },
+      data: { askAt: new Date(NOW.getTime() - QUESTION_TTL_MS - HOUR) },
+    });
+    expect(await askShowingAgreement({ ...base, proposedAt: DAY_AFTER_15, propertyId: null, sourceType: "CONVERSATION", sourceId: `ttl-8-${client.id}` })).toBe("created");
+  });
 });
 
 describe("Правки слепого ревью 22.11", () => {
@@ -462,9 +513,119 @@ describe("Кнопки в Шабнам", () => {
     const { q, client } = await mkOutcomeQuestion(agents.other.id, { telegram: true });
     const context = await showingQuestionContext(agents.other.id, NOW);
     expect(context).toContain(`clientId ${client.id}`);
-    expect(context).toContain(`id показа ${q.showingId}`);
-    expect(context).toContain("complete_task");
+    expect(context).toContain(`answer_showing_question(questionId=${q.id}, answer=held)`);
+    expect(context).toContain(`reschedule_showing(interactionId=${q.showingId})`);
+    expect(context).not.toContain("complete_task");
     expect(context).not.toContain(client.fullName);
+  });
+
+  it("справка не прилипает к чужой теме и идёт после слов сотрудника (охота 22.12)", async () => {
+    await prisma.showingQuestion.updateMany({ where: { agentId: agents.other.id, status: "OPEN" }, data: { status: "CLOSED" } });
+    const { client } = await mkOutcomeQuestion(agents.other.id, { telegram: true });
+    const q = await prisma.showingQuestion.findFirstOrThrow({ where: { clientId: client.id } });
+    const d = (await loadQuestionDetails(q))!;
+    const own = formatClientCode(client.shortId, "BUYER");
+    // Ответ о показе — справка нужна, в том числе «цена высокая» без суммы и свой клиент по номеру.
+    for (const text of ["да, был", "перенесли на завтра в 18:00", "был, но цена ему высокая", `по ${own}: был`]) {
+      expect(await showingQuestionContext(agents.other.id, NOW, text), text).toContain("answer_showing_question");
+    }
+    // Явно о другом: чужой объект или клиент, цена с суммой, длинное число.
+    const otherProperty = (d.property?.shortId ?? 0) + 7;
+    for (const text of [`ОБ-${String(otherProperty).padStart(6, "0")} цену на 520 000`, "поменяй нарх 450000", `ПР-${client.shortId + 1} найди объект`, "цена 85 тыс"]) {
+      expect(await showingQuestionContext(agents.other.id, NOW, text), text).toBe("");
+    }
+    expect(messageIsAboutOtherThing("клиент думает, цена высокая", { propertyShortIds: new Set(), clientShortIds: new Set() })).toBe(false);
+
+    const { withModelContext } = await import("../src/telegram/assistantBot.js");
+    const context = await showingQuestionContext(agents.other.id, NOW, "да, был");
+    const [turn] = withModelContext([{ role: "user" as const, content: "да, был" }], context);
+    expect(turn.content.startsWith("да, был\n\n[Справка CRM")).toBe(true);
+    expect(context).toContain("Если сообщение выше");
+  });
+});
+
+/**
+ * ОТВЕТ СЛОВАМИ (охота 22.12.2026). Справка велела на «был» звать complete_task с id показа, а тот
+ * отказывает всем показам (TASK_NOT_FOUND): показ не отмечался, модель заводила лишнюю задачу.
+ * Сторож класса: КАЖДЫЙ вызов `инструмент(поле=id)` из справки готовит карточку с этими id.
+ */
+describe("Ответ словами помощнице: справка и answer_showing_question", () => {
+  const actorOf = async (agentId: string) => {
+    const access = (await loadAgentAccess(agentId))!;
+    return { agentId, channel: "telegram" as const, telegramPrivate: true, can: (p: string) => access.permissions.has(p as never) };
+  };
+  /** Аргументы, которых справка не даёт (их называет сотрудник): время, причина, следующий шаг. */
+  const spoken = (tool: string, args: Record<string, string>): Record<string, unknown> =>
+    tool === "answer_showing_question" ? (args.answer === "held" ? { next: "pick_others" } : {})
+      : tool === "reschedule_showing" ? { newAt: "2099-01-01 12:00" }
+        : tool === "cancel_showing" ? { reason: "Клиент передумал" } : {};
+
+  it("сторож: каждый инструмент, названный в справке, принимает те id, которые она даёт", async () => {
+    // Чистый лист: вопросы прошлых тестов этого агента в справку не попадут.
+    await prisma.showingQuestion.updateMany({ where: { agentId: agents.other.id, status: "OPEN" }, data: { status: "CLOSED" } });
+    const { q: outcome } = await mkOutcomeQuestion(agents.other.id);
+    await showingInRealPast(outcome.showingId!);
+    const client = await mkClient(agents.other.id);
+    const property = await mkProperty("справка");
+    await askShowingAgreement({ agentId: agents.other.id, clientId: client.id, sourceType: "CALL", sourceId: `ctx-${client.id}`, proposedAt: DAY_AFTER_15, propertyId: property.id, now: NOW });
+    const sent = new Date();
+    await prisma.showingQuestion.updateMany({ where: { agentId: agents.other.id, status: "OPEN" }, data: { telegramSentAt: sent, askAt: new Date(sent.getTime() - 60_000) } });
+
+    const context = await showingQuestionContext(agents.other.id);
+    const calls = [...context.matchAll(/([a-z_]+)\(([^)]*)\)/g)].map((m) => ({
+      tool: m[1]!,
+      args: Object.fromEntries(m[2]!.split(",").map((pair) => pair.trim().split("=") as [string, string])),
+    }));
+    expect(calls.length).toBeGreaterThanOrEqual(4);
+    // Инструмент без id в справке — тот же класс ошибки: модель подставит, что найдёт.
+    const named = listAssistantToolPlugins().map((p) => p.name).filter((name) => new RegExp(`\\b${name}\\b`).test(context));
+    expect(named.sort()).toEqual([...new Set(calls.map((c) => c.tool))].sort());
+
+    const actor = await actorOf(agents.other.id);
+    for (const call of calls) {
+      const plugin = findAssistantToolPlugin(call.tool);
+      expect(plugin?.level, call.tool).toBe("C");
+      const declared = Object.keys((plugin!.parameters as { properties: Record<string, unknown> }).properties);
+      for (const key of Object.keys(call.args)) expect(declared, `${call.tool}.${key}`).toContain(key);
+      const extra = call.tool === "book_showing" ? { propertyId: property.id, at: "2099-01-01 12:00" } : spoken(call.tool, call.args);
+      // Время 2099 года book_showing отвергнет как «слишком далеко» — но уже ПОСЛЕ того, как принял клиента.
+      const prepared = createPendingAssistantAction(actor, call.tool, { ...call.args, ...extra });
+      if (call.tool === "book_showing") await expect(prepared).rejects.toMatchObject({ code: "SLOT_TOO_FAR" });
+      else await expect(prepared, call.tool).resolves.toMatchObject({ tool: call.tool });
+    }
+  });
+
+  it("«был, подберу другие» словами — та же дверь, что кнопка: показ отмечен, задача, кнопки в Шабнам сняты", async () => {
+    const { q, showing } = await mkOutcomeQuestion(agents.tg.id, { telegram: true });
+    await showingInRealPast(showing.id);
+    const stranger = await actorOf(agents.other.id);
+    await expect(createPendingAssistantAction(stranger, "answer_showing_question", { questionId: q.id, answer: "held", next: "pick_others" }))
+      .rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(createPendingAssistantAction(await actorOf(agents.tg.id), "answer_showing_question", { questionId: q.id, answer: "no" }))
+      .rejects.toMatchObject({ code: "WRONG_ANSWER" });
+
+    const owner = await actorOf(agents.tg.id);
+    const pending = await createPendingAssistantAction(owner, "answer_showing_question", { questionId: q.id, answer: "held", next: "pick_others" });
+    expect(pending.preview.becomes).toMatchObject({ Показ: "был", Дальше: "Подобрать другие" });
+    expect((await prisma.interaction.findUniqueOrThrow({ where: { id: showing.id } })).completedAt).toBeNull();
+
+    await confirmAssistantAction(pending.id, owner);
+    expect((await prisma.interaction.findUniqueOrThrow({ where: { id: showing.id } })).completedAt).not.toBeNull();
+    expect(await prisma.showingQuestion.findUniqueOrThrow({ where: { id: q.id } })).toMatchObject({ status: "ANSWERED", answer: "held", answeredVia: "assistant" });
+    expect(await prisma.interaction.count({ where: { clientId: showing.clientId, nextAction: "Подобрать другие объекты после показа" } })).toBe(1);
+    expect(editHtmlMessage.mock.calls.some(([chat, msg, html]) => chat === "555" && msg === 42 && String(html).includes("ответ словами"))).toBe(true);
+  });
+
+  it("«не договорились» словами закрывает вопрос; в группе инструмента нет", async () => {
+    const client = await mkClient(agents.tg.id);
+    await askShowingAgreement({ agentId: agents.tg.id, clientId: client.id, sourceType: "CALL", sourceId: `no-${client.id}`, proposedAt: null, propertyId: null, now: NOW });
+    const q = await prisma.showingQuestion.findUniqueOrThrow({ where: { dedupKey: `agreement:CALL:no-${client.id}` } });
+    const owner = await actorOf(agents.tg.id);
+    const pending = await createPendingAssistantAction(owner, "answer_showing_question", { questionId: q.id, answer: "no" });
+    await confirmAssistantAction(pending.id, owner);
+    expect(await prisma.showingQuestion.findUniqueOrThrow({ where: { id: q.id } })).toMatchObject({ status: "ANSWERED", answer: "no" });
+    await expect(createPendingAssistantAction({ ...owner, telegramPrivate: false }, "answer_showing_question", { questionId: q.id, answer: "no" }))
+      .rejects.toMatchObject({ code: "PRIVATE_CHAT_REQUIRED" });
   });
 });
 

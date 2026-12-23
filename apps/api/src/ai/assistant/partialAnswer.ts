@@ -107,6 +107,7 @@ const WRITE_LABELS: Record<string, Record<ReplyLanguage, string>> = {
   book_showing: { ru: "записала показ", tg: "намоишро навиштам" },
   reschedule_showing: { ru: "перенесла показ", tg: "намоишро гузарондам" },
   cancel_showing: { ru: "отменила показ", tg: "намоишро бекор кардам" },
+  answer_showing_question: { ru: "отметила ответ о показе", tg: "ҷавоби намоишро қайд кардам" },
   create_client: { ru: "завела клиента", tg: "мизоҷ сохтам" },
   change_property_price: { ru: "изменение цены", tg: "тағйири нарх" },
   change_property_status: { ru: "изменение статуса объекта", tg: "тағйири ҳолати объект" },

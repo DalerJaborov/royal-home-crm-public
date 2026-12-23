@@ -310,7 +310,7 @@ export const changePropertyStatusPlugin: AssistantWriteToolPlugin = {
   parameters: {
     type: "object",
     properties: {
-      ref: { type: "string", description: "Номер объекта: «ОБ-000088», «88» или id" },
+      ref: { type: "string", description: "Номер объекта: «ОБ-000088», «88» или id. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" },
       status: {
         type: "string",
         enum: ["AVAILABLE", "RESERVED", "SOLD", "WITHDRAWN"],

@@ -40,7 +40,7 @@ interface Snap {
 async function load(actor: AssistantActionActor, ref: string) {
   const role = await loadWriterRole(actor.agentId);
   if (isReadOnlyRole(role)) throw new AssistantActionError(403, "READ_ONLY_ROLE", "Только просмотр");
-  const { id } = await resolveRefOrThrow(ref);
+  const { id } = await resolveRefOrThrow(ref, actor);
   const property = await prisma.property.findUnique({ where: { id } });
   if (!property || property.deletedAt) throw new AssistantActionError(404, "ENTITY_NOT_FOUND", "Объект не найден");
   // Удаляет ведущий или приёмщик (не просто создатель карточки, передавший объект коллеге) либо руководство.
@@ -117,7 +117,7 @@ export const deletePropertyPlugin: AssistantWriteToolPlugin = {
   parameters: {
     type: "object",
     properties: {
-      ref: { type: "string", description: "Номер объекта: «ОБ-000088», «88» или id" },
+      ref: { type: "string", description: "Номер объекта: «ОБ-000088», «88» или id. Номер передавай так, как написал человек, с приставкой: «ПР-001299» не сокращай до «1299»" },
       reason: { type: "string", enum: [...PROPERTY_DELETE_REQUEST_REASONS], description: "Причина (необязательно)" },
       comment: { type: "string", description: "Комментарий (необязательно)" },
     },

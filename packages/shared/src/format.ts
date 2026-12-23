@@ -194,6 +194,29 @@ export function parseShortCode(query: string): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+/** Чей номер: объекта (ОБ, №, голое число), продавца (ПР) или клиента (ПК, ПО, старое КЛ). */
+export type ShortCodeKind = "property" | "seller" | "client";
+
+/**
+ * Номер карточки вместе с тем, ЧЕЙ он (охота за ошибками 22.12.2026). `parseShortCode` срезает
+ * любой префикс, и в поиске ОБЪЕКТА «ПР-000123» находил объект №123: у клиентов и объектов свои
+ * номера, а у 35 клиентов номер не больше наибольшего номера объекта — смена цены могла уйти на
+ * чужой объект. Поиск объекта берёт номер только отсюда (`parsePropertyShortCode`).
+ */
+export function classifyShortCode(query: string): { kind: ShortCodeKind; shortId: number } | null {
+  const shortId = parseShortCode(query);
+  if (shortId === null) return null;
+  const prefix = /^\s*(кл|пк|пр|по|об|kl|pk|pr|po|ob)/i.exec(query)?.[1]?.toLowerCase();
+  if (!prefix || prefix === "об" || prefix === "ob") return { kind: "property", shortId };
+  return { kind: prefix === "пр" || prefix === "pr" ? "seller" : "client", shortId };
+}
+
+/** Номер ОБЪЕКТА: «ОБ-000088», «№88», «88». Номер клиента или продавца — не объект: null. */
+export function parsePropertyShortCode(query: string): number | null {
+  const code = classifyShortCode(query);
+  return code?.kind === "property" ? code.shortId : null;
+}
+
 /** Склонение русских существительных по числу: pluralizeRu(0, ["задача","задачи","задач"]) → "задач". */
 export function pluralizeRu(n: number, [one, few, many]: [string, string, string]) {
   const mod10 = n % 10;
