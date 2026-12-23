@@ -11,7 +11,8 @@ import { prisma } from "../db.js";
 import { detectSpam } from "../lib/incomingSpam.js";
 import { looksTajik } from "../lib/listingAd.js";
 import { executeCustomerPublicModeration, requeueCustomerPublicModeration } from "../lib/customerPublicModeration.js";
-import { decidePublicComment, loadCustomerPublicModerationSwitches } from "../lib/customerPublicModerationPolicy.js";
+import { customerPublicDeleteAfterRefusedHide, decidePublicComment, loadCustomerPublicModerationSwitches,
+  type CustomerPublicModerationPlan } from "../lib/customerPublicModerationPolicy.js";
 import { finishExhaustedComments, finishUnconfirmedPublicReply } from "../lib/publicCommentStuck.js";
 import { detectHate } from "../lib/commentHate.js";
 import { describeBuyerMatch, matchBuyersForListing, OWNER_NOTE_PREFIX } from "../lib/ownerBuyerMatch.js";
@@ -1500,7 +1501,7 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
       // всё же модерируется (спам, ругань, предложение модели) — иначе номер покупателя терялся навсегда.
       if ((draft.status !== "moderate" && draft.status !== "moderation_proposal") ||
           // Признак продавца считаем при любом положении рубильника: номер продавца заявкой не становится (ревью 09.12).
-          decidePublicComment(row.text, { smear: true }).buyerIntent) {
+          decidePublicComment(row.text, { smear: true, deleteAfterRefusedHide: false }).buyerIntent) {
         // Личное и скрытие на этой полосе делает только ядро (P12): разговора от этого файла нет — заявка сразу в раздачу.
         await createLeadFromCommentPhone({ ...row, channel: row.channel as "INSTAGRAM" | "FACEBOOK" | "YOUTUBE" },
           "Номер из комментария: комментарий ведёт ядро, бот человеку в личные не писал — позвоните и узнайте, что нужно.");
@@ -1919,12 +1920,18 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
     const result = await moderateOrNote(row, "hide", () => hideComment(row.channel, row.commentId, account.token));
     return finishModeration(row, result, `smear: ${plan.reason ?? codeDecision.note ?? ""}`);
   }
+  // Meta отказала скрыть рекламу — удалить, если включён рубильник (охота 22.12.2026, по умолчанию выключен).
+  const hideOrFallbackDelete = async (category: CustomerPublicModerationPlan) => {
+    const hidden = await moderateOrNote(row, "hide", () => hideComment(row.channel, row.commentId, account.token));
+    if (hidden.outcome !== "refused" || !customerPublicDeleteAfterRefusedHide(category, moderationSwitches)) return hidden;
+    return moderateOrNote(row, "delete", () => deleteComment(row.channel, row.commentId, account.token));
+  };
   if (plan?.category === "agency_ad") {
     const action = plan.steps.includes("delete") ? "delete" : "hide";
     // Отказ площадки удалить не мешает завести номер (02.10.2026): раньше
     // исключение из удаления обрывало ход, и лид «Прочее» не заводился вовсе.
-    const result = await moderateOrNote(row, action, () => action === "delete"
-      ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
+    const result = action === "delete" ? await moderateOrNote(row, "delete", () => deleteComment(row.channel, row.commentId, account.token))
+      : await hideOrFallbackDelete(plan);
     await createLeadFromCompetitorAd(row, "OTHER").catch((err) => {
       void logSystemError("meta", `Реклама агентства ${row.commentId}: лид «Прочее» не заведён: ${describeError(err)}`);
     });
@@ -1947,8 +1954,8 @@ export async function handleComment(row: QueuedComment): Promise<keyof CommentRu
   }
   if (plan?.category === "foreign_ad") {
     const action = plan.steps.includes("delete") ? "delete" : "hide";
-    const result = await moderateOrNote(row, action, () => action === "delete"
-      ? deleteComment(row.channel, row.commentId, account.token) : hideComment(row.channel, row.commentId, account.token));
+    const result = action === "delete" ? await moderateOrNote(row, "delete", () => deleteComment(row.channel, row.commentId, account.token))
+      : await hideOrFallbackDelete(plan);
     return finishModeration(row, result, `foreign_ad: ${plan.reason ?? codeDecision.note ?? ""}`);
   }
 

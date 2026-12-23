@@ -131,7 +131,7 @@ export function commentLeadBlocked(text: string): string | null {
   // Повторное ревью 09.12: объявление продавца без порога старого детектора («хонаи фуруши дорем … занг занед»),
   // чужая реклама и клевета — по ОДНОМУ решению с модерацией (decidePublicComment). Номер продавца или рекламщика
   // клиентской заявкой не становится, при любом положении рубильника заявки.
-  if (decidePublicComment(text, { smear: true }).noBuyerLead) return "seller_or_advert";
+  if (decidePublicComment(text, { smear: true, deleteAfterRefusedHide: false }).noBuyerLead) return "seller_or_advert";
   return null;
 }
 

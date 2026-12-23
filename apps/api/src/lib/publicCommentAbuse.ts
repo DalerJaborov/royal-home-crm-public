@@ -35,6 +35,7 @@ import { BW, EW, TAIL } from "../ai/wordBoundary.js";
 import { extractAllPhones } from "./shared/phoneText.js";
 import { isOwnAgencyNumber } from "./publicAgencyContact.js";
 import { findPhoneSpans } from "./phoneTextMask.js";
+import { detectListingAd } from "./listingAd.js";
 
 const re = (source: string) => new RegExp(source, "iu");
 
@@ -169,8 +170,10 @@ const ASKS_US_TO_SELL = re(
   `(${BW}помоги(те)?\\s+(мне\\s+)?продать${EW}|${BW}продать\\s+(через\\s+вас|вам)${EW}|${BW}(кумак|кӯмак)\\s+кунед${EW}|` +
     `${BW}(ёр[ӣи]|ёри)\\s+д[иӣ][ҳх]ед${EW}|${BW}шумо\\s+гиред${EW}|${BW}бо\\s+шумо\\s+кор${TAIL})`
 );
+// «Продаю квартиру, помогите» (охота 22.12.2026): просьба о помощи рядом со словом продажи — тоже просьба к нам.
+const HELP_WITH_SALE = re(`${BW}(помоги(те)?|кумак|кӯмак|ёр[ӣи]\\s+д[иӣ][ҳх]ед)${EW}`);
 export function commentAsksUsToSell(text: string): boolean {
-  return ASKS_US_TO_SELL.test(text);
+  return ASKS_US_TO_SELL.test(text) || (HELP_WITH_SALE.test(text) && (RU_SELL.test(text) || SELL_TG.test(text) || SELL_ADJ.test(text)));
 }
 
 // ─── Клевета, предостережение ─────────────────────────────────────────────────
@@ -480,11 +483,34 @@ const RU_SPEC = re(
   `(\\d\\s*(кв|м2|м²|комн|сот|этаж)|${BW}(комнат${TAIL}|комн${EW}|этаж${TAIL}|сот(ок|ки|ка)${EW}|цен(а|ы|у)${EW}|хозяин${TAIL}|срочн${TAIL}|новостройк${TAIL}|участ(ок|ка)${EW}))`
 );
 
+/**
+ * Охота 22.12.2026: «…хонаи замини фурухта мешавад 10 сотик…» (продаётся), «Мефурӯшам хонаамро, 3 хонагӣ» (продаю) и
+ * «Мо хона дорем, 3 хонага, 5 ошёна» (есть у нас) — тоже объявления, если рядом признаки жилья (комнаты, этаж, сотки).
+ */
+const SELL_TG = re(`(${BW}ф[уӯ]р[уӯ]хта\\s+мешав${TAIL}|${BW}ме(фур[уӯ]ш|фрӯш|фруш)(ам|ем)${EW})`);
+const HAVE_PROPERTY = re(`${BW}(хона|[хҳ]авл[иӣ]|квартира|замин|участ(ок|ка)|котлован|катлаван)${TAIL}\\s+(\\p{L}+\\s+){0,2}(дорем|дорам|дорум)${EW}`);
+const HOUSE_SPEC = re(`(\\d\\s*-?\\s*(хонаг${TAIL}|комн${TAIL}|ош[её]на${TAIL}|этаж${TAIL}|сот${TAIL}|кв${EW}|м2|м²)|${BW}(хонагӣ|хонага|сотик|сотих|сотиқ|ошёна|ошена|этаж)${TAIL})`);
+
 /** Объявление продавца недвижимости (для плана модерации, не для заявки) — или false. */
 export function detectSellerOffer(text: string): boolean {
   const trimmed = text.trim();
   // «касе харидан мехохад, занг занед» — продавец зовёт покупателей, а не покупатель (S29 ревью 09.12).
   if (!trimmed || trimmed.includes("?") || (BUYER.test(trimmed) && !CALL_TO_BUYERS.test(trimmed))) return false;
   if (SELL_ADJ.test(trimmed)) return SELLER_HAS.test(trimmed) || SELLER_SIGN.test(trimmed) || foreignPhones(trimmed).length > 0;
+  if (SELL_TG.test(trimmed) || HAVE_PROPERTY.test(trimmed)) return HOUSE_SPEC.test(trimmed) || SELLER_SIGN.test(trimmed) || foreignPhones(trimmed).length > 0;
   return RU_SELL.test(trimmed) && !RU_BUYER_ASK.test(trimmed) && RU_SPEC.test(trimmed);
+}
+
+/**
+ * ОДНА ДВЕРЬ «ОБЪЯВЛЕНИЕ ПРОДАВЦА ПОД ПОСТОМ» (охота 22.12.2026). Раньше их было два с разными ответами: модерация
+ * (`detectListingAd` + `detectSellerOffer`) и ответ бота (`customerPublicSellerOffer`, свой список, где «нарх» делал
+ * продавца покупателем). Теперь оба читают эту функцию: старый детектор с номером и двумя признаками, а без номера —
+ * `detectSellerOffer` (`withoutPhone`: под рубильником чужой рекламы у модерации, всегда — у текста ответа).
+ * Продавец, который просит НАС помочь («продаю квартиру, помогите»), — клиент, не объявление: null.
+ */
+export function detectSellerAdvert(text: string, options: { withoutPhone: boolean }): { reason: string } | null {
+  if (!text.trim() || commentAsksUsToSell(text)) return null;
+  const listing = detectListingAd(text);
+  if (listing) return { reason: listing.reason };
+  return options.withoutPhone && detectSellerOffer(text) ? { reason: "объявление продавца" } : null;
 }

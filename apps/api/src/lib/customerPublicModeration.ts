@@ -13,8 +13,8 @@ import { lockPublicCommentSourceTx, publicCommentOrigin, readPublicSourceRow, re
 import { decodeCustomerAgentRevision } from "./customerAgentRevision.js";
 import { loadVerifiedCustomerAgentRevision } from "./customerAgentRegistration.js";
 import { accountBrandName } from "../messengers/accounts.js";
-import { customerPublicModerationPlan, customerSellerPrivateReply, loadCustomerPublicModerationSwitches,
-  PUBLIC_MODERATION_WINDOW_MS, type CustomerPublicModerationPlan, type CustomerPublicModerationSwitches } from "./customerPublicModerationPolicy.js";
+import { customerPublicDeleteAfterRefusedHide, customerPublicModerationPlan, customerSellerPrivateReply, loadCustomerPublicModerationSwitches,
+  PUBLIC_MODERATION_WINDOW_MS, type CustomerPublicEffectKind, type CustomerPublicModerationPlan, type CustomerPublicModerationSwitches } from "./customerPublicModerationPolicy.js";
 import { strongForeignAdSignal } from "./publicCommentAbuse.js";
 import { logSystemError } from "./systemError.js";
 import { dushanbeWallClock } from "./dushanbeTime.js";
@@ -78,7 +78,12 @@ export async function executeCustomerPublicModeration(principal: PublicCommentPr
   const dayKey = dushanbeWallClock(new Date()).toISOString().slice(0, 10);
   let result: Outcome = "SUPPRESSED", privateReplyId: string | null = null, privateReplyText: string | null = null;
   const notes: string[] = [];
-  for (const kind of plan.steps) {
+  // Meta отказала скрыть рекламу, а рубильник «удалять, если не дали скрыть» включён (охота 22.12.2026): удаление
+  // идёт в план сразу после отказа, без повторов скрытия. Без рубильника — как раньше: повтор скрытия в окне.
+  const deleteFallback = customerPublicDeleteAfterRefusedHide(plan, switches);
+  const steps: Array<CustomerPublicEffectKind> = [...plan.steps];
+  for (let index = 0; index < steps.length; index++) {
+    const kind = steps[index]!;
     // Private reply targets the original comment BEFORE deletion. A thread/window
     // restriction is an explicit non-send; it never becomes a fake receipt.
     if (kind === "private_reply" && (original.target.parentId || now - origin.originalReceivedAt >= 7 * DAY)) {
@@ -172,6 +177,11 @@ export async function executeCustomerPublicModeration(principal: PublicCommentPr
       "outcomeReason"=${reason},"finishedAt"=now() WHERE "id"=${id} AND "status"='IN_FLIGHT'`;
     if (count !== 1) return "held";
     notes.push(`${kind}:${result.toLowerCase()}`);
+    if (kind === "hide" && result === "REFUSED" && deleteFallback) {
+      if (!steps.includes("delete")) steps.push("delete");
+      notes.push("delete_after_refused_hide");
+      continue;
+    }
     // Provably not applied (see RESUME / RETRY above): the comment is still visible.
     // Leave the source WORKING for the caller to requeue inside the window; the
     // expiry sweep turns a window that ran out into `moderation_expired` for a human.

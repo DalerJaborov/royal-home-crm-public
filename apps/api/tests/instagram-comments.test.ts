@@ -23,6 +23,12 @@ import {
  */
 
 const { decide } = vi.hoisted(() => ({ decide: vi.fn() }));
+/** Модель ОТВЕТА не звалась. Фоновые задачи карточки из соседнего теста («score-client», «card-fill», «client-current-intents»)
+ * приходят в тот же мок по времени — их не считаем (22.12.2026: падало только в полном прогоне файла). */
+const BACKGROUND_AI = new Set(["card-fill", "client-current-intents", "score-client"]);
+function expectNoReplyModel() {
+  expect(decide.mock.calls.filter((c) => !BACKGROUND_AI.has((c[0] as { endpoint?: string } | undefined)?.endpoint ?? ""))).toHaveLength(0);
+}
 vi.mock("../src/ai/client.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/ai/client.js")>()),
   callAiText: decide }));
@@ -496,7 +502,7 @@ describe("обработка комментария", () => {
     });
 
     expect(await handleComment(row)).toBe("skipped");
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     expect(graphHit("/replies")).toHaveLength(0);
   });
 
@@ -917,7 +923,7 @@ describe("обработка комментария", () => {
      * пишет ещё раз. Отвечаем публично один раз: «мы уже написали вам в директ».
      */
     expect(await handleComment(row)).toBe("replied");
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     expect(graphHit("/me/messages")).toHaveLength(0);
     expect(graphHit("/replies")).toHaveLength(1);
     expect((await prisma.instagramComment.findUnique({ where: { id: row.id } }))?.note).toBe("lm_author_nudged");
@@ -928,7 +934,7 @@ describe("обработка комментария", () => {
      */
     const again = await queueComment("pending-lm-2", { authorId, text: "ало" });
     expect(await handleComment(again)).toBe("skipped");
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     expect(graphHit("/replies")).toHaveLength(1);
     expect((await prisma.instagramComment.findUnique({ where: { id: again.id } }))?.note).toBe("lm_author_pending");
 
@@ -967,7 +973,7 @@ describe("обработка комментария", () => {
 
     expect(await handleComment(row as QueuedComment)).toBe("skipped");
     // Ни модель, ни Instagram даже не спрашиваем: круг оборван до всех расходов.
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     expect(graphCalls).toHaveLength(0);
     expect((await prisma.instagramComment.findUnique({ where: { id: row.id } }))?.note).toBe("loop_guard");
   });
@@ -1268,7 +1274,7 @@ describe("чистка комментариев от спама", () => {
     const outcome = await handleComment(row);
     expect(outcome).toBe("hidden");
     // Главное: ход модели не потрачен.
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     // И комментарий действительно скрыт в Instagram: запрос ушёл на сам
     // комментарий с телом {hide: true} (см. hideComment в comments.ts).
     const hideCalls = graphCalls.filter((c) => (c.body as { hide?: boolean } | undefined)?.hide === true);
@@ -1290,7 +1296,7 @@ describe("чистка комментариев от спама", () => {
       text: "Ман духтари махала ободкоронам инами сохтумон ай 2023 ховай дуруг меган бахудо рисковать накунен",
     });
     expect(await handleComment(row)).toBe("hidden");
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     expect(graphCalls.filter((c) => (c.body as { hide?: boolean } | undefined)?.hide === true)).toHaveLength(1);
     const saved = await prisma.instagramComment.findUniqueOrThrow({ where: { commentId: row.commentId }, select: { status: true, note: true } });
     expect(saved.status).toBe("HIDDEN");
@@ -1302,7 +1308,7 @@ describe("чистка комментариев от спама", () => {
       text: "МЕХОҲЕД СОҲИБИ ДАРОМАД ШАВЕД? Мехоҳед аз хона нишаста кор кунед ва даромади иловагӣ ба даст оред? Ба дастаи лонгрич ҳамроҳ шавед!",
     });
     expect(await handleComment(ad)).toBe("hidden");
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     const saved = await prisma.instagramComment.findUniqueOrThrow({ where: { commentId: ad.commentId }, select: { note: true } });
     expect(saved.note).toMatch(/foreign_ad: сетевой маркетинг/);
   });
@@ -1357,7 +1363,7 @@ describe("частное объявление под постом (24.09.2026)",
     const row = await queueComment("listing-ad", { authorId, authorName, text: SAF_TEXT });
 
     expect(await handleComment(row)).toBe("hidden");
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     expect(graphHit("/replies")).toHaveLength(0);
     const hide = graphCalls.find((c) => c.body && "hide" in c.body);
     expect(hide?.body).toMatchObject({ hide: true });
@@ -1444,7 +1450,7 @@ describe("частное объявление под постом (24.09.2026)",
   it("мат удаляется сразу, без модели", async () => {
     const row = await queueComment("hate", { authorId: `author-hate-${runId}`, text: "Иди нахуй со своими ценами" });
     expect(await handleComment(row)).toBe("deleted");
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     expect(graphCalls.find((c) => c.method === "DELETE")?.url).toContain(row.commentId);
   });
 
@@ -1454,9 +1460,7 @@ describe("частное объявление под постом (24.09.2026)",
       text: "Агентство недвижимости, большой выбор квартир во всех районах, подписывайтесь @dom_dushanbe",
     });
     expect(await handleComment(row)).toBe("hidden");
-    // Фоновая оценка карточки из соседнего теста («score-client») может прийти сюда: модель ОТВЕТА не зовётся.
-    const background = new Set(["card-fill", "client-current-intents", "score-client"]);
-    expect(decide.mock.calls.filter((c) => !background.has((c[0] as { endpoint?: string }).endpoint ?? ""))).toHaveLength(0);
+    expectNoReplyModel();
     expect(graphHit("/me/messages")).toHaveLength(0);
     expect(graphCalls.find((c) => c.method === "DELETE")).toBeUndefined();
     expect(graphCalls.find((c) => c.body && "hide" in c.body)?.url).toContain(row.commentId);
@@ -1468,7 +1472,7 @@ describe("частное объявление под постом (24.09.2026)",
       text: "Риелтор, помогу продать быстро, позвоните 927002090",
     });
     expect(await handleComment(row)).toBe("deleted");
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     expect(graphCalls.find((c) => c.method === "DELETE")?.url).toContain(row.commentId);
   });
 
@@ -1491,7 +1495,7 @@ describe("частное объявление под постом (24.09.2026)",
       text: "Хона дорем да Сино. Хона 58квадрат да 5 этаж. Нарх 580. Хазор сомон номер 980001010 занг занед",
     });
     await handleComment(row);
-    expect(decide).not.toHaveBeenCalled();
+    expectNoReplyModel();
     // Письмо собственнику ушло, хотя скрыть объявление площадка не дала.
     expect(graphHit("/me/messages").length).toBeGreaterThan(0);
     const saved = await prisma.instagramComment.findUnique({ where: { id: row.id } });

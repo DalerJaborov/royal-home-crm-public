@@ -2142,6 +2142,7 @@ function BotCommentsSection() {
   const updateSettings = useUpdateSettings();
   const failureWatchOn = settings?.commentFailureWatchEnabled ?? true;
   const smearOn = settings?.commentSmearModerationEnabled ?? true;
+  const deleteFallbackOn = settings?.commentDeleteAfterRefusedHideEnabled ?? false;
 
   return (
     <SettingsSection icon={MessageCircle} title="Комментарии под постами Instagram">
@@ -2180,6 +2181,17 @@ function BotCommentsSection() {
           smearOn
             ? "«Они врут, не рискуйте», сетевой маркетинг, чужие услуги и агитация скрываются до ответа бота. Реклама с чужим номером или ссылкой удаляется. О каждой клевете приходит уведомление: если это была настоящая жалоба, верните комментарий в разделе «Комментарии»."
             : "Не скрываем: такие комментарии останутся под постами открытыми, а бот ответит на них как на обычные."
+        }
+      />
+
+      <SwitchRow
+        title="Удалять объявления, которые Instagram не дал скрыть"
+        on={deleteFallbackOn}
+        onToggle={() => updateSettings.mutate({ commentDeleteAfterRefusedHideEnabled: !deleteFallbackOn })}
+        hint={
+          deleteFallbackOn
+            ? "Если Instagram или Facebook откажет скрыть объявление продавца или чужую рекламу, бот удалит его. Удаление нельзя отменить. Вопросы и жалобы клиентов, клевету и рассылку бот так не удаляет."
+            : "Не удаляем: объявление, которое Instagram не дал скрыть, останется под постом, а в ленте «Комментарии» будет видно, что скрыть не удалось."
         }
       />
 

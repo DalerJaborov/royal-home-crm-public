@@ -566,6 +566,23 @@ it("provider success:false cannot become hidden/deleted or authorize private out
   // A third run cannot repeat anything: every step is final and the source is closed.
   const third=moderationWire(retry); expect(await handle(retry)).toBe("skipped"); expect(third).toEqual([]);
 });
+it("hide refused + 'delete if not hidden' switch ON: the seller advert is deleted at once, outreach first (hunt 22.12)", async () => {
+  await prisma.settings.update({where:{id:"singleton"},data:{commentDeleteAfterRefusedHideEnabled:true}});
+  try {
+    const f=await fixture(sellerAdvert),calls=moderationWire(f,"false_hide");
+    expect(await handle(f)).toBe("deleted"); expect(calls).toEqual(["hide","private_reply","delete"]);
+    const row=await prisma.instagramComment.findUniqueOrThrow({where:{id:f.ref.id}});
+    expect(row.note).toMatch(/^managed_core:seller_ad;hide:refused;delete_after_refused_hide;private_reply:accepted;delete:accepted/);
+    expect(row.hiddenAt).toBeNull();
+  } finally { await prisma.settings.update({where:{id:"singleton"},data:{commentDeleteAfterRefusedHideEnabled:false}}); }
+});
+it("hide refused + switch ON never deletes smear: only the hide is retried (hunt 22.12)", async () => {
+  await prisma.settings.update({where:{id:"singleton"},data:{commentDeleteAfterRefusedHideEnabled:true}});
+  try {
+    const f=await fixture("Не покупайте у них, они все врут и обманывают людей, мошенники"),calls=moderationWire(f,"false_hide");
+    await handle(f); expect(calls.filter(c=>c==="delete")).toEqual([]);
+  } finally { await prisma.settings.update({where:{id:"singleton"},data:{commentDeleteAfterRefusedHideEnabled:false}}); }
+});
 it("an ACCEPTED step is resumed, not repeated, when a later step is refused (09.12)", async () => {
   const f=await fixture("📢 РЕКЛАМА РОЙГОН Хизматрасонӣ ё мол доред? Ба WhatsApp муроҷиат кунед. +992 000 000 106");
   let deleteRefused=true; const calls:string[]=[];
@@ -627,7 +644,7 @@ it("smear is hidden by code before any model turn, never deleted without a compe
   await prisma.settings.update({where:{id:"singleton"},data:{commentSmearModerationEnabled:false}});
   try {
     const switches=await loadCustomerPublicModerationSwitches();
-    expect(switches).toEqual({smear:false}); expect(customerPublicModerationPlan(smearText,switches)).toBeNull();
+    expect(switches).toEqual({smear:false,deleteAfterRefusedHide:false}); expect(customerPublicModerationPlan(smearText,switches)).toBeNull();
   } finally { await prisma.settings.update({where:{id:"singleton"},data:{commentSmearModerationEnabled:true}}); }
 });
 it("moderation keeps its own 15-minute window past the model's 120 s deadline, then names it for a person (09.12)", async () => {

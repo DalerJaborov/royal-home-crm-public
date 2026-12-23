@@ -72,6 +72,12 @@ export const SETTINGS_SWITCHES = [
     defaultOn: true,
   },
   {
+    key: "commentDeleteAfterRefusedHideEnabled",
+    label: "Удалять объявления продавцов, которые Instagram не дал скрыть",
+    hint: "Включите — если Instagram или Facebook откажет скрыть объявление продавца или чужую рекламу, бот удалит его. Удаление нельзя отменить.",
+    defaultOn: false,
+  },
+  {
     key: "ropTransferAlertEnabled",
     label: "Уведомлять директора о передачах РОП",
     hint: "Выключите — директор не получит кнопки «Подтвердить / Отклонить» на передачи клиентов от РОП.",

@@ -2,10 +2,10 @@ import { brandize } from "../ai/brandPattern.js";
 import { prisma } from "../db.js";
 import { detectSpam } from "./incomingSpam.js";
 import { detectHate } from "./commentHate.js";
-import { detectAgencyAd, detectListingAd } from "./listingAd.js";
+import { detectAgencyAd } from "./listingAd.js";
 import { looksLikeRentRequest } from "../ai/rentGuard.js";
 import { AGENCY_FACTS } from "../ai/agencyFacts.js";
-import { commentAsksUsToSell, commentRecommendsUs, customerBuyerEvidence, customerCommentIntent, detectForeignAd, detectSellerOffer, detectSmear } from "./publicCommentAbuse.js";
+import { commentAsksUsToSell, commentRecommendsUs, customerBuyerEvidence, customerCommentIntent, detectForeignAd, detectSellerAdvert, detectSmear } from "./publicCommentAbuse.js";
 
 export type CustomerPublicEffectKind = "hide" | "delete" | "private_reply";
 /** How long a deterministic moderation may still act after the comment arrived (09.12.2026).
@@ -24,10 +24,14 @@ export interface CustomerPublicModerationPlan {
 export interface CustomerPublicModerationSwitches {
   /** Settings.commentSmearModerationEnabled: smear + foreign business adverts. */
   smear: boolean;
+  /** Settings.commentDeleteAfterRefusedHideEnabled (охота 22.12.2026, по умолчанию ВЫКЛЮЧЕН): Meta отказала скрыть
+   * объявление продавца или чужую рекламу — удалить его. Удаление необратимо, поэтому только по рубильнику. */
+  deleteAfterRefusedHide: boolean;
 }
 export async function loadCustomerPublicModerationSwitches(): Promise<CustomerPublicModerationSwitches> {
-  const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { commentSmearModerationEnabled: true } });
-  return { smear: s?.commentSmearModerationEnabled ?? true };
+  const s = await prisma.settings.findUnique({ where: { id: "singleton" },
+    select: { commentSmearModerationEnabled: true, commentDeleteAfterRefusedHideEnabled: true } });
+  return { smear: s?.commentSmearModerationEnabled ?? true, deleteAfterRefusedHide: s?.commentDeleteAfterRefusedHideEnabled ?? false };
 }
 
 /** Existing conservative classifiers, not a model's permission to delete.
@@ -60,8 +64,9 @@ export function decidePublicComment(text: string, switches: CustomerPublicModera
   if (commentAsksUsToSell(text)) {
     return { plan: spamOrHate(text), buyerIntent: true, noBuyerLead: false };
   }
-  const listing = detectListingAd(text);
-  const seller = !!listing || (switches.smear && detectSellerOffer(text));
+  // Одна дверь «объявление продавца» с ответом бота (охота 22.12.2026, publicCommentAbuse.ts::detectSellerAdvert).
+  const advert = detectSellerAdvert(text, { withoutPhone: switches.smear });
+  const seller = !!advert;
   const agency = detectAgencyAd(text);
   // Contact words ("позвоните", "мой номер", "занг занед") cancel moderation only when the text has no
   // seller/agency sign; for a seller advert only real buyer words do (re-review 09.12: "…занг занед 904…").
@@ -86,7 +91,7 @@ export function decidePublicComment(text: string, switches: CustomerPublicModera
   }
   // detectSellerOffer: "хонаи фуруши дорем" without the old detector's phone/two-sign threshold (audit A3, 09.12).
   if (seller) {
-    const note = listing?.reason ?? "объявление продавца";
+    const note = advert?.reason ?? "объявление продавца";
     if (!AGENCY_FACTS.rent && looksLikeRentRequest(text)) return { plan: { category: "spam", steps: ["hide"] }, buyerIntent, noBuyerLead: true, note };
     return { plan: { category: "seller_ad", steps: ["hide", "private_reply", "delete"] }, buyerIntent, noBuyerLead: true, note };
   }
@@ -98,6 +103,16 @@ export function decidePublicComment(text: string, switches: CustomerPublicModera
       noBuyerLead: true, note: ad.reason };
   }
   return { plan: null, buyerIntent, noBuyerLead: false };
+}
+
+/**
+ * КАКИЕ КАТЕГОРИИ МОЖНО УДАЛИТЬ, ЕСЛИ META НЕ ДАЛА ИХ СКРЫТЬ (охота 22.12.2026: три объявления продавцов остались висеть
+ * с `hide:refused`, удаление даже не пробовали). Только реклама: объявление продавца, реклама агентства, чужие услуги.
+ * Клевета (решение 09.12: только скрыть), рассылка и мат сюда не входят; покупатель и жалоба до плана не доходят вовсе.
+ */
+const DELETE_AFTER_REFUSED_HIDE: ReadonlySet<CustomerPublicModerationCategory> = new Set(["seller_ad", "agency_ad", "foreign_ad"]);
+export function customerPublicDeleteAfterRefusedHide(plan: CustomerPublicModerationPlan, switches: CustomerPublicModerationSwitches): boolean {
+  return switches.deleteAfterRefusedHide && DELETE_AFTER_REFUSED_HIDE.has(plan.category);
 }
 
 function spamOrHate(text: string): CustomerPublicModerationPlan | null {
