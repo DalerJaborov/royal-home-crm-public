@@ -7,6 +7,7 @@ import { finishUnsentPublicAgentFailure, requeueUnsentPublicAgentPlan } from "./
 // No direct sender or legacy funnel dependency.
 import { isDeepStrictEqual } from 'node:util';
 import { prisma } from '../db.js';
+import { logSystemError } from './systemError.js';
 import { loadPeerAiBudget, spendAiTurns } from './aiDailyBudget.js';
 import { runCustomerAgentTurn, safeCauseCode, customerCoreFailureTransient, type CustomerAgentAwaitContext } from '../ai/customerAgentCore.js';
 import type { CustomerAgentEvidence } from '../ai/customerAgentRenderer.js';
@@ -132,6 +133,15 @@ export async function prepareCustomerPublicAgentDraft(ref: PublicSourceRef): Pro
         const code = publication.permalink ? recruitmentPostCode(publication.permalink) : null;
         if (!catalog && code) recruitmentPositionKey = (await readRecruitmentPositions()).find(row => row.postCodes.includes(code))?.key;
       }
+    }
+    // ОБЪЕКТ ПОСТА — В СТРОКУ КОММЕНТАРИЯ (охота 22.12.2026: propertyId был пуст у 252 из 252 комментариев ядра). Только когда
+    // публикация — ровно один объект; подборку не угадываем. Поле не входит в ревизию источника (триггер
+    // customer_public_source_revisions), поэтому ход не сбивает; ставится один раз. Его читают лента «Комментарии» и
+    // переход в личку (карточка объекта).
+    if (original.source.table === 'meta' && catalog?.ids.length === 1) {
+      await prisma.instagramComment.updateMany({ where: { id: original.source.id, propertyId: null }, data: { propertyId: catalog.ids[0] } })
+        .catch(err => void logSystemError('meta', `Объект поста не записан в комментарий: ${err instanceof Error ? err.message : String(err)}`.slice(0, 300),
+          { dedupKey: 'public-comment-property-id' }));
     }
     const baseContext = await loadCustomerPublicThreadContext(principal, revision);
     // The model also learns who the comment talks to (a server verdict; the skip itself was decided above).

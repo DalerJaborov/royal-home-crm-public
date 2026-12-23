@@ -251,7 +251,8 @@ it("actual publication-mapped price is useful, private street and CRM ID never r
   expect(w.stats()).toEqual({ counts: 1, generations: 1, unexpected: 0 });
   expect(decodeCustomerOutboxPublicData(await part(f))).toMatchObject({ observations: [
     { kind: "publication_properties", cards: [{ propertyId: property.id }] },
-  ] });
+  ] });  // Hunt 22.12: the post's object is remembered on the comment row (feed, DM transfer).
+  expect((await prisma.instagramComment.findUniqueOrThrow({ where: { id: f.ref.id } })).propertyId).toBe(property.id);
 });
 it("actual publication-mapped floor answers the question without phone, private address or an unrelated questionnaire", async () => {
   const f=await fixture("Какой этаж?");
