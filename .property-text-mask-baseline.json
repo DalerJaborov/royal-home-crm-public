@@ -299,6 +299,10 @@
       "count": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
+    "apps/api/src/lib/chatTitle.ts": {
+      "count": 1,
+      "reason": "interest.title — подпись чата из памяти бота («Продаёт 3к · Сино»), не поле объекта; номер закрывает clientNamePhoneSafe по праву clients.viewPhone, ориентир объекта уже прошёл hidePhonesCompletely"
+    },
     "apps/api/src/lib/clientAutopilot.ts": {
       "danger": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
@@ -1209,6 +1213,10 @@
       "count": 1,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
+    "apps/api/src/routes/clients/sellerObject.ts": {
+      "count": 1,
+      "reason": "interest.title — подпись чата из памяти бота («Продаёт 3к · Сино»), не поле объекта; номер закрывает clientNamePhoneSafe по праву clients.viewPhone, ориентир объекта уже прошёл hidePhonesCompletely"
+    },
     "apps/api/src/routes/clients/suggestions.ts": {
       "danger": 2,
       "reason": "учтено при вводе сторожа: ответ REST"
@@ -1218,7 +1226,7 @@
       "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/conversations.ts": {
-      "count": 3,
+      "count": 2,
       "danger": 2,
       "reason": "учтено при вводе сторожа: ответ REST"
     },

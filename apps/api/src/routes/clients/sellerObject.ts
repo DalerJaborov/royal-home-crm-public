@@ -107,12 +107,12 @@ sellerObjectRouter.get("/:id/seller-object", requireAuth, async (req, res) => {
 
   // Подпись из памяти бота — один запрос на до пяти диалогов (lib/chatTitle.ts), первая непустая по свежести.
   const rowFacts = await loadChatRowFacts(botConversations.map((c) => c.id));
-  const chatTitle = botConversations.map((c) => rowFacts.get(c.id)?.interest?.title).find((t): t is string => !!t) ?? null;
+  const spoken = botConversations.map((c) => rowFacts.get(c.id)?.interest?.title).find((t): t is string => !!t) ?? null;
 
   const summary: SellerObjectSummary = {
     clientId: client.id,
     isSeller: true,
-    chatSummary: chatTitle ? clientNamePhoneSafe(chatTitle, can(req, "clients.viewPhone")) : null,
+    chatSummary: spoken ? clientNamePhoneSafe(spoken, can(req, "clients.viewPhone")) : null,
     photoCount,
     // Планировки различает только оценка снимков (ChatPhotoInsight), а её ключ —
     // sha256 СОДЕРЖИМОГО файла: чтобы сопоставить, пришлось бы читать с диска все

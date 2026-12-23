@@ -5,7 +5,7 @@ import request from "supertest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db.js";
 import { signAccessToken } from "../src/auth/jwt.js";
-import { chatDay, chatTitle } from "../src/lib/chatTitle.js";
+import { chatDay, chatDisplayName } from "../src/lib/chatTitle.js";
 
 /**
  * НАЗВАНИЕ ЧАТА — ОДНА ДВЕРЬ (владелец 24.12.2026: «почему чаты приходят без имени»). Список «Чатов» (сгруппированный),
@@ -121,7 +121,7 @@ describe("одно название на все экраны", () => {
   it("сторож: правило названия не копируется в маршруте и в экранах", () => {
     const route = fs.readFileSync(path.resolve(__dirname, "../src/routes/conversations.ts"), "utf8");
     expect(route).not.toContain("\"Без имени\"");
-    expect(route.match(/chatTitle\(/g)?.length).toBe(1);
+    expect(route.match(/chatDisplayName\(/g)?.length).toBe(1);
     const webDir = path.resolve(__dirname, "../../web/src");
     const offenders = ["components/look/chats/RoyalDialogRow.tsx", "components/mobile/MobileChatsList.tsx", "components/Rh2DialogRow.tsx",
       "components/home/ManagerHome.tsx", "components/home/mh/MobileManagerHome.tsx", "components/look/home/blocks/manager.tsx"]
@@ -130,19 +130,19 @@ describe("одно название на все экраны", () => {
   });
 });
 
-describe("chatTitle: чистое правило", () => {
+describe("chatDisplayName: чистое правило", () => {
   const base = { name: null, interest: null, subscriberId: WA_ID, createdAt: new Date("2026-12-24T20:00:00Z"), phonesAllowed: true };
   it("без права на источник канал не называется и номер WhatsApp не показывается", () => {
-    expect(chatTitle({ ...base, channel: "WHATSAPP", canSeeOrigin: false })).toEqual({ name: "Клиент, 25 дек", unnamed: true });
-    expect(chatTitle({ ...base, channel: "INSTAGRAM", canSeeOrigin: false }).name).toBe("Клиент, 25 дек");
+    expect(chatDisplayName({ ...base, channel: "WHATSAPP", canSeeOrigin: false })).toEqual({ name: "Клиент, 25 дек", unnamed: true });
+    expect(chatDisplayName({ ...base, channel: "INSTAGRAM", canSeeOrigin: false }).name).toBe("Клиент, 25 дек");
   });
   it("день — по Душанбе; новые ID WhatsApp (не цифры) номером не считаются", () => {
     expect(chatDay(new Date("2026-12-24T19:30:00Z"))).toBe("25 дек");
-    expect(chatTitle({ ...base, channel: "WHATSAPP", subscriberId: "US.abc123", canSeeOrigin: true }).name).toBe("WhatsApp, 25 дек");
+    expect(chatDisplayName({ ...base, channel: "WHATSAPP", subscriberId: "US.abc123", canSeeOrigin: true }).name).toBe("WhatsApp, 25 дек");
   });
   it("номер в подписи интереса закрывается по праву на телефон", () => {
     const interest = { title: "Ищет 2к · +992 90 123 4567", budget: null, badge: null, kind: "buy" as const };
-    expect(chatTitle({ ...base, channel: "INSTAGRAM", canSeeOrigin: true, phonesAllowed: false, interest }).name).not.toContain("123 4567");
+    expect(chatDisplayName({ ...base, channel: "INSTAGRAM", canSeeOrigin: true, phonesAllowed: false, interest }).name).not.toContain("123 4567");
   });
 });
 

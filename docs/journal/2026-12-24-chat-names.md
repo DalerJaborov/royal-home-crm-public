@@ -69,3 +69,12 @@
   оператора (`leadOnlyPending`). `GET /clients/:id/seller-object` теперь отдаёт `chatSummary` — ту же подпись, что
   у чата в списке (`loadChatRowFacts`, один запрос на до пяти диалогов; номер по праву). Полоса показывает её,
   если разбор фактов пуст. Тесты: `chat-title-one-door` (API), `SellerObjectStrip.test.tsx`.
+
+## Сторожа
+- `audit:rules`: серверная `chatTitle` совпала по имени с `chatTitle` сайта (chatThread.ts, другое правило — разбор
+  кода заглушки) → серверная переименована в `chatDisplayName`.
+- `audit:property-text-mask`: ориентир объекта в подписи («Спрашивает №256 · 2к · ориентир») закрыт
+  `hidePhonesCompletely` (lib/chatTitle.ts при загрузке и lib/chatInterest.ts); `interest.title` в chatTitle.ts и
+  clients/sellerObject.ts — подпись чата, не поле объекта, записана в базу с причиной; conversations.ts 3 → 2.
+- `map:gate`: пропал `POST /conversations/:id/translate` — НАМЕРЕННО (решение владельца 24.12): в CI нужна метка
+  «карта-убрано-намеренно».

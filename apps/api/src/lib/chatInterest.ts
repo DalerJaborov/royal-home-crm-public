@@ -1,3 +1,4 @@
+import { hidePhonesCompletely } from "./phoneTextMask.js";
 import type { ContactFacts } from "@royal-home/shared";
 
 /**
@@ -119,7 +120,8 @@ function readOperator(raw: unknown): OperatorMemory | null {
 function propertyTitle(p: ChatInterestProperty): ChatInterest {
   const land = p.type === "LAND";
   const rooms = !land && p.rooms ? `${p.rooms}к` : null;
-  const where = text(p.landmark, 30) ?? text(p.districtName, 30);
+  // Ориентир пишут агенты руками — номер собственника туда тоже попадает: закрываем целиком (сторож audit:property-text-mask).
+  const where = text(p.landmark ? hidePhonesCompletely(p.landmark) : null, 30) ?? text(p.districtName, 30);
   const title = [`Спрашивает №${p.shortId}`, land ? "участок" : p.type === "HOUSE" ? "дом" : rooms, where].filter(Boolean).join(" · ");
   return { title, budget: null, badge: land ? "Уч." : rooms, kind: "buy" };
 }

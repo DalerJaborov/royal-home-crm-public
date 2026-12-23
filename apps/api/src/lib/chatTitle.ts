@@ -1,3 +1,4 @@
+import { hidePhonesCompletely } from "./phoneTextMask.js";
 import { Prisma } from "../generated/prisma/client.js";
 import type { ContactFacts } from "@royal-home/shared";
 import { prisma } from "../db.js";
@@ -10,7 +11,7 @@ import { HIDDEN_ORIGIN_NAME } from "./clientOrigin.js";
  *
  * Список ПК и телефона, архив, блоки «Сегодня» на главной, шапка открытой переписки и плашки «ждёт человека»
  * называли один и тот же чат каждый по-своему: где-то «Ищет 2к · Сино», где-то «Без имени». Теперь название
- * считает только `chatTitle`, а данные для него одним набором запросов на страницу — `loadChatRowFacts`
+ * считает только `chatDisplayName`, а данные для него одним набором запросов на страницу — `loadChatRowFacts`
  * (сторож — apps/api/tests/chat-title-one-door.test.ts).
  *
  * Старшинство: настоящее имя (карточка клиента, профиль канала) → интерес из того, что собрал бот (lib/chatInterest.ts)
@@ -58,7 +59,7 @@ export interface ChatTitleInput {
 }
 
 /** Название чата для показа и признак «настоящего имени нет» (кружок тогда несёт метку интереса). */
-export function chatTitle(input: ChatTitleInput): { name: string; unnamed: boolean } {
+export function chatDisplayName(input: ChatTitleInput): { name: string; unnamed: boolean } {
   if (input.name) return { name: input.name, unnamed: false };
   if (input.interest?.title) return { name: clientNamePhoneSafe(input.interest.title, input.phonesAllowed), unnamed: true };
   const phone = input.canSeeOrigin && input.channel === "WHATSAPP" ? whatsappPhone(input.subscriberId) : null;
@@ -119,7 +120,7 @@ export async function loadChatRowFacts(sourceIds: readonly string[]): Promise<Ma
       select: { id: true, shortId: true, rooms: true, landmark: true, type: true, district: { select: { name: true } } },
     });
     for (const p of found) {
-      properties.set(p.id, { shortId: p.shortId, rooms: p.rooms, landmark: p.landmark, districtName: p.district?.name ?? null, type: p.type });
+      properties.set(p.id, { shortId: p.shortId, rooms: p.rooms, landmark: p.landmark ? hidePhonesCompletely(p.landmark) : null, districtName: p.district?.name ?? null, type: p.type });
     }
   }
   for (const row of rows) {

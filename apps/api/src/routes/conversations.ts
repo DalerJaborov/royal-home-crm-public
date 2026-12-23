@@ -51,7 +51,7 @@ import { logAudit } from "../lib/audit.js";
 import { TG_PREFIX } from "../lib/conversationId.js";
 import { chatArchiveCutoff, chatArchivedSql } from "../lib/chatArchive.js";
 import type { ChatInterest } from "../lib/chatInterest.js";
-import { chatTitle, loadChatRowFacts, type ChatRowFacts } from "../lib/chatTitle.js";
+import { chatDisplayName, loadChatRowFacts, type ChatRowFacts } from "../lib/chatTitle.js";
 import { contactAvatarLink } from "../lib/contactAvatar.js";
 import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { setChatArchiveMark, CHAT_ARCHIVE_MARKED, CHAT_ARCHIVE_RESTORED } from "../lib/chatArchiveMark.js";
@@ -993,7 +993,7 @@ function conversationTitle(c: TitleSource, canSeeOrigin: boolean, phonesAllowed:
   // Название — одной дверью (lib/chatTitle.ts): имя, иначе интерес, иначе номер WhatsApp по праву, иначе «Instagram, 24 дек».
   const title = stubCard && !shown.name && !interest && safeName
     ? { name: withHiddenConversationOrigin({ name: safeName }, canSeeOrigin).name!, unnamed: true }
-    : chatTitle({ name: shown.name, interest, channel: c.channel, subscriberId: c.subscriberId, createdAt: c.createdAt, canSeeOrigin, phonesAllowed });
+    : chatDisplayName({ name: shown.name, interest, channel: c.channel, subscriberId: c.subscriberId, createdAt: c.createdAt, canSeeOrigin, phonesAllowed });
   return { ...title, channel: shown.channel ?? null };
 }
 
