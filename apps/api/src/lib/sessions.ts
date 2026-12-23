@@ -85,6 +85,8 @@ export async function createOrRefreshSession(req: Request, agentId: string): Pro
     if (alive.length >= MAX_DEVICES) {
       const oldest = alive.reduce((a, b) => (a.lastSeenAt < b.lastSeenAt ? a : b));
       await tx.session.update({ where: { id: oldest.id }, data: { revokedAt: new Date() } });
+      // Вытесненное устройство вышло: его подписка уходит вместе с сеансом (как при выходе).
+      await tx.pushSubscription.deleteMany({ where: { agentId, sessionId: oldest.id } });
     }
 
     // Два конкурентных логина с одного и того же нового устройства могут оба
@@ -131,7 +133,12 @@ export async function touchSession(req: Request, sessionId: string): Promise<boo
 export async function revokeSession(agentId: string, sessionId: string): Promise<boolean> {
   const session = await prisma.session.findUnique({ where: { id: sessionId } });
   if (!session || session.agentId !== agentId) return false;
-  await prisma.session.update({ where: { id: sessionId }, data: { revokedAt: new Date() } });
+  await prisma.$transaction([
+    prisma.session.update({ where: { id: sessionId }, data: { revokedAt: new Date() } }),
+    // Подписка на уведомления живёт вместе с сеансом (23.12.2026): вышедшее устройство не
+    // получает ни уведомлений, ни кодов входа.
+    prisma.pushSubscription.deleteMany({ where: { agentId, sessionId } }),
+  ]);
   return true;
 }
 
@@ -153,9 +160,16 @@ export async function listActiveSessions(agentId: string) {
  * сессия жила ещё неделю с прежним refresh-токеном.
  */
 export async function revokeOtherSessions(agentId: string, keepSessionId?: string): Promise<number> {
-  const res = await prisma.session.updateMany({
-    where: { agentId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
-    data: { revokedAt: new Date() },
+  return prisma.$transaction(async (tx) => {
+    const res = await tx.session.updateMany({
+      where: { agentId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
+      data: { revokedAt: new Date() },
+    });
+    // Подписки отозванных сеансов — вместе с ними. Подписки без сеанса (до 23.12.2026) не трогаем:
+    // по ним не уходит код входа, а обычные уведомления рабочего устройства пропасть не должны.
+    await tx.pushSubscription.deleteMany({
+      where: { agentId, sessionId: { not: null, ...(keepSessionId ? { notIn: [keepSessionId] } : {}) } },
+    });
+    return res.count;
   });
-  return res.count;
 }

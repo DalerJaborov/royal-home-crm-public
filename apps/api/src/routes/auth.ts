@@ -60,7 +60,7 @@ export async function issueSession(req: import("express").Request, res: import("
   // устройства, вытесняет самое залежавшееся (см. lib/sessions.ts). Синхронно —
   // sid должен попасть в refresh-токен ДО того, как он подписан и уйдёт в cookie.
   const session = await createOrRefreshSession(req, agent.id);
-  const accessToken = signAccessToken({ sub: agent.id, role: agent.role as never });
+  const accessToken = signAccessToken({ sub: agent.id, role: agent.role as never, sid: session.id });
   const refreshToken = signRefreshToken({ sub: agent.id, sid: session.id });
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, refreshCookieOptions());
   res.json({
@@ -266,7 +266,7 @@ authRouter.post("/refresh", async (req, res) => {
       res.clearCookie(REFRESH_COOKIE_NAME, { path: REFRESH_COOKIE_PATH });
       return res.status(401).json({ error: "Агент не найден или деактивирован" });
     }
-    const accessToken = signAccessToken({ sub: agent.id, role: agent.role });
+    const accessToken = signAccessToken({ sub: agent.id, role: agent.role, sid: payload.sid });
     // СКОЛЬЗЯЩИЙ СРОК: refresh-cookie перевыпускается на каждое обновление.
     //
     // Без этого срок отсчитывался от ввода пароля и никогда не сдвигался: строка

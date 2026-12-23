@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { pushRefreshDue, refreshPushSubscription, type PushRefreshDeps } from "../usePushSubscriptionRefresh";
+import { markPushRefreshDue, pushRefreshDue, refreshPushSubscription, type PushRefreshDeps } from "../usePushSubscriptionRefresh";
 
 describe("освежение подписки на уведомления", () => {
   const now = 10 * 24 * 3600 * 1000;
@@ -63,5 +63,30 @@ describe("пропавшая подписка при выданном разре
     expect(await refreshPushSubscription(due)).toBe("refreshed");
     expect(due.register).toHaveBeenCalledWith(fakeSub);
     expect(due.subscribe).not.toHaveBeenCalled();
+  });
+});
+
+/** Вход на устройстве (новый сеанс): подписку перепривязать сразу, а не через сутки (23.12.2026). */
+describe("вход снимает суточную метку", () => {
+  it("после входа освежение положено сразу, даже если сегодня уже освежали", () => {
+    const now = 10 * 24 * 3600 * 1000;
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+    storage.setItem("rh:push-refreshed-at-v2", String(now - 3600_000));
+    expect(pushRefreshDue(now, storage)).toBe(false);
+    markPushRefreshDue(storage);
+    expect(pushRefreshDue(now, storage)).toBe(true);
+  });
+  it("старая метка до привязки к сеансу не мешает первой регистрации", () => {
+    const now = 10 * 24 * 3600 * 1000;
+    expect(pushRefreshDue(now, { getItem: (k: string) => (k === "rh:push-refreshed-at" ? String(now - 60_000) : null) })).toBe(true);
+  });
+  it("хранилище недоступно — без исключения", () => {
+    expect(() => markPushRefreshDue({ removeItem: () => { throw new Error("denied"); } })).not.toThrow();
+    expect(() => markPushRefreshDue(null)).not.toThrow();
   });
 });

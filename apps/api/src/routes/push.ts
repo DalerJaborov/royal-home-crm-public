@@ -32,10 +32,14 @@ pushRouter.post("/subscribe", requireAuth, async (req, res) => {
   const { endpoint, keys } = parsed.data;
   // upsert по endpoint: тот же браузер может переподписаться (например, после смены агента
   // на общем устройстве) — тогда подписка должна перейти к текущему вошедшему агенту.
+  // Сеанс (23.12.2026) — из токена доступа этого же запроса: подписка живёт, пока жив сеанс
+  // устройства, и уходит вместе с ним при выходе (lib/sessions.ts). Токен без sid — старый,
+  // подписка остаётся без сеанса до следующей регистрации.
+  const sessionId = req.agent!.sid ?? null;
   await prisma.pushSubscription.upsert({
     where: { endpoint },
-    update: { agentId: req.agent!.id, p256dh: keys.p256dh, auth: keys.auth, lastSeenAt: new Date() },
-    create: { endpoint, agentId: req.agent!.id, p256dh: keys.p256dh, auth: keys.auth, lastSeenAt: new Date() },
+    update: { agentId: req.agent!.id, p256dh: keys.p256dh, auth: keys.auth, lastSeenAt: new Date(), sessionId },
+    create: { endpoint, agentId: req.agent!.id, p256dh: keys.p256dh, auth: keys.auth, lastSeenAt: new Date(), sessionId },
   });
   res.status(201).json({ ok: true });
 });

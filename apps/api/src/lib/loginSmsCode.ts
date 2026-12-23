@@ -7,8 +7,8 @@
  * перед Настройками (routes/auth.ts, /step-up).
  *
  * Куда уходит код (19.10.2026, второе решение владельца: «сначала пуш, он бесплатный»):
- *  - ПУШ на «живые» устройства сотрудника (не старше 30 дней, не больше трёх самых
- *    свежих). Сервис-воркер подтверждает доставку (POST /auth/login/code-ack); если
+ *  - ПУШ на «живые» устройства сотрудника (подписка живого сеанса, не старше 30 дней,
+ *    не больше трёх самых свежих; 23.12.2026 — подписка привязана к сеансу). Сервис-воркер подтверждает доставку (POST /auth/login/code-ack); если
  *    за 10 секунд подтверждения нет — тот же код уходит СМС (а при её отказе в
  *    Telegram). Нет живых устройств или пуш не принят ни одной подпиской — сразу СМС;
  *  - СМС на номер из учётки (провайдер из Настроек → Каналы → СМС);
@@ -37,6 +37,7 @@ import { sendMessage as sendTelegramMessage } from "../telegram/api.js";
 import { sendLoginCodePush, type PushSubscriptionRow } from "../push.js";
 import { logSystemError } from "./systemError.js";
 import { noteLoginCodeRefusal } from "./loginCodeWatch.js";
+import { SESSION_INACTIVITY_MS } from "./sessions.js";
 
 export const LOGIN_SMS_CODE_TTL_MS = 5 * 60 * 1000;
 export const LOGIN_SMS_MAX_ATTEMPTS = 5;
@@ -45,6 +46,8 @@ export const LOGIN_SMS_PER_HOUR = 5;
 const TELEGRAM_TIMEOUT_MS = 15_000;
 
 export type LoginCodeChannel = "push" | "sms" | "telegram";
+/** Шаг доставки: «push-legacy» — подписки без сеанса, последним (см. legacyPushLastResortEnabled). */
+type DeliveryStep = LoginCodeChannel | "push-legacy";
 
 /** Сколько ждём подтверждения доставки пуша, прежде чем слать запасную СМС. Тесты подменяют.
  *  30 с, а не 10 (владелец 20.10.2026): отсчёт на экране читался как срок на ввод кода. */
@@ -57,18 +60,58 @@ function hashAck(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-/** «Живые» подписки: свежее по coalesce(lastSeenAt, createdAt) не старше 30 дней, не больше трёх. */
-export async function loadLiveSubscriptions(agentId: string): Promise<PushSubscriptionRow[]> {
+/**
+ * Подписки без сеанса (зарегистрированы до 23.12.2026) — последний запасной путь для кода входа:
+ * только если СМС и Telegram не доставили код. Так переход не оставляет без кода того, у кого
+ * пуш — единственная дорога, а сам путь закрывается сам: подтверждение доставки больше не продлевает
+ * подписку без живого сеанса, и через 30 дней без открытия CRM она перестаёт считаться живой.
+ * Выключить раньше: LOGIN_PUSH_LEGACY_LAST_RESORT=0 в окружении сервера.
+ */
+export function legacyPushLastResortEnabled(): boolean {
+  return process.env.LOGIN_PUSH_LEGACY_LAST_RESORT !== "0";
+}
+
+export type CodeSubscriptions = {
+  /** Подписки живых сеансов этого сотрудника: на них код уходит первым. */
+  bound: PushSubscriptionRow[];
+  /** Подписки без сеанса (до 23.12.2026): только последний запасной путь. */
+  legacy: PushSubscriptionRow[];
+};
+
+/**
+ * Куда можно прислать код пушем. Подписка с сеансом годится, только пока жив сам сеанс
+ * (не отозван, не протух по неактивности): устройство, с которого вышли, кодов не получает.
+ * В каждой группе — свежие по coalesce(lastSeenAt, createdAt) не старше 30 дней, не больше трёх.
+ */
+export async function loadCodeSubscriptions(agentId: string): Promise<CodeSubscriptions> {
   const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { pushDisabled: true } });
-  if (!agent || agent.pushDisabled) return [];
+  if (!agent || agent.pushDisabled) return { bound: [], legacy: [] };
   const subs = await prisma.pushSubscription.findMany({ where: { agentId } });
+  const sessionIds = [...new Set(subs.map((sub) => sub.sessionId).filter((id): id is string => !!id))];
+  const liveSessions = sessionIds.length
+    ? await prisma.session.findMany({
+        where: { id: { in: sessionIds }, agentId, revokedAt: null, lastSeenAt: { gte: new Date(Date.now() - SESSION_INACTIVITY_MS) } },
+        select: { id: true },
+      })
+    : [];
+  const live = new Set(liveSessions.map((row) => row.id));
   const edge = Date.now() - LIVE_SUBSCRIPTION_MAX_AGE_MS;
-  return subs
-    .map((sub) => ({ sub, seen: (sub.lastSeenAt ?? sub.createdAt).getTime() }))
-    .filter((x) => x.seen >= edge)
-    .sort((a, b) => b.seen - a.seen)
-    .slice(0, LIVE_SUBSCRIPTIONS_MAX)
-    .map((x) => x.sub);
+  const freshest = (list: typeof subs) =>
+    list
+      .map((sub) => ({ sub, seen: (sub.lastSeenAt ?? sub.createdAt).getTime() }))
+      .filter((x) => x.seen >= edge)
+      .sort((a, b) => b.seen - a.seen)
+      .slice(0, LIVE_SUBSCRIPTIONS_MAX)
+      .map((x) => x.sub);
+  return {
+    bound: freshest(subs.filter((sub) => !!sub.sessionId && live.has(sub.sessionId))),
+    legacy: freshest(subs.filter((sub) => !sub.sessionId)),
+  };
+}
+
+/** «Живые» подписки для кода входа: только подписки живых сеансов. */
+export async function loadLiveSubscriptions(agentId: string): Promise<PushSubscriptionRow[]> {
+  return (await loadCodeSubscriptions(agentId)).bound;
 }
 
 function hashCode(agentId: string, code: string): string {
@@ -192,10 +235,13 @@ export async function issueLoginCode(agent: CodeAgent, channel?: LoginCodeChanne
   // (СМС), а не открытую сессию, поэтому пушем — только если другого пути нет.
   const stepUp = purpose === "step-up" || purpose === "telegram-link";
   const pushAllowed = !channel && !(stepUp && hasNonPushCodeChannel(agent));
-  let candidateSubs = pushAllowed ? await loadLiveSubscriptions(agent.id) : [];
+  const candidates: CodeSubscriptions = pushAllowed ? await loadCodeSubscriptions(agent.id) : { bound: [], legacy: [] };
   if (stepUp && options.excludePushEndpoint) {
-    candidateSubs = candidateSubs.filter((sub) => sub.endpoint !== options.excludePushEndpoint);
+    candidates.bound = candidates.bound.filter((sub) => sub.endpoint !== options.excludePushEndpoint);
+    candidates.legacy = candidates.legacy.filter((sub) => sub.endpoint !== options.excludePushEndpoint);
   }
+  const candidateSubs = candidates.bound;
+  const lastResortSubs = !channel && legacyPushLastResortEnabled() ? candidates.legacy : [];
   // Reserve before any provider call, under a per-agent database lock. Two tabs
   // (or API processes) must not both pass the cooldown and issue different codes.
   const reserved = await prisma.$transaction(async (tx) => {
@@ -228,10 +274,15 @@ export async function issueLoginCode(agent: CodeAgent, channel?: LoginCodeChanne
       };
     }
 
-    const order: LoginCodeChannel[] = channel
+    const order: DeliveryStep[] = channel
       ? [channel]
-      : [...(liveSubs.length > 0 ? (["push"] as const) : []), "sms", ...(agent.telegramChatId ? (["telegram"] as const) : [])];
-    const ackToken = wanted === "push" ? randomBytes(24).toString("base64url") : null;
+      : [
+          ...(liveSubs.length > 0 ? (["push"] as const) : []),
+          "sms",
+          ...(agent.telegramChatId ? (["telegram"] as const) : []),
+          ...(lastResortSubs.length > 0 ? (["push-legacy"] as const) : []),
+        ];
+    const ackToken = wanted === "push" || order.includes("push-legacy") ? randomBytes(24).toString("base64url") : null;
     const row = await tx.loginSmsCode.create({
       data: {
         agentId: agent.id,
@@ -254,9 +305,9 @@ export async function issueLoginCode(agent: CodeAgent, channel?: LoginCodeChanne
   const errors: string[] = [];
   try {
     for (const ch of order) {
-      await prisma.loginSmsCode.updateMany({ where: { id: rowId }, data: { channel: ch } });
-      if (ch === "push") {
-        const accepted = await sendLoginCodePush(liveSubs, {
+      await prisma.loginSmsCode.updateMany({ where: { id: rowId }, data: { channel: ch === "push-legacy" ? "push" : ch } });
+      if (ch === "push" || ch === "push-legacy") {
+        const accepted = await sendLoginCodePush(ch === "push" ? liveSubs : lastResortSubs, {
           kind: "login-code",
           code,
           ackToken,
@@ -345,7 +396,8 @@ export async function runSmsFallback(agent: CodeAgent, rowId: string, code: stri
 /**
  * Подтверждение доставки пуша (вызывает сервис-воркер без токена доступа). Ничего не
  * раскрывает: неверный, чужой или просроченный токен просто ничего не меняет.
- * Дополнительно отмечает подписку устройства живой.
+ * Дополнительно отмечает подписку устройства живой, но только подписку живого сеанса
+ * (23.12.2026): подписка вышедшего устройства или без сеанса этим не продлевается.
  */
 export async function ackLoginCodePush(ackToken: string, endpoint?: string): Promise<void> {
   const row = await prisma.loginSmsCode.findFirst({
@@ -360,7 +412,15 @@ export async function ackLoginCodePush(ackToken: string, endpoint?: string): Pro
   if (!row) return;
   await prisma.loginSmsCode.updateMany({ where: { id: row.id, ackedAt: null }, data: { ackedAt: new Date() } });
   if (endpoint) {
-    await prisma.pushSubscription.updateMany({ where: { endpoint, agentId: row.agentId }, data: { lastSeenAt: new Date() } });
+    const sub = await prisma.pushSubscription.findFirst({
+      where: { endpoint, agentId: row.agentId, sessionId: { not: null } },
+      select: { id: true, sessionId: true },
+    });
+    if (!sub?.sessionId) return;
+    const alive = await prisma.session.count({
+      where: { id: sub.sessionId, agentId: row.agentId, revokedAt: null, lastSeenAt: { gte: new Date(Date.now() - SESSION_INACTIVITY_MS) } },
+    });
+    if (alive > 0) await prisma.pushSubscription.updateMany({ where: { id: sub.id }, data: { lastSeenAt: new Date() } });
   }
 }
 

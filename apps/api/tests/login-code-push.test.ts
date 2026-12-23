@@ -56,10 +56,13 @@ const pushCode = () => String(pushes.at(-1)?.wire.code);
 const smsCode = () => sms.at(-1)?.text.match(/(\d{6})/)?.[1];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Подписка вошедшего устройства: с 23.12.2026 код пушем уходит только на подписку живого сеанса. */
 async function addSub(endpoint: string, ageDays: number, seenDays?: number) {
+  const session = await prisma.session.create({ data: { agentId, deviceKey: endpoint, device: "Тест" } });
   return prisma.pushSubscription.create({
     data: {
       agentId,
+      sessionId: session.id,
       endpoint,
       p256dh: "p",
       auth: "a",
@@ -83,6 +86,7 @@ beforeEach(async () => {
   smsWait = null;
   await prisma.loginSmsCode.deleteMany({ where: { agentId: { in: [agentId, noSubId] } } });
   await prisma.pushSubscription.deleteMany({ where: { agentId } });
+  await prisma.session.deleteMany({ where: { agentId } });
 });
 
 afterAll(async () => {
