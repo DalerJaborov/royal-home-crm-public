@@ -295,6 +295,39 @@ describe("6. «есть подешевле?» — подбор", () => {
   });
 });
 
+// ── 6б. Пожелание «арзонтар бошад» в перечне — подбор, торг только глаголом торга или на объекте в разговоре (проверка 22.12) ──
+describe("6б. «пусть будет дешевле» — пожелание к поиску, а не торг", () => {
+  const UU = "11111111-1111-4111-8111-111111111111";
+  const AD = { ad: { topic: "property", propertyId: UU },
+    focus: { propertyId: UU, shortId: 164, priceText: { ru: "650 000 сомони", tg: "650 000 сомонӣ" }, sold: false, place: "Сино, Душанбе" } } as Partial<Ctx>;
+  it.each([
+    ["tg", "Фарқ надорад, арзонтар бошад"],
+    ["tg без особых букв", "Фарк надорад арзонтар бошад"],
+    ["tg", "Ба нархи арзонтар"],
+    ["tg", "Бе таъмир, арзон бошад"],
+    ["ru", "Нужна подешевле"],
+  ])("%s: «%s» — без строки про торг (и на рекламе объекта, и с меткой модели «торг»)", async (_lang, text) => {
+    for (const over of [{ channel: "FACEBOOK" }, { channel: "FACEBOOK", ...AD }] as Partial<Ctx>[]) {
+      for (const model of [null, { bargain: true }] as ModelAnswer[]) {
+        const turn = (await dialog([text], over, [model]))[0];
+        expect(turn.understanding.bargain).toBe(false);
+        expect(keys(turn)).not.toContain("bargain");
+      }
+    }
+  });
+
+  it.each([
+    ["ru, объект в разговоре", "Дешевле?", AD],
+    ["ru, объект в разговоре", "Дорого", AD],
+    ["tg, глагол торга", "Арзонтар кунед", {}],
+    ["ru, глагол торга", "Дешевле не отдадите?", {}],
+  ])("%s: «%s» — по-прежнему торг", async (_case, text, over) => {
+    const turn = (await dialog([text], { channel: "FACEBOOK", ...(over as Partial<Ctx>) }))[0];
+    expect(turn.understanding.bargain).toBe(true);
+    expect(keys(turn)).toContain("bargain");
+  });
+});
+
 // ── 7. Аренда и работа от модели — только со словами клиента ─────────────────────────────────────────────────────────
 describe("7. роль «аренда» и «работа» проверяет код", () => {
   it.each([

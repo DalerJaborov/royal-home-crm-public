@@ -79,12 +79,24 @@ const CHEAPER_WORD = asked(`дешевле|подешевле|дешев${L}|а�
 const EXISTS_WORD = asked(`есть|имеется|найдется|найдётся|вариант${L}|бор|дорен|доред|дори|дорин|надори|надоред|надорен|хаст|нест|ест`);
 const BARGAIN_WORD = asked(`торг${L}|скидк${L}|уступ${L}|тахфиф${L}|савдо${L}|кам\\s+(?:мекун|кун)${L}|можно|отдад${L}|отдаст${L}|сдела${L}|` +
   `скин${L}|мешава${L}|мекуне${L}|кунед|кунен|карда|мумкин`);
-function cheaperSearchOnly(words: string): boolean {
-  return CHEAPER_WORD.test(words) && EXISTS_WORD.test(words) && !BARGAIN_WORD.test(words);
+/**
+ * Пожелание к поиску (проверка ветки 22.12.2026): «фарқ надорад, арзонтар бошад», «ба нархи арзонтар», «бе таъмир, арзон бошад»,
+ * «нужна подешевле» — так перечисляют, что искать, а не торгуются (живой случай: перечень пожеланий получил «цену и торг
+ * специалист обсуждает с собственником»). Наклонение пожелания и «по цене», а не глагол торга.
+ */
+const WISH_WORD = asked(`бошад|боша|бошан|бошем|лозим|даркор${L}|нужн${L}|ищу|ищем|хочу|хотим|мехох${L}|мечу${L}|кобам|ба нархи|по цене|в пределах`);
+/**
+ * Торг — только глагол торга или объект в разговоре без слова наличия и пожелания («Дешевле?» после цены объекта).
+ * `propertyInTalk` знает только вызывающий (оператор заявок: объект из рекламы или карточки); не передан — считаем, что объект
+ * мог быть (ядро и комментарии): тогда нужно слово наличия или пожелания, как раньше.
+ */
+function cheaperSearchOnly(words: string, propertyInTalk = true): boolean {
+  if (!CHEAPER_WORD.test(words) || BARGAIN_WORD.test(words)) return false;
+  return EXISTS_WORD.test(words) || WISH_WORD.test(words) || !propertyInTalk;
 }
-/** Своими словами клиента: «есть подешевле?», «арзонтар доред?» — просьба подобрать дешёвый вариант (оператор заявок). */
-export function customerCheaperSearch(text: string): boolean {
-  return cheaperSearchOnly(ownWords(text));
+/** Своими словами клиента: «есть подешевле?», «арзонтар бошад» — просьба подобрать дешёвый вариант (оператор заявок). */
+export function customerCheaperSearch(text: string, options: { propertyInTalk?: boolean } = {}): boolean {
+  return cheaperSearchOnly(ownWords(text), options.propertyInTalk ?? true);
 }
 
 /** The customer's earlier messages in this chat, oldest first (the rental rule looks at the last three, #267). */

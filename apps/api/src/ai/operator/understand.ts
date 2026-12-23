@@ -591,7 +591,7 @@ export function operatorStickerOnly(text: string): { sticker: boolean; rest: str
 }
 
 /** Общая часть понимания — только код: номер, вложения, вежливость, кнопка рекламы, язык, запреты владельца. */
-function codeFacts(input: OperatorTurnInput) {
+function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
   const sticker = operatorStickerOnly(operatorClientWords(input.current));
   const own = sticker.rest;
   const folded = foldCustomerText(own);
@@ -651,7 +651,8 @@ function codeFacts(input: OperatorTurnInput) {
     installmentQuestion: !isAdTemplateOpener(own) && INSTALLMENT_WORD.test(folded) && !INSTALLMENT_NOT.test(folded) &&
       (/[?؟]/u.test(own) || INSTALLMENT_ASK.test(folded) || QUESTION_HINT.test(folded)) && !customerRoleSignals(own).sell,
     // «Есть подешевле?», «арзонтар доред?» — подбор (покупатель, бюджет), а не торг и не вопрос агенту (охота 22.12.2026).
-    cheaperSearch: !isAdTemplateOpener(own) && customerCheaperSearch(own),
+    // Объект в разговоре (реклама объекта, карточка): голое «Дешевле?» — торг; пожелание («арзонтар бошад») — подбор (22.12.2026).
+    cheaperSearch: !isAdTemplateOpener(own) && customerCheaperSearch(own, { propertyInTalk: !!ctx.focus || !!ctx.ad.propertyId || ctx.ad.topic === "property" }),
     stockQuestion: !isAdTemplateOpener(own) && HOUSE_WORD.test(folded) && STOCK_PLACE.test(folded) && STOCK_HAVE.test(folded) &&
       (/[?؟]/u.test(own) || QUESTION_HINT.test(folded)),
     nextStepQuestion: !isAdTemplateOpener(own) && NEXT_STEP.test(folded),
@@ -707,7 +708,7 @@ function detailsFromSearch(own: string, language: OperatorLanguage): Partial<Ope
 // ── запасные правила ────────────────────────────────────────────────────────
 /** Понимание без модели: существующие двери режима и ядра. Никогда не бросает. */
 export function understandFallback(input: OperatorTurnInput, state: OperatorState, ctx: OperatorContext): Understanding {
-  const code = codeFacts(input);
+  const code = codeFacts(input, ctx);
   // Короткий ответ на только что заданный вопрос о роли («купить», «харидорам», «фурӯш»): роль и язык — по нему (23.11.2026).
   const answered = operatorRoleAnswer(code.own, state);
   const ownLanguage = code.language ?? answered?.language ?? null;
@@ -744,7 +745,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     language: ownLanguage, languageHint: code.languageHint, contextLanguage: code.contextLanguage, greeting: code.greeting, greetingOnly: code.greetingOnly,
     reaction: code.reaction, agreeSign: code.agreeSign, greetingLanguage: code.greetingLanguage,
     ackOnly: code.ackOnly, thanksOnly: code.thanksOnly, adOpener: code.adOpener,
-    bargain: customerPolicyTermAsked("negotiation", code.own), rude: code.rude, botQuestion,
+    bargain: !code.cheaperSearch && customerPolicyTermAsked("negotiation", code.own), rude: code.rude, botQuestion,
     // «Когда позвонят?» без упрёка — вопрос о статусе, а не жалоба (22.12.2026); повтор делает жалобой decide.ts.
     offTopic: code.spam, complaint: looksLikeNoContactComplaint(code.own) && !contactWhenQuestionOnly(code.own),
     job: { asked: null, openKey: position?.key ?? null },
@@ -913,7 +914,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
   if (!parsed.success) return null;
   const answer = parsed.data;
   const fallback = understandFallback(input, state, ctx);
-  const code = codeFacts(input);
+  const code = codeFacts(input, ctx);
   // Готовая кнопка рекламы («Можно узнать об этом подробнее?») — не слова клиента: ни роли, ни вопроса, ни языка в ней нет
   // (SPEC: строка 12 и «Язык»). Модель находит в ней «покупателя» и подкрепляет цитатой из той же кнопки — 19.11 так
   // соискатель стал покупателем с заявкой. Понимание кнопки — только код (запасные правила), что бы ни сказала модель.
