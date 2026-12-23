@@ -12,6 +12,7 @@ import { EXPENSE_VENDOR_LABELS, isAiEstimateVendor, vendorOfText, type ExpenseVe
  * Автоматические строки Expense — те, у которых есть `autoKey`:
  *   ads:<ПЛОЩАДКА>:<месяц>     — рекламный кабинет (сейчас синхронизируется только Meta);
  *   ai:<месяц>                 — обращения к ИИ через CRM (журнал AiLog);
+ *   google:<месяц>             — расходы Google из биллинга, весь аккаунт (23.12.2026);
  *   salary:<агент>:<месяц>     — доля агента по закрытым сделкам;
  *   rec:<шаблон>:<дата|месяц>  — повторяющийся платёж из шаблона.
  *
@@ -21,7 +22,7 @@ import { EXPENSE_VENDOR_LABELS, isAiEstimateVendor, vendorOfText, type ExpenseVe
  * сколько CRM уже насчитала, и подтверждает, что это ДРУГОЙ расход.
  */
 
-export type AutoExpenseKind = "ads_meta" | "ads_other" | "ai" | "deal_salary" | "recurring" | "subscription";
+export type AutoExpenseKind = "ads_meta" | "ads_other" | "ai" | "deal_salary" | "recurring" | "subscription" | "google_billing";
 
 export interface AutoExpenseRowLike {
   autoKey: string;
@@ -72,6 +73,7 @@ export function autoExpenseKindOf(autoKey: string | null | undefined): AutoExpen
   if (autoKey.startsWith("ads:META:")) return "ads_meta";
   if (autoKey.startsWith("ads:")) return "ads_other";
   if (autoKey.startsWith("ai:")) return "ai";
+  if (autoKey.startsWith("google:")) return "google_billing";
   if (autoKey.startsWith("salary:")) return "deal_salary";
   if (autoKey.startsWith("rec:")) return "recurring";
   return null;
@@ -89,6 +91,8 @@ const AD_WORDS = /реклам|таблиғ|таблиг|таргет(?!олог
 const NOT_CABINET = /блогер|blogger|инфлюенс|influenc|посев|коллаб|таргетолог|targetolog|(?:^|[^\p{L}\p{N}])(?:смм|smm)|дизайн|съёмк|съемк|видеограф/iu;
 /** ИИ словами строки: «оплата ИИ», Claude, Gemini, ChatGPT, нейросеть. */
 const AI_WORDS = /(?:^|[^\p{L}\p{N}])(?:ии|ai)(?![\p{L}\p{N}])|искусствен\p{L}*\s+интеллект|нейросет|claude|клод|gemini|джемини|openai|chat\s*gpt|чат\s*gpt|(?:^|[^\p{L}\p{N}])gpt|deepseek|anthropic/iu;
+/** Счёт Google словами: «пополнил Google», «гугл клауд». Ads, Workspace, Play, One и домен — другие счета. */
+const GOOGLE_BILL_WORDS = /(?:google|гугл)(?!\s*(?:ads|адс|реклам|workspace|play|плей|one|домен))/iu;
 /** Подписки и мероприятия — не обращения CRM к ИИ (их журнал AiLog не видит). */
 const NOT_AI_USAGE = /подписк|subscription|(?:^|[^\p{L}\p{N}])(?:plus|pro|max|team)(?![\p{L}\p{N}])|конференц|обучени|тренинг|(?:^|[^\p{L}\p{N}])курс/iu;
 /** Ручная зарплата — доля по сделке, а не оклад или аванс. */
@@ -183,8 +187,14 @@ export function findAutoExpenseOverlap(
       if (!best || best.kind !== "subscription" || (amountClose && !best.amountClose)) best = overlap;
       continue;
     }
+    // Биллинг Google — уже весь счёт: «Оплата Gemini» и «пополнил Google» руками за тот же месяц — повтор
+    // при любой сумме. «Оплата ИИ» без поставщика — тоже вопрос человеку.
+    if (kind === "google_billing") {
+      const same = manualVendor ? manualVendor === "GEMINI" : kinds.includes("ai") || GOOGLE_BILL_WORDS.test(textOf(manual));
+      if (manual.category === "SALARY" || manual.category === "ADVERTISING" || !same) continue;
+    }
     if (kind === "ai" && billedAiVendor) continue;
-    const byKind = (kind === "ads_meta" || kind === "ai") && kinds.includes(kind)
+    const byKind = kind === "google_billing" || (kind === "ads_meta" || kind === "ai") && kinds.includes(kind)
       || kind === "deal_salary" && kinds.includes("deal_salary") && auto.agentId === manual.agentId
         && (amountClose || DEAL_SHARE_WORDS.test(textOf(manual)));
     // Шаблон и прочие площадки — тот же раздел, тот же сотрудник и канал, близкая сумма.
@@ -204,6 +214,7 @@ const KIND_RU: Record<AutoExpenseKind, string> = {
   ads_meta: "Реклама Meta (Instagram/Facebook) из рекламного кабинета",
   ads_other: "Реклама из рекламного кабинета",
   ai: "Расход на ИИ (обращения CRM к Claude и Gemini)",
+  google_billing: "Google по всему аккаунту, сумма из биллинга",
   deal_salary: "Доля этого сотрудника по закрытым сделкам",
   recurring: "Повторяющийся платёж из шаблона",
   subscription: "Подписка",

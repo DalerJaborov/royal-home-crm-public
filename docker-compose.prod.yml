@@ -319,6 +319,10 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@royalhome.tj}
       WEBSITE_LEAD_API_KEY: ${WEBSITE_LEAD_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Расходы Google из биллинга (lib/googleBilling.ts). Пусто — выключено, работает прежняя оценка ИИ.
+      GOOGLE_BILLING_SA_B64: ${GOOGLE_BILLING_SA_B64:-}
+      GOOGLE_BILLING_TABLE: ${GOOGLE_BILLING_TABLE:-}
+      GOOGLE_BILLING_LOCATION: ${GOOGLE_BILLING_LOCATION:-}
       GEMINI_PROXY_URL: ${GEMINI_PROXY_URL:-}
       GEMINI_PROXY_KEY: ${GEMINI_PROXY_KEY:-}
       # Второй ключ Gemini: страхует от лимита или блокировки ПЕРВОГО ключа. Читается

@@ -145,7 +145,7 @@ import { runReelsAutoBoostGuarded } from "./lib/ads/reelsAutoBoost.js";
 import { watchStaleSync } from "./lib/ads/adReconcile.js";
 import { refreshMetaAdsTokenIfDue } from "./lib/ads/metaAdsToken.js";
 import { refreshMetaUserTokensIfDue } from "./lib/metaUserTokenRefresh.js";
-import { recentMonths, upsertAiExpenses } from "./lib/ads/adExpenseSync.js";
+import { recentMonths, syncGoogleBillingExpenses, upsertAiExpenses } from "./lib/ads/adExpenseSync.js";
 import { alertExpenseOverrun, freezeClosedAutoExpenseRates, processRecurringExpenses, upsertSalaryExpenses } from "./lib/financeAutomation.js";
 import { formatAdsDigestLine } from "./lib/ads/adsDigest.js";
 import { checkAdAccountAlerts, checkAdAlerts, checkAdDisapprovedAlerts } from "./lib/ads/adAlerts.js";
@@ -3500,8 +3500,15 @@ export function startCronJobs() {
       });
       // Финансы: строка «расходы на ИИ за месяц» из журнала обращений — раз в
       // сутки, вместе с остальными суточными сверками (lib/ads/adExpenseSync.ts).
+      // До оценки ИИ: появилась сумма Google — оценка Gemini за тот же месяц снимается этим же тиком.
+      const aiMonths = new Set(recentMonths(2));
+      await step("Расходы Google из биллинга не обновлены", "api", async () => {
+        const googleMonths = await syncGoogleBillingExpenses();
+        googleMonths.forEach((month) => aiMonths.add(month));
+        if (googleMonths.length) console.log(`[cron] Расходы Google из биллинга обновлены (${googleMonths.join(", ")})`);
+      });
       await step("Расходы на ИИ не обновлены", "api", async () => {
-        const aiRows = await upsertAiExpenses(recentMonths(2));
+        const aiRows = await upsertAiExpenses([...aiMonths]);
         if (aiRows) console.log(`[cron] Расходы на ИИ обновлены (${aiRows} мес.)`);
       });
       // Повторяющиеся платежи: напоминание за 3 дня, строка в день оплаты.
