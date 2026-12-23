@@ -3,6 +3,7 @@ import { decryptSecretSafe } from "../crypto.js";
 import { logSystemError } from "./systemError.js";
 import { isMetaAuthFailure, MANAGEMENT_ALARM_ROLES, raiseCriticalAlarm } from "./channelKeyAlarm.js";
 import { instagramRouteForToken } from "./metaEternalTokens.js";
+import { dushanbeDayKey } from "@royal-home/shared";
 
 /**
  * «META ЗАКРЫЛА ДОСТУП К АККАУНТУ INSTAGRAM» — ОДНА ДВЕРЬ (21.11.2026).
@@ -301,6 +302,39 @@ export async function noteInstagramAccountLocked(accountId: string, detail: stri
   } catch (err) {
     console.error("[instagramAccountAccess] отметка не поставлена:", err instanceof Error ? err.message : String(err));
     return { marked: false };
+  }
+}
+
+/**
+ * АККАУНТ ВСЁ ЕЩЁ НЕ РАБОТАЕТ — РУКОВОДИТЕЛЮ РАЗ В СУТКИ, ПОКА НЕ ПОЧИНЯТ (23.12.2026, охота на ошибки 22.12: аккаунт
+ * агентства не отвечал клиентам с 11.12, а тревога была одна на 7 дней и серая «к сведению» — её не заметили).
+ * Зовёт суточная проверка ключей (lib/integrationHealth.ts) только для уже отмеченного аккаунта: в день отметки хватает
+ * первой тревоги. Заметно (раздел срочных колокольчика), но звонок только в часы алармов; одна на аккаунт в день по
+ * Душанбе. Никогда не бросает.
+ */
+export async function remindInstagramAccountLocked(accountId: string, now: Date = new Date()): Promise<void> {
+  try {
+    const row = await prisma.messengerAccount.findUnique({ where: { id: accountId }, select: { accessLostAt: true, accessLostReason: true } });
+    if (!row?.accessLostAt) return;
+    if (dushanbeDayKey(row.accessLostAt) === dushanbeDayKey(now)) return;
+    const days = Math.max(1, Math.floor((now.getTime() - row.accessLostAt.getTime()) / (24 * 60 * 60_000)));
+    const name = await accountName(accountId);
+    const locked = isInstagramAccountLockedText(row.accessLostReason ?? "");
+    await raiseCriticalAlarm({
+      tag: `ig-locked-daily:${accountId}:${dushanbeDayKey(now)}`,
+      title: `Instagram не работает уже ${days} дн.`,
+      body: locked
+        ? `${name}: бот не отвечает клиентам в этом аккаунте. Что сделать: войти в аккаунт в приложении Instagram и пройти проверку, затем «Заменить маркер» в Настройках, Каналы.`
+        : `${name}: бот не отвечает клиентам в этом аккаунте. Что сделать: в Настройках, Каналы нажать «Заменить маркер» и войти в аккаунт заново.`,
+      url: "/settings?tab=channels",
+      quiet: true,
+      pinned: true,
+      recipientRoles: MANAGEMENT_ALARM_ROLES,
+      everyMs: 24 * 60 * 60_000,
+      now,
+    });
+  } catch (err) {
+    console.error("[instagramAccountAccess] напоминание не поставлено:", err instanceof Error ? err.message : String(err));
   }
 }
 

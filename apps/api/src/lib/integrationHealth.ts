@@ -10,7 +10,7 @@ import { migrateSettingsTelegramChat } from "./settingsTelegramChatMigration.js"
 import { loadCredentials, GRAPH_VERSION, instagramApiUrl, instagramRequest, fetchWithRetry, isFacebookLoginToken } from "../messengers/meta.js";
 import { facebookPageTokenFor, instagramRouteForToken } from "./metaEternalTokens.js";
 import { isMetaAuthFailure, isMetaAuthFailureText, raiseChannelKeyAlarm, raiseCriticalAlarm } from "./channelKeyAlarm.js";
-import { clearInstagramAccountLocked, isInstagramAccountLockedText, isInstagramKeyRefusal, noteInstagramAccountLocked, noteInstagramBackupKeyDead } from "./instagramAccountAccess.js";
+import { clearInstagramAccountLocked, isInstagramAccountLockedText, isInstagramKeyRefusal, noteInstagramAccountLocked, noteInstagramBackupKeyDead, remindInstagramAccountLocked } from "./instagramAccountAccess.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { listAccounts, accountTokenById } from "../messengers/accounts.js";
 import { r2HealthCheck } from "./r2Client.js";
@@ -467,6 +467,8 @@ export async function checkInstagramAccountsHealth(
         // дальше молчит, пока доступ не вернётся.
         const detail = `HTTP ${res.status}: ${body.error?.message ?? "без пояснения"}`;
         if (!row.accessLostAt) await noteInstagramAccountLocked(row.id, detail);
+        // Уже не первый день: руководителю заметно раз в сутки, пока не починят (23.12.2026).
+        else await remindInstagramAccountLocked(row.id);
         // Дата по Душанбе (охота 26.11.2026): отметка ночью по местному времени — это ещё «вчера» по UTC.
         const since = dushanbeDateString(row.accessLostAt ?? new Date());
         out.push({ name, ok: null, detail: isInstagramAccountLockedText(row.accessLostAt ? row.accessLostReason ?? raw : raw)

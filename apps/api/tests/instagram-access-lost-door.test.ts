@@ -215,6 +215,28 @@ describe("суточная проверка ключей: смена парол�
   });
 });
 
+describe("аккаунт не работает уже не первый день: руководителю заметно раз в сутки, пока не починят (23.12.2026)", () => {
+  // Прод: Instagram-аккаунт агентства не работал с 11.12, а тревога была одна на 7 дней и «серая» (к сведению).
+  const daily = () => prisma.pendingDirectorAlert.findMany({ where: { tag: { startsWith: `ig-locked-daily:${dead.id}:` } } });
+  afterEach(async () => { await prisma.pendingDirectorAlert.deleteMany({ where: { tag: { startsWith: `ig-locked-daily:${dead.id}:` } } }); });
+  it("суточная проверка при стоящей отметке — одно заметное напоминание в день со словами «что сделать»; второй прогон в тот же день молчит", async () => {
+    await prisma.messengerAccount.update({ where: { id: dead.id }, data: { accessLostAt: new Date(Date.now() - 3 * 24 * 60 * 60_000), accessLostReason: DEAD_TEXT } });
+    await checkInstagramAccountsHealth([dead.id]);
+    await checkInstagramAccountsHealth([dead.id]);
+    const rows = await daily();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ level: "CRITICAL", urgent: false });
+    expect(rows[0].body).toMatch(/Что сделать/u);
+    expect(rows[0].body).toMatch(/Заменить маркер/u);
+    expect(rows[0].recipientRoles).toEqual(expect.arrayContaining(["DIRECTOR", "HEAD_OF_SALES", "ADMIN"]));
+  });
+  it("в день, когда отметку только поставили, второго (суточного) напоминания нет: хватает первой тревоги", async () => {
+    await checkInstagramAccountsHealth([dead.id]);
+    expect(await lostAt(dead.id)).not.toBeNull();
+    expect(await daily()).toHaveLength(0);
+  });
+});
+
 describe("ревью #432: ворота — только вызов Instagram, не ключ", () => {
   const SHARED = `stand-shared-page-token-${run}`;
   let igShared = "";
