@@ -18,7 +18,7 @@ import {
 } from "../archiveReviewCall.js";
 import { closeStaleNextActions } from "../nextActionAutoClose.js";
 import { claimAutoTaskSlot, closeAutoTasks, CALLBACK_AUTO_TASK_KINDS } from "../autoTasks.js";
-import { isMissedCallTaskEnabled, sendMissedCallSms } from "./missedCallFollowup.js";
+import { isMissedCallTaskEnabled, scheduleMissedCallSms } from "./missedCallFollowup.js";
 import { scheduleMissedCallRedial } from "./missedCallRedial.js";
 import { loadIncomingSettings, incomingHoursOpen } from "./incomingSettings.js";
 import { maskClientPhone } from "../clientPhone.js";
@@ -1839,10 +1839,10 @@ export async function finishIncomingCall(channelId: string): Promise<FinishedInc
   }
 
   if (!answered) {
-    // СМС со ссылкой на WhatsApp (рубильник А, Settings.missedCallSmsEnabled): сразу, любой неотвеченный.
-    // Не ждём и не падаем: решение и защиты внутри, отказ уходит в журнал ошибок.
+    // СМС со ссылкой на WhatsApp (рубильник А, Settings.missedCallSmsEnabled): ставится в очередь на 15 минут (с 24.12.2026),
+    // перед отправкой всё проверяется заново. Не ждём и не падаем: решение и защиты внутри, отказ уходит в журнал ошибок.
     // Звонок из WhatsApp СМС не получает — решение в missedCallFollowup.ts (missedCallSmsSkipForSource).
-    void sendMissedCallSms({ phone: entry.phone, clientId: client?.id ?? null, callSource: incomingCallSourceFromChannel(entry.channelName) });
+    void scheduleMissedCallSms({ phone: entry.phone, clientId: client?.id ?? null, callSource: incomingCallSourceFromChannel(entry.channelName), incomingCallId: entry.recordId ?? null });
     // Автоперезвон (рубильник Settings.missedCallRedialEnabled, ВЫКЛ): ставит номер в очередь, звонит тик
     // раз в минуту. Один номер = одна очередь; защиты и повторы внутри (missedCallRedial.ts). Не ждём и не падаем.
     void scheduleMissedCallRedial({

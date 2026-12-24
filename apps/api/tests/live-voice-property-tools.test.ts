@@ -16,6 +16,7 @@ vi.mock("../src/lib/sms/index.js", async (importOriginal) => ({
 
 const { formatPropertyCode } = await import("@royal-home/shared");
 const { prisma } = await import("../src/db.js");
+const { smsLength } = await import("@royal-home/shared");
 const { handlePropertyTool, newPropertyCallMemory, propertiesSmsText } = await import(
   "../src/lib/telephony/liveVoicePropertyTools.js"
 );
@@ -386,7 +387,10 @@ describe("send_property_sms", () => {
     const text = propertiesSmsText([
       { id: "abc", publishedOnSite: true, rooms: 2, areaSqm: 64.5, price: 58000, currency: "USD", district: { name: "Сино" } },
     ]);
-    expect(text).toBe("Royal Home, по вашему звонку:\n2-комн., Сино, 65 м², $58 000: https://royalhome.tj/listing/by-crm/abc");
+    // Одна часть СМС (70 знаков): подробный вид с адресом сайта не влезает, остаются номер-цена и ссылка.
+    expect(smsLength(text).parts).toBe(1);
+    expect(text).toMatch(/\$58\s000/u);
+    expect(text).toContain("https://royalhome.tj/listing/by-crm/abc");
   });
 });
 

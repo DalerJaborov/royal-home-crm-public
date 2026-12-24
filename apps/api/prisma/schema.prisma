@@ -8655,9 +8655,9 @@ model Settings {
   /// А. Неотвеченный входящий (ни человек, ни робот): звонившему сразу уходит одна СМС
   /// со ссылкой на WhatsApp (lib/telephony/missedCallFollowup.ts, причина MISSED_CALL_WA).
   missedCallSmsEnabled         Boolean  @default(false)
-  /// Текст СМС: одно сообщение, сначала таджикский, потом русский, ссылка голая.
+  /// Текст СМС: ОДНА часть (66 знаков, кириллица 70 на часть), таджикский и русский вместе, ссылка wa.me без https.
   /// Хранится только здесь (умолчание — значение колонки), второго источника в коде нет.
-  missedCallSmsText            String   @default("Салом. Шумо занг задед, мо ҷавоб дода натавонистем. Ба WhatsApp нависед: https://wa.me/992777776001 Вы звонили, мы не успели ответить. Напишите нам в WhatsApp.")
+  missedCallSmsText            String   @default("Салом! Занги шуморо нагирифтем. Нависед/Пишите: wa.me/992777776001")
   /// Б. Пропущенный с незнакомого номера заводит карточку и общую задачу «Перезвонить»
   /// (тот же механизм, что у молчавшего после робота: inbound_missed_callback).
   missedCallCallbackTaskEnabled Boolean @default(false)
@@ -13454,4 +13454,14 @@ model MustReachDuty {
   @@index([status, lastCheckedAt])
   @@index([clientId, createdAt])
   @@index([createdAt])
+}
+
+/// Сколько СМС не ушло из-за запаса остатка для кодов входа (lib/sms/balanceGuard.ts): по дням и видам СМС.
+/// Не строка журнала СМС: «FAILED» закрыла бы номер на 30 дней. Показывается в настройках СМС рядом с балансом.
+model SmsReserveRefusal {
+  day     String
+  purpose String
+  count   Int    @default(0)
+
+  @@id([day, purpose])
 }
