@@ -95570,7 +95570,7 @@
           },
           {
            "k": "if",
-           "t": "(\"optedOutAt\" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))",
+           "t": "(\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
            "a": [],
            "c": [
             {
@@ -123312,7 +123312,7 @@
             },
             {
              "k": "if",
-             "t": "target.kind === \"bot\" && await initiativeOptedOut(target.id)",
+             "t": "await initiativeOptedOut({ clientId: showing.clientId, conversationId: target.kind === \"bot\" ? target.id : nu…",
              "a": [],
              "c": [
               {
@@ -135874,7 +135874,7 @@
     },
     {
      "k": "if",
-     "t": "!conversation || conversation.optedOutAt",
+     "t": "!conversation",
      "a": [],
      "c": [
       {
@@ -138399,7 +138399,7 @@
     },
     {
      "k": "if",
-     "t": "target.kind === \"bot\" && await initiativeOptedOut(target.id)",
+     "t": "await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })",
      "a": [],
      "c": [
       {

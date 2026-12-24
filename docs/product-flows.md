@@ -21399,7 +21399,7 @@
       - если !conv
         - continue;
           · переходит к следующему
-      - если ("optedOutAt" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))
+      - если ("optedOutAt" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: "clientId" in …
         - continue;
           · переходит к следующему
       - если conv.pausedUntil && conv.pausedUntil.getTime() > Date.now()
@@ -27313,7 +27313,7 @@
         - если !target
           - continue;
             · переходит к следующему
-        - если target.kind === "bot" && await initiativeOptedOut(target.id)
+        - если await initiativeOptedOut({ clientId: showing.clientId, conversationId: target.kind === "bot" ? target.id : nu…
           - continue;
             · переходит к следующему
         - если isMessagingWindowClosedFor(target.kind === "bot" ? target.channel : "", await lastClientMessageAt(target))
@@ -29998,7 +29998,7 @@
 
 - const conversation = await prisma.botConversation.findUnique({ where: { id: payload.conversationId }, select:…
   · читает в базе: botConversation
-- если !conversation || conversation.optedOutAt
+- если !conversation
   - return;
     · дальше не идёт, ничего не меняя
 - если await currentTurnHasCustomerOutbox(payload.conversationId)
@@ -30540,7 +30540,7 @@
 - если !target
   - return;
     · дальше не идёт, ничего не меняя
-- если target.kind === "bot" && await initiativeOptedOut(target.id)
+- если await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === "bot" ? target.id : null })
   - return;
     · дальше не идёт, ничего не меняя
 - const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { reactivationMessage…

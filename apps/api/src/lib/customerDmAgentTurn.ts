@@ -84,7 +84,7 @@ import { customerHeldForChangedContext, customerSafetyCandidateLines, customerSa
 import { clientTalksBusiness } from "../messengers/sharedMedia.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { saveOperatorStateIsolatedTx, saveOperatorStateTx } from "../ai/operator/state.js";
-import { customerOptOutTurnStep, isOptOutMessage, optOutReplyLine, optOutSwitchOn, recordCustomerOptOut, type OptOutTurnStep } from "./customerOptOut.js";
+import { customerOptOutTurnStep, isOptOutMessage, optOutReplyLine, optOutStepText, optOutSwitchOn, recordCustomerOptOut, type OptOutTurnStep } from "./customerOptOut.js";
 import type { OperatorFileCounts, OperatorStaffReason } from "../ai/operator/types.js";
 
 /** «Не пишите мне» повторно или «ок» после нашей фразы (lib/customerOptOut.ts): намеренная тишина. */
@@ -263,7 +263,9 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
     // входящего (inboundSideEffects); «фраза уже звучала» узнаётся по нашей последней реплике, а не по отметке —
     // так порядок записи отметки и этого хода ничего не решает.
     const rememberedBotText = remembered.context.turns.filter(turn => turn.role === "assistant").at(-1)?.text;
-    const optOutStep = async (words: string): Promise<OptOutTurnStep> => {
+    const optOutStep = async (input: string): Promise<OptOutTurnStep> => {
+      // Пачка — один ход: отказ последним сообщением пачки решает так же, как отдельный (lib/customerOptOut.ts).
+      const words = optOutStepText(input);
       if (!words.trim() || !await optOutSwitchOn()) return "none";
       const marked = !!(await prisma.botConversation.findUnique({ where: { id: lane.ticket.conversationId }, select: { optedOutAt: true } }))?.optedOutAt;
       if (!marked && !isOptOutMessage(words)) return "none";
@@ -399,13 +401,15 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
       authenticatedInput: lane.authenticatedInput, ticket: lane.ticket, agentClaim: claim, handoverAckLanguage: language });
     if (session.status !== "ready") { await releaseHeldClaim(claim, session.reason); return { status: "held", reason: session.reason }; }
     const mutations = session.session; activeMutations = mutations;
-    // Голосовое «не пишите мне»: слова известны только после расшифровки (она уже в `text`) — тот же шаг ещё раз.
-    if (optOut === "none" && text !== ownText) optOut = await optOutStep(fullInput());
+    // Голосовое: слова известны только после расшифровки (она уже в `text`). Отметку ставит и СНИМАЕТ та же дверь, что
+    // у текста (дверь входящего видела только пометку голосового), и тот же шаг ответа ещё раз.
+    if (text !== ownText) {
+      await recordCustomerOptOut({ conversationId: lane.ticket.conversationId, text: fullInput(), at: new Date(claim.pin.receivedAt) })
+        .catch(error => console.error("[opt-out] отметка по расшифровке:", error instanceof Error ? error.message : error));
+      if (optOut === "none") optOut = await optOutStep(fullInput());
+    }
     if (optOut === "quiet") { await releaseHeldClaim(claim, OPT_OUT_QUIET); return { status: "held", reason: OPT_OUT_QUIET }; }
     if (optOut === "reply") {
-      // Отметка: дверь входящего уже поставила её по тексту; здесь — для расшифровки голосового (повтор ничего не меняет).
-      await recordCustomerOptOut({ conversationId: lane.ticket.conversationId, text: fullInput(), at: new Date(claim.pin.receivedAt) })
-        .catch(error => console.error("[opt-out] отметка из хода ядра:", error instanceof Error ? error.message : error));
       const line = optOutReplyLine(language);
       if ((await customerReplyRepeatBlocked(mutations.principal, [line])).has(line) || !await current(linkWait)) {
         await releaseHeldClaim(claim, OPT_OUT_QUIET); return { status: "held", reason: OPT_OUT_QUIET };
@@ -564,8 +568,10 @@ export async function runCustomerDmAgentTurn(eventKey: string): Promise<Customer
       // клиенту одна проверенная фраза на переписку и сигнал ответственному (та же дверь, что у отказа Google, #638),
       // дальше — тишина с причиной (её видит сторож «клиент ждёт»).
       const budgetRow = await prisma.botConversation.findUnique({ where: { id: lane.ticket.conversationId }, select: {
-        id: true, aiBudgetDate: true, aiTurnsToday: true, aiVoiceToday: true, aiPhotoToday: true, aiVideoToday: true, aiDocToday: true, aiLimitNoticeAt: true } });
-      const budget = budgetRow ? aiDailyBudgetOf({ ...budgetRow, clientId: null }) : null;
+        id: true, clientId: true, aiBudgetDate: true, aiTurnsToday: true, aiVoiceToday: true, aiPhotoToday: true, aiVideoToday: true, aiDocToday: true,
+        aiLimitNoticeAt: true } });
+      // Настоящий клиент карточки (ревью 24.12): у известного человека потолок выше, чем у незнакомца.
+      const budget = budgetRow ? aiDailyBudgetOf(budgetRow) : null;
       if (budget && budget.turnsLeft <= 0) {
         void logSystemError("ai", `Клиент исчерпал дневной потолок ИИ (режим «только заявки», диалог ${lane.ticket.conversationId}): ` +
           "до завтра бот не зовёт модель, клиенту одна короткая фраза, ответственному сигнал.",

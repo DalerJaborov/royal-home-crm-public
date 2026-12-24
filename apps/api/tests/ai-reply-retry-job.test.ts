@@ -124,8 +124,14 @@ describe("задание ai-reply-retry", () => {
     expect(retryMock).not.toHaveBeenCalled();
   });
 
-  it("клиент отписался → повтора нет", async () => {
-    const id = await makeConversation([{ role: "user", content: "не пишите" }], { optedOutAt: new Date() });
+  // 24.12.2026 (поток O): отметка — запрет нашей инициативы; на новое сообщение человека повтор отвечает.
+  it("отмеченный «не пишите мне» сам спросил → повтор отвечает", async () => {
+    const id = await makeConversation([{ role: "user", content: "а есть двушка в Сино?" }], { optedOutAt: new Date() });
+    await aiReplyRetryJob.run({ conversationId: id }).catch(() => undefined);
+    expect(retryMock).toHaveBeenCalled();
+  });
+  it("тихий ход на повтор отказа (quietDecision) → повтора нет", async () => {
+    const id = await makeConversation([{ role: "user", content: "не пишите", quietDecision: "opt_out" }], { optedOutAt: new Date() });
     await expect(aiReplyRetryJob.run({ conversationId: id })).resolves.toBeUndefined();
     expect(retryMock).not.toHaveBeenCalled();
   });

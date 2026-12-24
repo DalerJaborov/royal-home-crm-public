@@ -73,6 +73,7 @@ type StoredMessage = {
   at?: unknown;
   silentCapture?: unknown;
   deliveryStatus?: unknown;
+  quietDecision?: unknown;
   customerPropertyAdmission?: { eventKey?: unknown } | null;
 };
 
@@ -96,6 +97,10 @@ export interface WaitingEpisode {
  */
 export function waitingEpisodeOf(messages: unknown): WaitingEpisode | null {
   if (!Array.isArray(messages)) return null;
+  // Старый путь промолчал НАРОЧНО на повтор «не пишите мне» / «ок» после нашей фразы (quietTurn("opt_out") ставит
+  // quietDecision на реплику клиента): никто не ждёт. Одна дверь для «клиент ждёт» и сторожа молчания бота.
+  const lastOwn = [...messages].reverse().find((m) => (m as StoredMessage | null)?.role === "user") as StoredMessage | undefined;
+  if (lastOwn?.quietDecision === "opt_out") return null;
   let since: Date | null = null;
   const eventKeys: string[] = [];
   let untracked = 0;
@@ -291,7 +296,9 @@ async function responsibleAgent(client: WaitingClient, staffReason: OperatorStaf
  * Opting out means «the bot does not write first» (messengers/conversation.ts): it silences the bot's own nudges (`silence`,
  * `follow_up`), never a person when the customer is the one waiting (`handover`, `failed`, `escalate`; review N2–N5 #2).
  */
-const OPT_OUT_SILENCES: ReadonlySet<ClientWaitingTrigger> = new Set(["silence", "follow_up"]);
+// 24.12.2026 (поток O, ревью): «клиент ждёт» (silence) по собственному новому сообщению отмеченного идёт; глушится только
+// «напомнить» (follow_up и повтор repeatClientWaiting).
+const OPT_OUT_SILENCES: ReadonlySet<ClientWaitingTrigger> = new Set(["follow_up"]);
 /**
  * Lead-only mode (owner 13.11.2026: «никаких уведомлений не надо никому высылать пока он не станет лидом»): before a card
  * the bot's own «the agent will tell» / «a person is needed» signals are not sent. The mode answers such turns itself (a phone
@@ -688,7 +695,7 @@ async function sweepBotConversations(now: Date): Promise<{ checked: number; aler
     FROM "BotConversation" bc
     LEFT JOIN "Client" c ON c.id = bc."clientId"
     WHERE bc."lastMessageAt" >= ${new Date(now.getTime() - (longWatch ? LONG_LOOKBACK_MS : LOOKBACK_MS))}
-      AND bc."optedOutAt" IS NULL
+      -- «не пишите мне» (optedOutAt) — запрет НАШЕЙ инициативы, не ответа на сообщение человека (поток O, ревью 24.12.2026): отмеченный, который сам ждёт, — сигнал; тихий ход на повтор отказа отсекает waitingEpisodeOf.
       AND c."deletedAt" IS NULL
       AND jsonb_typeof(bc.messages) = 'array'
       AND jsonb_array_length(bc.messages) > 0

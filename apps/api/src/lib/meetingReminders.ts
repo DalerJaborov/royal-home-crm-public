@@ -638,7 +638,7 @@ export async function sendShowingConfirmationRequests(now: Date = new Date()): P
       const target = targets.get(showing.clientId);
       if (!target) continue;
       // Клиент просил не писать (в любом своём чате): сами не напоминаем, показ видит агент (поток O, 24.12.2026).
-      if (target.kind === "bot" && await initiativeOptedOut(target.id)) continue;
+      if (await initiativeOptedOut({ clientId: showing.clientId, conversationId: target.kind === "bot" ? target.id : null })) continue;
 
       // Окно Meta закрыто — не пытаемся и отметку не ставим (21.11.2026): иначе каждый
       // тик (раз в 5 минут) занимал бы показ, получал отказ и снимал отметку. Как только

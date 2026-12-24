@@ -19,6 +19,7 @@
  * Рубильник `botOptOutReplyEnabled` (ВКЛ): выключен — отметка не ставится и не снимается, фразы нет. Прежние отметки
  * по-прежнему закрывают инициативу. Сбой чтения рубильника — как включён: защищаем человека по умолчанию.
  */
+import { textHasPhone } from "./phoneTextMask.js";
 import { prisma } from "../db.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { isClosingMessage } from "./botFollowUps.js";
@@ -36,10 +37,23 @@ export async function optOutSwitchOn(): Promise<boolean> {
 
 /** Слова покупки/продажи/съёма сверх общей двери «о деле» (clientTalksBusiness): «двушка», «ищу», «харидан». */
 const BUY_SELL = /(купить|куплю|покупа|продать|продаю|продам|ищу|снять|сниму|аренд|однушк|двушк|тр[её]шк|комнатн|квартир|участ|хона|ҳавлӣ|хавли|харидан|мехарам|мехарем|фурӯш|фуруш|ичора|иҷора)/iu;
-/** Осмысленное новое обращение о покупке/продаже: снимает отметку. Сам отказ, «ок/спасибо» и «не хочу квартиру» — нет. */
+/** Явное желание: «хочу», «ищу», «нужна», «покажите», «продаю», «мехоҳам», «лозим» (не «лозим нест»). */
+const DESIRE = /(?<![\p{L}])(хочу|хотим|хотел\p{L}*|ищу|ищем|нужн\p{L}*|интересу\p{L}*|куплю|купить|покупаю|продам|продаю|продать|сниму|снять|арендовать|покаж\p{L}*|пришлите|скиньте|подбер\p{L}*|мехоҳ\p{L}*|мехох\p{L}*|мехар\p{L}*|мефурӯш\p{L}*|мефуруш\p{L}*|лозим(?!\s+нест)|даркор(?!\s+нест)|kerak(?!\s+emas)|sotaman|olaman|istayman)(?![\p{L}])/iu;
+/** Вопрос о деле: знак вопроса или вопросительное слово. */
+const QUESTION = /[?？؟]|(?<![\p{L}])(сколько|почём|почем|какие|какая|какой|где|есть\s+ли|чанд|куҷо|кучо|нархаш|narxi|qancha)(?![\p{L}])/iu;
+/** «Уже купил / нашли / продан / харидам» — прощание с делом, а не новое обращение. */
+const DONE = /(?<![\p{L}])(купил\p{L}*|нашл\p{L}*|нашел|нашёл|продал\p{L}*|продан\p{L}*|снял\p{L}*|харид(ам|ем|ед)|ёфт(ам|ем)|фурӯхт(ам|ем)|фурухт(ам|ем))(?![\p{L}])/iu;
+/**
+ * Снимает отметку только ЯВНОЕ новое обращение о деле (ревью 24.12.2026): желание или вопрос о покупке/продаже, или
+ * номер телефона. Не снимают: сам отказ, «ок/спасибо», «не хочу квартиру», прощание «я уже купил, спасибо».
+ */
 export function optOutReleaseIntent(text: string): boolean {
   const value = text.trim();
-  return !!value && !isOptOutMessage(value) && !negatesInterest(value) && (clientTalksBusiness(value) || BUY_SELL.test(value));
+  if (!value || isOptOutMessage(value) || negatesInterest(value)) return false;
+  if (textHasPhone(value)) return true;
+  const desire = DESIRE.test(value);
+  if (DONE.test(value) && !desire) return false;
+  return (desire || QUESTION.test(value)) && (clientTalksBusiness(value) || BUY_SELL.test(value));
 }
 
 export type OptOutTurnStep = "reply" | "quiet" | "none";
@@ -58,6 +72,15 @@ export function customerOptOutTurnStep(input: { text: string; marked: boolean; l
   if (isOptOutMessage(text)) return answered ? "quiet" : "reply";
   if (input.marked && answered && (ackReactionCandidate(text) || isClosingMessage(text))) return "quiet";
   return "none";
+}
+
+/**
+ * Какие слова судит шаг: пачка склеенных сообщений — один ход. Вся пачка — отказ → она; иначе последнее сообщение
+ * пачки («Здравствуйте» + «не пишите мне» = отказ). Одна функция на оба мозга.
+ */
+export function optOutStepText(merged: string): string {
+  if (isOptOutMessage(merged)) return merged;
+  return merged.split("\n").map(part => part.trim()).filter(Boolean).at(-1) ?? merged;
 }
 
 export function optOutReplyLine(language: string | null | undefined): string {
@@ -124,16 +147,19 @@ async function noteOnCard(conversationId: string, kind: "marked" | "released"): 
 /**
  * ДЛЯ ВСЕХ, КТО ПИШЕТ ИЛИ ЗВОНИТ ПЕРВЫМ: просил ли человек не писать — в этой переписке ИЛИ в любом другом своём чате
  * (та же карточка или то же досье). Сбой чтения — «просил» (лучше пропустить напоминание, чем написать против просьбы).
+ * Строка — id чата бота; объект — человек по карточке (`clientId`) и, если есть, чат бота. Отправителю, у которого чат
+ * Telegram, передать `clientId`: вид чата ничего не решает (ревью 24.12.2026, сторож opt-out-initiative-guard).
  */
-export async function initiativeOptedOut(conversationId: string): Promise<boolean> {
+export async function initiativeOptedOut(target: string | { clientId?: string | null; conversationId?: string | null }): Promise<boolean> {
+  const { clientId: givenClientId = null, conversationId = null } = typeof target === "string" ? { conversationId: target } : target;
   try {
-    const conv = await prisma.botConversation.findUnique({ where: { id: conversationId },
-      select: { optedOutAt: true, clientId: true, contactProfileId: true, contactProfile: { select: { clientId: true } } } });
-    if (!conv) return false;
-    if (conv.optedOutAt) return true;
-    const clientId = conv.clientId ?? conv.contactProfile?.clientId ?? null;
-    if (!clientId && !conv.contactProfileId) return false;
-    return await hasOptedOutOfContact({ clientId, contactProfileId: conv.contactProfileId });
+    const conv = conversationId ? await prisma.botConversation.findUnique({ where: { id: conversationId },
+      select: { optedOutAt: true, clientId: true, contactProfileId: true, contactProfile: { select: { clientId: true } } } }) : null;
+    if (conv?.optedOutAt) return true;
+    const clientId = givenClientId ?? conv?.clientId ?? conv?.contactProfile?.clientId ?? null;
+    const contactProfileId = conv?.contactProfileId ?? null;
+    if (!clientId && !contactProfileId) return false;
+    return await hasOptedOutOfContact({ clientId, contactProfileId });
   } catch {
     return true;
   }

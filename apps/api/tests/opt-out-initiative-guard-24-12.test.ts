@@ -93,6 +93,15 @@ describe("кто пишет клиенту первым — уважает «н�
     expect(missing).toEqual([]);
   });
 
+  // Ревью 24.12.2026: проверка «только для чата бота» (`kind === "bot" && initiativeOptedOut(...)`) пропускала Telegram —
+  // человек, отказавшийся в WhatsApp, получал напоминание в Telegram. Отметка смотрится по ЧЕЛОВЕКУ при любом виде чата.
+  it("проверка отметки не привязана к виду чата (Telegram тоже)", () => {
+    const gated = Object.entries(SENDERS).filter(([, entry]) => entry.kind === "initiative")
+      .filter(([file]) => /kind\s*===\s*["']bot["']\s*&&\s*(?:await\s+)?initiativeOptedOut\(/.test(readFileSync(path.join(SRC, file), "utf8")))
+      .map(([file]) => file);
+    expect(gated).toEqual([]);
+  });
+
   it("список не устарел: каждый записанный файл ещё существует и ещё отправляет", () => {
     const sending = new Set(files.map(({ file }) => file));
     expect(Object.keys(SENDERS).filter(file => !sending.has(file))).toEqual([]);

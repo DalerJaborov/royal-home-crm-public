@@ -196,3 +196,64 @@ describe("«не пишите мне» на старом пути (поток O,
     expect((await turn(digits(), "Дигар ба ман нанависед")).reply).toBe(OPT_OUT_REPLY_LINES.tg);
   });
 });
+
+describe("«не пишите мне» на старом пути: порядок проверок и пачка (ревью 24.12.2026)", () => {
+  it("бот канала выключен: фразы нет, реплика в переписке и отметка стоят", async () => {
+    const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
+    const saved = await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" }, select: { botWhatsappEnabled: true } });
+    await prisma.settings.update({ where: { id: "singleton" }, data: { botWhatsappEnabled: false } });
+    try {
+      const peer = digits();
+      const result = await turn(peer, "Не пишите мне больше");
+      expect(result.reply).not.toBe(OPT_OUT_REPLY_LINES.ru);
+      expect(result.shouldReply).toBe(false);
+      const row = await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: peer }, select: { optedOutAt: true, messages: true } });
+      expect(row.optedOutAt).not.toBeNull();
+      const lines = row.messages as Array<{ role: string; content: string }>;
+      expect(lines.some((m) => m.role === "user" && m.content.includes("Не пишите мне больше"))).toBe(true);
+      expect(lines.some((m) => m.role === "assistant")).toBe(false);
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: saved });
+    }
+  });
+
+  it("повтор отказа — тишина с отметкой quietDecision: сторож «клиент ждёт» этот ход не считает", async () => {
+    const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
+    const { waitingEpisodeOf } = await import("../src/lib/clientWaitingAlert.js");
+    const peer = digits();
+    expect((await turn(peer, "Не пишите мне")).reply).toBe(OPT_OUT_REPLY_LINES.ru);
+    expect((await turn(peer, "не пишите мне больше")).shouldReply).toBe(false);
+    const row = await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: peer }, select: { messages: true } });
+    const lines = row.messages as Array<{ role: string; quietDecision?: string }>;
+    expect(lines.at(-1)).toMatchObject({ role: "user", quietDecision: "opt_out" });
+    expect(waitingEpisodeOf(row.messages)).toBeNull();
+  });
+
+  it("пачка: отказ последним сообщением — одна фраза, без ответа модели или оператора следом", async () => {
+    const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
+    const peer = digits();
+    const first = turn(peer, "Здравствуйте");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const second = turn(peer, "не пишите мне больше");
+    const results = await Promise.all([first, second]);
+    const replies = results.map((r) => r.reply).filter(Boolean);
+    expect(replies).toEqual([OPT_OUT_REPLY_LINES.ru]);
+    expect(replyModelCalls()).toEqual([]);
+    const row = await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: peer }, select: { messages: true } });
+    expect((row.messages as Array<{ role: string }>).filter((m) => m.role === "assistant")).toHaveLength(1);
+  });
+});
+
+describe("смена канала — не отказ, заявка заводится (ревью 24.12.2026, старый путь)", () => {
+  it("«Хочу продать квартиру, 2 комнаты. Не звоните мне, пишите сюда» — карточка продавца, отметки нет", async () => {
+    const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
+    const peer = digits();
+    const result = await turn(peer, "Хочу продать квартиру, 2 комнаты. Не звоните мне, пишите сюда");
+    expect(result.reply).not.toBe(OPT_OUT_REPLY_LINES.ru);
+    expect(result.reply.length).toBeGreaterThan(0);
+    const row = await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: peer }, select: { clientId: true, optedOutAt: true } });
+    expect(row.optedOutAt).toBeNull();
+    expect(row.clientId).not.toBeNull();
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: row.clientId! } })).kind).toBe("SELLER");
+  });
+});

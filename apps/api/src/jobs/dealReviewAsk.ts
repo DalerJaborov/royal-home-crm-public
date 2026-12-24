@@ -32,7 +32,7 @@ async function askSide(dealId: string, clientId: string): Promise<void> {
   const target = await findClientDeliveryTarget(clientId);
   if (!target) return; // нет канала переписки — спросить негде, это не ошибка
   // «Не пишите мне» в любом чате человека — опрос сами не начинаем (lib/customerOptOut.ts, поток O 24.12.2026).
-  if (target.kind === "bot" && await initiativeOptedOut(target.id)) return;
+  if (await initiativeOptedOut({ clientId, conversationId: target.kind === "bot" ? target.id : null })) return;
   const channel = target.kind === "telegram" ? "telegram" : target.channel;
   const created = await createDealReviewAsk({ dealId, clientId, channel });
   if (!created) return;

@@ -94,7 +94,7 @@ export const clientReactivationJob: JobHandler<z.infer<typeof schema>> = {
 
     // «Не пишите мне» — тик уже фильтрует, но диалог мог измениться позже отбора; проверка по всем чатам человека
     // (lib/customerOptOut.ts, поток O 24.12.2026).
-    if (target.kind === "bot" && await initiativeOptedOut(target.id)) return;
+    if (await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === "bot" ? target.id : null })) return;
 
     const settings = await prisma.settings.findUnique({
       where: { id: "singleton" },

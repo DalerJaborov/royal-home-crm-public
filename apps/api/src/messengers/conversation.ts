@@ -147,7 +147,7 @@ import { propertyChatLeadPropertyId } from "../lib/ownBotConversationScope.js";
 import { firstTouchAdPatch, persistFirstTouchAdAttribution } from "../lib/adAttribution.js";
 import { scrubMentionedClientPhonesInText } from "../lib/clientPhoneMasking.js";
 import { isClosingMessage } from "../lib/botFollowUps.js";
-import { customerOptOutTurnStep, optOutReplyLine, optOutSwitchOn } from "../lib/customerOptOut.js";
+import { customerOptOutTurnStep, optOutReplyLine, optOutStepText, optOutSwitchOn } from "../lib/customerOptOut.js";
 import { resolveWhatsAppLeadIdentity } from "../lib/whatsappPhone.js";
 import { dedupePhones, pickFreeExtraPhones } from "../lib/clientPhones.js";
 import { maskClientPhone, maskPhonesInFreeText } from "../lib/clientPhone.js";
@@ -1888,27 +1888,6 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     return { reply: inboundEffects.dealReview.reply, ready: true, accepted: true };
   }
 
-  /**
-   * «НЕ ПИШИТЕ МНЕ» (поток O, 24.12.2026) — тот же шаг, что у ядра (lib/customerOptOut.ts::customerOptOutTurnStep):
-   * одна вежливая фраза без модели, один раз; повтор отказа и «ок / спасибо» после фразы — тишина. Отметка уже
-   * записана дверью входящего выше; `resolved` прочитан ДО неё, поэтому «отмечен» здесь — прежнее состояние.
-   */
-  if (!input.fromStaff && !input.skipSaveIncoming && text && await optOutSwitchOn()) {
-    const history = Array.isArray(resolved.messages) ? (resolved.messages as Array<{ role?: unknown; content?: unknown }>) : [];
-    const lastBot = [...history].reverse().find((m) => m && m.role === "assistant");
-    const step = customerOptOutTurnStep({ text, marked: !!resolved.optedOutAt,
-      lastBotText: typeof lastBot?.content === "string" ? lastBot.content : null });
-    if (step === "reply" && !(await isCustomerAgentTurnOff({ channel, accountId: account.id, conversationId: resolved.id }))) {
-      const reply = optOutReplyLine(detectClientLanguage(text) === "tg" ? "tg" : "ru");
-      await appendConversationMessages(resolved.id, [{ role: "user", content: text }, { role: "assistant", content: reply }]).catch(() => {});
-      return { reply, ready: true, accepted: true };
-    }
-    if (step !== "none") {
-      await appendConversationMessages(resolved.id, [{ role: "user", content: text }]).catch(() => {});
-      return quietTurn("opt_out", { ready: true, accepted: true });
-    }
-  }
-
   // С какого объявления пришёл человек — первым касанием и без перезаписи:
   // атрибуция отвечает «какая реклама ПРИВЕЛА», а не «какую он видел последней».
   // Одно правило с новым ядром (lib/adAttribution.ts): объявление, ctwa_clid клика,
@@ -1953,7 +1932,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   }
 
   // «Не пишите мне»: отметку (и отзыв разрешения робота) ставит общая дверь входящего выше
-  // (applyInboundSideEffects → lib/customerOptOut.ts, поток O 24.12.2026), ответ — шаг выше, после опроса о сделке.
+  // (applyInboundSideEffects → lib/customerOptOut.ts, поток O 24.12.2026), ответ — шаг после окна склейки ниже.
 
   /**
    * Подсказка про ЭТОТ ход (см. turnHint в MessengerTurnInput). Приклеивается к
@@ -3458,6 +3437,32 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     if (deniedInput) propertyAdmission = deniedInput;
     else if (propertyTickets.length) propertyAdmission = { status: "admitted", ticket: propertyTickets.reduce((a, b) => BigInt(a.order) > BigInt(b.order) ? a : b) };
     merged = batch.text;
+  }
+
+  /**
+   * «НЕ ПИШИТЕ МНЕ» (поток O, 24.12.2026) — тот же шаг, что у ядра (lib/customerOptOut.ts::customerOptOutTurnStep):
+   * одна вежливая фраза без модели, один раз; повтор отказа и «ок / спасибо» после фразы — тишина.
+   * Стоит ЗДЕСЬ (ревью 24.12): все «бот не говорит» уже вернули выше (бот или канал выключен, пауза сотрудника, спам,
+   * тихий вход) — выключенный бот фразу не шлёт, реплика и отметка всё равно записаны. И после окна склейки: пачка —
+   * один ход; отказ последним сообщением пачки — фраза один раз, без ответа модели следом. Вложения пачки сохраняет
+   * saveIncoming. Отметку уже записала дверь входящего (applyInboundSideEffects); `conversation` прочитан ДО неё,
+   * поэтому «отмечен» здесь — прежнее состояние.
+   */
+  if (!input.fromStaff && !input.skipSaveIncoming && !botQuiet && merged.trim() && await optOutSwitchOn()) {
+    const words = optOutStepText(merged);
+    const lastBot = [...rawHistory].reverse().find((m) => m && m.role === "assistant");
+    const step = customerOptOutTurnStep({ text: words, marked: !!conversation.optedOutAt,
+      lastBotText: typeof lastBot?.content === "string" ? lastBot.content : null });
+    if (step === "reply") {
+      const reply = optOutReplyLine(detectClientLanguage(words) === "tg" ? "tg" : "ru");
+      await saveIncoming(merged);
+      await appendConversationMessages(conversation.id, [{ role: "assistant", content: reply, by: { kind: "bot" }, ...(turnMid ? { replyToMid: turnMid } : {}) }]).catch(() => {});
+      return { reply, ready: true, accepted: !!conversation.clientId };
+    }
+    if (step === "quiet") {
+      await saveIncoming(merged);
+      return await quiet("opt_out", { ready: true, accepted: !!conversation.clientId });
+    }
   }
 
   /**

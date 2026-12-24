@@ -1274,3 +1274,30 @@ describe("never silence (16.11.2026)", () => {
     expect(await prisma.customerOutboxPart.count({ where: { ticketEventKey: f.eventKey } })).toBe(0);
   });
 });
+
+describe("«не пишите мне»: голосовое снимает отметку так же, как текст (ревью 24.12.2026)", () => {
+  it("отмеченный клиент присылает голосовое «хочу двухкомнатную, сколько стоит?» — отметка снята по расшифровке", async () => {
+    const observation = await import("../src/lib/customerAgentMediaObservation.js");
+    const actualOpen = runtimeModule.openPinnedCustomerAgentRuntime;
+    let markEvent = "";
+    const open = vi.spyOn(runtimeModule, "openPinnedCustomerAgentRuntime").mockImplementation(async input => {
+      const result = await actualOpen(input);
+      if (result.status === "ready") result.runtime.mediaEnabled = true;
+      // Диалог заводится в начале хода; отметка «давно отказался» — до шага отказа, как у живого клиента.
+      const row = await prisma.customerPropertyIngressTicket.findUnique({ where: { eventKey: markEvent }, select: { conversationId: true } });
+      if (row?.conversationId) await prisma.botConversation.update({ where: { id: row.conversationId }, data: { optedOutAt: new Date(Date.now() - 60 * 60_000) } });
+      return result;
+    });
+    const heard = vi.spyOn(observation, "loadCustomerAgentMediaObservation").mockResolvedValue({ language: "ru",
+      transcript: "Хочу двухкомнатную квартиру в Сино, сколько стоит?", subject: "not_visible", visible: [], readableText: "", speech: "clear" });
+    try {
+      const f = await fixture("", false, "WHATSAPP", true);
+      markEvent = f.eventKey;
+      f.setReplies([[{ text: JSON.stringify({ kind: "clarify", refs: [], social: "none", question: "clarify_previous" }) }]]);
+      await runCustomerDmAgentTurn(f.eventKey);
+      expect(heard).toHaveBeenCalled();
+      const ticket = await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: f.eventKey } });
+      expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: ticket.conversationId! }, select: { optedOutAt: true } })).optedOutAt).toBeNull();
+    } finally { open.mockRestore(); heard.mockRestore(); }
+  });
+});

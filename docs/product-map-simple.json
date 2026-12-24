@@ -19,7 +19,7 @@
   "conditions": 4687,
   "untranslatedUnique": 570,
   "untranslatedTotal": 717,
-  "partialUnique": 1247,
+  "partialUnique": 1246,
   "translatedShare": 85
  },
  "untranslated": [
@@ -196,7 +196,7 @@
   "\"conflict\" in claim",
   "\"defaultRopAgentId\" in parsed.data.config && parsed.data.config.defaultRopAgentId",
   "\"reason\" in pick",
-  "(\"optedOutAt\" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))",
+  "(\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
   "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
@@ -274,6 +274,7 @@
   "await groupPostExists(dedupKey)",
   "await handOverHolderToCurrentMontajer(montajerAgentId, now)",
   "await handledByQuietHours([agentId], payload)",
+  "await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })",
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
   "await loopGuard(chatId, now)",
   "await manualRobotCallLimitReached(req.agent!.id)",
@@ -561,7 +562,6 @@
   "stopping || customerBusy[lane]",
   "stored?.state === \"done\" && (canManageProperty(req, property) || (await canManageOrIsHandoffMontajer(req, pro…",
   "stuck + reminded > 0",
-  "target.kind === \"bot\" && await initiativeOptedOut(target.id)",
   "targetId === actor.id",
   "teamGroupQuietNow(now)",
   "ticket?.agentRevisionId === row.agentRevisionId && ticket.providerOperationId && ticket.originalConversationI…",
@@ -70347,11 +70347,11 @@
            "more": true
           },
           {
-           "t": "если (\"optedOutAt\" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))",
+           "t": "если (\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
            "k": "if",
            "a": [],
            "c": [],
-           "raw": "(\"optedOutAt\" in conv && conv.optedOutAt) || (!isTelegram && await initiativeOptedOut(row.conversationId))",
+           "raw": "(\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
            "more": true
           },
           {
@@ -86788,7 +86788,7 @@
    "kind": "ai-reply-retry",
    "tree": [
     {
-     "t": "если нет: переписка или есть opted out at",
+     "t": "если нет: переписка",
      "k": "if",
      "a": [],
      "c": []
@@ -87759,11 +87759,11 @@
      "c": []
     },
     {
-     "t": "если target.kind === \"bot\" && await initiativeOptedOut(target.id)",
+     "t": "если await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })",
      "k": "if",
      "a": [],
      "c": [],
-     "raw": "target.kind === \"bot\" && await initiativeOptedOut(target.id)"
+     "raw": "await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })"
     },
     {
      "t": "внутри этого шага",

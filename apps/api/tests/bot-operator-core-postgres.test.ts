@@ -35,7 +35,7 @@ import { OPT_OUT_QUIET } from "../src/lib/customerDmAgentTurn.js";
 import { OPT_OUT_REPLY_LINES } from "../src/lib/optOutPhrases.js";
 import { initiativeOptedOut } from "../src/lib/customerOptOut.js";
 import { hasOptedOutOfContact } from "../src/lib/robotCallPolicy.js";
-import { dushanbeDayKey } from "../src/lib/aiDailyBudget.js";
+import { AI_HARD_LIMIT_MULTIPLIER, AI_TURNS_PER_DAY_STRANGER, dushanbeDayKey } from "../src/lib/aiDailyBudget.js";
 
 /**
  * ОПЕРАТОР ПРИЁМА ЗАЯВОК НА НАСТОЯЩЕМ ПУТИ ЯДРА (этап 1.2): подписанный вход → билет → ход ядра (lib/customerDmAgentTurn.ts)
@@ -587,6 +587,14 @@ describe("«не пишите мне» на настоящем пути ядра
     }
   });
 
+  it("смена канала — не отказ: «Хочу продать квартиру, 2 комнаты. Не звоните мне, пишите сюда» — заявка в этот ход, отметки нет", async () => {
+    const f = await coreFixture("Хочу продать квартиру, 2 комнаты. Не звоните мне, пишите сюда", "WHATSAPP");
+    expect(await plannedText(f.eventKey)).not.toBe(OPT_OUT_REPLY_LINES.ru);
+    expect((await intakeJob(f.eventKey))?.payload).toMatchObject({ scenario: "seller" });
+    await drainBackgroundTasks(2000);
+    expect(await markOf(await conversationOf(f.eventKey))).toBeNull();
+  });
+
   it("таджикский отказ — фраза на «шумо»", async () => {
     const f = await coreFixture("Дигар ба ман нанависед", "WHATSAPP");
     expect(await plannedText(f.eventKey)).toBe(OPT_OUT_REPLY_LINES.tg);
@@ -619,5 +627,19 @@ describe("дневной потолок ИИ в режиме заявок (по�
     const next = await f.receive("Алло?");
     expect(await runCustomerDmAgentTurn(next)).toMatchObject({ status: "held", reason: "customer_turn_budget_or_context" });
     expect(understandModel).not.toHaveBeenCalled();
+  });
+  it("известный клиент (карточка привязана) — свой, более высокий потолок: на потолке незнакомца ему ещё отвечают (ревью 24.12)", async () => {
+    const f = await coreFixture("Здравствуйте", "WHATSAPP");
+    await plannedText(f.eventKey); await settle(f.eventKey);
+    const conversationId = await conversationOf(f.eventKey);
+    const client = await prisma.client.create({ data: { fullName: "Клиент с карточкой, потолок", phone: `+${f.peer}`, source: "WHATSAPP" } });
+    clientIds.push(client.id);
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: client.id,
+      aiBudgetDate: dushanbeDayKey(new Date()), aiTurnsToday: AI_TURNS_PER_DAY_STRANGER * AI_HARD_LIMIT_MULTIPLIER } });
+    understandModel.mockClear();
+    const turn = await f.receive("Хочу купить квартиру, 2 комнаты");
+    const result = await runCustomerDmAgentTurn(turn);
+    expect(result, JSON.stringify(result)).not.toMatchObject({ reason: "customer_turn_budget_or_context" });
+    expect(understandModel).toHaveBeenCalled();
   });
 });

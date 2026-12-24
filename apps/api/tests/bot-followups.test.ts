@@ -144,10 +144,14 @@ describe("isOptOutMessage — просьба не писать", () => {
     expect(isOptOutMessage("удалите мой номер")).toBe(true);
   });
 
+  // Ревью 24.12.2026 (поток O): отказ — только просьба не писать/не звонить; «лозим нест» (не нужно) и «бас» (хватит) —
+  // отказ от предложения или прощание, а не от переписки (ложный отказ хуже пропущенного: теряется заявка).
   it("узнаёт отказ по-таджикски и латиницей", () => {
-    expect(isOptOutMessage("лозим нест")).toBe(true);
-    expect(isOptOutMessage("бас")).toBe(true);
+    expect(isOptOutMessage("дигар нанависед")).toBe(true);
+    expect(isOptOutMessage("zang nazaned")).toBe(true);
     expect(isOptOutMessage("STOP")).toBe(true);
+    expect(isOptOutMessage("лозим нест")).toBe(false);
+    expect(isOptOutMessage("бас")).toBe(false);
   });
 
   it("обычный разговор отказом не считает", () => {
@@ -173,7 +177,8 @@ describe("isOptOutMessage — просьба не писать", () => {
     expect(isOptOutMessage("Ипотека лозим нест, нақд мехарам")).toBe(false);
     expect(isOptOutMessage("больше не надо двушку, теперь ищу трёшку")).toBe(false);
     expect(isOptOutMessage("не беспокойте меня")).toBe(true);
-    expect(isOptOutMessage("больше не надо")).toBe(true);
+    expect(isOptOutMessage("больше не надо писать")).toBe(true);
+    expect(isOptOutMessage("больше не надо")).toBe(false); // «не надо» без «писать/звонить» — про предложение (ревью 24.12)
   });
 });
 
