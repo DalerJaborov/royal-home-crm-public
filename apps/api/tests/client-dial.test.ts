@@ -49,7 +49,7 @@ beforeAll(async () => {
   const withExt = await prisma.agent.create({
     data: {
       fullName: "Оператор с SIP (набор)",
-      phone: `+992937${runId}`,
+      phone: `+992937${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash,
       sipExtension: ext1,
@@ -57,14 +57,14 @@ beforeAll(async () => {
   });
   agentWithExtId = withExt.id;
   const noExt = await prisma.agent.create({
-    data: { fullName: "Оператор без SIP (набор)", phone: `+992936${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Оператор без SIP (набор)", phone: `+992936${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentNoExtId = noExt.id;
 
   const otherAgent = await prisma.agent.create({
     data: {
       fullName: "Чужой агент (набор)",
-      phone: `+992935${runId}`,
+      phone: `+992935${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash,
       sipExtension: ext2,

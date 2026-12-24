@@ -74,10 +74,10 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-лимит-видео-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент лимита видео", phone: `+992954${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент лимита видео", phone: `+992954${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992954${runId}`, password });
+  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992954${String(runId).slice(-6)}`, password });
   expect(res.status).toBe(200);
   token = res.body.accessToken as string;
 

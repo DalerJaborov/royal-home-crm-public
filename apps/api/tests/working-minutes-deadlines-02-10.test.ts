@@ -28,7 +28,7 @@ async function makeClient(extra: Record<string, unknown> = {}) {
   const c = await prisma.client.create({
     data: {
       fullName: `Срок рабочих минут ${runId}-${clientIds.length}`,
-      phone: `+99290${runId}${clientIds.length}`,
+      phone: `+99290${runId.slice(-5)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       ...extra,
@@ -53,10 +53,10 @@ beforeAll(async () => {
   });
   const passwordHash = await bcrypt.hash("x", 4);
   agentId = (
-    await prisma.agent.create({ data: { fullName: `Агент сроков ${runId}`, phone: `+99293${runId}1`, role: "AGENT", passwordHash } })
+    await prisma.agent.create({ data: { fullName: `Агент сроков ${runId}`, phone: `+99293${runId.slice(-6)}1`, role: "AGENT", passwordHash } })
   ).id;
   directorId = (
-    await prisma.agent.create({ data: { fullName: `Директор сроков ${runId}`, phone: `+99293${runId}2`, role: "DIRECTOR", passwordHash } })
+    await prisma.agent.create({ data: { fullName: `Директор сроков ${runId}`, phone: `+99293${runId.slice(-6)}2`, role: "DIRECTOR", passwordHash } })
   ).id;
   vi.useFakeTimers({ toFake: ["Date"] });
 });

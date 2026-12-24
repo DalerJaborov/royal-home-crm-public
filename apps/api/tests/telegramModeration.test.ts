@@ -67,7 +67,7 @@ async function makeAgent(suffix: string, role: "ADMIN" | "AGENT") {
   const a = await prisma.agent.create({
     data: {
       fullName: `Модератор ${suffix}`,
-      phone: `+99293${runId}${suffix}`,
+      phone: `+99293${runId.slice(-5)}${String(suffix).padStart(2, "0")}`,
       role,
       passwordHash: await bcrypt.hash("testpass123", 4),
       telegramChatId: chatId,

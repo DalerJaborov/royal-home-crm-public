@@ -43,12 +43,12 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Привязка клиента ${runId}` } })).id;
   agentA = (
     await prisma.agent.create({
-      data: { fullName: `Агент А ${runId}`, phone: `+992931${runId}1`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент А ${runId}`, phone: `+992931${runId.slice(-5)}1`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   agentB = (
     await prisma.agent.create({
-      data: { fullName: `Агент Б ${runId}`, phone: `+992931${runId}2`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент Б ${runId}`, phone: `+992931${runId.slice(-5)}2`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   tokenA = signAccessToken({ sub: agentA, role: "AGENT" });
@@ -56,7 +56,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: "Чужой продавец",
-        phone: `+992932${runId}1`,
+        phone: `+992932${runId.slice(-5)}1`,
         kind: "SELLER",
         source: "WALK_IN",
         status: "NEW",
@@ -68,7 +68,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: "Свой продавец",
-        phone: `+992932${runId}2`,
+        phone: `+992932${runId.slice(-5)}2`,
         kind: "SELLER",
         source: "WALK_IN",
         status: "NEW",
@@ -142,7 +142,7 @@ describe("привязка клиента к объекту и ссылке", ()
     const res = await request(app)
       .post("/api/v1/properties")
       .set("Authorization", `Bearer ${tokenA}`)
-      .send(body({ ownerContact: `+992932${runId}1`, address: `Привязка клиента ${runId}, по номеру чужой` }));
+      .send(body({ ownerContact: `+992932${runId.slice(-5)}1`, address: `Привязка клиента ${runId}, по номеру чужой` }));
     expect(res.status).toBe(403);
     expect(await prisma.property.count({ where: { districtId } })).toBe(before);
     expect(await prisma.property.count({ where: { sellerClientId: foreignSellerId } })).toBe(0);
@@ -152,7 +152,7 @@ describe("привязка клиента к объекту и ссылке", ()
     const res = await request(app)
       .post("/api/v1/properties")
       .set("Authorization", `Bearer ${tokenA}`)
-      .send(body({ ownerContact: `+992932${runId}2`, address: `Привязка клиента ${runId}, по номеру свой` }));
+      .send(body({ ownerContact: `+992932${runId.slice(-5)}2`, address: `Привязка клиента ${runId}, по номеру свой` }));
     expect(res.status).toBe(201);
     propertyIds.push(res.body.id);
     const row = await prisma.property.findUnique({ where: { id: res.body.id }, select: { sellerClientId: true } });

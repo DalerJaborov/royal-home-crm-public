@@ -38,7 +38,7 @@ beforeAll(async () => {
   process.env.WEBSITE_LEAD_API_KEY = API_KEY;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент заявки", phone: `+992988${runId}`, role: "AGENT", passwordHash: await bcrypt.hash("testpass123", 10) },
+      data: { fullName: "Агент заявки", phone: `+992988${String(runId).slice(-6)}`, role: "AGENT", passwordHash: await bcrypt.hash("testpass123", 10) },
     })
   ).id;
   districtId = (await prisma.district.create({ data: { name: `Удаление-сайта-${runId}` } })).id;

@@ -27,7 +27,7 @@ let reportId: string;
 let adId: string;
 
 beforeAll(async () => {
-  directorId = (await prisma.agent.create({ data: { fullName: "Директор сверки", phone: `+992986${stamp}`, role: "DIRECTOR", passwordHash: "x" } })).id;
+  directorId = (await prisma.agent.create({ data: { fullName: "Директор сверки", phone: `+992986${stamp.slice(-6)}`, role: "DIRECTOR", passwordHash: "x" } })).id;
   token = signAccessToken({ sub: directorId, role: "DIRECTOR" });
   await prisma.expense.deleteMany({ where: { month: monthDate } });
   // Ручной расход с днём оплаты, автострока рекламы и оценка ИИ без дня — как октябрь на проде.

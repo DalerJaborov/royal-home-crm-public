@@ -40,7 +40,7 @@ async function makeClient(overrides: Record<string, unknown> = {}) {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент пропущенного ${runId}-${clientIds.length}`,
-      phone: `+992937${runId}${clientIds.length}`,
+      phone: `+992937${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       assignedAgentId: agentId,
       ...overrides,
@@ -54,7 +54,7 @@ async function makeCall(overrides: Record<string, unknown> = {}) {
   const c = await prisma.incomingCall.create({
     data: {
       channelId: `missed-cb-${runId}-${callIds.length}`,
-      phone: `+992938${runId}${callIds.length}`,
+      phone: `+992938${String(runId).slice(-4)}${String(callIds.length).padStart(2, "0")}`,
       answered: false,
       irrelevant: false,
       ...overrides,
@@ -67,12 +67,12 @@ async function makeCall(overrides: Record<string, unknown> = {}) {
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент пропущенных", phone: `+992939${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент пропущенных", phone: `+992939${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор пропущенных", phone: `+992930${runId}`, role: "DIRECTOR", passwordHash: "x" },
+      data: { fullName: "Директор пропущенных", phone: `+992930${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash: "x" },
     })
   ).id;
   // Рабочее окно "круглые сутки" — только для DB-тестов эскалации, см. шапку файла.

@@ -24,14 +24,14 @@ let agentToken: string;
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент A10 ${runId}`, phone: `+992979${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Агент A10 ${runId}`, phone: `+992979${runId.slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentIds.push(agent.id);
   clientId = (
     await prisma.client.create({
       data: {
         fullName: `Корзина A10 ${runId}`,
-        phone: `+992980${runId}`,
+        phone: `+992980${runId.slice(-6)}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         assignedAgentId: agent.id,

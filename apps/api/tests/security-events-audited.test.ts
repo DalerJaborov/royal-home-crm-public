@@ -15,7 +15,7 @@ import { waitFor } from "./helpers/waitFor.js";
 
 const runId = String(Date.now()).slice(-7);
 const password = "testpass123";
-const phone = `+992991${runId}`;
+const phone = `+992991${runId.slice(-6)}`;
 const newPhone = `+99292${runId}`;
 let agentId = "";
 let token = "";

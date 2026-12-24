@@ -58,10 +58,10 @@ async function makeClient(suffix: string) {
 beforeAll(async () => {
   const mk = (fullName: string, phone: string, role: "SHAREHOLDER" | "AGENT" | "ADMIN", isActive = true) =>
     prisma.agent.create({ data: { fullName, phone, role, passwordHash: "x", isActive } });
-  shareholderId = (await mk(`Акционер дверь ${runId}`, `+992981${runId}`, "SHAREHOLDER")).id;
-  agentId = (await mk(`Агент дверь ${runId}`, `+992982${runId}`, "AGENT")).id;
-  adminId = (await mk(`Админ дверь ${runId}`, `+992983${runId}`, "ADMIN")).id;
-  inactiveId = (await mk(`Отключённый дверь ${runId}`, `+992984${runId}`, "AGENT", false)).id;
+  shareholderId = (await mk(`Акционер дверь ${runId}`, `+992981${runId.slice(-6)}`, "SHAREHOLDER")).id;
+  agentId = (await mk(`Агент дверь ${runId}`, `+992982${runId.slice(-6)}`, "AGENT")).id;
+  adminId = (await mk(`Админ дверь ${runId}`, `+992983${runId.slice(-6)}`, "ADMIN")).id;
+  inactiveId = (await mk(`Отключённый дверь ${runId}`, `+992984${runId.slice(-6)}`, "AGENT", false)).id;
   shareholderToken = signAccessToken({ sub: shareholderId, role: "SHAREHOLDER" });
   agentToken = signAccessToken({ sub: agentId, role: "AGENT" });
 

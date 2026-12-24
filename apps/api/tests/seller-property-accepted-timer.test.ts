@@ -38,7 +38,7 @@ async function makeClient(kind: "SELLER" | "BUYER") {
   const c = await prisma.client.create({
     data: {
       fullName: `Продавец ${runId}-${clientIds.length}`,
-      phone: `+992960${runId}${clientIds.length}`,
+      phone: `+992960${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind,
       assignedAgentId: agentId,
@@ -53,7 +53,7 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-таймер-${runId}` } })).id;
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент таймера объекта", phone: `+992961${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент таймера объекта", phone: `+992961${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   token = await login(agent.phone);
@@ -118,7 +118,7 @@ describe("Перенос таймера на карточку объекта п�
         condition: "GOOD",
         // Не сидовый номер сотрудника (staffPhoneGuard, 17.09.2026) — здесь важно
         // само авто-создание карточки продавца, а не конкретное значение номера.
-        ownerContact: `+992937${runId}`,
+        ownerContact: `+992937${String(runId).slice(-6)}`,
       });
     expect(res.status).toBe(201);
     propertyIds.push(res.body.id);
@@ -127,7 +127,7 @@ describe("Перенос таймера на карточку объекта п�
     expect(sellerId).not.toBeNull();
     clientIds.push(sellerId!);
     const seller = await prisma.client.findUnique({ where: { id: sellerId! } });
-    expect(seller?.phone).toBe(`+992937${runId}`);
+    expect(seller?.phone).toBe(`+992937${String(runId).slice(-6)}`);
 
     // Ни одного требования на новой карточке: переносить было нечего.
     // Требование живёт на subjectId — он же id клиента (см. остальные тесты файла).

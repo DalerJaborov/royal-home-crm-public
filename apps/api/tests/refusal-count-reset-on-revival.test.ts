@@ -33,7 +33,7 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент возврата отказов", phone: `+992${runId}70`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент возврата отказов", phone: `+992${String(runId).slice(-7)}70`, role: "AGENT", passwordHash },
     })
   ).id;
 });
@@ -47,7 +47,7 @@ afterAll(async () => {
 
 describe("intake.ts — сброс refusalCount при самостоятельном возврате", () => {
   it("клиент был LOST с отказами — сам написал снова, refusalCount сбрасывается в 0", async () => {
-    const phone = `+992${runId}71`;
+    const phone = `+992${String(runId).slice(-7)}71`;
     const first = await createLeadFromChannel({ fullName: "Потерянный с отказами", phone, source: "INSTAGRAM", kind: "BUYER" });
     clientIds.push(first.clientId);
     await prisma.client.update({
@@ -63,7 +63,7 @@ describe("intake.ts — сброс refusalCount при самостоятель�
   });
 
   it("клиент был Неактивным (workStatus=INACTIVE) с отказами — сам написал, refusalCount сбрасывается", async () => {
-    const phone = `+992${runId}72`;
+    const phone = `+992${String(runId).slice(-7)}72`;
     const first = await createLeadFromChannel({ fullName: "Неактивный с отказами", phone, source: "INSTAGRAM", kind: "BUYER" });
     clientIds.push(first.clientId);
     await prisma.client.update({
@@ -78,7 +78,7 @@ describe("intake.ts — сброс refusalCount при самостоятель�
   });
 
   it("обычный АКТИВНЫЙ клиент с отказами пишет снова — refusalCount НЕ трогается", async () => {
-    const phone = `+992${runId}73`;
+    const phone = `+992${String(runId).slice(-7)}73`;
     const first = await createLeadFromChannel({ fullName: "Активный с отказами", phone, source: "INSTAGRAM", kind: "BUYER" });
     clientIds.push(first.clientId);
     await prisma.client.update({

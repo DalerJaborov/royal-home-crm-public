@@ -50,12 +50,12 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент молчания", phone: `+992946${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент молчания", phone: `+992946${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор молчания", phone: `+992947${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: "Директор молчания", phone: `+992947${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     })
   ).id;
 });
@@ -85,7 +85,7 @@ async function makeSeller(opts: {
   const c = await prisma.client.create({
     data: {
       fullName: `Продавец молчания ${runId}-${idx}`,
-      phone: `+992948${runId}${idx}`,
+      phone: `+992948${String(runId).slice(-4)}${String(idx).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: opts.kind ?? "SELLER",
       status: opts.status ?? "NEW",
@@ -359,7 +359,7 @@ describe("Поиск по базе", () => {
       data: answeredIds.map((id, i) => ({
         id,
         fullName: `Отвеченный ${runId}-${i}`,
-        phone: `+992949${runId}${i}`,
+        phone: `+992949${String(runId).slice(-4)}${String(i).padStart(2, "0")}`,
         source: "PHONE_CALL" as const,
         kind: "SELLER" as const,
         assignedAgentId: agentId,

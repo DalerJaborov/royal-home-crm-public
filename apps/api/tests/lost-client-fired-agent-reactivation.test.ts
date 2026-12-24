@@ -112,7 +112,7 @@ describe("LOST-клиент уволенного/замороженного аг
   it("активный исторический владелец получает LOST через центральную смену с аудитом", async () => {
     const formerId = await makeAgent("Уволенный текущий", { isActive: false });
     const historicalId = await makeAgent("Активный исторический");
-    const phone = `+992914${runId}`;
+    const phone = `+992914${String(runId).slice(-6)}`;
     const clientId = await makeLostClient(phone, formerId);
     await prisma.client.update({ where: { id: clientId }, data: { lastAgentId: historicalId, acceptedAt: null, firstContactAt: null } });
 
@@ -130,7 +130,7 @@ describe("LOST-клиент уволенного/замороженного аг
   });
   it("держатель активен — карточка возвращается ему, как раньше", async () => {
     const agentId = await makeAgent("Активный держатель");
-    const phone = `+992910${runId}`;
+    const phone = `+992910${String(runId).slice(-6)}`;
     const clientId = await makeLostClient(phone, agentId);
 
     await createLeadFromChannel({ fullName: "Потерянный вернулся", phone, source: "WHATSAPP" });
@@ -143,7 +143,7 @@ describe("LOST-клиент уволенного/замороженного аг
 
   it("держатель уволен (isActive:false) — карточка автоматически назначается доступному агенту", async () => {
     const agentId = await makeAgent("Уволенный держатель", { isActive: false });
-    const phone = `+992911${runId}`;
+    const phone = `+992911${String(runId).slice(-6)}`;
     const clientId = await makeLostClient(phone, agentId);
 
     await createLeadFromChannel({ fullName: "Потерянный вернулся", phone, source: "WHATSAPP" });
@@ -155,7 +155,7 @@ describe("LOST-клиент уволенного/замороженного аг
 
   it("держатель заморожен (frozenAt) — карточка автоматически назначается доступному агенту", async () => {
     const agentId = await makeAgent("Замороженный держатель", { frozenAt: new Date() });
-    const phone = `+992912${runId}`;
+    const phone = `+992912${String(runId).slice(-6)}`;
     const clientId = await makeLostClient(phone, agentId);
 
     await createLeadFromChannel({ fullName: "Потерянный вернулся", phone, source: "WHATSAPP" });
@@ -167,7 +167,7 @@ describe("LOST-клиент уволенного/замороженного аг
 
   it("продавец автоматически раздаётся, если держателя уволили", async () => {
     const agentId = await makeAgent("Уволенный держатель продавца", { isActive: false });
-    const phone = `+992913${runId}`;
+    const phone = `+992913${String(runId).slice(-6)}`;
     const clientId = await makeLostClient(phone, agentId, "SELLER");
 
     await createLeadFromChannel({ fullName: "Продавец вернулся", phone, source: "WHATSAPP", kind: "SELLER" });

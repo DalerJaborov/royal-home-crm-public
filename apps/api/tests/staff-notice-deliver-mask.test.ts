@@ -19,7 +19,7 @@ const ids: string[] = [];
 async function makeAgent(role: "AGENT" | "DIRECTOR", n: number) {
   const chat = String(860_000_000 + Number(runId) + n);
   const agent = await prisma.agent.create({ data: {
-    fullName: `Маска двери ${runId}-${n}`, phone: `+99297${runId}${n}`, role,
+    fullName: `Маска двери ${runId}-${n}`, phone: `+99297${runId.slice(-5)}${String(n).padStart(2, "0")}`, role,
     passwordHash: await bcrypt.hash("testpass123", 4), telegramChatId: chat, telegramUserId: chat,
   } });
   ids.push(agent.id);

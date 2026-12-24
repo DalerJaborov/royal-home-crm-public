@@ -28,12 +28,12 @@ async function award(agentId: string, meta: unknown, action = "POINTS_AWARD") {
 beforeAll(async () => {
   agentA = (
     await prisma.agent.create({
-      data: { fullName: "Баллы А", phone: `+992969${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Баллы А", phone: `+992969${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   agentB = (
     await prisma.agent.create({
-      data: { fullName: "Баллы Б", phone: `+992970${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Баллы Б", phone: `+992970${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });

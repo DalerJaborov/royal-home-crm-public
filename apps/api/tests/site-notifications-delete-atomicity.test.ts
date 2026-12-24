@@ -50,17 +50,17 @@ describe("Принятие удаления объекта сайтом — ат
     districtId = (await prisma.district.create({ data: { name: `Разбор-удаление-${runId}` } })).id;
     agentId = (
       await prisma.agent.create({
-        data: { fullName: "Агент разбора удаления", phone: `+992989${runId}`, role: "AGENT", passwordHash },
+        data: { fullName: "Агент разбора удаления", phone: `+992989${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
       })
     ).id;
     const directorId = (
       await prisma.agent.create({
-        data: { fullName: "Директор разбора удаления", phone: `+992990${runId}`, role: "DIRECTOR", passwordHash },
+        data: { fullName: "Директор разбора удаления", phone: `+992990${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
       })
     ).id;
     const directorRes = await request(app)
       .post("/api/v1/auth/login")
-      .send({ phone: `+992990${runId}`, password: "testpass123" });
+      .send({ phone: `+992990${String(runId).slice(-6)}`, password: "testpass123" });
     expect(directorRes.status).toBe(200);
     directorToken = directorRes.body.accessToken as string;
     void directorId;
@@ -71,7 +71,7 @@ describe("Принятие удаления объекта сайтом — ат
     await prisma.propertyDeleteRequest.deleteMany({ where: { id: { in: deleteRequestIds } } });
     await prisma.siteEditNotification.deleteMany({ where: { id: { in: notificationIds } } });
     await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
-    await prisma.agent.deleteMany({ where: { phone: { in: [`+992989${runId}`, `+992990${runId}`] } } });
+    await prisma.agent.deleteMany({ where: { phone: { in: [`+992989${String(runId).slice(-6)}`, `+992990${String(runId).slice(-6)}`] } } });
     await prisma.district.deleteMany({ where: { id: districtId } });
   });
 

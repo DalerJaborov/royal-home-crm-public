@@ -50,16 +50,16 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Прежний агент реактивации", phone: `+992${runId}60`, role: "AGENT", passwordHash },
+      data: { fullName: "Прежний агент реактивации", phone: `+992${String(runId).slice(-7)}60`, role: "AGENT", passwordHash },
     })
   ).id;
   otherAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Другой агент реактивации", phone: `+992${runId}61`, role: "AGENT", passwordHash },
+      data: { fullName: "Другой агент реактивации", phone: `+992${String(runId).slice(-7)}61`, role: "AGENT", passwordHash },
     })
   ).id;
-  agentToken = await login(`+992${runId}60`);
-  otherToken = await login(`+992${runId}61`);
+  agentToken = await login(`+992${String(runId).slice(-7)}60`);
+  otherToken = await login(`+992${String(runId).slice(-7)}61`);
 });
 
 afterAll(async () => {
@@ -71,7 +71,7 @@ afterAll(async () => {
 
 describe("intake.ts — Корзина: предложение прежнему агенту", () => {
   it("lastAgentId активен — предложение, а не свежий агент по очереди", async () => {
-    const phone = `+992${runId}62`;
+    const phone = `+992${String(runId).slice(-7)}62`;
     const first = await createLeadFromChannel({ fullName: "Клиент из Корзины", phone, source: "INSTAGRAM", kind: "BUYER" });
     clientIds.push(first.clientId);
     await prisma.client.update({
@@ -97,7 +97,7 @@ describe("intake.ts — Корзина: предложение прежнему 
   });
 
   it("нет текущего и прежнего владельца — обычная автоматическая раздача", async () => {
-    const phone = `+992${runId}63`;
+    const phone = `+992${String(runId).slice(-7)}63`;
     const first = await createLeadFromChannel({ fullName: "Клиент без lastAgentId", phone, source: "INSTAGRAM", kind: "BUYER" });
     clientIds.push(first.clientId);
     await prisma.client.update({
@@ -130,7 +130,7 @@ describe("intake.ts — Корзина: предложение прежнему 
    * а не только в Interaction.
    */
   it("возврат из Корзины со сменой владельца пишет AuditLog CLIENT_AGENT_CHANGE", async () => {
-    const phone = `+992${runId}70`;
+    const phone = `+992${String(runId).slice(-7)}70`;
     const first = await createLeadFromChannel({ fullName: "Клиент для аудита Х1", phone, source: "INSTAGRAM", kind: "BUYER" });
     clientIds.push(first.clientId);
     // Недоступный текущий владелец и отсутствие исторического — автоматическая
@@ -181,7 +181,7 @@ describe("POST /clients/:id/reactivation-offer/accept", () => {
     const c = await prisma.client.create({
       data: {
         fullName: `Предложенный клиент ${runId}-${clientIds.length}`,
-        phone: `+992${runId}64${clientIds.length}`,
+        phone: `+992${String(runId).slice(-5)}64${String(clientIds.length).padStart(2, "0")}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         workStatus: "INACTIVE",
@@ -228,7 +228,7 @@ describe("POST /clients/:id/reactivation-offer/accept", () => {
     const c = await prisma.client.create({
       data: {
         fullName: `Без предложения ${runId}`,
-        phone: `+992${runId}65`,
+        phone: `+992${String(runId).slice(-7)}65`,
         source: "PHONE_CALL",
         kind: "BUYER",
         assignedAgentId: agentId,
@@ -279,7 +279,7 @@ describe("POST /clients/:id/reactivation-offer/decline", () => {
     const c = await prisma.client.create({
       data: {
         fullName: `Отклонённый клиент ${runId}`,
-        phone: `+992${runId}66`,
+        phone: `+992${String(runId).slice(-7)}66`,
         source: "PHONE_CALL",
         kind: "BUYER",
         workStatus: "INACTIVE",
@@ -320,7 +320,7 @@ describe("Снятие предложения реактивации, не ре�
     const c = await prisma.client.create({
       data: {
         fullName: `Просроченное предложение ${runId}-${clientIds.length}`,
-        phone: `+992${runId}67${clientIds.length}`,
+        phone: `+992${String(runId).slice(-5)}67${String(clientIds.length).padStart(2, "0")}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         workStatus: "INACTIVE",
@@ -381,7 +381,7 @@ describe("П-3: контакт уже был — TTL/отклонение не �
     const c = await prisma.client.create({
       data: {
         fullName: `С контактом ${runId}-${clientIds.length}`,
-        phone: `+992${runId}68${clientIds.length}`,
+        phone: `+992${String(runId).slice(-5)}68${String(clientIds.length).padStart(2, "0")}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         workStatus: "INACTIVE",
@@ -476,7 +476,7 @@ describe("Продавец не уходит: непринятая реакти�
     const c = await prisma.client.create({
       data: {
         fullName: `Продавец без контакта ${runId}`,
-        phone: `+992${runId}71`,
+        phone: `+992${String(runId).slice(-7)}71`,
         source: "PHONE_CALL",
         kind: "SELLER",
         workStatus: "INACTIVE",
@@ -516,7 +516,7 @@ describe("Продавец не уходит: непринятая реакти�
     const c = await prisma.client.create({
       data: {
         fullName: `Продавец отклонён ${runId}`,
-        phone: `+992${runId}72`,
+        phone: `+992${String(runId).slice(-7)}72`,
         source: "PHONE_CALL",
         kind: "SELLER",
         workStatus: "INACTIVE",
@@ -542,7 +542,7 @@ describe("Продавец не уходит: непринятая реакти�
     const c = await prisma.client.create({
       data: {
         fullName: `Продавец уволенного агента ${runId}`,
-        phone: `+992${runId}74`,
+        phone: `+992${String(runId).slice(-7)}74`,
         source: "PHONE_CALL",
         kind: "SELLER",
         workStatus: "INACTIVE",

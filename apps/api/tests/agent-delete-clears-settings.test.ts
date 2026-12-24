@@ -52,7 +52,7 @@ function del(id: string) {
 }
 
 beforeAll(async () => {
-  const phone = `+992958${runId}`;
+  const phone = `+992958${runId.slice(-6)}`;
   await prisma.agent.deleteMany({ where: { phone } });
   const admin = await prisma.agent.create({
     data: { fullName: "Админ увольнения", phone, role: "ADMIN", passwordHash: await bcrypt.hash(password, 4) },

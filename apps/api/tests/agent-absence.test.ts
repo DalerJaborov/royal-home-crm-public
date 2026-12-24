@@ -30,7 +30,7 @@ async function makeAgent(fields: {
   const a = await prisma.agent.create({
     data: {
       fullName: `Отсутствующий ${runId}-${agentIds.length}`,
-      phone: `+992958${runId}${agentIds.length}`,
+      phone: `+992958${String(runId).slice(-4)}${String(agentIds.length).padStart(2, "0")}`,
       role: "AGENT",
       passwordHash,
       isActive: fields.isActive ?? true,

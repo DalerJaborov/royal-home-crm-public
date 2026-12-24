@@ -74,7 +74,7 @@ describe("loadAdsYesterdaySummary — на базе", () => {
     await prisma.settings.update({ where: { id: "singleton" }, data: { metaAdsEnabled: true } });
 
     const agent = await prisma.agent.create({
-      data: { fullName: "Агент сводка-реклама", phone: `+992977${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент сводка-реклама", phone: `+992977${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     });
     agentIds.push(agent.id);
 
@@ -107,7 +107,7 @@ describe("loadAdsYesterdaySummary — на базе", () => {
       const c = await prisma.client.create({
         data: {
           fullName: `Тест-сводка-клиент-${runId}-${i}`,
-          phone: `+992978${runId}${i}`,
+          phone: `+992978${String(runId).slice(-4)}${String(i).padStart(2, "0")}`,
           source: "INSTAGRAM",
           kind: "BUYER",
           currency: "TJS",

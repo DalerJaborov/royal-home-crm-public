@@ -61,11 +61,11 @@ beforeAll(async () => {
   });
 
   const busy = await prisma.agent.create({
-    data: { fullName: "Агент занятый", phone: `+992978${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Агент занятый", phone: `+992978${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   busyAgentId = busy.id;
   const free = await prisma.agent.create({
-    data: { fullName: "Агент свободный щиток", phone: `+992979${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Агент свободный щиток", phone: `+992979${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   freeAgentId = free.id;
 });

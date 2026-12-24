@@ -12,7 +12,7 @@ import { deleteAgentsWithTraces } from "./helpers/cleanupAgents.js";
  */
 const runId = Date.now();
 const password = "testpass123";
-const phone = `+992984${runId}`;
+const phone = `+992984${String(runId).slice(-6)}`;
 let agentId: string;
 let token: string;
 

@@ -64,25 +64,25 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   managerId = (
     await prisma.agent.create({
-      data: { fullName: "Руководитель оверсайт-теста", phone: `+992950${runId}`, role: "MANAGER", passwordHash },
+      data: { fullName: "Руководитель оверсайт-теста", phone: `+992950${String(runId).slice(-6)}`, role: "MANAGER", passwordHash },
     })
   ).id;
   plainAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент без права", phone: `+992951${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент без права", phone: `+992951${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   limitAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент у лимита", phone: `+992952${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент у лимита", phone: `+992952${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentIds.push(managerId, plainAgentId, limitAgentId);
-  const admin = await prisma.agent.create({ data: { fullName: "Администратор закрытых проверок", phone: `+992959${runId}`, role: "ADMIN", passwordHash } });
+  const admin = await prisma.agent.create({ data: { fullName: "Администратор закрытых проверок", phone: `+992959${String(runId).slice(-6)}`, role: "ADMIN", passwordHash } });
   agentIds.push(admin.id);
   adminToken = await login(admin.phone);
-  managerToken = await login(`+992950${runId}`);
-  plainAgentToken = await login(`+992951${runId}`);
+  managerToken = await login(`+992950${String(runId).slice(-6)}`);
+  plainAgentToken = await login(`+992951${String(runId).slice(-6)}`);
 
   const now = Date.now();
   const DAY = 24 * 60 * 60 * 1000;
@@ -103,7 +103,7 @@ beforeAll(async () => {
 
   // Просроченная задача — должна попасть в /overdue-tasks.
   const overdueClient = await prisma.client.create({
-    data: { fullName: `Клиент с просрочкой ${runId}`, phone: `+992953${runId}`, source: "PHONE_CALL", assignedAgentId: limitAgentId },
+    data: { fullName: `Клиент с просрочкой ${runId}`, phone: `+992953${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: limitAgentId },
   });
   clientIds.push(overdueClient.id);
   const overdueInteraction = await prisma.interaction.create({
@@ -151,7 +151,7 @@ beforeAll(async () => {
   const staleHot = await prisma.client.create({
     data: {
       fullName: `Горячий без прогресса ${runId}`,
-      phone: `+992954${runId}`,
+      phone: `+992954${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       status: "NEW",
@@ -165,7 +165,7 @@ beforeAll(async () => {
   const freshHot = await prisma.client.create({
     data: {
       fullName: `Горячий свежий ${runId}`,
-      phone: `+992955${runId}`,
+      phone: `+992955${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       status: "NEW",
@@ -179,7 +179,7 @@ beforeAll(async () => {
   const staleCold = await prisma.client.create({
     data: {
       fullName: `Холодный без прогресса ${runId}`,
-      phone: `+992956${runId}`,
+      phone: `+992956${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       status: "NEW",
@@ -193,7 +193,7 @@ beforeAll(async () => {
   const inactiveClient = await prisma.client.create({
     data: {
       fullName: `Клиент в Неактивные ${runId}`,
-      phone: `+992957${runId}`,
+      phone: `+992957${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       workStatus: "INACTIVE",
@@ -212,7 +212,7 @@ beforeAll(async () => {
 
   // Событие передачи — должно попасть в /lead-transfers.
   const transferredClient = await prisma.client.create({
-    data: { fullName: `Переданный клиент ${runId}`, phone: `+992958${runId}`, source: "PHONE_CALL", assignedAgentId: managerId },
+    data: { fullName: `Переданный клиент ${runId}`, phone: `+992958${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: managerId },
   });
   clientIds.push(transferredClient.id);
   const transferInteraction = await prisma.interaction.create({
@@ -232,7 +232,7 @@ beforeAll(async () => {
   const silentClient = await prisma.client.create({
     data: {
       fullName: `Тишина после показа ${runId}`,
-      phone: `+992959${runId}`,
+      phone: `+992959${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       status: "NEW",
@@ -257,7 +257,7 @@ beforeAll(async () => {
   const touchedClient = await prisma.client.create({
     data: {
       fullName: `Показ, но был звонок ${runId}`,
-      phone: `+992960${runId}`,
+      phone: `+992960${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       status: "NEW",
@@ -295,7 +295,7 @@ beforeAll(async () => {
   const cancelledClient = await prisma.client.create({
     data: {
       fullName: `Показ отменён ${runId}`,
-      phone: `+992961${runId}`,
+      phone: `+992961${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       status: "NEW",
@@ -320,7 +320,7 @@ beforeAll(async () => {
   const refusedHighClient = await prisma.client.create({
     data: {
       fullName: `Отказ при скоринге 85 ${runId}`,
-      phone: `+992962${runId}`,
+      phone: `+992962${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       status: "COLD",
@@ -344,7 +344,7 @@ beforeAll(async () => {
   const refusedLowClient = await prisma.client.create({
     data: {
       fullName: `Отказ при скоринге 40 ${runId}`,
-      phone: `+992963${runId}`,
+      phone: `+992963${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       status: "COLD",
@@ -369,7 +369,7 @@ beforeAll(async () => {
   const refusedInSecurityClient = await prisma.client.create({
     data: {
       fullName: `Отказ уже в СБ ${runId}`,
-      phone: `+992964${runId}`,
+      phone: `+992964${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: limitAgentId,
       status: "COLD",
@@ -395,18 +395,18 @@ beforeAll(async () => {
   const passwordHash2 = await bcrypt.hash(password, 10);
   agentFromId = (
     await prisma.agent.create({
-      data: { fullName: "Агент-источник передачи", phone: `+992965${runId}`, role: "AGENT", passwordHash: passwordHash2 },
+      data: { fullName: "Агент-источник передачи", phone: `+992965${String(runId).slice(-6)}`, role: "AGENT", passwordHash: passwordHash2 },
     })
   ).id;
   agentToId = (
     await prisma.agent.create({
-      data: { fullName: "Агент-получатель передачи", phone: `+992966${runId}`, role: "AGENT", passwordHash: passwordHash2 },
+      data: { fullName: "Агент-получатель передачи", phone: `+992966${String(runId).slice(-6)}`, role: "AGENT", passwordHash: passwordHash2 },
     })
   ).id;
   agentIds.push(agentFromId, agentToId);
 
   const transferPairClient = await prisma.client.create({
-    data: { fullName: `Клиент пары передачи ${runId}`, phone: `+992967${runId}`, source: "PHONE_CALL", assignedAgentId: agentToId },
+    data: { fullName: `Клиент пары передачи ${runId}`, phone: `+992967${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: agentToId },
   });
   clientIds.push(transferPairClient.id);
   const pairCall = await prisma.interaction.create({
@@ -464,7 +464,7 @@ beforeAll(async () => {
   // + две SYSTEM-записи с меткой NEGOTIATION_NOTE_MARKER, обе ПОСЛЕ встречи.
   negotiatingClientFullName = `Вечные переговоры ${runId}`;
   const negotiatingClient = await prisma.client.create({
-    data: { fullName: negotiatingClientFullName, phone: `+992968${runId}`, source: "PHONE_CALL", assignedAgentId: limitAgentId, kind: "SELLER" },
+    data: { fullName: negotiatingClientFullName, phone: `+992968${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: limitAgentId, kind: "SELLER" },
   });
   clientIds.push(negotiatingClient.id);
   const negotiatingMeeting = await prisma.interaction.create({
@@ -513,7 +513,7 @@ beforeAll(async () => {
   // попадать в сигнал не должен.
   calmNegotiationClientFullName = `Один круг переговоров ${runId}`;
   const calmNegotiationClient = await prisma.client.create({
-    data: { fullName: calmNegotiationClientFullName, phone: `+992969${runId}`, source: "PHONE_CALL", assignedAgentId: limitAgentId, kind: "SELLER" },
+    data: { fullName: calmNegotiationClientFullName, phone: `+992969${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: limitAgentId, kind: "SELLER" },
   });
   clientIds.push(calmNegotiationClient.id);
   const calmMeeting = await prisma.interaction.create({
@@ -553,7 +553,7 @@ beforeAll(async () => {
   const passwordHash3 = await bcrypt.hash(password, 10);
   lossSeriesAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент серии потерь", phone: `+992970${runId}`, role: "AGENT", passwordHash: passwordHash3 },
+      data: { fullName: "Агент серии потерь", phone: `+992970${String(runId).slice(-6)}`, role: "AGENT", passwordHash: passwordHash3 },
     })
   ).id;
   agentIds.push(lossSeriesAgentId);
@@ -578,7 +578,7 @@ beforeAll(async () => {
   const lostBySeriesAgent = await prisma.client.create({
     data: {
       fullName: `Серия потерь — в Корзине ${runId}`,
-      phone: `+992972${runId}`,
+      phone: `+992972${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: null,
       lastAgentId: lossSeriesAgentId,
@@ -594,7 +594,7 @@ beforeAll(async () => {
   const oldLoss = await prisma.client.create({
     data: {
       fullName: `Старая потеря — не считается ${runId}`,
-      phone: `+992973${runId}`,
+      phone: `+992973${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: null,
       lastAgentId: lossSeriesAgentId,

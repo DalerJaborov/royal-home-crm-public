@@ -38,7 +38,7 @@ async function clearAccounts() {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ токена IG", phone: `+992938${runId}`.slice(0, 13), role: "ADMIN", passwordHash },
+    data: { fullName: "Админ токена IG", phone: `+992938${String(runId).slice(-6)}`.slice(0, 13), role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password });

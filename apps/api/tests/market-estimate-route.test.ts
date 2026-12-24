@@ -53,7 +53,7 @@ const get = (id: string, auth = true) => {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент рыночной оценки", phone: `+992970${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Агент рыночной оценки", phone: `+992970${runId.slice(-6)}`, role: "ADMIN", passwordHash },
   });
   agentId = agent.id;
   districtId = (await prisma.district.create({ data: { name: DISTRICT_NAME } })).id;
@@ -209,7 +209,7 @@ describe("GET /market/property/:id", () => {
 
   it("удалённый объект: без archive.view — 404", async () => {
     const agent = await prisma.agent.create({
-      data: { fullName: "Агент без архива", phone: `+992973${runId}`, role: "AGENT", passwordHash: await bcrypt.hash(password, 10) },
+      data: { fullName: "Агент без архива", phone: `+992973${runId.slice(-6)}`, role: "AGENT", passwordHash: await bcrypt.hash(password, 10) },
     });
     const deleted = await makeProperty("deleted", { deletedAt: new Date() });
     try {

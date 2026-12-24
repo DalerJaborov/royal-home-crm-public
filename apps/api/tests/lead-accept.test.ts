@@ -29,12 +29,12 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент приёма лида", phone: `+992970${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент приёма лида", phone: `+992970${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   otherAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Второй агент приёма лида", phone: `+992971${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Второй агент приёма лида", phone: `+992971${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
 
@@ -59,7 +59,7 @@ async function makeClient(overrides: Partial<{ ownPropertyLead: boolean; accepte
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент приёма лида ${runId}-${clientIds.length}`,
-      phone: `+992972${runId}${clientIds.length}`,
+      phone: `+992972${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: overrides.assignedAgentId ?? agentId,

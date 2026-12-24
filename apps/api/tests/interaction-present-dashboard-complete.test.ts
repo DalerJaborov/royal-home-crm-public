@@ -52,19 +52,19 @@ function expectClosed(row: Record<string, unknown>) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const caller = await prisma.agent.create({
-    data: { fullName: `Звонящий агент A1 ${runId}`, phone: `+992971${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Звонящий агент A1 ${runId}`, phone: `+992971${runId.slice(-6)}`, role: "AGENT", passwordHash },
   });
   callerId = caller.id;
   agentIds.push(caller.id);
   const manager = await prisma.agent.create({
-    data: { fullName: `Руководитель A1 ${runId}`, phone: `+992972${runId}`, role: "MANAGER", passwordHash },
+    data: { fullName: `Руководитель A1 ${runId}`, phone: `+992972${runId.slice(-6)}`, role: "MANAGER", passwordHash },
   });
   agentIds.push(manager.id);
 
   const client = await prisma.client.create({
     data: {
       fullName: `Клиент A1 ${runId}`,
-      phone: `+992973${runId}`,
+      phone: `+992973${runId.slice(-6)}`,
       kind: "SELLER",
       source: "WALK_IN",
       assignedAgentId: caller.id,

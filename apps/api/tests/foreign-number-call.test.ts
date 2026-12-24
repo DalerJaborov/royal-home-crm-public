@@ -107,7 +107,7 @@ describe("звонок из CRM на иностранный номер", () => {
     const base = await reserveExtensionBase(2);
     const passwordHash = await bcrypt.hash(password, 4);
     const agent = await prisma.agent.create({
-      data: { fullName: "Агент для иностранного номера", phone: `+992915${runId}`, role: "AGENT", passwordHash, sipExtension: `${base}` },
+      data: { fullName: "Агент для иностранного номера", phone: `+992915${String(runId).slice(-6)}`, role: "AGENT", passwordHash, sipExtension: `${base}` },
     });
     agentId = agent.id;
     token = signAccessToken({ sub: agent.id, role: "AGENT" });

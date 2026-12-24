@@ -805,7 +805,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // «Интересует эта квартира», «хочу купить эту» на объекте — роль словами этого хода, тоже интерес.
   const roleInterest = ((s.role === "buyer" || s.role === "seller") && !(u.roleByQuestion && leadRole(prev.role) !== leadRole(s.role))) ||
     ((u.role === "buyer" || u.role === "seller") && !u.roleByQuestion);
-  const strongInterest = !!u.phone || roleInterest || u.showing === true || agreedToCall || u.bargain ||
+  const strongInterest = !!u.phone || !!u.phoneProblem || roleInterest || u.showing === true || agreedToCall || u.bargain ||
     askedAgain || u.question === "staff" || u.botQuestion || detailsInterest || !!u.callback.when || u.callback.textOnly || !!u.whatsappContact;
   /**
    * За ответом «скажет агент» пойдёт номер или заявка: иначе это обещание без пути (клиент просил не звонить, номер не дали,
@@ -823,6 +823,19 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     if (!answers.length && !said("topic_by_agent")) answers.push(draft("topic_by_agent"));
   };
   const contact = () => {
+    /**
+     * НОМЕР С НЕВЕРНЫМ ЧИСЛОМ ЦИФР (24.12.2026, «+992» и восемь цифр): не «номер получил», а одна вежливая просьба
+     * проверить номер — дважды за разговор, дальше человек (сигнал «нет номера» и сторож номера phoneLeadWatchdog).
+     * WhatsApp: номер известен по каналу, заявка заводится по нему — переспрос не нужен.
+     */
+    if (!u.phone && u.phoneProblem && !ctx.phoneKnown) {
+      const asked = (s.spoken.phone_check_short ?? 0) + (s.spoken.phone_check_other ?? 0);
+      if (asked < 2) {
+        flow.push(draft(u.phoneProblem.kind === "short" ? "phone_check_short" : "phone_check_other"));
+        s.step = "contact";
+      } else if (!flow.length && !answers.length) signal("no_phone");
+      return;
+    }
     if (u.phone || (phoneKnown() && strongInterest)) {
       acceptLeadSilently(s, u, ctx, actions);
       flow.push(leadMessage());
@@ -874,7 +887,7 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // Роль не названа: сразу к контакту — только по номеру в словах клиента (номер — заявка всегда). «Позовите человека»,
     // «вы бот?», торг без роли — ответ и вопрос «купить или продать?» (владелец 22.11.2026: заявку без цели агенту не шлём;
     // прод 24.11: в WhatsApp такой ход сразу заводил заявку «цель не названа»).
-    if (u.phone) { contact(); greetBack(); return finish(); }
+    if (u.phone || (u.phoneProblem && !ctx.phoneKnown)) { contact(); greetBack(); return finish(); }
     if (s.asked.role >= 2) {
       // Два непонятных ответа на вопрос о роли: молчим и один раз зовём человека (20.11.2026; кому — лесенка двери
       // «клиент ждёт»: агент, руководство поштучно не беспокоим). Через сутки тишины — заново (state.ts).
@@ -966,7 +979,8 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   // Явная роль, номера нет (решение 21.11.2026 к SPEC п. 8, владелец: «слишком быстро он номер берет»): первым ответом — тёплое
   // слово и ОДИН короткий вопрос по делу (покупателю — район, комнаты, бюджет; продавцу — что и где), номер — следующим ходом.
   // В WhatsApp номер известен: заявка сразу (contact), вслух номер не просим.
-  const firstQuestion = roleFirstQuestion(s, u, ctx.phoneKnown);
+  // Клиент уже пишет номер (пусть с ошибкой): сначала номер, вопрос по делу — потом.
+  const firstQuestion = u.phoneProblem && !ctx.phoneKnown ? null : roleFirstQuestion(s, u, ctx.phoneKnown);
   if (firstQuestion) { flow.push(firstQuestion); greetBack(); return finish(); }
   contact();
   greetBack();

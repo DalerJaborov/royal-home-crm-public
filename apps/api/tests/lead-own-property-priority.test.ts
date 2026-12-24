@@ -77,9 +77,9 @@ beforeAll(async () => {
         data: { fullName: name, phone, role: "AGENT", passwordHash: "x", kpi },
       })
     ).id;
-  ownerId = await mk("Хозяин объекта", `+992905${runId}`, 20);
-  rivalId = await mk("Хозяин второго объекта", `+992904${runId}`, 50);
-  strongId = await mk("Сильный агент", `+992903${runId}`, 99);
+  ownerId = await mk("Хозяин объекта", `+992905${String(runId).slice(-6)}`, 20);
+  rivalId = await mk("Хозяин второго объекта", `+992904${String(runId).slice(-6)}`, 50);
+  strongId = await mk("Сильный агент", `+992903${String(runId).slice(-6)}`, 99);
 
   outsiders = (
     await prisma.agent.findMany({
@@ -96,7 +96,7 @@ beforeAll(async () => {
   const client = await prisma.client.create({
     data: {
       fullName: `Клиент правила ${runId}`,
-      phone: `+992902${runId}`,
+      phone: `+992902${String(runId).slice(-6)}`,
       source: "INSTAGRAM",
       kind: "BUYER",
       status: "NEW",

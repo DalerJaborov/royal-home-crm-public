@@ -30,7 +30,7 @@ async function makeClient(agentId: string, suffix: number) {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент инсайт ${runId}-${suffix}`,
-      phone: `+992963${runId}${suffix}`,
+      phone: `+992963${String(runId).slice(-4)}${String(suffix).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,

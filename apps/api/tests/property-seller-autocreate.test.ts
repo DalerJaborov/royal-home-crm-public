@@ -58,7 +58,7 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-продавец-${runId}` } })).id;
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент автосоздания продавца", phone: `+992962${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент автосоздания продавца", phone: `+992962${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: agent.phone, password });
@@ -78,7 +78,7 @@ afterAll(async () => {
 
 describe("продавец при создании объекта", () => {
   it("обычный (не offSite) объект с именем и телефоном заводит карточку продавца", async () => {
-    const phone = `+992901${String(runId).slice(-6)}1`;
+    const phone = `+992901${String(runId).slice(-5)}1`;
     const res = await request(app)
       .post("/api/v1/properties")
       .set("Authorization", `Bearer ${token}`)
@@ -100,7 +100,7 @@ describe("продавец при создании объекта", () => {
   });
 
   it("существующая карточка ПОКУПАТЕЛЯ с тем же номером привязывается, а не дублируется", async () => {
-    const phone = `+992902${String(runId).slice(-6)}2`;
+    const phone = `+992902${String(runId).slice(-5)}2`;
     const buyer = await prisma.client.create({
       data: {
         fullName: `Покупатель-он-же-продавец ${runId}`,
@@ -131,7 +131,7 @@ describe("продавец при создании объекта", () => {
   });
 
   it("выбранная карточка даёт настоящий номер вместо замаскированного и ownerContact можно не заполнять", async () => {
-    const phone = `+992903${String(runId).slice(-6)}3`;
+    const phone = `+992903${String(runId).slice(-5)}3`;
     const seller = await prisma.client.create({
       data: {
         fullName: `Продавец по карточке ${runId}`,
@@ -174,7 +174,7 @@ describe("продавец при создании объекта", () => {
   });
 
   it("у одного продавца может быть несколько объектов", async () => {
-    const phone = `+992904${String(runId).slice(-6)}4`;
+    const phone = `+992904${String(runId).slice(-5)}4`;
     const first = await request(app)
       .post("/api/v1/properties")
       .set("Authorization", `Bearer ${token}`)
@@ -204,7 +204,7 @@ describe("продавец при создании объекта", () => {
     const nameless = await request(app)
       .post("/api/v1/properties")
       .set("Authorization", `Bearer ${token}`)
-      .send(propertyPayload({ ownerContact: `+992905${String(runId).slice(-6)}5` }));
+      .send(propertyPayload({ ownerContact: `+992905${String(runId).slice(-5)}5` }));
     expect(nameless.status).toBe(201);
     propertyIds.push(nameless.body.id);
     const savedNameless = await prisma.property.findUnique({

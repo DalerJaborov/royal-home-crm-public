@@ -1,3 +1,4 @@
+import { isPlausibleClientPhone } from "@royal-home/shared";
 /**
  * НОРМАЛИЗАЦИЯ ТЕЛЕФОНА КАНДИДАТА (найдено 04.09.2026 полным обходом раздела
  * «Вакансии» — «зайди глубоко в код, ищи баги»).
@@ -37,10 +38,12 @@ function strictCandidatePhone(raw: string): string | null {
   const digits = trimmed.replace(/[^\d]/g, "");
   const explicitPlus = trimmed.startsWith("+");
 
-  const localTj = digits.length === 9 && /^[3-9]/.test(digits);
-  const localTjDialed = digits.length === 10 && /^0[3-9]/.test(digits);
+  // Без списка кодов операторов (24.12.2026, владелец: появятся новые операторы — номер не должен
+  // отсеиваться по первой цифре): только длина, как в strictPhone (lib/shared/phoneText.ts).
+  const localTj = digits.length === 9;
+  const localTjDialed = digits.length === 10 && digits.startsWith("0");
   const tjWithCode = digits.length === 12 && digits.startsWith("992");
-  const tjWithCodeDialed = digits.length === 13 && /^9920[3-9]/.test(digits);
+  const tjWithCodeDialed = digits.length === 13 && digits.startsWith("9920");
   const ruKz = digits.length === 11 && /^[78]/.test(digits);
   const international = explicitPlus && digits.length >= 10 && digits.length <= 15;
 
@@ -84,8 +87,9 @@ export function normalizeCandidatePhone(raw: string): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
 
+  // Длина — общим правилом CRM (24.12.2026): «+992» и восемь цифр — не номер, хотя форма «+ и 10–15 цифр».
   const strict = strictCandidatePhone(trimmed);
-  if (strict) return strict;
+  if (strict) return isPlausibleClientPhone(strict) ? strict : undefined;
 
   const digits = trimmed.replace(/[^\d]/g, "");
   const foreignWithoutPlus =

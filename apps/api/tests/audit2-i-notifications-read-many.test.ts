@@ -25,12 +25,12 @@ async function note(agent: string, title: string, level: string) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент read-many ${runId}`, phone: `+992981${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Агент read-many ${runId}`, phone: `+992981${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   otherAgentId = (
     await prisma.agent.create({
-      data: { fullName: `Чужой read-many ${runId}`, phone: `+992982${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Чужой read-many ${runId}`, phone: `+992982${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: agent.phone, password });

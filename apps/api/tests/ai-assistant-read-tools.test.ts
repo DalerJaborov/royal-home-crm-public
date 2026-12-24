@@ -88,7 +88,7 @@ async function makeClient(data: Record<string, unknown>) {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент ${runId}-${phoneSeq}`,
-      phone: `+9927${runId}${phoneSeq++}`,
+      phone: `+9927${runId.slice(-7)}${phoneSeq++}`,
       source: "WEBSITE",
       acceptedAt: new Date(),
       ...data,

@@ -31,7 +31,7 @@ const agentIds: string[] = [];
 const propertyIds: string[] = [];
 
 async function makeAgent(suffix: string, extra: Record<string, unknown> = {}) {
-  const phone = `+99297${runId}${suffix}`;
+  const phone = `+99297${runId.slice(-5)}${String(suffix).padStart(2, "0")}`;
   const a = await prisma.agent.create({
     data: {
       fullName: `Пост агенту ${suffix}`,

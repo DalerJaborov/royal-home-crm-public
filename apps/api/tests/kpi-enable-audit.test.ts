@@ -64,7 +64,7 @@ async function assignedAt(agentId: string, minutesAgo: number) {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент аудита ${tag} ${clientIds.length}`,
-      phone: `+99293${tag}${clientIds.length}`,
+      phone: `+99293${tag.slice(-5)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       assignedAgentId: agentId,
       assignedAt: new Date(Date.now() - minutesAgo * 60_000),
@@ -86,7 +86,7 @@ beforeAll(async () => {
   const mk = async (name: string, n: number, kpi: number | null) =>
     (
       await prisma.agent.create({
-        data: { fullName: `${name} ${tag}`, phone: `+99292${tag}${n}`, role: "AGENT", passwordHash: "x", kpi, lastSeenAt: new Date() },
+        data: { fullName: `${name} ${tag}`, phone: `+99292${tag.slice(-5)}${String(n).padStart(2, "0")}`, role: "AGENT", passwordHash: "x", kpi, lastSeenAt: new Date() },
       })
     ).id;
   strong = await mk("Сильный аудита", 1, 95);

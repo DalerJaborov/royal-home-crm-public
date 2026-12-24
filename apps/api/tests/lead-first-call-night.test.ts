@@ -70,7 +70,7 @@ describe("правило первого звонка на краях дня", ()
     const passwordHash = await bcrypt.hash("testpass123", 10);
     agentId = (
       await prisma.agent.create({
-        data: { fullName: "Агент края дня", phone: `+992972${runId}`, role: "AGENT", passwordHash },
+        data: { fullName: "Агент края дня", phone: `+992972${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
       })
     ).id;
     saved = await prisma.settings.findUnique({

@@ -27,7 +27,7 @@ beforeAll(async () => {
   const agent = await prisma.agent.create({
     data: {
       fullName: "Test Agent Insights",
-      phone: `+99200000${suffix}1`,
+      phone: `+99200${suffix}1`,
       role: "AGENT",
       passwordHash,
       permissions: { granted: ["insights.view", "calls.ownTranscripts"], revoked: [] },
@@ -40,7 +40,7 @@ beforeAll(async () => {
   const agentNoPhone = await prisma.agent.create({
     data: {
       fullName: "Test Agent No Phone View",
-      phone: `+99200000${suffix}2`,
+      phone: `+99200${suffix}2`,
       role: "AGENT",
       passwordHash,
       permissions: { granted: ["insights.view"], revoked: [] },

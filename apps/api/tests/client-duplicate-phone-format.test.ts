@@ -52,7 +52,7 @@ async function createClient(phone: string, force = false) {
 describe("Дубликат клиента ловится в любом формате номера", () => {
   it("номер с пробелами в базе находится по слитному номеру", async () => {
     // В базе — «как набрали», с пробелами.
-    const spaced = `+992 92 2${tail.slice(0, 2)} ${tail.slice(2, 4)} ${tail.slice(4, 6)}${tail.slice(6)}`;
+    const spaced = `+992 92 2${tail.slice(0, 2)} ${tail.slice(2, 4)} ${tail.slice(4, 6)}`;
     const created = await createClient(spaced);
     expect(created.status).toBe(201);
 

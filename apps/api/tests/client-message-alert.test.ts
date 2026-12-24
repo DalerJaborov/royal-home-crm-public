@@ -37,19 +37,19 @@ let assignedShortId: number;
 
 beforeAll(async () => {
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент пуша", phone: `+992985${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Агент пуша", phone: `+992985${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   agentId = agent.id;
 
   const assigned = await prisma.client.create({
-    data: { fullName: "Клиент с агентом", phone: `+992984${runId}`, source: "WHATSAPP", assignedAgentId: agentId },
+    data: { fullName: "Клиент с агентом", phone: `+992984${String(runId).slice(-6)}`, source: "WHATSAPP", assignedAgentId: agentId },
   });
   assignedClientId = assigned.id;
   assignedShortId = assigned.shortId;
 
   orphanClientId = (
     await prisma.client.create({
-      data: { fullName: "Клиент без агента", phone: `+992983${runId}`, source: "WHATSAPP", kind: "OTHER" },
+      data: { fullName: "Клиент без агента", phone: `+992983${String(runId).slice(-6)}`, source: "WHATSAPP", kind: "OTHER" },
     })
   ).id;
 });
@@ -108,7 +108,7 @@ describe("Уведомление агента о сообщении клиент
     const withAvatar = await prisma.client.create({
       data: {
         fullName: "Клиент с фото",
-        phone: `+992980${runId}`,
+        phone: `+992980${String(runId).slice(-6)}`,
         source: "INSTAGRAM",
         assignedAgentId: agentId,
         avatarUrl: "/uploads/avatars/existing.webp",
@@ -178,10 +178,10 @@ describe("Уведомление агента о сообщении клиент
     // больше не трогает.
     const name = `Двойник ${runId}`;
     const buyer = await prisma.client.create({
-      data: { fullName: name, phone: `+992971${runId}`, source: "WHATSAPP", kind: "BUYER", assignedAgentId: agentId },
+      data: { fullName: name, phone: `+992971${String(runId).slice(-6)}`, source: "WHATSAPP", kind: "BUYER", assignedAgentId: agentId },
     });
     const seller = await prisma.client.create({
-      data: { fullName: name, phone: `+992972${runId}`, source: "WHATSAPP", kind: "SELLER", assignedAgentId: agentId },
+      data: { fullName: name, phone: `+992972${String(runId).slice(-6)}`, source: "WHATSAPP", kind: "SELLER", assignedAgentId: agentId },
     });
     try {
       sendPushToAgent.mockClear();
@@ -253,7 +253,7 @@ describe("Уведомление агента о сообщении клиент
       const deleted = await prisma.client.create({
         data: {
           fullName: "Удалённый клиент",
-          phone: `+992982${runId}`,
+          phone: `+992982${String(runId).slice(-6)}`,
           source: "WHATSAPP",
           kind: "OTHER",
           lastContactAt: week,

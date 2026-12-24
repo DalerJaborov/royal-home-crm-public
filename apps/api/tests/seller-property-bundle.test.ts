@@ -81,7 +81,7 @@ beforeAll(async () => {
   weakId = await makeAgent("Слабый связка", "53", 10);
   managerId = (
     await prisma.agent.create({
-      data: { fullName: "Руководитель связки", phone: `+992954${runId}`, role: "MANAGER", passwordHash: "x" },
+      data: { fullName: "Руководитель связки", phone: `+992954${String(runId).slice(-6)}`, role: "MANAGER", passwordHash: "x" },
     })
   ).id;
   // Раздача портфеля ПО СЧЁТУ — рубильник kpiAffectsOrder (30.11.2026, умолчание выкл) включаем явно.

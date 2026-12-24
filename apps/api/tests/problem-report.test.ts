@@ -69,14 +69,14 @@ const beforePeriod = new Date(previous.from.getTime() + 60 * 60 * 1000);
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент разбора ${runId}`, phone: `+992931${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент разбора ${runId}`, phone: `+992931${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   // Получателя пуша заводим сами: в CI база поднимается миграциями без сида, и
   // проверка «директоров уведомили» падала бы на исправном коде.
   directorId = (
     await prisma.agent.create({
-      data: { fullName: `Директор разбора ${runId}`, phone: `+992932${runId}`, role: "DIRECTOR", passwordHash: "x" },
+      data: { fullName: `Директор разбора ${runId}`, phone: `+992932${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash: "x" },
     })
   ).id;
 
@@ -135,7 +135,7 @@ describe("Разбор проблемных мест", () => {
       await prisma.client.create({
         data: {
           fullName: `Клиент разбора внутри ${runId}`,
-          phone: `+992933${runId}`,
+          phone: `+992933${String(runId).slice(-6)}`,
           source: "INSTAGRAM",
           escalatedAt: insidePeriod,
         },
@@ -145,7 +145,7 @@ describe("Разбор проблемных мест", () => {
       await prisma.client.create({
         data: {
           fullName: `Клиент разбора снаружи ${runId}`,
-          phone: `+992934${runId}`,
+          phone: `+992934${String(runId).slice(-6)}`,
           source: "INSTAGRAM",
           escalatedAt: beforePeriod,
         },

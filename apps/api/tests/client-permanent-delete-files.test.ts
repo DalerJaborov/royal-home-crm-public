@@ -20,7 +20,7 @@ import { dealDocumentFilePath, saveDealDocumentFile } from "../src/lib/dealDocum
 
 const runId = String(Date.now()).slice(-7);
 const password = "testpass123";
-const adminPhone = `+992985${runId}`;
+const adminPhone = `+992985${runId.slice(-6)}`;
 let adminId = "";
 let token = "";
 let districtId = "";
@@ -62,7 +62,7 @@ beforeAll(async () => {
   const client = await prisma.client.create({
     data: {
       fullName: `Клиент на стирание ${runId}`,
-      phone: `+992986${runId}`,
+      phone: `+992986${runId.slice(-6)}`,
       source: "PHONE_CALL",
       avatarUrl: `/uploads/avatars/${avatarName}`,
       deletedAt: new Date(),

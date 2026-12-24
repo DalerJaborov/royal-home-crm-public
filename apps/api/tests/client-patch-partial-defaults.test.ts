@@ -36,22 +36,22 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент частичной правки", phone: `+992961${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент частичной правки", phone: `+992961${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   await prisma.agent.create({
-    data: { fullName: "Директор частичной правки", phone: `+992962${runId}`, role: "DIRECTOR", passwordHash },
+    data: { fullName: "Директор частичной правки", phone: `+992962${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
   });
-  agentToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992961${runId}`, password })).body
+  agentToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992961${String(runId).slice(-6)}`, password })).body
     .accessToken;
-  directorToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992962${runId}`, password })).body
+  directorToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992962${String(runId).slice(-6)}`, password })).body
     .accessToken;
 });
 
 afterAll(async () => {
   await prisma.interaction.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
-  await prisma.agent.deleteMany({ where: { phone: { in: [`+992961${runId}`, `+992962${runId}`] } } });
+  await prisma.agent.deleteMany({ where: { phone: { in: [`+992961${String(runId).slice(-6)}`, `+992962${String(runId).slice(-6)}`] } } });
   await prisma.$disconnect();
 });
 
@@ -66,7 +66,7 @@ describe("PATCH клиента только с одним полем", () => {
   it("агент переименовывает клиента, который уже не «Новый»", async () => {
     const id = await createClient(agentToken, {
       fullName: "Старое имя",
-      phone: `+99290${runId}1`,
+      phone: `+99290${String(runId).slice(-6)}1`,
       source: "PHONE_CALL",
     });
     await prisma.client.update({ where: { id }, data: { status: "CONTACTED" } });
@@ -85,7 +85,7 @@ describe("PATCH клиента только с одним полем", () => {
   it("правка имени не сбрасывает статус, тип и валюту и не морозит автоматику", async () => {
     const id = await createClient(directorToken, {
       fullName: "Продавец Салим",
-      phone: `+99290${runId}2`,
+      phone: `+99290${String(runId).slice(-6)}2`,
       source: "PHONE_CALL",
       kind: "SELLER",
       currency: "USD",
@@ -116,7 +116,7 @@ describe("PATCH клиента только с одним полем", () => {
   it("явно присланный статус отклоняется, статус прежний", async () => {
     const id = await createClient(directorToken, {
       fullName: "Смена статуса вручную",
-      phone: `+99290${runId}3`,
+      phone: `+99290${String(runId).slice(-6)}3`,
       source: "PHONE_CALL",
     });
 

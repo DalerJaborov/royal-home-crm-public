@@ -154,9 +154,9 @@ beforeAll(async () => {
 
   const passwordHash = await bcrypt.hash(password, 4);
   const [admin, other, agent] = await Promise.all([
-    prisma.agent.create({ data: { fullName: "Директор входа", phone: `+992971${stamp}`, role: "ADMIN", passwordHash } }),
-    prisma.agent.create({ data: { fullName: "Второй директор", phone: `+992972${stamp}`, role: "ADMIN", passwordHash } }),
-    prisma.agent.create({ data: { fullName: "Агент без настроек", phone: `+992973${stamp}`, role: "AGENT", passwordHash } }),
+    prisma.agent.create({ data: { fullName: "Директор входа", phone: `+992971${stamp.slice(-6)}`, role: "ADMIN", passwordHash } }),
+    prisma.agent.create({ data: { fullName: "Второй директор", phone: `+992972${stamp.slice(-6)}`, role: "ADMIN", passwordHash } }),
+    prisma.agent.create({ data: { fullName: "Агент без настроек", phone: `+992973${stamp.slice(-6)}`, role: "AGENT", passwordHash } }),
   ]);
   agentIds.push(admin.id, other.id, agent.id);
   adminId = admin.id;

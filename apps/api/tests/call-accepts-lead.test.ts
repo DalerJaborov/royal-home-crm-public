@@ -40,16 +40,16 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент звонок-принятие", phone: `+992928${runId}`, role: "AGENT", passwordHash, sipExtension: ext1 },
+      data: { fullName: "Агент звонок-принятие", phone: `+992928${String(runId).slice(-6)}`, role: "AGENT", passwordHash, sipExtension: ext1 },
     })
   ).id;
   otherAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Директор звонок-принятие", phone: `+992929${runId}`, role: "DIRECTOR", passwordHash, sipExtension: ext2 },
+      data: { fullName: "Директор звонок-принятие", phone: `+992929${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash, sipExtension: ext2 },
     })
   ).id;
-  tokenAgent = (await request(app).post("/api/v1/auth/login").send({ phone: `+992928${runId}`, password })).body.accessToken;
-  tokenOther = (await request(app).post("/api/v1/auth/login").send({ phone: `+992929${runId}`, password })).body.accessToken;
+  tokenAgent = (await request(app).post("/api/v1/auth/login").send({ phone: `+992928${String(runId).slice(-6)}`, password })).body.accessToken;
+  tokenOther = (await request(app).post("/api/v1/auth/login").send({ phone: `+992929${String(runId).slice(-6)}`, password })).body.accessToken;
 
   await prisma.settings.upsert({
     where: { id: "singleton" },
@@ -76,7 +76,7 @@ async function makeClient(overrides: Partial<Parameters<typeof prisma.client.cre
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент звонок-принятие ${runId}-${clientIds.length}`,
-      phone: `+992930${runId}${clientIds.length}`,
+      phone: `+992930${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       assignedAgentId: agentId,
       acceptedAt: null,
