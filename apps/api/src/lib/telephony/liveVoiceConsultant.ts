@@ -1123,7 +1123,7 @@ async function askAgentToCallBack(
   const nextActionDate = due.at;
   // Одна открытая задача «перезвонить» на клиента (lib/autoTasks.ts): уже есть —
   // продлевается она, а не заводится вторая.
-  const slot = await claimAutoTaskSlot(clientId, "consultant_callback", nextAction, nextActionDate);
+  const slot = await claimAutoTaskSlot(clientId, "consultant_callback", nextAction, nextActionDate, undefined, target.agentId);
   // Адресат задачи — subjectAgentId записи (null — общая задача руководства).
   const taskId = slot.assignToNewRecord ? interactionId : (slot.existingInteractionId ?? null);
   if (slot.assignToNewRecord && interactionId) {
