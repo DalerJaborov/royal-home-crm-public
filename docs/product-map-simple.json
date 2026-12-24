@@ -15,11 +15,11 @@
   "screens": 52,
   "paths": 830,
   "cron": 176,
-  "jobs": 38,
-  "conditions": 4723,
-  "untranslatedUnique": 578,
-  "untranslatedTotal": 725,
-  "partialUnique": 1257,
+  "jobs": 39,
+  "conditions": 4734,
+  "untranslatedUnique": 580,
+  "untranslatedTotal": 727,
+  "partialUnique": 1261,
   "translatedShare": 85
  },
  "untranslated": [
@@ -29,6 +29,7 @@
   "!(SOCIAL_VIDEO_COVER_MIME_TYPES as readonly string[]).includes(req.file.mimetype)",
   "!(await automationSwitchOn(\"botCatchUpEnabled\"))",
   "!(await automationSwitchOn(\"botSilenceWatchEnabled\"))",
+  "!(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))",
   "!(await automationSwitchOn(\"notifyClientWaitingEnabled\"))",
   "!(await automationSwitchOn(\"shabnamCallCoachEnabled\"))",
   "!(await automationSwitchOn(\"shabnamCelebrateEnabled\"))",
@@ -45,6 +46,7 @@
   "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
   "!(await claimNotice(key))",
   "!(await claimRun(id))",
+  "!(await customerConversationSettled(conversation.id))",
   "!(await deleteNarrationMusicTrack(id.data))",
   "!(await discardDraft(d.id, { expiredAt: now }))",
   "!(await embeddingBackgroundAllowed(\"property\"))",
@@ -88293,6 +88295,94 @@
       },
       {
        "t": "меняет: объект",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "conversationDossierJob",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если !(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))"
+      },
+      {
+       "t": "если нет: переписка",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если нет: мой профиль",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если identities количество — «0»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если !(await customerConversationSettled(conversation.id))",
+         "k": "if",
+         "a": [],
+         "c": [],
+         "raw": "!(await customerConversationSettled(conversation.id))"
+        },
+        {
+         "t": "если нет: resolved",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если статус (ответ) — «busy»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если статус (ответ) — «missing»",
+         "k": "if",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "если есть linked",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть linked и есть avatar",
+       "k": "if",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если статус (ответ) — «busy»",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "поломка: «turn_not_settled»",
        "k": "do",
        "a": [],
        "c": []

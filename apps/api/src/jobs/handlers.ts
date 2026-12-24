@@ -36,6 +36,7 @@ import { customerInboxConsumeJob } from "./customerInboxConsume.js";
 import { customerOutboxDispatchJob } from "./customerOutboxDispatch.js";
 import { customerContactIntakeJob } from "./customerContactIntake.js";
 import { customerTrashReturnJob } from "./customerTrashReturn.js";
+import { conversationDossierJob } from "./conversationDossier.js";
 import { customerLeadOnlyIntakeJob } from "./customerLeadOnlyIntake.js";
 
 /**
@@ -98,6 +99,7 @@ registerJobHandler(customerInboxConsumeJob);
 registerJobHandler(customerOutboxDispatchJob);
 registerJobHandler(customerContactIntakeJob);
 registerJobHandler(customerTrashReturnJob);
+registerJobHandler(conversationDossierJob);
 registerJobHandler(customerLeadOnlyIntakeJob);
 registerJobHandler(outgoingMediaSendJob);
 registerJobHandler(outgoingMediaPhotoSendJob);

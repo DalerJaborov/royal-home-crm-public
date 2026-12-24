@@ -778,7 +778,7 @@ export function MobileChatView({ id, onBack, onPromoteToClient }: { id: string; 
               )}
               {/* То же досье, что на десктопе: один компонент, одна правда. */}
               {!isGrouped && <ConversationClientLink conversationId={id} clientId={conversation.clientId} readOnly={readOnly} />}
-              <ContactProfilePanel contact={conversation.contact} readOnly={readOnly} />
+              <ContactProfilePanel contact={conversation.contact} known={conversation.known} readOnly={readOnly} />
               <div className="quiet">
                 <span className="txt">Телефон:</span>
                 {conversation.clientPhone && !readOnly ? (

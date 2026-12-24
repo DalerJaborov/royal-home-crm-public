@@ -108,8 +108,10 @@ function amountWords(value: unknown): string | null {
   return `${fmt(n)}${/\$|долл|usd|dollar/iu.test(value) ? " $" : ""}`;
 }
 
-interface OperatorMemory {
+export interface OperatorMemory {
   role: string | null;
+  /** Роль словами старого черновика: buy / sell / rent / job; null — роль не ясна. */
+  intent: "buy" | "rent" | "sell" | "job" | null;
   rooms: number | null;
   district: string | null;
   place: string | null;
@@ -117,14 +119,20 @@ interface OperatorMemory {
   price: string | null;
 }
 
-/** Память оператора (`leadOnlyPending`, версия 2) без срока годности и без строгой схемы: только то, что нужно подписи. */
-function readOperator(raw: unknown): OperatorMemory | null {
+/**
+ * Память оператора (`leadOnlyPending`, версия 2) без срока годности и без строгой схемы: только то, что нужно подписи и
+ * досье (lib/contactProfileMemory.ts, `rememberChatMemory`). Одна дверь чтения: правила места без номера, комнат и суммы
+ * словами клиента общие для подписи чата и досье. Номер телефона сюда не проходит (placeText, предел суммы).
+ */
+export function readOperatorMemory(raw: unknown): OperatorMemory | null {
   if (!raw || typeof raw !== "object" || Reflect.get(raw, "version") !== 2) return null;
   const details = Reflect.get(raw, "details");
   const d = details && typeof details === "object" ? (details as Record<string, unknown>) : {};
   const role = text(Reflect.get(raw, "role"));
+  const known = role && role !== "unknown" ? role : null;
   return {
-    role: role && role !== "unknown" ? role : null,
+    role: known,
+    intent: known ? OPERATOR_KIND[known] ?? null : null,
     rooms: roomsOf(d.rooms),
     district: placeText(d.district),
     place: placeText(Reflect.get(raw, "place")),
@@ -133,13 +141,17 @@ function readOperator(raw: unknown): OperatorMemory | null {
   };
 }
 
+/** Ориентир в названии чата не длиннее этого: длинный («напротив школы №45, рядом с рынком») уступает району (24.12.2026). */
+const LANDMARK_MAX = 24;
+
 function propertyTitle(p: ChatInterestProperty): ChatInterest {
   const land = p.type === "LAND";
   const rooms = !land && p.rooms ? `${p.rooms}к` : null;
   // Ориентир пишут агенты руками — номер собственника туда тоже попадает: закрываем целиком (сторож audit:property-text-mask).
   // Ориентир с номером внутри не показываем вовсе (маска оставила бы «тел ***» в названии чата).
   const landmark = p.landmark ? hidePhonesCompletely(p.landmark) : null;
-  const where = (landmark && landmark === p.landmark ? placeText(landmark) : null) ?? placeText(p.districtName);
+  const shortLandmark = landmark && landmark === p.landmark && landmark.trim().length <= LANDMARK_MAX ? placeText(landmark) : null;
+  const where = shortLandmark ?? placeText(p.districtName);
   const title = [`Спрашивает №${p.shortId}`, land ? "участок" : p.type === "HOUSE" ? "дом" : rooms, where].filter(Boolean).join(" · ");
   return { title, budget: null, badge: land ? "Уч." : rooms, kind: "buy" };
 }
@@ -154,10 +166,10 @@ export function buildChatInterest(input: {
   property?: ChatInterestProperty | null;
 }): ChatInterest | null {
   const draft = input.draft && typeof input.draft === "object" ? input.draft : null;
-  const op = readOperator(input.operator);
+  const op = readOperatorMemory(input.operator);
   const intent = typeof draft?.intent === "string" ? draft.intent : null;
   const kind: ChatInterest["kind"] =
-    (op?.role ? OPERATOR_KIND[op.role] ?? null : null) ??
+    op?.intent ??
     (intent === "buy" || intent === "rent" || intent === "sell" || intent === "job" ? intent : CATEGORY_KIND[input.category ?? ""] ?? null);
 
   // Объект разговора называет чат точнее всего, но только покупателю: у продавца свой объект, у соискателя — работа
@@ -192,6 +204,8 @@ export function buildChatInterest(input: {
     return null;
   }
   const role = kind === "buy" ? "Ищет" : kind === "sell" ? "Продаёт" : "";
+  // Одно место без роли и без объекта («Вахдат», «Россия») читается как имя человека, а не как интерес: не подпись (24.12.2026).
+  if (!role && !object) return null;
   // Только место без объекта: «Продаёт · Хисор», а не «Продаёт Хисор».
   const raw = !role ? parts.join(" · ") : object ? `${role} ${parts.join(" · ")}` : `${role} · ${parts.join(" · ")}`;
   return { title: raw.charAt(0).toUpperCase() + raw.slice(1), budget, badge, kind };

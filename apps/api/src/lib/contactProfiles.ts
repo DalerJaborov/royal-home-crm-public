@@ -580,6 +580,44 @@ export async function recordContactTurn(input: RecordContactTurnInput): Promise<
   }
 }
 
+/**
+ * ПЕРЕНЕСТИ КАСАНИЯ ЧАТА, КОТОРЫЙ ЖИЛ БЕЗ ДОСЬЕ (24.12.2026, lib/conversationDossier.ts). Зовётся ОДИН раз — в момент первой
+ * привязки досье к уже идущему чату: его прежние входящие `recordContactTurn` не видел. Счёт складывается с тем, что
+ * досье уже насчитало по другим каналам (это тот же человек), язык решается тем же большинством. Первое касание —
+ * самое раннее, последнее — самое позднее. Не бросает.
+ */
+export async function seedContactHistory(profileId: string, input: { messagesIn: number; languages: readonly string[];
+  firstSeenAt: Date; lastSeenAt: Date }): Promise<void> {
+  try {
+    await withProfileLock(profileId, async (tx) => {
+      const row = await tx.contactProfile.findUnique({ where: { id: profileId },
+        select: { languageCounts: true, firstSeenAt: true, lastSeenAt: true } });
+      if (!row) return;
+      const counts = parseContactLanguageCounts(row.languageCounts);
+      let counted = false;
+      for (const language of input.languages) {
+        if (!language || language === "unknown") continue;
+        counts[language] = (counts[language] ?? 0) + 1;
+        counted = true;
+      }
+      await tx.contactProfile.update({
+        where: { id: profileId },
+        data: {
+          messagesIn: { increment: Math.max(0, Math.floor(input.messagesIn)) },
+          firstSeenAt: input.firstSeenAt < row.firstSeenAt ? input.firstSeenAt : row.firstSeenAt,
+          lastSeenAt: input.lastSeenAt > row.lastSeenAt ? input.lastSeenAt : row.lastSeenAt,
+          ...(counted ? { languageCounts: counts, language: dominantLanguage(counts) } : {}),
+        },
+      });
+    });
+  } catch (err) {
+    void logSystemError("contact-profile", `не удалось перенести касания чата: ${(err as Error).message}`, {
+      stack: (err as Error).stack,
+      dedupKey: "contact-profile-seed",
+    });
+  }
+}
+
 export interface SetContactCategoryInput {
   profileId: string;
   category: ContactCategory;

@@ -39,6 +39,18 @@ describe("подпись из памяти оператора", () => {
     expect(buildChatInterest({ property: { ...property, landmark: null, type: "LAND", rooms: null } })).toMatchObject({ title: "Спрашивает №256 · участок · Сино", badge: "Уч." });
   });
 
+  it("длинный ориентир не растягивает подпись — вместо него район (мелочь подписей, 24.12)", () => {
+    const property = { shortId: 31, rooms: 2, landmark: "напротив бывшего кинотеатра у большого рынка", districtName: "Сино", type: "APARTMENT" };
+    expect(buildChatInterest({ property })?.title).toBe("Спрашивает №31 · 2к · Сино");
+  });
+
+  it("голое место без «Ищет/Продаёт» — не подпись (раньше в списке стояло просто «Вахдат»)", () => {
+    expect(buildChatInterest({ draft: { districtName: "Вахдат" } })).toBeNull();
+    expect(buildChatInterest({ operator: op("unknown", { district: "Вахдат" }) })).toBeNull();
+    expect(buildChatInterest({ operator: op("unknown", {}, { place: "Россия" }) })).toBeNull();
+    expect(buildChatInterest({ operator: op("buyer", { district: "Вахдат" }) })?.title).toBe("Ищет · Вахдат");
+  });
+
   it("у продавца и соискателя объект рекламы подпись не перебивает", () => {
     const property = { shortId: 7, rooms: 2, landmark: null, districtName: "Сино", type: "APARTMENT" };
     expect(buildChatInterest({ operator: op("seller", { rooms: "3", district: "Зарафшон" }), property })?.title).toBe("Продаёт 3к · Зарафшон");

@@ -1665,6 +1665,12 @@ conversationsRouter.get("/:id", requireAuth, async (req, res) => {
     avatarSeed: detailFacts.avatarSeed,
     unnamed: shown.unnamed,
     interest: shown.unnamed ? detailFacts.interest : null,
+    /**
+     * ЧТО ИЗВЕСТНО ИЗ САМОЙ ПЕРЕПИСКИ (24.12.2026, поток N2), даже когда досье ещё нет: та же строка, что подзаголовок
+     * безымянного чата («Ищет 2-комн., Сино», lib/chatInterest.ts; номера в ней не бывает). Панель досье пишет её вместо
+     * «досье ещё нет», а при пустом — «Пока ничего не известно».
+     */
+    known: detailFacts.interest ?? null,
   });
 });
 

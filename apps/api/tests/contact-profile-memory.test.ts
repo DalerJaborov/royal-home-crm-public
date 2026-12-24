@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseContactFacts } from "@royal-home/shared";
 import { prisma } from "../src/db.js";
-import { contactProfileForPrompt, rememberContactTurn } from "../src/lib/contactProfileMemory.js";
+import { contactProfileForPrompt, rememberChatMemory, rememberContactTurn } from "../src/lib/contactProfileMemory.js";
 import { identitiesForMessengerChannel, resolveContactProfile } from "../src/lib/contactProfiles.js";
 import type { LeadDraft } from "../src/ai/leadQualifier.js";
 
@@ -26,6 +26,8 @@ import type { LeadDraft } from "../src/ai/leadQualifier.js";
 const digits6 = String(Date.now()).slice(-6);
 const WA_ID = `992917${digits6.slice(0, 3)}`;
 const WA_ID2 = `992918${digits6.slice(0, 3)}`;
+const WA_ID3 = `992919${digits6.slice(0, 3)}`;
+const WA_ID4 = `992916${digits6.slice(0, 3)}`;
 const CONV = `conv-memory-${digits6}`;
 
 const created: string[] = [];
@@ -33,7 +35,7 @@ const created: string[] = [];
 async function cleanup(): Promise<void> {
   const ids = new Set(created);
   const rows = await prisma.contactIdentity.findMany({
-    where: { value: { in: [WA_ID, WA_ID2] } },
+    where: { value: { in: [WA_ID, WA_ID2, WA_ID3, WA_ID4] } },
     select: { profileId: true },
   });
   for (const row of rows) ids.add(row.profileId);
@@ -167,6 +169,39 @@ describe("память бота о человеке", () => {
       data: { facts: {}, category: "UNKNOWN", language: null, displayName: null, nameSource: null, messagesIn: 0 },
     });
     expect(await contactProfileForPrompt(profileId, { stage: "chatting" })).toBeNull();
+  });
+
+  it("память оператора чата (покупатель) ложится в досье: роль, комнаты, район, бюджет словами (N2)", async () => {
+    const profileId = await profileFor(WA_ID3);
+    const operator = { version: 2, role: "buyer", details: { rooms: "2", district: "Сино", budget: "650000" }, updatedAt: new Date().toISOString() };
+    await rememberChatMemory({ profileId, conversationId: CONV, operator, draft: { stage: "chatting" } });
+    const row = await prisma.contactProfile.findUniqueOrThrow({ where: { id: profileId }, select: { facts: true, category: true } });
+    const facts = parseContactFacts(row.facts);
+    expect(row.category).toBe("BUYER");
+    expect(facts.buyer.intent?.v).toBe("buy");
+    expect(facts.buyer.rooms?.v).toBe(2);
+    expect(facts.buyer.districtName?.v).toBe("Сино");
+    expect(String(facts.buyer.budgetText?.v)).toContain("650");
+    // Повтор того же хода ничего не портит.
+    await rememberChatMemory({ profileId, conversationId: CONV, operator, draft: { stage: "chatting" } });
+    expect(parseContactFacts((await prisma.contactProfile.findUniqueOrThrow({ where: { id: profileId } })).facts).buyer.rooms?.v).toBe(2);
+  });
+
+  it("продавец: признаки «назвал» и цена словами; номер телефона вместо района в досье не попадает (N2)", async () => {
+    const profileId = await profileFor(WA_ID4);
+    const operator = { version: 2, role: "seller", details: { rooms: "3", district: "тел 900 00 00 00", area: "80", price: "$55 000" } };
+    await rememberChatMemory({ profileId, conversationId: CONV, operator, draft: { districtName: "+992 900 00 00 00" } });
+    const facts = parseContactFacts((await prisma.contactProfile.findUniqueOrThrow({ where: { id: profileId } })).facts);
+    expect(facts.seller.area?.v).toBe(true);
+    expect(String(facts.seller.priceText?.v)).toContain("55");
+    // Комнаты и район продавца — про его объект: в «ищет» (buyer) они не попадают.
+    expect(facts.buyer.rooms).toBeUndefined();
+    expect(facts.buyer.districtName).toBeUndefined();
+    expect(facts.buyer.intent?.v).toBe("sell");
+    expect(JSON.stringify(facts)).not.toMatch(/900\s?00/);
+    // Пустая память и отсутствие досье — тихо ничего.
+    await expect(rememberChatMemory({ profileId: null, conversationId: CONV, operator })).resolves.toBeUndefined();
+    await expect(rememberChatMemory({ profileId, conversationId: CONV, operator: "мусор" })).resolves.toBeUndefined();
   });
 
   it("без досье (старый диалог до карточек) чтение молча даёт null, а не падает", async () => {

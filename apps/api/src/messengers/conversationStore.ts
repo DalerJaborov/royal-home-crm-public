@@ -9,6 +9,7 @@ import {
   type CustomerTransportReference,
 } from "../lib/customerConversationScope.js";
 import { attachContactProfile, identitiesForMessengerChannel } from "../lib/contactProfiles.js";
+import { linkConversationProfile, scheduleConversationDossier } from "../lib/conversationDossier.js";
 import { scheduleContactAvatar } from "../lib/contactAvatar.js";
 import { describeError } from "../lib/describeError.js";
 import { traceStamp } from "../lib/botTurnTrace.js";
@@ -242,11 +243,11 @@ export async function ensureConversationContactProfile(conversation: {
     // Имя пришло из профиля соцсети: обращаться им бот не станет
     // («royal_dream_777»), но в досье оно полезно человеку.
     nameSource: "profile",
+    // Привязка к уже существующему чату — одной дверью (lib/conversationDossier.ts): под замком строки и только когда
+    // ход ядра в этом чате закончен. Идёт ход — привязку сделает задание после хода (иначе ответ ядра удержался бы).
     link: async (profileId) => {
-      await prisma.botConversation.update({
-        where: { id: conversation.id },
-        data: { contactProfileId: profileId },
-      });
+      const linked = await linkConversationProfile(conversation.id, profileId);
+      if (linked.status === "busy") await scheduleConversationDossier(conversation.id);
     },
   });
   // Миниатюра для списка чатов (lib/contactAvatar.ts): один раз на человека, в отрыве, отказ канала тихий.

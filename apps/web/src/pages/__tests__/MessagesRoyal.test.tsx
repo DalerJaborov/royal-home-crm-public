@@ -325,7 +325,9 @@ describe("Чаты в новом виде: окно как в WhatsApp", () => {
     expect(blocks.map((d) => d.querySelector("summary span")?.textContent)).toEqual(["Что знает бот", "Подробности"]);
     expect(blocks.every((d) => !d.open)).toBe(true);
     const text = sheet.textContent ?? "";
-    for (const kept of ["Телефон", "Имя в профиле", "Первое обращение", "Сообщений", "Идентификатор в канале", "peer", "Досье ещё нет"]) expect(text, kept).toContain(kept);
+    for (const kept of ["Телефон", "Имя в профиле", "Первое обращение", "Сообщений", "Идентификатор в канале", "peer", "Пока ничего не известно"]) expect(text, kept).toContain(kept);
+    // Без досье и без фактов из переписки — честное «пока ничего», а не «досье ещё нет … заведётся с первого сообщения» (N2).
+    expect(text).not.toContain("Досье ещё нет");
     // Канал назван под именем один раз (само имя-заглушка «Продавец из Instagram» — данные, а не повтор строки).
     expect(sheet.querySelectorAll(".ry-csheet-sub")).toHaveLength(1);
     expect(sheet.querySelector(".ry-csheet-sub")?.textContent).toBe("Instagram");

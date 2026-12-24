@@ -161,11 +161,12 @@ export interface ConversationDetail {
   shieldPause: { reason: string; reasonText: string; until: string } | null;
   messages: ConversationMessage[];
   /**
-   * Досье собеседника — ровно то, что бот прочитает перед следующим ответом
-   * (apps/api/src/lib/contactProfileView.ts). null у диалогов, начатых раньше,
-   * чем досье появились: панель об этом пишет прямо, а не показывает пустоту.
+   * Досье собеседника (apps/api/src/lib/contactProfileView.ts). null — досье ещё не заведено; тогда панель показывает
+   * `known` (что видно из переписки) или «Пока ничего не известно».
    */
   contact: ContactProfileView | null;
+  /** Что известно из самой переписки, даже без досье (сервер, lib/chatInterest.ts; номера в строке не бывает). */
+  known?: { title: string; budget: string | null; badge: string | null; kind: "buy" | "rent" | "sell" | "job" | null } | null;
   /** Миниатюра и закреплённый цвет собеседника — те же, что у строки списка (шапка переписки). */
   avatarUrl?: string | null;
   avatarSeed?: string | null;

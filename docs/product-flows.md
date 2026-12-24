@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2624**; вместе с задачами по расписанию и фоновыми заданиями — **4762**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2624**; вместе с задачами по расписанию и фоновыми заданиями — **4773**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -30781,6 +30781,58 @@
         · пишет строку в журнал сервера
   - await prisma.property .updateMany({ where: { id: payload.propertyId, clipVideoStatus: "PROCESSING", OR: [{ cl…
     · меняет в базе: property
+
+### conversationDossierJob
+
+`apps/api/src/jobs/conversationDossier.ts`
+
+- const result = await syncConversationDossier(payload.conversationId);
+  · зовёт syncConversationDossier()
+  - если !(await automationSwitchOn("chatDossierEnabled").catch(() => true))
+    - return { status: "skipped", reason: "switch_off" };
+      · дословно из кода
+  - const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { id: t…
+    · читает в базе: botConversation
+  - если !conversation
+    - return { status: "skipped", reason: "conversation_missing" };
+      · дословно из кода
+  - const identities = identitiesForMessengerChannel(conversation.channel, conversation.subscriberId);
+    · зовёт identitiesForMessengerChannel()
+  - если !profileId
+    - если identities.length === 0
+      - return { status: "skipped", reason: "no_identity" };
+        · дословно из кода
+    - если !(await customerConversationSettled(conversation.id))
+      - return { status: "busy" };
+        · дословно из кода
+    - const resolved = await resolveContactProfile({ identities });
+      · зовёт resolveContactProfile()
+    - если !resolved
+      - return { status: "skipped", reason: "profile_unavailable" };
+        · дословно из кода
+    - const outcome = await linkConversationProfile(conversation.id, resolved.profileId);
+      · зовёт linkConversationProfile()
+    - если outcome.status === "busy"
+      - return outcome;
+        · дословно из кода
+    - если outcome.status === "missing"
+      - return { status: "skipped", reason: "conversation_missing" };
+        · дословно из кода
+  - const survivor = await resolveMergedInto(profileId);
+    · зовёт resolveMergedInto()
+  - await attachContactProfile({ existingProfileId: survivor, identities, name: conversation.name, nameSource: "p…
+    · зовёт attachContactProfile()
+  - если linked
+    - await seedContactHistory(survivor, { messagesIn: inbound.length, languages: inbound.map(text
+      · зовёт seedContactHistory()
+  - await rememberChatMemory({ profileId: survivor, conversationId: conversation.id, operator: conversation.leadO…
+    · зовёт rememberChatMemory()
+  - если linked && opts.avatar !== false
+    - scheduleContactAvatar({ profileId: survivor, channel: conversation.channel, subscriberId: conversation.subscr…
+      · зовёт scheduleContactAvatar()
+- если result.status === "busy"
+  - throw new Error("turn_not_settled");
+    · ошибка Error — «turn_not_settled»
 
 ### customer-callback-notify
 

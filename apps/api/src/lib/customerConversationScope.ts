@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma, type TxClient } from "../db.js";
+import { profileForNewConversation } from "./conversationDossierAtCreate.js";
 import { readInstalledCustomerTransport } from "./customerInstalledTransport.js";
 
 const CHANNELS = new Set(["INSTAGRAM", "FACEBOOK", "WHATSAPP", "WEBSITE"]);
@@ -164,7 +165,14 @@ async function siblingWhatsappClient(db: Pick<TxClient, "$queryRaw">, rows: Read
 /** Scoped native row. Instagram/Facebook/website keep the global (channel, peer)
  * key (partial unique index), so a different account with the same raw peer is
  * held there. WhatsApp has one chat per our number (see whatsappChatPerNumber). */
-export async function ensureScopedBotConversation(db: ScopeDb, input: CustomerTransportEndpoint): Promise<{ id: string; accountId: string | null; transport: CustomerTransportReference }> {
+export async function ensureScopedBotConversation(db: ScopeDb, input: CustomerTransportEndpoint,
+  /**
+   * Досье собеседника при создании чата (lib/conversationDossier.ts): ссылка ложится в саму вставку, поэтому ревизия
+   * привязки не двигается и ход его не теряет. "none" — только чат, который открываем МЫ (первое сообщение по номеру
+   * из карточки, lib/whatsappFirstContact.ts): номер набрал сотрудник, человек ещё ничего не написал — досье заведётся
+   * после его первого ответа.
+   */
+  opts: { dossier?: "inbound" | "none" } = {}): Promise<{ id: string; accountId: string | null; transport: CustomerTransportReference }> {
   const endpoint = await ensureCustomerEndpoint(db, input);
   let clientId: string | null = null;
   if (endpoint.channel === "WHATSAPP" && !await findScopedBotConversation(input, db)) {
@@ -188,14 +196,20 @@ export async function ensureScopedBotConversation(db: ScopeDb, input: CustomerTr
       if (collision[0]?.conflict) throw new CustomerScopeDenied("compat_collision");
     }
   }
+  // Досье — только для чата, которого ещё нет (у существующего его ведёт задание после хода, не посреди него).
+  const [existing] = opts.dossier === "none" ? [] : await db.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "BotConversation" WHERE "channel" = ${endpoint.channel} AND "subscriberId" = ${endpoint.subscriberId}
+      AND "endpointScopeId" = ${endpoint.endpointScopeId} LIMIT 1`;
+  const contactProfileId = existing || opts.dossier === "none" ? null
+    : await profileForNewConversation(endpoint.channel, endpoint.subscriberId);
   // Concurrent speculative inserts can collide with the scoped key (and, outside
   // WhatsApp, the global partial key); arbitrate without aborting the caller's
   // transaction. The exact scoped read below still rejects another installation:
   // no global-row fallback or account overwrite is permitted.
   await db.$executeRaw(Prisma.sql`
-    INSERT INTO "BotConversation" ("id", "endpointScopeId", "channel", "subscriberId", "accountId", "clientId", "messages", "leadDraft", "updatedAt")
+    INSERT INTO "BotConversation" ("id", "endpointScopeId", "channel", "subscriberId", "accountId", "clientId", "contactProfileId", "messages", "leadDraft", "updatedAt")
     VALUES (${randomUUID()}, ${endpoint.endpointScopeId}, ${endpoint.channel}, ${endpoint.subscriberId}, ${endpoint.accountId}, ${clientId},
-      '[]'::jsonb, '{"stage":"chatting"}'::jsonb, now())
+      ${contactProfileId}, '[]'::jsonb, '{"stage":"chatting"}'::jsonb, now())
     ON CONFLICT DO NOTHING`);
   const row = await findScopedBotConversation(input, db);
   if (!row) throw new CustomerScopeDenied("account_mismatch");

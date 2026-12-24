@@ -14,6 +14,7 @@ import { loadCustomerTransportForConversation } from "./customerConversationScop
 import { noteRealInbound } from "./outboundShield.js";
 import { scheduleCorePeerName } from "./chatPeerName.js";
 import { returnTrashedClientBeforeTurn, scheduleTrashReturnCheck, type TrashReturnOutcome } from "./trashReturn.js";
+import { scheduleConversationDossier } from "./conversationDossier.js";
 
 export type PreparedCustomerDmCoreContext =
   | { status: "prepared"; lane: ScopedCustomerQualifierLane; focus: CustomerPropertyTurnContext | null;
@@ -79,6 +80,9 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
     // Запасной путь: в начале хода решить не удалось (сбой) — задание после хода (lib/trashReturn.ts). Привязку посреди
     // хода не трогаем (ревизии обращения).
     if (!trashReturn || trashReturn.status === "busy") await scheduleTrashReturnCheck(ticket.conversationId);
+    // Досье собеседника (lib/conversationDossier.ts): привязка старого чата и то, что бот узнал, — ПОСЛЕ хода (задание ждёт
+    // конца хода и отправки). Посреди хода привязку не трогаем: ответ клиенту удержался бы.
+    await scheduleConversationDossier(ticket.conversationId);
     // CORE bypasses the legacy webhook loop's noteRealInbound. Without this
     // genuine FINAL observation, its replies were classified as initiatives
     // and could be silenced by the global initiative pulse. Never renew age or

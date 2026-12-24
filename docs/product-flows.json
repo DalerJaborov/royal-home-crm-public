@@ -2,10 +2,10 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4762,
+  "forks": 4773,
   "mounts": 93,
   "cron": 176,
-  "jobs": 38,
+  "jobs": 39,
   "hidden": 0
  },
  "hidden": [],
@@ -139513,6 +139513,235 @@
        "t": "await prisma.property .updateMany({ where: { id: payload.propertyId, clipVideoStatus: \"PROCESSING\", OR: [{ cl…",
        "a": [
         "меняет в базе: property"
+       ],
+       "c": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "conversationDossierJob",
+   "file": "apps/api/src/jobs/conversationDossier.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const result = await syncConversationDossier(payload.conversationId);",
+     "a": [
+      "зовёт syncConversationDossier()"
+     ],
+     "c": [
+      {
+       "k": "if",
+       "t": "!(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"switch_off\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { id: t…",
+       "a": [
+        "читает в базе: botConversation"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!conversation",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"conversation_missing\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const identities = identitiesForMessengerChannel(conversation.channel, conversation.subscriberId);",
+       "a": [
+        "зовёт identitiesForMessengerChannel()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!profileId",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "identities.length === 0",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: \"skipped\", reason: \"no_identity\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "!(await customerConversationSettled(conversation.id))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: \"busy\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const resolved = await resolveContactProfile({ identities });",
+         "a": [
+          "зовёт resolveContactProfile()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!resolved",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: \"skipped\", reason: \"profile_unavailable\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const outcome = await linkConversationProfile(conversation.id, resolved.profileId);",
+         "a": [
+          "зовёт linkConversationProfile()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "outcome.status === \"busy\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return outcome;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "outcome.status === \"missing\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: \"skipped\", reason: \"conversation_missing\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const survivor = await resolveMergedInto(profileId);",
+       "a": [
+        "зовёт resolveMergedInto()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await attachContactProfile({ existingProfileId: survivor, identities, name: conversation.name, nameSource: \"p…",
+       "a": [
+        "зовёт attachContactProfile()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "linked",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await seedContactHistory(survivor, { messagesIn: inbound.length, languages: inbound.map(text",
+         "a": [
+          "зовёт seedContactHistory()"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "await rememberChatMemory({ profileId: survivor, conversationId: conversation.id, operator: conversation.leadO…",
+       "a": [
+        "зовёт rememberChatMemory()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "linked && opts.avatar !== false",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "scheduleContactAvatar({ profileId: survivor, channel: conversation.channel, subscriberId: conversation.subscr…",
+         "a": [
+          "зовёт scheduleContactAvatar()"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "syncConversationDossier() — apps/api/src/lib/conversationDossier.ts"
+    },
+    {
+     "k": "if",
+     "t": "result.status === \"busy\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"turn_not_settled\");",
+       "a": [
+        "ошибка Error — «turn_not_settled»"
        ],
        "c": []
       }

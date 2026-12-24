@@ -1813,7 +1813,7 @@ export function ConversationView({ id, onBack, clean = false, royal = false, onP
               <section className="clean-contact-profile" aria-label="Информация о клиенте">
                 <h3>Информация о клиенте</h3>
                 {!isGroupedEntry && <ConversationClientLink conversationId={id} clientId={conversation.clientId} readOnly={readOnly} />}
-                {conversation.contact ? <ContactProfilePanel contact={conversation.contact} readOnly={readOnly} /> : <p>Дополнительных сведений пока нет.</p>}
+                <ContactProfilePanel contact={conversation.contact} known={conversation.known} readOnly={readOnly} />
               </section>
               {!isGroupedEntry && <details className="clean-contact-support"><summary>Данные для поддержки</summary>
                 <dl className="clean-contact-facts"><div><dt>Идентификатор в канале</dt><dd>{conversation.subscriberId}</dd></div></dl>
@@ -1844,7 +1844,7 @@ export function ConversationView({ id, onBack, clean = false, royal = false, onP
             </div>
             {/* Что бот знает о человеке вообще — общий компонент с телефоном. */}
             {!isGroupedEntry && <ConversationClientLink conversationId={id} clientId={conversation.clientId} readOnly={readOnly} />}
-            <ContactProfilePanel contact={conversation.contact} readOnly={readOnly} />
+            <ContactProfilePanel contact={conversation.contact} known={conversation.known} readOnly={readOnly} />
             <div className="quiet">
               <span className="txt">
                 Ссылку на профиль и username соцсети мессенджеры вебхуком не передают: это ограничение платформ,

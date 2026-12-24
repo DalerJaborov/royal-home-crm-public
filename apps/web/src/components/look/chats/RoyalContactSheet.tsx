@@ -138,10 +138,11 @@ export function RoyalContactSheet({ conversationId, conversation, title, code, c
         <details>
           <summary>
             <span>Что знает бот</span>
-            <em>{conversation.contact ? contactCategoryLabel(conversation.contact.category) : "досье ещё нет"}<ChevronDown aria-hidden="true" /></em>
+            {/* Досье ещё нет — коротко то, что видно из переписки, иначе «пока ничего» (не «досье ещё нет»: это ничего не говорит). */}
+            <em>{conversation.contact ? contactCategoryLabel(conversation.contact.category) : conversation.known?.title ? (interest ? "из переписки" : conversation.known.title) : "пока ничего"}<ChevronDown aria-hidden="true" /></em>
           </summary>
           <div className="clean-contact-profile" aria-label="Информация о клиенте">
-            <ContactProfilePanel contact={conversation.contact} readOnly={readOnly} />
+            <ContactProfilePanel contact={conversation.contact} known={conversation.known} knownAbove={!!interest} readOnly={readOnly} />
           </div>
         </details>
         <details>

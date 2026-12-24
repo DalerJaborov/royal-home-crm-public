@@ -34,6 +34,7 @@ import {
   linkContactProfileToClient,
   setContactCategory,
 } from "./contactProfiles.js";
+import { linkConversationProfile } from "./conversationDossier.js";
 
 export interface BackfillStats {
   conversations: number;
@@ -147,10 +148,13 @@ async function backfillMessengerConversations(
         continue;
       }
       stats.conversations += 1;
+      // Привязка — одной дверью (lib/conversationDossier.ts): под замком и только без открытого хода ядра. Идёт ход —
+      // чат пропускается (следующий запуск или задание после хода его возьмут).
+      let deferred = false;
       const profileId = await attach(apply, identities, row.name, "profile", async (id) => {
-        await prisma.botConversation.update({ where: { id: row.id }, data: { contactProfileId: id } });
+        deferred = (await linkConversationProfile(row.id, id)).status !== "linked";
       });
-      if (!profileId) continue;
+      if (!profileId || deferred) continue;
       note(touches, profileId, {
         firstSeenAt: row.createdAt,
         lastSeenAt: row.lastMessageAt ?? row.createdAt,

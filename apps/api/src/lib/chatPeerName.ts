@@ -28,8 +28,11 @@ export interface ChatPeerNameInput {
 }
 
 export interface ChatPeerNameDeps {
-  /** Профиль Instagram/Messenger: имя и @ник. Бросает или возвращает пусто — имени нет. */
-  fetchProfile?: (subscriberId: string) => Promise<{ name?: string | null; username?: string | null } | undefined>;
+  /** Профиль Instagram/Messenger: имя, @ник и (Instagram) фото. Бросает или возвращает пусто — имени нет. */
+  fetchProfile?: (subscriberId: string) => Promise<{ name?: string | null; username?: string | null; profilePic?: string | null } | undefined>;
+  /** Миниатюра собеседника (lib/contactAvatar.ts); подменяется в тестах. */
+  ensureAvatar?: (input: { profileId: string | null; channel: string; subscriberId: string; accountId: string | null;
+    remoteUrl?: () => Promise<string | null | undefined> }) => Promise<unknown>;
   isOwnAccount?: (input: { senderId: string; senderName: string; channel: string }) => Promise<boolean>;
 }
 
@@ -83,6 +86,13 @@ export async function rememberChatPeerName(input: ChatPeerNameInput, deps: ChatP
  * ЯДРО: ИМЯ ПИШЕТСЯ, КОГДА ЧАТ УЖЕ ЕСТЬ (ревью 24.12.2026). Зовёт воркер ядра после FINAL, в отрыве от хода.
  * Имя WhatsApp приходит только в вебхуке, а вебхук (api) и воркер (worker) на проде — РАЗНЫЕ процессы, поэтому
  * берётся из сохранённого конверта приёма (`displayName`, lib/customerIngressPayload.ts), а не из памяти процесса.
+ *
+ * ФОТО СОБЕСЕДНИКА ОТСЮДА ЖЕ (24.12.2026, поток N2). ФАКТ (прод, 30 дней): Instagram 11 фото из 554 чатов — миниатюру
+ * брал только старый путь, ядро её не звало. Теперь после имени — `ensureContactAvatar` к досье чата (оно заводится при
+ * создании чата, lib/conversationDossier.ts), ключом аккаунта этого чата. Instagram отдаёт имя и фото ОДНИМ ответом
+ * профиля: запрос делается один раз на оба (запомненный ответ). Messenger — отдельным запросом фото: поле фото Meta
+ * может закрыть всем запросом, и тогда пропали бы и имена (они сейчас приходят). Фото — только досье, ни привязка чата,
+ * ни ход не трогаются; занятие попытки и повтор раз в неделю — в самой двери фото.
  */
 export async function rememberCorePeerNameForConversation(
   input: { conversationId: string; channel: string; subscriberId: string; accountId: string | null; webhookName?: string | null },
@@ -90,8 +100,7 @@ export async function rememberCorePeerNameForConversation(
 ): Promise<void> {
   try {
     const webhookName = input.channel === "WHATSAPP" ? input.webhookName?.trim() || null : null;
-    if (input.channel === "WHATSAPP" && !webhookName) return;
-    const fetchProfile = deps.fetchProfile ?? (input.channel === "INSTAGRAM" || input.channel === "FACEBOOK"
+    const loader = deps.fetchProfile ?? (input.channel === "INSTAGRAM" || input.channel === "FACEBOOK"
       ? async (id: string) => {
         // Только чтение: токен аккаунта этого чата, без поиска получателя (accountTokenById не пишет базу).
         const [{ accountTokenById }, meta] = await Promise.all([import("../messengers/accounts.js"), import("../messengers/meta.js")]);
@@ -102,8 +111,22 @@ export async function rememberCorePeerNameForConversation(
           : meta.fetchInstagramProfile(id, account.token ?? undefined);
       }
       : undefined);
-    await rememberChatPeerName({ conversationId: input.conversationId, channel: input.channel, subscriberId: input.subscriberId, webhookName },
-      { ...deps, ...(fetchProfile ? { fetchProfile } : {}) });
+    // Один запрос профиля на имя и фото: ответ запоминается на время этого вызова.
+    let asked: ReturnType<NonNullable<ChatPeerNameDeps["fetchProfile"]>> | null = null;
+    const fetchProfile = loader ? (id: string) => (asked ??= loader(id).catch(() => undefined)) : undefined;
+    if (input.channel !== "WHATSAPP" || webhookName) {
+      await rememberChatPeerName({ conversationId: input.conversationId, channel: input.channel, subscriberId: input.subscriberId, webhookName },
+        { ...deps, ...(fetchProfile ? { fetchProfile } : {}) });
+    }
+    if (input.channel !== "INSTAGRAM" && input.channel !== "FACEBOOK") return;
+    const row = await prisma.botConversation.findUnique({ where: { id: input.conversationId }, select: { contactProfileId: true } });
+    if (!row?.contactProfileId) return;
+    const ensureAvatar = deps.ensureAvatar ?? (await import("./contactAvatar.js")).ensureContactAvatar;
+    await ensureAvatar({ profileId: row.contactProfileId, channel: input.channel, subscriberId: input.subscriberId,
+      accountId: input.accountId,
+      // Instagram: фото из того же ответа профиля. Messenger: дверь фото спросит его сама (отдельное поле).
+      ...(input.channel === "INSTAGRAM" && fetchProfile
+        ? { remoteUrl: async () => (await fetchProfile(input.subscriberId))?.profilePic ?? null } : {}) });
   } catch {
     // Имя — украшение переписки: ни ошибка, ни отказ Meta не доходят до хода.
   }
