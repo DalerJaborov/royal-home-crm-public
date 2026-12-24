@@ -34,7 +34,7 @@ beforeAll(async () => {
   await prisma.settings.update({ where: { id: "singleton" }, data: { workHoursStart: "00:00", workHoursEnd: "24:00" } });
   const passwordHash = await bcrypt.hash("testpass123", 10);
   const agent = await prisma.agent.create({
-    data: { fullName: "Замок Заявки Агент", phone: `+992885${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Замок Заявки Агент", phone: `+992885${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
 });

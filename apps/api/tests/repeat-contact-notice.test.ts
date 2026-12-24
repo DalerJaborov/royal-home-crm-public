@@ -34,18 +34,18 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент повтора", phone: `+992${runId}885`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент повтора", phone: `+992${String(runId).slice(-6)}885`, role: "AGENT", passwordHash },
     })
   ).id;
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор повтора", phone: `+992${runId}884`, role: "DIRECTOR", passwordHash: "x" },
+      data: { fullName: "Директор повтора", phone: `+992${String(runId).slice(-6)}884`, role: "DIRECTOR", passwordHash: "x" },
     })
   ).id;
   // Нужен только для ветки «потолок портфеля» ниже (POST .../reactivation-offer/accept).
   const { app } = await import("../src/app.js");
   const request = (await import("supertest")).default;
-  const loginRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992${runId}885`, password });
+  const loginRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992${String(runId).slice(-6)}885`, password });
   agentToken = loginRes.body.accessToken as string;
 });
 
@@ -73,7 +73,7 @@ afterAll(async () => {
 
 describe("Повторное обращение — есть агент", () => {
   it("push уходит закреплённому агенту и в хронологии остаётся запись", async () => {
-    const phone = `+992${runId}886`;
+    const phone = `+992${String(runId).slice(-6)}886`;
     const first = await createLeadFromChannel({ fullName: "Повторный клиент", phone, source: "INSTAGRAM" });
     clientIds.push(first.clientId);
     expect(first.created).toBe(true);
@@ -119,7 +119,7 @@ describe("Повторное обращение — есть агент", () => 
   });
 
   it("повтор внутри короткого окна не шлёт второй пуш — защита от дублей вебхука", async () => {
-    const phone = `+992${runId}887`;
+    const phone = `+992${String(runId).slice(-6)}887`;
     const first = await createLeadFromChannel({ fullName: "Дубль клиент", phone, source: "WEBSITE" });
     clientIds.push(first.clientId);
     await prisma.client.update({ where: { id: first.clientId }, data: { assignedAgentId: agentId } });
@@ -136,7 +136,7 @@ describe("Повторное обращение — есть агент", () => 
 
 describe("Повторное обращение — карточка без агента", () => {
   it("push уходит руководству, а не в никуда", async () => {
-    const phone = `+992${runId}888`;
+    const phone = `+992${String(runId).slice(-6)}888`;
     const first = await createLeadFromChannel({
       fullName: "Прочее обращение",
       phone,
@@ -185,7 +185,7 @@ describe("Повторное обращение без агента — когд
   }
 
   it("ночью лид ждёт утренней волны: пуша нет, запись в хронологии есть", async () => {
-    const phone = `+992${runId}893`;
+    const phone = `+992${String(runId).slice(-6)}893`;
     const c = await unassignedBuyer(phone);
     const res = await createLeadFromChannel({ fullName: "Покупатель без агента", phone, source: "INSTAGRAM", deferAssignment: true });
     expect(res.created).toBe(false);
@@ -199,7 +199,7 @@ describe("Повторное обращение без агента — когд
   it("в режиме «Вручную» ночью руководство всё равно зовут: волны не будет", async () => {
     await prisma.settings.update({ where: { id: "singleton" }, data: { leadDistributionStrategy: "manual" } });
     try {
-      const phone = `+992${runId}894`;
+      const phone = `+992${String(runId).slice(-6)}894`;
       await unassignedBuyer(phone);
       await createLeadFromChannel({ fullName: "Покупатель без агента", phone, source: "INSTAGRAM", deferAssignment: true });
       await settle();
@@ -211,8 +211,8 @@ describe("Повторное обращение без агента — когд
   });
 
   it("карточка ждёт ответа агента о дубле — руководство не зовут назначать в обход", async () => {
-    const original = await unassignedBuyer(`+992${runId}891`);
-    const phone = `+992${runId}892`;
+    const original = await unassignedBuyer(`+992${String(runId).slice(-6)}891`);
+    const phone = `+992${String(runId).slice(-6)}892`;
     await unassignedBuyer(phone, { kind: "OTHER", duplicateReviewOfClientId: original.id });
     await createLeadFromChannel({ fullName: "Покупатель без агента", phone, source: "INSTAGRAM" });
     await settle();

@@ -43,7 +43,7 @@ const NO_SHOW_AFTER_MS = 2 * HOUR_MS; // должно совпадать с NO_S
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент часов", phone: `+992933${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент часов", phone: `+992933${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   // Получатель сводки. Раньше файл его не заводил: sendPushToAgents был
@@ -52,12 +52,12 @@ beforeAll(async () => {
   // руководителя в базе. Теперь получатель настоящий.
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор часов", phone: `+992937${runId}`, role: "DIRECTOR", passwordHash: "x" },
+      data: { fullName: "Директор часов", phone: `+992937${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash: "x" },
     })
   ).id;
   clientId = (
     await prisma.client.create({
-      data: { fullName: `Клиент часов ${runId}`, phone: `+992932${runId}`, source: "PHONE_CALL", assignedAgentId: agentId },
+      data: { fullName: `Клиент часов ${runId}`, phone: `+992932${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: agentId },
     })
   ).id;
 });

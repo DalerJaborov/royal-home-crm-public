@@ -219,9 +219,9 @@ const pushesFor = (title: string) =>
 
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
-  const admin = await prisma.agent.create({ data: { fullName: "Админ совпадений", phone: `+992960${runId}`, role: "DIRECTOR", passwordHash } });
-  const agent = await prisma.agent.create({ data: { fullName: "Агент совпадений", phone: `+992961${runId}`, role: "AGENT", passwordHash } });
-  const outsider = await prisma.agent.create({ data: { fullName: "Чужой агент", phone: `+992962${runId}`, role: "AGENT", passwordHash } });
+  const admin = await prisma.agent.create({ data: { fullName: "Админ совпадений", phone: `+992960${runId.slice(-6)}`, role: "DIRECTOR", passwordHash } });
+  const agent = await prisma.agent.create({ data: { fullName: "Агент совпадений", phone: `+992961${runId.slice(-6)}`, role: "AGENT", passwordHash } });
+  const outsider = await prisma.agent.create({ data: { fullName: "Чужой агент", phone: `+992962${runId.slice(-6)}`, role: "AGENT", passwordHash } });
   adminId = admin.id;
   agentId = agent.id;
   outsiderId = outsider.id;

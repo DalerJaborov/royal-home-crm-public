@@ -31,7 +31,7 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент возврата", phone: `+992957${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент возврата", phone: `+992957${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   districtId = (await prisma.district.create({ data: { name: `Район-возврат-${runId}` } })).id;
@@ -50,7 +50,7 @@ async function makeClient(kind: "SELLER" | "BUYER" | "OTHER") {
   const c = await prisma.client.create({
     data: {
       fullName: `Вернувшийся ${kind} ${runId}-${clientIds.length}`,
-      phone: `+992958${runId}${clientIds.length}`,
+      phone: `+992958${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind,
       lastAgentId: agentId,
@@ -258,7 +258,7 @@ it("P8 selector: frozen/current role cannot hide an eligible historical owner; n
   try {
     for (const suffix of ["current", "history"]) {
       const agent = await prisma.agent.create({ data: {
-        fullName: `P8 selector ${suffix} ${runId}`, phone: `+992${runId}${suffix === "current" ? "81" : "82"}`,
+        fullName: `P8 selector ${suffix} ${runId}`, phone: `+992${String(runId).slice(-7)}${suffix === "current" ? "81" : "82"}`,
         passwordHash: "synthetic-test-only", role: "AGENT", isActive: true,
       } });
       ids.push(agent.id);

@@ -29,7 +29,7 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   onlyAgentId = (
     await prisma.agent.create({
-      data: { fullName: `Единственный агент ${runId}`, phone: `+992975${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Единственный агент ${runId}`, phone: `+992975${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   // Замораживаем ВСЕХ остальных агентов на время теста: сценарий требует, чтобы

@@ -24,13 +24,13 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Район показа без объекта ${runId}` } })).id;
   agentId = (
-    await prisma.agent.create({ data: { fullName: "Агент показа без объекта", phone: `+992911${runId}`, role: "AGENT", passwordHash } })
+    await prisma.agent.create({ data: { fullName: "Агент показа без объекта", phone: `+992911${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })
   ).id;
-  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992911${runId}`, password });
+  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992911${String(runId).slice(-6)}`, password });
   token = login.body.accessToken as string;
   clientId = (
     await prisma.client.create({
-      data: { fullName: `Клиент показа без объекта ${runId}`, phone: `+992912${runId}`, source: "WHATSAPP", assignedAgentId: agentId, acceptedAt: new Date() },
+      data: { fullName: `Клиент показа без объекта ${runId}`, phone: `+992912${String(runId).slice(-6)}`, source: "WHATSAPP", assignedAgentId: agentId, acceptedAt: new Date() },
     })
   ).id;
   const base = { type: "APARTMENT", areaSqm: 50, price: 40000, currency: "TJS", districtId, address: "Тестовая показа, 1", condition: "GOOD", status: "AVAILABLE", assignedAgentId: agentId } as const;

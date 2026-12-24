@@ -57,7 +57,7 @@ function propertyBody(extra: Record<string, unknown>) {
     floor: 3,
     totalFloors: 9,
     windowCount: 4,
-    ownerContact: `+992937${runId}`, // не сидовый номер (staffPhoneGuard, 17.09.2026)
+    ownerContact: `+992937${String(runId).slice(-6)}`, // не сидовый номер (staffPhoneGuard, 17.09.2026)
     ...extra,
   };
 }
@@ -68,19 +68,19 @@ beforeAll(async () => {
 
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент черновика", phone: `+992955${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент черновика", phone: `+992955${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  const res = await loginWithCode(app, `+992955${runId}`);
+  const res = await loginWithCode(app, `+992955${String(runId).slice(-6)}`);
   expect(res.status).toBe(200);
   token = res.body.accessToken as string;
 
   strangerId = (
     await prisma.agent.create({
-      data: { fullName: "Чужой агент черновика", phone: `+992956${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Чужой агент черновика", phone: `+992956${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  const strangerRes = await loginWithCode(app, `+992956${runId}`);
+  const strangerRes = await loginWithCode(app, `+992956${String(runId).slice(-6)}`);
   expect(strangerRes.status).toBe(200);
   strangerToken = strangerRes.body.accessToken as string;
 });
@@ -546,19 +546,19 @@ describe("14. Гонка создания черновика — паралле�
 
     racePhotosAgentId = (
       await prisma.agent.create({
-        data: { fullName: "Агент гонки черновика (фото)", phone: `+992961${runId}`, role: "AGENT", passwordHash },
+        data: { fullName: "Агент гонки черновика (фото)", phone: `+992961${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
       })
     ).id;
-    const resPhotos = await loginWithCode(app, `+992961${runId}`);
+    const resPhotos = await loginWithCode(app, `+992961${String(runId).slice(-6)}`);
     expect(resPhotos.status).toBe(200);
     racePhotosToken = resPhotos.body.accessToken as string;
 
     racePutAgentId = (
       await prisma.agent.create({
-        data: { fullName: "Агент гонки черновика (PUT)", phone: `+992962${runId}`, role: "AGENT", passwordHash },
+        data: { fullName: "Агент гонки черновика (PUT)", phone: `+992962${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
       })
     ).id;
-    const resPut = await loginWithCode(app, `+992962${runId}`);
+    const resPut = await loginWithCode(app, `+992962${String(runId).slice(-6)}`);
     expect(resPut.status).toBe(200);
     racePutToken = resPut.body.accessToken as string;
   });
@@ -638,7 +638,7 @@ describe("13. Закрытый объект из мастера (23.09.2026)", (
         currency: "TJS",
         condition: "GOOD",
         offSite: true,
-        ownerContact: `+992938${runId}`,
+        ownerContact: `+992938${String(runId).slice(-6)}`,
         draftId: draft.id,
         draftRevision: draft.revision,
       });

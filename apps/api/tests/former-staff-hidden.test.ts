@@ -41,9 +41,9 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const make = (fullName: string, phone: string, role: "ADMIN" | "MANAGER" | "AGENT", isActive = true) =>
     prisma.agent.create({ data: { fullName, phone, role, passwordHash, isActive } });
-  const admin = await make(`Бывшие Директор ${tag}`, `+99293${tag}1`, "ADMIN");
-  const manager = await make(`Бывшие Менеджер ${tag}`, `+99293${tag}2`, "MANAGER");
-  const current = await make(`Бывшие Работает ${tag}`, `+99293${tag}3`, "AGENT");
+  const admin = await make(`Бывшие Директор ${tag}`, `+99293${tag.slice(-6)}1`, "ADMIN");
+  const manager = await make(`Бывшие Менеджер ${tag}`, `+99293${tag.slice(-6)}2`, "MANAGER");
+  const current = await make(`Бывшие Работает ${tag}`, `+99293${tag.slice(-6)}3`, "AGENT");
   // Как после «удаления» на проде: отключён, телефон переименован.
   const former = await make(`Бывшие Уволен ${tag}`, `x-deleted:+99293${tag}4`, "AGENT", false);
   ids.push(admin.id, manager.id, current.id, former.id);

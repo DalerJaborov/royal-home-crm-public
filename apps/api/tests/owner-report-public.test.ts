@@ -93,13 +93,13 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-отчёт-${runId}`, city: "Душанбе" } })).id;
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент отчёт ${runId}`, phone: `+992941${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Агент отчёт ${runId}`, phone: `+992941${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   const other = await prisma.agent.create({
-    data: { fullName: `Чужой агент отчёт ${runId}`, phone: `+992942${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Чужой агент отчёт ${runId}`, phone: `+992942${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   const rival = await prisma.agent.create({
-    data: { fullName: rivalName, phone: `+992943${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: rivalName, phone: `+992943${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   agentIds.push(agent.id, other.id, rival.id);
@@ -256,8 +256,8 @@ beforeAll(async () => {
   // Сайт.
   await prisma.sitePropertyDay.create({ data: { propertyId, day: dushanbeStartOfToday(), views: 33, visitors: 20 } });
 
-  agentToken = await login(`+992941${runId}`);
-  otherAgentToken = await login(`+992942${runId}`);
+  agentToken = await login(`+992941${String(runId).slice(-6)}`);
+  otherAgentToken = await login(`+992942${String(runId).slice(-6)}`);
 });
 
 afterAll(async () => {

@@ -30,7 +30,7 @@ beforeAll(async () => {
   });
   const passwordHash = await bcrypt.hash("testpass123", 10);
   const agent = await prisma.agent.create({
-    data: { fullName: "Вебхук Агент", phone: `+992880${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Вебхук Агент", phone: `+992880${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
 
@@ -70,7 +70,7 @@ describe("Webhook заявок с сайта", () => {
   it("отклоняет запрос без API-ключа", async () => {
     const res = await request(app)
       .post("/api/v1/webhooks/website-lead")
-      .send({ fullName: "Сайт Тест", phone: `+992881${runId}` });
+      .send({ fullName: "Сайт Тест", phone: `+992881${String(runId).slice(-6)}` });
     expect(res.status).toBe(401);
   });
 
@@ -78,7 +78,7 @@ describe("Webhook заявок с сайта", () => {
     const res = await request(app)
       .post("/api/v1/webhooks/website-lead")
       .set("X-Api-Key", "wrong-key")
-      .send({ fullName: "Сайт Тест", phone: `+992881${runId}` });
+      .send({ fullName: "Сайт Тест", phone: `+992881${String(runId).slice(-6)}` });
     expect(res.status).toBe(401);
   });
 
@@ -103,7 +103,7 @@ describe("Webhook заявок с сайта", () => {
   });
 
   it("создаёт лида с источником WEBSITE и распределяет агенту", async () => {
-    const phone = `+992881${runId}`;
+    const phone = `+992881${String(runId).slice(-6)}`;
     const res = await request(app)
       .post("/api/v1/webhooks/website-lead")
       .set("X-Api-Key", API_KEY)
@@ -125,7 +125,7 @@ describe("Webhook заявок с сайта", () => {
   });
 
   it("повторная заявка того же телефона не создаёт дубля, а пишет взаимодействие", async () => {
-    const phone = `+992881${runId}`;
+    const phone = `+992881${String(runId).slice(-6)}`;
     const res = await request(app)
       .post("/api/v1/webhooks/website-lead")
       .set("X-Api-Key", API_KEY)

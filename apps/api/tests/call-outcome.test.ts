@@ -47,19 +47,19 @@ async function addInteraction(body: Record<string, unknown>) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент дозвона", phone: `+992939${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент дозвона", phone: `+992939${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор дозвона", phone: `+992938${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: "Директор дозвона", phone: `+992938${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     })
   ).id;
   clientId = (
     await prisma.client.create({
       data: {
         fullName: `Клиент дозвона ${runId}`,
-        phone: `+992937${runId}`,
+        phone: `+992937${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentId,
         acceptedAt: new Date(),

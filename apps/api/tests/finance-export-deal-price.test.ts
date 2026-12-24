@@ -23,7 +23,7 @@ let dealId = "";
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const director = await prisma.agent.create({
-    data: { fullName: "Директор выгрузка", phone: `+992936${runId}`, role: "DIRECTOR", passwordHash },
+    data: { fullName: "Директор выгрузка", phone: `+992936${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
   });
   directorId = director.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: director.phone, password });
@@ -47,7 +47,7 @@ beforeAll(async () => {
     })
   ).id;
   clientId = (
-    await prisma.client.create({ data: { fullName: `Клиент выгрузка ${runId}`, phone: `+992935${runId}`, source: "PHONE_CALL" } })
+    await prisma.client.create({ data: { fullName: `Клиент выгрузка ${runId}`, phone: `+992935${String(runId).slice(-6)}`, source: "PHONE_CALL" } })
   ).id;
   dealId = (
     await prisma.deal.create({

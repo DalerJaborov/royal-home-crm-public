@@ -64,7 +64,7 @@ describe("опасные права РОП и маркетинга сняты и
 beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-замок-${runId}` } })).id;
   const mk = (role: "HEAD_OF_SALES" | "MARKETING" | "DIRECTOR", n: number) =>
-    prisma.agent.create({ data: { fullName: `Замок ${role} ${runId}`, phone: `+99294${runId}${n}`, role, passwordHash: "x" } });
+    prisma.agent.create({ data: { fullName: `Замок ${role} ${runId}`, phone: `+99294${String(runId).slice(-5)}${String(n).padStart(2, "0")}`, role, passwordHash: "x" } });
   const [rop, marketing, director] = await Promise.all([mk("HEAD_OF_SALES", 1), mk("MARKETING", 2), mk("DIRECTOR", 3)]);
   ropId = rop.id;
   marketingId = marketing.id;

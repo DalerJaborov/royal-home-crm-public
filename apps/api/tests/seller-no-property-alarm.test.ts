@@ -74,7 +74,7 @@ async function makeSeller(opts: {
   const c = await prisma.client.create({
     data: {
       fullName: `Продавец аларм ${runId}-${idx}`,
-      phone: `+992917${runId}${idx}`,
+      phone: `+992917${String(runId).slice(-4)}${String(idx).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: opts.kind ?? "SELLER",
       dualIntent: opts.dualIntent ?? false,
@@ -115,7 +115,7 @@ async function makeSeller(opts: {
         address: "Тестовая, 1",
         condition: "GOOD",
         assignedAgentId: agentId,
-        ownerContact: `+99290000${runId}${idx}`,
+        ownerContact: `+99290000${String(runId).slice(-2)}${String(idx).padStart(2, "0")}`,
         sellerClientId: c.id,
       },
     });
@@ -130,11 +130,11 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-аларм-${runId}` } })).id;
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент аларма", phone: `+992964${runId}0`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент аларма", phone: `+992964${String(runId).slice(-5)}0`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   const director = await prisma.agent.create({
-    data: { fullName: "Директор аларма", phone: `+992964${runId}1`, role: "DIRECTOR", passwordHash },
+    data: { fullName: "Директор аларма", phone: `+992964${String(runId).slice(-5)}1`, role: "DIRECTOR", passwordHash },
   });
   directorId = director.id;
 });
@@ -335,7 +335,7 @@ describe("Якорь приёмки — там, где его пишет ИИ", 
     const c = await prisma.client.create({
       data: {
         fullName: `Продавец якоря ${runId}-${idx}`,
-        phone: `+992919${runId}${idx}`,
+        phone: `+992919${String(runId).slice(-4)}${String(idx).padStart(2, "0")}`,
         source: "PHONE_CALL",
         kind: "SELLER",
         workStatus: "ACTIVE",
@@ -412,7 +412,7 @@ describe("Общение продолжается — не будим", () => {
     const c = await prisma.client.create({
       data: {
         fullName: `Продавец лесенки ${runId}-${idx}`,
-        phone: `+992920${runId}${idx}`,
+        phone: `+992920${String(runId).slice(-4)}${String(idx).padStart(2, "0")}`,
         source: "PHONE_CALL",
         kind: "SELLER",
         workStatus: "ACTIVE",

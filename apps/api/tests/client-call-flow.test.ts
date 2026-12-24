@@ -60,7 +60,7 @@ beforeAll(async () => {
   const agent2 = await prisma.agent.create({
     data: {
       fullName: "Второй агент сквозного теста",
-      phone: `+992929${runId}`,
+      phone: `+992929${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash,
       sipExtension: ext2,
@@ -72,7 +72,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: `Клиент сквозного звонка ${runId}`,
-        phone: `+992922${runId}`,
+        phone: `+992922${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentWithExtId,
         acceptedAt: new Date(),
@@ -318,7 +318,7 @@ describe("сквозной путь: Позвонить → ARI Originate → р
     const clientForAgent2 = await prisma.client.create({
       data: {
         fullName: `Клиент без SIP-агента ${runId}`,
-        phone: `+992928${runId}`,
+        phone: `+992928${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentId2,
         acceptedAt: new Date(),

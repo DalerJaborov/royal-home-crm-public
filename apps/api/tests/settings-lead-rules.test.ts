@@ -50,7 +50,7 @@ function patch(body: Record<string, unknown>) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ правил лидов", phone: `+992935${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ правил лидов", phone: `+992935${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password });
@@ -58,7 +58,7 @@ beforeAll(async () => {
   grantElevation(adminId);
 
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент счёта лидов", phone: `+992934${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Агент счёта лидов", phone: `+992934${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   agentId = agent.id;
 
@@ -216,7 +216,7 @@ describe("Нагрузка агента (покупатели в работе)",
     const deleted = await prisma.client.create({
       data: {
         fullName: `Лид в корзине ${runId}`,
-        phone: `+992939${runId}`,
+        phone: `+992939${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentId,
         acceptedAt: new Date(),
@@ -255,7 +255,7 @@ describe("Нагрузка агента (покупатели в работе)",
     const c = await prisma.client.create({
       data: {
         fullName: `Лид неактивный ${runId}`,
-        phone: `+992928${runId}`,
+        phone: `+992928${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentId,
         acceptedAt: new Date(),

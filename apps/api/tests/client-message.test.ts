@@ -33,18 +33,18 @@ async function send(token: string, clientId: string, text: string) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const own = await prisma.agent.create({
-    data: { fullName: "Агент переписки", phone: `+992932${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент переписки", phone: `+992932${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   ownAgentId = own.id;
   const other = await prisma.agent.create({
-    data: { fullName: "Агент чужой", phone: `+992931${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент чужой", phone: `+992931${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   otherAgentId = other.id;
 
   const withChat = await prisma.client.create({
     data: {
       fullName: `Клиент с чатом ${runId}`,
-      phone: `+992930${runId}`,
+      phone: `+992930${String(runId).slice(-6)}`,
       source: "WHATSAPP",
       assignedAgentId: ownAgentId,
       acceptedAt: new Date(),
@@ -61,7 +61,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: `Без чата ${runId}`,
-        phone: `+992929${runId}`,
+        phone: `+992929${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: ownAgentId,
         acceptedAt: new Date(),
@@ -71,7 +71,7 @@ beforeAll(async () => {
 
   clientPendingId = (
     await prisma.client.create({
-      data: { fullName: `Непринятый ${runId}`, phone: `+992928${runId}`, source: "WHATSAPP", assignedAgentId: ownAgentId },
+      data: { fullName: `Непринятый ${runId}`, phone: `+992928${String(runId).slice(-6)}`, source: "WHATSAPP", assignedAgentId: ownAgentId },
     })
   ).id;
 

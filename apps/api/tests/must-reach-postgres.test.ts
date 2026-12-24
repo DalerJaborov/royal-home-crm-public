@@ -27,7 +27,7 @@ const HOURS = { start: "09:00", end: "18:00" };
 
 async function client(extra: Record<string, unknown> = {}) {
   const c = await prisma.client.create({
-    data: { fullName: `Клиент дозвон ${stamp}-${++seq}`, phone: `+99293${stamp}${String(seq).padStart(3, "0")}`, source: "WHATSAPP",
+    data: { fullName: `Клиент дозвон ${stamp}-${++seq}`, phone: `+99293${stamp.slice(-4)}${String(seq).padStart(3, "0")}`, source: "WHATSAPP",
       assignedAgentId: agentId, ...extra },
   });
   createdClients.push(c.id);
@@ -40,7 +40,7 @@ const openTasks = (clientId: string) => prisma.interaction.findMany({
   where: { clientId, nextAction: { not: null }, completedAt: null, taskCancelledAt: null } });
 
 beforeAll(async () => {
-  const a = await prisma.agent.create({ data: { fullName: `Агент дозвон ${stamp}`, phone: `+99298${stamp}01`, role: "AGENT", passwordHash: "x" } });
+  const a = await prisma.agent.create({ data: { fullName: `Агент дозвон ${stamp}`, phone: `+99298${stamp.slice(-5)}01`, role: "AGENT", passwordHash: "x" } });
   agentId = a.id;
   // Настройки общие для всех файлов процесса: запомнить и вернуть как было (afterAll).
   savedSettings = await prisma.settings.findUnique({ where: { id: "singleton" },

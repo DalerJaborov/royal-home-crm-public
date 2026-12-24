@@ -4,6 +4,7 @@ import {
   clientCreateSchema,
   isDialableTajikNumber,
   isPlausibleClientPhone,
+  isPlausibleOwnerContact,
   normalizePhoneDigits,
   notDialableReasonShort,
   phoneDigitProblem,
@@ -22,6 +23,9 @@ import {
   unreadablePhoneAttempt,
 } from "../src/lib/shared/phoneText.js";
 import { normalizeCandidatePhone } from "../src/lib/candidatePhone.js";
+import { normalizeDialNumber } from "../src/lib/telephony/ariClient.js";
+import { notDialableWhy, redialTaskText } from "../src/lib/telephony/outboundRedialPlan.js";
+import { dropUnchangedPhoneFields } from "../src/lib/unchangedPhoneFields.js";
 import { normalizeTjPhone } from "../src/lib/market/parseListingText.js";
 import { planMustReachMiss } from "../src/lib/mustReach.js";
 
@@ -220,5 +224,49 @@ describe("задача «Дозвониться»: номер под подоз�
     const from = new Date("2026-12-24T06:00:00Z");
     expect(planMustReachMiss({ reason: "CONGESTION", missesBefore: 0, from, hours, numberSuspect: true }).text).toMatch(/уточните номер в переписке/u);
     expect(planMustReachMiss({ reason: "CONGESTION", missesBefore: 0, from, hours }).text).toMatch(/Напишите клиенту в переписке/u);
+  });
+});
+
+/** Ревью 24.12.2026: одна нормализация на карточку, станцию и набор; старые записи не ломаются. */
+describe("одно правило: что карточка принимает, то станция и набирает", () => {
+  it.each(["+992 0 00 123 4567", "00992 00 123 4567", "0 00 123 4567", "00 123 4567", "+992001234567"])("«%s» — и в карточку, и в звонок", (raw) => {
+    expect(isPlausibleClientPhone(raw)).toBe(true);
+    expect(isDialableTajikNumber(raw)).toBe(true);
+    expect(normalizeDialNumber(raw)).toBe("001234567");
+    expect(toLocalDialDigits(raw)).toBe("001234567");
+  });
+
+  it("десять цифр без «+» и без нуля — уточнить (у иностранного здесь нет кода страны); «7…»/«8…» из 11 цифр — иностранный, как был", () => {
+    expect(isPlausibleClientPhone("0012345678")).toBe(true); // местный набор через ноль
+    expect(phoneDigitProblem("9001234567")).toMatchObject({ tajik: true, kind: "long", off: 1 });
+    expect(isPlausibleClientPhone("79161234567")).toBe(true);
+    expect(isPlausibleClientPhone("89161234567")).toBe(true);
+    expect(isPlausibleClientPhone("+9161234567")).toBe(true); // с «+» человек сам указал код страны
+  });
+
+  it("номер собственника: два номера в поле можно, как и раньше; «+992» и восемь цифр — нет", () => {
+    expect(isPlausibleOwnerContact("+992 00 123 4567, +992 00 765 4321")).toBe(true);
+    expect(isPlausibleOwnerContact("00 123 4567 или 00 765 4321")).toBe(true);
+    expect(isPlausibleOwnerContact("00 123 4567 00 765 4321")).toBe(true);
+    expect(isPlausibleOwnerContact("+992 00 123 456")).toBe(false);
+    expect(isPlausibleOwnerContact("+992 00 123 4567, +992 00 765 432")).toBe(false);
+  });
+
+  it("разбор объявления: «00992…» и два номера в поле снова дают номер", () => {
+    expect(normalizeTjPhone("00992 00 123 4567")).toBe("+992001234567");
+    expect(normalizeTjPhone("00 123 4567, 00 765 4321")).toBe("+992007654321");
+    expect(normalizeTjPhone("+992 00 123 456")).toBeNull();
+  });
+
+  it("неизменённый номер убирается из тела правки до проверки", () => {
+    const body = { phone: " +992 00 123 456 ", extraPhones: ["+992 00 765 4321"], budget: 1 };
+    expect(dropUnchangedPhoneFields(body, { phone: "+992 00 123 456", extraPhones: ["+992 00 765 4321"] }, ["phone", "extraPhones"])).toEqual({ budget: 1 });
+    expect(dropUnchangedPhoneFields(body, { phone: "+992 00 999 999", extraPhones: [] }, ["phone", "extraPhones"])).toEqual(body);
+  });
+
+  it("задача и СМС не называют таджикский номер с опечаткой «иностранным»", () => {
+    expect(notDialableWhy("+992 00 123 456")).toBe("bad_number");
+    expect(redialTaskText({ kind: "whatsapp", why: notDialableWhy("+992 00 123 456") }, new Date())).not.toContain("иностранный");
+    expect(notDialableWhy("+79161234567")).toBe("foreign");
   });
 });

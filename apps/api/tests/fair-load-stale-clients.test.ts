@@ -25,7 +25,7 @@ beforeAll(async () => {
   const mk = async (name: string, n: number) =>
     (
       await prisma.agent.create({
-        data: { fullName: `${name} ${runId}`, phone: `+99293${runId}${n}`, role: "AGENT", passwordHash: "x", lastSeenAt: new Date() },
+        data: { fullName: `${name} ${runId}`, phone: `+99293${runId.slice(-5)}${String(n).padStart(2, "0")}`, role: "AGENT", passwordHash: "x", lastSeenAt: new Date() },
       })
     ).id;
   veteranId = await mk("Опытный", 1);
@@ -35,7 +35,7 @@ beforeAll(async () => {
   await prisma.client.createMany({
     data: Array.from({ length: 80 }, (_, i) => ({
       fullName: `Старый ${runId}-${i}`,
-      phone: `+99293${runId}${String(i).padStart(3, "0")}`,
+      phone: `+99293${runId.slice(-4)}${String(i).padStart(3, "0")}`,
       source: "PHONE_CALL" as const,
       kind: "BUYER" as const,
       status: "CONTACTED" as const,
@@ -67,7 +67,7 @@ describe("честная раздача: старые молчащие карт�
       got.push(picked!);
       // Заявка досталась — она теперь живая нагрузка выбранного агента.
       const c = await prisma.client.create({
-        data: { fullName: `Новая ${runId}-${i}`, phone: `+99293${runId}9${i}`, source: "PHONE_CALL", kind: "BUYER", status: "NEW", assignedAgentId: picked },
+        data: { fullName: `Новая ${runId}-${i}`, phone: `+99293${runId.slice(-5)}9${i}`, source: "PHONE_CALL", kind: "BUYER", status: "NEW", assignedAgentId: picked },
       });
       clientIds.push(c.id);
     }

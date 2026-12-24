@@ -49,10 +49,10 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-карточка-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент карточки", phone: `+992980${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент карточки", phone: `+992980${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  agentToken = await login(`+992980${runId}`);
+  agentToken = await login(`+992980${String(runId).slice(-6)}`);
 });
 
 afterAll(async () => {
@@ -68,7 +68,7 @@ describe("Заполнение карточки клиента", () => {
     const client = await prisma.client.create({
       data: {
         fullName: `Пустая карточка ${runId}`,
-        phone: `+992981${runId}`,
+        phone: `+992981${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentId,
         acceptedAt: new Date(),
@@ -90,7 +90,7 @@ describe("Заполнение карточки клиента", () => {
     const client = await prisma.client.create({
       data: {
         fullName: `Уже заполнена ${runId}`,
-        phone: `+992982${runId}`,
+        phone: `+992982${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentId,
         acceptedAt: new Date(),
@@ -113,7 +113,7 @@ describe("Заполнение карточки клиента", () => {
     const client = await prisma.client.create({
       data: {
         fullName: `Частично ${runId}`,
-        phone: `+992983${runId}`,
+        phone: `+992983${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentId,
         acceptedAt: new Date(),
@@ -133,7 +133,7 @@ describe("Заполнение карточки клиента", () => {
     const client = await prisma.client.create({
       data: {
         fullName: `Дважды заполняют ${runId}`,
-        phone: `+992984${runId}`,
+        phone: `+992984${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentId,
         acceptedAt: new Date(),

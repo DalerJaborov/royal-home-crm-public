@@ -83,7 +83,7 @@ describe("GET /dashboard/mission-control", () => {
     }
   });
   it("приватный звонок исключён из счётчика менеджера и остаётся администратору", async () => {
-    const client = await prisma.client.create({ data: { fullName: "Private call count fixture", phone: `+992799${runId}`, source: "WALK_IN" } });
+    const client = await prisma.client.create({ data: { fullName: "Private call count fixture", phone: `+992799${String(runId).slice(-6)}`, source: "WALK_IN" } });
     const permissionsBefore = (await prisma.agent.findUniqueOrThrow({ where: { id: adminId }, select: { permissions: true } })).permissions;
     try {
       invalidateMissionControlCache();

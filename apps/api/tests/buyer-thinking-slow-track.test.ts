@@ -37,7 +37,7 @@ async function makeClient() {
   const c = await prisma.client.create({
     data: {
       fullName: `Думающий покупатель ${runId}-${clientIds.length}`,
-      phone: `+992909${runId}${clientIds.length}`,
+      phone: `+992909${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,
@@ -84,7 +84,7 @@ let savedFinalTrackDays: number;
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент думающего трека", phone: `+992965${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент думающего трека", phone: `+992965${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   token = await login(agent.phone);

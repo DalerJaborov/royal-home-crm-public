@@ -64,7 +64,7 @@ function patch(body: Record<string, unknown>) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ смены монтажёра", phone: `+992936${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ смены монтажёра", phone: `+992936${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password });
@@ -74,7 +74,7 @@ beforeAll(async () => {
   const oldMontajer = await prisma.agent.create({
     data: {
       fullName: "Старый монтажёр",
-      phone: `+992937${runId}`,
+      phone: `+992937${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash: "x",
       telegramChatId: OLD_MONTAJER_CHAT_ID,
@@ -86,7 +86,7 @@ beforeAll(async () => {
     // отказывает 400 назначению монтажёра без привязанного Telegram.
     data: {
       fullName: "Новый монтажёр",
-      phone: `+992938${runId}`,
+      phone: `+992938${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash: "x",
       telegramChatId: `new-montajer-${runId}`,

@@ -24,7 +24,7 @@ let token = "";
 
 beforeAll(async () => {
   agentId = (
-    await prisma.agent.create({ data: { fullName: "Агент списка", phone: `+992973${runId}`, role: "AGENT", passwordHash: await bcrypt.hash(password, 10) } })
+    await prisma.agent.create({ data: { fullName: "Агент списка", phone: `+992973${runId.slice(-6)}`, role: "AGENT", passwordHash: await bcrypt.hash(password, 10) } })
   ).id;
   propertyId = (
     await prisma.property.create({
@@ -34,7 +34,7 @@ beforeAll(async () => {
       },
     })
   ).id;
-  token = (await request(app).post("/api/v1/auth/login").send({ phone: `+992973${runId}`, password })).body.accessToken as string;
+  token = (await request(app).post("/api/v1/auth/login").send({ phone: `+992973${runId.slice(-6)}`, password })).body.accessToken as string;
 });
 
 afterAll(async () => {

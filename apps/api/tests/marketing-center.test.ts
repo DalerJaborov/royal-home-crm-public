@@ -62,25 +62,25 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-маркетинг-${runId}` } })).id;
 
   const agent = await prisma.agent.create({
-    data: { fullName: "Обычный агент-теста", phone: `+992970${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Обычный агент-теста", phone: `+992970${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   plainAgentId = agent.id;
   plainAgentToken = await login(agent.phone);
 
   const marketing = await prisma.agent.create({
-    data: { fullName: "Маркетолог-теста", phone: `+992971${runId}`, role: "MARKETING", passwordHash },
+    data: { fullName: "Маркетолог-теста", phone: `+992971${String(runId).slice(-6)}`, role: "MARKETING", passwordHash },
   });
   marketingAgentId = marketing.id;
   marketingToken = await login(marketing.phone);
 
   const editor = await prisma.agent.create({
-    data: { fullName: "Монтажёр-теста", phone: `+992972${runId}`, role: "EDITOR", passwordHash },
+    data: { fullName: "Монтажёр-теста", phone: `+992972${String(runId).slice(-6)}`, role: "EDITOR", passwordHash },
   });
   editorAgentId = editor.id;
   editorToken = await login(editor.phone);
 
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ-теста", phone: `+992973${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ-теста", phone: `+992973${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminAgentId = admin.id;
   adminToken = await login(admin.phone);

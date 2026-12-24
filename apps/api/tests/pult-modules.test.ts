@@ -29,13 +29,13 @@ function auth(token: string) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ модулей пульта", phone: `+992937${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ модулей пульта", phone: `+992937${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   adminToken = (await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password })).body.accessToken;
 
   const manager = await prisma.agent.create({
-    data: { fullName: "Менеджер модулей пульта", phone: `+992938${runId}`, role: "MANAGER", passwordHash },
+    data: { fullName: "Менеджер модулей пульта", phone: `+992938${String(runId).slice(-6)}`, role: "MANAGER", passwordHash },
   });
   managerId = manager.id;
   managerToken = (await request(app).post("/api/v1/auth/login").send({ phone: manager.phone, password })).body

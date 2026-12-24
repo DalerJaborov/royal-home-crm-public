@@ -51,7 +51,7 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Замена постов ${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент замены ${runId}`, phone: `+992937${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент замены ${runId}`, phone: `+992937${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });

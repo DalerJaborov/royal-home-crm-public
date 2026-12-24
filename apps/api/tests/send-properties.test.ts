@@ -148,18 +148,18 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-отправка-${runId}` } })).id;
 
   const own = await prisma.agent.create({
-    data: { fullName: "Агент свой", phone: `+992996${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент свой", phone: `+992996${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   ownAgentId = own.id;
   const other = await prisma.agent.create({
-    data: { fullName: "Агент чужой", phone: `+992997${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент чужой", phone: `+992997${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   otherAgentId = other.id;
 
   // acceptedAt: лид принят — до принятия карточка для агента закрыта, и отправка
   // (как и любая работа с клиентом) отвечает 403; на это есть отдельный тест ниже.
   const withChat = await prisma.client.create({
-    data: { fullName: "Клиент с перепиской", phone: `+992998${runId}`, source: "WHATSAPP", assignedAgentId: ownAgentId, acceptedAt: new Date() },
+    data: { fullName: "Клиент с перепиской", phone: `+992998${String(runId).slice(-6)}`, source: "WHATSAPP", assignedAgentId: ownAgentId, acceptedAt: new Date() },
   });
   clientWithChatId = withChat.id;
   conversationId = (
@@ -171,13 +171,13 @@ beforeAll(async () => {
 
   clientNoChatId = (
     await prisma.client.create({
-      data: { fullName: "Клиент без переписки", phone: `+992999${runId}`, source: "PHONE_CALL", assignedAgentId: ownAgentId, acceptedAt: new Date() },
+      data: { fullName: "Клиент без переписки", phone: `+992999${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: ownAgentId, acceptedAt: new Date() },
     })
   ).id;
 
   clientPendingId = (
     await prisma.client.create({
-      data: { fullName: "Клиент непринятый", phone: `+992979${runId}`, source: "WHATSAPP", assignedAgentId: ownAgentId },
+      data: { fullName: "Клиент непринятый", phone: `+992979${String(runId).slice(-6)}`, source: "WHATSAPP", assignedAgentId: ownAgentId },
     })
   ).id;
 
@@ -199,7 +199,7 @@ beforeAll(async () => {
   // WhatsApp, заведённый «Написать первыми» — без lastMessageAt и без реплик клиента.
   clientTwoChatsId = (
     await prisma.client.create({
-      data: { fullName: "Клиент два чата", phone: `+992977${runId}`, source: "INSTAGRAM", assignedAgentId: ownAgentId, acceptedAt: new Date() },
+      data: { fullName: "Клиент два чата", phone: `+992977${String(runId).slice(-6)}`, source: "INSTAGRAM", assignedAgentId: ownAgentId, acceptedAt: new Date() },
     })
   ).id;
   liveInstagramId = (
@@ -221,7 +221,7 @@ beforeAll(async () => {
 
   foreignClientId = (
     await prisma.client.create({
-      data: { fullName: "Чужой клиент", phone: `+992976${runId}`, source: "WHATSAPP", assignedAgentId: otherAgentId, acceptedAt: new Date() },
+      data: { fullName: "Чужой клиент", phone: `+992976${String(runId).slice(-6)}`, source: "WHATSAPP", assignedAgentId: otherAgentId, acceptedAt: new Date() },
     })
   ).id;
   foreignConversationId = (

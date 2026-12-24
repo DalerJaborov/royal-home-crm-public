@@ -74,8 +74,9 @@ describe("jobPriority: запасной разбор цвета по слова�
 });
 
 describe("normalizeCandidatePhone: запасной разбор не выдаёт мусор за номер", () => {
-  it("9–10 цифр, не похожие на таджикский номер, — не номер", () => {
-    expect(normalizeCandidatePhone("012345678")).toBeUndefined();
+  it("10 цифр без «+» и без нуля впереди — не номер; девять цифр — номер при любой первой цифре", () => {
+    // 24.12.2026: только длина, без списка кодов операторов (у MegaFon есть код на «0»).
+    expect(normalizeCandidatePhone("012345678")).toBe("+992012345678");
     expect(normalizeCandidatePhone("9001112223")).toBeUndefined();
     expect(normalizeCandidatePhone("1234567890")).toBeUndefined();
   });

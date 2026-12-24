@@ -19,7 +19,7 @@ async function setup(callAttempt: string | null) {
   const client = await prisma.client.create({
     data: {
       fullName: `Просьба ${callAttempt ?? "ручной"} ${runId}`,
-      phone: `+992948${runId}${clientIds.length}`,
+      phone: `+992948${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       assignedAgentId: agentId,
     },
@@ -50,7 +50,7 @@ async function setup(callAttempt: string | null) {
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент CALL-01 ${runId}`, phone: `+992947${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент CALL-01 ${runId}`, phone: `+992947${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });

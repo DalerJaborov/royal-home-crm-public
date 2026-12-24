@@ -78,11 +78,11 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-publish-now-${runId}` } })).id;
   const marketing = await prisma.agent.create({
-    data: { fullName: "Маркетолог publish-now", phone: `+992976${runId}`, role: "MARKETING", passwordHash },
+    data: { fullName: "Маркетолог publish-now", phone: `+992976${String(runId).slice(-6)}`, role: "MARKETING", passwordHash },
   });
   marketingToken = await login(marketing.phone);
   const plain = await prisma.agent.create({
-    data: { fullName: "Обычный агент publish-now", phone: `+992977${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Обычный агент publish-now", phone: `+992977${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   plainAgentToken = await login(plain.phone);
 });
@@ -91,7 +91,7 @@ afterAll(async () => {
   await prisma.settings.update({ where: { id: "singleton" }, data: { autoPublishEnabled: savedAutoPublish } });
   await prisma.backgroundJob.deleteMany({ where: { dedupeKey: { in: propertyIds.map(videoHandoffPublishDedupeKey) } } });
   await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
-  await prisma.agent.deleteMany({ where: { phone: { in: [`+992976${runId}`, `+992977${runId}`] } } });
+  await prisma.agent.deleteMany({ where: { phone: { in: [`+992976${String(runId).slice(-6)}`, `+992977${String(runId).slice(-6)}`] } } });
   await prisma.district.delete({ where: { id: districtId } }).catch(() => {});
   await prisma.$disconnect();
 });

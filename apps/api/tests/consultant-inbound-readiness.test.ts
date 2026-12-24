@@ -152,7 +152,7 @@ describe("GET /settings отдаёт готовность консультант
     const admin = await prisma.agent.create({
       data: {
         fullName: "Админ консультанта",
-        phone: `+992937${runId}`,
+        phone: `+992937${String(runId).slice(-6)}`,
         role: "ADMIN",
         passwordHash: await bcrypt.hash("testpass123", 10),
       },

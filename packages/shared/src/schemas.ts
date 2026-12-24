@@ -767,9 +767,16 @@ export function hasValidPhoneDigitCount(v: string): boolean {
 }
 
 /** Номер собственника объекта: то же правило длины, что у телефона клиента (isPlausibleClientPhone) —
- *  из него сервер заводит или находит карточку продавца (24.12.2026). */
-function isPlausibleOwnerContact(v: string): boolean {
-  return hasValidPhoneDigitCount(v) && isPlausibleClientPhone(v);
+ *  из него сервер заводит или находит карточку продавца (24.12.2026). Два номера в одном поле («93…, 98…»,
+ *  «93… или 98…», через пробел девять и девять цифр) были можно и остаются можно: проверяется каждый. */
+export function isPlausibleOwnerContact(v: string): boolean {
+  if (!hasValidPhoneDigitCount(v)) return false;
+  if (isPlausibleClientPhone(v)) return true;
+  const parts = v.split(/[,;/|\n]+|\s+(?:или|и|ё|or)\s+/i).map((p) => p.trim()).filter((p) => /\d/.test(p));
+  if (parts.length > 1) return parts.every((p) => isPlausibleClientPhone(p));
+  // «93 000 10 01 98 000 20 02» — два местных номера через пробел: ровно 18 цифр без «+».
+  const digits = v.replace(/\D/g, "");
+  return !v.trim().startsWith("+") && digits.length === 18 && isPlausibleClientPhone(digits.slice(0, 9)) && isPlausibleClientPhone(digits.slice(9));
 }
 
 /** Минимум 9 значащих цифр (без учёта +/скобок/пробелов) — реальные номера в базе всегда

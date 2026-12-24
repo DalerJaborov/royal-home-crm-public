@@ -41,11 +41,11 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент своего объекта (счёт)", phone: `+992907${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент своего объекта (счёт)", phone: `+992907${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   token = (
-    await request(app).post("/api/v1/auth/login").send({ phone: `+992907${runId}`, password })
+    await request(app).post("/api/v1/auth/login").send({ phone: `+992907${String(runId).slice(-6)}`, password })
   ).body.accessToken;
 
   districtId = (await prisma.district.create({ data: { name: `Тест-счёт-совпадения-${runId}` } })).id;
@@ -69,7 +69,7 @@ beforeAll(async () => {
   const client = await prisma.client.create({
     data: {
       fullName: `Клиент под счёт совпадения ${runId}`,
-      phone: `+992908${runId}`,
+      phone: `+992908${String(runId).slice(-6)}`,
       source: "INSTAGRAM",
       kind: "BUYER",
       status: "NEW",

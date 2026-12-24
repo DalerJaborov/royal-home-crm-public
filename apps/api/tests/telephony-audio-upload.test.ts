@@ -54,7 +54,7 @@ function cleanupFiles() {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ звуков телефонии", phone: `+992937${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ звуков телефонии", phone: `+992937${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password });

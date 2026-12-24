@@ -54,35 +54,35 @@ beforeAll(async () => {
 
   ownerAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Ответственный (owner-perm)", phone: `+992971${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Ответственный (owner-perm)", phone: `+992971${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentIds.push(ownerAgentId);
 
   securityId = (
     await prisma.agent.create({
-      data: { fullName: "Секьюрити (owner-perm)", phone: `+992972${runId}`, role: "SECURITY", passwordHash },
+      data: { fullName: "Секьюрити (owner-perm)", phone: `+992972${String(runId).slice(-6)}`, role: "SECURITY", passwordHash },
     })
   ).id;
   agentIds.push(securityId);
 
   editorId = (
     await prisma.agent.create({
-      data: { fullName: "Монтажёр (owner-perm)", phone: `+992973${runId}`, role: "EDITOR", passwordHash },
+      data: { fullName: "Монтажёр (owner-perm)", phone: `+992973${String(runId).slice(-6)}`, role: "EDITOR", passwordHash },
     })
   ).id;
   agentIds.push(editorId);
 
   managerId = (
     await prisma.agent.create({
-      data: { fullName: "Менеджер (owner-perm)", phone: `+992974${runId}`, role: "MANAGER", passwordHash },
+      data: { fullName: "Менеджер (owner-perm)", phone: `+992974${String(runId).slice(-6)}`, role: "MANAGER", passwordHash },
     })
   ).id;
   agentIds.push(managerId);
 
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Рядовой агент (owner-perm)", phone: `+992975${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Рядовой агент (owner-perm)", phone: `+992975${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentIds.push(agentId);
@@ -90,16 +90,16 @@ beforeAll(async () => {
   // 16.11.2026 контакты собственников видит только директор (properties.viewOwners стало directorOnly).
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор (owner-perm)", phone: `+992977${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: "Директор (owner-perm)", phone: `+992977${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     })
   ).id;
   agentIds.push(directorId);
 
-  securityToken = await login(`+992972${runId}`);
-  editorToken = await login(`+992973${runId}`);
-  managerToken = await login(`+992974${runId}`);
-  agentToken = await login(`+992975${runId}`);
-  directorToken = await login(`+992977${runId}`);
+  securityToken = await login(`+992972${String(runId).slice(-6)}`);
+  editorToken = await login(`+992973${String(runId).slice(-6)}`);
+  managerToken = await login(`+992974${String(runId).slice(-6)}`);
+  agentToken = await login(`+992975${String(runId).slice(-6)}`);
+  directorToken = await login(`+992977${String(runId).slice(-6)}`);
 
   const property = await prisma.property.create({
     data: {
@@ -127,7 +127,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: `Покупатель owner-perm ${runId}`,
-        phone: `+992976${runId}`,
+        phone: `+992976${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         assignedAgentId: ownerAgentId,

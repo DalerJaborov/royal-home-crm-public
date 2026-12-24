@@ -28,7 +28,7 @@ async function cleanMonth() {
 
 beforeAll(async () => {
   await cleanMonth();
-  directorId = (await prisma.agent.create({ data: { fullName: "Директор подписок", phone: `+992984${stamp}`, role: "DIRECTOR", passwordHash: "x" } })).id;
+  directorId = (await prisma.agent.create({ data: { fullName: "Директор подписок", phone: `+992984${stamp.slice(-6)}`, role: "DIRECTOR", passwordHash: "x" } })).id;
   token = signAccessToken({ sub: directorId, role: "DIRECTOR" });
   await prisma.aiLog.createMany({ data: [
     { endpoint: `test-subs-${stamp}`, provider: "google", model: "gemini-3.5-flash", costUsd: 30, ms: 1, ok: true, createdAt: new Date(`${M}-10T10:00:00.000Z`) },
@@ -149,7 +149,7 @@ describe("учредители и взносы через API", () => {
     const [f] = (await auth(request(app).get("/api/v1/founders"))).body as { id: string }[];
     const future = await auth(request(app).post("/api/v1/founders/contributions")).send({ founderId: f!.id, amount: 1, currency: "TJS", date: "2199-01-01" });
     expect(future.status).toBe(400);
-    const agentId = (await prisma.agent.create({ data: { fullName: "Агент без финансов", phone: `+992985${stamp}`, role: "AGENT", passwordHash: "x" } })).id;
+    const agentId = (await prisma.agent.create({ data: { fullName: "Агент без финансов", phone: `+992985${stamp.slice(-6)}`, role: "AGENT", passwordHash: "x" } })).id;
     try {
       const res = await request(app).post("/api/v1/founders/contributions").set("Authorization", `Bearer ${signAccessToken({ sub: agentId, role: "AGENT" })}`)
         .send({ founderId: f!.id, amount: 1, currency: "TJS", date: `${M}-16` });

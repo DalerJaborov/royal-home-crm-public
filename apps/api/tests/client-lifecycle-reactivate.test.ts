@@ -28,12 +28,12 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент B3 ${runId}`, phone: `+992970${runId}1`, role: "AGENT", passwordHash },
+      data: { fullName: `Агент B3 ${runId}`, phone: `+992970${String(runId).slice(-5)}1`, role: "AGENT", passwordHash },
     })
   ).id;
   supervisorId = (
     await prisma.agent.create({
-      data: { fullName: `Руководитель B3 ${runId}`, phone: `+992970${runId}2`, role: "DIRECTOR", passwordHash },
+      data: { fullName: `Руководитель B3 ${runId}`, phone: `+992970${String(runId).slice(-5)}2`, role: "DIRECTOR", passwordHash },
     })
   ).id;
 });
@@ -49,7 +49,7 @@ async function makeLostClient() {
   const c = await prisma.client.create({
     data: {
       fullName: `LOST клиент B3-${clientIds.length}-${runId}`,
-      phone: `+992971${runId}${clientIds.length}`,
+      phone: `+992971${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       status: "LOST",
@@ -67,7 +67,7 @@ async function makeInactiveClient() {
   const c = await prisma.client.create({
     data: {
       fullName: `INACTIVE клиент B3-${clientIds.length}-${runId}`,
-      phone: `+992972${runId}${clientIds.length}`,
+      phone: `+992972${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       status: "NEW",

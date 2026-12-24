@@ -27,7 +27,7 @@ async function login(phone: string): Promise<string> {
 
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
-  const directorPhone = `+992945${runId}`;
+  const directorPhone = `+992945${String(runId).slice(-6)}`;
   await prisma.agent.create({
     data: { fullName: `Директор команды-субъект ${runId}`, phone: directorPhone, role: "DIRECTOR", passwordHash },
   });
@@ -35,14 +35,14 @@ beforeAll(async () => {
 
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент команды-субъект ${runId}`, phone: `+992946${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент команды-субъект ${runId}`, phone: `+992946${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   clientId = (
     await prisma.client.create({
       data: {
         fullName: `Клиент команды-субъект ${runId}`,
-        phone: `+992947${runId}`,
+        phone: `+992947${String(runId).slice(-6)}`,
         source: "WALK_IN",
         assignedAgentId: agentId,
         acceptedAt: new Date(),

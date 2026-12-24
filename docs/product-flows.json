@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4762,
+  "forks": 4763,
   "mounts": 93,
   "cron": 176,
   "jobs": 38,
@@ -17890,7 +17890,15 @@
    "tree": [
     {
      "k": "do",
-     "t": "const parsed = clientUpdateSchema.safeParse(req.body);",
+     "t": "const storedPhones = await prisma.client.findUnique({ where: { id: req.params.id }, select: { phone: true, wh…",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedPhones, [\"phone\", \"whats…",
      "a": [
       "проверяет данные схемой clientUpdateSchema"
      ],
@@ -18605,6 +18613,21 @@
       {
        "k": "do",
        "t": "return res.status(422).json({ error: FOREIGN_PHONE_CALL_ERROR, code: \"not_dialable\" });",
+       "a": [
+        "ответ 422"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "phoneDigitProblem(digits)?.tajik",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(422).json({ error: stationDialRefusal(digits), code: \"not_dialable\" });",
        "a": [
         "ответ 422"
        ],
@@ -46789,7 +46812,15 @@
     },
     {
      "k": "do",
-     "t": "res.json({ duty: await mustReachCardView(card.client.id) });",
+     "t": "const [duty, phoneHint] = await Promise.all([mustReachCardView(card.client.id), clientPhoneHint(card.client).…",
+     "a": [
+      "зовёт mustReachCardView()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ duty, phoneHint });",
      "a": [
       "ответ 200"
      ],
@@ -60485,7 +60516,15 @@
     },
     {
      "k": "do",
-     "t": "const parsed = propertyUpdateSchema.safeParse(req.body);",
+     "t": "const storedOwner = await prisma.property.findUnique({ where: { id: req.params.id }, select: { ownerContact: …",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedOwner, [\"ownerContact\"…",
      "a": [
       "проверяет данные схемой propertyUpdateSchema"
      ],
@@ -85068,9 +85107,9 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(409).json({ error: \"Номер кандидата не таджикский — станция его не наберёт\" });",
+       "t": "return res.status(409).json({ error: `У кандидата ${notDialableReasonShort(application.phone)} — станция его …",
        "a": [
-        "ответ 409 — «Номер кандидата не таджикский — станция его не наберёт»"
+        "ответ 409 — «У кандидата ${notDialableReasonShort(application.phone)} — станция…»"
        ],
        "c": []
       }
@@ -107088,7 +107127,7 @@
              "c": [
               {
                "k": "do",
-               "t": "sendPushToAgents([agentId], { title: \"Клиенту не дозвониться через CRM\", body: `${client.fullName}: номер не …",
+               "t": "sendPushToAgents([agentId], { title: \"Клиенту не дозвониться через CRM\", body: `${client.fullName}: ${notDial…",
                "a": [
                 "push-уведомление"
                ],

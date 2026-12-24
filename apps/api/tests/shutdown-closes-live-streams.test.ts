@@ -24,7 +24,7 @@ beforeAll(async () => {
   const agent = await prisma.agent.create({
     data: {
       fullName: "Поток Остановка",
-      phone: `+992954${runId}`,
+      phone: `+992954${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash: await bcrypt.hash("testpass123", 10),
     },

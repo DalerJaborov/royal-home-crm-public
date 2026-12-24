@@ -64,7 +64,7 @@ async function makeClient(name: string, extra: { acceptedAt?: Date | null; delet
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент A6 ${runId}`, phone: `+992976${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Агент A6 ${runId}`, phone: `+992976${runId.slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   agentIds.push(agent.id);

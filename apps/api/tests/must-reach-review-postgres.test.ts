@@ -27,7 +27,7 @@ const DAY = 86_400_000;
 
 async function client(extra: Record<string, unknown> = {}) {
   const c = await prisma.client.create({
-    data: { fullName: `Клиент ревью ${stamp}-${++seq}`, phone: `+99294${stamp}${String(seq).padStart(3, "0")}`, source: "WHATSAPP",
+    data: { fullName: `Клиент ревью ${stamp}-${++seq}`, phone: `+99294${stamp.slice(-4)}${String(seq).padStart(3, "0")}`, source: "WHATSAPP",
       assignedAgentId: agentId, ...extra },
   });
   createdClients.push(c.id);
@@ -49,8 +49,8 @@ const setSwitch = (on: boolean) => prisma.settings.update({ where: { id: "single
 
 let savedSettings: Record<string, unknown> | null = null;
 beforeAll(async () => {
-  agentId = (await prisma.agent.create({ data: { fullName: `Агент ревью ${stamp}`, phone: `+99297${stamp}01`, role: "AGENT", passwordHash: "x" } })).id;
-  otherAgentId = (await prisma.agent.create({ data: { fullName: `Агент ревью-2 ${stamp}`, phone: `+99297${stamp}02`, role: "AGENT", passwordHash: "x" } })).id;
+  agentId = (await prisma.agent.create({ data: { fullName: `Агент ревью ${stamp}`, phone: `+99297${stamp.slice(-5)}01`, role: "AGENT", passwordHash: "x" } })).id;
+  otherAgentId = (await prisma.agent.create({ data: { fullName: `Агент ревью-2 ${stamp}`, phone: `+99297${stamp.slice(-5)}02`, role: "AGENT", passwordHash: "x" } })).id;
   savedSettings = await prisma.settings.findUnique({ where: { id: "singleton" },
     select: { workHoursStart: true, workHoursEnd: true, companyDaysOff: true, mustReachEnabled: true, mustReachSince: true, outboundRedialEnabled: true } });
   const data = { workHoursStart: HOURS.start, workHoursEnd: HOURS.end, companyDaysOff: [0], mustReachEnabled: true,
@@ -196,7 +196,7 @@ describe("п.5: чужие задачи не поглощаются", () => {
   });
 
   it("агент карточки заморожен: пропущенный звонок — общая задача, как раньше, а не в задачу «Дозвониться»", async () => {
-    const frozen = await prisma.agent.create({ data: { fullName: `Агент ревью-3 ${stamp}`, phone: `+99297${stamp}03`, role: "AGENT", passwordHash: "x" } });
+    const frozen = await prisma.agent.create({ data: { fullName: `Агент ревью-3 ${stamp}`, phone: `+99297${stamp.slice(-5)}03`, role: "AGENT", passwordHash: "x" } });
     const c = await client({ assignedAgentId: frozen.id });
     await mr.runMustReachTick();
     await prisma.agent.update({ where: { id: frozen.id }, data: { frozenAt: new Date() } });
@@ -307,7 +307,7 @@ describe("п.8: проверка по кругу — 501-я обязанност
   it("505 старых открытых обязанностей впереди: Корзина у новой карточки замечена за два тика", async () => {
     const ids = Array.from({ length: 505 }, (_, i) => `mrr-bulk-${stamp}-${i}`);
     const old = new Date(Date.now() - DAY);
-    await prisma.client.createMany({ data: ids.map((id, i) => ({ id, fullName: `Массовый ${stamp}-${i}`, phone: `+99295${stamp}${String(i).padStart(3, "0")}`, source: "WHATSAPP" as const,
+    await prisma.client.createMany({ data: ids.map((id, i) => ({ id, fullName: `Массовый ${stamp}-${i}`, phone: `+99295${stamp.slice(-4)}${String(i).padStart(3, "0")}`, source: "WHATSAPP" as const,
       assignedAgentId: agentId, createdAt: old })) });
     createdClients.push(...ids);
     await prisma.mustReachDuty.createMany({ data: ids.map((clientId) => ({ clientId, cause: "new_lead", triggerAt: old,

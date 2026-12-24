@@ -62,9 +62,9 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-публикации-${runId}` } })).id;
   await prisma.agent.create({
-    data: { fullName: `Маркетинг публикаций ${runId}`, phone: `+992969${runId}`, role: "MARKETING", passwordHash },
+    data: { fullName: `Маркетинг публикаций ${runId}`, phone: `+992969${String(runId).slice(-6)}`, role: "MARKETING", passwordHash },
   });
-  marketingToken = await login(`+992969${runId}`);
+  marketingToken = await login(`+992969${String(runId).slice(-6)}`);
 
   const recent = await makeProperty("Вышел недавно", ["INSTAGRAM", "TELEGRAM"]);
   await makeAudit(recent.id, new Date(Date.now() - 2 * 24 * 60 * 60 * 1000));
@@ -79,7 +79,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.auditLog.deleteMany({ where: { id: { in: auditIds } } });
   await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
-  await prisma.agent.deleteMany({ where: { phone: `+992969${runId}` } });
+  await prisma.agent.deleteMany({ where: { phone: `+992969${String(runId).slice(-6)}` } });
   await prisma.district.deleteMany({ where: { id: districtId } });
 });
 

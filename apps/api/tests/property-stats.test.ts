@@ -17,7 +17,7 @@ const { dushanbeDayKey } = await import("@royal-home/shared");
 
 const runId = Date.now();
 const password = "testpass123";
-const phones = [`+992941${runId}`];
+const phones = [`+992941${String(runId).slice(-6)}`];
 let districtId: string;
 let token: string;
 let agentId: string;
@@ -138,15 +138,15 @@ beforeAll(async () => {
   });
 
   // Двое клиентов пришли по объекту, один из них был на показе.
-  const c1 = await prisma.client.create({ data: { fullName: `Покупатель 1 ${runId}`, phone: `+992942${runId}`, source: "PHONE_CALL", matchedPropertyId: subjectId } });
-  const c2 = await prisma.client.create({ data: { fullName: `Покупатель 2 ${runId}`, phone: `+992943${runId}`, source: "PHONE_CALL" } });
+  const c1 = await prisma.client.create({ data: { fullName: `Покупатель 1 ${runId}`, phone: `+992942${String(runId).slice(-6)}`, source: "PHONE_CALL", matchedPropertyId: subjectId } });
+  const c2 = await prisma.client.create({ data: { fullName: `Покупатель 2 ${runId}`, phone: `+992943${String(runId).slice(-6)}`, source: "PHONE_CALL" } });
   await prisma.interaction.create({ data: { clientId: c2.id, agentId, type: "CALL", propertyId: subjectId, notes: "звонок" } });
   await prisma.interaction.create({ data: { clientId: c2.id, agentId, type: "SHOWING", propertyId: subjectId, notes: "показ" } });
 });
 
 afterAll(async () => {
   await prisma.interaction.deleteMany({ where: { propertyId: subjectId } });
-  await prisma.client.deleteMany({ where: { phone: { in: [`+992942${runId}`, `+992943${runId}`] } } });
+  await prisma.client.deleteMany({ where: { phone: { in: [`+992942${String(runId).slice(-6)}`, `+992943${String(runId).slice(-6)}`] } } });
   await prisma.property.deleteMany({ where: { id: { in: created } } });
   await prisma.agent.deleteMany({ where: { phone: { in: phones } } });
   await prisma.district.delete({ where: { id: districtId } }).catch(() => {});

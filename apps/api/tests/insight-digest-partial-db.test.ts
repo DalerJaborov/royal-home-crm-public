@@ -36,10 +36,10 @@ const periodEnd = new Date(periodStart.getTime() + 14 * 86_400_000);
 
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
-  agentId = (await prisma.agent.create({ data: { fullName: "Агент PARTIAL", phone: `+992957${runId}`, role: "AGENT", passwordHash } })).id;
+  agentId = (await prisma.agent.create({ data: { fullName: "Агент PARTIAL", phone: `+992957${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })).id;
   clientId = (
     await prisma.client.create({
-      data: { fullName: `Клиент PARTIAL ${runId}`, phone: `+992958${runId}`, source: "PHONE_CALL", kind: "BUYER", assignedAgentId: agentId },
+      data: { fullName: `Клиент PARTIAL ${runId}`, phone: `+992958${String(runId).slice(-6)}`, source: "PHONE_CALL", kind: "BUYER", assignedAgentId: agentId },
     })
   ).id;
 });

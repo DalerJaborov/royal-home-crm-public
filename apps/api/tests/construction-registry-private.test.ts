@@ -177,10 +177,10 @@ describe("реестр строек: охрана от утечки (повед�
     const district = await prismaRef.district.create({ data: { name: `Район реестра ${runId}`, city: "Душанбе" } });
     districtId = district.id;
     const agent = await prismaRef.agent.create({
-      data: { fullName: "Агент реестра", phone: `+992976${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент реестра", phone: `+992976${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     agentId = agent.id;
-    const client = await prismaRef.client.create({ data: { fullName: "Клиент реестра", phone: `+992977${runId}`, source: "PHONE_CALL", assignedAgentId: agentId } });
+    const client = await prismaRef.client.create({ data: { fullName: "Клиент реестра", phone: `+992977${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: agentId } });
     clientId = client.id;
     const property = await prismaRef.property.create({
       data: {
@@ -225,7 +225,7 @@ describe("реестр строек: охрана от утечки (повед�
     await prismaRef.constructionPropertyLink.create({
       data: { propertyId, projectId, state: "LINKED", method: "AUTO", confidence: 90, reasons: ["секретная причина совпадения"] },
     });
-    const res = await request(appRef).post("/api/v1/auth/login").send({ phone: `+992976${runId}`, password });
+    const res = await request(appRef).post("/api/v1/auth/login").send({ phone: `+992976${String(runId).slice(-6)}`, password });
     agentToken = res.body.accessToken as string;
   });
 

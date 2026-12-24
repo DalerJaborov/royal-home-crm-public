@@ -130,7 +130,7 @@ beforeEach(async () => {
   }
   if (!montajerId) {
     const agent = await prisma.agent.create({
-      data: { fullName: "Монтажёр теста-114", phone: `+99297${runId}`, role: "AGENT", passwordHash: await bcrypt.hash("x", 10) },
+      data: { fullName: "Монтажёр теста-114", phone: `+99297${String(runId).slice(-7)}`, role: "AGENT", passwordHash: await bcrypt.hash("x", 10) },
     });
     montajerId = agent.id;
     await prisma.settings.upsert({
@@ -141,7 +141,7 @@ beforeEach(async () => {
   }
   if (!directorId) {
     const director = await prisma.agent.create({
-      data: { fullName: "Директор теста-114", phone: `+99299${runId}`, role: "DIRECTOR", passwordHash: await bcrypt.hash("x", 10) },
+      data: { fullName: "Директор теста-114", phone: `+99299${String(runId).slice(-7)}`, role: "DIRECTOR", passwordHash: await bcrypt.hash("x", 10) },
     });
     directorId = director.id;
   }

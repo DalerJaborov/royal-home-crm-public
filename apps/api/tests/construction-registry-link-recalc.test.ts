@@ -57,8 +57,8 @@ beforeAll(async () => {
   await setSwitches(true, true);
   districtId = (await prisma.district.create({ data: { name: `Район пересчёта ${runId}`, city: "Душанбе" } })).id;
   const hash = await bcrypt.hash(password, 10);
-  agentId = (await prisma.agent.create({ data: { fullName: "Агент пересчёта", phone: `+992975${runId}`, role: "AGENT", passwordHash: hash } })).id;
-  otherAgentId = (await prisma.agent.create({ data: { fullName: "Коллега пересчёта", phone: `+992974${runId}`, role: "AGENT", passwordHash: hash } })).id;
+  agentId = (await prisma.agent.create({ data: { fullName: "Агент пересчёта", phone: `+992975${runId.slice(-6)}`, role: "AGENT", passwordHash: hash } })).id;
+  otherAgentId = (await prisma.agent.create({ data: { fullName: "Коллега пересчёта", phone: `+992974${runId.slice(-6)}`, role: "AGENT", passwordHash: hash } })).id;
   developerId = (await prisma.constructionDeveloper.create({ data: { nameNormalized: `пересчёт ${runId}`, displayName: `Застройщик ${runId}` } })).id;
   const project = (sourceId: string, address: string, colorStatus: "RED" | "GREEN", dLat: number) =>
     prisma.constructionProject.create({
@@ -76,7 +76,7 @@ beforeAll(async () => {
   propertyId = (await prisma.property.create({ data: { ...base, title: `Новостройка пересчёта ${runId}`, address: "улица Тестоваяи Нав, 42", lat: LAT, lng: LNG } })).id;
   // Вне Душанбе (Вахдат): реестр душанбинский, «проверить» здесь не показываем.
   outsideId = (await prisma.property.create({ data: { ...base, title: `Новостройка за городом ${runId}`, address: "Вахдат", lat: 38.556, lng: 69.02 } })).id;
-  token = (await request(app).post("/api/v1/auth/login").send({ phone: `+992975${runId}`, password })).body.accessToken as string;
+  token = (await request(app).post("/api/v1/auth/login").send({ phone: `+992975${runId.slice(-6)}`, password })).body.accessToken as string;
 });
 
 afterAll(async () => {

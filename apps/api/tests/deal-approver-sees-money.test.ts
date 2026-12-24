@@ -83,13 +83,13 @@ async function listAs(token: string): Promise<MoneyDeal[]> {
 beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-одобряющий-${runId}` } })).id;
   const manager = await prisma.agent.create({
-    data: { fullName: `Менеджер одобряет ${runId}`, phone: `+99294${runId}1`, role: "MANAGER", passwordHash: "x" },
+    data: { fullName: `Менеджер одобряет ${runId}`, phone: `+99294${String(runId).slice(-6)}1`, role: "MANAGER", passwordHash: "x" },
   });
   const security = await prisma.agent.create({
-    data: { fullName: `Безопасность ${runId}`, phone: `+99294${runId}2`, role: "SECURITY", passwordHash: "x" },
+    data: { fullName: `Безопасность ${runId}`, phone: `+99294${String(runId).slice(-6)}2`, role: "SECURITY", passwordHash: "x" },
   });
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент сделки ${runId}`, phone: `+99294${runId}3`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: `Агент сделки ${runId}`, phone: `+99294${String(runId).slice(-6)}3`, role: "AGENT", passwordHash: "x" },
   });
   managerId = manager.id;
   securityId = security.id;

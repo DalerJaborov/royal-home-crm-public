@@ -77,9 +77,9 @@ beforeEach(async () => {
   });
   districtId = district.id;
   const agent = await prisma.agent.upsert({
-    where: { phone: `+99298${runId}`.slice(0, 15) },
+    where: { phone: `+99298${String(runId).slice(-7)}`.slice(0, 15) },
     update: {},
-    create: { fullName: "Тест уборки сессий", phone: `+99298${runId}`.slice(0, 15), role: "AGENT", passwordHash: "x" },
+    create: { fullName: "Тест уборки сессий", phone: `+99298${String(runId).slice(-7)}`.slice(0, 15), role: "AGENT", passwordHash: "x" },
   });
   agentId = agent.id;
 });

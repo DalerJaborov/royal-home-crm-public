@@ -34,7 +34,7 @@ async function mkAgent(key: string, n: number, role: string, permissions?: objec
   const chatId = String(850_000_000 + Number(runId) * 10 + n);
   const link = withTelegram ? { telegramChatId: chatId, telegramUserId: chatId } : {};
   const a = await prisma.agent.create({ data: {
-    fullName: `Оплаты ${key} ${runId}`, phone: `+99297${runId}${n}`, role: role as "AGENT",
+    fullName: `Оплаты ${key} ${runId}`, phone: `+99297${runId.slice(-5)}${String(n).padStart(2, "0")}`, role: role as "AGENT",
     passwordHash: await bcrypt.hash("testpass123", 4), ...link,
     ...(permissions ? { permissions } : {}),
   } });

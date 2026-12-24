@@ -1,3 +1,4 @@
+import { notDialableReasonShort } from "@royal-home/shared";
 /**
  * ОТПРАВКА СМС — одна точка на всю CRM (23.09.2026).
  *
@@ -109,7 +110,7 @@ export async function sendSms(params: {
   includeReceipt?: boolean;
 }): Promise<SendSmsResult> {
   const phone = toSmsPhone(params.phone);
-  if (!phone) return { ok: false, error: "Номер не таджикский или записан неполностью — СМС на него не отправить", ...(params.includeReceipt ? { failureOutcome: "refused" as const } : {}) };
+  if (!phone) return { ok: false, error: `СМС не отправить: ${notDialableReasonShort(params.phone)}`, ...(params.includeReceipt ? { failureOutcome: "refused" as const } : {}) };
 
   const config = await loadSmsConfig();
   if (!config) return { ok: false, error: "СМС не подключены: заполните раздел «СМС» в Настройках → Каналы связи", ...(params.includeReceipt ? { failureOutcome: "refused" as const } : {}) };

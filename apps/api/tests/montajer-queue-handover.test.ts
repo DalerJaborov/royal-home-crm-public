@@ -83,12 +83,12 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Передача очереди монтажа-${runId}` } })).id;
   oldId = (
     await prisma.agent.create({
-      data: { fullName: "Сади тестовый", phone: `+99293${runId}1`, role: "EDITOR", passwordHash: "x", telegramChatId: OLD_CHAT },
+      data: { fullName: "Сади тестовый", phone: `+99293${runId.slice(-6)}1`, role: "EDITOR", passwordHash: "x", telegramChatId: OLD_CHAT },
     })
   ).id;
   newId = (
     await prisma.agent.create({
-      data: { fullName: "Бону тестовая", phone: `+99293${runId}2`, role: "EDITOR", passwordHash: "x", telegramChatId: NEW_CHAT },
+      data: { fullName: "Бону тестовая", phone: `+99293${runId.slice(-6)}2`, role: "EDITOR", passwordHash: "x", telegramChatId: NEW_CHAT },
     })
   ).id;
   saved = await prisma.settings.upsert({

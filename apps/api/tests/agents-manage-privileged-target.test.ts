@@ -41,16 +41,16 @@ async function mk(fullName: string, phone: string, role: string, permissions?: u
 }
 
 beforeAll(async () => {
-  const actor = await mk("Руководитель Без Раздачи", `+992971${runId}`, "MANAGER", {
+  const actor = await mk("Руководитель Без Раздачи", `+992971${runId.slice(-6)}`, "MANAGER", {
     granted: ["agents.manage"],
     revoked: [],
   });
-  adminId = (await mk("Админ Цель", `+992972${runId}`, "ADMIN")).id;
-  grantorId = (await mk("Руководитель Раздающий", `+992973${runId}`, "MANAGER", {
+  adminId = (await mk("Админ Цель", `+992972${runId.slice(-6)}`, "ADMIN")).id;
+  grantorId = (await mk("Руководитель Раздающий", `+992973${runId.slice(-6)}`, "MANAGER", {
     granted: ["permissions.manage"],
     revoked: [],
   })).id;
-  plainAgentId = (await mk("Агент Обычный", `+992974${runId}`, "AGENT")).id;
+  plainAgentId = (await mk("Агент Обычный", `+992974${runId.slice(-6)}`, "AGENT")).id;
 
   const res = await request(app).post("/api/v1/auth/login").send({ phone: actor.phone, password });
   expect(res.status).toBe(200);

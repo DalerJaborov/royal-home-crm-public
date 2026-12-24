@@ -32,15 +32,15 @@ async function login(phone: string) {
 
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
-  await prisma.agent.create({ data: { fullName: "Директор каналы", phone: `+992931${runId}`, role: "DIRECTOR", passwordHash } });
-  await prisma.agent.create({ data: { fullName: "Агент каналы", phone: `+992932${runId}`, role: "AGENT", passwordHash } });
-  analystToken = await login(`+992931${runId}`);
-  agentToken = await login(`+992932${runId}`);
+  await prisma.agent.create({ data: { fullName: "Директор каналы", phone: `+992931${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash } });
+  await prisma.agent.create({ data: { fullName: "Агент каналы", phone: `+992932${String(runId).slice(-6)}`, role: "AGENT", passwordHash } });
+  analystToken = await login(`+992931${String(runId).slice(-6)}`);
+  agentToken = await login(`+992932${String(runId).slice(-6)}`);
 });
 
 afterAll(async () => {
   await prisma.incomingCall.deleteMany({ where: { channelId: { in: callChannelIds } } });
-  await prisma.agent.deleteMany({ where: { phone: { in: [`+992931${runId}`, `+992932${runId}`] } } });
+  await prisma.agent.deleteMany({ where: { phone: { in: [`+992931${String(runId).slice(-6)}`, `+992932${String(runId).slice(-6)}`] } } });
 });
 
 describe("Сводка канала", () => {

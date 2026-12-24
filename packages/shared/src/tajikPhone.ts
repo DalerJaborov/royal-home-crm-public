@@ -23,13 +23,10 @@ export function phoneDigits(phone: string): string {
  *   XX XXX XX XX     — девять цифр без всего.
  */
 export function isDialableTajikNumber(phone: string): boolean {
-  // Закрытый маской номер не набирается никогда. Без этой строки `+791612••567`
-  // (иностранный, скрыты две цифры) давал ровно девять цифр и сходил за местный.
-  if (isMaskedClientPhone(phone)) return false;
-  const digits = phoneDigits(phone);
-  if (digits.length === 12 && digits.startsWith("992")) return true;
-  if (digits.length === 10 && digits.startsWith("0")) return true;
-  return digits.length === 9;
+  // Закрытый маской номер не набирается никогда (tajikNationalNumber маску не принимает). Без этого
+  // `+791612••567` (иностранный, скрыты две цифры) давал ровно девять цифр и сходил за местный.
+  // Одно правило с карточкой (24.12.2026): что карточка принимает как таджикский номер, то станция и набирает.
+  return tajikNationalNumber(phone) !== null;
 }
 
 /**
@@ -40,10 +37,12 @@ export function isDialableTajikNumber(phone: string): boolean {
 export function tajikNationalNumber(phone: string | null | undefined): string | null {
   if (isMaskedClientPhone(phone ?? "")) return null;
   const digits = phoneDigits(phone ?? "");
-  if (digits.length === 12 && digits.startsWith("992")) return digits.slice(3);
-  if (digits.length === 10 && digits.startsWith("0")) return digits.slice(1);
-  if (digits.length === 9) return digits;
-  return null;
+  if (!digits) return null;
+  // Та же нормализация, что при сохранении карточки (normalizePhoneDigits): «+992 0 …», «00992 …», «0 …».
+  const full = phoneDigits(normalizePhoneDigits(digits));
+  if (full.length !== 12 || !full.startsWith("992")) return null;
+  // Первую цифру не проверяем: коды операторов меняются (у MegaFon есть код на «0»), закрыта только длина.
+  return full.slice(3);
 }
 
 /**
@@ -53,10 +52,7 @@ export function tajikNationalNumber(phone: string | null | undefined): string | 
  */
 export function tajikPhoneOrNull(phone: string | null | undefined): string | null {
   const national = tajikNationalNumber(phone);
-  if (national) return `+992${national}`;
-  const digits = phoneDigits(phone ?? "");
-  if (!isMaskedClientPhone(phone ?? "") && digits.length === 13 && digits.startsWith("9920")) return `+992${digits.slice(4)}`;
-  return null;
+  return national ? `+992${national}` : null;
 }
 
 /**
@@ -159,6 +155,12 @@ export function phoneDigitProblem(phone: string | null | undefined): PhoneDigitP
   if (!raw || isMaskedClientPhone(raw)) return null;
   const digits = phoneDigits(raw);
   if (!digits) return null;
+  // Десять цифр без «+» и без «00», не с нуля: у иностранного номера здесь нет кода страны (российское
+  // «916 …» без 7 сохранилось бы как «+916…» — чужая страна), а таджикский — с лишней цифрой. Уточнить у
+  // клиента дешевле, чем сохранить номер, по которому не дозвониться. «7…»/«8…» из 11 цифр сюда не попадают.
+  if (!raw.startsWith("+") && !digits.startsWith("00") && digits.length === TJ_NATIONAL_LENGTH + 1 && !digits.startsWith("0")) {
+    return { kind: "long", tajik: true, digits: digits.length, off: 1 };
+  }
   const full = phoneDigits(normalizePhoneDigits(digits));
   if (full.startsWith("992")) {
     const national = full.length - 3;

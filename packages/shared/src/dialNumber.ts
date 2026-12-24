@@ -1,3 +1,5 @@
+import { tajikNationalNumber } from "./tajikPhone.js";
+
 /**
  * Номер для набора: как его понимает станция и как его видит человек.
  *
@@ -22,11 +24,11 @@ export const LOCAL_NUMBER_LENGTH = 9;
  */
 export function toLocalDialDigits(raw: string): string {
   const digits = raw.replace(/\D/g, "");
-  // Ровно 12 (или «992 0» и девять), а не «12 и больше» (24.12.2026): «+992» с лишней цифрой обрезался до
-  // девяти, и станция набирала другого, живого человека. Лишняя цифра остаётся — isDialable её не пропустит.
-  if (digits.length === 12 && digits.startsWith("992")) return digits.slice(3);
-  if (digits.length === 13 && digits.startsWith("9920")) return digits.slice(4);
-  if (digits.length === 10 && digits.startsWith("0")) return digits.slice(1);
+  // Одно правило с карточкой и станцией (24.12.2026): таджикский номер в любой записи («+992», «992 0», «00992»,
+  // «0 …») раскладывается tajikNationalNumber. Не «последние девять из 12 и больше»: «+992» с лишней цифрой
+  // обрезался до девяти, и станция набирала другого, живого человека. Лишняя цифра остаётся — isDialable её не пропустит.
+  const national = digits.length > LOCAL_NUMBER_LENGTH ? tajikNationalNumber(digits) : null;
+  if (national) return national;
   /**
    * ИНОСТРАННЫЙ НОМЕР НЕ ОБРЕЗАЕТСЯ (17.11.2026). Раньше здесь было
    * `slice(0, 9)`: вставленный `+7 992 299 ••••` превращался в девять

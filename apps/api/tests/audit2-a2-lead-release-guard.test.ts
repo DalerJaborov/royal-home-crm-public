@@ -15,7 +15,7 @@ const clientIds: string[] = [];
 
 async function makeLead(label: string) {
   const c = await prisma.client.create({
-    data: { fullName: `Лид ${label} ${runId}`, phone: `+992933${runId}${clientIds.length}`, source: "PHONE_CALL", assignedAgentId: agentA },
+    data: { fullName: `Лид ${label} ${runId}`, phone: `+992933${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`, source: "PHONE_CALL", assignedAgentId: agentA },
     select: { id: true, shortId: true, fullName: true },
   });
   clientIds.push(c.id);
@@ -25,8 +25,8 @@ async function makeLead(label: string) {
 const opts = () => ({ agentId: agentA, actorId: agentB, actorName: "Руководитель", reason: "тест", source: "freeze" });
 
 beforeAll(async () => {
-  agentA = (await prisma.agent.create({ data: { fullName: `Агент A CRM-03 ${runId}`, phone: `+992932${runId}`, role: "AGENT", passwordHash: "x" } })).id;
-  agentB = (await prisma.agent.create({ data: { fullName: `Агент B CRM-03 ${runId}`, phone: `+992931${runId}`, role: "AGENT", passwordHash: "x" } })).id;
+  agentA = (await prisma.agent.create({ data: { fullName: `Агент A CRM-03 ${runId}`, phone: `+992932${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" } })).id;
+  agentB = (await prisma.agent.create({ data: { fullName: `Агент B CRM-03 ${runId}`, phone: `+992931${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" } })).id;
 });
 
 afterAll(async () => {

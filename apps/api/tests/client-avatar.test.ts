@@ -40,7 +40,7 @@ let clientId: string;
 
 beforeAll(async () => {
   const client = await prisma.client.create({
-    data: { fullName: "Клиент для аватара", phone: `+992979${runId}`, source: "INSTAGRAM", kind: "OTHER" },
+    data: { fullName: "Клиент для аватара", phone: `+992979${String(runId).slice(-6)}`, source: "INSTAGRAM", kind: "OTHER" },
   });
   clientId = client.id;
 });
@@ -93,7 +93,7 @@ describe("Аватар клиента — lib/clientAvatar.ts", () => {
 
   it("WhatsApp: Cloud API аватар не отдаёт — даже не пытаемся, ничего не падает", async () => {
     const fresh = await prisma.client.create({
-      data: { fullName: "Клиент WA", phone: `+992978${runId}`, source: "WHATSAPP", kind: "OTHER" },
+      data: { fullName: "Клиент WA", phone: `+992978${String(runId).slice(-6)}`, source: "WHATSAPP", kind: "OTHER" },
     });
     try {
       const result = await fetchAndStoreClientAvatarIfMissing(fresh.id, "WHATSAPP", "992900000000");
@@ -107,7 +107,7 @@ describe("Аватар клиента — lib/clientAvatar.ts", () => {
 
   it("Telegram: профиль без фото — null, клиент без аватара, ничего не падает", async () => {
     const fresh = await prisma.client.create({
-      data: { fullName: "Клиент TG", phone: `+992977${runId}`, source: "TELEGRAM", kind: "OTHER" },
+      data: { fullName: "Клиент TG", phone: `+992977${String(runId).slice(-6)}`, source: "TELEGRAM", kind: "OTHER" },
     });
     try {
       getUserProfilePhotoUrl.mockResolvedValue(null);
@@ -123,7 +123,7 @@ describe("Аватар клиента — lib/clientAvatar.ts", () => {
 
   it("сбой скачивания не бросает наружу", async () => {
     const fresh = await prisma.client.create({
-      data: { fullName: "Клиент сбой", phone: `+992976${runId}`, source: "INSTAGRAM", kind: "OTHER" },
+      data: { fullName: "Клиент сбой", phone: `+992976${String(runId).slice(-6)}`, source: "INSTAGRAM", kind: "OTHER" },
     });
     try {
       fetchInstagramProfile.mockResolvedValue({ profilePic: "https://cdn.meta.example/broken.jpg" });
@@ -141,7 +141,7 @@ describe("Аватар клиента — lib/clientAvatar.ts", () => {
     // URL полудоверенный (ответ Graph), а буфер целиком ложится в память перед
     // sharp — потолок 10 МБ добавлен 26.08.2026 (единственный путь загрузки без лимита).
     const fresh = await prisma.client.create({
-      data: { fullName: "Клиент огромного фото", phone: `+992975${runId}`, source: "INSTAGRAM", kind: "OTHER" },
+      data: { fullName: "Клиент огромного фото", phone: `+992975${String(runId).slice(-6)}`, source: "INSTAGRAM", kind: "OTHER" },
     });
     try {
       fetchInstagramProfile.mockResolvedValue({ profilePic: "https://cdn.meta.example/huge.jpg" });

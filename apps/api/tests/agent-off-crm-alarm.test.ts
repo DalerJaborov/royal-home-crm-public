@@ -34,7 +34,7 @@ async function makeClient(opts: {
   const c = await prisma.client.create({
     data: {
       fullName: `В обход CRM ${runId}-${idx}`,
-      phone: `+992920${runId}${idx}`,
+      phone: `+992920${String(runId).slice(-4)}${String(idx).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "SELLER",
       workStatus: "ACTIVE",
@@ -54,10 +54,10 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-в-обход-${runId}` } })).id;
   agentId = (
-    await prisma.agent.create({ data: { fullName: "Агент в обход CRM", phone: `+992921${runId}0`, role: "AGENT", passwordHash } })
+    await prisma.agent.create({ data: { fullName: "Агент в обход CRM", phone: `+992921${String(runId).slice(-5)}0`, role: "AGENT", passwordHash } })
   ).id;
   directorId = (
-    await prisma.agent.create({ data: { fullName: "Директор в обход CRM", phone: `+992921${runId}1`, role: "DIRECTOR", passwordHash } })
+    await prisma.agent.create({ data: { fullName: "Директор в обход CRM", phone: `+992921${String(runId).slice(-5)}1`, role: "DIRECTOR", passwordHash } })
   ).id;
 });
 

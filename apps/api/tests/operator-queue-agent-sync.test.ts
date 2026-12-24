@@ -41,14 +41,14 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   activeAgentId = (
     await prisma.agent.create({
-      data: { fullName: `Синк активный ${runId}`, phone: `+992961${runId}`, role: "AGENT", passwordHash, sipExtension: `71${runId % 1000}` },
+      data: { fullName: `Синк активный ${runId}`, phone: `+992961${String(runId).slice(-6)}`, role: "AGENT", passwordHash, sipExtension: `71${runId % 1000}` },
     })
   ).id;
   frozenAgentId = (
     await prisma.agent.create({
       data: {
         fullName: `Синк заморожен ${runId}`,
-        phone: `+992962${runId}`,
+        phone: `+992962${String(runId).slice(-6)}`,
         role: "AGENT",
         passwordHash,
         sipExtension: `72${runId % 1000}`,
@@ -60,7 +60,7 @@ beforeAll(async () => {
     await prisma.agent.create({
       data: {
         fullName: `Синк отключён ${runId}`,
-        phone: `+992963${runId}`,
+        phone: `+992963${String(runId).slice(-6)}`,
         role: "AGENT",
         passwordHash,
         sipExtension: `73${runId % 1000}`,
@@ -126,7 +126,7 @@ describe("syncAgentQueuePresence", () => {
   it("агент без внутреннего номера — не трогает AMI вовсе", async () => {
     vi.mocked(amiQueuePause).mockClear();
     const noExt = await prisma.agent.create({
-      data: { fullName: `Без номера ${runId}`, phone: `+992964${runId}`, role: "AGENT", passwordHash: await bcrypt.hash("x", 10) },
+      data: { fullName: `Без номера ${runId}`, phone: `+992964${String(runId).slice(-6)}`, role: "AGENT", passwordHash: await bcrypt.hash("x", 10) },
     });
     await syncAgentQueuePresence(noExt.id);
     expect(amiQueuePause).not.toHaveBeenCalled();
@@ -183,7 +183,7 @@ describe("пауза в очереди — по статусу, а не по р�
       await prisma.agent.create({
         data: {
           fullName: `Синк руководитель-оператор ${runId}`,
-          phone: `+992965${runId}`,
+          phone: `+992965${String(runId).slice(-6)}`,
           role: "MANAGER",
           passwordHash: await bcrypt.hash("x", 10),
           sipExtension: `74${runId % 1000}`,

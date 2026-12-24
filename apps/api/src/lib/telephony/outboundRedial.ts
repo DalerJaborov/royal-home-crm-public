@@ -16,6 +16,7 @@ import {
   redialDailyLimitReached,
   redialTaskText,
   type RedialStep,
+  notDialableWhy,
 } from "./outboundRedialPlan.js";
 import {
   closeRedialPromises,
@@ -468,7 +469,8 @@ async function dialRow(
     }
     if (outcome === "not_dialable") {
       await closeRow(row.id, "gave_up", "whatsapp_foreign", { attempts: row.attempts, dayCalls: row.dayKey === today ? row.dayCalls : 0 });
-      await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: "foreign" }, now), now);
+      const card = await prisma.client.findUnique({ where: { id: row.clientId }, select: { phone: true } });
+      await leaveAgentTask(row.clientId, redialTaskText({ kind: "whatsapp", why: notDialableWhy(card?.phone) }, now), now);
       dialGuard.delete(row.clientId);
       return "closed";
     }

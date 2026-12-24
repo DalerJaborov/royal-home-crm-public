@@ -57,8 +57,8 @@ function raceAfterRead(competitor: () => Promise<unknown>) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Район гонки фото ${runId}` } })).id;
-  agentId = (await prisma.agent.create({ data: { fullName: "Агент гонки фото", phone: `+992923${runId}`, role: "AGENT", passwordHash } })).id;
-  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992923${runId}`, password });
+  agentId = (await prisma.agent.create({ data: { fullName: "Агент гонки фото", phone: `+992923${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })).id;
+  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992923${String(runId).slice(-6)}`, password });
   token = res.body.accessToken as string;
   grantElevation(agentId);
   propertyId = (

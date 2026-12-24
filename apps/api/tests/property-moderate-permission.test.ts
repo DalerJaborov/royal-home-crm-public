@@ -124,33 +124,33 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-модерация-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент модерации", phone: `+992961${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент модерации", phone: `+992961${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentIds.push(agentId);
   marketingId = (
     await prisma.agent.create({
-      data: { fullName: "Маркетинг модерации", phone: `+992962${runId}`, role: "MARKETING", passwordHash },
+      data: { fullName: "Маркетинг модерации", phone: `+992962${String(runId).slice(-6)}`, role: "MARKETING", passwordHash },
     })
   ).id;
   agentIds.push(marketingId);
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор модерации", phone: `+992963${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: "Директор модерации", phone: `+992963${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     })
   ).id;
   agentIds.push(directorId);
   adminId = (
     await prisma.agent.create({
-      data: { fullName: "Админ модерации", phone: `+992964${runId}`, role: "ADMIN", passwordHash },
+      data: { fullName: "Админ модерации", phone: `+992964${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
     })
   ).id;
   agentIds.push(adminId);
 
-  agentToken = await login(`+992961${runId}`);
-  marketingToken = await login(`+992962${runId}`);
-  directorToken = await login(`+992963${runId}`);
-  adminToken = await login(`+992964${runId}`);
+  agentToken = await login(`+992961${String(runId).slice(-6)}`);
+  marketingToken = await login(`+992962${String(runId).slice(-6)}`);
+  directorToken = await login(`+992963${String(runId).slice(-6)}`);
+  adminToken = await login(`+992964${String(runId).slice(-6)}`);
 });
 
 afterAll(async () => {
@@ -306,7 +306,7 @@ describe("Пуш-уведомления конвейера", () => {
         districtId,
         address: "Тестовая модерация, пуш",
         condition: "GOOD",
-        ownerContact: `+992937${runId}`, // не сидовый номер (staffPhoneGuard, 17.09.2026)
+        ownerContact: `+992937${String(runId).slice(-6)}`, // не сидовый номер (staffPhoneGuard, 17.09.2026)
       });
     expect(res.status).toBe(201);
     propertyIds.push(res.body.id);

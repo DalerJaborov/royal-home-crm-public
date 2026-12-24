@@ -255,7 +255,7 @@ describe("бот: Google «лежит» — поиск минуту не ждё�
 describe("каскад: окончательное удаление клиента убирает его векторы", () => {
   it("SemanticEmbedding уходит вместе с клиентом (внешний ключ ON DELETE CASCADE)", async () => {
     const tail = String(Date.now()).slice(-6);
-    const client = await prisma.client.create({ data: { fullName: `Каскад ${runId}`, phone: `+992771${tail}91`, source: "WHATSAPP" } });
+    const client = await prisma.client.create({ data: { fullName: `Каскад ${runId}`, phone: `+992771${tail.slice(-4)}91`, source: "WHATSAPP" } });
     ids.clients.push(client.id);
     await prisma.$executeRaw`INSERT INTO "SemanticEmbedding" ("id","kind","refId","clientId","model","textHash","embedding","createdAt","updatedAt")
       VALUES (gen_random_uuid()::text, 'client_profile', ${client.id}, ${client.id}, ${EMBEDDING_MODEL_V2}, 'h', ARRAY[1,2]::double precision[], ${new Date()}, ${new Date()})`;

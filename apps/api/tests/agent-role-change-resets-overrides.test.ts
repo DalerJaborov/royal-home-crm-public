@@ -23,8 +23,8 @@ let directorToken: string;
 let targetId: string;
 
 beforeAll(async () => {
-  const dPhone = `+992981${runId}`;
-  const tPhone = `+992982${runId}`;
+  const dPhone = `+992981${runId.slice(-6)}`;
+  const tPhone = `+992982${runId.slice(-6)}`;
   await prisma.agent.deleteMany({ where: { phone: { in: [dPhone, tPhone] } } });
   const director = await prisma.agent.create({
     data: { fullName: "Директор смены роли", phone: dPhone, role: "DIRECTOR", passwordHash: await bcrypt.hash(password, 4) },

@@ -30,7 +30,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент смены типа", phone: `+992${runId}891`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент смены типа", phone: `+992${String(runId).slice(-6)}891`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });
@@ -49,7 +49,7 @@ afterAll(async () => {
 
 describe("Смена типа клиента (продавец → покупатель) при повторном обращении", () => {
   it("kind обновляется, ставится dualIntent, новые предпочтения покупателя применяются", async () => {
-    const phone = `+992${runId}892`;
+    const phone = `+992${String(runId).slice(-6)}892`;
     const first = await createLeadFromChannel({
       fullName: "Экс-продавец",
       phone,
@@ -105,7 +105,7 @@ describe("Смена типа клиента (продавец → покупа�
   });
 
   it("обратный переход (покупатель → продавец) НЕ стирает поля покупателя, ставит dualIntent (владелец 06.09.2026)", async () => {
-    const phone = `+992${runId}893`;
+    const phone = `+992${String(runId).slice(-6)}893`;
     const district = await prisma.district.create({ data: { name: `Тест-район-обратно-${runId}` } });
     const first = await createLeadFromChannel({
       fullName: "Экс-покупатель",
@@ -141,7 +141,7 @@ describe("Смена типа клиента (продавец → покупа�
   });
 
   it("тот же тип обращения — kind не трогается, обычная заметка без смены типа", async () => {
-    const phone = `+992${runId}894`;
+    const phone = `+992${String(runId).slice(-6)}894`;
     const first = await createLeadFromChannel({
       fullName: "Постоянный покупатель",
       phone,

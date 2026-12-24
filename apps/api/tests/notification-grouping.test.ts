@@ -18,10 +18,10 @@ const createdIds: string[] = [];
 
 beforeAll(async () => {
   agentId = (
-    await prisma.agent.create({ data: { fullName: "Агент группировки", phone: `+992937${runId}`, role: "AGENT", passwordHash: "x" } })
+    await prisma.agent.create({ data: { fullName: "Агент группировки", phone: `+992937${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" } })
   ).id;
   agent2Id = (
-    await prisma.agent.create({ data: { fullName: "Агент группировки 2", phone: `+992938${runId}`, role: "AGENT", passwordHash: "x" } })
+    await prisma.agent.create({ data: { fullName: "Агент группировки 2", phone: `+992938${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" } })
   ).id;
 });
 

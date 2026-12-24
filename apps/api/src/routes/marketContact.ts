@@ -1,7 +1,7 @@
-import { tajikPhoneOrNull } from "@royal-home/shared";
 import { Router } from "express";
 import { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
+import { normalizeTjPhone } from "../lib/market/parseListingText.js";
 import { prisma } from "../db.js";
 import { CRM_PHONE_HIDDEN_ERROR, isHiddenCrmPhone } from "../lib/crmContactPhones.js";
 import { fetchSomonPhoneInteractive } from "../lib/somonLeads/phone.js";
@@ -52,8 +52,8 @@ const MIN_GAP_MS = 3000;
 
 /** Единый вид номера: +992 и девять цифр. Меньше девяти цифр — это не номер. */
 export function normalizeListingPhone(raw: string): string | null {
-  // Целая таджикская запись, а не хвост из девяти цифр (24.12.2026, см. normalizeTjPhone).
-  return tajikPhoneOrNull(raw);
+  // Целая таджикская запись, а не хвост из девяти цифр (24.12.2026): одно правило с разбором объявления.
+  return normalizeTjPhone(raw);
 }
 
 marketContactRouter.post("/listing-contact", requireAuth, async (req, res) => {

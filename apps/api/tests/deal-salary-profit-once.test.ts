@@ -53,18 +53,18 @@ async function pulse() {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: `Прибыль директор ${runId}`, phone: `+992931${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: `Прибыль директор ${runId}`, phone: `+992931${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Прибыль риелтор ${runId}`, phone: `+992932${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Прибыль риелтор ${runId}`, phone: `+992932${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   districtId = (await prisma.district.create({ data: { name: `Прибыль-район-${runId}` } })).id;
   clientId = (
     await prisma.client.create({
-      data: { fullName: `Прибыль клиент ${runId}`, phone: `+992933${runId}`, source: "WALK_IN", assignedAgentId: agentId },
+      data: { fullName: `Прибыль клиент ${runId}`, phone: `+992933${String(runId).slice(-6)}`, source: "WALK_IN", assignedAgentId: agentId },
     })
   ).id;
   propertyId = (

@@ -59,8 +59,8 @@ const tail = String(Date.now()).slice(-6);
 
 beforeAll(async () => {
   vi.stubGlobal("fetch", fetchMock);
-  agentA = (await prisma.agent.create({ data: { fullName: `Агент А ${runId}`, phone: `+992931${tail}1`, role: "AGENT", passwordHash: "x" } })).id;
-  agentB = (await prisma.agent.create({ data: { fullName: `Агент Б ${runId}`, phone: `+992931${tail}2`, role: "AGENT", passwordHash: "x" } })).id;
+  agentA = (await prisma.agent.create({ data: { fullName: `Агент А ${runId}`, phone: `+992931${tail.slice(-5)}1`, role: "AGENT", passwordHash: "x" } })).id;
+  agentB = (await prisma.agent.create({ data: { fullName: `Агент Б ${runId}`, phone: `+992931${tail.slice(-5)}2`, role: "AGENT", passwordHash: "x" } })).id;
   ids.agents.push(agentA, agentB);
   ids.district = (await prisma.district.create({ data: { name: `Район ${runId}` } })).id;
 });
@@ -83,7 +83,7 @@ let phoneSeq = 0;
 async function makeClient(agentId: string, data: { fullName: string; source?: "WHATSAPP" | "INSTAGRAM" | "PHONE_CALL"; notes?: string }) {
   phoneSeq++;
   const c = await prisma.client.create({ data: {
-    fullName: data.fullName, phone: `+992771${tail}${String(phoneSeq).padStart(2, "0")}`, source: data.source ?? "WHATSAPP",
+    fullName: data.fullName, phone: `+992771${tail.slice(-4)}${String(phoneSeq).padStart(2, "0")}`, source: data.source ?? "WHATSAPP",
     assignedAgentId: agentId, acceptedAt: new Date(), desiredType: "APARTMENT", desiredRooms: 2,
     requirementsNotesPlain: data.notes ?? null, desiredDistrictId: ids.district,
   } });

@@ -97,3 +97,56 @@ describe("карточка с номером без одной цифры", () =
     expect(await clientPhoneHint({ id: goodId, phone: goodPhone }, new Date(Date.now() + 2000))).toBeNull();
   });
 });
+
+/**
+ * Ревью 24.12.2026: правило длины строже, а старые записи живут. Объект и карточка с номером, записанным раньше
+ * по старому правилу, сохраняются, пока номер не трогают; новый неверный номер — отказ.
+ */
+describe("старая запись с номером не той длины", () => {
+  const runId = Date.now();
+  const tail = String(runId).slice(-6);
+  let agentId = "";
+  let token = "";
+  let districtId = "";
+  let propertyId = "";
+  let clientId = "";
+
+  beforeAll(async () => {
+    const agent = await prisma.agent.create({ data: { fullName: "Директор старых записей", phone: `+99292${String(runId).slice(-7)}`, role: "DIRECTOR",
+      passwordHash: await bcrypt.hash("testpass123", 4) } });
+    agentId = agent.id;
+    token = signAccessToken({ sub: agent.id, role: "DIRECTOR" });
+    districtId = (await prisma.district.create({ data: { name: `Район старых номеров ${runId}` } })).id;
+    propertyId = (await prisma.property.create({ data: { title: `Старый объект ${runId}`, type: "APARTMENT", areaSqm: 50, price: 40000,
+      currency: "USD", districtId, address: "Тестовая, 1", condition: "GOOD", assignedAgentId: agentId,
+      ownerContact: `+99200${tail}` } })).id; // восемь цифр после 992 — записано до правила
+    clientId = (await prisma.client.create({ data: { fullName: `Старая карточка ${runId}`, phone: `+99201${tail}`, source: "PHONE_CALL",
+      assignedAgentId: agentId, acceptedAt: new Date() } })).id;
+  });
+
+  afterAll(async () => {
+    await prisma.property.deleteMany({ where: { id: propertyId } });
+    await prisma.district.deleteMany({ where: { id: districtId } });
+    await prisma.client.deleteMany({ where: { id: clientId } });
+    await prisma.agent.deleteMany({ where: { id: agentId } });
+  });
+
+  it("объект: правка цены с прежним номером собственника — сохраняется; новый неверный номер — отказ", async () => {
+    const same = await request(app).patch(`/api/v1/properties/${propertyId}`).set("Authorization", `Bearer ${token}`)
+      .send({ price: 41000, ownerContact: `+99200${tail}` });
+    expect(same.status).toBe(200);
+    expect(Number((await prisma.property.findUniqueOrThrow({ where: { id: propertyId } })).price)).toBe(41000);
+    const bad = await request(app).patch(`/api/v1/properties/${propertyId}`).set("Authorization", `Bearer ${token}`)
+      .send({ ownerContact: `+99202${tail}` });
+    expect(bad.status).toBe(400);
+  });
+
+  it("карточка: правка бюджета с прежним номером — сохраняется; новый неверный — отказ", async () => {
+    const same = await request(app).patch(`/api/v1/clients/${clientId}`).set("Authorization", `Bearer ${token}`)
+      .send({ phone: `+99201${tail}`, notes: "правка без номера" });
+    expect(same.status).toBe(200);
+    const bad = await request(app).patch(`/api/v1/clients/${clientId}`).set("Authorization", `Bearer ${token}`)
+      .send({ phone: `+99203${tail}` });
+    expect(bad.status).toBe(400);
+  });
+});

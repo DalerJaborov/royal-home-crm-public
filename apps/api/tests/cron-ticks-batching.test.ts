@@ -41,7 +41,7 @@ async function makeClient(i: number, overrides: Record<string, unknown> = {}) {
   const c = await prisma.client.create({
     data: {
       fullName: `Пачка ${runId}-${i}`,
-      phone: `+992900${runId}${i}`,
+      phone: `+992900${String(runId).slice(-4)}${String(i).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,
@@ -55,7 +55,7 @@ async function makeClient(i: number, overrides: Record<string, unknown> = {}) {
 
 beforeAll(async () => {
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент пачечного теста", phone: `+992901${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Агент пачечного теста", phone: `+992901${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   agentId = agent.id;
 });

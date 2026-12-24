@@ -102,11 +102,11 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-из-чата-${runId}` } })).id;
   const mk = async (fullName: string, phone: string, role: "ADMIN" | "AGENT") =>
     prisma.agent.create({ data: { fullName, phone, role, passwordHash } });
-  const admin = await mk("Админ из чата", `+992960${runId}`, "ADMIN");
-  const agentA = await mk("Агент А из чата", `+992961${runId}`, "AGENT");
-  const agentB = await mk("Агент Б из чата", `+992962${runId}`, "AGENT");
-  const shareholder = await mk("Акционер из чата", `+992964${runId}`, "SHAREHOLDER" as never);
-  const security = await mk("Безопасник из чата", `+992965${runId}`, "SECURITY" as never);
+  const admin = await mk("Админ из чата", `+992960${String(runId).slice(-6)}`, "ADMIN");
+  const agentA = await mk("Агент А из чата", `+992961${String(runId).slice(-6)}`, "AGENT");
+  const agentB = await mk("Агент Б из чата", `+992962${String(runId).slice(-6)}`, "AGENT");
+  const shareholder = await mk("Акционер из чата", `+992964${String(runId).slice(-6)}`, "SHAREHOLDER" as never);
+  const security = await mk("Безопасник из чата", `+992965${String(runId).slice(-6)}`, "SECURITY" as never);
   shareholderId = shareholder.id; securityId = security.id;
   adminId = admin.id; agentAId = agentA.id; agentBId = agentB.id;
   for (const [a, set] of [[admin, (t: string) => (adminToken = t)], [agentA, (t: string) => (agentAToken = t)], [agentB, (t: string) => (agentBToken = t)], [shareholder, (t: string) => (shareholderToken = t)], [security, (t: string) => (securityToken = t)]] as const) {
@@ -138,7 +138,7 @@ beforeAll(async () => {
   });
 
   const card = await prisma.client.create({
-    data: { fullName: "Клиент с карточкой из чата", phone: `+992963${runId}`, source: "WHATSAPP", assignedAgentId: agentAId, acceptedAt: new Date() },
+    data: { fullName: "Клиент с карточкой из чата", phone: `+992963${String(runId).slice(-6)}`, source: "WHATSAPP", assignedAgentId: agentAId, acceptedAt: new Date() },
   });
   cardClientId = card.id;
   createdClientIds.push(card.id);
@@ -346,7 +346,7 @@ describe("объект в переписку без карточки клиен�
     const convId = (await whatsapp.ensureConversation(sub)).id;
     extraConvIds.push(convId);
     await prisma.botConversation.update({ where: { id: convId }, data: { lastMessageAt: new Date(), messages: [{ role: "user", content: "салом", at: new Date().toISOString() }] } });
-    const client = await prisma.client.create({ data: { fullName: "Привязка из чата", phone: `+992966${runId}`, source: "WHATSAPP", assignedAgentId: agentAId, acceptedAt: new Date() } });
+    const client = await prisma.client.create({ data: { fullName: "Привязка из чата", phone: `+992966${String(runId).slice(-6)}`, source: "WHATSAPP", assignedAgentId: agentAId, acceptedAt: new Date() } });
     createdClientIds.push(client.id);
     expect((await post(adminToken, convId, { propertyIds: [ownProperty] })).status).toBe(200);
     expect((await prisma.propertyExposure.findFirstOrThrow({ where: { recipientId: sub } })).clientId).toBeNull();

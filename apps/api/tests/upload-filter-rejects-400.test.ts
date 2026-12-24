@@ -17,7 +17,7 @@ import { grantElevation } from "../src/lib/stepUp.js";
 
 const runId = String(Date.now()).slice(-7);
 const password = "testpass123";
-const phone = `+992990${runId}`;
+const phone = `+992990${runId.slice(-6)}`;
 let directorId = "";
 let token = "";
 

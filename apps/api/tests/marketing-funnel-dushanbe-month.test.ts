@@ -45,7 +45,7 @@ async function makeClient(deleted = false) {
 
 beforeAll(async () => {
   agentId = (
-    await prisma.agent.create({ data: { fullName: `Агент воронка ${runId}`, phone: `+992943${runId}`, role: "AGENT", passwordHash: "x" } })
+    await prisma.agent.create({ data: { fullName: `Агент воронка ${runId}`, phone: `+992943${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" } })
   ).id;
   districtId = (await prisma.district.create({ data: { name: `Район воронка ${runId}` } })).id;
   propertyId = (

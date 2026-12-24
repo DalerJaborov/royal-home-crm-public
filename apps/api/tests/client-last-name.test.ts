@@ -21,10 +21,10 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент фамилии", phone: `+992969${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент фамилии", phone: `+992969${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992969${runId}`, password });
+  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992969${String(runId).slice(-6)}`, password });
   token = login.body.accessToken;
 });
 
@@ -39,7 +39,7 @@ describe("Фамилия клиента — отдельное необязат�
     const res = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: `Без фамилии ${runId}`, phone: `+99290${runId}1`, source: "PHONE_CALL" });
+      .send({ fullName: `Без фамилии ${runId}`, phone: `+99290${String(runId).slice(-6)}1`, source: "PHONE_CALL" });
     expect(res.status).toBe(201);
     expect(res.body.lastName ?? null).toBeNull();
     clientIds.push(res.body.id);
@@ -49,7 +49,7 @@ describe("Фамилия клиента — отдельное необязат�
     const res = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: `Далер ${runId}`, lastName: "Джаббаров", phone: `+99290${runId}2`, source: "PHONE_CALL" });
+      .send({ fullName: `Далер ${runId}`, lastName: "Джаббаров", phone: `+99290${String(runId).slice(-6)}2`, source: "PHONE_CALL" });
     expect(res.status).toBe(201);
     expect(res.body.lastName).toBe("Джаббаров");
     clientIds.push(res.body.id);
@@ -59,7 +59,7 @@ describe("Фамилия клиента — отдельное необязат�
     const created = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: `На очистку ${runId}`, lastName: "Иванов", phone: `+99290${runId}3`, source: "PHONE_CALL" });
+      .send({ fullName: `На очистку ${runId}`, lastName: "Иванов", phone: `+99290${String(runId).slice(-6)}3`, source: "PHONE_CALL" });
     clientIds.push(created.body.id);
 
     const patched = await request(app)
