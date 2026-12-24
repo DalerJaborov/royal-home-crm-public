@@ -143,6 +143,18 @@ describe("правка сообщения клиентом", () => {
     expect(row.text).toBe(""); // текст клиента после применения не хранится
   });
 
+  it("правка, которую сутки не удалось применить, закрывается «expired» и не держит очередь", async () => {
+    const sender = `edit-${runId}-stale`;
+    const at = new Date();
+    await prisma.messageEditEvent.create({ data: { channel: "FACEBOOK", mid: "mid-stale", editKey: "1:stale", version: 1, senderId: sender,
+      text: "старый текст клиента", editedAt: at, receivedAt: new Date(at.getTime() - 25 * 60 * 60_000) } });
+    await sweepPendingMessageEdits(at);
+    const row = await prisma.messageEditEvent.findFirstOrThrow({ where: { senderId: sender } });
+    expect(row.outcome).toBe("expired");
+    expect(row.appliedAt).not.toBeNull();
+    expect(row.text).toBe("");
+  });
+
   it("сообщение не нашлось (склеено под другим mid) — номер всё равно доходит до карточки запасным", async () => {
     const clientId = await card(p9(10));
     const sender = `edit-${runId}-merged`;

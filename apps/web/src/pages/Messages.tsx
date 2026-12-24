@@ -1106,8 +1106,9 @@ const ConversationMessageList = memo(function ConversationMessageList({
                   </span>
                 )}
                 <MessageAttachments attachments={m.attachments} inBubble channel={m.sourceChannel ?? defaultChannel} onImageClick={(imgIdx) => onOpenPhoto(absoluteIndex, imgIdx)} />
-                {(m.at || (m.role === "assistant" && m.deliveryStatus)) && (
+                {(m.at || m.editedAt || (m.role === "assistant" && m.deliveryStatus)) && (
                   <span className="tm">
+                    {m.editedAt && <span className="edited" title={`Исправлено ${dushanbeDayLabel(m.editedAt)}, ${dushanbeTime(m.editedAt)}`}>изменено · </span>}
                     {m.at && <time dateTime={m.at}>{dushanbeTime(m.at)}</time>}
                     {m.role === "assistant" && <RoyalTicks status={m.deliveryStatus} />}
                   </span>
@@ -1173,6 +1174,8 @@ const ConversationMessageList = memo(function ConversationMessageList({
               другой страны, и «в 14:30» обязано значить одно и то же для всех. */}
           <span className="tm" data-message-time-unknown={!m.at || undefined}>
             {m.at ? <time dateTime={m.at} title={`${dushanbeDayLabel(m.at)}, ${dushanbeTime(m.at)}`}>{messageTimeText(m.at)}</time> : messageTimeText(m.at)}
+            {/* Клиент исправил сообщение у себя (24.12.2026, lib/messageEdits.ts). */}
+            {m.editedAt && <span className="edited" title={m.editedAt ? `Исправлено ${dushanbeDayLabel(m.editedAt)}, ${dushanbeTime(m.editedAt)}` : undefined}> · изменено</span>}
             {/* Галочки доставки — были только на мобильном (владелец
                 22.08.2026: «полная имитация мессенджера»), десктоп молчал
                 о статусе, хотя WhatsApp его присылает. */}

@@ -43,6 +43,8 @@ export type EditOutcome = "applied" | "same" | "stale" | "phone_only" | "pending
 
 /** Сколько ждать сообщение, если правка пришла раньше него (окно склейки сообщений — секунды). */
 export const EDIT_WAIT_FOR_MESSAGE_MS = 2 * 60_000;
+/** Сколько правка ждёт применения, прежде чем закрыться «expired». */
+export const EDIT_PENDING_TTL_MS = 24 * 60 * 60_000;
 const MAX_KEPT_EDITS = 5;
 const EDIT_MARK = "✎ ";
 
@@ -186,8 +188,13 @@ const digitsOf = (s: string) => s.replace(/\D/g, "");
  */
 export async function reconcileEditedPhone(input: { clientId: string; conversationId: string; oldText: string | null; newText: string }):
   Promise<"replaced" | "added" | "conflict" | "none"> {
-  const newPhone = extractAllPhones(input.newText).find((p) => looksDialable(p));
-  if (!newPhone || isOwnAgencyNumber(newPhone)) return "none";
+  const candidates = extractAllPhones(input.newText).filter((p) => looksDialable(p) && !isOwnAgencyNumber(p));
+  if (!candidates.length) return "none";
+  const stored = await prisma.client.findUnique({ where: { id: input.clientId }, select: { phone: true, whatsappPhone: true, extraPhones: true } });
+  const knownBefore = new Set([stored?.phone, stored?.whatsappPhone, ...(stored?.extraPhones ?? [])].filter((p): p is string => !!p).map(fullPhoneIdentity));
+  // Первый номер текста, которого в карточке ещё нет: «мой (тот же), жены (новый)» — новый второй.
+  const newPhone = candidates.find((p) => !knownBefore.has(fullPhoneIdentity(p)));
+  if (!newPhone) return "none";
   const identity = fullPhoneIdentity(newPhone);
   const result = await prisma.$transaction(async (db) => {
     await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`client-phone:${identity}`}))`;
@@ -233,8 +240,15 @@ async function tellAgent(clientId: string, agentId: string | null, text: string,
 
 /** Правки, пришедшие раньше своих сообщений: применить, когда сообщение легло (зовёт сверка переписки раз в 10 минут). */
 export async function sweepPendingMessageEdits(now: Date = new Date()): Promise<number> {
+  // Правка, которую сутки не удаётся применить (ошибка, нет переписки), закрывается «expired»: иначе вечные
+  // повторы держали бы первые сто мест очереди, а текст клиента лежал бы в таблице без срока.
+  const expiredBefore = new Date(now.getTime() - EDIT_PENDING_TTL_MS);
+  await prisma.messageEditEvent.updateMany({
+    where: { appliedAt: null, receivedAt: { lt: expiredBefore } },
+    data: { appliedAt: now, outcome: "expired", text: "" },
+  });
   const rows = await prisma.messageEditEvent.findMany({
-    where: { appliedAt: null, receivedAt: { lt: new Date(now.getTime() - EDIT_WAIT_FOR_MESSAGE_MS) } },
+    where: { appliedAt: null, receivedAt: { gte: expiredBefore, lt: new Date(now.getTime() - EDIT_WAIT_FOR_MESSAGE_MS) } },
     orderBy: { receivedAt: "asc" }, take: 100,
   });
   let done = 0;
