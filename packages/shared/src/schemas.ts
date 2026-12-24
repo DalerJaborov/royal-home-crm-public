@@ -792,7 +792,7 @@ const OWNER_CONTACT_MAX_PHONES = 3;
  * Добавочный номер («доб. 12», «вн. 305», «ext 7») — не часть телефона: его цифры нельзя приклеивать к номеру
  * (ревью #650: «93 700 11 22 доб. 12» читался как +93700112212). Станция добавочные не набирает — отбрасываем.
  */
-const PHONE_EXTENSION = /\s*[,(]?\s*(?<!\p{L})(?:доб(?:авочный)?|вн(?:утр(?:енний)?)?|ext(?:ension)?)\.?\s*[:#№]?\s*\d{1,6}\)?/giu;
+const PHONE_EXTENSION = /(^|[^\p{L}])\s*[,(]?\s*(?:доб(?:авочный)?|вн(?:утр(?:енний)?)?|ext(?:ension)?)\.?\s*[:#№]?\s*\d{1,6}\)?/giu;
 
 /** Один кусок — один номер: в нём есть цифры и длина правильная (у пустой строки «проблемы длины» нет). */
 function isOneOwnerPhone(part: string): boolean {
@@ -801,7 +801,7 @@ function isOneOwnerPhone(part: string): boolean {
 
 /** Куски поля «телефон собственника» по одному номеру, если КАЖДЫЙ — номер правильной длины; иначе null. */
 function ownerContactParts(raw: string): string[] | null {
-  const v = raw.replace(PHONE_EXTENSION, " ").trim();
+  const v = raw.replace(PHONE_EXTENSION, "$1 ").trim();
   if (isOneOwnerPhone(v)) return [v];
   // Разделители: запятая и подобные, «или/и/ё/or», и пробел перед «+» («+992 … +992 …»).
   const parts = v.split(/[,;/|\n]+|\s+(?:или|и|ё|or)\s+|\s+(?=\+)/i).map((p) => p.trim()).filter((p) => /\d/.test(p));
@@ -818,7 +818,7 @@ function ownerContactParts(raw: string): string[] | null {
 
 /** Текст ошибки поля «телефон собственника»: длина номера — как у клиента; несколько номеров без разделителя — подсказка. */
 export function ownerContactFormError(v: string): string {
-  const cleaned = v.replace(PHONE_EXTENSION, " ").trim();
+  const cleaned = v.replace(PHONE_EXTENSION, "$1 ").trim();
   if (cleaned.replace(/\D/g, "").length > 15) return "Несколько номеров (до трёх) пишите через запятую: «93 000 10 01, 98 000 20 02»";
   return phoneDigitProblemFormError(cleaned);
 }
