@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2624**; вместе с задачами по расписанию и фоновыми заданиями — **4739**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2625**; вместе с задачами по расписанию и фоновыми заданиями — **4740**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -4203,6 +4203,9 @@
     · ответ 400 — «Слишком короткий номер»
 - если isForeignPhone(digits)
   - return res.status(422).json({ error: FOREIGN_PHONE_CALL_ERROR, code: "not_dialable" });
+    · ответ 422
+- если phoneDigitProblem(digits)?.tajik
+  - return res.status(422).json({ error: stationDialRefusal(digits), code: "not_dialable" });
     · ответ 422
 - const existing = await findClientByPhoneDigits(digits);
   · зовёт findClientByPhoneDigits()
@@ -10450,7 +10453,9 @@
 - если card.access === "denied"
   - return res.status(403).json({ error: "Недостаточно прав" });
     · ответ 403 — «Недостаточно прав»
-- res.json({ duty: await mustReachCardView(card.client.id) });
+- const [duty, phoneHint] = await Promise.all([mustReachCardView(card.client.id), clientPhoneHint(card.client).…
+  · зовёт mustReachCardView()
+- res.json({ duty, phoneHint });
   · ответ 200
 
 ### GET /api/v1/must-reach/stats
@@ -23862,7 +23867,7 @@
           - sendPushToAgents([agentId], { title: "⏰ Клиент по вашему объекту ждёт звонка", body: `${client.fullName}: поз…
             · push-уведомление
         - если notDialableKept
-          - sendPushToAgents([agentId], { title: "Клиенту не дозвониться через CRM", body: `${client.fullName}: номер не …
+          - sendPushToAgents([agentId], { title: "Клиенту не дозвониться через CRM", body: `${client.fullName}: ${notDial…
             · push-уведомление
         - continue;
           · переходит к следующему

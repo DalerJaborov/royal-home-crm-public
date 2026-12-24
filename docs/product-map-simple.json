@@ -16,9 +16,9 @@
   "paths": 830,
   "cron": 176,
   "jobs": 37,
-  "conditions": 4700,
-  "untranslatedUnique": 570,
-  "untranslatedTotal": 717,
+  "conditions": 4701,
+  "untranslatedUnique": 571,
+  "untranslatedTotal": 718,
   "partialUnique": 1248,
   "translatedShare": 85
  },
@@ -479,6 +479,7 @@
   "path.dirname(path.resolve(full)) !== privateDirPath()",
   "payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…",
   "pendingDelayed(pending[0], new Date())",
+  "phoneDigitProblem(digits)?.tajik",
   "photo.originalThumbUrl && photo.thumbUrl && photo.thumbUrl !== photo.originalThumbUrl",
   "photo.originalUrl && photo.url !== photo.originalUrl",
   "previous != null && pct != null && Math.abs(pct) > JUMP_LIMIT_PCT && !opts.confirmJump",
@@ -21264,6 +21265,20 @@
        "c": []
       }
      ]
+    },
+    {
+     "t": "если phoneDigitProblem(digits)?.tajik",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: так нельзя",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "phoneDigitProblem(digits)?.tajik"
     },
     {
      "t": "если есть такая запись",
