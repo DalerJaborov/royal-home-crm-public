@@ -1,4 +1,5 @@
 import type { CallState } from "@royal-home/shared";
+import { ROBOT_CONNECT_NOTE_PREFIX } from "./outboundRedialPlan.js";
 import { prisma } from "../../db.js";
 import { ARCHIVE_REVIEW_NOTE_PREFIX } from "../archiveReviewCall.js";
 // Импорт напрямую из services/leads/firstCall.js, а не из бочки-реэкспорта
@@ -929,8 +930,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
   return call;
 }
 
-/** Подпись звонка «робот соединяет клиента с агентом» в хронологии (автодозвон «сначала клиент»). */
-export const ROBOT_CONNECT_NOTE_PREFIX = "Автодозвон: робот соединил клиента с агентом";
+/** Подпись звонка «робот соединяет клиента с агентом» — живёт в outboundRedialPlan.ts (без кругового импорта). */
+export { ROBOT_CONNECT_NOTE_PREFIX };
 /**
  * Честный итог «не соединили» (ревью 19.12.2026, п.7): «клиенту сказали» — только если станция доиграла фразу.
  * Во всех случаях клиент ответил роботу и ждёт звонка агента (серия — client_waiting).

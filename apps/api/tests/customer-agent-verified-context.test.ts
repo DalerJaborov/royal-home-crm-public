@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { minimizeCustomerAgentMemoryText, projectCustomerAgentMemory, customerMemoryFenceMatches,
+import { minimizeCustomerAgentMemoryText, projectCustomerAgentMemory, customerMemoryFenceMatches, customerExactFenceMatches,
   loadCustomerAgentVerifiedDmContext } from "../src/lib/customerAgentVerifiedContext.js";
+import type { CustomerMemoryFloor } from "../src/lib/customerMemoryContinuity.js";
 import { runCustomerAgentTurn, type CustomerCorePorts } from "../src/ai/customerAgentCore.js";
 import { createProviderOperation } from "../src/ai/providerContract.js";
 import type { CustomerFence } from "@royal-home/shared";
@@ -30,16 +31,33 @@ it("omits whole long records, respects aggregate UTF8/character budgets and does
   expect(out).toHaveLength(4); expect(Buffer.byteLength(out.map(t => t.text).join(""), "utf8")).toBe(12000);
   expect(projectCustomerAgentMemory([{ role: "user", text: "Объект " + "я".repeat(2000), observedAt: 1, stableKey: "long" }], 24000)).toEqual([]);
 });
-it.each(["ownershipEpoch", "bindingRevision", "scopeRevision", "policyRevision", "ownerToken", "nativeId", "inquiryId"] as const)("rejects changed historical %s without adopting a new controller", key => {
+const open = (f: CustomerFence, floorBindingRevision = "0"): CustomerMemoryFloor => ({ inquiryId: f.inquiryId, continuity: true, floorBindingRevision });
+it.each(["ownershipEpoch", "bindingRevision", "scopeRevision", "policyRevision", "ownerToken", "nativeId", "inquiryId"] as const)("exact fence (current input, carried inputs) rejects changed %s", key => {
   const old = fence(), current = structuredClone(old);
   if (key.endsWith("Revision") || key === "ownershipEpoch") current[key] = "2"; else current[key] = randomUUID();
-  expect(customerMemoryFenceMatches(old, current)).toBe(false);
+  expect(customerExactFenceMatches(old, current)).toBe(false);
+});
+it.each(["scopeRevision", "policyRevision", "ownerToken", "nativeId", "inquiryId"] as const)("history memory still rejects changed %s (no new controller adopted)", key => {
+  const old = fence(), current = structuredClone(old);
+  if (key.endsWith("Revision")) current[key] = "2"; else current[key] = randomUUID();
+  expect(customerMemoryFenceMatches(old, current, open(current))).toBe(false);
+});
+it("history memory survives grown binding/ownership of the same person, not a break, a decrease or the switch OFF", () => {
+  const old = fence(), current = { ...old, bindingRevision: "3", ownershipEpoch: "2", stateRevision: "9" };
+  expect(customerMemoryFenceMatches(old, current, open(current))).toBe(true);
+  expect(customerMemoryFenceMatches(old, current, open(current, "1"))).toBe(true);
+  // Chat rebound to another person at revision 2: older lines stay behind the break.
+  expect(customerMemoryFenceMatches(old, current, open(current, "2"))).toBe(false);
+  expect(customerMemoryFenceMatches(current, old, open(old))).toBe(false);
+  expect(customerMemoryFenceMatches(old, current, { ...open(current), continuity: false })).toBe(false);
+  expect(customerMemoryFenceMatches(old, current, { ...open(current), inquiryId: randomUUID() })).toBe(false);
 });
 it("allows older semantic counters only, not future counters or different namespace", () => {
   const old = fence(), current = { ...old, stateRevision: "10", intentRevision: "10" };
-  expect(customerMemoryFenceMatches(old, current)).toBe(true);
-  expect(customerMemoryFenceMatches(current, old)).toBe(false);
-  expect(customerMemoryFenceMatches(old, { ...current, endpoint: { ...current.endpoint, peerId: "foreign-peer" } })).toBe(false);
+  expect(customerMemoryFenceMatches(old, current, open(current))).toBe(true);
+  expect(customerMemoryFenceMatches(current, old, open(old))).toBe(false);
+  expect(customerMemoryFenceMatches(old, { ...current, endpoint: { ...current.endpoint, peerId: "foreign-peer" } }, open(current))).toBe(false);
+  expect(customerExactFenceMatches(old, current)).toBe(true);
 });
 it("JSON-shaped principal is rejected before any storage/current read", async () => {
   expect(await loadCustomerAgentVerifiedDmContext({ principal: { admission: {}, assurance: "protected_namespace" }, revision })).toEqual({ status: "held", reason: "original_context_changed" });

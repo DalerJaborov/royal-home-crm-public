@@ -37,6 +37,10 @@ export const AUTOMATION_SWITCH_KEYS = [
   "trashReturnOnMessageEnabled",
   // 24.12.2026 (поток N2): досье собеседника в чатах ядра — при создании чата и после хода (apps/api/src/lib/conversationDossier.ts).
   "chatDossierEnabled",
+  // 24.12.2026: правка сообщения клиентом (lib/messageEdits.ts) — ВЫКЛ, пока владелец не скажет «да» (подписка Meta на правки).
+  "clientMessageEditsEnabled",
+  // 24.12.2026 (поток V): бот помнит переписку после смены агента, заявки, Корзины и привязки карточки (apps/api/src/lib/customerMemoryContinuity.ts).
+  "botMemoryAcrossCardChangesEnabled",
   "notifyClientWaitingEnabled",
   "notifyRobotTookCallEnabled",
   "notifyTrashAnomalyEnabled",
@@ -145,6 +149,8 @@ export const AUTOMATION_SWITCH_DEFAULT_OFF: ReadonlySet<AutomationSwitchKey> = n
   // 29.11.2026: короткие ссылки идут на royalhome.tj/s/…, а маршрута на сайте ещё нет — включать после его выката.
   "smsShortLinksEnabled",
   "clientRecordResultEnabled",
+  // 24.12.2026: правки сообщений клиентов — включает руководитель; с включением CRM подписывается на правки у Meta.
+  "clientMessageEditsEnabled",
   // Ревью 25.11.2026: Telegram — канал кода входа, привязка по одному контакту слабее входа по СМС. Колонка `DEFAULT false`.
   "telegramPhoneLinkEnabled",
   // Владелец 26.11.2026: «Шабнам вступает сама в беседу в группах». Пробный режим (решает, но не пишет) — опция для
@@ -324,10 +330,20 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     on: "Клиент, чья карточка в Корзине, снова написал в тот же чат: карточка возвращается сама до ответа бота, прежнему агенту, если он работает, иначе в раздачу. Короткое «спасибо», смайлик и «не пишите мне» не возвращают. Если по словам не понять, по делу ли он пишет, или он прислал только голосовое или фото, руководство получает уведомление и решает само.",
     off: "Карточка остаётся в Корзине, руководство получает уведомление «клиент из Корзины написал снова» и решает само.",
   },
+  clientMessageEditsEnabled: {
+    title: "Клиент исправил сообщение — CRM это видит",
+    on: "Клиент исправил сообщение в Instagram, Messenger, WhatsApp или Telegram: в переписке новый текст с пометкой «изменено», старый остаётся в истории. Исправленный номер попадает в карточку (или запасным), агенту приходит уведомление. CRM подписывается у Meta на правки сообщений.",
+    off: "Как раньше: правки сообщений не разбираются, в переписке остаётся первый текст.",
+  },
   chatDossierEnabled: {
     title: "Досье собеседника из чатов",
     on: "У каждого, кто пишет в Instagram, Messenger, WhatsApp или чат сайта, есть досье: кто он (покупает, продаёт, ищет работу), район, комнаты, бюджет со слов, язык и фото профиля, если канал его отдаёт. Заполняется после ответа бота и видно в «Что знает бот». Номер телефона туда не пишется.",
     off: "Основной бот не заводит и не пополняет досье из чатов и не берёт фото профиля. Резервный (старый) бот, если он отвечает, ведёт досье как раньше. Уже заведённые досье остаются как есть.",
+  },
+  botMemoryAcrossCardChangesEnabled: {
+    title: "Бот помнит переписку после смены агента или карточки",
+    on: "Клиенту назначили другого агента, по нему завели заявку, вернули его карточку из Корзины или привязали чат к карточке: бот продолжает разговор с того же места, помнит слова клиента и показанные варианты. Если чат привязали к карточке другого человека или его досье слили с другим, бот начинает разговор заново.",
+    off: "Как до 24.12.2026: после любой такой смены бот начинает переписку заново и может переспросить то, что клиент уже сказал.",
   },
   notifyClientWaitingEnabled: {
     title: "Напоминание «клиент молчит 30 минут»",
@@ -753,7 +769,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     keys: ["missedCallDutyPushEnabled", "shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "newcomerAcademyStepEnabled", "smsShortLinksEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "botOptOutReplyEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled", "chatDossierEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "botOptOutReplyEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled", "chatDossierEnabled", "clientMessageEditsEnabled", "botMemoryAcrossCardChangesEnabled"] },
   { id: "shabnam", title: "Шабнам сама пишет и считает", keys: SHABNAM_ROLE_SWITCH_KEYS },
 ];
 

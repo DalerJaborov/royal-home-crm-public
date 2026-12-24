@@ -5,6 +5,8 @@ export const REAL_CALL_CONTACT_WHERE = {
   type: "CALL",
   // Звонок-разбор из Корзины (lib/archiveReviewCall.ts) не контакт агента с клиентом.
   archiveReview: false,
+  // Робот вместо человека — не контакт (24.12.2026, lib/telephony/robotAnsweredSettle.ts).
+  answeredByRobot: null,
   OR: [
     { callAttempt: "TALKED" },
     { recordingDurationSec: { gt: 0 } },

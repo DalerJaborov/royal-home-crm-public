@@ -82,7 +82,12 @@ function stubStation(listing: () => string[], fileDelayMs = 0) {
   const stats = { files: [] as string[], concurrent: 0, maxConcurrent: 0 };
   const fetchMock = vi.fn(async (url: string) => {
     if (String(url).endsWith("/")) {
-      const html = listing().map((n) => `<a href="${n}">${n}</a>`).join("\n");
+      // Файл лежит только в папке СВОЕГО дня, как на живой станции: сразу после полуночи поиск смотрит и вчерашнюю папку.
+      const inThisDay = (name: string) => {
+        const day = /-(20\d{2})(\d{2})(\d{2})-\d{6}-/.exec(name);
+        return !day || String(url).endsWith(`/${day[1]}/${day[2]}/${day[3]}/`);
+      };
+      const html = listing().filter(inThisDay).map((n) => `<a href="${n}">${n}</a>`).join("\n");
       return { ok: true, status: 200, text: async () => html } as unknown as Response;
     }
     stats.files.push(decodeURIComponent(String(url)));

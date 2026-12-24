@@ -28,6 +28,7 @@ import { findAgentsWithPermission } from "../../lib/recipients.js";
 import { closeLeadPushNotifications, sendPushToAgents } from "../../push.js";
 import { recordInterest } from "../../lib/propertyInterest.js";
 import { findAgentShowingConflict, notifySellerOfShowing, showingTimeLabel } from "../../lib/showingBooking.js";
+import { dismissRobotMarkAfterHumanOutcome } from "../../lib/telephony/robotAnsweredSettle.js";
 import { logTimeline } from "../../lib/timeline.js";
 
 export const interactionsRouter = Router();
@@ -158,6 +159,13 @@ interactionsRouter.post("/:id/interactions", requireAuth, async (req, res) => {
     throw err;
   });
   if (!interaction) return res.status(404).json({ error: "Объект не найден" });
+
+  // Агент записал итог разговора — значит, говорил человек: отметка «ответил робот» по звонкам клиента за сутки ошибочна
+  // (lib/telephony/robotAnsweredSettle.ts, ревью #648). После записи; сбой не ломает ответ агенту.
+  if (data.type === "CALL" && data.outcome && data.outcome !== "NO_ANSWER") {
+    await dismissRobotMarkAfterHumanOutcome(client.id).catch((err) =>
+      console.error("[robot-answered] снять отметку после итога агента:", err instanceof Error ? err.message : err));
+  }
 
   /**
    * Назначенный показ — самый сильный сигнал интереса к объекту (вес 5, см.

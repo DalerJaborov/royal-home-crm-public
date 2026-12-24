@@ -1,4 +1,4 @@
-import { tajikPhoneOrNull } from "@royal-home/shared";
+import { ownerContactPhones, tajikPhoneOrNull } from "@royal-home/shared";
 /**
  * РАЗБОР ОБЪЯВЛЕНИЯ, НАПИСАННОГО ЧЕЛОВЕКОМ.
  *
@@ -212,13 +212,10 @@ export function normalizeTjPhone(raw: string | null | undefined): string | null 
   // Не «последние девять цифр» (24.12.2026): от «+992» с восемью цифрами хвост брал цифру кода
   // страны и собирал ЧУЖОЙ живой номер. Только целые таджикские записи — общим правилом («+992», «00992»,
   // «0 …», девять цифр). Два номера в одном поле («93… , 98…» или через пробел) — как раньше, последний.
-  const whole = tajikPhoneOrNull(raw);
-  if (whole) return whole;
-  const text = String(raw ?? "");
-  const parts = text.split(/[,;\/|\n]+|\s+(?:или|и|ё|or)\s+/i).map((p) => tajikPhoneOrNull(p));
-  const fromParts = parts.filter((p): p is string => !!p).at(-1);
-  if (fromParts) return fromParts;
-  return extractAllPhones(text).map((p) => tajikPhoneOrNull(p)).filter((p): p is string => !!p).at(-1) ?? null;
+  // Одна дверь с полем собственника (ownerContactPhones): из двух номеров — первый, таджикский.
+  const fromField = ownerContactPhones(raw).map((p) => tajikPhoneOrNull(p)).find((p): p is string => !!p);
+  if (fromField) return fromField;
+  return extractAllPhones(String(raw ?? "")).map((p) => tajikPhoneOrNull(p)).find((p): p is string => !!p) ?? null;
 }
 
 /** Промис с явным потолком ожидания — без него зависший вызов держит чат сотрудника. */

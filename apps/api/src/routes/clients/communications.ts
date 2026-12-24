@@ -327,6 +327,8 @@ export async function originateCallToClient(
           ? `Звонок инициирован из CRM на дополнительный номер (${options.phoneOverride})`
           : "Звонок инициирован из CRM",
       continuesInteractionId: options?.continuesInteractionId,
+      // Факт станции для «кто ответил: робот агента или клиента» (lib/telephony/robotAnsweredSettle.ts).
+      agentLeg: agentMobile ? "mobile" : "extension",
     });
 
     if (result.channelId) {

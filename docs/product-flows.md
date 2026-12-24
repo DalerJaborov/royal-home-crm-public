@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **831**. Развилок в самих путях: **2628**; вместе с задачами по расписанию и фоновыми заданиями — **4798**. Модулей: **93**.
+Путей: **831**. Развилок в самих путях: **2629**; вместе с задачами по расписанию и фоновыми заданиями — **4801**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -3004,6 +3004,9 @@
 - если !interaction
   - return res.status(404).json({ error: "Объект не найден" });
     · ответ 404 — «Объект не найден»
+- если data.type === "CALL" && data.outcome && data.outcome !== "NO_ANSWER"
+  - await dismissRobotMarkAfterHumanOutcome(client.id).catch((err)
+    · зовёт dismissRobotMarkAfterHumanOutcome()
 - если data.type === "SHOWING" && data.propertyId
   - void recordInterest(data.propertyId, "SHOWING", client.id);
     · зовёт recordInterest()
@@ -4058,13 +4061,6 @@
 
 `apps/api/src/routes/clients/card.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
 
-- const storedPhones = await prisma.client.findUnique({ where: { id: req.params.id }, select: { phone: true, wh…
-  · читает в базе: client
-- const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedPhones, ["phone", "whats…
-  · проверяет данные схемой clientUpdateSchema
-- если !parsed.success
-  - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
-    · ответ 400 — «Неверные данные»
 - const ownAgentId = scopeToOwnAgent(req);
   · зовёт scopeToOwnAgent()
 - const existing = await prisma.client.findUnique({ where: { id: req.params.id } });
@@ -4083,6 +4079,11 @@
 - если patchDenied
   - return res.status(403).json({ error: patchDenied });
     · ответ 403
+- const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, existing, ["phone", "whatsappP…
+  · проверяет данные схемой clientUpdateSchema
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
+    · ответ 400 — «Неверные данные»
 - если parsed.data.fullName !== undefined
   - если !canSeePhone || !canSeeOrigin
     - если shown !== existing.fullName && parsed.data.fullName.trim() === shown.trim()
@@ -13572,13 +13573,6 @@
 - если !removal.success
   - return res.status(400).json({ error: removal.error.issues[0]?.message ?? "Неверная причина снятия" });
     · ответ 400
-- const storedOwner = await prisma.property.findUnique({ where: { id: req.params.id }, select: { ownerContact: …
-  · читает в базе: property
-- const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedOwner, ["ownerContact"…
-  · проверяет данные схемой propertyUpdateSchema
-- если !parsed.success
-  - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
-    · ответ 400 — «Неверные данные»
 - const registryChoice = registryChoiceBodySchema.safeParse(req.body ?? {});
   · проверяет данные схемой registryChoiceBodySchema
 - если !registryChoice.success
@@ -13592,6 +13586,11 @@
 - если !canManageProperty(req, existing)
   - return res.status(403).json({ error: "Недостаточно прав" });
     · ответ 403 — «Недостаточно прав»
+- const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, existing, ["ownerContact"]));
+  · проверяет данные схемой propertyUpdateSchema
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
+    · ответ 400 — «Неверные данные»
 - const maskedField = maskedTextField(parsed.data as Record<string, unknown>, existing as unknown as Record<str…
   · зовёт maskedTextField()
 - если maskedField
@@ -13635,8 +13634,8 @@
   - если isHiddenTextEcho((data as Record<string, unknown>)[key])
     - delete (data as Record<string, unknown>)[key];
       · дословно из кода
-- если data.ownerContact?.trim() && phoneTail(data.ownerContact) !== phoneTail(existing.ownerContact ?? "")
-  - const staffMatch = await findStaffPhone([data.ownerContact]);
+- если newOwnerPhones.length && phoneTail(newOwnerPhones[0]) !== phoneTail(ownerContactPhones(existing.ownerContact)…
+  - const staffMatch = await findStaffPhone(newOwnerPhones);
     · зовёт findStaffPhone()
   - если staffMatch
     - return res.status(409).json({ error: staffPhoneError(staffMatch), code: STAFF_PHONE_ERROR_CODE });
@@ -19739,6 +19738,8 @@
       · ответ 200
 - handleWhatsappCallEvents(req.body);
   · зовёт handleWhatsappCallEvents()
+- void trackBackgroundTask(handleMessageEditWebhook(req.body));
+  · зовёт trackBackgroundTask()
 - await learnWhatsappOwnNumbersFromWebhook(req.body);
   · зовёт learnWhatsappOwnNumbersFromWebhook()
 - const durableIngress = await persistVerifiedCustomerIngressBatch(req);
@@ -24837,6 +24838,11 @@
 - пробует
   - const { people, missed } = await runMetaInboxReconcile();
     · зовёт runMetaInboxReconcile()
+    - const editsOn = await automationSwitchOn("clientMessageEditsEnabled").catch(()
+      · зовёт automationSwitchOn()
+    - если editsOn
+      - await sweepPendingMessageEdits(now).catch((err)
+        · запись в журнал ошибок
     - пробует
       - если !(await isMetaEnabled())
         - return { ...result, skipped: "meta_disabled" };
@@ -24863,6 +24869,9 @@
             · запись в журнал ошибок
           - continue;
             · переходит к следующему
+        - если editsOn
+          - await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId]…
+            · запись в журнал ошибок
         - const incoming = incomingFromGraph(page.ownIds?.length ? page.ownIds : page.pageId, body, now, { graceMs: GRA…
           · зовёт incomingFromGraph()
         - const known = await knownMessageIds(incoming, channel);

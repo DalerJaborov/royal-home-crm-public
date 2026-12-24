@@ -125,6 +125,8 @@ export async function dialOperatorThenClient(input: {
         actor: { kind: "agent", agentId: operator.id },
         type: "CALL",
         notes: `${input.notePrefix ?? CALLBACK_CALL_NOTE_PREFIX}: ${topic}`,
+        // Факт станции для «кто ответил: робот агента или клиента» (lib/telephony/robotAnsweredSettle.ts).
+        agentLeg: agentMobile ? "mobile" : "extension",
       });
       interactionId = interaction.id;
       if (result.channelId) {

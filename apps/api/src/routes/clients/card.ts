@@ -455,6 +455,7 @@ cardRouter.get("/:id", requireAuth, async (req, res) => {
             archiveReview: false,
             ...visibleInteractionWhere(investigationViewerRole(req)),
             recordingDurationSec: { gte: s?.leadCallMinSeconds ?? 30 },
+            answeredByRobot: null, // робот вместо человека — не разговор (24.12.2026)
           },
         })
       ),
@@ -1151,12 +1152,6 @@ cardRouter.post("/", requireAuth, async (req, res) => {
 });
 
 cardRouter.patch("/:id", requireAuth, async (req, res) => {
-  // Номера, которые не меняли, заново не проверяются (lib/unchangedPhoneFields.ts, 24.12.2026).
-  const storedPhones = await prisma.client.findUnique({ where: { id: req.params.id }, select: { phone: true, whatsappPhone: true, extraPhones: true } });
-  const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedPhones, ["phone", "whatsappPhone", "extraPhones"]));
-  if (!parsed.success) {
-    return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
-  }
   const ownAgentId = scopeToOwnAgent(req);
   const existing = await prisma.client.findUnique({ where: { id: req.params.id } });
   if (!existing) return res.status(404).json({ error: "Клиент не найден" });
@@ -1170,6 +1165,12 @@ cardRouter.patch("/:id", requireAuth, async (req, res) => {
   // foreignWriteDenied: «видеть все» само по себе права писать не даёт.
   const patchDenied = foreignWriteDenied(req, existing, ownAgentId);
   if (patchDenied) return res.status(403).json({ error: patchDenied });
+  // Номера, которые не меняли, заново не проверяются (lib/unchangedPhoneFields.ts, 24.12.2026). Сравнение —
+  // ПОСЛЕ проверки доступа: иначе разница «400 / 403» подсказывала бы чужому, совпал ли его номер с сохранённым.
+  const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, existing, ["phone", "whatsappPhone", "extraPhones"]));
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
+  }
 
   // ИМЯ, КОТОРОЕ ЧЕЛОВЕКУ ПОКАЗАНО СКРЫТЫМ, ЕГО ЖЕ СОХРАНЕНИЕМ НЕ ПЕРЕПИСЫВАЕТСЯ
   // (аудит 23.09.2026, №67). Кому номер скрыт, тот видит имя с «•» вместо цифр или

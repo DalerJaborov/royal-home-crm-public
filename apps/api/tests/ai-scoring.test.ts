@@ -104,17 +104,21 @@ describe("Скоринг видит живую переписку, а не то�
   });
 
   it("сводка: «Откуда» и дата прихода берутся из базы, выдуманная дата модели не доезжает до карточки (06.12.2026)", async () => {
+    // Выдуманные даты заведомо не сегодняшние: с датой «25 декабря» тест падал каждый год 25 декабря
+    // (сегодняшняя дата прихода — настоящая, код её справедливо оставляет).
+    const months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+    const inventedDay = `25 ${months[(new Date().getUTCMonth() + 6) % 12]}`;
     aiReply = {
       score: 50,
       reason: "Присматривается",
-      insight: ["Ищет: 2-комнатную.", "Откуда: WhatsApp, 20.12.2026.", "Дальше: показ 25 декабря."].join("\n"),
+      insight: ["Ищет: 2-комнатную.", "Откуда: WhatsApp, 20.12.2019.", `Дальше: показ ${inventedDay}.`].join("\n"),
     };
     await scoreClient(clientId);
     const client = await prisma.client.findUnique({ where: { id: clientId } });
     const createdLabel = new Date(client!.createdAt.getTime() + 5 * 3600_000).toISOString().slice(0, 10).split("-").reverse().join(".");
     expect(client?.aiInsight).toContain(`Откуда: WhatsApp, ${createdLabel}`);
-    expect(client?.aiInsight).not.toContain("20.12.2026");
-    expect(client?.aiInsight).not.toContain("25 декабря");
+    expect(client?.aiInsight).not.toContain("20.12.2019");
+    expect(client?.aiInsight).not.toContain(inventedDay);
   });
 
   it("нет ни хронологии, ни переписки — модель всё равно вызывается честным текстом", async () => {

@@ -5,6 +5,7 @@ import type { inspectCustomerWriteAuthority } from "./customerState.js";
 import { customerDeliveryFenceSchema } from "./customerDeliveryContracts.js";
 import { decodeCustomerOutboxPayload } from "./customerOutboxCodec.js";
 import { recruitmentRequiredQuestion } from "../ai/customerAgentRecruitmentProtocol.js";
+import { customerMemoryRevisionsContinue, readCustomerMemoryFloor } from "./customerMemoryContinuity.js";
 
 type Grant = NonNullable<ReturnType<typeof inspectCustomerWriteAuthority>>;
 type Source = Pick<Grant, "fence" | "eventKey" | "order">;
@@ -29,10 +30,10 @@ export async function readRecruitmentAnsweredFactTx(tx: TxClient, grant: Source,
   }, include: { attempts: { where: { outcome: "ACCEPTED", providerMid: { not: null }, finishedAt: { not: null } }, take: 1 } } });
   if (!part || !part.ticketEventKey || part.sourceKey !== part.ticketEventKey || !part.attempts[0] ||
     part.attempts[0].endpointScopeId !== part.endpointScopeId || part.attempts[0].claimRevision !== part.claimRevision) return null;
-  const fence = customerDeliveryFenceSchema.safeParse(part.fenceJson);
+  const fence = customerDeliveryFenceSchema.safeParse(part.fenceJson), floor = await readCustomerMemoryFloor(grant.fence.inquiryId, tx);
   if (!fence.success || fence.data.inquiryId !== grant.fence.inquiryId || fence.data.nativeId !== grant.fence.nativeId ||
     !isDeepStrictEqual(fence.data.endpoint, grant.fence.endpoint) || fence.data.ownerToken !== grant.fence.ownerToken ||
-    fence.data.bindingRevision !== grant.fence.bindingRevision || fence.data.ownershipEpoch !== grant.fence.ownershipEpoch ||
+    !customerMemoryRevisionsContinue(fence.data, grant.fence, floor) ||
     fence.data.scopeRevision !== grant.fence.scopeRevision || fence.data.policyRevision !== grant.fence.policyRevision) return null;
   try {
     const payload = decodeCustomerOutboxPayload(part);
