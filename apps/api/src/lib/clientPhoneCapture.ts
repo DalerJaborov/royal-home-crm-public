@@ -47,7 +47,7 @@ export async function phoneTakenElsewhere(db: TxClient, clientId: string, identi
   return staff.some(a=>a.phone && fullPhoneIdentity(a.phone)===identity);
 }
 
-type Source = { kind: "CALL" | "CONVERSATION"; id: string; at: Date; text: string; clientId: string; telegram?: boolean };
+export type Source = { kind: "CALL" | "CONVERSATION"; id: string; at: Date; text: string; clientId: string; telegram?: boolean };
 /** Исход записи: saved — записан; skipped — правило не дало записывать (повтор бесполезен); conflict — карточку
  *  поменяли параллельно (оптимистичная проверка), повтор может пройти. */
 export type ClientPhoneCaptureOutcome = "saved" | "skipped" | "conflict";
@@ -70,10 +70,15 @@ export async function captureClientPhoneWithRetry(source: Source, attempts = 3,
   return false;
 }
 
-export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxClient): Promise<ClientPhoneCaptureOutcome> {
+/**
+ * ЧЕЙ НОМЕР В ТЕКСТЕ — ОДНО ПРАВИЛО (ревью #651): «мой номер …», ответ на вопрос бота о номере, голый номер по правилу
+ * рубильника; номер третьего лица («номер хозяина», «жены»), номер агентства — не факт. Им пользуются дверь номера ниже
+ * и правка сообщения клиентом (lib/messageEdits.ts) — второй, более мягкой двери нет.
+ */
+export async function clientOwnPhoneFact(source: Source, tx?: TxClient): Promise<{ fact: { phone: string; correction: boolean }; contextual: boolean } | null> {
   let fact=explicitOwnPhoneFact(source.text,source.kind);
   const conversationText = !fact && source.kind === "CONVERSATION" && !source.telegram;
-  /** Факт взят из ответа на вопрос бота «есть ещё номер?» — его перепроверяем под замком ниже. */
+  /** Факт взят из ответа на вопрос бота «есть ещё номер?» — его перепроверяем под замком в двери. */
   let contextual = false;
   if (conversationText && Number.isFinite(source.at.getTime())) {
     const conversation = await (tx ?? prisma).botConversation.findUnique({ where: { id: source.id }, select: { clientId: true, messages: true } });
@@ -83,10 +88,17 @@ export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxC
       if (!fact) fact = await bareConversationFact(source.text, conversation.messages, source.at);
     }
   }
-  if(!fact || !Number.isFinite(source.at.getTime())) return "skipped";
-  // Номер самого агентства, процитированный клиентом, — не его номер (ревью #497, S5). Сотрудники — ниже, под замком.
-  if (isOwnAgencyNumber(fact.phone)) return "skipped";
-  const acceptedFact = fact;
+  if(!fact || !Number.isFinite(source.at.getTime())) return null;
+  // Номер самого агентства, процитированный клиентом, — не его номер (ревью #497, S5). Сотрудники — в двери, под замком.
+  if (isOwnAgencyNumber(fact.phone)) return null;
+  return { fact, contextual };
+}
+
+export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxClient): Promise<ClientPhoneCaptureOutcome> {
+  const found = await clientOwnPhoneFact(source, tx);
+  if (!found) return "skipped";
+  const contextual = found.contextual;
+  const acceptedFact = found.fact;
   const apply=async(db:TxClient):Promise<ClientPhoneCaptureOutcome>=>{
     const identity=fullPhoneIdentity(acceptedFact.phone);
     await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`client-phone:${identity}`}))`;

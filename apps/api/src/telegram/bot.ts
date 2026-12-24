@@ -394,7 +394,9 @@ async function dispatchTelegramUpdate(update: TelegramUpdate): Promise<TelegramU
     // Клиент в личном чате исправил сообщение (24.12.2026): та же дверь правок, что у Meta (lib/messageEdits.ts).
     const edited = update.edited_message;
     const editedText = edited.text ?? edited.caption;
-    if (edited.chat?.type === "private" && typeof editedText === "string") {
+    const editsOn = edited.chat?.type === "private" && typeof editedText === "string"
+      && (await import("../lib/automationSwitches.js").then((m) => m.automationSwitchOn("clientMessageEditsEnabled")).catch(() => false));
+    if (editsOn && typeof editedText === "string") {
       const { applyClientMessageEdit } = await import("../lib/messageEdits.js");
       await applyClientMessageEdit({ channel: "TELEGRAM", senderId: String(edited.chat.id), mid: String(edited.message_id), text: editedText,
         version: typeof edited.edit_date === "number" ? edited.edit_date : null,

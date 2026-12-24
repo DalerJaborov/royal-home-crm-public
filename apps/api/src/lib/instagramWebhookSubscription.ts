@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { automationSwitchOn } from "./automationSwitches.js";
 import { prisma } from "../db.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { describeError, GRAPH_VERSION, instagramApiUrl, instagramRequest, isFacebookLoginToken } from "../messengers/meta.js";
@@ -38,9 +39,10 @@ import { autoLinkInstagramPages, instagramRouteForToken, pageMessagingSubscribed
 /** Без этих событий аккаунт глух: личные сообщения, кнопки, переход с рекламы, комментарии. */
 export const REQUIRED_INSTAGRAM_FIELDS = ["messages", "messaging_postbacks", "messaging_referral", "comments"] as const;
 /**
- * Желательные поля (24.12.2026): правка сообщения клиентом (`message_edit`, lib/messageEdits.ts). Подписываются ОТДЕЛЬНЫМ
- * запросом после обязательных: приложение, которому Meta это поле не даёт, не должно ломать починку обязательных.
- * Отказ — молча (без него работает сверка переписки раз в 10 минут, lib/metaInboxReconcile.ts).
+ * Желательные поля (24.12.2026): правка сообщения клиентом (`message_edit`, lib/messageEdits.ts). Подписываются ТОЛЬКО
+ * при включённом выключателе «Клиент исправил сообщение» (clientMessageEditsEnabled, по умолчанию ВЫКЛ): сам выкат и
+ * обычный обход подписку у Meta не меняют. Отдельным запросом после обязательных: приложение, которому Meta это поле
+ * не даёт, не должно ломать починку обязательных. Отказ — молча.
  */
 export const OPTIONAL_INSTAGRAM_FIELDS = ["message_edit"] as const;
 
@@ -99,6 +101,7 @@ const optionalRefusedUntil = new Map<string, number>();
 async function addOptionalInstagramFields(token: string, current: string[]): Promise<string[]> {
   const missing = OPTIONAL_INSTAGRAM_FIELDS.filter((f) => !current.includes(f));
   if (!missing.length) return current;
+  if (!(await automationSwitchOn("clientMessageEditsEnabled"))) return current;
   // Meta отказала в желательном поле — не дёргаем её каждый обход: повтор через сутки.
   const key = createHash("sha256").update(token).digest("hex").slice(0, 16);
   if ((optionalRefusedUntil.get(key) ?? 0) > Date.now()) return current;

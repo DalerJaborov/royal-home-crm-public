@@ -3,7 +3,7 @@ import { prisma } from "../db.js";
 import { extractAllPhones, looksDialable } from "./shared/phoneText.js";
 import { fullPhoneIdentity } from "./clientPhoneFacts.js";
 import { scrubMentionedClientPhonesInText } from "./clientPhoneMasking.js";
-import { phoneTakenElsewhere } from "./clientPhoneCapture.js";
+import { clientOwnPhoneFact, phoneTakenElsewhere } from "./clientPhoneCapture.js";
 import { isOwnAgencyNumber } from "./publicAgencyContact.js";
 import { followSellerPhoneChange } from "./propertyOwnerRelink.js";
 import { createNotification } from "./notifications.js";
@@ -11,6 +11,7 @@ import { logTimeline } from "./timeline.js";
 import { logSystemError } from "./systemError.js";
 import { describeError } from "./describeError.js";
 import { parseMessageEditEvents } from "../messengers/messageEditEvents.js";
+import { automationSwitchOn } from "./automationSwitches.js";
 
 /**
  * КЛИЕНТ ИСПРАВИЛ СООБЩЕНИЕ (24.12.2026). Живой случай: клиент написал номер без одной цифры, через минуту исправил
@@ -75,13 +76,15 @@ async function processEdit(edit: ClientMessageEdit, editKey: string, now: Date):
   let clientId: string | null = found?.clientId ?? null;
   if (found) {
     outcome = await rewriteMessage(found.id, found.telegram, found.clientId, edit);
+    if (outcome === "applied" && !found.clientId && !found.telegram) await reopenLeadIntake(found.id, edit.mid);
   } else if (edit.source === "reconcile") {
     outcome = "not_found"; // сверка видит только то, что уже лежит в переписке
   } else {
     // Сообщение ещё не легло (окно склейки) — ждём прохода. Дольше — оно склеено под чужим mid или ушло из ленты: только номер.
     if (now.getTime() - edit.at.getTime() < EDIT_WAIT_FOR_MESSAGE_MS) return "pending";
     const latest = await latestConversation(edit);
-    if (latest?.clientId) await reconcileEditedPhone({ clientId: latest.clientId, conversationId: latest.id, oldText: null, newText: edit.text });
+    if (latest?.clientId) await reconcileEditedPhone({ clientId: latest.clientId, conversationId: latest.id, telegram: edit.channel === "TELEGRAM",
+      at: edit.at, oldText: null, newText: edit.text });
     outcome = latest ? "phone_only" : "not_found";
     conversationId = latest?.id ?? null;
     clientId = latest?.clientId ?? null;
@@ -107,12 +110,57 @@ async function findConversation(edit: ClientMessageEdit): Promise<{ id: string; 
   return rows[0] ? { ...rows[0], telegram: false } : null;
 }
 
+/**
+ * Аккаунты компании, на которые пришла правка (ревью #651, п.4): один и тот же человек может писать двум нашим номерам
+ * или страницам — переписка берётся только того аккаунта, куда пришла правка. null — фильтра нет (Telegram, старые
+ * переписки без аккаунта); [] — аккаунт незнаком: «последнюю переписку» не угадываем.
+ */
+async function companyAccountIds(edit: ClientMessageEdit): Promise<string[] | null> {
+  if (edit.channel === "TELEGRAM" || !edit.accountExternalId) return null;
+  const x = edit.accountExternalId;
+  const rows = await prisma.messengerAccount.findMany({
+    where: { channel: edit.channel, OR: [{ externalId: x }, { messagingId: x }, { pageId: x }, { extraExternalIds: { has: x } }] },
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}
+
 async function latestConversation(edit: ClientMessageEdit): Promise<{ id: string; clientId: string | null } | null> {
   if (edit.channel === "TELEGRAM") {
     return prisma.telegramConversation.findFirst({ where: { chatId: edit.senderId }, select: { id: true, clientId: true } });
   }
-  return prisma.botConversation.findFirst({ where: { channel: edit.channel, subscriberId: edit.senderId },
-    orderBy: { lastMessageAt: "desc" }, select: { id: true, clientId: true } });
+  const accounts = await companyAccountIds(edit);
+  if (accounts && !accounts.length) {
+    // Аккаунт незнаком — только если у компании вообще нет заведённых аккаунтов этого канала (прежняя схема настроек).
+    const any = await prisma.messengerAccount.count({ where: { channel: edit.channel } });
+    if (any > 0) return null;
+  }
+  const pick = (accountFilter: object) => prisma.botConversation.findFirst({
+    where: { channel: edit.channel, subscriberId: edit.senderId, ...accountFilter },
+    orderBy: { lastMessageAt: "desc" }, select: { id: true, clientId: true },
+  });
+  if (!accounts?.length) return pick({});
+  // Переписка того аккаунта; нет — старая переписка без аккаунта (до заведения аккаунтов), но не чужого аккаунта.
+  return (await pick({ accountId: { in: accounts } })) ?? pick({ accountId: null });
+}
+
+/**
+ * НОВЫЙ ЛИД: карточки ещё нет (номер был неверный — бот переспросил, карточка не завелась), клиент исправил сообщение.
+ * Исправленный номер идёт обычным приёмом заявок — сторожем лидов (lib/phoneLeadWatchdog.ts), а не своей дверью: его
+ * отметка попытки сдвигается на момент исправленного сообщения, и следующий проход перечитывает его (ревью #651, п.2).
+ */
+async function reopenLeadIntake(conversationId: string, mid: string): Promise<void> {
+  const rows = await prisma.$queryRaw<Array<{ at: string | null }>>`
+    SELECT m.elem ->> 'at' AS "at" FROM "BotConversation" c
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c."messages") = 'array' THEN c."messages" ELSE '[]'::jsonb END) AS m(elem)
+    WHERE c."id" = ${conversationId} AND m.elem ->> 'role' = 'user' AND m.elem ->> 'mid' = ${mid} LIMIT 1`;
+  const at = rows[0]?.at ? new Date(rows[0].at) : null;
+  if (!at || Number.isNaN(at.getTime())) return;
+  const before = new Date(at.getTime() - 1);
+  await prisma.botConversation.updateMany({
+    where: { id: conversationId, clientId: null, watchdogAttemptedAt: { gte: before } },
+    data: { watchdogAttemptedAt: before },
+  });
 }
 
 /**
@@ -138,7 +186,8 @@ async function rewriteMessage(conversationId: string, telegram: boolean, clientI
   };
   let masked = await mask();
   if (!sameClientText(oldContent, masked) && clientId) {
-    await reconcileEditedPhone({ clientId, conversationId, oldText: oldContent.includes("\n") ? null : oldContent, newText: edit.text });
+    const at = typeof before.message.at === "string" && !Number.isNaN(Date.parse(before.message.at)) ? new Date(before.message.at) : edit.at;
+    await reconcileEditedPhone({ clientId, conversationId, telegram, at, oldText: oldContent.includes("\n") ? null : oldContent, newText: edit.text });
     masked = await mask();
   }
   const table = telegram ? "TelegramConversation" : "BotConversation";
@@ -181,20 +230,18 @@ async function readMessage(db: Db, conversationId: string, telegram: boolean, mi
 const digitsOf = (s: string) => s.replace(/\D/g, "");
 
 /**
- * Номер из исправленного сообщения. Карточку меняем, только если прежний текст ЭТОГО сообщения содержал номер карточки
- * (значит, номер взят из него; номер, который человек поменял руками, там уже не найдётся) и по номеру ещё ни разу
- * не поговорили (рабочий номер не трогаем). Иначе — запасной номер. Номер другой карточки, сотрудника или самого агентства
- * не пишем вовсе. Под теми же замками, что дверь номера (clientPhoneCapture.ts). Агенту — уведомление и запись в истории.
+ * Номер из исправленного сообщения — ТЕМИ ЖЕ ПРАВИЛАМИ, ЧТО ДВЕРЬ НОМЕРА (clientPhoneCapture.clientOwnPhoneFact, ревью #651,
+ * п.3): только свой номер клиента; номер третьего лица («номер хозяина», «жены»), агентства, сотрудника, другой карточки —
+ * не пишем. Карточку меняем только при ЯВНОМ исправлении: прежний текст ЭТОГО сообщения содержал номер карточки, а новый
+ * текст его больше не содержит и даёт другой свой номер; и по номеру ещё ни разу не поговорили. Номер, просто убранный
+ * из текста, ничего не меняет. Иначе — запасной. Под теми же замками, что дверь номера. Агенту — уведомление и история.
  */
-export async function reconcileEditedPhone(input: { clientId: string; conversationId: string; oldText: string | null; newText: string }):
-  Promise<"replaced" | "added" | "conflict" | "none"> {
-  const candidates = extractAllPhones(input.newText).filter((p) => looksDialable(p) && !isOwnAgencyNumber(p));
-  if (!candidates.length) return "none";
-  const stored = await prisma.client.findUnique({ where: { id: input.clientId }, select: { phone: true, whatsappPhone: true, extraPhones: true } });
-  const knownBefore = new Set([stored?.phone, stored?.whatsappPhone, ...(stored?.extraPhones ?? [])].filter((p): p is string => !!p).map(fullPhoneIdentity));
-  // Первый номер текста, которого в карточке ещё нет: «мой (тот же), жены (новый)» — новый второй.
-  const newPhone = candidates.find((p) => !knownBefore.has(fullPhoneIdentity(p)));
-  if (!newPhone) return "none";
+export async function reconcileEditedPhone(input: { clientId: string; conversationId: string; telegram: boolean; at: Date; oldText: string | null;
+  newText: string }): Promise<"replaced" | "added" | "conflict" | "none"> {
+  const found = await clientOwnPhoneFact({ kind: "CONVERSATION", id: input.conversationId, at: input.at, text: input.newText,
+    clientId: input.clientId, telegram: input.telegram });
+  if (!found || !looksDialable(found.fact.phone) || isOwnAgencyNumber(found.fact.phone)) return "none";
+  const newPhone = found.fact.phone;
   const identity = fullPhoneIdentity(newPhone);
   const result = await prisma.$transaction(async (db) => {
     await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`client-phone:${identity}`}))`;
@@ -277,7 +324,18 @@ export function sameClientText(stored: string, typed: string): boolean {
   };
   if (eq(stored, typed)) return true;
   if (stored.length > typed.length && stored[stored.length - typed.length - 1] === "\n" && eq(stored.slice(-typed.length), typed)) return true;
-  return stored.endsWith(`${EDIT_MARK}${typed}`);
+  if (stored.endsWith(`${EDIT_MARK}${typed}`)) return true;
+  // Ревью #651, п.5: пробелы, переносы, невидимые символы и разные формы одной буквы (Unicode) — не правка.
+  // Склеенная реплика: совпадение с любой её частью — тоже не правка (ложная правка хуже пропущенной).
+  const t = looseText(typed);
+  if (!t) return looseText(stored) === "";
+  const parts = stored.split("\n").map((p) => p.startsWith(EDIT_MARK) ? p.slice(EDIT_MARK.length) : p);
+  return [stored, ...parts].some((p) => eq(looseText(p), t));
+}
+
+/** Текст без различий, которых клиент не видит: форма Unicode, невидимые символы, пробелы и переносы. */
+function looseText(text: string): string {
+  return text.normalize("NFKC").replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "").replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -316,7 +374,10 @@ export async function reconcileEditedTexts(channel: "INSTAGRAM" | "FACEBOOK", me
 
 /** Вебхук Meta: все правки из тела (обычно одна). Тело уже проверено подписью. Сбой одной правки не мешает остальным. */
 export async function handleMessageEditWebhook(body: unknown): Promise<void> {
-  for (const event of parseMessageEditEvents(body)) {
+  const events = parseMessageEditEvents(body);
+  // Выключатель «Клиент исправил сообщение» (clientMessageEditsEnabled, по умолчанию ВЫКЛ): выключен — ни записи, ни правки.
+  if (!events.length || !(await automationSwitchOn("clientMessageEditsEnabled"))) return;
+  for (const event of events) {
     await applyClientMessageEdit({ ...event, source: "webhook" }).catch((err) =>
       void logSystemError("meta", `Правка сообщения клиента не применена: ${describeError(err)}`, { dedupKey: "message-edit-webhook" }));
   }

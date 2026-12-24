@@ -44,6 +44,7 @@
 // в день — Arvan Messenger ~4 человека в сутки, Instagram доставляет всё).
 import { randomUUID } from "node:crypto";
 import { reconcileEditedTexts, sweepPendingMessageEdits } from "./messageEdits.js";
+import { automationSwitchOn } from "./automationSwitches.js";
 import { prisma } from "../db.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { GRAPH_VERSION, instagramApiUrl, instagramRequest } from "../messengers/metaGraph.js";
@@ -466,8 +467,10 @@ export function resetReconcileTimeoutStreakForTests(): void {
 export async function runMetaInboxReconcile(now: Date = new Date(), fetchImpl: GraphFetch = defaultFetch,
   options: { processStartedAt?: number } = {}): Promise<MetaInboxReconcileResult> {
   const result: MetaInboxReconcileResult = { pages: 0, missed: 0, people: 0, failedPages: 0, massMissedPages: 0, notDeliveredPages: 0, skipped: null };
+  // Правки сообщений клиентов (24.12.2026) — только при включённом выключателе clientMessageEditsEnabled (по умолчанию ВЫКЛ).
+  const editsOn = await automationSwitchOn("clientMessageEditsEnabled").catch(() => false);
   // Правки, пришедшие раньше своих сообщений (Meta и Telegram), — применить; не зависит от рубильников сверки.
-  await sweepPendingMessageEdits(now).catch((err) =>
+  if (editsOn) await sweepPendingMessageEdits(now).catch((err) =>
     void logSystemError("api", `Отложенные правки сообщений не применены: ${withoutToken(err)}`, { dedupKey: "message-edit-sweep-failed" }));
   let pages: PageInbox[];
   try {
@@ -504,7 +507,7 @@ export async function runMetaInboxReconcile(now: Date = new Date(), fetchImpl: G
       }
       const channel: InboxChannel = page.channel ?? "FACEBOOK";
       // Клиент исправил сообщение, а вебхука правки не было (поле не подписано, доставка потерялась) — 24.12.2026.
-      await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId], body, now)).catch((err) =>
+      if (editsOn) await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId], body, now)).catch((err) =>
         void logSystemError("meta", `Сверка правок сообщений не выполнена: ${withoutToken(err)}`, { dedupKey: "meta-inbox-edits-failed" }));
       const incoming = incomingFromGraph(page.ownIds?.length ? page.ownIds : page.pageId, body, now,
         { graceMs: GRACE_MS, lookbackMs: LOOKBACK_MS, processStartedAt: options.processStartedAt });

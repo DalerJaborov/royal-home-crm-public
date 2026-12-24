@@ -3,6 +3,7 @@ import bcrypt from "bcrypt";
 import { prisma } from "../src/db.js";
 import { handleTelegramUpdate } from "../src/telegram/bot.js";
 import { applyClientMessageEdit, handleMessageEditWebhook, reconcileEditedTexts, sweepPendingMessageEdits } from "../src/lib/messageEdits.js";
+import { findPhonesWithoutLead } from "../src/lib/phoneLeadWatchdog.js";
 
 /**
  * КЛИЕНТ ИСПРАВИЛ СООБЩЕНИЕ (24.12.2026). Живой случай: в Instagram клиент написал «+992» и восемь цифр, карточка
@@ -19,6 +20,9 @@ let agentId = "";
 const clientIds: string[] = [];
 const conversationIds: string[] = [];
 const telegramIds: string[] = [];
+const accountIds: string[] = [];
+let switchBefore: { clientMessageEditsEnabled: boolean } | null = null;
+const editsSwitch = (on: boolean) => prisma.settings.update({ where: { id: "singleton" }, data: { clientMessageEditsEnabled: on } });
 
 async function card(phone: string, extra: Partial<{ extraPhones: string[] }> = {}) {
   const c = await prisma.client.create({ data: { fullName: `Клиент правки ${runId}-${clientIds.length}`, phone, source: "INSTAGRAM",
@@ -39,6 +43,9 @@ const notes = (clientId: string) => prisma.notification.count({ where: { agentId
 const ago = (min: number) => new Date(Date.now() - min * 60_000);
 
 beforeAll(async () => {
+  await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton" }, update: {} });
+  switchBefore = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { clientMessageEditsEnabled: true } });
+  await editsSwitch(true);
   agentId = (await prisma.agent.create({ data: { fullName: "Агент правок", phone: `+99291${tail}`, role: "AGENT",
     passwordHash: await bcrypt.hash("testpass123", 4) } })).id;
 });
@@ -51,6 +58,33 @@ afterAll(async () => {
   await prisma.interaction.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   await prisma.agent.deleteMany({ where: { id: agentId } });
+  await prisma.messengerAccount.deleteMany({ where: { id: { in: accountIds } } });
+  if (switchBefore) await editsSwitch(switchBefore.clientMessageEditsEnabled);
+});
+
+describe("выключатель «Клиент исправил сообщение» (по умолчанию ВЫКЛ)", () => {
+  it("выключен — вебхук и Telegram ничего не пишут: ни события, ни правки, ни номера", async () => {
+    await editsSwitch(false);
+    try {
+      const clientId = await card(short(30));
+      const sender = `edit-${runId}-off`;
+      const conversationId = await chat(clientId, sender, [{ role: "user", content: spaced(short(30)), at: ago(20).toISOString(), mid: "mid-off" }]);
+      await handleMessageEditWebhook({ object: "instagram", entry: [{ id: "ig-acc", messaging: [{ sender: { id: sender }, recipient: { id: "ig-acc" },
+        timestamp: ago(19).getTime(), message_edit: { mid: "mid-off", text: spaced(p9(30)), num_edit: 1 } }] }] });
+      const chatId = String(9_100_000_000 + Number(tail));
+      const tg = await prisma.telegramConversation.create({ data: { chatId, clientId, messages: [
+        { role: "user", content: spaced(short(30)), at: ago(20).toISOString(), mid: "78" }] as never } });
+      telegramIds.push(tg.id);
+      await handleTelegramUpdate({ update_id: 2, edited_message: { message_id: 78, date: Math.floor(ago(20).getTime() / 1000),
+        edit_date: Math.floor(ago(19).getTime() / 1000), chat: { id: Number(chatId), type: "private" }, from: { id: Number(chatId), is_bot: false, first_name: "Тест" },
+        text: spaced(p9(30)) } } as never);
+      expect(await prisma.messageEditEvent.count({ where: { senderId: { in: [sender, chatId] } } })).toBe(0);
+      expect((await messageOf(conversationId, "mid-off")).content).toBe(spaced(short(30)));
+      expect((await prisma.client.findUniqueOrThrow({ where: { id: clientId } })).phone).toBe(short(30));
+    } finally {
+      await editsSwitch(true);
+    }
+  });
 });
 
 describe("правка сообщения клиентом", () => {
@@ -99,8 +133,8 @@ describe("правка сообщения клиентом", () => {
   it("номер в карточке человек уже поменял — новый номер ложится запасным, карточный не трогаем", async () => {
     const clientId = await card(p9(3)); // агент вписал другой номер
     const sender = `edit-${runId}-human`;
-    await chat(clientId, sender, [{ role: "user", content: `звоните ${spaced(short(4))}`, at: ago(20).toISOString(), mid: "mid-human" }]);
-    await applyClientMessageEdit({ channel: "INSTAGRAM", senderId: sender, mid: "mid-human", text: `звоните ${spaced(p9(4))}`, version: 1, at: ago(19) });
+    await chat(clientId, sender, [{ role: "user", content: `мой номер ${spaced(short(4))}`, at: ago(20).toISOString(), mid: "mid-human" }]);
+    await applyClientMessageEdit({ channel: "INSTAGRAM", senderId: sender, mid: "mid-human", text: `мой номер ${spaced(p9(4))}`, version: 1, at: ago(19) });
     const client = await prisma.client.findUniqueOrThrow({ where: { id: clientId } });
     expect(client.phone).toBe(p9(3));
     expect(client.extraPhones).toContain(p9(4));
@@ -164,13 +198,13 @@ describe("правка сообщения клиентом", () => {
     expect((await prisma.client.findUniqueOrThrow({ where: { id: clientId } })).extraPhones).toContain(p9(11));
   });
 
-  it("Telegram: правка в личном чате — та же дверь по message_id", async () => {
+  it("Telegram: правка в личном чате — та же дверь по message_id (в Telegram, как у двери номера, только «мой номер …»)", async () => {
     const clientId = await card(short(12));
     const chatId = `edit-${runId}-tg`;
     const tg = await prisma.telegramConversation.create({ data: { chatId, clientId, messages: [
-      { role: "user", content: spaced(short(12)), at: ago(20).toISOString(), mid: "41" }] as never } });
+      { role: "user", content: `мой номер ${spaced(short(12))}`, at: ago(20).toISOString(), mid: "41" }] as never } });
     telegramIds.push(tg.id);
-    expect(await applyClientMessageEdit({ channel: "TELEGRAM", senderId: chatId, mid: "41", text: spaced(p9(12)), version: 1766563300, at: ago(19) })).toBe("applied");
+    expect(await applyClientMessageEdit({ channel: "TELEGRAM", senderId: chatId, mid: "41", text: `мой номер ${spaced(p9(12))}`, version: 1766563300, at: ago(19) })).toBe("applied");
     expect((await prisma.client.findUniqueOrThrow({ where: { id: clientId } })).phone).toBe(p9(12));
   });
 
@@ -178,23 +212,89 @@ describe("правка сообщения клиентом", () => {
     const clientId = await card(short(16));
     const chatId = String(9_000_000_000 + Number(tail));
     const tg = await prisma.telegramConversation.create({ data: { chatId, clientId, messages: [
-      { role: "user", content: spaced(short(16)), at: ago(20).toISOString(), mid: "77" }] as never } });
+      { role: "user", content: `мой номер ${spaced(short(16))}`, at: ago(20).toISOString(), mid: "77" }] as never } });
     telegramIds.push(tg.id);
     await handleTelegramUpdate({ update_id: 1, edited_message: { message_id: 77, date: Math.floor(ago(20).getTime() / 1000),
       edit_date: Math.floor(ago(19).getTime() / 1000), chat: { id: Number(chatId), type: "private" }, from: { id: Number(chatId), is_bot: false, first_name: "Тест" },
-      text: spaced(p9(16)) } } as never);
+      text: `мой номер ${spaced(p9(16))}` } } as never);
     expect((await prisma.client.findUniqueOrThrow({ where: { id: clientId } })).phone).toBe(p9(16));
     await prisma.messageEditEvent.deleteMany({ where: { senderId: chatId } });
   });
 
-  it("клиент дописал второй номер, прежний остался в тексте — карточный не меняем, второй запасным", async () => {
+  it("клиент дописал номер жены, свой остался в тексте — номер третьего лица не пишем (то же правило, что у двери номера)", async () => {
     const clientId = await card(p9(17));
     const sender = `edit-${runId}-second`;
     await chat(clientId, sender, [{ role: "user", content: `мой ${spaced(p9(17))}`, at: ago(20).toISOString(), mid: "mid-second" }]);
     await applyClientMessageEdit({ channel: "INSTAGRAM", senderId: sender, mid: "mid-second", text: `мой ${spaced(p9(17))}, жены ${spaced(p9(18))}`, version: 1, at: ago(19) });
     const client = await prisma.client.findUniqueOrThrow({ where: { id: clientId } });
     expect(client.phone).toBe(p9(17));
-    expect(client.extraPhones).toContain(p9(18));
+    expect(client.extraPhones).not.toContain(p9(18));
+    expect(await notes(clientId)).toBe(0);
+  });
+
+  it("ревью #651, п.3: номер убран из сообщения — карточный номер не меняется", async () => {
+    const clientId = await card(short(31));
+    const sender = `edit-${runId}-removed`;
+    await chat(clientId, sender, [{ role: "user", content: `мой номер ${spaced(short(31))}`, at: ago(20).toISOString(), mid: "mid-removed" }]);
+    expect(await applyClientMessageEdit({ channel: "INSTAGRAM", senderId: sender, mid: "mid-removed", text: "номер напишу позже", version: 1, at: ago(19) })).toBe("applied");
+    const client = await prisma.client.findUniqueOrThrow({ where: { id: clientId } });
+    expect(client.phone).toBe(short(31));
+    expect(client.extraPhones).toEqual([]);
+    expect(await notes(clientId)).toBe(0);
+  });
+
+  it("ревью #651, п.3: исправил на номер другого человека («номер мужа …») — карточку не трогаем", async () => {
+    const clientId = await card(short(32));
+    const sender = `edit-${runId}-third`;
+    await chat(clientId, sender, [{ role: "user", content: spaced(short(32)), at: ago(20).toISOString(), mid: "mid-third" }]);
+    await applyClientMessageEdit({ channel: "INSTAGRAM", senderId: sender, mid: "mid-third", text: `номер мужа ${spaced(p9(32))}`, version: 1, at: ago(19) });
+    const client = await prisma.client.findUniqueOrThrow({ where: { id: clientId } });
+    expect(client.phone).toBe(short(32));
+    expect(client.extraPhones).not.toContain(p9(32));
+  });
+
+  it("ревью #651, п.4: сообщение не нашлось — номер идёт в переписку ТОГО аккаунта компании, куда пришла правка", async () => {
+    // Один человек пишет двум нашим номерам WhatsApp — две переписки; у Instagram/Messenger переписка с человеком одна.
+    const mine = await prisma.messengerAccount.create({ data: { channel: "WHATSAPP", externalId: `wa-mine-${runId}`, title: "Наш A", token: "x" } });
+    const other = await prisma.messengerAccount.create({ data: { channel: "WHATSAPP", externalId: `wa-other-${runId}`, title: "Наш B", token: "x" } });
+    accountIds.push(mine.id, other.id);
+    const mineCard = await card(p9(33));
+    const otherCard = await card(p9(34));
+    const sender = `edit-${runId}-acct`;
+    const c1 = await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: sender, clientId: mineCard, accountId: mine.id,
+      messages: [{ role: "user", content: "привет", at: ago(30).toISOString(), mid: "mid-a1" }] as never, lastMessageAt: ago(30) } });
+    const c2 = await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: sender, clientId: otherCard, accountId: other.id,
+      messages: [{ role: "user", content: "привет", at: ago(5).toISOString(), mid: "mid-b1" }] as never, lastMessageAt: ago(5) } });
+    conversationIds.push(c1.id, c2.id);
+    expect(await applyClientMessageEdit({ channel: "WHATSAPP", accountExternalId: `wa-mine-${runId}`, senderId: sender, mid: "mid-a-unknown",
+      text: spaced(p9(35)), version: 1, at: ago(4) })).toBe("phone_only");
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: mineCard } })).extraPhones).toContain(p9(35));
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: otherCard } })).extraPhones).not.toContain(p9(35));
+    // Незнакомый аккаунт при заведённых аккаунтах — «последнюю переписку» не угадываем.
+    await applyClientMessageEdit({ channel: "WHATSAPP", accountExternalId: "wa-stranger", senderId: sender, mid: "mid-x-unknown",
+      text: spaced(p9(36)), version: 1, at: ago(3) });
+    for (const id of [mineCard, otherCard]) expect((await prisma.client.findUniqueOrThrow({ where: { id } })).extraPhones).not.toContain(p9(36));
+  });
+});
+
+describe("ревью #651, п.2: новый лид — карточки ещё нет, клиент исправил номер", () => {
+  it("исправленный номер идёт обычным приёмом заявок: сторож лидов снова видит переписку с верным номером", async () => {
+    const sender = `edit-${runId}-lead`;
+    const msgAt = ago(20);
+    const conversationId = await chat(null, sender, [
+      { role: "assistant", content: "Оставьте, пожалуйста, ваш номер телефона", at: ago(21).toISOString() },
+      { role: "user", content: spaced(short(37)), at: msgAt.toISOString(), mid: "mid-lead" },
+      { role: "assistant", content: "Проверьте, пожалуйста, номер: в нём не хватает цифры", at: ago(19).toISOString() },
+    ]);
+    // Сторож уже разбирал эту переписку (номер был неверный — карточки нет), отметка попытки позже сообщения.
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { watchdogAttemptedAt: ago(18), lastMessageAt: ago(19) } });
+    expect((await findPhonesWithoutLead(new Date(), { unanswered: false })).some((r) => r.conversationId === conversationId)).toBe(false);
+
+    expect(await applyClientMessageEdit({ channel: "INSTAGRAM", senderId: sender, mid: "mid-lead", text: spaced(p9(37)), version: 1, at: ago(10) })).toBe("applied");
+    const row = await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { watchdogAttemptedAt: true } });
+    expect(row.watchdogAttemptedAt!.getTime()).toBeLessThan(msgAt.getTime());
+    const found = (await findPhonesWithoutLead(new Date(), { unanswered: false })).find((r) => r.conversationId === conversationId);
+    expect(found?.phone).toBe(p9(37));
   });
 });
 
@@ -224,5 +324,19 @@ describe("сверка без вебхука (Graph отдаёт текст по
       { mid: "mid-comment", fromId: sender, text: "цена?" },
     ])).toBe(0);
     expect((await messageOf(conversationId, "mid-masked")).editedAt).toBeUndefined();
+  });
+
+  it("ревью #651, п.5: пробелы, переносы, невидимые символы и форма Unicode — не правка", async () => {
+    const clientId = await card(p9(38));
+    const sender = `edit-${runId}-space`;
+    const conversationId = await chat(clientId, sender, [
+      { role: "user", content: "Здравствуйте, квартира ещё продаётся?", at: ago(20).toISOString(), mid: "mid-space" },
+      { role: "user", content: "привет\nцена какая", at: ago(19).toISOString(), mid: "mid-glued" },
+    ]);
+    expect(await reconcileEditedTexts("INSTAGRAM", [
+      { mid: "mid-space", fromId: sender, text: "Здравствуйте,  квартира\u200b ещё\nпрода\u0435\u0308тся?" },
+      { mid: "mid-glued", fromId: sender, text: "привет" },
+    ])).toBe(0);
+    expect((await messageOf(conversationId, "mid-space")).editedAt).toBeUndefined();
   });
 });

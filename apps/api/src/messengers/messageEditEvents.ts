@@ -4,7 +4,7 @@
  * Формы событий — по документации Meta (проверено 24.12.2026):
  *  - Messenger, поле подписки `message_edits`: entry[].messaging[] = { sender.id, recipient.id, timestamp,
  *    message_edit: { mid, text, num_edit } } (developers.facebook.com/docs/messenger-platform/reference/webhook-events/message-edits);
- *  - Instagram, поле подписки `message_edit` (Instagram Messaging changelog, 03.11.2025): та же форма в entry[].messaging[]
+ *  - Instagram, поле подписки `message_edit` (Instagram changelog, 10.09.2025): та же форма в entry[].messaging[]
  *    (developers.facebook.com/documentation/instagram-platform/webhooks/examples);
  *  - WhatsApp: entry[].changes[].value.messages[] = { type: "edit", from, timestamp, edit: { original_message_id,
  *    message: { type, text: { body } | image: { caption } … } } } — только для WhatsApp Business app (Coexistence), в

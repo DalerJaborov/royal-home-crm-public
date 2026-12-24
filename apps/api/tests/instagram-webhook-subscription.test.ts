@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "../src/db.js";
 import { resetAccountsCache, saveAccount } from "../src/messengers/accounts.js";
 import {
@@ -32,9 +32,20 @@ async function clear() {
   resetAccountsCache();
 }
 
+/** Выключатель правок (ревью #651): в этом файле ВКЛ, как прежде; выключенный — отдельный тест ниже. */
+let editsSwitchBefore: boolean | null = null;
+const editsSwitch = (on: boolean) => prisma.settings.update({ where: { id: "singleton" }, data: { clientMessageEditsEnabled: on } });
+beforeAll(async () => {
+  await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton" }, update: {} });
+  editsSwitchBefore = (await prisma.settings.findUnique({ where: { id: "singleton" }, select: { clientMessageEditsEnabled: true } }))?.clientMessageEditsEnabled ?? null;
+  await editsSwitch(true);
+});
 beforeEach(clear);
 afterEach(() => vi.unstubAllGlobals());
-afterAll(clear);
+afterAll(async () => {
+  await clear();
+  if (editsSwitchBefore !== null) await editsSwitch(editsSwitchBefore);
+});
 
 describe("ответ Meta о подписке", () => {
   it("собирает поля и строками, и объектами", () => {
@@ -97,6 +108,18 @@ describe("проверка и починка подписки", () => {
     expect(calls.find((c) => c.method === "POST")?.url).toContain("message_edit");
     await ensureInstagramSubscription("tok-optional-refused");
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+
+  it("выключатель правок выключен — подписку у Meta не трогаем: обязательные на месте, message_edit не просим", async () => {
+    await editsSwitch(false);
+    try {
+      const calls = stub({ data: [{ subscribed_fields: [...REQUIRED_INSTAGRAM_FIELDS] }] });
+      const outcome = await ensureInstagramSubscription("tok-switch-off");
+      expect(outcome.status).toBe("ok");
+      expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
+    } finally {
+      await editsSwitch(true);
+    }
   });
 
   it("обязательные слетели, а желательное Meta не даёт — обязательные всё равно восстановлены", async () => {

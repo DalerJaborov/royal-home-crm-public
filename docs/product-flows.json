@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4798,
+  "forks": 4800,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -111682,11 +111682,26 @@
        "c": [
         {
          "k": "do",
-         "t": "await sweepPendingMessageEdits(now).catch((err)",
+         "t": "const editsOn = await automationSwitchOn(\"clientMessageEditsEnabled\").catch(()",
          "a": [
-          "запись в журнал ошибок"
+          "зовёт automationSwitchOn()"
          ],
          "c": []
+        },
+        {
+         "k": "if",
+         "t": "editsOn",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await sweepPendingMessageEdits(now).catch((err)",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
         },
         {
          "k": "try",
@@ -111813,12 +111828,19 @@
              ]
             },
             {
-             "k": "do",
-             "t": "await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId]…",
-             "a": [
-              "запись в журнал ошибок"
-             ],
-             "c": []
+             "k": "if",
+             "t": "editsOn",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId]…",
+               "a": [
+                "запись в журнал ошибок"
+               ],
+               "c": []
+              }
+             ]
             },
             {
              "k": "do",
