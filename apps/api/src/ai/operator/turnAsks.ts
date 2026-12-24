@@ -14,6 +14,7 @@ import { BW, EW, TAIL } from "../wordBoundary.js";
 import { customerRentOnlyWords, customerSellerOrJobWords, readBuyerNeeds } from "../customerBuyerNeeds.js";
 import type { OperatorCatalogQuery } from "./types.js";
 import { extractAllPhones } from "../../lib/shared/phoneText.js";
+import { findPhoneSpans } from "../../lib/phoneTextMask.js";
 
 /** Бюджет без валюты от этой суммы — сомони (квартира в Душанбе за 400 000 долларов — не наш рынок); ниже — неясно. */
 export const OPERATOR_BUDGET_TJS_FROM = 150_000;
@@ -80,22 +81,22 @@ const OWN_NUMBER = new RegExp([
 
 /** Перед номером — «брата», «а это брата:», «бародарам»: чей номер следом, когда в сообщении два номера. */
 const OTHER_BEFORE = new RegExp(`${BW}(?:${OTHER_GEN}|${OTHER_TG})\\s*[:—–-]?\\s*$`, "u");
-const PHONE_SPAN = /\+?\d[\d ()-]{7,22}\d/gu;
 
 /**
  * ДВА НОМЕРА: СВОЙ И ЗНАКОМОГО (ревью #653, второй круг, п.3): «Мой номер 93…, а это номер брата 91…». Чей номер — по словам
  * ПЕРЕД ним (от предыдущего номера). Ровно два номера, один свой и один чужой — иначе null, решает обычное правило хода.
  */
 export function splitOwnAndOtherPhones(folded: string): { own: string; other: string } | null {
-  const spans = [...folded.matchAll(PHONE_SPAN)];
+  // Где номера — общая дверь поиска номера в тексте (lib/phoneTextMask.ts), разбор каждого — строгий, как у приёма заявки.
+  const spans = findPhoneSpans(folded);
   if (spans.length !== 2 || extractAllPhones(folded).length !== 2) return null;
   let own: string | null = null;
   let other: string | null = null;
   let from = 0;
   for (const span of spans) {
-    const before = folded.slice(from, span.index);
-    from = (span.index ?? 0) + span[0].length;
-    const phone = extractAllPhones(span[0])[0];
+    const before = folded.slice(from, span.start);
+    from = span.end;
+    const phone = extractAllPhones(folded.slice(span.start, span.end))[0];
     if (!phone) return null;
     const mine = OWN_NUMBER.test(before);
     const theirs = OTHER_PERSON.test(before) || OTHER_BEFORE.test(before);
