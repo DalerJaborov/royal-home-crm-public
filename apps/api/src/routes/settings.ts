@@ -3,6 +3,7 @@ import { forbiddenRoleFields } from "../lib/settingsRoleFields.js";
 import { saveWithInvestigationControlAudit } from "../lib/investigationSettingsAudit.js";
 import { autoCleanupDaysUpdateSchema, AUTO_CLEANUP_DAYS_KEYS, ASSISTANT_STAFF_TOTP_KEY, assistantStaffTotpSwitchUpdateSchema, AUTOMATION_SWITCH_KEYS, automationSwitchesUpdateSchema, ASSISTANT_DEADLINE_SEC, ASSISTANT_LOG_RETENTION_DAYS, ASSISTANT_MAX_ROUNDS, LIVE_VOICE_MINUTES_CAP_MAX, MARKET_BUYER_RULE_LIMITS, SELLER_AUTOMATION_FIELDS, SECURITY_AUTOMATION_KEY, canViewInvestigations, securityAutomationSwitchUpdateSchema, sellerAutomationSwitchesUpdateSchema, redialPressOneModeSchema, redialPressOneAgentIdsSchema } from "@royal-home/shared";
 import { readLiveVoiceSpend } from "../lib/liveVoiceSpend.js";
+import { pressOneStationReadiness } from "../lib/telephony/redialPressOne.js";
 import { investigationCallChannelIds, mayReadLiveVoiceSession } from "../lib/investigationCallChannels.js";
 import { customerAgentSettingsRouter } from "./customerAgentSettings.js";
 import { settingsInstagramAppBindingRouter } from "./settingsInstagramAppBinding.js";
@@ -2793,6 +2794,14 @@ settingsRouter.get("/call-whisper", requireAuth, requirePermission("settings.man
     longestMs: longest?.durationMs ?? null,
     sample,
   });
+});
+
+/**
+ * Готова ли станция к автодозвону с кнопкой 1 (redialPressOne.ts): строка «Станция готова / не готова» рядом с
+ * рубильником, чтобы не включить его впустую. Только признаки, без имён файлов и адресов станции.
+ */
+settingsRouter.get("/redial-press-one/status", requireAuth, requirePermission("settings.manage"), async (_req, res) => {
+  res.json(await pressOneStationReadiness());
 });
 
 /**

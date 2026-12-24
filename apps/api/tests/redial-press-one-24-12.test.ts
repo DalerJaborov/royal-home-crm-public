@@ -15,6 +15,16 @@ vi.mock("../src/lib/telephony/ariClient.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/telephony/ariClient.js")>()),
   loadAriCredentials: async () => ({ url: "http://station.test", username: "u", password: "p" }),
 }));
+const ingestMock = vi.fn(async () => ({ ok: false, reason: "тест" }));
+vi.mock("../src/lib/telephony/callRecordings.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/telephony/callRecordings.js")>()),
+  ingestCallRecording: (...args: unknown[]) => ingestMock(...(args as [])),
+}));
+const systemErrorMock = vi.fn(async () => undefined);
+vi.mock("../src/lib/systemError.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/systemError.js")>()),
+  logSystemError: (...args: unknown[]) => systemErrorMock(...(args as [])),
+}));
 const stationMock = vi.fn();
 vi.mock("../src/lib/telephony/redialConnect.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/lib/telephony/redialConnect.js")>()),
@@ -24,7 +34,8 @@ vi.mock("../src/lib/telephony/redialConnect.js", async (importOriginal) => ({
 const { prisma } = await import("../src/db.js");
 const { redialPressOneApplies, normalizeRedialPressOneMode } = await import("@royal-home/shared");
 const { runOutboundRedialTick, resetOutboundRedialMemory } = await import("../src/lib/telephony/outboundRedial.js");
-const { trackCall, resetCalls, getCall, endOrigination } = await import("../src/lib/telephony/callTracker.js");
+const { trackCall, resetCalls, getCall, endOrigination, reconcileOrphanedOutgoingCalls } = await import("../src/lib/telephony/callTracker.js");
+const alarm = await import("../src/lib/telephony/redialPressOneAlarm.js");
 const { handleAriEvent } = await import("../src/lib/telephony/ariEvents.js");
 const rc = await import("../src/lib/telephony/redialConnect.js");
 const sp = await import("../src/lib/telephony/stationPrompts.js");
@@ -41,6 +52,8 @@ const DAY = (() => {
   return d;
 })();
 const min = (d: Date, m: number) => new Date(d.getTime() + m * 60_000);
+/** Итог пишется в фоне (finishCall не ждут); под нагрузкой машины секунды по умолчанию мало. */
+const WAIT = { timeout: 8_000 };
 
 const KEYS = ["outboundRedialEnabled", "outboundRedialClientFirst", "outboundRedialDailyMax", "outboundRedialPressOne", "outboundRedialPressOneAgentIds", "workHoursStart", "workHoursEnd", "missedCallRedialEnabled", "companyDaysOff", "companyHolidays"] as const;
 const PROMPT_KEYS = ["redial-agent-press:ru", "redial-agent-press:tg"] as const;
@@ -90,6 +103,8 @@ beforeEach(async () => {
   resetOutboundRedialMemory();
   resetCalls();
   dialMock.mockReset();
+  ingestMock.mockClear();
+  systemErrorMock.mockClear();
   dialMock.mockResolvedValue({ outcome: "connected", interactionId: null });
   stationMock.mockReset();
   stationMock.mockResolvedValue("present");
@@ -238,7 +253,7 @@ describe("итог звонка: агент не подтвердил / подт
       expect(rec.outcome).toBeNull();
       expect(rec.notes).toContain("не подтвердил");
       expect((await rowFor(c.id))!.lastOutcome).toBe("agent_unconfirmed");
-    });
+    }, WAIT);
     expect(getCall(ch)!.outcome).toBe("Агент не подтвердил: клиенту не звонили");
     await runOutboundRedialTick(DAY);
     const after = (await rowFor(c.id))!;
@@ -253,7 +268,7 @@ describe("итог звонка: агент не подтвердил / подт
     await prisma.outboundRedial.update({ where: { id: row.id }, data: { agentNoPickups: 1, attempts: 1 } });
     await ev({ type: "ChannelStateChange", channel: { id: ch, state: "Up" } });
     await ev({ type: "ChannelDestroyed", channel: { id: ch } });
-    await vi.waitFor(async () => expect((await rowFor(c.id))!.lastOutcome).toBe("agent_unconfirmed"));
+    await vi.waitFor(async () => expect((await rowFor(c.id))!.lastOutcome).toBe("agent_unconfirmed"), WAIT);
     await runOutboundRedialTick(DAY);
     expect(await rowFor(c.id)).toMatchObject({ status: "gave_up", closedReason: "agent_unconfirmed" });
     const task = await prisma.interaction.findFirst({ where: { clientId: c.id, autoTaskKind: "no_answer_retry", completedAt: null, nextAction: { not: null } } });
@@ -275,7 +290,7 @@ describe("итог звонка: агент не подтвердил / подт
       expect(rec.callAttempt).toBe("TALKED");
       expect(rec.agentConfirmed).toBe(true);
       expect((await rowFor(c.id))!.lastOutcome).toBe("answered");
-    });
+    }, WAIT);
   });
 
   it("событие о кнопке потерялось, но станция набрала номер клиента: это нажатие; клиент не ответил — обычный недозвон", async () => {
@@ -293,6 +308,99 @@ describe("итог звонка: агент не подтвердил / подт
       expect(rec.callAttempt).toBe("NO_ANSWER");
       expect(rec.agentConfirmed).toBe(true);
       expect((await rowFor(c.id))!.lastOutcome).toBe("no_answer");
+    }, WAIT);
+  });
+});
+
+describe("сверка после обрыва связи со станцией и тревога «станция не слышит кнопку»", () => {
+  it("звонок ждал 1, а связь с АТС оборвалась: не «не подтвердил», итог не виден, агенту задача, запись ищем, снова не звоним", async () => {
+    const c = await client();
+    const row = await dueRow(c, { attempts: 1, lastAttemptAt: min(DAY, -5), mode: "agent_first", dayKey: null, dayCalls: 0 });
+    const call = await prisma.interaction.create({ data: { actorKind: "AGENT", agentId, clientId: c.id, type: "CALL", notes: "Автодозвон по недозвону: …" } });
+    const ch = `p1-sweep-${stamp}`;
+    trackCall({
+      channelId: ch, agentId, clientId: c.id, clientShortId: c.shortId, clientName: c.fullName, dialingTo: agentExt,
+      interactionId: call.id, agentExtension: agentExt, clientPhone: c.phone, redial: true, outboundRedialId: row.id, pressOne: "waiting",
+    });
+    // Переподписка: станция этого канала больше не знает (событий «нажал 1» и «канал закончен» не было).
+    expect(await reconcileOrphanedOutgoingCalls(new Set())).toBe(1);
+    await vi.waitFor(async () => {
+      const rec = await prisma.interaction.findUniqueOrThrow({ where: { id: call.id } });
+      expect(rec.agentConfirmed).toBeNull();
+      expect(rec.notes).toContain("итог звонка не виден");
+      expect(rec.notes).not.toContain("не подтвердил");
+      expect((await rowFor(c.id))!.lastOutcome).toBe("unseen");
+    }, WAIT);
+    expect(getCall(ch)!.outcome).not.toContain("не подтвердил");
+    // Запись ищется как обычно: агент мог нажать 1 и поговорить.
+    expect(ingestMock).toHaveBeenCalledTimes(1);
+    expect(ingestMock.mock.calls[0]![0]).toMatchObject({ interactionId: call.id, clientAnswered: undefined, search: { agentExtension: agentExt, clientPhone: c.phone } });
+    await runOutboundRedialTick(DAY);
+    expect(await rowFor(c.id)).toMatchObject({ status: "gave_up", closedReason: "outcome_unseen" });
+    const task = await prisma.interaction.findFirst({ where: { clientId: c.id, autoTaskKind: "no_answer_retry", completedAt: null, nextAction: { not: null } } });
+    expect(task?.nextAction).toContain("итог не виден");
+    expect(dialMock).not.toHaveBeenCalled();
+  });
+
+  describe("тревога: подряд «не подтвердил» и ни одного нажатия за сутки", () => {
+    // Окно тревоги — свои сутки в будущем: строки других тестов файла в него не попадают.
+    const NOW = new Date(Date.now() + 30 * 24 * 3600_000);
+    let other = "";
+    let alarmClient = "";
+    const made: string[] = [];
+    beforeAll(async () => {
+      const a = await prisma.agent.create({ data: { fullName: `Агент кнопка два ${stamp}`, phone: `+99298${stamp}03`, role: "AGENT", passwordHash: "x" } });
+      other = a.id;
+      madeAgents.push(a.id);
+      alarmClient = (await client()).id;
+    });
+    beforeEach(async () => {
+      await prisma.interaction.deleteMany({ where: { id: { in: made.splice(0) } } });
+    });
+    async function calls(list: Array<[string, boolean]>) {
+      for (const [i, [who, confirmed]] of list.entries()) {
+        const row = await prisma.interaction.create({
+          data: { actorKind: "AGENT", agentId: who, clientId: alarmClient, type: "CALL", notes: "Автодозвон", agentConfirmed: confirmed, createdAt: new Date(NOW.getTime() - (i + 1) * 60_000) },
+        });
+        made.push(row.id);
+      }
+    }
+    const miss = (who: () => string, n: number) => Array.from({ length: n }, () => [who(), false] as [string, boolean]);
+    const fired = () => systemErrorMock.mock.calls.filter((c) => (c as unknown[])[2] && ((c as unknown[])[2] as { dedupKey?: string }).dedupKey === alarm.PRESS_ONE_ALARM_DEDUP_KEY);
+
+    it("пять подряд от двух агентов — тревога простыми словами, рубильник не трогаем", async () => {
+      await setSettings({ outboundRedialPressOne: "all" });
+      await calls([...miss(() => agentId, 3), ...miss(() => other, 2)]);
+      expect(await alarm.checkPressOneAlarm(NOW)).toBe(true);
+      expect(fired()).toHaveLength(1);
+      expect(String((fired()[0] as unknown[])[1])).toContain("станция не слышит кнопку");
+      expect((await prisma.settings.findUniqueOrThrow({ where: { id: "singleton" } })).outboundRedialPressOne).toBe("all");
+    });
+
+    it("четыре — рано; пять от одного агента — он просто занят; одно нажатие за сутки — станция слышит", async () => {
+      await setSettings({ outboundRedialPressOne: "all" });
+      await calls([...miss(() => agentId, 2), ...miss(() => other, 2)]);
+      expect(await alarm.checkPressOneAlarm(NOW)).toBe(false);
+      await prisma.interaction.deleteMany({ where: { id: { in: made.splice(0) } } });
+      await calls(miss(() => agentId, 6));
+      expect(await alarm.checkPressOneAlarm(NOW)).toBe(false);
+      await prisma.interaction.deleteMany({ where: { id: { in: made.splice(0) } } });
+      await calls([...miss(() => agentId, 3), [other, true], ...miss(() => other, 3)]);
+      expect(await alarm.checkPressOneAlarm(NOW)).toBe(false);
+      expect(fired()).toHaveLength(0);
+    });
+
+    it("проба с одним сотрудником: хватает трёх подряд", async () => {
+      await setSettings({ outboundRedialPressOne: "pilot", outboundRedialPressOneAgentIds: [agentId] });
+      await calls(miss(() => agentId, 2));
+      expect(await alarm.checkPressOneAlarm(NOW)).toBe(false);
+      await calls(miss(() => agentId, 1));
+      expect(await alarm.checkPressOneAlarm(NOW)).toBe(true);
+      expect(fired()).toHaveLength(1);
+    });
+
+    afterAll(async () => {
+      await prisma.interaction.deleteMany({ where: { id: { in: made } } });
     });
   });
 });
@@ -324,9 +432,18 @@ describe("диалплан станции: секция royalhome-redial-agent",
 
   it("фраза в начале, две попытки по шесть секунд, нет файла — не звоним", () => {
     const reads = lines.filter((l) => l.includes("Read(RH_DIGIT,"));
-    expect(reads.length).toBeGreaterThanOrEqual(2);
+    expect(reads).toHaveLength(2);
     for (const l of reads) expect(l).toMatch(/,1,,1,6\)$/);
-    expect(reads[0]).toContain(`royalhome/whisper/\${${rc.PRESS_ONE_PROMPT_VAR}}`);
+    // Первая попытка (ревью 24.12): подсказка о клиенте, если файл есть, ДО «нажмите один»; без файла — одна фраза.
+    expect(reads[0]).toContain("Read(RH_DIGIT,${RH_P1_FILES},");
+    const setDefault = lines.find((l) => l.includes("Set(RH_P1_FILES=") && !l.includes("ExecIf"));
+    expect(setDefault).toContain(`Set(RH_P1_FILES=royalhome/whisper/\${${rc.PRESS_ONE_PROMPT_VAR}})`);
+    const withHint = lines.find((l) => l.includes("ExecIf(") && l.includes("RH_P1_FILES="));
+    expect(withHint).toContain(`STAT(e,/var/lib/asterisk/sounds/royalhome/whisper/\${RH_WHISPER}.wav)`);
+    expect(withHint).toContain(`Set(RH_P1_FILES=royalhome/whisper/\${RH_WHISPER}&royalhome/whisper/\${${rc.PRESS_ONE_PROMPT_VAR}})`);
+    expect(lines.findIndex((l) => l === withHint)).toBeLessThan(lines.findIndex((l) => l === reads[0]));
+    // Вторая — только «нажмите один».
+    expect(reads[1]).toContain(`Read(RH_DIGIT,royalhome/whisper/\${${rc.PRESS_ONE_PROMPT_VAR}},1,,1,6)`);
     expect(section).toMatch(/GotoIf\(\$\["\$\{RH_P1_PRESS\}" = ""\]\?nokey\)/);
     expect(section).toMatch(/STAT\(e,\/var\/lib\/asterisk\/sounds\/royalhome\/whisper\/\$\{RH_P1_PRESS\}\.wav\)\}\]\?nokey/);
     expect(section).toContain("exten => h,1,");

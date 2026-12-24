@@ -14,8 +14,9 @@ import { normalizeRedialReason } from "./outboundRedialPlan.js";
 /**
  * agent_unconfirmed (24.12.2026, redialPressOne.ts): агент снял (или его автоответчик), но не нажал 1 — клиенту не
  * звонили. Для очереди то же, что agent_no_pickup (повтор, попытка клиента цела), но своим словом в задаче агенту.
+ * unseen: звонок с подтверждением закрыт сверкой (связь со станцией прерывалась) — нажал ли агент 1, неизвестно.
  */
-export type OutboundRedialOutcome = "answered" | "no_answer" | "agent_no_pickup" | "agent_unconfirmed" | "transferred" | "client_waiting";
+export type OutboundRedialOutcome = "answered" | "no_answer" | "agent_no_pickup" | "agent_unconfirmed" | "unseen" | "transferred" | "client_waiting";
 
 export function outcomeFromCallAttempt(callAttempt: string): OutboundRedialOutcome {
   if (callAttempt === "TALKED") return "answered";

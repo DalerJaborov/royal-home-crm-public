@@ -199,15 +199,23 @@ ssh rh-pbx 'asterisk -rx "dialplan show 7132@from-internal"; asterisk -rx "dialp
 
 Порядок (станцию трогает человек с отдельного «да» владельца; CRM с этой правкой уже выкачена):
 
-1. Копия: `cp /etc/asterisk/extensions_custom.conf /etc/asterisk/extensions_custom.conf.bak-$(date +%Y%m%d-%H%M%S)`
-2. Секции ещё нет: `grep -c '^\[royalhome-redial-agent\]' /etc/asterisk/extensions_custom.conf` → `0`.
+Секция в репозитории стоит между двумя строками-метками: `; === Royal Home CRM: автодозвон «сначала агент» с
+кнопкой 1 …` и `; === конец секции royalhome-redial-agent ===`. По ним её ставят и снимают, не трогая остальной файл.
+
+1. Копия: `F=/etc/asterisk/extensions_custom.conf; cp -p $F $F.bak-$(date +%Y%m%d-%H%M%S)`
+2. Секции ещё нет (повторная установка — стоп, второй раз не дописывать):
+   `grep -c -e '^\[royalhome-redial-agent\]' -e '^; === конец секции royalhome-redial-agent' $F` → `0`.
+   Не `0` — секция уже стоит: сравнить с репозиторием (шаг 3, `diff`), при отличии сначала откат ниже, потом заново.
 3. Вырезать секцию из репозитория (на своём компьютере, из корня репозитория) и положить на станцию:
    ```bash
-   awk '/^; === Royal Home CRM: автодозвон «сначала агент» с кнопкой 1/{f=1} /^; --- Стенд проверки живого голоса/{f=0} f' \
+   awk '/^; === Royal Home CRM: автодозвон «сначала агент» с кнопкой 1/{f=1} f{print} /^; === конец секции royalhome-redial-agent/{f=0}' \
      ops/asterisk/extensions_custom.conf > rh-redial-agent.conf
    grep -c '^\[' rh-redial-agent.conf          # ровно 1: только [royalhome-redial-agent]
+   tail -1 rh-redial-agent.conf                 # строка-метка конца секции
    scp rh-redial-agent.conf rh-pbx:/tmp/rh-redial-agent.conf
-   ssh rh-pbx 'cat /tmp/rh-redial-agent.conf >> /etc/asterisk/extensions_custom.conf'
+   # Живой файл может кончаться без перевода строки: тогда первая строка секции прилипла бы к последней строке файла.
+   ssh rh-pbx 'F=/etc/asterisk/extensions_custom.conf; [ -n "$(tail -c1 $F)" ] && echo >> $F; echo >> $F; cat /tmp/rh-redial-agent.conf >> $F; rm /tmp/rh-redial-agent.conf'
+   ssh rh-pbx 'grep -c "^\[royalhome-redial-agent\]" /etc/asterisk/extensions_custom.conf'   # ровно 1
    ```
 4. `asterisk -rx "dialplan reload"`, затем проверить:
    - `asterisk -rx "dialplan show royalhome-redial-agent"` — есть `'call'`, `'h'` и `'_.'`, у `call` строки с `Read`
@@ -233,9 +241,32 @@ ssh rh-pbx 'asterisk -rx "dialplan show 7132@from-internal"; asterisk -rx "dialp
    ```
    Четыре пробы: нажал 1 (звонит второй номер); не нажал (через ~20 с отбой, второй номер молчит); снял и сразу
    сбросил (второй номер молчит); не снял, ответила голосовая почта оператора (второй номер молчит).
-8. Включить «Проба» в Настройках, отметить пробных сотрудников; первый настоящий автодозвон смотреть в журнале
+8. Включить «Проба» в Настройках, отметить пробных сотрудников; под рубильником должна стоять строка «Станция
+   готова» (иначе там же причина, и звонки идут по-старому). Первый настоящий автодозвон смотреть в журнале
    звонков: «Агент не подтвердил» или обычный исход.
 
-Откат: рубильник «Выключено» в Настройках (действует со следующего набора), и/или вернуть копию из шага 1 и
-`asterisk -rx "dialplan reload"` — CRM увидит, что секции нет, со следующего тика (кэша нет) и вернётся к прежнему
-пути. Откатывать, когда звонка автодозвона нет (ОЦЕНКА: канал посреди удалённой секции может оборваться).
+**Что CRM проверяет, а что нет.** Перед каждым набором CRM читает ФАЙЛ `extensions_custom.conf` (AMI GetConfig) и
+смотрит, скачаны ли фразы; строка «Станция готова / не готова» в Настройках показывает то же. Загруженный в память
+диалплан CRM прочитать не может: `ShowDialPlan` пользователю AMI от CRM запрещён («Permission denied», 16.08.2026),
+а `Command` (`dialplan show`) требует права `command`, которое CRM давать не нужно. Поэтому секция в файле без
+`dialplan reload` — это «готово» для CRM, а станция звонок в неё не выполнит (агенту позвонит, клиенту нет, итог
+«агент не подтвердил»). После любой правки файла — шаг 4 обязателен и проверяется глазами.
+
+Откат (не возвращать старую копию целиком: она затрёт правки файла, сделанные после установки):
+
+1. Рубильник «Выключено» в Настройках — действует со следующего набора, станцию можно не трогать.
+2. Снять секцию со станции, если нужно (когда звонка автодозвона нет; ОЦЕНКА: канал посреди удалённой секции может
+   оборваться):
+   ```bash
+   F=/etc/asterisk/extensions_custom.conf; cp -p $F $F.bak-$(date +%Y%m%d-%H%M%S)
+   grep -c -e '^; === Royal Home CRM: автодозвон «сначала агент» с кнопкой 1' -e '^; === конец секции royalhome-redial-agent' $F   # ровно 2
+   awk '/^; === Royal Home CRM: автодозвон «сначала агент» с кнопкой 1/{skip=1} !skip{print} /^; === конец секции royalhome-redial-agent/{skip=0}' $F > /tmp/ext-no-p1.conf
+   diff $F /tmp/ext-no-p1.conf                  # только строки этой секции, со знаком <
+   grep -c '^\[royalhome-redial-agent\]' /tmp/ext-no-p1.conf   # 0
+   cat /tmp/ext-no-p1.conf > $F && rm /tmp/ext-no-p1.conf       # cat, а не mv: владелец и права файла остаются
+   asterisk -rx "dialplan reload"
+   asterisk -rx "dialplan show royalhome-redial-agent"          # «not found»
+   ```
+   Меток не две (секцию ставили вручную без них) — не резать скриптом, убрать руками от `[royalhome-redial-agent]`
+   до строки перед следующей секцией и сверить `diff` с копией. CRM увидит, что секции нет, со следующего набора
+   (кэша нет) и вернётся к прежнему пути.

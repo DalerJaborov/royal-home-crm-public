@@ -12,6 +12,7 @@ import { markAgentAttempt } from "../clientWorkStalled.js";
 import { notifyNoAnswerEscalation, planNoAnswerStep } from "../noAnswerStreak.js";
 import { enqueueOutboundRedial } from "./outboundRedialQueue.js";
 import { outcomeFromCallAttempt, recordOutboundRedialOutcome } from "./outboundRedialResult.js";
+import { checkPressOneAlarm } from "./redialPressOneAlarm.js";
 import { closeStaleNextActions } from "../nextActionAutoClose.js";
 import { claimAutoTaskSlot, closeAutoTasks, CALLBACK_AUTO_TASK_KINDS } from "../autoTasks.js";
 import { logSystemError } from "../systemError.js";
@@ -101,6 +102,11 @@ export interface ActiveCall {
    * снова стал бы недозвоном клиенту или разговором. Конец в waiting — «агент не подтвердил», попытка клиента цела.
    */
   pressOne?: "waiting" | "pressed";
+  /**
+   * Звонок закрыт не событием станции, а сверкой (обрыв связи с АТС, подметалка): события могли потеряться, в том
+   * числе «агент нажал 1». Для звонка с подтверждением это НЕ «агент не подтвердил» — итог не виден (ревью 24.12).
+   */
+  closedBlind?: boolean;
   state: CallState;
   startedAt: Date;
   /**
@@ -320,6 +326,9 @@ export function notePressOneResult(channelId: string, value: string): boolean {
 /** Подписи «агент не подтвердил» (экран звонка и хронология клиента). */
 export const PRESS_ONE_UNCONFIRMED_SHORT = "Агент не подтвердил: клиенту не звонили";
 export const PRESS_ONE_UNCONFIRMED_NOTE = "Автодозвон: агент не подтвердил звонок (не нажал 1), клиенту не звонили";
+/** Звонок с подтверждением закрыт сверкой (события станции потеряны): нажал ли агент 1, неизвестно. */
+export const PRESS_ONE_UNSEEN_SHORT = "Итог не виден: связь со станцией прерывалась";
+export const PRESS_ONE_UNSEEN_NOTE = "Автодозвон: связь со станцией прерывалась, итог звонка не виден (нажал ли агент 1, неизвестно)";
 
 export function setCallState(channelId: string, state: CallState): void {
   const call = calls.get(channelId);
@@ -464,7 +473,9 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
   // Робот соединял, клиента с агентом не соединили (robotConnect): что именно слышал клиент — robotNotConnectedText.
   const robotNotConnected = !!call.robotConnect && !call.answeredAt;
   // «Нажмите один» не нажат (или автоответчик агента): клиенту не звонили, это не недозвон клиенту и не разговор.
-  const pressOneUnconfirmed = call.pressOne === "waiting" && !call.answeredAt;
+  // Закрыт сверкой: «нажал 1» мог потеряться вместе с остальными событиями — это «итог не виден», не «не подтвердил».
+  const pressOneUnseen = call.pressOne === "waiting" && !call.answeredAt && !!call.closedBlind;
+  const pressOneUnconfirmed = call.pressOne === "waiting" && !call.answeredAt && !call.closedBlind;
   // Три разных итога, а не два: «агент не снял трубку» — это НЕ недозвон клиенту,
   // телефон клиента в этом случае не звонил (см. поле clientRang).
   /**
@@ -477,6 +488,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
     ? `Поговорили ${formatDuration(seconds)}`
     : robotNotConnected
       ? robotNotConnectedText(call.robotStage).short
+      : pressOneUnseen
+      ? PRESS_ONE_UNSEEN_SHORT
       : pressOneUnconfirmed && !call.cancelledByAgent
       ? PRESS_ONE_UNCONFIRMED_SHORT
       : cancelled
@@ -597,6 +610,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
             ? call.answeredAt
               ? `${ROBOT_CONNECT_NOTE_PREFIX}: разговор с агентом ${formatDuration(seconds)}`
               : `${ROBOT_CONNECT_NOTE_PREFIX}: ${robotNotConnectedText(call.robotStage).note}`
+            : pressOneUnseen
+            ? PRESS_ONE_UNSEEN_NOTE
             : pressOneUnconfirmed
             ? PRESS_ONE_UNCONFIRMED_NOTE
             : call.answeredAt
@@ -624,7 +639,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
            */
           callAttempt,
           // Факт станции «нажал 1 / не нажал» (только у звонков с подтверждением, иначе null).
-          ...(call.pressOne ? { agentConfirmed: call.pressOne === "pressed" } : {}),
+          // Итог не виден (сверка) — факт неизвестен, null.
+          ...(call.pressOne && !pressOneUnseen ? { agentConfirmed: call.pressOne === "pressed" } : {}),
           /**
            * НЕДОЗВОН ЧЕРЕЗ CRM — ТАКОЙ ЖЕ НЕДОЗВОН, КАК ОТМЕЧЕННЫЙ РУКАМИ.
            *
@@ -679,9 +695,21 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
         // Агент не подтвердил на пути «сначала клиент»: клиенту уже сказали, что перезвонят, роботом его больше
         // не набираем, серия закрывается задачей агенту (client_waiting), а не повтором через 10 минут.
         // Агент не нажал 1 на «сначала агент»: клиенту не звонили — повтор позже, попытка клиента не тратится.
-        const redialOutcome = robotNotConnected ? "client_waiting" : pressOneUnconfirmed ? "agent_unconfirmed" : outcomeFromCallAttempt(callAttempt);
+        const redialOutcome = robotNotConnected
+          ? "client_waiting"
+          : pressOneUnseen
+            ? "unseen"
+            : pressOneUnconfirmed
+              ? "agent_unconfirmed"
+              : outcomeFromCallAttempt(callAttempt);
         void recordOutboundRedialOutcome({ redialId: call.outboundRedialId, outcome: redialOutcome, dialStatus: call.dialStatus }).catch((err) =>
           logSystemError("telephony", `Автодозвон агента: итог звонка не записан: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "outbound-redial-outcome" })
+        );
+      }
+      // «Не подтвердил» подряд и ни одного нажатия за сутки — похоже, станция не слышит кнопку (redialPressOneAlarm.ts).
+      if (pressOneUnconfirmed) {
+        void checkPressOneAlarm(call.endedAt).catch((err) =>
+          console.error("[звонок] проверка «станция не слышит кнопку 1»:", err instanceof Error ? err.message : err)
         );
       }
       // Новый недозвон агента при включённом автодозвоне: ставим очередь по плану (задача агенту уже записана выше).
@@ -973,9 +1001,36 @@ export async function reconcileOrphanedOutgoingCalls(liveStationChannelIds: Read
     // Запись забирается и здесь (E1 глубокой проверки 02.10.2026): настоящий
     // ChannelDestroyed после этого выйдет по «уже ended», и без этой строки
     // разговор, кончившийся в разрыв связи, оставался без записи навсегда.
-    collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), call.answerConfirmed ? true : undefined);
+    await finishBlind(call);
   }
   return orphaned.length;
+}
+
+/**
+ * Закрыть звонок без события станции (сверка после переподписки, подметалка). Звонок с подтверждением, где
+ * «нажал 1» мог потеряться, — «итог не виден», и запись ищем как обычно (длительность — верхняя граница, ответ клиента
+ * неизвестен): если агент нажал и говорил, разговор не пропадёт (ревью 24.12.2026).
+ */
+async function finishBlind(call: ActiveCall): Promise<void> {
+  if (call.pressOne === "waiting" && !call.answeredAt) call.closedBlind = true;
+  const finished = await finishCall(call.channelId);
+  if (finished?.closedBlind && finished.interactionId && finished.agentExtension && finished.clientPhone) {
+    const end = finished.endedAt ?? new Date();
+    void ingestCallRecording({
+      channelId: finished.channelId,
+      interactionId: finished.interactionId,
+      durationSec: Math.max(0, Math.round((end.getTime() - finished.startedAt.getTime()) / 1000)),
+      clientAnswered: undefined,
+      search: {
+        startedAt: finished.startedAt,
+        agentExtension: finished.agentExtension,
+        clientPhone: finished.clientPhone,
+        direction: "outgoing",
+      },
+    }).catch((err) => console.error("[звонок] запись звонка с итогом «не виден»:", err));
+    return;
+  }
+  collectRecordingAfterFinish(call.channelId, finished, call.answerConfirmed ? true : undefined);
 }
 
 /**
@@ -1108,7 +1163,7 @@ export async function sweepStaleLiveCalls(
       `Звонок агента висел дольше ${STALE_LIVE_CALL_MINUTES} минут без события «канал закончен» — кнопка «Позвонить» у него была заблокирована; снят по таймауту`,
       { dedupKey: `stale-live-call:${call.agentId}` }
     );
-    collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), call.answerConfirmed ? true : undefined);
+    await finishBlind(call);
   }
   return stale.length;
 }

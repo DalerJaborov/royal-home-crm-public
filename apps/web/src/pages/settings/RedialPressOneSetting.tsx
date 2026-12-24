@@ -5,6 +5,8 @@ import {
   REDIAL_PRESS_ONE_PILOT_MAX,
   type RedialPressOneMode,
 } from "@royal-home/shared";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../lib/api";
 import { useAgents } from "../../hooks/useAgents";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 
@@ -13,13 +15,40 @@ import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
  * Три положения вместо тумблера (выключено / проба / у всех), для пробы — галочки сотрудников. Один экран для ПК и
  * телефона: у настроек нет отдельной мобильной копии. Режимы и подписи — packages/shared/src/redialPressOne.ts.
  */
+/** GET /settings/redial-press-one/status (apps/api/src/lib/telephony/redialPressOne.ts, pressOneStationReadiness). */
+type PressOneStationReadiness = { ready: boolean; section: "present" | "missing" | "unknown" | "no_station"; promptRu: boolean; promptTg: boolean };
+
+function readinessText(r: PressOneStationReadiness | undefined): string {
+  if (!r) return "Проверяем станцию…";
+  if (r.ready) return "Станция готова: агент услышит фразу и сможет нажать 1.";
+  const why =
+    r.section === "missing"
+      ? "на станции не установлен этот порядок"
+      : r.section === "no_station"
+        ? "управление станцией не настроено"
+        : r.section === "unknown"
+          ? "станция не ответила"
+          : "станция ещё не скачала фразу агенту";
+  return `Станция не готова (${why}), звонки идут по-старому.`;
+}
+
 export function RedialPressOneSetting() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
   const mode = normalizeRedialPressOneMode(settings?.outboundRedialPressOne);
   const picked = settings?.outboundRedialPressOneAgentIds ?? [];
-  const { data: agents } = useAgents({ enabled: mode === "pilot" });
-  const callers = (agents ?? []).filter((a) => !!a.sipExtension && !a.isTrainee);
+  // С бывшими: уволенный из списка пробы виден с пометкой и снимается одной кнопкой.
+  const { data: agents } = useAgents({ enabled: mode === "pilot", includeFormer: true });
+  const callers = (agents ?? []).filter((a) => a.isActive && !!a.sipExtension && !a.isTrainee);
+  const gone = agents ? picked.filter((id) => !callers.some((a) => a.id === id)) : [];
+  const nameOf = (id: string) => agents?.find((a) => a.id === id)?.fullName ?? "Сотрудник не найден";
+  const full = picked.length >= REDIAL_PRESS_ONE_PILOT_MAX;
+  const { data: readiness } = useQuery({
+    queryKey: ["redial-press-one-status"],
+    queryFn: () => api<PressOneStationReadiness>("/settings/redial-press-one/status"),
+    enabled: mode !== "off",
+    staleTime: 30_000,
+  });
   const title = "Агент подтверждает автодозвон кнопкой 1";
 
   const toggleAgent = (id: string) => {
@@ -43,22 +72,43 @@ export function RedialPressOneSetting() {
             key={value}
             type="button"
             aria-pressed={mode === value}
-            aria-selected={mode === value}
             onClick={() => mode !== value && updateSettings.mutate({ outboundRedialPressOne: value })}
           >
             {REDIAL_PRESS_ONE_LABELS[value].title}
           </button>
         ))}
       </div>
+      {mode !== "off" && (
+        <span className="note" role="status" style={{ flex: "1 1 100%" }}>
+          {readinessText(readiness)}
+        </span>
+      )}
       {mode === "pilot" && (
         <div className="stack" style={{ flex: "1 1 100%", gap: 4 }} role="group" aria-label="Кто в пробе">
           <span className="note">Кто в пробе{picked.length === 0 ? ": пока никого, отметьте сотрудников" : ""}</span>
-          {callers.map((a) => (
-            <label key={a.id} className="row" style={{ gap: 8 }}>
-              <input type="checkbox" checked={picked.includes(a.id)} onChange={() => toggleAgent(a.id)} />
-              <span>{a.fullName}</span>
-            </label>
+          {callers.map((a) => {
+            const on = picked.includes(a.id);
+            return (
+              <label key={a.id} className="row" style={{ gap: 8 }}>
+                <input type="checkbox" checked={on} disabled={!on && full} onChange={() => toggleAgent(a.id)} />
+                <span>{a.fullName}</span>
+              </label>
+            );
+          })}
+          {gone.map((id) => (
+            <span key={id} className="row" style={{ gap: 8 }}>
+              <span>{nameOf(id)}: больше не работает, автодозвон ему не звонит</span>
+              <button type="button" className="pill ghost sm" onClick={() => toggleAgent(id)}>
+                Убрать из пробы
+              </button>
+            </span>
           ))}
+          {full && (
+            <span className="note">
+              В пробе можно не больше {REDIAL_PRESS_ONE_PILOT_MAX} сотрудников. Чтобы добавить другого, снимите галочку
+              у кого-то из отмеченных или включите «{REDIAL_PRESS_ONE_LABELS.all.title}».
+            </span>
+          )}
         </div>
       )}
     </div>

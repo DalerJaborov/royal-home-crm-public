@@ -128,6 +128,13 @@ async function settleRow(row: Row, settings: OutboundRedialSettings, now: Date):
     await leaveAgentTask(row.clientId, "Автодозвон соединял клиента с вами: если не поговорили, перезвоните ему", now);
     return;
   }
+  if (outcome === "unseen") {
+    // «Нажмите один», а связь со станцией прерывалась: агент мог нажать и уже поговорить. Снова не звоним — тот же
+    // итог, что «итог не виден» ниже, задача агенту (ревью 24.12.2026).
+    await closeRow(row.id, "gave_up", "outcome_unseen");
+    await leaveAgentTask(row.clientId, "Автодозвон звонил вам, но связь со станцией прерывалась и итог не виден: проверьте историю и свяжитесь с клиентом сами", now);
+    return;
+  }
   if (outcome === "client_waiting") {
     // Клиент ответил роботу и услышал «специалист наберёт сам»: это обещание, его выполняет человек.
     await closeRow(row.id, "gave_up", "robot_not_transferred");
