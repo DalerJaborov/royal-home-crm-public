@@ -170,3 +170,18 @@ describe("acceptLead: досье человека связывается с но
     await prisma.contactProfile.delete({ where: { id: profile.id } });
   });
 });
+
+/**
+ * ИМЯ ЯДРА В КАРТОЧКУ (24.12.2026): с этого дня чаты ядра получают `BotConversation.name` (lib/chatPeerName.ts), и оно
+ * уходит в acceptLead (lib/customerLeadOnlyCore.ts). Ник Instagram — в `socialUsername`, но не в `fullName`.
+ */
+describe("acceptLead: ник Instagram не становится именем карточки", () => {
+  it("«@ник» → socialUsername, fullName — заглушка", async () => {
+    const { conv, digits, history } = await seed({ ...draftBase });
+    const res = await acceptLead(conv.id, "INSTAGRAM", "@some.nick", `+992${digits}`, { ...draftBase }, history, { clientText: digits, deferAssignment: true });
+    expect(res.accepted).toBe(true);
+    const after = await prisma.botConversation.findUnique({ where: { id: conv.id }, select: { client: { select: { fullName: true, socialUsername: true } } } });
+    expect(after?.client?.fullName).not.toMatch(/some\.nick|@/);
+    expect(after?.client?.socialUsername).toMatch(/some\.nick/);
+  });
+});

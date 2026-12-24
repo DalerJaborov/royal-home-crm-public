@@ -1,3 +1,5 @@
+import { chatPreviewText } from "@royal-home/shared";
+import { chatAvatar, chatName } from "../../../../lib/chatName";
 import { useCan } from "../../../../lib/permissions";
 import { pluralizeRu, relativeTime } from "../../../../lib/format";
 import { useDashboardSummary } from "../../../../hooks/useDashboard";
@@ -132,9 +134,9 @@ export function ManagerUnread() {
             const brand = channelBrand(c.channel ?? "");
             return (
               <RhRow key={c.id} to={`/messages?open=${c.id}`}
-                lead={brand ? <RhCircle brand={brand} /> : <RhAvatar name={c.name ?? "?"} />}
-                title={c.name ?? "Без имени"}
-                sub={c.lastMessage?.content?.trim() || "новое сообщение"}
+                lead={brand ? <RhCircle brand={brand} /> : <RhAvatar name={c.name ?? "?"} {...chatAvatar(c)} />}
+                title={chatName(c)}
+                sub={(c.lastMessage?.content?.trim() && chatPreviewText(c.lastMessage.content, c.channel, { outgoing: c.lastMessage.role !== "user" })) || "новое сообщение"}
                 right={<span className="ry-row-time" data-tone={c.awaitingHumanSince ? pillTone("overdue") : undefined}>
                   {relativeTime(c.awaitingHumanSince ?? c.lastMessageAt)}
                 </span>} />

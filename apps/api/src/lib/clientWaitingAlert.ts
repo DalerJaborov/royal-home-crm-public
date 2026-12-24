@@ -18,6 +18,7 @@ import { loadBotAnswersItself, staffSignalAllowed, type StaffSignalKind } from "
 import type { OperatorStaffReason } from "../ai/operator/types.js";
 import { OPERATOR_PHRASES } from "../ai/operator/phrases.js";
 import { CLIENT_WAITING_LONG_LOOKBACK_HOURS, CLIENT_WAITING_REARM_MS } from "./clientWaitingPolicy.js";
+import { chatNameForStaff } from "./clientOrigin.js";
 
 /**
  * «КЛИЕНТ НАПИСАЛ — ЕМУ НИКТО НЕ ОТВЕТИЛ» (14.11.2026, аудит скрытых механизмов №4).
@@ -318,7 +319,7 @@ async function loadWaitingChat(source: WaitingChatSource, id: string, trigger: C
     const previous = chat.silenceAlertFor;
     return {
       openId: chat.id,
-      name: chat.client?.fullName?.trim() || chat.name?.trim() || `клиент из ${CHANNEL_NAME[chat.channel] ?? chat.channel}`,
+      name: chat.client?.fullName?.trim() || chatNameForStaff(chat.name) || `клиент из ${CHANNEL_NAME[chat.channel] ?? chat.channel}`,
       messages: chat.messages,
       agentId: await responsibleAgent(chat.client, staffReason),
       replyHint: "Ответьте клиенту.",
@@ -827,7 +828,7 @@ export async function repeatClientWaiting(input: { conversationId: string; since
   const claimed = await prisma.$executeRaw`INSERT INTO "ProcessedMessage" ("id","channel","messageId","createdAt","completedAt")
     VALUES (${randomUUID()},${REPEAT_SENT},${key},${now},${now}) ON CONFLICT ("channel","messageId") DO NOTHING`;
   if (claimed !== 1) return "skipped";
-  const name = chat.client?.fullName?.trim() || chat.name?.trim() || `клиент из ${CHANNEL_NAME[chat.channel] ?? chat.channel}`;
+  const name = chat.client?.fullName?.trim() || chatNameForStaff(chat.name) || `клиент из ${CHANNEL_NAME[chat.channel] ?? chat.channel}`;
   const hours = Math.max(1, Math.round((now.getTime() - input.since.getTime()) / 3_600_000));
   const body = `${name}: переписку взял сотрудник, а клиент ждёт ответа уже ${hours} ч. Ответьте клиенту.`;
   const url = `/messages?open=${chat.id}`;

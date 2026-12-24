@@ -27,6 +27,7 @@ import { loadLeadOnlyConfig } from "./leadOnlyConfig.js";
 import { leadOnlyAppliesTo } from "../ai/leadOnlyMode.js";
 import { loadStaffPhoneChecker } from "./staffPhoneGuard.js";
 import { requestedAgentStillAvailable } from "./requestedAgent.js";
+import { chatNameForStaff } from "./clientOrigin.js";
 export { lastAgentContactPromise, PROMISE_GRACE_MS } from "./agentContactPromise.js";
 
 /**
@@ -524,7 +525,7 @@ async function attachKnownClientConversations(rows: PhoneWithoutLead[]): Promise
     attached++;
     if (!match.assignedAgentId) continue;
     // Русское название канала вместо сырого кода из базы (ночная проверка 24.09.2026, находка №11).
-    const who = row.name?.trim() || `диалог ${channelLabel(row.channel)}`;
+    const who = chatNameForStaff(row.name) || `диалог ${channelLabel(row.channel)}`;
     const payload = {
       kind: "oversight" as const,
       title: `🔗 Ещё одна переписка: ${who}`,
@@ -788,7 +789,7 @@ export async function runPhoneLeadWatchdogTick(
     }
 
     // Русское название канала вместо сырого кода из базы (ночная проверка 24.09.2026, находка №11).
-    const who = row.name?.trim() || `диалог ${channelLabel(row.channel)}`;
+    const who = chatNameForStaff(row.name) || `диалог ${channelLabel(row.channel)}`;
     const what = row.unanswered
       ? `Клиент написал в WhatsApp (номер ${maskClientPhone(row.phone!)}), бот ему не ответил, а карточку завести не удалось. Откройте переписку и заведите карточку`
       : row.landedInOther

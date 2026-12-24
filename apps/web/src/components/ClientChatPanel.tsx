@@ -13,7 +13,7 @@ import { useScrollLock } from "../hooks/useScrollLock";
 import { useSwipeToDismiss } from "./BottomSheet";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { MessageAttachments } from "./MessageAttachments";
-import { TranslatableMessageText } from "./MessageTranslateToggle";
+import { MessageText } from "./MessageText";
 import { DeliveryTicks } from "./DeliveryTicks";
 import { hasVoiceAttachment } from "../lib/voiceAttachment";
 import { MessageSenderBadge, senderPrefix } from "./MessageSenderBadge";
@@ -220,11 +220,8 @@ const ChatMessageList = memo(function ChatMessageList({
   messages: ConversationMessage[];
   /** Для кнопки звонка на месте скрытого номера (MessageText). */
   clientId: string;
-  /** Для «Показать перевод на русский» (TranslatableMessageText) — тот же "tg_"-префикс,
-   *  что у остального инбокса (TG_PREFIX в routes/conversations.ts), не голый
-   *  ClientConversation.id: POST /conversations/:id/translate различает
-   *  BotConversation/TelegramConversation по префиксу, а без него Telegram-диалог
-   *  тихо 404-ился вместо честного «перевод не поддержан». */
+  /** Id переписки с тем же "tg_"-префиксом, что у остального инбокса (TG_PREFIX в routes/conversations.ts).
+   *  Кнопка перевода реплик убрана 24.12.2026; поле оставлено для ключей и ссылок ленты. */
   conversationId?: string | null;
   readOnly: boolean;
 }) {
@@ -263,7 +260,7 @@ const ChatMessageList = memo(function ChatMessageList({
               className={`bub${m.role === "user" ? "" : " me"}${
                 m.role !== "user" && (!m.by || m.by.kind === "bot") ? " bot" : ""
               }`}
-              style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+              style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}
             >
               <span className="who">
                 {m.role === "assistant" ? (
@@ -286,7 +283,7 @@ const ChatMessageList = memo(function ChatMessageList({
                   равно остаётся — боту она нужна как память уже проговоренного. */}
               {!hasVoiceAttachment(m.attachments) && (
                 m.sourceChannel === "TELEGRAM_DIRECT" ? <span>{content}</span> : (
-                  <TranslatableMessageText content={content} message={m} conversationId={m.sourceConversationId ?? conversationId} clientId={clientId} readOnly={readOnly} rh2 />
+                  <MessageText content={content} clientId={clientId} readOnly={readOnly} rh2 />
                 )
               )}
               {/* Фото и голосовые клиента видно прямо здесь: агенту со своим

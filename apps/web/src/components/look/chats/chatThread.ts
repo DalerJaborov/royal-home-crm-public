@@ -33,7 +33,7 @@ const CHANNEL_SOURCE: Record<string, ClientSource> = {
  */
 export function chatTitle(name: string | null | undefined, channel: string | null | undefined): { title: string; code: string | null } {
   const raw = (name ?? "").trim();
-  if (!raw) return { title: "Без имени", code: null };
+  if (!raw) return { title: "Чат", code: null };
   const code = raw.match(CARD_CODE)?.[1]?.toUpperCase().replace(/\s/g, "-") ?? null;
   if (!code) return { title: raw, code: null };
   const role = raw.slice(0, raw.length - raw.match(CARD_CODE)![0].length).trim().toLowerCase();
@@ -81,9 +81,13 @@ export function autoReplySourceId(
   return replyable[replyable.length - 1].id;
 }
 
-/** Одна сторона разговора в один день: бот и сотрудник — одна сторона («мы»). */
+/**
+ * Одна сторона разговора в один день и в одном канале: бот и сотрудник — одна сторона («мы»). Смена канала
+ * (WhatsApp, затем Instagram) закрывает группу: у пузыря с новой подписью канала обычный отступ (24.12.2026).
+ */
 export function sameSide(a: ConversationMessage | undefined, b: ConversationMessage | undefined, sameDay: (x: string, y: string) => boolean): boolean {
   if (!a || !b || a.role !== b.role) return false;
+  if ((a.sourceChannel ?? null) !== (b.sourceChannel ?? null)) return false;
   return !(a.at && b.at && !sameDay(a.at, b.at));
 }
 

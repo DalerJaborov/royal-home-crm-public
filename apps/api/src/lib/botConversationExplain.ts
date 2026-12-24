@@ -8,6 +8,7 @@ import { dushanbeDateTimeString } from "./dushanbeTime.js";
 import { NEWER_INPUT_PENDING, NEWER_INPUT_RESUMED } from "./customerNewerInboxInput.js";
 import { CUSTOMER_NON_INPUT_TICKET_CODES } from "./customerIngressNonInput.js";
 import { DIRECTOR_STEP_LABELS, recognizeBotLine, type ActiveDirectorRule } from "./botDirectorRules.js";
+import { chatNameForStaff } from "./clientOrigin.js";
 
 /**
  * РАЗБОР ПЕРЕПИСКИ БОТА ДЛЯ ДИРЕКТОРА (28.11.2026, docs/bot-director-control.md).
@@ -219,5 +220,5 @@ export async function explainBotConversation(conversationId: string, opts: { can
     : lastBot?.fromOperatorPhrases
       ? "Слова бота — готовые фразы шагов (botSteps). Если неправильны слова, предложи поправку шага (preview_bot_rule). Если бот выбрал не тот шаг (например, ответил «спасибо за фото» на лайк), это ошибка в коде: report_bot_problem."
       : "Ответ собран не фразами приёма заявок (другая часть бота или сотрудник): поправкой не исправить, заведи ошибку (report_bot_problem).";
-  return { conversationId: row.id, channel: CHANNEL_WORDS[row.channel] ?? row.channel, name: row.name ? safe(row.name) : null, tail, operatorMemory, unanswered, hint };
+  return { conversationId: row.id, channel: CHANNEL_WORDS[row.channel] ?? row.channel, name: chatNameForStaff(row.name) ? safe(chatNameForStaff(row.name)!) : null, tail, operatorMemory, unanswered, hint };
 }

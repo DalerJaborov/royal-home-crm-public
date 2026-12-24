@@ -12,6 +12,7 @@ import { recordScopedCustomerInput } from "./customerQualifierLedger.js";
 import { loadCustomerDmCoreQualifierLane, refreshCustomerQualifierProjection, type ScopedCustomerQualifierLane } from "./customerQualifierContext.js";
 import { loadCustomerTransportForConversation } from "./customerConversationScope.js";
 import { noteRealInbound } from "./outboundShield.js";
+import { scheduleCorePeerName } from "./chatPeerName.js";
 
 export type PreparedCustomerDmCoreContext =
   | { status: "prepared"; lane: ScopedCustomerQualifierLane; focus: CustomerPropertyTurnContext | null;
@@ -53,6 +54,14 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
         payload.payload.eventId !== evidence.eventId || payload.payload.inputText !== evidence.inputText ||
         payload.verification.accountId !== ticket.accountId || payload.verification.endpointScopeId !== ticket.endpointScopeId ||
         payload.verification.issuedAt !== evidence.issuedAt) return { status: "held", reason: "payload_binding_unavailable" };
+    // Имя собеседника — теперь, когда строка чата точно есть (ревью 24.12.2026). В отрыве: ход не ждёт сети,
+    // ошибка не доходит; пишется только пустое `BotConversation.name` (lib/chatPeerName.ts). Имя WhatsApp берём из
+    // сохранённого конверта: вебхук принимает api, а ход ведёт отдельный процесс worker, память у них разная.
+    if (evidence.channel !== "WEBSITE") {
+      scheduleCorePeerName({ conversationId: ticket.conversationId, channel: evidence.channel,
+        subscriberId: evidence.peer, accountId: ticket.accountId ?? null,
+        webhookName: payload.payload.displayName ?? null });
+    }
     const canonicalTicket = { ...ticket, evidence: payload.payload.propertyEvidence };
     if (!await recordScopedCustomerInput({ channel: evidence.channel, subscriberId: evidence.peer,
       skipSaveIncoming: false, replyToMessageId: payload.payload.replyToMessageId }, input, canonicalTicket,
