@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4778,
+  "forks": 4779,
   "mounts": 93,
   "cron": 176,
   "jobs": 39,
@@ -56352,7 +56352,7 @@
       },
       {
        "k": "do",
-       "t": "const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id });",
+       "t": "const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id, ttlMs });",
        "a": [
         "зовёт shortenUrlForSms()"
        ],
@@ -80287,7 +80287,15 @@
     },
     {
      "k": "do",
-     "t": "res.json({ balance: r.balance, currency: r.currency });",
+     "t": "const refused = await smsReserveRefusals(30).catch(()",
+     "a": [
+      "зовёт smsReserveRefusals()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ balance: r.balance, currency: r.currency, refused30d: refused.map((x)",
      "a": [
       "ответ 200"
      ],
@@ -115194,6 +115202,21 @@
         "меняет в базе: ownerReportDelivery"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "smsReserveKnownLow()",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "do",

@@ -543,6 +543,30 @@ describe("СМС после пропущенного: через 15 минут �
     expect((await scheduleMissedCallSms({ phone: full(track(mobile())) })).status).toBe("off_hours");
   });
 
+  it("окно СМС — часы приёма входящих, а не рабочие часы раздачи агентам", async () => {
+    const { dushanbeTimeString } = await import("../src/lib/dushanbeTime.js");
+    const h = Number(dushanbeTimeString().slice(0, 2));
+    const hh = (x: number) => String((h + x) % 24).padStart(2, "0") + ":00";
+    // Рабочие часы раздачи — круглые сутки, а часы приёма входящих ещё не начались: СМС не нужна.
+    await prisma.settings.update({ where: { id: "singleton" }, data: { incomingHoursEnabled: true, incomingHoursStart: hh(2), incomingHoursEnd: hh(3) } });
+    try {
+      expect((await scheduleMissedCallSms({ phone: full(track(mobile())) })).status).toBe("off_hours");
+      // Окно включает и сейчас, и через 15 минут: ставим в очередь.
+      await prisma.settings.update({ where: { id: "singleton" }, data: { incomingHoursStart: hh(-1), incomingHoursEnd: hh(2) } });
+      expect((await scheduleMissedCallSms({ phone: full(track(mobile())) })).status).toBe("queued");
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { incomingHoursEnabled: false } });
+    }
+  });
+
+  it("служебный номер: отметки «не по делу» считаются, как бы номер ни был записан (992…, +992…)", async () => {
+    const n = track(mobile());
+    await prisma.incomingCall.createMany({
+      data: [1, 2].map((i) => ({ channelId: `svc2-${runId}-${n}-${i}`, phone: `992${n}`, irrelevant: true })),
+    });
+    expect((await sendMissedCallSms({ phone: `+992${n}`, missedAt: missed20() })).status).toBe("service_number");
+  });
+
   it("при отправке: рабочий день кончился — не шлём", async () => {
     const n = track(mobile());
     await setSettings({ workHoursStart: "00:00", workHoursEnd: "00:00" });

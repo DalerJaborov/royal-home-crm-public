@@ -44,6 +44,21 @@ describe("owner report execution receipts", () => {
   it.each([[{ ok: true, id: "sms", dryRun: true }, "PREVIEW"], [{ ok: false, error: "timeout", failureOutcome: "unknown" }, "UNKNOWN"], [{ ok: false, error: "refused", failureOutcome: "refused" }, "FAILED"], [{ ok: true, id: "sms", dryRun: false, providerMessageId: null }, "UNKNOWN"]])("does not mislabel dry-run/ambiguous/refused responses", async (response, status) => {
     s.send.mockResolvedValue(response); expect(await executeOwnerReportDelivery("delivery")).toEqual({ status }); expect(s.send).toHaveBeenCalledOnce();
   });
+  it("остаток ниже запаса для кодов входа: отчёт возвращается в очередь, а не в FAILED; пока остаток известен малым, очередь не трогаем", async () => {
+    s.send.mockResolvedValue({ ok: false, error: "СМС временно недоступны", reserveLow: true });
+    expect(await executeOwnerReportDelivery("delivery")).toEqual({ status: "QUEUED" });
+    const back = s.claim.mock.calls.map((c: any) => c[0]).find((u: any) => u.data.status === "QUEUED");
+    expect(back?.data).toMatchObject({ status: "QUEUED", claimStartedAt: null });
+    expect(s.claim.mock.calls.some((c: any) => c[0].data.status === "FAILED")).toBe(false);
+    // Известно, что остаток мал: executeQueuedOwnerReports не берёт отчёты (иначе claim и возврат каждую минуту).
+    const { rememberSmsBalance, __resetSmsBalanceForTests } = await import("../src/lib/sms/balanceGuard.js");
+    const { executeQueuedOwnerReports } = await import("../src/lib/ownerReport/delivery.js");
+    rememberSmsBalance(5);
+    s.send.mockClear();
+    await executeQueuedOwnerReports();
+    expect(s.send).not.toHaveBeenCalled();
+    __resetSmsBalanceForTests();
+  });
   it("a lost claim prevents duplicate sends", async () => { s.claim.mockResolvedValue({ count: 0 }); expect(await executeOwnerReportDelivery("delivery")).toEqual({ status: "NOT_CLAIMED" }); expect(s.send).not.toHaveBeenCalled(); });
   it("network runs without transaction locks; late proof preserves manually reconciled state", async () => {
     s.send.mockImplementation(async () => { expect(s.inTx).toBe(false); s.row.mockResolvedValue({ ...(await s.row()), status: "FAILED", providerReceipt: { earlier: "retained" } }); return { ok: true, id: "sms-late", providerMessageId: "late-provider-id", dryRun: false }; });

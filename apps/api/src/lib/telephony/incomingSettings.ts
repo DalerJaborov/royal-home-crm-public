@@ -180,7 +180,7 @@ export async function loadIncomingSettings(): Promise<IncomingSettings> {
  * Окно через полночь (22:00–02:00) поддержано намеренно: у дежурного оператора
  * смена именно такая, а сравнение «начало < конца» отдало бы ему пустой интервал.
  */
-export function incomingHoursOpen(settings: IncomingSettings, at: Date = new Date()): boolean {
+export function incomingHoursOpen(settings: Pick<IncomingSettings, "hoursEnabled" | "hoursStart" | "hoursEnd">, at: Date = new Date()): boolean {
   if (!settings.hoursEnabled) return true;
   const { hoursStart: start, hoursEnd: end } = settings;
   // Одинаковые границы — это «круглосуточно», а не «нисколько»: пустая смена

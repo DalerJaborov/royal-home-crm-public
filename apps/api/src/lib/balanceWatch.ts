@@ -28,7 +28,13 @@ export const ELEVENLABS_LOW_ALARM_TAG = "elevenlabs-quota-low";
 export const SMS_BALANCE_ALARM_TAG = "sms-balance-low";
 /** Ниже SMS_RESERVE_TJS (lib/sms/balanceGuard.ts) клиентам СМС не уходят, остаток бережём для кодов входа: тревога громче и чаще. */
 export const SMS_BALANCE_CRITICAL_TAG = "sms-balance-critical";
-export const SMS_BALANCE_CRITICAL_EVERY_MS = 4 * 60 * 60_000;
+/** 3 ч 50 мин, а не 4 ч: проверка идёт каждые 4 часа, и с «ровно 4 ч» тревога иногда пропускала тик на несколько секунд. */
+export const SMS_BALANCE_CRITICAL_EVERY_MS = (3 * 60 + 50) * 60_000;
+/** Сколько проверок подряд не смогли прочитать остаток, прежде чем это перестаёт быть тихим. */
+const SMS_BALANCE_READ_FAILS_LOUD = 3;
+let smsBalanceReadFails = 0;
+/** Только для тестов. */
+export function __resetSmsBalanceReadFailsForTests(): void { smsBalanceReadFails = 0; }
 
 export interface ElevenLabsKeyRef {
   /** Откуда ключ, для человека. Сам ключ в текст не попадает. */
@@ -125,9 +131,23 @@ export async function checkSmsBalance(deps: BalanceWatchDeps = {}): Promise<numb
   if (!configured) return 0;
   const result = await (deps.smsBalance ?? smsBalance)();
   if (!result.ok) {
-    void logSystemError("sms", `Остаток СМС не получен: ${result.error}`, { dedupKey: "sms-balance-read", dedupWindowMs: 24 * 60 * 60_000, silent: true });
+    smsBalanceReadFails += 1;
+    // Один сбой — тихо (сеть моргнула). Три проверки подряд (12 часов) — это уже слепота: остаток неизвестен, а защита
+    // запаса и тревога молчат. Пишем громко (директору уйдёт пуш как о новой ошибке) и поднимаем срочную тревогу.
+    const loud = smsBalanceReadFails >= SMS_BALANCE_READ_FAILS_LOUD;
+    void logSystemError("sms", `Остаток СМС не получен (${smsBalanceReadFails} проверок подряд): ${result.error}`, { dedupKey: "sms-balance-read", dedupWindowMs: 24 * 60 * 60_000, silent: !loud });
+    if (loud) {
+      const { alerted } = await raiseCriticalAlarm({
+        tag: "sms-balance-unreadable",
+        title: "Не удаётся узнать остаток СМС",
+        body: `Остаток счёта СМС не читается уже ${smsBalanceReadFails} проверок подряд. Тревога о низком балансе не сработает, пока это не исправлено: проверьте ключ и доступ к Payom в Настройках, СМС.`,
+        everyMs: SMS_BALANCE_CRITICAL_EVERY_MS,
+      });
+      return alerted ? 1 : 0;
+    }
     return 0;
   }
+  smsBalanceReadFails = 0;
   if (result.currency !== "TJS") return 0;
   rememberSmsBalance(result.balance);
   const rounded = Math.round(result.balance * 100) / 100;

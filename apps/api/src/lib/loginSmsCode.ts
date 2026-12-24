@@ -374,7 +374,7 @@ function codeKind(purpose: CodePurpose): "login" | "telegram-link" {
 export function codeText(purpose: CodePurpose, code: string): { text: string; journal: string; pushTitle: string } {
   if (purpose === "telegram-link") {
     return {
-      text: `Royal Home CRM: код привязки Telegram ${code}. Никому его не сообщайте.`,
+      text: `Royal Home CRM: код привязки Telegram ${code}. Отправьте его боту.`,
       journal: "Royal Home CRM: код привязки Telegram ••••••",
       pushTitle: "Код привязки Telegram",
     };

@@ -126,8 +126,11 @@ export function SmsSection() {
               disabled={busy}
               onClick={() =>
                 run(async () => {
-                  const r = await api<{ balance: number; currency: string }>("/sms/balance");
-                  return `На счёте Payom: ${r.balance.toLocaleString("ru-RU")} ${r.currency === "TJS" ? "сомони" : r.currency}`;
+                  const r = await api<{ balance: number; currency: string; refused30d?: Array<{ label: string; count: number }> }>("/sms/balance");
+                  const base = `На счёте Payom: ${r.balance.toLocaleString("ru-RU")} ${r.currency === "TJS" ? "сомони" : r.currency}`;
+                  // Остаток берегут для кодов входа: что не ушло из-за этого за 30 дней, по видам СМС.
+                  const refused = r.refused30d ?? [];
+                  return refused.length > 0 ? `${base}. Не ушло из-за малого остатка за 30 дней: ${refused.map((x) => `${x.label} — ${x.count}`).join(", ")}` : base;
                 })
               }
             >

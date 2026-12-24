@@ -164,8 +164,9 @@ export async function shortenLinksInSmsText(text: string, opts: { agentId?: stri
     // Адрес короткой ссылки: у сайта есть свой /s/ — только когда рубильник включён; иначе (и для ссылок на саму CRM)
     // /s/ обслуживает CRM, и это работает без сайта.
     const isCrm = !!crmHost && !!crmBase && hostOf(url) === crmHost;
-    const base = isCrm || !siteOn ? crmBase : null;
-    if (!base && !siteOn) continue;
+    // Решение владельца 29.11: ссылку сайта при выключенном рубильнике оставляем ссылкой сайта (не уводим на адрес CRM).
+    if (!isCrm && !siteOn) continue;
+    const base = isCrm ? crmBase : null;
     try {
       const short = await createShortLink({ target: url, purpose: opts.purpose ?? "sms", agentId: opts.agentId ?? null, ttlMs: opts.ttlMs, ...(base ? { base } : {}) });
       if (short && short.url.length < url.length) out = out.split(url).join(short.url);

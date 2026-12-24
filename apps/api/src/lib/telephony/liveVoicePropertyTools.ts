@@ -878,6 +878,10 @@ async function smsTool(memory: PropertyCallMemory, args: Record<string, unknown>
     return { response: { ok: false, error: "СМС в этом звонке уже отправлено — второй раз не шлём" }, scheduling: "WHEN_IDLE" };
   }
   if (!sent) return { response: { ok: false, error: SMS_LIMIT_REFUSAL }, scheduling: "WHEN_IDLE" };
+  if (!sent.ok && sent.reserveLow) {
+    // Остаток берегут для кодов входа: СМС сейчас не уйдут. Про агента и «пришлём позже» ничего не обещаем.
+    return { response: { ok: false, error: "СМС сейчас временно недоступны — не обещай, что СМС придёт; предложи написать нам в WhatsApp" }, scheduling: "WHEN_IDLE" };
+  }
   if (!sent.ok) {
     return { response: { ok: false, error: `СМС не ушло — ссылки пришлёт агент; ${AGENT_CALLBACK_ONCE}` }, scheduling: "WHEN_IDLE" };
   }
@@ -887,7 +891,7 @@ async function smsTool(memory: PropertyCallMemory, args: Record<string, unknown>
         ok: true,
         sent: toSend.length,
         not_sent: ordered.length - toSend.length,
-        note: "В одно СМС влезла только часть ссылок; остальные пришлёт агент — скажи об этом одной фразой.",
+        note: "В одно СМС влезла только часть ссылок; остальные не отправлены — не обещай, что их пришлют. Скажи, что в СМС ушла ссылка на самый подходящий объект, а остальные можно подобрать по просьбе.",
       },
       scheduling: "WHEN_IDLE",
     };

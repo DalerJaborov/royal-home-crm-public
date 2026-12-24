@@ -20,6 +20,7 @@ import { logAudit } from "../lib/audit.js";
 import { captureSettingsSnapshot } from "../lib/settingsSnapshots.js";
 import { logSystemError } from "../lib/systemError.js";
 import { loadSmsConfig, sendSms, smsBalance, smsConfigured, toSmsPhone } from "../lib/sms/index.js";
+import { smsReserveRefusals } from "../lib/sms/balanceGuard.js";
 import { PAYOM_NOT_DELIVERED, PAYOM_STATUSES } from "../lib/sms/payom.js";
 import { isPayomWebhookKey } from "../lib/sms/webhookKey.js";
 import { recordRecruitmentSmsReceipt } from "../lib/recruitmentCommunications.js";
@@ -112,7 +113,8 @@ smsRouter.post("/test", requireAuth, requirePermission("settings.manage"), requi
 smsRouter.get("/balance", requireAuth, requirePermission("settings.view"), async (_req, res) => {
   const r = await smsBalance();
   if (!r.ok) return res.status(502).json({ error: r.error });
-  res.json({ balance: r.balance, currency: r.currency });
+  const refused = await smsReserveRefusals(30).catch(() => []);
+  res.json({ balance: r.balance, currency: r.currency, refused30d: refused.map((x) => ({ purpose: x.purpose, label: PURPOSE_LABELS[x.purpose] ?? x.purpose, count: x.count })) });
 });
 
 const payomWebhookSchema = z.object({
@@ -128,6 +130,9 @@ const PURPOSE_LABELS: Record<string, string> = {
   CALL_PROPERTIES: "объекты после звонка",
   SHOWING_CONFIRM: "показ по звонку",
   TEST: "проверка",
+  MISSED_CALL_WA: "после пропущенного звонка",
+  OWNER_REPORT: "отчёт собственнику",
+  STAFF_WELCOME: "приглашение сотруднику",
 };
 
 /**

@@ -3,6 +3,7 @@ import { prisma } from "../../db.js";
 import { narrationHash } from "../propertyNarration.js";
 import { mediaExecutionMode, mediaRecipientHash, ownerReportPeriod } from "../mediaExecution.js";
 import { sendSms, toSmsPhone } from "../sms/index.js";
+import { smsReserveKnownLow } from "../sms/balanceGuard.js";
 import { ownerReportUrl } from "./link.js";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -82,6 +83,12 @@ export async function executeOwnerReportDelivery(id: string, now = new Date()) {
     // No DB locks while awaiting Payom. Revocation cannot recall an already in-flight SMS.
     attempted = true;
     const result = await sendSms({ phone: target.phone, text: target.text, purpose: "OWNER_REPORT", clientId: target.sellerId, propertyId: target.propertyId, agentId: target.actorId, includeReceipt: true });
+    // Остаток берегут для кодов входа: СМС не ушло и не уйдёт, пока счёт не пополнят. Отчёт не теряем и не помечаем отказом:
+    // возвращаем в очередь, следующая попытка — когда проверка остатка увидит пополнение (executeQueuedOwnerReports не стучится зря).
+    if (!result.ok && result.reserveLow) {
+      await prisma.ownerReportDelivery.updateMany({ where: { id, status: "SENDING", claimStartedAt }, data: { status: "QUEUED", claimStartedAt: null, lastError: "Остаток СМС ниже запаса для кодов входа; отправим после пополнения счёта" } });
+      return { status: "QUEUED" };
+    }
     const status = result.ok ? result.dryRun ? "PREVIEW" : result.providerMessageId ? "SENT" : "UNKNOWN" : result.failureOutcome === "refused" ? "FAILED" : "UNKNOWN";
     const receipt: Prisma.InputJsonValue = result.ok ? { smsMessageId: result.id, providerMessageId: result.providerMessageId ?? null, deliveryStatus: result.deliveryStatus ?? null, dryRun: result.dryRun ?? false, receivedAt: new Date().toISOString() } : { failureOutcome: result.failureOutcome ?? "unknown", receivedAt: new Date().toISOString() };
     const saved = await prisma.$transaction(async tx => {
@@ -104,6 +111,8 @@ export async function executeQueuedOwnerReports(now = new Date()) {
   if (mediaExecutionMode("OWNER_REPORT") !== "LIVE") return;
   await prisma.ownerReportDelivery.updateMany({ where: { status: "QUEUED", executionMode: "LIVE", period: { lt: ownerReportPeriod(now) } }, data: { status: "CANCELLED", lastError: "Период завершён; отчёты прошлых месяцев не досылаются" } });
   await prisma.ownerReportDelivery.updateMany({ where: { status: "SENDING", claimStartedAt: { lt: new Date(now.getTime() - 120_000) } }, data: { status: "UNKNOWN", lastError: "Прерванная попытка; нужна сверка с провайдером" } });
+  // Остаток известен и ниже запаса: не берём отчёты из очереди (иначе каждая минута — claim, отказ и возврат). Они ждут пополнения.
+  if (smsReserveKnownLow()) return;
   const rows = await prisma.ownerReportDelivery.findMany({ where: { status: "QUEUED", executionMode: "LIVE", period: ownerReportPeriod(now) }, orderBy: { createdAt: "asc" }, take: 100, select: { id: true } });
   for (const row of rows) await executeOwnerReportDelivery(row.id, now);
 }

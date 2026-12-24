@@ -26,7 +26,7 @@ const rel = (f: string) => path.relative(SRC, f).split(path.sep).join("/");
 
 /** Место отправки → чем уложено в одну часть. */
 const SENDERS: Record<string, string> = {
-  "lib/loginSmsCode.ts": "«код 123456. Никому его не сообщайте.» (52 знака; привязка Telegram — ровно 70)",
+  "lib/loginSmsCode.ts": "«код 123456. Никому его не сообщайте.» (52 знака; привязка Telegram — «Отправьте его боту», 64)",
   "lib/newcomerChain.ts": "варианты от полного к краткому под ссылку Telegram (pickOnePartText)",
   "lib/ownerReport/delivery.ts": "ИСКЛЮЧЕНИЕ: секретная ссылка отчёта 70 знаков не укорачивается, потолок две части",
   "lib/telephony/missedCallFollowup.ts": "текст из настроек, по умолчанию 66 знаков; экран считает части",
@@ -87,6 +87,9 @@ describe("худший реальный случай каждого текста
       expect(journal).not.toContain("123456");
     }
     expect(codeText("step-up", "123456").journal).not.toBe(codeText("login", "123456").journal);
+    // Код привязки Telegram человек отправляет боту: «никому не сообщайте» ему противоречит.
+    expect(codeText("telegram-link", "123456").text).not.toContain("Никому");
+    expect(codeText("telegram-link", "123456").text).toContain("боту");
   });
 
   it("СМС новичку: ссылка Telegram с кодом привязки", async () => {
@@ -175,6 +178,7 @@ describe("sendSms: предупреждение о длине, запас ост
     await prisma.settings.update({ where: { id: "singleton" }, data: saved });
     await prisma.errorLog.deleteMany({ where: { message: { contains: "не влезает в одну часть" } } });
     await prisma.smsMessage.deleteMany({ where: { phone: "992900000099" } });
+    await prisma.smsReserveRefusal.deleteMany({});
     process.env.CRM_PUBLIC_URL = prevCrm;
     if (prevCrm === undefined) delete process.env.CRM_PUBLIC_URL;
   });
@@ -207,6 +211,18 @@ describe("sendSms: предупреждение о длине, запас ост
     __setSmsReserveReaderForTests(async () => ({ ok: true, balance: 6.62, currency: "TJS" }));
     const refused = await sendSms({ phone, text: "Привет", purpose: "MISSED_CALL_WA" });
     expect(refused.ok).toBe(false);
+    // Сотруднику: без суммы и без «пополните» (это руководству, в тревоге о балансе), с путём в WhatsApp.
+    if (!refused.ok) {
+      expect(refused.reserveLow).toBe(true);
+      expect(refused.error).toContain("WhatsApp");
+      expect(refused.error).not.toMatch(/пополн|TJS|\d/u);
+    }
+    // Строки FAILED нет (она закрыла бы номер на 30 дней), а счётчик по видам растёт.
+    expect(await prisma.smsMessage.count({ where: { phone: "992900000099", status: "FAILED" } })).toBe(0);
+    const { smsReserveRefusals } = await import("../src/lib/sms/balanceGuard.js");
+    await new Promise((r) => setTimeout(r, 300));
+    const counted = await smsReserveRefusals(1);
+    expect(counted.find((c) => c.purpose === "MISSED_CALL_WA")?.count).toBeGreaterThanOrEqual(1);
     expect((await sendSms({ phone, text: "Привет", purpose: "PROPERTY_SHARE" })).ok).toBe(false);
     expect(sent).toEqual([]);
     expect((await sendSms({ phone, text: "Код 123456", purpose: "LOGIN_CODE", journalText: "код ••••••" })).ok).toBe(true);

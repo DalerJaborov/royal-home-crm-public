@@ -13443,3 +13443,13 @@ model MustReachDuty {
   @@index([clientId, createdAt])
   @@index([createdAt])
 }
+
+/// Сколько СМС не ушло из-за запаса остатка для кодов входа (lib/sms/balanceGuard.ts): по дням и видам СМС.
+/// Не строка журнала СМС: «FAILED» закрыла бы номер на 30 дней. Показывается в настройках СМС рядом с балансом.
+model SmsReserveRefusal {
+  day     String
+  purpose String
+  count   Int    @default(0)
+
+  @@id([day, purpose])
+}

@@ -25,3 +25,13 @@ describe("число частей СМС (кириллица: 70 знаков, �
     expect(smsPartsEstimate("a".repeat(100) + "ҷ")).toBe(2);
   });
 });
+
+describe("часы СМС «вы звонили» на экране (24.12.2026)", () => {
+  it("показываем часы приёма входящих; выключены — рабочие часы; одинаковые — круглосуточно", async () => {
+    const { missedCallSmsHoursText } = await import("./MissedCallSetting");
+    expect(missedCallSmsHoursText({ incomingHoursEnabled: true, incomingHoursStart: "10:00", incomingHoursEnd: "21:30", workHoursStart: "09:30", workHoursEnd: "18:00" })).toBe("с 10:00 до 21:30");
+    expect(missedCallSmsHoursText({ incomingHoursEnabled: false, workHoursStart: "09:30", workHoursEnd: "18:00" })).toBe("с 09:30 до 18:00");
+    expect(missedCallSmsHoursText({ incomingHoursEnabled: true, incomingHoursStart: "00:00", incomingHoursEnd: "00:00" })).toBe("круглосуточно");
+    expect(missedCallSmsHoursText(undefined)).toBe("в рабочие часы");
+  });
+});

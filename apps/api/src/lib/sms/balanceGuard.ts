@@ -1,4 +1,6 @@
+import { prisma } from "../../db.js";
 import { describeError } from "../describeError.js";
+import { dushanbeDateString } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
 
 /**
@@ -40,6 +42,38 @@ export async function smsReserveRefusal(purpose: string, read: () => Promise<{ o
   }
 }
 
-function refusal(balance: number): string {
-  return `На счёте СМС осталось ${Math.round(balance * 100) / 100} TJS: остаток берегут для кодов входа, остальные СМС временно не отправляются. Пополните счёт у провайдера`;
+/** Текст для сотрудника: без суммы и без «пополните» (это руководству, в тревоге о балансе). */
+export const SMS_UNAVAILABLE_TEXT = "СМС временно недоступны: отправьте клиенту в WhatsApp";
+
+function refusal(_balance: number): string {
+  return SMS_UNAVAILABLE_TEXT;
+}
+
+/**
+ * Известный остаток ниже запаса (без запроса к провайдеру): для очередей, которые не должны стучаться каждую минуту
+ * (отчёт собственнику). Значение обновляют суточная проверка (раз в 4 часа) и любая отправка; старше 6 часов не верим.
+ */
+export function smsReserveKnownLow(now: number = Date.now()): boolean {
+  return !!known && now - known.at < 6 * 60 * 60_000 && known.balance < SMS_RESERVE_TJS;
+}
+
+/** Сколько СМС не ушло из-за запаса: по дням и видам; «Баланс» в настройках СМС показывает сумму за 30 дней. */
+export async function recordSmsReserveRefusal(purpose: string, now: Date = new Date()): Promise<void> {
+  try {
+    const day = dushanbeDateString(now);
+    await prisma.smsReserveRefusal.upsert({
+      where: { day_purpose: { day, purpose } },
+      create: { day, purpose, count: 1 },
+      update: { count: { increment: 1 } },
+    });
+  } catch (err) {
+    void logSystemError("sms", `Счётчик отказов по запасу не записан: ${describeError(err)}`, { dedupKey: "sms-reserve-counter", dedupWindowMs: 6 * 60 * 60_000, silent: true });
+  }
+}
+
+/** Отказы по запасу за N дней, по видам СМС (для экрана). */
+export async function smsReserveRefusals(days = 30, now: Date = new Date()): Promise<Array<{ purpose: string; count: number }>> {
+  const since = dushanbeDateString(new Date(now.getTime() - days * 24 * 60 * 60_000));
+  const rows = await prisma.smsReserveRefusal.groupBy({ by: ["purpose"], where: { day: { gte: since } }, _sum: { count: true } });
+  return rows.map((r) => ({ purpose: r.purpose, count: r._sum.count ?? 0 })).filter((r) => r.count > 0).sort((a, b) => b.count - a.count);
 }

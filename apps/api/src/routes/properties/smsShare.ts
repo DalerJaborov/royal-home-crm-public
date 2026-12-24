@@ -179,7 +179,9 @@ smsShareRouter.post("/:id/sms-share", requireAuth, async (req, res) => {
       createdByAgentId: req.agent!.id,
     });
     const link = links.get(property.id)!;
-    const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id });
+    // Короткая ссылка живёт не дольше самой ссылки на объект (иначе «живая» короткая вела бы на погасшую).
+    const ttlMs = link.expiresAt ? Math.max(60_000, link.expiresAt.getTime() - Date.now()) : undefined;
+    const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id, ttlMs });
     const text = propertySmsText({ ...property, url, agent: sender });
 
     const sent = await sendSms({

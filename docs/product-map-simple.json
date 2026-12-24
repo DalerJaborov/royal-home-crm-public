@@ -16,9 +16,9 @@
   "paths": 830,
   "cron": 176,
   "jobs": 39,
-  "conditions": 4739,
-  "untranslatedUnique": 578,
-  "untranslatedTotal": 725,
+  "conditions": 4740,
+  "untranslatedUnique": 579,
+  "untranslatedTotal": 726,
   "partialUnique": 1261,
   "translatedShare": 85
  },
@@ -558,6 +558,7 @@
   "skipPassiveTelegramUpdate(update)",
   "skipped[0]?.reason === \"calling\"",
   "skipped[0]?.reason === \"not_found\"",
+  "smsReserveKnownLow()",
   "spokeAt && Date.now() - spokeAt.getTime() < BOT_JUST_SPOKE_MS",
   "st?.isFile() && now - st.mtimeMs > ORPHAN_KEEP_MS",
   "staffOf(call.phone)",
@@ -78542,6 +78543,13 @@
        "k": "do",
        "a": [],
        "c": []
+      },
+      {
+       "t": "если smsReserveKnownLow()",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "smsReserveKnownLow()"
       },
       {
        "t": "и так по каждому",

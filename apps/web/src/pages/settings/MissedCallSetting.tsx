@@ -95,6 +95,15 @@ export function callsWord(n: number): string {
   return n % 10 === 1 && n % 100 !== 11 ? "звонка" : "звонков";
 }
 
+/** Часы, в которые СМС «вы звонили» разрешена: часы приёма входящих (если выключены, то рабочие часы). */
+export function missedCallSmsHoursText(settings: { incomingHoursEnabled?: boolean; incomingHoursStart?: string; incomingHoursEnd?: string; workHoursStart?: string; workHoursEnd?: string } | undefined): string {
+  const on = settings?.incomingHoursEnabled ?? false;
+  const start = on ? settings?.incomingHoursStart : settings?.workHoursStart;
+  const end = on ? settings?.incomingHoursEnd : settings?.workHoursEnd;
+  if (on && start && end && start === end) return "круглосуточно";
+  return start && end ? `с ${start} до ${end}` : "в рабочие часы";
+}
+
 export function MissedCallSetting() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
@@ -113,7 +122,7 @@ export function MissedCallSetting() {
         on={smsOn}
         hint={
           smsOn
-            ? "Если на звонок никто не ответил, звонивший получает одну СМС через 15 минут, и только в рабочие часы. Если за это время поговорили, перезвонили или человек сам написал, СМС не уходит. Одному номеру не чаще раза в 30 дней; не пишем сотрудникам, номерам компании и тем, кто просил не писать."
+            ? `Если на звонок никто не ответил, звонивший получает одну СМС через 15 минут, и только ${missedCallSmsHoursText(settings)} (часы приёма входящих выше). Если за это время поговорили, перезвонили или человек сам написал, СМС не уходит. Одному номеру не чаще раза в 30 дней; не пишем сотрудникам, номерам компании и тем, кто просил не писать.`
             : "Звонившему, которому не ответили, ничего не уходит."
         }
         onToggle={() => updateSettings.mutate({ missedCallSmsEnabled: !smsOn })}

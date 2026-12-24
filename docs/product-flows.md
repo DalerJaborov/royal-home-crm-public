@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2624**; вместе с задачами по расписанию и фоновыми заданиями — **4778**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2624**; вместе с задачами по расписанию и фоновыми заданиями — **4779**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -12628,7 +12628,7 @@
       · переходит к следующему
   - const links = await getOrCreatePropertyShareLinks(prisma, { propertyIds: [property.id], clientId, createdByAg…
     · зовёт getOrCreatePropertyShareLinks()
-  - const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id });
+  - const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id, ttlMs });
     · зовёт shortenUrlForSms()
   - const text = propertySmsText({ ...property, url, agent: sender });
     · зовёт propertySmsText()
@@ -17949,7 +17949,9 @@
 - если !r.ok
   - return res.status(502).json({ error: r.error });
     · ответ 502
-- res.json({ balance: r.balance, currency: r.currency });
+- const refused = await smsReserveRefusals(30).catch(()
+  · зовёт smsReserveRefusals()
+- res.json({ balance: r.balance, currency: r.currency, refused30d: refused.map((x)
   · ответ 200
 
 ### GET /api/v1/sms/settings
@@ -25593,6 +25595,9 @@
     · меняет в базе: ownerReportDelivery
   - await prisma.ownerReportDelivery.updateMany({ where: { status: "SENDING", claimStartedAt: { lt: new Date(now.…
     · меняет в базе: ownerReportDelivery
+  - если smsReserveKnownLow()
+    - return;
+      · дальше не идёт, ничего не меняя
   - const rows = await prisma.ownerReportDelivery.findMany({ where: { status: "QUEUED", executionMode: "LIVE", pe…
     · читает в базе: ownerReportDelivery
   - для каждого: const row of rows

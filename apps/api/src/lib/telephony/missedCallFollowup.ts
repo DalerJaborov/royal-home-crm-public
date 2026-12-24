@@ -8,6 +8,7 @@ import { PUBLIC_AGENCY_CONTACT } from "../publicAgencyContact.js";
 import { closeAutoTasks } from "../autoTasks.js";
 import { initiativeOptedOut } from "../customerOptOut.js";
 import { isWithinDushanbeWindow } from "../dushanbeTime.js";
+import { incomingHoursOpen } from "./incomingSettings.js";
 import { enqueueBackgroundJob } from "../../jobs/enqueue.js";
 import { logTimeline } from "../timeline.js";
 import { SERVICE_NUMBER_IRRELEVANT_MARKS } from "./incomingCallConstants.js";
@@ -213,7 +214,7 @@ async function decide(input: MissedCallSmsInput, now: Date, atSend: boolean): Pr
   if (sourceSkip) return { status: sourceSkip };
   const settings = await prisma.settings.findUnique({
     where: { id: "singleton" },
-    select: { missedCallSmsEnabled: true, missedCallSmsText: true, incomingForwardPhone: true, workHoursStart: true, workHoursEnd: true },
+    select: { missedCallSmsEnabled: true, missedCallSmsText: true, incomingForwardPhone: true, workHoursStart: true, workHoursEnd: true, incomingHoursEnabled: true, incomingHoursStart: true, incomingHoursEnd: true },
   });
   if (!settings?.missedCallSmsEnabled) return { status: "disabled" };
 
@@ -228,11 +229,17 @@ async function decide(input: MissedCallSmsInput, now: Date, atSend: boolean): Pr
 
   // Ночью СМС не шлём, а утром она уже не нужна: и при постановке (через 15 минут будет вне рабочего дня), и при отправке.
   const sendAt = atSend ? now : new Date(now.getTime() + MISSED_CALL_SMS_DELAY_MS);
-  if (!isWithinDushanbeWindow(settings.workHoursStart ?? "09:30", settings.workHoursEnd ?? "18:00", sendAt)) return { status: "off_hours" };
+  // Окно — часы приёма входящих (не рабочие часы раздачи заявок агентам: на проде они другие). Часы приёма выключены —
+  // берём рабочие часы, чтобы ночью всё равно не писать.
+  const withinWindow = settings.incomingHoursEnabled
+    ? incomingHoursOpen({ hoursEnabled: true, hoursStart: settings.incomingHoursStart, hoursEnd: settings.incomingHoursEnd }, sendAt)
+    : isWithinDushanbeWindow(settings.workHoursStart ?? "09:30", settings.workHoursEnd ?? "18:00", sendAt);
+  if (!withinWindow) return { status: "off_hours" };
 
   if (await findStaffPhone([smsPhone])) return { status: "staff" };
 
-  const marks = await prisma.incomingCall.count({ where: { phone: input.phone ?? "", irrelevant: true } });
+  // Номер в журнале звонков записан по-разному (992…, +992…, как пришёл с АТС): считаем отметки по всем видам записи.
+  const marks = await prisma.incomingCall.count({ where: { phone: { in: [...new Set([input.phone ?? "", smsPhone, `+${smsPhone}`].filter(Boolean))] }, irrelevant: true } });
   if (marks >= SERVICE_NUMBER_IRRELEVANT_MARKS) return { status: "service_number" };
 
   // Любая запись о попытке (и неудачная) считается: отказ провайдера не повторяется циклом. Одному номеру — раз в 30 дней.
@@ -321,6 +328,7 @@ export async function sendMissedCallSms(input: MissedCallSmsInput): Promise<Miss
     }
 
     const result = await sendSms({ phone: smsPhone, text, purpose: MISSED_CALL_SMS_PURPOSE, clientId: input.clientId ?? null });
+    // Остаток берегут для кодов входа: не ушло, но и не «ошибка» — задание не повторяем, отказ считается в счётчике.
     if (!result.ok) return { status: "failed" };
 
     if (input.clientId) {
