@@ -612,6 +612,7 @@ async function createPropertyImpl(req: PropertyCreateInput) {
        * Первый нашёлся — берём его карточку, даже если второй у другой: ничего не сливаем.
        */
       let existing: { id: string; assignedAgentId: string | null } | undefined;
+      let foundByTail = "";
       for (const tail of ownerTails) {
         const rows = await tx.$queryRaw<{ id: string; assignedAgentId: string | null }[]>`
           SELECT "id", "assignedAgentId" FROM "Client"
@@ -619,7 +620,10 @@ async function createPropertyImpl(req: PropertyCreateInput) {
             AND right(regexp_replace("phone", '[^0-9]', '', 'g'), 9) = ${tail}
           ORDER BY ("kind" = 'SELLER') DESC, "createdAt" ASC LIMIT 1`;
         existing = rows.at(0);
-        if (existing) break;
+        if (existing) {
+          foundByTail = tail;
+          break;
+        }
       }
       const exact = () => tx.client.findUnique({
         where: { phone: normalizedSellerPhone }, select: { id: true, assignedAgentId: true },
@@ -679,6 +683,15 @@ async function createPropertyImpl(req: PropertyCreateInput) {
       }
       if (card.assignedAgentId && card.assignedAgentId !== effectiveIntakeAgentId && !canBindClient(req, card)) {
         throw new PropertySellerAccessError("Этот номер у клиента другого агента — объект к нему не привязать");
+      }
+      if (foundByTail && foundByTail !== sellerPhoneTail) {
+        // Продавец найден по второму номеру: первый (и прочие ничьи) — его запасными, чтобы входящий звонок с него
+        // узнал человека (ревью #650, п.5). Основной номер карточки не меняем; чужие номера не пишем.
+        const others = ownerPhones.filter((p) => phoneTail(p) !== foundByTail);
+        const owners = others.length ? await findPhoneOwners(others, { db: tx, limit: 5 }) : [];
+        const taken = new Set(owners.flatMap((o) => [o.phone, o.whatsappPhone, ...o.extraPhones]).filter((p): p is string => !!p).map(phoneTail));
+        const add = others.filter((p) => !taken.has(phoneTail(p)));
+        if (add.length) await tx.client.update({ where: { id: card.id }, data: { extraPhones: { push: add } } });
       }
       autoSellerClientId = card.id;
     }
