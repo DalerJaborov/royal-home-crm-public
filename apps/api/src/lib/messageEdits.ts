@@ -188,12 +188,14 @@ async function rewriteMessage(conversationId: string, telegram: boolean, clientI
   let masked = await mask();
   // Исправили номер ЗНАКОМОГО (прежний текст нёс номер из referralPhones): новый — тоже его, клиенту не пишем; без карточки
   // сторож его тоже не возьмёт — номер дописан в referralPhones до того, как новый текст ляжет (ревью #653, второй круг, п.1).
+  // Роли номеров прежнего и нового текста — одной функцией (lib/referralLead.ts): изменился номер знакомого — его путь,
+  // свой — путь номера клиента ниже (с уже известным своим номером), оба — каждый своим (ревью #653, третий круг, п.1).
   const referral = !telegram && !sameClientText(oldContent, masked)
-    ? await reconcileEditedReferralPhone({ conversationId, oldText: oldContent, newText: edit.text }) : false;
-  if (!referral && !sameClientText(oldContent, masked) && clientId) {
+    ? await reconcileEditedReferralPhone({ conversationId, oldText: oldContent, newText: edit.text }) : { handled: false, ownPhone: null };
+  if ((!referral.handled || referral.ownPhone) && !sameClientText(oldContent, masked) && clientId) {
     const at = typeof before.message.at === "string" && !Number.isNaN(Date.parse(before.message.at)) ? new Date(before.message.at) : edit.at;
     await reconcileEditedPhone({ clientId, conversationId, telegram, at, oldText: oldContent.includes("\n") ? null : oldContent, newText: edit.text,
-      mid: edit.mid });
+      mid: edit.mid, ...(referral.ownPhone ? { ownPhone: referral.ownPhone } : {}) });
     masked = await mask();
   }
   const table = telegram ? "TelegramConversation" : "BotConversation";
@@ -243,9 +245,12 @@ const digitsOf = (s: string) => s.replace(/\D/g, "");
  * из текста, ничего не меняет. Иначе — запасной. Под теми же замками, что дверь номера. Агенту — уведомление и история.
  */
 export async function reconcileEditedPhone(input: { clientId: string; conversationId: string; telegram: boolean; at: Date; oldText: string | null;
-  newText: string; mid?: string }): Promise<"replaced" | "added" | "conflict" | "none"> {
-  const found = await clientOwnPhoneFact({ kind: "CONVERSATION", id: input.conversationId, at: input.at, text: input.newText,
-    clientId: input.clientId, telegram: input.telegram, ...(input.mid ? { mid: input.mid } : {}) });
+  newText: string; mid?: string;
+  /** Свой номер клиента уже определён функцией ролей (сообщение с номерами знакомых, lib/referralLead.ts). */
+  ownPhone?: string }): Promise<"replaced" | "added" | "conflict" | "none"> {
+  const found = input.ownPhone ? { fact: { phone: input.ownPhone, correction: false } }
+    : await clientOwnPhoneFact({ kind: "CONVERSATION", id: input.conversationId, at: input.at, text: input.newText,
+      clientId: input.clientId, telegram: input.telegram, ...(input.mid ? { mid: input.mid } : {}) });
   if (!found || !looksDialable(found.fact.phone) || isOwnAgencyNumber(found.fact.phone)) return "none";
   const newPhone = found.fact.phone;
   const identity = fullPhoneIdentity(newPhone);

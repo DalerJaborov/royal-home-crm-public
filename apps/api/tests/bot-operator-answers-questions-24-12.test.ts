@@ -8,7 +8,8 @@ vi.mock("../src/lib/systemError.js", async (importOriginal) => ({ ...(await impo
 
 const { runOperatorTurn } = await import("../src/ai/operator/index.js");
 const { operatorQuestionTurn, THIRD_PARTY_NOTE } = await import("../src/ai/operator/decide.js");
-const { operatorTurnAsks } = await import("../src/ai/operator/turnAsks.js");
+const { operatorTurnAsks, splitOwnAndOtherPhones } = await import("../src/ai/operator/turnAsks.js");
+const { PHONE_ROLES_TABLE, PHONE_ROLES_UNLABELED, fillPhoneRoles } = await import("./helpers/phoneRolesTable.js");
 const { foldCustomerText } = await import("../src/ai/customerAgentRole.js");
 const { botCatalogPricePlausible, catalogWhat } = await import("../src/lib/operatorCatalogAnswer.js");
 type Ctx = import("../src/ai/operator/types.js").OperatorContext;
@@ -266,18 +267,24 @@ describe("свой номер или номер знакомого — толь�
     expect(out.actions.find(action => action.type === "refer_lead")).toMatchObject({ phone: "+992935551234", name: "Фарход" });
     expect(keys(out)).toContain("third_party_received");
   });
-  it.each([
-    ["Хочу купить квартиру. Мой номер +992935551234, а это номер брата +992915551234"],
-    ["Хочу купить квартиру. Номер брата 915551234, мой номер 935551234"],
-    ["Мехоҳам хона харам. Рақами ман 935551234, рақами бародарам 915551234"],
-  ])("два номера — свой клиенту, брата отдельной заявкой (ревью #653, второй круг, п.3): %s", async (text) => {
-    const out = await dialog().say(text);
-    const actions = out.actions.map(action => action.type);
-    expect(actions.indexOf("refer_lead")).toBeGreaterThanOrEqual(0);
-    expect(actions.indexOf("refer_lead")).toBeLessThan(actions.indexOf("accept_lead"));
-    expect(out.actions.find(action => action.type === "refer_lead")).toMatchObject({ phone: "+992915551234" });
-    expect(out.actions.find(action => action.type === "accept_lead")).toMatchObject({ phone: "+992935551234" });
+  const ROLE_PHONES = { X: "935551234", F: "915551234", Y: "925551234" };
+  const full = (key: "X" | "F" | "Y") => `+992${ROLE_PHONES[key]}`;
+  it.each(PHONE_ROLES_TABLE.map(c => [fillPhoneRoles(c.text, ROLE_PHONES), c] as const))(
+    "чей номер — одна функция ролей (ревью #653, третий круг): %s", (text, c) => {
+      expect(splitOwnAndOtherPhones(text)).toEqual({ own: c.own.map(full), other: c.other.map(full) });
+    });
+  it.each(PHONE_ROLES_UNLABELED.map(t => [fillPhoneRoles(t, ROLE_PHONES)]))("без меток не делим: %s", (text) => {
+    expect(splitOwnAndOtherPhones(text)).toBeNull();
   });
+  it.each(PHONE_ROLES_TABLE.map(c => [fillPhoneRoles(c.text, ROLE_PHONES), c] as const))(
+    "первичный приём: свой — заявка клиента, знакомого — отдельная заявка первой: %s", async (text, c) => {
+      const out = await dialog().say(text);
+      const types = out.actions.map(action => action.type);
+      const refer = out.actions.filter(action => action.type === "refer_lead").map(action => (action as { phone: string }).phone);
+      expect(refer).toEqual(c.other.map(full));
+      expect(types.indexOf("refer_lead")).toBeLessThan(types.indexOf("accept_lead"));
+      expect(out.actions.find(action => action.type === "accept_lead")).toMatchObject({ phone: full(c.own[0]!) });
+    });
 });
 
 describe("названное клиентом не спрашиваем второй раз (ревью #653, п.3)", () => {

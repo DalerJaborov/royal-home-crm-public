@@ -22,6 +22,7 @@
 import { prisma, type TxClient } from "../db.js";
 import { findPhoneOwners, phoneTail } from "./clientPhones.js";
 import { extractAllPhones } from "./shared/phoneText.js";
+import { splitOwnAndOtherPhones } from "../ai/operator/turnAsks.js";
 import { logTimeline } from "./timeline.js";
 import { logSystemError } from "./systemError.js";
 import { sendPushToAgent } from "../push.js";
@@ -64,11 +65,12 @@ export async function rememberReferralPhone(db: Pick<TxClient, "botConversation"
  * брата …»). Одно место для всех путей приёма (messengers/conversation.ts::acceptLead): живой ход, ядро, сторож.
  * Сбой чтения — номера как есть (номер клиента терять хуже), но с записью в журнал.
  */
-export async function withoutReferralPhones(conversationId: string, phones: readonly string[] | undefined): Promise<string[] | undefined> {
+export async function withoutReferralPhones(conversationId: string, phones: readonly string[] | undefined, text?: string | null): Promise<string[] | undefined> {
   if (!phones?.length) return phones ? [...phones] : undefined;
   const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { referralPhones: true } })
     .catch((err) => { console.error("[referral] номера знакомых не прочитаны:", err instanceof Error ? err.message : err); return null; });
-  const tails = new Set((row?.referralPhones ?? []).map(phoneTail));
+  // И номера знакомых по меткам этого же текста (та же функция ролей, что у приёма и сторожа): не ждём, пока их запомнят.
+  const tails = new Set([...(row?.referralPhones ?? []), ...(text ? splitOwnAndOtherPhones(text)?.other ?? [] : [])].map(phoneTail));
   return tails.size ? phones.filter((p) => !tails.has(phoneTail(p))) : [...phones];
 }
 
@@ -107,7 +109,7 @@ export async function acceptReferralLead(input: ReferralLeadInput): Promise<Refe
   if (stop) {
     void logSystemError("ai", `[alarm] Рекомендация: клиент передал номер знакомого, а по этому номеру ` +
       `${owner ? `(карточка №${owner.shortId}) ` : ""}просили не звонить (диалог ${conversation.id}). Карточку бот не заводит и звонить не зовёт: решите сами.`,
-      { dedupKey: `referral-no-call:${phoneTail(input.phone)}` });
+      { dedupKey: `referral-no-call:${owner?.id ?? conversation.id}` });
     return { status: "held", reason: "no_call", clientId: owner?.id ?? null };
   }
   if (owner) {
@@ -139,35 +141,51 @@ export async function acceptReferralLead(input: ReferralLeadInput): Promise<Refe
 }
 
 /**
- * КЛИЕНТ ИСПРАВИЛ СООБЩЕНИЕ С НОМЕРОМ ЗНАКОМОГО (ревью #653, второй круг, п.1; дверь правок — lib/messageEdits.ts).
- * Прежний текст нёс номер из `referralPhones` — значит и новый номер в нём знакомого: клиенту в карточку не пишем (ни главным,
- * ни запасным), клиенту ничего не отвечаем, номер дописываем в `referralPhones` (сторож «номер есть, карточки нет» его не
- * возьмёт). Карточку знакомого, заведённую по прежнему номеру, сами не правим (по нему могли уже звонить): её агенту —
- * запись в истории и пуш «проверьте номер», без агента — тревога руководству. Карточки ещё нет — новый номер идёт обычной
- * дверью рекомендации. true — правка разобрана здесь, дверь номера клиента её не трогает.
+ * КЛИЕНТ ИСПРАВИЛ СООБЩЕНИЕ С НОМЕРОМ ЗНАКОМОГО (ревью #653, круги 2–3; дверь правок — lib/messageEdits.ts).
+ * Прежний и новый текст разбираются ОДНОЙ функцией ролей (ai/operator/turnAsks.ts::splitOwnAndOtherPhones) плюс память
+ * переписки `referralPhones`, роли сравниваются:
+ *  - изменился номер знакомого — путь знакомого: клиенту в карточку не пишем, номер дописываем в `referralPhones` (сторож его
+ *    не возьмёт); карточку знакомого, заведённую по прежнему номеру, сами не правим — её агенту запись и пуш «проверьте номер»,
+ *    без агента — тревога руководству; карточки нет — новый номер идёт обычной дверью рекомендации;
+ *  - изменился свой номер клиента — он возвращается вызывающему (`ownPhone`), и тот ведёт его путём номера клиента;
+ *  - изменились оба — каждый своим путём.
+ * Сообщение с одним номером знакомого (ответ на вопрос «напишите номер этого человека») — новый номер тоже знакомого.
+ * handled=false — знакомых в правке нет, правку целиком ведёт дверь номера клиента.
  */
-export async function reconcileEditedReferralPhone(input: { conversationId: string; oldText: string; newText: string }): Promise<boolean> {
+export async function reconcileEditedReferralPhone(input: { conversationId: string; oldText: string; newText: string }):
+  Promise<{ handled: boolean; ownPhone: string | null }> {
   const row = await prisma.botConversation.findUnique({ where: { id: input.conversationId }, select: { referralPhones: true } });
   const known = new Set((row?.referralPhones ?? []).map(phoneTail));
-  if (!known.size) return false;
-  const before = extractAllPhones(input.oldText).filter((p) => known.has(phoneTail(p)));
-  if (!before.length) return false;
-  const fresh = extractAllPhones(input.newText).filter((p) => !known.has(phoneTail(p)));
+  const oldPhones = extractAllPhones(input.oldText);
+  const newPhones = extractAllPhones(input.newText);
+  const splitOld = splitOwnAndOtherPhones(input.oldText);
+  const splitNew = splitOwnAndOtherPhones(input.newText);
+  const tailsOf = (list: readonly string[]) => new Set(list.map(phoneTail));
+  const oldOther = oldPhones.filter((p) => known.has(phoneTail(p)) || tailsOf(splitOld?.other ?? []).has(phoneTail(p)));
+  if (!oldOther.length && !splitNew) return { handled: false, ownPhone: null };
+  const singleFriend = !splitOld && oldPhones.length === 1 && oldOther.length === 1;
+  const newOther = splitNew ? splitNew.other : singleFriend ? newPhones : [];
+  if (!splitNew && !singleFriend) return { handled: false, ownPhone: null };
+  const oldTails = tailsOf(oldPhones);
+  const fresh = newOther.filter((p) => !known.has(phoneTail(p)) && !oldTails.has(phoneTail(p)));
+  const replaced = oldOther.filter((p) => !tailsOf(newOther).has(phoneTail(p)));
   for (const phone of fresh) {
     await rememberReferralPhone(prisma, input.conversationId, phone);
-    const [card] = await findPhoneOwners(before, { limit: 1 });
+    const [card] = replaced.length ? await findPhoneOwners(replaced, { limit: 1 }) : [];
     const text = `Клиент исправил в сообщении номер знакомого: новый номер ${phone}. Карточку сами не меняли — проверьте номер и поправьте.`;
     if (card?.assignedAgentId) {
       await logTimeline({ clientId: card.id, actor: { kind: "bot", source: "referralLead", subjectAgentId: card.assignedAgentId }, type: "SYSTEM", notes: text });
       await sendPushToAgent(card.assignedAgentId, { title: `Рекомендация: ${card.fullName}`, body: text.slice(0, 180),
         url: `/clients/${card.shortId}`, tag: `referral-edit-${card.id}` }).catch((err) => console.error("[referral] пуш агенту:", err));
     } else if (card) {
-      void logSystemError("ai", `[alarm] Рекомендация: ${text} Карточка №${card.shortId} без агента (диалог ${input.conversationId}).`,
-        { dedupKey: `referral-edit-no-agent:${card.id}` });
+      void logSystemError("ai", `[alarm] Рекомендация: клиент исправил в сообщении номер знакомого, карточка №${card.shortId} без агента ` +
+        `(диалог ${input.conversationId}). Проверьте номер.`, { dedupKey: `referral-edit-no-agent:${card.id}` });
     } else {
       await acceptReferralLead({ conversationId: input.conversationId, phone, name: null, role: null,
         note: "Клиент исправил в сообщении номер знакомого", deferAssignment: true });
     }
   }
-  return true;
+  const ownOld = tailsOf(splitOld?.own ?? (singleFriend ? [] : oldPhones));
+  const ownPhone = (splitNew?.own ?? []).find((p) => !ownOld.has(phoneTail(p)) && !known.has(phoneTail(p))) ?? null;
+  return { handled: true, ownPhone };
 }

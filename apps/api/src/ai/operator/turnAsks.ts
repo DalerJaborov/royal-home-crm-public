@@ -15,6 +15,7 @@ import { customerRentOnlyWords, customerSellerOrJobWords, readBuyerNeeds } from 
 import type { OperatorCatalogQuery } from "./types.js";
 import { extractAllPhones } from "../../lib/shared/phoneText.js";
 import { findPhoneSpans } from "../../lib/phoneTextMask.js";
+import { foldCustomerText } from "../customerAgentRole.js";
 
 /** Бюджет без валюты от этой суммы — сомони (квартира в Душанбе за 400 000 долларов — не наш рынок); ниже — неясно. */
 export const OPERATOR_BUDGET_TJS_FROM = 150_000;
@@ -79,31 +80,58 @@ const OWN_NUMBER = new RegExp([
   `${BW}ба\\s+ман\\s+(?:\\S+\\s+)?(?:занг${TAIL}|телефон${TAIL}|навис${TAIL})`,
 ].join("|"), "u");
 
-/** Перед номером — «брата», «а это брата:», «бародарам»: чей номер следом, когда в сообщении два номера. */
-const OTHER_BEFORE = new RegExp(`${BW}(?:${OTHER_GEN}|${OTHER_TG})\\s*[:—–-]?\\s*$`, "u");
+/** Метка чужого номера рядом с ним: «брата», «мамы», «брат:», «бародарам», «модарам», «он кас», «его номер». */
+const OTHER_LABEL = new RegExp(`${OTHER_PERSON.source}|${BW}(?:${OTHER_GEN}|брат|сестра|мама|папа|муж|жена|друг|подруга|сын|дочь|сосед|` +
+  `(?:бародар|додар|дуст|ошно|хеш|хохар|амак|тагоя|писар|духтар|шавхар|модар|падар)${TAIL}|зан(?:ам|ат|аш)?|(?:он|як|дигар)\\s+кас${TAIL})${EW}`, "u");
+/** Своя метка рядом с номером: «мой номер», «мой», «свой», «рақами ман», «ман», «худам». */
+const OWN_LABEL = new RegExp(`${OWN_NUMBER.source}|${BW}(?:мой|моя|мои|свой|ман|худам)${EW}`, "u");
+/** Граница метки: знак препинания, перенос, «а», «и», «ва», «или». Метка за ней относится уже к следующему номеру. */
+const LABEL_BOUNDARY = /[,;.!?\n]|(?<![\p{L}])(?:а|и|ва|ё|или|но)(?![\p{L}])/giu;
+
+type LabelRole = "own" | "other" | "both" | null;
+function labelRole(raw: string): LabelRole {
+  const folded = foldCustomerText(raw);
+  if (!folded) return null;
+  const own = OWN_LABEL.test(folded);
+  const other = OTHER_LABEL.test(folded);
+  return own && other ? "both" : own ? "own" : other ? "other" : null;
+}
 
 /**
- * ДВА НОМЕРА: СВОЙ И ЗНАКОМОГО (ревью #653, второй круг, п.3): «Мой номер 93…, а это номер брата 91…». Чей номер — по словам
- * ПЕРЕД ним (от предыдущего номера). Ровно два номера, один свой и один чужой — иначе null, решает обычное правило хода.
+ * ЧЕЙ КАКОЙ НОМЕР, КОГДА ИХ В СООБЩЕНИИ НЕСКОЛЬКО (ревью #653, круги 2–3): «Мой номер 93…, а это номер брата 91…», «Номер мамы
+ * 91…, мой 93…», «93… мой, 91… брата», «Рақами ман 93…, рақами бародарам 91…». ОДНА ФУНКЦИЯ НА ВСЕ ПУТИ: первичный приём
+ * (ai/operator/understand.ts), правка сообщения (lib/referralLead.ts::reconcileEditedReferralPhone) и сторож номеров
+ * (lib/phoneLeadWatchdog.ts).
+ *  - метка относится к ближайшему СЛЕДУЮЩЕМУ номеру до границы (запятая, «а», перенос, следующий номер); метка ПОСЛЕ номера
+ *    («93… мой») — только если за ней граница или конец сообщения;
+ *  - чужой — только по явной метке; номер без метки рядом с чужим — свой номер клиента;
+ *  - метка и своя, и чужая сразу, нечитаемый номер, повтор номера — null: решает обычное правило хода и человек.
+ * Номера не меньше двух и хотя бы один чужой — иначе null (один номер разбирает обычное правило, вопрос бота о знакомом там же).
  */
-export function splitOwnAndOtherPhones(folded: string): { own: string; other: string } | null {
+export function splitOwnAndOtherPhones(text: string): { own: string[]; other: string[] } | null {
+  const raw = text.normalize("NFKC").toLowerCase();
   // Где номера — общая дверь поиска номера в тексте (lib/phoneTextMask.ts), разбор каждого — строгий, как у приёма заявки.
-  const spans = findPhoneSpans(folded);
-  if (spans.length !== 2 || extractAllPhones(folded).length !== 2) return null;
-  let own: string | null = null;
-  let other: string | null = null;
-  let from = 0;
-  for (const span of spans) {
-    const before = folded.slice(from, span.start);
-    from = span.end;
-    const phone = extractAllPhones(folded.slice(span.start, span.end))[0];
+  const spans = findPhoneSpans(raw);
+  if (spans.length < 2 || extractAllPhones(raw).length !== spans.length) return null;
+  const roles: Array<{ phone: string; role: LabelRole }> = [];
+  for (let i = 0; i < spans.length; i++) {
+    const span = spans[i]!;
+    const phone = extractAllPhones(raw.slice(span.start, span.end))[0];
     if (!phone) return null;
-    const mine = OWN_NUMBER.test(before);
-    const theirs = OTHER_PERSON.test(before) || OTHER_BEFORE.test(before);
-    if (mine === theirs) return null;
-    if (mine) own = own ? null : phone; else other = other ? null : phone;
+    const before = raw.slice(i ? spans[i - 1]!.end : 0, span.start);
+    const cut = [...before.matchAll(LABEL_BOUNDARY)].at(-1);
+    let role = labelRole(cut ? before.slice((cut.index ?? 0) + cut[0].length) : before);
+    if (!role) {
+      const after = raw.slice(span.end, i + 1 < spans.length ? spans[i + 1]!.start : raw.length);
+      const stop = after.search(LABEL_BOUNDARY);
+      if (stop >= 0 || i + 1 === spans.length) role = labelRole(stop >= 0 ? after.slice(0, stop) : after);
+    }
+    if (role === "both") return null;
+    roles.push({ phone, role });
   }
-  return own && other ? { own, other } : null;
+  const other = roles.filter(r => r.role === "other").map(r => r.phone);
+  if (!other.length) return null;
+  return { own: roles.filter(r => r.role !== "other").map(r => r.phone), other };
 }
 
 /** «Вы строите?», «застройщик», «шумо дом созен», «бино месохтаи», «чем занимаетесь», «чи кор мекунед». */
@@ -152,7 +180,7 @@ export interface OperatorTurnAsks {
   /** «Мой номер», «мне звоните», «рақами ман» — номер этого хода принадлежит самому клиенту. */
   ownNumber: boolean;
   /** Два номера в одном сообщении: свой клиента и знакомого («мой …, а это номер брата …»). */
-  phoneSplit?: { own: string; other: string };
+  phoneSplit?: { own: string[]; other: string[] };
   /** Имя знакомого, только по явному слову: «зовут Фарход», «имя: Фарход», «номаш Фарход». Без слова — не гадаем. */
   otherPersonName?: string;
   developerQuestion: boolean;
@@ -199,8 +227,8 @@ export function operatorTurnAsks(own: string, folded: string): OperatorTurnAsks 
   const catalogQuestion = asksCatalog && !seller && (HOUSE_RE.test(folded) || criteria || /хонаи\s+орзу/u.test(folded)) &&
     (QUESTIONISH.test(own.toLowerCase()) || QUESTIONISH.test(folded) || criteria ||
       /(?:порекоменд|посовет|предлож|подбер|подобр|нибудь|есть\s+ли|пешниход|маслихат)/u.test(folded));
-  const split = splitOwnAndOtherPhones(folded);
-  const ownNumber = !!split || OWN_NUMBER.test(folded);
+  const split = splitOwnAndOtherPhones(own);
+  const ownNumber = !!split?.own.length || OWN_NUMBER.test(folded);
   return {
     catalogQuestion,
     ...(catalogQuestion && query ? { catalogQuery: query } : {}),

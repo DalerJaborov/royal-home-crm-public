@@ -1421,7 +1421,7 @@ export async function acceptLead(
     // перезвонить: это разные вещи, и адрес переписки терять нельзя.
     whatsappPhone: options?.whatsappPhone,
     // Номер знакомого из того же сообщения — его отдельная заявка (lib/referralLead.ts), клиенту в запасные не кладём.
-    extraPhones: await withoutReferralPhones(conversationId, options?.extraPhones),
+    extraPhones: await withoutReferralPhones(conversationId, options?.extraPhones, options?.clientText),
     });
   } catch (err) {
     // Захват хода выше уже поставил stage='accepting', и без отката диалог
@@ -1583,7 +1583,7 @@ export async function acceptLead(
    * (сохранение в карточку) это исключение уже делает через `dedupePhones`;
    * здесь тот же приём для решения «спрашивать ли».
    */
-  const hasExtraPhones = dedupePhones((await withoutReferralPhones(conversationId, options?.extraPhones)) ?? [], [phone]).length > 0;
+  const hasExtraPhones = dedupePhones((await withoutReferralPhones(conversationId, options?.extraPhones, options?.clientText)) ?? [], [phone]).length > 0;
   const askExtraPhonesNow = hasRealName && !hasExtraPhones;
   // Тихий приём (бот молчит по правилам выше): карточка создана, реплика клиента
   // с номером уходит в переписку, ответа нет и модель не зовётся.

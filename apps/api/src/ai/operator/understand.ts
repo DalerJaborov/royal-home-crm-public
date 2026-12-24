@@ -691,8 +691,9 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
   const own = sticker.rest.replace(ROOM_COUNT_FUSED, "$1 ").replace(NO_THEN_ROLE, "$1");
   const folded = whereFolded(foldCustomerText(own));
   // «Мой номер …, а это номер брата …» — номер для звонка клиенту только свой, номер брата идёт отдельной заявкой (ревью #653).
-  const phoneSplit = isAdTemplateOpener(own) ? null : splitOwnAndOtherPhones(folded);
-  const phone = phoneSplit?.own ?? extractVolunteeredPhone(own);
+  const phoneSplit = isAdTemplateOpener(own) ? null : splitOwnAndOtherPhones(own);
+  // Номера знакомых известны — номер для звонка клиенту только свой (нет своего — нет номера клиента в этом ходе).
+  const phone = phoneSplit ? phoneSplit.own[0] ?? null : extractVolunteeredPhone(own);
   const phoneProblem = phone ? null : operatorPhoneProblem(own);
   const letters = letterCount(own);
   const neutral = isNeutralShortReply(own);
@@ -806,7 +807,7 @@ function turnAskFields(asks: OperatorTurnAsks | null, aboutThisProperty: boolean
     ...(asks.answerFirst ? { answerFirst: true } : {}), ...(asks.otherPersonContact ? { otherPersonContact: true } : {}),
     ...(asks.developerQuestion ? { developerQuestion: true } : {}), ...(asks.ownNumber ? { ownNumber: true } : {}),
     ...(asks.otherPersonName ? { otherPersonName: asks.otherPersonName } : {}),
-    ...(asks.phoneSplit ? { otherPhone: asks.phoneSplit.other } : {}),
+    ...(asks.phoneSplit ? { otherPhones: asks.phoneSplit.other.slice(0, 3) } : {}),
     // «Рақамро баъд медиҳам», «дам номер друга» — о номере клиента, а не просьба нашего номера.
     ...(asks.answerFirst || asks.otherPersonContact ? { agencyPhoneQuestion: false } : {}) };
 }
