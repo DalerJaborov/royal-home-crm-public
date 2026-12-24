@@ -24,7 +24,7 @@ import { loadMoneyContext } from "../money.js";
 import { propertyOwnerAgentId } from "../propertyOwner.js";
 import { BOT_OFFER_SELECT, botMayOffer, botOfferableWhere, botOfferLink, type BotOfferFields } from "../propertyMatch.js";
 import { bookShowing, resolveShowingSlot, SHOWING_CONFLICT_WINDOW_MS, type BookingProblem } from "../showingBooking.js";
-import { sendSms, toSmsPhone } from "../sms/index.js";
+import { pickOnePartText, sendSms, toSmsPhone } from "../sms/index.js";
 import { districtPickAllowed, mentionsRudakiDistrict, RUDAKI_DISTRICT_NAME } from "../serviceArea.js";
 import { logSystemError } from "../systemError.js";
 import { isWithinConsultantHours } from "./consultantHours.js";
@@ -780,7 +780,17 @@ async function sendShowingConfirmation(memory: PropertyCallMemory, p: ShowingPro
 }
 
 export function showingConfirmationText(at: Date, where: string, agentName: string | null): string {
-  return `Royal Home: показ ${digitsWhen(at)}${where ? `, ${where}` : ""}.${agentName ? ` Агент ${agentName}.` : ""} Точный адрес сообщит агент.`;
+  // Одна часть СМС (70 знаков): от полного текста к краткому, первый, что влез.
+  const when = digitsWhen(at);
+  const place = where ? `, ${where}` : "";
+  const agent = agentName ? ` Агент ${agentName}.` : "";
+  return pickOnePartText([
+    `Royal Home: показ ${when}${place}.${agent} Точный адрес сообщит агент.`,
+    `Royal Home: показ ${when}${place}.${agent}`,
+    `Royal Home: показ ${when}${place}.`,
+    `Royal Home: показ ${when}.${agent}`,
+    `Royal Home: показ ${when}.`,
+  ]);
 }
 
 // ── send_property_messenger ───────────────────────────────────────────────────

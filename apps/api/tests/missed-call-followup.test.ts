@@ -25,6 +25,9 @@ const { resetIncomingCalls } = await import("../src/lib/telephony/incomingCalls.
 const { resetCalls } = await import("../src/lib/telephony/callTracker.js");
 const {
   sendMissedCallSms,
+  scheduleMissedCallSms,
+  MISSED_CALL_SMS_DELAY_MS,
+  MISSED_CALL_SMS_COOLDOWN_MS,
   normalizeMissedCallSmsText,
   closeMissedCallTasksAnsweredInWhatsapp,
   countMissedCallSmsSent,
@@ -45,10 +48,9 @@ const mobile = () => `9${String(runId + ++seq * 7919).slice(-8)}`;
 const full = (national: string) => `+992${national}`;
 const sms = (national: string) => `992${national}`;
 
-const DEFAULT_TEXT =
-  "Салом. Шумо занг задед, мо ҷавоб дода натавонистем. Ба WhatsApp нависед: https://wa.me/992777776001 Вы звонили, мы не успели ответить. Напишите нам в WhatsApp.";
+const DEFAULT_TEXT = "Салом! Занги шуморо нагирифтем. Нависед/Пишите: wa.me/992777776001";
 
-let saved: { missedCallSmsEnabled: boolean; missedCallSmsText: string; missedCallCallbackTaskEnabled: boolean; incomingAutoCreateClient: boolean } | null = null;
+let saved: { missedCallSmsEnabled: boolean; missedCallSmsText: string; missedCallCallbackTaskEnabled: boolean; incomingAutoCreateClient: boolean; workHoursStart: string; workHoursEnd: string } | null = null;
 let agentId = "";
 let directorId = "";
 const phones: string[] = [];
@@ -68,6 +70,8 @@ beforeAll(async () => {
     missedCallSmsText: row.missedCallSmsText,
     missedCallCallbackTaskEnabled: row.missedCallCallbackTaskEnabled,
     incomingAutoCreateClient: row.incomingAutoCreateClient,
+    workHoursStart: row.workHoursStart,
+    workHoursEnd: row.workHoursEnd,
   };
   agentId = (await prisma.agent.create({ data: { fullName: `Агент СМС ${runId}`, phone: `+99295${String(runId).slice(-7)}`, role: "AGENT", passwordHash: "x" } })).id;
   directorId = (await prisma.agent.create({ data: { fullName: `Директор СМС ${runId}`, phone: `+99296${String(runId).slice(-7)}`, role: "DIRECTOR", passwordHash: "x" } })).id;
@@ -84,13 +88,15 @@ afterEach(async () => {
     });
     return { ok: true, id: row.id, parts: 3 };
   });
-  await setSettings({ missedCallSmsEnabled: true, missedCallSmsText: DEFAULT_TEXT, missedCallCallbackTaskEnabled: false, incomingAutoCreateClient: true });
+  // Рабочее время на всю сутки: решение «не писать ночью» проверяется отдельным тестом и не должно зависеть от часа прогона.
+  await setSettings({ missedCallSmsEnabled: true, missedCallSmsText: DEFAULT_TEXT, missedCallCallbackTaskEnabled: false, incomingAutoCreateClient: true, workHoursStart: "00:00", workHoursEnd: "24:00" });
 });
 
 afterAll(async () => {
   if (saved) await prisma.settings.update({ where: { id: "singleton" }, data: saved });
   const tails = phones.map((p) => p);
   await prisma.smsMessage.deleteMany({ where: { OR: [{ phone: { in: tails.map(sms) } }, { text: { startsWith: "FUSE" } }] } });
+  await prisma.backgroundJob.deleteMany({ where: { type: "missed-call-sms", dedupeKey: { in: tails.map((t) => `missed-call-sms:${t}`) } } });
   await prisma.botConversation.deleteMany({ where: { subscriberId: { in: tails.map(sms) } } });
   const clients = await prisma.client.findMany({ where: { OR: tails.map((t) => ({ phone: { endsWith: t } })) }, select: { id: true } });
   const ids = clients.map((c) => c.id);
@@ -105,6 +111,8 @@ beforeAll(() => {
   sendSmsMock.mockImplementation(async () => ({ ok: true, id: "x", parts: 3 }));
 });
 
+/** Задание очереди «СМС через 15 минут» по номеру (с 24.12.2026 СМС уходит не сразу). */
+const queued = (national: string) => prisma.backgroundJob.findFirst({ where: { type: "missed-call-sms", dedupeKey: `missed-call-sms:${national}` } });
 const smsCount = (national: string) => prisma.smsMessage.count({ where: { phone: sms(national), purpose: "MISSED_CALL_WA" } });
 
 describe("общее правило номера (packages/shared)", () => {
@@ -127,18 +135,18 @@ describe("рубильник А: СМС после пропущенного зв
     expect(sendSmsMock).not.toHaveBeenCalled();
   });
 
-  it("включено: одна СМС на двух языках, ровно утверждённый текст, причина MISSED_CALL_WA", async () => {
+  it("включено: одна СМС в одну часть на двух языках, ровно утверждённый текст, причина MISSED_CALL_WA", async () => {
     const n = track(mobile());
     const res = await sendMissedCallSms({ phone: full(n) });
     expect(res.status).toBe("sent");
     expect(sendSmsMock).toHaveBeenCalledTimes(1);
     const arg = sendSmsMock.mock.calls[0][0] as { phone: string; text: string; purpose: string };
     expect(arg).toMatchObject({ phone: sms(n), purpose: "MISSED_CALL_WA", text: DEFAULT_TEXT });
-    expect(arg.text.startsWith("Салом. ")).toBe(true);
-    expect(arg.text).toContain("https://wa.me/992777776001 ");
+    expect(arg.text.startsWith("Салом! ")).toBe(true);
+    expect(arg.text).toContain("wa.me/992777776001");
     expect(arg.text).not.toContain("?text=");
     expect(arg.text).not.toMatch(/[‒-―−]/);
-    expect(Array.from(arg.text).length).toBe(159);
+    expect(Array.from(arg.text).length).toBe(66);
     expect(await smsCount(n)).toBe(1);
   });
 
@@ -169,12 +177,14 @@ describe("рубильник А: СМС после пропущенного зв
     expect(row?.nextAction).toBeNull();
   });
 
-  it("не чаще одной СМС на номер за 24 часа; через сутки снова можно", async () => {
+  it("не чаще одной СМС на номер за 30 дней; через месяц снова можно", async () => {
     const n = track(mobile());
     expect((await sendMissedCallSms({ phone: full(n) })).status).toBe("sent");
     expect((await sendMissedCallSms({ phone: full(n) })).status).toBe("cooldown");
     expect(sendSmsMock).toHaveBeenCalledTimes(1);
     await prisma.smsMessage.updateMany({ where: { phone: sms(n) }, data: { createdAt: new Date(Date.now() - 25 * 3600_000) } });
+    expect((await sendMissedCallSms({ phone: full(n) })).status).toBe("cooldown"); // раньше через сутки уже шло
+    await prisma.smsMessage.updateMany({ where: { phone: sms(n) }, data: { createdAt: new Date(Date.now() - MISSED_CALL_SMS_COOLDOWN_MS - 3600_000) } });
     expect((await sendMissedCallSms({ phone: full(n) })).status).toBe("sent");
   });
 
@@ -222,13 +232,13 @@ describe("рубильник А: СМС после пропущенного зв
     const old = track(mobile());
     await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: sms(old), lastMessageAt: new Date(Date.now() - 30 * 3600_000) } });
     expect((await sendMissedCallSms({ phone: full(old) })).status).toBe("sent");
-    // Диалог в Instagram с тем же идентификатором номером не считается.
+    // Человек написал нам ПОСЛЕ звонка (любой канал): СМС лишняя.
     const ig = track(mobile());
     await prisma.botConversation.create({ data: { channel: "INSTAGRAM", subscriberId: sms(ig), lastMessageAt: new Date() } });
-    expect((await sendMissedCallSms({ phone: full(ig) })).status).toBe("sent");
+    expect((await sendMissedCallSms({ phone: full(ig) })).status).toBe("wrote_message");
   });
 
-  it("отказ Payom: звонок не ломается, повтора нет, следующая попытка только через сутки", async () => {
+  it("отказ Payom: звонок не ломается, повтора нет, следующая попытка только через 30 дней", async () => {
     const n = track(mobile());
     sendSmsMock.mockImplementationOnce(async (p: { phone: string; text: string; purpose: string }) => {
       await prisma.smsMessage.create({ data: { phone: p.phone, purpose: p.purpose, text: p.text, status: "FAILED", provider: "payom", error: "refused" } });
@@ -306,8 +316,13 @@ describe("рубильник А: на настоящем звонке станц
     const missed = track(mobile());
     await ring(`ms-${runId}-a`, missed);
     await hangup(`ms-${runId}-a`);
-    await waitFor(async () => (await smsCount(missed)) === 1);
-    expect(await smsCount(missed)).toBe(1);
+    // Неотвеченный: СМС не уходит сразу, а встаёт в очередь на 15 минут.
+    const job = await waitFor(async () => (await queued(missed)) ?? false);
+    expect(job).toBeTruthy();
+    expect(await smsCount(missed)).toBe(0);
+    const delay = (job as { runAt: Date }).runAt.getTime() - Date.now();
+    expect(delay).toBeGreaterThan(MISSED_CALL_SMS_DELAY_MS - 60_000);
+    expect(delay).toBeLessThanOrEqual(MISSED_CALL_SMS_DELAY_MS + 5_000);
 
     const answered = track(mobile());
     await ring(`ms-${runId}-b`, answered);
@@ -316,6 +331,7 @@ describe("рубильник А: на настоящем звонке станц
     await hangup(`ms-${runId}-b`);
     await new Promise((r) => setTimeout(r, 500));
     expect(await smsCount(answered)).toBe(0);
+    expect(await queued(answered)).toBeNull();
   });
 
   it("рубильник выключен: тот же звонок СМС не даёт, пуш руководству остаётся", async () => {
@@ -335,7 +351,7 @@ describe("рубильник А: на настоящем звонке станц
     const client = await prisma.client.create({ data: { fullName: `Клиент агента ${runId}-${n}`, phone: full(n), source: "PHONE_CALL", assignedAgentId: agentId, acceptedAt: new Date() } });
     await ring(`ms-${runId}-ag`, n);
     await hangup(`ms-${runId}-ag`);
-    await waitFor(async () => (await smsCount(n)) === 1);
+    await waitFor(async () => (await queued(n)) ?? false);
     const record = await prisma.incomingCall.findUnique({ where: { channelId: `ms-${runId}-ag` } });
     expect(record?.callbackAgentId).toBe(agentId);
     const task = await prisma.interaction.findFirst({ where: { clientId: client.id, autoTaskKind: "inbound_missed_callback", nextAction: { not: null } } });
@@ -376,10 +392,10 @@ describe("рубильник А: звонок из WhatsApp СМС не полу
     const line = track(mobile());
     await ring(`ms-${runId}-line`, line);
     await hangup(`ms-${runId}-line`);
-    await waitFor(async () => (await smsCount(line)) === 1);
-    // Звонок с линии дошёл до СМС — значит, и звонок из WhatsApp свою развилку уже прошёл.
+    await waitFor(async () => (await queued(line)) ?? false);
+    // Звонок с линии дошёл до очереди СМС — значит, и звонок из WhatsApp свою развилку уже прошёл.
+    expect(await queued(wa)).toBeNull();
     expect(await smsCount(wa)).toBe(0);
-    expect(sendSmsMock.mock.calls.map((c) => (c[0] as { phone: string }).phone)).toEqual([sms(line)]);
   });
 
   it("без СМС задача «перезвонить» остаётся: клиент с агентом — агенту и пуш агенту", async () => {
@@ -493,13 +509,119 @@ describe("рубильник Б: задача по незнакомому про
     expect(await prisma.client.count({ where: { phone: { contains: "79161230000" } } })).toBe(0);
   });
 
-  it("А и Б вместе: СМС уходит, в хронологии новой карточки есть строка о ней", async () => {
+  it("А и Б вместе: СМС встаёт в очередь, после отправки в хронологии новой карточки есть строка о ней", async () => {
     await setSettings({ missedCallSmsEnabled: true, missedCallCallbackTaskEnabled: true });
     const n = track(mobile());
     await ring(`mt-${runId}-ab`, n);
     await hangup(`mt-${runId}-ab`);
-    await waitFor(async () => (await smsCount(n)) === 1);
+    await waitFor(async () => (await queued(n)) ?? false);
     const client = (await waitFor(async () => (await prisma.client.findFirst({ where: { phone: { endsWith: n } } })) ?? false)) as { id: string };
+    // Через 15 минут задание зовёт sendMissedCallSms: для проверки зовём так же, с временем звонка 20 минут назад.
+    expect((await sendMissedCallSms({ phone: full(n), clientId: client.id, missedAt: new Date(Date.now() - 20 * 60_000) })).status).toBe("sent");
     await waitFor(async () => (await prisma.interaction.count({ where: { clientId: client.id, notes: { contains: "отправили СМС" } } })) === 1);
+  });
+});
+
+
+describe("СМС после пропущенного: через 15 минут и только если ещё нужна (24.12.2026)", () => {
+  const missed20 = () => new Date(Date.now() - 20 * 60_000);
+
+  it("постановка: задание на 15 минут, повторные звонки подряд не множат; выключено, чужой и ночь — в очередь не попадают", async () => {
+    const n = track(mobile());
+    expect((await scheduleMissedCallSms({ phone: full(n) })).status).toBe("queued");
+    expect((await scheduleMissedCallSms({ phone: full(n) })).status).toBe("queued");
+    expect(await prisma.backgroundJob.count({ where: { type: "missed-call-sms", dedupeKey: `missed-call-sms:${n}` } })).toBe(1);
+    expect(sendSmsMock).not.toHaveBeenCalled();
+
+    await setSettings({ missedCallSmsEnabled: false });
+    expect((await scheduleMissedCallSms({ phone: full(track(mobile())) })).status).toBe("disabled");
+    await setSettings({ missedCallSmsEnabled: true });
+    expect((await scheduleMissedCallSms({ phone: "+79161234567" })).status).toBe("no_phone");
+    expect((await scheduleMissedCallSms({ phone: "+992777776001" })).status).toBe("company_number");
+    // Ночью СМС не шлём: через 15 минут рабочий день уже кончился или ещё не начался.
+    await setSettings({ workHoursStart: "00:00", workHoursEnd: "00:00" });
+    expect((await scheduleMissedCallSms({ phone: full(track(mobile())) })).status).toBe("off_hours");
+  });
+
+  it("окно СМС — часы приёма входящих, а не рабочие часы раздачи агентам", async () => {
+    const { dushanbeTimeString } = await import("../src/lib/dushanbeTime.js");
+    const h = Number(dushanbeTimeString().slice(0, 2));
+    const hh = (x: number) => String((h + x) % 24).padStart(2, "0") + ":00";
+    // Рабочие часы раздачи — круглые сутки, а часы приёма входящих ещё не начались: СМС не нужна.
+    await prisma.settings.update({ where: { id: "singleton" }, data: { incomingHoursEnabled: true, incomingHoursStart: hh(2), incomingHoursEnd: hh(3) } });
+    try {
+      expect((await scheduleMissedCallSms({ phone: full(track(mobile())) })).status).toBe("off_hours");
+      // Окно включает и сейчас, и через 15 минут: ставим в очередь.
+      await prisma.settings.update({ where: { id: "singleton" }, data: { incomingHoursStart: hh(-1), incomingHoursEnd: hh(2) } });
+      expect((await scheduleMissedCallSms({ phone: full(track(mobile())) })).status).toBe("queued");
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { incomingHoursEnabled: false } });
+    }
+  });
+
+  it("служебный номер: отметки «не по делу» считаются, как бы номер ни был записан (992…, +992…)", async () => {
+    const n = track(mobile());
+    await prisma.incomingCall.createMany({
+      data: [1, 2].map((i) => ({ channelId: `svc2-${runId}-${n}-${i}`, phone: `992${n}`, irrelevant: true })),
+    });
+    expect((await sendMissedCallSms({ phone: `+992${n}`, missedAt: missed20() })).status).toBe("service_number");
+  });
+
+  it("при отправке: рабочий день кончился — не шлём", async () => {
+    const n = track(mobile());
+    await setSettings({ workHoursStart: "00:00", workHoursEnd: "00:00" });
+    expect((await sendMissedCallSms({ phone: full(n), missedAt: missed20() })).status).toBe("off_hours");
+    expect(sendSmsMock).not.toHaveBeenCalled();
+  });
+
+  it("за 15 минут поговорили (принят входящий с этого номера): не шлём", async () => {
+    const n = track(mobile());
+    await prisma.incomingCall.create({ data: { channelId: `aft-${runId}-${n}`, phone: full(n), answered: true, startedAt: new Date(Date.now() - 5 * 60_000) } });
+    expect((await sendMissedCallSms({ phone: full(n), missedAt: missed20() })).status).toBe("talked");
+    expect(sendSmsMock).not.toHaveBeenCalled();
+  });
+
+  it("за 15 минут агент набрал клиента (дозвонился или нет): не шлём; собственная запись пропущенного не в счёт", async () => {
+    const n = track(mobile());
+    const client = await prisma.client.create({ data: { fullName: `Клиент после звонка ${runId}-${n}`, phone: full(n), source: "PHONE_CALL" } });
+    // Запись самого пропущенного звонка (система): СМС нужна.
+    const own = await prisma.interaction.create({ data: { clientId: client.id, type: "CALL", notes: "Пропущенный", actorKind: "SYSTEM" } });
+    const call = await prisma.incomingCall.create({ data: { channelId: `aft2-${runId}-${n}`, phone: full(n), clientId: client.id, interactionId: own.id } });
+    const input = { phone: full(n), clientId: client.id, incomingCallId: call.id, missedAt: missed20() };
+    const agentRow = await prisma.interaction.create({ data: { clientId: client.id, type: "CALL", notes: "Звонок через CRM", actorKind: "AGENT", agentId, callAttempt: "NO_ANSWER" } });
+    expect((await sendMissedCallSms(input)).status).toBe("agent_called");
+    const talkedRow = await prisma.interaction.create({ data: { clientId: client.id, type: "CALL", notes: "Дозвонились", actorKind: "AGENT", agentId, callAttempt: "TALKED" } });
+    expect((await sendMissedCallSms(input)).status).toBe("talked");
+    // Остались только запись самого пропущенного (система): она не считается, СМС нужна.
+    await prisma.interaction.deleteMany({ where: { id: { in: [agentRow.id, talkedRow.id] } } });
+    expect((await sendMissedCallSms(input)).status).toBe("sent");
+  });
+
+  it("человек написал нам после звонка в любой канал: не шлём; писал до звонка — шлём", async () => {
+    const after = track(mobile());
+    await prisma.botConversation.create({ data: { channel: "TELEGRAM", subscriberId: `tg-${after}`, lastMessageAt: new Date(Date.now() - 2 * 60_000), client: { create: { fullName: `Писал ${runId}-${after}`, phone: full(after), source: "TELEGRAM" } } } });
+    const client = await prisma.client.findFirstOrThrow({ where: { phone: full(after) } });
+    expect((await sendMissedCallSms({ phone: full(after), clientId: client.id, missedAt: missed20() })).status).toBe("wrote_message");
+    const before = track(mobile());
+    await prisma.botConversation.create({ data: { channel: "INSTAGRAM", subscriberId: sms(before), lastMessageAt: new Date(Date.now() - 3 * 24 * 3600_000) } });
+    expect((await sendMissedCallSms({ phone: full(before), missedAt: missed20() })).status).toBe("sent");
+  });
+
+  it("просил не писать (optedOutAt в любом чате по номеру): не шлём ни при постановке, ни при отправке", async () => {
+    const n = track(mobile());
+    await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: sms(n), lastMessageAt: new Date(Date.now() - 40 * 24 * 3600_000), optedOutAt: new Date(Date.now() - 30 * 24 * 3600_000) } });
+    expect((await scheduleMissedCallSms({ phone: full(n) })).status).toBe("opted_out");
+    expect((await sendMissedCallSms({ phone: full(n), missedAt: missed20() })).status).toBe("opted_out");
+    expect(sendSmsMock).not.toHaveBeenCalled();
+  });
+
+  it("задание очереди зовёт отправку и не падает на отказе", async () => {
+    const { missedCallSmsJob } = await import("../src/jobs/missedCallSms.js");
+    const n = track(mobile());
+    const payload = missedCallSmsJob.schema.parse({ phone: sms(n), clientId: null, callSource: null, incomingCallId: null, missedAt: missed20().toISOString() });
+    await missedCallSmsJob.run(payload);
+    expect(await smsCount(n)).toBe(1);
+    await missedCallSmsJob.run(payload); // повтор: cooldown, второй СМС нет
+    expect(await smsCount(n)).toBe(1);
   });
 });

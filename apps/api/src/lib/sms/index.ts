@@ -26,13 +26,17 @@
 import { prisma } from "../../db.js";
 import { decryptSecretSafe } from "../../crypto.js";
 import { logSystemError } from "../systemError.js";
+import { describeError } from "../describeError.js";
 import { crmPublicBase } from "../crmPublicUrl.js";
 import { payomBalance, payomSend, type PayomCredentials, type ProviderSendResult } from "./payom.js";
 import { toSmsPhone } from "./phone.js";
 import { shortenLinksInSmsText } from "../shortLinks.js";
 import { payomWebhookKey } from "./webhookKey.js";
+import { smsLength } from "./length.js";
+import { recordSmsReserveRefusal, rememberSmsBalance, smsReserveRefusal } from "./balanceGuard.js";
 
 export { toSmsPhone } from "./phone.js";
+export { smsLength, smsFitsOnePart, pickOnePartText } from "./length.js";
 
 export const SMS_PROVIDERS = ["payom"] as const;
 export type SmsProvider = (typeof SMS_PROVIDERS)[number];
@@ -74,6 +78,14 @@ export function __setSmsTransportForTests(transport: Transport | null): void {
   testTransport = transport;
 }
 
+type BalanceReader = () => Promise<{ ok: true; balance: number; currency: string } | { ok: false; error: string }>;
+let reserveReaderForTests: BalanceReader | null = null;
+
+/** Только для тестов: включить проверку запаса остатка с подставленным чтением (иначе под тестами она выключена). */
+export function __setSmsReserveReaderForTests(reader: BalanceReader | null): void {
+  reserveReaderForTests = reader;
+}
+
 function isDryRun(): boolean {
   if (testTransport) return false;
   return process.env.SMS_DRY_RUN === "1" || !!process.env.VITEST;
@@ -95,7 +107,7 @@ export async function smsConfigured(): Promise<boolean> {
   return (await loadSmsConfig()) !== null;
 }
 
-export type SendSmsResult = { ok: true; id: string; parts: number | null; dryRun?: boolean; providerMessageId?: string | null; deliveryStatus?: string | null } | { ok: false; error: string; failureOutcome?: "refused" | "unknown" };
+export type SendSmsResult = { ok: true; id: string; parts: number | null; dryRun?: boolean; providerMessageId?: string | null; deliveryStatus?: string | null } | { ok: false; error: string; /** Не ушло из-за запаса остатка (balanceGuard): повторять сейчас бессмысленно, пробовать после пополнения. */ reserveLow?: boolean; failureOutcome?: "refused" | "unknown" };
 
 export async function sendSms(params: {
   phone: string;
@@ -114,16 +126,35 @@ export async function sendSms(params: {
   const config = await loadSmsConfig();
   if (!config) return { ok: false, error: "СМС не подключены: заполните раздел «СМС» в Настройках → Каналы связи", ...(params.includeReceipt ? { failureOutcome: "refused" as const } : {}) };
 
+  // Остаток берегут для кодов входа: ниже порога остальные СМС не уходят (lib/sms/balanceGuard.ts).
+  if (reserveReaderForTests || (!isDryRun() && !testTransport)) {
+    const refusal = await smsReserveRefusal(params.purpose, reserveReaderForTests ?? (() => payomBalance(config)));
+    if (refusal) {
+      // Отказ по запасу считается по видам СМС (таблица SmsReserveRefusal, «Баланс» в настройках СМС). Строку FAILED в журнал
+      // СМС НЕ пишем: она закрыла бы номер на 30 дней («уже писали»), а СМС по сути не отправлялась.
+      void recordSmsReserveRefusal(params.purpose);
+      void logSystemError("sms", `СМС не отправлено (${params.purpose}): остаток ниже запаса для кодов входа`, { dedupKey: "sms-reserve-low", dedupWindowMs: 6 * 60 * 60_000 });
+      return { ok: false, error: refusal, reserveLow: true, ...(params.includeReceipt ? { failureOutcome: "refused" as const } : {}) };
+    }
+  }
+
   // Наши длинные ссылки — короткими (одна дверь на все СМС; сбой — текст как был).
   const text = SHORTEN_PURPOSES.has(params.purpose)
     ? await shortenLinksInSmsText(params.text, { agentId: params.agentId ?? null }).catch(() => params.text)
     : params.text;
+  // Больше одной части — лишние деньги: пишем в журнал ошибок (ключ по назначению), отправку не блокируем.
+  const length = smsLength(text);
+  if (length.parts > 1) {
+    void logSystemError("sms", `СМС «${params.purpose}» не влезает в одну часть: ${length.units} знаков, ${length.parts} части (в одной части ${length.singleLimit}). Сократите текст`, {
+      dedupKey: `sms-multipart:${params.purpose}`,
+    });
+  }
   const dryRun = isDryRun();
   const result: ProviderSendResult = dryRun
     ? { ok: true, messageId: null, parts: null, deliveryStatus: null }
     : await (testTransport ?? realTransport)(config, phone, text, { webhookUrl: payomWebhookUrl() });
 
-  const row = await prisma.smsMessage.create({
+  const create = () => prisma.smsMessage.create({
     data: {
       phone,
       purpose: params.purpose,
@@ -140,6 +171,16 @@ export async function sendSms(params: {
     },
     select: { id: true },
   });
+  let row: { id: string };
+  try {
+    row = await create();
+  } catch (err) {
+    // СМС уже у провайдера, а запись в журнал не легла: бросать нельзя, иначе повтор (очередь, повторный запрос) отправит
+    // второе СМС и деньги уйдут дважды. Отказ записать — в журнал ошибок, результат — «отправлено».
+    if (!result.ok) throw err;
+    void logSystemError("sms", `СМС «${params.purpose}» ушло к провайдеру, но запись в журнал СМС не сохранена: ${describeError(err)}`, { dedupKey: "sms-journal-write-after-send" });
+    return { ok: true, id: "", parts: result.parts, ...(params.includeReceipt ? { dryRun, providerMessageId: result.messageId, deliveryStatus: result.deliveryStatus } : {}) };
+  }
 
   if (!result.ok) {
     void logSystemError("sms", `СМС не отправлено (${params.purpose}): ${result.error}`);
@@ -152,5 +193,7 @@ export async function smsBalance(): Promise<{ ok: true; balance: number; currenc
   const config = await loadSmsConfig();
   if (!config) return { ok: false, error: "СМС не подключены" };
   if (isDryRun()) return { ok: true, balance: 0, currency: "TJS" };
-  return payomBalance(config);
+  const r = await payomBalance(config);
+  if (r.ok && r.currency === "TJS") rememberSmsBalance(r.balance);
+  return r;
 }

@@ -88,6 +88,8 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   marketBuyerAlertsEnabled: boolean;
   /** Подбор с площадок только от собственников, без агентств и риелторов (по умолчанию включено). */
   marketOwnersOnly: boolean;
+  /** Агентства в подборе идут ниже собственников, а не скрыты (по умолчанию включено). */
+  marketBuyerAgenciesBelow?: boolean;
   /** Узкий подбор с площадок (17.11.2026): свежесть сбора (суток), ±% бюджета, разница в комнатах, пушей агенту в сутки. */
   marketBuyerFreshDays: number;
   marketBuyerBudgetTolerancePct: number;
@@ -353,7 +355,7 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
    *  запятую/пробел/перевод строки, поверх основного канала выше. */
   telegramExtraChatIds: string | null;
   telegramDiscussionGroupId: string | null;
-  /** Группы цепочки новичка по порядку: Академия, затем Royal Home (29.11.2026). */
+  /** Группы цепочки новичка по порядку (сейчас одна — Royal Home); Академия — бот, не группа (24.12.2026). */
   newcomerGroupChatIds?: string[];
   telegramDirectMessagesEnabled: boolean;
   /** YouTube Shorts (31.08.2026) — OAuth2 Google, отдельно от Meta. clientId —

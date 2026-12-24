@@ -81,6 +81,9 @@ beforeAll(async () => {
       ["Оператор приёма", "1004", true],
       ["Сурайё", "1007", false],
       ["Комрон", "1008", false],
+      // 24.12.2026: стажёр с галочкой «принимает незнакомые звонки» — НЕ оператор линии: живые звонки ему не идут.
+      // Без REAL_CLIENTS_AGENT_WHERE в выборке он попал бы в «нет в очереди» и сверка дописала бы его на станцию.
+      ["Стажёр", "1009", true],
     ] as [string, string, boolean][]
   ).entries()) {
     const a = await prisma.agent.create({
@@ -92,6 +95,7 @@ beforeAll(async () => {
         sipExtension: ext,
         isActive: true,
         takesUnknownCalls: operator,
+        isTrainee: ext === "1009",
       },
     });
     agentIds.push(a.id);
@@ -287,6 +291,26 @@ describe("Сверка и починка", () => {
         where: { id: agentIds[0] },
         data: { takesUnknownCalls: true },
       });
+    }
+  });
+
+  it("галочка только у стажёра: стажёра из очереди убираем, остальных не трогаем (24.12.2026)", async () => {
+    stationOk = true;
+    stationMembers = [member("1000", "1004"), member("1000", "1009")];
+    queueAdds.length = 0;
+    queueRemoves.length = 0;
+    await prisma.agent.updateMany({ where: { id: { in: agentIds } }, data: { takesUnknownCalls: false } });
+    await prisma.agent.update({ where: { id: agentIds[3] }, data: { takesUnknownCalls: true } });
+    try {
+      const report = await checkIncomingReadiness();
+      expect(report.noOperatorsAssigned).toBe(true);
+      expect(report.extra.map((g) => g.extension)).toEqual(["1009"]);
+      const fix = await ensureAgentsInIncomingQueue();
+      expect(fix.removed.map((r) => r.extension)).toEqual(["1009"]);
+      expect(queueRemoves.map((r) => r.iface)).toEqual(["Local/1009@from-queue/n"]);
+      expect(queueAdds).toEqual([]);
+    } finally {
+      await prisma.agent.updateMany({ where: { id: agentIds[0] }, data: { takesUnknownCalls: true } });
     }
   });
 

@@ -324,7 +324,7 @@ const EVALUATORS: Record<string, Evaluator> = {
 
   "missed-call-sms": ({ settings }) =>
     settings.missedCallSmsEnabled
-      ? { state: "working", reason: `Включено: неотвеченному звонящему сразу уходит СМС. Отправлено за 7 дней: ${settings.missedCallSmsSent7d}.` }
+      ? { state: "working", reason: `Включено: неотвеченному звонящему через 15 минут уходит СМС, если за это время не поговорили и не написали. Отправлено за 7 дней: ${settings.missedCallSmsSent7d}.` }
       : { state: "off", reason: "Выключено тумблером в Настройках, Каналы связи, Входящие: после пропущенного звонка клиенту ничего не уходит." },
 
   "missed-call-callback-task": ({ settings }) =>

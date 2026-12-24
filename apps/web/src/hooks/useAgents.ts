@@ -37,6 +37,8 @@ export interface AgentListItem {
   /** Оператор первой линии: принимает звонки незнакомых номеров (решение
    *  владельца 20.09.2026). Агент отвечает только своим клиентам. */
   takesUnknownCalls?: boolean;
+  /** Стажёр (24.12.2026): живые заявки и звонки клиентов не получает. */
+  isTrainee?: boolean;
   /** Ник в Instagram без `@` (26.09.2026) — добавляется первым в соавторы Reels
    *  при публикации объектов этого агента (lib/instagramCollaborators.ts). */
   instagramUsername?: string | null;

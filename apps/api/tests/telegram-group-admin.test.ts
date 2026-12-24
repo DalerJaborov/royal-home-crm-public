@@ -215,12 +215,12 @@ describe("увольнение и владелец", () => {
     // Право на «Команду» есть, а раздавать права — нет: как у обычного админа.
     const actor = { agentId: admin.id, channel: "telegram" as const, telegramPrivate: true, can: (p: string) => p === "agents.manage" };
     await expect(tools.removeFromGroupExecutor.buildPreview({ agentId: dir2.id }, {}, actor as never)).rejects.toMatchObject({ code: "FORBIDDEN", message: "Учётку директора может менять только директор" });
-    await expect(tools.inviteToGroupExecutor.buildPreview({ agentId: dir2.id, group: "академия" }, {}, actor as never)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(tools.inviteToGroupExecutor.buildPreview({ agentId: dir2.id, group: "royal home" }, {}, actor as never)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("группа — только из известных; инструменты — только директору и админу в личке", async () => {
     await expect(tools.resolveKnownGroup("какая-то левая")).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect((await tools.resolveKnownGroup("академия")).chatId).toBe(ACADEMY);
+    expect((await tools.resolveKnownGroup("royal home")).chatId).toBe(ACADEMY);
     const base = { permissions: new Set(["agents.manage"]) };
     expect(tools.inviteToGroupTool.allowed({ ...base, role: "DIRECTOR", surface: "telegram-private" } as never)).toBe(true);
     expect(tools.inviteToGroupTool.allowed({ ...base, role: "DIRECTOR", surface: "telegram-group" } as never)).toBe(false);

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2624**; вместе с задачами по расписанию и фоновыми заданиями — **4762**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4782**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1057,8 +1057,8 @@
 `apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage
 
 - если req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN"
-  - res.status(403).json({ error: "Стажёров назначает и выпускает директор или администратор" });
-    · ответ 403 — «Стажёров назначает и выпускает директор или администратор»
+  - res.status(403).json({ error: TRAINEE_ACTOR_ERROR });
+    · ответ 403
   - return;
     · дальше не идёт, ничего не меняя
 - если !body.success
@@ -1341,8 +1341,8 @@
 
 - const outcome = await createStaffMember(req.agent!, req.body);
   · зовёт createStaffMember()
-  - const parsed = agentCreateSchema.safeParse(raw);
-    · проверяет данные схемой agentCreateSchema
+  - const parsed = staffCreateSchema.safeParse(raw);
+    · проверяет данные схемой staffCreateSchema
   - если !parsed.success
     - return fail(400, "Неверные данные", { details: parsed.error.flatten() });
       · дословно из кода
@@ -1353,6 +1353,12 @@
     · зовёт forbiddenRoleGrant()
   - если roleDenied
     - return fail(403, roleDenied);
+      · дословно из кода
+  - если isTrainee && rest.role !== "AGENT"
+    - return fail(400, TRAINEE_ROLE_ERROR);
+      · дословно из кода
+  - если isTrainee && actor.role !== "DIRECTOR" && actor.role !== "ADMIN"
+    - return fail(403, TRAINEE_ACTOR_ERROR);
       · дословно из кода
   - const existing = await prisma.agent.findFirst({ where: { phone: { in: staffPhoneLookupForms(rest.phone) } } }…
     · читает в базе: agent
@@ -1368,8 +1374,13 @@
     - если !check.ok
       - return fail(409, check.error);
         · дословно из кода
-  - const agent = await prisma.agent.create({ data: { ...rest, sipExtension } });
+  - const agent = await prisma.agent.create({ data: { ...rest, sipExtension, ...(isTrainee ? { isTrainee: true, t…
     · создаёт в базе: agent
+  - если isTrainee
+    - invalidateTrainingScopeCache();
+      · зовёт invalidateTrainingScopeCache()
+    - logSystemAudit("AGENT_TRAINEE_ON", "Agent", agent.id, { by: actor.id, atCreate: true });
+      · зовёт logSystemAudit()
   - если agent.sipExtension
     - void syncAgentMobileFallback(agent.id).catch(()
       · зовёт syncAgentMobileFallback()
@@ -3127,12 +3138,14 @@
 - если !hasBuyerCriteria(wants)
   - return res.json(empty("no_criteria", criteria, wants.budgetMaxTjs));
     · ответ 200
-- const [{ total, totalIsLowerBound, listings, ownersOnly }, market] = await Promise.all([ loadOwnersFilter().t…
-  · зовёт loadOwnersFilter()
-- const contacts = await loadListingContacts(listings.map((l)
+- const marketP = findBuyerMarketSummary(wants);
+  · зовёт findBuyerMarketSummary()
+- const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([ marketP, loadBuyerLi…
+  · зовёт loadBuyerListingsPolicy()
+- const [contacts, media] = await Promise.all([ loadListingContacts(listings.map((l)
   · зовёт loadListingContacts()
 - const body: MarketBuyerListingsResponse = { status: "ok", criteria, total, totalIsLowerBound, budgetMaxTjs: w…
-  · зовёт phoneSafeText()
+  · зовёт withListingMedia()
 - return res.json(body);
   · ответ 200
 
@@ -12626,6 +12639,8 @@
       · переходит к следующему
   - const links = await getOrCreatePropertyShareLinks(prisma, { propertyIds: [property.id], clientId, createdByAg…
     · зовёт getOrCreatePropertyShareLinks()
+  - const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id, ttlMs });
+    · зовёт shortenUrlForSms()
   - const text = propertySmsText({ ...property, url, agent: sender });
     · зовёт propertySmsText()
   - const sent = await sendSms({ phone: c.phone, text, purpose: "PROPERTY_SHARE", agentId: req.agent!.id, clientI…
@@ -17945,7 +17960,9 @@
 - если !r.ok
   - return res.status(502).json({ error: r.error });
     · ответ 502
-- res.json({ balance: r.balance, currency: r.currency });
+- const refused = await smsReserveRefusals(30).catch(()
+  · зовёт smsReserveRefusals()
+- res.json({ balance: r.balance, currency: r.currency, refused30d: refused.map((x)
   · ответ 200
 
 ### GET /api/v1/sms/settings
@@ -21082,7 +21099,7 @@
     - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
       · запись в журнал ошибок
 
-### balance-watch — 20 9 * * *
+### balance-watch — 20 9,13,17,21 * * *
 
 - пробует
   - const alerts = await runBalanceWatch();
@@ -25589,6 +25606,9 @@
     · меняет в базе: ownerReportDelivery
   - await prisma.ownerReportDelivery.updateMany({ where: { status: "SENDING", claimStartedAt: { lt: new Date(now.…
     · меняет в базе: ownerReportDelivery
+  - если smsReserveKnownLow()
+    - return;
+      · дальше не идёт, ничего не меняя
   - const rows = await prisma.ownerReportDelivery.findMany({ where: { status: "QUEUED", executionMode: "LIVE", pe…
     · читает в базе: ownerReportDelivery
   - для каждого: const row of rows
@@ -32617,6 +32637,95 @@
   - const property = await prisma.property.findUnique({ where: { id: payload.propertyId }, select: { address: tru…
     · читает в базе: property
   - await logSystemError( "geocode", `Координаты объекта ${payload.propertyId} не получены после всех попыток (ад…
+    · запись в журнал ошибок
+    - message = maskPhoneNumbersInText(String(message));
+      · зовёт maskPhoneNumbersInText()
+    - message = redactSecretsInText(message);
+      · зовёт redactSecretsInText()
+    - если context && (context.url || context.stack)
+      - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
+        · зовёт redactSecretsInText()
+    - если isPrivateOperation()
+      - source = "investigation";
+        · дословно из кода
+    - если source === "investigation"
+      - context = { ...context, silent: true };
+        · дословно из кода
+    - если isShuttingDown()
+      - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
+        · пишет строку в журнал сервера
+      - return;
+        · дальше не идёт, ничего не меняя
+    - пробует
+      - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
+        · читает в базе: errorLog
+      - если recent
+        - return;
+          · дальше не идёт, ничего не меняя
+      - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
+        · читает в базе: errorLog
+      - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
+        · создаёт в базе: errorLog
+      - если !context?.quietPult
+        - requestPultSnapshot();
+          · зовёт requestPultSnapshot()
+      - если !everSeen && !context?.silent
+        - пробует
+        - если сорвалось
+    - если сорвалось
+      - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
+        · пишет строку в журнал сервера
+
+### missed-call-sms
+
+`apps/api/src/jobs/missedCallSms.ts`
+
+- const result = await sendMissedCallSms({ phone: payload.phone, clientId: payload.clientId ?? null, callSource…
+  · зовёт sendMissedCallSms()
+  - пробует
+    - const smsPhoneEarly = toSmsPhone(input.phone);
+      · зовёт toSmsPhone()
+    - если smsPhoneEarly
+      - если inFlight.has(smsPhoneEarly)
+        - return { status: "in_flight" };
+          · дословно из кода
+    - const d = await decide(input, now, true);
+      · зовёт decide()
+    - если d.status
+      - return { status: d.status };
+        · дословно из кода
+    - const sentToday = await prisma.smsMessage.count({ where: { purpose: MISSED_CALL_SMS_PURPOSE, createdAt: { gte…
+      · считает в базе: smsMessage
+    - если sentToday >= MISSED_CALL_SMS_DAILY_CAP
+      - void logSystemError("sms", `СМС после пропущенного звонка не отправлено: достигнут предел ${MISSED_CALL_SMS_D…
+        · запись в журнал ошибок
+    - если !(await smsConfigured())
+      - void logSystemError("sms", "Рубильник СМС после пропущенного звонка включён, но СМС не подключены (Настройки,…
+        · запись в журнал ошибок
+    - const result = await sendSms({ phone: smsPhone, text, purpose: MISSED_CALL_SMS_PURPOSE, clientId: input.clien…
+      · зовёт sendSms()
+    - если !result.ok
+      - return { status: "failed" };
+        · дословно из кода
+    - если input.clientId
+      - пробует
+        - await logTimeline({ clientId: input.clientId, actor: { kind: "system", source: "missed-call-sms" }, type: "SY…
+          · зовёт logTimeline()
+      - если сорвалось
+        - void logSystemError("telephony", `СМС после пропущенного звонка ушло, но в хронологию карточки не записано: $…
+          · запись в журнал ошибок
+  - если сорвалось
+    - void logSystemError("telephony", `СМС после пропущенного звонка: непредвиденная ошибка: ${err instanceof Erro…
+      · запись в журнал ошибок
+  - в любом случае
+    - если claimed
+      - inFlight.delete(claimed);
+        · дословно из кода
+- если result.status === "error"
+  - throw new Error("СМС после пропущенного звонка: сбой при отправке");
+    · ошибка Error — «СМС после пропущенного звонка: сбой при отправке»
+- когда попытки кончились
+  - await logSystemError("background-jobs", `СМС после пропущенного звонка не отправлена после всех попыток (${pa…
     · запись в журнал ошибок
     - message = maskPhoneNumbersInText(String(message));
       · зовёт maskPhoneNumbersInText()

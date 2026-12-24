@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { REDIAL_MAX_DIALS } from "@royal-home/shared";
+import { REDIAL_MAX_DIALS, smsLength } from "@royal-home/shared";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { SwitchRow } from "../../components/Switch";
 
@@ -10,11 +10,9 @@ import { SwitchRow } from "../../components/Switch";
  * Один экран для ПК и телефона: отдельной мобильной копии у настроек нет.
  */
 
-/** Кириллица в СМС: 70 знаков в одной части, 67 в склейке (разведка 18.11). Оценка для подсказки. */
+/** Сколько сообщений (частей) насчитает провайдер: кириллица и «ҷ ӯ» — 70 знаков в одной, дальше по 67 (общее правило с сервером). */
 export function smsPartsEstimate(text: string): number {
-  const length = Array.from(text).length;
-  if (length === 0) return 0;
-  return length <= 70 ? 1 : Math.ceil(length / 67);
+  return smsLength(text).parts;
 }
 
 /** Длинное тире в тексте клиентам не допускается (сервер тоже отклонит). */
@@ -29,7 +27,8 @@ function SmsTextField({ value, pending, onSave }: { value: string; pending: bool
   const text = draft.trim();
   const changed = text !== value;
   const error = !text ? "Текст не может быть пустым." : LONG_DASH.test(text) ? "Уберите длинное тире: в СМС его не используем." : text.length > 600 ? "Слишком длинный текст." : null;
-  const parts = smsPartsEstimate(text);
+  const len = smsLength(text);
+  const parts = len.parts;
 
   return (
     <div className={error ? "fld bad" : "fld"} style={{ marginTop: "var(--s4)" }}>
@@ -45,8 +44,13 @@ function SmsTextField({ value, pending, onSave }: { value: string; pending: bool
         aria-label="Текст СМС после пропущенного звонка"
       />
       <span className="msg">
-        {error ?? `Одно сообщение на двух языках: сначала таджикский, потом русский. Длина ${Array.from(text).length} знаков, примерно ${parts} СМС (каждая платная).`}
+        {error ?? `${len.chars} знаков из ${len.singleLimit} в одном сообщении. Сообщений: ${parts}.`}
       </span>
+      {!error && parts > 1 && (
+        <span className="msg" role="alert" style={{ color: "var(--crit)" }}>
+          Текст длиннее одного сообщения: уйдёт {parts} {parts < 5 ? "сообщения" : "сообщений"}, и каждое платное. Сократите до {len.singleLimit} знаков.
+        </span>
+      )}
       <div className="wrap" style={{ marginTop: "var(--s2)" }}>
         <button
           className="pill"
@@ -91,6 +95,15 @@ export function callsWord(n: number): string {
   return n % 10 === 1 && n % 100 !== 11 ? "звонка" : "звонков";
 }
 
+/** Часы, в которые СМС «вы звонили» разрешена: часы приёма входящих (если выключены, то рабочие часы). */
+export function missedCallSmsHoursText(settings: { incomingHoursEnabled?: boolean; incomingHoursStart?: string; incomingHoursEnd?: string; workHoursStart?: string; workHoursEnd?: string } | undefined): string {
+  const on = settings?.incomingHoursEnabled ?? false;
+  const start = on ? settings?.incomingHoursStart : settings?.workHoursStart;
+  const end = on ? settings?.incomingHoursEnd : settings?.workHoursEnd;
+  if (on && start && end && start === end) return "круглосуточно";
+  return start && end ? `с ${start} до ${end}` : "в рабочие часы";
+}
+
 export function MissedCallSetting() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
@@ -105,11 +118,11 @@ export function MissedCallSetting() {
   return (
     <>
       <SwitchRow
-        title="Пропущенный звонок: сразу отправить СМС со ссылкой на WhatsApp"
+        title="Пропущенный звонок: отправить СМС со ссылкой на WhatsApp"
         on={smsOn}
         hint={
           smsOn
-            ? "Если на звонок никто не ответил, звонивший сразу получает одну СМС. Одному номеру не чаще раза в сутки; не пишем сотрудникам, номерам компании и тем, кто за сутки уже писал нам в WhatsApp."
+            ? `Если на звонок никто не ответил, звонивший получает одну СМС через 15 минут, и только ${missedCallSmsHoursText(settings)} (часы приёма входящих выше). Если за это время поговорили, перезвонили или человек сам написал, СМС не уходит. Одному номеру не чаще раза в 30 дней; не пишем сотрудникам, номерам компании и тем, кто просил не писать.`
             : "Звонившему, которому не ответили, ничего не уходит."
         }
         onToggle={() => updateSettings.mutate({ missedCallSmsEnabled: !smsOn })}

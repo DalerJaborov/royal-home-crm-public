@@ -3,9 +3,8 @@ import { z } from "zod";
 import { prisma } from "../../../db.js";
 import { cardWhereFromParam } from "../../../lib/cardIdParam.js";
 import { currentBuyerMatchingCriteria } from "../../../lib/clientPropertyMatching.js";
-import { buyerWantsFromCriteria, describeBuyerCriteria, findBuyerListings, hasBuyerCriteria } from "../../../lib/market/buyerMatch.js";
+import { buyerWantsFromCriteria, describeBuyerCriteria, findBuyerListings, hasBuyerCriteria, loadBuyerListingsPolicy } from "../../../lib/market/buyerMatch.js";
 import { findBuyerMarketSummary } from "../../../lib/market/buyerMarket.js";
-import { loadOwnersFilter } from "../../../lib/market/ownerFilter.js";
 import { evaluatePropertyAgainstMarket } from "../../../lib/market/propertyMarket.js";
 import { loadMoneyContext } from "../../../lib/money.js";
 import { findPropertiesByRef } from "../../../lib/propertyRefLookup.js";
@@ -44,7 +43,7 @@ export const marketForClientTool: AssistantReadToolPlugin = {
   level: "A",
   description:
     "Рынок под запрос клиента-покупателя: какие объявления с Somon.tj и Paydo.tj подходят его району, комнатам и бюджету " +
-    "(до 5 лучших: тот же район, те же комнаты, цена около бюджета, только собственники и только то, что сбор видел " +
+    "(до 5 лучших: тот же район, те же комнаты, цена около бюджета, сначала собственники, ниже агентства с пометкой, и только то, что сбор видел " +
     "за последние дни; со ссылками) и типичная цена на рынке в его районе (медиана за м² и за квартиру), и как она соотносится " +
     "с его бюджетом. Зови на «что есть на рынке для клиента», «хватит ли бюджета», «сколько стоит такое в этом районе». " +
     "Это чужие объявления, не наши объекты. Цены объявлений — не цены сделок: скажи это. Если объявлений мало (меньше порога), " +
@@ -78,21 +77,26 @@ export const marketForClientTool: AssistantReadToolPlugin = {
     if (!hasBuyerCriteria(wants)) {
       return { ...identity, status: "no_criteria", note: "В пожеланиях нет ни района, ни бюджета: подбирать не из чего. Попросите агента уточнить." };
     }
-    const [{ total, totalIsLowerBound, listings, ownersOnly }, market] = await Promise.all([
-      loadOwnersFilter().then((realtors) => findBuyerListings(wants, MAX_LISTINGS, realtors)),
-      findBuyerMarketSummary(wants),
+    const marketP = findBuyerMarketSummary(wants);
+    // Гасим отказ производного промиса: при двойном сбое второй отказ не должен остаться необработанным.
+    const medianP = marketP.then((m) => m.medianPerSqmTjs);
+    medianP.catch(() => undefined);
+    const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([
+      marketP,
+      loadBuyerListingsPolicy().then((policy) => findBuyerListings(wants, MAX_LISTINGS, policy, 0, medianP)),
     ]);
     return {
       ...identity,
       status: "ok",
       criteria,
       listingsTotal: total,
-      // Агентства и риелторы в подборе скрыты (рубильник в Настройках): сколько отсеяно, говорим как есть. Медиана ниже считана по всем объявлениям.
+      // Если агентства в подборе скрыты (рубильник «агентства ниже собственников» выключен): сколько отсеяно, говорим как есть. Медиана ниже считана по всем объявлениям.
       ownersOnly: ownersOnly.enabled ? { shownOwners: ownersOnly.kept, foundTotal: ownersOnly.total } : { enabled: false },
       listingsTotalIsLowerBound: totalIsLowerBound,
       listings: listings.map((l) => ({
         source: l.source, url: l.sourceUrl, priceTjs: l.priceTjs, pricePerSqmTjs: l.pricePerSqmTjs,
         areaSqm: l.areaSqm, rooms: l.rooms, floor: l.floor, totalFloors: l.totalFloors, district: l.districtName,
+        seller: l.seller === "owner" ? "собственник" : "агентство", why: l.reason,
         ...(l.districtUnknown ? { note: "район в объявлении не указан" } : {}),
       })),
       // Тот же узкий подбор, что в карточке клиента (lib/market/buyerMatch.ts): только то, что сбор видел недавно.

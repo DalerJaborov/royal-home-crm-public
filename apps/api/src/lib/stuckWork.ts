@@ -59,6 +59,7 @@ export const JOB_TYPE_LABELS: Record<string, string> = {
   "clip-compress": "Сжатие видео объекта",
   "deal-close-followup": "Напоминание после закрытия сделки",
   "deal-review-ask": "Просьба оставить отзыв о сделке",
+  "missed-call-sms": "СМС после пропущенного звонка (через 15 минут)",
   "deferred-push": "Отложенное уведомление",
   "geo-match-sweep": "Ночной подбор объектов по карте",
   geocode: "Определение адреса на карте",

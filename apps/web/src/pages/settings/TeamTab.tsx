@@ -145,7 +145,9 @@ export function AgentsSection() {
     }
   }
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ fullName: "", phone: "", role: "AGENT" });
+  const [form, setForm] = useState({ fullName: "", phone: "", role: "AGENT", isTrainee: false });
+  // Стажёр сразу при заведении (24.12.2026): та же дверь POST /agents, флаг ставят директор и администратор, только агенту.
+  const canMakeTrainee = me?.role === "DIRECTOR" || me?.role === "ADMIN";
   const [error, setError] = useState<string | null>(null);
   // Ошибка сброса 2FA — показывается над списком.
   const [twoFaError, setTwoFaError] = useState<string | null>(null);
@@ -331,14 +333,15 @@ export function AgentsSection() {
     e.preventDefault();
     setError(null);
     try {
-      const created = await createAgent.mutateAsync(form);
+      const { isTrainee, ...card } = form;
+      const created = await createAgent.mutateAsync(isTrainee && card.role === "AGENT" && canMakeTrainee ? { ...card, isTrainee: true } : card);
       // «Номер выдан, но в очередь входящих не попал» сервер пишет именно в
       // ответе на заведение — раньше этот ответ выбрасывался, и директор узнавал
       // о проблеме, только когда новичку не доходили звонки (аудит 23.09.2026, №62).
       setExtensionNote(created?.extensionNote ? { id: created.id, text: created.extensionNote } : null);
       // Сразу предложить подключить новичка к Шабнам (25.11.2026): иначе это забывается.
       if (created?.id && canShabnam) setJustCreated({ id: created.id, name: form.fullName.trim() });
-      setForm({ fullName: "", phone: "", role: "AGENT" });
+      setForm({ fullName: "", phone: "", role: "AGENT", isTrainee: false });
       setShowForm(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось создать агента");
@@ -475,6 +478,19 @@ export function AgentsSection() {
             </RoyalSelect>
             <span className="msg">Роль даёт набор прав по умолчанию. Дальше их можно поправить поштучно.</span>
           </label>
+          {form.role === "AGENT" && canMakeTrainee && (
+            // Тот же переключатель, что у остальных настроек; подпись — про ТЕКУЩЕЕ положение.
+            <div className="wide">
+              <SwitchRow
+                title="Стажёр"
+                on={form.isTrainee}
+                onToggle={() => setForm((f) => ({ ...f, isTrainee: !f.isTrainee }))}
+                hint={form.isTrainee
+                  ? "Заявки и звонки клиентов не получает, учится на тренировках. Выпустить в агенты можно в его карточке."
+                  : "Обычный агент: сразу получает заявки и звонки клиентов."}
+              />
+            </div>
+          )}
           {error && (
             <div className="quiet crit wide" role="alert">
               <span className="dot crit" />
@@ -778,7 +794,7 @@ export function AgentsSection() {
                       номер всё равно можно только в форме ниже. Состояние —
                       отдельным чипом справа, как на образце владельца. */}
                   <span style={{ whiteSpace: "normal" }}>
-                    {ROLE_LABELS[a.role]} · {a.phone}
+                    {ROLE_LABELS[a.role]}{a.isTrainee ? ", стажёр" : ""} · {a.phone}
                   </span>
                   {/* Шабнам (25.11.2026): узнаёт ли помощница этого сотрудника в Telegram. */}
                   {a.isActive && a.telegramLinked !== undefined && (

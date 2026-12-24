@@ -28,7 +28,7 @@ import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { GROUP_QUIET_MS, GROUP_REMAKE_REASON_QUESTION, unaddressedHelpQuestion, unaddressedLessonRequest, GROUP_WELCOME_INTERVAL_MS, PROACTIVE_GROUP_INTERVAL_MS, groupAcknowledgment, groupHistoryQuestion, groupInstagramLinkRequest, groupMembershipEvent, groupMigrationEvent, groupMontageCommand, groupPropertyRefs, groupStatusFollowUp, isGroupPropertyFollowUp, isGroupRemakeReasonQuestion, isShortPropertyFollowUp, proactivePropertyReply, requestedGroupParticipation, unaddressedConfirmationRequest, unaddressedPropertyQuestion, unaddressedReadRequest, type GroupConfirmationTool } from "./assistantGroupParticipation.js";
 export { renderAssistantForTelegram } from "./assistantReply.js";
 import { randomUUID } from "node:crypto";
-import { ASSISTANT_DEADLINE_SEC, formatPropertyCode, isAutomationSwitchOn, isReadOnlyRole, trimAssistantHistory, type AssistantPropertyCard, type PermissionId } from "@royal-home/shared";
+import { ASSISTANT_DEADLINE_SEC, assistantResultCardNote, formatPropertyCode, isAutomationSwitchOn, isReadOnlyRole, trimAssistantHistory, type AssistantPropertyCard, type PermissionId } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { stepUpExemptRole } from "../lib/stepUp.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -233,7 +233,7 @@ const GROUP_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   "get_ad_performance",
   // Своё уже закрытое в группе своими allowed(): группы Telegram, новички, стажёры, PDF отчёта, индекс знаний (только CRM).
   "list_telegram_groups", "invite_to_group", "remove_from_group", "pin_group_message", "delete_group_messages",
-  "newcomer_status", "resend_newcomer_links", "trainee_progress", "trainee_set", "trainee_settings",
+  "newcomer_status", "resend_newcomer_links", "send_academy_invite", "trainee_progress", "trainee_set", "trainee_settings",
   "send_finance_report_pdf", "index_company_knowledge",
   "search_deals",
   // Платный справочный поиск Google (29.11.2026) — только в личке, в группах не объявляется.
@@ -3168,6 +3168,14 @@ export function partialResultNote(result: unknown): string | undefined {
   return value.status === "PARTIAL" && typeof value.message === "string" && value.message.trim() ? value.message.trim() : undefined;
 }
 
+/**
+ * Строка итога, которую инструмент сам кладёт на карточку (result.cardNote, 24.12.2026): то, что человек должен увидеть
+ * дословно, а не в пересказе модели, — например ссылка в Академию, которую директор перешлёт сотруднику.
+ */
+export function resultCardNote(result: unknown): string | undefined {
+  return assistantResultCardNote(result);
+}
+
 export function renderGroupPriceResult(action: AssistantActionView, tajik = false): string | undefined {
   if (action.tool !== "change_property_price" || typeof action.preview.becomes.Цена !== "string"
     || !action.result || typeof action.result !== "object") return undefined;
@@ -3210,6 +3218,8 @@ async function executeBundle(ids: string[], actor: AssistantActionActor, tajikPr
       // «Изменено, но не всё» (заявка FAILED после записи, 17.11.2026) — не прятать за «Готово».
       const partial = partialResultNote(action.result);
       if (partial) lines.push(`⚠️ ${partial}`);
+      const note = resultCardNote(action.result);
+      if (note) lines.push(note);
       if (action.undoUntil && UNDO_IN_TELEGRAM.has(action.tool)) undoable = true;
     } catch (err) {
       if (err instanceof AssistantActionError && err.code === "IN_PROGRESS") return { kind: "busy" };
