@@ -18,6 +18,8 @@ export const TALKED_CALL_WHERE = {
   // Звонок РОП «почему в Корзине» (#217, lib/archiveReviewCall.ts) — разбор
   // удалённого, а не работа с клиентом: контактом агента его не считаем.
   archiveReview: false,
+  // Робот вместо человека — не разговор (24.12.2026, lib/telephony/robotAnsweredSettle.ts).
+  answeredByRobot: null,
   OR: [{ callAttempt: "TALKED" }, { recordingDurationSec: { gt: 0 } }],
 } satisfies Prisma.InteractionWhereInput;
 

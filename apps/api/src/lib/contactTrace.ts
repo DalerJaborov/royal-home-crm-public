@@ -22,7 +22,7 @@ export async function countContactTrace(clientId: string, minSeconds: number): P
   const [talkedCalls, attemptCalls, client] = await Promise.all([
     prisma.interaction.count({
       // Звонок РОП «почему в Корзине» (#217) — разбор, а не попытка агента.
-      where: { clientId, type: "CALL", archiveReview: false, recordingDurationSec: { gte: minSeconds } },
+      where: { clientId, type: "CALL", archiveReview: false, answeredByRobot: null, recordingDurationSec: { gte: minSeconds } },
     }),
     prisma.interaction.count({
       where: {

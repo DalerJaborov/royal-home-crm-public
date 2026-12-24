@@ -1016,6 +1016,7 @@ export async function collectPriorConversationClientIds(
       type: "CALL",
       archiveReview: false,
       recordingDurationSec: { gte: minSeconds },
+      answeredByRobot: null, // робот вместо человека — не разговор (24.12.2026)
       createdAt: { lt: new Date(Math.max(...withAcceptedAt.map((c) => c.acceptedAt.getTime()))) },
     },
     select: { id: true, clientId: true, createdAt: true },

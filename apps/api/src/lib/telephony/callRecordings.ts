@@ -9,6 +9,7 @@ import { logTimeline } from "../timeline.js";
 import { describeError } from "../describeError.js";
 import { buildSuggestionFromCall } from "../cardSuggestions.js";
 import { analyzeCall } from "../../ai/callAnalysis.js";
+import { settleRobotAnsweredCall } from "./robotAnsweredSettle.js";
 import { autoLeadFromInteraction } from "./autoLeadFromCall.js";
 import { r2Download } from "../r2Client.js";
 import { mapWithConcurrency } from "../concurrency.js";
@@ -1414,6 +1415,17 @@ async function transcribeAndEnrich(params: {
    * Предложение по карточке ждёт своей очереди секунды — его окно откроется следом
    * и никого не держит.
    */
+  // Трубку взял робот (секретарь агента, голосовая почта клиента) — это не разговор (24.12.2026): отметка, задача
+  // «Дозвониться» снова у агента, платный разбор не нужен (он принимал робота за агента: «агент не представился»).
+  const robot = await settleRobotAnsweredCall(interactionId).catch((err) => {
+    void logSystemError("telephony", `Проверка «ответил робот» не выполнена: ${describeError(err)}`, { dedupKey: "robot-answered-settle" });
+    return null;
+  });
+  if (robot) {
+    await setStage(interactionId, null);
+    return { ok: true, retryable: false };
+  }
+
   await setStage(interactionId, "ANALYZING");
   const analysis = await analyzeCall(interactionId);
   // Расшифровка уже сохранена, а разбор упал временным сбоем (БД, поставщик): повтор

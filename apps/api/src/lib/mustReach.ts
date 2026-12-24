@@ -256,6 +256,36 @@ export async function reopenMustReachDuty(db: Pick<TxClient, "mustReachDuty">, i
   });
 }
 
+/**
+ * ТРУБКУ ВЗЯЛ РОБОТ (24.12.2026, lib/telephony/robotAnsweredSettle.ts). Задача «Дозвониться» закрылась как «поговорили»
+ * звонком, где говорил автоответчик, — открыть ту же задачу снова, срок сегодня, с текстом для агента. Открытая задача
+ * получает тот же текст. Другая причина закрытия или уже есть новая задача — не трогаем. false — задачи не нашлось.
+ */
+export async function reopenMustReachAfterRobot(clientId: string, callAt: Date, text: string, now: Date = new Date()): Promise<boolean> {
+  const duty = await prisma.mustReachDuty.findFirst({ where: { clientId }, orderBy: { createdAt: "desc" },
+    select: { id: true, status: true, closeReason: true, closedAt: true, interactionId: true, agentId: true } });
+  if (!duty?.interactionId) return false;
+  if (duty.status === "closed" && !(duty.closeReason === "talked" && duty.closedAt && duty.closedAt.getTime() >= callAt.getTime())) return false;
+  const settings = await loadMustReachSettings();
+  const agent = duty.agentId ? await prisma.agent.findUnique({ where: { id: duty.agentId }, select: { weeklyDaysOff: true } }) : null;
+  const window = mustReachWindow(now, settings.hours, calendarOf(settings, agent));
+  return prisma.$transaction(async (tx) => {
+    // Сначала задача (строка ещё закрыта — сторож задачи не мешает), потом сама строка.
+    await tx.interaction.updateMany({ where: { id: duty.interactionId! },
+      data: { completedAt: null, nextAction: text, nextActionDate: window.start } });
+    if (duty.status === "open") return true;
+    const done = await tx.mustReachDuty.updateMany({
+      where: { id: duty.id, status: duty.status, closedAt: duty.closedAt },
+      data: { status: "open", closedAt: null, closeReason: null, closedById: null, proposedAt: null, missedDays: 0,
+        deadlineAt: window.deadline, signalledAt: null, lastCheckedAt: now },
+    });
+    return done.count > 0;
+  }).catch((err) => {
+    if (isUniqueViolation(err)) return false; // у клиента уже есть новая живая задача
+    throw err;
+  });
+}
+
 // ── Недозвон ─────────────────────────────────────────────────────────────────────────────────────────
 
 /**
