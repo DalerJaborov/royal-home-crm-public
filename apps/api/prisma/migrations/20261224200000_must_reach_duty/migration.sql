@@ -26,7 +26,7 @@ CREATE TABLE "MustReachDuty" (
     CONSTRAINT "MustReachDuty_status_check" CHECK ("status" IN ('open', 'proposed', 'closed')),
     -- A duty is closed exactly when it has a closing time, and never without a reason.
     CONSTRAINT "MustReachDuty_closed_check" CHECK (("status" = 'closed') = ("closedAt" IS NOT NULL)),
-    CONSTRAINT "MustReachDuty_reason_check" CHECK ("closedAt" IS NULL OR "closeReason" IN
+    CONSTRAINT "MustReachDuty_reason_check" CHECK ("closedAt" IS NULL OR "closeReason" IS NOT NULL AND "closeReason" IN
       ('talked', 'chat_reply', 'showing', 'refused', 'trash', 'personal_phone', 'work_done', 'client_gone'))
 );
 CREATE UNIQUE INDEX "MustReachDuty_interactionId_key" ON "MustReachDuty"("interactionId");

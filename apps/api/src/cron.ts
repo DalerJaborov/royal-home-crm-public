@@ -3150,6 +3150,19 @@ export function startCronJobs() {
     }
   });
 
+  /** Дозвон до нового клиента обязателен (24.12.2026, lib/mustReach.ts): открыть, закрыть по факту, вечерняя сводка. */
+  scheduleTracked("must-reach", "*/5 * * * *", async () => {
+    try {
+      const { runMustReachTick } = await import("./lib/mustReach.js");
+      const r = await runMustReachTick();
+      if (r.opened || r.closed || r.rolled || r.proposed) {
+        console.log(`[cron] Дозвониться: открыто ${r.opened}, закрыто ${r.closed}, перенесено ${r.rolled}, предложено закрыть ${r.proposed}`);
+      }
+    } catch (err) {
+      reportCronTickError("Ошибка задачи «Дозвониться до клиента»", err);
+    }
+  });
+
   scheduleTracked("supervisor-overdue-digest", "0 * * * *", async () => {
     try {
       const notified = await notifySupervisorsOfOverdue();

@@ -13,6 +13,7 @@ import { isCompanyPhone } from "./missedCallFollowup.js";
 import { phoneTail } from "../clientPhones.js";
 import { computeNextAttemptAt } from "./redialSchedule.js";
 import { outboundRedialRecentlyDialed } from "./redialCrossQueue.js";
+import { MUST_REACH_TASK_KIND } from "../mustReachTask.js";
 
 /**
  * АВТОПЕРЕЗВОН ПРОПУЩЕННЫМ (28.11.2026, решения владельца: попытки через 5 и 30 минут в
@@ -335,7 +336,8 @@ async function closeReasonBeforeDial(row: Row): Promise<{ status: "done" | "skip
     const agentTask = await prisma.interaction.count({
       where: {
         clientId: row.clientId,
-        autoTaskKind: "inbound_missed_callback",
+        // «Дозвониться» поглощает «клиент звонил сам» (lib/mustReachTask.ts): агент занимается так же — станция ждёт.
+        autoTaskKind: { in: ["inbound_missed_callback", MUST_REACH_TASK_KIND] },
         nextAction: { not: null },
         completedAt: null,
         taskCancelledAt: null,

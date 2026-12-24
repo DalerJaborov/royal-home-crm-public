@@ -2,6 +2,8 @@ import { prisma, type TxClient } from "../db.js";
 import type { Interaction, Prisma } from "../generated/prisma/client.js";
 import { closeMeetingReminderPushes } from "./meetingReminders.js";
 import { closeStaleNextActions } from "./nextActionAutoClose.js";
+import { afterMustReachClosed, markMustReachClosedByTask, reopenMustReachDuty } from "./mustReach.js";
+import { MUST_REACH_TASK_KIND } from "./mustReachTask.js";
 import { loadEventPoints, recordScoreEvent, recordScoreEventInTransaction, type ActiveScoreEventKind } from "./scoreJournal.js";
 
 /**
@@ -38,11 +40,19 @@ export async function completeInteractionTask(
   const db = tx ?? prisma;
   const taskOwnerId = interaction.subjectAgentId ?? interaction.agentId;
   const now = new Date();
+  // Задачу «Дозвониться» закрывают только с причиной (lib/mustReach.ts): «отметить выполненной» — это отметка агента
+  // «поговорил с личного телефона». Без закрытой строки обязанности запись не пропустит триггер базы.
+  const reachClosed = interaction.autoTaskKind === MUST_REACH_TASK_KIND
+    ? await markMustReachClosedByTask(db, interaction.id, taskOwnerId, now) : false;
   // Повторный PATCH не начисляет баллы: ровно один запрос может забрать переход.
   const claimed = await db.interaction.updateMany({
     where: { id: interaction.id, completedAt: null, taskCancelledAt: null, ...(expected ? { AND: [expected] } : {}) },
     data: { completedAt: now },
   });
+  if (reachClosed) {
+    if (claimed.count === 0) await reopenMustReachDuty(db, interaction.id, now);
+    else if (!tx) void afterMustReachClosed(interaction.clientId, "personal_phone", now);
+  }
 
   const overdue = interaction.nextActionDate != null && interaction.nextActionDate < now;
   if (claimed.count > 0 && taskOwnerId && !overdue) {

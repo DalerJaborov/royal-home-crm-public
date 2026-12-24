@@ -26,6 +26,7 @@ import { leadOnlyCardAgentActive } from "./leadOnlyHandover.js";
 import { contactWhenWithoutAgent } from "./handoffPromise.js";
 import { isReviewerConversation } from "./botReviewers.js";
 import { contactPromiseUnkept } from "./contactPromiseUnkept.js";
+import { mustReachPromiseOverdue } from "./mustReach.js";
 import { resolveConversationProperty } from "./conversationProperty.js";
 
 
@@ -173,8 +174,11 @@ export async function loadOperatorTurnSetup(input: {
     // Бот уже поздоровался и спросил «купить или продать?» до первого слова человека (приветствие WhatsApp, 27.11.2026).
     ...(botWelcomeDelivered(row?.messages) ? { botWelcomed: true } : {}),
     // Только у клиента с карточкой: обещание связаться уже звучало, звонка и ответа сотрудника после него не было.
-    ...(clientId && contactPromiseUnkept(row?.messages, row?.client?.lastAgentAttemptAt ?? null, now,
-      { start: input.config.workHoursStart, end: input.config.workHoursEnd }) ? { promiseUnkept: true } : {}),
+    ...(clientId && (contactPromiseUnkept(row?.messages, row?.client?.lastAgentAttemptAt ?? null, now,
+      { start: input.config.workHoursStart, end: input.config.workHoursEnd }) ||
+      // Задача «Дозвониться» просрочена (lib/mustReach.ts): клиенту обещали звонок, он не состоялся — бот второй раз
+      // не обещает, агенту и руководству один сигнал «обещали связаться» (24.12.2026, поток P, пункт E).
+      await mustReachPromiseOverdue(clientId, now).catch(() => false)) ? { promiseUnkept: true } : {}),
   };
   return { ctx, stored: row?.leadOnlyPending ?? null, state, clientId };
 }

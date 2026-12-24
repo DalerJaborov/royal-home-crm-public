@@ -23,6 +23,7 @@ import { logSystemError } from "./systemError.js";
 import { enqueueDirectorAlert } from "./directorAlertQueue.js";
 import { logTimeline } from "./timeline.js";
 import { upsertAutoTask } from "./autoTasks.js";
+import { mustReachMissStep } from "./mustReach.js";
 import { planOutboundRedialForNoAnswer, redialTaskFor, type NoAnswerRedialPlan } from "./telephony/outboundRedialQueue.js";
 
 /**
@@ -89,6 +90,20 @@ export async function planNoAnswerStep(
   now: Date = new Date(),
   /** Что известно о звонке: кто звонил, на какой номер, чем кончился дозвон на станции (DIALSTATUS). */
   hint: { agentId?: string | null; phone?: string | null; dialStatus?: string | null; source?: "call" | "manual" | "ai_outcome" } = {}
+): Promise<NoAnswerStep> {
+  const step = await planNoAnswerStepCore(clientId, now, hint);
+  // Открыта задача «Дозвониться» (lib/mustReach.ts): недозвон её не закрывает и не уводит к руководителю, а переносит
+  // по причине. Станция звонит сама — её обещание «CRM перезвонит сама в ЧЧ:ММ» остаётся как есть.
+  if (step.redial?.step.kind === "call") return step;
+  const miss = await mustReachMissStep(clientId, hint.dialStatus, now);
+  if (!miss) return step;
+  return { ...step, escalated: false, nextAction: miss.text, nextActionDate: miss.at };
+}
+
+async function planNoAnswerStepCore(
+  clientId: string,
+  now: Date,
+  hint: { agentId?: string | null; phone?: string | null; dialStatus?: string | null; source?: "call" | "manual" | "ai_outcome" }
 ): Promise<NoAnswerStep> {
   // Автодозвон агента (17.12.2026, рубильник Settings.outboundRedialEnabled, ВЫКЛ): перезванивает станция по
   // расписанию причин недозвона, агенту вместо «попытки N из 3» пишется, когда CRM перезвонит сама.

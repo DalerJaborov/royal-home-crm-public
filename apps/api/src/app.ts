@@ -74,6 +74,7 @@ import { dataCleanupRouter } from "./routes/dataCleanup.js";
 import { exchangeRateRouter } from "./routes/exchangeRate.js";
 import { integrationsRouter } from "./routes/integrations.js";
 import { stuckWorkRouter } from "./routes/stuckWork.js";
+import { mustReachRouter } from "./routes/mustReach.js";
 import { backupsRouter } from "./routes/backups.js";
 import { importRouter } from "./routes/import.js";
 import { siteNotificationsRouter } from "./routes/siteNotifications.js";
@@ -911,6 +912,7 @@ app.use("/api/v1/cleanup", dataCleanupRouter);
 app.use("/api/v1/exchange-rate", exchangeRateRouter);
 app.use("/api/v1/integrations", integrationsRouter);
 app.use("/api/v1/stuck-work", stuckWorkRouter);
+app.use("/api/v1/must-reach", mustReachRouter);
 app.use("/api/v1/backups", backupsRouter);
 // Какая манера продажи приносит больше заявок — там же, в окне «Бот».
 app.use("/api/v1/bot-scenarios", botScenariosRouter);

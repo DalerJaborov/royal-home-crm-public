@@ -1,6 +1,7 @@
 import { normalizeCompanyHolidays, normalizeDaysOff, REDIAL_MAX_DIALS } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { closeAutoTasks, upsertAutoTask } from "../autoTasks.js";
+import { MUST_REACH_TASK_KIND, mustReachTaskTextFrom } from "../mustReachTask.js";
 import { describeError } from "../describeError.js";
 import { dushanbeDateString, dushanbeStartOfToday } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
@@ -198,8 +199,15 @@ export async function withdrawRedialPromise(clientId: string, now: Date = new Da
 export async function closeRedialPromises(clientId: string, now: Date = new Date()): Promise<void> {
   await closeAutoTasks(clientId, ["no_answer_retry"], now);
   await prisma.interaction.updateMany({
-    where: { clientId, nextAction: { startsWith: REDIAL_PROMISE_PREFIX }, completedAt: null, taskCancelledAt: null },
+    where: { clientId, nextAction: { startsWith: REDIAL_PROMISE_PREFIX }, completedAt: null, taskCancelledAt: null,
+      OR: [{ autoTaskKind: null }, { autoTaskKind: { not: MUST_REACH_TASK_KIND } }] },
     data: { nextAction: null, nextActionDate: null, completedAt: now },
+  });
+  // Задача «Дозвониться» с обещанием станции не закрывается вместе с серией (её закрывает только разговор
+  // и другие причины в lib/mustReach.ts): обещания звонка больше нет — агент звонит сам.
+  await prisma.interaction.updateMany({
+    where: { clientId, autoTaskKind: MUST_REACH_TASK_KIND, nextAction: { startsWith: REDIAL_PROMISE_PREFIX }, completedAt: null, taskCancelledAt: null },
+    data: { nextAction: mustReachTaskTextFrom(REDIAL_FALLBACK_TASK_TEXT), nextActionDate: now },
   });
 }
 
@@ -253,6 +261,8 @@ export async function closeOutboundRedialByAgent(clientId: string, reason: strin
  */
 export async function enqueueOutboundRedial(clientId: string, plan: NoAnswerRedialPlan): Promise<boolean> {
   try {
+    // 3 рабочих дня без ответа (lib/mustReach.ts, предложение «закрыть»): станция этому клиенту больше не звонит.
+    if (plan.step.kind === "call" && (await prisma.mustReachDuty.count({ where: { clientId, status: "proposed" } })) > 0) return true;
     const existing = await prisma.outboundRedial.findFirst({ where: { clientId, status: "pending" }, select: { id: true } });
     if (plan.step.kind === "whatsapp") {
       if (existing) await closeRow(existing.id, "gave_up", `whatsapp_${plan.step.why}`);
