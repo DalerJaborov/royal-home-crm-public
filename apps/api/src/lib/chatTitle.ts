@@ -5,6 +5,8 @@ import { prisma } from "../db.js";
 import { buildChatInterest, type ChatInterest, type ChatInterestProperty } from "./chatInterest.js";
 import { clientNamePhoneSafe, clientPhoneFor } from "./clientPhone.js";
 import { HIDDEN_ORIGIN_NAME, clientNameFor } from "./clientOrigin.js";
+import { findConversationDossiers } from "./contactProfiles.js";
+import { foreignDossiers } from "./chatScope.js";
 
 /**
  * НАЗВАНИЕ ЧАТА — ОДНА ДВЕРЬ (владелец 24.12.2026: «почему чаты приходят без имени… чтобы было легче их находить»).
@@ -71,10 +73,11 @@ export function chatDisplayName(input: ChatTitleInput): { name: string; unnamed:
   return { name: `${where}, ${chatDay(input.createdAt)}`, unnamed: true };
 }
 
-type FactsRow = {
+type SourceRow = {
   id: string; draft: unknown; operator: unknown; focusPropertyId: string | null; adProperty: string | null;
-  profileId: string | null; category: string | null; facts: unknown; avatarKey: string | null;
+  channel: string; subscriberId: string; ownProfileId: string | null;
 };
+type FactsRow = SourceRow & { profileId: string | null; category: string | null; facts: unknown; avatarKey: string | null };
 
 /** Объект, о котором разговор: память оператора (объект покупателя), иначе узнанный фокус, иначе объект рекламы. */
 function propertyIdOf(row: FactsRow): string | null {
@@ -91,7 +94,7 @@ function propertyIdOf(row: FactsRow): string | null {
  * Объект рекламы здесь — только подпись (о каком объекте человек написал), решений по нему не принимается: решения
  * идут через lib/conversationProperty.ts. Объект из Корзины в подпись не попадает (его не видно в каталоге).
  */
-export async function loadChatRowFacts(sourceIds: readonly string[]): Promise<Map<string, ChatRowFacts>> {
+export async function loadChatRowFacts(sourceIds: readonly string[], ownAgentId: string | null): Promise<Map<string, ChatRowFacts>> {
   const out = new Map<string, ChatRowFacts>();
   if (sourceIds.length === 0) return out;
   const bot = sourceIds.filter((id) => !id.startsWith(TG_PREFIX) && !id.startsWith(DIRECT_PREFIX));
@@ -101,20 +104,33 @@ export async function loadChatRowFacts(sourceIds: readonly string[]): Promise<Ma
     SELECT c.id AS id, c."leadDraft" AS draft, c."leadOnlyPending" AS operator,
       CASE WHEN c."customerPropertyFocus"->>'status' = 'resolved' THEN c."customerPropertyFocus"->>'propertyId' END AS "focusPropertyId",
       CASE WHEN COALESCE(c."adTopic", 'property') = 'property' THEN c."adPropertyId" END AS "adProperty",
-      p.id AS "profileId", p.category, p.facts, p."avatarKey"
-    FROM "BotConversation" c LEFT JOIN "ContactProfile" p ON p.id = c."contactProfileId"
+      c.channel::text AS channel, c."subscriberId" AS "subscriberId", c."contactProfileId" AS "ownProfileId"
+    FROM "BotConversation" c
     WHERE c.id = ANY(${bot}::text[])`;
   const tgSql = (table: string, prefix: string, ids: string[]) => Prisma.sql`
     SELECT ${prefix}::text || c.id AS id, c."leadDraft" AS draft, NULL::jsonb AS operator, NULL::text AS "focusPropertyId",
-      NULL::text AS "adProperty", p.id AS "profileId", p.category, p.facts, p."avatarKey"
-    FROM ${Prisma.raw(`"${table}"`)} c LEFT JOIN "ContactProfile" p ON p.id = c."contactProfileId"
+      NULL::text AS "adProperty", 'TELEGRAM'::text AS channel, c."chatId"::text AS "subscriberId", c."contactProfileId" AS "ownProfileId"
+    FROM ${Prisma.raw(`"${table}"`)} c
     WHERE c.id = ANY(${ids}::text[])`;
   const [a, b, c] = await Promise.all([
-    bot.length ? prisma.$queryRaw<FactsRow[]>(botSql) : Promise.resolve([] as FactsRow[]),
-    telegram.length ? prisma.$queryRaw<FactsRow[]>(tgSql("TelegramConversation", TG_PREFIX, telegram)) : Promise.resolve([] as FactsRow[]),
-    direct.length ? prisma.$queryRaw<FactsRow[]>(tgSql("TelegramDirectConversation", DIRECT_PREFIX, direct)) : Promise.resolve([] as FactsRow[]),
+    bot.length ? prisma.$queryRaw<SourceRow[]>(botSql) : Promise.resolve([] as SourceRow[]),
+    telegram.length ? prisma.$queryRaw<SourceRow[]>(tgSql("TelegramConversation", TG_PREFIX, telegram)) : Promise.resolve([] as SourceRow[]),
+    direct.length ? prisma.$queryRaw<SourceRow[]>(tgSql("TelegramDirectConversation", DIRECT_PREFIX, direct)) : Promise.resolve([] as SourceRow[]),
   ]);
-  const rows = [...a, ...b, ...c];
+  // Досье строки — одной функцией читателей (своя ссылка чата → цепочка слияний; нет ссылки — признак канала), пакетом.
+  const dossierOf = await findConversationDossiers(new Map([...a, ...b, ...c].map((row) => [row.id,
+    { channel: row.channel, subscriberId: row.subscriberId, contactProfileId: row.ownProfileId }] as const)));
+  // Досье клиента другого агента не подписывает строку и не даёт фото: право на чат не даёт права на чужую карточку.
+  const foreign = await foreignDossiers([...dossierOf.values()], ownAgentId);
+  const profileRows = dossierOf.size ? await prisma.contactProfile.findMany({ where: { id: { in: [...new Set(dossierOf.values())] } },
+    select: { id: true, category: true, facts: true, avatarKey: true } }) : [];
+  const profileById = new Map(profileRows.map((p) => [p.id, p]));
+  const rows: FactsRow[] = [...a, ...b, ...c].map((row) => {
+    const dossierId = dossierOf.get(row.id);
+    const dossier = dossierId && !foreign.has(dossierId) ? profileById.get(dossierId) : undefined;
+    return { id: row.id, draft: row.draft, operator: row.operator, focusPropertyId: row.focusPropertyId, adProperty: row.adProperty,
+      channel: row.channel, subscriberId: row.subscriberId, ownProfileId: row.ownProfileId, profileId: dossier?.id ?? null, category: dossier?.category ?? null, facts: dossier?.facts ?? null, avatarKey: dossier?.avatarKey ?? null };
+  });
   const propertyIds = [...new Set(rows.map(propertyIdOf).filter((id): id is string => !!id))];
   const properties = new Map<string, ChatInterestProperty>();
   if (propertyIds.length) {

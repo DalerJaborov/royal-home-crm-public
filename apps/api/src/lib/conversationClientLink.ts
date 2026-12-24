@@ -2,6 +2,7 @@ import type { ConversationClientLinkInput } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { TG_PREFIX } from "./conversationId.js";
 import { mergeContactProfilesInTransaction } from "./contactProfiles.js";
+import { isTransactionConflict } from "./transactionConflict.js";
 import { findPhoneOwners, phoneTail } from "./clientPhones.js";
 import { whatsAppPhoneFromSubscriberId } from "./whatsappPhone.js";
 import { linkExposuresToClient } from "./propertyExposures.js";
@@ -66,7 +67,9 @@ export async function linkConversationClient(rawId: string, input: ConversationC
           await tx.incomingCall.updateMany({ where, data: { clientId: client.id } });
           await tx.jobApplication.updateMany({ where, data: { clientId: client.id } });
         }
-        const data = { clientId: client.id, ...(target ? { contactProfileId: target.id } : {}) };
+        // Чат уже этого клиента — ссылку на досье не дописываем: смена ссылки стирает память бота, а досье и так находится
+        // по признаку канала (findConversationDossier). Слитое досье перепривязывает само слияние.
+        const data = { clientId: client.id, ...(target && conversation.clientId !== client.id ? { contactProfileId: target.id } : {}) };
         if (telegram) await tx.telegramConversation.update({ where: { id }, data });
         else await tx.botConversation.update({ where: { id }, data });
         const waPhone = "subscriberId" in conversation && "channel" in conversation
@@ -92,7 +95,7 @@ export async function linkConversationClient(rawId: string, input: ConversationC
       await linkConversationExposures(rawId, result.clientId);
       return result;
     } catch (err) {
-      if (attempt < 2 && typeof err === "object" && err && "code" in err && err.code === "P2034") continue;
+      if (attempt < 2 && isTransactionConflict(err)) continue;
       throw err;
     }
   }

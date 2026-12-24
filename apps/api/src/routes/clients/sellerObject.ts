@@ -106,7 +106,7 @@ sellerObjectRouter.get("/:id/seller-object", requireAuth, async (req, res) => {
   ]);
 
   // Подпись из памяти бота — один запрос на до пяти диалогов (lib/chatTitle.ts), первая непустая по свежести.
-  const rowFacts = await loadChatRowFacts(botConversations.map((c) => c.id));
+  const rowFacts = await loadChatRowFacts(botConversations.map((c) => c.id), scopeToOwnAgent(req) ?? null);
   // Только подпись продавца: «Ищет 2к» того же человека в полосе объекта продавца — неправда (ревью 24.12.2026).
   const spoken = botConversations.map((c) => rowFacts.get(c.id)?.interest).find((i) => i?.kind === "sell")?.title ?? null;
 

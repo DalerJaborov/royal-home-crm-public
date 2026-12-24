@@ -83,7 +83,8 @@ describe("ядро: имя пишется, когда чат уже есть (р
     expect(await all()).toBe(before);
     // bindingRevision живёт в CustomerInquiry: дверь эту таблицу не трогает вовсе и пишет одно поле.
     const door = src("lib/chatPeerName.ts").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-    expect(door).not.toMatch(/customerInquiry|contactProfileId|clientId\s*:/);
+    // Досье чата дверь только ЧИТАЕТ (фото к нему, поток N2), привязку не пишет.
+    expect(door).not.toMatch(/customerInquiry|clientId\s*:|contactProfileId\s*:(?!\s*true\b)/);
     expect([...door.matchAll(/\.update(Many)?\(/g)]).toHaveLength(1);
     expect(door).toMatch(/updateMany\(\{ where: \{ id: input\.conversationId, OR: \[\{ name: null \}, \{ name: "" \}\] \}, data: \{ name \} \}\)/);
   });
@@ -107,6 +108,35 @@ describe("ядро: имя пишется, когда чат уже есть (р
     const worker = src("lib/customerDmCoreContext.ts");
     expect(worker).toMatch(/scheduleCorePeerName\([\s\S]{0,260}webhookName: payload\.payload\.displayName/);
     expect(worker.indexOf("scheduleCorePeerName(")).toBeGreaterThan(worker.indexOf("recoverAndFinalizeCustomerInboxInput(parsed.data)"));
+  });
+
+  it("Instagram: имя и фото — ОДНИМ запросом профиля; фото идёт к досье чата ключом его аккаунта (N2)", async () => {
+    const { identitiesForMessengerChannel, resolveContactProfile } = await import("../src/lib/contactProfiles.js");
+    const peer = `ig-photo-${runId}`;
+    const profile = await resolveContactProfile({ identities: identitiesForMessengerChannel("INSTAGRAM", peer) });
+    const c = await conv("INSTAGRAM", peer);
+    await prisma.botConversation.update({ where: { id: c.id }, data: { contactProfileId: profile!.profileId } });
+    try {
+      const fetchProfile = vi.fn(async () => ({ username: "synthetic_photo", profilePic: "https://cdn.synthetic.invalid/p.jpg" }));
+      const ensureAvatar = vi.fn(async (input: { remoteUrl?: () => Promise<string | null | undefined> }) => input.remoteUrl?.());
+      await rememberCorePeerNameForConversation({ conversationId: c.id, channel: "INSTAGRAM", subscriberId: peer, accountId: "acc-synthetic" },
+        { fetchProfile, ensureAvatar });
+      expect(await nameOf(c.id)).toBe("@synthetic_photo");
+      expect(ensureAvatar).toHaveBeenCalledTimes(1);
+      expect(ensureAvatar.mock.calls[0]![0]).toMatchObject({ profileId: profile!.profileId, channel: "INSTAGRAM", accountId: "acc-synthetic" });
+      expect(await ensureAvatar.mock.results[0]!.value).toBe("https://cdn.synthetic.invalid/p.jpg");
+      expect(fetchProfile).toHaveBeenCalledTimes(1);
+      // Чат без досье — фото не к чему прикреплять: дверь фото не зовётся.
+      const bare = await conv("INSTAGRAM", `ig-bare-${runId}`);
+      const none = vi.fn(async () => undefined);
+      await rememberCorePeerNameForConversation({ conversationId: bare.id, channel: "INSTAGRAM", subscriberId: bare.subscriberId, accountId: null },
+        { fetchProfile: async () => undefined, ensureAvatar: none });
+      expect(none).not.toHaveBeenCalled();
+    } finally {
+      await prisma.botConversation.update({ where: { id: c.id }, data: { contactProfileId: null } });
+      await prisma.contactIdentity.deleteMany({ where: { profileId: profile!.profileId } });
+      await prisma.contactProfile.delete({ where: { id: profile!.profileId } });
+    }
   });
 
   it("запуск из хода: в чужих тестах молчит, а включённый пишет имя из конверта в пустое поле", async () => {

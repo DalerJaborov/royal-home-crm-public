@@ -35,6 +35,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   "mustReachEnabled",
   // 24.12.2026 (поток P2): клиент из Корзины снова написал в тот же чат — карточка возвращается сама (lib/trashReturn.ts).
   "trashReturnOnMessageEnabled",
+  // 24.12.2026 (поток N2): досье собеседника в чатах ядра — при создании чата и после хода (apps/api/src/lib/conversationDossier.ts).
+  "chatDossierEnabled",
   "notifyClientWaitingEnabled",
   "notifyRobotTookCallEnabled",
   "notifyTrashAnomalyEnabled",
@@ -321,6 +323,11 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Возвращать из Корзины, если клиент написал снова",
     on: "Клиент, чья карточка в Корзине, снова написал в тот же чат: карточка возвращается сама до ответа бота, прежнему агенту, если он работает, иначе в раздачу. Короткое «спасибо», смайлик и «не пишите мне» не возвращают. Если по словам не понять, по делу ли он пишет, или он прислал только голосовое или фото, руководство получает уведомление и решает само.",
     off: "Карточка остаётся в Корзине, руководство получает уведомление «клиент из Корзины написал снова» и решает само.",
+  },
+  chatDossierEnabled: {
+    title: "Досье собеседника из чатов",
+    on: "У каждого, кто пишет в Instagram, Messenger, WhatsApp или чат сайта, есть досье: кто он (покупает, продаёт, ищет работу), район, комнаты, бюджет со слов, язык и фото профиля, если канал его отдаёт. Заполняется после ответа бота и видно в «Что знает бот». Номер телефона туда не пишется.",
+    off: "Основной бот не заводит и не пополняет досье из чатов и не берёт фото профиля. Резервный (старый) бот, если он отвечает, ведёт досье как раньше. Уже заведённые досье остаются как есть.",
   },
   notifyClientWaitingEnabled: {
     title: "Напоминание «клиент молчит 30 минут»",
@@ -746,7 +753,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     keys: ["missedCallDutyPushEnabled", "shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "newcomerAcademyStepEnabled", "smsShortLinksEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "botOptOutReplyEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "botOptOutReplyEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled", "chatDossierEnabled"] },
   { id: "shabnam", title: "Шабнам сама пишет и считает", keys: SHABNAM_ROLE_SWITCH_KEYS },
 ];
 

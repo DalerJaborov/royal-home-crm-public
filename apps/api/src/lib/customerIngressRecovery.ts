@@ -9,6 +9,7 @@ import { reserveCustomerPropertyFocus } from "./customerPropertyFocus.js";
 import { customerPropertyContextEnabled } from "./customerPropertyContextFlag.js";
 import { readCustomerDmSourceExecution } from "./customerAgentEnrollment.js";
 import { noteRealInboundInTx } from "./outboundShield.js";
+import { dossierForNewChat } from "./conversationDossierAtCreate.js";
 
 export type RecoveredFinalCustomerInboxInput =
   | { status: "finalized"; input: AuthenticatedCustomerInput; ticket: CustomerPropertyAdmission }
@@ -52,6 +53,8 @@ export async function recoverAndFinalizeCustomerInboxInput(eventKey: unknown,
     const ad = pending.payload.adContext;
     const adModule = ad ? await import("./adAttribution.js") : null;
     const attribution = ad && adModule ? await adModule.resolveAdAttribution(ad).catch(() => null) : null;
+    // Досье нового чата — ДО транзакции (lib/conversationDossierAtCreate.ts); сбой = чат без ссылки.
+    const newChatProfileId = await dossierForNewChat(pending.payload.channel, pending.payload.peer);
     const finalized = await prisma.$transaction(async tx => {
       // Read without Ticket lock first. Canonical native→scope→policy→Inquiry
       // locks precede the Ticket lock, exactly as current live acceptance.
@@ -59,7 +62,8 @@ export async function recoverAndFinalizeCustomerInboxInput(eventKey: unknown,
         accountExternalId: pending.payload.accountExternalId }, tx);
       if (endpoint.endpointScopeId !== pending.verification.endpointScopeId || endpoint.accountId !== pending.verification.accountId ||
           endpoint.scopeRevision !== pending.verification.scopeRevision) throw new RecoveryHeld("original_endpoint_changed");
-      const native = await ensureScopedBotConversation(tx, { channel: pending.payload.channel, subscriberId: pending.payload.peer, transport: endpoint });
+      const native = await ensureScopedBotConversation(tx, { channel: pending.payload.channel, subscriberId: pending.payload.peer, transport: endpoint },
+        { contactProfileId: newChatProfileId });
       const state = await lockCustomerStateSnapshot(tx, { conversationId: native.id });
       if (!state || state.closedAt || state.fence.endpoint.endpointScopeId !== endpoint.endpointScopeId) throw new RecoveryHeld("native_state_unavailable");
       const [locked] = await tx.$queryRaw<RecoveryRow[]>`SELECT * FROM "CustomerPropertyIngressTicket" WHERE "eventKey"=${eventKey} FOR UPDATE`;
