@@ -88,6 +88,8 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   marketBuyerAlertsEnabled: boolean;
   /** Подбор с площадок только от собственников, без агентств и риелторов (по умолчанию включено). */
   marketOwnersOnly: boolean;
+  /** Агентства в подборе идут ниже собственников, а не скрыты (по умолчанию включено). */
+  marketBuyerAgenciesBelow?: boolean;
   /** Узкий подбор с площадок (17.11.2026): свежесть сбора (суток), ±% бюджета, разница в комнатах, пушей агенту в сутки. */
   marketBuyerFreshDays: number;
   marketBuyerBudgetTolerancePct: number;

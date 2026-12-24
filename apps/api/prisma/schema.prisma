@@ -8070,6 +8070,9 @@ model Settings {
   marketBuyerAlertsEnabledAt        DateTime?
   /// Подбор покупателю с площадок только от собственников: без агентств и продавцов с 3+ объявлениями. По умолчанию ВКЛ.
   marketOwnersOnly                  Boolean   @default(true)
+  /// Лучшие варианты (24.12.2026): агентства и риелторы в подборе с площадок не скрываются, а идут НИЖЕ собственников с пометкой.
+  /// Применяется, когда marketOwnersOnly включён; ВКЛ по умолчанию. Выключить — прежнее «агентства скрыты». Пуш агенту не меняется.
+  marketBuyerAgenciesBelow          Boolean   @default(true)
   /// УЗКИЙ ПОДБОР С ПЛОЩАДОК (17.11.2026, lib/market/buyerMatch.ts loadMarketBuyerRules). Объявление, которое сбор
   /// не видел дольше стольких суток, под клиентов не предлагается и в пуш не идёт.
   marketBuyerFreshDays              Int       @default(3)
