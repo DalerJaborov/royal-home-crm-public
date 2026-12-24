@@ -16,12 +16,12 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-кпи-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент личных лидов", phone: `+992958${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент личных лидов", phone: `+992958${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   emptyAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент без личных", phone: `+992957${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент без личных", phone: `+992957${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 
@@ -31,7 +31,7 @@ beforeAll(async () => {
       await prisma.client.create({
         data: {
           fullName: `Личный заполненный ${runId}`,
-          phone: `+992956${runId}`,
+          phone: `+992956${String(runId).slice(-6)}`,
           source: "WALK_IN",
           assignedAgentId: agentId,
           acceptedAt: new Date(),
@@ -49,7 +49,7 @@ beforeAll(async () => {
       await prisma.client.create({
         data: {
           fullName: `Личный пустой ${runId}`,
-          phone: `+992955${runId}`,
+          phone: `+992955${String(runId).slice(-6)}`,
           source: "WALK_IN",
           assignedAgentId: agentId,
           acceptedAt: new Date(),

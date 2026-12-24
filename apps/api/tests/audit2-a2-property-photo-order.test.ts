@@ -46,8 +46,8 @@ async function makeProperty(label: string) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Район порядка фото ${runId}` } })).id;
-  agentId = (await prisma.agent.create({ data: { fullName: "Агент порядка фото", phone: `+992924${runId}`, role: "AGENT", passwordHash } })).id;
-  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992924${runId}`, password });
+  agentId = (await prisma.agent.create({ data: { fullName: "Агент порядка фото", phone: `+992924${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })).id;
+  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992924${String(runId).slice(-6)}`, password });
   token = res.body.accessToken as string;
 });
 

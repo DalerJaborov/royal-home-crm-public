@@ -44,7 +44,7 @@ beforeAll(async () => {
   const c = await prisma.client.create({
     data: {
       fullName: `Без контакта для ack ${runId}`,
-      phone: `+99297${runId}`,
+      phone: `+99297${String(runId).slice(-7)}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: owner,

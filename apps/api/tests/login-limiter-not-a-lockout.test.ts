@@ -22,7 +22,7 @@ const { prisma } = await import("../src/db.js");
 
 const runId = String(Date.now()).slice(-7);
 const password = "testpass123";
-const phone = `+992984${runId}`;
+const phone = `+992984${runId.slice(-6)}`;
 let agentId = "";
 
 beforeAll(async () => {

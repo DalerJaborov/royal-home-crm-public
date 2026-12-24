@@ -30,12 +30,12 @@ const clientIds: string[] = [];
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент потерянных", phone: `+992900${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент потерянных", phone: `+992900${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   otherAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Другой агент потерянных", phone: `+992901${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Другой агент потерянных", phone: `+992901${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });
@@ -49,7 +49,7 @@ afterAll(async () => {
 
 describe("Потерянный клиент возвращается", () => {
   it("статус возвращается в работу, агент остаётся тем же, returnedAt проставлен", async () => {
-    const phone = `+992902${runId}`;
+    const phone = `+992902${String(runId).slice(-6)}`;
     const first = await createLeadFromChannel({ fullName: "Потерянный клиент", phone, source: "INSTAGRAM" });
     clientIds.push(first.clientId);
     await prisma.client.update({
@@ -68,7 +68,7 @@ describe("Потерянный клиент возвращается", () => {
   });
 
   it("обычное активное повторное обращение — тоже получает returnedAt", async () => {
-    const phone = `+992903${runId}`;
+    const phone = `+992903${String(runId).slice(-6)}`;
     const first = await createLeadFromChannel({ fullName: "Обычный клиент", phone, source: "INSTAGRAM" });
     clientIds.push(first.clientId);
     await prisma.client.update({ where: { id: first.clientId }, data: { assignedAgentId: agentId } });

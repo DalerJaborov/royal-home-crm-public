@@ -38,18 +38,18 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент сводки СБ", phone: `+992965${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент сводки СБ", phone: `+992965${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   const adminAgent = await prisma.agent.create({
-    data: { fullName: "Администратор сводки", phone: `+992966${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Администратор сводки", phone: `+992966${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
-  adminToken = await login(`+992966${runId}`);
+  adminToken = await login(`+992966${String(runId).slice(-6)}`);
 
   const faultClient = await prisma.client.create({
     data: {
       fullName: `СБ с виной ${runId}`,
-      phone: `+992967${runId}`,
+      phone: `+992967${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,
@@ -74,7 +74,7 @@ beforeAll(async () => {
   const noFaultClient = await prisma.client.create({
     data: {
       fullName: `СБ без вины ${runId}`,
-      phone: `+992968${runId}`,
+      phone: `+992968${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,
@@ -90,7 +90,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.interaction.deleteMany({ where: { id: { in: interactionIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
-  await prisma.agent.deleteMany({ where: { phone: { in: [`+992965${runId}`, `+992966${runId}`] } } });
+  await prisma.agent.deleteMany({ where: { phone: { in: [`+992965${String(runId).slice(-6)}`, `+992966${String(runId).slice(-6)}`] } } });
 });
 
 describe("GET /security/summary", () => {
@@ -129,7 +129,7 @@ describe("GET /security/summary — плитки макета c99db05f (alerts)"
     const flaggedClient = await prisma.client.create({
       data: {
         fullName: `СБ красный флаг ${runId}`,
-        phone: `+992969${runId}`,
+        phone: `+992969${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         assignedAgentId: agentId,

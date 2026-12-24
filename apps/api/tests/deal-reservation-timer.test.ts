@@ -90,21 +90,21 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-резерв-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент резерва", phone: `+992987${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент резерва", phone: `+992987${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992987${runId}`, password });
+  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992987${String(runId).slice(-6)}`, password });
   expect(res.status).toBe(200);
   token = res.body.accessToken as string;
 
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор резерва", phone: `+992988${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: "Директор резерва", phone: `+992988${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     })
   ).id;
   const directorRes = await request(app)
     .post("/api/v1/auth/login")
-    .send({ phone: `+992988${runId}`, password });
+    .send({ phone: `+992988${String(runId).slice(-6)}`, password });
   expect(directorRes.status).toBe(200);
   grantElevation(directorId);
   directorToken = directorRes.body.accessToken as string;

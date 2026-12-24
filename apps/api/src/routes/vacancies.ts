@@ -19,7 +19,7 @@
 
 import { Router, type Request } from "express";
 import { z } from "zod";
-import { customerRecruitmentPortfolioSchema, recruitmentResumeSchema, recruitmentScreeningRulesSchema, assessRecruitmentResume } from "@royal-home/shared";
+import { customerRecruitmentPortfolioSchema, recruitmentResumeSchema, recruitmentScreeningRulesSchema, assessRecruitmentResume, notDialableReasonShort } from "@royal-home/shared";
 import { recruitmentPositionsRouter } from "./recruitmentPositions.js";
 import { recruitmentCommunicationsRouter } from "./recruitmentCommunications.js";
 import { prisma } from "../db.js";
@@ -964,7 +964,7 @@ vacanciesRouter.post("/:id/call", requireAuth, requirePermission("vacancies.view
   if (!application || application.status === "NOT_CANDIDATE") return res.status(404).json({ error: "Анкета не найдена" });
   if (!application.phone) return res.status(409).json({ error: "Кандидат ещё не дал телефон" });
   if (!isDialableTajikNumber(application.phone)) {
-    return res.status(409).json({ error: "Номер кандидата не таджикский — станция его не наберёт" });
+    return res.status(409).json({ error: `У кандидата ${notDialableReasonShort(application.phone)} — станция его не наберёт` });
   }
 
   const me = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { sipExtension: true, phone: true } });

@@ -39,7 +39,7 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент отказа", phone: `+992944${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент отказа", phone: `+992944${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   districtId = (await prisma.district.create({ data: { name: `Район-отказ-${runId}` } })).id;
@@ -58,7 +58,7 @@ async function makeSellerWithProperty(propertyStatus: "AVAILABLE" | "WITHDRAWN" 
   const seller = await prisma.client.create({
     data: {
       fullName: `Продавец отказа ${runId}-${clientIds.length}`,
-      phone: `+992945${runId}${clientIds.length}`,
+      phone: `+992945${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "SELLER",
       assignedAgentId: agentId,

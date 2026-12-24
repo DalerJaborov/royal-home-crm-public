@@ -52,7 +52,7 @@ async function setSettings(data: { constructionRegistryEnabled?: boolean; constr
 
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
-  agentId = (await prisma.agent.create({ data: { fullName: "Агент забора", phone: `+992978${runId}`, role: "AGENT", passwordHash } })).id;
+  agentId = (await prisma.agent.create({ data: { fullName: "Агент забора", phone: `+992978${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })).id;
   districtId = (await prisma.district.create({ data: { name: `Район забора ${runId}`, city: "Душанбе" } })).id;
   const base = { type: "APARTMENT" as const, areaSqm: 60, price: 50000, currency: "TJS" as const, districtId, status: "AVAILABLE" as const, intakeAgentId: agentId, createdById: agentId, assignedAgentId: agentId };
   // Рядом (≈0 м), улица и дом совпадают со страницей реестра → автосвязь.

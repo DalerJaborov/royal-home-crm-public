@@ -97,15 +97,15 @@ const pendingReviewPushes = () =>
 
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 4);
-  const phone = `+99295${runId}1`;
-  await prisma.agent.deleteMany({ where: { phone: { in: [phone, `+99295${runId}2`] } } });
+  const phone = `+99295${runId.slice(-6)}1`;
+  await prisma.agent.deleteMany({ where: { phone: { in: [phone, `+99295${runId.slice(-6)}2`] } } });
   agentId = (await prisma.agent.create({ data: { fullName: "Агент автоодобрения", phone, role: "AGENT", passwordHash } })).id;
   // Модератор с Telegram-модерацией: при выключенной проверке ему не должно прийти ничего.
   moderatorId = (
     await prisma.agent.create({
       data: {
         fullName: "Модератор автоодобрения",
-        phone: `+99295${runId}2`,
+        phone: `+99295${runId.slice(-6)}2`,
         role: "ADMIN",
         passwordHash,
         telegramChatId: `78${runId}2`,

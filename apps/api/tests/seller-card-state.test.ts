@@ -28,7 +28,7 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент состояния", phone: `+992941${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент состояния", phone: `+992941${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   districtId = (await prisma.district.create({ data: { name: `Район-состояние-${runId}` } })).id;
@@ -48,7 +48,7 @@ async function makeSeller() {
   const c = await prisma.client.create({
     data: {
       fullName: `Продавец состояния ${runId}-${clientIds.length}`,
-      phone: `+992942${runId}${clientIds.length}`,
+      phone: `+992942${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "SELLER",
       assignedAgentId: agentId,
@@ -84,7 +84,7 @@ async function makeCompletedDeal(propertyId: string) {
   const buyer = await prisma.client.create({
     data: {
       fullName: `Покупатель ${runId}-${clientIds.length}`,
-      phone: `+992943${runId}${clientIds.length}`,
+      phone: `+992943${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
     },

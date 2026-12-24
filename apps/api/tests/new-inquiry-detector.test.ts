@@ -33,7 +33,7 @@ const clientIds: string[] = [];
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент нового запроса", phone: `+992898${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент нового запроса", phone: `+992898${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });
@@ -49,7 +49,7 @@ async function makeClient(kind: "BUYER" | "SELLER") {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент детектора ${runId}-${clientIds.length}`,
-      phone: `+992899${runId}${clientIds.length}`,
+      phone: `+992899${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "INSTAGRAM",
       kind,
       assignedAgentId: agentId,

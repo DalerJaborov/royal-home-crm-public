@@ -29,7 +29,7 @@ let fileName = "";
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ навсегда", phone: `+992946${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ навсегда", phone: `+992946${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password });
@@ -52,7 +52,7 @@ beforeAll(async () => {
   ).id;
   clientId = (
     await prisma.client.create({
-      data: { fullName: `Клиент навсегда ${runId}`, phone: `+992945${runId}`, source: "PHONE_CALL", deletedAt: new Date() },
+      data: { fullName: `Клиент навсегда ${runId}`, phone: `+992945${String(runId).slice(-6)}`, source: "PHONE_CALL", deletedAt: new Date() },
     })
   ).id;
 });

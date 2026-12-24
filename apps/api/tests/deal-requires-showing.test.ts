@@ -58,12 +58,12 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-показ-сделка-${runId}` } })).id;
   const director = await prisma.agent.create({
-    data: { fullName: "Директор показ-сделки", phone: `+992948${runId}`, role: "DIRECTOR", passwordHash },
+    data: { fullName: "Директор показ-сделки", phone: `+992948${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
   });
   directorId = director.id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент показ-сделки", phone: `+992949${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент показ-сделки", phone: `+992949${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
 

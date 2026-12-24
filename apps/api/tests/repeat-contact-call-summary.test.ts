@@ -37,14 +37,14 @@ afterAll(async () => {
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент сводки звонков", phone: `+992${runId}895`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент сводки звонков", phone: `+992${String(runId).slice(-6)}895`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });
 
 describe("Сводка по звонкам в заметке о повторном обращении", () => {
   it("заметка содержит краткое резюме прошлых звонков клиента", async () => {
-    const phone = `+992${runId}896`;
+    const phone = `+992${String(runId).slice(-6)}896`;
     const first = await createLeadFromChannel({ fullName: "Клиент со звонками", phone, source: "PHONE_CALL" });
     clientIds.push(first.clientId);
     await prisma.client.update({ where: { id: first.clientId }, data: { assignedAgentId: agentId } });
@@ -74,7 +74,7 @@ describe("Сводка по звонкам в заметке о повторно
   });
 
   it("без прошлых звонков — заметка не упоминает сводку", async () => {
-    const phone = `+992${runId}897`;
+    const phone = `+992${String(runId).slice(-6)}897`;
     const first = await createLeadFromChannel({ fullName: "Клиент без звонков", phone, source: "INSTAGRAM" });
     clientIds.push(first.clientId);
     await prisma.client.update({ where: { id: first.clientId }, data: { assignedAgentId: agentId } });

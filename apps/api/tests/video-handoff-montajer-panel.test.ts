@@ -146,16 +146,16 @@ beforeEach(async () => {
   if (!ownerAgentId) {
     const passwordHash = await bcrypt.hash(password, 10);
     const owner = await prisma.agent.create({
-      data: { fullName: "Ведущий объект", phone: `+992960${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Ведущий объект", phone: `+992960${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     ownerAgentId = owner.id;
     const editorMontajer = await prisma.agent.create({
-      data: { fullName: "Монтажёр панели", phone: `+992961${runId}`, role: "EDITOR", passwordHash },
+      data: { fullName: "Монтажёр панели", phone: `+992961${String(runId).slice(-6)}`, role: "EDITOR", passwordHash },
     });
     editorMontajerId = editorMontajer.id;
 
-    ownerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992960${runId}`, password })).body.accessToken;
-    editorMontajerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992961${runId}`, password })).body.accessToken;
+    ownerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992960${String(runId).slice(-6)}`, password })).body.accessToken;
+    editorMontajerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992961${String(runId).slice(-6)}`, password })).body.accessToken;
 
     const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { videoMontajerAgentId: true } });
     previousMontajerAgentId = settings?.videoMontajerAgentId ?? null;

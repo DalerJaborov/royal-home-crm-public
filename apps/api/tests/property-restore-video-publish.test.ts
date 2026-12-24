@@ -127,7 +127,7 @@ beforeEach(async () => {
   if (!montajerId) {
     montajerId = (
       await prisma.agent.create({
-        data: { fullName: "Монтажёр теста-130", phone: `+99297${runId}`, role: "AGENT", passwordHash: await bcrypt.hash("x", 10) },
+        data: { fullName: "Монтажёр теста-130", phone: `+99297${String(runId).slice(-7)}`, role: "AGENT", passwordHash: await bcrypt.hash("x", 10) },
       })
     ).id;
     await prisma.settings.upsert({
@@ -139,7 +139,7 @@ beforeEach(async () => {
   if (!adminId) {
     adminId = (
       await prisma.agent.create({
-        data: { fullName: "Админ теста-130", phone: `+99298${runId}`, role: "ADMIN", passwordHash: await bcrypt.hash("x", 10) },
+        data: { fullName: "Админ теста-130", phone: `+99298${String(runId).slice(-7)}`, role: "ADMIN", passwordHash: await bcrypt.hash("x", 10) },
       })
     ).id;
     adminToken = signAccessToken({ sub: adminId, role: "ADMIN" });

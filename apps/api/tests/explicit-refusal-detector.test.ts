@@ -133,7 +133,7 @@ describe("checkExplicitRefusal — Р-6: только подсказка, кар
     const passwordHash = await bcrypt.hash(password, 10);
     agentId = (
       await prisma.agent.create({
-        data: { fullName: "Агент детектора отказов", phone: `+992958${runId}`, role: "AGENT", passwordHash, kpi: 50 },
+        data: { fullName: "Агент детектора отказов", phone: `+992958${String(runId).slice(-6)}`, role: "AGENT", passwordHash, kpi: 50 },
       })
     ).id;
   });
@@ -147,7 +147,7 @@ describe("checkExplicitRefusal — Р-6: только подсказка, кар
   });
 
   it("покупатель без единого показа: явный отказ создаёт подсказку, карточку не закрывает", async () => {
-    const c = await makeClient({ fullName: "Без показа но отказался", phone: `+992957${runId}` });
+    const c = await makeClient({ fullName: "Без показа но отказался", phone: `+992957${String(runId).slice(-6)}` });
     // Ни одного Interaction type=SHOWING — раньше это было исключением (bypassPreCloseGates),
     // сейчас неважно вовсе: карточка в любом случае не закрывается.
     await checkExplicitRefusal({ clientId: c.id, text: "Уже купили в другом месте, спасибо" });
@@ -176,7 +176,7 @@ describe("checkExplicitRefusal — Р-6: только подсказка, кар
   });
 
   it("«не буду покупать» через детектор — тоже только подсказка", async () => {
-    const c = await makeClient({ fullName: "Передумал через переписку", phone: `+992934${runId}` });
+    const c = await makeClient({ fullName: "Передумал через переписку", phone: `+992934${String(runId).slice(-6)}` });
     await checkExplicitRefusal({ clientId: c.id, text: "Не буду покупать, извините за беспокойство" });
 
     const after = await prisma.client.findUnique({ where: { id: c.id } });
@@ -187,7 +187,7 @@ describe("checkExplicitRefusal — Р-6: только подсказка, кар
   });
 
   it("«не буду продавать» через детектор (продавец) — тоже только подсказка", async () => {
-    const c = await makeClient({ fullName: "Продавец передумал через переписку", phone: `+992930${runId}`, kind: "SELLER" });
+    const c = await makeClient({ fullName: "Продавец передумал через переписку", phone: `+992930${String(runId).slice(-6)}`, kind: "SELLER" });
     await checkExplicitRefusal({ clientId: c.id, text: "Не буду продавать, решили оставить себе" });
 
     const after = await prisma.client.findUnique({ where: { id: c.id } });
@@ -196,7 +196,7 @@ describe("checkExplicitRefusal — Р-6: только подсказка, кар
   });
 
   it("дословная цитата попадает в хронологию клиента", async () => {
-    const c = await makeClient({ fullName: "Дословная цитата", phone: `+992956${runId}` });
+    const c = await makeClient({ fullName: "Дословная цитата", phone: `+992956${String(runId).slice(-6)}` });
     await checkExplicitRefusal({ clientId: c.id, text: "Не буду покупать, честно говоря" });
 
     const note = await prisma.interaction.findFirst({ where: { clientId: c.id, type: "SYSTEM" }, orderBy: { createdAt: "desc" } });
@@ -204,7 +204,7 @@ describe("checkExplicitRefusal — Р-6: только подсказка, кар
   });
 
   it("повторное такое же сообщение не плодит вторую подсказку (дедуп 24ч)", async () => {
-    const c = await makeClient({ fullName: "Дубль сообщения", phone: `+992955${runId}` });
+    const c = await makeClient({ fullName: "Дубль сообщения", phone: `+992955${String(runId).slice(-6)}` });
     await checkExplicitRefusal({ clientId: c.id, text: "Уже купил, спасибо большое" });
     await checkExplicitRefusal({ clientId: c.id, text: "Уже купил, спасибо большое" });
 
@@ -213,7 +213,7 @@ describe("checkExplicitRefusal — Р-6: только подсказка, кар
   });
 
   it("клиент уже LOST — детектор его не трогает", async () => {
-    const c = await makeClient({ fullName: "Уже потерян", phone: `+992933${runId}`, status: "LOST" });
+    const c = await makeClient({ fullName: "Уже потерян", phone: `+992933${String(runId).slice(-6)}`, status: "LOST" });
     await checkExplicitRefusal({ clientId: c.id, text: "Уже купил у соседей" });
 
     const count = await prisma.interaction.count({ where: { clientId: c.id, type: "SYSTEM" } });
@@ -221,7 +221,7 @@ describe("checkExplicitRefusal — Р-6: только подсказка, кар
   });
 
   it("без назначенного агента — подсказать некому, детектор молчит", async () => {
-    const c = await makeClient({ fullName: "Ничей клиент", phone: `+992932${runId}` });
+    const c = await makeClient({ fullName: "Ничей клиент", phone: `+992932${String(runId).slice(-6)}` });
     await prisma.client.update({ where: { id: c.id }, data: { assignedAgentId: null } });
     await checkExplicitRefusal({ clientId: c.id, text: "Уже купил у соседей" });
 
@@ -230,7 +230,7 @@ describe("checkExplicitRefusal — Р-6: только подсказка, кар
   });
 
   it("обычное сообщение без признаков отказа ничего не меняет", async () => {
-    const c = await makeClient({ fullName: "Просто вопрос", phone: `+992931${runId}` });
+    const c = await makeClient({ fullName: "Просто вопрос", phone: `+992931${String(runId).slice(-6)}` });
     await checkExplicitRefusal({ clientId: c.id, text: "А сколько стоит трёхкомнатная в центре?" });
 
     const after = await prisma.client.findUnique({ where: { id: c.id } });

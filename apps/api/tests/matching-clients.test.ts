@@ -152,7 +152,7 @@ describe("Кого показываем", () => {
    */
   it("отдаёт текущего агента клиента, null — если не назначен", async () => {
     const withAgent = await prisma.agent.create({
-      data: { fullName: `Агент подбора ${runId}`, phone: `+992946${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент подбора ${runId}`, phone: `+992946${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     });
     const assigned = await makeClient({
       fullName: `С агентом-${runId}`,
@@ -179,7 +179,7 @@ describe("Кого показываем", () => {
    */
   it("отдаёт имя текущего агента клиента, null — если не назначен", async () => {
     const withAgent = await prisma.agent.create({
-      data: { fullName: `Агент подбора имени ${runId}`, phone: `+992947${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент подбора имени ${runId}`, phone: `+992947${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     });
     const assigned = await makeClient({
       fullName: `С именем агента-${runId}`,

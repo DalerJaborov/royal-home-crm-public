@@ -42,7 +42,7 @@ async function makeClient(extra: Partial<Parameters<typeof prisma.client.create>
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент рубежа 2 ${runId}-${clientIds.length}`,
-      phone: `+992960${runId}${clientIds.length}`,
+      phone: `+992960${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       assignedAgentId: agentId,
       acceptedAt: new Date(),
@@ -67,15 +67,15 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-рубеж2-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент рубежа 2", phone: `+992961${runId}`, role: "MANAGER", passwordHash },
+      data: { fullName: "Агент рубежа 2", phone: `+992961${String(runId).slice(-6)}`, role: "MANAGER", passwordHash },
     })
   ).id;
   ownerAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Хозяин объекта рубежа 2", phone: `+992962${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Хозяин объекта рубежа 2", phone: `+992962${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  token = await login(`+992961${runId}`);
+  token = await login(`+992961${String(runId).slice(-6)}`);
 });
 
 afterAll(async () => {

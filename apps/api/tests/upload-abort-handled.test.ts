@@ -22,7 +22,7 @@ let server: Server;
 
 beforeAll(async () => {
   const agent = await prisma.agent.create({
-    data: { fullName: `Тест-обрыв-${runId}`, phone: `+992931${runId}`, role: "AGENT", passwordHash: await bcrypt.hash("password123", 10) },
+    data: { fullName: `Тест-обрыв-${runId}`, phone: `+992931${runId.slice(-6)}`, role: "AGENT", passwordHash: await bcrypt.hash("password123", 10) },
   });
   agentIds.push(agent.id);
   const res = await request(app).post("/api/v1/auth/login").send({ phone: agent.phone, password: "password123" });

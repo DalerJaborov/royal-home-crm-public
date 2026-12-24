@@ -45,7 +45,7 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-показ-${runId}` } })).id;
   intakeAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент показа", phone: `+992915${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент показа", phone: `+992915${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 
@@ -74,7 +74,7 @@ beforeAll(async () => {
   const client = await prisma.client.create({
     data: {
       fullName: `Клиент журнала ${runId}`,
-      phone: `+992914${runId}`,
+      phone: `+992914${String(runId).slice(-6)}`,
       source: "INSTAGRAM",
     },
   });
@@ -139,7 +139,7 @@ describe("Журнал показов объектов", () => {
       data: { endpointScopeId: instagram.transport.endpointScopeId, channel: "INSTAGRAM", recipientId: RECIPIENT, propertyId, shortId: propertyShortId, kind: "PHOTO" },
     });
     const otherClient = await prisma.client.create({
-      data: { fullName: `Чужой клиент ${runId}`, phone: `+992913${runId}`, source: "INSTAGRAM" },
+      data: { fullName: `Чужой клиент ${runId}`, phone: `+992913${String(runId).slice(-6)}`, source: "INSTAGRAM" },
     });
 
     await linkExposuresToClient("INSTAGRAM", RECIPIENT, otherClient.id, instagram.transport);

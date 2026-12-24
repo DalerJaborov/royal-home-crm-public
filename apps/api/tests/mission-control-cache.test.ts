@@ -29,7 +29,7 @@ function toggle(id: string, enabled: boolean) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ кэша пульта", phone: `+992939${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ кэша пульта", phone: `+992939${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   adminToken = (await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password })).body.accessToken;
@@ -79,7 +79,7 @@ describe("live / zones", () => {
     const primed = await get("mission-control/zones");
     expect(primed.status).toBe(200);
     const agent = await prisma.agent.create({
-      data: { fullName: "Агент кэша пульта", phone: `+992940${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент кэша пульта", phone: `+992940${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     });
     agentId = agent.id;
     const stale = await get("mission-control/zones");

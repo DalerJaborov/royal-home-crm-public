@@ -27,11 +27,11 @@ describe("Принятие правки цены с сайта — валюта 
     const passwordHash = await bcrypt.hash("testpass123", 10);
     districtId = (await prisma.district.create({ data: { name: `Валюта-сайта-${runId}` } })).id;
     await prisma.agent.create({
-      data: { fullName: "Директор валюты сайта", phone: `+992991${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: "Директор валюты сайта", phone: `+992991${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     });
     const directorRes = await request(app)
       .post("/api/v1/auth/login")
-      .send({ phone: `+992991${runId}`, password: "testpass123" });
+      .send({ phone: `+992991${String(runId).slice(-6)}`, password: "testpass123" });
     expect(directorRes.status).toBe(200);
     directorToken = directorRes.body.accessToken as string;
 
@@ -49,7 +49,7 @@ describe("Принятие правки цены с сайта — валюта 
     });
     await prisma.siteEditNotification.deleteMany({ where: { id: { in: notificationIds } } });
     await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
-    await prisma.agent.deleteMany({ where: { phone: `+992991${runId}` } });
+    await prisma.agent.deleteMany({ where: { phone: `+992991${String(runId).slice(-6)}` } });
     await prisma.district.deleteMany({ where: { id: districtId } });
   });
 

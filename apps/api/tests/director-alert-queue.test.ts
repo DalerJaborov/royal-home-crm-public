@@ -30,7 +30,7 @@ let assignerId: string; // агент с правом clients.assign
 beforeAll(async () => {
   directorId = (
     await prisma.agent.create({
-      data: { fullName: `Директор очереди ${runId}`, phone: `+992940${runId}`, role: "DIRECTOR", passwordHash: "x", isActive: true },
+      data: { fullName: `Директор очереди ${runId}`, phone: `+992940${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash: "x", isActive: true },
     })
   ).id;
 });
@@ -108,7 +108,7 @@ describe("enqueueDirectorAlert / flushDirectorAlertQueue", () => {
   it("доставляет по праву (findAgentsWithPermission), не только по роли", async () => {
     assignerId = (
       await prisma.agent.create({
-        data: { fullName: `Агент с правом ${runId}`, phone: `+992941${runId}`, role: "ADMIN", passwordHash: "x", isActive: true },
+        data: { fullName: `Агент с правом ${runId}`, phone: `+992941${String(runId).slice(-6)}`, role: "ADMIN", passwordHash: "x", isActive: true },
       })
     ).id;
     await enqueueDirectorAlert({

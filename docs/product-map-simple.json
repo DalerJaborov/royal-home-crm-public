@@ -16,9 +16,9 @@
   "paths": 830,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4758,
-  "untranslatedUnique": 581,
-  "untranslatedTotal": 728,
+  "conditions": 4759,
+  "untranslatedUnique": 582,
+  "untranslatedTotal": 729,
   "partialUnique": 1267,
   "translatedShare": 85
  },
@@ -488,6 +488,7 @@
   "path.dirname(path.resolve(full)) !== privateDirPath()",
   "payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…",
   "pendingDelayed(pending[0], new Date())",
+  "phoneDigitProblem(digits)?.tajik",
   "photo.originalThumbUrl && photo.thumbUrl && photo.thumbUrl !== photo.originalThumbUrl",
   "photo.originalUrl && photo.url !== photo.originalUrl",
   "previous != null && pct != null && Math.abs(pct) > JUMP_LIMIT_PCT && !opts.confirmJump",
@@ -21293,6 +21294,20 @@
        "c": []
       }
      ]
+    },
+    {
+     "t": "если phoneDigitProblem(digits)?.tajik",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: так нельзя",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "phoneDigitProblem(digits)?.tajik"
     },
     {
      "t": "если есть такая запись",
@@ -65162,7 +65177,7 @@
      "a": [],
      "c": [
       {
-       "t": "отказ: такое уже есть: «Номер кандидата не таджикский — станция его не наберёт»",
+       "t": "отказ: такое уже есть: «У кандидата … — станция…»",
        "k": "do",
        "a": [],
        "c": []

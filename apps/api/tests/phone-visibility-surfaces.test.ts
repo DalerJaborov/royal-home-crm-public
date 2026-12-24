@@ -62,7 +62,7 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-phone-vis-${runId}` } })).id;
 
   const owner = await prisma.agent.create({
-    data: { fullName: `Ответственный (phone-vis) ${runId}`, phone: `+992961${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Ответственный (phone-vis) ${runId}`, phone: `+992961${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentIds.push(owner.id);
 
@@ -70,12 +70,12 @@ beforeAll(async () => {
   // виджета, а не «все, кроме своих» — иначе проверка ниже зависела бы от того,
   // что ещё лежит в общей базе стенда.
   const agent = await prisma.agent.create({
-    data: { fullName: `Рядовой агент (phone-vis) ${runId}`, phone: `+992962${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Рядовой агент (phone-vis) ${runId}`, phone: `+992962${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentIds.push(agent.id);
 
   const manager = await prisma.agent.create({
-    data: { fullName: `Менеджер (phone-vis) ${runId}`, phone: `+992963${runId}`, role: "MANAGER", passwordHash },
+    data: { fullName: `Менеджер (phone-vis) ${runId}`, phone: `+992963${String(runId).slice(-6)}`, role: "MANAGER", passwordHash },
   });
   agentIds.push(manager.id);
 
@@ -84,7 +84,7 @@ beforeAll(async () => {
   // комментарий в routes/calendar.ts), поэтому «видно как есть» проверяем
   // директором.
   const director = await prisma.agent.create({
-    data: { fullName: `Директор (phone-vis) ${runId}`, phone: `+992964${runId}`, role: "DIRECTOR", passwordHash },
+    data: { fullName: `Директор (phone-vis) ${runId}`, phone: `+992964${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
   });
   agentIds.push(director.id);
 
@@ -93,7 +93,7 @@ beforeAll(async () => {
   const archiveAgent = await prisma.agent.create({
     data: {
       fullName: `Агент с Архивом (phone-vis) ${runId}`,
-      phone: `+992965${runId}`,
+      phone: `+992965${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash,
       permissions: { granted: ["archive.view"], revoked: [] },
@@ -101,10 +101,10 @@ beforeAll(async () => {
   });
   agentIds.push(archiveAgent.id);
 
-  agentToken = await login(`+992962${runId}`);
-  managerToken = await login(`+992963${runId}`);
-  directorToken = await login(`+992964${runId}`);
-  archiveAgentToken = await login(`+992965${runId}`);
+  agentToken = await login(`+992962${String(runId).slice(-6)}`);
+  managerToken = await login(`+992963${String(runId).slice(-6)}`);
+  directorToken = await login(`+992964${String(runId).slice(-6)}`);
+  archiveAgentToken = await login(`+992965${String(runId).slice(-6)}`);
 
   propertyId = (
     await prisma.property.create({

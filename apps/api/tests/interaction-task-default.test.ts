@@ -32,14 +32,14 @@ beforeAll(async () => {
   // и два runId = Date.now() в одну миллисекунду роняли второй файл на unique(name).
   districtId = (await prisma.district.create({ data: { name: `Тест-район-задачи-${runId}` } })).id;
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент задач", phone: `+992982${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент задач", phone: `+992982${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   clientId = (
     await prisma.client.create({
       data: {
         fullName: "Клиент задач",
-        phone: `+992981${runId}`,
+        phone: `+992981${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentId,
         acceptedAt: new Date(),

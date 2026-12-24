@@ -22,10 +22,10 @@ let shortId: number;
 
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 4);
-  agentId = (await prisma.agent.create({ data: { fullName: "Агент недозвона", phone: `+992931${runId}`, role: "AGENT", passwordHash } })).id;
-  directorId = (await prisma.agent.create({ data: { fullName: "Директор недозвона", phone: `+992932${runId}`, role: "DIRECTOR", passwordHash } })).id;
+  agentId = (await prisma.agent.create({ data: { fullName: "Агент недозвона", phone: `+992931${runId.slice(-6)}`, role: "AGENT", passwordHash } })).id;
+  directorId = (await prisma.agent.create({ data: { fullName: "Директор недозвона", phone: `+992932${runId.slice(-6)}`, role: "DIRECTOR", passwordHash } })).id;
   const client = await prisma.client.create({
-    data: { fullName: `Клиент недозвона ${runId}`, phone: `+992933${runId}`, source: "PHONE_CALL", assignedAgentId: agentId, acceptedAt: new Date() },
+    data: { fullName: `Клиент недозвона ${runId}`, phone: `+992933${runId.slice(-6)}`, source: "PHONE_CALL", assignedAgentId: agentId, acceptedAt: new Date() },
   });
   clientId = client.id;
   shortId = client.shortId;

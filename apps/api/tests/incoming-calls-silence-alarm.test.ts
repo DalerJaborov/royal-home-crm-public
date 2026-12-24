@@ -64,7 +64,7 @@ beforeEach(async () => {
     const director = await prisma.agent.create({
       data: {
         fullName: "Директор теста сторожа звонков",
-        phone: `+99293${runId}`,
+        phone: `+99293${String(runId).slice(-7)}`,
         role: "DIRECTOR",
         passwordHash: await bcrypt.hash("x", 10),
       },

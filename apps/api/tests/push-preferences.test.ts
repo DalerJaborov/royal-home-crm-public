@@ -47,7 +47,7 @@ const sentCount = () => sendNotification.mock.calls.length;
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент настроек push ${runId}`, phone: `+992961${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Агент настроек push ${runId}`, phone: `+992961${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: agent.phone, password });
@@ -184,7 +184,7 @@ describe("Пачка сообщений клиента", () => {
     const client = await prisma.client.create({
       data: {
         fullName: `Клиент пачки ${runId}`,
-        phone: `+992962${runId}`,
+        phone: `+992962${String(runId).slice(-6)}`,
         source: "WHATSAPP",
         assignedAgentId: agentId,
       },

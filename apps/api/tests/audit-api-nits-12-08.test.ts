@@ -194,7 +194,7 @@ describe("Е. Ключ вебхука сравнивается за постоя
   function post(key: string | null) {
     const req = request(app).post("/api/v1/webhooks/website-lead");
     if (key !== null) req.set("X-Api-Key", key);
-    return req.send({ fullName: "Ключ Тест", phone: `+992973${String(runId).slice(-7)}` });
+    return req.send({ fullName: "Ключ Тест", phone: `+992973${String(runId).slice(-6)}` });
   }
 
   // Длина сравниваемых буферов проверяется отдельно: timingSafeEqual на разной

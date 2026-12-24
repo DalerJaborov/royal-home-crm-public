@@ -56,16 +56,16 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `СБ-сделки-${runId}` } })).id;
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент сделки A3 ${runId}`, phone: `+992981${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Агент сделки A3 ${runId}`, phone: `+992981${runId.slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   agentIds.push(agent.id);
   const security = await prisma.agent.create({
-    data: { fullName: `СБ A3 ${runId}`, phone: `+992982${runId}`, role: "SECURITY", passwordHash },
+    data: { fullName: `СБ A3 ${runId}`, phone: `+992982${runId.slice(-6)}`, role: "SECURITY", passwordHash },
   });
   agentIds.push(security.id);
   const manager = await prisma.agent.create({
-    data: { fullName: `Руководитель A3 ${runId}`, phone: `+992983${runId}`, role: "MANAGER", passwordHash },
+    data: { fullName: `Руководитель A3 ${runId}`, phone: `+992983${runId.slice(-6)}`, role: "MANAGER", passwordHash },
   });
   agentIds.push(manager.id);
 
@@ -73,7 +73,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: `Покупатель A3 ${runId}`,
-        phone: `+992984${runId}`,
+        phone: `+992984${runId.slice(-6)}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         assignedAgentId: agent.id,

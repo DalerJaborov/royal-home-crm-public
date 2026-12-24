@@ -157,8 +157,8 @@ let expectedTjsCents = 0;
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const [admin, agent] = await Promise.all([
-    prisma.agent.create({ data: { fullName: "Админ мульти", phone: `+992971${runId}`, role: "ADMIN", passwordHash } }),
-    prisma.agent.create({ data: { fullName: "Агент мульти", phone: `+992972${runId}`, role: "AGENT", passwordHash } }),
+    prisma.agent.create({ data: { fullName: "Админ мульти", phone: `+992971${String(runId).slice(-6)}`, role: "ADMIN", passwordHash } }),
+    prisma.agent.create({ data: { fullName: "Агент мульти", phone: `+992972${String(runId).slice(-6)}`, role: "AGENT", passwordHash } }),
   ]);
   agentIds.push(admin.id, agent.id);
   adminToken = await login(admin.phone);

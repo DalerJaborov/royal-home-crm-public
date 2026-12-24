@@ -74,7 +74,7 @@ async function makeClient(i: number, extra: Record<string, unknown> = {}) {
   const c = await prisma.client.create({
     data: {
       fullName: `Тест-реклама-клиент-${runId}-${i}`,
-      phone: `+992975${runId}${i}`,
+      phone: `+992975${String(runId).slice(-4)}${String(i).padStart(2, "0")}`,
       source: "INSTAGRAM",
       kind: "BUYER",
       currency: "TJS",
@@ -90,7 +90,7 @@ async function makeClient(i: number, extra: Record<string, unknown> = {}) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ лиды-реклама", phone: `+992976${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ лиды-реклама", phone: `+992976${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   agentIds.push(admin.id);
   const login = await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password });

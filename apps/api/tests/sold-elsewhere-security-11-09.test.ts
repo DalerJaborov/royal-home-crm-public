@@ -76,7 +76,7 @@ describe("Утренние числа: СБ и причины отдельно �
     const seller = await prisma.client.create({
       data: {
         fullName: `Продавец пачки 13 ${runId}-${clientIds.length}`,
-        phone: `+992947${runId}${clientIds.length}`,
+        phone: `+992947${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
         source: "PHONE_CALL",
         kind: "SELLER",
         assignedAgentId: agentId,

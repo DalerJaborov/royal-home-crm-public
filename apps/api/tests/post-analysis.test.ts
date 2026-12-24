@@ -102,7 +102,7 @@ describe("GET /marketing/post-analysis", () => {
   const password = "testpass123";
   let marketingToken: string;
   let agentToken: string;
-  const phones = [`+992941${runId}`, `+992942${runId}`];
+  const phones = [`+992941${String(runId).slice(-6)}`, `+992942${String(runId).slice(-6)}`];
 
   async function login(phone: string) {
     const res = await request(app).post("/api/v1/auth/login").send({ phone, password });

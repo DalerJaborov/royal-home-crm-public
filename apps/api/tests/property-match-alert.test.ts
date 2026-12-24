@@ -32,7 +32,7 @@ const propertyIds: string[] = [];
 
 async function makeAgent() {
   const a = await prisma.agent.create({
-    data: { fullName: `Агент автоподбора ${runId}`, phone: `+992945${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: `Агент автоподбора ${runId}`, phone: `+992945${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   return a.id;
 }

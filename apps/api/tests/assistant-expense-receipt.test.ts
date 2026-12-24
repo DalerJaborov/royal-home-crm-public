@@ -132,9 +132,9 @@ describe("private Telegram expense from a receipt PDF", () => {
 const expenseCount = () => prisma.expense.count({ where: { createdById: director.id } });
 
 beforeAll(async () => {
-  director = await prisma.agent.create({ data: { fullName: "Receipt Director Fixture", phone: `+992920${stamp}`, passwordHash: "x",
+  director = await prisma.agent.create({ data: { fullName: "Receipt Director Fixture", phone: `+992920${stamp.slice(-6)}`, passwordHash: "x",
     role: "DIRECTOR", telegramChatId: String(chatId), telegramUserId: String(chatId) } });
-  administrator = await prisma.agent.create({ data: { fullName: "Receipt Admin Fixture", phone: `+992921${stamp}`, passwordHash: "x",
+  administrator = await prisma.agent.create({ data: { fullName: "Receipt Admin Fixture", phone: `+992921${stamp.slice(-6)}`, passwordHash: "x",
     role: "ADMIN", telegramChatId: String(otherChatId), telegramUserId: String(otherChatId),
     // Права как у REST POST /expenses (10.11.2026): не роль директора, а «Вести расходы». У этого админа его нет.
     permissions: { granted: [], revoked: ["finance.manage"] } } });

@@ -33,7 +33,7 @@ function patch(body: Record<string, unknown>) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ ключей ИИ", phone: `+992936${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ ключей ИИ", phone: `+992936${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password });

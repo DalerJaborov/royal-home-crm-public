@@ -66,31 +66,31 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-ссылка-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент ссылка", phone: `+992973${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент ссылка", phone: `+992973${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentIds.push(agentId);
   otherAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Чужой агент ссылка", phone: `+992974${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Чужой агент ссылка", phone: `+992974${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentIds.push(otherAgentId);
   clientId = (
     await prisma.client.create({
       // Свой клиент агента: чужому ссылку сделать нельзя (canBindClient, 23.09.2026).
-      data: { fullName: "Клиент ссылка", phone: `+992975${runId}`, source: "PHONE_CALL", assignedAgentId: agentId },
+      data: { fullName: "Клиент ссылка", phone: `+992975${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: agentId },
     })
   ).id;
   clientIds.push(clientId);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ ссылка", phone: `+992976${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ ссылка", phone: `+992976${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   agentIds.push(admin.id);
 
-  agentToken = await login(`+992973${runId}`);
-  otherAgentToken = await login(`+992974${runId}`);
-  adminToken = await login(`+992976${runId}`);
+  agentToken = await login(`+992973${String(runId).slice(-6)}`);
+  otherAgentToken = await login(`+992974${String(runId).slice(-6)}`);
+  adminToken = await login(`+992976${String(runId).slice(-6)}`);
 });
 
 afterAll(async () => {
@@ -234,7 +234,7 @@ describe("GET /api/v1/l/:token (публичный, без авторизаци�
     expect(first.body.property.price).toBeDefined();
     expect(first.body.property.areaSqm).toBeDefined();
     expect(first.body.agent.fullName).toBe("Агент ссылка");
-    expect(first.body.agent.phone).toBe(`+992973${runId}`);
+    expect(first.body.agent.phone).toBe(`+992973${String(runId).slice(-6)}`);
 
     // Утечка — то, чего там быть не должно ни при каких обстоятельствах.
     const raw = JSON.stringify(first.body);

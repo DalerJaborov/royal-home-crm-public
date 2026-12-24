@@ -17,7 +17,7 @@ import { uploadsDir } from "../src/upload.js";
 
 const runId = String(Date.now()).slice(-7);
 const password = "testpass123";
-const phone = `+992993${runId}`;
+const phone = `+992993${runId.slice(-6)}`;
 let directorId = "";
 let token = "";
 let png: Buffer;

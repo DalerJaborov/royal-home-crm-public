@@ -35,7 +35,7 @@ async function makeClient() {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент гейта ${runId}-${clientIds.length}`,
-      phone: `+992941${runId}${clientIds.length}`,
+      phone: `+992941${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,
@@ -73,15 +73,15 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-гейт-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент гейта", phone: `+992942${runId}`, role: "MANAGER", passwordHash },
+      data: { fullName: "Агент гейта", phone: `+992942${String(runId).slice(-6)}`, role: "MANAGER", passwordHash },
     })
   ).id;
   secondAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Второй агент гейта", phone: `+992943${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Второй агент гейта", phone: `+992943${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992942${runId}`, password });
+  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992942${String(runId).slice(-6)}`, password });
   expect(login.status).toBe(200);
   token = login.body.accessToken;
   propertyId = (

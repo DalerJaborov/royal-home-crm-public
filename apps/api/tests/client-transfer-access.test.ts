@@ -47,24 +47,24 @@ beforeAll(async () => {
   districtId = district.id;
 
   const agentA = await prisma.agent.create({
-    data: { fullName: "Прежний агент", phone: `+992970${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Прежний агент", phone: `+992970${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentAId = agentA.id;
 
   const agentB = await prisma.agent.create({
-    data: { fullName: "Новый агент", phone: `+992971${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Новый агент", phone: `+992971${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentBId = agentB.id;
 
   const agentC = await prisma.agent.create({
-    data: { fullName: "Посторонний агент", phone: `+992972${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Посторонний агент", phone: `+992972${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentCId = agentC.id;
 
   const client = await prisma.client.create({
     data: {
       fullName: "Клиент на передачу",
-      phone: `+992973${runId}`,
+      phone: `+992973${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: agentAId,
       acceptedAt: new Date(),

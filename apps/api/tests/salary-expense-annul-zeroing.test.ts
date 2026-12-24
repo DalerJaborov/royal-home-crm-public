@@ -90,9 +90,9 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-зарплата-аннулирование-${runId}` } })).id;
   const mk = async (name: string, phone: string, role: "DIRECTOR" | "AGENT") =>
     (await prisma.agent.create({ data: { fullName: `${name} ${runId}`, phone, role, passwordHash: "x" } })).id;
-  directorId = await mk("Директор зарплата-аннулирование", `+99297${runId}1`, "DIRECTOR");
-  agentA = await mk("Агент А зарплата-аннулирование", `+99297${runId}2`, "AGENT");
-  agentB = await mk("Агент Б зарплата-аннулирование", `+99297${runId}3`, "AGENT");
+  directorId = await mk("Директор зарплата-аннулирование", `+99297${String(runId).slice(-6)}1`, "DIRECTOR");
+  agentA = await mk("Агент А зарплата-аннулирование", `+99297${String(runId).slice(-6)}2`, "AGENT");
+  agentB = await mk("Агент Б зарплата-аннулирование", `+99297${String(runId).slice(-6)}3`, "AGENT");
 });
 
 afterAll(async () => {

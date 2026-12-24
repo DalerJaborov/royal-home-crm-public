@@ -29,9 +29,9 @@ describe("Разбор уведомления сайта: отказ по объ
     const passwordHash = await bcrypt.hash("testpass123", 10);
     districtId = (await prisma.district.create({ data: { name: `Отказ-сайта-${runId}` } })).id;
     await prisma.agent.create({
-      data: { fullName: "Директор отказа сайта", phone: `+992992${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: "Директор отказа сайта", phone: `+992992${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     });
-    const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992992${runId}`, password: "testpass123" });
+    const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992992${String(runId).slice(-6)}`, password: "testpass123" });
     expect(res.status).toBe(200);
     directorToken = res.body.accessToken as string;
   });
@@ -45,7 +45,7 @@ describe("Разбор уведомления сайта: отказ по объ
   afterAll(async () => {
     await prisma.siteEditNotification.deleteMany({ where: { id: { in: notificationIds } } });
     await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
-    await prisma.agent.deleteMany({ where: { phone: `+992992${runId}` } });
+    await prisma.agent.deleteMany({ where: { phone: `+992992${String(runId).slice(-6)}` } });
     await prisma.district.deleteMany({ where: { id: districtId } });
   });
 

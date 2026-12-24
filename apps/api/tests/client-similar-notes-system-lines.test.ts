@@ -42,7 +42,7 @@ async function createClient(name: string, suffix: string, requirementsNotes: str
   const res = await request(app)
     .post("/api/v1/clients")
     .set("Authorization", `Bearer ${token}`)
-    .send({ fullName: name, phone: `+9927${runId}${suffix}`, source: "PHONE_CALL", requirementsNotes });
+    .send({ fullName: name, phone: `+9927${String(runId).slice(-6)}${String(suffix).padStart(2, "0")}`, source: "PHONE_CALL", requirementsNotes });
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   clientIds.push(res.body.id);
   return res.body.id;
@@ -156,10 +156,10 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   adminId = (
     await prisma.agent.create({
-      data: { fullName: "Админ похожих заметок", phone: `+992968${runId}`, role: "ADMIN", passwordHash },
+      data: { fullName: "Админ похожих заметок", phone: `+992968${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
     })
   ).id;
-  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992968${runId}`, password });
+  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992968${String(runId).slice(-6)}`, password });
   token = login.body.accessToken;
 });
 
@@ -252,7 +252,7 @@ describe("Одна дверь записи: requirementsNotesPlain меняет�
   it("create / update / { set } / null / updateMany / upsert / createMany — все через перехват", async () => {
     const notes = `🌍 ВНЕ ДУШАНБЕ — клиент назвал «Вахдат», мы работаем только по городу\nДом 6 соток ${mark}`;
     const created = await prisma.client.create({
-      data: { fullName: "Дверь А", phone: `+9927${runId}71`, source: "PHONE_CALL", requirementsNotes: notes },
+      data: { fullName: "Дверь А", phone: `+9927${String(runId).slice(-6)}71`, source: "PHONE_CALL", requirementsNotes: notes },
     });
     clientIds.push(created.id);
     expect(await plainOf(created.id)).toEqual({ requirementsNotesPlain: `Дом 6 соток ${mark}`, requirementsNotesPlainRev: CLIENT_NOTE_LABELS_REV });
@@ -270,7 +270,7 @@ describe("Одна дверь записи: requirementsNotesPlain меняет�
     await prisma.client.update({ where: { id: created.id }, data: { fullName: "Дверь А2" } });
     expect((await plainOf(created.id)).requirementsNotesPlain).toBe(`Офис ${mark}`);
 
-    const phone = `+9927${runId}72`;
+    const phone = `+9927${String(runId).slice(-6)}72`;
     const up = await prisma.client.upsert({
       where: { phone },
       create: { fullName: "Дверь Б", phone, source: "PHONE_CALL", requirementsNotes: `📞 ПРОСИТ ПЕРЕЗВОНИТЬ: Хочет продать. Слова клиента: «Хона ${mark}»` },
@@ -281,7 +281,7 @@ describe("Одна дверь записи: requirementsNotesPlain меняет�
     await prisma.client.upsert({ where: { phone }, create: { fullName: "x", phone, source: "PHONE_CALL" }, update: { requirementsNotes: `Сад ${mark}` } });
     expect((await plainOf(up.id)).requirementsNotesPlain).toBe(`Сад ${mark}`);
 
-    const phoneC = `+9927${runId}73`;
+    const phoneC = `+9927${String(runId).slice(-6)}73`;
     await prisma.client.createMany({ data: [{ fullName: "Дверь В", phone: phoneC, source: "PHONE_CALL", requirementsNotes: `🏷 ПРОДАВЕЦ — хочет разместить объект у нас\nХавли ${mark}` }] });
     const c = await prisma.client.findUniqueOrThrow({ where: { phone: phoneC }, select: { id: true, requirementsNotesPlain: true } });
     clientIds.push(c.id);

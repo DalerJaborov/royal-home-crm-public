@@ -103,7 +103,7 @@ async function setClipReview(enabled: boolean) {
 }
 
 async function makeAgent(suffix: string, role: "ADMIN" | "AGENT", extra: Record<string, unknown> = {}) {
-  const phone = `+99296${runId}${suffix}`;
+  const phone = `+99296${runId.slice(-5)}${String(suffix).padStart(2, "0")}`;
   const chatId = `79${runId}${suffix}`;
   await prisma.agent.deleteMany({ where: { OR: [{ phone }, { telegramChatId: chatId }] } });
   const a = await prisma.agent.create({
@@ -498,7 +498,7 @@ describe("ролик загружен из CRM (26.10.2026)", () => {
   it("монтажёр загрузил через CRM — проверка остаётся", async () => {
     await setClipReview(true);
     const p = await makeHolder("crm-монтажёр");
-    const montajerToken = await login(`+99296${runId}1`);
+    const montajerToken = await login(`+99296${runId.slice(-5)}01`);
     const res = await uploadFromCrm(p.id, montajerToken);
     expect(res.status).toBe(200);
     expect(res.body.clipReviewPending).toBe(true);

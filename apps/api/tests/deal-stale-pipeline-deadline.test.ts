@@ -45,7 +45,7 @@ beforeAll(async () => {
   const district = await prisma.district.create({ data: { name: `Тест-застой-${runId}` } });
   districtId = district.id;
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент застоя", phone: `+992955${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент застоя", phone: `+992955${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
 });
@@ -63,7 +63,7 @@ describe("застой сделки — срок задачи агенту", () 
     const client = await prisma.client.create({
       data: {
         fullName: `Продавец застоя ${runId}`,
-        phone: `+992909${runId}`,
+        phone: `+992909${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         kind: "SELLER",
         status: "CONTACTED",
@@ -91,7 +91,7 @@ describe("застой сделки — выключатель владельц�
     const client = await prisma.client.create({
       data: {
         fullName: `Продавец застоя выкл ${runId}`,
-        phone: `+992908${runId}`,
+        phone: `+992908${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         kind: "SELLER",
         status: "CONTACTED",
@@ -134,8 +134,8 @@ describe("застой сделки — выключатель по покупа
           createdAt: new Date(NOW.getTime() - 40 * DAY_MS),
         },
       });
-    const buyer = await make("BUYER", `+992907${runId}`);
-    const seller = await make("SELLER", `+992906${runId}`);
+    const buyer = await make("BUYER", `+992907${String(runId).slice(-6)}`);
+    const seller = await make("SELLER", `+992906${String(runId).slice(-6)}`);
     clientIds.push(buyer.id, seller.id);
     const tasks = (id: string) => prisma.interaction.count({ where: { clientId: id, type: "SYSTEM" } });
 
