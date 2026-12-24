@@ -93,7 +93,7 @@ describe("срок: днём — сегодня, вечером и в выход
     expect(p("NOANSWER", 1).at).toEqual(dushanbeInputToDate("2026-12-24", "09:00"));
     expect(p("CHANUNAVAIL", 0).at).toEqual(dushanbeInputToDate("2026-12-23", "13:00"));
     expect(p("CHANUNAVAIL", 1).at).toEqual(dushanbeInputToDate("2026-12-24", "09:00"));
-    expect(p("CONGESTION", 0)).toEqual({ at: from, text: expect.stringMatching(/WhatsApp.*личного телефона/u) });
+    expect(p("CONGESTION", 0)).toEqual({ at: from, text: expect.stringMatching(/Напишите клиенту в переписке/u) });
     // Вечером «через 3 часа» не уходит в ночь — переносится на рабочее утро.
     expect(mr.planMustReachMiss({ reason: "NOANSWER", missesBefore: 0, from: dushanbeInputToDate("2026-12-23", "17:00"), hours: HOURS, cal }).at)
       .toEqual(dushanbeInputToDate("2026-12-24", "09:00"));
@@ -151,7 +151,7 @@ describe("Postgres: от заявки до закрытия", () => {
     ["BUSY", /занято/u],
     ["NOANSWER", /не ответил/u],
     ["CHANUNAVAIL", /выключен/u],
-    ["CONGESTION", /WhatsApp/u],
+    ["CONGESTION", /Напишите клиенту в переписке/u],
   ])("недозвон %s не закрывает задачу и не уводит к руководителю, а переносит её", async (dialStatus, text) => {
     const c = await client();
     await mr.runMustReachTick();
@@ -241,7 +241,7 @@ describe("Postgres: от заявки до закрытия", () => {
     expect(await prisma.mustReachDuty.count({ where: { clientId: c.id, status: { not: "closed" } } })).toBe(0);
   });
 
-  it("«Отметить выполненной» у задачи «Дозвониться» — это «поговорил с личного телефона», с причиной и автором", async () => {
+  it("«Отметить выполненной» у задачи «Дозвониться» — закрывает обязанность с причиной и автором", async () => {
     const c = await client();
     await mr.runMustReachTick();
     const [task] = await reachTasks(c.id);

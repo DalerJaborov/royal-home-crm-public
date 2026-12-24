@@ -23,7 +23,7 @@ import { NewDealSheet } from "../components/NewDealSheet";
 import { MergeClientModal } from "../components/MergeClientModal";
 import { useSimilarNotes, useDismissSimilarClient, type SimilarNotesClient } from "../hooks/useDuplicates";
 import { RequestDeleteClientModal } from "../components/RequestDeleteClientModal";
-import { MustReachPanel } from "../components/MustReachPanel";
+import { MustReachLine } from "../components/MustReachLine";
 import { usePendingDeleteRequest } from "../hooks/useDeleteRequests";
 import { CLIENT_KINDS, DEAL_STAGE_LABELS, canViewInvestigations, clientIntents, clientCardCanWrite, type ClientKind, robotCallClientReasonsRu } from "@royal-home/shared";
 import { useAgents } from "../hooks/useAgents";
@@ -1139,6 +1139,8 @@ function ClientDetailCard() {
   const mustReachTrash = canRequestDelete && !pendingDeleteRequest
     ? () => { setDeleteSuggested(true); setShowRequestDelete(true); }
     : canDelete ? () => setConfirmDelete(true) : undefined;
+  // Срок дозвона: строка у кнопки «Позвонить», одна на ПК и телефон (components/MustReachLine.tsx).
+  const mustReachLine = locked ? null : <MustReachLine clientId={client.id} onTrash={mustReachTrash} />;
 
   const moreGroups: MoreGroup[] = [
     { key: "main", items: mainItems },
@@ -1463,10 +1465,9 @@ function ClientDetailCard() {
             </div>
           )}
 
-          {!locked && <MustReachPanel clientId={client.id} onTrash={mustReachTrash} />}
-
           <MobileClientCard
             client={client}
+            mustReachLine={mustReachLine}
             canBuy={buys}
             propertyWorkspace={propertyWorkspace}
             overviewProperties={overviewProperties}
@@ -1570,9 +1571,6 @@ function ClientDetailCard() {
             )}
           </div>
         )}
-
-        {/* «Дозвониться до клиента» (24.12.2026, components/MustReachPanel.tsx). */}
-        {!locked && <MustReachPanel clientId={client.id} onTrash={mustReachTrash} />}
 
         {/* «У вас был показ?» / «Договорились о показе?» по этому клиенту (22.11.2026) — тот же вопрос, что в Шабнам. */}
         {!locked && <ShowingQuestionsPanel clientId={client.id} />}
@@ -1723,6 +1721,7 @@ function ClientDetailCard() {
                     Ещё
                   </button>
                 )}
+                {mustReachLine}
               </div>
             )}
           </div>
@@ -1781,6 +1780,7 @@ function ClientDetailCard() {
             )}
           </div>
         )}
+        {mobile && mustReachLine}
 
         {/* «Следующий шаг» — сразу под кнопками звонка (пачка D1): на телефоне он был в самом низу
             «Обзора», на ПК — после подбора и площадок. Тот же узел, второй копии нет. */}

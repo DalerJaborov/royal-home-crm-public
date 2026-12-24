@@ -43,6 +43,8 @@ export interface MobileClientCardProps {
   overviewProperties: ReactNode;
   intentConfirmation: ReactNode;
   overviewNextStep: ReactNode;
+  /** Срок дозвона под кнопками (components/MustReachLine.tsx). */
+  mustReachLine?: ReactNode;
   isOther: boolean;
   canCallTransferred: boolean;
   mainStatusChip: ReactNode;
@@ -94,6 +96,7 @@ export function MobileClientCard({
   overviewProperties,
   intentConfirmation,
   overviewNextStep,
+  mustReachLine,
   isOther,
   canCallTransferred,
   mainStatusChip,
@@ -245,6 +248,7 @@ export function MobileClientCard({
           </button>
         )}
       </div>
+      {mustReachLine}
 
       {/* «У вас был показ?» / «Договорились о показе?» по этому клиенту (22.11.2026) — тот же компонент, что на ПК. */}
       {!locked && <ShowingQuestionsPanel clientId={client.id} />}

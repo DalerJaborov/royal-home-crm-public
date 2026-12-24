@@ -13,7 +13,7 @@
 | Экранов (адресов в интерфейсе) | 75 |
 | Из них видно в меню | 33 |
 | Модулей сервера | 91 |
-| Адресов сервера всего | 823 |
+| Адресов сервера всего | 822 |
 | Задач по расписанию | 169 |
 | Типов фоновых заданий | 23 |
 | Внешних сервисов | 13 |
@@ -221,7 +221,7 @@
 | `/api/v1/exchange-rate` | **без подписи** | 6 | да (1 мест) | `apps/api/src/routes/exchangeRate.ts` |
 | `/api/v1/integrations` | Состояние внешних подключений | 1 | да (1 мест) | `apps/api/src/routes/integrations.ts` |
 | `/api/v1/stuck-work` | Экран «Что не доехало»: работа, которую система не довела до конца | 2 | да (2 мест) | `apps/api/src/routes/stuckWork.ts` |
-| `/api/v1/must-reach` | **без подписи** | 3 | да (1 мест) | `apps/api/src/routes/mustReach.ts` |
+| `/api/v1/must-reach` | **без подписи** | 2 | да (1 мест) | `apps/api/src/routes/mustReach.ts` |
 | `/api/v1/backups` | Отчёты о резервных копиях | 2 | нет | `apps/api/src/routes/backups.ts` |
 | `/api/v1/bot-scenarios` | Сценарии продаж для бота | 1 | да (1 мест) | `apps/api/src/routes/botScenarios.ts` |
 | `/api/v1/attachments/s` | **без подписи** | 1 | да (2 мест) | `apps/api/src/routes/attachments.ts` |
