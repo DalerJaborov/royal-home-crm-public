@@ -38,6 +38,7 @@ describe("значок строки настроек по названию", () 
     expect(settingsIconFor("Дом")).toBe("building-2");
     expect(settingsIconFor("Домашний телефон")).toBe("phone-call");
     expect(settingsIconFor("Комиссия по умолчанию")).toBe("percent");
+    expect(settingsIconFor("Стажёр")).toBe("lightbulb");
     expect(settingsIconFor("Что-то совсем другое", "key")).toBe("key");
   });
 });

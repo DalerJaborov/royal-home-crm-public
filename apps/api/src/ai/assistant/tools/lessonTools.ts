@@ -5,6 +5,7 @@ import { z } from "zod";
 import { academyHomeLink, academyInviteText } from "@royal-home/shared";
 import { prisma } from "../../../db.js";
 import { describeError } from "../../../lib/describeError.js";
+import { markAcademyInvited } from "../../../lib/newcomerChain.js";
 import { logSystemError } from "../../../lib/systemError.js";
 import {
   catalogProblem,
@@ -290,7 +291,8 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
     "обучиться и человек согласен. Уходит одно сообщение: короткая подпись и ссылка; кто не приглашён, увидит «Подать заявку». " +
     "lang — язык подписи (не указан — язык человека). target: «here» — сюда (по умолчанию), «me» — в личку просящему. " +
     "Получил ok — делай, как сказано в note: ссылка в этом же чате — не пиши, что отправила; ушла из группы в личку — одна короткая фраза «Отправила вам в личные». " +
-    "Видео по очереди (send_lesson, send_all_lessons) — только если прямо попросили файлы видео.",
+    "Видео по очереди (send_lesson, send_all_lessons) — только если прямо попросили файлы видео. " +
+    "Пригласить в Академию другого сотрудника («добавь N в Академию») — send_academy_invite, не этот инструмент.",
   parameters: {
     type: "object",
     properties: {
@@ -332,6 +334,8 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
             void logSystemError("api", `Обложка Академии: Telegram не ответил вовремя, текст не дублирую: ${describeError(err)}`, { dedupKey: "academy-cover-timeout" });
             // Доставка не подтверждена (ревью #556): тишины нет, ссылка — текстом в ответе модели, чтобы человек её
             // точно получил. Если фото всё же дошло, ссылка повторится один раз — лучше, чем потерять её.
+            // Ссылку человек получит в любом случае (фото или текст в ответе) — при увольнении её закрыть и в Академии.
+            await markAcademyInvited(actor.id);
             return deliveryResult(actor, target, { sent: "ссылка на Академию", delivery: "не подтверждена", link: academyHomeLink(process.env.ACADEMY_BOT_USERNAME) },
               { selfContained: false, note: "Telegram не подтвердил доставку карточки. Дай ссылку из поля link одной короткой фразой, как есть, не переписывая." });
           }
@@ -347,6 +351,8 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
       void logSystemError("api", `Ссылка на Академию не отправлена: ${describeError(err)}`);
       return { error: "Не получилось отправить ссылку. Попробуйте чуть позже" };
     }
+    // Отдали ссылку в Академию (24.12.2026): отметка нужна увольнению — шаг «закрыть в Академии».
+    await markAcademyInvited(actor.id);
     return deliveryResult(actor, target, { sent: "ссылка на Академию" }, { selfContained: true });
   },
 };

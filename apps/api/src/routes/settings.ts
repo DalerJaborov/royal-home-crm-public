@@ -991,7 +991,7 @@ const settingsUpdateSchema = z.object({
   telegramDiscussionGroupId: z.string().max(100).optional(),
   /** Сколько карточек объектов Шабнам шлёт за раз (29.11.2026, рубильник shabnamPropertyCardsEnabled). */
   shabnamPropertyCardsCount: z.number().int().min(1).max(5).optional(),
-  /** Группы цепочки новичка по порядку: Академия, затем Royal Home (29.11.2026, lib/newcomerChain.ts). */
+  /** Группы цепочки новичка по порядку (сейчас одна — Royal Home); Академия — бот, её шаг отдельный (lib/academyInvite.ts). */
   newcomerGroupChatIds: z.array(z.string().trim().regex(/^-\d{5,20}$/, "Номер группы вида -1001234567890")).max(5).optional(),
   telegramDirectMessagesEnabled: z.boolean().optional(),
   /** Ручная передача видео монтажёру через Telegram (01.09.2026, lib/videoHandoff.ts) —

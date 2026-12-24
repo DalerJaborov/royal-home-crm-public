@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4762,
+  "forks": 4765,
   "mounts": 93,
   "cron": 176,
   "jobs": 38,
@@ -4385,9 +4385,9 @@
      "c": [
       {
        "k": "do",
-       "t": "res.status(403).json({ error: \"Стажёров назначает и выпускает директор или администратор\" });",
+       "t": "res.status(403).json({ error: TRAINEE_ACTOR_ERROR });",
        "a": [
-        "ответ 403 — «Стажёров назначает и выпускает директор или администратор»"
+        "ответ 403"
        ],
        "c": []
       },
@@ -5709,9 +5709,9 @@
      "c": [
       {
        "k": "do",
-       "t": "const parsed = agentCreateSchema.safeParse(raw);",
+       "t": "const parsed = staffCreateSchema.safeParse(raw);",
        "a": [
-        "проверяет данные схемой agentCreateSchema"
+        "проверяет данные схемой staffCreateSchema"
        ],
        "c": []
       },
@@ -5761,6 +5761,36 @@
         {
          "k": "do",
          "t": "return fail(403, roleDenied);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "isTrainee && rest.role !== \"AGENT\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(400, TRAINEE_ROLE_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "isTrainee && actor.role !== \"DIRECTOR\" && actor.role !== \"ADMIN\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, TRAINEE_ACTOR_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -5838,11 +5868,34 @@
       },
       {
        "k": "do",
-       "t": "const agent = await prisma.agent.create({ data: { ...rest, sipExtension } });",
+       "t": "const agent = await prisma.agent.create({ data: { ...rest, sipExtension, ...(isTrainee ? { isTrainee: true, t…",
        "a": [
         "создаёт в базе: agent"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "isTrainee",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "invalidateTrainingScopeCache();",
+         "a": [
+          "зовёт invalidateTrainingScopeCache()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "logSystemAudit(\"AGENT_TRAINEE_ON\", \"Agent\", agent.id, { by: actor.id, atCreate: true });",
+         "a": [
+          "зовёт logSystemAudit()"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "if",

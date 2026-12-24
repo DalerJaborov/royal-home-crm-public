@@ -60,6 +60,18 @@ import {
   type StaffOutcome,
 } from "../../../lib/staffAdmin.js";
 import { maskStaffPhone } from "./staffPrivacy.js";
+import { TRAINEE_ROLE_ERROR } from "../../../lib/trainee/eligibility.js";
+import { asksForTrainee } from "../../../lib/trainee/traineeWords.js";
+
+/** Отказ модели, когда стажёра заводит не директор/админ: ответ «заведу обычным» дал бы человеку живые заявки. */
+export const TRAINEE_CREATE_REFUSAL =
+  "Стажёров заводят директор или администратор. Обычным агентом его не заводи: живые заявки пошли бы ему сразу. " +
+  "Скажи, чтобы попросили директора или администратора.";
+/** В словах человека «стажёр», а флага нет — не угадываем, переспрашиваем (24.12.2026). */
+export const TRAINEE_UNCLEAR_REFUSAL =
+  "В просьбе сказано, что это стажёр, а карточка без стажёра. Заведи с trainee: true и ролью AGENT. " +
+  "Если не ясно, переспроси один раз прямо: стажёр или обычный агент, который сразу получает заявки. " +
+  "Ответил «обычный» — заведи с trainee: false в следующем ходе, не спрашивай снова.";
 import { assertNamesakeClear, assertNamesakeRoleChange } from "../../../lib/staffNamesake.js";
 import { readStaffAccessRevocation } from "../../../lib/staffAccessRevocation.js";
 import { propertiesOwnedByWhere } from "../../../lib/propertyHandover.js";
@@ -257,6 +269,8 @@ const createArgs = z.object({
   role: z.enum(ROLES),
   email: z.string().trim().email().optional(),
   sipExtension: z.string().trim().regex(/^\d{3,5}$/).optional(),
+  /** Стажёр (24.12.2026): отмечается в той же записи, что и учётка, — живые заявки ему не идут ни на миг. */
+  trainee: z.boolean().optional(),
 });
 
 export const createStaffTool = staffTool({
@@ -265,7 +279,9 @@ export const createStaffTool = staffTool({
   description:
     "Завести нового сотрудника (учётку CRM): имя, телефон-логин, роль. Зови, когда директор просит добавить/принять на работу " +
     "сотрудника. Роль — одна из: " + ROLES.map((r) => `${r} (${roleLabel(r)})`).join(", ") + ". Если роль или телефон не названы — " +
-    "сначала спроси. Инструмент ничего не меняет сам: карточка «было → станет», исполняет человек кнопкой." + STEP_UP_NOTE,
+    "сначала спроси. Стажёр, ученик, практикант, интерн, коромӯз, «на обучение», «пока учится» — это trainee: true и роль AGENT: живые заявки и звонки ему " +
+    "не идут, он учится на тренировках и в Академии; потом его выпускают в агенты. Не заводи стажёра обычным агентом, чтобы " +
+    "отметить потом: CRM сверяет флаг со словами человека и откажет. В словах стажёр, а нужен ли он, не ясно — спроси; trainee: false — только после ответа человека «обычный». Инструмент ничего не меняет сам: карточка «было → станет», исполняет человек кнопкой." + STEP_UP_NOTE,
   parameters: {
     type: "object",
     properties: {
@@ -274,6 +290,7 @@ export const createStaffTool = staffTool({
       role: { type: "string", enum: [...ROLES] },
       email: { type: "string" },
       sipExtension: { type: "string", description: "Внутренний номер, если назван; иначе CRM выдаст сама" },
+      trainee: { type: "boolean", description: "true — стажёр (только с ролью AGENT): живые заявки не получает, пока его не выпустят" },
     },
     required: ["fullName", "phone", "role"],
   },
@@ -284,27 +301,45 @@ export const createStaffTool = staffTool({
     const taken = await prisma.agent.findFirst({ where: { phone: { in: staffPhoneLookupForms(args.phone) } }, select: { id: true } });
     return { phoneTaken: taken !== null };
   },
-  async preview(args, snap, staff) {
+  async preview(args, snap, staff, actor) {
     if (await forbiddenDirectorTarget(staff, undefined, args.role)) throw new AssistantActionError(403, "FORBIDDEN", "Создавать директора может только директор");
     const roleDenied = forbiddenRoleGrant(staff, undefined, args.role);
     if (roleDenied) throw new AssistantActionError(403, "FORBIDDEN", roleDenied);
     if (snap.phoneTaken) throw new AssistantActionError(409, "CONFLICT", "Агент с таким телефоном уже существует");
+    // Стажёр (24.12.2026): флаг сверяется со словами человека этого хода, а не только с тем, что передала модель.
+    const leader = staff.role === "DIRECTOR" || staff.role === "ADMIN";
+    const wordsAskTrainee = asksForTrainee(actor.sourceText);
+    if ((args.trainee === true || wordsAskTrainee) && !leader) throw new AssistantActionError(403, "FORBIDDEN", TRAINEE_CREATE_REFUSAL);
+    // В словах этого хода стажёр, а флаг не true (нет или false) — не заводим, переспрашиваем. Модель не может сама
+    // решить «обычный» в том же ходе. Круга нет: ответ на уточнение («обычный агент») стажёра не называет и проходит.
+    if (args.trainee !== true && wordsAskTrainee) throw new AssistantActionError(409, "TRAINEE_UNCLEAR", TRAINEE_UNCLEAR_REFUSAL);
+    if (args.trainee && args.role !== "AGENT") throw new AssistantActionError(400, "BAD_REQUEST", TRAINEE_ROLE_ERROR);
     return {
-      title: `👤 Новый сотрудник: ${plainField(args.fullName, 80)}`,
+      title: `👤 ${args.trainee ? "Новый стажёр" : "Новый сотрудник"}: ${plainField(args.fullName, 80)}`,
       was: { Сотрудник: "нет в CRM" },
       becomes: {
         Имя: plainField(args.fullName, 80),
         Телефон: args.phone,
         Роль: roleLabel(args.role),
+        // Всегда одной строкой, чтобы директор видел до нажатия, получит ли человек живые заявки.
+        Стажёр: args.role !== "AGENT"
+          ? "нет (стажёром бывает только агент по продажам)"
+          : args.trainee ? "да, заявки не получает" : "нет, сразу получает заявки клиентов",
         "Внутр. номер": args.sipExtension ?? "выдаст CRM",
         ...(args.email ? { Почта: args.email } : {}),
       },
-      risk: `Войдёт по коду на этот телефон. Права — по роли «${roleLabel(args.role)}».`,
+      risk: `Войдёт по коду на этот телефон. Права — по роли «${roleLabel(args.role)}».${args.trainee ? " Живые заявки и звонки клиентов ему не придут." : ""}`,
     };
   },
   async execute(args, staff, actor) {
-    const body = unwrap(await createStaffMember(staff, args, via(actor))) as { id: string; fullName: string; extensionNote?: string };
-    return { result: { agentId: body.id, fullName: body.fullName, href: `/team/${body.id}`, note: body.extensionNote ?? null }, entityId: body.id };
+    const { trainee, ...card } = args;
+    const body = unwrap(await createStaffMember(staff, { ...card, ...(trainee ? { isTrainee: true } : {}) }, via(actor))) as {
+      id: string; fullName: string; isTrainee?: boolean; extensionNote?: string;
+    };
+    return {
+      result: { agentId: body.id, fullName: body.fullName, trainee: body.isTrainee === true, href: `/team/${body.id}`, note: body.extensionNote ?? null },
+      entityId: body.id,
+    };
   },
   allowed: (actor) => has(actor, "agents.manage"),
 });
