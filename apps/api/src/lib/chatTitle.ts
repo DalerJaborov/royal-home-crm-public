@@ -6,6 +6,7 @@ import { buildChatInterest, type ChatInterest, type ChatInterestProperty } from 
 import { clientNamePhoneSafe, clientPhoneFor } from "./clientPhone.js";
 import { HIDDEN_ORIGIN_NAME, clientNameFor } from "./clientOrigin.js";
 import { findConversationDossiers } from "./contactProfiles.js";
+import { foreignDossiers } from "./chatScope.js";
 
 /**
  * НАЗВАНИЕ ЧАТА — ОДНА ДВЕРЬ (владелец 24.12.2026: «почему чаты приходят без имени… чтобы было легче их находить»).
@@ -93,7 +94,7 @@ function propertyIdOf(row: FactsRow): string | null {
  * Объект рекламы здесь — только подпись (о каком объекте человек написал), решений по нему не принимается: решения
  * идут через lib/conversationProperty.ts. Объект из Корзины в подпись не попадает (его не видно в каталоге).
  */
-export async function loadChatRowFacts(sourceIds: readonly string[]): Promise<Map<string, ChatRowFacts>> {
+export async function loadChatRowFacts(sourceIds: readonly string[], ownAgentId: string | null): Promise<Map<string, ChatRowFacts>> {
   const out = new Map<string, ChatRowFacts>();
   if (sourceIds.length === 0) return out;
   const bot = sourceIds.filter((id) => !id.startsWith(TG_PREFIX) && !id.startsWith(DIRECT_PREFIX));
@@ -119,12 +120,16 @@ export async function loadChatRowFacts(sourceIds: readonly string[]): Promise<Ma
   // Досье строки — одной функцией читателей (своя ссылка чата → цепочка слияний; нет ссылки — признак канала), пакетом.
   const dossierOf = await findConversationDossiers(new Map([...a, ...b, ...c].map((row) => [row.id,
     { channel: row.channel, subscriberId: row.subscriberId, contactProfileId: row.ownProfileId }] as const)));
+  // Досье клиента другого агента не подписывает строку и не даёт фото: право на чат не даёт права на чужую карточку.
+  const foreign = await foreignDossiers([...dossierOf.values()], ownAgentId);
   const profileRows = dossierOf.size ? await prisma.contactProfile.findMany({ where: { id: { in: [...new Set(dossierOf.values())] } },
     select: { id: true, category: true, facts: true, avatarKey: true } }) : [];
   const profileById = new Map(profileRows.map((p) => [p.id, p]));
   const rows: FactsRow[] = [...a, ...b, ...c].map((row) => {
-    const p = profileById.get(dossierOf.get(row.id) ?? "");
-    return { ...row, profileId: p?.id ?? null, category: p?.category ?? null, facts: p?.facts ?? null, avatarKey: p?.avatarKey ?? null };
+    const dossierId = dossierOf.get(row.id);
+    const dossier = dossierId && !foreign.has(dossierId) ? profileById.get(dossierId) : undefined;
+    return { id: row.id, draft: row.draft, operator: row.operator, focusPropertyId: row.focusPropertyId, adProperty: row.adProperty,
+      channel: row.channel, subscriberId: row.subscriberId, ownProfileId: row.ownProfileId, profileId: dossier?.id ?? null, category: dossier?.category ?? null, facts: dossier?.facts ?? null, avatarKey: dossier?.avatarKey ?? null };
   });
   const propertyIds = [...new Set(rows.map(propertyIdOf).filter((id): id is string => !!id))];
   const properties = new Map<string, ChatInterestProperty>();

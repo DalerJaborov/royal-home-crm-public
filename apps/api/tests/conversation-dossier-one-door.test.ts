@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
  * заявки — бот теряет историю. Поэтому:
  *  1. ссылку существующего чата не пишет никто, кроме слияния досье (lib/contactProfiles.ts — действие человека; без
  *     перепривязки чат со ссылкой на надгробие молчит навсегда). Ручная привязка к карточке (lib/conversationClientLink.ts)
- *     передаёт `data` переменной и здесь не видна — не добавлять новых таких;
+ *     передаёт `data` переменной — отдельная проверка ниже: ссылка меняется только вместе с самим клиентом;
  *  2. чат создаётся только дверью области (вставка несёт ГОТОВЫЙ id, проверенный «не слито» под FOR SHARE) и архивом YouTube;
  *  3. досье нового чата ищется ДО транзакции приёма (dossierForNewChat), не внутри неё;
  *  4. читатели (панель, список, касания, фото, старый путь) ищут досье одной функцией findConversationDossier(s);
@@ -67,6 +67,10 @@ describe("досье чата — одна дверь", () => {
     const rawUpdates = sources.filter(({ file, text }) => !PROFILE_WRITERS.has(file) &&
       /UPDATE\s+"BotConversation"[^`]*"contactProfileId"\s*=/.test(text)).map(({ file }) => file);
     expect([...offenders, ...rawUpdates]).toEqual([]);
+    // Ручная привязка — единственное исключение с `data` переменной: у чата того же клиента ссылка не трогается.
+    expect(text("lib/conversationClientLink.ts")).toContain("target && conversation.clientId !== client.id ? { contactProfileId: target.id }");
+    const byVariable = sources.filter(({ text }) => botConversationWrites(text).some(w => /^\(\{[^}]*\}, data(?:\s*[,}]|: [a-z]\w*\s*[,}])/i.test(w.argument)) && /contactProfileId: /.test(text)).map(({ file }) => file);
+    expect(byVariable).toEqual(["lib/conversationClientLink.ts"]);
     // Слияние меняет ссылку только вместе с надгробием, под замком обеих записей.
     expect(text("lib/contactProfiles.ts")).toMatch(/FOR UPDATE`;[\s\S]*botConversation\.updateMany\(\{\s*where: \{ contactProfileId: source\.id \}/);
   });
@@ -103,7 +107,7 @@ describe("досье чата — одна дверь", () => {
 
   it("читатели ищут досье одной функцией; воркер ядра ставит досье после хода", () => {
     expect(text("lib/customerDmCoreContext.ts")).toMatch(/scheduleConversationDossier\(ticket\.conversationId\)/);
-    expect(text("routes/conversations.ts")).toContain("contactProfileView(await findConversationDossier(conversation)");
+    expect(text("routes/conversations.ts")).toContain("contactProfileView(await visibleDossier(await findConversationDossier(conversation), chatScopeAgentId(req))");
     expect(text("lib/chatTitle.ts")).toContain("findConversationDossiers(");
     expect(text("lib/chatTitle.ts")).not.toMatch(/JOIN "ContactProfile" p ON p\.id = c\."contactProfileId"/);
     for (const file of ["lib/inboundSideEffects.ts", "lib/chatPeerName.ts", "messengers/conversationStore.ts",

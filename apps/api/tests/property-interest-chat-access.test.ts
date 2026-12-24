@@ -40,6 +40,8 @@ import type { CustomerTransportReference } from "../src/lib/customerConversation
 const { app } = await import("../src/app.js");
 const { linkConversationProperty } = await import("../src/lib/propertyVoice/linkConversation.js");
 const { defaultPauseForSender, OPERATOR_REPLY_PAUSE_MS, OPERATOR_REPLY_PAUSE_MS_SHORT } = await import("../src/lib/conversationDelivery.js");
+const { identitiesForMessengerChannel } = await import("../src/lib/contactProfiles.js");
+const { loadChatRowFacts } = await import("../src/lib/chatTitle.js");
 const { propertyInterestChatAgentIds } = await import("../src/lib/ownBotConversationScope.js");
 const { claimPropertyChatReply, rollbackPropertyChatReply } = await import("../src/lib/propertyChatReply.js");
 const { notifyPropertyChatMessage } = await import("../src/lib/propertyChatMessageAlert.js");
@@ -432,6 +434,28 @@ describe("Переписка по своему объекту до оформл�
     const list = await authGet(`/conversations?q=${label}`);
     expect(list.body.items.map((c: { id: string }) => c.id)).not.toContain(anonymousId);
     await prisma.contactProfile.update({ where: { id: profileId }, data: { clientId: null } });
+  });
+
+  it("старый чат без ссылки: досье клиента другого агента не видно ни в панели, ни в списке; досье без карточки — видно", async () => {
+    // Чат по моему объекту, досье нашлось по номеру (признак канала), а не по ссылке чата (ревью 24.12.2026).
+    const chatId = await conversation("unlinked-dossier");
+    await linkConversationProperty({ conversationId: chatId, propertyId, source: "NUMBER_IN_TEXT" });
+    const dossier = await prisma.contactProfile.create({ data: { displayName: `${label}-звонок`, nameSource: "self", category: "BUYER",
+      identities: { create: identitiesForMessengerChannel("WHATSAPP", peers.get(chatId)!).filter(i => i.trust === "TRANSPORT")
+        .map(i => ({ kind: i.kind, value: i.value, trust: i.trust })) } } });
+    profiles.push(dossier.id);
+    const open = async () => {
+      const res = await authGet(`/conversations/${chatId}`);
+      expect(res.status).toBe(200);
+      return res.body.contact as { id: string } | null;
+    };
+    expect((await open())?.id).toBe(dossier.id);
+
+    const foreign = await prisma.botConversation.findUniqueOrThrow({ where: { id: foreignId } });
+    await prisma.contactProfile.update({ where: { id: dossier.id }, data: { clientId: foreign.clientId } });
+    expect(await open()).toBeNull();
+    expect((await loadChatRowFacts([chatId], ownerId)).get(chatId)?.profileId).toBeNull();
+    expect((await loadChatRowFacts([chatId], null)).get(chatId)?.profileId).toBe(dossier.id);
   });
 
   it("старый id слитого досье не обходит владельца живого досье", async () => {

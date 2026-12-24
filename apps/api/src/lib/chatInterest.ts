@@ -109,7 +109,7 @@ const unitFactor = (unit: string | undefined): number | null =>
  *  - число меньше тысячи без единицы и без валюты («500», «500-700») — неизвестно, сомони это или тысячи: null;
  *  - три числа и больше, два числа без связки «до/-», диапазон наоборот, больше предела (номер телефона) — null.
  */
-function amountWords(value: unknown): { text: string; range: boolean } | null {
+function amountWords(value: unknown): { text: string; bound: "range" | "min" | "max" | "unclear" } | null {
   if (typeof value !== "string") return null;
   const flat = value.replace(/(\d)[\s\u00a0](?=\d{3}(\D|$))/g, "$1");
   const found = [...flat.matchAll(AMOUNT_RE)];
@@ -132,14 +132,29 @@ function amountWords(value: unknown): { text: string; range: boolean } | null {
     amounts.push(n);
   }
   const cur = dollars ? " $" : "";
-  if (amounts.length === 1) return { text: `${fmt(amounts[0]!)}${cur}`, range: false };
+  if (amounts.length === 1) return { text: `${fmt(amounts[0]!)}${cur}`, bound: singleBound(flat, found[0]!) };
   if (amounts[0]! >= amounts[1]!) return null;
-  return { text: `от ${fmt(amounts[0]!)} до ${fmt(amounts[1]!)}${cur}`, range: true };
+  return { text: `от ${fmt(amounts[0]!)} до ${fmt(amounts[1]!)}${cur}`, bound: "range" };
 }
 
-/** Бюджет покупателя словами: одно число — «до X» (потолок), диапазон — как сказал. */
-function buyerBudget(amount: { text: string; range: boolean } | null): string | null {
-  return amount ? (amount.range ? amount.text : `до ${amount.text}`) : null;
+/**
+ * Одно число: потолок или нижняя граница? «От 500 тыс» и «больше 500» — это «от», а не «до» (ревью 24.12.2026).
+ * Таджикские «аз», «зиёд», «кам», «боло» без второго числа читаются и так и так («аз 500 ҳазор зиёд не» — не больше) — не пишем.
+ */
+function singleBound(flat: string, found: RegExpMatchArray): "min" | "max" | "unclear" {
+  const before = flat.slice(0, found.index).toLowerCase();
+  const after = flat.slice(found.index! + found[0].length).toLowerCase();
+  if (/(?:^|[^а-яёҳқғӯӣҷ])(?:аз|зиёд|кам|боло)(?![а-яёҳқғӯӣҷ])/u.test(`${before} | ${after}`)) return "unclear";
+  if (/не\s+(?:больше|более|выше|дороже)(?:\s+чем)?\s*$/u.test(before)) return "max";
+  if (/(?:^|[^а-яё])(?:от|больше|более|выше|дороже|свыше|минимум|не\s+(?:меньше|менее|ниже|дешевле))(?:\s+чем)?\s*$/u.test(before)) return "min";
+  if (/^\s*[^\d,.;]{0,12}?(?:\+|и\s+(?:больше|более|выше|дороже)|минимум)/u.test(after)) return "min";
+  return "max";
+}
+
+/** Бюджет покупателя словами: одно число — «до X» (потолок) или «от X», диапазон — как сказал, неясно — ничего. */
+function buyerBudget(amount: ReturnType<typeof amountWords>): string | null {
+  if (!amount || amount.bound === "unclear") return null;
+  return amount.bound === "range" ? amount.text : `${amount.bound === "min" ? "от" : "до"} ${amount.text}`;
 }
 
 export interface OperatorMemory {

@@ -22746,7 +22746,7 @@
     },
     {
      "k": "do",
-     "t": "const contact = await contactProfileView(await findConversationDossier(conversation), { canSeeOrigin, canSeeP…",
+     "t": "const contact = await contactProfileView(await visibleDossier(await findConversationDossier(conversation), ch…",
      "a": [
       "зовёт contactProfileView()"
      ],
