@@ -29,6 +29,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   "aiAgentShowingAutoBookEnabled",
   "aiJobSeekerAutoDetachEnabled",
   "dealStaleBuyersEnabled",
+  // 24.12.2026: дозвон до нового клиента обязателен (apps/api/src/lib/mustReach.ts), ВКЛ по умолчанию.
+  "mustReachEnabled",
   "notifyClientWaitingEnabled",
   "notifyRobotTookCallEnabled",
   "notifyTrashAnomalyEnabled",
@@ -300,6 +302,11 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Застой: покупатель без сделки",
     on: "Покупателю без сделки дольше срока из «Застой сделки» агенту ставится задача «Закройте сделку».",
     off: "По покупателям эта задача не ставится.",
+  },
+  mustReachEnabled: {
+    title: "Дозвониться до нового клиента",
+    on: "По каждой новой заявке агенту одна задача «Дозвониться»: днём — сегодня, вечером и в выходной — утром. Недозвон переносит её, руководителю вечером одна сводка.",
+    off: "Новые задачи «Дозвониться» не ставятся и вечерней сводки нет. Уже поставленные закрываются как обычно.",
   },
   notifyClientWaitingEnabled: {
     title: "Напоминание «клиент молчит 30 минут»",
@@ -718,7 +725,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     title: "ИИ решает за агента",
     keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "recordingsWaitMp3Enabled", "callTranscribeTalkedOnlyEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
-  { id: "tasks", title: "Задачи", keys: ["dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
+  { id: "tasks", title: "Задачи", keys: ["mustReachEnabled", "dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
     id: "notifications",
     title: "Уведомления",

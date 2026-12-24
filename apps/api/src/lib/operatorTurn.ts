@@ -26,6 +26,7 @@ import { leadOnlyCardAgentActive } from "./leadOnlyHandover.js";
 import { contactWhenWithoutAgent } from "./handoffPromise.js";
 import { isReviewerConversation } from "./botReviewers.js";
 import { contactPromiseUnkept } from "./contactPromiseUnkept.js";
+import { mustReachPromiseOverdue } from "./mustReach.js";
 import { resolveConversationProperty } from "./conversationProperty.js";
 
 
@@ -175,6 +176,9 @@ export async function loadOperatorTurnSetup(input: {
     // Только у клиента с карточкой: обещание связаться уже звучало, звонка и ответа сотрудника после него не было.
     ...(clientId && contactPromiseUnkept(row?.messages, row?.client?.lastAgentAttemptAt ?? null, now,
       { start: input.config.workHoursStart, end: input.config.workHoursEnd }) ? { promiseUnkept: true } : {}),
+    // Задача «Дозвониться» просрочена (lib/mustReach.ts): бот второй раз звонок не обещает; сигнал — только на напоминание
+    // клиента, один на обязанность (24.12.2026, поток P, пункт E; ревью 24.12, п.4).
+    ...(clientId && (await mustReachPromiseOverdue(clientId, now).catch(() => false)) ? { reachOverdue: true } : {}),
   };
   return { ctx, stored: row?.leadOnlyPending ?? null, state, clientId };
 }

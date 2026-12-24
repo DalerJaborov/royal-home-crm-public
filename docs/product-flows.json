@@ -1,10 +1,10 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 828,
-  "forks": 4726,
-  "mounts": 92,
-  "cron": 175,
+  "endpoints": 831,
+  "forks": 4742,
+  "mounts": 93,
+  "cron": 176,
   "jobs": 37,
   "hidden": 0
  },
@@ -46733,6 +46733,194 @@
     {
      "k": "do",
      "t": "res.json({ tasksToday: numbers.tasksToday, leadsYesterday: numbers.leadsYesterday, dealsYesterday: numbers.de…",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/clients/:id/personal-phone",
+   "mount": "/api/v1/must-reach",
+   "full": "/api/v1/must-reach/clients/:id/personal-phone",
+   "file": "apps/api/src/routes/mustReach.ts",
+   "router": "mustReachRouter",
+   "top": "apps/api/src/routes/mustReach.ts::mustReachRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!card",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Клиент не найден\" });",
+       "a": [
+        "ответ 404 — «Клиент не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const own = scopeToOwnAgent(req);",
+     "a": [
+      "зовёт scopeToOwnAgent()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "card.access !== \"full\" || (own && card.client.assignedAgentId !== own && !can(req, \"clients.assign\"))",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
+       "a": [
+        "ответ 403 — «Недостаточно прав»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const closed = await closeMustReachDuty(card.client.id, \"personal_phone\", { actorId: req.agent!.id });",
+     "a": [
+      "зовёт closeMustReachDuty()"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "closed",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "logAudit(req, \"MUST_REACH_PERSONAL_PHONE\", \"Client\", card.client.id, {});",
+       "a": [
+        "зовёт logAudit()"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ closed, duty: await mustReachCardView(card.client.id) });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/clients/:id",
+   "mount": "/api/v1/must-reach",
+   "full": "/api/v1/must-reach/clients/:id",
+   "file": "apps/api/src/routes/mustReach.ts",
+   "router": "mustReachRouter",
+   "top": "apps/api/src/routes/mustReach.ts::mustReachRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!card",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(404).json({ error: \"Клиент не найден\" });",
+       "a": [
+        "ответ 404 — «Клиент не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "card.access === \"denied\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
+       "a": [
+        "ответ 403 — «Недостаточно прав»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ duty: await mustReachCardView(card.client.id) });",
+     "a": [
+      "ответ 200"
+     ],
+     "c": []
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/stats",
+   "mount": "/api/v1/must-reach",
+   "full": "/api/v1/must-reach/stats",
+   "file": "apps/api/src/routes/mustReach.ts",
+   "router": "mustReachRouter",
+   "top": "apps/api/src/routes/mustReach.ts::mustReachRouter",
+   "guards": [
+    "предел частоты запросов",
+    "общий предел частоты запросов",
+    "idempotencyGuard",
+    "pultWriteRefresh",
+    "вход выполнен",
+    "есть право: clients.assign"
+   ],
+   "handlerRef": null,
+   "tree": [
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные параметры\", details: parsed.error.flatten() });",
+       "a": [
+        "ответ 400 — «Неверные параметры»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "res.json({ rows: await mustReachStats(parsed.data.days) });",
      "a": [
       "ответ 200"
      ],
@@ -112071,6 +112259,14 @@
          ]
         },
         {
+         "k": "do",
+         "t": "const closedBy = await closeReasonBeforeDial(row);",
+         "a": [
+          "зовёт closeReasonBeforeDial()"
+         ],
+         "c": []
+        },
+        {
          "k": "if",
          "t": "closedBy",
          "a": [],
@@ -112503,6 +112699,14 @@
          "t": "для каждого: const row of candidates",
          "a": [],
          "c": [
+          {
+           "k": "do",
+           "t": "const closedBy = await closeReasonBeforeDial(row);",
+           "a": [
+            "зовёт closeReasonBeforeDial()"
+           ],
+           "c": []
+          },
           {
            "k": "if",
            "t": "closedBy",
@@ -113230,6 +113434,101 @@
       {
        "k": "do",
        "t": "reportCronTickError(\"Ошибка дайджеста\", err);",
+       "a": [
+        "зовёт reportCronTickError()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const reason = markCronTickFailed(label, err);",
+         "a": [
+          "зовёт markCronTickFailed()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"cron\", `${tick ? `Крон «${tick.name}»` : \"Крон\"}: ${label} — ${reason}`, { stack: err in…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "reportCronTickError() — apps/api/src/lib/cronHeartbeat.ts"
+      }
+     ]
+    }
+   ],
+   "file": "apps/api/src/cron.ts"
+  },
+  {
+   "id": "must-reach",
+   "when": "*/5 * * * *",
+   "tree": [
+    {
+     "k": "try",
+     "t": "пробует",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "const r = await runMustReachTick();",
+       "a": [
+        "зовёт runMustReachTick()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "let settings = await loadMustReachSettings();",
+         "a": [
+          "зовёт loadMustReachSettings()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!settings.enabled || !settings.since",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return result;",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "runMustReachTick() — apps/api/src/lib/mustReach.ts"
+      },
+      {
+       "k": "if",
+       "t": "r.opened || r.closed || r.rolled || r.proposed",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.log(`[cron] Дозвониться: открыто ${r.opened}, закрыто ${r.closed}, перенесено ${r.rolled}, предложено…",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "если сорвалось",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "reportCronTickError(\"Ошибка задачи «Дозвониться до клиента»\", err);",
        "a": [
         "зовёт reportCronTickError()"
        ],
@@ -140098,6 +140397,224 @@
         "ошибка Error — «result.reason»"
        ],
        "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "result.status === \"needs_review\" && result.reason === \"phone_collision\"",
+     "a": [],
+     "c": [
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await logSystemError(\"background-jobs\", \"Клиент оставил в переписке номер, который уже есть у другой карточки…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": [
+          {
+           "k": "do",
+           "t": "message = maskPhoneNumbersInText(String(message));",
+           "a": [
+            "зовёт maskPhoneNumbersInText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "message = redactSecretsInText(message);",
+           "a": [
+            "зовёт redactSecretsInText()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "context && (context.url || context.stack)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
+             "a": [
+              "зовёт redactSecretsInText()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "isPrivateOperation()",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "source = \"investigation\";",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "source === \"investigation\"",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "context = { ...context, silent: true };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "isShuttingDown()",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
+             "a": [
+              "пишет строку в журнал сервера"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "return;",
+             "a": [
+              "дальше не идёт, ничего не меняя"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "try",
+           "t": "пробует",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
+             "a": [
+              "читает в базе: errorLog"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "recent",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "return;",
+               "a": [
+                "дальше не идёт, ничего не меняя"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "do",
+             "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
+             "a": [
+              "читает в базе: errorLog"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
+             "a": [
+              "создаёт в базе: errorLog"
+             ],
+             "c": []
+            },
+            {
+             "k": "if",
+             "t": "!context?.quietPult",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "requestPultSnapshot();",
+               "a": [
+                "зовёт requestPultSnapshot()"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "!everSeen && !context?.silent",
+             "a": [],
+             "c": [
+              {
+               "k": "try",
+               "t": "пробует",
+               "a": [],
+               "c": []
+              },
+              {
+               "k": "catch",
+               "t": "если сорвалось",
+               "a": [],
+               "c": []
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "k": "catch",
+           "t": "если сорвалось",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
+             "a": [
+              "пишет строку в журнал сервера"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ],
+         "from": "logSystemError() — apps/api/src/lib/systemError.ts"
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "console.warn(\"customer_intake_collision_diagnostic_unavailable\");",
+         "a": [
+          "пишет строку в журнал сервера"
+         ],
+         "c": []
+        }
+       ]
       }
      ]
     },

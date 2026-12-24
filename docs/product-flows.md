@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **828**. Развилок в самих путях: **2621**; вместе с задачами по расписанию и фоновыми заданиями — **4726**. Модулей: **92**.
+Путей: **831**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4742**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -10436,6 +10436,51 @@
 - const allErrorGroups = groupErrorLogEntries(actionableRows);
   · зовёт groupErrorLogEntries()
 - res.json({ tasksToday: numbers.tasksToday, leadsYesterday: numbers.leadsYesterday, dealsYesterday: numbers.de…
+  · ответ 200
+
+## /api/v1/must-reach
+
+### POST /api/v1/must-reach/clients/:id/personal-phone
+
+`apps/api/src/routes/mustReach.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !card
+  - return res.status(404).json({ error: "Клиент не найден" });
+    · ответ 404 — «Клиент не найден»
+- const own = scopeToOwnAgent(req);
+  · зовёт scopeToOwnAgent()
+- если card.access !== "full" || (own && card.client.assignedAgentId !== own && !can(req, "clients.assign"))
+  - return res.status(403).json({ error: "Недостаточно прав" });
+    · ответ 403 — «Недостаточно прав»
+- const closed = await closeMustReachDuty(card.client.id, "personal_phone", { actorId: req.agent!.id });
+  · зовёт closeMustReachDuty()
+- если closed
+  - logAudit(req, "MUST_REACH_PERSONAL_PHONE", "Client", card.client.id, {});
+    · зовёт logAudit()
+- res.json({ closed, duty: await mustReachCardView(card.client.id) });
+  · ответ 200
+
+### GET /api/v1/must-reach/clients/:id
+
+`apps/api/src/routes/mustReach.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
+
+- если !card
+  - return res.status(404).json({ error: "Клиент не найден" });
+    · ответ 404 — «Клиент не найден»
+- если card.access === "denied"
+  - return res.status(403).json({ error: "Недостаточно прав" });
+    · ответ 403 — «Недостаточно прав»
+- res.json({ duty: await mustReachCardView(card.client.id) });
+  · ответ 200
+
+### GET /api/v1/must-reach/stats
+
+`apps/api/src/routes/mustReach.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: clients.assign
+
+- если !parsed.success
+  - return res.status(400).json({ error: "Неверные параметры", details: parsed.error.flatten() });
+    · ответ 400 — «Неверные параметры»
+- res.json({ rows: await mustReachStats(parsed.data.days) });
   · ответ 200
 
 ## /api/v1/oversight
@@ -24909,6 +24954,8 @@
     - если !row
       - return "idle";
         · дословно из кода
+    - const closedBy = await closeReasonBeforeDial(row);
+      · зовёт closeReasonBeforeDial()
     - если closedBy
       - await closeRow(row.id, closedBy.status, closedBy.reason);
         · зовёт closeRow()
@@ -24998,6 +25045,8 @@
     - const companyCal = redialCalendar(settings);
       · зовёт redialCalendar()
     - для каждого: const row of candidates
+      - const closedBy = await closeReasonBeforeDial(row);
+        · зовёт closeReasonBeforeDial()
       - если closedBy
         - await closeRow(row.id, closedBy.status, closedBy.reason);
           · зовёт closeRow()
@@ -25158,6 +25207,27 @@
     · пишет строку в журнал сервера
 - если сорвалось
   - reportCronTickError("Ошибка дайджеста", err);
+    · зовёт reportCronTickError()
+    - const reason = markCronTickFailed(label, err);
+      · зовёт markCronTickFailed()
+    - void logSystemError("cron", `${tick ? `Крон «${tick.name}»` : "Крон"}: ${label} — ${reason}`, { stack: err in…
+      · запись в журнал ошибок
+
+### must-reach — */5 * * * *
+
+- пробует
+  - const r = await runMustReachTick();
+    · зовёт runMustReachTick()
+    - let settings = await loadMustReachSettings();
+      · зовёт loadMustReachSettings()
+    - если !settings.enabled || !settings.since
+      - return result;
+        · дословно из кода
+  - если r.opened || r.closed || r.rolled || r.proposed
+    - console.log(`[cron] Дозвониться: открыто ${r.opened}, закрыто ${r.closed}, перенесено ${r.rolled}, предложено…
+      · пишет строку в журнал сервера
+- если сорвалось
+  - reportCronTickError("Ошибка задачи «Дозвониться до клиента»", err);
     · зовёт reportCronTickError()
     - const reason = markCronTickFailed(label, err);
       · зовёт markCronTickFailed()
@@ -30906,6 +30976,50 @@
 - если result.status === "unavailable" && ["turn_not_settled", "intake_read_unavailable"].includes(result.reason)
   - throw new Error(result.reason);
     · ошибка Error — «result.reason»
+- если result.status === "needs_review" && result.reason === "phone_collision"
+  - пробует
+    - await logSystemError("background-jobs", "Клиент оставил в переписке номер, который уже есть у другой карточки…
+      · запись в журнал ошибок
+      - message = maskPhoneNumbersInText(String(message));
+        · зовёт maskPhoneNumbersInText()
+      - message = redactSecretsInText(message);
+        · зовёт redactSecretsInText()
+      - если context && (context.url || context.stack)
+        - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
+          · зовёт redactSecretsInText()
+      - если isPrivateOperation()
+        - source = "investigation";
+          · дословно из кода
+      - если source === "investigation"
+        - context = { ...context, silent: true };
+          · дословно из кода
+      - если isShuttingDown()
+        - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
+          · пишет строку в журнал сервера
+        - return;
+          · дальше не идёт, ничего не меняя
+      - пробует
+        - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
+          · читает в базе: errorLog
+        - если recent
+          - return;
+            · дальше не идёт, ничего не меняя
+        - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
+          · читает в базе: errorLog
+        - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
+          · создаёт в базе: errorLog
+        - если !context?.quietPult
+          - requestPultSnapshot();
+            · зовёт requestPultSnapshot()
+        - если !everSeen && !context?.silent
+          - пробует
+          - если сорвалось
+      - если сорвалось
+        - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
+          · пишет строку в журнал сервера
+  - если сорвалось
+    - console.warn("customer_intake_collision_diagnostic_unavailable");
+      · пишет строку в журнал сервера
 - если result.status === "unknown"
   - пробует
     - await logSystemError("background-jobs", "Не подтверждено сохранение новой заявки после хода; проверьте журнал…

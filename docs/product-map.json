@@ -1489,6 +1489,14 @@
       "usedBy": 2
     },
     {
+      "mount": "/api/v1/must-reach",
+      "router": "mustReachRouter",
+      "file": "apps/api/src/routes/mustReach.ts",
+      "endpoints": 3,
+      "label": null,
+      "usedBy": 1
+    },
+    {
       "mount": "/api/v1/backups",
       "router": "backupsRouter",
       "file": "apps/api/src/routes/backups.ts",
@@ -2055,6 +2063,11 @@
       "id": "morning-report",
       "expr": "0 8 * * *",
       "label": "Утренний дайджест директорам"
+    },
+    {
+      "id": "must-reach",
+      "expr": "*/5 * * * *",
+      "label": null
     },
     {
       "id": "narration-auto-flow",

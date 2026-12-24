@@ -18,6 +18,7 @@
 
 import { prisma } from "../db.js";
 import { REDIAL_PROMISE_PREFIX } from "./telephony/outboundRedialPlan.js";
+import { MUST_REACH_TASK_KIND } from "./mustReachTask.js";
 
 /**
  * Закрыть все открытые (nextAction != null, completedAt == null) подсказки
@@ -54,6 +55,9 @@ export async function closeStaleNextActions(
       // очереди, сообщение бота, показ) его не гасит: иначе тик принимал закрытие за «агент сам занялся» и бросал
       // серию (второе ревью автодозвона 17.12.2026, п.2). Агент сам написал клиенту — это его дело, гасим.
       ...(opts.includeRedialPromise ? {} : { NOT: { nextAction: { startsWith: REDIAL_PROMISE_PREFIX } } }),
+      // Задачу «Дозвониться» чужое событие не гасит (недозвон её переносит): закрывает только lib/mustReach.ts
+      // с причиной. Тот же запрет держит триггер базы must_reach_task_guard; здесь — чтобы счёт был честным.
+      OR: [{ autoTaskKind: null }, { autoTaskKind: { not: MUST_REACH_TASK_KIND } }],
     },
     data: { completedAt: now },
   });

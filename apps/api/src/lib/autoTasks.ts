@@ -1,6 +1,7 @@
 import { prisma } from "../db.js";
 import { logTimeline, type TimelineActor, type TimelineTx } from "./timeline.js";
 import type { InteractionType } from "../generated/prisma/client.js";
+import { absorbIntoMustReach } from "./mustReachTask.js";
 
 /**
  * ДЕДУП И АВТОЗАКРЫТИЕ АВТОЗАДАЧ (21.09.2026).
@@ -132,6 +133,9 @@ export async function upsertAutoTask(input: UpsertAutoTaskInput): Promise<Upsert
   await db.$queryRaw`SELECT id FROM "Client" WHERE id = ${input.clientId} FOR UPDATE`;
   const client = await db.client.findUnique({ where: { id: input.clientId }, select: { assignmentCompletedAt: true } });
   if (!client || client.assignmentCompletedAt) return { interactionId: null, created: false };
+  // Живая задача «Дозвониться» поглощает задачи того же смысла (lib/mustReachTask.ts): одна задача на клиента.
+  const absorbed = await absorbIntoMustReach(db, input.clientId, input.kind, input.nextAction, input.nextActionDate);
+  if (absorbed) return { interactionId: absorbed, created: false };
   const existing = await db.interaction.findFirst({
     where: { clientId: input.clientId, autoTaskKind: input.kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null },
     orderBy: { createdAt: "desc" },
@@ -190,6 +194,8 @@ export async function claimAutoTaskSlot(
   await db.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId} FOR UPDATE`;
   const client = await db.client.findUnique({ where: { id: clientId }, select: { assignmentCompletedAt: true } });
   if (!client || client.assignmentCompletedAt) return { assignToNewRecord: false };
+  const absorbed = await absorbIntoMustReach(db, clientId, kind, nextAction, nextActionDate);
+  if (absorbed) return { assignToNewRecord: false, existingInteractionId: absorbed };
   const existing = await db.interaction.findFirst({
     where: { clientId, autoTaskKind: kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null },
     orderBy: { createdAt: "desc" },

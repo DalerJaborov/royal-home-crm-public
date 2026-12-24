@@ -8663,6 +8663,13 @@ model Settings {
   /// ВЫКЛ по умолчанию: выключено, и «попытка N из 3» работает как раньше. Включено: станция сама
   /// перезванивает клиенту агента по причине недозвона (занято 5 мин, не ответил 30 мин и 2 ч,
   /// выключен 2 ч и утром), только в рабочие часы; вместо «попытки N из 3» агент видит «CRM перезвонит в ЧЧ:ММ».
+  /// ДОЗВОН ДО НОВОГО КЛИЕНТА ОБЯЗАТЕЛЕН (24.12.2026, lib/mustReach.ts). ВКЛ по умолчанию. Одна задача
+  /// «Дозвониться» на клиента: заявка в рабочее время — в тот же день, вечером или в выходной — утром
+  /// следующего рабочего дня. Только для заявок, пришедших после `mustReachSince` (решение владельца 24.12:
+  /// «старые не нужны, это только для новых»); старый клиент, написавший или позвонивший сам, — новое обращение.
+  mustReachEnabled             Boolean  @default(true)
+  /// Когда правило включили: заявки раньше этой минуты не трогаются. Выключили — null; включили снова — «сейчас».
+  mustReachSince               DateTime? @default(now())
   outboundRedialEnabled        Boolean  @default(false)
   /// Порядок «сначала клиент» (звонит робот, потом соединяет с агентом). ВЫКЛ: всегда «сначала агент».
   /// Не проверен живым звонком; включать только под присмотром.
@@ -13389,4 +13396,44 @@ model ThreadsAccount {
   enabled        Boolean   @default(true)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+}
+
+/// ЗАДАЧА «ДОЗВОНИТЬСЯ» ПО ОДНОМУ ОБРАЩЕНИЮ КЛИЕНТА (24.12.2026, lib/mustReach.ts — единственный писатель).
+/// Видимая задача агента — запись Interaction с autoTaskKind = "must_reach" (`interactionId`); здесь её состояние:
+/// срок, сколько рабочих дней не дозвонились, чем закрыта. Одна живая строка на клиента (частичный уникальный
+/// индекс в миграции). Закрыть без причины нельзя: CHECK в базе, а запись Interaction этого вида не гасится
+/// никем, кроме двери (триггер `must_reach_task_guard`).
+model MustReachDuty {
+  id             String    @id @default(uuid())
+  clientId       String
+  /// new_lead — заявка после включения; returning — старый клиент сам написал или позвонил.
+  cause          String
+  /// Когда клиент обратился (создание заявки или его сообщение/звонок).
+  triggerAt      DateTime
+  interactionId  String?   @unique
+  /// Держатель карточки на момент последней сверки (кому видна задача).
+  agentId        String?
+  /// open | proposed (3 рабочих дня без ответа: предложение закрыть) | closed
+  status         String    @default("open")
+  /// Конец рабочего дня, к которому надо дозвониться.
+  deadlineAt     DateTime
+  /// Сколько рабочих дней прошло без разговора (после 3 — предложение закрыть).
+  missedDays     Int       @default(0)
+  lastRolledAt   DateTime?
+  /// Последняя проверка тиком: обход по кругу, давно не проверенные первыми.
+  lastCheckedAt  DateTime?
+  /// Последний сигнал «клиенту обещали звонок» по его напоминанию (один на обязанность и прошедший рабочий день).
+  signalledAt    DateTime?
+  proposedAt     DateTime?
+  closedAt       DateTime?
+  /// talked | chat_reply | showing | refused | trash | personal_phone | work_done | client_gone | switched_off
+  closeReason    String?
+  closedById     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, deadlineAt])
+  @@index([status, lastCheckedAt])
+  @@index([clientId, createdAt])
+  @@index([createdAt])
 }
