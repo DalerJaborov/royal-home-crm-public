@@ -247,14 +247,15 @@ describe("одно правило: что карточка принимает, �
   it("номер собственника: два номера в поле можно, как и раньше; «+992» и восемь цифр — нет", () => {
     expect(isPlausibleOwnerContact("+992 00 123 4567, +992 00 765 4321")).toBe(true);
     expect(isPlausibleOwnerContact("00 123 4567 или 00 765 4321")).toBe(true);
-    expect(isPlausibleOwnerContact("00 123 4567 00 765 4321")).toBe(true);
+    // Два номера без разделителя не угадываем (ревью #650): форма просит запятую.
+    expect(isPlausibleOwnerContact("00 123 4567 00 765 4321")).toBe(false);
     expect(isPlausibleOwnerContact("+992 00 123 456")).toBe(false);
     expect(isPlausibleOwnerContact("+992 00 123 4567, +992 00 765 432")).toBe(false);
   });
 
-  it("разбор объявления: «00992…» и два номера в поле снова дают номер", () => {
+  it("разбор объявления: «00992…» и два номера в поле снова дают номер (первый)", () => {
     expect(normalizeTjPhone("00992 00 123 4567")).toBe("+992001234567");
-    expect(normalizeTjPhone("00 123 4567, 00 765 4321")).toBe("+992007654321");
+    expect(normalizeTjPhone("00 123 4567, 00 765 4321")).toBe("+992001234567"); // первый — одна дверь с полем собственника
     expect(normalizeTjPhone("+992 00 123 456")).toBeNull();
   });
 

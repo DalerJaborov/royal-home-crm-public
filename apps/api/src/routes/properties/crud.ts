@@ -42,8 +42,7 @@ import { logAgentAudit, logAudit } from "../../lib/audit.js";
 import { detachPropertyFromAds } from "../../lib/ads/adAllocation.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
-import { normalizeDigits } from "../../lib/shared/phoneText.js";
-import { phoneTail } from "../../lib/clientPhones.js";
+import { addFreeExtraPhones, findPhoneOwners, phoneTail } from "../../lib/clientPhones.js";
 import { sameFlatParams } from "../../lib/propertySameFlat.js";
 import { generateSeoFields } from "../../ai/seoGenerator.js";
 import { embedAndSaveProperty, EMBEDDING_RELEVANT_FIELDS } from "../../ai/embeddings.js";
@@ -60,7 +59,7 @@ import {
 import { describeError } from "../../lib/describeError.js";
 import { completeEditing } from "../../lib/propertyCompleteEditing.js";
 import { restorePropertyFromTrash, trashProperties, trashProperty } from "../../lib/trashProperty.js";
-import { propertyRemovalSchema, narrationWizardChoiceSchema, registryChoiceSchema, type PermissionId } from "@royal-home/shared";
+import { ownerContactPhones, propertyRemovalSchema, narrationWizardChoiceSchema, registryChoiceSchema, type PermissionId } from "@royal-home/shared";
 import {
   propertyStatusChangeBlock,
   recordStatusRemovalInTx,
@@ -459,12 +458,13 @@ async function createPropertyImpl(req: PropertyCreateInput) {
    * входящего звонка с неизвестного номера, — её потом поправит агент или ИИ.
    */
   const sellerNameForCard = data.sellerName?.trim() || "Собственник объекта";
-  const normalizedSellerPhone = !data.clientId && data.ownerContact?.trim()
-    ? normalizeDigits(data.ownerContact.replace(/[^\d]/g, ""))
-    : "";
+  // Номера по одному (ownerContactPhones, 24.12.2026): раньше все цифры поля склеивались в один «номер»,
+  // и «93…, 98…» заводил продавца с номером из 18 цифр. Первый — основной, остальные — запасные.
+  const ownerPhones = !data.clientId ? ownerContactPhones(data.ownerContact) : [];
+  const normalizedSellerPhone = ownerPhones[0] ?? "";
   const sellerPhoneTail = phoneTail(normalizedSellerPhone);
   if (sellerPhoneTail.length === 9) {
-    const staffMatch = await findStaffPhone([normalizedSellerPhone]);
+    const staffMatch = await findStaffPhone(ownerPhones);
     if (staffMatch) {
       return createResult(409, { error: staffPhoneError(staffMatch), code: STAFF_PHONE_ERROR_CODE });
     }
@@ -601,21 +601,46 @@ async function createPropertyImpl(req: PropertyCreateInput) {
     let autoSellerClientId: string | null = null;
     if (sellerPhoneTail.length === 9) {
       // Keep the seller and the object in the same transaction as draft confirmation.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"property-seller:" + sellerPhoneTail}, 0))`;
-      const existing = await tx.$queryRaw<{ id: string; assignedAgentId: string | null }[]>`
-        SELECT "id", "assignedAgentId" FROM "Client"
-        WHERE "deletedAt" IS NULL
-          AND right(regexp_replace("phone", '[^0-9]', '', 'g'), 9) = ${sellerPhoneTail}
-        ORDER BY ("kind" = 'SELLER') DESC, "createdAt" ASC LIMIT 1`;
+      // Номеров в поле может быть до трёх: замки на все, в одном порядке (иначе две транзакции ждут друг друга).
+      const ownerTails = [...new Set(ownerPhones.map(phoneTail).filter((t) => t.length === 9))];
+      for (const tail of [...ownerTails].sort()) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"property-seller:" + tail}, 0))`;
+      }
+      /**
+       * ПРОДАВЕЦ ИЩЕТСЯ ПО КАЖДОМУ НОМЕРУ ПОЛЯ ПО ПОРЯДКУ (ревью #650, п.1): первый новый, а второй — у
+       * существующей карточки собственника; поиск только по первому заводил дубль, и объект уходил к нему.
+       * Первый нашёлся — берём его карточку, даже если второй у другой: ничего не сливаем.
+       */
+      let existing: { id: string; assignedAgentId: string | null } | undefined;
+      let foundByTail = "";
+      for (const tail of ownerTails) {
+        const rows = await tx.$queryRaw<{ id: string; assignedAgentId: string | null }[]>`
+          SELECT "id", "assignedAgentId" FROM "Client"
+          WHERE "deletedAt" IS NULL
+            AND right(regexp_replace("phone", '[^0-9]', '', 'g'), 9) = ${tail}
+          ORDER BY ("kind" = 'SELLER') DESC, "createdAt" ASC LIMIT 1`;
+        existing = rows.at(0);
+        if (existing) {
+          foundByTail = tail;
+          break;
+        }
+      }
       const exact = () => tx.client.findUnique({
         where: { phone: normalizedSellerPhone }, select: { id: true, assignedAgentId: true },
       });
-      let card = existing.at(0) ?? await exact();
+      let card = existing ?? await exact();
       if (!card) {
+        // Второй номер поля — запасным у новой карточки, если он ничей (чужой номер к продавцу не пишем).
+        const extraOwnerPhones = ownerPhones.length > 1
+          ? ownerPhones.slice(1).filter((p) => phoneTail(p) !== sellerPhoneTail)
+          : [];
+        const takenExtras = extraOwnerPhones.length ? await findPhoneOwners(extraOwnerPhones, { db: tx, limit: 5 }) : [];
+        const takenTails = new Set(takenExtras.flatMap((o) => [o.phone, o.whatsappPhone, ...o.extraPhones]).filter((p): p is string => !!p).map(phoneTail));
         await tx.client.createMany({
           data: {
             fullName: sellerNameForCard,
             phone: normalizedSellerPhone,
+            extraPhones: extraOwnerPhones.filter((p) => !takenTails.has(phoneTail(p))),
             source: "WALK_IN",
             kind: "SELLER",
             status: "NEW",
@@ -658,6 +683,12 @@ async function createPropertyImpl(req: PropertyCreateInput) {
       }
       if (card.assignedAgentId && card.assignedAgentId !== effectiveIntakeAgentId && !canBindClient(req, card)) {
         throw new PropertySellerAccessError("Этот номер у клиента другого агента — объект к нему не привязать");
+      }
+      if (foundByTail && foundByTail !== sellerPhoneTail) {
+        // Продавец найден по второму номеру: первый (и прочие ничьи) — его запасными, чтобы входящий звонок с него
+        // узнал человека (ревью #650, п.5). Основной номер карточки не меняем; чужие номера не пишем.
+        const others = ownerPhones.filter((p) => phoneTail(p) !== foundByTail);
+        await addFreeExtraPhones(tx, card.id, others);
       }
       autoSellerClientId = card.id;
     }
@@ -950,18 +981,18 @@ crudRouter.post("/", requireAuth, async (req, res) => {
 crudRouter.patch("/:id", requireAuth, async (req, res) => {
   const removal = propertyRemovalSchema.safeParse(req.body);
   if (!removal.success) return res.status(400).json({ error: removal.error.issues[0]?.message ?? "Неверная причина снятия" });
-  // Номер собственника, который не меняли, заново не проверяется (lib/unchangedPhoneFields.ts, 24.12.2026).
-  const storedOwner = await prisma.property.findUnique({ where: { id: req.params.id }, select: { ownerContact: true } });
-  const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedOwner, ["ownerContact"]));
-  if (!parsed.success) {
-    return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
-  }
   const registryChoice = registryChoiceBodySchema.safeParse(req.body ?? {});
   if (!registryChoice.success) return res.status(400).json({ error: "Неверные данные", details: registryChoice.error.flatten() });
   const existing = await prisma.property.findUnique({ where: { id: req.params.id } });
   if (!existing || existing.deletedAt) return res.status(404).json({ error: "Объект не найден" });
   if (!canManageProperty(req, existing)) {
     return res.status(403).json({ error: "Недостаточно прав" });
+  }
+  // Номер собственника, который не меняли, заново не проверяется (lib/unchangedPhoneFields.ts, 24.12.2026) —
+  // сравнение после проверки доступа, чтобы ответ чужому не выдавал, совпал ли номер с сохранённым.
+  const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, existing, ["ownerContact"]));
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
   }
   // «[текст скрыт] + балкон» — не эхо, а правка поверх маски: исходный текст пропал бы. Ровно «[текст скрыт]» —
   // эхо формы, его ниже просто отбрасываем. Неизменённое поле (уже лежит в базе с «•••») — не правка.
@@ -1102,13 +1133,14 @@ crudRouter.patch("/:id", requireAuth, async (req, res) => {
     if (isHiddenTextEcho((data as Record<string, unknown>)[key])) delete (data as Record<string, unknown>)[key];
   }
 
-  if (data.ownerContact?.trim() && phoneTail(data.ownerContact) !== phoneTail(existing.ownerContact ?? "")) {
+  const newOwnerPhones = data.ownerContact?.trim() ? ownerContactPhones(data.ownerContact) : [];
+  if (newOwnerPhones.length && phoneTail(newOwnerPhones[0]) !== phoneTail(ownerContactPhones(existing.ownerContact)[0] ?? existing.ownerContact ?? "")) {
     // Тот же запрет, что и на создании (см. lib/staffPhoneGuard.ts) — объекты
     // №41/№44 на проде получили номер сотрудника в контакт владельца именно
     // правкой, а не только при заведении объекта. Неизменённый контакт не
     // проверяем: форма шлёт ownerContact всегда, и те же №41/№44 иначе нельзя
     // было бы поправить ни в одном поле.
-    const staffMatch = await findStaffPhone([data.ownerContact]);
+    const staffMatch = await findStaffPhone(newOwnerPhones);
     if (staffMatch) {
       return res.status(409).json({ error: staffPhoneError(staffMatch), code: STAFF_PHONE_ERROR_CODE });
     }

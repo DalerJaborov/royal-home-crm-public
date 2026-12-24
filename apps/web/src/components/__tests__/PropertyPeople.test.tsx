@@ -3,7 +3,7 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { PropertyPeople } from "../PropertyPeople";
+import { PropertyPeople, ownerCallPhone } from "../PropertyPeople";
 
 /**
  * «Кто ведёт объект» (владелец 24.09.2026): собственник — именем со ссылкой на
@@ -175,5 +175,17 @@ describe("PropertyPeople", () => {
     );
     expect(html).toContain("Фарход Рахимов");
     expect(html).not.toContain("<span>+992910001012</span>");
+  });
+});
+
+describe("ownerCallPhone — какой номер собственника набирает станция (ревью #650)", () => {
+  it("из двух номеров — первый, полным номером; поле целиком станции не уходит", () => {
+    expect(ownerCallPhone("10 000 1001, 10 000 2002")).toBe("+992100001001");
+    expect(ownerCallPhone("+992 10 000 1001 или 10 000 2002")).toBe("+992100001001");
+    expect(ownerCallPhone("+992100001001")).toBe("+992100001001");
+  });
+  it("поле не разбирается — набирается номер карточки продавца", () => {
+    expect(ownerCallPhone("ул. Тестовая 12, 10 000 1001")).toBeUndefined();
+    expect(ownerCallPhone(null)).toBeUndefined();
   });
 });
