@@ -25,6 +25,8 @@ import { SHABNAM_ROLE_SWITCH_KEYS, SHABNAM_ROLE_SWITCH_LABELS } from "./shabnamR
 export const AUTOMATION_SWITCH_KEYS = [
   "aiCardFromCallEnabled",
   "welcomeChainEnabled",
+  // 24.12.2026: шаг «Академия» (бот) в цепочке новичка, apps/api/src/lib/academyInvite.ts, ВКЛ по умолчанию.
+  "newcomerAcademyStepEnabled",
   "smsShortLinksEnabled",
   "aiAgentShowingAutoBookEnabled",
   "aiJobSeekerAutoDetachEnabled",
@@ -275,8 +277,13 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
   // Владелец 29.11.2026: «в СМС только ссылка на Шабнам… Шабнам даёт следующую ссылку — Академия… потом группа Royal Home».
   welcomeChainEnabled: {
     title: "Новичку: СМС со ссылкой на Шабнам и путь по группам",
-    on: "Новому сотруднику приходит СМС с одной личной ссылкой на Шабнам. Он открывает её, и Шабнам по очереди даёт личные ссылки в Академию и группу Royal Home (группы задаются в Каналах связи). Не открыл за сутки: одно повторное СМС; застрял: одно напоминание. Руководству раз в день: кто не подключился.",
+    on: "Новому сотруднику приходит СМС с одной личной ссылкой на Шабнам. Он открывает её, и Шабнам даёт личную ссылку в Академию, а за ней в группу Royal Home (группа задаётся в Каналах связи). Не открыл за сутки: одно повторное СМС; застрял: одно напоминание. Руководству раз в день: кто не подключился.",
     off: "Новичку ничего не приходит. Подключить Шабнам и группы можно вручную: ссылка из профиля, приглашение через Шабнам.",
+  },
+  newcomerAcademyStepEnabled: {
+    title: "Новичку: ссылка в Академию",
+    on: "Как только новичок подключил Шабнам, она присылает ему личную ссылку в Академию (бот с уроками), а сразу за ней ссылку в группу. Если Академия не ответила, уходит общая ссылка: человек жмёт «Подать заявку», вы подтверждаете.",
+    off: "В Академию новичка не зовут, Шабнам сразу даёт ссылку в группу. Пригласить можно словами: «пришли N ссылку в Академию».",
   },
   smsShortLinksEnabled: {
     title: "Короткие ссылки в СМС",
@@ -729,7 +736,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
   {
     id: "notifications",
     title: "Уведомления",
-    keys: ["missedCallDutyPushEnabled", "shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "smsShortLinksEnabled"],
+    keys: ["missedCallDutyPushEnabled", "shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "newcomerAcademyStepEnabled", "smsShortLinksEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
   { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "botOptOutReplyEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled"] },

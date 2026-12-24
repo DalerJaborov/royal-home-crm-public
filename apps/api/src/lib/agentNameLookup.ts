@@ -1,4 +1,4 @@
-import { foldTajikLetters } from "@royal-home/shared";
+import { foldTajikLetters, phoneDigits, staffNationalNumber } from "@royal-home/shared";
 import { prisma } from "../db.js";
 
 /**
@@ -59,3 +59,42 @@ export async function findStaffByName(rawName: string, opts: { includeInactive?:
   if (rows.length === 1) return { kind: "one", agent: rows[0] };
   return { kind: "many", candidates: rows.slice(0, MAX_CANDIDATES) };
 }
+
+/**
+ * СОТРУДНИК ПО НОМЕРУ ТЕЛЕФОНА (24.12.2026, директор: «добавь сотрудника 00…/короткий номер в Академию» — Шабнам
+ * ответила, что сотрудника с таким номером нет, хотя карточка была: поиск знал только имена).
+ *
+ * Номер разбирается тем же правилом, что при заведении (shared `staffNationalNumber`: +992, 992, 0, 00992, +992 0…,
+ * девять цифр); 7-8 цифр — хвост номера (так номер часто диктуют без кода оператора). Тот же отказ выбирать за
+ * человека, что у имени: несколько подходящих — список. Учётки «удалён» не находятся никогда.
+ */
+export const STAFF_PHONE_TAIL_MIN = 7;
+
+/** Похож ли запрос на номер: только цифры и знаки записи номера, цифр не меньше STAFF_PHONE_TAIL_MIN. */
+export function looksLikeStaffPhone(raw: string): boolean {
+  const text = raw.trim();
+  return /^[+\d\s()\-.]+$/.test(text) && phoneDigits(text).length >= STAFF_PHONE_TAIL_MIN;
+}
+
+export async function findStaffByPhone(raw: string, opts: { includeInactive?: boolean } = {}): Promise<AgentNameMatch> {
+  if (!looksLikeStaffPhone(raw)) return { kind: "none" };
+  const wanted = staffNationalNumber(raw);
+  const digits = phoneDigits(raw);
+  // Хвост — только 7-8 цифр: длиннее без разбора — это опечатка в полном номере, не хвост.
+  const tail = !wanted && digits.length <= 8 ? digits : null;
+  if (!wanted && !tail) return { kind: "none" };
+  const staff = await prisma.agent.findMany({
+    where: opts.includeInactive ? { NOT: { phone: { contains: "-deleted:" } } } : { isActive: true, NOT: { phone: { contains: "-deleted:" } } },
+    select: { id: true, fullName: true, phone: true },
+    orderBy: { fullName: "asc" },
+  });
+  const rows = staff.filter((row) => {
+    const national = staffNationalNumber(row.phone) ?? phoneDigits(row.phone);
+    return wanted ? national === wanted : national.endsWith(tail!);
+  });
+  if (rows.length === 0) return { kind: "none" };
+  const pick = (r: { id: string; fullName: string }) => ({ id: r.id, fullName: r.fullName });
+  if (rows.length === 1) return { kind: "one", agent: pick(rows[0]!) };
+  return { kind: "many", candidates: rows.slice(0, MAX_CANDIDATES).map(pick) };
+}
+

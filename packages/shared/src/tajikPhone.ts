@@ -129,9 +129,30 @@ export function stationDialRefusal(phone: string | null | undefined): string | n
 export function normalizeStaffPhone(phone: string | null | undefined): string | null {
   const raw = String(phone ?? "").trim();
   if (!raw) return null;
-  const national = tajikNationalNumber(raw);
+  const national = staffNationalNumber(raw);
   if (national) return `+992${national}`;
   return isForeignPhone(raw) ? raw : null;
+}
+
+/**
+ * ДЕВЯТЬ ЦИФР НОМЕРА СОТРУДНИКА, КАК ЕГО НАБИРАЮТ ЛЮДИ (24.12.2026, «сотрудника с таким номером не нашла»).
+ *
+ * К трём формам tajikNationalNumber добавлены две, которые пишут руками и в которых нет другого смысла:
+ *   00 992 XX XXX XX XX — международный выход «00» вместо «+»;
+ *   +992 0XX XXX XX XX  — местный ноль, оставленный после кода страны.
+ * Одно место для заведения (normalizeStaffPhone), поиска учётки (staffPhoneLookupForms) и поиска Шабнам
+ * (lib/agentNameLookup.ts findStaffByPhone): что принимает заведение, то находит и поиск.
+ * Номера клиентов этим не разбираются: для них «00…» — по-прежнему чужая страна (isForeignPhone).
+ */
+export function staffNationalNumber(phone: string | null | undefined): string | null {
+  const direct = tajikNationalNumber(phone);
+  if (direct) return direct;
+  if (isMaskedClientPhone(phone ?? "")) return null;
+  const digits = phoneDigits(phone ?? "");
+  if (digits.length === 14 && digits.startsWith("00992")) return digits.slice(5);
+  if (digits.length === 13 && digits.startsWith("9920")) return digits.slice(4);
+  if (digits.length === 15 && digits.startsWith("009920")) return digits.slice(6);
+  return null;
 }
 
 /**
@@ -143,7 +164,8 @@ export function normalizeStaffPhone(phone: string | null | undefined): string | 
 export function staffPhoneLookupForms(phone: string | null | undefined): string[] {
   const raw = String(phone ?? "").trim();
   if (!raw) return [];
-  const national = tajikNationalNumber(raw);
-  const forms = national ? [`+992${national}`, `992${national}`, national, `0${national}`] : [];
+  const national = staffNationalNumber(raw);
+  // «00992N» — так до 24.12.2026 ложился номер, набранный с «00» (считался иностранным и сохранялся как ввели).
+  const forms = national ? [`+992${national}`, `992${national}`, national, `0${national}`, `00992${national}`] : [];
   return [...new Set([raw, ...forms])];
 }

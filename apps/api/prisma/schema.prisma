@@ -7592,12 +7592,16 @@ model Settings {
   /// пропадают у модели и брокер их не пускает (lib/assistantAdminGuard.ts). Сама Шабнам
   /// этот рубильник не переключает: FORBIDDEN_SWITCH_PATTERNS (/shabnamAdmin/).
   directorShabnamAdminEnabled           Boolean @default(true)
-  /// ГРУППЫ ЦЕПОЧКИ НОВИЧКА по порядку (владелец 29.11.2026, lib/newcomerChain.ts): первая — Академия,
-  /// вторая — группа Royal Home. id чата (-100…). Бот должен быть в каждой админом с правом приглашать.
+  /// ГРУППЫ ЦЕПОЧКИ НОВИЧКА по порядку (29.11.2026, lib/newcomerChain.ts): группы Telegram, куда новичка зовут после
+  /// Академии (сейчас одна — группа Royal Home). Академия — бот, не группа: её шаг отдельный (newcomerAcademyStepEnabled).
+  /// id чата (-100…). Бот должен быть в каждой админом с правом приглашать.
   /// Тот же список убирает уволенного (lib/telegramWorkGroups.ts).
   newcomerGroupChatIds                  String[] @default([])
   /// ЦЕПОЧКА НОВИЧКА (29.11.2026, lib/newcomerChain.ts): СМС со ссылкой на Шабнам → Академия → группа Royal Home.
   welcomeChainEnabled                   Boolean @default(true)
+  /// Шаг «Академия» в цепочке новичка (24.12.2026, lib/academyInvite.ts): после подключения Шабнам — личная ссылка в бот
+  /// Академии, потом группы. ВКЛ по умолчанию; без ключа связи с Академией уходит общая ссылка («Подать заявку»).
+  newcomerAcademyStepEnabled            Boolean @default(true)
   /// Наши длинные ссылки в СМС — короткими на официальном сайте royalhome.tj/s/… (29.11.2026, lib/shortLinks.ts).
   /// ВЫКЛ, пока на сайте нет маршрута /s/ (он спрашивает CRM GET /api/v1/public/s/:code).
   smsShortLinksEnabled                  Boolean @default(false)
@@ -13333,6 +13337,8 @@ model NewcomerOnboarding {
   linkedAt       DateTime?
   stepAt         DateTime  @default(now())
   reminderSentAt DateTime?
+  /// Шаг «Академия» (24.12.2026): когда ушла ссылка в бот Академии (личная или общая). null — ещё не уходила.
+  academySentAt  DateTime?
   doneAt         DateTime?
   lastError      String?
   createdAt      DateTime  @default(now())

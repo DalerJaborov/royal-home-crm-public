@@ -32,5 +32,10 @@ export async function isTraineeAgent(agentId: string | null | undefined): Promis
 
 export { TRAINEE_REAL_CLIENT_REFUSAL, TraineeRealClientError } from "./errors.js";
 
+/** Стажёр — только агент по продажам (заведение, назначение стажёром). Один текст на REST, Шабнам и заведение. */
+export const TRAINEE_ROLE_ERROR = "Стажёром может быть только агент по продажам";
+/** Кто ставит и снимает «стажёр»: директор или администратор (решение владельца 29.11.2026). */
+export const TRAINEE_ACTOR_ERROR = "Стажёров назначает и выпускает директор или администратор";
+
 /** Текст отказа для ручной передачи: директор/РОП должен понять, почему нельзя. */
 export const TRAINEE_ASSIGN_REFUSAL = "Это стажёр: реальных клиентов стажёру не передают. Сначала выпустите его в агенты.";

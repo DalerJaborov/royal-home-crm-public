@@ -81,6 +81,9 @@ beforeAll(async () => {
       ["Оператор приёма", "1004", true],
       ["Сурайё", "1007", false],
       ["Комрон", "1008", false],
+      // 24.12.2026: стажёр с галочкой «принимает незнакомые звонки» — НЕ оператор линии: живые звонки ему не идут.
+      // Без REAL_CLIENTS_AGENT_WHERE в выборке он попал бы в «нет в очереди» и сверка дописала бы его на станцию.
+      ["Стажёр", "1009", true],
     ] as [string, string, boolean][]
   ).entries()) {
     const a = await prisma.agent.create({
@@ -92,6 +95,7 @@ beforeAll(async () => {
         sipExtension: ext,
         isActive: true,
         takesUnknownCalls: operator,
+        isTrainee: ext === "1009",
       },
     });
     agentIds.push(a.id);

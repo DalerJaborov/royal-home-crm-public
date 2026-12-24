@@ -1,8 +1,9 @@
 import { Prisma } from "../generated/prisma/client.js";
-import { isTraineeAgent, TRAINEE_ASSIGN_REFUSAL } from "./trainee/eligibility.js";
+import { isTraineeAgent, TRAINEE_ACTOR_ERROR, TRAINEE_ASSIGN_REFUSAL, TRAINEE_ROLE_ERROR } from "./trainee/eligibility.js";
+import { invalidateTrainingScopeCache } from "./trainee/trainingScope.js";
 import { logSystemError } from "./systemError.js";
 import {
-  agentCreateSchema,
+  staffCreateSchema,
   agentFreezeSchema,
   agentHandoverSchema,
   agentUpdateSchema,
@@ -27,7 +28,7 @@ import {
 import { prisma } from "../db.js";
 import { setKindMuted } from "./notificationPrefs.js";
 import { invalidateAgentAccess } from "../auth/middleware.js";
-import { logAgentAudit } from "./audit.js";
+import { logAgentAudit, logSystemAudit } from "./audit.js";
 import { resetLoginCodeBlock } from "./loginSmsCode.js";
 import { ADMIN_LINK_CODE_TTL_MS, createTelegramLinkCode } from "./telegramAgentLink.js";
 import { syncAgentQueuePresence } from "./telephony/operatorQueue.js";
@@ -388,14 +389,20 @@ export async function readStaffPermissions(agentId: string): Promise<StaffOutcom
 // ───────────────────────────── создание ─────────────────────────────
 
 export async function createStaffMember(actor: StaffActor, raw: unknown, opts?: StaffCallOptions): Promise<StaffOutcome> {
-  const parsed = agentCreateSchema.safeParse(raw);
+  const parsed = staffCreateSchema.safeParse(raw);
   if (!parsed.success) return fail(400, "Неверные данные", { details: parsed.error.flatten() });
-  const rest = parsed.data;
+  const { isTrainee: traineeAsked, ...rest } = parsed.data;
   if (await forbiddenDirectorTarget(actor, undefined, rest.role)) {
     return fail(403, "Создавать директора может только директор");
   }
   const roleDenied = forbiddenRoleGrant(actor, undefined, rest.role);
   if (roleDenied) return fail(403, roleDenied);
+  // Стажёр сразу при заведении (24.12.2026): флаг пишется в ТОЙ ЖЕ строке, что и сама учётка, поэтому нет ни одного
+  // мгновения, когда новый человек — обычный агент (очередь, лесенка, Somon и звонки выбирают по isTrainee: false).
+  // Те же правила, что у POST /agents/:id/trainee: только агент по продажам, решает директор или администратор.
+  const isTrainee = traineeAsked === true;
+  if (isTrainee && rest.role !== "AGENT") return fail(400, TRAINEE_ROLE_ERROR);
+  if (isTrainee && actor.role !== "DIRECTOR" && actor.role !== "ADMIN") return fail(403, TRAINEE_ACTOR_ERROR);
 
   const existing = await prisma.agent.findFirst({ where: { phone: { in: staffPhoneLookupForms(rest.phone) } } });
   if (existing) return fail(409, "Агент с таким телефоном уже существует");
@@ -417,15 +424,24 @@ export async function createStaffMember(actor: StaffActor, raw: unknown, opts?: 
   }
 
   // Паролей нет (19.10.2026): сотрудник входит по коду из СМС/пуша или отпечатком.
-  const agent = await prisma.agent.create({ data: { ...rest, sipExtension } });
+  const agent = await prisma.agent.create({
+    data: { ...rest, sipExtension, ...(isTrainee ? { isTrainee: true, traineeSince: new Date() } : {}) },
+  });
   // Заведение учётки — действие того же веса, что заморозка и смена прав (12.09.2026).
   audit(actor, opts, "AGENT_CREATE", agent.id, {
     fullName: agent.fullName,
     role: agent.role,
     sipExtension: agent.sipExtension,
+    ...(isTrainee ? { isTrainee: true } : {}),
   });
+  if (isTrainee) {
+    // Кэш двери записи (lib/trainee/trainingScope.ts) в этом процессе — сразу; в других он живёт до 5 секунд, но
+    // выборки назначения читают флаг из базы напрямую (REAL_CLIENTS_AGENT_WHERE).
+    invalidateTrainingScopeCache();
+    logSystemAudit("AGENT_TRAINEE_ON", "Agent", agent.id, { by: actor.id, atCreate: true });
+  }
   // Новая учётка с правом раздавать права — всегда; рядовой сотрудник — только из помощницы.
-  notice(actor, opts, "created", agent, `Роль: ${roleName(agent.role)}`, !(agent.role === "ADMIN" || agent.role === "DIRECTOR"));
+  notice(actor, opts, "created", agent, `Роль: ${roleName(agent.role)}${isTrainee ? ", стажёр" : ""}`, !(agent.role === "ADMIN" || agent.role === "DIRECTOR"));
   // Мобильное плечо и запись разговоров — сразу (agentMobileFallback.ts, extensionPool.ts).
   if (agent.sipExtension) void syncAgentMobileFallback(agent.id).catch(() => {});
   if (agent.sipExtension) void ensureExtensionRecording(agent.sipExtension).catch(() => {});
@@ -452,6 +468,7 @@ export async function createStaffMember(actor: StaffActor, raw: unknown, opts?: 
       fullName: agent.fullName,
       phone: agent.phone,
       role: agent.role,
+      isTrainee: agent.isTrainee,
       sipExtension: agent.sipExtension,
       // «Номер не выдан, потому что…» — молчаливое отсутствие номера выглядело бы как ошибка.
       extensionNote,

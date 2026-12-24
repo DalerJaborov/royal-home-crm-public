@@ -112,7 +112,7 @@ describe("revokeStaffAccess — все места доступа", () => {
     await prisma.shortLink.create({ data: { code: `t${randomInt(100000, 999999)}`, target: "https://royalhome.tj/x", purpose: "newcomer", agentId: a.id, expiresAt: new Date(Date.now() + 86_400_000) } });
     await prisma.newcomerOnboarding.create({ data: { agentId: a.id, status: "sms_sent" } });
     const report = await rev.revokeStaffAccess(a.id, { actorId: directorId, restart: true });
-    expect(report.steps.academy?.status).toBe("done");
+    expect(report.steps.academy?.status).toBe("manual"); // бот Академии CRM не закрывает (24.12.2026)
     expect(report.steps.academy?.detail).toContain("Академия");
     expect(await prisma.shortLink.count({ where: { agentId: a.id, expiresAt: { gt: new Date() } } })).toBe(0);
     expect((await prisma.newcomerOnboarding.findUniqueOrThrow({ where: { agentId: a.id } })).status).toBe("stopped");

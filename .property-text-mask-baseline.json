@@ -114,8 +114,8 @@
       "reason": "Заголовок ближайшей задачи сотрудника (сводка «кто чем занят»), не поле объекта"
     },
     "apps/api/src/ai/assistant/tools/staffWriteTools.ts": {
-      "danger": 1,
-      "reason": "Описание инструмента (spec.description) в объявлении модели, не данные"
+      "danger": 2,
+      "reason": "Описание инструмента (spec.description) в объявлении модели, не данные; 24.12.2026 +1: карточка сотрудника {...card, isTrainee} в createStaffMember, не объект"
     },
     "apps/api/src/ai/assistant/tools/telegramGroupTools.ts": {
       "count": 5,
@@ -1000,8 +1000,8 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/staffAdmin.ts": {
-      "danger": 9,
-      "reason": "учтено при вводе сторожа: служебная библиотека"
+      "danger": 13,
+      "reason": "учтено при вводе сторожа: служебная библиотека; 24.12.2026 +4: rest — поля учётки сотрудника после выноса isTrainee из разбора, не текст объекта"
     },
     "apps/api/src/lib/staffPropertySearch.ts": {
       "count": 1,

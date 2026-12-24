@@ -233,7 +233,7 @@ const GROUP_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   "get_ad_performance",
   // Своё уже закрытое в группе своими allowed(): группы Telegram, новички, стажёры, PDF отчёта, индекс знаний (только CRM).
   "list_telegram_groups", "invite_to_group", "remove_from_group", "pin_group_message", "delete_group_messages",
-  "newcomer_status", "resend_newcomer_links", "trainee_progress", "trainee_set", "trainee_settings",
+  "newcomer_status", "resend_newcomer_links", "send_academy_invite", "trainee_progress", "trainee_set", "trainee_settings",
   "send_finance_report_pdf", "index_company_knowledge",
   "search_deals",
   // Платный справочный поиск Google (29.11.2026) — только в личке, в группах не объявляется.

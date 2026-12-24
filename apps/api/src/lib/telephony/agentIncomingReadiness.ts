@@ -1,4 +1,5 @@
 import { prisma } from "../../db.js";
+import { REAL_CLIENTS_AGENT_WHERE } from "../trainee/eligibility.js";
 import { logSystemError } from "../systemError.js";
 import { amiQueueAdd, amiQueueRemove, loadAmiCredentials, type AmiCredentials } from "./amiClient.js";
 import { readQueueMembers, type QueueMemberRow } from "./operatorQueue.js";
@@ -87,7 +88,9 @@ type AgentRow = { id: string; fullName: string; sipExtension: string };
 /** Операторы первой линии с внутренним номером — те, кто обязан быть в очереди. */
 async function operatorsExpectedInQueue(): Promise<AgentRow[]> {
   const agents = await prisma.agent.findMany({
-    where: { takesUnknownCalls: true, isActive: true, frozenAt: null, sipExtension: { not: null } },
+    // Стажёр — не на линии (режим «Стажёр», lib/trainee/eligibility.ts; то же условие, что в incomingSettings.ts):
+    // с галочкой «принимает незнакомые звонки» он попал бы в очередь станции и получал живые звонки клиентов.
+    where: { takesUnknownCalls: true, isActive: true, frozenAt: null, sipExtension: { not: null }, ...REAL_CLIENTS_AGENT_WHERE },
     select: { id: true, fullName: true, sipExtension: true },
   });
   return agents as AgentRow[];
