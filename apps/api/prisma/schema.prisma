@@ -1054,7 +1054,7 @@ model CustomerInquiry {
 /// непустого, досье слито, сменился собеседник). Прошлые реплики с ревизией привязки ниже последнего разрыва боту не
 /// показываются (lib/customerMemoryContinuity.ts). Пишут только триггеры базы; строки не меняются (UPDATE запрещён).
 model CustomerMemoryBreak {
-  id              String          @id @default(dbgenerated("gen_random_uuid()::text"))
+  id              String          @id @default(dbgenerated("(gen_random_uuid())::text"))
   inquiryId       String
   inquiry         CustomerInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
   bindingRevision BigInt
