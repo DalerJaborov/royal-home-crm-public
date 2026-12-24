@@ -28,7 +28,7 @@ import {
   type AbsenceKind,
 } from "./enums.js";
 import { isMaskedClientPhone } from "./maskContacts.js";
-import { isPlausibleClientPhone, normalizeStaffPhone, phoneDigitProblemFormError } from "./tajikPhone.js";
+import { isPlausibleClientPhone, normalizePhoneDigits, normalizeStaffPhone, phoneDigitProblemFormError } from "./tajikPhone.js";
 import { normalizeInstagramUrl, isValidInstagramPostUrl } from "./instagramLink.js";
 import { floorRuleError } from "./propertyFinish.js";
 import { propertyFieldRequired, propertyFieldShown, stripPropertyFieldsForType } from "./propertyTypeFields.js";
@@ -782,13 +782,39 @@ export function hasValidPhoneDigitCount(v: string): boolean {
  *  из него сервер заводит или находит карточку продавца (24.12.2026). Два номера в одном поле («93…, 98…»,
  *  «93… или 98…», через пробел девять и девять цифр) были можно и остаются можно: проверяется каждый. */
 export function isPlausibleOwnerContact(v: string): boolean {
-  if (!hasValidPhoneDigitCount(v)) return false;
-  if (isPlausibleClientPhone(v)) return true;
+  return hasValidPhoneDigitCount(v) && ownerContactParts(v) !== null;
+}
+
+/** Куски поля «телефон собственника» по одному номеру, если КАЖДЫЙ — номер правильной длины; иначе null. */
+function ownerContactParts(v: string): string[] | null {
+  if (isPlausibleClientPhone(v)) return [v];
   const parts = v.split(/[,;/|\n]+|\s+(?:или|и|ё|or)\s+/i).map((p) => p.trim()).filter((p) => /\d/.test(p));
-  if (parts.length > 1) return parts.every((p) => isPlausibleClientPhone(p));
+  if (parts.length > 1) return parts.every((p) => isPlausibleClientPhone(p)) ? parts : null;
   // «93 000 10 01 98 000 20 02» — два местных номера через пробел: ровно 18 цифр без «+».
   const digits = v.replace(/\D/g, "");
-  return !v.trim().startsWith("+") && digits.length === 18 && isPlausibleClientPhone(digits.slice(0, 9)) && isPlausibleClientPhone(digits.slice(9));
+  if (!v.trim().startsWith("+") && digits.length === 18 && isPlausibleClientPhone(digits.slice(0, 9)) && isPlausibleClientPhone(digits.slice(9))) {
+    return [digits.slice(0, 9), digits.slice(9)];
+  }
+  return null;
+}
+
+/**
+ * ОДНА ДВЕРЬ «НОМЕРА ИЗ ПОЛЯ СОБСТВЕННИКА» (24.12.2026, ревью #647). Поле может держать два номера
+ * («93…, 98…», «93… или 98…», девять и девять цифр через пробел); раньше сервер склеивал все цифры
+ * поля в один «номер» из 18 цифр и заводил продавца с ним. Здесь — номера по одному, в полном виде
+ * (+992…), в порядке записи, без повторов; первый — основной, остальные — запасные. Поле, где хоть
+ * один кусок не номер, — пустой список (его не пропускает и isPlausibleOwnerContact).
+ * Пользуются: создание объекта и автокарточка продавца, смена номера собственника, разбор объявлений.
+ */
+export function ownerContactPhones(v: string | null | undefined): string[] {
+  const parts = v?.trim() ? ownerContactParts(v.trim()) : null;
+  if (!parts) return [];
+  const out: string[] = [];
+  for (const part of parts) {
+    const phone = normalizePhoneDigits(part.replace(/\D/g, ""));
+    if (!out.includes(phone)) out.push(phone);
+  }
+  return out;
 }
 
 /** Минимум 9 значащих цифр (без учёта +/скобок/пробелов) — реальные номера в базе всегда

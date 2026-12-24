@@ -1,10 +1,9 @@
 import type { Request } from "express";
 import { prisma } from "../db.js";
 import { can, canBindClient } from "../auth/middleware.js";
-import { normalizeDigits } from "./shared/phoneText.js";
 import { findPhoneOwners, phoneTail, PHONE_TAIL_LEN } from "./clientPhones.js";
 import { logTimeline, type TimelineTx } from "./timeline.js";
-import { formatPropertyCode } from "@royal-home/shared";
+import { formatPropertyCode, ownerContactPhones } from "@royal-home/shared";
 
 /**
  * СМЕНИЛИ ТЕЛЕФОН СОБСТВЕННИКА В ОБЪЕКТЕ — ЧТО С КАРТОЧКОЙ ПРОДАВЦА
@@ -32,9 +31,11 @@ export async function planOwnerPhoneChange(
   existing: { sellerClientId: string | null; ownerContact: string | null },
   newContact: string
 ): Promise<OwnerPhonePlan> {
-  const phone = normalizeDigits(newContact.replace(/[^\d]/g, ""));
+  // Первый номер поля (ownerContactPhones): «93…, 98…» раньше склеивался в один номер из 18 цифр.
+  const phone = ownerContactPhones(newContact)[0] ?? "";
   const tail = phoneTail(phone);
-  if (tail.length !== PHONE_TAIL_LEN || tail === phoneTail(existing.ownerContact ?? "")) return { kind: "none" };
+  const oldPhone = ownerContactPhones(existing.ownerContact)[0] ?? existing.ownerContact ?? "";
+  if (tail.length !== PHONE_TAIL_LEN || tail === phoneTail(oldPhone)) return { kind: "none" };
 
   const owners = await findPhoneOwners([phone], { limit: 5 });
   if (existing.sellerClientId && owners.some((o) => o.id === existing.sellerClientId)) return { kind: "none" };
