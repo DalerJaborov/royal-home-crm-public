@@ -53,14 +53,15 @@ afterAll(async () => {
 });
 
 describe("озвучка фраз станции", () => {
-  it("четыре фразы, каждая на своём языке, имена в формате подсказок; второй проход синтез не зовёт", async () => {
-    expect(await sp.syncStationPrompts()).toEqual({ rendered: 4, failed: 0 });
-    expect(synth.calls).toHaveLength(4);
+  it("все фразы (четыре «сначала клиент» и две «нажмите один» агенту, 24.12), каждая на своём языке, имена в формате подсказок; второй проход синтез не зовёт", async () => {
+    expect(await sp.syncStationPrompts()).toEqual({ rendered: sp.STATION_PROMPT_KEYS.length, failed: 0 });
+    expect(sp.STATION_PROMPT_KEYS).toHaveLength(6);
+    expect(synth.calls).toHaveLength(6);
     expect(synth.calls).toContainEqual({ parts: [REDIAL_PRESS_TG], language: "tg", fileName: sp.stationPromptFileName("redial-press:tg") });
     expect(synth.calls).toContainEqual({ parts: [REDIAL_MISSED_RU], language: "ru", fileName: sp.stationPromptFileName("redial-missed:ru") });
     for (const key of sp.STATION_PROMPT_KEYS) expect(sp.stationPromptFileName(key)).toMatch(/^rh[0-9a-f]{16}$/);
     expect(await sp.syncStationPrompts()).toEqual({ rendered: 0, failed: 0 });
-    expect(synth.calls).toHaveLength(4);
+    expect(synth.calls).toHaveLength(6);
   });
   it("фраза с цифрами не озвучивается: «нажмите один» словами (правило озвучки)", () => {
     for (const text of [REDIAL_PRESS_TG, REDIAL_MISSED_RU]) expect(text).not.toMatch(/\d/);
@@ -68,7 +69,7 @@ describe("озвучка фраз станции", () => {
   it("синтез прочитал не всё — фраза не считается готовой", async () => {
     synth.skipped = 1;
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
-    expect((await sp.syncStationPrompts()).failed).toBe(4);
+    expect((await sp.syncStationPrompts()).failed).toBe(sp.STATION_PROMPT_KEYS.length);
     quiet.mockRestore();
     expect(await prisma.stationPrompt.count()).toBe(0);
   });

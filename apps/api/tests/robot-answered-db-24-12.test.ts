@@ -96,6 +96,14 @@ describe("ответил робот агента — не разговор", () 
     expect(await settleRobotAnsweredCall(viaExtension.id)).toBe("client");
   });
 
+  it("«нажмите один»: агент подтвердил кнопкой — робот клиента даже при звонке на мобильный агента; без нажатия сторона неизвестна", async () => {
+    const pressed = await call(await makeClient(41), ROBOT_AT_AGENT, { agentLeg: "mobile", agentConfirmed: true });
+    expect(await settleRobotAnsweredCall(pressed.id)).toBe("client");
+    expect(await prisma.interaction.findUniqueOrThrow({ where: { id: pressed.id } })).toMatchObject({ answeredByRobot: "client", callAttempt: "NO_ANSWER", outcome: "NO_ANSWER" });
+    const old = await call(await makeClient(42), ROBOT_AT_AGENT, { agentLeg: "mobile" });
+    expect(await settleRobotAnsweredCall(old.id)).toBe("unknown");
+  });
+
   it("автодозвон ещё не разобран тиком, сторона неизвестна — серия закрывается сразу, тем же путём не наберёт", async () => {
     const clientId = await makeClient(4);
     const robotCall = await call(clientId, ROBOT_AT_AGENT, { agentLeg: "mobile" });

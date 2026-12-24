@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2629**; вместе с задачами по расписанию и фоновыми заданиями — **4801**. Модулей: **93**.
+Путей: **831**. Развилок в самих путях: **2629**; вместе с задачами по расписанию и фоновыми заданиями — **4801**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -16568,6 +16568,13 @@
 - res.json({ key, url: base ? `${base}/api/v1/public/meta-catalog/home-listings.csv?key=${key}` : null });
   · ответ 200
 
+### GET /api/v1/settings/redial-press-one/status
+
+`apps/api/src/routes/settings.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
+
+- res.json(await pressOneStationReadiness());
+  · ответ 200
+
 ### POST /api/v1/settings/site-admin-reset
 
 `apps/api/src/routes/settings.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: siteAdmin.reset, requireElevation
@@ -24127,8 +24134,6 @@
         · пишет строку в журнал сервера
       - void logSystemError( "telephony", `Звонок агента висел дольше ${STALE_LIVE_CALL_MINUTES} минут без события «к…
         · запись в журнал ошибок
-      - collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), call.answerConfirmed ? true : u…
-        · зовёт collectRecordingAfterFinish()
   - если stale > 0
     - console.log(`[cron] Зависших живых звонков в памяти снято: ${stale}`);
       · пишет строку в журнал сервера

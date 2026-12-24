@@ -35,6 +35,7 @@ import {
 } from "./outboundRedialQueue.js";
 import { missedRedialPendingFor } from "./redialCrossQueue.js";
 import { alignToRedialWindow, isRedialWorkingTime } from "./redialSchedule.js";
+import { pressOneForRedial, pressOneSkipLogLine } from "./redialPressOne.js";
 
 /**
  * АВТОДОЗВОН АГЕНТА (17.12.2026, владелец: «чтобы ни один клиент не ушёл без ответа»).
@@ -127,20 +128,35 @@ async function settleRow(row: Row, settings: OutboundRedialSettings, now: Date):
     await leaveAgentTask(row.clientId, "Автодозвон соединял клиента с вами: если не поговорили, перезвоните ему", now);
     return;
   }
+  if (outcome === "unseen") {
+    // «Нажмите один», а связь со станцией прерывалась: агент мог нажать и уже поговорить. Снова не звоним — тот же
+    // итог, что «итог не виден» ниже, задача агенту (ревью 24.12.2026).
+    await closeRow(row.id, "gave_up", "outcome_unseen");
+    await leaveAgentTask(row.clientId, "Автодозвон звонил вам, но связь со станцией прерывалась и итог не виден: проверьте историю и свяжитесь с клиентом сами", now);
+    return;
+  }
   if (outcome === "client_waiting") {
     // Клиент ответил роботу и услышал «специалист наберёт сам»: это обещание, его выполняет человек.
     await closeRow(row.id, "gave_up", "robot_not_transferred");
     await leaveAgentTask(row.clientId, "Клиент ответил автодозвону и ждёт вашего звонка: перезвоните ему сейчас", now);
     return;
   }
-  if (outcome === "agent_no_pickup") {
+  // Агент не снял или снял и не нажал 1 («нажмите один», 24.12.2026): клиенту не звонили. Один счёт и одни окна:
+  // повтор через OUTBOUND_REDIAL_AGENT_NO_PICKUP_RETRY_MS, вместе с попытками клиента не больше REDIAL_MAX_DIALS.
+  if (outcome === "agent_no_pickup" || outcome === "agent_unconfirmed") {
     const misses = row.agentNoPickups + 1;
     // Попытка клиента не потрачена: клиенту не звонили.
     const attempts = Math.max(0, row.attempts - 1);
     // Наборы, где агент не снял, тоже в общем пределе: по одному случаю не больше REDIAL_MAX_DIALS.
     if (attempts + misses >= REDIAL_MAX_DIALS) {
-      await closeRow(row.id, "gave_up", "agent_unreachable", { attempts, agentNoPickups: misses });
-      await leaveAgentTask(row.clientId, "Автодозвон не смог соединить вас с клиентом: позвоните ему сами или напишите в WhatsApp", now);
+      await closeRow(row.id, "gave_up", outcome === "agent_unconfirmed" ? "agent_unconfirmed" : "agent_unreachable", { attempts, agentNoPickups: misses });
+      await leaveAgentTask(
+        row.clientId,
+        outcome === "agent_unconfirmed"
+          ? "Автодозвон звонил вам, но 1 не нажали, и клиенту не звонили: позвоните ему сами или напишите в WhatsApp"
+          : "Автодозвон не смог соединить вас с клиентом: позвоните ему сами или напишите в WhatsApp",
+        now
+      );
       return;
     }
     const cal = redialCalendar(settings, await loadAgentDaysOff(row.agentId));
@@ -373,7 +389,7 @@ export async function runOutboundRedialTick(now: Date = new Date()): Promise<Out
     };
     const order = chooseRedialOrder(orderInput);
     const skip = settings.clientFirst && order === "agent_first" ? clientFirstSkipReason(orderInput) : null;
-    const result = await dialRow(row, agent, order, now, skip);
+    const result = await dialRow(row, agent, order, now, settings, skip);
     if (result === "postponed") continue;
     return result;
   }
@@ -396,6 +412,7 @@ async function dialRow(
   agent: RedialAgent,
   order: "client_first" | "agent_first" | "wait",
   now: Date,
+  settings: OutboundRedialSettings,
   /** Почему не «сначала клиент» при включённом рубильнике: одна строка в журнал процесса. */
   clientFirstSkip: string | null = null
 ): Promise<OutboundRedialTickStatus | "postponed"> {
@@ -454,6 +471,9 @@ async function dialRow(
       }
     }
     if (used === "agent_first") {
+      // «Нажмите один» (24.12.2026): только если рубильник касается агента и станция готова; иначе как раньше.
+      const pressOne = await pressOneForRedial({ settings, agentId: agent.id, clientId: client.id });
+      if (pressOne.skip) console.log(pressOneSkipLogLine(pressOne.skip, client.shortId));
       const dialed = await dialOperatorThenClient({
         operator: agent,
         phone: row.phone,
@@ -463,6 +483,7 @@ async function dialRow(
         notePrefix: OUTBOUND_REDIAL_NOTE_PREFIX,
         redial: true,
         outboundRedialId: row.id,
+        ...(pressOne.dial ? { pressOne: pressOne.dial } : {}),
       });
       outcome = dialed.outcome;
       interactionId = dialed.interactionId;

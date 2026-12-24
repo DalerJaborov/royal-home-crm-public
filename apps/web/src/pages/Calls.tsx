@@ -5,7 +5,7 @@ import { CButton } from "../components/clean/ui";
 import { Link, useSearchParams } from "react-router-dom";
 import { useSyncFiltersToUrl } from "../hooks/useUrlFilters";
 import {
-  CALL_ATTEMPT_LABELS,
+  callAttemptLabel,
   useCallInsights,
   useCalls,
   useCallsSummary,
@@ -105,7 +105,7 @@ function CallRowItem({ call, showAgent, royal = false }: { call: CallRow; showAg
   // не было — ни записи, ни расшифровки не будет никогда. Показываем как
   // недозвон, а не как разговор с «0:00» и вечным «разбор ещё готовится».
   const noAnswer = !!call.callAttempt && call.callAttempt !== "TALKED";
-  const attemptLabel = noAnswer ? (CALL_ATTEMPT_LABELS[call.callAttempt!] ?? "Не дозвонились") : null;
+  const attemptLabel = noAnswer ? callAttemptLabel(call) : null;
 
   // «Новый вид» (пачка calls): та же строка — те же данные, пометки и действия,
   // одна кнопка справа («Слушать» раскрывает тот же разбор, «Перезвонить» — та

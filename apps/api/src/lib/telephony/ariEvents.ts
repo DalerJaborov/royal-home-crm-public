@@ -8,6 +8,7 @@ import {
   getCall,
   noteRobotConnectAck,
   noteRobotConnectStage,
+  notePressOneResult,
   liveOutgoingCalls,
   reconcileOrphanedOutgoingCalls,
   setCallState,
@@ -37,7 +38,7 @@ import { closeNoAnswerPush } from "../noAnswerStreak.js";
 import { prisma } from "../../db.js";
 import type { AriChannel, AriEvent } from "./ariTypes.js";
 import { phoneTail } from "../clientPhones.js";
-import { REDIAL_ACK_VAR, REDIAL_STAGE_VAR } from "./redialConnect.js";
+import { PRESS_ONE_RESULT_VAR, REDIAL_ACK_VAR, REDIAL_STAGE_VAR } from "./redialConnect.js";
 
 export type { AriChannel, AriEvent } from "./ariTypes.js";
 
@@ -765,6 +766,12 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
       const leg = classifyDialLeg(event, getCall(ours)?.clientPhone);
       // Набран сотрудник — ждём следующего Dial, к клиенту.
       if (leg === "other") return;
+      // «Нажмите один» (redialPressOne.ts): Dial к номеру клиента сам доказывает, что агент нажал 1 (на случай, если
+      // событие RH_P1_RESULT потерялось). Неопознанное плечо, пока 1 не нажат, — плечо агента: не разговор.
+      if (getCall(ours)?.pressOne === "waiting") {
+        if (leg !== "client") return;
+        notePressOneResult(ours, "pressed");
+      }
       if (event.dialstatus === "ANSWER") {
         setCallState(ours, "talking");
         // Совпал номер клиента — это доказательство. Неопознанное плечо остаётся
@@ -823,6 +830,11 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
       // Не соединили: стадия фразы «специалист перезвонит» на самом канале клиента — для честного итога.
       if (event.variable === REDIAL_STAGE_VAR) {
         noteRobotConnectStage(channelId, event.value.trim());
+        return;
+      }
+      // «Нажмите один» в автодозвоне «сначала агент»: итог на самом канале агента (royalhome-redial-agent).
+      if (event.variable === PRESS_ONE_RESULT_VAR) {
+        notePressOneResult(channelId, event.value.trim());
         return;
       }
       if (event.variable === "MIXMONITOR_FILENAME") {
@@ -957,7 +969,10 @@ export async function handleAriEvent(event: AriEvent): Promise<void> {
         // (перевод на коллегу, который не взял трубку) — ревью 17.12.2026.
         // У «сначала клиент» DIALSTATUS — про плечо агента; разговор доказывает только его кнопка 1.
         const finishedCall = await finishCall(channelId);
-        const clientAnswered = tracked.robotConnect
+        // «Нажмите один» не нажат: клиента не набирали, записи разговора нет и искать её нечего.
+        const clientAnswered = tracked.pressOne === "waiting"
+          ? false
+          : tracked.robotConnect
           ? Boolean(finishedCall?.answerConfirmed ?? tracked.answerConfirmed)
           : finishedCall?.answerConfirmed || dialResult.status === "ANSWER"
             ? true

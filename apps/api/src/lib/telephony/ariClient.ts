@@ -393,7 +393,13 @@ export async function originateCall(
      * в inboundRouting.ts). Отправить звонок в несуществующий контекст значит не
      * позвонить вовсе — а исходящий звонок важнее любой подсказки.
      */
-    whisper?: { fileName: string; context: string; exten: string };
+    whisper?: {
+      fileName: string;
+      context: string;
+      exten: string;
+      /** Ещё переменные канала для своего контекста (автодозвон «нажмите один»: RH_P1_PRESS, redialPressOne.ts). */
+      variables?: Record<string, string>;
+    };
   }
 ): Promise<OriginateCallResult> {
   /**
@@ -458,7 +464,7 @@ export async function originateCall(
      * работает на живой станции с 07.08.2026.
      */
     const body = options?.whisper
-      ? JSON.stringify({ variables: { RH_OUT_TARGET: target, RH_WHISPER: options.whisper.fileName } })
+      ? JSON.stringify({ variables: { ...options.whisper.variables, RH_OUT_TARGET: target, RH_WHISPER: options.whisper.fileName } })
       : undefined;
     const res = await fetch(`${creds.url}/ari/channels?${params.toString()}`, {
       method: "POST",
