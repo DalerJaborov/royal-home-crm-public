@@ -30,6 +30,8 @@ export interface CallRow {
    *  или до 27.08.2026). Не TALKED и не null — разговора не было: интерфейс
    *  показывает недозвон недозвоном, а не пустой строкой с «0:00». */
   callAttempt: string | null;
+  /** Автодозвон «нажмите один» (24.12.2026): агент снял, но 1 не нажал, клиенту не звонили. */
+  agentUnconfirmed?: boolean;
   /** Оригинал: таджикская речь записана таджикской кириллицей, русская — по-русски. */
   transcript: string | null;
   /** Русский перевод оригинала. null — разговор и так шёл по-русски. */
@@ -49,6 +51,15 @@ export const CALL_ATTEMPT_LABELS: Record<string, string> = {
   AGENT_NO_PICKUP: "Не подняли трубку",
   CANCELLED: "Отменили вызов",
 };
+
+/**
+ * Подпись недозвона строки журнала — одно место для ПК и телефона. «Агент не подтвердил» (автодозвон «нажмите
+ * один») важнее общего «Не подняли трубку»: трубку подняли (или автоответчик), но 1 не нажали.
+ */
+export function callAttemptLabel(call: { callAttempt: string | null; agentUnconfirmed?: boolean }): string {
+  if (call.agentUnconfirmed) return "Агент не подтвердил";
+  return (call.callAttempt && CALL_ATTEMPT_LABELS[call.callAttempt]) || "Не дозвонились";
+}
 
 /** Хотя бы один звонок на странице сейчас в работе у конвейера — значит стоит
  *  переспрашивать сервер, а не ждать, пока человек сам обновит страницу. */
@@ -357,6 +368,8 @@ export interface CallFeedRow {
   durationSec: number | null;
   /** См. CallRow.callAttempt — только у исходящих (kind "OUT"), у входящих null. */
   callAttempt: string | null;
+  /** Автодозвон «нажмите один» (24.12.2026): агент снял, но 1 не нажал, клиенту не звонили. */
+  agentUnconfirmed?: boolean;
   /** Кто говорил: автор исходящего, снявший трубку или кому назначено перезвонить. */
   agentName: string | null;
   hasRecording: boolean;

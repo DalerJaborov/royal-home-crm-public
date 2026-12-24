@@ -174,6 +174,8 @@ callsRouter.get("/", async (req, res) => {
         // отдаём наружу, чтобы интерфейс показал недозвон недозвоном, а не пустой
         // строкой с «0:00» (см. комментарий у поля в schema.prisma).
         callAttempt: true,
+        // «Агент не подтвердил» (автодозвон «нажмите один», 24.12.2026): факт станции, а не текст заметки.
+        agentConfirmed: true,
         // Живой статус конвейера — см. lib/telephony/callRecordings.ts, setStage.
         transcriptionStage: true,
         transcriptionProgress: true,
@@ -204,6 +206,7 @@ callsRouter.get("/", async (req, res) => {
       canHear,
       durationSec: i.recordingDurationSec,
       callAttempt: i.callAttempt,
+      agentUnconfirmed: i.agentConfirmed === false,
       // Оригинал и перевод отдаются оба: разговор ведётся по-таджикски, читать
       // удобнее по-русски, а спорные места разбираются по тому, что человек сказал.
       transcript: phoneSafeText(i.transcript, canSeePhone),
@@ -353,6 +356,8 @@ callsRouter.get("/feed", async (req, res) => {
         transcript: true,
         transcriptRu: true,
         callAttempt: true,
+        // «Агент не подтвердил» (автодозвон «нажмите один», 24.12.2026): факт станции, а не текст заметки.
+        agentConfirmed: true,
         transcriptionStage: true,
         transcriptionProgress: true,
         agent: { select: { id: true, fullName: true } },
@@ -420,6 +425,7 @@ callsRouter.get("/feed", async (req, res) => {
       brand: null as string | null,
       durationSec: i.recordingDurationSec,
       callAttempt: i.callAttempt,
+      agentUnconfirmed: i.agentConfirmed === false,
       agentName: i.agent?.fullName ?? null,
       hasRecording: !!i.recordingUrl,
       canHear,
@@ -449,6 +455,7 @@ callsRouter.get("/feed", async (req, res) => {
       // CRM (см. outgoing выше). null здесь, а не отсутствие поля: строки ленты
       // должны быть одной формы.
       callAttempt: null as string | null,
+      agentUnconfirmed: false,
       agentName: c.answeredByConsultant
         ? CONSULTANT_ANSWERED_NAME
         : c.answeredBy

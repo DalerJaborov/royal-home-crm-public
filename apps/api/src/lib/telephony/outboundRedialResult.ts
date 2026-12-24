@@ -11,7 +11,11 @@ import { normalizeRedialReason } from "./outboundRedialPlan.js";
  * клиента не дошло. Только у «сначала клиент»: transferred — робот передал звонок агенту (взял ли агент, станция
  * роботу не говорит), client_waiting — клиент ответил роботу, но соединить не вышло: он ждёт звонка агента.
  */
-export type OutboundRedialOutcome = "answered" | "no_answer" | "agent_no_pickup" | "transferred" | "client_waiting";
+/**
+ * agent_unconfirmed (24.12.2026, redialPressOne.ts): агент снял (или его автоответчик), но не нажал 1 — клиенту не
+ * звонили. Для очереди то же, что agent_no_pickup (повтор, попытка клиента цела), но своим словом в задаче агенту.
+ */
+export type OutboundRedialOutcome = "answered" | "no_answer" | "agent_no_pickup" | "agent_unconfirmed" | "transferred" | "client_waiting";
 
 export function outcomeFromCallAttempt(callAttempt: string): OutboundRedialOutcome {
   if (callAttempt === "TALKED") return "answered";

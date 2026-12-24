@@ -1,7 +1,7 @@
 import { canReadInvestigations, investigationViewerRole } from "../auth/investigations.js";
 import { forbiddenRoleFields } from "../lib/settingsRoleFields.js";
 import { saveWithInvestigationControlAudit } from "../lib/investigationSettingsAudit.js";
-import { autoCleanupDaysUpdateSchema, AUTO_CLEANUP_DAYS_KEYS, ASSISTANT_STAFF_TOTP_KEY, assistantStaffTotpSwitchUpdateSchema, AUTOMATION_SWITCH_KEYS, automationSwitchesUpdateSchema, ASSISTANT_DEADLINE_SEC, ASSISTANT_LOG_RETENTION_DAYS, ASSISTANT_MAX_ROUNDS, LIVE_VOICE_MINUTES_CAP_MAX, MARKET_BUYER_RULE_LIMITS, SELLER_AUTOMATION_FIELDS, SECURITY_AUTOMATION_KEY, canViewInvestigations, securityAutomationSwitchUpdateSchema, sellerAutomationSwitchesUpdateSchema } from "@royal-home/shared";
+import { autoCleanupDaysUpdateSchema, AUTO_CLEANUP_DAYS_KEYS, ASSISTANT_STAFF_TOTP_KEY, assistantStaffTotpSwitchUpdateSchema, AUTOMATION_SWITCH_KEYS, automationSwitchesUpdateSchema, ASSISTANT_DEADLINE_SEC, ASSISTANT_LOG_RETENTION_DAYS, ASSISTANT_MAX_ROUNDS, LIVE_VOICE_MINUTES_CAP_MAX, MARKET_BUYER_RULE_LIMITS, SELLER_AUTOMATION_FIELDS, SECURITY_AUTOMATION_KEY, canViewInvestigations, securityAutomationSwitchUpdateSchema, sellerAutomationSwitchesUpdateSchema, redialPressOneModeSchema, redialPressOneAgentIdsSchema } from "@royal-home/shared";
 import { readLiveVoiceSpend } from "../lib/liveVoiceSpend.js";
 import { investigationCallChannelIds, mayReadLiveVoiceSession } from "../lib/investigationCallChannels.js";
 import { customerAgentSettingsRouter } from "./customerAgentSettings.js";
@@ -1225,6 +1225,10 @@ const settingsUpdateSchema = z.object({
   outboundRedialClientFirst: z.boolean().optional(),
   /** Не больше стольких автодозвонов одному клиенту за сутки. */
   outboundRedialDailyMax: z.number().int().min(1).max(10).optional(),
+  /** «Нажмите один» агенту в автодозвоне (24.12.2026, lib/telephony/redialPressOne.ts): off | pilot | all. */
+  outboundRedialPressOne: redialPressOneModeSchema.optional(),
+  /** Сотрудники пробы (режим pilot), не больше двадцати. */
+  outboundRedialPressOneAgentIds: redialPressOneAgentIdsSchema.optional(),
   /** Сколько секунд станция звонит агенту, прежде чем перейти на голосовую почту.
    *  Нижняя граница пяти секунд — защита: меньше трубку не берут, и такой перевод
    *  стоил бы клиенту лишнего гудка без единого шанса на ответ. Верхняя — 300

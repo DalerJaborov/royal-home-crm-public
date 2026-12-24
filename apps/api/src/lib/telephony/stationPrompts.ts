@@ -6,7 +6,7 @@ import { logSystemError } from "../systemError.js";
 import { whisperFilesExist, WhisperQuotaPausedError } from "./whisperAudio.js";
 import { assembleWhisper } from "./whisperClips.js";
 import { resolveWhisperLanguage, type WhisperLanguage } from "./whisperText.js";
-import { REDIAL_MISSED_RU, REDIAL_MISSED_TG, REDIAL_PRESS_RU, REDIAL_PRESS_TG } from "./redialConnect.js";
+import { REDIAL_AGENT_PRESS_RU, REDIAL_AGENT_PRESS_TG, REDIAL_MISSED_RU, REDIAL_MISSED_TG, REDIAL_PRESS_RU, REDIAL_PRESS_TG } from "./redialConnect.js";
 
 /**
  * ПОСТОЯННЫЕ ФРАЗЫ СТАНЦИИ (19.12.2026, автодозвон «сначала клиент», ревью PR #626).
@@ -20,13 +20,22 @@ import { REDIAL_MISSED_RU, REDIAL_MISSED_TG, REDIAL_PRESS_RU, REDIAL_PRESS_TG } 
  * автодозвон идёт «сначала агент»: клиент не должен услышать тишину вместо фразы, агент — английский.
  */
 
-export type StationPromptKey = "redial-press:ru" | "redial-press:tg" | "redial-missed:tg" | "redial-missed:ru";
+export type StationPromptKey =
+  | "redial-press:ru"
+  | "redial-press:tg"
+  | "redial-missed:tg"
+  | "redial-missed:ru"
+  // «Нажмите один» в автодозвоне «сначала агент» (24.12.2026, redialPressOne.ts): клиенту ещё не звонили.
+  | "redial-agent-press:ru"
+  | "redial-agent-press:tg";
 
 const PROMPTS: Record<StationPromptKey, { language: WhisperLanguage; text: string }> = {
   "redial-press:ru": { language: "ru", text: REDIAL_PRESS_RU },
   "redial-press:tg": { language: "tg", text: REDIAL_PRESS_TG },
   "redial-missed:tg": { language: "tg", text: REDIAL_MISSED_TG },
   "redial-missed:ru": { language: "ru", text: REDIAL_MISSED_RU },
+  "redial-agent-press:ru": { language: "ru", text: REDIAL_AGENT_PRESS_RU },
+  "redial-agent-press:tg": { language: "tg", text: REDIAL_AGENT_PRESS_TG },
 };
 export const STATION_PROMPT_KEYS = Object.keys(PROMPTS) as StationPromptKey[];
 
@@ -109,4 +118,15 @@ export async function redialPromptFiles(agentWhisperLanguage: string | null | un
   );
   if (!keys.every((key) => ready.has(key))) return null;
   return { press: ready.get(press)!, missedTg: ready.get("redial-missed:tg")!, missedRu: ready.get("redial-missed:ru")! };
+}
+
+/**
+ * Файл «нажмите один» для автодозвона «сначала агент» на языке агента — только если станция уже скачала его текущую
+ * версию. null — фразы на станции нет, звонок идёт прежним путём (без подтверждения).
+ */
+export async function redialAgentPressFile(agentWhisperLanguage: string | null | undefined): Promise<string | null> {
+  const key: StationPromptKey = agentPromptLanguage(agentWhisperLanguage) === "tg" ? "redial-agent-press:tg" : "redial-agent-press:ru";
+  const row = await prisma.stationPrompt.findUnique({ where: { key } });
+  if (!row || row.digest !== stationPromptDigest(key) || row.stationDigest !== row.digest) return null;
+  return row.fileName;
 }

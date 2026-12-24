@@ -94,6 +94,13 @@ export interface ActiveCall {
    * «специалист перезвонит», said — доиграла. Нет — клиент положил трубку, пока ждал соединения.
    */
   robotStage?: "missed" | "said";
+  /**
+   * Автодозвон с подтверждением (24.12.2026, redialPressOne.ts): waiting — станция звонит агенту или он слушает
+   * «нажмите один», клиенту ещё не звонили; pressed — агент нажал 1 (RH_P1_RESULT или Dial к номеру клиента), станция
+   * набирает клиента. Пока waiting, ответ плеча агента (Up, DIALSTATUS) не «звоним клиенту»: иначе автоответчик агента
+   * снова стал бы недозвоном клиенту или разговором. Конец в waiting — «агент не подтвердил», попытка клиента цела.
+   */
+  pressOne?: "waiting" | "pressed";
   state: CallState;
   startedAt: Date;
   /**
@@ -295,11 +302,32 @@ export function noteRobotConnectStage(clientChannelId: string, stage: string): b
   return true;
 }
 
+/**
+ * Итог «нажмите один» на канале агента (ChannelVarset RH_P1_RESULT или Dial к номеру клиента). pressed — с этой
+ * секунды станция набирает клиента: та же стадия, что у прежнего пути после ответа агента. none ничего не меняет:
+ * без нажатия звонок так и кончится «агент не подтвердил». Назад не откатывается.
+ */
+export function notePressOneResult(channelId: string, value: string): boolean {
+  const call = calls.get(channelId);
+  if (!call || call.state === "ended" || call.pressOne !== "waiting") return false;
+  if (value !== "pressed") return false;
+  call.pressOne = "pressed";
+  call.state = "ringing_client";
+  call.clientRang = true;
+  return true;
+}
+
+/** Подписи «агент не подтвердил» (экран звонка и хронология клиента). */
+export const PRESS_ONE_UNCONFIRMED_SHORT = "Агент не подтвердил: клиенту не звонили";
+export const PRESS_ONE_UNCONFIRMED_NOTE = "Автодозвон: агент не подтвердил звонок (не нажал 1), клиенту не звонили";
+
 export function setCallState(channelId: string, state: CallState): void {
   const call = calls.get(channelId);
   if (!call || call.state === "ended") return;
   // Стадии «сначала клиент» ставит только подтверждение агента (noteRobotConnectAck): ответ его плеча — не разговор.
   if (call.robotConnect) return;
+  // «Нажмите один»: агент снял — это ещё не звонок клиенту, стадию двигает только его 1 (notePressOneResult).
+  if (call.pressOne === "waiting" && (state === "ringing_client" || state === "talking")) return;
   call.state = state;
   // Обе стадии означают, что агент уже на линии и станция набирает клиента:
   // "ringing_client" — телефон клиента звонит, "talking" — он ответил. Отмечаем и на
@@ -346,6 +374,8 @@ export function applyStationDialResult(channelId: string, result: StationDialRes
   if (!call || call.state === "ended" || !result.status) return;
   // Второе плечо робота — к агенту, не к клиенту: его DIALSTATUS итог не решает (см. robotConnect).
   if (call.robotConnect) return;
+  // «Нажмите один» не нажат: клиента не набирали, DIALSTATUS тут может быть только про плечо агента.
+  if (call.pressOne === "waiting") return;
 
   if (NO_ANSWER_STATUSES.has(result.status)) {
     // Телефон клиента звонил (станция дошла до второго плеча) — значит это именно
@@ -433,6 +463,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
   call.state = "ended";
   // Робот соединял, клиента с агентом не соединили (robotConnect): что именно слышал клиент — robotNotConnectedText.
   const robotNotConnected = !!call.robotConnect && !call.answeredAt;
+  // «Нажмите один» не нажат (или автоответчик агента): клиенту не звонили, это не недозвон клиенту и не разговор.
+  const pressOneUnconfirmed = call.pressOne === "waiting" && !call.answeredAt;
   // Три разных итога, а не два: «агент не снял трубку» — это НЕ недозвон клиенту,
   // телефон клиента в этом случае не звонил (см. поле clientRang).
   /**
@@ -445,6 +477,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
     ? `Поговорили ${formatDuration(seconds)}`
     : robotNotConnected
       ? robotNotConnectedText(call.robotStage).short
+      : pressOneUnconfirmed && !call.cancelledByAgent
+      ? PRESS_ONE_UNCONFIRMED_SHORT
       : cancelled
       ? "Вызов отменён"
       : call.clientRang
@@ -563,6 +597,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
             ? call.answeredAt
               ? `${ROBOT_CONNECT_NOTE_PREFIX}: разговор с агентом ${formatDuration(seconds)}`
               : `${ROBOT_CONNECT_NOTE_PREFIX}: ${robotNotConnectedText(call.robotStage).note}`
+            : pressOneUnconfirmed
+            ? PRESS_ONE_UNCONFIRMED_NOTE
             : call.answeredAt
             ? `Звонок через CRM, разговор ${formatDuration(seconds)}`
             : cancelled
@@ -587,6 +623,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
            * попытка дозвониться — след работы, несостоявшийся звонок агента — нет.
            */
           callAttempt,
+          // Факт станции «нажал 1 / не нажал» (только у звонков с подтверждением, иначе null).
+          ...(call.pressOne ? { agentConfirmed: call.pressOne === "pressed" } : {}),
           /**
            * НЕДОЗВОН ЧЕРЕЗ CRM — ТАКОЙ ЖЕ НЕДОЗВОН, КАК ОТМЕЧЕННЫЙ РУКАМИ.
            *
@@ -640,7 +678,8 @@ export async function finishCall(channelId: string): Promise<ActiveCall | undefi
       if (call.outboundRedialId) {
         // Агент не подтвердил на пути «сначала клиент»: клиенту уже сказали, что перезвонят, роботом его больше
         // не набираем, серия закрывается задачей агенту (client_waiting), а не повтором через 10 минут.
-        const redialOutcome = robotNotConnected ? "client_waiting" : outcomeFromCallAttempt(callAttempt);
+        // Агент не нажал 1 на «сначала агент»: клиенту не звонили — повтор позже, попытка клиента не тратится.
+        const redialOutcome = robotNotConnected ? "client_waiting" : pressOneUnconfirmed ? "agent_unconfirmed" : outcomeFromCallAttempt(callAttempt);
         void recordOutboundRedialOutcome({ redialId: call.outboundRedialId, outcome: redialOutcome, dialStatus: call.dialStatus }).catch((err) =>
           logSystemError("telephony", `Автодозвон агента: итог звонка не записан: ${err instanceof Error ? err.message : String(err)}`, { dedupKey: "outbound-redial-outcome" })
         );
