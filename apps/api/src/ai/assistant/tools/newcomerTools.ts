@@ -32,7 +32,7 @@ export const newcomerStatusTool: AssistantReadToolPlugin = {
     const args = z.object({ all: z.boolean().optional() }).parse(raw ?? {});
     const rows = await listNewcomers({ includeDone: args.all === true, take: 30 });
     return {
-      newcomers: rows.map((r) => ({ agentId: r.agentId, name: r.fullName, step: r.step, group: r.group, since: dushanbeDateTimeString(r.since), sms: r.smsCount, problem: r.error })),
+      newcomers: rows.map((r) => ({ agentId: r.agentId, name: r.fullName, step: r.step, group: r.group, since: dushanbeDateTimeString(r.since), sms: r.smsCount, problem: r.error, ...(r.academyProblem ? { academyProblem: r.academyProblem } : {}) })),
       ...(rows.length === 0 ? { note: args.all ? "Новичков с цепочкой пока нет" : "Все новички подключились" } : {}),
     };
   },
@@ -131,9 +131,11 @@ export const sendAcademyInviteExecutor: AssistantActionExecutor<AcademyArgs> = {
     if (out.kind === "blocked") throw new AssistantActionError(409, "BLOCKED", "В Академии этот человек заблокирован. Разблокировать можно в панели Академии");
     if (out.kind === "failed") throw new AssistantActionError(409, "FAILED", `Не получилось: ${out.detail}`);
     const how = out.personal ? "" : " Это общая ссылка (личную Академия сейчас не выдала): пусть нажмёт «Дархост фиристодан», а вы подтвердите заявку в Академии.";
+    // Ссылку директору показывает сама карточка (cardNote, telegram/assistantBot.ts), дословно: модель её не пересказывает.
     const result = out.kind === "telegram"
-      ? { message: `Отправила ссылку в Академию ему в личку.${how}` }
-      : { message: `Он не подключён к Шабнам. Перешлите ему эту ссылку.${how}`, link: out.link };
+      ? { message: `Отправила ссылку в Академию ему в личку.${how}`, cardNote: `Ссылка ушла ему в личку.${how}` }
+      : { message: `Он не подключён к Шабнам: ссылка на карточке, перешлите её ему.${how}`, link: out.link, cardNote: `Перешлите ему эту ссылку в Академию:
+${out.link}${how}` };
     return { result, audit: { entityType: "Agent", entityId: args.agentId } };
   },
 };
@@ -144,7 +146,7 @@ export const sendAcademyInviteTool: AssistantWriteToolPlugin = {
   statusPhrase: "Готовлю ссылку в Академию…",
   description:
     "Пригласить сотрудника в Академию Royal Home (бот с уроками, не группа): личная ссылка ему в личку, если он подключён к Шабнам; " +
-    "иначе ссылку получишь ты в ответе (поле link) — дай её директору как есть, чтобы переслал. Зови на «добавь N в Академию», " +
+    "иначе ссылка появится прямо на карточке после нажатия — сама её не пересказывай и не переписывай. Зови на «добавь N в Академию», " +
     "«пришли N ссылку на Академию». agentId бери из list_staff (ищет и по имени, и по номеру). Сама ничего не делает: карточка и кнопка.",
   parameters: { type: "object", properties: { agentId: { type: "string" } }, required: ["agentId"] },
   allowed: allowedFor,

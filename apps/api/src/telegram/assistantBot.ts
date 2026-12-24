@@ -3168,6 +3168,16 @@ export function partialResultNote(result: unknown): string | undefined {
   return value.status === "PARTIAL" && typeof value.message === "string" && value.message.trim() ? value.message.trim() : undefined;
 }
 
+/**
+ * Строка итога, которую инструмент сам кладёт на карточку (result.cardNote, 24.12.2026): то, что человек должен увидеть
+ * дословно, а не в пересказе модели, — например ссылка в Академию, которую директор перешлёт сотруднику.
+ */
+export function resultCardNote(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const note = (result as { cardNote?: unknown }).cardNote;
+  return typeof note === "string" && note.trim() ? note.trim().slice(0, 600) : undefined;
+}
+
 export function renderGroupPriceResult(action: AssistantActionView, tajik = false): string | undefined {
   if (action.tool !== "change_property_price" || typeof action.preview.becomes.Цена !== "string"
     || !action.result || typeof action.result !== "object") return undefined;
@@ -3210,6 +3220,8 @@ async function executeBundle(ids: string[], actor: AssistantActionActor, tajikPr
       // «Изменено, но не всё» (заявка FAILED после записи, 17.11.2026) — не прятать за «Готово».
       const partial = partialResultNote(action.result);
       if (partial) lines.push(`⚠️ ${partial}`);
+      const note = resultCardNote(action.result);
+      if (note) lines.push(note);
       if (action.undoUntil && UNDO_IN_TELEGRAM.has(action.tool)) undoable = true;
     } catch (err) {
       if (err instanceof AssistantActionError && err.code === "IN_PROGRESS") return { kind: "busy" };

@@ -223,33 +223,48 @@ export async function advanceNewcomer(agentId: string, opts: { now?: Date; joine
   return "done";
 }
 
+/** Причина «заблокирован в Академии» — решение Академии: шаг закрыт, повторов нет (в отличие от сбоя отправки). */
+export const ACADEMY_BLOCKED_REASON = "в Академии этот человек заблокирован: ссылку не отправила";
+
 /**
- * Шаг «Академия» (24.12.2026): один раз на новичка, сразу после подключения Шабнам (статус linked; повтор директора
- * «пришли ссылки ещё раз» после «всё готово» тоже приводит сюда, но ссылка уже не повторяется — academySentAt стоит).
- * Метка ставится условным апдейтом ДО отправки: два процесса не пришлют две ссылки. Заблокированному в Академии —
- * ничего (решение Академии). Возвращает true, если сообщение про Академию ушло.
+ * Шаг «Академия» (24.12.2026): один раз на новичка, сразу после подключения Шабнам. Метка academySentAt ставится
+ * условным апдейтом ДО отправки: два процесса не пришлют две ссылки.
+ *
+ * Не дошло в Telegram (бот остановлен, сеть): метка снимается, причина пишется в academyError (своё поле — шаг групп
+ * затирает lastError), и шаг повторяется при следующем заходе цепочки — вход в группу, напоминание через сутки
+ * (nudgeNewcomers), «пришли ссылки ещё раз» директора. Причину директор видит в newcomer_status и в итоге дня.
+ * Заблокирован в Академии — решение Академии: academyError = ACADEMY_BLOCKED_REASON, повторов нет.
+ * Возвращает true, если сообщение про Академию ушло.
  */
 async function academyStep(
   agent: { id: string; fullName: string; telegramChatId: string | null },
-  row: { status: string; academySentAt: Date | null },
+  row: { status: string; academySentAt: Date | null; academyError: string | null },
   now: Date,
 ): Promise<boolean> {
-  if (row.status !== "linked" || row.academySentAt || !agent.telegramChatId) return false;
+  if (row.academySentAt || !agent.telegramChatId) return false;
+  const retry = row.academyError !== null && row.academyError !== ACADEMY_BLOCKED_REASON;
+  if (row.status !== "linked" && !retry) return false;
   if (!(await automationSwitchOn("newcomerAcademyStepEnabled"))) return false;
   const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: agent.id, academySentAt: null }, data: { academySentAt: now } });
   if (claimed.count !== 1) return false;
   const invite = await issueAcademyInvite(agent);
   if (invite.kind === "blocked") {
-    await prisma.newcomerOnboarding.update({ where: { agentId: agent.id }, data: { lastError: "в Академии этот человек заблокирован: ссылку не отправила" } });
+    await prisma.newcomerOnboarding.update({ where: { agentId: agent.id }, data: { academySentAt: null, academyError: ACADEMY_BLOCKED_REASON } });
     return false;
   }
-  const sent = await dm(agent.telegramChatId, academyInviteDm(invite, firstName(agent.fullName), true), invite.link);
+  const sent = await dm(agent.telegramChatId, academyInviteDm(invite, firstName(agent.fullName), row.status === "linked"), invite.link);
   if (!sent) {
-    // Не дошло (бот заблокирован, сеть) — снимаем метку: следующий заход цепочки или директор пришлют снова.
-    await prisma.newcomerOnboarding.update({ where: { agentId: agent.id }, data: { academySentAt: null, lastError: "ссылка в Академию не дошла в Telegram" } });
+    await prisma.newcomerOnboarding.update({ where: { agentId: agent.id }, data: { academySentAt: null, academyError: "ссылка в Академию не дошла в Telegram: попробую снова на следующем шаге" } });
     return false;
   }
+  await prisma.newcomerOnboarding.update({ where: { agentId: agent.id }, data: { academyError: null } });
+  await markAcademyInvited(agent.id, now);
   return true;
+}
+
+/** Человеку отдали ссылку в Академию (любым путём) — для увольнения: тогда его надо закрыть и в боте Академии. */
+async function markAcademyInvited(agentId: string, now: Date): Promise<void> {
+  await prisma.agent.update({ where: { id: agentId }, data: { academyInvitedAt: now } }).catch(() => undefined);
 }
 
 /** Шаг 3: вошёл по ссылке именно он (сверено в telegram/groupMembershipUpdates.ts). */
@@ -315,10 +330,14 @@ export async function sendAcademyInvite(agentId: string, now: Date = new Date())
   const invite = await issueAcademyInvite(agent);
   if (invite.kind === "blocked") return { kind: "blocked" };
   const personal = invite.kind === "personal";
-  if (!agent.telegramChatId) return { kind: "link", link: invite.link, personal };
+  if (!agent.telegramChatId) {
+    await markAcademyInvited(agentId, now);
+    return { kind: "link", link: invite.link, personal };
+  }
   const sent = await dm(agent.telegramChatId, academyInviteDm(invite, firstName(agent.fullName), false), invite.link);
   if (!sent) return { kind: "failed", detail: "Telegram не принял сообщение (возможно, сотрудник остановил бота)" };
-  await prisma.newcomerOnboarding.updateMany({ where: { agentId, academySentAt: null }, data: { academySentAt: now } });
+  await prisma.newcomerOnboarding.updateMany({ where: { agentId, academySentAt: null }, data: { academySentAt: now, academyError: null } });
+  await markAcademyInvited(agentId, now);
   return { kind: "telegram", personal };
 }
 
@@ -340,12 +359,17 @@ export interface NewcomerStatusRow {
   since: Date;
   smsCount: number;
   error: string | null;
+  /** Почему ссылка в Академию не ушла (null — ушла или шага не было). */
+  academyProblem: string | null;
 }
 
 /** «Кто не подключился»: незавершённые цепочки (или все за N дней). */
 export async function listNewcomers(opts: { includeDone?: boolean; take?: number } = {}): Promise<NewcomerStatusRow[]> {
   const rows = await prisma.newcomerOnboarding.findMany({
-    where: opts.includeDone ? { status: { not: "stopped" } } : { status: { notIn: ["done", "stopped"] } },
+    // Цепочка закончена, а ссылка в Академию так и не ушла — тоже показываем: директору решать.
+    where: opts.includeDone
+      ? { status: { not: "stopped" } }
+      : { OR: [{ status: { notIn: ["done", "stopped"] } }, { status: "done", academySentAt: null, academyError: { not: null } }] },
     orderBy: { createdAt: "desc" },
     take: Math.min(opts.take ?? 30, 100),
   });
@@ -365,6 +389,7 @@ export async function listNewcomers(opts: { includeDone?: boolean; take?: number
       since: r.stepAt,
       smsCount: r.smsCount,
       error: r.lastError,
+      academyProblem: r.academySentAt ? null : r.academyError,
     }));
 }
 
@@ -417,7 +442,7 @@ export async function newcomerDailySummary(now: Date = new Date()): Promise<numb
     title: `Новички не подключились: ${rows.length}`,
     body: rows
       .slice(0, 10)
-      .map((r) => `• ${r.fullName}: ${r.step}${r.group ? ` («${r.group}»)` : ""}${r.error && r.status !== "in_groups" ? `: ${r.error.slice(0, 80)}` : ""}`)
+      .map((r) => `• ${r.fullName}: ${r.step}${r.group ? ` («${r.group}»)` : ""}${r.error && r.status !== "in_groups" ? `: ${r.error.slice(0, 80)}` : ""}${r.academyProblem ? `; Академия: ${r.academyProblem.slice(0, 80)}` : ""}`)
       .join("\n")
       .concat("\nСкажите Шабнам: «пришли новичку ссылки ещё раз».")
       .slice(0, 1500),

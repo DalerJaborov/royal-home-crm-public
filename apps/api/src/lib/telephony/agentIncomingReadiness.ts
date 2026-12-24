@@ -1,5 +1,5 @@
 import { prisma } from "../../db.js";
-import { REAL_CLIENTS_AGENT_WHERE } from "../trainee/eligibility.js";
+import { INCOMING_OPERATOR_WHERE } from "./incomingOperators.js";
 import { logSystemError } from "../systemError.js";
 import { amiQueueAdd, amiQueueRemove, loadAmiCredentials, type AmiCredentials } from "./amiClient.js";
 import { readQueueMembers, type QueueMemberRow } from "./operatorQueue.js";
@@ -83,14 +83,13 @@ export interface IncomingReadinessReport {
   problem?: string;
 }
 
-type AgentRow = { id: string; fullName: string; sipExtension: string };
+type AgentRow = { id: string; fullName: string; sipExtension: string; isTrainee?: boolean };
 
 /** Операторы первой линии с внутренним номером — те, кто обязан быть в очереди. */
 async function operatorsExpectedInQueue(): Promise<AgentRow[]> {
   const agents = await prisma.agent.findMany({
-    // Стажёр — не на линии (режим «Стажёр», lib/trainee/eligibility.ts; то же условие, что в incomingSettings.ts):
-    // с галочкой «принимает незнакомые звонки» он попал бы в очередь станции и получал живые звонки клиентов.
-    where: { takesUnknownCalls: true, isActive: true, frozenAt: null, sipExtension: { not: null }, ...REAL_CLIENTS_AGENT_WHERE },
+    // Одно правило «кто оператор» (incomingOperators.ts): стажёр с галочкой оператором не считается.
+    where: INCOMING_OPERATOR_WHERE,
     select: { id: true, fullName: true, sipExtension: true },
   });
   return agents as AgentRow[];
@@ -111,7 +110,7 @@ async function operatorsExpectedInQueue(): Promise<AgentRow[]> {
 async function agentsWithExtension(): Promise<AgentRow[]> {
   const agents = await prisma.agent.findMany({
     where: { sipExtension: { not: null } },
-    select: { id: true, fullName: true, sipExtension: true },
+    select: { id: true, fullName: true, sipExtension: true, isTrainee: true },
   });
   return agents as AgentRow[];
 }
@@ -151,12 +150,14 @@ export async function checkIncomingReadiness(creds?: AmiCredentials | null): Pro
    * назначили, состав очереди остаётся как есть, а директор видит просьбу
    * назначить (Настройки → Сотрудники).
    */
-  const extra =
-    operators.length === 0
-      ? []
-      : (await agentsWithExtension())
-          .filter((a) => inQueue.has(a.sipExtension) && !operatorExtensions.has(a.sipExtension))
-          .map((a) => ({ agentId: a.id, fullName: a.fullName, extension: a.sipExtension }));
+  /*
+   * Исключение из «не трогаем ничего» — стажёр (24.12.2026): живые звонки ему не положены ни при каком составе, даже
+   * если галочка стоит только у стажёров. Убрать его из очереди безопаснее, чем оставить: пустая очередь — это
+   * видимая тревога «нет операторов», а стажёр на живом звонке клиента — тихая ошибка.
+   */
+  const extra = (await agentsWithExtension())
+    .filter((a) => inQueue.has(a.sipExtension) && !operatorExtensions.has(a.sipExtension) && (operators.length > 0 || a.isTrainee === true))
+    .map((a) => ({ agentId: a.id, fullName: a.fullName, extension: a.sipExtension }));
 
   return { members: read.members, gaps, extra, noOperatorsAssigned: operators.length === 0 };
 }

@@ -19,6 +19,8 @@ const BOT = "RoyalTestBot";
 const BOT_ID = 555_000_333;
 const dms: { chatId: string; html: string }[] = [];
 let linkNo = 0;
+/** Telegram не принимает сообщение со ссылкой в Академию (бот остановлен, сеть). */
+let failAcademyDm = false;
 
 process.env.CRM_PUBLIC_URL = "https://crm.test.tj";
 
@@ -29,6 +31,7 @@ vi.mock("../src/telegram/api.js", async (importOriginal) => ({
   isTelegramEnabled: vi.fn(() => true),
   removeKeyboard: vi.fn(async () => undefined),
   sendHtmlMessage: vi.fn(async (chatId: string, html: string) => {
+    if (failAcademyDm && html.includes("royalhomeacademy_bot")) throw new Error("Forbidden: bot was blocked by the user");
     dms.push({ chatId, html });
     return { message_id: randomInt(1, 1e6) };
   }),
@@ -56,6 +59,8 @@ const { findStaffByPhone, looksLikeStaffPhone } = await import("../src/lib/agent
 const { staffNationalNumber, normalizeStaffPhone, staffPhoneLookupForms } = await import("@royal-home/shared");
 const { createStaffMember } = await import("../src/lib/staffAdmin.js");
 const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
+const { createStaffTool, TRAINEE_CREATE_REFUSAL, TRAINEE_UNCLEAR_REFUSAL } = await import("../src/ai/assistant/tools/staffWriteTools.js");
+const { asksForTrainee } = await import("../src/lib/trainee/traineeWords.js");
 
 const KEY = "a".repeat(40);
 const ROYAL = `-100${randomInt(4_000_000_000, 4_999_999_999)}`;
@@ -65,7 +70,7 @@ const tgId = () => String(randomInt(100_000_000, 999_999_999));
 let prev: Record<string, unknown> | null = null;
 
 /** Поддельная Академия: та же дверь, что у настоящей (POST /api/service/invite, ключ в заголовке). */
-type AcademyMode = "ok" | "blocked" | "down" | "bad-link";
+type AcademyMode = "ok" | "blocked" | "down" | "bad-link" | "other-bot";
 let academyMode: AcademyMode = "ok";
 const academyCalls: { key: string | undefined; body: { crmRef?: string; name?: string } }[] = [];
 let academy: Server;
@@ -84,6 +89,7 @@ async function startAcademy(): Promise<string> {
       if (academyMode === "down") return send(500, { error: "internal" });
       if (academyMode === "blocked") return send(409, { error: "blocked", message: "blocked" });
       if (academyMode === "bad-link") return send(200, { result: "created", link: "https://evil.example/x" });
+      if (academyMode === "other-bot") return send(200, { result: "created", link: "https://t.me/some_other_bot?start=code12345" });
       send(200, { result: "created", link: `https://t.me/royalhomeacademy_bot?start=code${String(body.crmRef).slice(-8)}` });
     });
   });
@@ -126,6 +132,7 @@ beforeEach(() => {
   dms.length = 0;
   academyCalls.length = 0;
   academyMode = "ok";
+  failAcademyDm = false;
   process.env.ACADEMY_SERVICE_URL = process.env.ACADEMY_SERVICE_URL ?? "";
   process.env.ACADEMY_SERVICE_KEY = KEY;
 });
@@ -240,7 +247,7 @@ describe("шаг «Академия» в цепочке новичка", () => {
   });
 
   it("Академия не отвечает или прислала чужую ссылку — общая ссылка «Подать заявку», цепочка идёт дальше", async () => {
-    for (const mode of ["down", "bad-link"] as const) {
+    for (const mode of ["down", "bad-link", "other-bot"] as const) {
       academyMode = mode;
       dms.length = 0;
       const { a, tg } = await linkedNewcomer();
@@ -249,6 +256,7 @@ describe("шаг «Академия» в цепочке новичка", () => {
       expect(mine[0]!.html, mode).toContain("https://t.me/royalhomeacademy_bot?startapp=home");
       expect(mine[0]!.html, mode).toContain("Дархост фиристодан");
       expect(mine[0]!.html, mode).not.toContain("evil.example");
+      expect(mine[0]!.html, mode).not.toContain("some_other_bot");
       expect(await prisma.telegramGroupInvite.count({ where: { agentId: a.id, chatId: ROYAL } }), mode).toBe(1);
     }
   });
@@ -269,6 +277,52 @@ describe("шаг «Академия» в цепочке новичка", () => {
     expect(mine.some((d) => d.html.includes("royalhomeacademy_bot"))).toBe(false);
     expect(mine[0]!.html).toContain("Здравствуйте"); // первое сообщение — приветствие и группа
     expect(await prisma.telegramGroupInvite.count({ where: { agentId: a.id, chatId: ROYAL } })).toBe(1);
+    const row = await prisma.newcomerOnboarding.findUniqueOrThrow({ where: { agentId: a.id } });
+    expect(row.academyError).toBe(chain.ACADEMY_BLOCKED_REASON);
+    // Решение Академии: напоминание через сутки в Академию не ходит.
+    academyCalls.length = 0;
+    await prisma.newcomerOnboarding.update({ where: { agentId: a.id }, data: { stepAt: new Date(Date.now() - 2 * 24 * 3600_000) } });
+    await chain.nudgeNewcomers();
+    expect(academyCalls.filter((c) => c.body.crmRef === a.id)).toHaveLength(0);
+    expect((await prisma.agent.findUniqueOrThrow({ where: { id: a.id } })).academyInvitedAt).toBeNull();
+  });
+
+  it("ссылка в Академию не дошла в Telegram: причина видна директору, группа выдана, повтор — на напоминании", async () => {
+    failAcademyDm = true;
+    const { a, tg } = await linkedNewcomer();
+    await chain.startNewcomerChain(a.id);
+    let row = await prisma.newcomerOnboarding.findUniqueOrThrow({ where: { agentId: a.id } });
+    expect(row.academySentAt).toBeNull();
+    expect(row.academyError).toContain("не дошла");
+    expect(row.status).toBe("in_groups"); // группа не ждёт Академию
+    expect(row.lastError).toBeNull(); // шаг групп свою ошибку чистит, причина Академии живёт отдельно
+    const listed = (await chain.listNewcomers()).find((r) => r.agentId === a.id);
+    expect(listed?.academyProblem).toContain("не дошла");
+    // Telegram снова принимает — напоминание через сутки повторяет и Академию.
+    failAcademyDm = false;
+    dms.length = 0;
+    await prisma.newcomerOnboarding.update({ where: { agentId: a.id }, data: { stepAt: new Date(Date.now() - 2 * 24 * 3600_000) } });
+    await chain.nudgeNewcomers();
+    const again = dms.filter((d) => d.chatId === tg);
+    expect(again.some((d) => d.html.includes("royalhomeacademy_bot?start="))).toBe(true);
+    expect(again.find((d) => d.html.includes("royalhomeacademy_bot"))!.html).not.toContain("Здравствуйте"); // не первое сообщение
+    row = await prisma.newcomerOnboarding.findUniqueOrThrow({ where: { agentId: a.id } });
+    expect(row.academySentAt).not.toBeNull();
+    expect(row.academyError).toBeNull();
+    expect((await prisma.agent.findUniqueOrThrow({ where: { id: a.id } })).academyInvitedAt).not.toBeNull();
+  });
+
+  it("цепочка закончилась, а Академия не дошла — новичок остаётся в списке «кто не подключился»", async () => {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { newcomerGroupChatIds: [] } });
+    try {
+      failAcademyDm = true;
+      const { a } = await linkedNewcomer();
+      await chain.startNewcomerChain(a.id);
+      expect((await prisma.newcomerOnboarding.findUniqueOrThrow({ where: { agentId: a.id } })).status).toBe("done");
+      expect((await chain.listNewcomers()).find((r) => r.agentId === a.id)?.academyProblem).toContain("не дошла");
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { newcomerGroupChatIds: [ROYAL] } });
+    }
   });
 
   it("рубильник «Новичку: ссылка в Академию» выключен — шага нет", async () => {
@@ -295,5 +349,92 @@ describe("шаг «Академия» в цепочке новичка", () => {
     expect(await chain.sendAcademyInvite(a.id)).toEqual({ kind: "blocked" });
     const owner = await makeAgent({ role: "ADMIN", isOwner: true });
     expect(await chain.sendAcademyInvite(owner.id)).toEqual({ kind: "not_eligible" });
+  });
+});
+
+/**
+ * ЭТАЛОННЫЕ СЦЕНАРИИ «ДОБАВЬ СТАЖЁРА» (24.12.2026): слова руководителя (русский, таджикский, опечатки и голосовой
+ * набор) × что передала модель → что делает сервер. Модель здесь не участвует: проверяется защита, которая не даёт
+ * модели завести стажёра обычным агентом, и строка «Стажёр: …» на карточке. Живой прогон модели — отдельно.
+ */
+describe("эталон: «добавь стажёра» через Шабнам", () => {
+  type Executor = { parseArgs: (raw: unknown) => unknown; buildPreview: (args: unknown, snap: unknown, actor: unknown) => Promise<{ becomes: Record<string, string>; title: string }> };
+  const exec = createStaffTool.executor as unknown as Executor;
+  let director: { id: string };
+  let rop: { id: string };
+  beforeAll(async () => {
+    director = await makeAgent({ role: "DIRECTOR", fullName: `Директор эталона ${randomInt(1, 1e6)}` });
+    rop = await makeAgent({ role: "HEAD_OF_SALES", fullName: `РОП эталона ${randomInt(1, 1e6)}`, permissions: { granted: ["agents.manage"] } });
+  });
+  const preview = (who: { id: string }, sourceText: string, args: Record<string, unknown>) =>
+    exec.buildPreview(
+      exec.parseArgs({ fullName: "Новый Сотрудник", phone: `+992${nine()}`, role: "AGENT", ...args }),
+      { phoneTaken: false },
+      { agentId: who.id, channel: "telegram", telegramPrivate: true, can: () => true, sourceText },
+    );
+
+  type Case = { id: string; text: string; args: Record<string, unknown>; who?: "rop"; expect: "trainee" | "agent" | "not-agent" | "unclear" | "leader-only" | "role" };
+  const cases: Case[] = [
+    { id: "ru-01", text: "Добавь сотрудника, стажёр Саида 931234567", args: { trainee: true }, expect: "trainee" },
+    { id: "ru-02", text: "Добавь сотрудника, стажёр Саида 931234567", args: {}, expect: "unclear" },
+    { id: "ru-03", text: "добавь стажера Али, номер 00992931234567", args: {}, expect: "unclear" },
+    { id: "ru-04", text: "новичок на обучении, заведи его в CRM", args: {}, expect: "unclear" },
+    { id: "ru-05", text: "Добавь агента Али, не стажёр, сразу в работу", args: {}, expect: "agent" },
+    { id: "ru-06", text: "Добавь сотрудника Карим, агент", args: {}, expect: "agent" },
+    { id: "ru-07", text: "Добавь менеджера Нигина", args: { role: "MANAGER" }, expect: "not-agent" },
+    { id: "ru-08", text: "добавь стажёра, но менеджером", args: { role: "MANAGER", trainee: true }, expect: "role" },
+    { id: "typo-01", text: "добавь нового сотрудника стою дер Карим", args: {}, expect: "unclear" },
+    { id: "typo-02", text: "добавь новый стажор Карим", args: { trainee: true }, expect: "trainee" },
+    { id: "typo-03", text: "Шабнам добав сотрудник стаждер", args: {}, expect: "unclear" },
+    { id: "tg-01", text: "Корманди нав илова кун, коромӯз, Фарид", args: {}, expect: "unclear" },
+    { id: "tg-02", text: "Корманди нав илова кун, коромӯз, Фарид", args: { trainee: true }, expect: "trainee" },
+    { id: "tg-03", text: "таҷрибаомӯз илова кун", args: { trainee: true }, expect: "trainee" },
+    { id: "tg-04", text: "Агенти нав илова кун, коромӯз нест", args: {}, expect: "agent" },
+    { id: "rop-01", text: "добавь стажёра Али", args: { trainee: true }, who: "rop", expect: "leader-only" },
+    { id: "rop-02", text: "добавь стажёра Али", args: {}, who: "rop", expect: "leader-only" },
+    { id: "rop-03", text: "добавь агента Али", args: {}, who: "rop", expect: "agent" },
+  ];
+
+  it.each(cases)("$id: $text → $expect", async (c) => {
+    const attempt = preview(c.who === "rop" ? rop : director, c.text, c.args);
+    if (c.expect === "trainee") {
+      const p = await attempt;
+      expect(p.title).toContain("Новый стажёр");
+      expect(p.becomes.Стажёр).toBe("да, заявки не получает");
+    } else if (c.expect === "agent") {
+      expect((await attempt).becomes.Стажёр).toBe("нет, сразу получает заявки клиентов");
+    } else if (c.expect === "not-agent") {
+      expect((await attempt).becomes.Стажёр).toMatch(/^нет \(стажёром бывает только агент/);
+    } else if (c.expect === "unclear") {
+      await expect(attempt).rejects.toMatchObject({ code: "TRAINEE_UNCLEAR", message: TRAINEE_UNCLEAR_REFUSAL });
+    } else if (c.expect === "leader-only") {
+      await expect(attempt).rejects.toMatchObject({ status: 403, message: TRAINEE_CREATE_REFUSAL });
+    } else {
+      await expect(attempt).rejects.toMatchObject({ status: 400 });
+    }
+  });
+
+  it("распознавание: «стаж работы» и пустые слова — не стажёр", () => {
+    expect(asksForTrainee("у него стаж работы 5 лет")).toBe(false);
+    expect(asksForTrainee("")).toBe(false);
+    expect(asksForTrainee(undefined)).toBe(false);
+    expect(TRAINEE_CREATE_REFUSAL).toContain("Обычным агентом его не заводи");
+  });
+});
+
+describe("Шабнам: «пришли N ссылку в Академию» — ссылка прямо на карточке", () => {
+  it("не подключён к Шабнам: ссылка в итоге карточки дословно; подключён — строка «ушла в личку»", async () => {
+    const { sendAcademyInviteExecutor } = await import("../src/ai/assistant/tools/newcomerTools.js");
+    const { resultCardNote } = await import("../src/telegram/assistantBot.js");
+    const director = await makeAgent({ role: "DIRECTOR", fullName: `Директор ссылки ${randomInt(1, 1e6)}` });
+    const actor = { agentId: director.id, channel: "telegram" as const, telegramPrivate: true, can: () => true };
+    const offline = await makeAgent();
+    const out = await sendAcademyInviteExecutor.execute({ agentId: offline.id }, actor as never, {} as never);
+    const note = resultCardNote(out.result);
+    expect(note).toMatch(/https:\/\/t\.me\/royalhomeacademy_bot\?start=/);
+    expect((await prisma.agent.findUniqueOrThrow({ where: { id: offline.id } })).academyInvitedAt).not.toBeNull();
+    const { a } = await linkedNewcomer();
+    const sent = await sendAcademyInviteExecutor.execute({ agentId: a.id }, actor as never, {} as never);
+    expect(resultCardNote(sent.result)).toContain("ушла ему в личку");
   });
 });

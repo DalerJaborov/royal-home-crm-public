@@ -1,5 +1,6 @@
 import { telephonyOptionTitle, type TelephonyOptionField } from "@royal-home/shared";
 import { prisma } from "../../db.js";
+import { INCOMING_OPERATOR_WHERE } from "./incomingOperators.js";
 import { amiActionRetrying, type AmiCredentials } from "./amiClient.js";
 import { ROUTE_DIALPLAN_FILE } from "./dialplanContext.js";
 import { consultantStationMode, internalExtensionDigits, localDialDigits } from "./failoverSync.js";
@@ -310,7 +311,7 @@ export async function checkSettingsBaseline(): Promise<BaselineRule[]> {
  */
 export async function checkOperatorsBaseline(): Promise<BaselineRule> {
   const count = await prisma.agent.count({
-    where: { takesUnknownCalls: true, isActive: true, frozenAt: null, sipExtension: { not: null } },
+    where: INCOMING_OPERATOR_WHERE,
   });
   return {
     name: "Операторы приёма",

@@ -753,7 +753,7 @@ describe("рубильник выключен (по умолчанию): дир�
     const newPhone = phone();
     const pending = await broker.createPendingAssistantAction(await boss(), "create_staff", { fullName: `Стажёр${runId} Новый`, phone: newPhone, role: "AGENT", trainee: true });
     expect(pending.preview.title).toContain("Новый стажёр");
-    expect(JSON.stringify(pending.preview.becomes)).toContain("стажёр");
+    expect(pending.preview.becomes.Стажёр).toBe("да, заявки не получает");
     const bundleId = crypto.randomUUID();
     await prisma.assistantAction.update({ where: { id: pending.id }, data: { bundleId } });
     await pressAs(bundleId, bossTg);
@@ -761,6 +761,9 @@ describe("рубильник выключен (по умолчанию): дир�
     const created = await prisma.agent.findFirstOrThrow({ where: { phone: newPhone }, select: { id: true, isTrainee: true, traineeSince: true } });
     expect(created.isTrainee).toBe(true);
     expect(created.traineeSince).not.toBeNull();
+    // Обычный агент: карточка всё равно говорит прямо, что заявки пойдут сразу.
+    const plain = await broker.createPendingAssistantAction(await boss(), "create_staff", { fullName: `Агент${runId} Обычный`, phone: phone(), role: "AGENT" });
+    expect(plain.preview.becomes.Стажёр).toBe("нет, сразу получает заявки клиентов");
     // Стажёр — только агент по продажам: карточка не собирается вовсе.
     await expect(broker.createPendingAssistantAction(await boss(), "create_staff", { fullName: `Стажёр${runId} Менеджер`, phone: phone(), role: "MANAGER", trainee: true }))
       .rejects.toMatchObject({ status: 400 });

@@ -1,4 +1,4 @@
-import { academyHomeLink } from "@royal-home/shared";
+import { academyHomeLink, normalizeAcademyBot } from "@royal-home/shared";
 import { describeError } from "./describeError.js";
 import { logSystemError } from "./systemError.js";
 
@@ -25,8 +25,14 @@ export type AcademyInvite =
 
 export const ACADEMY_SERVICE_TIMEOUT_MS = 8_000;
 const MIN_KEY_LENGTH = 32;
-/** Ссылку от Академии берём только такого вида: бот Telegram и код приглашения, ничего больше. */
-const INVITE_LINK_RE = /^https:\/\/t\.me\/[A-Za-z0-9_]{5,32}\?start=[A-Za-z0-9_-]{6,64}$/;
+/**
+ * Ссылку от Академии берём только такого вида: НАШ бот Академии (ACADEMY_BOT_USERNAME, тот же, что у общей ссылки)
+ * и код приглашения, ничего больше. Ссылка на любого другого бота — как сбой: уходит общая ссылка.
+ */
+export function isOurAcademyInviteLink(link: string): boolean {
+  const m = /^https:\/\/t\.me\/([A-Za-z0-9_]{5,32})\?start=[A-Za-z0-9_-]{6,64}$/.exec(link);
+  return !!m && m[1]!.toLowerCase() === normalizeAcademyBot(process.env.ACADEMY_BOT_USERNAME).toLowerCase();
+}
 
 function serviceConfig(): { url: string; key: string } | { error: string } {
   const rawUrl = process.env.ACADEMY_SERVICE_URL?.trim();
@@ -73,7 +79,7 @@ export async function issueAcademyInvite(agent: { id: string; fullName: string }
   if (status === 409 && body?.error === "blocked") return { kind: "blocked" };
   const result = body?.result;
   const link = typeof body?.link === "string" ? body.link : "";
-  if (status === 200 && (result === "created" || result === "existing" || result === "joined") && INVITE_LINK_RE.test(link)) {
+  if (status === 200 && (result === "created" || result === "existing" || result === "joined") && isOurAcademyInviteLink(link)) {
     return { kind: "personal", link, state: result };
   }
   const reason = status === 401 ? "Академия не приняла ключ связи" : status === 404 ? "у Академии выключена дверь для CRM" : `Академия ответила ${status}`;

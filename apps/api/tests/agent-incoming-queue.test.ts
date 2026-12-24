@@ -294,6 +294,26 @@ describe("Сверка и починка", () => {
     }
   });
 
+  it("галочка только у стажёра: стажёра из очереди убираем, остальных не трогаем (24.12.2026)", async () => {
+    stationOk = true;
+    stationMembers = [member("1000", "1004"), member("1000", "1009")];
+    queueAdds.length = 0;
+    queueRemoves.length = 0;
+    await prisma.agent.updateMany({ where: { id: { in: agentIds } }, data: { takesUnknownCalls: false } });
+    await prisma.agent.update({ where: { id: agentIds[3] }, data: { takesUnknownCalls: true } });
+    try {
+      const report = await checkIncomingReadiness();
+      expect(report.noOperatorsAssigned).toBe(true);
+      expect(report.extra.map((g) => g.extension)).toEqual(["1009"]);
+      const fix = await ensureAgentsInIncomingQueue();
+      expect(fix.removed.map((r) => r.extension)).toEqual(["1009"]);
+      expect(queueRemoves.map((r) => r.iface)).toEqual(["Local/1009@from-queue/n"]);
+      expect(queueAdds).toEqual([]);
+    } finally {
+      await prisma.agent.updateMany({ where: { id: agentIds[0] }, data: { takesUnknownCalls: true } });
+    }
+  });
+
   it("«оператор не назначен»: в режиме очереди — одна строка; приём на аппарат — тревоги нет, открытые закрываются", async () => {
     stationOk = true;
     stationMembers = [member("1000", "1004"), member("1000", "1007"), member("1000", "1008")];
