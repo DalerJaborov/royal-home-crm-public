@@ -39,6 +39,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   "chatDossierEnabled",
   // 24.12.2026: правка сообщения клиентом (lib/messageEdits.ts) — ВЫКЛ, пока владелец не скажет «да» (подписка Meta на правки).
   "clientMessageEditsEnabled",
+  // 24.12.2026 (поток V): бот помнит переписку после смены агента, заявки, Корзины и привязки карточки (apps/api/src/lib/customerMemoryContinuity.ts).
+  "botMemoryAcrossCardChangesEnabled",
   "notifyClientWaitingEnabled",
   "notifyRobotTookCallEnabled",
   "notifyTrashAnomalyEnabled",
@@ -337,6 +339,11 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Досье собеседника из чатов",
     on: "У каждого, кто пишет в Instagram, Messenger, WhatsApp или чат сайта, есть досье: кто он (покупает, продаёт, ищет работу), район, комнаты, бюджет со слов, язык и фото профиля, если канал его отдаёт. Заполняется после ответа бота и видно в «Что знает бот». Номер телефона туда не пишется.",
     off: "Основной бот не заводит и не пополняет досье из чатов и не берёт фото профиля. Резервный (старый) бот, если он отвечает, ведёт досье как раньше. Уже заведённые досье остаются как есть.",
+  },
+  botMemoryAcrossCardChangesEnabled: {
+    title: "Бот помнит переписку после смены агента или карточки",
+    on: "Клиенту назначили другого агента, по нему завели заявку, вернули его карточку из Корзины или привязали чат к карточке: бот продолжает разговор с того же места, помнит слова клиента и показанные варианты. Если чат привязали к карточке другого человека или его досье слили с другим, бот начинает разговор заново.",
+    off: "Как до 24.12.2026: после любой такой смены бот начинает переписку заново и может переспросить то, что клиент уже сказал.",
   },
   notifyClientWaitingEnabled: {
     title: "Напоминание «клиент молчит 30 минут»",
@@ -762,7 +769,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     keys: ["missedCallDutyPushEnabled", "shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "newcomerAcademyStepEnabled", "smsShortLinksEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "botOptOutReplyEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled", "chatDossierEnabled", "clientMessageEditsEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "botOptOutReplyEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled", "chatDossierEnabled", "clientMessageEditsEnabled", "botMemoryAcrossCardChangesEnabled"] },
   { id: "shabnam", title: "Шабнам сама пишет и считает", keys: SHABNAM_ROLE_SWITCH_KEYS },
 ];
 

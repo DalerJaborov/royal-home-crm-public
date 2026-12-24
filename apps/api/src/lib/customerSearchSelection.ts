@@ -1,4 +1,5 @@
 import { customerDeliveryFenceSchema } from "./customerDeliveryContracts.js";
+import { customerMemoryRevisionsContinue, readCustomerMemoryFloor } from "./customerMemoryContinuity.js";
 import { readCustomerAcceptedSearchCollections } from "./customerSearchHistory.js";
 import { customerPrincipalAuthenticatedInput, type CustomerPrincipal } from "./customerPrincipal.js";
 import { inspectAuthenticatedCustomerInput } from "./customerIngressAuthority.js";
@@ -99,9 +100,13 @@ function selectedFrom(principal: CustomerPrincipal, collection: SearchCollection
           AND a."providerMid" IS NOT NULL AND length(trim(a."providerMid"))>0 AND a."finishedAt" IS NOT NULL
           AND a."claimRevision"=p."claimRevision" AND a."endpointScopeId"=p."endpointScopeId") FOR SHARE OF p`;
     if (!part || part.payloadHash !== collection.payloadHash) return false;
+    // The shown list is presentation memory (the chosen object is re-read as current facts by the focus door): it
+    // survives an agent / card / dossier change and Trash in THIS chat with THIS peer (the query above), never a new peer
+    // or a permanently deleted card (CustomerMemoryBreak). A floor read failure aborts the tx and the turn retries.
     const old = customerDeliveryFenceSchema.safeParse(part.fenceJson), current = principal.authority.fence;
+    const floor = await readCustomerMemoryFloor(current.inquiryId, tx);
     return old.success && old.data.inquiryId === current.inquiryId && old.data.nativeId === current.nativeId &&
-      old.data.bindingRevision === current.bindingRevision && old.data.ownershipEpoch === current.ownershipEpoch &&
+      customerMemoryRevisionsContinue(old.data, current, floor) &&
       old.data.scopeRevision === current.scopeRevision && old.data.ownerToken === current.ownerToken &&
       old.data.endpoint.accountId === current.endpoint.accountId && old.data.endpoint.peerId === current.endpoint.peerId;
   } };
