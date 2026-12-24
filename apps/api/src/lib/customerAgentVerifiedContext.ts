@@ -102,7 +102,7 @@ export function customerExactFenceMatches(old: CustomerFence, current: CustomerF
 }
 /** HISTORY TEXT only (customer words, delivered bot lines): the same inquiry, chat, endpoint, controller token, scope
  * and policy; binding/ownership may have grown for the same person (agent change, lead card, Trash, manual link),
- * never across a memory break (chat rebound to another person). Never a consent, action or send grant. */
+ * never across a memory break (new peer or card deleted for good). Never a consent, action or send grant. */
 export function customerMemoryFenceMatches(old: CustomerFence, current: CustomerFence, floor: CustomerMemoryFloor): boolean {
   return old.inquiryId === current.inquiryId && old.nativeId === current.nativeId &&
     isDeepStrictEqual(old.endpoint, current.endpoint) && old.ownerToken === current.ownerToken &&

@@ -22,6 +22,10 @@ const { trashClient } = await import("../src/lib/trashClient.js");
 const { acceptLead } = await import("../src/messengers/conversation.js");
 const { loadCustomerStateSnapshot } = await import("../src/lib/customerState.js");
 const { customerPresentedShortIds } = await import("../src/lib/customerSearchSelection.js");
+const { linkConversationClient } = await import("../src/lib/conversationClientLink.js");
+const { mergeClients } = await import("../src/lib/clientMerge.js");
+const { mergeContactProfilesInTransaction } = await import("../src/lib/contactProfiles.js");
+const { restoreClientFromTrash } = await import("../src/lib/restoreClient.js");
 
 type Part = ReturnType<typeof decision>;
 const runId = randomUUID().slice(0, 8);
@@ -160,58 +164,126 @@ describe("память бота переживает смену агента, з
   });
 });
 
-describe("память НЕ переходит к другому человеку и выключается рубильником", () => {
-  it("чат перепривязали к карточке ДРУГОГО человека — прошлые слова и показанные варианты боту не видны, «второй» не выбирает", async () => {
-    const o = await fixture.owner(), { district } = await twoCards(), a = await agent("чужой А");
-    const hello = await turn(o, "Здравствуйте, ищу квартиру для мамы");
-    const conversationId = await conversationOf(hello.eventKey);
-    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: await card(a, "Первый") } });
-    await turn(o, "Покажите варианты", [[call("search_public_properties", { type: "APARTMENT", districtName: district.name, rooms: 2 }, "s2")],
-      [decision({ kind: "reply", refs: ["e0"], social: "none", question: "none" })]]);
-    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: await card(a, "Второй") } });
-    expect(await prisma.customerMemoryBreak.count({ where: { inquiryId: (await fenceOf(conversationId)).inquiryId, reason: "client_rebound" } })).toBe(1);
-    const second = await turn(o, "второй");
-    expect(second.input).not.toContain("Покажите варианты");
-    expect(second.input).not.toContain("ищу квартиру для мамы");
-    const focus = await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { customerPropertyFocus: true } });
-    expect(JSON.stringify(focus.customerPropertyFocus ?? null)).not.toContain("short:");
+describe("живые пути смены карточки и досье: память того же собеседника остаётся", { timeout: 90_000 }, () => {
+  /** Новый чат ядра со своим досье (как на проде с chatDossierEnabled), бот ответил. */
+  async function chatWithDossier(o: Awaited<ReturnType<typeof fixture.owner>>, text: string) {
+    await prisma.settings.update({ where: { id: "singleton" }, data: { chatDossierEnabled: true } });
+    try {
+      const first = await turn(o, text);
+      const conversationId = await conversationOf(first.eventKey);
+      const own = await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { contactProfileId: true } });
+      expect(own.contactProfileId).not.toBeNull();
+      return { conversationId, profileId: own.contactProfileId! };
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { chatDossierEnabled: false } });
+    }
+  }
+  const breaks = async (conversationId: string) => (await prisma.customerMemoryBreak.findMany({
+    where: { inquiryId: (await fenceOf(conversationId)).inquiryId, reason: { not: "baseline" } }, select: { reason: true } })).map(r => r.reason);
+
+  it("ручная привязка linkConversationClient: у карточки своё досье, досье чата сливается в него — бот помнит", async () => {
+    const o = await fixture.owner(), { conversationId, profileId } = await chatWithDossier(o, "Ищу квартиру рядом со школой");
+    const clientId = await card(await agent("привязка живая"));
+    const cardProfile = await prisma.contactProfile.create({ data: { facts: {}, clientId } });
+    await linkConversationClient(conversationId, { clientId } as never, null);
+    const linked = await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { clientId: true, contactProfileId: true } });
+    expect(linked).toEqual({ clientId, contactProfileId: cardProfile.id });
+    expect((await prisma.contactProfile.findUniqueOrThrow({ where: { id: profileId } })).mergedIntoId).toBe(cardProfile.id);
+    expect(await breaks(conversationId)).toEqual([]);
+    const next = await turn(o, "А этаж какой?");
+    expect(next.input).toContain("Ищу квартиру рядом со школой");
   });
 
-  it("карточку удалили насовсем (ссылка чата обнулилась внешним ключом) — разрыв памяти", async () => {
+  it("слияние дублей карточек mergeClients (чат дубля переходит к основной) — бот помнит", async () => {
+    const o = await fixture.owner(), a = await agent("слияние");
+    const first = await turn(o, "Продаю дом в Вахдате");
+    const conversationId = await conversationOf(first.eventKey);
+    const duplicate = await card(a, "Дубль"), primary = await card(a, "Основная");
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: duplicate } });
+    await mergeClients(primary, duplicate, a, "синтетика: тест памяти");
+    expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { clientId: true } })).clientId).toBe(primary);
+    expect(await breaks(conversationId)).toEqual([]);
+    const next = await turn(o, "Когда приедет агент?");
+    expect(next.input).toContain("Продаю дом в Вахдате");
+  });
+
+  it("слияние досье mergeContactProfilesInTransaction (досье чата — источник) — бот помнит", async () => {
+    const o = await fixture.owner(), { conversationId, profileId } = await chatWithDossier(o, "Ищу коммерческое помещение");
+    const target = await prisma.contactProfile.create({ data: { facts: {} } });
+    await prisma.$transaction(tx => mergeContactProfilesInTransaction(tx, { targetId: target.id, sourceId: profileId, reason: "MANUAL", byId: null } as never));
+    expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { contactProfileId: true } })).contactProfileId).toBe(target.id);
+    expect(await breaks(conversationId)).toEqual([]);
+    const next = await turn(o, "Какая площадь?");
+    expect(next.input).toContain("Ищу коммерческое помещение");
+  });
+
+  it("Корзина и возврат штатно (trashClient, отвязка чата старым путём, restoreClientFromTrash) — бот помнит", async () => {
+    const o = await fixture.owner(), a = await agent("Корзина штатно");
+    const admin = (await prisma.agent.create({ data: { fullName: `Админ возврата ${runId}`, phone: phone(), role: "ADMIN", passwordHash: "x" } })).id;
+    agentIds.push(admin);
+    const first = await turn(o, "Нужна квартира в аренду на год");
+    const conversationId = await conversationOf(first.eventKey);
+    const clientId = await card(a);
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId } });
+    expect((await trashClient(clientId, admin, { notifyHolder: false })).ok).toBe(true);
+    // Старый путь (messengers/conversation.ts, «карточка ушла в Корзину — диалог отвязываем»): та же запись, что он делает.
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: null, leadDraft: { stage: "chatting" } } });
+    expect(await breaks(conversationId)).toEqual([]);
+    expect((await restoreClientFromTrash(clientId, admin)).ok).toBe(true);
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId } });
+    const next = await turn(o, "Можно с животными?");
+    expect(next.input).toContain("Нужна квартира в аренду на год");
+  });
+});
+
+describe("память НЕ переходит к другому собеседнику, рвётся при удалении карточки насовсем, выключается рубильником", { timeout: 90_000 }, () => {
+  it("два собеседника привязаны к одной карточке — слова одного не попадают во вход модели другого", async () => {
+    const one = await fixture.owner(), two = await fixture.owner(), clientId = await card(await agent("общая"));
+    const a = await turn(one, "ПЕРВЫЙ СОБЕСЕДНИК ищет дачу");
+    const b = await turn(two, "Ищу квартиру");
+    for (const key of [a.eventKey, b.eventKey]) {
+      await prisma.botConversation.update({ where: { id: await conversationOf(key) }, data: { clientId } });
+    }
+    const next = await turn(two, "А цены?");
+    expect(next.input).toContain("Ищу квартиру");
+    expect(next.input).not.toContain("ПЕРВЫЙ СОБЕСЕДНИК");
+  });
+
+  it("карточку удалили насовсем (как routes/clients/card.ts) — разрыв памяти, прошлое не видно", async () => {
     const o = await fixture.owner();
     const first = await turn(o, "Ищу участок под дом");
     const conversationId = await conversationOf(first.eventKey);
     const gone = await prisma.client.create({ data: { fullName: `Удалённый памяти ${runId}`, phone: phone(), source: "INSTAGRAM",
       kind: "BUYER", status: "CONTACTED" } });
     await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: gone.id } });
-    await prisma.client.delete({ where: { id: gone.id } });
+    // Как штатное удаление (routes/clients/card.ts): сначала ссылка чата обнуляется, потом карточка стирается — одной транзакцией.
+    const inquiryId = (await fenceOf(conversationId)).inquiryId;
+    await prisma.$transaction(async tx => {
+      await tx.botConversation.updateMany({ where: { clientId: gone.id }, data: { clientId: null } });
+      expect(await tx.customerMemoryBreak.count({ where: { inquiryId, reason: "client_deleted" } })).toBe(0);
+      await tx.client.delete({ where: { id: gone.id } });
+    });
     expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { clientId: true } })).clientId).toBeNull();
-    expect(await prisma.customerMemoryBreak.count({ where: { inquiryId: (await fenceOf(conversationId)).inquiryId, reason: "client_rebound" } })).toBe(1);
+    expect(await prisma.customerMemoryBreak.count({ where: { inquiryId: (await fenceOf(conversationId)).inquiryId, reason: "client_deleted" } })).toBe(1);
+    const next = await turn(o, "Сколько соток?");
+    expect(next.input).not.toContain("Ищу участок под дом");
   });
 
-  it("досье чата слили с другим — разрыв памяти", async () => {
-    const o = await fixture.owner();
-    const first = await turn(o, "Ищу офис в аренду");
-    const conversationId = await conversationOf(first.eventKey);
-    const mine = await prisma.contactProfile.create({ data: { facts: {} } }), other = await prisma.contactProfile.create({ data: { facts: {} } });
-    try {
-      await prisma.botConversation.update({ where: { id: conversationId }, data: { contactProfileId: mine.id } });
-      const linked = await turn(o, "Площадь от ста метров");
-      expect(linked.input).toContain("Ищу офис в аренду");
-      // Как слияние досье (lib/contactProfiles.ts): источник помечен слитым, чаты переведены на цель.
-      await prisma.contactProfile.update({ where: { id: mine.id }, data: { mergedIntoId: other.id } });
-      await prisma.botConversation.update({ where: { id: conversationId }, data: { contactProfileId: other.id } });
-      const inquiryId = (await fenceOf(conversationId)).inquiryId;
-      expect((await prisma.customerMemoryBreak.findMany({ where: { inquiryId }, select: { reason: true } })).map(r => r.reason).sort())
-        .toEqual(["profile_merged", "profile_rebound"]);
-      const next = await turn(o, "А цена?");
-      expect(next.input).not.toContain("Ищу офис в аренду");
-      expect(next.input).not.toContain("Площадь от ста метров");
-    } finally {
-      await prisma.botConversation.update({ where: { id: conversationId }, data: { contactProfileId: null } });
-      await prisma.contactProfile.updateMany({ where: { id: { in: [mine.id, other.id] } }, data: { mergedIntoId: null } });
-      await prisma.contactProfile.deleteMany({ where: { id: { in: [mine.id, other.id] } } });
-    }
+  it("замена карточки A→B того же чата — тот же собеседник, бот помнит и «второй» выбирает из показанного", async () => {
+    const o = await fixture.owner(), { district } = await twoCards(), a = await agent("замена");
+    const hello = await turn(o, "Здравствуйте, ищу квартиру для мамы");
+    const conversationId = await conversationOf(hello.eventKey);
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: await card(a, "Первый") } });
+    const shown = await turn(o, "Покажите варианты", [[call("search_public_properties", { type: "APARTMENT", districtName: district.name, rooms: 2 }, "s2")],
+      [decision({ kind: "reply", refs: ["e0"], social: "none", question: "none" })]]);
+    const cards = shown.sent.publicData?.observations.find(value => value.kind === "property_search");
+    if (cards?.kind !== "property_search") throw Error("search not shown");
+    const order = customerPresentedShortIds(shown.sent.text, cards.cards.map(c => c.facts.shortId)) ?? [];
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: await card(a, "Второй") } });
+    const second = await turn(o, "второй");
+    expect(second.input).toContain("ищу квартиру для мамы");
+    const focus = await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { customerPropertyFocus: true } });
+    expect(JSON.stringify(focus.customerPropertyFocus)).toContain(`short:${order[1]}`);
   });
 
   it("рубильник выключен — как до правки: после смены агента прошлые слова не видны", async () => {

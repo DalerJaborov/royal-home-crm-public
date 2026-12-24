@@ -10,7 +10,7 @@ import { samePublicInstallation, publicCommentSourceDigest } from "./publicComme
 import { customerMemoryRevisionsContinue, readCustomerMemoryFloor } from "./customerMemoryContinuity.js";
 
 /** Actual accepted search parts, same inquiry/endpoint/controller; binding/ownership may have grown for the same
- * person (customerMemoryContinuity.ts), never across a rebind to another person. No
+ * peer (customerMemoryContinuity.ts), never across a memory break (new peer, card deleted for good). No
  * Profile, cross-account phone match, model-supplied exclusion or pending send.
  * Presentation memory only, never an identity, interest, consent or action. */
 export async function readCustomerAcceptedSearchCollections(principal: CustomerPrincipal): Promise<Array<{
