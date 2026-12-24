@@ -23,8 +23,8 @@ let foreignClientId: string;
 let directorClientId: string;
 
 beforeAll(async () => {
-  ropId = (await prisma.agent.create({ data: { fullName: "РОП звонка", phone: `+992951${runId}`, role: "HEAD_OF_SALES", passwordHash: "x" } })).id;
-  directorId = (await prisma.agent.create({ data: { fullName: "Директор звонка", phone: `+992952${runId}`, role: "DIRECTOR", passwordHash: "x" } })).id;
+  ropId = (await prisma.agent.create({ data: { fullName: "РОП звонка", phone: `+992951${String(runId).slice(-6)}`, role: "HEAD_OF_SALES", passwordHash: "x" } })).id;
+  directorId = (await prisma.agent.create({ data: { fullName: "Директор звонка", phone: `+992952${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash: "x" } })).id;
   ropToken = signAccessToken({ sub: ropId, role: "HEAD_OF_SALES" });
   directorToken = signAccessToken({ sub: directorId, role: "DIRECTOR" });
   const make = (suffix: string, assignedAgentId: string) =>

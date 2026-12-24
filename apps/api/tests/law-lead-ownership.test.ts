@@ -104,7 +104,7 @@ describe("Закон о владении клиентом — интеграци
     const c = await prisma.client.create({
       data: {
         fullName: `Закон П-3 ${runId}-${clientIds.length}`,
-        phone: `+992909${runId}${clientIds.length}`,
+        phone: `+992909${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         assignedAgentId: holderId,
@@ -119,13 +119,13 @@ describe("Закон о владении клиентом — интеграци
   beforeAll(async () => {
     const passwordHash = await bcrypt.hash("x", 10);
     holderId = (
-      await prisma.agent.create({ data: { fullName: "Держатель закона", phone: `+992964${runId}`, role: "AGENT", passwordHash } })
+      await prisma.agent.create({ data: { fullName: "Держатель закона", phone: `+992964${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })
     ).id;
     nextAgentId = (
-      await prisma.agent.create({ data: { fullName: "Следующий по закону", phone: `+992963${runId}`, role: "AGENT", passwordHash } })
+      await prisma.agent.create({ data: { fullName: "Следующий по закону", phone: `+992963${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })
     ).id;
     supervisorId = (
-      await prisma.agent.create({ data: { fullName: "Руководитель закона", phone: `+992962${runId}`, role: "DIRECTOR", passwordHash } })
+      await prisma.agent.create({ data: { fullName: "Руководитель закона", phone: `+992962${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash } })
     ).id;
   });
 

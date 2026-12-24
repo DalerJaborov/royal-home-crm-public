@@ -107,16 +107,16 @@ function patch(id: string, token: string, body: Record<string, unknown>) {
 beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Правка по этапам ${runId}` } })).id;
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент правки ${runId}`, phone: `+99293${runId}1`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: `Агент правки ${runId}`, phone: `+99293${runId.slice(-6)}1`, role: "AGENT", passwordHash: "x" },
   });
   const manager = await prisma.agent.create({
-    data: { fullName: `Руководитель правки ${runId}`, phone: `+99293${runId}2`, role: "MANAGER", passwordHash: "x" },
+    data: { fullName: `Руководитель правки ${runId}`, phone: `+99293${runId.slice(-6)}2`, role: "MANAGER", passwordHash: "x" },
   });
   const admin = await prisma.agent.create({
-    data: { fullName: `Модератор правки ${runId}`, phone: `+99293${runId}3`, role: "ADMIN", passwordHash: "x" },
+    data: { fullName: `Модератор правки ${runId}`, phone: `+99293${runId.slice(-6)}3`, role: "ADMIN", passwordHash: "x" },
   });
   const montajer = await prisma.agent.create({
-    data: { fullName: `Монтажёр правки ${runId}`, phone: `+99293${runId}4`, role: "EDITOR", passwordHash: "x", telegramChatId: montajerChatId },
+    data: { fullName: `Монтажёр правки ${runId}`, phone: `+99293${runId.slice(-6)}4`, role: "EDITOR", passwordHash: "x", telegramChatId: montajerChatId },
   });
   agentId = agent.id;
   managerId = manager.id;

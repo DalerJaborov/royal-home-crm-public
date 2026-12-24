@@ -91,13 +91,13 @@ async function onSalesBoard(): Promise<boolean> {
 beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-аннулирование-${runId}` } })).id;
   const manager = await prisma.agent.create({
-    data: { fullName: `Менеджер аннулирует ${runId}`, phone: `+99292${runId}1`, role: "MANAGER", passwordHash: "x" },
+    data: { fullName: `Менеджер аннулирует ${runId}`, phone: `+99292${String(runId).slice(-6)}1`, role: "MANAGER", passwordHash: "x" },
   });
   const security = await prisma.agent.create({
-    data: { fullName: `Безопасность аннулирование ${runId}`, phone: `+99292${runId}2`, role: "SECURITY", passwordHash: "x" },
+    data: { fullName: `Безопасность аннулирование ${runId}`, phone: `+99292${String(runId).slice(-6)}2`, role: "SECURITY", passwordHash: "x" },
   });
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент аннулирование ${runId}`, phone: `+99292${runId}3`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: `Агент аннулирование ${runId}`, phone: `+99292${String(runId).slice(-6)}3`, role: "AGENT", passwordHash: "x" },
   });
   managerId = manager.id;
   securityId = security.id;

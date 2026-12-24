@@ -45,15 +45,15 @@ async function call(token: string, id: string, phone?: string) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const withExt = await prisma.agent.create({
-    data: { fullName: "Агент с SIP", phone: `+992927${runId}`, role: "AGENT", passwordHash, sipExtension: `1${String(runId).slice(-2)}` },
+    data: { fullName: "Агент с SIP", phone: `+992927${String(runId).slice(-6)}`, role: "AGENT", passwordHash, sipExtension: `1${String(runId).slice(-2)}` },
   });
   agentWithExtId = withExt.id;
   const noExt = await prisma.agent.create({
-    data: { fullName: "Агент без SIP", phone: `+992926${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент без SIP", phone: `+992926${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentNoExtId = noExt.id;
   const other = await prisma.agent.create({
-    data: { fullName: "Чужой агент", phone: `+992925${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Чужой агент", phone: `+992925${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   otherAgentId = other.id;
   // Служба безопасности (clients.viewAll, без clients.assign) и директор
@@ -62,12 +62,12 @@ beforeAll(async () => {
   // 409 у обоих. Токен через signAccessToken, а не логин — роль читается из
   // базы на каждый запрос (см. auth/middleware.ts), пароль этим агентам не нужен.
   const security = await prisma.agent.create({
-    data: { fullName: "СБ для звонка", phone: `+992922${runId}`, role: "SECURITY", passwordHash: "x" },
+    data: { fullName: "СБ для звонка", phone: `+992922${String(runId).slice(-6)}`, role: "SECURITY", passwordHash: "x" },
   });
   securityAgentId = security.id;
   securityToken = signAccessToken({ sub: security.id, role: "SECURITY" });
   const director = await prisma.agent.create({
-    data: { fullName: "Директор для звонка", phone: `+992921${runId}`, role: "DIRECTOR", passwordHash: "x" },
+    data: { fullName: "Директор для звонка", phone: `+992921${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash: "x" },
   });
   directorAgentId = director.id;
   directorToken = signAccessToken({ sub: director.id, role: "DIRECTOR" });
@@ -76,7 +76,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: `Клиент для звонка ${runId}`,
-        phone: `+992924${runId}`,
+        phone: `+992924${String(runId).slice(-6)}`,
         // WhatsApp-номер и запасной — для проверки звонка на дополнительный номер
         // (владелец 20.08.2026): основной номер иногда недоступен, а эти — рабочие.
         // Ровно 9 цифр после 992 — иначе isDialableTajikNumber отказал бы им самим,
@@ -94,7 +94,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: `Клиент в Корзине для звонка ${runId}`,
-        phone: `+992919${runId}`,
+        phone: `+992919${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentWithExtId,
         acceptedAt: new Date(),
@@ -107,7 +107,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: `Непринятый клиент для живого звонка ${runId}`,
-        phone: `+992918${runId}`,
+        phone: `+992918${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: agentWithExtId,
         acceptedAt: null,
@@ -217,7 +217,7 @@ describe("POST /clients/:id/call", () => {
       const noExtClient = await prisma.client.create({
         data: {
           fullName: `Без SIP ${runId}`,
-          phone: `+992923${runId}`,
+          phone: `+992923${String(runId).slice(-6)}`,
           source: "PHONE_CALL",
           assignedAgentId: agentNoExtId,
           acceptedAt: new Date(),

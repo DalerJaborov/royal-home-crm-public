@@ -13,6 +13,7 @@ import { CustomerScopeDenied, ensureCustomerEndpoint, ensureScopedBotConversatio
 import { acceptAuthenticatedCustomerAdmission } from "./customerState.js";
 import type { AuthenticatedCustomerInput } from "./customerIngressAuthority.js";
 import { customerIngressPayloadHash } from "./customerIngressPayload.js";
+import { dossierForNewChat } from "./conversationDossierAtCreate.js";
 export { customerPropertyScopeKey } from "./customerPropertyScope.js";
 
 const CHANNELS = new Set(["WHATSAPP", "INSTAGRAM", "FACEBOOK", "WEBSITE"]);
@@ -51,6 +52,8 @@ export async function admitCustomerPropertyInput(input: CustomerPropertyAdmissio
     return { status: "denied", reason: "invalid_input" };
   }
   if (!input.eventId || input.eventId.length > 512) return { status: "denied", reason: "missing_identity" };
+  // Досье нового чата — ДО транзакции (второе соединение пула внутри неё не берём); сбой или долгий ответ = чат без ссылки.
+  const newChatProfileId = await dossierForNewChat(input.channel, input.peer);
   try {
     const admitted = await prisma.$transaction(async (tx) => {
       // Nontransactional sequence gaps are fine; only committed tickets are admissions.
@@ -88,7 +91,8 @@ export async function admitCustomerPropertyInput(input: CustomerPropertyAdmissio
       if (originalLegacy && (!routing || !routing.input.eventId ||
         prior.routingSourceHash !== customerIngressPayloadHash(routing.input) || prior.rolloutAssignmentId !== assignmentId ||
         prior.routingScopeRevision?.toString() !== endpoint.scopeRevision || !prior.originalUnexpired)) throw new AdmissionDenied("retry_ticket_missing");
-      const conversation = await ensureScopedBotConversation(tx, { channel: input.channel, subscriberId: input.peer, transport: endpoint });
+      const conversation = await ensureScopedBotConversation(tx, { channel: input.channel, subscriberId: input.peer, transport: endpoint },
+        { contactProfileId: newChatProfileId });
       await tx.$executeRaw`
         INSERT INTO "CustomerPropertyIngressTicket" ("eventKey", "order", "scopeKey", "conversationId", "originalConversationId", "endpointScopeId", "rolloutAssignmentId")
         VALUES (${key}, ${allocated.order}, ${scopeKey}, ${conversation.id}, ${conversation.id}, ${endpointScopeId}, ${assignmentId}) ON CONFLICT ("eventKey") DO NOTHING`;

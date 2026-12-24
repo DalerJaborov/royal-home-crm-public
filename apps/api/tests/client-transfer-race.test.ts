@@ -43,7 +43,7 @@ async function makeClientOfA(idx: number) {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент гонки передачи ${runId}-${idx}`,
-      phone: `+992975${runId}${idx}`,
+      phone: `+992975${String(runId).slice(-4)}${String(idx).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentAId,
@@ -67,17 +67,17 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   agentAId = (
     await prisma.agent.create({
-      data: { fullName: "Агент А гонки", phone: `+992976${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент А гонки", phone: `+992976${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentBId = (
     await prisma.agent.create({
-      data: { fullName: "Агент Б гонки", phone: `+992977${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент Б гонки", phone: `+992977${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentCId = (
     await prisma.agent.create({
-      data: { fullName: "Агент В гонки", phone: `+992978${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент В гонки", phone: `+992978${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
 });

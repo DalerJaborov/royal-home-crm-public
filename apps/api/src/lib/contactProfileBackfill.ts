@@ -30,6 +30,7 @@ import { categoryFromIntent, type ContactCategory } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import {
   attachContactProfile,
+  findConversationDossier,
   identitiesForMessengerChannel,
   linkContactProfileToClient,
   setContactCategory,
@@ -125,6 +126,7 @@ async function backfillMessengerConversations(
         id: true,
         channel: true,
         subscriberId: true,
+        contactProfileId: true,
         name: true,
         messages: true,
         leadDraft: true,
@@ -146,10 +148,12 @@ async function backfillMessengerConversations(
         stats.skipped += 1;
         continue;
       }
+      // Досье уже есть по признаку канала (его ведёт lib/conversationDossier.ts) — второй раз касания не складываем.
+      if (await findConversationDossier(row)) continue;
       stats.conversations += 1;
-      const profileId = await attach(apply, identities, row.name, "profile", async (id) => {
-        await prisma.botConversation.update({ where: { id: row.id }, data: { contactProfileId: id } });
-      });
+      // Ссылку СУЩЕСТВУЮЩЕГО чата не ставим никогда (lib/conversationDossier.ts, главное правило: смена ссылки поднимает
+      // ревизию привязки чата ядра и стирает память бота). Досье живёт по признаку канала.
+      const profileId = await attach(apply, identities, row.name, "profile", async () => undefined);
       if (!profileId) continue;
       note(touches, profileId, {
         firstSeenAt: row.createdAt,

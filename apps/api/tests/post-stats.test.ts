@@ -180,11 +180,11 @@ describe("GET /api/v1/marketing/post-stats", () => {
     const passwordHash = await bcrypt.hash(password, 10);
     districtId = (await prisma.district.create({ data: { name: `Тест-район-post-stats-${runId}` } })).id;
     const marketing = await prisma.agent.create({
-      data: { fullName: "Маркетолог post-stats", phone: `+992978${runId}`, role: "MARKETING", passwordHash },
+      data: { fullName: "Маркетолог post-stats", phone: `+992978${String(runId).slice(-6)}`, role: "MARKETING", passwordHash },
     });
     marketingToken = await login(marketing.phone);
     const plain = await prisma.agent.create({
-      data: { fullName: "Обычный агент post-stats", phone: `+992979${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Обычный агент post-stats", phone: `+992979${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     plainAgentToken = await login(plain.phone);
 
@@ -223,7 +223,7 @@ describe("GET /api/v1/marketing/post-stats", () => {
       await prisma.messengerAccount.update({ where: { id: disabledDefaultIgAccountId }, data: { enabled: true } });
     }
     await prisma.property.delete({ where: { id: propertyId } }).catch(() => {});
-    await prisma.agent.deleteMany({ where: { phone: { in: [`+992978${runId}`, `+992979${runId}`] } } });
+    await prisma.agent.deleteMany({ where: { phone: { in: [`+992978${String(runId).slice(-6)}`, `+992979${String(runId).slice(-6)}`] } } });
     await prisma.district.delete({ where: { id: districtId } }).catch(() => {});
     await prisma.$disconnect();
   });

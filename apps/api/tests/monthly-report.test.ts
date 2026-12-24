@@ -44,7 +44,7 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-отчёт-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент отчёта", phone: `+992925${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент отчёта", phone: `+992925${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   // Отчёт уходит тем, у кого есть право dashboard.analytics. Своего получателя
@@ -52,7 +52,7 @@ beforeAll(async () => {
   // нет вовсе — и проверка «уведомили руководство» падала, хотя код исправен.
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор отчёта", phone: `+992926${runId}`, role: "DIRECTOR", passwordHash: "x" },
+      data: { fullName: "Директор отчёта", phone: `+992926${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash: "x" },
     })
   ).id;
   propertyId = (
@@ -73,7 +73,7 @@ beforeAll(async () => {
   const client = await prisma.client.create({
     data: {
       fullName: `Клиент отчёта ${runId}`,
-      phone: `+992924${runId}`,
+      phone: `+992924${String(runId).slice(-6)}`,
       source: "INSTAGRAM",
       assignedAgentId: agentId,
       acceptedAt: new Date(),
@@ -152,7 +152,7 @@ describe("Месячный отчёт", () => {
 
   it("агенты без единого действия в отчёт не попадают", async () => {
     const empty = await prisma.agent.create({
-      data: { fullName: "Агент без дел", phone: `+992923${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент без дел", phone: `+992923${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     });
     const m = await buildMonthlyMetrics(periodStart);
     expect(m.agents.find((a) => a.agentId === empty.id)).toBeUndefined();

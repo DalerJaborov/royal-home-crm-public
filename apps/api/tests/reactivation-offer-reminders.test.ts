@@ -39,7 +39,7 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент напоминаний реактивации", phone: `+992${runId}70`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент напоминаний реактивации", phone: `+992${String(runId).slice(-7)}70`, role: "AGENT", passwordHash },
     })
   ).id;
   const before = await prisma.settings.upsert({
@@ -67,7 +67,7 @@ async function makeOfferedClient(reactivationOfferedAt: Date) {
   const c = await prisma.client.create({
     data: {
       fullName: `Напоминание реактивации ${runId}-${clientIds.length}`,
-      phone: `+992${runId}71${clientIds.length}`,
+      phone: `+992${String(runId).slice(-5)}71${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       workStatus: "INACTIVE",

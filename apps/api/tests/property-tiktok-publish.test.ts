@@ -63,13 +63,13 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-tiktok-publish-${runId}` } })).id;
 
   const marketing = await prisma.agent.create({
-    data: { fullName: "Маркетолог TikTok-теста", phone: `+992974${runId}`, role: "MARKETING", passwordHash },
+    data: { fullName: "Маркетолог TikTok-теста", phone: `+992974${String(runId).slice(-6)}`, role: "MARKETING", passwordHash },
   });
   agentIds.push(marketing.id);
   marketingToken = await login(marketing.phone);
 
   const plain = await prisma.agent.create({
-    data: { fullName: "Обычный агент TikTok-теста", phone: `+992975${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Обычный агент TikTok-теста", phone: `+992975${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentIds.push(plain.id);
   plainAgentToken = await login(plain.phone);

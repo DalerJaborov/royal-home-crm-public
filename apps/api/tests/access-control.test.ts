@@ -47,30 +47,30 @@ beforeAll(async () => {
   districtId = district.id;
 
   const admin = await prisma.agent.create({
-    data: { fullName: "Тест Админ", phone: `+992990${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Тест Админ", phone: `+992990${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
 
   // 16.11.2026 номера и контакты собственников видит только директор — положительные кейсы ведём от него.
   const viewDirector = await prisma.agent.create({
-    data: { fullName: "Тест Директор (видит номера)", phone: `+992980${runId}`, role: "DIRECTOR", passwordHash },
+    data: { fullName: "Тест Директор (видит номера)", phone: `+992980${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
   });
   viewDirectorId = viewDirector.id;
 
   const agentA = await prisma.agent.create({
-    data: { fullName: "Агент А", phone: `+992991${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент А", phone: `+992991${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentAId = agentA.id;
 
   const agentB = await prisma.agent.create({
-    data: { fullName: "Агент Б", phone: `+992992${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент Б", phone: `+992992${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentBId = agentB.id;
 
   const clientA = await prisma.client.create({
     data: {
       fullName: "Клиент А",
-      phone: `+992993${runId}`,
+      phone: `+992993${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: agentAId,
     },
@@ -81,7 +81,7 @@ beforeAll(async () => {
   const clientB = await prisma.client.create({
     data: {
       fullName: "Клиент Б",
-      phone: `+992994${runId}`,
+      phone: `+992994${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: agentBId,
     },
@@ -149,7 +149,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.client.deleteMany({ where: { phone: `+992986${runId}` } });
+  await prisma.client.deleteMany({ where: { phone: `+992986${String(runId).slice(-6)}` } });
   await prisma.deal.deleteMany({ where: { id: { in: [dealAId, dealBId] } } });
   await prisma.interaction.deleteMany({ where: { clientId: { in: [clientAId, clientBId] } } });
   await prisma.client.deleteMany({ where: { id: { in: [clientAId, clientBId] } } });
@@ -213,7 +213,7 @@ describe("Клиенты — изоляция по агенту", () => {
     const res = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${agentAToken}`)
-      .send({ fullName: "Чужой клиент", phone: `+992985${runId}`, source: "PHONE_CALL", assignedAgentId: agentBId });
+      .send({ fullName: "Чужой клиент", phone: `+992985${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: agentBId });
     expect(res.status).toBe(403);
   });
 
@@ -439,7 +439,7 @@ describe("Распределение лидов и контакты до при�
     const res = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ fullName: "Лид Распределяемый", phone: `+992986${runId}`, source: "WEBSITE", force: true });
+      .send({ fullName: "Лид Распределяемый", phone: `+992986${String(runId).slice(-6)}`, source: "WEBSITE", force: true });
     expect(res.status).toBe(201);
     expect(res.body.acceptedAt).toBeNull();
     expect(res.body.pendingAcceptance).toBe(true);
@@ -456,20 +456,20 @@ describe("Распределение лидов и контакты до при�
     expect(res.status).toBe(200);
     expect(res.body.pendingAcceptance).toBe(true);
     expect(res.body.phone).toContain("•");
-    expect(res.body.phone).not.toBe(`+992986${runId}`);
+    expect(res.body.phone).not.toBe(`+992986${String(runId).slice(-6)}`);
   });
 
   it("директор видит телефон лида без маски и до принятия (16.11.2026 номера только директору)", async () => {
     const res = await request(app).get(`/api/v1/clients/${leadShortId}`).set("Authorization", `Bearer ${viewDirectorToken}`);
     expect(res.status).toBe(200);
-    expect(res.body.phone).toBe(`+992986${runId}`);
+    expect(res.body.phone).toBe(`+992986${String(runId).slice(-6)}`);
   });
 
   it("admin видит маску телефона лида: 16.11.2026 номера только директору", async () => {
     const res = await request(app).get(`/api/v1/clients/${leadShortId}`).set("Authorization", `Bearer ${adminToken}`);
     expect(res.status).toBe(200);
     expect(res.body.phone).toContain("•");
-    expect(res.body.phone).not.toBe(`+992986${runId}`);
+    expect(res.body.phone).not.toBe(`+992986${String(runId).slice(-6)}`);
   });
 
   it("до принятия агент не может добавить взаимодействие (403)", async () => {
@@ -505,7 +505,7 @@ describe("Распределение лидов и контакты до при�
     // своего мобильного мимо CRM — без записи разговора, без следа в хронологии, а при
     // уходе сотрудника клиент уходил вместе с содержимым его телефонной книжки.
     // Звонить теперь можно только кнопкой: номер набирает АТС.
-    expect(accept.body.phone).not.toBe(`+992986${runId}`);
+    expect(accept.body.phone).not.toBe(`+992986${String(runId).slice(-6)}`);
     expect(accept.body.phone).toContain("•");
     expect(accept.body.pendingAcceptance).toBe(false);
 
@@ -563,12 +563,12 @@ describe("Агенты — удаление и аватар (только admin)
   it("admin не может стереть строку агента со связанными сделками — учётка отключается и освобождает телефон (200)", async () => {
     const passwordHash = await bcrypt.hash(password, 10);
     const tempAgent = await prisma.agent.create({
-      data: { fullName: "Временный агент", phone: `+992995${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Временный агент", phone: `+992995${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     const tempClient = await prisma.client.create({
       data: {
         fullName: "Временный клиент",
-        phone: `+992996${runId}`,
+        phone: `+992996${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         assignedAgentId: tempAgent.id,
       },
@@ -741,7 +741,7 @@ describe("Роль DIRECTOR — иерархия прав", () => {
   beforeAll(async () => {
     const passwordHash = await bcrypt.hash(password, 10);
     const director = await prisma.agent.create({
-      data: { fullName: "Тест Директор", phone: `+992996${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: "Тест Директор", phone: `+992996${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     });
     directorId = director.id;
     directorToken = await login(director.phone);
@@ -829,7 +829,7 @@ describe("Роль DIRECTOR — иерархия прав", () => {
     const target = await prisma.agent.create({
       data: {
         fullName: "Цель ручной правки",
-        phone: `+992995${runId}`,
+        phone: `+992995${String(runId).slice(-6)}`,
         role: "AGENT",
         passwordHash: await bcrypt.hash(password, 10),
         kpi: 42,
@@ -950,7 +950,7 @@ describe("Роль SECURITY — справочник сотрудников дл
 
   beforeAll(async () => {
     const passwordHash = await bcrypt.hash(password, 10);
-    const securityPhone = `+992989${runId}`;
+    const securityPhone = `+992989${String(runId).slice(-6)}`;
     const security = await prisma.agent.create({
       data: { fullName: "Тест СБ", phone: securityPhone, role: "SECURITY", passwordHash },
     });
@@ -980,7 +980,7 @@ describe("Step-up защита настроек (sudo-режим)", () => {
   let agentId: string;
 
   beforeAll(async () => {
-    phone = `+992996${runId}`;
+    phone = `+992996${String(runId).slice(-6)}`;
     const passwordHash = await bcrypt.hash(password, 10);
     const admin = await prisma.agent.create({
       data: { fullName: "Админ без элевации", phone, role: "ADMIN", passwordHash },

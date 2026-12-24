@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
 import { backfillContactProfiles } from "../src/lib/contactProfileBackfill.js";
+import { findConversationDossier } from "../src/lib/contactProfiles.js";
+
+/** Досье переписки — той же функцией, что у CRM: ссылку существующего чата разбор не ставит (lib/conversationDossier.ts). */
+async function dossierOfConversation(id: string): Promise<string | null> {
+  const row = await prisma.botConversation.findUniqueOrThrow({ where: { id }, select: { channel: true, subscriberId: true, contactProfileId: true } });
+  return findConversationDossier(row);
+}
 import { parseContactCategoryHistory } from "@royal-home/shared";
 
 /**
@@ -110,26 +117,21 @@ describe("разбор прежних переписок в досье", () => {
 
   it("переписка и звонок с того же номера сходятся в одно досье", async () => {
     await backfillContactProfiles({ apply: true });
-    const conversation = await prisma.botConversation.findUnique({
-      where: { id: createdConversations[0] },
-      select: { contactProfileId: true },
-    });
+    const dossier = await dossierOfConversation(createdConversations[0]!);
     const call = await prisma.incomingCall.findUnique({
       where: { id: createdCalls[0] },
       select: { contactProfileId: true },
     });
-    expect(conversation!.contactProfileId).not.toBeNull();
+    expect(dossier).not.toBeNull();
     // Главное свойство разбора: по досье на канал — это хуже, чем ничего.
-    expect(call!.contactProfileId).toBe(conversation!.contactProfileId);
+    expect(call!.contactProfileId).toBe(dossier);
+    // Ссылку существующего чата разбор не ставит (она входит в привязку чата ядра).
+    expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: createdConversations[0] } })).contactProfileId).toBeNull();
   });
 
   it("первое касание берётся из архива, карточка клиента переносится", async () => {
-    const conversation = await prisma.botConversation.findUnique({
-      where: { id: createdConversations[0] },
-      select: { contactProfileId: true },
-    });
     const profile = await prisma.contactProfile.findUnique({
-      where: { id: conversation!.contactProfileId! },
+      where: { id: (await dossierOfConversation(createdConversations[0]!))! },
       select: {
         firstSeenAt: true,
         lastSeenAt: true,
@@ -156,12 +158,8 @@ describe("разбор прежних переписок в досье", () => {
   });
 
   it("категория выведена из черновика и помечена как выведенная кодом", async () => {
-    const conversation = await prisma.botConversation.findUnique({
-      where: { id: createdConversations[0] },
-      select: { contactProfileId: true },
-    });
     const profile = await prisma.contactProfile.findUnique({
-      where: { id: conversation!.contactProfileId! },
+      where: { id: (await dossierOfConversation(createdConversations[0]!))! },
       select: { category: true, categoryHistory: true },
     });
     expect(profile!.category).toBe("BUYER");

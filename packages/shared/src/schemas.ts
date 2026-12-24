@@ -28,7 +28,7 @@ import {
   type AbsenceKind,
 } from "./enums.js";
 import { isMaskedClientPhone } from "./maskContacts.js";
-import { normalizeStaffPhone } from "./tajikPhone.js";
+import { isPlausibleClientPhone, normalizeStaffPhone, phoneDigitProblemFormError } from "./tajikPhone.js";
 import { normalizeInstagramUrl, isValidInstagramPostUrl } from "./instagramLink.js";
 import { floorRuleError } from "./propertyFinish.js";
 import { propertyFieldRequired, propertyFieldShown, stripPropertyFieldsForType } from "./propertyTypeFields.js";
@@ -644,12 +644,12 @@ export const propertyCreateSchema = propertyBaseSchema.superRefine((data, ctx) =
     data.ownerContact &&
     data.ownerContact.trim() &&
     !isMaskedClientPhone(data.ownerContact) &&
-    !hasValidPhoneDigitCount(data.ownerContact)
+    !isPlausibleOwnerContact(data.ownerContact)
   ) {
     // Та же проверка формата, что и у телефона клиента (clientPhoneSchema) — девять
     // значащих цифр после кода страны. Маску («+9929300••456», сервер сам подставит
     // настоящий номер из выбранной карточки продавца) не отвергаем — это не мусор.
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: "Введите корректный номер телефона" });
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: phoneDigitProblemFormError(data.ownerContact) });
   }
   // ЗАКРЫТЫЙ ОБЪЕКТ СПРАШИВАЕТ РОВНО ДВА ПУНКТА — цену и продавца (владелец
   // 15.09.2026, дословно: «закрытый объект не имеет обязательных пунктов, кроме
@@ -765,9 +765,9 @@ export const propertyUpdateSchema = propertyBaseSchema
       data.ownerContact &&
       data.ownerContact.trim() &&
       !isMaskedClientPhone(data.ownerContact) &&
-      !hasValidPhoneDigitCount(data.ownerContact)
+      !isPlausibleOwnerContact(data.ownerContact)
     ) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: "Введите корректный номер телефона" });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: phoneDigitProblemFormError(data.ownerContact) });
     }
   });
 
@@ -776,6 +776,19 @@ export const propertyUpdateSchema = propertyBaseSchema
  *  правило «что такое телефон» в одном проекте. */
 export function hasValidPhoneDigitCount(v: string): boolean {
   return v.replace(/\D/g, "").length >= 9;
+}
+
+/** Номер собственника объекта: то же правило длины, что у телефона клиента (isPlausibleClientPhone) —
+ *  из него сервер заводит или находит карточку продавца (24.12.2026). Два номера в одном поле («93…, 98…»,
+ *  «93… или 98…», через пробел девять и девять цифр) были можно и остаются можно: проверяется каждый. */
+export function isPlausibleOwnerContact(v: string): boolean {
+  if (!hasValidPhoneDigitCount(v)) return false;
+  if (isPlausibleClientPhone(v)) return true;
+  const parts = v.split(/[,;/|\n]+|\s+(?:или|и|ё|or)\s+/i).map((p) => p.trim()).filter((p) => /\d/.test(p));
+  if (parts.length > 1) return parts.every((p) => isPlausibleClientPhone(p));
+  // «93 000 10 01 98 000 20 02» — два местных номера через пробел: ровно 18 цифр без «+».
+  const digits = v.replace(/\D/g, "");
+  return !v.trim().startsWith("+") && digits.length === 18 && isPlausibleClientPhone(digits.slice(0, 9)) && isPlausibleClientPhone(digits.slice(9));
 }
 
 /** Минимум 9 значащих цифр (без учёта +/скобок/пробелов) — реальные номера в базе всегда
@@ -787,7 +800,14 @@ export const clientPhoneSchema = z
   // тоже мало, но «введите корректный номер» на `+9929300••456` читается как поломка
   // CRM — сотрудник видит в поле ровно то, что ему показала сама CRM.
   .refine((v) => !isMaskedClientPhone(v), "Номер скрыт — менять его может только тот, кому он виден")
-  .refine(hasValidPhoneDigitCount, "Введите корректный номер телефона");
+  .refine(hasValidPhoneDigitCount, "Введите корректный номер телефона")
+  // ДЛИНА, А НЕ ТОЛЬКО «ДЕВЯТЬ ЦИФР И БОЛЬШЕ» (24.12.2026, класс «+992 и восемь цифр»): у таджикского
+  // номера ровно девять цифр после 992, у иностранного 10–15 вместе с кодом. Одно правило на CRM —
+  // isPlausibleClientPhone (tajikPhone.ts); текст ошибки говорит, сколько цифр не хватает.
+  .superRefine((v, ctx) => {
+    if (isMaskedClientPhone(v) || !hasValidPhoneDigitCount(v) || isPlausibleClientPhone(v)) return;
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: phoneDigitProblemFormError(v) });
+  });
 
 /**
  * Желаемое место поиска покупателя — координата с радиусом (владелец 12.09.2026,

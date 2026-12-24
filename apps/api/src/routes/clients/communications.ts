@@ -11,6 +11,7 @@ import {
   clientMessageSchema,
   FOREIGN_PHONE_CALL_ERROR,
   isForeignPhone,
+  phoneDigitProblem,
   robotCallStopUpdateSchema,
   stationDialRefusal,
   type RobotCallStopState,
@@ -208,6 +209,14 @@ export async function originateCallToClient(
   if (isForeignPhone(dialTarget)) {
     return { ok: false, status: 422, error: FOREIGN_PHONE_CALL_ERROR, code: "not_dialable" };
   }
+  /**
+   * ТАДЖИКСКИЙ НОМЕР С НЕВЕРНЫМ ЧИСЛОМ ЦИФР — ТОЖЕ ОТКАЗ ДО ЗВОНКА (24.12.2026). Проверка выше ловила только
+   * иностранные: «+992» и восемь цифр уходил на станцию, сеть отвечала отказом, и за 11 дней агенты пять раз
+   * получили «сеть не пропустила вызов» вместо одной ясной строки «в номере не хватает цифры». Запасной номер
+   * роут /:id/call проверяет сам; здесь — основной, общей дверью stationDialRefusal.
+   */
+  const refusal = stationDialRefusal(dialTarget);
+  if (refusal) return { ok: false, status: 422, error: refusal, code: "not_dialable" };
 
   const agent = await prisma.agent.findUnique({
     where: { id: agentId },
@@ -784,6 +793,11 @@ communicationsRouter.post("/dial", requireAuth, async (req, res) => {
   // и вешал на неё ложное «клиент не ответил» (17.11.2026).
   if (isForeignPhone(digits)) {
     return res.status(422).json({ error: FOREIGN_PHONE_CALL_ERROR, code: "not_dialable" });
+  }
+  // Таджикский номер с неверным числом цифр (24.12.2026) — тот же отказ ДО карточки: иначе ручной набор
+  // заводил бы карточку с номером, который станция не наберёт (кнопка «Позвонить» его теперь отвергает).
+  if (phoneDigitProblem(digits)?.tajik) {
+    return res.status(422).json({ error: stationDialRefusal(digits), code: "not_dialable" });
   }
 
   const existing = await findClientByPhoneDigits(digits);

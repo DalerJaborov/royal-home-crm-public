@@ -18,7 +18,7 @@ let adminToken = "";
 let plainToken = "";
 
 async function makeAgent(suffix: string, role: "ADMIN" | "AGENT") {
-  const phone = `+99297${runId}${suffix}`;
+  const phone = `+99297${runId.slice(-5)}${String(suffix).padStart(2, "0")}`;
   await prisma.agent.deleteMany({ where: { phone } });
   const a = await prisma.agent.create({ data: { fullName: `Очередь роликов ${suffix}`, phone, role, passwordHash: await bcrypt.hash(password, 4) } });
   agentIds.push(a.id);

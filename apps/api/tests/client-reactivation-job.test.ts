@@ -33,7 +33,7 @@ async function makeColdClient() {
   const c = await prisma.client.create({
     data: {
       fullName: `Остывший клиент ${runId}-${clientIds.length}`,
-      phone: `+992931${runId}${clientIds.length}`,
+      phone: `+992931${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       status: "COLD",
@@ -60,7 +60,7 @@ beforeAll(async () => {
     await prisma.agent.create({
       data: {
         fullName: `Агент реактивации ${runId}`,
-        phone: `+992932${runId}`,
+        phone: `+992932${String(runId).slice(-6)}`,
         role: "AGENT",
         passwordHash: await bcrypt.hash("x", 4),
       },

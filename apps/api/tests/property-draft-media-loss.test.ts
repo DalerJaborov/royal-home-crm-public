@@ -60,7 +60,7 @@ function body(extra: Record<string, unknown>, n: number) {
     floor: 3,
     totalFloors: 9,
     windowCount: 4,
-    ownerContact: `+99293${last7}${n}`,
+    ownerContact: `+99293${last7.slice(-5)}${String(n).padStart(2, "0")}`,
     address: `Потеря файлов ${runId}-${n}`,
     ...extra,
   };

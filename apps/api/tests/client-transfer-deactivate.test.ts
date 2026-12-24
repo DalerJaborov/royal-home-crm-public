@@ -44,7 +44,7 @@ async function makeClient() {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент передачи ${runId}-${clientIds.length}`,
-      phone: `+992970${runId}${clientIds.length}`,
+      phone: `+992970${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       assignedAgentId: agentId,
       acceptedAt: new Date(),
@@ -58,7 +58,7 @@ async function makeSellerClient() {
   const c = await prisma.client.create({
     data: {
       fullName: `Продавец передачи ${runId}-${clientIds.length}`,
-      phone: `+992973${runId}${clientIds.length}`,
+      phone: `+992973${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "SELLER",
       assignedAgentId: agentId,
@@ -91,21 +91,21 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-передача-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент передачи", phone: `+992971${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент передачи", phone: `+992971${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   secondAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Второй агент передачи", phone: `+992972${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Второй агент передачи", phone: `+992972${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  token = await login(`+992971${runId}`);
+  token = await login(`+992971${String(runId).slice(-6)}`);
   // Передачу клиента делает руководитель (у агентов роут закрыт, 16.11.2026) — от имени хозяина карточки.
   const manager = await prisma.agent.create({
-    data: { fullName: "Руководитель передачи", phone: `+992975${runId}`, role: "MANAGER", passwordHash },
+    data: { fullName: "Руководитель передачи", phone: `+992975${String(runId).slice(-6)}`, role: "MANAGER", passwordHash },
   });
   managerId = manager.id;
-  managerToken = await login(`+992975${runId}`);
+  managerToken = await login(`+992975${String(runId).slice(-6)}`);
   propertyId = (
     await prisma.property.create({
       data: {

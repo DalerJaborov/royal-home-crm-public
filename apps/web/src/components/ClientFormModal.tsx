@@ -11,6 +11,8 @@ import {
   PROPERTY_TYPES,
   PROPERTY_TYPE_LABELS,
   isMaskedClientPhone,
+  isPlausibleClientPhone,
+  phoneDigitProblemFormError,
   type PropertyType,
 } from "@royal-home/shared";
 import { useCreateClient, useUpdateClient, type ClientDuplicateWarning } from "../hooks/useClients";
@@ -337,6 +339,14 @@ export function ClientFormModal({
    * номер набирает сам создатель.
    */
   const phoneHidden = isEdit && isMaskedClientPhone(initialForm.phone);
+  /**
+   * НЕИЗМЕНЁННЫЙ НОМЕР НЕ ОТПРАВЛЯЕМ (24.12.2026). Сервер с этого дня проверяет длину номера строже
+   * (у таджикского ровно девять цифр после +992). У старой карточки с кривым номером любое сохранение
+   * бюджета или заметки упиралось бы в отказ по номеру, которого сотрудник не трогал. Номер меняют —
+   * тогда и проверяем.
+   */
+  const phoneChanged = !isEdit || form.phone.trim() !== initialForm.phone.trim();
+  const extraPhonesChanged = !isEdit || form.extraPhones.map((p) => p.trim()).filter(Boolean).join("|") !== initialForm.extraPhones.map((p) => p.trim()).filter(Boolean).join("|");
 
   // Проверки по шагам. Ключ — номер шага, значение — что не так с каким полем.
   const stepErrors: Record<number, Partial<Record<keyof FormState, string>>> = {
@@ -346,14 +356,20 @@ export function ClientFormModal({
       // намертво запирала форму — сохранить нельзя было ничего.
       ...(!phoneHidden && phoneDigits(form.phone) < 9
         ? { phone: "В номере должно быть девять цифр после кода страны" }
-        : {}),
+        // То же правило длины, что на сервере (isPlausibleClientPhone, 24.12.2026): «+992» и восемь
+        // цифр раньше проходило. Неизменённый старый номер не проверяем — он и не уходит на сервер.
+        : !phoneHidden && phoneChanged && !isPlausibleClientPhone(form.phone)
+          ? { phone: phoneDigitProblemFormError(form.phone) }
+          : {}),
       // Пустая строка — это «агент открыл поле и передумал», её мы просто выбросим
       // при отправке. А вот недобранный номер — опечатка, и молчать о ней нельзя:
       // запасной номер существует ради узнавания входящего, а по огрызку никого
       // не узнать.
       ...(!phoneHidden && form.extraPhones.some((p) => p.trim() !== "" && phoneDigits(p) < 9)
         ? { extraPhones: "В запасном номере тоже должно быть девять цифр" }
-        : {}),
+        : !phoneHidden && extraPhonesChanged && form.extraPhones.some((p) => p.trim() !== "" && !isPlausibleClientPhone(p))
+          ? { extraPhones: `Запасной номер: ${phoneDigitProblemFormError(form.extraPhones.find((p) => p.trim() !== "" && !isPlausibleClientPhone(p)))}` }
+          : {}),
     },
     2: {
       ...(form.budgetMin && form.budgetMax && Number(form.budgetMin) > Number(form.budgetMax)
@@ -414,11 +430,11 @@ export function ClientFormModal({
         // отвергает (clientPhoneSchema), но отказом на весь запрос — то есть агент
         // снова не сохранил бы ни имя, ни бюджет. Правильный ответ здесь — не слать
         // поле, которого сотрудник не менял и не мог менять.
-        ...(phoneHidden ? {} : { phone: form.phone.trim() }),
+        ...(phoneHidden || !phoneChanged ? {} : { phone: form.phone.trim() }),
         // Запасные номера уходят по тем же правилам, что и главный: маска — не
         // номер, и отправлять её нельзя (сервер отвергнет весь запрос). Пустые
         // строки выбрасываем здесь, а не заставляем агента убирать их руками.
-        ...(phoneHidden ? {} : { extraPhones: form.extraPhones.map((p) => p.trim()).filter(Boolean) }),
+        ...(phoneHidden || !extraPhonesChanged ? {} : { extraPhones: form.extraPhones.map((p) => p.trim()).filter(Boolean) }),
         // kind берём у самого клиента, а не из пропа: карточка открывается как
         // <ClientFormModal client={client} /> без kind, то есть с дефолтом "BUYER" —
         // и сохранение продавца молча переводило его во вкладку «Клиенты».

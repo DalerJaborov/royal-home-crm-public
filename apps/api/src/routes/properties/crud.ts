@@ -1,4 +1,5 @@
 import { ownsProperty, OWNER_OPEN_AFTER_PUBLISH_FIELDS } from "../../lib/propertyAccess.js";
+import { dropUnchangedPhoneFields } from "../../lib/unchangedPhoneFields.js";
 import { scheduleManualOwnerVerification } from "../../lib/ownerVerificationSources.js";
 /** Жизненный цикл карточки объекта: POST /, PATCH /:id, POST /:id/complete-editing,
  * DELETE /:id, POST /:id/restore, DELETE /:id/permanent (Г3, §1.3). Перенос verbatim. */
@@ -949,7 +950,9 @@ crudRouter.post("/", requireAuth, async (req, res) => {
 crudRouter.patch("/:id", requireAuth, async (req, res) => {
   const removal = propertyRemovalSchema.safeParse(req.body);
   if (!removal.success) return res.status(400).json({ error: removal.error.issues[0]?.message ?? "Неверная причина снятия" });
-  const parsed = propertyUpdateSchema.safeParse(req.body);
+  // Номер собственника, который не меняли, заново не проверяется (lib/unchangedPhoneFields.ts, 24.12.2026).
+  const storedOwner = await prisma.property.findUnique({ where: { id: req.params.id }, select: { ownerContact: true } });
+  const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedOwner, ["ownerContact"]));
   if (!parsed.success) {
     return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
   }

@@ -521,6 +521,7 @@ export async function firstContactStatus(client: ClientForContact, agentId: stri
 /** Переписка WhatsApp этого номера: найти или завести, привязав к карточке. */
 async function ensureConversation(recipient: string, clientId: string, name: string, transport: CustomerTransportReference): Promise<string> {
   return prisma.$transaction(async tx => {
+    // Чат открываем мы (номер из карточки): досье — после первого ответа человека, не по набранному номеру.
     const scoped = await ensureScopedBotConversation(tx, { channel: "WHATSAPP", subscriberId: recipient, transport });
     const row = await tx.botConversation.findUniqueOrThrow({ where: { id: scoped.id }, select: { id: true, clientId: true } });
     // This authorized staff path keeps the existing rule: never overwrite a

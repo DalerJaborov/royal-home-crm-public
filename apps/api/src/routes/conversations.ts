@@ -25,11 +25,12 @@ import { replyPausedUntilField, pauseMinutesUntil } from "../lib/replyPauseInput
 import { presentMessages, presentSender } from "../lib/messageAttachments.js";
 import { attachmentLinkSigner } from "../lib/chatAttachmentLinks.js";
 import { clientNamePhoneSafe, clientPhoneFor, phoneSafeText } from "../lib/clientPhone.js";
-import { chatScopeAgentId, conversationBelongsTo } from "../lib/chatScope.js";
+import { chatScopeAgentId, conversationBelongsTo, visibleDossier } from "../lib/chatScope.js";
 import { conversationWaitingParts, waitingForHumanSql, type WaitingSqlParts } from "../lib/inboxWaiting.js";
 import { lastMessageSql, messagesCountSql } from "../lib/lastMessageSql.js";
 import { ownBotConversationSql, ownBotConversationMineSql, ownBotConversationWhere } from "../lib/ownBotConversationScope.js";
 import { contactProfileView } from "../lib/contactProfileView.js";
+import { findConversationDossier } from "../lib/contactProfiles.js";
 import { withHiddenConversationOrigin } from "../lib/clientOrigin.js";
 import { listAccounts } from "../messengers/accounts.js";
 import { voiceMessageUpload, mediaMessageUpload } from "../upload.js";
@@ -301,7 +302,7 @@ conversationsRouter.get("/groups/:groupId", requireAuth, async (req, res) => {
   // Название — той же дверью, что строка списка (conversationTitle): самый свежий источник, как в списке.
   const latest = sources.reduce((a, b) => ((b.lastMessageAt ?? b.createdAt) > (a.lastMessageAt ?? a.createdAt) ? b : a), sources[0]!);
   const [groupFacts, groupLabels] = await Promise.all([
-    loadDetailFacts(sourceList.map((source) => source.id), req.agent!.id),
+    loadDetailFacts(sourceList.map((source) => source.id), req.agent!.id, ownAgentId),
     loadClientDisplayLabels([clientDetails?.id], { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
   ]);
   const groupTitle = conversationTitle({
@@ -820,7 +821,7 @@ async function loadInboxAlerts(
   const [waitingLabels, waitingFacts] = oldest
     ? await Promise.all([
         loadClientDisplayLabels([oldest.clientId], { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
-        loadChatRowFacts([oldest.id]),
+        loadChatRowFacts([oldest.id], ownAgentId),
       ])
     : [new Map<string, ClientLabel>(), new Map<string, ChatRowFacts>()];
   const longestWaitingHuman = oldest
@@ -872,7 +873,7 @@ async function loadInboxAlerts(
   ];
   const [pausedLabels, pausedFacts] = await Promise.all([
     loadClientDisplayLabels(pausedSources.map((r) => r.clientId), { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
-    loadChatRowFacts(pausedSources.map((r) => r.id)),
+    loadChatRowFacts(pausedSources.map((r) => r.id), ownAgentId),
   ]);
   const names = pausedSources.map((r) => ({
     name: conversationTitle(r, canSeeOrigin, canSeePhone, pausedLabels, pausedFacts.get(r.id)?.interest ?? null).name,
@@ -1288,7 +1289,7 @@ async function loadGroupedInboxRows(input: {
   const [unreadCounts, labels, enrichment] = await Promise.all([
     loadUnreadCounts(pageRows.flatMap(({ sources }) => sources)),
     loadClientDisplayLabels(pageRows.flatMap(({ sources }) => sources.map((r) => r.clientId)), { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
-    loadChatRowFacts(pageRows.flatMap(({ sources }) => sources.map((r) => r.id))),
+    loadChatRowFacts(pageRows.flatMap(({ sources }) => sources.map((r) => r.id)), ownAgentId),
   ]);
   const items = pageRows.map(({ sources, meta }) => {
     const latest = sources[0]!;
@@ -1343,8 +1344,8 @@ async function loadGroupedInboxRows(input: {
 }
 
 /** Миниатюра собеседника и закреплённый за ним цвет для шапки открытой переписки (те же, что у строки списка). */
-async function loadDetailFacts(sourceIds: string[], viewerAgentId: string): Promise<{ avatarUrl: string | null; avatarSeed: string | null; interest: ChatInterest | null }> {
-  const found = await loadChatRowFacts(sourceIds);
+async function loadDetailFacts(sourceIds: string[], viewerAgentId: string, ownAgentId: string | null): Promise<{ avatarUrl: string | null; avatarSeed: string | null; interest: ChatInterest | null }> {
+  const found = await loadChatRowFacts(sourceIds, ownAgentId);
   const all = sourceIds.map((id) => found.get(id));
   return {
     avatarUrl: contactAvatarLink(all.find((e) => e?.avatarKey)?.avatarKey ?? null, viewerAgentId),
@@ -1444,7 +1445,7 @@ conversationsRouter.get("/", requireAuth, async (req, res) => {
   const [unreadCounts, labels, rowFacts] = await Promise.all([
     loadUnreadCounts(pageRows),
     loadClientDisplayLabels(pageRows.map((r) => r.clientId), { ownAgentId: ownAgentId ?? undefined, canSeeOrigin }),
-    loadChatRowFacts(pageRows.map((r) => r.id)),
+    loadChatRowFacts(pageRows.map((r) => r.id), ownAgentId),
   ]);
   res.json({
     items: pageRows.map((r) => presentListRow(r, canSeeOrigin, phonesAllowed, unreadCounts, labels, rowFacts.get(r.id)?.interest ?? null)),
@@ -1585,7 +1586,7 @@ conversationsRouter.get("/:id", requireAuth, async (req, res) => {
   // Шапка переписки называет чат той же дверью, что строка списка (conversationTitle): номер в имени — по праву
   // на телефон, канал — по праву на источник.
   const [detailFacts, detailLabels] = await Promise.all([
-    loadDetailFacts([req.params.id], req.agent!.id),
+    loadDetailFacts([req.params.id], req.agent!.id, chatScopeAgentId(req)),
     loadClientDisplayLabels([conversation.client?.id], { ownAgentId: chatScopeAgentId(req) ?? undefined, canSeeOrigin }),
   ]);
   const shown = conversationTitle({
@@ -1613,7 +1614,9 @@ conversationsRouter.get("/:id", requireAuth, async (req, res) => {
    * отвечает именно так. `null` — досье ещё нет (диалог начат раньше, чем
    * досье появились) — панель на фронте об этом и пишет, а не молчит.
    */
-  const contact = await contactProfileView(conversation.contactProfileId, {
+  // Досье ищется одной функцией читателей (своя ссылка или признак канала, lib/contactProfiles.ts): у старого чата ссылки
+  // нет и не будет (её смена стёрла бы память бота ядра), досье находится по признаку.
+  const contact = await contactProfileView(await visibleDossier(await findConversationDossier(conversation), chatScopeAgentId(req)), {
     canSeeOrigin,
     canSeePhone: can(req, "clients.viewPhone"),
     canMerge: can(req, "clients.merge"),
@@ -1665,6 +1668,12 @@ conversationsRouter.get("/:id", requireAuth, async (req, res) => {
     avatarSeed: detailFacts.avatarSeed,
     unnamed: shown.unnamed,
     interest: shown.unnamed ? detailFacts.interest : null,
+    /**
+     * ЧТО ИЗВЕСТНО ИЗ САМОЙ ПЕРЕПИСКИ (24.12.2026, поток N2), даже когда досье ещё нет: та же строка, что подзаголовок
+     * безымянного чата («Ищет 2-комн., Сино», lib/chatInterest.ts; номера в ней не бывает). Панель досье пишет её вместо
+     * «досье ещё нет», а при пустом — «Пока ничего не известно».
+     */
+    known: detailFacts.interest ?? null,
   });
 });
 

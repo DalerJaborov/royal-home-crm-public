@@ -37,12 +37,12 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   agentAId = (
     await prisma.agent.create({
-      data: { fullName: "Агент игнорирует лиды", phone: `+992973${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент игнорирует лиды", phone: `+992973${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentBId = (
     await prisma.agent.create({
-      data: { fullName: "Агент Б для игнора", phone: `+992974${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент Б для игнора", phone: `+992974${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { leadAcceptMinutes: true } });

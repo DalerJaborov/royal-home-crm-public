@@ -39,7 +39,7 @@ async function makeDeletedClient(name: string) {
   const c = await prisma.client.create({
     data: {
       fullName: `${name} ${runId}`,
-      phone: `+992907${runId}${clientIds.length}`,
+      phone: `+992907${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,
@@ -53,7 +53,7 @@ async function makeDeletedClient(name: string) {
 
 beforeAll(async () => {
   const agent = await prisma.agent.create({
-    data: { fullName: "Оператор Корзины", phone: `+992964${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Оператор Корзины", phone: `+992964${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   agentId = agent.id;
 });
@@ -151,7 +151,7 @@ describe("Бот не пишет и не пушит по удалённой ка
   it("findClientDeliveryTargets пропускает удалённых из пачки", async () => {
     const deleted = await makeDeletedClient("Пачка-удалён");
     const live = await prisma.client.create({
-      data: { fullName: `Пачка-жив ${runId}`, phone: `+992908${runId}`, source: "PHONE_CALL", assignedAgentId: agentId },
+      data: { fullName: `Пачка-жив ${runId}`, phone: `+992908${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: agentId },
     });
     clientIds.push(live.id);
     await prisma.botConversation.createMany({

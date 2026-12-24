@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4782**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2628**; вместе с задачами по расписанию и фоновыми заданиями — **4798**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -4058,7 +4058,9 @@
 
 `apps/api/src/routes/clients/card.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
 
-- const parsed = clientUpdateSchema.safeParse(req.body);
+- const storedPhones = await prisma.client.findUnique({ where: { id: req.params.id }, select: { phone: true, wh…
+  · читает в базе: client
+- const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedPhones, ["phone", "whats…
   · проверяет данные схемой clientUpdateSchema
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
@@ -4216,6 +4218,9 @@
     · ответ 400 — «Слишком короткий номер»
 - если isForeignPhone(digits)
   - return res.status(422).json({ error: FOREIGN_PHONE_CALL_ERROR, code: "not_dialable" });
+    · ответ 422
+- если phoneDigitProblem(digits)?.tajik
+  - return res.status(422).json({ error: stationDialRefusal(digits), code: "not_dialable" });
     · ответ 422
 - const existing = await findClientByPhoneDigits(digits);
   · зовёт findClientByPhoneDigits()
@@ -5147,7 +5152,7 @@
   · зовёт loadCustomerTransportForConversation()
 - const shield = shieldTransport ? await shieldPauseFor(conversation.channel, conversation.subscriberId, undefi…
   · зовёт shieldPauseFor()
-- const contact = await contactProfileView(conversation.contactProfileId, { canSeeOrigin, canSeePhone: can(req,…
+- const contact = await contactProfileView(await visibleDossier(await findConversationDossier(conversation), ch…
   · зовёт contactProfileView()
 - res.json({ id: conversation.id, channel: shown.channel, name: shown.name, profileName: canSeeOrigin && profil…
   · ответ 200
@@ -10463,7 +10468,9 @@
 - если card.access === "denied"
   - return res.status(403).json({ error: "Недостаточно прав" });
     · ответ 403 — «Недостаточно прав»
-- res.json({ duty: await mustReachCardView(card.client.id) });
+- const [duty, phoneHint] = await Promise.all([mustReachCardView(card.client.id), clientPhoneHint(card.client).…
+  · зовёт mustReachCardView()
+- res.json({ duty, phoneHint });
   · ответ 200
 
 ### GET /api/v1/must-reach/stats
@@ -13565,7 +13572,9 @@
 - если !removal.success
   - return res.status(400).json({ error: removal.error.issues[0]?.message ?? "Неверная причина снятия" });
     · ответ 400
-- const parsed = propertyUpdateSchema.safeParse(req.body);
+- const storedOwner = await prisma.property.findUnique({ where: { id: req.params.id }, select: { ownerContact: …
+  · читает в базе: property
+- const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedOwner, ["ownerContact"…
   · проверяет данные схемой propertyUpdateSchema
 - если !parsed.success
   - return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
@@ -19087,8 +19096,8 @@
   - return res.status(409).json({ error: "Кандидат ещё не дал телефон" });
     · ответ 409 — «Кандидат ещё не дал телефон»
 - если !isDialableTajikNumber(application.phone)
-  - return res.status(409).json({ error: "Номер кандидата не таджикский — станция его не наберёт" });
-    · ответ 409 — «Номер кандидата не таджикский — станция его не наберёт»
+  - return res.status(409).json({ error: `У кандидата ${notDialableReasonShort(application.phone)} — станция его …
+    · ответ 409 — «У кандидата ${notDialableReasonShort(application.phone)} — станция…»
 - const me = await prisma.agent.findUnique({ where: { id: req.agent!.id }, select: { sipExtension: true, phone:…
   · читает в базе: agent
 - если !me?.sipExtension
@@ -23881,7 +23890,7 @@
           - sendPushToAgents([agentId], { title: "⏰ Клиент по вашему объекту ждёт звонка", body: `${client.fullName}: поз…
             · push-уведомление
         - если notDialableKept
-          - sendPushToAgents([agentId], { title: "Клиенту не дозвониться через CRM", body: `${client.fullName}: номер не …
+          - sendPushToAgents([agentId], { title: "Клиенту не дозвониться через CRM", body: `${client.fullName}: ${notDial…
             · push-уведомление
         - continue;
           · переходит к следующему
@@ -30807,6 +30816,88 @@
         · пишет строку в журнал сервера
   - await prisma.property .updateMany({ where: { id: payload.propertyId, clipVideoStatus: "PROCESSING", OR: [{ cl…
     · меняет в базе: property
+
+### conversationDossierJob
+
+`apps/api/src/jobs/conversationDossier.ts`
+
+- пробует
+  - await syncConversationDossier(payload.conversationId);
+    · зовёт syncConversationDossier()
+    - если !(await automationSwitchOn("chatDossierEnabled").catch(() => true))
+      - return { status: "skipped", reason: "switch_off" };
+        · дословно из кода
+    - const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { id: t…
+      · читает в базе: botConversation
+    - если !conversation
+      - return { status: "skipped", reason: "conversation_missing" };
+        · дословно из кода
+    - const identities = identitiesForMessengerChannel(conversation.channel, conversation.subscriberId);
+      · зовёт identitiesForMessengerChannel()
+    - let profileId = await findConversationDossier(conversation);
+      · зовёт findConversationDossier()
+    - если !profileId
+      - если identities.length === 0
+        - return { status: "skipped", reason: "no_identity" };
+          · дословно из кода
+      - const resolved = await resolveContactProfile({ identities });
+        · зовёт resolveContactProfile()
+      - если !resolved
+        - return { status: "skipped", reason: "profile_unavailable" };
+          · дословно из кода
+    - await attachContactProfile({ existingProfileId: profileId, identities, name: conversation.name, nameSource: "…
+      · зовёт attachContactProfile()
+    - если created
+      - await seedContactHistory(profileId, { messagesIn: inbound.length, languages: inbound.map(text
+        · зовёт seedContactHistory()
+    - await rememberChatMemory({ profileId, conversationId: conversation.id, operator: conversation.leadOnlyPending…
+      · зовёт rememberChatMemory()
+    - если created && opts.avatar !== false
+      - scheduleContactAvatar({ profileId, channel: conversation.channel, subscriberId: conversation.subscriberId, ac…
+        · зовёт scheduleContactAvatar()
+- если сорвалось
+  - если (context?.attempt ?? 1) < CONVERSATION_DOSSIER_ATTEMPTS
+    - throw err;
+      · пробрасывает ошибку дальше
+  - void logSystemError("contact-profile", `Досье чата не пополнено за ${CONVERSATION_DOSSIER_ATTEMPTS} попыток (…
+    · запись в журнал ошибок
+    - message = maskPhoneNumbersInText(String(message));
+      · зовёт maskPhoneNumbersInText()
+    - message = redactSecretsInText(message);
+      · зовёт redactSecretsInText()
+    - если context && (context.url || context.stack)
+      - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
+        · зовёт redactSecretsInText()
+    - если isPrivateOperation()
+      - source = "investigation";
+        · дословно из кода
+    - если source === "investigation"
+      - context = { ...context, silent: true };
+        · дословно из кода
+    - если isShuttingDown()
+      - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
+        · пишет строку в журнал сервера
+      - return;
+        · дальше не идёт, ничего не меняя
+    - пробует
+      - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
+        · читает в базе: errorLog
+      - если recent
+        - return;
+          · дальше не идёт, ничего не меняя
+      - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
+        · читает в базе: errorLog
+      - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
+        · создаёт в базе: errorLog
+      - если !context?.quietPult
+        - requestPultSnapshot();
+          · зовёт requestPultSnapshot()
+      - если !everSeen && !context?.silent
+        - пробует
+        - если сорвалось
+    - если сорвалось
+      - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
+        · пишет строку в журнал сервера
 
 ### customer-callback-notify
 

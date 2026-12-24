@@ -96,10 +96,10 @@ beforeAll(async () => {
   __setWaTemplateTransportForTests(fakeMeta);
   const passwordHash = await bcrypt.hash(password, 10);
   const own = await prisma.agent.create({
-    data: { fullName: "Сурайё Тестова", phone: `+992927${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Сурайё Тестова", phone: `+992927${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   const other = await prisma.agent.create({
-    data: { fullName: "Чужой Агент", phone: `+992926${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Чужой Агент", phone: `+992926${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   ownAgentId = own.id;
   otherAgentId = other.id;

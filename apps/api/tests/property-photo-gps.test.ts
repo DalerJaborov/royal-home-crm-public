@@ -92,9 +92,9 @@ describe("POST /:id/photos — достраивает гео объекта из
       },
     });
     agentId = (
-      await prisma.agent.create({ data: { fullName: "Агент фото-гео", phone: `+992955${runId}`, role: "AGENT", passwordHash } })
+      await prisma.agent.create({ data: { fullName: "Агент фото-гео", phone: `+992955${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })
     ).id;
-    const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992955${runId}`, password });
+    const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992955${String(runId).slice(-6)}`, password });
     expect(res.status).toBe(200);
     token = res.body.accessToken as string;
   });

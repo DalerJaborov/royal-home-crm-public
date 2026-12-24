@@ -21,7 +21,7 @@ let clientId: string;
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент доски почёта", phone: `+992952${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент доски почёта", phone: `+992952${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   agentToken = signAccessToken({ sub: agentId, role: "AGENT" });
@@ -29,7 +29,7 @@ beforeAll(async () => {
     await prisma.client.create({
       data: {
         fullName: `Клиент доски почёта ${runId}`,
-        phone: `+992951${runId}`,
+        phone: `+992951${String(runId).slice(-6)}`,
         source: "WALK_IN",
         assignedAgentId: agentId,
         acceptedAt: new Date(),

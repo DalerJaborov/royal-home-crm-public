@@ -67,16 +67,16 @@ beforeAll(async () => {
   // kpi: слабый 40, сильный 95 — «сильный» должен получать отказные лиды.
   weakAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент слабый", phone: `+992954${runId}`, role: "AGENT", passwordHash, kpi: 40 },
+      data: { fullName: "Агент слабый", phone: `+992954${String(runId).slice(-6)}`, role: "AGENT", passwordHash, kpi: 40 },
     })
   ).id;
   strongAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент сильный", phone: `+992953${runId}`, role: "AGENT", passwordHash, kpi: 95 },
+      data: { fullName: "Агент сильный", phone: `+992953${String(runId).slice(-6)}`, role: "AGENT", passwordHash, kpi: 95 },
     })
   ).id;
 
-  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992954${runId}`, password });
+  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992954${String(runId).slice(-6)}`, password });
   expect(res.status).toBe(200);
   weakToken = res.body.accessToken as string;
 
@@ -111,7 +111,7 @@ describe("Выбор сильного агента", () => {
 
 describe("Отказ клиента", () => {
   it("без причины отказ не оформляется", async () => {
-    const c = await makeClient({ fullName: "Без причины", phone: `+992952${runId}` });
+    const c = await makeClient({ fullName: "Без причины", phone: `+992952${String(runId).slice(-6)}` });
     const res = await refuse(c.id, { comment: "просто так" });
     expect(res.status).toBe(400);
   });
@@ -119,7 +119,7 @@ describe("Отказ клиента", () => {
   it("заполненная карточка: клиент горячий, уходит сильному агенту непринятым", async () => {
     const c = await makeClient({
       fullName: "Горячий по карточке",
-      phone: `+992951${runId}`,
+      phone: `+992951${String(runId).slice(-6)}`,
       budgetMax: 500000,
       desiredDistrictId: districtId,
       desiredRooms: 2,
@@ -151,7 +151,7 @@ describe("Отказ клиента", () => {
   });
 
   it("пустая карточка, но был показ — тоже горячий (показ ценнее анкеты)", async () => {
-    const c = await makeClient({ fullName: "Горячий по показу", phone: `+992950${runId}` });
+    const c = await makeClient({ fullName: "Горячий по показу", phone: `+992950${String(runId).slice(-6)}` });
     await makeShowing(c.id);
     const res = await refuse(c.id, { reason: "STOPPED_RESPONDING", initiator: "AGENT", comment: "объекты не подошли" });
     expect(res.status).toBe(200);
@@ -164,7 +164,7 @@ describe("Отказ клиента", () => {
     // сам факт показа (isHot = hadShowing || cardFilled — показ уже даёт true,
     // проверяем здесь именно branch «показ есть, card не дотягивает до isHot по
     // cardFilled» отдельно от предыдущего теста «пустая карточка, но был показ»).
-    const c = await makeClient({ fullName: "Холодный отказ", phone: `+992949${runId}`, budgetMax: 400000 });
+    const c = await makeClient({ fullName: "Холодный отказ", phone: `+992949${String(runId).slice(-6)}`, budgetMax: 400000 });
     await makeShowing(c.id);
     // Причина намеренно из тех, что НЕ требуют проверки СБ и НЕ уходят в
     // «Отложенные» (EXPENSIVE/WRONG_OBJECT/FINANCE_ISSUE — задача G): «передумал»
@@ -181,7 +181,7 @@ describe("Отказ клиента", () => {
   it("третий отказ: передача останавливается, лид эскалируется", async () => {
     const c = await makeClient({
       fullName: "Трижды отказ",
-      phone: `+992948${runId}`,
+      phone: `+992948${String(runId).slice(-6)}`,
       refusalCount: 2,
       budgetMax: 400000,
     });
@@ -204,7 +204,7 @@ describe("Отказ клиента", () => {
   });
 
   it("чужого клиента агент отказать не может", async () => {
-    const c = await makeClient({ fullName: "Чужой клиент", phone: `+992947${runId}` });
+    const c = await makeClient({ fullName: "Чужой клиент", phone: `+992947${String(runId).slice(-6)}` });
     await prisma.client.update({ where: { id: c.id }, data: { assignedAgentId: strongAgentId } });
     const res = await refuse(c.id, { reason: "OTHER", initiator: "AGENT", comment: "причина без списка" });
     expect(res.status).toBe(403);
@@ -237,7 +237,7 @@ describe("Отказ клиента", () => {
  */
 describe("«Завершить сделку» доступна для покупателя только после показа", () => {
   it("абсолютно пустая карточка без показа — 409, отказ не оформляется", async () => {
-    const c = await makeClient({ fullName: "Совсем пусто", phone: `+992940${runId}` });
+    const c = await makeClient({ fullName: "Совсем пусто", phone: `+992940${String(runId).slice(-6)}` });
     const res = await refuse(c.id, { reason: "EXPENSIVE", initiator: "AGENT", comment: "передумал покупать вовсе" });
     expect(res.status).toBe(409);
     const after = await prisma.client.findUnique({ where: { id: c.id } });
@@ -246,20 +246,20 @@ describe("«Завершить сделку» доступна для покуп
   });
 
   it("карточка заполнена, но показа не было — тоже 409", async () => {
-    const c = await makeClient({ fullName: "Немного заполнена", phone: `+992939${runId}`, desiredRooms: 2 });
+    const c = await makeClient({ fullName: "Немного заполнена", phone: `+992939${String(runId).slice(-6)}`, desiredRooms: 2 });
     const res = await refuse(c.id, { reason: "EXPENSIVE", initiator: "AGENT", comment: "нашёл дешевле у соседей" });
     expect(res.status).toBe(409);
   });
 
   it("«купил сам» до показа (06.12.2026, рубильник boughtSelfCloseEnabled) — проходит и уходит в СБ; рубильник выкл — 409", async () => {
-    const bought = await makeClient({ fullName: "Купил сам до показа", phone: `+992925${runId}` });
+    const bought = await makeClient({ fullName: "Купил сам до показа", phone: `+992925${String(runId).slice(-6)}` });
     const res = await refuse(bought.id, { reason: "BOUGHT_SELF", initiator: "CLIENT", comment: "клиент сказал, что уже купил" });
     expect(res.status).toBe(200);
     expect((await prisma.client.findUnique({ where: { id: bought.id } }))?.securityReview).toBe("PENDING");
 
     await prisma.settings.update({ where: { id: "singleton" }, data: { boughtSelfCloseEnabled: false } });
     try {
-      const off = await makeClient({ fullName: "Купил сам, рубильник выкл", phone: `+992924${runId}` });
+      const off = await makeClient({ fullName: "Купил сам, рубильник выкл", phone: `+992924${String(runId).slice(-6)}` });
       const resOff = await refuse(off.id, { reason: "BOUGHT_SELF", initiator: "CLIENT", comment: "клиент сказал, что уже купил" });
       expect(resOff.status).toBe(409);
     } finally {
@@ -268,7 +268,7 @@ describe("«Завершить сделку» доступна для покуп
   });
 
   it("пустая карточка, но был показ — отказ проходит без единого поля", async () => {
-    const c = await makeClient({ fullName: "Пусто, но был показ", phone: `+992938${runId}` });
+    const c = await makeClient({ fullName: "Пусто, но был показ", phone: `+992938${String(runId).slice(-6)}` });
     await makeShowing(c.id);
     const res = await refuse(c.id, { reason: "EXPENSIVE", initiator: "AGENT", comment: "цена не устроила клиента" });
     expect(res.status).toBe(200);
@@ -285,7 +285,7 @@ describe("«Завершить сделку» доступна для покуп
  */
 describe("Закрытия, требующие проверки СБ", () => {
   it("«продал через другое агентство» — карточка уходит на проверку, а не следующему агенту", async () => {
-    const c = await makeClient({ fullName: "Ушёл к конкурентам", phone: `+992941${runId}`, budgetMax: 400000 });
+    const c = await makeClient({ fullName: "Ушёл к конкурентам", phone: `+992941${String(runId).slice(-6)}`, budgetMax: 400000 });
     await makeShowing(c.id);
     const res = await refuse(c.id, {
       reason: "SOLD_VIA_OTHER_AGENCY",
@@ -310,7 +310,7 @@ describe("Закрытия, требующие проверки СБ", () => {
   it("«перестал отвечать» от агента проверки не требует — обычная передача", async () => {
     // Не EXPENSIVE: эта причина с задачи G (03-04.09.2026) уходит в «Отложенные»
     // другим ответом (см. tests/deferred-clients.test.ts), а не сюда.
-    const c = await makeClient({ fullName: "Просто перестал отвечать", phone: `+992942${runId}`, budgetMax: 400000 });
+    const c = await makeClient({ fullName: "Просто перестал отвечать", phone: `+992942${String(runId).slice(-6)}`, budgetMax: 400000 });
     await makeShowing(c.id);
     const res = await refuse(c.id, { reason: "STOPPED_RESPONDING", initiator: "AGENT", comment: "клиент замолчал" });
 
@@ -329,7 +329,7 @@ describe("Закрытия, требующие проверки СБ", () => {
    * инициатор остаётся в хронологии текстом, но на маршрут карточки не влияет.
    */
   it("инициатор клиент БЕЗ SB-причины — обычная передача, проверка СБ не запускается", async () => {
-    const c = await makeClient({ fullName: "Сам отказался", phone: `+992943${runId}`, budgetMax: 400000 });
+    const c = await makeClient({ fullName: "Сам отказался", phone: `+992943${String(runId).slice(-6)}`, budgetMax: 400000 });
     await makeShowing(c.id);
     const res = await refuse(c.id, { reason: "STOPPED_RESPONDING", initiator: "CLIENT", comment: "клиент сам сообщил об отказе" });
 
@@ -340,13 +340,13 @@ describe("Закрытия, требующие проверки СБ", () => {
   });
 
   it("«передумал»/«снял с продажи» больше не требуют проверки СБ ни при каком инициаторе", async () => {
-    const changedMind = await makeClient({ fullName: "Передумал покупать", phone: `+992944${runId}`, budgetMax: 400000 });
+    const changedMind = await makeClient({ fullName: "Передумал покупать", phone: `+992944${String(runId).slice(-6)}`, budgetMax: 400000 });
     await makeShowing(changedMind.id);
     const res1 = await refuse(changedMind.id, { reason: "CHANGED_MIND", initiator: "CLIENT", comment: "клиент передумал покупать" });
     expect(res1.body.securityReview).toBeUndefined();
     expect((await prisma.client.findUnique({ where: { id: changedMind.id } }))?.securityReview).toBeNull();
 
-    const withdrawn = await makeClient({ fullName: "Снял с продажи", phone: `+992928${runId}`, budgetMax: 400000, kind: "SELLER" });
+    const withdrawn = await makeClient({ fullName: "Снял с продажи", phone: `+992928${String(runId).slice(-6)}`, budgetMax: 400000, kind: "SELLER" });
     await makeShowing(withdrawn.id);
     const res2 = await refuse(withdrawn.id, { reason: "WITHDRAWN_FROM_SALE", initiator: "AGENT", comment: "продавец снял объект с продажи" });
     expect(res2.body.securityReview).toBeUndefined();
@@ -354,7 +354,7 @@ describe("Закрытия, требующие проверки СБ", () => {
   });
 
   it("«купил сам»/«продал через другое агентство» по-прежнему уходят в СБ независимо от инициатора", async () => {
-    const boughtSelf = await makeClient({ fullName: "Купил сам всё же", phone: `+992927${runId}`, budgetMax: 400000 });
+    const boughtSelf = await makeClient({ fullName: "Купил сам всё же", phone: `+992927${String(runId).slice(-6)}`, budgetMax: 400000 });
     await makeShowing(boughtSelf.id);
     const res = await refuse(boughtSelf.id, { reason: "BOUGHT_SELF", initiator: "AGENT", comment: "агент узнал, что клиент купил сам" });
     expect(res.body.securityReview).toBeUndefined();
@@ -366,7 +366,7 @@ describe("Закрытия, требующие проверки СБ", () => {
  *  «2в» — комментарий обязателен только при высоком скоринге. */
 describe("Отказ: решения владельца 03.09", () => {
   it("высокий скоринг без объяснения — 400; с голосовой заметкой — проходит", async () => {
-    const c = await makeClient({ fullName: "Тёплый без комментария", phone: `+992937${runId}`, aiScore: 95 });
+    const c = await makeClient({ fullName: "Тёплый без комментария", phone: `+992937${String(runId).slice(-6)}`, aiScore: 95 });
     await makeShowing(c.id);
     const bare = await refuse(c.id, { reason: "EXPENSIVE", initiator: "AGENT" });
     expect(bare.status).toBe(400);
@@ -378,7 +378,7 @@ describe("Отказ: решения владельца 03.09", () => {
   });
 
   it("низкий скоринг — комментарий по-прежнему не обязателен", async () => {
-    const c = await makeClient({ fullName: "Холодный без комментария", phone: `+992936${runId}`, aiScore: 20 });
+    const c = await makeClient({ fullName: "Холодный без комментария", phone: `+992936${String(runId).slice(-6)}`, aiScore: 20 });
     await makeShowing(c.id);
     const res = await refuse(c.id, { reason: "EXPENSIVE", initiator: "AGENT" });
     expect(res.status).toBe(200);
@@ -387,7 +387,7 @@ describe("Отказ: решения владельца 03.09", () => {
   it("автопередача выключена — клиент снимается с агента и уходит в очередь руководителя", async () => {
     await prisma.settings.update({ where: { id: "singleton" }, data: { autoRouteRefusedLeads: false } });
     try {
-      const c = await makeClient({ fullName: "В очередь руководителя", phone: `+992935${runId}` });
+      const c = await makeClient({ fullName: "В очередь руководителя", phone: `+992935${String(runId).slice(-6)}` });
       await makeShowing(c.id);
       // Не EXPENSIVE: с задачи G (03-04.09.2026) эта причина уходит в
       // «Отложенные» до того, как код доходит до ветки автопередачи ниже.

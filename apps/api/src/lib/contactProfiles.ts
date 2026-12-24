@@ -171,6 +171,94 @@ export async function resolveMergedInto(profileId: string): Promise<string> {
   return current;
 }
 
+/** Чат для поиска его досье: канал, собеседник и ссылка, поставленная при создании (может быть пустой). */
+export interface ConversationDossierRef {
+  channel: string;
+  subscriberId: string;
+  contactProfileId: string | null;
+}
+
+/**
+ * ДОСЬЕ ЧАТА — ОДНА ФУНКЦИЯ ДЛЯ ВСЕХ ЧИТАТЕЛЕЙ (24.12.2026, поток N2, ревью: «привязка к существующему чату стирает память
+ * бота»). Панель собеседника, строка списка (интерес, миниатюра), фото, касания и язык ищут досье ТОЛЬКО так.
+ *
+ * Почему не через ссылку чата: `BotConversation.contactProfileId` входит в привязку чата ядра. Её смена у СУЩЕСТВУЮЩЕГО чата
+ * поднимает `CustomerInquiry.bindingRevision` (триггер customer_native_revisions), а ревизия сверяется и для прошлых реплик
+ * бота (customerAgentVerifiedContext.ts), выбора «второй» (customerSearchSelection.ts), перезвона, имени и продолжения заявки:
+ * бот теряет историю разговора. Поэтому ссылку ставит только сама вставка чата, а у старого чата досье находится по признаку
+ * канала (ContactIdentity: вид + значение, подтверждённые транспортом; IG/FB id уже свой на наш аккаунт, wa_id — номер).
+ *
+ * Порядок: своя ссылка чата → по цепочке слияний до живого досье; ссылки нет → самое раннее досье по признакам канала → по
+ * цепочке слияний. Только чтение: ничего не заводит и не пишет (заводит задание после хода, lib/conversationDossier.ts).
+ * Пакетом: страница списка — три запроса, а не по запросу на строку.
+ */
+export async function findConversationDossiers<K>(refs: ReadonlyMap<K, ConversationDossierRef>): Promise<Map<K, string>> {
+  const start = new Map<K, string>();
+  const wanted: Array<{ key: K; pairs: string[] }> = [];
+  const pairs = new Map<string, { kind: string; value: string }>();
+  for (const [key, ref] of refs) {
+    if (ref.contactProfileId) { start.set(key, ref.contactProfileId); continue; }
+    const transport = normalizeIdentities(identitiesForMessengerChannel(ref.channel, ref.subscriberId))
+      .filter((i) => i.trust === "TRANSPORT");
+    if (transport.length === 0) continue;
+    const own = transport.map((i) => `${i.kind}\u0000${i.value}`);
+    for (const [index, pair] of own.entries()) pairs.set(pair, { kind: transport[index]!.kind, value: transport[index]!.value });
+    wanted.push({ key, pairs: own });
+  }
+  if (wanted.length > 0) {
+    const rows = await prisma.contactIdentity.findMany({
+      // Только подтверждённые транспортом (см. findByTransport): напечатанный в чате номер чужое досье не приводит.
+      where: { trust: "TRANSPORT", OR: [...pairs.values()] },
+      select: { kind: true, value: true, profileId: true, firstSeenAt: true },
+    });
+    const byPair = new Map(rows.map((row) => [`${row.kind}\u0000${row.value}`, row]));
+    for (const item of wanted) {
+      const found = item.pairs.map((pair) => byPair.get(pair)).filter((row): row is (typeof rows)[number] => !!row)
+        .sort((a, b) => a.firstSeenAt.getTime() - b.firstSeenAt.getTime());
+      if (found[0]) start.set(item.key, found[0].profileId);
+    }
+  }
+  const survivors = await survivorsOf([...new Set(start.values())]);
+  const out = new Map<K, string>();
+  for (const [key, id] of start) out.set(key, survivors.get(id) ?? id);
+  return out;
+}
+
+/** Одно досье чата — та же дверь, что у списка. null — досье нет (или чтение упало: досье — память, не условие). */
+export async function findConversationDossier(ref: ConversationDossierRef): Promise<string | null> {
+  try {
+    return (await findConversationDossiers(new Map([[0, ref]]))).get(0) ?? null;
+  } catch (err) {
+    void logSystemError("contact-profile", `не удалось найти досье чата: ${(err as Error).message}`, {
+      dedupKey: "contact-profile-find", silent: true, quietPult: true,
+    });
+    return null;
+  }
+}
+
+/** Цепочки слияний пакетом (тот же предел и та же остановка на кольце, что у resolveMergedInto). */
+async function survivorsOf(ids: readonly string[]): Promise<Map<string, string>> {
+  const parent = new Map<string, string | null>();
+  let frontier = [...ids];
+  for (let step = 0; step < MERGE_CHAIN_LIMIT && frontier.length > 0; step += 1) {
+    const rows = await prisma.contactProfile.findMany({ where: { id: { in: frontier } }, select: { id: true, mergedIntoId: true } });
+    for (const id of frontier) parent.set(id, null);
+    for (const row of rows) parent.set(row.id, row.mergedIntoId);
+    frontier = [...new Set(rows.map((row) => row.mergedIntoId).filter((id): id is string => !!id && !parent.has(id)))];
+  }
+  const out = new Map<string, string>();
+  for (const id of ids) {
+    let current = id;
+    const seen = new Set([current]);
+    for (let next = parent.get(current); next && !seen.has(next); next = parent.get(current)) {
+      seen.add(next);
+      current = next;
+    }
+    out.set(id, current);
+  }
+  return out;
+}
+
 /**
  * НАЙТИ ИЛИ ЗАВЕСТИ ДОСЬЕ. Вызывается на первом же входящем в любом канале, до
  * всякой карточки клиента и независимо от того, станет ли человек лидом.
@@ -580,6 +668,44 @@ export async function recordContactTurn(input: RecordContactTurnInput): Promise<
   }
 }
 
+/**
+ * ПЕРЕНЕСТИ КАСАНИЯ ЧАТА, КОТОРЫЙ ЖИЛ БЕЗ ДОСЬЕ (24.12.2026, lib/conversationDossier.ts). Зовётся ОДИН раз — в момент первой
+ * привязки досье к уже идущему чату: его прежние входящие `recordContactTurn` не видел. Счёт складывается с тем, что
+ * досье уже насчитало по другим каналам (это тот же человек), язык решается тем же большинством. Первое касание —
+ * самое раннее, последнее — самое позднее. Не бросает.
+ */
+export async function seedContactHistory(profileId: string, input: { messagesIn: number; languages: readonly string[];
+  firstSeenAt: Date; lastSeenAt: Date }): Promise<void> {
+  try {
+    await withProfileLock(profileId, async (tx) => {
+      const row = await tx.contactProfile.findUnique({ where: { id: profileId },
+        select: { languageCounts: true, firstSeenAt: true, lastSeenAt: true } });
+      if (!row) return;
+      const counts = parseContactLanguageCounts(row.languageCounts);
+      let counted = false;
+      for (const language of input.languages) {
+        if (!language || language === "unknown") continue;
+        counts[language] = (counts[language] ?? 0) + 1;
+        counted = true;
+      }
+      await tx.contactProfile.update({
+        where: { id: profileId },
+        data: {
+          messagesIn: { increment: Math.max(0, Math.floor(input.messagesIn)) },
+          firstSeenAt: input.firstSeenAt < row.firstSeenAt ? input.firstSeenAt : row.firstSeenAt,
+          lastSeenAt: input.lastSeenAt > row.lastSeenAt ? input.lastSeenAt : row.lastSeenAt,
+          ...(counted ? { languageCounts: counts, language: dominantLanguage(counts) } : {}),
+        },
+      });
+    });
+  } catch (err) {
+    void logSystemError("contact-profile", `не удалось перенести касания чата: ${(err as Error).message}`, {
+      stack: (err as Error).stack,
+      dedupKey: "contact-profile-seed",
+    });
+  }
+}
+
 export interface SetContactCategoryInput {
   profileId: string;
   category: ContactCategory;
@@ -607,6 +733,10 @@ export async function setContactCategory(input: SetContactCategoryInput): Promis
       if (row.category === input.category) return;
       if (input.category === "UNKNOWN" && row.category !== "UNKNOWN") return;
       const history = parseContactCategoryHistory(row.categoryHistory);
+      // «Кто это на самом деле» выбрал человек (агент): догадка модели или счёт кода его не перебивают — как у фактов
+      // (recordContactFacts). Сменить ручную категорию может только снова человек (24.12.2026, ревью потока N2).
+      const last = history.at(-1);
+      if (input.source !== "agent" && last?.source === "agent" && last.category === row.category) return;
       history.push({
         category: input.category,
         at: new Date().toISOString(),
@@ -675,6 +805,11 @@ export interface RecordContactFactsInput {
   values: Record<string, string | number | boolean | null | undefined>;
   source: "model" | "guard" | "agent";
   conversationId?: string | null;
+  /**
+   * Ключи области, которые больше не верны (24.12.2026: человек был покупателем, теперь продаёт — прежнее «ищет» уходит).
+   * Записанное агентом не убирается — как и не перебивается.
+   */
+  clear?: readonly string[];
 }
 
 /**
@@ -713,6 +848,12 @@ export async function recordContactFacts(input: RecordContactFactsInput): Promis
       }
       const domain = facts[input.domain];
       let changed = false;
+      for (const key of input.clear ?? []) {
+        const prev: ContactFact | undefined = domain[key];
+        if (!prev || (prev.src === "agent" && input.source !== "agent")) continue;
+        delete domain[key];
+        changed = true;
+      }
       for (const [key, value] of Object.entries(input.values)) {
         if (value === null || value === undefined || value === "") continue;
         const prev: ContactFact | undefined = domain[key];
@@ -815,6 +956,12 @@ function mergeCategoryHistories(
  */
 export async function mergeContactProfilesInTransaction(tx: TxClient, input: MergeContactProfilesInput): Promise<void> {
   if (input.targetId === input.sourceId) throw new Error("нельзя слить досье с самим собой");
+      // ЗАМОК ОБЕИХ ЗАПИСЕЙ ДО ЧТЕНИЯ (24.12.2026, ревью потока N2). Новый чат ядра кладёт ссылку на досье прямо во вставку,
+      // заперев досье FOR SHARE и проверив «не слито» (lib/customerConversationScope.ts). Без этого замка слияние могло
+      // пройти между поиском досье и вставкой: чат вставлялся со ссылкой на надгробие, а ядро молчит в таком чате навсегда
+      // (customerState.ts, profileMergedIntoId). С замком: либо вставка ждёт слияния и видит надгробие (чат без ссылки),
+      // либо слияние ждёт вставку и перепривязывает уже видимый чат ниже.
+      await tx.$queryRaw`SELECT "id" FROM "ContactProfile" WHERE "id" IN (${input.targetId}, ${input.sourceId}) ORDER BY "id" FOR UPDATE`;
       const [target, source] = await Promise.all([
         tx.contactProfile.findUnique({ where: { id: input.targetId } }),
         tx.contactProfile.findUnique({ where: { id: input.sourceId } }),
@@ -854,6 +1001,13 @@ export async function mergeContactProfilesInTransaction(tx: TxClient, input: Mer
         });
       }
 
+      /**
+       * ПЕРЕПРИВЯЗКА ЧАТОВ ПРИ СЛИЯНИИ ОСТАЁТСЯ (24.12.2026, ревью потока N2). Это единственная правка `contactProfileId`
+       * существующего чата, и она нужна: чат ядра со ссылкой на надгробие ядро не обслуживает никогда (customerState.ts,
+       * permitted: profileMergedIntoId; customerPrincipal.ts: profile_merged). Ревизию привязки слияние поднимает в любом
+       * случае — сам триггер customer_profile_binding_revisions на `mergedIntoId`; сверки не ослаблены. Слияние — ручное
+       * решение человека, не автоматика; задание досье и команда заполнения ссылку чата не трогают никогда.
+       */
       await Promise.all([
         tx.botConversation.updateMany({
           where: { contactProfileId: source.id },

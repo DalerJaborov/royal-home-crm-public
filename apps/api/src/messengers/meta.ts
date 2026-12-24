@@ -1987,14 +1987,48 @@ export async function fetchMessengerProfilePic(psid: string, tokenOverride?: str
       {}
     );
     if (!res.ok) {
-      await res.text().catch(() => "");
+      noteMessengerPhotoRefused(res.status, await res.text().catch(() => ""));
       return undefined;
     }
     const data = (await res.json()) as { profile_pic?: string };
-    return typeof data.profile_pic === "string" && data.profile_pic ? data.profile_pic : undefined;
+    if (typeof data.profile_pic === "string" && data.profile_pic) return data.profile_pic;
+    // Meta ответила без поля: фото у человека нет или скрыто им самим — это не отказ Meta.
+    void logSystemError("meta", "Фото собеседника Messenger: Meta ответила без фото (у человека его нет или оно скрыто) — в списке остаётся кружок с буквой, это не поломка.",
+      { dedupKey: "messenger-profile-pic-empty", dedupWindowMs: 24 * 60 * 60_000, silent: true, quietPult: true });
+    return undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * ПОЧЕМУ У MESSENGER НЕТ ФОТО (24.12.2026, поток N2). ФАКТ (прод, 30 дней): Facebook 0 фото из 73 попыток, хотя имена
+ * тем же ключом Страницы приходят у ~36% чатов. ОЦЕНКА: поле `profile_pic` закрыто функцией Meta «Business Asset User
+ * Profile Access», её даёт только проверка приложения (App Review); кодом это право не получить. Раньше отказ глотался
+ * молча — теперь одна строка журнала в сутки на вид отказа: HTTP, код и подкод Graph. Ни ключа, ни идентификатора
+ * человека, ни текста ответа Meta (в нём бывает PSID) в строке нет.
+ */
+export function messengerPhotoRefusalLine(status: number, body: string): { key: string; text: string } {
+  let code: number | null = null, subcode: number | null = null, type = "";
+  try {
+    const error = (JSON.parse(body) as { error?: { code?: unknown; error_subcode?: unknown; type?: unknown } }).error;
+    code = typeof error?.code === "number" ? error.code : null;
+    subcode = typeof error?.error_subcode === "number" ? error.error_subcode : null;
+    type = typeof error?.type === "string" && /^[A-Za-z]{1,40}$/.test(error.type) ? error.type : "";
+  } catch { /* не JSON — только HTTP */ }
+  // 10, 200–299 — нет права; 230 — нужно согласие человека; 100 + 33 — объект недоступен этому ключу. Все три — «Meta не
+  // разрешает», а не «у человека нет фото».
+  const denied = code === 10 || code === 230 || (code !== null && code >= 200 && code <= 299) || (code === 100 && subcode === 33);
+  const where = `HTTP ${status}${code !== null ? `, код ${code}` : ""}${subcode !== null ? `, подкод ${subcode}` : ""}${type ? `, ${type}` : ""}`;
+  const text = denied
+    ? `Фото собеседника Messenger: Meta не разрешает Странице читать фото (${where}). Нужна функция «Business Asset User Profile Access» через проверку приложения Meta; без неё в списке кружок с буквой.`
+    : `Фото собеседника Messenger не получено: отказ Meta (${where}).`;
+  return { key: `messenger-profile-pic:${status}:${code ?? "-"}:${subcode ?? "-"}`, text };
+}
+
+function noteMessengerPhotoRefused(status: number, body: string): void {
+  const line = messengerPhotoRefusalLine(status, body);
+  void logSystemError("meta", line.text, { dedupKey: line.key, dedupWindowMs: 24 * 60 * 60_000, silent: true, quietPult: true });
 }
 
 /**

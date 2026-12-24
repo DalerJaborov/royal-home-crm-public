@@ -1,4 +1,4 @@
-import { isForeignPhone, REDIAL_MAX_DIALS, stationDialRefusal } from "@royal-home/shared";
+import { isForeignPhone, phoneDigitProblem, REDIAL_MAX_DIALS, stationDialRefusal } from "@royal-home/shared";
 import { dushanbeDateString, dushanbeNextOccurrence, dushanbeStartOfToday, dushanbeTimeString } from "../dushanbeTime.js";
 import { alignToRedialWindow, type RedialCalendar } from "./redialSchedule.js";
 
@@ -35,7 +35,13 @@ export function normalizeRedialReason(dialStatus: string | null | undefined): Re
   return dialStatus === "BUSY" || dialStatus === "CHANUNAVAIL" || dialStatus === "CONGESTION" ? dialStatus : "NOANSWER";
 }
 
-export type RedialWhatsappWhy = "foreign" | "network" | "exhausted";
+/** bad_number — таджикский номер с неверным числом цифр (24.12.2026): не «иностранный», а «уточните номер». */
+export type RedialWhatsappWhy = "foreign" | "bad_number" | "network" | "exhausted";
+
+/** Почему станция не наберёт номер: опечатка в длине таджикского номера или другая страна. */
+export function notDialableWhy(phone: string | null | undefined): "bad_number" | "foreign" {
+  return phoneDigitProblem(phone)?.tajik ? "bad_number" : "foreign";
+}
 
 export type RedialStep = { kind: "call"; at: Date } | { kind: "whatsapp"; why: RedialWhatsappWhy };
 
@@ -62,7 +68,7 @@ export function planRedialStep(input: {
   calendar?: RedialCalendar;
 }): RedialStep {
   const phone = (input.phone ?? "").trim();
-  if (!phone || isForeignPhone(phone) || stationDialRefusal(phone)) return { kind: "whatsapp", why: "foreign" };
+  if (!phone || isForeignPhone(phone) || stationDialRefusal(phone)) return { kind: "whatsapp", why: notDialableWhy(phone) };
   if (input.reason === "CONGESTION") return { kind: "whatsapp", why: "network" };
   if (input.callsDone + (input.agentMisses ?? 0) >= OUTBOUND_REDIAL_MAX_CALLS) return { kind: "whatsapp", why: "exhausted" };
   const pause = REDIAL_PAUSES[input.reason][input.callsDone];
@@ -151,6 +157,8 @@ export function redialTaskText(step: RedialStep, now: Date): string {
   switch (step.why) {
     case "foreign":
       return "Написать клиенту в WhatsApp: иностранный номер, станция до него не дозванивается";
+    case "bad_number":
+      return "Уточнить номер у клиента в переписке: в номере не та длина (не хватает или лишняя цифра), станция его не наберёт";
     case "network":
       return "Написать клиенту в WhatsApp: сеть не пропускает вызов, звонить бесполезно";
     default:

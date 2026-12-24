@@ -47,7 +47,7 @@ import { detectNewInquiryFromKnownClient } from "./newInquiryDetector.js";
 import { reactivateClientFromLost } from "./clientLifecycle.js";
 import { returningAgentStillAvailable } from "./returningClientRouting.js";
 import { recordAudienceMessage } from "./audienceHeatmap.js";
-import { linkContactProfileToClient, recordContactTurn } from "./contactProfiles.js";
+import { findConversationDossier, linkContactProfileToClient, recordContactTurn } from "./contactProfiles.js";
 import { tryHandleDealReviewReply } from "./dealReviewIntake.js";
 import { recordCustomerOptOut } from "./customerOptOut.js";
 import {
@@ -139,9 +139,12 @@ export async function applyInboundSideEffects(input: InboundSideEffectsInput): P
 
   const conversation = await prisma.botConversation.findUnique({
     where: { id: input.conversationId },
-    select: { clientId: true, contactProfileId: true, propertyChatAgentId: true },
+    select: { clientId: true, contactProfileId: true, propertyChatAgentId: true, channel: true, subscriberId: true },
   });
   if (!conversation) return { status: "applied", clientId: null, dealReview: null };
+  // Досье — одной функцией читателей (своя ссылка чата или признак канала, lib/contactProfiles.ts): у чата, созданного без
+  // ссылки, касания и язык иначе не считались бы вовсе (24.12.2026, поток N2).
+  const profileId = await findConversationDossier(conversation);
 
   let clientId = await resolveClientId(input, conversation.clientId);
   // Карточка в Корзине — не повод слать агенту пуш о клиенте, которого нет ни в
@@ -151,7 +154,7 @@ export async function applyInboundSideEffects(input: InboundSideEffectsInput): P
     if (!owner || owner.deletedAt) clientId = null;
   }
 
-  if (conversation.contactProfileId && clientId) await linkContactProfileToClient(conversation.contactProfileId, clientId);
+  if (profileId && clientId) await linkContactProfileToClient(profileId, clientId);
   // «Не пишите мне» / новое обращение после отказа — одна дверь отметки для обоих мозгов (поток O, 24.12.2026,
   // lib/customerOptOut.ts). Повтор зависшего хода — не новое сообщение: отметку не трогает.
   if (!input.replay) {
@@ -159,9 +162,9 @@ export async function applyInboundSideEffects(input: InboundSideEffectsInput): P
       console.error("[opt-out] отметка отказа:", err instanceof Error ? err.message : err));
   }
   if (input.countAudience !== false) void recordAudienceMessage(input.channel);
-  if (conversation.contactProfileId) {
+  if (profileId) {
     await recordContactTurn({
-      profileId: conversation.contactProfileId,
+      profileId,
       language: text ? detectClientLanguage(text) : null,
       conversationId: input.conversationId,
     });

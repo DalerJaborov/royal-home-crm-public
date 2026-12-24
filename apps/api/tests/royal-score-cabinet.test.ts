@@ -37,10 +37,10 @@ beforeAll(async () => {
       // (поймано 10.09.2026 локально; на чистой базе CI проходил всегда).
       // На проверяемые поля KPI не влияет: сделок, конверсии и активных клиентов
       // у свежего агента всё равно нет.
-      data: { fullName: "Целевой агент", phone: `+992971${runId}`, role: "AGENT", passwordHash, kpi: 100 },
+      data: { fullName: "Целевой агент", phone: `+992971${String(runId).slice(-6)}`, role: "AGENT", passwordHash, kpi: 100 },
     })
   ).id;
-  targetToken = await login(`+992971${runId}`);
+  targetToken = await login(`+992971${String(runId).slice(-6)}`);
 
   const startOfToday = dushanbeStartOfToday();
   const daysAgo = (n: number) => new Date(startOfToday.getTime() - n * 24 * 60 * 60 * 1000);
@@ -75,7 +75,7 @@ describe("Кабинет: два места", () => {
       await prisma.agent.create({
         data: {
           fullName: "Приостановленный агент",
-          phone: `+992972${runId}`,
+          phone: `+992972${String(runId).slice(-6)}`,
           role: "AGENT",
           passwordHash: "x",
           kpi: 50,
@@ -110,7 +110,7 @@ describe("Кабинет: динамика за день/неделю/месяц
   it("глубина без данных даёт null, а не ноль", async () => {
     const fresh = (
       await prisma.agent.create({
-        data: { fullName: "Агент без истории", phone: `+992973${runId}`, role: "AGENT", passwordHash: "x", kpi: 80 },
+        data: { fullName: "Агент без истории", phone: `+992973${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x", kpi: 80 },
       })
     ).id;
     const view = await buildRoyalScoreView(fresh);

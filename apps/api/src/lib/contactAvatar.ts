@@ -115,6 +115,11 @@ export async function ensureContactAvatar(input: {
    * (и на сутки спрятал бы профиль для разбора имени). Аккаунт выключен или ключа нет: не пробуем и попытку не занимаем.
    */
   accountId?: string | null;
+  /**
+   * Адрес фото, уже полученный тем же запросом профиля, что и имя (lib/chatPeerName.ts: Instagram отдаёт имя и фото одним
+   * ответом — второй запрос к Meta не нужен). Зовётся только после того, как попытка занята.
+   */
+  remoteUrl?: () => Promise<string | null | undefined>;
   now?: Date;
 }): Promise<EnsureAvatarResult> {
   const { profileId, channel, subscriberId } = input;
@@ -143,7 +148,7 @@ export async function ensureContactAvatar(input: {
     });
     if (claim.count !== 1) return "skipped";
 
-    const remote = await remoteUrlFor(channel, subscriberId, token);
+    const remote = input.remoteUrl ? await input.remoteUrl() : await remoteUrlFor(channel, subscriberId, token);
     if (!remote) return "none";
     const name = await downloadThumb(remote);
     const saved = await prisma.contactProfile.updateMany({ where: { id: profileId, avatarKey: previous.avatarKey }, data: { avatarKey: name } });

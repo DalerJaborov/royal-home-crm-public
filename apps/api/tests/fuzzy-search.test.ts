@@ -40,7 +40,7 @@ beforeAll(async () => {
   districtId = district.id;
 
   const agent = await prisma.agent.create({
-    data: { fullName: "Тест Фаззи", phone: `+992996${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Тест Фаззи", phone: `+992996${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   agentId = agent.id;
 
@@ -62,7 +62,7 @@ beforeAll(async () => {
 
   const fullName = `Воданасоев Далер ${runId}`;
   const c = await prisma.client.create({
-    data: { fullName, phone: `+992997${runId}`, kind: "BUYER", assignedAgentId: agentId, source: "PHONE_CALL" },
+    data: { fullName, phone: `+992997${String(runId).slice(-6)}`, kind: "BUYER", assignedAgentId: agentId, source: "PHONE_CALL" },
   });
   clientIds.push(c.id);
 
@@ -73,7 +73,7 @@ beforeAll(async () => {
   const nearThreshold = await prisma.client.create({
     data: {
       fullName: `Шохло Каримова ${runId}`,
-      phone: `+992998${runId}`,
+      phone: `+992998${String(runId).slice(-6)}`,
       kind: "BUYER",
       assignedAgentId: agentId,
       source: "PHONE_CALL",

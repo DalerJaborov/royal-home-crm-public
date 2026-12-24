@@ -32,7 +32,7 @@ async function seedMonologueState(chatId: string): Promise<void> {
 
 beforeAll(async () => {
   const agent = await prisma.agent.create({
-    data: { fullName: `Shield staff chat ${runId}`, phone: `+99293${runId}`, role: "AGENT", passwordHash: "x", telegramChatId: staffChat },
+    data: { fullName: `Shield staff chat ${runId}`, phone: `+99293${runId.slice(-7)}`, role: "AGENT", passwordHash: "x", telegramChatId: staffChat },
   });
   agentId = agent.id;
   await seedMonologueState(staffChat);

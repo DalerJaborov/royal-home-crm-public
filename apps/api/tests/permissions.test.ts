@@ -50,20 +50,20 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
 
   const director = await prisma.agent.create({
-    data: { fullName: "Права Директор", phone: `+992960${runId}`, role: "DIRECTOR", passwordHash },
+    data: { fullName: "Права Директор", phone: `+992960${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
   });
   directorId = director.id;
   const admin = await prisma.agent.create({
-    data: { fullName: "Права Админ", phone: `+992961${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Права Админ", phone: `+992961${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const agent = await prisma.agent.create({
-    data: { fullName: "Права Агент", phone: `+992962${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Права Агент", phone: `+992962${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
 
   const rawWrite = await prisma.agent.create({
-    data: { fullName: "Права Сырая-запись", phone: `+992963${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Права Сырая-запись", phone: `+992963${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   rawWriteId = rawWrite.id;
 
@@ -516,7 +516,7 @@ describe("Сброс 2FA — учётка директора защищена, �
 
   beforeAll(async () => {
     const passwordHash = await bcrypt.hash(password, 10);
-    const phone = `+992967${runId}`;
+    const phone = `+992967${String(runId).slice(-6)}`;
     await prisma.agent.deleteMany({ where: { phone } });
     targetId = (
       await prisma.agent.create({ data: { fullName: "Права Цель-2FA", phone, role: "AGENT", passwordHash } })

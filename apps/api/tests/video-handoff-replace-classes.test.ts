@@ -164,15 +164,15 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Замена ролика-${runId}` } })).id;
   const passwordHash = await bcrypt.hash(password, 10);
   const owner = await prisma.agent.create({
-    data: { fullName: "Ведущий замены", phone: `+992957${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Ведущий замены", phone: `+992957${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   ownerAgentId = owner.id;
-  ownerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992957${runId}`, password })).body.accessToken;
+  ownerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992957${String(runId).slice(-6)}`, password })).body.accessToken;
   const marketer = await prisma.agent.create({
-    data: { fullName: "Маркетинг замены", phone: `+992958${runId}`, role: "MARKETING", passwordHash },
+    data: { fullName: "Маркетинг замены", phone: `+992958${String(runId).slice(-6)}`, role: "MARKETING", passwordHash },
   });
   marketingAgentId = marketer.id;
-  marketingToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992958${runId}`, password })).body.accessToken;
+  marketingToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992958${String(runId).slice(-6)}`, password })).body.accessToken;
   const settings = await prisma.settings.upsert({
     where: { id: "singleton" },
     update: {},

@@ -55,14 +55,14 @@ function restore(id: string, token = adminToken) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ точек возврата", phone: `+992937${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ точек возврата", phone: `+992937${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   adminToken = (await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password })).body.accessToken;
   grantElevation(adminId);
 
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент без прав", phone: `+992938${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент без прав", phone: `+992938${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   agentToken = (await request(app).post("/api/v1/auth/login").send({ phone: agent.phone, password })).body.accessToken;

@@ -96,7 +96,7 @@ beforeAll(async () => {
   });
 
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент ТГ протух ${runId}`, phone: `+992908${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: `Агент ТГ протух ${runId}`, phone: `+992908${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   agentId = agent.id;
 

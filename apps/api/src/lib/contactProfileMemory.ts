@@ -40,6 +40,8 @@ import type { SellerFacts } from "../ai/sellerIntake.js";
 import { prisma } from "../db.js";
 import { recordContactFacts, setContactCategory, setContactSelfName } from "./contactProfiles.js";
 import { dushanbeWallClock } from "./dushanbeTime.js";
+import { readOperatorMemory } from "./chatInterest.js";
+import { textHasPhone } from "./phoneTextMask.js";
 import { logSystemError } from "./systemError.js";
 import { sanitizeSpokenName } from "./spokenName.js";
 
@@ -70,6 +72,8 @@ const BUYER_KEYS = [
  * переносе не менялись — промт обязан остаться побайтово прежним.
  */
 const BUYER_LABELS = CONTACT_BUYER_FACT_LABELS;
+/** Что человек «ищет» в области buyer (без намерения): уходит, когда он стал продавцом или соискателем. */
+const SEEKING_KEYS = [...BUYER_KEYS.filter(key => key !== "intent"), "budgetText"] as const;
 const INTENT_LABELS = CONTACT_INTENT_LABELS;
 const SELLER_LABELS = CONTACT_SELLER_FACT_LABELS;
 const JOB_LABELS = CONTACT_JOB_FACT_LABELS;
@@ -194,6 +198,97 @@ export async function rememberContactTurn(input: RememberTurnInput): Promise<voi
       dedupKey: "contact-profile-remember",
     });
   }
+}
+
+/**
+ * ЧТО БОТ ЯДРА УЗНАЛ В ЧАТЕ — В ДОСЬЕ (24.12.2026, поток N2; зовёт lib/conversationDossier.ts после хода).
+ *
+ * С ноября бот пишет собранное в `BotConversation.leadOnlyPending` (память оператора), а не в черновик лида. Здесь это
+ * превращается в ТОТ ЖЕ ход памяти, что у старого пути (`rememberContactTurn`): роль → намерение и категория, комнаты и
+ * район → черновик; что продавец назвал про объект → признаки продавца (счёт кода, src=guard). Чтение памяти — одна
+ * дверь с подписью чата (lib/chatInterest.ts, `readOperatorMemory`): место с номером внутри и «сумма», похожая на номер,
+ * туда не проходят. Бюджет и цена — словами клиента («до 650 тыс.», «55 тыс. $»): валюту он называет по-разному, и
+ * число без валюты было бы враньём. Телефона здесь нет вовсе. Повтор с теми же значениями ничего не переписывает.
+ */
+export async function rememberChatMemory(input: {
+  profileId: string | null | undefined;
+  conversationId: string;
+  /** Сырое `BotConversation.leadOnlyPending`. */
+  operator: unknown;
+  /** Сырое `BotConversation.leadDraft` (старый путь). */
+  draft?: unknown;
+}): Promise<void> {
+  const profileId = input.profileId;
+  if (!profileId) return;
+  try {
+    const op = readOperatorMemory(input.operator);
+    const legacy = input.draft && typeof input.draft === "object" ? (input.draft as Record<string, unknown>) : {};
+    const draft: Record<string, unknown> = {};
+    for (const key of BUYER_KEYS) {
+      const value = legacy[key];
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") draft[key] = value;
+    }
+    if (typeof legacy.whoIsThis === "string") draft.whoIsThis = legacy.whoIsThis;
+    if (typeof legacy.confident === "boolean") draft.confident = legacy.confident;
+    if (typeof draft.districtName === "string" && textHasPhone(draft.districtName)) delete draft.districtName;
+    // АРЕНДА — НЕ ПОКУПКА (ревью 24.12, п. 4). Роль оператора «rent» — и снимающий, и сдающий (ai/operator/understand.ts):
+    // кто именно, неизвестно, а «покупатель» в досье был бы неправдой для арендодателя. Ни намерения, ни «ищет» не пишем.
+    if (op?.intent === "rent") return;
+    if (op?.intent) {
+      // Роль выбрал оператор приёма заявок — это его решение, а не догадка неуверенного хода.
+      draft.intent = op.intent;
+      draft.confident = true;
+    }
+    // Намерение — оператора, иначе старого черновика (продавец мог прийти только со старым черновиком).
+    const intent = op?.intent ?? (typeof draft.intent === "string" ? draft.intent : null);
+    if (intent === "rent") return;
+    // Факты черновика ложатся в область «ищет» (buyer). Комнаты и район ПРОДАВЦА — про его объект, а не про то, что он
+    // ищет: туда их не пишем (у продавца — признаки «назвал» и цена ниже). Соискателю они не нужны вовсе.
+    const notSeeking = intent === "sell" || intent === "job";
+    if (notSeeking) {
+      for (const key of Object.keys(draft)) if (key !== "intent" && key !== "confident" && key !== "whoIsThis") delete draft[key];
+    } else {
+      if (op?.rooms) draft.rooms = op.rooms;
+      if (op?.district) draft.districtName = op.district;
+    }
+    const hasDraft = Object.keys(draft).some(key => key !== "confident");
+    const seller = op?.intent === "sell" ? sellerNamed(input.operator) : null;
+    await rememberContactTurn({ profileId, conversationId: input.conversationId,
+      draft: hasDraft ? (draft as unknown as LeadDraft) : null, sellerFacts: seller });
+    if (notSeeking && (draft.confident !== false || op?.intent)) {
+      // Человек теперь продаёт или ищет работу: прежнее «ищет» (бюджет, район, комнаты) больше не про него. Записанное
+      // агентом остаётся (recordContactFacts не убирает его, как и не перебивает).
+      await recordContactFacts({ profileId, domain: "buyer", values: {}, clear: SEEKING_KEYS, source: "model",
+        conversationId: input.conversationId });
+    }
+    if (op?.intent === "sell" && op.price) {
+      await recordContactFacts({ profileId, domain: "seller", values: { priceText: op.price }, source: "model",
+        conversationId: input.conversationId });
+    } else if (op?.budget && op.intent === "buy") {
+      await recordContactFacts({ profileId, domain: "buyer", values: { budgetText: op.budget }, source: "model",
+        conversationId: input.conversationId });
+    }
+  } catch (err) {
+    void logSystemError("contact-profile", `не удалось перенести память чата в досье: ${(err as Error).message}`, {
+      stack: (err as Error).stack,
+      dedupKey: "contact-profile-chat-memory",
+    });
+  }
+}
+
+/** Что продавец назвал про объект (только «назвал», без значений): поля памяти оператора → признаки продавца досье. */
+function sellerNamed(raw: unknown): SellerFacts | null {
+  const details = raw && typeof raw === "object" ? Reflect.get(raw, "details") : null;
+  if (!details || typeof details !== "object") return null;
+  const said = (key: string) => {
+    const value = Reflect.get(details, key);
+    return typeof value === "string" && value.trim().length > 0;
+  };
+  const named: SellerFacts = {};
+  const pairs: Array<[keyof SellerFacts, string]> = [["district", "district"], ["rooms", "rooms"], ["area", "area"],
+    ["floor", "floor"], ["condition", "renovation"], ["price", "price"]];
+  for (const [fact, field] of pairs) if (said(field)) named[fact] = true;
+  return Object.keys(named).length ? named : null;
 }
 
 /** Значение факта человеческими словами. */

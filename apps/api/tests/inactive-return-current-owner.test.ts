@@ -45,17 +45,17 @@ const clientIds: string[] = [];
 beforeAll(async () => {
   firedAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Уволенный А (возврат)", phone: `+992${runId}81`, role: "AGENT", passwordHash: "x", isActive: false },
+      data: { fullName: "Уволенный А (возврат)", phone: `+992${String(runId).slice(-7)}81`, role: "AGENT", passwordHash: "x", isActive: false },
     })
   ).id;
   ownerAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Владелец Б (возврат)", phone: `+992${runId}82`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Владелец Б (возврат)", phone: `+992${String(runId).slice(-7)}82`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   thirdAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Третий В (возврат)", phone: `+992${runId}83`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Третий В (возврат)", phone: `+992${String(runId).slice(-7)}83`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });
@@ -72,7 +72,7 @@ async function makeHandedOverInactiveClient(kind: "SELLER" | "BUYER") {
   const c = await prisma.client.create({
     data: {
       fullName: `Вернувшийся ${kind} после раздачи ${runId}-${clientIds.length}`,
-      phone: `+992${runId}9${clientIds.length}`,
+      phone: `+992${String(runId).slice(-6)}9${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind,
       workStatus: "INACTIVE",

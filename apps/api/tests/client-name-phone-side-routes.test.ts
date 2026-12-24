@@ -59,11 +59,11 @@ async function makeClient(i: number, extra: Record<string, unknown>) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент A11 ${runId}`, phone: `+992985${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Агент A11 ${runId}`, phone: `+992985${runId.slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   const manager = await prisma.agent.create({
-    data: { fullName: `Руководитель A11 ${runId}`, phone: `+992986${runId}`, role: "MANAGER", passwordHash },
+    data: { fullName: `Руководитель A11 ${runId}`, phone: `+992986${runId.slice(-6)}`, role: "MANAGER", passwordHash },
   });
   agentIds.push(agent.id, manager.id);
 

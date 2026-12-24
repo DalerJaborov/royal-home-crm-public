@@ -16,8 +16,8 @@ import { deleteAgentsWithTraces } from "./helpers/cleanupAgents.js";
 
 const runId = Date.now();
 const password = "testpass123";
-const adminPhone = `+992986${runId}`;
-const clientPhone = `+992987${runId}`;
+const adminPhone = `+992986${String(runId).slice(-6)}`;
+const clientPhone = `+992987${String(runId).slice(-6)}`;
 const propertyTitle = `Квартира 1251 ${runId}`;
 const districtName = `Район 1251 ${runId}`;
 let adminId: string;

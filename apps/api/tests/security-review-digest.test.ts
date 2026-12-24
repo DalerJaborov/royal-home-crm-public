@@ -85,12 +85,12 @@ async function seedRefusal(opts: {
 beforeAll(async () => {
   agentAId = (
     await prisma.agent.create({
-      data: { fullName: `Фаррух СБ-тест ${runId}`, phone: `+992921${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Фаррух СБ-тест ${runId}`, phone: `+992921${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   agentBId = (
     await prisma.agent.create({
-      data: { fullName: `Обычный агент СБ-тест ${runId}`, phone: `+992922${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Обычный агент СБ-тест ${runId}`, phone: `+992922${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });
@@ -260,26 +260,26 @@ describe("GET /api/v1/reports/security-review-digest", () => {
   beforeAll(async () => {
     const passwordHash = await bcrypt.hash(password, 10);
     const plainAgent = await prisma.agent.create({
-      data: { fullName: `Рядовой агент СБ-эндпоинт ${runId}`, phone: `+992923${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Рядовой агент СБ-эндпоинт ${runId}`, phone: `+992923${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     const manager = await prisma.agent.create({
-      data: { fullName: `Руководитель СБ-эндпоинт ${runId}`, phone: `+992924${runId}`, role: "MANAGER", passwordHash },
+      data: { fullName: `Руководитель СБ-эндпоинт ${runId}`, phone: `+992924${String(runId).slice(-6)}`, role: "MANAGER", passwordHash },
     });
     managerAgentId = manager.id;
-    const admin = await prisma.agent.create({ data: { fullName: `Администратор сводки ${runId}`, phone: `+992925${runId}`, role: "ADMIN", passwordHash } });
+    const admin = await prisma.agent.create({ data: { fullName: `Администратор сводки ${runId}`, phone: `+992925${String(runId).slice(-6)}`, role: "ADMIN", passwordHash } });
     extraAgentIds.push(admin.id);
-    const adminRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992925${runId}`, password });
+    const adminRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992925${String(runId).slice(-6)}`, password });
     expect(adminRes.status).toBe(200);
     adminToken = adminRes.body.accessToken as string;
     // В extraAgentIds, а не в свой afterAll — см. комментарий у объявления
     // extraAgentIds выше (порядок hook'ов и FK на assignedAgentId).
     extraAgentIds.push(plainAgent.id, manager.id);
 
-    const plainRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992923${runId}`, password });
+    const plainRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992923${String(runId).slice(-6)}`, password });
     expect(plainRes.status).toBe(200);
     plainAgentToken = plainRes.body.accessToken as string;
 
-    const managerRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992924${runId}`, password });
+    const managerRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992924${String(runId).slice(-6)}`, password });
     expect(managerRes.status).toBe(200);
     managerToken = managerRes.body.accessToken as string;
   });

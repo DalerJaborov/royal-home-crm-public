@@ -89,7 +89,7 @@ beforeAll(async () => {
     const a = await prisma.agent.create({
       data: {
         fullName: `${name} ${runId}`,
-        phone: `+99290${runId}${i}`,
+        phone: `+99290${String(runId).slice(-5)}${String(i).padStart(2, "0")}`,
         role: "AGENT",
         passwordHash: "x",
         sipExtension: ext,

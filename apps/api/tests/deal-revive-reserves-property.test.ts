@@ -86,16 +86,16 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-revive-${runId}` } })).id;
   agentId = (
-    await prisma.agent.create({ data: { fullName: "Агент revive", phone: `+992991${runId}`, role: "AGENT", passwordHash } })
+    await prisma.agent.create({ data: { fullName: "Агент revive", phone: `+992991${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })
   ).id;
-  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992991${runId}`, password });
+  const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992991${String(runId).slice(-6)}`, password });
   expect(res.status).toBe(200);
   token = res.body.accessToken as string;
 
   directorId = (
-    await prisma.agent.create({ data: { fullName: "Директор revive", phone: `+992992${runId}`, role: "DIRECTOR", passwordHash } })
+    await prisma.agent.create({ data: { fullName: "Директор revive", phone: `+992992${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash } })
   ).id;
-  const directorRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992992${runId}`, password });
+  const directorRes = await request(app).post("/api/v1/auth/login").send({ phone: `+992992${String(runId).slice(-6)}`, password });
   expect(directorRes.status).toBe(200);
   grantElevation(directorId);
   directorToken = directorRes.body.accessToken as string;

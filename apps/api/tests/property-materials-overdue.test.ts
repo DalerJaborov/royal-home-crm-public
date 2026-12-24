@@ -66,7 +66,7 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-материалы-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент материалов", phone: `+992941${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент материалов", phone: `+992941${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   // Получатель пуша руководству через очередь алармов (clients.assign) — без
@@ -74,7 +74,7 @@ beforeAll(async () => {
   // строку очереди, никого не найдя.
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор материалов", phone: `+992942${runId}`, role: "DIRECTOR", passwordHash: "x" },
+      data: { fullName: "Директор материалов", phone: `+992942${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash: "x" },
     })
   ).id;
 });

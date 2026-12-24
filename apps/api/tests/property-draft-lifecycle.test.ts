@@ -152,7 +152,7 @@ describe("versioned draft lifecycle with real PostgreSQL", () => {
   it("create rejects stale revisions before insertion and consumes a current draft atomically", async () => {
     const a = await actor(); const draft = await start(a.auth);
     const saved = await request(app).put(route).set("Authorization", a.auth).send({ draftId: draft.id, revision: draft.revision, values: { price: "400000" }, step: 4 });
-    const body = { type: "APARTMENT", areaSqm: 60, price: 400000, currency: "TJS", condition: "GOOD", rooms: 2, floor: 3, totalFloors: 9, windowCount: 4, ownerContact: `+99293${suffix}${++sequence}`, offSite: true, draftId: draft.id };
+    const body = { type: "APARTMENT", areaSqm: 60, price: 400000, currency: "TJS", condition: "GOOD", rooms: 2, floor: 3, totalFloors: 9, windowCount: 4, ownerContact: `+99293${suffix.slice(-5)}${String(++sequence).padStart(2, "0")}`, offSite: true, draftId: draft.id };
     const stale = await request(app).post("/api/v1/properties").set("Authorization", a.auth).send({ ...body, draftRevision: draft.revision });
     expect(stale.status).toBe(409);
     expect(await prisma.property.count({ where: { createdById: a.id } })).toBe(0);
@@ -180,7 +180,7 @@ describe("versioned draft lifecycle with real PostgreSQL", () => {
     // satisfy the target PropertyPhoto constraint, so the real transfer fails inside tx.
     await prisma.propertyDraftMedia.update({ where: { id: media.id }, data: { url: null } });
     const body = { type: "APARTMENT", areaSqm: 60, price: 410000, currency: "TJS", condition: "GOOD", rooms: 2, floor: 3, totalFloors: 9, windowCount: 4,
-      ownerContact: `+99293${suffix}${++sequence}`, offSite: true, draftId: draft.id, draftRevision: draft.revision };
+      ownerContact: `+99293${suffix.slice(-5)}${String(++sequence).padStart(2, "0")}`, offSite: true, draftId: draft.id, draftRevision: draft.revision };
     const failed = await request(app).post("/api/v1/properties").set("Authorization", a.auth).send(body);
     expect(failed.status).toBe(500);
     expect(await prisma.property.count({ where: { createdById: a.id } })).toBe(0);

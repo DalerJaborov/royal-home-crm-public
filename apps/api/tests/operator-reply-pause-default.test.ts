@@ -66,7 +66,7 @@ async function makeConversation(clientId?: string) {
 
 async function makeAgent(suffix: string) {
   const a = await prisma.agent.create({
-    data: { fullName: `Агент ${suffix} ${runId}`, phone: `+99291${runId}${suffix}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: `Агент ${suffix} ${runId}`, phone: `+99291${String(runId).slice(-5)}${String(suffix).padStart(2, "0")}`, role: "AGENT", passwordHash: "x" },
   });
   agentIds.push(a.id);
   return a;
@@ -76,7 +76,7 @@ async function makeClient(assignedAgentId: string | null) {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент ${runId}`,
-      phone: `+99292${runId}${String(clientSeq++).padStart(3, "0")}`,
+      phone: `+99292${String(runId).slice(-4)}${String(clientSeq++).padStart(3, "0")}`,
       source: "INSTAGRAM",
       assignedAgentId,
     },

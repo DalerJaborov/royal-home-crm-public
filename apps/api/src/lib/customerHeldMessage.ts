@@ -28,6 +28,7 @@ import { findAgentsWithPermission } from "./recipients.js";
 import { logSystemError } from "./systemError.js";
 import { leadOnlyQuietBeforeLead } from "./leadOnlyConfig.js";
 import { chatNameForStaff } from "./clientOrigin.js";
+import { dossierForNewChat } from "./conversationDossierAtCreate.js";
 
 export type CustomerHeldMessage = {
   reason: string; channel: string; peer: string; accountExternalId: string | null;
@@ -91,6 +92,8 @@ export async function recordHeldCustomerMessage(hold: { reason: string; input: C
   const { input, transport } = hold;
   const base = { reason: hold.reason, channel: input.channel, peer: input.peer, accountExternalId: input.accountExternalId ?? null };
   const raw = contentOf(input);
+  // Досье нового чата — ДО транзакции (lib/conversationDossierAtCreate.ts); сбой = чат без ссылки.
+  const newChatProfileId = await dossierForNewChat(input.channel, input.peer);
   try {
     const recorded = await prisma.$transaction(async tx => {
       // Kill switch WHATSAPP_CHAT_PER_NUMBER=off only (customerConversationScope.ts; by default every number has its own
@@ -110,7 +113,8 @@ export async function recordHeldCustomerMessage(hold: { reason: string; input: C
             AND "originalConversationId" IS NOT NULL AND "conversationId" IS NULL) AS "deleted"`;
         if (gone?.deleted) return null;
       }
-      const native = otherNumberChat ?? await ensureScopedBotConversation(tx, { channel: input.channel, subscriberId: input.peer, transport });
+      const native = otherNumberChat ?? await ensureScopedBotConversation(tx, { channel: input.channel, subscriberId: input.peer, transport },
+        { contactProfileId: newChatProfileId });
       // Row lock: two deliveries of the same MID must not both append.
       const [row] = await tx.$queryRaw<Array<{ clientId: string | null; present: boolean }>>`SELECT "clientId",
         "messages" @> ${JSON.stringify([{ mid: input.eventId }])}::jsonb AS "present"

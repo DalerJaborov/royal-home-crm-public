@@ -40,14 +40,14 @@ beforeAll(async () => {
 
   directorId = (
     await prisma.agent.create({
-      data: { fullName: `Директор аларм-теста ${runId}`, phone: `+992980${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: `Директор аларм-теста ${runId}`, phone: `+992980${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     })
   ).id;
   agentIds.push(directorId);
 
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент аларм-теста ${runId}`, phone: `+992981${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Агент аларм-теста ${runId}`, phone: `+992981${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentIds.push(agentId);
@@ -81,7 +81,7 @@ describe("Аларм «нет звонка N дней» (крон-тик) — р
     const staleClient = await prisma.client.create({
       data: {
         fullName: `Аларм нет звонка ${runId}`,
-        phone: `+992982${runId}`,
+        phone: `+992982${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         workStatus: "ACTIVE",
@@ -107,7 +107,7 @@ describe("Аларм «нет звонка N дней» (крон-тик) — р
     const dualClient = await prisma.client.create({
       data: {
         fullName: `Продавец и покупатель ${runId}`,
-        phone: `+992989${runId}`,
+        phone: `+992989${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         kind: "SELLER",
         dualIntent: true,
@@ -135,7 +135,7 @@ describe("Аларм «отказ при высоком скоринге» (тр
     const highScoreBuyer = await prisma.client.create({
       data: {
         fullName: `Отказ высокий скоринг ${runId}`,
-        phone: `+992986${runId}`,
+        phone: `+992986${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         workStatus: "ACTIVE",
@@ -204,7 +204,7 @@ describe("Аларм «отказ при высоком скоринге» (тр
     const lowScoreBuyer = await prisma.client.create({
       data: {
         fullName: `Отказ низкий скоринг ${runId}`,
-        phone: `+992987${runId}`,
+        phone: `+992987${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         kind: "BUYER",
         workStatus: "ACTIVE",
@@ -225,7 +225,7 @@ describe("Аларм «отказ при высоком скоринге» (тр
     const highScoreSeller = await prisma.client.create({
       data: {
         fullName: `Продавец отказ нет аларма ${runId}`,
-        phone: `+992988${runId}`,
+        phone: `+992988${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         kind: "SELLER",
         workStatus: "ACTIVE",

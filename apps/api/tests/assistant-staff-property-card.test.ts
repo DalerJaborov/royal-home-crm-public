@@ -53,9 +53,9 @@ async function createCard(urls: string[] = [], override: Record<string, unknown>
 
 beforeAll(async () => {
   const stamp = String(Date.now()).slice(-7);
-  agentId = (await prisma.agent.create({ data: { fullName: "Умед & коллеги", phone: `+992901${stamp}`, passwordHash: "x", role: "AGENT",
+  agentId = (await prisma.agent.create({ data: { fullName: "Умед & коллеги", phone: `+992901${stamp.slice(-6)}`, passwordHash: "x", role: "AGENT",
     telegramChatId: linkedTelegramId, telegramUserId: linkedTelegramId } })).id;
-  inactiveId = (await prisma.agent.create({ data: { fullName: "Ведущий сотрудник", phone: `+992902${stamp}`, passwordHash: "x", role: "AGENT",
+  inactiveId = (await prisma.agent.create({ data: { fullName: "Ведущий сотрудник", phone: `+992902${stamp.slice(-6)}`, passwordHash: "x", role: "AGENT",
     telegramChatId: "5130203410", telegramUserId: "5130203410", isActive: false } })).id;
   districtId = (await prisma.district.create({ data: { name: "район Сино", nameTj: "ноҳияи Сино", city: "Душанбе" } })).id;
   await Promise.all(fixtureNames.map((name, i) => sharp({ create: { width: 60, height: 40, channels: 3,

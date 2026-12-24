@@ -47,15 +47,15 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-отклонить-${runId}` } })).id;
   agentAId = (
     await prisma.agent.create({
-      data: { fullName: "Агент А отклоняет", phone: `+992960${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент А отклоняет", phone: `+992960${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   agentBId = (
     await prisma.agent.create({
-      data: { fullName: "Агент Б свободный", phone: `+992961${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент Б свободный", phone: `+992961${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  agentAToken = await login(`+992960${runId}`);
+  agentAToken = await login(`+992960${String(runId).slice(-6)}`);
 
   const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { leadEscalateAfter: true } });
   savedEscalateAfter = s?.leadEscalateAfter ?? 3;
@@ -147,7 +147,7 @@ describe("Отклонить лид", () => {
   it("руководитель не может отклонить чужой лид — штраф получил бы агент (аудит 23.09.2026, №39)", async () => {
     const { signAccessToken } = await import("../src/auth/jwt.js");
     const manager = await prisma.agent.create({
-      data: { fullName: "Руководитель отклоняет", phone: `+992962${runId}`, role: "MANAGER", passwordHash: "x" },
+      data: { fullName: "Руководитель отклоняет", phone: `+992962${String(runId).slice(-6)}`, role: "MANAGER", passwordHash: "x" },
     });
     try {
       const lead = await makeLead("Лид агента А", agentAId);

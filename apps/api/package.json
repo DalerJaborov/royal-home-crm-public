@@ -21,6 +21,7 @@
     "site:resync-short-ids": "tsx src/lib/backfillSiteShortIds.ts",
     "geocode:coverage": "tsx scripts/geocode-coverage.ts",
     "backfill:job-applications": "tsx src/lib/backfillJobApplications.ts",
+    "backfill:chat-dossiers": "tsx src/lib/backfillChatDossiers.ts",
     "vacancies:ask-phone": "tsx src/lib/askCandidatePhone.ts",
     "test": "tsx tests/runParallel.ts",
     "test:seq": "vitest run",

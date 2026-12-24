@@ -233,7 +233,7 @@ describe("«Посты в Telegram» на экране команды — та �
     const { updateStaffMember } = await import("../src/lib/staffAdmin.js");
     const actor = { id: agentId, role: "DIRECTOR", can: () => true };
     const target = await prisma.agent.create({ data: {
-      fullName: `Публикации ${runId}`, phone: `+99297${runId}9`, role: "AGENT", passwordHash: await bcrypt.hash("testpass123", 4),
+      fullName: `Публикации ${runId}`, phone: `+99297${runId.slice(-6)}9`, role: "AGENT", passwordHash: await bcrypt.hash("testpass123", 4),
     } });
     try {
       expect((await updateStaffMember(actor, target.id, { sharePostTelegram: false })).status).toBe(200);

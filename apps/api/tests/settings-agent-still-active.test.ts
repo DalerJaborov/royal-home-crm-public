@@ -61,7 +61,7 @@ function freezeAgent(id: string, body: Record<string, unknown>) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ проверки сотрудника в настройках", phone: `+992980${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ проверки сотрудника в настройках", phone: `+992980${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password });
@@ -69,14 +69,14 @@ beforeAll(async () => {
   grantElevation(adminId);
 
   const working = await prisma.agent.create({
-    data: { fullName: "Работающий сотрудник", phone: `+992981${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Работающий сотрудник", phone: `+992981${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   workingAgentId = working.id;
 
   const fired = await prisma.agent.create({
     data: {
       fullName: "Уволенный сотрудник",
-      phone: `+992982${runId}`,
+      phone: `+992982${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash: "x",
       isActive: false,
@@ -87,7 +87,7 @@ beforeAll(async () => {
   const frozen = await prisma.agent.create({
     data: {
       fullName: "Замороженный сотрудник",
-      phone: `+992983${runId}`,
+      phone: `+992983${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash: "x",
       frozenAt: new Date(),
@@ -97,22 +97,22 @@ beforeAll(async () => {
   frozenAgentId = frozen.id;
 
   const deactivatable = await prisma.agent.create({
-    data: { fullName: "Сотрудник на отключение", phone: `+992984${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Сотрудник на отключение", phone: `+992984${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   deactivatableAgentId = deactivatable.id;
 
   const freezable = await prisma.agent.create({
-    data: { fullName: "Сотрудник на заморозку", phone: `+992985${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Сотрудник на заморозку", phone: `+992985${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   freezableAgentId = freezable.id;
 
   const deactivatable2 = await prisma.agent.create({
-    data: { fullName: "Сотрудник на отключение 2", phone: `+992987${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Сотрудник на отключение 2", phone: `+992987${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   deactivatableAgentId2 = deactivatable2.id;
 
   const freezable2 = await prisma.agent.create({
-    data: { fullName: "Сотрудник на заморозку 2", phone: `+992988${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: "Сотрудник на заморозку 2", phone: `+992988${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   freezableAgentId2 = freezable2.id;
 
@@ -387,7 +387,7 @@ describe("Увольнение/заморозка снимает сотрудн�
 
   it("увольнение сотрудника, не стоящего ни в одной из этих настроек, журнал не трогает", async () => {
     const bystander = await prisma.agent.create({
-      data: { fullName: "Сторонний сотрудник", phone: `+992986${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Сторонний сотрудник", phone: `+992986${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     });
     const auditWhere = {
       action: "AGENT_DEACTIVATED_REMOVED_FROM_SETTINGS",

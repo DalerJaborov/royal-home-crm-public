@@ -33,7 +33,7 @@ async function searchFull(q: string) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент поиска клиентов", phone: `+992978${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Агент поиска клиентов", phone: `+992978${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   agentId = agent.id;
 
@@ -55,9 +55,9 @@ beforeAll(async () => {
   const extraPhoneClient = await prisma.client.create({
     data: {
       fullName: `Далер запасной ${runId}`,
-      phone: `+992900${runId}`,
-      whatsappPhone: `+992901${runId}`,
-      extraPhones: [`+992902${runId}`],
+      phone: `+992900${String(runId).slice(-6)}`,
+      whatsappPhone: `+992901${String(runId).slice(-6)}`,
+      extraPhones: [`+992902${String(runId).slice(-6)}`],
       source: "PHONE_CALL",
       assignedAgentId: agentId,
       acceptedAt: new Date(),
@@ -70,7 +70,7 @@ beforeAll(async () => {
   const fullFieldsClient = await prisma.client.create({
     data: {
       fullName: `Полный профиль ${runId}`,
-      phone: `+992903${runId}`,
+      phone: `+992903${String(runId).slice(-6)}`,
       email: `client${runId}@example.tj`,
       address: `Душанбе, улица Тестовая ${runId}`,
       telegramUsername: `tguser${runId}`,
@@ -87,7 +87,7 @@ beforeAll(async () => {
   const trashedClient = await prisma.client.create({
     data: {
       fullName: `В корзине ${runId}`,
-      phone: `+992904${runId}`,
+      phone: `+992904${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       assignedAgentId: agentId,
       acceptedAt: new Date(),

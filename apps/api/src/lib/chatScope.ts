@@ -106,3 +106,35 @@ export async function contactProfileBelongsTo(profileId: string, agentId: string
   ]);
   return bot + tg + tgDirect + calls > 0;
 }
+
+/**
+ * ДОСЬЕ ЧАТА, КОТОРЫЕ ЭТОМУ АГЕНТУ НЕ ПОКАЗЫВАТЬ (ревью 24.12.2026).
+ *
+ * У старого чата ссылки на досье нет, и право на чат («интерес к моему объекту») про досье не знает: человек пишет про
+ * объект агента X, а по номеру из звонков он клиент агента Y. Чат X видит законно, а досье с карточкой, именем и звонками Y —
+ * нет. Скрываем, если досье связано с карточкой другого агента, непринятым лидом или карточкой из Корзины и при этом своей
+ * связи нет (contactProfileBelongsTo). Досье без карточки остаётся: это память той же переписки, которую агент и так читает.
+ */
+export async function foreignDossiers(profileIds: readonly string[], agentId: string | null): Promise<Set<string>> {
+  const ids = [...new Set(profileIds)];
+  if (!agentId || ids.length === 0) return new Set();
+  const own = ownChatClientWhere(agentId);
+  const foreignClient = { is: { OR: [{ deletedAt: { not: null } }, { assignedAgentId: { not: null } }], NOT: own } };
+  const rows = await prisma.contactProfile.findMany({
+    where: { id: { in: ids }, OR: [
+      { client: foreignClient },
+      { botConversations: { some: { client: foreignClient } } },
+      { telegramConversations: { some: { client: foreignClient } } },
+      { telegramDirectConversations: { some: { client: foreignClient } } },
+      { incomingCalls: { some: { client: foreignClient } } },
+    ] },
+    select: { id: true },
+  });
+  const checked = await Promise.all(rows.map(async ({ id }) => (await contactProfileBelongsTo(id, agentId)) ? null : id));
+  return new Set(checked.filter((id): id is string => !!id));
+}
+
+/** То же для одного досье открытой переписки: чужое — как будто его нет. */
+export async function visibleDossier(profileId: string | null, agentId: string | null): Promise<string | null> {
+  return profileId && !(await foreignDossiers([profileId], agentId)).has(profileId) ? profileId : null;
+}
