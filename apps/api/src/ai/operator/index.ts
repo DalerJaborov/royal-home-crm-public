@@ -9,7 +9,7 @@
  * К живому пути НЕ подключено (этап 1.2): ни базы, ни отправки, ни заявок здесь нет. Действия (`accept_lead`,
  * `append_note`, `call_staff`) исполняет вызывающий в той же транзакции, что и ответ (приём `customer-lead-only-intake`).
  */
-import { decide, initialOperatorState, markOperatorContentSilence, operatorQuestionTurn } from "./decide.js";
+import { decide, initialOperatorState, markOperatorContentSilence, operatorQuestionTurn, operatorThirdPartyPhone, THIRD_PARTY_NOTE } from "./decide.js";
 import { OPERATOR_PHRASES, renderOperatorReply, renderOperatorStep } from "./phrases.js";
 import { readOperatorState, seedStateFromBotWelcome, serializeOperatorState, type StoredOperatorState } from "./state.js";
 import { logSystemError } from "../../lib/systemError.js";
@@ -52,6 +52,7 @@ export const OPERATOR_CATALOG_TIMEOUT_MS = 3_000;
 async function catalogFactsFor(request: OperatorTurnRequest, u: Understanding): Promise<OperatorCatalogFacts> {
   const query = u.catalogQuery;
   if (!request.ctx.catalogAnswers || !request.catalog || !query || query.budgetUnclear) return { status: "unavailable" };
+  // Холодный кэш рынка не ждём здесь: каталог сам отвечает без медиан сегмента, пока индекс строится (lib/market/segments.ts).
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([request.catalog(query), new Promise<OperatorCatalogFacts>(resolve => {
@@ -102,7 +103,14 @@ function fallbackTurn(previous: OperatorState, understanding: Understanding, ctx
   const state: OperatorState = { ...previous };
   const actions: OperatorAction[] = [];
   let text: string | null = null;
-  if (previous.leadAccepted || ctx.leadExists) text = null;
+  if (operatorThirdPartyPhone(previous, understanding)) {
+    // Номер знакомого и в запасном ходе — его отдельная карточка, не заявка этой переписки (ревью #653, п.2).
+    actions.push({ type: "refer_lead", phone: understanding.phone!, name: understanding.otherPersonName ?? null, role: null,
+      note: `${THIRD_PARTY_NOTE}. Слова клиента: «${understanding.quote}»`.slice(0, 600) });
+    state.flags = { ...previous.flags };
+    delete state.flags.thirdPartyPending; delete state.flags.thirdPartyWords;
+    text = OPERATOR_PHRASES.third_party_received[language][0];
+  } else if (previous.leadAccepted || ctx.leadExists) text = null;
   // Номер в словах клиента — заявка всегда, даже когда роль не ясна (решит классификатор приёма; владелец 20.11.2026).
   // Соискатель и аренда заявкой не становятся (SPEC, таблица ролей) — и в запасном ходе тоже (ревью #333).
   else if (((phoneKnown && role) || understanding.phone) && !["job", "rent"].includes(previous.role) &&
@@ -163,7 +171,7 @@ export function withoutOwnRepeats(decision: { steps: OperatorStepOut[]; language
   const lastBot = [...(recent ?? []).filter(turn => turn.role === "assistant").map(turn => turn.text), ...sent].slice(-REPEAT_WINDOW);
   const sentences = new Set(lastBot.flatMap(text => [sameLine(text), ...text.split(/(?<=[.!?])\s+|\n+/u).map(sameLine)]).filter(Boolean));
   // Ход с заявкой не глушим: строка заявки звучит один раз, и клиент должен узнать, что заявка принята.
-  if (!lastBot.length || !decision.steps.length || decision.actions.some(action => action.type === "accept_lead")) return;
+  if (!lastBot.length || !decision.steps.length || decision.actions.some(action => action.type === "accept_lead" || action.type === "refer_lead")) return;
   const seen = (step: OperatorStepOut) => sentences.has(sameLine(renderOperatorStep(step, decision.language)));
   // Фраза с фактом (номер и цена объекта, факты карточки, время клиента): другой вариант — тот же факт другими словами, это тоже
   // повтор (живая находка 33, 25.11.2026: «Нархи объекти №217 235 000 USD аст.», следом «Ин объекти №217, нархаш 235 000 USD.»).

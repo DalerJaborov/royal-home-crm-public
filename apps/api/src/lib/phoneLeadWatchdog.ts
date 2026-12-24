@@ -209,6 +209,7 @@ export async function findPhonesWithoutLead(
       lastMessageAt: true,
       watchdogAttemptedAt: true,
       optedOutAt: true,
+      referralPhones: true,
       customerInquiry: { select: { id: true, publicState: true } },
     },
     orderBy: { lastMessageAt: "desc" },
@@ -229,8 +230,12 @@ export async function findPhonesWithoutLead(
     let phone: string | null = null;
     let raw: string | null = null;
     let phoneText = "";
+    // Номер знакомого, переданный ботом в отдельную карточку (lib/referralLead.ts, ревью #653, п.2), — не номер собеседника.
+    const referral = new Set((row.referralPhones ?? []).map(phoneTail));
     for (const text of texts) {
-      phone = phone ?? volunteeredClientPhone(text);
+      const candidate = volunteeredClientPhone(text);
+      phone = phone ?? (candidate && referral.has(phoneTail(candidate)) ? null : candidate);
+      if (candidate && !phone) continue;
       if (phone) {
         phoneText = text;
         break;

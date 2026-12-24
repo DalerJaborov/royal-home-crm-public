@@ -76,7 +76,7 @@ export const OPERATOR_PHRASE_KEYS = [
   // «Есть что-нибудь за 400 000?» (живые случаи 24.12.2026): честный ответ из живого каталога (lib/operatorCatalogAnswer.ts) —
   // есть (номер и два факта), точно такого нет и ближайший, нет совсем, каталог недоступен; «вы строите дома?» — кто мы;
   // «дам номер другого человека» — просим ЕГО номер, а не свой; вопрос без готового ответа — честное «скажет специалист».
-  "catalog_match", "catalog_nearest", "catalog_none", "catalog_unknown", "developer_answer", "other_person_ask", "third_party_received", "honest_by_specialist",
+  "catalog_match", "catalog_nearest", "catalog_none", "catalog_none_budget", "catalog_unknown", "developer_answer", "other_person_ask", "third_party_received", "honest_by_specialist",
   // Номер с неверным числом цифр (24.12.2026, «+992» и восемь цифр): не «номер получил», а вежливая просьба проверить номер.
   "phone_check_short", "phone_check_other",
   // «Где ваш офис?», «адрестон партоен» (аудит личек 09.12.2026): адрес офиса агентства.
@@ -136,6 +136,9 @@ export interface OperatorState {
      * Значение — `clientTurns` в момент просьбы; позже номер снова считается своим.
      */
     thirdPartyPending?: number;
+    /** Слова клиента, которыми он предложил номер знакомого («дам номер человека, который хочет дом купить») — в заметку новой
+     *  карточке знакомого (ревью #653, п.2): иначе агент знакомого не знает, что тому нужно. */
+    thirdPartyWords?: string;
     /** Продавцом клиент назвался сам: только тогда бот сам называет комиссию (тема рекламы роль не доказывает, 20.11.2026). */
     sellerByWords: boolean;
     /** Клиент хочет и продать своё, и купить другое: в заметке агенту обе цели (владелец 20.11.2026, отдельный исход). */
@@ -331,6 +334,10 @@ export interface Understanding {
   answerFirst?: boolean;
   /** «Дам номер другого человека, который хочет купить» (код, 24.12.2026): просим ЕГО номер, свой не просим. */
   otherPersonContact?: boolean;
+  /** «Мой номер», «мне звоните», «рақами ман» (код, ревью #653): номер этого хода — самого клиента, даже после просьбы номера знакомого. */
+  ownNumber?: boolean;
+  /** Имя знакомого по явному слову («зовут Фарход», «номаш Фарход») — для его отдельной карточки (ревью #653, п.2). */
+  otherPersonName?: string;
   /** «Вы строите дома?», «шумо дом созен», «чем занимаетесь?» (код, 24.12.2026): кто мы — агентство. */
   developerQuestion?: boolean;
 }
@@ -469,7 +476,8 @@ export interface OperatorContext {
  */
 export type OperatorCatalogFacts =
   | { status: "match" | "nearest"; id: number; what: { ru: string; tg: string }; price: { ru: string; tg: string } }
-  | { status: "any" | "none" | "unavailable" };
+  /** `none_budget` — названа сумма, а ближе всего дороже неё больше чем на OPERATOR_NEAREST_OVER_BUDGET (20%): объект не называем. */
+  | { status: "any" | "none" | "none_budget" | "unavailable" };
 
 /** Что клиент спросил у каталога: только названное им самим (код, ai/operator/turnAsks.ts). */
 export interface OperatorCatalogQuery {
@@ -478,6 +486,10 @@ export interface OperatorCatalogQuery {
   /** Бюджет в сомони; бюджет без валюты меньше порога — `budgetUnclear`, каталог не спрашиваем. */
   budgetMinTjs?: number | null;
   budgetMaxTjs?: number | null;
+  /** Бюджет в долларах, как назвал клиент («до 40 000 $»): в сомони переводит каталог по курсу из Настроек CRM; курса нет —
+   *  ответ «точно скажет специалист» (ревью #653, п.6). Курс бот не угадывает никогда. */
+  budgetMinUsd?: number | null;
+  budgetMaxUsd?: number | null;
   budgetUnclear?: boolean;
   districtName?: string | null;
   placeText?: string | null;
@@ -521,12 +533,14 @@ export type OperatorAction =
     textOnly: boolean;
     /** «Не звоните»: заявка без обещания звонка, агенту пометка «Просит не звонить». */
     noCall: boolean;
-    /**
-     * Номер другого человека («дам номер знакомого, он хочет купить», 24.12.2026): номер WhatsApp переписки к этой заявке
-     * не приклеиваем — это номер самого клиента, а не того, кому звонить.
-     */
-    thirdParty?: true;
   }
+  /**
+   * НОМЕР ДРУГОГО ЧЕЛОВЕКА — ОТДЕЛЬНАЯ ЗАЯВКА (ревью #653, п.2): «дам номер знакомого, он хочет купить» → «93…». Переписка,
+   * имя и карточка собеседника остаются его; знакомому — своя карточка (его имя или нейтральная метка, пометка «кто
+   * порекомендовал»), а если карточка с этим номером уже есть — она не меняется, её агенту пометка и пуш
+   * (одна дверь: lib/referralLead.ts::acceptReferralLead).
+   */
+  | { type: "refer_lead"; phone: string; name: string | null; role: "buyer" | "seller" | null; note: string }
   /** `outOfArea` — пометка о том, что объект не в Душанбе (зацепка этапа 1.5). */
   | { type: "append_note"; note: string; phone: string | null; outOfArea?: true }
   /**

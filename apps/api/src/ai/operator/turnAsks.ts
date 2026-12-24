@@ -52,11 +52,29 @@ const ANSWER_FIRST = new RegExp([
   `${BW}аввал\\s+(?:\\S+\\s+){0,3}?(?:гу${TAIL}|бгу${TAIL}|фахм${TAIL}|нишон${TAIL}|навис${TAIL})`,
 ].join("|"), "u");
 
-/** Номер (или контакт) ДРУГОГО человека: друг, знакомый, родственник, «другой человек». */
-const OTHER = `(?:друг${TAIL}|подруг${TAIL}|знаком${TAIL}|брат${TAIL}|сестр${TAIL}|родствен${TAIL}|сосед${TAIL}|коллег${TAIL}|другого\\s+человек${TAIL}|друго${TAIL}\\s+человек${TAIL}|одного\\s+человек${TAIL}|человек${TAIL}|дуст${TAIL}|дигар\\s+кас${TAIL}|як\\s+кас${TAIL}|бародар${TAIL}|хохар${TAIL}|хеш${TAIL}|ошно${TAIL}|одам${TAIL})`;
+/**
+ * НОМЕР ДРУГОГО ЧЕЛОВЕКА — ТОЛЬКО ПО ЯВНОМУ ПРИЗНАКУ (ревью #653, п.1): «номер брата / друга / этого человека», «его номер»,
+ * «рақами бародарам», «рақамаш». «Мой брат хочет купить, мой номер 93…» и «номер 93… для брата» — номер самого клиента: по нему
+ * звонят ему, а не брату. Своё слово («мой / свой номер», «мне звоните», «рақами ман») побеждает всегда.
+ */
+const OTHER_GEN = `(?:друга|друзей|подруги|знаком(?:ого|ой|ых)|брата|сестры|родствен(?:ника|ницы)|соседа|соседки|коллеги|человека|людей|` +
+  `мужа|жены|сына|дочери|отца|матери|мамы|папы|дяди|т[её]ти)`;
+const OTHER_TG = `(?:бародар${TAIL}|дуст${TAIL}|ошно${TAIL}|хеш${TAIL}|хохар${TAIL}|амак${TAIL}|тагоя${TAIL}|писар${TAIL}|духтар${TAIL}|` +
+  `шавхар${TAIL}|зан(?:ам|ат|аш)?${EW}|он\\s+кас${TAIL}|як\\s+кас${TAIL}|дигар\\s+кас${TAIL}|ин\\s+кас${TAIL}|у|вай|вайро|уро|одам${TAIL})`;
 const OTHER_PERSON = new RegExp([
-  `${BW}(?:номер${TAIL}|ракам${TAIL}|контакт${TAIL}|телефон${TAIL})\\s+(?:\\S+\\s+){0,2}?${OTHER}`,
-  `${BW}${OTHER}\\s+(?:\\S+\\s+){0,4}?(?:хочет|хотят|ищет|ищут|интересу${TAIL}|мехох${TAIL}|мегир${TAIL}|харидан\\s+мехох${TAIL})`,
+  // «номер(а) брата», «номер моего друга», «контакт другого человека», «телефон этого человека».
+  `${BW}(?:номер${TAIL}|контакт${TAIL}|телефон${TAIL})\\s+(?:(?:моего|моей|моих|нашего|нашей|этого|этой|одного|другого|другой|своего|своей)\\s+){0,2}${OTHER_GEN}${EW}`,
+  `${BW}(?:его|е[её])\\s+(?:номер${TAIL}|телефон${TAIL}|контакт${TAIL})`, `${BW}(?:номер${TAIL}|телефон${TAIL})\\s+(?:его|е[её])${EW}`,
+  // «рақами бародарам», «рақами он кас», «рақами ӯ», «рақамашро».
+  `${BW}ракам(?:и|хои)\\s+${OTHER_TG}${EW}`, `${BW}ракамаш${TAIL}`, `${BW}ракамхояш${TAIL}`,
+].join("|"), "u");
+/** Своё: «мой номер», «номер мой», «мне звоните», «рақами ман», «рақамам», «ба ман занг». */
+const OWN_NUMBER = new RegExp([
+  `${BW}(?:мой|свой|моя|мои)\\s+(?:\\S+\\s+)?(?:номер${TAIL}|телефон${TAIL}|ватсап${TAIL}|whatsapp)`, `${BW}номер\\s+(?:мой|свой)${EW}`,
+  `${BW}(?:мне|меня)\\s+(?:\\S+\\s+)?(?:звон${TAIL}|позвон${TAIL}|набер${TAIL}|наберите|пишите|напишите)`,
+  `${BW}(?:звоните|позвоните|наберите|пишите|напишите)\\s+мне${EW}`,
+  `${BW}ракам(?:и|хои)\\s+(?:ман|худам|худи\\s+ман)${EW}`, `${BW}ракамам${TAIL}`, `${BW}ракамои\\s+ман${EW}`,
+  `${BW}ба\\s+ман\\s+(?:\\S+\\s+)?(?:занг${TAIL}|телефон${TAIL}|навис${TAIL})`,
 ].join("|"), "u");
 
 /** «Вы строите?», «застройщик», «шумо дом созен», «бино месохтаи», «чем занимаетесь», «чи кор мекунед». */
@@ -86,11 +104,26 @@ function looseBudget(folded: string): { min?: number; max?: number; currency?: "
   return { max: value, ...(currency ? { currency } : {}) };
 }
 
+/** «Зовут Фарход», «имя — Фарход», «его зовут Фарход», «номаш Фарход», «номи ӯ Фарход». */
+const NAME_AFTER = /(?<![\p{L}])(?:зовут|звать|имя|номаш|номи\s+(?:ӯ|у|вай|он\s+кас))\s*[:\-—]?\s*(\p{L}{2,20})(?![\p{L}])/iu;
+const NOT_A_NAME = /^(?:его|её|ее|у|не|нет|ҳаст|хаст|есть|мой|моё|мое|номер|рақам|раками|телефон|клиента?)$/iu;
+export function otherPersonName(own: string): string | undefined {
+  const m = NAME_AFTER.exec(own);
+  const word = m?.[1];
+  if (!word || NOT_A_NAME.test(word)) return undefined;
+  return word.charAt(0).toLocaleUpperCase("ru") + word.slice(1).toLocaleLowerCase("ru");
+}
+
 export interface OperatorTurnAsks {
   catalogQuestion: boolean;
   catalogQuery?: OperatorCatalogQuery;
   answerFirst: boolean;
+  /** Явный номер другого человека («номер брата», «рақами дӯстам») и в этом ходе нет своего слова («мой номер»). */
   otherPersonContact: boolean;
+  /** «Мой номер», «мне звоните», «рақами ман» — номер этого хода принадлежит самому клиенту. */
+  ownNumber: boolean;
+  /** Имя знакомого, только по явному слову: «зовут Фарход», «имя: Фарход», «номаш Фарход». Без слова — не гадаем. */
+  otherPersonName?: string;
   developerQuestion: boolean;
 }
 
@@ -112,7 +145,12 @@ export function operatorCatalogQuery(own: string, folded: string): OperatorCatal
       if (budget.max) query.budgetMaxTjs = budget.max;
       // «за 400 000» — потолок, а не нижняя граница: одна сумма без «от» читается как «до».
       if (!budget.max && budget.min && !/(?:^|\s)от(?=\s)/u.test(folded)) { query.budgetMaxTjs = budget.min; delete query.budgetMinTjs; }
-    } else query.budgetUnclear = true; // доллары переводим не здесь: курс знает каталог, а бот цену в долларах не угадывает
+    } else {
+      // Доллары переводит каталог по курсу из Настроек CRM (lib/operatorCatalogAnswer.ts), не здесь (ревью #653, п.6).
+      if (budget.min) query.budgetMinUsd = budget.min;
+      if (budget.max) query.budgetMaxUsd = budget.max;
+      if (!budget.max && budget.min && !/(?:^|\s)от(?=\s)/u.test(folded)) { query.budgetMaxUsd = budget.min; delete query.budgetMinUsd; }
+    }
   }
   if (RENOVATION_WITHOUT.test(folded)) query.renovation = "without";
   else if (RENOVATION_WITH.test(folded)) query.renovation = "with";
@@ -125,15 +163,19 @@ export function operatorTurnAsks(own: string, folded: string): OperatorTurnAsks 
   const query = asksCatalog ? operatorCatalogQuery(own, folded) : undefined;
   // Просьба подобрать без «?» — тоже вопрос («порекомендуйте за 400 000»); «есть дом» без признака вопроса — нет («дом есть, продаю»).
   // О жилье ли речь: слово «дом / квартира / хона / вариант» или названный бюджет, комнаты («есть ли рассрочка?» — нет).
-  const criteria = !!query && (!!query.budgetMaxTjs || !!query.budgetMinTjs || !!query.rooms || !!query.budgetUnclear);
+  const criteria = !!query && (!!query.budgetMaxTjs || !!query.budgetMinTjs || !!query.budgetMaxUsd || !!query.budgetMinUsd || !!query.rooms ||
+    !!query.budgetUnclear);
   const catalogQuestion = asksCatalog && !seller && (HOUSE_RE.test(folded) || criteria || /хонаи\s+орзу/u.test(folded)) &&
     (QUESTIONISH.test(own.toLowerCase()) || QUESTIONISH.test(folded) || criteria ||
       /(?:порекоменд|посовет|предлож|подбер|подобр|нибудь|есть\s+ли|пешниход|маслихат)/u.test(folded));
+  const ownNumber = OWN_NUMBER.test(folded);
   return {
     catalogQuestion,
     ...(catalogQuestion && query ? { catalogQuery: query } : {}),
     answerFirst: ANSWER_FIRST.test(folded),
-    otherPersonContact: OTHER_PERSON.test(folded),
+    otherPersonContact: !ownNumber && OTHER_PERSON.test(folded),
+    ownNumber,
+    ...(otherPersonName(own) ? { otherPersonName: otherPersonName(own)! } : {}),
     developerQuestion: DEVELOPER.test(folded),
   };
 }

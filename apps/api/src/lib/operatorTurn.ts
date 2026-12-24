@@ -142,6 +142,8 @@ export async function loadOperatorTurnSetup(input: {
   const outOfAreaRefusal = await automationSwitchOn("botOutOfAreaRefusalEnabled").catch(() => false);
   // Рубильник «Бот отвечает, что есть в продаже» (24.12.2026): сбой чтения — ВЫКЛ, честное «скажет специалист», а не выдумка.
   const catalogAnswers = await automationSwitchOn("botCatalogAnswerEnabled").catch(() => false);
+  // Прогрев индекса рынка (ревью #653, п.7): к вопросу «есть за 400 000?» проверка цен уже не ждёт холодного расчёта. Не ждём.
+  if (catalogAnswers) void import("./market/segments.js").then(({ marketIndexForBot }) => marketIndexForBot("Душанбе", 0)).catch(() => undefined);
   const reviewer = await isReviewerConversation(input.conversationId, input.peerPhone ?? null);
   const staffThread = await staffWroteEver(input.conversationId);
   const previousAt = Date.parse(String((row?.leadOnlyPending as { updatedAt?: unknown } | null)?.updatedAt ?? ""));

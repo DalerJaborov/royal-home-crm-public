@@ -802,7 +802,8 @@ function turnAskFields(asks: OperatorTurnAsks | null, aboutThisProperty: boolean
   const catalog = asks.catalogQuestion && !aboutThisProperty && propertyFacts !== "all";
   return { ...(catalog ? { catalogQuestion: true, ...(asks.catalogQuery ? { catalogQuery: asks.catalogQuery } : {}) } : {}),
     ...(asks.answerFirst ? { answerFirst: true } : {}), ...(asks.otherPersonContact ? { otherPersonContact: true } : {}),
-    ...(asks.developerQuestion ? { developerQuestion: true } : {}),
+    ...(asks.developerQuestion ? { developerQuestion: true } : {}), ...(asks.ownNumber ? { ownNumber: true } : {}),
+    ...(asks.otherPersonName ? { otherPersonName: asks.otherPersonName } : {}),
     // «Рақамро баъд медиҳам», «дам номер друга» — о номере клиента, а не просьба нашего номера.
     ...(asks.answerFirst || asks.otherPersonContact ? { agencyPhoneQuestion: false } : {}) };
 }

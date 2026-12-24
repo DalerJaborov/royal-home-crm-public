@@ -38,7 +38,7 @@ const SAMPLE: Readonly<Record<PhraseKey, PhraseVars>> = {
   our_phone: { phone: "+992 00 000 00 02" }, our_phone_ask: { phone: "+992 00 000 00 02" },
   catalog_match: { id: 265, what: "2-комнатная квартира, Сино", price: "420 000 сомони" },
   catalog_nearest: { id: 265, what: "2-комнатная квартира, Сино", price: "420 000 сомони" },
-  catalog_none: {}, catalog_unknown: {}, developer_answer: {}, other_person_ask: {}, third_party_received: {}, honest_by_specialist: {},
+  catalog_none: {}, catalog_none_budget: {}, catalog_unknown: {}, developer_answer: {}, other_person_ask: {}, third_party_received: {}, honest_by_specialist: {},
 };
 const LANGUAGES: readonly OperatorLanguage[] = ["ru", "tg"];
 /** Вопрос («?») — только у вопроса о роли: тогда в ответе из двух шагов вопрос всегда один. */
@@ -116,7 +116,9 @@ describe("сторож фраз оператора", () => {
     // Фразы, которые звучат ТОЛЬКО вместе с принятой заявкой: сторож обязан узнать в них обещание, иначе незаведённая заявка
     // прошла бы мимо него. Пометки после заявки (callback_noted, text_only_noted, note_added, no_agent_noted) — свободны.
     const LEAD_KEYS = ["lead_and_details_seller", "lead_and_details_buyer", "lead_and_details_missing", "lead_known_phone", "lead_callback",
-      "lead_callback_time", "lead_text_only", "phone_received", "out_of_area_accepted", "third_party_received"];
+      "lead_callback_time", "lead_text_only", "phone_received", "out_of_area_accepted"];
+    // third_party_received (номер знакомого, ревью #653, п.2) — НЕ обещание этому клиенту: заявка знакомого — отдельная карточка,
+    // и сторож «обещали — карточки нет» не должен заводить карточку переписке. Попадает в проверку «false» ниже.
     // next_step («делать ничего не нужно, агент свяжется») звучит только после заявки (decide.ts: `s.leadAccepted`).
     const AFTER_LEAD = ["callback_noted", "callback_time_noted", "text_only_noted", "note_added", "no_agent_noted", "question_noted", "lead_status", "lead_reminder",
       "next_step"];

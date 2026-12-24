@@ -3149,8 +3149,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
           const accepted = await acceptLead(conversation.id, channel, conversation.name ?? name, phone, operatorLeadDraft(action, draft), history, {
             // Объект известен — его агенту сразу, в любое время; иначе ночью — утренней волной.
             deferAssignment: action.propertyId ? false : !(await isWithinWorkingHours()),
-            // Номер другого человека: номер WhatsApp переписки — самого клиента, к чужой заявке не приклеиваем (24.12.2026).
-            ...(wa?.waPhone && !action.thirdParty ? { whatsappPhone: wa.waPhone } : {}),
+            ...(wa?.waPhone ? { whatsappPhone: wa.waPhone } : {}),
             attachments: saved, clientText: said, extraPhones: extractAllPhones(said), silent: true, fromHistory: true,
           });
           if (accepted.reviewer) continue;
@@ -3172,6 +3171,17 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
             `(диалог ${conversation.id}). Позвоните клиенту или напишите ему.`, { dedupKey: `lead-only-other-promised:${conversation.id}` });
           await alarmLeadOnlyIntake({ conversationId: conversation.id, propertyId: action.propertyId, reason: "no_agent" })
             .catch((err) => console.error("[messenger] тревога о заявке:", err));
+        }
+      } else if (action.type === "refer_lead") {
+        // Номер знакомого (ревью #653, п.2): отдельная карточка ему, переписка остаётся собеседника. Одна дверь с ядром.
+        try {
+          const { acceptReferralLead } = await import("../lib/referralLead.js");
+          await acceptReferralLead({ conversationId: conversation.id, phone: action.phone, name: action.name, role: action.role,
+            note: action.note, deferAssignment: !(await isWithinWorkingHours()) });
+        } catch (err) {
+          void logSystemError("ai", `[alarm] Оператор заявок: номер знакомого клиента не оформлен (диалог ${conversation.id}): ` +
+            `${err instanceof Error ? err.message : String(err)}. Откройте переписку и заведите карточку руками.`,
+            { dedupKey: `lead-only-referral-failed:${conversation.id}` });
         }
       } else if (action.type === "append_note") {
         const noted = action.phone

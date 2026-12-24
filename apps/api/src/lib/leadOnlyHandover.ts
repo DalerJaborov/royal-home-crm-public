@@ -18,7 +18,6 @@
  */
 import { prisma } from "../db.js";
 import { sendPushToAgent, sendPushToAgents } from "../push.js";
-import { THIRD_PARTY_NOTE } from "../ai/operator/decide.js";
 import { findAgentsWithPermission } from "./recipients.js";
 import { logTimeline } from "./timeline.js";
 import { propertyInterestChatAgentIds } from "./ownBotConversationScope.js";
@@ -116,10 +115,8 @@ export async function noteLeadOnlyNewPhone(input: { conversationId: string; phon
   if (!card) return "no_card";
   const dialed = new Set([card.phone, card.whatsappPhone].map(phoneDigits).filter(Boolean));
   if (dialed.has(phoneDigits(input.phone))) return "known";
-  // Номер знакомого клиента (ai/operator/decide.ts::THIRD_PARTY_NOTE) — не «клиент просит звонить на»: агент позвонит не тому.
-  const summary = input.note.startsWith(THIRD_PARTY_NOTE) ? `${input.note}. Его номер: ${input.phone}`
-    : `${input.note}. Клиент просит звонить на ${input.phone}`;
-  return await noteLeadOnlyOnCard({ conversationId: input.conversationId, summary }) ? "noted" : "no_card";
+  return await noteLeadOnlyOnCard({ conversationId: input.conversationId,
+    summary: `${input.note}. Клиент просит звонить на ${input.phone}` }) ? "noted" : "no_card";
 }
 
 async function deliver(agentIds: string[], payload: Parameters<typeof sendPushToAgents>[1]): Promise<void> {

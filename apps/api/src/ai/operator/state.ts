@@ -48,6 +48,7 @@ const storedSchema = z.object({
     lastOffer: z.boolean().optional(),
     whatsappCall: z.boolean().optional(),
     thirdPartyPending: z.number().int().min(0).max(10_000).optional(),
+    thirdPartyWords: z.string().max(300).optional(),
     sellerByWords: z.boolean().default(false),
     bothRoles: z.boolean().default(false), roleChangedFrom: z.enum(["buyer", "seller"]).nullable().default(null),
     clientTurns: z.number().int().min(0).max(10_000).default(0), phoneAskTurn: z.number().int().min(0).max(10_000).default(0),

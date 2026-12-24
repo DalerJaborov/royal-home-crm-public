@@ -136,6 +136,8 @@ const NEUTRAL_CHANNEL_LABEL: Record<string, string> = {
   INSTAGRAM: "Instagram-бот",
   FACEBOOK: "Facebook-бот",
   WHATSAPP: "WhatsApp-бот",
+  // Номер знакомого, переданный клиентом боту (lib/referralLead.ts, 24.12.2026).
+  REFERRAL: "рекомендация клиента",
 };
 
 /** Не слать второй пуш о том же самом повторном обращении: вебхук сайта иногда

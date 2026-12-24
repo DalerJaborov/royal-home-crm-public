@@ -71,11 +71,15 @@ describe("живой случай 1: «за 400 000» — ответ из кат
     expect(third.text).not.toMatch(ASK_PHONE);
 
     const fourth = await d.say("+992935551234");
-    const lead = fourth.actions.find(action => action.type === "accept_lead");
-    expect(lead).toMatchObject({ phone: "+992935551234", thirdParty: true });
-    expect(lead && "note" in lead ? lead.note : "").toContain(THIRD_PARTY_NOTE);
+    // Номер знакомого — его отдельная заявка (ревью #653, п.2): не заявка этой переписки, свой номер клиента не трогаем.
+    expect(fourth.actions.some(action => action.type === "accept_lead")).toBe(false);
+    const referral = fourth.actions.find(action => action.type === "refer_lead");
+    expect(referral).toMatchObject({ phone: "+992935551234", role: "buyer", name: null });
+    expect(referral && "note" in referral ? referral.note : "").toContain(THIRD_PARTY_NOTE);
+    expect(referral && "note" in referral ? referral.note : "").toContain("хочет дом купить");
     expect(keys(fourth)).toEqual(["third_party_received"]);
     expect(fourth.text).not.toMatch(/вам позвонит/u);
+    expect(fourth.state.leadAccepted).toBe(false);
   });
 
   it("по-таджикски: «маслиҳат диҳед», «аввал гӯед, рақамро баъд», рақами каси дигар", async () => {
@@ -95,21 +99,22 @@ describe("живой случай 1: «за 400 000» — ответ из кат
     expect(third.text).not.toMatch(ASK_PHONE);
   });
 
-  it("карточка уже есть: номер другого человека — пометкой в карточку, не заявкой и не новым телефоном клиента", async () => {
+  it("карточка уже есть: номер другого человека — его заявка, не пометка «клиент просит звонить» и не новый телефон клиента", async () => {
     const d = dialog({ leadExists: true, phoneKnown: true, channel: "WHATSAPP" });
     const asked = await d.say("У меня друг хочет купить квартиру, дам его номер");
     expect(keys(asked)).toContain("other_person_ask");
     const phone = await d.say("+992935551234");
     expect(phone.actions.some(action => action.type === "accept_lead")).toBe(false);
-    const note = phone.actions.find(action => action.type === "append_note");
-    expect(note).toMatchObject({ phone: "+992935551234" });
-    expect(note && "note" in note ? note.note : "").toContain(THIRD_PARTY_NOTE);
+    expect(phone.actions.some(action => action.type === "append_note" && action.phone)).toBe(false);
+    expect(phone.actions.find(action => action.type === "refer_lead")).toMatchObject({ phone: "+992935551234" });
+    expect(keys(phone)).toContain("third_party_received");
   });
 
-  it("каталог выключен рубильником или не ответил — честное «скажет специалист», ничего не выдумано", async () => {
+  it("рубильник выключен — прежний ответ «есть варианты»; каталог не ответил — честное «скажет специалист»", async () => {
     const off = await dialog({ catalogAnswers: false }).say("Есть что-нибудь за 400 000?");
-    expect(keys(off)[0]).toBe("catalog_unknown");
-    expect(off.text).not.toMatch(/№|есть:/u);
+    expect(keys(off)[0]).toBe("stock_yes");
+    expect(off.text).toMatch(/В Душанбе у нас есть варианты|В Душанбе объекты у нас есть/u);
+    expect(off.text).not.toMatch(/№/u);
     const failing = await dialog({}, async () => { throw new Error("база недоступна"); }).say("Есть что-нибудь за 400 000?");
     expect(keys(failing)[0]).toBe("catalog_unknown");
   });
@@ -198,9 +203,10 @@ describe("понимание: опечатки, точки между слова
   });
   it.each(["Есть ли рассрочка?", "Эта квартира ещё продаётся?", "Есть ли парковка?", "У меня есть квартира, хочу продать"])(
     "«%s» — не вопрос к каталогу", (text) => { expect(asks(text).catalogQuestion).toBe(false); });
-  it("«за 400 000» — потолок в сомони; «$50 000» — не угадываем курс", () => {
+  it("«за 400 000» — потолок в сомони; «50 000 долларов» — доллары как есть, курс знает каталог", () => {
     expect(asks("Есть квартира за 400 000?").catalogQuery).toMatchObject({ budgetMaxTjs: 400_000 });
-    expect(asks("Есть квартира за 50 000 долларов?").catalogQuery?.budgetUnclear).toBe(true);
+    expect(asks("Есть квартира за 50 000 долларов?").catalogQuery).toMatchObject({ budgetMaxUsd: 50_000 });
+    expect(asks("Есть квартира за 50 000 долларов?").catalogQuery?.budgetUnclear).toBeUndefined();
   });
   it("вопрос хода: «понял» не годится, а «позовите человека» отвечается просьбой номера", async () => {
     const { understandFallback } = await import("../src/ai/operator/understand.js");
@@ -211,6 +217,84 @@ describe("понимание: опечатки, точки между слова
     expect(operatorQuestionTurn(read("Позовите человека"))).toBe(false);
     // Наша же строка шаблона Meta, присланная клиентом, — не вопрос к нам (прогон недели: был бы «ответит специалист» на «чем помочь?»).
     expect(operatorQuestionTurn(read("Здравствуйте! Чем мы можем вам помочь?"))).toBe(false);
+  });
+});
+
+describe("свой номер или номер знакомого — только по явному слову (ревью #653, п.1)", () => {
+  const asks = (text: string) => operatorTurnAsks(text, foldCustomerText(text));
+  it.each([
+    ["Мой брат хочет купить, мой номер 935551234", false, true],
+    ["номер 935551234 для брата", false, false],
+    ["Рақами ман 935551234, бародарам хона мехарад", false, true],
+    ["Мне звоните, 935551234, брат ищет квартиру", false, true],
+    ["Вот номер брата 935551234", true, false],
+    ["его номер 935551234", true, false],
+    ["Рақами бародарам 935551234", true, false],
+    ["Я вам номера другого человека отдам, который хочет дом купить", true, false],
+    ["Мой друг хочет купить квартиру", false, false],
+  ] as const)("«%s» — чужой: %s, свой: %s", (text, other, own) => {
+    expect(asks(text).otherPersonContact).toBe(other);
+    expect(asks(text).ownNumber).toBe(own);
+  });
+
+  it("«Мой брат хочет купить, мой номер …» — заявка самого клиента, не номер брата", async () => {
+    const d = dialog();
+    const out = await d.say("Мой брат хочет купить квартиру, мой номер +992935551234");
+    expect(out.actions.some(action => action.type === "refer_lead")).toBe(false);
+    expect(out.actions.find(action => action.type === "accept_lead")).toMatchObject({ phone: "+992935551234" });
+  });
+
+  it("«номер 93… для брата» — тоже свой номер клиента", async () => {
+    const out = await dialog().say("Хочу купить квартиру, номер +992935551234 для брата");
+    expect(out.actions.some(action => action.type === "refer_lead")).toBe(false);
+    expect(out.actions.find(action => action.type === "accept_lead")).toMatchObject({ phone: "+992935551234" });
+  });
+
+  it("просили номер знакомого, а клиент пишет «рақами ман …» — номер самого клиента", async () => {
+    const d = dialog();
+    await d.say("Мехоҳам хона харам");
+    const asked = await d.say("Рақами як каси дигарро медиҳам, ки хона харидан мехоҳад");
+    expect(keys(asked)).toContain("other_person_ask");
+    const own = await d.say("Не, рақами ман +992935551234");
+    expect(own.actions.some(action => action.type === "refer_lead")).toBe(false);
+    expect(own.actions.find(action => action.type === "accept_lead")).toMatchObject({ phone: "+992935551234" });
+  });
+
+  it("явный номер знакомого с именем — отдельная заявка на его имя (по-таджикски)", async () => {
+    const out = await dialog().say("Рақами бародарам +992935551234, номаш Фарход, хона мехарад");
+    expect(out.actions.some(action => action.type === "accept_lead")).toBe(false);
+    expect(out.actions.find(action => action.type === "refer_lead")).toMatchObject({ phone: "+992935551234", name: "Фарход" });
+    expect(keys(out)).toContain("third_party_received");
+  });
+});
+
+describe("названное клиентом не спрашиваем второй раз (ревью #653, п.3)", () => {
+  const BUDGET_ASK = { ru: /бюджет|на какую сумму/iu, tg: /то чанд пул/iu };
+  it("по-русски: «за 400 000» — ответ по каталогу, а просьба только о том, чего нет (район, комнаты)", async () => {
+    const out = await dialog().say("Можете что-нибудь порекомендовать за 400 000");
+    expect(keys(out)[0]).toBe("catalog_nearest");
+    expect(out.text).toMatch(/№265/u);
+    expect(out.text).not.toMatch(BUDGET_ASK.ru);
+    expect(keys(out)).toContain("role_details_missing");
+    expect(out.text).toMatch(/район/u);
+  });
+  it("по-таджикски: «барои 400 000» — тот же порядок, сумму не спрашиваем", async () => {
+    const out = await dialog().say("Барои 400 000 сомонӣ ягон хона маслиҳат дода метавонед?");
+    expect(keys(out)[0]).toBe("catalog_nearest");
+    expect(out.text).not.toMatch(BUDGET_ASK.tg);
+    expect(keys(out)).toContain("role_details_missing");
+    expect(out.text).toMatch(/ноҳия/u);
+  });
+});
+
+describe("ближайшее намного дороже суммы — объект не называем (ревью #653, п.5)", () => {
+  it("каталог ответил «под эту сумму нет» — честная фраза без номера объекта, RU и TJ", async () => {
+    const ru = await dialog({}, async () => ({ status: "none_budget" })).say("Есть квартира за 200 000?");
+    expect(keys(ru)[0]).toBe("catalog_none_budget");
+    expect(ru.text).not.toMatch(/№/u);
+    const tg = await dialog({}, async () => ({ status: "none_budget" })).say("Барои 200 000 сомонӣ хона ҳаст?");
+    expect(keys(tg)[0]).toBe("catalog_none_budget");
+    expect(tg.text).toMatch(/маблағ/u);
   });
 });
 
