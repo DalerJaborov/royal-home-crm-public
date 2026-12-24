@@ -22,7 +22,10 @@ export const LOCAL_NUMBER_LENGTH = 9;
  */
 export function toLocalDialDigits(raw: string): string {
   const digits = raw.replace(/\D/g, "");
-  if (digits.length >= 12 && digits.startsWith("992")) return digits.slice(3, 3 + LOCAL_NUMBER_LENGTH);
+  // Ровно 12 (или «992 0» и девять), а не «12 и больше» (24.12.2026): «+992» с лишней цифрой обрезался до
+  // девяти, и станция набирала другого, живого человека. Лишняя цифра остаётся — isDialable её не пропустит.
+  if (digits.length === 12 && digits.startsWith("992")) return digits.slice(3);
+  if (digits.length === 13 && digits.startsWith("9920")) return digits.slice(4);
   if (digits.length === 10 && digits.startsWith("0")) return digits.slice(1);
   /**
    * ИНОСТРАННЫЙ НОМЕР НЕ ОБРЕЗАЕТСЯ (17.11.2026). Раньше здесь было

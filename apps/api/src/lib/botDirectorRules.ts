@@ -77,6 +77,8 @@ export const DIRECTOR_STEP_LABELS: Readonly<Record<PhraseKey, string>> = {
   lead_text_only: "заявка принята, агент напишет",
   ask_phone: "просьба номера у покупателя",
   phone_received: "номер получен, агент позвонит",
+  phone_check_short: "в номере не хватает цифры, просим написать номер полностью",
+  phone_check_other: "номер не разобрать (лишняя цифра), просим написать номер полностью",
   out_of_area_accepted: "заявка вне Душанбе принята",
   callback_noted: "удобное время звонка записано",
   text_only_noted: "«агент напишет, а не позвонит»",

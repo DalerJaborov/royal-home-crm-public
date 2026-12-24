@@ -1,36 +1,14 @@
 // Разбор телефонных номеров из текста переписки. Вынесено из ai/leadQualifier.ts (31.10.2026)
 // без смены поведения: им пользуются ядро клиентского агента, робот на звонках и CRM.
 
+import { isPlausibleClientPhone, normalizePhoneDigits } from "@royal-home/shared";
 import { BW, EW } from "../../ai/wordBoundary.js";
 
-/** Приводит цифры номера к международному формату. Короткие 9-значные номера считаем
- * местными (Таджикистан, без кода страны); "8XXXXXXXXXX" — привычная запись российского
- * номера через 8 вместо +7; всё остальное — уже полный номер, просто добавляем "+". */
+/** Приводит цифры номера к международному формату. Само правило с 24.12.2026 живёт в общем пакете
+ * (packages/shared/src/tajikPhone.ts, normalizePhoneDigits): им же проверяет длину номера схема карточки
+ * и сайт. Подробная история веток («00», «9920», «0…») — там же. */
 export function normalizeDigits(digits: string): string {
-  if (digits.length === 9) return `+992${digits}`;
-  // Десять цифр с ведущим нулём — это как номер и набирают внутри страны
-  // («0937001122»). Без этой ветки он попадал в общий случай и превращался в
-  // «+0937001122» — телефон, по которому нельзя позвонить, а Zod пропускает его
-  // дальше в карточку: схема считает цифры, а не проверяет формат. То же правило
-  // уже стоит в toCrmPhone для номеров, приходящих со станции.
-  if (digits.length === 10 && digits.startsWith("0")) return `+992${digits.slice(1)}`;
-  if (digits.length === 11 && digits.startsWith("8")) return `+7${digits.slice(1)}`;
-  // Код страны И местный набор через ноль сразу («992 0 93 700 11 22»): ноль
-  // здесь — часть набора внутри страны, а не цифра номера. Без этой ветки
-  // получался «+9920937001122» — тринадцать цифр, дозвониться нельзя.
-  if (digits.length === 13 && digits.startsWith("9920")) return `+992${digits.slice(4)}`;
-  /**
-   * «00» — МЕЖДУНАРОДНЫЙ ПРЕФИКС ВЫХОДА ВМЕСТО «+», А НЕ ЧАСТЬ НОМЕРА (владелец
-   * 03.09.2026). Проверяется ПОСЛЕДНЕЙ, а не первой веткой: коды операторов
-   * Таджикистана меняются и могут начинаться хоть с нуля (владелец поправил меня —
-   * у MegaFon есть код «01»), и если бы «00» отваливалось раньше, чем проверена
-   * длина, «0011234567» (десять цифр — трубка + номер с кодом «01») превращалось
-   * бы не в «+992011234567», а обрубалось до восьми цифр и терялось. Сюда мы
-   * попадаем только когда ни одна из веток выше не подошла по ДЛИНЕ — то есть
-   * это действительно похоже на «00 + код страны», а не на местный номер.
-   */
-  if (digits.length > 2 && digits.startsWith("00")) return normalizeDigits(digits.slice(2));
-  return `+${digits}`;
+  return normalizePhoneDigits(digits);
 }
 
 /**
@@ -306,14 +284,8 @@ export function extractTypedPhone(text: string): string | null {
  * гадать по цифрам — терять клиентов с новым или редким кодом).
  */
 export function looksDialable(normalized: string): boolean {
-  const digits = normalized.replace(/[^\d]/g, "");
-  if (digits.startsWith("992")) return digits.slice(3).length === 9;
-  /**
-   * Чужая страна — свой план нумерации, и сужать его нам не по чему. Проверяем
-   * единственное, что верно для всех: код страны плюс номер короче десяти цифр не
-   * бывает (E.164), а длиннее пятнадцати не бывает вовсе.
-   */
-  return digits.length >= 10 && digits.length <= 15;
+  // Одно правило на всю CRM (24.12.2026): у 992 — ровно девять цифр после кода, у чужой страны — 10–15.
+  return isPlausibleClientPhone(normalized);
 }
 
 /**
@@ -356,7 +328,15 @@ function strictPhone(raw: string, context: string = raw): string | null {
   if ((localTj || localTjDialed) && looksLikeMoneyContext(context)) return null;
 
   if (localTj || localTjDialed || tjWithCode || tjWithCodeDialed || ruKz || international) {
-    return normalizeDigits(digits);
+    const normalized = normalizeDigits(digits);
+    /**
+     * «+» И ЛЮБЫЕ 10–15 ЦИФР — ЕЩЁ НЕ НОМЕР (24.12.2026). `international` пропускал «+992» и восемь
+     * цифр: клиент Instagram ошибся на одну цифру, бот ответил «номер получил», карточка завелась с
+     * номером, по которому нельзя позвонить. Теперь «+992…» обязан иметь ровно девять цифр после кода
+     * (looksDialable) — иначе это не номер, а попытка номера: её подхватывают unreadablePhoneAttempt
+     * (бот переспрашивает) и сторож phoneLeadWatchdog (человек узнаёт, если клиент замолчал).
+     */
+    return looksDialable(normalized) ? normalized : null;
   }
 
   /**
@@ -566,6 +546,14 @@ export function extractPhoneOccurrences(text: string, opts: { includeUnclear?: b
   for (const { raw, context } of phoneCandidates(text)) {
     const strict = strictPhone(raw, context);
     if (strict) out.push({ raw, phone: strict });
+    /**
+     * «+992» С НЕВЕРНЫМ ЧИСЛОМ ЦИФР (24.12.2026): номером больше не считается (strictPhone), но для
+     * маскировки расшифровки это всё ещё чужие цифры номера — прячем их так же, как «?»-кандидата.
+     */
+    else if (opts.includeUnclear && /^\s*(?:\+|00)/.test(raw) && !looksLikeMoneyContext(context)) {
+      const digits = raw.replace(/\D/g, "").length;
+      if (digits >= 9 && digits <= 16) out.push({ raw, phone: raw, unclear: true });
+    }
   }
   if (opts.includeUnclear) {
     // looksLikeDateOrTime — та же правка 24.09.2026, что и в unparsedPhoneAttempt

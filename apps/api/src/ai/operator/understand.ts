@@ -35,7 +35,8 @@ import { customerCheaperSearch, customerPolicyTermAsked } from "../customerAgent
 import { contactWhenQuestionOnly, looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../complaintGuard.js";
 import { modelLabelContradiction } from "./modelLabelCheck.js";
 import { detectServiceOffer } from "../serviceOfferGuard.js";
-import { extractVolunteeredPhone } from "../../lib/shared/phoneText.js";
+import { extractVolunteeredPhone, unparsedPhoneAttempt } from "../../lib/shared/phoneText.js";
+import { phoneDigitProblem } from "@royal-home/shared";
 import { classifyCustomerPropertyFactIntent } from "../../lib/customerPropertyFactIntent.js";
 import { mentionsRudakiDistrict, RUDAKI_ANY_SOURCE } from "../../lib/serviceArea.js";
 import {
@@ -670,12 +671,26 @@ export function operatorStickerOnly(text: string): { sticker: boolean; rest: str
   return { sticker, rest: sticker ? text.replace(STICKER_MARK, " ").replace(/\s+/gu, " ").trim() : text };
 }
 
+/**
+ * ТАДЖИКСКИЙ НОМЕР С НЕВЕРНЫМ ЧИСЛОМ ЦИФР (24.12.2026). Живой случай: «+992» и восемь цифр — бот ответил
+ * «номер получил», карточка завелась с номером, по которому нельзя позвонить. Теперь такой номер не номер
+ * (strictPhone), а повод вежливо переспросить. Только таджикский счёт (девять цифр после 992) и только
+ * длина, без кодов операторов: иностранный обрывок бот не переспрашивает (его подхватит сторож номера).
+ */
+export function operatorPhoneProblem(own: string): { kind: "short" | "long" } | null {
+  const raw = unparsedPhoneAttempt(own);
+  if (!raw || raw.includes("?")) return null;
+  const problem = phoneDigitProblem(raw);
+  return problem?.tajik ? { kind: problem.kind } : null;
+}
+
 /** Общая часть понимания — только код: номер, вложения, вежливость, кнопка рекламы, язык, запреты владельца. */
 function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
   const sticker = operatorStickerOnly(operatorClientWords(input.current));
   const own = sticker.rest.replace(ROOM_COUNT_FUSED, "$1 ").replace(NO_THEN_ROLE, "$1");
   const folded = whereFolded(foldCustomerText(own));
   const phone = extractVolunteeredPhone(own);
+  const phoneProblem = phone ? null : operatorPhoneProblem(own);
   const letters = letterCount(own);
   const neutral = isNeutralShortReply(own);
   const adOpener = isAdTemplateOpener(own);
@@ -699,8 +714,8 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
   const abuse = customerDmAbuseKind(own);
   const bareWhere = BARE_WHERE_YOU.test(folded) || BARE_WHERE_YOU.test(foldCustomerTextForRole(own));
   return {
-    own, folded, phone, letters, adOpener, attachments, langOwn, templateCut,
-    hasText: letters >= 2 || !!phone,
+    own, folded, phone, phoneProblem, letters, adOpener, attachments, langOwn, templateCut,
+    hasText: letters >= 2 || !!phone || !!phoneProblem,
     language: langLetters >= 2 && !langNeutral && !adOpener ? (tajikOnlyWords(langOwn) ? "tg" : customerDmDialogueLanguage([langOwn]) ?? russianGuess(langOwn)) : null,
     languageHint: langLetters >= 1 ? tajikHint(langOwn) ?? resolveCustomerDmLanguage(langOwn) : null,
     contextLanguage: operatorContextLanguage(input.recent),
@@ -834,6 +849,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     source: "fallback", role, question: code.linkOnly ? "none" : code.servicesQuestion && (question === "other" || question === "none") ? "services" : question === "none" && code.agentTopic ? "other" : question, aboutThisProperty, details,
     hasDetails: Object.keys(details).length > 0 || (digitsBeyondPhone && code.letters > 0),
     phone: code.phone,
+    phoneProblem: code.phoneProblem,
     callback: { when: code.callbackTime ? callbackTimeNote(code.callbackTime) : operatorCallbackRange(code.own, language), time: code.callbackTime,
       ...preference },
     language: ownLanguage, languageHint: code.languageHint, contextLanguage: code.contextLanguage, greeting: code.greeting, greetingOnly: code.greetingOnly,
@@ -1123,6 +1139,7 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
       roleByQuestion: roleByQuestion(role, question, code.own, code.questionSignal),
       details, hasDetails: Object.keys(details).length > 0 || fallback.hasDetails,
       phone: code.phone,
+      phoneProblem: code.phoneProblem,
       // Модель ответила (пусто — значит времени нет): запасные правила её не перебивают; только если ответ отброшен кодом.
       // Время, разобранное кодом, сильнее слов модели: только его бот повторяет клиенту, и агент видит ту же строку (25.11.2026).
       // Модель сказала «времени нет» — код её перебивает, только когда клиент прямо просит позвонить («занг зананд», «позвоните»):

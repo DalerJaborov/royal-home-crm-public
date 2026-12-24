@@ -47,6 +47,19 @@ export function tajikNationalNumber(phone: string | null | undefined): string | 
 }
 
 /**
+ * Таджикский номер в едином виде `+992XXXXXXXXX` или null. Только целые записи (tajikNationalNumber и
+ * «992 0 …»), а не «последние девять цифр»: хвост от «+992» с восемью цифрами захватывал цифру кода
+ * страны и превращался в чужой живой номер (24.12.2026). Первую цифру не проверяем — коды операторов меняются.
+ */
+export function tajikPhoneOrNull(phone: string | null | undefined): string | null {
+  const national = tajikNationalNumber(phone);
+  if (national) return `+992${national}`;
+  const digits = phoneDigits(phone ?? "");
+  if (!isMaskedClientPhone(phone ?? "") && digits.length === 13 && digits.startsWith("9920")) return `+992${digits.slice(4)}`;
+  return null;
+}
+
+/**
  * Мобильный ли таджикский номер: СМС доставляется только на него (городские
  * 37/44/3xx СМС не принимают, деньги за такое СМС уходят впустую). Мобильные коды
  * Таджикистана начинаются на 5, 7, 8, 9 (50/55, 70/77/78, 80/87/88, 90-93/98/99).
@@ -95,6 +108,111 @@ export function isForeignPhone(phone: string | null | undefined): boolean {
   return true;
 }
 
+/**
+ * ЦИФРЫ НОМЕРА → ПОЛНЫЙ МЕЖДУНАРОДНЫЙ ВИД (перенесено сюда из apps/api/src/lib/shared/phoneText.ts
+ * 24.12.2026 без смены поведения: им же пользуется правило «можно ли позвонить» ниже, а оно нужно и
+ * сайту, и схемам). Девять цифр — местный таджикский; «0» + девять — местный набор; «8» + десять —
+ * российская запись; «992 0» + девять — код страны и местный ноль сразу; «00» — международный выход
+ * вместо «+», проверяется последним (у MegaFon есть код «01», см. историю в phoneText.ts).
+ */
+export function normalizePhoneDigits(digits: string): string {
+  if (digits.length === 9) return `+992${digits}`;
+  if (digits.length === 10 && digits.startsWith("0")) return `+992${digits.slice(1)}`;
+  if (digits.length === 11 && digits.startsWith("8")) return `+7${digits.slice(1)}`;
+  if (digits.length === 13 && digits.startsWith("9920")) return `+992${digits.slice(4)}`;
+  if (digits.length > 2 && digits.startsWith("00")) return normalizePhoneDigits(digits.slice(2));
+  return `+${digits}`;
+}
+
+/**
+ * ОДНО ПРАВИЛО «ПО ЭТОМУ НОМЕРУ МОЖНО ПОЗВОНИТЬ» ДЛЯ НОМЕРА КЛИЕНТА (24.12.2026, класс «+992 и восемь
+ * цифр»). Живой случай: клиент Instagram написал «+992» и восемь цифр вместо девяти; разбор принял
+ * это за «любой международный номер с плюсом», бот ответил «номер получил», карточка завелась с
+ * номером, по которому нельзя дозвониться, и агенты пять раз за одиннадцать дней звонили в никуда.
+ *
+ * Проверяется ТОЛЬКО длина, не первая цифра (коды операторов меняются, владелец 03.09.2026):
+ *  - Таджикистан (992) — ровно девять цифр после кода, план нумерации закрытый;
+ *  - другая страна — 10–15 цифр вместе с кодом (E.164); точнее чужой план мы не знаем.
+ * Запись приводится к полному виду тем же normalizePhoneDigits, что и при сохранении.
+ */
+export function isPlausibleClientPhone(phone: string | null | undefined): boolean {
+  return phoneDigitProblem(phone) === null;
+}
+
+/** Что не так с длиной номера. `tajik` — это таджикский номер (992, местная запись), и счёт идёт
+ *  по девяти цифрам после кода; иначе — по всему номеру вместе с кодом страны. */
+export interface PhoneDigitProblem {
+  kind: "short" | "long";
+  tajik: boolean;
+  /** Сколько цифр насчитали (у таджикского — без 992). */
+  digits: number;
+  /** Сколько не хватает / сколько лишних (у иностранного — до 10 / сверх 15). */
+  off: number;
+}
+
+/**
+ * null — длина номера в порядке; иначе — что именно не так. Пустой номер и номер, закрытый маской,
+ * здесь не судим (null): пустого нет, а у закрытого цифры видит только сервер.
+ */
+export function phoneDigitProblem(phone: string | null | undefined): PhoneDigitProblem | null {
+  const raw = String(phone ?? "").trim();
+  if (!raw || isMaskedClientPhone(raw)) return null;
+  const digits = phoneDigits(raw);
+  if (!digits) return null;
+  const full = phoneDigits(normalizePhoneDigits(digits));
+  if (full.startsWith("992")) {
+    const national = full.length - 3;
+    if (national === TJ_NATIONAL_LENGTH) return null;
+    return national < TJ_NATIONAL_LENGTH
+      ? { kind: "short", tajik: true, digits: national, off: TJ_NATIONAL_LENGTH - national }
+      : { kind: "long", tajik: true, digits: national, off: national - TJ_NATIONAL_LENGTH };
+  }
+  // Семь-восемь цифр без кода страны и без «+» — местный номер без одной-двух цифр: тоже таджикский счёт.
+  // Короче — не номер вовсе, а обрывок (о нём общий текст «номер записан неверно»).
+  if (!raw.startsWith("+") && !raw.startsWith("00") && digits.length < TJ_NATIONAL_LENGTH && digits.length >= TJ_NATIONAL_LENGTH - 2) {
+    return { kind: "short", tajik: true, digits: digits.length, off: TJ_NATIONAL_LENGTH - digits.length };
+  }
+  if (full.length < 10) return { kind: "short", tajik: false, digits: full.length, off: 10 - full.length };
+  if (full.length > 15) return { kind: "long", tajik: false, digits: full.length, off: full.length - 15 };
+  return null;
+}
+
+/** Девять цифр таджикского номера без кода страны. */
+const TJ_NATIONAL_LENGTH = 9;
+
+function digitsWord(n: number): string {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return "цифры";
+  return "цифр";
+}
+
+/**
+ * ЧТО НЕ ТАК С НОМЕРОМ — ОДНОЙ СТРОКОЙ ДЛЯ СОТРУДНИКА (карточка у кнопки «Позвонить», отказ звонка,
+ * сообщение формы). Бытовыми словами, без «формата» и «E.164». null — с длиной всё в порядке.
+ */
+export function phoneDigitProblemText(phone: string | null | undefined): string | null {
+  const p = phoneDigitProblem(phone);
+  if (!p) return null;
+  if (p.tajik) {
+    return p.kind === "short"
+      ? `В номере не хватает ${p.off === 1 ? "одной цифры" : `${p.off} ${digitsWord(p.off)}`}, уточните у клиента`
+      : `В номере ${p.off === 1 ? "лишняя цифра" : `лишние цифры (${p.off})`}, уточните у клиента`;
+  }
+  return p.kind === "short" ? "В номере не хватает цифр, уточните у клиента" : "В номере лишние цифры, уточните у клиента";
+}
+
+/** Сообщение формы, когда номер не прошёл проверку длины (карточка клиента, запасной номер). */
+export function phoneDigitProblemFormError(phone: string | null | undefined): string {
+  const p = phoneDigitProblem(phone);
+  if (p?.tajik) {
+    return p.kind === "short"
+      ? `В номере не хватает ${p.off === 1 ? "одной цифры" : `${p.off} ${digitsWord(p.off)}`}: у таджикского номера 9 цифр после +992`
+      : `В номере ${p.off === 1 ? "лишняя цифра" : "лишние цифры"}: у таджикского номера 9 цифр после +992`;
+  }
+  return "Введите корректный номер телефона";
+}
+
 /** Иностранный номер: что сказать сотруднику вместо звонка. Один текст на сервер и сайт. */
 export const FOREIGN_PHONE_CALL_ERROR =
   "Номер не таджикский: станция агентства звонит только по Таджикистану. Напишите клиенту в чате (WhatsApp, Instagram) или попросите таджикский номер.";
@@ -111,7 +229,27 @@ export const INVALID_PHONE_CALL_ERROR = "Номер записан неверн�
 export function stationDialRefusal(phone: string | null | undefined): string | null {
   const raw = String(phone ?? "");
   if (isDialableTajikNumber(raw)) return null;
-  return isForeignPhone(raw) ? FOREIGN_PHONE_CALL_ERROR : INVALID_PHONE_CALL_ERROR;
+  if (isForeignPhone(raw)) return FOREIGN_PHONE_CALL_ERROR;
+  // Таджикский номер с неверным числом цифр (+992 и восемь цифр, 24.12.2026): прямо сказать, чего не
+  // хватает, а не «номер не таджикский» — иначе агент ищет клиенту WhatsApp вместо того, чтобы спросить номер.
+  if (!phoneDigitProblem(raw)?.tajik) return INVALID_PHONE_CALL_ERROR;
+  const why = notDialableReasonShort(raw);
+  return `${why.charAt(0).toUpperCase()}${why.slice(1)}, станция его не наберёт. Уточните номер у клиента в переписке и исправьте карточку.`;
+}
+
+/**
+ * ПОЧЕМУ CRM НЕ НАБИРАЕТ НОМЕР — КОРОТКО, ДЛЯ ЗАМЕТОК И УВЕДОМЛЕНИЙ («номер не таджикский» /
+ * «в номере не хватает одной цифры»). Раньше любой ненабираемый номер назывался «не таджикским»,
+ * и про «+992» с недостающей цифрой хронология писала «номер не таджикский» (живой случай 24.12.2026).
+ */
+export function notDialableReasonShort(phone: string | null | undefined): string {
+  const p = phoneDigitProblem(phone);
+  if (p?.tajik) {
+    return p.kind === "short"
+      ? `в номере не хватает ${p.off === 1 ? "одной цифры" : `${p.off} ${digitsWord(p.off)}`}`
+      : `в номере ${p.off === 1 ? "лишняя цифра" : "лишние цифры"}`;
+  }
+  return isForeignPhone(phone) ? "номер не таджикский" : "номер записан неверно";
 }
 
 /**

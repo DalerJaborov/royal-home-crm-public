@@ -149,7 +149,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.client.deleteMany({ where: { phone: `+992986${runId}` } });
+  await prisma.client.deleteMany({ where: { phone: `+992986${String(runId).slice(-6)}` } });
   await prisma.deal.deleteMany({ where: { id: { in: [dealAId, dealBId] } } });
   await prisma.interaction.deleteMany({ where: { clientId: { in: [clientAId, clientBId] } } });
   await prisma.client.deleteMany({ where: { id: { in: [clientAId, clientBId] } } });
@@ -213,7 +213,7 @@ describe("Клиенты — изоляция по агенту", () => {
     const res = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${agentAToken}`)
-      .send({ fullName: "Чужой клиент", phone: `+992985${runId}`, source: "PHONE_CALL", assignedAgentId: agentBId });
+      .send({ fullName: "Чужой клиент", phone: `+992985${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: agentBId });
     expect(res.status).toBe(403);
   });
 
@@ -439,7 +439,7 @@ describe("Распределение лидов и контакты до при�
     const res = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ fullName: "Лид Распределяемый", phone: `+992986${runId}`, source: "WEBSITE", force: true });
+      .send({ fullName: "Лид Распределяемый", phone: `+992986${String(runId).slice(-6)}`, source: "WEBSITE", force: true });
     expect(res.status).toBe(201);
     expect(res.body.acceptedAt).toBeNull();
     expect(res.body.pendingAcceptance).toBe(true);
@@ -456,20 +456,20 @@ describe("Распределение лидов и контакты до при�
     expect(res.status).toBe(200);
     expect(res.body.pendingAcceptance).toBe(true);
     expect(res.body.phone).toContain("•");
-    expect(res.body.phone).not.toBe(`+992986${runId}`);
+    expect(res.body.phone).not.toBe(`+992986${String(runId).slice(-6)}`);
   });
 
   it("директор видит телефон лида без маски и до принятия (16.11.2026 номера только директору)", async () => {
     const res = await request(app).get(`/api/v1/clients/${leadShortId}`).set("Authorization", `Bearer ${viewDirectorToken}`);
     expect(res.status).toBe(200);
-    expect(res.body.phone).toBe(`+992986${runId}`);
+    expect(res.body.phone).toBe(`+992986${String(runId).slice(-6)}`);
   });
 
   it("admin видит маску телефона лида: 16.11.2026 номера только директору", async () => {
     const res = await request(app).get(`/api/v1/clients/${leadShortId}`).set("Authorization", `Bearer ${adminToken}`);
     expect(res.status).toBe(200);
     expect(res.body.phone).toContain("•");
-    expect(res.body.phone).not.toBe(`+992986${runId}`);
+    expect(res.body.phone).not.toBe(`+992986${String(runId).slice(-6)}`);
   });
 
   it("до принятия агент не может добавить взаимодействие (403)", async () => {
@@ -505,7 +505,7 @@ describe("Распределение лидов и контакты до при�
     // своего мобильного мимо CRM — без записи разговора, без следа в хронологии, а при
     // уходе сотрудника клиент уходил вместе с содержимым его телефонной книжки.
     // Звонить теперь можно только кнопкой: номер набирает АТС.
-    expect(accept.body.phone).not.toBe(`+992986${runId}`);
+    expect(accept.body.phone).not.toBe(`+992986${String(runId).slice(-6)}`);
     expect(accept.body.phone).toContain("•");
     expect(accept.body.pendingAcceptance).toBe(false);
 

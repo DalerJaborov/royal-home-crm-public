@@ -18,6 +18,7 @@ import { REDIAL_PROMISE_PREFIX } from "./telephony/outboundRedialPlan.js";
 import { findAgentsWithPermission } from "./recipients.js";
 import { notifyFeedOnly } from "./notifications.js";
 import { logTimeline } from "./timeline.js";
+import { phoneLooksWrong } from "./clientPhoneSuspect.js";
 import { logSystemError } from "./systemError.js";
 import { describeError } from "./describeError.js";
 import { HANDOVER_ASSIGN_REASON } from "./leadReason.js";
@@ -92,6 +93,8 @@ export function planMustReachMiss(input: {
   from: Date;
   hours: Hours;
   cal?: RedialCalendar;
+  /** Номер, скорее всего, записан с ошибкой (не та длина или сеть уже не пропускала звонок): см. phoneLooksWrong. */
+  numberSuspect?: boolean;
 }): { text: string; at: Date } {
   const align = (at: Date) => alignToRedialWindow(at, input.hours.start, input.hours.end, input.cal ?? {});
   const morning = () => nextMustReachWindow(dushanbeInputToDate(dushanbeDateString(input.from), input.hours.end), input.hours, input.cal).start;
@@ -103,7 +106,10 @@ export function planMustReachMiss(input: {
       return { text: `${MUST_REACH_TEXT_PREFIX}: телефон был выключен, перезвоните`, at: input.missesBefore === 0 ? align(min(120)) : morning() };
     case "CONGESTION":
       return {
-        text: `${MUST_REACH_TEXT_PREFIX}: звонок не прошёл (сеть). Напишите клиенту в переписке`,
+        // Номер под подозрением (24.12.2026): просить в переписке не «написать», а уточнить номер — задача та же, одна.
+        text: input.numberSuspect
+          ? `${MUST_REACH_TEXT_PREFIX}: звонок не прошёл, уточните номер в переписке`
+          : `${MUST_REACH_TEXT_PREFIX}: звонок не прошёл (сеть). Напишите клиенту в переписке`,
         at: input.from,
       };
     default: {
@@ -279,7 +285,8 @@ export async function mustReachMissStep(clientId: string, dialStatus: string | n
     prisma.interaction.count({ where: { clientId, type: "CALL", archiveReview: false, outcome: "NO_ANSWER", createdAt: { gte: from, lt: now } } }),
   ]);
   const reason: MustReachMissReason = dialStatus === "BUSY" || dialStatus === "CHANUNAVAIL" || dialStatus === "CONGESTION" ? dialStatus : "NOANSWER";
-  return planMustReachMiss({ reason, missesBefore, from: now, hours: settings.hours, cal: calendarOf(settings, agent) });
+  const numberSuspect = reason === "CONGESTION" && (await phoneLooksWrong(clientId, now));
+  return planMustReachMiss({ reason, missesBefore, from: now, hours: settings.hours, cal: calendarOf(settings, agent), numberSuspect });
 }
 
 /** Открыта ли у клиента задача «Дозвониться», срок которой уже прошёл (для бота: обещание не исполнено). */

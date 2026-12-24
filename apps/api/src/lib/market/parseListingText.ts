@@ -1,3 +1,4 @@
+import { tajikPhoneOrNull } from "@royal-home/shared";
 /**
  * РАЗБОР ОБЪЯВЛЕНИЯ, НАПИСАННОГО ЧЕЛОВЕКОМ.
  *
@@ -16,7 +17,6 @@
 
 import { callAiText } from "../../ai/client.js";
 import { logSystemError } from "../systemError.js";
-import { phoneTail, PHONE_TAIL_LEN } from "../clientPhones.js";
 
 /**
  * Районы Душанбе — ЗАКРЫТЫМ СПИСКОМ, а не свободной строкой.
@@ -208,8 +208,9 @@ function positiveInt(value: unknown, max: number): number | null {
  * по которому нельзя искать, хуже пустого поля.
  */
 export function normalizeTjPhone(raw: string | null | undefined): string | null {
-  const tail = phoneTail(raw ?? "");
-  return tail.length === PHONE_TAIL_LEN ? `+992${tail}` : null;
+  // Не «последние девять цифр» (24.12.2026): от «+992» с восемью цифрами хвост брал цифру кода
+  // страны и собирал ЧУЖОЙ живой номер. Только целые таджикские записи — общим правилом.
+  return tajikPhoneOrNull(raw);
 }
 
 /** Промис с явным потолком ожидания — без него зависший вызов держит чат сотрудника. */
