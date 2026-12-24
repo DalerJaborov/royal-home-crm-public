@@ -76,6 +76,10 @@ describe("запасные правила на живых фразах SPEC.md",
   it("звонок: «пишите в WhatsApp» — писать, «не звоните, я просто смотрю» — не звонить; номер — кодом", () => {
     expect(fb("Пишите в WhatsApp, не звоните").callback).toMatchObject({ textOnly: true, noCall: false });
     expect(fb("Не звоните мне, я просто смотрю").callback).toMatchObject({ textOnly: false, noCall: true });
+    // Ревью 24.12.2026: жалоба «не звоните» — не просьба не звонить, путь жалобы/напоминания.
+    for (const complaint of ["Почему не звоните?", "Вы обещали и не звоните", "Вы мне не звоните уже неделю", "ҳоло занг назанед, баъд занг занед"]) {
+      expect(fb(complaint).callback.noCall, complaint).toBe(false);
+    }
     expect(fb("мой номер 93 555 12 34")).toMatchObject({ phone: "+992935551234", hasText: true, hasDetails: false });
   });
 

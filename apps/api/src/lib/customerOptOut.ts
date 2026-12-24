@@ -20,9 +20,10 @@
  * по-прежнему закрывают инициативу. Сбой чтения рубильника — как включён: защищаем человека по умолчанию.
  */
 import { textHasPhone } from "./phoneTextMask.js";
-import { leadOnlyPhoneRefused } from "../ai/leadOnlyMode.js";
+import { leadOnlyCallRefused } from "../ai/leadOnlyMode.js";
 import { clientAskedForCallback } from "../ai/operatorHandoff.js";
 import { prisma } from "../db.js";
+import { NEWER_INPUT_PENDING, NEWER_INPUT_RESUMED } from "./customerNewerInboxInput.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { isClosingMessage } from "./botFollowUps.js";
 import { ackReactionCandidate } from "../ai/ackTurnDoor.js";
@@ -110,8 +111,8 @@ export async function recordCustomerOptOut(input: { conversationId: string; text
   if (!optOut && !release) return "none";
   if (!(await optOutSwitchOn())) return "off";
   // Пачка — один ход (ревью 24.12.2026): «Хочу продать квартиру, 2 комнаты» и следом «Не пишите мне» — обычный ход и
-  // заявка, отметку не ставим. Смотрим неотвеченные реплики этого же окна (переписка и буфер склейки старого пути).
-  if (optOut && await burstHasBusiness(input.conversationId, text, input.at)) return "none";
+  // заявка, отметку не ставим. Пачка — буфер склейки старого пути и реплики ещё не прошедшего хода ядра.
+  if (optOut && await burstHasBusiness(input.conversationId, text)) return "none";
   if (optOut) {
     const set = await prisma.botConversation.updateMany({ where: { id: input.conversationId, optedOutAt: null }, data: { optedOutAt: input.at } });
     // Клиент снова просит не беспокоить — разрешение руководства звонить роботом вопреки прежней просьбе гаснет (П3).
@@ -129,7 +130,7 @@ export async function recordCustomerOptOut(input: { conversationId: string; text
 /**
  * «Только не звонить»: ставит noCallAt на эту переписку (робот смотрит её по всем чатам человека); новый номер или
  * просьба позвонить снимает её во всех чатах. Признак — та же дверь, что у оператора заявок (noCall,
- * ai/leadOnlyMode.ts::leadOnlyPhoneRefused): «не звоните, позвоните завтра» — не отказ.
+ * ai/leadOnlyMode.ts::leadOnlyCallRefused): только отказ от звонка; «не звоните, позвоните завтра», жалоба «почему не звоните» и «номер не дам» — не отметка.
  */
 async function recordNoCall(conversationId: string, text: string, at: Date): Promise<void> {
   if (!text) return;
@@ -138,21 +139,26 @@ async function recordNoCall(conversationId: string, text: string, at: Date): Pro
     await prisma.botConversation.updateMany({ where: { id: { in: related }, noCallAt: { lt: at } }, data: { noCallAt: null } });
     return;
   }
-  if (leadOnlyPhoneRefused(text)) {
+  if (leadOnlyCallRefused(text)) {
     await prisma.botConversation.updateMany({ where: { id: conversationId, noCallAt: null }, data: { noCallAt: at } });
   }
 }
 
-/** Окно пачки: реплики клиента не старше этого до отказа считаются одним ходом с ним. */
-const BURST_WINDOW_MS = 10 * 60_000;
-
-/** В неотвеченном хвосте этого окна (до отказа) есть сообщение по делу. Сбой чтения — «нет» (отметка как раньше). */
-async function burstHasBusiness(conversationId: string, text: string, at: Date): Promise<boolean> {
+/**
+ * В той же пачке до отказа есть сообщение по делу. Пачка — только то, что ещё не стало отдельным ходом (ревью
+ * 24.12.2026): у старого пути — буфер склейки (pendingMessages), у ядра — реплики, чей ход ещё не прошёл (тикет
+ * RECEIVED/CLAIMED) или отложен ради более нового сообщения (HELD newer_input_*: ядро несёт их слова в этот ход). Деловое сообщение, оставшееся без ответа (бот выключен, пауза, сбой), — уже не пачка: «Удалите
+ * меня» через три минуты ставит отметку. Сбой чтения — «нет» (отметка как раньше).
+ */
+async function burstHasBusiness(conversationId: string, text: string): Promise<boolean> {
   const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { messages: true, pendingMessages: true } })
     .catch(() => null);
   if (!row) return false;
   const earlier: string[] = [];
-  const messages = Array.isArray(row.messages) ? row.messages as Array<{ role?: unknown; content?: unknown; at?: unknown; deliveryStatus?: unknown }> : [];
+  if (Array.isArray(row.pendingMessages)) for (const part of row.pendingMessages) if (typeof part === "string" && part.trim() !== text) earlier.push(part);
+  const tail: Array<{ content: string; eventKey: string }> = [];
+  const messages = Array.isArray(row.messages) ? row.messages as Array<{ role?: unknown; content?: unknown; deliveryStatus?: unknown;
+    customerPropertyAdmission?: { eventKey?: unknown } | null }> : [];
   let ownSeen = false;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
@@ -161,11 +167,16 @@ async function burstHasBusiness(conversationId: string, text: string, at: Date):
     if (m.role !== "user" || typeof m.content !== "string") continue;
     // Ядро записывает реплику до двери отметки: свою (последнюю с тем же текстом) не считаем.
     if (!ownSeen && m.content.trim() === text) { ownSeen = true; continue; }
-    const when = typeof m.at === "string" ? Date.parse(m.at) : NaN;
-    if (Number.isFinite(when) && at.getTime() - when > BURST_WINDOW_MS) break;
-    earlier.push(m.content);
+    const key = m.customerPropertyAdmission?.eventKey;
+    if (typeof key === "string") tail.push({ content: m.content, eventKey: key });
   }
-  if (Array.isArray(row.pendingMessages)) for (const part of row.pendingMessages) if (typeof part === "string" && part.trim() !== text) earlier.push(part);
+  if (tail.length) {
+    const pending = await prisma.customerPropertyIngressTicket.findMany({ where: { eventKey: { in: tail.map(t => t.eventKey) },
+      tombstonedAt: null, OR: [{ processingState: { in: ["RECEIVED", "CLAIMED"] } },
+        { processingState: "HELD", errorCode: { in: [NEWER_INPUT_PENDING, NEWER_INPUT_RESUMED] } }] }, select: { eventKey: true } }).catch(() => []);
+    const open = new Set(pending.map(t => t.eventKey));
+    for (const t of tail) if (open.has(t.eventKey)) earlier.push(t.content);
+  }
   return earlier.some(part => !optOutContentless(part) && !ackReactionCandidate(part));
 }
 

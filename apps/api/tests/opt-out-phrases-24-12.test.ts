@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isOptOutMessage, isOptOutReplyLine, negatesInterest, OPT_OUT_REPLY_LINES } from "../src/lib/optOutPhrases.js";
 import { customerOptOutTurnStep, optOutReleaseIntent, optOutReplyLine, optOutStepText } from "../src/lib/customerOptOut.js";
-import { leadOnlyPhoneRefused } from "../src/ai/leadOnlyMode.js";
+import { leadOnlyCallRefused, leadOnlyPhoneRefused } from "../src/ai/leadOnlyMode.js";
 import { isOptOutMessage as legacyName } from "../src/lib/botFollowUps.js";
 
 /**
@@ -210,6 +210,31 @@ describe("отказ только от звонка — не отказ от п�
   });
   it.each(LIVE_OPT_OUT)("живой отказ: %s", (text) => expect(isOptOutMessage(text)).toBe(true));
   it.each(LIVE_NOT_OPT_OUT)("живой не отказ: %s", (text) => expect(isOptOutMessage(text)).toBe(false));
+});
+
+/** Ревью 24.12.2026, четвёртый проход: жалоба и «позже» — не отказ от звонка (дословно). */
+const CALL_COMPLAINT_OR_LATER: readonly string[] = [
+  "Почему не звоните?", "почему не звоните", "почему вы не звоните мне", "Вы мне не звоните уже неделю", "Вы обещали и не звоните",
+  "Вы не звоните, я жду", "ҳоло занг назанед, баъд занг занед", "не звоните пока, я сам позвоню", "чаро занг намезанед", "никто не звонит",
+];
+const CALL_REFUSAL_LIVE: readonly string[] = [
+  "Не надо звонить", "Не надо звонить просто отправьте информацию", "Занг назанан", "Рахмат занг назанан мада",
+  "Охи ма мегум занг назанен ма безорм ай званоки Шмо", "Не звоните мне, пишите сюда", "Не звоните, я сейчас на работе",
+];
+/** «Нет номера / номер не дам» — для ответа бота отказ дать номер, но не просьба не звонить (робота не закрывает). */
+const NO_PHONE_ONLY: readonly string[] = ["Рахмат не раками иловагй надорам", "Сейчас у меня нет телефона и только вайфай"];
+
+describe("жалоба «не звоните» — не отказ от звонка (ревью 24.12.2026, четвёртый проход)", () => {
+  it.each(CALL_COMPLAINT_OR_LATER)("не отказ: %s", (text) => {
+    expect(leadOnlyPhoneRefused(text)).toBe(false);
+    expect(leadOnlyCallRefused(text)).toBe(false);
+  });
+  it.each(CALL_REFUSAL_LIVE)("отказ от звонка: %s", (text) => {
+    expect(leadOnlyPhoneRefused(text)).toBe(true);
+    expect(leadOnlyCallRefused(text)).toBe(true);
+    expect(isOptOutMessage(text)).toBe(false);
+  });
+  it.each(NO_PHONE_ONLY)("нет номера — не «не звонить»: %s", (text) => expect(leadOnlyCallRefused(text)).toBe(false));
 });
 
 describe("пачка — один ход: содержательное раньше отказа = обычный ход (ревью 24.12.2026)", () => {
