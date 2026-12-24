@@ -455,6 +455,7 @@ cardRouter.get("/:id", requireAuth, async (req, res) => {
             archiveReview: false,
             ...visibleInteractionWhere(investigationViewerRole(req)),
             recordingDurationSec: { gte: s?.leadCallMinSeconds ?? 30 },
+            answeredByRobot: null, // робот вместо человека — не разговор (24.12.2026)
           },
         })
       ),
