@@ -28,7 +28,7 @@ export const MUST_REACH_CLOSE_REASON_LABELS: Record<MustReachCloseReason, string
   showing: "Назначен или проведён показ",
   refused: "Клиент отказался",
   trash: "Карточка в Корзине",
-  personal_phone: "Агент поговорил с личного телефона",
+  personal_phone: "Сотрудник отметил задачу выполненной",
   work_done: "Работа по клиенту завершена",
   client_gone: "Карточки больше нет",
   switched_off: "Правило выключено",
