@@ -98,6 +98,49 @@ if command -v flock >/dev/null 2>&1 && [ -e "$DEPLOY_LOCK" ]; then
   fi
 fi
 
+# 0а. Контейнер упал и Docker поднял его сам (restart: unless-stopped). Снаружи это
+# секунды «не отвечает», проверки ниже их не видят: CRM с 10.12 по 24.12.2026
+# падала так 27 раз (не хватало памяти), соседний сайт 48, и никто не знал.
+# Смотрим счётчик RestartCount у ВСЕХ контейнеров сервера; плановый docker restart
+# и пересоздание при выкате его не растят (новый Id — новый отсчёт). Пишем не чаще
+# раза в CRM_SELF_RESTART_ALERT_MIN минут на контейнер, с числом падений за это время.
+SELF_RESTART_ALERT_MIN="${CRM_SELF_RESTART_ALERT_MIN:-1440}"
+watch_self_restarts() {
+  local ids name id count f prev_id prev_count pending why
+  ids="$(docker ps -q 2>/dev/null)" || return 0
+  [ -n "$ids" ] || return 0
+  # shellcheck disable=SC2086
+  docker inspect -f '{{.Name}} {{.Id}} {{.RestartCount}}' $ids 2>/dev/null | while read -r name id count; do
+    name="${name#/}"
+    case "$count" in ''|*[!0-9]*) continue ;; esac
+    case "$name" in ''|*[!a-zA-Z0-9_.-]*) continue ;; esac
+    f="$STATE_DIR/$name.selfrestart"
+    prev_id=""; prev_count=0; pending=0
+    [ -f "$f" ] && read -r prev_id prev_count pending < "$f"
+    case "$prev_count" in ''|*[!0-9]*) prev_count=0 ;; esac
+    case "$pending" in ''|*[!0-9]*) pending=0 ;; esac
+    if [ "$prev_id" != "$id" ]; then
+      # Первый взгляд или новый контейнер: запоминаем, прошлое не пересказываем.
+      echo "$id $count $pending" > "$f"
+      continue
+    fi
+    [ "$count" -gt "$prev_count" ] && pending=$((pending + count - prev_count))
+    if [ "$pending" -gt 0 ] && ! fresher_than "$f.alerted" "$SELF_RESTART_ALERT_MIN"; then
+      why="причина в docker logs $name"
+      if journalctl -k --since "-20 min" --no-pager 2>/dev/null | grep "oom-kill" | grep -q "$id"; then
+        why="не хватило памяти"
+      fi
+      say "$name упал и поднялся сам: $pending ($why)"
+      if crm_telegram_alert "$name упал и поднялся сам, раз: $pending ($why). Следующее сообщение о нём не раньше чем через сутки" "🔁"; then
+        touch "$f.alerted"
+        pending=0
+      fi
+    fi
+    echo "$id $count $pending" > "$f"
+  done
+}
+watch_self_restarts || true
+
 # Выкат только что закончился (отметку ведут оба пути выката) или сторож сам
 # недавно перезапускал контейнер — даём подняться, счётчики не копим.
 if fresher_than "$DEPLOYED_SHA_FILE" "$GRACE_MIN" || fresher_than "$STATE_DIR/deploy.seen" "$GRACE_MIN"; then
