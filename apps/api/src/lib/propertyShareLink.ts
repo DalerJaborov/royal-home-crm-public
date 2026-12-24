@@ -26,8 +26,8 @@ export async function getOrCreatePropertyShareLinks(
      *  собеседников сделала бы «открыл» общим, а не чьим-то. Каждой отправке — своя. */
     fresh?: boolean;
   }
-): Promise<Map<string, { id: string; token: string; url: string }>> {
-  const result = new Map<string, { id: string; token: string; url: string }>();
+): Promise<Map<string, { id: string; token: string; url: string; expiresAt: Date | null }>> {
+  const result = new Map<string, { id: string; token: string; url: string; expiresAt: Date | null }>();
   if (params.propertyIds.length === 0) return result;
 
   const existing = params.fresh ? [] : await prisma.propertyShareLink.findMany({
@@ -43,7 +43,7 @@ export async function getOrCreatePropertyShareLinks(
   // ровно то же правило, что и у одиночной версии выше (orderBy + первый берём).
   for (const link of existing) {
     if (!result.has(link.propertyId)) {
-      result.set(link.propertyId, { id: link.id, token: link.token, url: shareLinkUrl(link.token) });
+      result.set(link.propertyId, { id: link.id, token: link.token, url: shareLinkUrl(link.token), expiresAt: link.expiresAt });
     }
   }
 
@@ -59,7 +59,7 @@ export async function getOrCreatePropertyShareLinks(
       })),
     });
     for (const link of created) {
-      result.set(link.propertyId, { id: link.id, token: link.token, url: shareLinkUrl(link.token) });
+      result.set(link.propertyId, { id: link.id, token: link.token, url: shareLinkUrl(link.token), expiresAt: link.expiresAt });
     }
   }
   return result;

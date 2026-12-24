@@ -1701,7 +1701,7 @@
     },
     {
       "id": "balance-watch",
-      "expr": "20 9 * * *",
+      "expr": "20 9,13,17,21 * * *",
       "label": null
     },
     {
@@ -2548,6 +2548,10 @@
     {
       "type": "geocode",
       "file": "apps/api/src/jobs/geocode.ts"
+    },
+    {
+      "type": "missed-call-sms",
+      "file": "apps/api/src/jobs/missedCallSms.ts"
     },
     {
       "type": "recording-search-retry",

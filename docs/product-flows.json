@@ -2,10 +2,10 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4766,
+  "forks": 4783,
   "mounts": 93,
   "cron": 176,
-  "jobs": 38,
+  "jobs": 39,
   "hidden": 0
  },
  "hidden": [],
@@ -56428,6 +56428,14 @@
       },
       {
        "k": "do",
+       "t": "const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id, ttlMs });",
+       "a": [
+        "зовёт shortenUrlForSms()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
        "t": "const text = propertySmsText({ ...property, url, agent: sender });",
        "a": [
         "зовёт propertySmsText()"
@@ -80355,7 +80363,15 @@
     },
     {
      "k": "do",
-     "t": "res.json({ balance: r.balance, currency: r.currency });",
+     "t": "const refused = await smsReserveRefusals(30).catch(()",
+     "a": [
+      "зовёт smsReserveRefusals()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ balance: r.balance, currency: r.currency, refused30d: refused.map((x)",
      "a": [
       "ответ 200"
      ],
@@ -94171,7 +94187,7 @@
   },
   {
    "id": "balance-watch",
-   "when": "20 9 * * *",
+   "when": "20 9,13,17,21 * * *",
    "tree": [
     {
      "k": "try",
@@ -115262,6 +115278,21 @@
         "меняет в базе: ownerReportDelivery"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "smsReserveKnownLow()",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "do",
@@ -148117,6 +148148,428 @@
       {
        "k": "do",
        "t": "await logSystemError( \"geocode\", `Координаты объекта ${payload.propertyId} не получены после всех попыток (ад…",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "message = maskPhoneNumbersInText(String(message));",
+         "a": [
+          "зовёт maskPhoneNumbersInText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "message = redactSecretsInText(message);",
+         "a": [
+          "зовёт redactSecretsInText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "context && (context.url || context.stack)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
+           "a": [
+            "зовёт redactSecretsInText()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "isPrivateOperation()",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "source = \"investigation\";",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "source === \"investigation\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "context = { ...context, silent: true };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "isShuttingDown()",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return;",
+           "a": [
+            "дальше не идёт, ничего не меняя"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
+           "a": [
+            "читает в базе: errorLog"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "recent",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return;",
+             "a": [
+              "дальше не идёт, ничего не меняя"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
+           "a": [
+            "читает в базе: errorLog"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
+           "a": [
+            "создаёт в базе: errorLog"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!context?.quietPult",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "requestPultSnapshot();",
+             "a": [
+              "зовёт requestPultSnapshot()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!everSeen && !context?.silent",
+           "a": [],
+           "c": [
+            {
+             "k": "try",
+             "t": "пробует",
+             "a": [],
+             "c": []
+            },
+            {
+             "k": "catch",
+             "t": "если сорвалось",
+             "a": [],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "logSystemError() — apps/api/src/lib/systemError.ts"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "missed-call-sms",
+   "file": "apps/api/src/jobs/missedCallSms.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const result = await sendMissedCallSms({ phone: payload.phone, clientId: payload.clientId ?? null, callSource…",
+     "a": [
+      "зовёт sendMissedCallSms()"
+     ],
+     "c": [
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const smsPhoneEarly = toSmsPhone(input.phone);",
+         "a": [
+          "зовёт toSmsPhone()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "smsPhoneEarly",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "inFlight.has(smsPhoneEarly)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { status: \"in_flight\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const d = await decide(input, now, true);",
+         "a": [
+          "зовёт decide()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "d.status",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: d.status };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const sentToday = await prisma.smsMessage.count({ where: { purpose: MISSED_CALL_SMS_PURPOSE, createdAt: { gte…",
+         "a": [
+          "считает в базе: smsMessage"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "sentToday >= MISSED_CALL_SMS_DAILY_CAP",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"sms\", `СМС после пропущенного звонка не отправлено: достигнут предел ${MISSED_CALL_SMS_D…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "!(await smsConfigured())",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"sms\", \"Рубильник СМС после пропущенного звонка включён, но СМС не подключены (Настройки,…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const result = await sendSms({ phone: smsPhone, text, purpose: MISSED_CALL_SMS_PURPOSE, clientId: input.clien…",
+         "a": [
+          "зовёт sendSms()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!result.ok",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: \"failed\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "input.clientId",
+         "a": [],
+         "c": [
+          {
+           "k": "try",
+           "t": "пробует",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await logTimeline({ clientId: input.clientId, actor: { kind: \"system\", source: \"missed-call-sms\" }, type: \"SY…",
+             "a": [
+              "зовёт logTimeline()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "catch",
+           "t": "если сорвалось",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "void logSystemError(\"telephony\", `СМС после пропущенного звонка ушло, но в хронологию карточки не записано: $…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError(\"telephony\", `СМС после пропущенного звонка: непредвиденная ошибка: ${err instanceof Erro…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "finally",
+       "t": "в любом случае",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "claimed",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "inFlight.delete(claimed);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "from": "sendMissedCallSms() — apps/api/src/lib/telephony/missedCallFollowup.ts"
+    },
+    {
+     "k": "if",
+     "t": "result.status === \"error\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"СМС после пропущенного звонка: сбой при отправке\");",
+       "a": [
+        "ошибка Error — «СМС после пропущенного звонка: сбой при отправке»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "когда попытки кончились",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await logSystemError(\"background-jobs\", `СМС после пропущенного звонка не отправлена после всех попыток (${pa…",
        "a": [
         "запись в журнал ошибок"
        ],

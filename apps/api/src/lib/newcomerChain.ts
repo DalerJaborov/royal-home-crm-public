@@ -4,7 +4,7 @@ import { escapeHtml } from "../telegram/assistantReply.js";
 import { sendPushToAgents } from "../push.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { describeError } from "./describeError.js";
-import { sendSms } from "./sms/index.js";
+import { pickOnePartText, sendSms } from "./sms/index.js";
 import { staffNoticeRecipients } from "./staffSecurityNotify.js";
 import { logSystemError } from "./systemError.js";
 import { createTelegramLinkCode } from "./telegramLinkCode.js";
@@ -35,11 +35,15 @@ import { GroupInviteError, issueGroupInvite, onGroupInviteJoined, type JoinedInv
 
 export const NEWCOMER_LINK_TTL_MS = 7 * 24 * 60 * 60_000;
 export const NEWCOMER_NUDGE_AFTER_MS = 24 * 60 * 60_000;
-/** Предел СМС в Payom за 3 части (кириллица: 67 знаков на часть); ссылка с кодом привязки не укорачивается. */
-export const SMS_THREE_PARTS_UCS2 = 201;
+/** Предел одной части СМС в кириллице (70 знаков, packages/shared/src/smsLength.ts); ссылка с кодом привязки не укорачивается. */
+export const SMS_ONE_PART_UCS2 = 70;
 
+/**
+ * Одна часть СМС (24.12.2026, владелец: «не раздувались в 2-3 сообщения»): ссылка с кодом привязки не укорачивается
+ * (секрет), поэтому текст подгоняем под неё: от полного к самому краткому, первый, что влез в одну часть.
+ */
 export function newcomerSmsText(url: string): string {
-  return `Royal Home: добро пожаловать! Подключите помощницу Шабнам: ${url}\nХуш омадед! Ба Шабнам пайваст шавед.`;
+  return pickOnePartText([`Royal Home: подключите Шабнам ${url}`, `Подключите Шабнам: ${url}`, `Шабнам: ${url}`, url]);
 }
 
 const TEXTS = {

@@ -30,6 +30,7 @@ vi.mock("../src/lib/sms/index.js", async (importOriginal) => {
   };
 });
 
+const { smsLength } = await import("@royal-home/shared");
 const { app } = await import("../src/app.js");
 const { prisma } = await import("../src/db.js");
 const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
@@ -229,9 +230,13 @@ describe("POST /properties/:id/sms-share", () => {
     expect(res.body.sent).toBe(1);
     expect(sent).toHaveLength(1);
     const link = await prisma.propertyShareLink.findFirstOrThrow({ where: { propertyId: p.id, clientId: c.id } });
-    expect(sent[0].text).toContain(`https://crm.example.tj/api/v1/l/${link.token}/go`);
+    // Одна часть СМС (24.12.2026): личная ссылка перехода уходит короткой (/s/<код> на адресе CRM) и ведёт на прежнюю.
+    const short = /https:\/\/crm\.example\.tj\/s\/([A-Za-z0-9]{7})/.exec(sent[0].text);
+    expect(short).not.toBeNull();
+    const shortRow = await prisma.shortLink.findUniqueOrThrow({ where: { code: short![1]! } });
+    expect(shortRow.target).toBe(`https://crm.example.tj/api/v1/l/${link.token}/go`);
     expect(sent[0].text).toContain(`№${p.shortId}`);
-    expect(sent[0].text).toContain("Шахло");
+    expect(smsLength(sent[0].text).parts).toBe(1);
     const entry = await prisma.interaction.findFirstOrThrow({ where: { clientId: c.id, propertyId: p.id } });
     expect(entry.type).toBe("SYSTEM");
     expect(entry.agentId).toBe(agentId);
