@@ -33,12 +33,12 @@ function readinessText(r: PressOneStationReadiness | undefined, failed: boolean)
 }
 
 export function RedialPressOneSetting() {
-  const { data: settings } = useSettings();
+  const { data: settings, isError: settingsFailed } = useSettings();
   const updateSettings = useUpdateSettings();
   const mode = normalizeRedialPressOneMode(settings?.outboundRedialPressOne);
   const picked = settings?.outboundRedialPressOneAgentIds ?? [];
   // С бывшими: уволенный из списка пробы виден с пометкой и снимается одной кнопкой.
-  const { data: agents } = useAgents({ enabled: mode === "pilot", includeFormer: true });
+  const { data: agents, isError: agentsFailed } = useAgents({ enabled: mode === "pilot", includeFormer: true });
   const callers = (agents ?? []).filter((a) => a.isActive && !!a.sipExtension && !a.isTrainee);
   const gone = agents ? picked.filter((id) => !callers.some((a) => a.id === id)) : [];
   const goneText = (id: string) => {
@@ -60,6 +60,15 @@ export function RedialPressOneSetting() {
     if (next.length > REDIAL_PRESS_ONE_PILOT_MAX) return;
     updateSettings.mutate({ outboundRedialPressOneAgentIds: next });
   };
+
+  // Без настроек переключатель показал бы «Выключено», хотя мы этого не знаем.
+  if (settingsFailed && !settings) {
+    return (
+      <span className="note" role="status">
+        {title}: не удалось загрузить настройку, обновите страницу.
+      </span>
+    );
+  }
 
   return (
     <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
@@ -90,6 +99,7 @@ export function RedialPressOneSetting() {
       {mode === "pilot" && (
         <div className="stack" style={{ flex: "1 1 100%", gap: 4 }} role="group" aria-label="Кто в пробе">
           <span className="note">Кто в пробе{picked.length === 0 ? ": пока никого, отметьте сотрудников" : ""}</span>
+          {agentsFailed && !agents && <span className="note">Не удалось загрузить сотрудников, обновите страницу.</span>}
           {callers.map((a) => {
             const on = picked.includes(a.id);
             return (
