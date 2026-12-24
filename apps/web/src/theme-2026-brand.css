@@ -704,9 +704,9 @@ html[data-theme="royal-home-2026-night"] {
 
 /* ── «ДОЗВОНИТЬСЯ ДО КЛИЕНТА» (components/MustReachPanel.tsx, 24.12.2026) ─────────────
  * Строка задачи в карточке: заголовок со значком, одна строка пояснения, кнопки (классы `.sq-btn`
- * выше). На узком экране кнопки во всю ширину. Предложение «закрыть» — рамка предупреждения. */
+ * выше). На узком экране кнопки во всю ширину. Предложение «закрыть» — рамка предупреждения (в разметке, как у плашки передачи). */
 .must-reach { margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
-.must-reach[data-status="proposed"] { border-color: var(--warn); background: var(--warn-bg); }
+.must-reach[data-status="proposed"] .must-reach-title { color: var(--warn); }
 .must-reach .must-reach-title { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .must-reach .must-reach-title .i { width: 18px; height: 18px; flex: none; }
 .must-reach .must-reach-hint { margin: 0; }

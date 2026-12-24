@@ -28,7 +28,9 @@ export function MustReachPanel({ clientId, onTrash }: { clientId: string; onTras
       ? "Клиент снова обратился сам. Недозвон переносит задачу, а не закрывает её."
       : "Новая заявка. Недозвон переносит задачу, а не закрывает её.";
   return (
-    <section aria-label="Дозвониться до клиента" className="sq-card must-reach card" data-status={duty.status}>
+    <section aria-label="Дозвониться до клиента" className="sq-card must-reach card" data-status={duty.status}
+      // Рамка предупреждения — как у плашки «клиента передали» в карточке: свойства карточки темы сильнее класса.
+      style={proposed ? { borderColor: "var(--warn)", background: "var(--warn-bg)" } : undefined}>
       <p className="must-reach-title">
         <PhoneCall className="i" aria-hidden />
         {title}
