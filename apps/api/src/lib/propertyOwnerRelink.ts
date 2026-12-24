@@ -34,7 +34,8 @@ export async function planOwnerPhoneChange(
   // Первый номер поля (ownerContactPhones): «93…, 98…» раньше склеивался в один номер из 18 цифр.
   const phone = ownerContactPhones(newContact)[0] ?? "";
   const tail = phoneTail(phone);
-  const oldPhone = ownerContactPhones(existing.ownerContact)[0] ?? existing.ownerContact ?? "";
+  // Старый контакт, который не разбирается в номер (записан до правила длины), — не «тот же номер».
+  const oldPhone = ownerContactPhones(existing.ownerContact)[0] ?? "";
   if (tail.length !== PHONE_TAIL_LEN || tail === phoneTail(oldPhone)) return { kind: "none" };
 
   const owners = await findPhoneOwners([phone], { limit: 5 });
