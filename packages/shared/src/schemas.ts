@@ -95,6 +95,18 @@ export const agentCreateSchema = z.object({
     .optional(),
 });
 
+/**
+ * ЗАВЕДЕНИЕ СОТРУДНИКА (POST /agents, Шабнам create_staff) — поля карточки плюс «стажёр» (24.12.2026, владелец:
+ * «добавляем человека, говорим, что это стажёр, — лиды ему не должны идти»). `isTrainee` только здесь, не в
+ * agentCreateSchema: PATCH (agentUpdateSchema) строится из неё, а смена флага у работающего сотрудника — отдельная
+ * дверь `setTraineeStatus` (там проверка живых клиентов). Стажёр — только агент по продажам; кто ставит флаг —
+ * директор или администратор (как POST /agents/:id/trainee), проверяет lib/staffAdmin.ts createStaffMember.
+ */
+export const staffCreateSchema = agentCreateSchema.extend({
+  isTrainee: z.boolean().optional(),
+});
+export type StaffCreateInput = z.infer<typeof staffCreateSchema>;
+
 /** `kpi` НЕ входит в этот схему: Fair Play (спецификация 03.08.2026) запрещает ручную
  * правку Royal Score кому бы то ни было — ни агенту, ни руководителю, ни
  * администратору. Счёт меняется только автоматически, событиями (см.

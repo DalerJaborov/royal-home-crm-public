@@ -112,8 +112,14 @@ describe("revokeStaffAccess — все места доступа", () => {
     await prisma.shortLink.create({ data: { code: `t${randomInt(100000, 999999)}`, target: "https://royalhome.tj/x", purpose: "newcomer", agentId: a.id, expiresAt: new Date(Date.now() + 86_400_000) } });
     await prisma.newcomerOnboarding.create({ data: { agentId: a.id, status: "sms_sent" } });
     const report = await rev.revokeStaffAccess(a.id, { actorId: directorId, restart: true });
+    // В Академию CRM его не звала — ручного шага нет (24.12.2026).
     expect(report.steps.academy?.status).toBe("done");
     expect(report.steps.academy?.detail).toContain("Академия");
+    // Звала — закрыть в боте Академии руками (CRM этого не умеет).
+    const invited = await makeAgent({ isActive: false, academyInvitedAt: new Date() });
+    const invitedReport = await rev.revokeStaffAccess(invited.id, { actorId: directorId, restart: true });
+    expect(invitedReport.steps.academy?.status).toBe("manual");
+    expect(invitedReport.steps.academy?.detail).toContain("заблокируйте");
     expect(await prisma.shortLink.count({ where: { agentId: a.id, expiresAt: { gt: new Date() } } })).toBe(0);
     expect((await prisma.newcomerOnboarding.findUniqueOrThrow({ where: { agentId: a.id } })).status).toBe("stopped");
     await prisma.shortLink.deleteMany({ where: { agentId: a.id } });

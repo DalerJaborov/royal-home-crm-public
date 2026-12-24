@@ -1,4 +1,5 @@
 import { prisma } from "../../db.js";
+import { INCOMING_OPERATOR_WHERE } from "./incomingOperators.js";
 import { isWithinAlarmHours } from "../workingHours.js";
 import { logSystemError } from "../systemError.js";
 import { describeError } from "../describeError.js";
@@ -612,7 +613,7 @@ async function probeQueueAvailability(ariCreds: AriCredentials, amiCreds: AmiCre
  */
 async function probeOperatorMobileLegs(creds: AmiCredentials): Promise<StationCheck | null> {
   const operators = await prisma.agent.findMany({
-    where: { takesUnknownCalls: true, isActive: true, frozenAt: null, sipExtension: { not: null } },
+    where: INCOMING_OPERATOR_WHERE,
     select: { fullName: true, sipExtension: true, phone: true },
   });
   if (operators.length === 0) return null; // некого проверять — не поломка, см. agentIncomingReadiness.ts

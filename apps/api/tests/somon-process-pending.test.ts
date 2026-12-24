@@ -13,7 +13,7 @@ import { rekeySellerPage } from "../src/lib/somonLeads/discoveryStore.js";
 import { somonKeyFingerprint, somonSellerKey } from "../src/lib/somonLeads/contactIdentity.js";
 const agentId = "stand-somon-process-agent";
 // adIds[14] — тест паузы площадок (#99): свой номер, чтобы не делить запись с тестом счёта автора (adIds[11..13]).
-const adIds = ["987651001", "987651002", "987651003", "987651004", "987651005", "987651006", "987651007", "987651008", "987651009", "987651010", "987651011", "987651012", "987651013", "987651014", "987651015"];
+const adIds = ["987651001", "987651002", "987651003", "987651004", "987651005", "987651006", "987651007", "987651008", "987651009", "987651010", "987651011", "987651012", "987651013", "987651014", "987651015", "987651016"];
 let previousMonitor: Awaited<ReturnType<typeof prisma.somonMonitor.findUnique>> = null;
 let previousRecipients: Awaited<ReturnType<typeof prisma.somonRecipient.findMany>> = [];
 const fakeCard = (id: string, description = "Собственник") => ({ id: Number(id), name: "Квартира", description, price: { price: "100 c." }, location: { name: "Душанбе" }, gallery: { preview: ["https://cdntj.somon.tj/stand.jpg"] }, user: { name: "Продавец", active_adverts: "1 активное объявление", is_business_account: false, is_company: false }, categories: [{ slug: "nedvizhimost" }, { slug: "prodazha-kvartir" }], is_closed: false });
@@ -109,6 +109,18 @@ describe("Somon pending flow on isolated database", () => {
     expect(mocks.sendMessage).not.toHaveBeenCalled();
     await prisma.somonMonitor.update({ where: { id: "singleton" }, data: { enabled: true } });
     expect((await reserveSomonDelivery(adIds[5], "+992931000005", { kind: "uncertain" })).status).toBe("reserved");
+  });
+  it("стажёр (24.12.2026): доставка, зарезервированная до того, как его сделали стажёром, снимается на последней двери", async () => {
+    const reservation = await reserveSomonDelivery(adIds[15], "+992931000016", { kind: "uncertain" });
+    expect(reservation.status).toBe("reserved");
+    await prisma.agent.update({ where: { id: agentId }, data: { isTrainee: true } });
+    try {
+      expect(await sendReservedSomon(adIds[15], agentId, "stand-chat-process", "test", null)).toBe("cancelled");
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect((await prisma.somonSeenAdvert.findUnique({ where: { advertId: adIds[15] } }))?.status).toBe("PENDING");
+    } finally {
+      await prisma.agent.update({ where: { id: agentId }, data: { isTrainee: false } });
+    }
   });
   it("rejects the third advert that reuses the same phone as an agency", async () => {
     const same = "+992931000999";

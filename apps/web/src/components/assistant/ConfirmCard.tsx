@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import type { AssistantActionView } from "@royal-home/shared";
+import { assistantResultCardNote, type AssistantActionView } from "@royal-home/shared";
 import {
   requestAssistantActionCancel,
   requestAssistantActionConfirm,
@@ -136,6 +136,7 @@ export function ConfirmCardView({
   const busy = ConfirmCardController.isBusy(phase);
   const rows = previewRows(preview);
   const statusText = notice?.text ?? STATUS_TEXT[phase];
+  const resultNote = assistantResultCardNote(action.result);
   const showDecision = phase === "pending" || phase === "arming" || phase === "running" || phase === "cancelling";
 
   // ФОКУС НЕ ТЕРЯЕТСЯ: нажатая кнопка исчезает (подтвердил — на её месте «Сделано»),
@@ -257,6 +258,14 @@ export function ConfirmCardView({
         )}
       </p>
 
+      {/* Итог от инструмента (24.12.2026): например, ссылка-приглашение в Академию —
+          директор пересылает её новичку сам, поэтому ссылка должна быть видна и здесь. */}
+      {phase === "done" && resultNote && (
+        <p style={{ margin: 0, fontSize: 14, overflowWrap: "anywhere", whiteSpace: "pre-line" }} data-testid="confirm-card-note">
+          <NoteWithLinks text={resultNote} />
+        </p>
+      )}
+
       {showDecision && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {/* Общая кнопка дизайн-системы (rh2/Button): «Подтвердить» — основная
@@ -277,6 +286,22 @@ export function ConfirmCardView({
         </div>
       )}
     </section>
+  );
+}
+
+/** Текст с адресами https:// — адреса становятся ссылками, остальное остаётся текстом. */
+function NoteWithLinks({ text }: { text: string }) {
+  const parts = text.split(/(https:\/\/[^\s<>"]+)/g);
+  return (
+    <>
+      {parts.map((part, i) =>
+        /^https:\/\//.test(part) ? (
+          <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="lk">{part}</a>
+        ) : (
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </>
   );
 }
 

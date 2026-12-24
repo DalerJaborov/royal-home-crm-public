@@ -525,8 +525,13 @@ describe("send_academy_link: одна ссылка на всю Академию"
     const actor = await actorOf(agentId, "telegram-private");
     sendPhotoFromDisk.mockRejectedValueOnce(new Error("boom"));
     sendMessage.mockRejectedValueOnce(new Error("boom"));
+    await prisma.agent.update({ where: { id: agentId }, data: { academyInvitedAt: null } });
     expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("Не получилось") });
+    // Не дошло — отметки «ссылку в Академию давали» нет (увольнению нечего закрывать в Академии).
+    expect((await prisma.agent.findUniqueOrThrow({ where: { id: agentId }, select: { academyInvitedAt: true } })).academyInvitedAt).toBeNull();
     expect(await run("send_academy_link", {}, actor)).toMatchObject({ ok: true });
+    // Дошло — отметка есть (24.12.2026, ревью #645).
+    expect((await prisma.agent.findUniqueOrThrow({ where: { id: agentId }, select: { academyInvitedAt: true } })).academyInvitedAt).toBeInstanceOf(Date);
     expect(await run("send_academy_link", {}, actor)).toMatchObject({ error: expect.stringContaining("уже отправлена") });
     expect(sendPhotoFromDisk).toHaveBeenCalledTimes(2);
   });

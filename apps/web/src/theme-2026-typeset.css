@@ -4,7 +4,7 @@
  * и гарнитуру. Зачем это нужно и почему именно генератором — в шапке скрипта.
  * Пересобрать: npm run gen:typeset. Проверить: npm run audit:typeset.
  *
- * Правил: 895 (размер поднят у 885, гарнитура сведена у 50).
+ * Правил: 904 (размер поднят у 894, гарнитура сведена у 50).
  * Ничего мельче 13px не остаётся, "Manrope" строкой не остаётся нигде.
  */
 .rh2 .cop-tabs button { font-size: 15px; }
@@ -727,6 +727,14 @@ html[data-mobile-ux][data-theme^="royal-home-2026-"] .rh2 .mh .row.callrow .s { 
 .rh2 .mk-price small { font-size: 15px; }
 .rh2 .mk-phone { font-size: 15px; }
 .rh2 .mk-row .mk-tag { font-size: 15px; }
+.rh2 .mk-note { font-size: 15px; }
+.rh2 .mk-card-count { font-size: 15px; }
+.rh2 .mk-card-price small { font-size: 15px; }
+.rh2 .mk-card-line { font-size: 17px; }
+.rh2 .mk-card-where { font-size: 16px; }
+.rh2 .mk-card-meta { font-size: 15px; }
+.rh2 .mk-card-contact { font-size: 15px; }
+.rh2 .mk-card-open { font-size: 15px; }
 .sh-rail-name { font-size: 16px; }
 .sh-rail-slogan { font-size: 15px; }
 .sh-nav-it { font-size: 16px; }
@@ -898,6 +906,7 @@ textarea:not([readonly]):not([disabled]) { font-size: 17px; }
   .rh2 .hero-txt h1 { font-size: 24px; }
   .rh2 .sc .num, .rh2 .scan .sc .num { font-size: 24px; }
   .rh2 .botnow .bnr-tx { font-size: 16px; }
+  .rh2 .mk-card-acts > * { font-size: 15px; }
 }
 @media (max-width:1023px) {
   .rh2 .tabbar .tb { font-size: 13px; }
@@ -1008,6 +1017,7 @@ textarea:not([readonly]):not([disabled]) { font-size: 17px; }
   .rh2 .client-match-evidence p { font-size: 15px; }
   .rh2 .client-match-selected p { font-size: 15px; }
   .rh2 .mk-price small { font-size: 15px; }
+  .rh2 .mk-card-price small { font-size: 15px; }
   .rh2 .hero-face-cap small { font-size: 15px; }
   .rh2 .scr .pg-h.rh-pg-h .sub { font-size: 15px; }
 }

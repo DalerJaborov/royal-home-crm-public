@@ -80,12 +80,12 @@ describe("openMarketWhatsApp", () => {
 });
 
 describe("MarketWhatsAppButton (разметка)", () => {
-  it("кнопка на .pill темы с трейлинг-! для размера, подпись скрыта на телефоне", () => {
+  it("кнопка на .pill темы с трейлинг-! для размера, подпись видна и на телефоне", () => {
     const html = renderToStaticMarkup(<MarketWhatsAppButton {...target} className="ml-auto" />);
     expect(html).toContain('aria-label="Написать продавцу в WhatsApp"');
     expect(html).toMatch(/class="pill ghost [^"]*px-3![^"]*ml-auto"/);
     expect(html).not.toContain("glass-btn");
-    expect(html).toContain("hidden sm:inline");
+    expect(html).toContain("<span>WhatsApp</span>");
     expect(html).not.toContain(" disabled=");
   });
 });
