@@ -3,7 +3,7 @@ import { MUST_REACH_TEXT_PREFIX } from "../mustReachTask.js";
 import { reopenMustReachAfterRobot } from "../mustReach.js";
 import { logTimeline } from "../timeline.js";
 import { INCOMING_CALL_NOTE_PREFIX } from "../noContact.js";
-import { ROBOT_CONNECT_NOTE_PREFIX } from "./callTracker.js";
+import { ROBOT_CONNECT_NOTE_PREFIX } from "./outboundRedialPlan.js";
 import { detectRobotAnswer } from "./robotAnswered.js";
 
 /**
