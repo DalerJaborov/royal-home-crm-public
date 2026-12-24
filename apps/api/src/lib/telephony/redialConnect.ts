@@ -100,3 +100,35 @@ export function redialConnectVariables(input: {
     [REDIAL_MISSED_RU_VAR, input.prompts.missedRu],
   ];
 }
+
+/**
+ * «НАЖМИТЕ ОДИН» В АВТОДОЗВОНЕ «СНАЧАЛА АГЕНТ» (24.12.2026, redialPressOne.ts). Отдельная секция станции
+ * royalhome-redial-agent, НЕ из REDIAL_STATION_CONTEXTS: её установка не включает путь «сначала клиент» (тому нужны
+ * все пять своих секций). Канал агента после его ответа уходит сюда (originate с whisper, как у подсказки исходящего),
+ * слышит фразу «нажмите один» (две попытки по шесть секунд), и только после 1 станция набирает клиента тем же
+ * Dial(Local/…@from-internal/n), что royalhome-agent-out. Не нажал — отбой, клиенту не звоним.
+ */
+export const REDIAL_AGENT_CONTEXT = "royalhome-redial-agent";
+export const REDIAL_AGENT_EXTEN = "call";
+/** Файл фразы «нажмите один» для агента (имя на станции, без расширения). */
+export const PRESS_ONE_PROMPT_VAR = "RH_P1_PRESS";
+/** Итог на канале агента: pressed — нажал 1, станция набирает клиента; none — не нажал, отбой. */
+export const PRESS_ONE_RESULT_VAR = "RH_P1_RESULT";
+/**
+ * Фраза агенту: без «клиент на линии» (здесь это неправда — клиенту ещё не звонили), числа словами. Таджикский —
+ * вторая половина готовой REDIAL_PRESS_TG дословно («чтобы соединиться, нажмите один»), новых слов не сочиняли.
+ */
+export const REDIAL_AGENT_PRESS_RU = "Автодозвон. Чтобы соединиться с клиентом, нажмите один.";
+export const REDIAL_AGENT_PRESS_TG = "Барои пайваст шудан, якро пахш кунед.";
+
+/**
+ * Есть ли секция royalhome-redial-agent в файле диалплана станции. БЕЗ КЭША (как stationRedialConnectStatus):
+ * откат — удалить секцию, и CRM должна вернуться к прежнему пути со следующего тика, а не через полчаса.
+ */
+export async function stationRedialAgentStatus(): Promise<RedialConnectStatus> {
+  const ami = await loadAmiCredentials();
+  if (!ami) return "no_station";
+  const result = await amiActionRetrying(ami, "GetConfig", { Filename: ROUTE_DIALPLAN_FILE }, { timeoutMs: 3_000 });
+  if (!result.ok) return "unknown";
+  return result.packets.some((packet) => packetHasCategory(packet, REDIAL_AGENT_CONTEXT)) ? "present" : "missing";
+}

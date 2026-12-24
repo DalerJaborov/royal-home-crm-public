@@ -17,6 +17,7 @@ import { detectRobotAnswer } from "./robotAnswered.js";
  * ЧЕЙ РОБОТ — ПО ФАКТАМ СТАНЦИИ, НЕ ПО МЕТКАМ РАСШИФРОВКИ (ревью #648, п.2: «Агент:»/«Клиент:» ставит модель и путает):
  *  - «сначала клиент» (робот CRM соединил клиента с агентом): агент сам нажимал «1», его автоответчик этого не умеет —
  *    робот клиента;
+ *  - «нажмите один»: агент подтвердил звонок кнопкой (agentConfirmed) — робот клиента, на какой бы телефон его ни набрали;
  *  - «сначала агент», плечо агента — внутренний номер: секретаря там нет — робот клиента;
  *  - «сначала агент» на мобильный агента или факта нет: сторону не узнать — "unknown".
  *
@@ -50,7 +51,9 @@ export const ROBOT_OUTCOME_SOURCE = "ROBOT_ANSWERED";
 /** Сколько назад смотреть, снимая отметку после итога агента: тот же рабочий разговор, а не прошлая неделя. */
 const DISMISS_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-function sideFromStation(call: { notes: string; agentLeg: string | null }): RobotSide {
+function sideFromStation(call: { notes: string; agentLeg: string | null; agentConfirmed: boolean | null }): RobotSide {
+  // «Нажмите один» (redialPressOne.ts): агент сам нажал 1, автоответчик этого не умеет — робот на стороне клиента.
+  if (call.agentConfirmed === true) return "client";
   if (call.notes.startsWith(ROBOT_CONNECT_NOTE_PREFIX)) return "client";
   if (call.agentLeg === "extension") return "client";
   return "unknown";
@@ -75,7 +78,7 @@ export async function settleRobotAnsweredCall(interactionId: string, now: Date =
   const call = await prisma.interaction.findUnique({
     where: { id: interactionId },
     select: { id: true, clientId: true, agentId: true, type: true, callAttempt: true, outcome: true, outcomeSource: true,
-      transcript: true, answeredByRobot: true, createdAt: true, notes: true, agentLeg: true, archiveReview: true, recordingDurationSec: true },
+      transcript: true, answeredByRobot: true, createdAt: true, notes: true, agentLeg: true, agentConfirmed: true, archiveReview: true, recordingDurationSec: true },
   });
   if (!call || call.type !== "CALL" || call.archiveReview || call.callAttempt !== "TALKED" || call.answeredByRobot) return null;
   if (call.outcome && call.outcomeSource === "HUMAN") return null;

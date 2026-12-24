@@ -1,4 +1,4 @@
-import { normalizeCompanyHolidays, normalizeDaysOff, REDIAL_MAX_DIALS } from "@royal-home/shared";
+import { normalizeCompanyHolidays, normalizeDaysOff, normalizeRedialPressOneMode, REDIAL_MAX_DIALS, type RedialPressOneMode } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { closeAutoTasks, upsertAutoTask } from "../autoTasks.js";
 import { MUST_REACH_TASK_KIND, mustReachStationHold, mustReachTaskTextFrom } from "../mustReachTask.js";
@@ -26,6 +26,9 @@ export interface OutboundRedialSettings {
   enabled: boolean;
   clientFirst: boolean;
   dailyMax: number;
+  /** «Нажмите один» агенту (redialPressOne.ts): off | pilot | all и список пробы. */
+  pressOne: RedialPressOneMode;
+  pressOneAgentIds: string[];
   workStart: string;
   workEnd: string;
   /** Общие выходные (дни недели) и праздники компании: в эти дни автодозвон не звонит. */
@@ -40,6 +43,8 @@ export async function loadOutboundRedialSettings(): Promise<OutboundRedialSettin
       outboundRedialEnabled: true,
       outboundRedialClientFirst: true,
       outboundRedialDailyMax: true,
+      outboundRedialPressOne: true,
+      outboundRedialPressOneAgentIds: true,
       workHoursStart: true,
       workHoursEnd: true,
       companyDaysOff: true,
@@ -51,6 +56,9 @@ export async function loadOutboundRedialSettings(): Promise<OutboundRedialSettin
     clientFirst: s?.outboundRedialClientFirst === true,
     // Настройка может только уменьшить предел: больше REDIAL_MAX_DIALS клиенту за сутки не звоним.
     dailyMax: Math.min(s?.outboundRedialDailyMax ?? REDIAL_MAX_DIALS, REDIAL_MAX_DIALS),
+    // «Нажмите один» агенту (24.12.2026, redialPressOne.ts): по умолчанию и при мусоре в базе — выключено.
+    pressOne: normalizeRedialPressOneMode(s?.outboundRedialPressOne),
+    pressOneAgentIds: s?.outboundRedialPressOneAgentIds ?? [],
     workStart: s?.workHoursStart ?? "09:30",
     workEnd: s?.workHoursEnd ?? "18:00",
     companyDaysOff: normalizeDaysOff(s?.companyDaysOff),

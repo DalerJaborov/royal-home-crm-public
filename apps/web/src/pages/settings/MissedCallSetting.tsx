@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { REDIAL_MAX_DIALS, smsLength } from "@royal-home/shared";
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { SwitchRow } from "../../components/Switch";
+import { RedialPressOneSetting } from "./RedialPressOneSetting";
 
 /**
  * «ПРОПУЩЕННЫЙ ЗВОНОК НЕ ТЕРЯЕТСЯ» (18.11.2026). Два тумблера и текст СМС в разделе «Входящие».
@@ -188,6 +189,7 @@ export function MissedCallSetting() {
           onToggle={() => updateSettings.mutate({ outboundRedialClientFirst: !clientFirstOn })}
         />
       )}
+      {agentRedialOn && <RedialPressOneSetting />}
     </>
   );
 }
