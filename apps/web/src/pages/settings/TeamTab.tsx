@@ -479,19 +479,17 @@ export function AgentsSection() {
             <span className="msg">Роль даёт набор прав по умолчанию. Дальше их можно поправить поштучно.</span>
           </label>
           {form.role === "AGENT" && canMakeTrainee && (
-            <label className="fld wide" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <input
-                type="checkbox"
-                checked={form.isTrainee}
-                onChange={(e) => setForm((f) => ({ ...f, isTrainee: e.target.checked }))}
+            // Тот же переключатель, что у остальных настроек; подпись — про ТЕКУЩЕЕ положение.
+            <div className="wide">
+              <SwitchRow
+                title="Стажёр"
+                on={form.isTrainee}
+                onToggle={() => setForm((f) => ({ ...f, isTrainee: !f.isTrainee }))}
+                hint={form.isTrainee
+                  ? "Заявки и звонки клиентов не получает, учится на тренировках. Выпустить в агенты можно в его карточке."
+                  : "Обычный агент: сразу получает заявки и звонки клиентов."}
               />
-              <span>
-                <span className="lab">Стажёр</span>
-                <span className="msg" style={{ display: "block" }}>
-                  {form.isTrainee ? "Живые заявки и звонки не идут, учится на тренировках. Выпустить в агенты можно в карточке." : "Обычный агент: сразу получает заявки."}
-                </span>
-              </span>
-            </label>
+            </div>
           )}
           {error && (
             <div className="quiet crit wide" role="alert">
@@ -796,7 +794,7 @@ export function AgentsSection() {
                       номер всё равно можно только в форме ниже. Состояние —
                       отдельным чипом справа, как на образце владельца. */}
                   <span style={{ whiteSpace: "normal" }}>
-                    {ROLE_LABELS[a.role]} · {a.phone}
+                    {ROLE_LABELS[a.role]}{a.isTrainee ? ", стажёр" : ""} · {a.phone}
                   </span>
                   {/* Шабнам (25.11.2026): узнаёт ли помощница этого сотрудника в Telegram. */}
                   {a.isActive && a.telegramLinked !== undefined && (

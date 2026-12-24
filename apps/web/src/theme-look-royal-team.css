@@ -604,7 +604,9 @@
 :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-note[data-tone="warn"] { background: var(--rh-ui-warn-soft); color: var(--rh-ui-warn); }
 :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-note[data-tone="crit"] { background: var(--rh-ui-crit-soft); color: var(--rh-ui-crit-text); }
 :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-note[data-tone="ok"] { background: var(--rh-ui-ok-soft); color: var(--rh-ui-ok); }
-@media (min-width: 1024px) {
+/* Кнопки в строку с именем — только когда хватает места (24.12.2026): на 1024 с
+   боковой панелью кнопки забирали всю ширину, и имя вставало столбиком по букве. */
+@media (min-width: 1280px) {
   :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-hero { grid-template-columns: auto minmax(0, 1fr) auto; padding: 24px; }
   :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-acts { grid-column: auto; justify-content: flex-end; }
   :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-notes { grid-column: 2 / -1; }

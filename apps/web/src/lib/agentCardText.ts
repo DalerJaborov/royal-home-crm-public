@@ -23,7 +23,8 @@ export function deviceKindLabel(device: string | null): string | null {
 /** Строка под именем в шапке: роль · онлайн/был(а) в сети · устройство ·
  *  отсутствие. Общая для ПК и телефона — блок 1 задания. */
 export function headerSubtitle(roleLabel: string, live: AgentLive | undefined, member: TeamMember | undefined): string {
-  const parts = [roleLabel];
+  // Стажёр (24.12.2026): видно сразу под именем — заявки ему не идут, пока не выпустят.
+  const parts = [member?.isTrainee ? `${roleLabel}, стажёр` : roleLabel];
   if (live) {
     parts.push(
       live.now.online
