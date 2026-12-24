@@ -1304,7 +1304,7 @@
     },
     "apps/api/src/routes/properties/crud.ts": {
       "count": 10,
-      "danger": 37,
+      "danger": 36,
       "reason": "учтено при вводе сторожа: ответ REST"
     },
     "apps/api/src/routes/properties/deleteRequests.ts": {

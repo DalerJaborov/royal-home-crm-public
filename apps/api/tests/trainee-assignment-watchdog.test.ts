@@ -95,6 +95,7 @@ const RAW_REVIEWED: Record<string, string> = {
   "lib/clientTransfer.ts": "блокировка и передача одной карточки",
   "lib/dealWrites.ts": "запись сделки одной карточки",
   "lib/duplicateReview.ts": "дубли по телефону; у учебных номер +000, совпасть не может",
+  "lib/messageEdits.ts": "правка сообщения клиентом: блокировка одной карточки FOR UPDATE и чтение одной переписки по mid, не отчёт; фильтр снял бы замок, а не выборку",
   "lib/ownerVerificationSources.ts": "блокировка строк карточки FOR UPDATE",
   "lib/sellerCardState.ts": "состояние одной карточки продавца",
   "lib/staffLive.ts": "живой экран одного сотрудника, стажёр видит своё",

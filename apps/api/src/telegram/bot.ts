@@ -391,6 +391,19 @@ async function dispatchTelegramUpdate(update: TelegramUpdate): Promise<TelegramU
     return;
   }
   if (update.edited_message) {
+    // Клиент в личном чате исправил сообщение (24.12.2026): та же дверь правок, что у Meta (lib/messageEdits.ts).
+    const edited = update.edited_message;
+    const editedText = edited.text ?? edited.caption;
+    const editsOn = edited.chat?.type === "private" && typeof editedText === "string"
+      && (await import("../lib/automationSwitches.js").then((m) => m.automationSwitchOn("clientMessageEditsEnabled")).catch(() => false));
+    if (editsOn && typeof editedText === "string") {
+      const { applyClientMessageEdit } = await import("../lib/messageEdits.js");
+      await applyClientMessageEdit({ channel: "TELEGRAM", senderId: String(edited.chat.id), mid: String(edited.message_id), text: editedText,
+        version: typeof edited.edit_date === "number" ? edited.edit_date : null,
+        at: new Date((typeof edited.edit_date === "number" ? edited.edit_date : Math.floor(Date.now() / 1000)) * 1000) }).catch((err) =>
+        console.error("[telegram] правка сообщения клиента:", err instanceof Error ? err.message : err));
+      return;
+    }
     await captureAssistantTelegramContext(update.edited_message, update.update_id);
     return;
   }
@@ -1351,8 +1364,11 @@ async function handleClientMessages(msgs: TelegramIncomingMessage[]): Promise<Te
   /** Реплика клиента вместе с тем, что он к ней приложил. Пустое поле не пишем:
    *  в переписке и так до 40 реплик, лишний ключ у каждой — мусор в базе. */
   const lostNotes = lostAfterStore(fetched, saved.length);
+  // Номер сообщения в Telegram (24.12.2026): по нему правка клиента (edited_message) находит свою реплику, lib/messageEdits.ts.
+  const lastMessageId = msgs[msgs.length - 1]?.message_id;
   const userMessage = (content: string): ChatMessage => ({
     role: "user", content,
+    ...(lastMessageId !== undefined ? { mid: String(lastMessageId) } : {}),
     ...(saved.length > 0 ? { attachments: saved } : {}),
     ...(lostNotes.length > 0 ? { attachmentsLost: lostNotes } : {}),
   });

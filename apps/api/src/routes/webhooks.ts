@@ -140,6 +140,7 @@ import { screenIncomingText } from "../ai/inboundScreen.js";
 import { isDuplicateDelivery, markProcessedMessageComplete, releaseProcessedMessage } from "../lib/webhookDedupe.js";
 import { isHandedToStaff, notifyLateDelivery, staffAnsweredLate } from "../lib/metaInboxReconcile.js";
 import { trackBackgroundTask } from "../lib/shutdownState.js";
+import { handleMessageEditWebhook } from "../lib/messageEdits.js";
 import { leadMagnetSilencesBot, tryLeadMagnetMessage } from "../lib/leadMagnet.js";
 import { isWithinWorkingHours } from "../lib/workingHours.js";
 import { normalizeDigits } from "../lib/shared/phoneText.js";
@@ -1850,6 +1851,8 @@ webhooksRouter.post("/meta", requireMetaSignature, metaChatLimiter, async (req, 
   // без ответа клиенту. До сохранения входящих — чтобы событие было видно, даже если
   // сохранение ответит 503 (повтор Meta даст лишь повтор строки).
   handleWhatsappCallEvents(req.body);
+  // Клиент исправил сообщение (24.12.2026): правка — не новая реплика, свой путь мимо бота (lib/messageEdits.ts).
+  void trackBackgroundTask(handleMessageEditWebhook(req.body));
   // НАШИ НОМЕРА WHATSAPP (27.11.2026, lib/whatsappOwnNumbers.ts): metadata подписанного события называет наш номер
   // цифрами. Запоминаем до приёма — ядру и защите «не отвечать себе» нужен каждый наш номер, а не только получатель.
   // Ничего не бросает; при известном номере — ноль запросов к базе (кэш).

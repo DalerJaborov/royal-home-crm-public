@@ -24,7 +24,8 @@ const { encryptSecret } = await import("../src/crypto.js");
 const { resolveContactProfile, findConversationDossier, mergeContactProfilesInTransaction } = await import("../src/lib/contactProfiles.js");
 const { ensureScopedBotConversation } = await import("../src/lib/customerConversationScope.js");
 const { loadCustomerStateSnapshot } = await import("../src/lib/customerState.js");
-const { customerMemoryFenceMatches } = await import("../src/lib/customerAgentVerifiedContext.js");
+const { customerExactFenceMatches, customerMemoryFenceMatches } = await import("../src/lib/customerAgentVerifiedContext.js");
+const { readCustomerMemoryFloor } = await import("../src/lib/customerMemoryContinuity.js");
 const { ownBotConversationWhere } = await import("../src/lib/ownBotConversationScope.js");
 const { createCustomerAgentProviderSnapshot } = await import("../src/ai/customerAgentProviderConfig.js");
 const { registerCurrentCustomerAgentRevision } = await import("../src/lib/customerAgentRegistration.js");
@@ -253,7 +254,7 @@ describe("досье собеседника в чатах ядра", () => {
     expect(after.ownershipEpoch).toBe(before.ownershipEpoch);
     // Ровно это правило решает, помнит ли бот свои прошлые реплики (customerAgentVerifiedContext.ts) и выбор «второй»
     // (customerSearchSelection.ts: ревизия ответа с вариантами = текущей).
-    expect(customerMemoryFenceMatches(before, after)).toBe(true);
+    expect(customerExactFenceMatches(before, after)).toBe(true);
     expect(shownBinding.every(rev => rev === String(after.bindingRevision))).toBe(true);
     // Клиент пишет «второй»; задание досье срабатывает посреди этого хода — ход не удержан.
     customer.onModel(async () => { await conversationDossierJob.run({ version: 1, conversationId }, { attempt: 1 }); });
@@ -263,7 +264,7 @@ describe("досье собеседника в чатах ядра", () => {
     expect((await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: second } })).processingState).toBe("PLANNED");
     // Ответ на «второй» идёт с той же привязкой, что и ответ с вариантами: выбор из них остаётся действительным.
     expect(await partBindings(answer)).toEqual(answer.map(() => shownBinding[0]));
-    expect(customerMemoryFenceMatches(before, await fenceOf(conversationId))).toBe(true);
+    expect(customerExactFenceMatches(before, await fenceOf(conversationId))).toBe(true);
     expect(await profileOf(conversationId)).toBeNull();
     // Повтор безопасен: то же досье, второго нет.
     expect(await dossierOf(conversationId)).toBe(profileId);
@@ -285,7 +286,7 @@ describe("досье собеседника в чатах ядра", () => {
     expect(await profileOf(conversationId)).toBeNull();
     const after = await fenceOf(conversationId);
     expect(after.bindingRevision).toBe(before.bindingRevision);
-    expect(customerMemoryFenceMatches(before, after)).toBe(true);
+    expect(customerExactFenceMatches(before, after)).toBe(true);
     const again = await backfillChatDossiers({ apply: true, conversationIds: [conversationId] });
     expect(again).toMatchObject({ scanned: 1, found: 1, created: 0, failed: 0 });
     expect(await dossierOf(conversationId)).toBe(profileId);
@@ -297,7 +298,7 @@ describe("досье собеседника в чатах ядра", () => {
     expect(await partBindings(answer)).toEqual(answer.map(() => shownBinding[0]));
   });
 
-  it("контроль: если бы ссылку старого чата поставили после хода (как было), ревизия сдвинулась бы и бот потерял бы память", async () => {
+  it("контроль: ссылка старого чата после хода сдвигает ревизию (ход и действия — строго), но память бота переживает её (поток V)", async () => {
     const customer = await coreCustomer();
     const { conversationId } = await oldChatWithReply(customer, "Здравствуйте");
     const before = await fenceOf(conversationId);
@@ -306,7 +307,9 @@ describe("досье собеседника в чатах ядра", () => {
     await prisma.botConversation.update({ where: { id: conversationId }, data: { contactProfileId: stray.id } });
     const after = await fenceOf(conversationId);
     expect(after.bindingRevision).not.toBe(before.bindingRevision);
-    expect(customerMemoryFenceMatches(before, after)).toBe(false);
+    expect(customerExactFenceMatches(before, after)).toBe(false);
+    // Пустое досье → досье — тот же человек: прошлые реплики остаются памятью (lib/customerMemoryContinuity.ts).
+    expect(customerMemoryFenceMatches(before, after, await readCustomerMemoryFloor(after.inquiryId))).toBe(true);
   });
 
   it("контроль: запись ссылки посреди хода удерживает ответ", async () => {

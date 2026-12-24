@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4799,
+  "forks": 4801,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -17966,37 +17966,6 @@
    "tree": [
     {
      "k": "do",
-     "t": "const storedPhones = await prisma.client.findUnique({ where: { id: req.params.id }, select: { phone: true, wh…",
-     "a": [
-      "читает в базе: client"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedPhones, [\"phone\", \"whats…",
-     "a": [
-      "проверяет данные схемой clientUpdateSchema"
-     ],
-     "c": []
-    },
-    {
-     "k": "if",
-     "t": "!parsed.success",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
-       "a": [
-        "ответ 400 — «Неверные данные»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "do",
      "t": "const ownAgentId = scopeToOwnAgent(req);",
      "a": [
       "зовёт scopeToOwnAgent()"
@@ -18074,6 +18043,29 @@
        "t": "return res.status(403).json({ error: patchDenied });",
        "a": [
         "ответ 403"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, existing, [\"phone\", \"whatsappP…",
+     "a": [
+      "проверяет данные схемой clientUpdateSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
+       "a": [
+        "ответ 400 — «Неверные данные»"
        ],
        "c": []
       }
@@ -60600,37 +60592,6 @@
     },
     {
      "k": "do",
-     "t": "const storedOwner = await prisma.property.findUnique({ where: { id: req.params.id }, select: { ownerContact: …",
-     "a": [
-      "читает в базе: property"
-     ],
-     "c": []
-    },
-    {
-     "k": "do",
-     "t": "const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedOwner, [\"ownerContact\"…",
-     "a": [
-      "проверяет данные схемой propertyUpdateSchema"
-     ],
-     "c": []
-    },
-    {
-     "k": "if",
-     "t": "!parsed.success",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
-       "a": [
-        "ответ 400 — «Неверные данные»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "do",
      "t": "const registryChoice = registryChoiceBodySchema.safeParse(req.body ?? {});",
      "a": [
       "проверяет данные схемой registryChoiceBodySchema"
@@ -60685,6 +60646,29 @@
        "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
        "a": [
         "ответ 403 — «Недостаточно прав»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "do",
+     "t": "const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, existing, [\"ownerContact\"]));",
+     "a": [
+      "проверяет данные схемой propertyUpdateSchema"
+     ],
+     "c": []
+    },
+    {
+     "k": "if",
+     "t": "!parsed.success",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(400).json({ error: \"Неверные данные\", details: parsed.error.flatten() });",
+       "a": [
+        "ответ 400 — «Неверные данные»"
        ],
        "c": []
       }
@@ -60903,12 +60887,12 @@
     },
     {
      "k": "if",
-     "t": "data.ownerContact?.trim() && phoneTail(data.ownerContact) !== phoneTail(existing.ownerContact ?? \"\")",
+     "t": "newOwnerPhones.length && phoneTail(newOwnerPhones[0]) !== phoneTail(ownerContactPhones(existing.ownerContact)…",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "const staffMatch = await findStaffPhone([data.ownerContact]);",
+       "t": "const staffMatch = await findStaffPhone(newOwnerPhones);",
        "a": [
         "зовёт findStaffPhone()"
        ],
@@ -88041,6 +88025,14 @@
     },
     {
      "k": "do",
+     "t": "void trackBackgroundTask(handleMessageEditWebhook(req.body));",
+     "a": [
+      "зовёт trackBackgroundTask()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "await learnWhatsappOwnNumbersFromWebhook(req.body);",
      "a": [
       "зовёт learnWhatsappOwnNumbersFromWebhook()"
@@ -111688,6 +111680,29 @@
        ],
        "c": [
         {
+         "k": "do",
+         "t": "const editsOn = await automationSwitchOn(\"clientMessageEditsEnabled\").catch(()",
+         "a": [
+          "зовёт automationSwitchOn()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "editsOn",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await sweepPendingMessageEdits(now).catch((err)",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
          "k": "try",
          "t": "пробует",
          "a": [],
@@ -111806,6 +111821,21 @@
                "t": "continue;",
                "a": [
                 "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "editsOn",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId]…",
+               "a": [
+                "запись в журнал ошибок"
                ],
                "c": []
               }

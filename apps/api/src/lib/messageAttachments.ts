@@ -135,7 +135,7 @@ export function presentMessages(
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
     if (!entry || typeof entry !== "object") return [];
-    const { role, content, attachments, attachmentsLost, by, at, mid, mid2, replyToMid, deliveryStatus, translatedRu } = entry as {
+    const { role, content, attachments, attachmentsLost, by, at, mid, mid2, replyToMid, deliveryStatus, translatedRu, editedAt } = entry as {
       role?: unknown;
       content?: unknown;
       attachments?: unknown;
@@ -147,6 +147,7 @@ export function presentMessages(
       replyToMid?: unknown;
       deliveryStatus?: unknown;
       translatedRu?: unknown;
+      editedAt?: unknown;
     };
     const DELIVERY_STATUSES = ["sent", "delivered", "read", "failed"];
     if (role !== "user" && role !== "assistant") return [];
@@ -193,6 +194,8 @@ export function presentMessages(
               ? translatedRu
               : maskPhonesForReader(translatedRu).text
             : undefined,
+        // Клиент исправил сообщение (24.12.2026): только отметка времени, прежний текст наружу не отдаётся.
+        editedAt: typeof editedAt === "string" ? editedAt : undefined,
       },
     ];
   });

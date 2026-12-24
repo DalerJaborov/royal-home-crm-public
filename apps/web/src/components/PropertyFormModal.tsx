@@ -29,7 +29,7 @@ import {
   type NewBuildPhase,
   type PropertyDetailKey,
   isPlausibleOwnerContact,
-  phoneDigitProblemFormError,
+  ownerContactFormError,
 } from "@royal-home/shared";
 import { useDistricts } from "../hooks/useDistricts";
 import { useCreateProperty, useUpdateProperty } from "../hooks/useProperties";
@@ -539,7 +539,7 @@ export function PropertyFormModal({
         return "В номере должно быть девять цифр после кода страны";
       }
       // То же правило длины, что на сервере (24.12.2026): «+992» и восемь цифр раньше проходило.
-      if (!isPlausibleOwnerContact(form.ownerContact)) return phoneDigitProblemFormError(form.ownerContact);
+      if (!isPlausibleOwnerContact(form.ownerContact)) return ownerContactFormError(form.ownerContact);
     }
     return null;
   }

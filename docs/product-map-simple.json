@@ -16,10 +16,10 @@
   "paths": 830,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4760,
+  "conditions": 4762,
   "untranslatedUnique": 582,
   "untranslatedTotal": 729,
-  "partialUnique": 1267,
+  "partialUnique": 1268,
   "translatedShare": 85
  },
  "untranslated": [
@@ -354,7 +354,6 @@
   "data.kind && data.kind !== existing.kind && existing.assignedAgentId && existing.assignedAgentId !== req.agen…",
   "data.notes && typeof data.notes === \"string\" && data.notes.trim().length > 0",
   "data.ownerContact !== undefined && stripOwnerContact(existing, can(req, \"properties.viewOwners\")).ownerContac…",
-  "data.ownerContact?.trim() && phoneTail(data.ownerContact) !== phoneTail(existing.ownerContact ?? \"\")",
   "data.stage && data.stage !== existing.stage",
   "data.stage && data.stage !== existing.stage && req.agent!.id !== existing.agentId",
   "data.stage === \"COMPLETED\" && existing.stage !== \"COMPLETED\" && existing.stage !== \"PENDING_APPROVAL\" && !isD…",
@@ -453,6 +452,7 @@
   "need === \"no\" || (need === \"human\" && !staffSignalAllowed({ on: selfAnswer, kind: commentSignalKind(row.statu…",
   "needsReadReceipt(bot)",
   "needsReadReceipt(tg)",
+  "newOwnerPhones.length && phoneTail(newOwnerPhones[0]) !== phoneTail(ownerContactPhones(existing.ownerContact)…",
   "next.address && next.address !== base.address",
   "nightStart !== undefined && nightStart === nightEnd",
   "now && !now.deletedAt && now.address !== property.address",
@@ -20786,19 +20786,6 @@
    ],
    "tree": [
     {
-     "t": "если данные заполнены неправильно",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: данные неверные: «Неверные данные»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "если нет: такая запись",
      "k": "if",
      "a": [],
@@ -20845,6 +20832,19 @@
      "c": [
       {
        "t": "отказ: не хватает прав",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если данные заполнены неправильно",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: данные неверные: «Неверные данные»",
        "k": "do",
        "a": [],
        "c": []
@@ -48410,19 +48410,6 @@
      ]
     },
     {
-     "t": "если данные заполнены неправильно",
-     "k": "if",
-     "a": [],
-     "c": [
-      {
-       "t": "отказ: данные неверные: «Неверные данные»",
-       "k": "do",
-       "a": [],
-       "c": []
-      }
-     ]
-    },
-    {
      "t": "если нет: success",
      "k": "if",
      "a": [],
@@ -48455,6 +48442,19 @@
      "c": [
       {
        "t": "отказ: не хватает прав: «Недостаточно прав»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если данные заполнены неправильно",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: данные неверные: «Неверные данные»",
        "k": "do",
        "a": [],
        "c": []
@@ -48605,7 +48605,7 @@
      ]
     },
     {
-     "t": "если data.ownerContact?.trim() && phoneTail(data.ownerContact) !== phoneTail(existing.ownerContact ?? \"\")",
+     "t": "если newOwnerPhones.length && phoneTail(newOwnerPhones[0]) !== phoneTail(ownerContactPhones(existing.ownerContact)…",
      "k": "if",
      "a": [],
      "c": [
@@ -48623,7 +48623,7 @@
        ]
       }
      ],
-     "raw": "data.ownerContact?.trim() && phoneTail(data.ownerContact) !== phoneTail(existing.ownerContact ?? \"\")"
+     "raw": "newOwnerPhones.length && phoneTail(newOwnerPhones[0]) !== phoneTail(ownerContactPhones(existing.ownerContact)…"
     },
     {
      "t": "если вид — «error»",
@@ -77006,6 +77006,19 @@
        "k": "do",
        "a": [],
        "c": [
+        {
+         "t": "если есть edits on",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
         {
          "t": "пробует сделать",
          "k": "try",
