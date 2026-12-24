@@ -277,6 +277,25 @@ describe("правка сообщения клиентом", () => {
   });
 });
 
+describe("слияние карточек: правки идут вслед за перепиской", () => {
+  it("ждущая правка дубля после слияния — у основной карточки и применяется к перенесённой переписке", async () => {
+    const primary = await card(p9(40));
+    const duplicate = await card(short(41));
+    const sender = `edit-${runId}-merge`;
+    const at = new Date();
+    // Правка пришла раньше сообщения и ждёт; отметка клиента — дубль (как её поставил бы проход по старой переписке).
+    expect(await applyClientMessageEdit({ channel: "FACEBOOK", senderId: sender, mid: "mid-merge", text: "исправлено после слияния", version: 1, at }, at)).toBe("pending");
+    await prisma.messageEditEvent.updateMany({ where: { senderId: sender }, data: { clientId: duplicate } });
+    const conversationId = await chat(duplicate, sender, [{ role: "user", content: "исправлна", at: at.toISOString(), mid: "mid-merge" }], "FACEBOOK");
+    const { mergeClients } = await import("../src/lib/clientMerge.js");
+    await mergeClients(primary, duplicate, agentId, "тест: слияние с ждущей правкой");
+    expect((await prisma.messageEditEvent.findFirstOrThrow({ where: { senderId: sender } })).clientId).toBe(primary);
+    expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId } })).clientId).toBe(primary);
+    await sweepPendingMessageEdits(new Date(at.getTime() + 3 * 60_000));
+    expect((await messageOf(conversationId, "mid-merge")).content).toBe("исправлено после слияния");
+  });
+});
+
 describe("ревью #651, п.2: новый лид — карточки ещё нет, клиент исправил номер", () => {
   it("исправленный номер идёт обычным приёмом заявок: сторож лидов снова видит переписку с верным номером", async () => {
     const sender = `edit-${runId}-lead`;

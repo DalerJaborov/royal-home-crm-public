@@ -470,6 +470,9 @@ export const MERGE_LINKS_MOVED = [
   // Вопрос Шабнам о показе (22.11.2026): идёт вслед за показом (Interaction) к основной карточке,
   // иначе ответ агента записал бы показ удалённому дублю.
   "ShowingQuestion.clientId",
+  // Правка сообщения клиентом (24.12.2026, lib/messageEdits.ts): ждущая правка идёт вслед за перепиской к основной
+  // карточке; применённая — история правок той же переписки.
+  "MessageEditEvent.clientId",
 ] as const;
 
 /** Ссылки, которые при слиянии намеренно остаются у дубля. */
@@ -531,6 +534,7 @@ async function moveRemainingClientLinks(tx: TxClient, from: string, to: string):
   if (!primaryFacts) await tx.sellerObjectFacts.updateMany(move);
   await tx.whatsAppFirstContact.updateMany(move);
   await tx.showingQuestion.updateMany(move);
+  await tx.messageEditEvent.updateMany(move);
 }
 
 /** Cancel before open-task reassignment so historical assignees stay intact. */
