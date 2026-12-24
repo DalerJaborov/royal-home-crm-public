@@ -107,9 +107,12 @@ export function assessAiOutcomeConfidence(
 export async function applyAiCallOutcome(input: AiOutcomeCandidate): Promise<boolean> {
   const interaction = await prisma.interaction.findUnique({
     where: { id: input.interactionId },
-    select: { id: true, notes: true, outcome: true, outcomeSource: true, clientId: true },
+    select: { id: true, notes: true, outcome: true, outcomeSource: true, clientId: true, answeredByRobot: true },
   });
   if (!interaction) return false;
+  // Трубку взял робот (lib/telephony/robotAnsweredSettle.ts): итог уже решён фактами («не ответил» у голосовой почты
+  // клиента, никакого — если сторону не узнать); ИИ не пишет «поговорили» или недозвон клиента поверх.
+  if (interaction.answeredByRobot) return false;
   /**
    * Кто-то уже записал ЖИВОЙ исход — не перезаписываем: агент руками (форма
    * «Как прошёл звонок», outcomeSource="HUMAN") или более ранний проход разбора

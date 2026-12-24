@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import bcrypt from "bcrypt";
 import { prisma } from "../src/db.js";
 import { fetchLastCallContactByClient } from "../src/lib/botPauseWatch.js";
-import { ROBOT_TASK_TEXT, settleRobotAnsweredCall } from "../src/lib/telephony/robotAnsweredSettle.js";
+import { dismissRobotMarkAfterHumanOutcome, ROBOT_TASK_TEXT, settleRobotAnsweredCall } from "../src/lib/telephony/robotAnsweredSettle.js";
+import { applyAiCallOutcome } from "../src/lib/aiCallOutcome.js";
 
 /**
  * ЗВОНОК «СНАЧАЛА АГЕНТ», ТРУБКУ АГЕНТА ВЗЯЛ ЕГО АВТООТВЕТЧИК (24.12.2026). Форма живого случая: клиент 23 секунды
@@ -20,9 +21,10 @@ describe("ответил робот агента — не разговор", () 
   const tail = String(runId).slice(-6);
   let agentId = "";
   const clients: string[] = [];
+  const otherAgents: string[] = [];
 
   const makeClient = async (n: number) => {
-    const c = await prisma.client.create({ data: { fullName: `Робот-тест ${runId}-${n}`, phone: `+99200${n}${tail}`, source: "INSTAGRAM",
+    const c = await prisma.client.create({ data: { fullName: `Робот-тест ${runId}-${n}`, phone: `+9920${String(n).padStart(2, "0")}${tail}`, source: "INSTAGRAM",
       assignedAgentId: agentId, acceptedAt: new Date(), assignedAt: new Date(Date.now() - 3_600_000) } });
     clients.push(c.id);
     return c.id;
@@ -41,77 +43,153 @@ describe("ответил робот агента — не разговор", () 
     await prisma.outboundRedial.deleteMany({ where: { clientId: { in: clients } } });
     await prisma.interaction.deleteMany({ where: { clientId: { in: clients } } });
     await prisma.client.deleteMany({ where: { id: { in: clients } } });
-    await prisma.agent.deleteMany({ where: { id: agentId } });
+    await prisma.agent.deleteMany({ where: { id: { in: [agentId, ...otherAgents] } } });
   });
 
-  it("живой случай: попытка — «агент не снял», задача «Дозвониться» снова открыта, автодозвон закрыт, контактом не считается", async () => {
-    const clientId = await makeClient(1);
+  const openDuty = async (clientId: string, robotCallId: string, extra: Record<string, unknown> = {}) => {
     const task = await prisma.interaction.create({ data: { clientId, agentId, type: "SYSTEM", notes: "Дозвониться до клиента: новая заявка",
-      nextAction: "Дозвониться до клиента: новая заявка", nextActionDate: new Date(Date.now() - 3_600_000) } });
-    const robotCall = await call(clientId, ROBOT_AT_AGENT);
-    // Тик закрыл задачу как «поговорили» и автодозвон как «ответил» — до того, как пришла расшифровка.
-    await prisma.interaction.update({ where: { id: task.id }, data: { completedAt: new Date(), nextAction: null, nextActionDate: null } });
+      completedAt: new Date(), nextAction: null, nextActionDate: null } });
+    // Тик закрыл задачу как «поговорили» — до того, как пришла расшифровка.
     const duty = await prisma.mustReachDuty.create({ data: { clientId, cause: "new_lead", triggerAt: new Date(Date.now() - 3_600_000),
-      interactionId: task.id, agentId, status: "closed", deadlineAt: new Date(Date.now() + 3_600_000), closedAt: new Date(), closeReason: "talked" } });
+      interactionId: task.id, agentId, status: "closed", deadlineAt: new Date(Date.now() + 3_600_000), closedAt: new Date(), closeReason: "talked",
+      missedDays: 2, ...extra } });
+    void robotCallId;
+    return { task, duty };
+  };
+
+  it("живой случай (сначала агент, мобильный): сторона неизвестна — не разговор и не недозвон клиента, задача снова открыта, серия закрыта", async () => {
+    const clientId = await makeClient(1);
+    const robotCall = await call(clientId, ROBOT_AT_AGENT, { agentLeg: "mobile" });
+    const { task, duty } = await openDuty(clientId, robotCall.id);
     const redial = await prisma.outboundRedial.create({ data: { clientId, agentId, phone: `+99200100${tail}`.slice(0, 13), status: "done",
       lastOutcome: "answered", closedReason: "answered", lastInteractionId: robotCall.id, nextAttemptAt: new Date(), mode: "agent_first" } });
 
-    expect(await settleRobotAnsweredCall(robotCall.id)).toBe("agent");
+    expect(await settleRobotAnsweredCall(robotCall.id)).toBe("unknown");
 
     const after = await prisma.interaction.findUniqueOrThrow({ where: { id: robotCall.id } });
-    expect(after.answeredByRobot).toBe("agent");
+    expect(after.answeredByRobot).toBe("unknown");
     expect(after.callAttempt).toBe("AGENT_NO_PICKUP");
-    expect(after.outcome).toBe("NO_ANSWER");
+    expect(after.outcome).toBeNull(); // не недозвон клиента: в серию «не отвечает» не идёт
     const dutyAfter = await prisma.mustReachDuty.findUniqueOrThrow({ where: { id: duty.id } });
     expect(dutyAfter.status).toBe("open");
-    expect(dutyAfter.closeReason).toBeNull();
+    expect(dutyAfter.missedDays).toBe(2);
     const taskAfter = await prisma.interaction.findUniqueOrThrow({ where: { id: task.id } });
     expect(taskAfter.completedAt).toBeNull();
-    expect(taskAfter.nextAction).toBe(ROBOT_TASK_TEXT.agent);
-    expect(taskAfter.nextAction).toMatch(/автоответчик.*Перезвоните сами/u);
+    expect(taskAfter.nextAction).toBe(ROBOT_TASK_TEXT.unknown);
     const redialAfter = await prisma.outboundRedial.findUniqueOrThrow({ where: { id: redial.id } });
     expect(redialAfter.status).toBe("done");
-    expect(redialAfter.lastOutcome).toBe("agent_robot");
+    expect(redialAfter.closedReason).toBe("robot_unknown");
     expect((await fetchLastCallContactByClient([clientId])).has(clientId)).toBe(false);
+    // ИИ-итог поверх отметки не пишется.
+    expect(await applyAiCallOutcome({ interactionId: robotCall.id, agentId, clientId, transcriptLength: 5000, outcome: "WAITING_CALL",
+      nextAction: null, showingAt: null, callbackAt: null, summary: "Клиент ждёт звонка" })).toBe(false);
     // Повтор (пере-расшифровка, гонка) ничего не меняет.
     expect(await settleRobotAnsweredCall(robotCall.id)).toBeNull();
     expect(await prisma.mustReachDuty.count({ where: { clientId } })).toBe(1);
   });
 
-  it("автодозвон ещё не разобран тиком — серия закрывается сразу, снова агенту не наберёт", async () => {
-    const clientId = await makeClient(2);
-    const robotCall = await call(clientId, ROBOT_AT_AGENT);
+  it("метки расшифровки перепутаны — сторону решает станция, а не «Агент:/Клиент:»", async () => {
+    const swapped = ROBOT_AT_AGENT.replace(/^Агент:/gmu, "X:").replace(/^Клиент:/gmu, "Агент:").replace(/^X:/gmu, "Клиент:");
+    const viaMobile = await call(await makeClient(2), swapped, { agentLeg: "mobile" });
+    expect(await settleRobotAnsweredCall(viaMobile.id)).toBe("unknown");
+    const viaExtension = await call(await makeClient(3), ROBOT_AT_AGENT, { agentLeg: "extension" });
+    expect(await settleRobotAnsweredCall(viaExtension.id)).toBe("client");
+  });
+
+  it("автодозвон ещё не разобран тиком, сторона неизвестна — серия закрывается сразу, тем же путём не наберёт", async () => {
+    const clientId = await makeClient(4);
+    const robotCall = await call(clientId, ROBOT_AT_AGENT, { agentLeg: "mobile" });
     const redial = await prisma.outboundRedial.create({ data: { clientId, agentId, phone: `+99200200${tail}`.slice(0, 13), status: "pending",
       lastOutcome: "answered", lastInteractionId: robotCall.id, nextAttemptAt: new Date(), mode: "agent_first" } });
-    expect(await settleRobotAnsweredCall(robotCall.id)).toBe("agent");
+    expect(await settleRobotAnsweredCall(robotCall.id)).toBe("unknown");
     const r = await prisma.outboundRedial.findUniqueOrThrow({ where: { id: redial.id } });
     expect(r.status).toBe("gave_up");
-    expect(r.closedReason).toBe("agent_robot");
+    expect(r.closedReason).toBe("robot_unknown");
     // Задачи «Дозвониться» не было — запись в истории.
-    expect(await prisma.interaction.count({ where: { clientId, type: "SYSTEM", notes: ROBOT_TASK_TEXT.agent } })).toBe(1);
+    expect(await prisma.interaction.count({ where: { clientId, type: "SYSTEM", notes: ROBOT_TASK_TEXT.unknown } })).toBe(1);
+  });
+
+  it("голосовая почта клиента (плечо агента — внутренний): обычный недозвон, серия снова в очереди, не «сдался»", async () => {
+    const clientId = await makeClient(5);
+    const vm = await call(clientId, ["Агент: Алло, здравствуйте.",
+      "Клиент: Здравствуйте! Вызываемый абонент не отвечает, оставьте сообщение после сигнала.", "Агент: Перезвоню."].join("\n"), { agentLeg: "extension" });
+    const redial = await prisma.outboundRedial.create({ data: { clientId, agentId, phone: `+99200500${tail}`.slice(0, 13), status: "done",
+      lastOutcome: "answered", closedReason: "answered", lastInteractionId: vm.id, nextAttemptAt: new Date(), mode: "agent_first" } });
+    expect(await settleRobotAnsweredCall(vm.id)).toBe("client");
+    const after = await prisma.interaction.findUniqueOrThrow({ where: { id: vm.id } });
+    expect(after.callAttempt).toBe("NO_ANSWER");
+    expect(after.outcome).toBe("NO_ANSWER");
+    const r = await prisma.outboundRedial.findUniqueOrThrow({ where: { id: redial.id } });
+    expect(r.status).toBe("pending");
+    expect(r.lastOutcome).toBe("no_answer");
+    expect(r.settledAt).toBeNull();
   });
 
   it("ложная тревога: настоящий разговор с упоминанием автоответчика остаётся разговором", async () => {
-    const clientId = await makeClient(3);
-    const talk = await call(clientId, REAL_TALK);
+    const clientId = await makeClient(6);
+    const talk = await call(clientId, REAL_TALK, { agentLeg: "mobile" });
     expect(await settleRobotAnsweredCall(talk.id)).toBeNull();
     const after = await prisma.interaction.findUniqueOrThrow({ where: { id: talk.id } });
     expect(after.callAttempt).toBe("TALKED");
     expect(after.answeredByRobot).toBeNull();
   });
 
-  it("итог, поставленный человеком, главнее", async () => {
-    const clientId = await makeClient(4);
-    const manual = await call(clientId, ROBOT_AT_AGENT, { outcome: "POSITIVE", outcomeSource: "HUMAN" });
+  it("итог человека главнее — и на самом звонке, и отдельной записью после него", async () => {
+    const manual = await call(await makeClient(7), ROBOT_AT_AGENT, { outcome: "WAITING_CALL", outcomeSource: "HUMAN", agentLeg: "mobile" });
     expect(await settleRobotAnsweredCall(manual.id)).toBeNull();
     expect((await prisma.interaction.findUniqueOrThrow({ where: { id: manual.id } })).callAttempt).toBe("TALKED");
+    const clientId = await makeClient(8);
+    const robotCall = await call(clientId, ROBOT_AT_AGENT, { agentLeg: "mobile" });
+    await prisma.interaction.create({ data: { clientId, agentId, type: "CALL", notes: "Поговорили", outcome: "WAITING_CALL" } });
+    expect(await settleRobotAnsweredCall(robotCall.id)).toBeNull();
   });
 
-  it("голосовая почта клиента — обычный недозвон клиента, не «агент не снял»", async () => {
-    const clientId = await makeClient(5);
-    const vm = await call(clientId, ["Агент: Алло, здравствуйте.",
-      "Клиент: Здравствуйте! Номер пока не отвечает, оставьте сообщение и я доставлю его абоненту в Telegram.", "Агент: Перезвоню."].join("\n"));
+  it("агент записал итог после отметки — отметка снимается, повторная расшифровка её не вернёт", async () => {
+    const clientId = await makeClient(9);
+    const vm = await call(clientId, ROBOT_AT_AGENT, { agentLeg: "extension" });
     expect(await settleRobotAnsweredCall(vm.id)).toBe("client");
-    expect((await prisma.interaction.findUniqueOrThrow({ where: { id: vm.id } })).callAttempt).toBe("NO_ANSWER");
+    // Так делает POST /clients/:id/interactions: запись итога агента, потом снятие отметки.
+    await prisma.interaction.create({ data: { clientId, agentId, type: "CALL", notes: "Поговорили, ждёт вариантов", outcome: "WAITING_OPTIONS" } });
+    expect(await dismissRobotMarkAfterHumanOutcome(clientId)).toBe(1);
+    const after = await prisma.interaction.findUniqueOrThrow({ where: { id: vm.id } });
+    expect(after.answeredByRobot).toBeNull();
+    expect(after.callAttempt).toBe("TALKED");
+    expect(after.outcome).toBeNull();
+    expect(await settleRobotAnsweredCall(vm.id)).toBeNull();
+  });
+
+  it("после звонка уже был настоящий контакт — задачу не открываем, только строка в истории", async () => {
+    const clientId = await makeClient(10);
+    const robotCall = await call(clientId, ROBOT_AT_AGENT, { agentLeg: "mobile" });
+    const { duty } = await openDuty(clientId, robotCall.id);
+    await prisma.interaction.create({ data: { clientId, agentId, type: "CALL", notes: "Звонок через CRM, разговор 3:10", callAttempt: "TALKED",
+      createdAt: new Date(Date.now() - 30_000) } });
+    expect(await settleRobotAnsweredCall(robotCall.id)).toBe("unknown");
+    expect((await prisma.mustReachDuty.findUniqueOrThrow({ where: { id: duty.id } })).status).toBe("closed");
+    expect(await prisma.interaction.count({ where: { clientId, type: "SYSTEM", notes: ROBOT_TASK_TEXT.unknown } })).toBe(1);
+  });
+
+  it("клиент в Корзине, у другого агента или закрытие ждёт руководителя — задачу не трогаем", async () => {
+    const trashed = await makeClient(11);
+    const c1 = await call(trashed, ROBOT_AT_AGENT, { agentLeg: "mobile" });
+    const d1 = (await openDuty(trashed, c1.id)).duty;
+    await prisma.client.update({ where: { id: trashed }, data: { deletedAt: new Date() } });
+    await settleRobotAnsweredCall(c1.id);
+    expect((await prisma.mustReachDuty.findUniqueOrThrow({ where: { id: d1.id } })).status).toBe("closed");
+
+    const moved = await makeClient(12);
+    const c2 = await call(moved, ROBOT_AT_AGENT, { agentLeg: "mobile" });
+    const d2 = (await openDuty(moved, c2.id)).duty;
+    const other = await prisma.agent.create({ data: { fullName: "Другой агент робот-теста", phone: `+99291${tail}1`.slice(0, 13), role: "AGENT", passwordHash: "x" } });
+    otherAgents.push(other.id);
+    await prisma.client.update({ where: { id: moved }, data: { assignedAgentId: other.id } });
+    await settleRobotAnsweredCall(c2.id);
+    expect((await prisma.mustReachDuty.findUniqueOrThrow({ where: { id: d2.id } })).status).toBe("closed");
+
+    const proposed = await makeClient(13);
+    const c3 = await call(proposed, ROBOT_AT_AGENT, { agentLeg: "mobile" });
+    const d3 = (await openDuty(proposed, c3.id, { status: "proposed", closedAt: null, closeReason: null, proposedAt: new Date() })).duty;
+    await settleRobotAnsweredCall(c3.id);
+    expect((await prisma.mustReachDuty.findUniqueOrThrow({ where: { id: d3.id } })).status).toBe("proposed");
   });
 });

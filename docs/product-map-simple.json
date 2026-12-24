@@ -16,7 +16,7 @@
   "paths": 830,
   "cron": 176,
   "jobs": 39,
-  "conditions": 4744,
+  "conditions": 4745,
   "untranslatedUnique": 580,
   "untranslatedTotal": 727,
   "partialUnique": 1264,
@@ -17811,6 +17811,12 @@
        "c": []
       }
      ]
+    },
+    {
+     "t": "если вид — «CALL» и есть ответ и ответ не «NO_ANSWER»",
+     "k": "if",
+     "a": [],
+     "c": []
     },
     {
      "t": "если вид — «SHOWING» и есть объект",
