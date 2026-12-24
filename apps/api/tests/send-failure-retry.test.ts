@@ -125,7 +125,8 @@ describe("findStuckConversations — ответ бота не дошёл", () =>
     expect((await findOurStuck()).map((r) => r.id)).not.toContain(conv.id);
   });
 
-  it("«не пишите мне» (optedOutAt) исключает недоставленный ответ тоже", async () => {
+  // С 24.12.2026 отметка закрывает только НАШУ инициативу (lib/customerOptOut.ts): ответ на собственный вопрос человека досылаем.
+  it("«не пишите мне» (optedOutAt) не мешает дослать ответ на вопрос самого человека", async () => {
     const now = new Date();
     const conv = await makeConversation("failed-optout", {
       optedOutAt: new Date(),
@@ -135,6 +136,6 @@ describe("findStuckConversations — ответ бота не дошёл", () =>
       ],
     });
 
-    expect((await findOurStuck()).map((r) => r.id)).not.toContain(conv.id);
+    expect((await findOurStuck()).map((r) => r.id)).toContain(conv.id);
   });
 });
