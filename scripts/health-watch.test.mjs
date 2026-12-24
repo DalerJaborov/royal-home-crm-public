@@ -36,8 +36,10 @@ printf '%s\\n%s' "$body" "$code"`);
   stub(bin, "docker", `
 case "$1" in
   restart) echo "restart \${@: -1}" >> "${log}";;
-  inspect) cat "${dir}/api_health" 2>/dev/null || echo unhealthy;;
+  ps) [ -f "${dir}/containers" ] && echo ids;;
+  inspect) case "$*" in *RestartCount*) cat "${dir}/containers"; exit 0;; esac; cat "${dir}/api_health" 2>/dev/null || echo unhealthy;;
 esac`);
+  stub(bin, "journalctl", `cat "${dir}/kernel" 2>/dev/null; exit 0`);
   // flock: замок самого сторожа (fd) свободен; замок выката — по файлу-флагу.
   stub(bin, "flock", `
 [ "$2" = "9" ] && exit 0
@@ -192,6 +194,57 @@ test("старый API без глубокой проверки — судит �
     s.answer(404);
     for (let i = 0; i < 5; i++) s.run();
     assert.equal(s.restarts().filter((r) => r.includes("worker")).length, 0);
+  } finally {
+    s.done();
+  }
+});
+
+test("контейнер упал и поднялся сам: одно сообщение в сутки, с числом падений и причиной", (t) => {
+  if (process.platform === "win32") return t.skip("сторож живёт на Linux-сервере");
+  const s = setup();
+  const containers = (...rows) => writeFileSync(path.join(s.dir, "containers"), rows.join("\n") + "\n");
+  try {
+    s.answer(200, HEALTHY);
+    containers("/crm-api aaa 5", "/site bbb 0");
+    s.run();
+    assert.deepEqual(s.alerts(), [], "прошлые падения при первом взгляде не пересказываем");
+
+    writeFileSync(path.join(s.dir, "kernel"), "kernel: oom-kill:constraint=CONSTRAINT_MEMCG,oom_memcg=/docker-aaa.scope\n");
+    containers("/crm-api aaa 6", "/site bbb 0");
+    s.run();
+    s.run();
+    assert.equal(s.alerts().length, 1);
+    assert.match(s.alerts()[0], /crm-api упал и поднялся сам, раз: 1 \(не хватило памяти\)/);
+
+    // Ещё два падения в те же сутки: молчим, но не забываем.
+    containers("/crm-api aaa 8", "/site bbb 0");
+    s.run();
+    assert.equal(s.alerts().length, 1);
+    s.age("crm-api.selfrestart.alerted", 1500);
+    s.run();
+    assert.equal(s.alerts().length, 2);
+    assert.match(s.alerts()[1], /раз: 2/);
+    assert.deepEqual(s.restarts(), [], "сам никого не перезапускает");
+  } finally {
+    s.done();
+  }
+});
+
+test("выкат пересоздал контейнер (новый Id, счётчик с нуля): это не падение", (t) => {
+  if (process.platform === "win32") return t.skip("сторож живёт на Linux-сервере");
+  const s = setup();
+  const containers = (row) => writeFileSync(path.join(s.dir, "containers"), row + "\n");
+  try {
+    s.answer(200, HEALTHY);
+    containers("/crm-api aaa 3");
+    s.run();
+    containers("/crm-api ccc 0");
+    s.run();
+    s.run();
+    assert.deepEqual(s.calls(), []);
+    containers("/crm-api ccc 1");
+    s.run();
+    assert.match(s.alerts()[0], /crm-api упал.*docker logs crm-api/);
   } finally {
     s.done();
   }
