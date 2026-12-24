@@ -89,7 +89,7 @@ describe("проверка и починка подписки", () => {
   // Правка сообщения клиентом (24.12.2026): желательное поле — отдельным запросом. Отказ Meta на него не портит
   // обязательные и не повторяется каждый обход (сутки).
   it("нет только желательного поля — просит его отдельно; отказ не ломает «всё на месте»", async () => {
-    const calls = stub({ data: [{ subscribed_fields: [...REQUIRED_INSTAGRAM_FIELDS] }] }, { error: { message: "Invalid field: message_edit" } });
+    const calls = stub({ data: [{ subscribed_fields: [...REQUIRED_INSTAGRAM_FIELDS] }] }, { success: false });
     const outcome = await ensureInstagramSubscription("tok-optional-refused");
     expect(outcome.status).toBe("ok");
     if (outcome.status === "ok") expect(outcome.fields).not.toContain("message_edit");

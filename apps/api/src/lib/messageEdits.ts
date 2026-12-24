@@ -200,7 +200,9 @@ export async function reconcileEditedPhone(input: { clientId: string; conversati
     if (await phoneTakenElsewhere(db, client.id, identity)) return { client, kind: "conflict" as const };
     const cardDigits = digitsOf(client.phone ?? "");
     const national = cardDigits.startsWith("992") ? cardDigits.slice(3) : cardDigits.slice(-9);
-    const supplied = !!input.oldText && national.length >= 7 && digitsOf(input.oldText).includes(national) && !digitsOf(input.newText).includes(national);
+    // Прежний номер остался в новом тексте отдельным номером («мой … и жены …») — это второй номер, не исправление.
+    const stillThere = !!client.phone && extractAllPhones(input.newText).some((p) => fullPhoneIdentity(p) === fullPhoneIdentity(client.phone!));
+    const supplied = !!input.oldText && national.length >= 7 && digitsOf(input.oldText).includes(national) && !stillThere;
     const talked = supplied ? await db.interaction.count({ where: { clientId: client.id, type: "CALL", callAttempt: "TALKED" } }) : 0;
     if (supplied && talked === 0) {
       const keepOld = client.phone && looksDialable(client.phone) ? [client.phone] : [];
