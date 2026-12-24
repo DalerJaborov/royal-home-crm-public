@@ -20,6 +20,7 @@ import { clientNamePhoneSafe, phoneSafeText } from "../../lib/clientPhone.js";
 import { investigationViewerRole } from "../../auth/investigations.js";
 import { visibleInteractionWhere } from "../../lib/investigationPrivacy.js";
 import { presentClientTimeline, TIMELINE_INTERACTION_SELECT, timelineQuerySchema } from "./card.js";
+import { foldAutoMatchHistory } from "../../lib/autoMatchHistory.js";
 
 export const trashReviewRouter = Router();
 
@@ -62,7 +63,7 @@ trashReviewRouter.get("/trash/:id/review/timeline", requireAuth, requirePermissi
     select: { id: true, assignedAgentId: true },
   });
   if (!client) return res.status(404).json({ error: "Клиент не найден в Корзине" });
-  const baseWhere = { ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id, ...(type ? { type } : {}) };
+  const baseWhere = foldAutoMatchHistory({ ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id, ...(type ? { type } : {}) });
   const where =
     before && beforeId
       ? { ...baseWhere, OR: [{ createdAt: { lt: before } }, { createdAt: before, id: { lt: beforeId } }] }
@@ -102,7 +103,7 @@ trashReviewRouter.get("/trash/:id/review", requireAuth, requirePermission("archi
   });
   if (!client) return res.status(404).json({ error: "Клиент не найден в Корзине" });
 
-  const interactionWhere = { ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id };
+  const interactionWhere = foldAutoMatchHistory({ ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id });
   const [request, audit, rows, total, manualTrash] = await Promise.all([
     // Причина — из одобренной заявки; отклонённая не причина удаления.
     prisma.clientDeleteRequest.findFirst({

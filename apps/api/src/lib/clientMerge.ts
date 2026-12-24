@@ -10,6 +10,7 @@ import { publishClientUpdated } from "./livePublish.js";
 import { logSystemError } from "./systemError.js";
 import { logTimeline } from "./timeline.js";
 import { moveMustReachOnMerge } from "./mustReachTask.js";
+import { moveAutoMatchNoticesOnMerge } from "./autoMatchHistory.js";
 
 /**
  * ЯДРО СЛИЯНИЯ ДВУХ КАРТОЧЕК ОДНОГО ЧЕЛОВЕКА — вынесено из routes/clients/duplicates.ts
@@ -428,6 +429,9 @@ export const MERGE_LINKS_MOVED = [
   // immutable history; primary rows win. Cases retain original caseKey/epoch.
   "ClientPhoneOrigin.clientId", "InvestigationCase.clientId", "OwnerReportDelivery.sellerClientId",
   "Interaction.clientId",
+  // Дедуп автоподбора (25.12.2026): иначе основной карточке снова пришли бы объекты,
+  // уже предложенные дублю. Пара у обеих — остаётся более свежая (lib/autoMatchHistory.ts).
+  "AutoMatchNotice.clientId",
   // Задача «Дозвониться» (24.12.2026): живая обязанность идёт к основной карточке (moveMustReachOnMerge).
   "MustReachDuty.clientId",
   "Deal.clientId",
@@ -507,6 +511,7 @@ async function moveRemainingClientLinks(tx: TxClient, from: string, to: string):
   await tx.contactProfile.updateMany(move);
   await tx.ownerQuestion.updateMany(move);
   await tx.propertyInterestEvent.updateMany(move);
+  await moveAutoMatchNoticesOnMerge(tx, from, to);
   await tx.postShowingCall.updateMany(move);
   await tx.showingSurveyCall.updateMany(move);
   await tx.sellerProbeCall.updateMany({ where: { sellerClientId: from }, data: { sellerClientId: to } });

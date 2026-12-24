@@ -161,6 +161,7 @@ export async function findRefusedHighScore(since: Date) {
 
 function loadRefusalRows(since: Date) {
   return prisma.interaction.findMany({
+    // auto-match-history: системные записи со своим маркером (отказ).
     where: { ...refusalEventsWhere(), createdAt: { gte: since } },
     orderBy: { createdAt: "desc" },
     take: 500,
@@ -525,6 +526,7 @@ oversightRouter.get("/lead-transfers", async (req, res) => {
 
   const [rows, total] = await Promise.all([
     prisma.interaction.findMany({
+      // auto-match-history: записи о передаче со своим маркером (transferEventsWhere).
       where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * pageSize,

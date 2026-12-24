@@ -86,8 +86,10 @@ async function makeProperty(data: Record<string, unknown> = {}) {
   return p;
 }
 
+/** Кому объект предложен — дедуп автоподбора AutoMatchNotice (25.12.2026, lib/autoMatchHistory.ts). */
 async function autoMatchInteractions(propertyId: string) {
-  return prisma.interaction.findMany({ where: { propertyId, clientId: { in: clientIds }, type: "SYSTEM" } });
+  const notices = await prisma.autoMatchNotice.findMany({ where: { propertyId, clientId: { in: clientIds } } });
+  return notices.map((n) => ({ ...n, matchNotifiedPriceTjs: n.priceTjs }));
 }
 
 beforeAll(async () => {
@@ -268,8 +270,10 @@ describe("Дедуп без парсинга текста", () => {
 
     await notifyWaitingBuyersOfNewProperty(property);
 
+    // Старая строка перенесена в дедуп (запасной путь), новой строки в историю нет.
     const rows = await autoMatchInteractions(property.id);
     expect(rows.filter((r) => r.clientId === client.id)).toHaveLength(1);
+    expect(await prisma.interaction.count({ where: { clientId: client.id, autoMatchDay: { not: null } } })).toBe(0);
   });
 
   it("новая запись узнаётся по propertyId + цене, без обращения к тексту", async () => {

@@ -16,7 +16,7 @@
   "paths": 830,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4759,
+  "conditions": 4758,
   "untranslatedUnique": 582,
   "untranslatedTotal": 729,
   "partialUnique": 1267,
@@ -91524,13 +91524,6 @@
          "k": "do",
          "a": [],
          "c": [
-          {
-           "t": "и так по каждому",
-           "k": "loop",
-           "a": [],
-           "c": [],
-           "more": true
-          },
           {
            "t": "если в notify list количество — «0»",
            "k": "if",

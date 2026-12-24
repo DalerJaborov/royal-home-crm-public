@@ -12,6 +12,7 @@ import { propertyHref } from "./propertyPresenter.js";
 import { safeField } from "./safeField.js";
 import type { AssistantReadToolPlugin } from "./types.js";
 import { propertyField } from "./propertyText.js";
+import { withoutAutoMatch } from "../../../lib/autoMatchHistory.js";
 
 /**
  * get_client_card — КАРТОЧКА КЛИЕНТА ЦЕЛИКОМ С МАСКАМИ (П3, группа «read»).
@@ -73,7 +74,8 @@ export const getClientCardTool: AssistantReadToolPlugin = {
     const visible = visibleInteractionWhere(investigationRole);
     const [lastInteraction, nextTask, nextShowing] = await Promise.all([
       prisma.interaction.findFirst({
-        where: { clientId: client.id, ...visible },
+        // Последний контакт — не строка автоподбора (lib/autoMatchHistory.ts).
+        where: withoutAutoMatch({ clientId: client.id, ...visible }),
         orderBy: { createdAt: "desc" },
         select: { type: true, outcome: true, createdAt: true },
       }),

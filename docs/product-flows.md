@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2628**; вместе с задачами по расписанию и фоновыми заданиями — **4798**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2628**; вместе с задачами по расписанию и фоновыми заданиями — **4797**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -3860,8 +3860,8 @@
 - если access !== "full"
   - return res.json({ items: [], total: 0, hasMore: false });
     · ответ 200
-- const baseWhere: Prisma.InteractionWhereInput = { ...visibleInteractionWhere(investigationViewerRole(req)), c…
-  · зовёт visibleInteractionWhere()
+- const baseWhere: Prisma.InteractionWhereInput = foldAutoMatchHistory({ ...visibleInteractionWhere(investigati…
+  · зовёт foldAutoMatchHistory()
 - const [rows, total] = await Promise.all([ prisma.interaction.findMany({ where, orderBy: [{ createdAt: "desc" …
   · читает в базе: interaction
   · считает в базе: interaction
@@ -4383,8 +4383,8 @@
 - если !client
   - return res.status(404).json({ error: "Клиент не найден в Корзине" });
     · ответ 404 — «Клиент не найден в Корзине»
-- const baseWhere = { ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id, ...(type ?…
-  · зовёт visibleInteractionWhere()
+- const baseWhere = foldAutoMatchHistory({ ...visibleInteractionWhere(investigationViewerRole(req)), clientId: …
+  · зовёт foldAutoMatchHistory()
 - const [rows, total] = await Promise.all([ prisma.interaction.findMany({ where, orderBy: [{ createdAt: "desc" …
   · читает в базе: interaction
   · считает в базе: interaction
@@ -4400,8 +4400,8 @@
 - если !client
   - return res.status(404).json({ error: "Клиент не найден в Корзине" });
     · ответ 404 — «Клиент не найден в Корзине»
-- const interactionWhere = { ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id };
-  · зовёт visibleInteractionWhere()
+- const interactionWhere = foldAutoMatchHistory({ ...visibleInteractionWhere(investigationViewerRole(req)), cli…
+  · зовёт foldAutoMatchHistory()
 - const [request, audit, rows, total, manualTrash] = await Promise.all([ prisma.clientDeleteRequest.findFirst({…
   · читает в базе: clientDeleteRequest
   · читает в базе: auditLog
@@ -21726,7 +21726,7 @@
 - пробует
   - const { scored, skipped, fresh, deferred } = await scoreAllActiveClients();
     · зовёт scoreAllActiveClients()
-    - const active = await prisma.interaction.findMany({ where: { createdAt: { gte: cutoff }, client: { status: { i…
+    - const active = await prisma.interaction.findMany({ where: withoutAutoMatch({ createdAt: { gte: cutoff }, clie…
       · читает в базе: interaction
     - для каждого: const row of active
       - если row.client.aiInsightAt && startedAt - row.client.aiInsightAt.getTime() < NIGHTLY_SCORING_FRESH_MS
@@ -32512,23 +32512,18 @@
     - toNotify = await prisma.$transaction(async (tx)
       · всё внутри — одной транзакцией
       · обращается к базе своим SQL
-      · читает в базе: interaction
       - await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;
         · обращается к базе своим SQL
-      - const already = await tx.interaction.findMany({ where: { propertyId: property.id, clientId: { in: withDistanc…
-        · читает в базе: interaction
-      - для каждого: const a of already
-        - если !lastNotifiedPriceTjs.has(a.clientId)
-          - lastNotifiedPriceTjs.set(a.clientId, a.matchNotifiedPriceTjs != null ? Number(a.matchNotifiedPriceTjs) : null…
-            · дословно из кода
+      - const lastNotifiedPriceTjs = await loadLastAutoMatchNotices(tx, property.id, withDistance.map((c)
+        · зовёт loadLastAutoMatchNotices()
       - если toNotifyList.length === 0
         - return toNotifyList;
           · дословно из кода
-      - для каждого: const client of toNotifyList
-        - const distanceSuffix = client.nearestPlace ? ` — ${describeNearestPlace(client.nearestPlace)}` : "";
-          · зовёт describeNearestPlace()
-        - await logTimeline({ clientId: client.id, actor: { kind: "ai", source: "property-match-filter", subjectAgentId…
-          · зовёт logTimeline()
+      - для каждого: const client of ordered
+        - await recordAutoMatchNotice(tx, client.id, property.id, priceTjs, now);
+          · зовёт recordAutoMatchNotice()
+        - await writeAutoMatchDigest(tx, { clientId: client.id, subjectAgentId: client.assignedAgentId ?? null, item: {…
+          · зовёт writeAutoMatchDigest()
   - если сорвалось
     - console.error("[автоподбор] дедуп/запись хронологии:", err instanceof Error ? err.message : err);
       · пишет строку в журнал сервера

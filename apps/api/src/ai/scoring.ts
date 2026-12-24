@@ -6,6 +6,7 @@ import { callAiText } from "./client.js";
 import { dushanbeWallClock } from "../lib/dushanbeTime.js";
 import { maskPhonesInFreeText } from "../lib/clientPhone.js";
 import { groundInsightDates } from "./insightDates.js";
+import { foldAutoMatchHistory, withoutAutoMatch } from "../lib/autoMatchHistory.js";
 
 /** Сколько последних реплик переписки уходит в модель — тот же потолок, что в
  *  ai/cardFill.ts: диалог короткий, а полная лента росла бы вместе со стоимостью. */
@@ -142,7 +143,9 @@ export async function scoreClient(clientId: string): Promise<{ aiScore: number; 
       where: { id: clientId },
       include: {
         interactions: {
-          where: { investigationOnly: false },
+          // Автоподбор — свёрнуто, строкой на день (lib/autoMatchHistory.ts): иначе из 40
+          // записей для модели до 40 были бы «появился подходящий объект».
+          where: foldAutoMatchHistory({ investigationOnly: false }),
           orderBy: { createdAt: "desc" },
           take: MAX_INTERACTIONS,
           // Кто записал (агент) и о ком запись (держатель карточки у системных) —
@@ -439,10 +442,12 @@ export async function scoreAllActiveClients(options?: {
   const cutoff = new Date(startedAt - 30 * 24 * 60 * 60 * 1000);
 
   const active = await prisma.interaction.findMany({
-    where: {
+    // Строка автоподбора — не активность клиента: без этого условия ночная переоценка
+    // (вызов модели) шла каждому, кому просто подошёл объект (lib/autoMatchHistory.ts).
+    where: withoutAutoMatch({
       createdAt: { gte: cutoff },
       client: { status: { in: [...SCORABLE_CLIENT_STATUSES] }, deletedAt: null },
-    },
+    }),
     orderBy: { createdAt: "desc" },
     distinct: ["clientId"],
     select: { clientId: true, client: { select: { aiInsightAt: true } } },

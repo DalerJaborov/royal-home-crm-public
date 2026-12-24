@@ -2388,6 +2388,8 @@ model Property {
   handoverFromAgent              Agent?                     @relation("PropertyHandoverFrom", fields: [handoverFromAgentId], references: [id], onDelete: SetNull)
   handoverReason                 String?
   interestEvents                 PropertyInterestEvent[]
+  /// Дедуп автоподбора «этому клиенту объект уже предлагали» (25.12.2026, lib/autoMatchHistory.ts).
+  autoMatchNotices               AutoMatchNotice[]
   /// Диалоги бота, в которых речь шла об этом объекте (ConversationProperty).
   conversationLinks              ConversationProperty[]
   siteDays                       SitePropertyDay[]
@@ -4363,6 +4365,8 @@ model Client {
   /// 82-м микрорайоне») — одна точка с радиусом это не покрывает. Фундамент под
   /// гео-подбор объектов (сам подбор делает другой блок, здесь только хранение).
   desiredPlaces                ClientDesiredPlace[]
+  /// Дедуп автоподбора по паре клиент+объект (25.12.2026, lib/autoMatchHistory.ts).
+  autoMatchNotices             AutoMatchNotice[]
 
   propertyOffers PropertyClientOffer[]
   @@index([assignedAgentId])
@@ -5589,6 +5593,9 @@ model Interaction {
   /// не критерий KPI «состоявшийся разговор». Лимит 2 записи в сутки на клиента —
   /// проверяется в routes/clients/interactions.ts, не здесь.
   outsideCrm             Boolean             @default(false)
+  /// УСТАРЕЛО с 25.12.2026: новые записи поле не заполняют — дедуп и цена живут в
+  /// AutoMatchNotice (миграция 20261225070000 перенесла туда последнюю цену каждой пары).
+  /// Поле остаётся ради старых записей (по нему lib/autoMatchHistory.ts узнаёт их).
   /// Цена объекта в сомони на момент автоподбора (12.09.2026, решение владельца
   /// «при снижении цены уведомлять повторно»), заполняется только у записей
   /// АВТОПОДБОРА (notes начинается с AUTO_MATCH_MARKER, см.
@@ -5612,6 +5619,14 @@ model Interaction {
   /// автозадачи заводится без миграции, набор проверяется в коде
   /// (см. AutoTaskKind в lib/autoTasks.ts).
   autoTaskKind           String?
+  /// СУТОЧНАЯ СТРОКА АВТОПОДБОРА (25.12.2026, lib/autoMatchHistory.ts): день по Душанбе.
+  /// Заполнено только у строки «Автоподбор: за день подошло N объектов…» — одна на
+  /// клиента в день, обновляется в течение дня (createdAt не двигается). У старых
+  /// построчных записей автоподбора и у прочих записей — null.
+  autoMatchDay           DateTime?           @db.Date
+  /// Объекты суточной строки: [{ id, shortId, title, drop, near? }] — номера ссылками
+  /// в хронологии (InteractionTimeline.tsx). Только у строк с autoMatchDay.
+  autoMatchItems         Json?
 
   @@index([clientId])
   @@index([agentId])
@@ -5626,6 +5641,30 @@ model Interaction {
   /// Дедуп открытой автозадачи по клиенту+виду (upsertAutoTask) — точечный поиск
   /// вместо полного скана Interaction клиента.
   @@index([clientId, autoTaskKind, completedAt])
+  /// Поиск суточной строки автоподбора клиента (lib/autoMatchHistory.ts).
+  @@index([clientId, autoMatchDay])
+}
+
+/// ДЕДУП АВТОПОДБОРА (25.12.2026): «этому клиенту этот объект уже предлагали и по какой
+/// цене». Раньше дедупом служила сама строка хронологии на каждый объект
+/// (Interaction.matchNotifiedPriceTjs) — история клиента тонула в «Автоподбор: появился
+/// подходящий объект №…». Одна строка на пару; повторное уведомление (подешевел)
+/// обновляет цену и время. Пишется только lib/autoMatchHistory.ts под advisory lock
+/// объекта (lib/propertyMatchFilter.ts). При слиянии карточек переезжает к основной
+/// (конфликт пары — остаётся более свежая запись, lib/clientMerge.ts).
+model AutoMatchNotice {
+  id         String   @id @default(uuid())
+  clientId   String
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  /// Цена объекта в сомони на момент уведомления; null — старая запись без цены
+  /// (падение цены по ней недоказуемо, повтор молчит, как и раньше).
+  priceTjs   Decimal?
+  notifiedAt DateTime @default(now())
+
+  @@unique([clientId, propertyId])
+  @@index([propertyId])
 }
 
 model Deal {
