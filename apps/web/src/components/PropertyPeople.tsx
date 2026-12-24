@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { ownerContactPhones } from "@royal-home/shared";
 import { initials } from "../lib/theme2026";
 import { CallClientButton } from "./CallClientButton";
 import type { Property } from "../types";
@@ -92,6 +93,14 @@ export function ownerVisible(property: Pick<Property, "ownerContactHidden" | "ow
   return !property.ownerContactHidden || !!property.ownerContactMasked || !!property.sellerClient;
 }
 
+/**
+ * Какой номер набирать из поля собственника. В поле бывает два-три номера («93…, 98…»): станции уходит первый,
+ * полным номером. Целиком поле она не наберёт (ревью #650). Не разобралось — номер карточки продавца (undefined).
+ */
+export function ownerCallPhone(ownerContact: string | null | undefined): string | undefined {
+  return ownerContactPhones(ownerContact)[0];
+}
+
 /** Строка собственника: имя, номер (полный или маской — как отдал сервер) и «Позвонить» через CRM. */
 export function OwnerRow({
   property,
@@ -135,7 +144,7 @@ export function OwnerRow({
             <CallClientButton
               clientId={canOpen ? seller!.id : null}
               phone={phone}
-              callPhone={canOpen && fullPhone ? fullPhone : undefined}
+              callPhone={canOpen && fullPhone ? ownerCallPhone(fullPhone) : undefined}
               variant="full"
               label="Позвонить"
               title="Позвонить собственнику через CRM, разговор запишется в карточку продавца"

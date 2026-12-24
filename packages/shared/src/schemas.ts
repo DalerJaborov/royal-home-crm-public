@@ -28,7 +28,7 @@ import {
   type AbsenceKind,
 } from "./enums.js";
 import { isMaskedClientPhone } from "./maskContacts.js";
-import { isPlausibleClientPhone, normalizeStaffPhone, phoneDigitProblemFormError } from "./tajikPhone.js";
+import { isPlausibleClientPhone, normalizePhoneDigits, normalizeStaffPhone, phoneDigitProblemFormError } from "./tajikPhone.js";
 import { normalizeInstagramUrl, isValidInstagramPostUrl } from "./instagramLink.js";
 import { floorRuleError } from "./propertyFinish.js";
 import { propertyFieldRequired, propertyFieldShown, stripPropertyFieldsForType } from "./propertyTypeFields.js";
@@ -649,7 +649,7 @@ export const propertyCreateSchema = propertyBaseSchema.superRefine((data, ctx) =
     // Та же проверка формата, что и у телефона клиента (clientPhoneSchema) — девять
     // значащих цифр после кода страны. Маску («+9929300••456», сервер сам подставит
     // настоящий номер из выбранной карточки продавца) не отвергаем — это не мусор.
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: phoneDigitProblemFormError(data.ownerContact) });
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: ownerContactFormError(data.ownerContact) });
   }
   // ЗАКРЫТЫЙ ОБЪЕКТ СПРАШИВАЕТ РОВНО ДВА ПУНКТА — цену и продавца (владелец
   // 15.09.2026, дословно: «закрытый объект не имеет обязательных пунктов, кроме
@@ -767,7 +767,7 @@ export const propertyUpdateSchema = propertyBaseSchema
       !isMaskedClientPhone(data.ownerContact) &&
       !isPlausibleOwnerContact(data.ownerContact)
     ) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: phoneDigitProblemFormError(data.ownerContact) });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: ownerContactFormError(data.ownerContact) });
     }
   });
 
@@ -779,16 +779,120 @@ export function hasValidPhoneDigitCount(v: string): boolean {
 }
 
 /** Номер собственника объекта: то же правило длины, что у телефона клиента (isPlausibleClientPhone) —
- *  из него сервер заводит или находит карточку продавца (24.12.2026). Два номера в одном поле («93…, 98…»,
- *  «93… или 98…», через пробел девять и девять цифр) были можно и остаются можно: проверяется каждый. */
+ *  из него сервер заводит или находит карточку продавца (24.12.2026). В поле может быть до трёх номеров:
+ *  через запятую, «;», «/», перенос строки, «или», с «+» через пробел, или полными номерами через пробел. */
 export function isPlausibleOwnerContact(v: string): boolean {
-  if (!hasValidPhoneDigitCount(v)) return false;
-  if (isPlausibleClientPhone(v)) return true;
-  const parts = v.split(/[,;/|\n]+|\s+(?:или|и|ё|or)\s+/i).map((p) => p.trim()).filter((p) => /\d/.test(p));
-  if (parts.length > 1) return parts.every((p) => isPlausibleClientPhone(p));
-  // «93 000 10 01 98 000 20 02» — два местных номера через пробел: ровно 18 цифр без «+».
-  const digits = v.replace(/\D/g, "");
-  return !v.trim().startsWith("+") && digits.length === 18 && isPlausibleClientPhone(digits.slice(0, 9)) && isPlausibleClientPhone(digits.slice(9));
+  return hasValidPhoneDigitCount(v) && "phones" in parseOwnerContact(v);
+}
+
+/** Больше номеров в поле собственника не разбираем: дальше это уже не контакт, а список. */
+const OWNER_CONTACT_MAX_PHONES = 3;
+/** Добавочный: короче любого телефона. */
+const EXTENSION_MAX_DIGITS = 5;
+const OWNER_SEPARATORS = /[,;/|\n]+|\s+(?:или|и|ё|or)\s+/iu;
+/** Слово (имя, «тел», «доб.») или кусок номера: цифры с пробелами, дефисами, скобками, «+» в начале. */
+const OWNER_TOKENS = /(\p{L}+)\.?|(\+?\d(?:[\d\s().-]*\d)?)/gu;
+const EXTENSION_WORD = /^(?:доб|добавочный|вн|внутр|внутренний|ext|extension)$/iu;
+
+/**
+ * ОДИН ПОЛНЫЙ НОМЕР — ТОЛЬКО В ПРИВЫЧНОЙ ЗАПИСИ (ревью #650). Таджикский: девять цифр, «0» и девять, «992» и девять,
+ * «+992…», «00992…». Иностранный — только с «+», «00» или российской «8…» из 11 цифр: «7916…» без плюса и любые
+ * склейки не угадываем.
+ */
+function isOwnerNumber(group: string): boolean {
+  const g = group.trim();
+  const d = g.replace(/\D/g, "");
+  const form =
+    g.startsWith("+") || d.startsWith("00") || d.length === 9 || (d.length === 10 && d.startsWith("0")) ||
+    (d.length === 12 && d.startsWith("992")) || (d.length === 11 && d.startsWith("8"));
+  return form && isPlausibleClientPhone(g.startsWith("+") ? g : d);
+}
+
+/** Кусок цифр — один номер, или несколько ПОЛНЫХ номеров через пробел («+7 … +992 …», «937001122 918001122»). */
+function numbersInRun(run: string): string[] | null {
+  const out: string[] = [];
+  for (const sub of run.split(/\s+(?=\+)/u)) {
+    if (isOwnerNumber(sub)) {
+      out.push(sub.trim());
+      continue;
+    }
+    const groups = sub.trim().split(/\s+/u);
+    if (groups.length < 2 || !groups.every(isOwnerNumber)) return null;
+    out.push(...groups);
+  }
+  return out;
+}
+
+type OwnerContactParse = { phones: string[] } | { error: "empty" | "extension" | "many" | "unclear" } | { error: "number"; run: string };
+
+/**
+ * РАЗБОР ПОЛЯ «ТЕЛЕФОН СОБСТВЕННИКА» — МАЛЕНЬКИЙ И ОСТОРОЖНЫЙ (ревью #650, третий круг). Сначала разделители и слова,
+ * потом каждый кусок цифр отдельно; кусок, который не номер (адрес «ул. … 12», «дом 5», обрывок), — отказ, а не догадка.
+ * Добавочный («доб. 12», «вн 305», «ext 7») — до пяти цифр сразу после номера, отбрасывается; «доб» перед номером
+ * или длинный добавочный — отказ с понятной подсказкой.
+ */
+function parseOwnerContact(raw: string): OwnerContactParse {
+  const phones: string[] = [];
+  for (const part of raw.split(OWNER_SEPARATORS)) {
+    let lastWasExtensionWord = false;
+    let numberBefore = false;
+    for (const m of part.matchAll(OWNER_TOKENS)) {
+      if (m[1]) {
+        lastWasExtensionWord = EXTENSION_WORD.test(m[1]);
+        continue;
+      }
+      const run = m[2]!;
+      if (lastWasExtensionWord) {
+        lastWasExtensionWord = false;
+        if (numberBefore && /^\d+$/u.test(run) && run.length <= EXTENSION_MAX_DIGITS) continue;
+        return { error: "extension" };
+      }
+      const numbers = numbersInRun(run);
+      // Похоже на один номер с лишней или недостающей цифрой — сказать про длину; иначе (адрес, склейка) — «только номера».
+      if (!numbers) return run.replace(/\D/g, "").length >= 7 && run.replace(/\D/g, "").length <= 13 ? { error: "number", run } : { error: "unclear" };
+      phones.push(...numbers);
+      numberBefore = true;
+    }
+  }
+  if (phones.length === 0) return { error: "empty" };
+  if (phones.length > OWNER_CONTACT_MAX_PHONES) return { error: "many" };
+  return { phones };
+}
+
+/** Текст ошибки поля «телефон собственника»: что именно не так и как записать правильно. */
+export function ownerContactFormError(v: string): string {
+  const parsed = parseOwnerContact(v);
+  if (!("error" in parsed)) return "";
+  switch (parsed.error) {
+    case "extension":
+      return "Добавочный номер пишите после телефона, до пяти цифр: «93 000 10 01 доб. 12»";
+    case "many":
+      return "Не больше трёх номеров, через запятую: «93 000 10 01, 98 000 20 02»";
+    case "unclear":
+      return "Только номера телефонов, несколько — через запятую: «93 000 10 01, 98 000 20 02»";
+    case "empty":
+      return "Укажите номер телефона собственника: «93 000 10 01»";
+    default:
+      return phoneDigitProblemFormError(parsed.run);
+  }
+}
+
+/**
+ * ОДНА ДВЕРЬ «НОМЕРА ИЗ ПОЛЯ СОБСТВЕННИКА» (24.12.2026, ревью #647, #650). Номера по одному, в полном виде (+992…),
+ * в порядке записи, без повторов; первый — основной, остальные — запасные. Поле, которое не разбирается целиком,
+ * — пустой список (его не пропускает и isPlausibleOwnerContact).
+ * Пользуются: создание объекта и автокарточка продавца, смена номера собственника, разбор объявлений, звонок из объекта.
+ */
+export function ownerContactPhones(v: string | null | undefined): string[] {
+  if (!v?.trim()) return [];
+  const parsed = parseOwnerContact(v.trim());
+  if (!("phones" in parsed)) return [];
+  const out: string[] = [];
+  for (const part of parsed.phones) {
+    const phone = normalizePhoneDigits(part.replace(/\D/g, ""));
+    if (!out.includes(phone)) out.push(phone);
+  }
+  return out;
 }
 
 /** Минимум 9 значащих цифр (без учёта +/скобок/пробелов) — реальные номера в базе всегда
