@@ -1064,6 +1064,10 @@
       "danger": 2,
       "reason": "учтено при вводе сторожа: телефония"
     },
+    "apps/api/src/lib/telephony/robotAnsweredSettle.ts": {
+      "danger": 1,
+      "reason": "Расшифровка звонка (Interaction.transcript), не объект: читается детектором робота внутри сервера, никуда не выводится"
+    },
     "apps/api/src/lib/telephony/telephonyBaseline.ts": {
       "danger": 1,
       "reason": "учтено при вводе сторожа: телефония"
