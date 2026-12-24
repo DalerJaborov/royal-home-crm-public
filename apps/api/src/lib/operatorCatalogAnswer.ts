@@ -18,9 +18,9 @@
 import type { OperatorCatalogFacts, OperatorCatalogQuery } from "../ai/operator/types.js";
 import { operatorPriceText } from "../ai/operator/phrases.js";
 import { findMatchingProperties, type MatchedProperty } from "./propertyMatch.js";
-import { loadMoneyContext, toTjs } from "./money.js";
+import { loadMoneyContext, loadUsdRateInfo, toTjs, type MoneyContext } from "./money.js";
 import { isPlausibleSale } from "./market/plausible.js";
-import { lookupMarketSegment, marketIndexCached, type MarketIndex } from "./market/segments.js";
+import { lookupMarketSegment, marketIndexForBot, type MarketIndex } from "./market/segments.js";
 import { CONDITION_TO_REPAIR } from "./market/propertyMarket.js";
 
 /** Цена квартиры за м² ниже этого — опечатка (цена за метр, доллары в поле сомони), а не дешёвый вариант: рынок Душанбе
@@ -29,6 +29,8 @@ export const BOT_MIN_PRICE_PER_SQM_TJS = 3_000;
 /** Дешевле половины медианы своего сегмента рынка — подозрительно: такую цену вслух не называем. */
 export const BOT_MARKET_FLOOR_SHARE = 0.5;
 const CITY = "Душанбе";
+/** «Ближе всего» — не дороже названной суммы больше чем на 20% (ревью #653, п.5); дороже — «под эту сумму нет», без объекта. */
+export const OPERATOR_NEAREST_OVER_BUDGET = 0.2;
 /** Сколько кандидатов смотреть: подозрительные пропускаются, назвать нужно один. */
 const CANDIDATES = 12;
 
@@ -80,26 +82,38 @@ function exactFit(p: Candidate, q: OperatorCatalogQuery): boolean {
 }
 
 export async function operatorCatalogFacts(q: OperatorCatalogQuery): Promise<OperatorCatalogFacts> {
-  const [money, index] = await Promise.all([loadMoneyContext(), marketIndexCached(CITY).catch(() => null)]);
+  const [rate, fallbackMoney, index] = await Promise.all([loadUsdRateInfo().then(info => info.rate), loadMoneyContext(),
+    marketIndexForBot(CITY).catch(() => null)]);
+  // Доллары клиента — по курсу из Настроек CRM; курса нет — не гадаем: «точно скажет специалист» (ревью #653, п.6).
+  // Индекс рынка не успел (холодный старт, сбой): без медианы сегмента подозрительно дешёвую цену не отличить (№216:
+  // 6 188 сомони за м² проходит абсолютный порог) — честное «точно скажет специалист», а не риск (ревью #653, пп. 7–8).
+  if (!index) return { status: "unavailable" };
+  const usd = !!(q.budgetMinUsd || q.budgetMaxUsd);
+  if (usd && !rate) return { status: "unavailable" };
+  const budgetMinTjs = usd ? (q.budgetMinUsd ? Math.round(q.budgetMinUsd * rate!) : null) : q.budgetMinTjs ?? null;
+  const budgetMaxTjs = usd ? (q.budgetMaxUsd ? Math.round(q.budgetMaxUsd * rate!) : null) : q.budgetMaxTjs ?? null;
+  const money: MoneyContext = rate ? { usdToTjs: rate, verified: true } : fallbackMoney;
   const priceTjs = (p: Candidate) => toTjs(p.price as never, p.currency, money);
   const plausible = (list: Candidate[]) => list.filter(p => p.price != null && botCatalogPricePlausible(p, priceTjs(p), index));
   const base = { type: q.type ?? null, rooms: q.rooms ?? null, districtName: q.districtName ?? null, placeText: q.placeText ?? null,
     renovation: q.renovation ?? null };
-  const named = !!(q.type || q.rooms || q.districtName || q.placeText || q.budgetMaxTjs || q.budgetMinTjs || q.renovation);
-  const found = plausible(await findMatchingProperties({ ...base, budgetMin: q.budgetMinTjs ?? null, budgetMax: q.budgetMaxTjs ?? null },
-    { limit: CANDIDATES }));
+  const named = !!(q.type || q.rooms || q.districtName || q.placeText || budgetMaxTjs || budgetMinTjs || q.renovation);
+  const found = plausible(await findMatchingProperties({ ...base, budgetMin: budgetMinTjs, budgetMax: budgetMaxTjs }, { limit: CANDIDATES }));
   // Ничего не названо («какая квартира есть?»): есть ли вообще что предложить — без выбора за клиента.
   if (!named) return found.length ? { status: "any" } : { status: "none" };
   const exact = found.find(p => exactFit(p, q));
   if (exact) return factsOf("match", exact);
-  // Рядом по допускам политики подбора (чуть дороже, комната ±1): ближайший — первый по баллам подбора.
-  const near = found.find(p => !p.match.belowBudget);
+  const withinCap = (p: Candidate) => !budgetMaxTjs || priceTjs(p) <= budgetMaxTjs * (1 + OPERATOR_NEAREST_OVER_BUDGET);
+  // Рядом по допускам политики подбора (чуть дороже, комната ±1): ближайший — первый по баллам подбора, не дороже потолка.
+  const near = found.find(p => !p.match.belowBudget && withinCap(p));
   if (near) return factsOf("nearest", near);
-  // В бюджет нет ничего: самый дешёвый из подходящих по остальному — «ближе всего» по цене.
-  if (q.budgetMaxTjs) {
+  // В бюджет нет ничего: самый дешёвый из подходящих по остальному — «ближе всего» по цене, если он не дороже потолка.
+  if (budgetMaxTjs) {
     const cheapest = plausible(await findMatchingProperties({ ...base, sort: "cheap" }, { limit: CANDIDATES }))
       .sort((a, b) => priceTjs(a) - priceTjs(b))[0];
-    if (cheapest) return factsOf("nearest", cheapest);
+    if (cheapest && withinCap(cheapest)) return factsOf("nearest", cheapest);
+    // Есть, но намного дороже названной суммы: честно «под эту сумму нет», объект не называем.
+    if (cheapest || found.length) return { status: "none_budget" };
   }
   return { status: "none" };
 }
