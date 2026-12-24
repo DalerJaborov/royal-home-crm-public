@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseContactFacts } from "@royal-home/shared";
 import { prisma } from "../src/db.js";
 import { contactProfileForPrompt, rememberChatMemory, rememberContactTurn } from "../src/lib/contactProfileMemory.js";
-import { identitiesForMessengerChannel, resolveContactProfile } from "../src/lib/contactProfiles.js";
+import { identitiesForMessengerChannel, recordContactFacts, resolveContactProfile, setContactCategory } from "../src/lib/contactProfiles.js";
 import type { LeadDraft } from "../src/ai/leadQualifier.js";
 
 /**
@@ -28,6 +28,10 @@ const WA_ID = `992917${digits6.slice(0, 3)}`;
 const WA_ID2 = `992918${digits6.slice(0, 3)}`;
 const WA_ID3 = `992919${digits6.slice(0, 3)}`;
 const WA_ID4 = `992916${digits6.slice(0, 3)}`;
+const WA_ID5 = `992915${digits6.slice(0, 3)}`;
+const WA_ID6 = `992914${digits6.slice(0, 3)}`;
+const WA_ID7 = `992913${digits6.slice(0, 3)}`;
+const WA_ID8 = `992912${digits6.slice(0, 3)}`;
 const CONV = `conv-memory-${digits6}`;
 
 const created: string[] = [];
@@ -35,7 +39,7 @@ const created: string[] = [];
 async function cleanup(): Promise<void> {
   const ids = new Set(created);
   const rows = await prisma.contactIdentity.findMany({
-    where: { value: { in: [WA_ID, WA_ID2, WA_ID3, WA_ID4] } },
+    where: { value: { in: [WA_ID, WA_ID2, WA_ID3, WA_ID4, WA_ID5, WA_ID6, WA_ID7, WA_ID8] } },
     select: { profileId: true },
   });
   for (const row of rows) ids.add(row.profileId);
@@ -202,6 +206,61 @@ describe("память бота о человеке", () => {
     // Пустая память и отсутствие досье — тихо ничего.
     await expect(rememberChatMemory({ profileId: null, conversationId: CONV, operator })).resolves.toBeUndefined();
     await expect(rememberChatMemory({ profileId, conversationId: CONV, operator: "мусор" })).resolves.toBeUndefined();
+  });
+
+  const facts = async (profileId: string) => {
+    const row = await prisma.contactProfile.findUniqueOrThrow({ where: { id: profileId }, select: { facts: true, category: true } });
+    return { ...parseContactFacts(row.facts), category: row.category };
+  };
+  const memory = (role: string, details: Record<string, string>) => ({ version: 2, role, details, updatedAt: new Date().toISOString() });
+
+  it("смена намерения убирает прежнее «ищет»; записанное агентом остаётся; неуверенная сумма не пишется (ревью 24.12, п. 4)", async () => {
+    const profileId = await profileFor(WA_ID5);
+    await rememberChatMemory({ profileId, conversationId: CONV, operator: memory("buyer", { rooms: "2", district: "Сино", budget: "от 500 до 700 тыс" }) });
+    let f = await facts(profileId);
+    expect(f.buyer.budgetText?.v).toBe("от 500 тыс. до 700 тыс.");
+    expect(f.buyer.rooms?.v).toBe(2);
+    await recordContactFacts({ profileId, domain: "buyer", values: { type: "дом" }, source: "agent" });
+    await rememberChatMemory({ profileId, conversationId: CONV, operator: memory("seller", { rooms: "3", district: "Шохмансур", price: "500-700" }) });
+    f = await facts(profileId);
+    expect(f.category).toBe("SELLER");
+    expect(f.buyer.intent?.v).toBe("sell");
+    expect(f.buyer.rooms).toBeUndefined();
+    expect(f.buyer.districtName).toBeUndefined();
+    expect(f.buyer.budgetText).toBeUndefined();
+    expect(f.buyer.type?.v).toBe("дом");
+    // «500-700» без единицы — неизвестно, сомони или тысячи: цены нет вовсе.
+    expect(f.seller.priceText).toBeUndefined();
+  });
+
+  it("аренда — не покупка: ни намерения, ни категории покупателя (сдающий тоже «rent»)", async () => {
+    const profileId = await profileFor(WA_ID6);
+    await rememberChatMemory({ profileId, conversationId: CONV, operator: memory("rent", { budget: "3000 сомони" }) });
+    const f = await facts(profileId);
+    expect(f.category).not.toBe("BUYER");
+    expect(f.buyer.intent).toBeUndefined();
+    expect(f.buyer.budgetText).toBeUndefined();
+  });
+
+  it("продавец из старого черновика: комнаты и район его объекта не ложатся в «ищет»", async () => {
+    const profileId = await profileFor(WA_ID7);
+    await rememberChatMemory({ profileId, conversationId: CONV, operator: null,
+      draft: { intent: "sell", confident: true, rooms: 3, districtName: "Сино", budgetMax: 700000 } });
+    const f = await facts(profileId);
+    expect(f.buyer.intent?.v).toBe("sell");
+    expect(f.buyer.rooms).toBeUndefined();
+    expect(f.buyer.districtName).toBeUndefined();
+    expect(f.buyer.budgetMax).toBeUndefined();
+  });
+
+  it("ручное «Кто это на самом деле» агента модель не перебивает; агент — может (ревью 24.12, п. 5)", async () => {
+    const profileId = await profileFor(WA_ID8);
+    await setContactCategory({ profileId, category: "JOB", source: "agent" });
+    await rememberChatMemory({ profileId, conversationId: CONV, operator: memory("buyer", { rooms: "2" }) });
+    await rememberContactTurn({ profileId, conversationId: CONV, draft: { intent: "sell", confident: true } as LeadDraft });
+    expect((await facts(profileId)).category).toBe("JOB");
+    await setContactCategory({ profileId, category: "BUYER", source: "agent" });
+    expect((await facts(profileId)).category).toBe("BUYER");
   });
 
   it("без досье (старый диалог до карточек) чтение молча даёт null, а не падает", async () => {

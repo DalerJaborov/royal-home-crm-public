@@ -14,6 +14,7 @@ import { logTimelineMany } from "../lib/timeline.js";
 import { accountBrandName } from "./accounts.js";
 import { sendMessage } from "./meta.js";
 import { whatsappCallbackRequestsEnabled, whatsappWelcomeEnabled, whatsappWelcomeText } from "./whatsappCommands.js";
+import { dossierForNewChat } from "../lib/conversationDossierAtCreate.js";
 
 /**
  * СЛУЖЕБНЫЕ СОБЫТИЯ WHATSAPP, НА КОТОРЫЕ CRM ТЕПЕРЬ ОТВЕЧАЕТ (27.11.2026, оба номера: Royal Home и «Арван»).
@@ -261,9 +262,11 @@ async function handleWelcome(event: Extract<WhatsappServiceEvent, { kind: "welco
 async function recordWelcome(endpoint: Endpoint, name: string | null, text: string): Promise<string | null> {
   const message: ChatMessage = { role: "assistant", content: text, by: { kind: "bot" }, botWelcome: true, at: new Date().toISOString() };
   let conversationId: string | null;
+  const newChatProfileId = await dossierForNewChat("WHATSAPP", endpoint.subscriberId);
   try {
     conversationId = await prisma.$transaction(async (tx) => {
-      const scoped = await ensureScopedBotConversation(tx, { channel: "WHATSAPP", subscriberId: endpoint.subscriberId, transport: endpoint });
+      const scoped = await ensureScopedBotConversation(tx, { channel: "WHATSAPP", subscriberId: endpoint.subscriberId, transport: endpoint },
+        { contactProfileId: newChatProfileId });
       const claimed = await tx.$executeRaw`
         UPDATE "BotConversation"
         SET "messages" = ${JSON.stringify([message])}::jsonb, "name" = COALESCE("name", ${name}::text), "updatedAt" = now()

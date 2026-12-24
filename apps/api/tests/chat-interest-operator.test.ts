@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildChatInterest } from "../src/lib/chatInterest.js";
+import { buildChatInterest, readOperatorMemory } from "../src/lib/chatInterest.js";
 
 /**
  * ПОДПИСЬ БЕЗЫМЯННОГО ЧАТА ИЗ ПАМЯТИ ОПЕРАТОРА (владелец 24.12.2026: «почему чаты приходят без имени»).
@@ -96,5 +96,28 @@ describe("замечания ревью 24.12.2026", () => {
     expect(buildChatInterest({ draft: { intent: "buy", rooms: 2, budgetMax: 931234567 } as never })?.budget).toBeNull();
     expect(buildChatInterest({ operator: op("buyer", { rooms: "2", budget: "650000" }) })?.budget).toBe("до 650 тыс.");
     expect(buildChatInterest({ operator: op("seller", { rooms: "3", price: "1,2 млн" }) })?.budget).toBe("1200 тыс.");
+  });
+
+  it("сумма разбирается уверенно или никак: диапазон, «ҳазор», «миллион»; «500-700» без единицы — не пишется (ревью 24.12, п. 4)", () => {
+    const budget = (text: string) => readOperatorMemory(op("buyer", { budget: text }))?.budget ?? null;
+    const price = (text: string) => readOperatorMemory(op("seller", { price: text }))?.price ?? null;
+    expect(budget("от 500 до 700 тыс")).toBe("от 500 тыс. до 700 тыс.");
+    expect(budget("500-700 тыс")).toBe("от 500 тыс. до 700 тыс.");
+    expect(budget("500 – 700 тысяч")).toBe("от 500 тыс. до 700 тыс.");
+    expect(budget("600 ҳазор")).toBe("до 600 тыс.");
+    expect(budget("1 миллион")).toBe("до 1000 тыс.");
+    expect(budget("650 000 сомони")).toBe("до 650 тыс.");
+    expect(budget("до 60k $")).toBe("до 60 тыс. $");
+    expect(price("55 тыс $")).toBe("55 тыс. $");
+    // Неуверенно — ничего: единица неизвестна, диапазон наоборот, три числа, два числа без связки.
+    expect(budget("500-700")).toBeNull();
+    expect(budget("500")).toBeNull();
+    expect(budget("700-500 тыс")).toBeNull();
+    expect(budget("2 комнаты 500 тыс")).toBeNull();
+    expect(budget("400, 500 или 600 тыс")).toBeNull();
+    expect(price("600")).toBeNull();
+    // Подпись чата читает ту же память: неуверенное не показывается и там.
+    expect(buildChatInterest({ operator: op("buyer", { rooms: "2", budget: "500-700" }) })?.budget).toBeNull();
+    expect(buildChatInterest({ operator: op("buyer", { rooms: "2", budget: "от 500 до 700 тыс" }) })?.budget).toBe("от 500 тыс. до 700 тыс.");
   });
 });

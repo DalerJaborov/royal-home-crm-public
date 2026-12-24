@@ -16,10 +16,10 @@
   "paths": 830,
   "cron": 176,
   "jobs": 39,
-  "conditions": 4737,
+  "conditions": 4741,
   "untranslatedUnique": 580,
   "untranslatedTotal": 727,
-  "partialUnique": 1264,
+  "partialUnique": 1263,
   "translatedShare": 85
  },
  "untranslated": [
@@ -46,7 +46,6 @@
   "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
   "!(await claimNotice(key))",
   "!(await claimRun(id))",
-  "!(await customerConversationSettled(conversation.id))",
   "!(await deleteNarrationMusicTrack(id.data))",
   "!(await discardDraft(d.id, { expiredAt: now }))",
   "!(await embeddingBackgroundAllowed(\"property\"))",
@@ -214,6 +213,7 @@
   "(await sendStaffNotice({ agentId: r.id, kind: \"shabnam_lost_clients\", html, dedupKey: `shabnam-lost:${summary…",
   "(await sendStaffNotice({ agentId: s.agentId, kind: \"shabnam_showing_brief\", html, dedupKey: `shabnam-showing-…",
   "(await syncAgentMobileFallback(agent.id, creds)) === \"station_unreachable\"",
+  "(context?.attempt ?? 1) < CONVERSATION_DOSSIER_ATTEMPTS",
   "(current && !current.closedAt) || current?.id === sessionId || (current?.revision ?? 0) !== revision",
   "(deal.stage === \"PENDING_APPROVAL\" || deal.stage === \"COMPLETED\") && (!can(req, \"deals.complete\") || (deal.ag…",
   "(err as NodeJS.ErrnoException).code === \"ECONNABORTED\" || res.headersSent",
@@ -88325,85 +88325,147 @@
    "kind": "conversationDossierJob",
    "tree": [
     {
-     "t": "внутри этого шага",
-     "k": "do",
+     "t": "пробует сделать",
+     "k": "try",
      "a": [],
      "c": [
       {
-       "t": "если !(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))",
-       "k": "if",
-       "a": [],
-       "c": [],
-       "raw": "!(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))"
-      },
-      {
-       "t": "если нет: переписка",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "если нет: мой профиль",
-       "k": "if",
+       "t": "внутри этого шага",
+       "k": "do",
        "a": [],
        "c": [
         {
-         "t": "если identities количество — «0»",
-         "k": "if",
-         "a": [],
-         "c": []
-        },
-        {
-         "t": "если !(await customerConversationSettled(conversation.id))",
+         "t": "если !(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))",
          "k": "if",
          "a": [],
          "c": [],
-         "raw": "!(await customerConversationSettled(conversation.id))"
+         "raw": "!(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))"
         },
         {
-         "t": "если нет: resolved",
+         "t": "если нет: переписка",
          "k": "if",
          "a": [],
          "c": []
         },
         {
-         "t": "если статус (ответ) — «busy»",
+         "t": "если нет: мой профиль",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если identities количество — «0»",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если нет: resolved",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если есть заведён",
          "k": "if",
          "a": [],
          "c": []
         },
         {
-         "t": "если статус (ответ) — «missing»",
+         "t": "если есть заведён и есть avatar",
          "k": "if",
          "a": [],
          "c": []
         }
        ]
-      },
-      {
-       "t": "если есть linked",
-       "k": "if",
-       "a": [],
-       "c": []
-      },
-      {
-       "t": "если есть linked и есть avatar",
-       "k": "if",
-       "a": [],
-       "c": []
       }
      ]
     },
     {
-     "t": "если статус (ответ) — «busy»",
-     "k": "if",
+     "t": "если не получилось",
+     "k": "catch",
      "a": [],
      "c": [
       {
-       "t": "поломка: «turn_not_settled»",
+       "t": "если (context?.attempt ?? 1) < CONVERSATION_DOSSIER_ATTEMPTS",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "(context?.attempt ?? 1) < CONVERSATION_DOSSIER_ATTEMPTS"
+      },
+      {
+       "t": "запись в журнал ошибок",
        "k": "do",
        "a": [],
-       "c": []
+       "c": [
+        {
+         "t": "если есть context и (есть ссылка или есть stack)",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если это private operation",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если source — «investigation»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если сервер сейчас выключается",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть недавняя запись",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "заводит: запись в журнале ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если нет: quiet пульт",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если нет: ever просмотрено и нет: молчащие",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": []
+        }
+       ]
       }
      ]
     }

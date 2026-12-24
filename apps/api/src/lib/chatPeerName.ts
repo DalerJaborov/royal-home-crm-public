@@ -119,10 +119,17 @@ export async function rememberCorePeerNameForConversation(
         { ...deps, ...(fetchProfile ? { fetchProfile } : {}) });
     }
     if (input.channel !== "INSTAGRAM" && input.channel !== "FACEBOOK") return;
-    const row = await prisma.botConversation.findUnique({ where: { id: input.conversationId }, select: { contactProfileId: true } });
-    if (!row?.contactProfileId) return;
+    // Фото в досье из хода ядра — новое поведение потока N2: под рубильником «Досье собеседника из чатов».
+    const { automationSwitchOn } = await import("./automationSwitches.js");
+    if (!(await automationSwitchOn("chatDossierEnabled"))) return;
+    // Досье — одной функцией читателей (своя ссылка чата или признак канала): у старого чата ссылки нет и не будет.
+    const { findConversationDossier } = await import("./contactProfiles.js");
+    const row = await prisma.botConversation.findUnique({ where: { id: input.conversationId },
+      select: { contactProfileId: true, channel: true, subscriberId: true } });
+    const profileId = row ? await findConversationDossier(row) : null;
+    if (!profileId) return;
     const ensureAvatar = deps.ensureAvatar ?? (await import("./contactAvatar.js")).ensureContactAvatar;
-    await ensureAvatar({ profileId: row.contactProfileId, channel: input.channel, subscriberId: input.subscriberId,
+    await ensureAvatar({ profileId, channel: input.channel, subscriberId: input.subscriberId,
       accountId: input.accountId,
       // Instagram: фото из того же ответа профиля. Messenger: дверь фото спросит его сама (отдельное поле).
       ...(input.channel === "INSTAGRAM" && fetchProfile

@@ -72,6 +72,8 @@ const BUYER_KEYS = [
  * переносе не менялись — промт обязан остаться побайтово прежним.
  */
 const BUYER_LABELS = CONTACT_BUYER_FACT_LABELS;
+/** Что человек «ищет» в области buyer (без намерения): уходит, когда он стал продавцом или соискателем. */
+const SEEKING_KEYS = [...BUYER_KEYS.filter(key => key !== "intent"), "budgetText"] as const;
 const INTENT_LABELS = CONTACT_INTENT_LABELS;
 const SELLER_LABELS = CONTACT_SELLER_FACT_LABELS;
 const JOB_LABELS = CONTACT_JOB_FACT_LABELS;
@@ -229,14 +231,21 @@ export async function rememberChatMemory(input: {
     if (typeof legacy.whoIsThis === "string") draft.whoIsThis = legacy.whoIsThis;
     if (typeof legacy.confident === "boolean") draft.confident = legacy.confident;
     if (typeof draft.districtName === "string" && textHasPhone(draft.districtName)) delete draft.districtName;
+    // АРЕНДА — НЕ ПОКУПКА (ревью 24.12, п. 4). Роль оператора «rent» — и снимающий, и сдающий (ai/operator/understand.ts):
+    // кто именно, неизвестно, а «покупатель» в досье был бы неправдой для арендодателя. Ни намерения, ни «ищет» не пишем.
+    if (op?.intent === "rent") return;
     if (op?.intent) {
       // Роль выбрал оператор приёма заявок — это его решение, а не догадка неуверенного хода.
       draft.intent = op.intent;
       draft.confident = true;
     }
+    // Намерение — оператора, иначе старого черновика (продавец мог прийти только со старым черновиком).
+    const intent = op?.intent ?? (typeof draft.intent === "string" ? draft.intent : null);
+    if (intent === "rent") return;
     // Факты черновика ложатся в область «ищет» (buyer). Комнаты и район ПРОДАВЦА — про его объект, а не про то, что он
     // ищет: туда их не пишем (у продавца — признаки «назвал» и цена ниже). Соискателю они не нужны вовсе.
-    if (op?.intent === "sell" || op?.intent === "job") {
+    const notSeeking = intent === "sell" || intent === "job";
+    if (notSeeking) {
       for (const key of Object.keys(draft)) if (key !== "intent" && key !== "confident" && key !== "whoIsThis") delete draft[key];
     } else {
       if (op?.rooms) draft.rooms = op.rooms;
@@ -246,11 +255,17 @@ export async function rememberChatMemory(input: {
     const seller = op?.intent === "sell" ? sellerNamed(input.operator) : null;
     await rememberContactTurn({ profileId, conversationId: input.conversationId,
       draft: hasDraft ? (draft as unknown as LeadDraft) : null, sellerFacts: seller });
+    if (notSeeking && (draft.confident !== false || op?.intent)) {
+      // Человек теперь продаёт или ищет работу: прежнее «ищет» (бюджет, район, комнаты) больше не про него. Записанное
+      // агентом остаётся (recordContactFacts не убирает его, как и не перебивает).
+      await recordContactFacts({ profileId, domain: "buyer", values: {}, clear: SEEKING_KEYS, source: "model",
+        conversationId: input.conversationId });
+    }
     if (op?.intent === "sell" && op.price) {
       await recordContactFacts({ profileId, domain: "seller", values: { priceText: op.price }, source: "model",
         conversationId: input.conversationId });
-    } else if (op?.budget && (op.intent === "buy" || op.intent === "rent")) {
-      await recordContactFacts({ profileId, domain: "buyer", values: { budgetText: `до ${op.budget}` }, source: "model",
+    } else if (op?.budget && op.intent === "buy") {
+      await recordContactFacts({ profileId, domain: "buyer", values: { budgetText: op.budget }, source: "model",
         conversationId: input.conversationId });
     }
   } catch (err) {

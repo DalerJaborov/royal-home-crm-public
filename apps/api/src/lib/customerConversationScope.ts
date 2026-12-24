@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma, type TxClient } from "../db.js";
-import { profileForNewConversation } from "./conversationDossierAtCreate.js";
 import { readInstalledCustomerTransport } from "./customerInstalledTransport.js";
 
 const CHANNELS = new Set(["INSTAGRAM", "FACEBOOK", "WHATSAPP", "WEBSITE"]);
@@ -167,12 +166,11 @@ async function siblingWhatsappClient(db: Pick<TxClient, "$queryRaw">, rows: Read
  * held there. WhatsApp has one chat per our number (see whatsappChatPerNumber). */
 export async function ensureScopedBotConversation(db: ScopeDb, input: CustomerTransportEndpoint,
   /**
-   * Досье собеседника при создании чата (lib/conversationDossier.ts): ссылка ложится в саму вставку, поэтому ревизия
-   * привязки не двигается и ход его не теряет. "none" — только чат, который открываем МЫ (первое сообщение по номеру
-   * из карточки, lib/whatsappFirstContact.ts): номер набрал сотрудник, человек ещё ничего не написал — досье заведётся
-   * после его первого ответа.
+   * Досье собеседника для НОВОГО чата (lib/conversationDossier.ts): готовый id, найденный ДО транзакции
+   * (lib/conversationDossierAtCreate.ts, dossierForNewChat). Ссылка ложится в саму вставку, поэтому ревизия привязки не
+   * двигается. У существующего чата не применяется никогда. Не передан — чат без ссылки (досье найдут по признаку канала).
    */
-  opts: { dossier?: "inbound" | "none" } = {}): Promise<{ id: string; accountId: string | null; transport: CustomerTransportReference }> {
+  opts: { contactProfileId?: string | null } = {}): Promise<{ id: string; accountId: string | null; transport: CustomerTransportReference }> {
   const endpoint = await ensureCustomerEndpoint(db, input);
   let clientId: string | null = null;
   if (endpoint.channel === "WHATSAPP" && !await findScopedBotConversation(input, db)) {
@@ -196,12 +194,12 @@ export async function ensureScopedBotConversation(db: ScopeDb, input: CustomerTr
       if (collision[0]?.conflict) throw new CustomerScopeDenied("compat_collision");
     }
   }
-  // Досье — только для чата, которого ещё нет (у существующего его ведёт задание после хода, не посреди него).
-  const [existing] = opts.dossier === "none" ? [] : await db.$queryRaw<Array<{ id: string }>>`
-    SELECT "id" FROM "BotConversation" WHERE "channel" = ${endpoint.channel} AND "subscriberId" = ${endpoint.subscriberId}
-      AND "endpointScopeId" = ${endpoint.endpointScopeId} LIMIT 1`;
-  const contactProfileId = existing || opts.dossier === "none" ? null
-    : await profileForNewConversation(endpoint.channel, endpoint.subscriberId);
+  // Ссылка на досье — только во вставке (ON CONFLICT DO NOTHING: существующий чат её не получает). Досье запирается FOR SHARE
+  // и берётся, только если оно не слито: слияние запирает обе записи FOR UPDATE до перепривязки (contactProfiles.ts), так что
+  // чат не может навсегда остаться со ссылкой на надгробие (ядро в таком чате молчит, customerState.ts).
+  const profileSql = opts.contactProfileId
+    ? Prisma.sql`(SELECT "id" FROM "ContactProfile" WHERE "id" = ${opts.contactProfileId} AND "mergedIntoId" IS NULL FOR SHARE)`
+    : Prisma.sql`NULL`;
   // Concurrent speculative inserts can collide with the scoped key (and, outside
   // WhatsApp, the global partial key); arbitrate without aborting the caller's
   // transaction. The exact scoped read below still rejects another installation:
@@ -209,7 +207,7 @@ export async function ensureScopedBotConversation(db: ScopeDb, input: CustomerTr
   await db.$executeRaw(Prisma.sql`
     INSERT INTO "BotConversation" ("id", "endpointScopeId", "channel", "subscriberId", "accountId", "clientId", "contactProfileId", "messages", "leadDraft", "updatedAt")
     VALUES (${randomUUID()}, ${endpoint.endpointScopeId}, ${endpoint.channel}, ${endpoint.subscriberId}, ${endpoint.accountId}, ${clientId},
-      ${contactProfileId}, '[]'::jsonb, '{"stage":"chatting"}'::jsonb, now())
+      ${profileSql}, '[]'::jsonb, '{"stage":"chatting"}'::jsonb, now())
     ON CONFLICT DO NOTHING`);
   const row = await findScopedBotConversation(input, db);
   if (!row) throw new CustomerScopeDenied("account_mismatch");

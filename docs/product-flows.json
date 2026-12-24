@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4776,
+  "forks": 4780,
   "mounts": 93,
   "cron": 176,
   "jobs": 39,
@@ -22746,7 +22746,7 @@
     },
     {
      "k": "do",
-     "t": "const contact = await contactProfileView(conversation.contactProfileId, { canSeeOrigin, canSeePhone: can(req,…",
+     "t": "const contact = await contactProfileView(await findConversationDossier(conversation), { canSeeOrigin, canSeeP…",
      "a": [
       "зовёт contactProfileView()"
      ],
@@ -139586,86 +139586,25 @@
    "file": "apps/api/src/jobs/conversationDossier.ts",
    "tree": [
     {
-     "k": "do",
-     "t": "const result = await syncConversationDossier(payload.conversationId);",
-     "a": [
-      "зовёт syncConversationDossier()"
-     ],
+     "k": "try",
+     "t": "пробует",
+     "a": [],
      "c": [
       {
-       "k": "if",
-       "t": "!(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return { status: \"skipped\", reason: \"switch_off\" };",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
        "k": "do",
-       "t": "const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { id: t…",
+       "t": "await syncConversationDossier(payload.conversationId);",
        "a": [
-        "читает в базе: botConversation"
+        "зовёт syncConversationDossier()"
        ],
-       "c": []
-      },
-      {
-       "k": "if",
-       "t": "!conversation",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return { status: \"skipped\", reason: \"conversation_missing\" };",
-         "a": [
-          "дословно из кода"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "do",
-       "t": "const identities = identitiesForMessengerChannel(conversation.channel, conversation.subscriberId);",
-       "a": [
-        "зовёт identitiesForMessengerChannel()"
-       ],
-       "c": []
-      },
-      {
-       "k": "if",
-       "t": "!profileId",
-       "a": [],
        "c": [
         {
          "k": "if",
-         "t": "identities.length === 0",
+         "t": "!(await automationSwitchOn(\"chatDossierEnabled\").catch(() => true))",
          "a": [],
          "c": [
           {
            "k": "do",
-           "t": "return { status: \"skipped\", reason: \"no_identity\" };",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "!(await customerConversationSettled(conversation.id))",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return { status: \"busy\" };",
+           "t": "return { status: \"skipped\", reason: \"switch_off\" };",
            "a": [
             "дословно из кода"
            ],
@@ -139675,53 +139614,15 @@
         },
         {
          "k": "do",
-         "t": "const resolved = await resolveContactProfile({ identities });",
+         "t": "const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { id: t…",
          "a": [
-          "зовёт resolveContactProfile()"
+          "читает в базе: botConversation"
          ],
          "c": []
         },
         {
          "k": "if",
-         "t": "!resolved",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return { status: \"skipped\", reason: \"profile_unavailable\" };",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "do",
-         "t": "const outcome = await linkConversationProfile(conversation.id, resolved.profileId);",
-         "a": [
-          "зовёт linkConversationProfile()"
-         ],
-         "c": []
-        },
-        {
-         "k": "if",
-         "t": "outcome.status === \"busy\"",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return outcome;",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "if",
-         "t": "outcome.status === \"missing\"",
+         "t": "!conversation",
          "a": [],
          "c": [
           {
@@ -139733,78 +139634,327 @@
            "c": []
           }
          ]
-        }
-       ]
-      },
-      {
-       "k": "do",
-       "t": "const survivor = await resolveMergedInto(profileId);",
-       "a": [
-        "зовёт resolveMergedInto()"
-       ],
-       "c": []
-      },
-      {
-       "k": "do",
-       "t": "await attachContactProfile({ existingProfileId: survivor, identities, name: conversation.name, nameSource: \"p…",
-       "a": [
-        "зовёт attachContactProfile()"
-       ],
-       "c": []
-      },
-      {
-       "k": "if",
-       "t": "linked",
-       "a": [],
-       "c": [
+        },
         {
          "k": "do",
-         "t": "await seedContactHistory(survivor, { messagesIn: inbound.length, languages: inbound.map(text",
+         "t": "const identities = identitiesForMessengerChannel(conversation.channel, conversation.subscriberId);",
          "a": [
-          "зовёт seedContactHistory()"
+          "зовёт identitiesForMessengerChannel()"
          ],
          "c": []
-        }
-       ]
-      },
-      {
-       "k": "do",
-       "t": "await rememberChatMemory({ profileId: survivor, conversationId: conversation.id, operator: conversation.leadO…",
-       "a": [
-        "зовёт rememberChatMemory()"
-       ],
-       "c": []
-      },
-      {
-       "k": "if",
-       "t": "linked && opts.avatar !== false",
-       "a": [],
-       "c": [
+        },
         {
          "k": "do",
-         "t": "scheduleContactAvatar({ profileId: survivor, channel: conversation.channel, subscriberId: conversation.subscr…",
+         "t": "let profileId = await findConversationDossier(conversation);",
          "a": [
-          "зовёт scheduleContactAvatar()"
+          "зовёт findConversationDossier()"
          ],
          "c": []
+        },
+        {
+         "k": "if",
+         "t": "!profileId",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "identities.length === 0",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { status: \"skipped\", reason: \"no_identity\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const resolved = await resolveContactProfile({ identities });",
+           "a": [
+            "зовёт resolveContactProfile()"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!resolved",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { status: \"skipped\", reason: \"profile_unavailable\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await attachContactProfile({ existingProfileId: profileId, identities, name: conversation.name, nameSource: \"…",
+         "a": [
+          "зовёт attachContactProfile()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "created",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await seedContactHistory(profileId, { messagesIn: inbound.length, languages: inbound.map(text",
+           "a": [
+            "зовёт seedContactHistory()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "await rememberChatMemory({ profileId, conversationId: conversation.id, operator: conversation.leadOnlyPending…",
+         "a": [
+          "зовёт rememberChatMemory()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "created && opts.avatar !== false",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "scheduleContactAvatar({ profileId, channel: conversation.channel, subscriberId: conversation.subscriberId, ac…",
+           "a": [
+            "зовёт scheduleContactAvatar()"
+           ],
+           "c": []
+          }
+         ]
         }
-       ]
+       ],
+       "from": "syncConversationDossier() — apps/api/src/lib/conversationDossier.ts"
       }
-     ],
-     "from": "syncConversationDossier() — apps/api/src/lib/conversationDossier.ts"
+     ]
     },
     {
-     "k": "if",
-     "t": "result.status === \"busy\"",
+     "k": "catch",
+     "t": "если сорвалось",
      "a": [],
      "c": [
       {
+       "k": "if",
+       "t": "(context?.attempt ?? 1) < CONVERSATION_DOSSIER_ATTEMPTS",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "throw err;",
+         "a": [
+          "пробрасывает ошибку дальше"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
        "k": "do",
-       "t": "throw new Error(\"turn_not_settled\");",
+       "t": "void logSystemError(\"contact-profile\", `Досье чата не пополнено за ${CONVERSATION_DOSSIER_ATTEMPTS} попыток (…",
        "a": [
-        "ошибка Error — «turn_not_settled»"
+        "запись в журнал ошибок"
        ],
-       "c": []
+       "c": [
+        {
+         "k": "do",
+         "t": "message = maskPhoneNumbersInText(String(message));",
+         "a": [
+          "зовёт maskPhoneNumbersInText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "message = redactSecretsInText(message);",
+         "a": [
+          "зовёт redactSecretsInText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "context && (context.url || context.stack)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
+           "a": [
+            "зовёт redactSecretsInText()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "isPrivateOperation()",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "source = \"investigation\";",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "source === \"investigation\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "context = { ...context, silent: true };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "isShuttingDown()",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return;",
+           "a": [
+            "дальше не идёт, ничего не меняя"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
+           "a": [
+            "читает в базе: errorLog"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "recent",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return;",
+             "a": [
+              "дальше не идёт, ничего не меняя"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
+           "a": [
+            "читает в базе: errorLog"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
+           "a": [
+            "создаёт в базе: errorLog"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!context?.quietPult",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "requestPultSnapshot();",
+             "a": [
+              "зовёт requestPultSnapshot()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!everSeen && !context?.silent",
+           "a": [],
+           "c": [
+            {
+             "k": "try",
+             "t": "пробует",
+             "a": [],
+             "c": []
+            },
+            {
+             "k": "catch",
+             "t": "если сорвалось",
+             "a": [],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "logSystemError() — apps/api/src/lib/systemError.ts"
       }
      ]
     }

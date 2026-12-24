@@ -3,16 +3,19 @@ import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * СТОРОЖ: ДОСЬЕ ЧАТА — ОДНОЙ ДВЕРЬЮ (24.12.2026, поток N2).
+ * СТОРОЖ: ДОСЬЕ ЧАТА — ОДНОЙ ДВЕРЬЮ (24.12.2026, поток N2; ревью: «привязка к существующему чату стирает память бота»).
  *
- * Баг-класс: новый путь создания чата забыл досье (ФАКТ, прод: 1 123 чата ядра без досье — досье заводил только старый
- * путь), а прямая запись `BotConversation.contactProfileId` посреди хода поднимает ревизию привязки (триггер
- * customer_native_revisions) — и ответ клиенту удерживается. Поэтому:
- *  1. чат создаётся только в lib/customerConversationScope.ts (вставка несёт досье) и архивом YouTube (не человек);
- *  2. привязку досье к ЖИВОМУ чату пишет только lib/conversationDossier.ts (под замком, без открытого хода);
- *     исключения — действия человека: слияние досье (lib/contactProfiles.ts) и ручная привязка к карточке
- *     (lib/conversationClientLink.ts; передаёт `data` переменной, поэтому здесь не видна — не добавлять новых таких);
- *  3. воркер ядра ставит задание досье после хода.
+ * Баг-класс 1: новый путь создания чата забыл досье (ФАКТ, прод: 1 123 чата ядра без досье).
+ * Баг-класс 2: смена `BotConversation.contactProfileId` у СУЩЕСТВУЮЩЕГО чата поднимает ревизию привязки (триггер
+ * customer_native_revisions), а ревизия сверяется и для прошлых реплик бота, выбора «второй», перезвона, имени и продолжения
+ * заявки — бот теряет историю. Поэтому:
+ *  1. ссылку существующего чата не пишет никто, кроме слияния досье (lib/contactProfiles.ts — действие человека; без
+ *     перепривязки чат со ссылкой на надгробие молчит навсегда). Ручная привязка к карточке (lib/conversationClientLink.ts)
+ *     передаёт `data` переменной и здесь не видна — не добавлять новых таких;
+ *  2. чат создаётся только дверью области (вставка несёт ГОТОВЫЙ id, проверенный «не слито» под FOR SHARE) и архивом YouTube;
+ *  3. досье нового чата ищется ДО транзакции приёма (dossierForNewChat), не внутри неё;
+ *  4. читатели (панель, список, касания, фото, старый путь) ищут досье одной функцией findConversationDossier(s);
+ *  5. воркер ядра ставит задание досье после хода.
  */
 const SRC = join(import.meta.dirname, "..", "src");
 const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -43,7 +46,8 @@ function botConversationWrites(text: string): Array<{ kind: string; argument: st
 /** Запись досье в аргументе: `contactProfileId: <значение>` (не `select … true`) или сокращённое `contactProfileId,`. */
 const writesProfile = (argument: string) => /contactProfileId\s*:(?!\s*true\b)|[{,]\s*contactProfileId\s*[,}]/.test(argument);
 
-const PROFILE_WRITERS = new Set(["lib/conversationDossier.ts", "lib/contactProfiles.ts"]);
+const PROFILE_WRITERS = new Set(["lib/contactProfiles.ts"]);
+const text = (file: string) => sources.find(s => s.file === file)!.text;
 
 describe("досье чата — одна дверь", () => {
   it("сам сторож ловит запись привязки и сокращённую запись, но не чтение", () => {
@@ -55,29 +59,54 @@ describe("досье чата — одна дверь", () => {
     expect(botConversationWrites(read).some(w => writesProfile(w.argument))).toBe(false);
   });
 
-  it("привязку досье к чату пишет только lib/conversationDossier.ts (и слияние досье — действие человека)", () => {
+  it("ссылку существующего чата меняет только слияние досье (ни задание, ни команда заполнения, ни старый путь)", () => {
     const offenders = sources.flatMap(({ file, text }) => botConversationWrites(text)
-      .filter(write => writesProfile(write.argument) && !PROFILE_WRITERS.has(file)).map(write => `${file}: ${write.kind}`));
+      // Создание новой строки со ссылкой — не смена (это и есть «ссылка в самой вставке»); где создают — следующая проверка.
+      .filter(write => writesProfile(write.argument) && !PROFILE_WRITERS.has(file) && write.kind !== "create" && write.kind !== "createMany")
+      .map(write => `${file}: ${write.kind}`));
     const rawUpdates = sources.filter(({ file, text }) => !PROFILE_WRITERS.has(file) &&
       /UPDATE\s+"BotConversation"[^`]*"contactProfileId"\s*=/.test(text)).map(({ file }) => file);
     expect([...offenders, ...rawUpdates]).toEqual([]);
+    // Слияние меняет ссылку только вместе с надгробием, под замком обеих записей.
+    expect(text("lib/contactProfiles.ts")).toMatch(/FOR UPDATE`;[\s\S]*botConversation\.updateMany\(\{\s*where: \{ contactProfileId: source\.id \}/);
   });
 
-  it("чат создаётся только дверью области (вставка с досье) и архивом YouTube", () => {
+  it("чат создаётся только дверью области (вставка с готовым досье) и архивом YouTube", () => {
     const ormCreates = sources.flatMap(({ file, text }) => botConversationWrites(text)
       .filter(write => write.kind === "create" || write.kind === "createMany" || write.kind === "upsert").map(() => file));
     expect(ormCreates).toEqual(["messengers/conversationStore.ts"]);
-    expect(sources.find(s => s.file === "messengers/conversationStore.ts")!.text).toMatch(/botConversation\.create\(\{[^}]*\n?\s*data: \{ channel: "YOUTUBE"/);
+    expect(text("messengers/conversationStore.ts")).toMatch(/botConversation\.create\(\{[^}]*\n?\s*data: \{ channel: "YOUTUBE"/);
+    // Архив YouTube тоже получает досье только в самой вставке, найденное до транзакции.
+    expect(text("messengers/conversationStore.ts")).toMatch(/const contactProfileId = await dossierForNewChat\("YOUTUBE"[\s\S]*\$transaction\([\s\S]*channel: "YOUTUBE", subscriberId, name, contactProfileId/);
     const sqlInserts = sources.filter(({ text }) => /INSERT\s+INTO\s+"BotConversation"/.test(text)).map(({ file }) => file);
     expect(sqlInserts).toEqual(["lib/customerConversationScope.ts"]);
-    const scope = sources.find(s => s.file === "lib/customerConversationScope.ts")!.text;
+    const scope = text("lib/customerConversationScope.ts");
     expect(scope).toMatch(/INSERT INTO "BotConversation" \([^)]*"contactProfileId"/);
-    expect(scope).toContain("profileForNewConversation(");
+    expect(scope).toMatch(/"mergedIntoId" IS NULL FOR SHARE/);
+    // Внутри транзакции приёма досье не ищется и не заводится.
+    expect(scope).not.toMatch(/resolveContactProfile\(|dossierForNewChat\(|profileForNewConversation\(/);
   });
 
-  it("воркер ядра ставит досье после хода; старый путь и старый добор привязывают через дверь", () => {
-    expect(sources.find(s => s.file === "lib/customerDmCoreContext.ts")!.text).toMatch(/scheduleConversationDossier\(ticket\.conversationId\)/);
-    expect(sources.find(s => s.file === "messengers/conversationStore.ts")!.text).toContain("linkConversationProfile(conversation.id");
-    expect(sources.find(s => s.file === "lib/contactProfileBackfill.ts")!.text).toContain("linkConversationProfile(row.id");
+  it("досье нового чата ищется ДО транзакции приёма во всех входах человека", () => {
+    for (const file of ["lib/customerPropertyAdmission.ts", "lib/customerHeldMessage.ts", "lib/customerIngressRecovery.ts",
+      "messengers/conversationStore.ts", "messengers/whatsappServiceEvents.ts"]) {
+      const body = text(file);
+      const at = body.indexOf("const newChatProfileId = await dossierForNewChat(");
+      const tx = body.lastIndexOf("$transaction(", body.indexOf("ensureScopedBotConversation(tx"));
+      expect(at, file).toBeGreaterThan(-1);
+      expect(tx, file).toBeGreaterThan(-1);
+      // Поиск досье стоит до начала той транзакции, внутри которой создаётся чат.
+      expect(at, file).toBeLessThan(tx);
+      expect(body, file).toMatch(/ensureScopedBotConversation\(tx, [^;]*\{ contactProfileId: newChatProfileId \}\)/);
+    }
+  });
+
+  it("читатели ищут досье одной функцией; воркер ядра ставит досье после хода", () => {
+    expect(text("lib/customerDmCoreContext.ts")).toMatch(/scheduleConversationDossier\(ticket\.conversationId\)/);
+    expect(text("routes/conversations.ts")).toContain("contactProfileView(await findConversationDossier(conversation)");
+    expect(text("lib/chatTitle.ts")).toContain("findConversationDossiers(");
+    expect(text("lib/chatTitle.ts")).not.toMatch(/JOIN "ContactProfile" p ON p\.id = c\."contactProfileId"/);
+    for (const file of ["lib/inboundSideEffects.ts", "lib/chatPeerName.ts", "messengers/conversationStore.ts",
+      "lib/contactProfileBackfill.ts", "lib/conversationDossier.ts"]) expect(text(file), file).toContain("findConversationDossier(");
   });
 });

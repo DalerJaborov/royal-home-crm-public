@@ -30,11 +30,11 @@ import { categoryFromIntent, type ContactCategory } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import {
   attachContactProfile,
+  findConversationDossier,
   identitiesForMessengerChannel,
   linkContactProfileToClient,
   setContactCategory,
 } from "./contactProfiles.js";
-import { linkConversationProfile } from "./conversationDossier.js";
 
 export interface BackfillStats {
   conversations: number;
@@ -126,6 +126,7 @@ async function backfillMessengerConversations(
         id: true,
         channel: true,
         subscriberId: true,
+        contactProfileId: true,
         name: true,
         messages: true,
         leadDraft: true,
@@ -147,14 +148,13 @@ async function backfillMessengerConversations(
         stats.skipped += 1;
         continue;
       }
+      // Досье уже есть по признаку канала (его ведёт lib/conversationDossier.ts) — второй раз касания не складываем.
+      if (await findConversationDossier(row)) continue;
       stats.conversations += 1;
-      // Привязка — одной дверью (lib/conversationDossier.ts): под замком и только без открытого хода ядра. Идёт ход —
-      // чат пропускается (следующий запуск или задание после хода его возьмут).
-      let deferred = false;
-      const profileId = await attach(apply, identities, row.name, "profile", async (id) => {
-        deferred = (await linkConversationProfile(row.id, id)).status !== "linked";
-      });
-      if (!profileId || deferred) continue;
+      // Ссылку СУЩЕСТВУЮЩЕГО чата не ставим никогда (lib/conversationDossier.ts, главное правило: смена ссылки поднимает
+      // ревизию привязки чата ядра и стирает память бота). Досье живёт по признаку канала.
+      const profileId = await attach(apply, identities, row.name, "profile", async () => undefined);
+      if (!profileId) continue;
       note(touches, profileId, {
         firstSeenAt: row.createdAt,
         lastSeenAt: row.lastMessageAt ?? row.createdAt,

@@ -318,16 +318,17 @@ describe("Чаты в новом виде: окно как в WhatsApp", () => {
     expect(sheet.textContent).not.toContain("Принять заявку");
     expect(sheet.querySelector('[data-action="card"]')).toBeTruthy();
   });
-  it("contact sheet: «Что знает бот» and «Подробности» are collapsed, every old fact is still there, channel and counters not twice", async () => {
+  it("contact sheet: «Подробности» collapsed, every old fact is still there, channel and counters not twice; empty «Что знает бот» hidden", async () => {
     h.perms = AGENT;
     const sheet = await openContactSheet({ id: "client", pendingAcceptance: false, assignedAgentId: "actor" });
     const blocks = [...sheet.querySelectorAll("details")];
-    expect(blocks.map((d) => d.querySelector("summary span")?.textContent)).toEqual(["Что знает бот", "Подробности"]);
+    // Ни досье, ни фактов из переписки: блока «Что знает бот» нет вовсе (ревью 24.12, п. 8), а не «пока ничего».
+    expect(blocks.map((d) => d.querySelector("summary span")?.textContent)).toEqual(["Подробности"]);
     expect(blocks.every((d) => !d.open)).toBe(true);
     const text = sheet.textContent ?? "";
-    for (const kept of ["Телефон", "Имя в профиле", "Первое обращение", "Сообщений", "Идентификатор в канале", "peer", "Пока ничего не известно"]) expect(text, kept).toContain(kept);
-    // Без досье и без фактов из переписки — честное «пока ничего», а не «досье ещё нет … заведётся с первого сообщения» (N2).
+    for (const kept of ["Телефон", "Имя в профиле", "Первое обращение", "Сообщений", "Идентификатор в канале", "peer"]) expect(text, kept).toContain(kept);
     expect(text).not.toContain("Досье ещё нет");
+    expect(text).not.toContain("Пока ничего не известно");
     // Канал назван под именем один раз (само имя-заглушка «Продавец из Instagram» — данные, а не повтор строки).
     expect(sheet.querySelectorAll(".ry-csheet-sub")).toHaveLength(1);
     expect(sheet.querySelector(".ry-csheet-sub")?.textContent).toBe("Instagram");

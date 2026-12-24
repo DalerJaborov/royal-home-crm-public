@@ -30,6 +30,7 @@ import { conversationWaitingParts, waitingForHumanSql, type WaitingSqlParts } fr
 import { lastMessageSql, messagesCountSql } from "../lib/lastMessageSql.js";
 import { ownBotConversationSql, ownBotConversationMineSql, ownBotConversationWhere } from "../lib/ownBotConversationScope.js";
 import { contactProfileView } from "../lib/contactProfileView.js";
+import { findConversationDossier } from "../lib/contactProfiles.js";
 import { withHiddenConversationOrigin } from "../lib/clientOrigin.js";
 import { listAccounts } from "../messengers/accounts.js";
 import { voiceMessageUpload, mediaMessageUpload } from "../upload.js";
@@ -1613,7 +1614,9 @@ conversationsRouter.get("/:id", requireAuth, async (req, res) => {
    * отвечает именно так. `null` — досье ещё нет (диалог начат раньше, чем
    * досье появились) — панель на фронте об этом и пишет, а не молчит.
    */
-  const contact = await contactProfileView(conversation.contactProfileId, {
+  // Досье ищется одной функцией читателей (своя ссылка или признак канала, lib/contactProfiles.ts): у старого чата ссылки
+  // нет и не будет (её смена стёрла бы память бота ядра), досье находится по признаку.
+  const contact = await contactProfileView(await findConversationDossier(conversation), {
     canSeeOrigin,
     canSeePhone: can(req, "clients.viewPhone"),
     canMerge: can(req, "clients.merge"),

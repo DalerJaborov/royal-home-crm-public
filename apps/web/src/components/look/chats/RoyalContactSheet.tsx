@@ -135,16 +135,19 @@ export function RoyalContactSheet({ conversationId, conversation, title, code, c
       {!isGroupedEntry && <ConversationClientLink conversationId={conversationId} clientId={conversation.clientId} readOnly={readOnly} />}
 
       <div className="ry-csheet-acc">
-        <details>
-          <summary>
-            <span>Что знает бот</span>
-            {/* Досье ещё нет — коротко то, что видно из переписки, иначе «пока ничего» (не «досье ещё нет»: это ничего не говорит). */}
-            <em>{conversation.contact ? contactCategoryLabel(conversation.contact.category) : conversation.known?.title ? (interest ? "из переписки" : conversation.known.title) : "пока ничего"}<ChevronDown aria-hidden="true" /></em>
-          </summary>
-          <div className="clean-contact-profile" aria-label="Информация о клиенте">
-            <ContactProfilePanel contact={conversation.contact} known={conversation.known} knownAbove={!!interest} readOnly={readOnly} />
-          </div>
-        </details>
+        {/* Блок — только когда ему есть что сказать (ревью 24.12, п. 8): есть досье, или из переписки известно то, чего нет
+            выше в «Что интересует». Пустой блок «пока ничего» и повтор карточки интереса не показываем. */}
+        {(conversation.contact || (conversation.known?.title && !interest)) && (
+          <details>
+            <summary>
+              <span>Что знает бот</span>
+              <em>{conversation.contact ? contactCategoryLabel(conversation.contact.category) : conversation.known?.title}<ChevronDown aria-hidden="true" /></em>
+            </summary>
+            <div className="clean-contact-profile" aria-label="Информация о клиенте">
+              <ContactProfilePanel contact={conversation.contact} known={conversation.known} knownAbove={!!interest} readOnly={readOnly} />
+            </div>
+          </details>
+        )}
         <details>
           <summary>
             <span>Подробности</span>

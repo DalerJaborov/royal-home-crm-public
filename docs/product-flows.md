@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4776**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4780**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -5147,7 +5147,7 @@
   · зовёт loadCustomerTransportForConversation()
 - const shield = shieldTransport ? await shieldPauseFor(conversation.channel, conversation.subscriberId, undefi…
   · зовёт shieldPauseFor()
-- const contact = await contactProfileView(conversation.contactProfileId, { canSeeOrigin, canSeePhone: can(req,…
+- const contact = await contactProfileView(await findConversationDossier(conversation), { canSeeOrigin, canSeeP…
   · зовёт contactProfileView()
 - res.json({ id: conversation.id, channel: shown.channel, name: shown.name, profileName: canSeeOrigin && profil…
   · ответ 200
@@ -30799,53 +30799,83 @@
 
 `apps/api/src/jobs/conversationDossier.ts`
 
-- const result = await syncConversationDossier(payload.conversationId);
-  · зовёт syncConversationDossier()
-  - если !(await automationSwitchOn("chatDossierEnabled").catch(() => true))
-    - return { status: "skipped", reason: "switch_off" };
-      · дословно из кода
-  - const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { id: t…
-    · читает в базе: botConversation
-  - если !conversation
-    - return { status: "skipped", reason: "conversation_missing" };
-      · дословно из кода
-  - const identities = identitiesForMessengerChannel(conversation.channel, conversation.subscriberId);
-    · зовёт identitiesForMessengerChannel()
-  - если !profileId
-    - если identities.length === 0
-      - return { status: "skipped", reason: "no_identity" };
+- пробует
+  - await syncConversationDossier(payload.conversationId);
+    · зовёт syncConversationDossier()
+    - если !(await automationSwitchOn("chatDossierEnabled").catch(() => true))
+      - return { status: "skipped", reason: "switch_off" };
         · дословно из кода
-    - если !(await customerConversationSettled(conversation.id))
-      - return { status: "busy" };
-        · дословно из кода
-    - const resolved = await resolveContactProfile({ identities });
-      · зовёт resolveContactProfile()
-    - если !resolved
-      - return { status: "skipped", reason: "profile_unavailable" };
-        · дословно из кода
-    - const outcome = await linkConversationProfile(conversation.id, resolved.profileId);
-      · зовёт linkConversationProfile()
-    - если outcome.status === "busy"
-      - return outcome;
-        · дословно из кода
-    - если outcome.status === "missing"
+    - const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { id: t…
+      · читает в базе: botConversation
+    - если !conversation
       - return { status: "skipped", reason: "conversation_missing" };
         · дословно из кода
-  - const survivor = await resolveMergedInto(profileId);
-    · зовёт resolveMergedInto()
-  - await attachContactProfile({ existingProfileId: survivor, identities, name: conversation.name, nameSource: "p…
-    · зовёт attachContactProfile()
-  - если linked
-    - await seedContactHistory(survivor, { messagesIn: inbound.length, languages: inbound.map(text
-      · зовёт seedContactHistory()
-  - await rememberChatMemory({ profileId: survivor, conversationId: conversation.id, operator: conversation.leadO…
-    · зовёт rememberChatMemory()
-  - если linked && opts.avatar !== false
-    - scheduleContactAvatar({ profileId: survivor, channel: conversation.channel, subscriberId: conversation.subscr…
-      · зовёт scheduleContactAvatar()
-- если result.status === "busy"
-  - throw new Error("turn_not_settled");
-    · ошибка Error — «turn_not_settled»
+    - const identities = identitiesForMessengerChannel(conversation.channel, conversation.subscriberId);
+      · зовёт identitiesForMessengerChannel()
+    - let profileId = await findConversationDossier(conversation);
+      · зовёт findConversationDossier()
+    - если !profileId
+      - если identities.length === 0
+        - return { status: "skipped", reason: "no_identity" };
+          · дословно из кода
+      - const resolved = await resolveContactProfile({ identities });
+        · зовёт resolveContactProfile()
+      - если !resolved
+        - return { status: "skipped", reason: "profile_unavailable" };
+          · дословно из кода
+    - await attachContactProfile({ existingProfileId: profileId, identities, name: conversation.name, nameSource: "…
+      · зовёт attachContactProfile()
+    - если created
+      - await seedContactHistory(profileId, { messagesIn: inbound.length, languages: inbound.map(text
+        · зовёт seedContactHistory()
+    - await rememberChatMemory({ profileId, conversationId: conversation.id, operator: conversation.leadOnlyPending…
+      · зовёт rememberChatMemory()
+    - если created && opts.avatar !== false
+      - scheduleContactAvatar({ profileId, channel: conversation.channel, subscriberId: conversation.subscriberId, ac…
+        · зовёт scheduleContactAvatar()
+- если сорвалось
+  - если (context?.attempt ?? 1) < CONVERSATION_DOSSIER_ATTEMPTS
+    - throw err;
+      · пробрасывает ошибку дальше
+  - void logSystemError("contact-profile", `Досье чата не пополнено за ${CONVERSATION_DOSSIER_ATTEMPTS} попыток (…
+    · запись в журнал ошибок
+    - message = maskPhoneNumbersInText(String(message));
+      · зовёт maskPhoneNumbersInText()
+    - message = redactSecretsInText(message);
+      · зовёт redactSecretsInText()
+    - если context && (context.url || context.stack)
+      - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
+        · зовёт redactSecretsInText()
+    - если isPrivateOperation()
+      - source = "investigation";
+        · дословно из кода
+    - если source === "investigation"
+      - context = { ...context, silent: true };
+        · дословно из кода
+    - если isShuttingDown()
+      - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
+        · пишет строку в журнал сервера
+      - return;
+        · дальше не идёт, ничего не меняя
+    - пробует
+      - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
+        · читает в базе: errorLog
+      - если recent
+        - return;
+          · дальше не идёт, ничего не меняя
+      - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
+        · читает в базе: errorLog
+      - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
+        · создаёт в базе: errorLog
+      - если !context?.quietPult
+        - requestPultSnapshot();
+          · зовёт requestPultSnapshot()
+      - если !everSeen && !context?.silent
+        - пробует
+        - если сорвалось
+    - если сорвалось
+      - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
+        · пишет строку в журнал сервера
 
 ### customer-callback-notify
 

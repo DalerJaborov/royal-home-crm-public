@@ -94,18 +94,52 @@ function money(rawMax: number | null, rawMin: number | null): string | null {
   return null;
 }
 
-/** Сумма словами клиента из памяти оператора («650000», «650 тыс», «$55 000», «1,2 млн») — коротко или null. */
-function amountWords(value: unknown): string | null {
+/** Число и единица из слов клиента: «650 тыс», «1,2 млн», «1 миллион», «600 ҳазор», «55k». */
+const AMOUNT_RE = /(\d+(?:[.,]\d+)?)\s*(млн|миллион[а-я]*|mln|million|тыс[а-я]*\.?|ҳазор|хазор|hazor|k(?![a-z])|к(?![а-яёҳқғӯӣҷ]))?/giu;
+/** Между двумя числами диапазона: «500-700», «500 – 700», «от 500 до 700», «500 то 700». */
+const RANGE_GAP = /^\s*(?:-|–|—|до|то|to|\.\.\.?)\s*$/iu;
+const unitFactor = (unit: string | undefined): number | null =>
+  !unit ? null : /^(млн|миллион|mln|million)/iu.test(unit) ? 1_000_000 : 1000;
+
+/**
+ * Сумма словами клиента из памяти оператора — коротко, или null, если разобрать УВЕРЕННО нельзя (ревью 24.12.2026, п. 4:
+ * «от 500 до 700 тыс» давало «до 500», «600 ҳазор» и «1 миллион» — «до 600» и «до 1»). Факт уходит в досье, а досье читают
+ * старый бот и телефонный робот: лучше не написать ничего, чем написать неправду.
+ *  - одно число или диапазон из двух («500-700 тыс», «от 500 до 700 тыс»: единица последнего числа — на оба);
+ *  - число меньше тысячи без единицы и без валюты («500», «500-700») — неизвестно, сомони это или тысячи: null;
+ *  - три числа и больше, два числа без связки «до/-», диапазон наоборот, больше предела (номер телефона) — null.
+ */
+function amountWords(value: unknown): { text: string; range: boolean } | null {
   if (typeof value !== "string") return null;
   const flat = value.replace(/(\d)[\s\u00a0](?=\d{3}(\D|$))/g, "$1");
-  const m = /(\d+(?:[.,]\d+)?)\s*(млн|mln|тыс|k|к(?![а-яё]))?/iu.exec(flat);
-  if (!m) return null;
-  const base = Number(m[1]!.replace(",", "."));
-  if (!Number.isFinite(base) || base <= 0) return null;
-  const unit = (m[2] ?? "").toLowerCase();
-  const n = unit === "млн" || unit === "mln" ? base * 1_000_000 : unit ? base * 1000 : base;
-  if (!sane(n)) return null;
-  return `${fmt(n)}${/\$|долл|usd|dollar/iu.test(value) ? " $" : ""}`;
+  const found = [...flat.matchAll(AMOUNT_RE)];
+  if (found.length === 0 || found.length > 2) return null;
+  const dollars = /\$|долл|usd|dollar/iu.test(value);
+  const units = found.map(m => unitFactor(m[2]));
+  if (found.length === 2) {
+    const gap = flat.slice(found[0]!.index! + found[0]![0].length, found[1]!.index!);
+    if (!RANGE_GAP.test(gap)) return null;
+    units[0] ??= units[1]!;
+    units[1] ??= units[0];
+  }
+  const amounts: number[] = [];
+  for (const [i, m] of found.entries()) {
+    const base = Number(m[1]!.replace(",", "."));
+    if (!Number.isFinite(base) || base <= 0) return null;
+    const n = base * (units[i] ?? 1);
+    if (!units[i] && !dollars && n < 1000) return null;
+    if (!sane(n)) return null;
+    amounts.push(n);
+  }
+  const cur = dollars ? " $" : "";
+  if (amounts.length === 1) return { text: `${fmt(amounts[0]!)}${cur}`, range: false };
+  if (amounts[0]! >= amounts[1]!) return null;
+  return { text: `от ${fmt(amounts[0]!)} до ${fmt(amounts[1]!)}${cur}`, range: true };
+}
+
+/** Бюджет покупателя словами: одно число — «до X» (потолок), диапазон — как сказал. */
+function buyerBudget(amount: { text: string; range: boolean } | null): string | null {
+  return amount ? (amount.range ? amount.text : `до ${amount.text}`) : null;
 }
 
 export interface OperatorMemory {
@@ -115,7 +149,9 @@ export interface OperatorMemory {
   rooms: number | null;
   district: string | null;
   place: string | null;
+  /** Бюджет покупателя словами, готовой фразой («до 650 тыс.», «от 500 тыс. до 700 тыс.»); не разобрали уверенно — null. */
   budget: string | null;
+  /** Цена продавца словами («55 тыс. $»); не разобрали уверенно — null. */
   price: string | null;
 }
 
@@ -136,8 +172,8 @@ export function readOperatorMemory(raw: unknown): OperatorMemory | null {
     rooms: roomsOf(d.rooms),
     district: placeText(d.district),
     place: placeText(Reflect.get(raw, "place")),
-    budget: amountWords(d.budget),
-    price: amountWords(d.price),
+    budget: buyerBudget(amountWords(d.budget)),
+    price: amountWords(d.price)?.text ?? null,
   };
 }
 
@@ -192,7 +228,7 @@ export function buildChatInterest(input: {
   const object = land ? "участок" : house ? "дом" : rooms ? `${Math.round(rooms)}к` : null;
   const parts = [object, where].filter((p): p is string => !!p);
   const badge = land ? "Уч." : rooms ? `${Math.round(rooms)}к` : null;
-  const opBudget = kind === "sell" ? op?.price ?? null : op?.budget ? `до ${op.budget}` : null;
+  const opBudget = kind === "sell" ? op?.price ?? null : op?.budget ?? null;
   const budget = opBudget ?? money(max, min);
 
   if (kind === "job") return { title: "Ищет работу", budget: null, badge: null, kind };
