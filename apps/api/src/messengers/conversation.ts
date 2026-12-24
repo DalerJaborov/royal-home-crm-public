@@ -174,6 +174,7 @@ import {
 import { contactProfileForPrompt, rememberContactTurn } from "../lib/contactProfileMemory.js";
 import { collectSellerFacts } from "../ai/sellerIntake.js";
 import { describeError } from "../lib/describeError.js";
+import { withoutReferralPhones } from "../lib/referralLead.js";
 import {
   aiDailyBudgetOf,
   noticeAiBudgetHandover,
@@ -1419,7 +1420,8 @@ export async function acceptLead(
     // Номер, С КОТОРОГО пишут, хранится отдельно от того, по которому просят
     // перезвонить: это разные вещи, и адрес переписки терять нельзя.
     whatsappPhone: options?.whatsappPhone,
-    extraPhones: options?.extraPhones,
+    // Номер знакомого из того же сообщения — его отдельная заявка (lib/referralLead.ts), клиенту в запасные не кладём.
+    extraPhones: await withoutReferralPhones(conversationId, options?.extraPhones),
     });
   } catch (err) {
     // Захват хода выше уже поставил stage='accepting', и без отката диалог
@@ -1581,7 +1583,7 @@ export async function acceptLead(
    * (сохранение в карточку) это исключение уже делает через `dedupePhones`;
    * здесь тот же приём для решения «спрашивать ли».
    */
-  const hasExtraPhones = dedupePhones(options?.extraPhones ?? [], [phone]).length > 0;
+  const hasExtraPhones = dedupePhones((await withoutReferralPhones(conversationId, options?.extraPhones)) ?? [], [phone]).length > 0;
   const askExtraPhonesNow = hasRealName && !hasExtraPhones;
   // Тихий приём (бот молчит по правилам выше): карточка создана, реплика клиента
   // с номером уходит в переписку, ответа нет и модель не зовётся.

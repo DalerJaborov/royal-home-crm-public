@@ -13,15 +13,20 @@
  *  - живая карточка с этим номером уже есть — она НЕ меняется (ни тип, ни агент, ни имя): её агенту запись в истории и пуш;
  *    агента нет — тревога руководству в журнал;
  *  - номер совпал с карточкой самого собеседника — это его номер, ничего не заводим;
+ *  - карточка с этим номером в Корзине — её убрал человек: не воскрешаем (общий приём воскресил бы), тревога руководству;
+ *  - по номеру или карточке знакомого действует «не звонить» (отметка или просьба в переписке, lib/robotCallPolicy.ts) —
+ *    карточку не заводим и агента не зовём звонить: тревога руководству, решает человек (ревью #653, второй круг, п.2);
  *  - иначе новая карточка знакомому: имя — только названное клиентом словами, иначе нейтральная метка (не имя собеседника),
  *    источник «Рекомендация», в требованиях — кто порекомендовал и слова клиента. Переписка к ней не привязывается.
  */
 import { prisma, type TxClient } from "../db.js";
 import { findPhoneOwners, phoneTail } from "./clientPhones.js";
+import { extractAllPhones } from "./shared/phoneText.js";
 import { logTimeline } from "./timeline.js";
 import { logSystemError } from "./systemError.js";
 import { sendPushToAgent } from "../push.js";
 import { isReviewerPhone } from "./botReviewers.js";
+import { robotCallStoredStopReason } from "./robotCallPolicy.js";
 
 /** Имя новой карточки, когда клиент имени знакомого не назвал: видно, что это рекомендация, и не похоже на имя собеседника. */
 export const REFERRAL_UNNAMED = "Знакомый клиента (рекомендация)";
@@ -41,6 +46,8 @@ export type ReferralLeadOutcome =
   | { status: "created"; clientId: string }
   | { status: "existing"; clientId: string; agentNotified: boolean }
   | { status: "own_number" }
+  /** Карточка с этим номером в Корзине (не воскрешаем) или по номеру действует «не звонить» — решает руководство. */
+  | { status: "held"; reason: "in_trash" | "no_call"; clientId: string | null }
   | { status: "skipped"; reason: "reviewer" | "conversation_missing" | "bad_phone" };
 
 /** Номер знакомого — в память переписки (идемпотентно). В той же транзакции, что и ответ хода, где это возможно. */
@@ -50,6 +57,19 @@ export async function rememberReferralPhone(db: Pick<TxClient, "botConversation"
   const tail = phoneTail(phone);
   if (row.referralPhones.some(known => phoneTail(known) === tail)) return;
   await db.botConversation.update({ where: { id: conversationId }, data: { referralPhones: { push: phone } } });
+}
+
+/**
+ * Номера знакомых этой переписки не уходят клиенту в запасные (ревью #653, второй круг, п.3: «мой номер …, а это номер
+ * брата …»). Одно место для всех путей приёма (messengers/conversation.ts::acceptLead): живой ход, ядро, сторож.
+ * Сбой чтения — номера как есть (номер клиента терять хуже), но с записью в журнал.
+ */
+export async function withoutReferralPhones(conversationId: string, phones: readonly string[] | undefined): Promise<string[] | undefined> {
+  if (!phones?.length) return phones ? [...phones] : undefined;
+  const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { referralPhones: true } })
+    .catch((err) => { console.error("[referral] номера знакомых не прочитаны:", err instanceof Error ? err.message : err); return null; });
+  const tails = new Set((row?.referralPhones ?? []).map(phoneTail));
+  return tails.size ? phones.filter((p) => !tails.has(phoneTail(p))) : [...phones];
 }
 
 const CHANNEL_LABEL: Record<string, string> = {
@@ -76,6 +96,20 @@ export async function acceptReferralLead(input: ReferralLeadInput): Promise<Refe
 
   const [owner] = await findPhoneOwners([input.phone], { limit: 1 });
   if (owner && owner.id === conversation.clientId) return { status: "own_number" };
+  // Живой карточки нет — ищем и в Корзине: общий приём достал бы её оттуда (intake.ts, ветка deletedAt), а её убрал человек.
+  const trashed = owner ? null : (await findPhoneOwners([input.phone], { includeDeleted: true, limit: 1 }))[0] ?? null;
+  if (trashed?.deletedAt) {
+    void logSystemError("ai", `[alarm] Рекомендация: клиент передал номер знакомого, а карточка №${trashed.shortId} с этим номером в Корзине ` +
+      `(диалог ${conversation.id}). Бот её не воскрешает: решите сами.`, { dedupKey: `referral-in-trash:${trashed.id}` });
+    return { status: "held", reason: "in_trash", clientId: trashed.id };
+  }
+  const stop = await robotCallStoredStopReason({ phone: input.phone, clientId: owner?.id ?? null });
+  if (stop) {
+    void logSystemError("ai", `[alarm] Рекомендация: клиент передал номер знакомого, а по этому номеру ` +
+      `${owner ? `(карточка №${owner.shortId}) ` : ""}просили не звонить (диалог ${conversation.id}). Карточку бот не заводит и звонить не зовёт: решите сами.`,
+      { dedupKey: `referral-no-call:${phoneTail(input.phone)}` });
+    return { status: "held", reason: "no_call", clientId: owner?.id ?? null };
+  }
   if (owner) {
     // Карточка знакомого уже есть: её не трогаем, агенту — запись и пуш.
     const summary = `${referrer}. ${input.note}`.slice(0, 900);
@@ -102,4 +136,38 @@ export async function acceptReferralLead(input: ReferralLeadInput): Promise<Refe
     deferAssignment: input.deferAssignment,
   });
   return { status: "created", clientId: created.clientId };
+}
+
+/**
+ * КЛИЕНТ ИСПРАВИЛ СООБЩЕНИЕ С НОМЕРОМ ЗНАКОМОГО (ревью #653, второй круг, п.1; дверь правок — lib/messageEdits.ts).
+ * Прежний текст нёс номер из `referralPhones` — значит и новый номер в нём знакомого: клиенту в карточку не пишем (ни главным,
+ * ни запасным), клиенту ничего не отвечаем, номер дописываем в `referralPhones` (сторож «номер есть, карточки нет» его не
+ * возьмёт). Карточку знакомого, заведённую по прежнему номеру, сами не правим (по нему могли уже звонить): её агенту —
+ * запись в истории и пуш «проверьте номер», без агента — тревога руководству. Карточки ещё нет — новый номер идёт обычной
+ * дверью рекомендации. true — правка разобрана здесь, дверь номера клиента её не трогает.
+ */
+export async function reconcileEditedReferralPhone(input: { conversationId: string; oldText: string; newText: string }): Promise<boolean> {
+  const row = await prisma.botConversation.findUnique({ where: { id: input.conversationId }, select: { referralPhones: true } });
+  const known = new Set((row?.referralPhones ?? []).map(phoneTail));
+  if (!known.size) return false;
+  const before = extractAllPhones(input.oldText).filter((p) => known.has(phoneTail(p)));
+  if (!before.length) return false;
+  const fresh = extractAllPhones(input.newText).filter((p) => !known.has(phoneTail(p)));
+  for (const phone of fresh) {
+    await rememberReferralPhone(prisma, input.conversationId, phone);
+    const [card] = await findPhoneOwners(before, { limit: 1 });
+    const text = `Клиент исправил в сообщении номер знакомого: новый номер ${phone}. Карточку сами не меняли — проверьте номер и поправьте.`;
+    if (card?.assignedAgentId) {
+      await logTimeline({ clientId: card.id, actor: { kind: "bot", source: "referralLead", subjectAgentId: card.assignedAgentId }, type: "SYSTEM", notes: text });
+      await sendPushToAgent(card.assignedAgentId, { title: `Рекомендация: ${card.fullName}`, body: text.slice(0, 180),
+        url: `/clients/${card.shortId}`, tag: `referral-edit-${card.id}` }).catch((err) => console.error("[referral] пуш агенту:", err));
+    } else if (card) {
+      void logSystemError("ai", `[alarm] Рекомендация: ${text} Карточка №${card.shortId} без агента (диалог ${input.conversationId}).`,
+        { dedupKey: `referral-edit-no-agent:${card.id}` });
+    } else {
+      await acceptReferralLead({ conversationId: input.conversationId, phone, name: null, role: null,
+        note: "Клиент исправил в сообщении номер знакомого", deferAssignment: true });
+    }
+  }
+  return true;
 }

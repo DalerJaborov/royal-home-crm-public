@@ -34,7 +34,7 @@ import { customerDmAbuseKind } from "../customerAgentAbuse.js";
 import { customerCheaperSearch, customerPolicyTermAsked } from "../customerAgentPolicyAsked.js";
 import { contactWhenQuestionOnly, looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../complaintGuard.js";
 import { modelLabelContradiction } from "./modelLabelCheck.js";
-import { operatorTurnAsks, type OperatorTurnAsks } from "./turnAsks.js";
+import { splitOwnAndOtherPhones, operatorTurnAsks, type OperatorTurnAsks } from "./turnAsks.js";
 import { detectServiceOffer } from "../serviceOfferGuard.js";
 import { extractVolunteeredPhone, unparsedPhoneAttempt } from "../../lib/shared/phoneText.js";
 import { phoneDigitProblem } from "@royal-home/shared";
@@ -690,7 +690,9 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
   const sticker = operatorStickerOnly(operatorClientWords(input.current));
   const own = sticker.rest.replace(ROOM_COUNT_FUSED, "$1 ").replace(NO_THEN_ROLE, "$1");
   const folded = whereFolded(foldCustomerText(own));
-  const phone = extractVolunteeredPhone(own);
+  // «Мой номер …, а это номер брата …» — номер для звонка клиенту только свой, номер брата идёт отдельной заявкой (ревью #653).
+  const phoneSplit = isAdTemplateOpener(own) ? null : splitOwnAndOtherPhones(folded);
+  const phone = phoneSplit?.own ?? extractVolunteeredPhone(own);
   const phoneProblem = phone ? null : operatorPhoneProblem(own);
   const letters = letterCount(own);
   const neutral = isNeutralShortReply(own);
@@ -804,6 +806,7 @@ function turnAskFields(asks: OperatorTurnAsks | null, aboutThisProperty: boolean
     ...(asks.answerFirst ? { answerFirst: true } : {}), ...(asks.otherPersonContact ? { otherPersonContact: true } : {}),
     ...(asks.developerQuestion ? { developerQuestion: true } : {}), ...(asks.ownNumber ? { ownNumber: true } : {}),
     ...(asks.otherPersonName ? { otherPersonName: asks.otherPersonName } : {}),
+    ...(asks.phoneSplit ? { otherPhone: asks.phoneSplit.other } : {}),
     // «Рақамро баъд медиҳам», «дам номер друга» — о номере клиента, а не просьба нашего номера.
     ...(asks.answerFirst || asks.otherPersonContact ? { agencyPhoneQuestion: false } : {}) };
 }

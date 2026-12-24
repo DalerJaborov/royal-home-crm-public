@@ -325,6 +325,7 @@ export async function runCustomerLeadOnlyIntake(raw: unknown, options: { force?:
       role: sealed.referralRole ?? null, note, deferAssignment: !(await isWithinWorkingHours()) });
     return referral.status === "created" ? { status: "accepted", reason: "referral_created" }
       : referral.status === "existing" ? { status: referral.agentNotified ? "noted" : "notified", reason: "referral_existing" }
+      : referral.status === "held" ? { status: "notified", reason: `referral_${referral.reason}` }
       : { status: "skipped", reason: referral.status === "own_number" ? "referral_own_number" : `referral_${referral.reason}` };
   }
   if (intake.scenario === "note") {

@@ -12,6 +12,7 @@ import { logSystemError } from "./systemError.js";
 import { describeError } from "./describeError.js";
 import { parseMessageEditEvents } from "../messengers/messageEditEvents.js";
 import { automationSwitchOn } from "./automationSwitches.js";
+import { reconcileEditedReferralPhone } from "./referralLead.js";
 
 /**
  * КЛИЕНТ ИСПРАВИЛ СООБЩЕНИЕ (24.12.2026). Живой случай: клиент написал номер без одной цифры, через минуту исправил
@@ -84,7 +85,7 @@ async function processEdit(edit: ClientMessageEdit, editKey: string, now: Date):
     if (now.getTime() - edit.at.getTime() < EDIT_WAIT_FOR_MESSAGE_MS) return "pending";
     const latest = await latestConversation(edit);
     if (latest?.clientId) await reconcileEditedPhone({ clientId: latest.clientId, conversationId: latest.id, telegram: edit.channel === "TELEGRAM",
-      at: edit.at, oldText: null, newText: edit.text });
+      at: edit.at, oldText: null, newText: edit.text, mid: edit.mid });
     outcome = latest ? "phone_only" : "not_found";
     conversationId = latest?.id ?? null;
     clientId = latest?.clientId ?? null;
@@ -185,9 +186,14 @@ async function rewriteMessage(conversationId: string, telegram: boolean, clientI
     }
   };
   let masked = await mask();
-  if (!sameClientText(oldContent, masked) && clientId) {
+  // Исправили номер ЗНАКОМОГО (прежний текст нёс номер из referralPhones): новый — тоже его, клиенту не пишем; без карточки
+  // сторож его тоже не возьмёт — номер дописан в referralPhones до того, как новый текст ляжет (ревью #653, второй круг, п.1).
+  const referral = !telegram && !sameClientText(oldContent, masked)
+    ? await reconcileEditedReferralPhone({ conversationId, oldText: oldContent, newText: edit.text }) : false;
+  if (!referral && !sameClientText(oldContent, masked) && clientId) {
     const at = typeof before.message.at === "string" && !Number.isNaN(Date.parse(before.message.at)) ? new Date(before.message.at) : edit.at;
-    await reconcileEditedPhone({ clientId, conversationId, telegram, at, oldText: oldContent.includes("\n") ? null : oldContent, newText: edit.text });
+    await reconcileEditedPhone({ clientId, conversationId, telegram, at, oldText: oldContent.includes("\n") ? null : oldContent, newText: edit.text,
+      mid: edit.mid });
     masked = await mask();
   }
   const table = telegram ? "TelegramConversation" : "BotConversation";
@@ -237,9 +243,9 @@ const digitsOf = (s: string) => s.replace(/\D/g, "");
  * из текста, ничего не меняет. Иначе — запасной. Под теми же замками, что дверь номера. Агенту — уведомление и история.
  */
 export async function reconcileEditedPhone(input: { clientId: string; conversationId: string; telegram: boolean; at: Date; oldText: string | null;
-  newText: string }): Promise<"replaced" | "added" | "conflict" | "none"> {
+  newText: string; mid?: string }): Promise<"replaced" | "added" | "conflict" | "none"> {
   const found = await clientOwnPhoneFact({ kind: "CONVERSATION", id: input.conversationId, at: input.at, text: input.newText,
-    clientId: input.clientId, telegram: input.telegram });
+    clientId: input.clientId, telegram: input.telegram, ...(input.mid ? { mid: input.mid } : {}) });
   if (!found || !looksDialable(found.fact.phone) || isOwnAgencyNumber(found.fact.phone)) return "none";
   const newPhone = found.fact.phone;
   const identity = fullPhoneIdentity(newPhone);

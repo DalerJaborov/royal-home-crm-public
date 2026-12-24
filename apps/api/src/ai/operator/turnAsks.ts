@@ -13,6 +13,7 @@
 import { BW, EW, TAIL } from "../wordBoundary.js";
 import { customerRentOnlyWords, customerSellerOrJobWords, readBuyerNeeds } from "../customerBuyerNeeds.js";
 import type { OperatorCatalogQuery } from "./types.js";
+import { extractAllPhones } from "../../lib/shared/phoneText.js";
 
 /** Бюджет без валюты от этой суммы — сомони (квартира в Душанбе за 400 000 долларов — не наш рынок); ниже — неясно. */
 export const OPERATOR_BUDGET_TJS_FROM = 150_000;
@@ -77,6 +78,33 @@ const OWN_NUMBER = new RegExp([
   `${BW}ба\\s+ман\\s+(?:\\S+\\s+)?(?:занг${TAIL}|телефон${TAIL}|навис${TAIL})`,
 ].join("|"), "u");
 
+/** Перед номером — «брата», «а это брата:», «бародарам»: чей номер следом, когда в сообщении два номера. */
+const OTHER_BEFORE = new RegExp(`${BW}(?:${OTHER_GEN}|${OTHER_TG})\\s*[:—–-]?\\s*$`, "u");
+const PHONE_SPAN = /\+?\d[\d ()-]{7,22}\d/gu;
+
+/**
+ * ДВА НОМЕРА: СВОЙ И ЗНАКОМОГО (ревью #653, второй круг, п.3): «Мой номер 93…, а это номер брата 91…». Чей номер — по словам
+ * ПЕРЕД ним (от предыдущего номера). Ровно два номера, один свой и один чужой — иначе null, решает обычное правило хода.
+ */
+export function splitOwnAndOtherPhones(folded: string): { own: string; other: string } | null {
+  const spans = [...folded.matchAll(PHONE_SPAN)];
+  if (spans.length !== 2 || extractAllPhones(folded).length !== 2) return null;
+  let own: string | null = null;
+  let other: string | null = null;
+  let from = 0;
+  for (const span of spans) {
+    const before = folded.slice(from, span.index);
+    from = (span.index ?? 0) + span[0].length;
+    const phone = extractAllPhones(span[0])[0];
+    if (!phone) return null;
+    const mine = OWN_NUMBER.test(before);
+    const theirs = OTHER_PERSON.test(before) || OTHER_BEFORE.test(before);
+    if (mine === theirs) return null;
+    if (mine) own = own ? null : phone; else other = other ? null : phone;
+  }
+  return own && other ? { own, other } : null;
+}
+
 /** «Вы строите?», «застройщик», «шумо дом созен», «бино месохтаи», «чем занимаетесь», «чи кор мекунед». */
 const DEVELOPER = new RegExp([
   `${BW}(?:вы|сами)\\s+(?:\\S+\\s+)?(?:строите|строит|построили|застройщик${TAIL})`,
@@ -122,6 +150,8 @@ export interface OperatorTurnAsks {
   otherPersonContact: boolean;
   /** «Мой номер», «мне звоните», «рақами ман» — номер этого хода принадлежит самому клиенту. */
   ownNumber: boolean;
+  /** Два номера в одном сообщении: свой клиента и знакомого («мой …, а это номер брата …»). */
+  phoneSplit?: { own: string; other: string };
   /** Имя знакомого, только по явному слову: «зовут Фарход», «имя: Фарход», «номаш Фарход». Без слова — не гадаем. */
   otherPersonName?: string;
   developerQuestion: boolean;
@@ -168,13 +198,15 @@ export function operatorTurnAsks(own: string, folded: string): OperatorTurnAsks 
   const catalogQuestion = asksCatalog && !seller && (HOUSE_RE.test(folded) || criteria || /хонаи\s+орзу/u.test(folded)) &&
     (QUESTIONISH.test(own.toLowerCase()) || QUESTIONISH.test(folded) || criteria ||
       /(?:порекоменд|посовет|предлож|подбер|подобр|нибудь|есть\s+ли|пешниход|маслихат)/u.test(folded));
-  const ownNumber = OWN_NUMBER.test(folded);
+  const split = splitOwnAndOtherPhones(folded);
+  const ownNumber = !!split || OWN_NUMBER.test(folded);
   return {
     catalogQuestion,
     ...(catalogQuestion && query ? { catalogQuery: query } : {}),
     answerFirst: ANSWER_FIRST.test(folded),
     otherPersonContact: !ownNumber && OTHER_PERSON.test(folded),
     ownNumber,
+    ...(split ? { phoneSplit: split } : {}),
     ...(otherPersonName(own) ? { otherPersonName: otherPersonName(own)! } : {}),
     developerQuestion: DEVELOPER.test(folded),
   };

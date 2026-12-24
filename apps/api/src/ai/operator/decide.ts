@@ -311,6 +311,9 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
       if (!answers.length && !flow.length && !u.ackOnly && !u.thanksOnly &&
         !actions.some(action => action.type === "call_staff" || action.type === "follow_up")) actions.push({ type: "call_staff", reason: "repeat_question" });
     }
+    // «Мой номер …, а это номер брата …»: номер брата — отдельной заявкой ПЕРВЫМ действием (старый путь запоминает его до
+    // приёма заявки клиента, и приём не кладёт его клиенту в запасные, lib/referralLead.ts::withoutReferralPhones).
+    if (u.otherPhone && !actions.some(action => action.type === "refer_lead")) actions.unshift(referLead(s, { ...u, phone: u.otherPhone }));
     const decision = compose(s, language, answers, flow, actions, ctx.focus?.propertyId ?? null);
     // Номер другого человека: следующий номер клиента — его (заявке пометка), пока номер не пришёл (24.12.2026).
     if (decision.steps.some(step => step.key === "other_person_ask")) {
