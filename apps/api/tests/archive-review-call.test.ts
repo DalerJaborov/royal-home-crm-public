@@ -65,7 +65,7 @@ beforeAll(async () => {
   });
   ids.client = deleted.id;
   const live = await prisma.client.create({
-    data: { fullName: `Живой клиент ${runId}`, phone: `+99294${String(runId).slice(-8)}`, source: "PHONE_CALL", assignedAgentId: ids.owner, acceptedAt: new Date() },
+    data: { fullName: `Живой клиент ${runId}`, phone: `+99294${String(runId).slice(-7)}`, source: "PHONE_CALL", assignedAgentId: ids.owner, acceptedAt: new Date() },
   });
   ids.live = live.id;
   await prisma.auditLog.create({

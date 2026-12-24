@@ -486,7 +486,7 @@ describe("10. Чужой draftId при создании объекта не п�
         propertyBody({
           address: `Чужой черновик, ${runId}`,
           draftId: foreignDraftId,
-          ownerContact: `+99293${String(runId).slice(-7)}9`,
+          ownerContact: `+99293${String(runId).slice(-6)}9`,
         })
       );
     expect(res.status).toBe(409);

@@ -40,13 +40,16 @@ export async function countNetworkRefusals(clientId: string, now: Date = new Dat
   if (!client || isForeignPhone(client.phone)) return 0;
   const [origin, talked] = await Promise.all([
     prisma.clientPhoneOrigin.findFirst({ where: { clientId, phoneHash: clientPhoneHash(client.phone) }, select: { addedAt: true } }),
-    prisma.interaction.findFirst({ where: { clientId, type: "CALL", callAttempt: "TALKED" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+    prisma.interaction.findFirst({ where: { clientId, type: "CALL", archiveReview: false, callAttempt: "TALKED" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
   ]);
   const since = new Date(Math.max(now.getTime() - LOOKBACK_MS, origin?.addedAt.getTime() ?? 0, talked?.createdAt.getTime() ?? 0));
   return prisma.interaction.count({
     where: {
       clientId,
       type: "CALL",
+      // Звонки разбора удалённого (РОП клиенту из Корзины, lib/archiveReviewCall.ts) — не работа агента
+      // по карточке: подсказка и задача «уточните номер» считаются только по обычным звонкам.
+      archiveReview: false,
       outcome: "NO_ANSWER",
       createdAt: { gte: since, lte: now },
       notes: { contains: NETWORK_REFUSED_NOTE },

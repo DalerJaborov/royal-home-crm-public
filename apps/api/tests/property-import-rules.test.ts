@@ -16,7 +16,7 @@ import { deleteAgentsWithTraces } from "./helpers/cleanupAgents.js";
 const runId = Date.now();
 const password = "testpass123";
 const adminPhone = `+992936${String(runId).slice(-7)}`;
-const staffPhone = `+992937${String(runId).slice(-7)}`;
+const staffPhone = `+992937${String(runId).slice(-6)}`;
 const districtName = `Район импорта правил ${runId}`;
 const header = "Название;Тип;Комнаты;Площадь;Этаж;Этажей всего;Окна;Цена;Район;Адрес;Контакт владельца\n";
 const ownerPhone = `+99293${String(runId).slice(-7)}`;

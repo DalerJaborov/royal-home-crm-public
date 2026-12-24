@@ -498,7 +498,7 @@ describe("ролик загружен из CRM (26.10.2026)", () => {
   it("монтажёр загрузил через CRM — проверка остаётся", async () => {
     await setClipReview(true);
     const p = await makeHolder("crm-монтажёр");
-    const montajerToken = await login(`+99296${runId.slice(-6)}1`);
+    const montajerToken = await login(`+99296${runId.slice(-5)}01`);
     const res = await uploadFromCrm(p.id, montajerToken);
     expect(res.status).toBe(200);
     expect(res.body.clipReviewPending).toBe(true);

@@ -171,7 +171,7 @@ describe("сквозной путь: Позвонить → ARI Originate → р
     // Stasis-приложение на АТС не заводятся: рукописный диалплан стирается при
     // «Apply Config» в панели.
     expect(params.get("context")).toBe("from-internal");
-    expect(params.get("extension")).toBe(`992922${runId}`);
+    expect(params.get("extension")).toBe(`922${String(runId).slice(-6)}`); // +992 и девять цифр — станции уходят девять цифр
     expect(params.get("app")).toBeNull();
     // На трубке агента высвечивается имя клиента, а не собственный внутренний номер:
     // агент берёт трубку, уже зная, с кем сейчас будет говорить. Наружу это имя не
@@ -215,7 +215,7 @@ describe("сквозной путь: Позвонить → ARI Originate → р
       // устройства (софтфон и трубка в браузере CRM), их список знает станция.
       expect(params.get("endpoint")).toBe(`Local/${ext1}@from-internal/n`);
       expect(params.get("context")).toBe("from-internal");
-      expect(params.get("extension")).toBe(`992922${runId}`);
+      expect(params.get("extension")).toBe(`922${String(runId).slice(-6)}`); // +992 и девять цифр — станции уходят девять цифр
     } finally {
       await prisma.settings.update({ where: { id: "singleton" }, data: { asteriskAgentDialMode: "mobile" } });
     }
