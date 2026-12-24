@@ -37,7 +37,7 @@ export function redialPressOneApplies(mode: RedialPressOneMode, pilotAgentIds: r
 /** Подписи для Настроек, бытовыми словами. */
 export const REDIAL_PRESS_ONE_LABELS: Record<RedialPressOneMode, { title: string; hint: string }> = {
   off: {
-    title: "Выключено",
+    title: "Выкл.",
     hint: "Агент снял трубку, станция сразу набирает клиента, как раньше.",
   },
   pilot: {
@@ -45,7 +45,7 @@ export const REDIAL_PRESS_ONE_LABELS: Record<RedialPressOneMode, { title: string
     hint: "Только у выбранных сотрудников: сняли трубку, слышат «нажмите один», и только после этого звоним клиенту.",
   },
   all: {
-    title: "У всех",
+    title: "Все",
     hint: "У всех агентов: сняли трубку, слышат «нажмите один», и только после этого звоним клиенту.",
   },
 };

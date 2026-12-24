@@ -71,33 +71,36 @@ export function RedialPressOneSetting() {
   }
 
   return (
-    <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-      <span className="stack" style={{ flex: "1 1 240px" }}>
-        <span>{title}</span>
-        <span className="note">
-          {REDIAL_PRESS_ONE_LABELS[mode].hint} Не нажал, сбросил или ответил автоответчик: клиенту не звоним, через десять
-          минут попробуем снова. Пока на станции не установлен этот порядок, звонит как раньше.
+    <div className="mod" style={{ display: "block" }}>
+      <div className="t">
+        <b>{title}</b>
+        <span style={{ whiteSpace: "normal" }}>
+          {REDIAL_PRESS_ONE_LABELS[mode].hint}
+          {mode !== "off" &&
+            " Не нажал, сбросил или ответил автоответчик: клиенту не звоним, через десять минут попробуем снова."}
         </span>
-      </span>
-      <div className="seg" role="group" aria-label={title}>
-        {REDIAL_PRESS_ONE_MODES.map((value: RedialPressOneMode) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={mode === value}
-            onClick={() => mode !== value && updateSettings.mutate({ outboundRedialPressOne: value })}
-          >
-            {REDIAL_PRESS_ONE_LABELS[value].title}
-          </button>
-        ))}
+      </div>
+      <div className="hscroll" style={{ marginTop: "var(--s2)" }}>
+        <div className="seg" role="group" aria-label={title}>
+          {REDIAL_PRESS_ONE_MODES.map((value: RedialPressOneMode) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={mode === value}
+              onClick={() => mode !== value && updateSettings.mutate({ outboundRedialPressOne: value })}
+            >
+              {REDIAL_PRESS_ONE_LABELS[value].title}
+            </button>
+          ))}
+        </div>
       </div>
       {mode !== "off" && (
-        <span className="note" role="status" style={{ flex: "1 1 100%" }}>
+        <div className="note" role="status" style={{ marginTop: "var(--s2)" }}>
           {readinessText(readiness, readinessFailed)}
-        </span>
+        </div>
       )}
       {mode === "pilot" && (
-        <div className="stack" style={{ flex: "1 1 100%", gap: 4 }} role="group" aria-label="Кто в пробе">
+        <div className="stack" style={{ gap: 4, marginTop: "var(--s2)" }} role="group" aria-label="Кто в пробе">
           <span className="note">Кто в пробе{picked.length === 0 ? ": пока никого, отметьте сотрудников" : ""}</span>
           {agentsFailed && !agents && <span className="note">Не удалось загрузить сотрудников, обновите страницу.</span>}
           {callers.map((a) => {
