@@ -606,7 +606,7 @@
 :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-note[data-tone="ok"] { background: var(--rh-ui-ok-soft); color: var(--rh-ui-ok); }
 /* Кнопки в строку с именем — только когда хватает места (24.12.2026): на 1024 с
    боковой панелью кнопки забирали всю ширину, и имя вставало столбиком по букве. */
-@media (min-width: 1280px) {
+@media (min-width: 1440px) {
   :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-hero { grid-template-columns: auto minmax(0, 1fr) auto; padding: 24px; }
   :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-acts { grid-column: auto; justify-content: flex-end; }
   :root[data-ui-look="royal"] .ry-agc[data-ry-section="team"] .ry-agc-notes { grid-column: 2 / -1; }
