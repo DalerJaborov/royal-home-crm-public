@@ -77,12 +77,11 @@ export const aiReplyRetryJob: JobHandler<z.infer<typeof schema>> = {
         messages: true,
         lastMessageAt: true,
         pausedUntil: true,
-        optedOutAt: true,
       },
     });
-    // Диалог удалён / клиент просил не писать / оператор ведёт руками — отвечать
-    // боту здесь нечего и незачем; это завершение, а не ошибка.
-    if (!conversation || conversation.optedOutAt) return;
+    // Диалог удалён / оператор ведёт руками — отвечать боту здесь нечего и незачем; это завершение, а не ошибка.
+    // «не пишите мне» (optedOutAt) — запрет НАШЕЙ инициативы, не ответа на сообщение человека (поток O, ревью 24.12.2026): тихий ход на повтор отказа помечен quietDecision ниже.
+    if (!conversation) return;
     if (await currentTurnHasCustomerOutbox(payload.conversationId)) return;
     if (conversation.pausedUntil && conversation.pausedUntil.getTime() > Date.now()) return;
     // Клиент удалён (Корзина) — тратить вызов ИИ на возврат в мёртвую переписку

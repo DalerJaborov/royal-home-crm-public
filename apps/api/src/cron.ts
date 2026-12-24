@@ -58,6 +58,7 @@ import { reconcileIncomingQueue } from "./lib/telephony/agentIncomingReadiness.j
 
 import { runStationTrafficTick } from "./lib/telephony/stationTraffic.js";
 import { schedulePhotoPostsTick } from "./lib/photoPosts.js";
+import { initiativeOptedOut } from "./lib/customerOptOut.js";
 import { insightDigestPeriod, isInsightMeetingDay } from "./lib/insightDigestPeriod.js";
 import { scheduleRepostsTick } from "./lib/socialReposts.js";
 import { runSocialDigestsTick } from "./lib/socialDigests.js";
@@ -360,6 +361,8 @@ export async function sendFollowUps(): Promise<number> {
         // Действующая пауза, а не любая когда-либо стоявшая (см. фильтр кандидатов).
         (fresh.pausedUntil && fresh.pausedUntil.getTime() > Date.now()) ||
         fresh.optedOutAt ||
+        // «Не пишите мне» в ЛЮБОМ чате этого человека (карточка, досье) — напоминание не идёт и сюда (поток O, 24.12.2026).
+        (await initiativeOptedOut(conv.id)) ||
         fresh.followUpsSent !== conv.followUpsSent ||
         fresh.lastMessageAt?.getTime() !== conv.lastMessageAt.getTime()
       ) {

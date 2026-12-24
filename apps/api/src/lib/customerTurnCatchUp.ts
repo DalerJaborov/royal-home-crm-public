@@ -104,7 +104,8 @@ function unansweredLatestHeld(minAge: string, maxAge: string): Prisma.Sql {
       AND t."receivedAt" > now() - ${maxAge}::interval AND t."receivedAt" < now() - ${minAge}::interval
       AND (t."errorCode" <> 'original_final_stale' OR t."receivedAt" > now() - make_interval(hours => ${CATCH_UP_FINAL_STALE_MAX_AGE_HOURS}::int))
       AND NOT EXISTS (SELECT 1 FROM "CustomerOutboxPart" p WHERE p."ticketEventKey" = t."eventKey")
-      AND c."optedOutAt" IS NULL AND c."propertyChatAgentId" IS NULL
+      -- «не пишите мне» (optedOutAt) — запрет НАШЕЙ инициативы, не ответа на сообщение человека (поток O, ревью 24.12.2026).
+      AND c."propertyChatAgentId" IS NULL
       AND (c."pausedUntil" IS NULL OR c."pausedUntil" <= now())
       -- После сообщения клиента наша сторона не говорила: последняя реплика — его собственная (не эхо сотрудника
       -- из телефона с автором "by").

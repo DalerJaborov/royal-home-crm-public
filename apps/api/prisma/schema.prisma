@@ -4789,6 +4789,10 @@ model BotConversation {
   /// Клиент попросил не писать ему («не пишите», «отписаться»). Инициативных
   /// сообщений больше не шлём никогда; на прямое обращение по-прежнему отвечаем.
   optedOutAt         DateTime?
+  /// Клиент попросил только НЕ ЗВОНИТЬ («не звоните», «занг назанед»), переписку продолжает (ревью 24.12.2026).
+  /// Закрывает робот-звонки и автоперезвон по всем чатам человека (lib/robotCallPolicy.ts); бот отвечает письменно.
+  /// Снимают новый номер или просьба позвонить (lib/customerOptOut.ts).
+  noCallAt           DateTime?
   /// Когда боту уже отправляли файл-гид «Перед покупкой квартиры» (см.
   /// lib/buyerGuide.ts). Один файл на разговор: второй такой же через день
   /// читается как рассылка. Отметка живёт в диалоге, а не в памяти процесса —
@@ -7730,6 +7734,7 @@ model Settings {
   botRetryCapEnabled                    Boolean @default(true)
   /// Google отказал в оплате ИИ: клиенту одна короткая фраза без ИИ, людям сигнал (lib/customerProviderRefused.ts, 23.12.2026).
   botProviderRefusedLineEnabled         Boolean @default(true)
+  botOptOutReplyEnabled                 Boolean @default(true)
   shabnamGroupAutoMemoryEnabled         Boolean @default(true)
   /// Копия голосового/видео клиента в формате, который играет любой браузер (25.11.2026, ВКЛ).
   chatMediaTranscodeEnabled             Boolean @default(true)

@@ -180,12 +180,13 @@ describe("предпросмотр зависших диалогов", () => {
     expect(res.body.items.map((i: { id: string }) => i.id)).not.toContain(conv.id);
   });
 
-  it("диалог человека, попросившего не писать («не пишите мне»), в списке не появляется", async () => {
+  // 24.12.2026 (поток O): отметка «не пишите мне» — запрет нашей инициативы; его собственное неотвеченное сообщение — в списке.
+  it("диалог человека, попросившего не писать, но написавшего снова, в списке есть", async () => {
     const conv = await makeStuckConversation(`stuck-${runId}-d`, { optedOutAt: new Date() });
 
     const res = await request(app).get("/api/v1/errors/stuck-conversations").set("Authorization", `Bearer ${directorToken}`);
 
-    expect(res.body.items.map((i: { id: string }) => i.id)).not.toContain(conv.id);
+    expect(res.body.items.map((i: { id: string }) => i.id)).toContain(conv.id);
   });
 
   it("рядовому агенту (без права auditLog.view) список недоступен", async () => {

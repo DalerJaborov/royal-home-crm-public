@@ -243,7 +243,7 @@ export function silenceRecoveredText(input: { groups: readonly string[]; labels:
 
 type ConversationRow = {
   id: string; channel: string; accountId: string | null; messages: unknown; leadDraft: unknown; pausedUntil: Date | null;
-  optedOutAt: Date | null; clientDeleted: boolean;
+  clientDeleted: boolean;
 };
 type TicketRow = { eventKey: string; conversationId: string | null; scopeKey: string; receivedAt: Date; channel: string | null; accountId: string | null };
 type AccountRow = { id: string; channel: string; enabled: boolean; accessLostAt: Date | null; brandName: string | null; title: string };
@@ -290,7 +290,8 @@ function lastHumanAnswerIn(messages: unknown): Date | null {
 
 /** Переписку ведёт человек или бот в ней молчит по решению людей — не считаем. */
 function conversationExcluded(row: ConversationRow, now: Date): boolean {
-  if (row.clientDeleted || row.optedOutAt) return true;
+  // «не пишите мне» (optedOutAt) — запрет НАШЕЙ инициативы, не ответа на сообщение человека (поток O, ревью 24.12.2026): тихий ход на повтор отказа отсекает waitingEpisodeOf (quietDecision).
+  if (row.clientDeleted) return true;
   if (row.pausedUntil && row.pausedUntil.getTime() > now.getTime()) return true;
   const draft = row.leadDraft;
   const spam = draft && typeof draft === "object" && !Array.isArray(draft) ? (draft as Record<string, unknown>).spamMute : undefined;
@@ -329,7 +330,7 @@ function labelsOf(accounts: readonly AccountRow[]): Record<string, string> {
 /** Выборка переписок одним запросом; хвост ленты (20 реплик) хватает и на «кто ждёт», и на «когда бот ответил». */
 function conversationsWhere(where: Prisma.Sql) {
   return prisma.$queryRaw<ConversationRow[]>`
-    SELECT bc.id, bc.channel, bc."accountId", bc."leadDraft", bc."pausedUntil", bc."optedOutAt",
+    SELECT bc.id, bc.channel, bc."accountId", bc."leadDraft", bc."pausedUntil",
       (c."deletedAt" IS NOT NULL) AS "clientDeleted",
       (SELECT jsonb_agg(x.e ORDER BY x.o) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(bc.messages) = 'array' THEN bc.messages ELSE '[]'::jsonb END)
         WITH ORDINALITY AS x(e, o) WHERE x.o > jsonb_array_length(CASE WHEN jsonb_typeof(bc.messages) = 'array' THEN bc.messages ELSE '[]'::jsonb END) - 20) AS messages

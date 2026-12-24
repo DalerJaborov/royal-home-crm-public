@@ -35,7 +35,7 @@ async function fixture(channel: "INSTAGRAM" | "WEBSITE" | "WHATSAPP" | "FACEBOOK
     transport: { endpointScopeId, accountId, channel, scopeRevision: "2", accountExternalId: channel === "WEBSITE" ? undefined : "synthetic-page",
       transportKey: options.installed ? `settings:${channel}:synthetic-page` : accountId ? `messenger-account:${accountId}` : "website-public-chat" },
     knownClientId: randomUUID(), knownProfileId: randomUUID(), clientDeleted: false, profileMerged: false,
-    optedOut: false, pausedUntil: null, propertyChatAgentId: null, outputRecorded: false,
+    pausedUntil: null, propertyChatAgentId: null, outputRecorded: false,
     focus: { version: 1, scopeKey: reference.scopeKey, generation: randomUUID(), lastEvidenceOrder: "9",
       eventKey: "b".repeat(64), status: "resolved", propertyId, evidence: [] }, focusRevision: 4,
     state: { version: 1, fence: { inquiryId: randomUUID(), endpoint: { endpointScopeId, channel, accountId, peerId: peer, threadId: "" },
@@ -247,10 +247,11 @@ describe("P05 public-only server principal and closed customer registry", () => 
     if (kind === "conversation") f.snapshot.reference.conversationId = randomUUID();
     expect((await loadPublicCustomerPrincipal(f.input, f.store)).status).toBe("denied");
   });
-  it.each(["clientDeleted", "profileMerged", "optedOut", "outputRecorded"] as const)("blocked %s never becomes a public principal", async (field) => {
+  // «Не пишите мне» (optedOutAt) с 24.12.2026 не запрет ответа — только нашей инициативы (lib/customerOptOut.ts), поэтому здесь его нет.
+  it.each(["clientDeleted", "profileMerged", "outputRecorded"] as const)("blocked %s never becomes a public principal", async (field) => {
     const f = await fixture(); f.snapshot[field] = true;
     // Причина отказа — для диагностики (Б4, 28.11.2026): у каждого запрета свой код.
-    const why = { clientDeleted: "client_deleted", profileMerged: "profile_merged", optedOut: "opted_out", outputRecorded: "output_recorded" }[field];
+    const why = { clientDeleted: "client_deleted", profileMerged: "profile_merged", outputRecorded: "output_recorded" }[field];
     expect(await loadPublicCustomerPrincipal(f.input, f.store)).toEqual({ status: "denied", reason: "scope_blocked", why });
   });
   it("disabled adapter and active pause refuse even recognized contacts", async () => {

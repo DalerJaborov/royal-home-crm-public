@@ -74,7 +74,8 @@ export async function recordScopedCustomerInput(input: Pick<MessengerTurnInput, 
       // ответит ли мозг; ход не ждёт (lib/inboundSideEffects.ts).
       void import("./inboundSideEffects.js")
         .then(({ applyInboundSideEffects }) => applyInboundSideEffects({ source: "core", channel: evidence.channel,
-          peer: evidence.peer, conversationId: ticket.conversationId, text: evidence.inputText, eventId: evidence.eventId }))
+          peer: evidence.peer, conversationId: ticket.conversationId, text: evidence.inputText, eventId: evidence.eventId,
+          at: new Date(evidence.issuedAt) }))
         .catch(error => console.error("[inbound-effects]", error instanceof Error ? error.name : "UnknownError"));
     }
     return saved;

@@ -146,7 +146,8 @@ import { notifyPropertyChatMessage } from "../lib/propertyChatMessageAlert.js";
 import { propertyChatLeadPropertyId } from "../lib/ownBotConversationScope.js";
 import { firstTouchAdPatch, persistFirstTouchAdAttribution } from "../lib/adAttribution.js";
 import { scrubMentionedClientPhonesInText } from "../lib/clientPhoneMasking.js";
-import { isClosingMessage, isOptOutMessage } from "../lib/botFollowUps.js";
+import { isClosingMessage } from "../lib/botFollowUps.js";
+import { customerOptOutTurnStep, optOutReplyLine, optOutStepText, optOutSwitchOn } from "../lib/customerOptOut.js";
 import { resolveWhatsAppLeadIdentity } from "../lib/whatsappPhone.js";
 import { dedupePhones, pickFreeExtraPhones } from "../lib/clientPhones.js";
 import { maskClientPhone, maskPhonesInFreeText } from "../lib/clientPhone.js";
@@ -173,7 +174,6 @@ import {
 import { contactProfileForPrompt, rememberContactTurn } from "../lib/contactProfileMemory.js";
 import { collectSellerFacts } from "../ai/sellerIntake.js";
 import { describeError } from "../lib/describeError.js";
-import { revokeRobotCallAllowOnOptOut } from "../lib/robotCallPolicy.js";
 import {
   aiDailyBudgetOf,
   noticeAiBudgetHandover,
@@ -1825,6 +1825,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     eventId: input.skipSaveIncoming ? null : input.messageId,
     countAudience: !input.skipSaveIncoming && !input.fromStaff,
     replay: !!input.skipSaveIncoming,
+    at: contactReceivedAt,
   });
   if (inboundEffects.status === "applied" && inboundEffects.clientId && inboundEffects.clientId !== resolved.clientId) {
     resolved = { ...resolved, clientId: inboundEffects.clientId };
@@ -1930,21 +1931,8 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     });
   }
 
-  // «Не пишите мне» — и бот больше никогда не пишет первым: ни напоминаний, ни
-  // «вы ещё ищете?». На прямое обращение он по-прежнему отвечает — молчать в ответ
-  // на вопрос невежливо, а запрет касается именно инициативы с нашей стороны.
-  if (text && isOptOutMessage(text) && !resolved.optedOutAt) {
-    await prisma.botConversation
-      .update({ where: { id: resolved.id }, data: { optedOutAt: new Date() } })
-      .catch((err) => console.error("[messenger] отметка отказа от рассылки:", err instanceof Error ? err.message : err));
-  }
-  // Клиент снова просит не беспокоить — разрешение руководства звонить роботом вопреки
-  // прежней просьбе гаснет (П3; optedOutAt выше ставится только один раз).
-  if (text && isOptOutMessage(text)) {
-    await revokeRobotCallAllowOnOptOut(resolved.id).catch((err) =>
-      console.error("[messenger] отзыв разрешения робота:", err instanceof Error ? err.message : err)
-    );
-  }
+  // «Не пишите мне»: отметку (и отзыв разрешения робота) ставит общая дверь входящего выше
+  // (applyInboundSideEffects → lib/customerOptOut.ts, поток O 24.12.2026), ответ — шаг после окна склейки ниже.
 
   /**
    * Подсказка про ЭТОТ ход (см. turnHint в MessengerTurnInput). Приклеивается к
@@ -3452,6 +3440,34 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   }
 
   /**
+   * «НЕ ПИШИТЕ МНЕ» (поток O, 24.12.2026) — тот же шаг, что у ядра (lib/customerOptOut.ts::customerOptOutTurnStep):
+   * одна вежливая фраза без модели, один раз; повтор отказа и «ок / спасибо» после фразы — тишина.
+   * Стоит ЗДЕСЬ (ревью 24.12): все «бот не говорит» уже вернули выше (бот или канал выключен, пауза сотрудника, спам,
+   * тихий вход) — выключенный бот фразу не шлёт, реплика и отметка всё равно записаны. И после окна склейки: пачка —
+   * один ход; отказ последним сообщением пачки — фраза один раз, без ответа модели следом. Вложения пачки сохраняет
+   * saveIncoming. Отметку уже записала дверь входящего (applyInboundSideEffects); `conversation` прочитан ДО неё,
+   * поэтому «отмечен» здесь — прежнее состояние.
+   */
+  // Повтор после недоставки фразы (skipSaveIncoming) — тот же шаг: реплика уже в истории, saveIncoming её не пишет второй раз.
+  if (!input.fromStaff && !botQuiet && merged.trim() && await optOutSwitchOn()) {
+    const words = optOutStepText(merged);
+    // Недоставленная фраза (deliveryStatus "failed") — не «фраза уже звучала»: повтор её и досылает.
+    const lastBot = [...rawHistory].reverse().find((m) => m && m.role === "assistant" && m.deliveryStatus !== "failed");
+    const step = customerOptOutTurnStep({ text: words, marked: !!conversation.optedOutAt,
+      lastBotText: typeof lastBot?.content === "string" ? lastBot.content : null });
+    if (step === "reply") {
+      const reply = optOutReplyLine(detectClientLanguage(words) === "tg" ? "tg" : "ru");
+      await saveIncoming(merged);
+      await appendConversationMessages(conversation.id, [{ role: "assistant", content: reply, by: { kind: "bot" }, ...(turnMid ? { replyToMid: turnMid } : {}) }]).catch(() => {});
+      return { reply, ready: true, accepted: !!conversation.clientId };
+    }
+    if (step === "quiet") {
+      await saveIncoming(merged);
+      return await quiet("opt_out", { ready: true, accepted: !!conversation.clientId });
+    }
+  }
+
+  /**
    * ПРОВЕРКА БЮДЖЕТА — ПОСЛЕ ОКНА ДЕБАУНСА, ДО ВСЕЙ ПОДГОТОВКИ ХОДА.
    *
    * После окна — потому что пачка сообщений это ОДИН ход: считать её до склейки
@@ -3475,7 +3491,13 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
   if (leadOnlyChannel && !botQuiet) {
     const handled = await runLeadOnlyOperator(merged, { voice: voiceNotUnderstood ? "failed" : "none", ownPost: !!input.sharedPropertyId,
       media: saved.some((file) => file.kind === "image" || file.kind === "video") || images.length > 0 });
-    if (handled) return handled;
+    if (handled) {
+      // Ход оператора тоже ход ИИ: дневной счётчик растёт, иначе потолок выше (budget.turnsLeft) в режиме не срабатывал
+      // никогда (поток O, 24.12.2026; audit/parity-24-12 п.2). Вакансия (null) спишет ход ниже, на свободном пути.
+      await spendAiTurns(conversation.id, budget.dayKey).catch((err) =>
+        console.error("[ai-budget] ход оператора не списан:", err instanceof Error ? err.message : err));
+      return handled;
+    }
   }
 
   if (propertyAdmission && customerPropertyContextEnabled() && !botQuiet) {

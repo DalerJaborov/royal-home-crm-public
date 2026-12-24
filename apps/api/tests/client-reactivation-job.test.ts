@@ -70,6 +70,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.interaction.deleteMany({ where: { clientId: { in: clientIds } } });
+  await prisma.botConversation.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   await prisma.agent.deleteMany({ where: { id: agentId } });
   await prisma.$disconnect();
@@ -91,6 +92,15 @@ describe("задание реактивации одному клиенту", ()
     const rows = await reactivationRows(client.id);
     expect(rows).toHaveLength(1);
     expect(rows[0].nextAction).toContain("Перезвонить");
+  });
+
+  // Ревью 24.12.2026 (поток O): отказ в WhatsApp, доставка в Telegram — проверка по человеку, а не по виду чата.
+  it("человек просил не писать в своём WhatsApp — в Telegram реактивация тоже не идёт", async () => {
+    const client = await makeColdClient();
+    await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: `reactivation-opt-out-${runId}`, messages: [],
+      clientId: client.id, optedOutAt: new Date() } });
+    await clientReactivationJob.run({ clientId: client.id, weekKey: reactivationWeekKey(new Date()) });
+    expect(deliverToConversation).not.toHaveBeenCalled();
   });
 
   it("реактивация прошлой недели новую не блокирует", async () => {

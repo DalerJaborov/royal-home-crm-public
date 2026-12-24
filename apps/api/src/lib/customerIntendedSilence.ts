@@ -23,6 +23,7 @@ export const CUSTOMER_TURN_INTENDED_SILENCE: readonly string[] = [
   "lead_only_operator_silent", // the lead-only operator decided not to answer (ок after a lead, a third role question, a repeated attachment)
   "lead_magnet_handled", // a step of the checklist funnel: the funnel itself answered (file / follow ask), lib/leadMagnetCoreDm.ts
   "ack_only_reaction", // «ок / спасибо / пока» with nothing to answer: a reaction instead of text, decided by code (ai/ackTurnDoor.ts, owner 26.11.2026)
+  "opt_out_quiet", // «не пишите мне» again, or «ок» after our «больше не будем писать» line (lib/customerOptOut.ts, 24.12.2026)
   // NOT here: "lead_only_operator_yields" — the bot stays silent because a staff member leads the chat; the silence watchdog
   // must see it (review #333, round 2), the operator also signals that person at once.
 ];

@@ -17,9 +17,9 @@
   "cron": 175,
   "jobs": 37,
   "conditions": 4687,
-  "untranslatedUnique": 569,
-  "untranslatedTotal": 716,
-  "partialUnique": 1248,
+  "untranslatedUnique": 570,
+  "untranslatedTotal": 717,
+  "partialUnique": 1246,
   "translatedShare": 85
  },
  "untranslated": [
@@ -195,8 +195,8 @@
   "!z.string().uuid().safeParse(req.params.id).success || !parsed.success",
   "\"conflict\" in claim",
   "\"defaultRopAgentId\" in parsed.data.config && parsed.data.config.defaultRopAgentId",
-  "\"optedOutAt\" in conv && conv.optedOutAt",
   "\"reason\" in pick",
+  "(\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
   "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
@@ -274,6 +274,7 @@
   "await groupPostExists(dedupKey)",
   "await handOverHolderToCurrentMontajer(montajerAgentId, now)",
   "await handledByQuietHours([agentId], payload)",
+  "await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })",
   "await isCustomerAgentTurnOff({ channel: options.channel ?? source.channel, accountId: options.accountId, conv…",
   "await loopGuard(chatId, now)",
   "await manualRobotCallLimitReached(req.agent!.id)",
@@ -70346,11 +70347,11 @@
            "more": true
           },
           {
-           "t": "если \"optedOutAt\" in conv && conv.optedOutAt",
+           "t": "если (\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
            "k": "if",
            "a": [],
            "c": [],
-           "raw": "\"optedOutAt\" in conv && conv.optedOutAt",
+           "raw": "(\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
            "more": true
           },
           {
@@ -86787,7 +86788,7 @@
    "kind": "ai-reply-retry",
    "tree": [
     {
-     "t": "если нет: переписка или есть opted out at",
+     "t": "если нет: переписка",
      "k": "if",
      "a": [],
      "c": []
@@ -87758,17 +87759,11 @@
      "c": []
     },
     {
-     "t": "если вид (получатель) — «bot»",
+     "t": "если await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })",
      "k": "if",
      "a": [],
-     "c": [
-      {
-       "t": "если есть opted out at",
-       "k": "if",
-       "a": [],
-       "c": []
-      }
-     ]
+     "c": [],
+     "raw": "await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })"
     },
     {
      "t": "внутри этого шага",

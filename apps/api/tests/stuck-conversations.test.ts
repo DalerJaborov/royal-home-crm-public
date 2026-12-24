@@ -187,10 +187,11 @@ describe("findStuckConversations — кто считается зависшим"
     expect((await findOurStuck()).map((r) => r.id)).toContain(conv.id);
   });
 
-  it("«не пишите мне» (optedOutAt) исключает диалог безусловно", async () => {
+  // 24.12.2026 (поток O): «не пишите мне» — запрет нашей инициативы, не ответа на сообщение человека.
+  it("«не пишите мне» (optedOutAt) больше не исключает диалог, где человек написал сам", async () => {
     const conv = await makeConversation("optout", { optedOutAt: new Date() });
 
-    expect((await findOurStuck()).map((r) => r.id)).not.toContain(conv.id);
+    expect((await findOurStuck()).map((r) => r.id)).toContain(conv.id);
   });
 
   it("диалог с пустой историей сообщений не подхватывается", async () => {
@@ -249,14 +250,15 @@ describe("retryAllStuckConversations — отправка только зави�
   it("каждый зависший получает ровно одно сообщение, посторонние — ни одного", async () => {
     await makeConversation("send-a");
     await makeConversation("send-b");
-    // Посторонние: уже отвеченный и отписавшийся — их в выборке быть не должно.
+    // Посторонние: уже отвеченный и тихий ход на повтор отказа («не пишите мне», quietDecision) — их в выборке быть не должно.
     await makeConversation("send-done", {
       messages: [
         { role: "user", content: "Салом" },
         { role: "assistant", content: "Салом!", by: { kind: "bot" } },
       ],
     });
-    await makeConversation("send-optout", { optedOutAt: new Date() });
+    await makeConversation("send-optout", { optedOutAt: new Date(),
+      messages: [{ role: "user", content: "не пишите мне", quietDecision: "opt_out" }] });
 
     const rows = await findOurStuck();
     expect(rows).toHaveLength(2);
