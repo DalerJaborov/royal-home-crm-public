@@ -14,7 +14,7 @@ const calls: Array<Record<string, unknown>> = [];
 let rate: number | null = 10.9;
 let index: { all: Map<string, unknown>; byRepair: Map<string, unknown> } | null = { all: new Map(), byRepair: new Map() };
 
-vi.mock("../src/lib/propertyMatch.js", () => ({
+vi.mock("../src/lib/propertyMatch.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/lib/propertyMatch.js")>()),
   findMatchingProperties: vi.fn(async (query: Record<string, unknown>) => { calls.push(query); return query.sort === "cheap" ? cheapest : inBudget; }),
 }));
 vi.mock("../src/lib/money.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/lib/money.js")>()),
