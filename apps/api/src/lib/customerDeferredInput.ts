@@ -7,7 +7,7 @@ import { decryptCustomerFinalOrigin } from "./customerOriginPayload.js";
 import { decryptCustomerIngressEnvelope } from "./customerIngressPayload.js";
 import { customerDmAttachmentInput } from "./customerDmAttachmentInput.js";
 import { decodeCustomerAgentMediaObservation } from "./customerAgentMediaObservation.js";
-import { customerMemoryFenceMatches, minimizeCustomerAgentMemoryText } from "./customerAgentVerifiedContext.js";
+import { customerExactFenceMatches, minimizeCustomerAgentMemoryText } from "./customerAgentVerifiedContext.js";
 import { NEWER_INPUT_PENDING, NEWER_INPUT_RESUMED } from "./customerNewerInboxInput.js";
 import type { CustomerPropertyEvidence } from "@royal-home/shared";
 import type { CustomerAgentMediaPerception } from "../ai/customerAgentMediaPerception.js";
@@ -76,7 +76,7 @@ async function readDeferredCustomerInputs(principal: CustomerPrincipal): Promise
           prior.inputText !== envelope.payload.inputText || prior.eventId !== envelope.payload.eventId ||
           envelope.payload.observations.providerEcho || envelope.payload.observations.referralOnly ||
           envelope.payload.observations.classifier?.bareTemplateEcho === true ||
-          !customerMemoryFenceMatches(prior.acceptedFence, principal.authority.fence)) continue;
+          !customerExactFenceMatches(prior.acceptedFence, principal.authority.fence)) continue;
       inputs.push({ row: { ...row, payloadHash: row.payloadHash }, payload: envelope.payload, prior, current });
     } catch { /* A corrupt or unverifiable earlier input is simply not carried. */ }
   }

@@ -7,8 +7,10 @@ import type { CustomerAgentSearchObservation } from "@royal-home/shared";
 import { inspectPublicCommentPrincipal, revalidatePublicCommentPrincipal, type PublicCommentPrincipal } from "./publicCommentSourceIssuer.js";
 import { readPublicSourceRow, publicCommentOrigin } from "./customerPublicCommentStore.js";
 import { samePublicInstallation, publicCommentSourceDigest } from "./publicCommentSourceIdentity.js";
+import { customerMemoryRevisionsContinue, readCustomerMemoryFloor } from "./customerMemoryContinuity.js";
 
-/** Actual accepted search parts, same inquiry/endpoint/ownership epoch. No
+/** Actual accepted search parts, same inquiry/endpoint/controller; binding/ownership may have grown for the same
+ * person (customerMemoryContinuity.ts), never across a rebind to another person. No
  * Profile, cross-account phone match, model-supplied exclusion or pending send.
  * Presentation memory only, never an identity, interest, consent or action. */
 export async function readCustomerAcceptedSearchCollections(principal: CustomerPrincipal): Promise<Array<{
@@ -17,7 +19,7 @@ export async function readCustomerAcceptedSearchCollections(principal: CustomerP
   if (!isCustomerPrincipal(principal) || (await revalidateCustomerPrincipal(principal)).status !== "current") return [];
   const sourceInput = inspectAuthenticatedCustomerInput(customerPrincipalAuthenticatedInput(principal));
   if (!sourceInput) return [];
-  const f = principal.authority.fence;
+  const f = principal.authority.fence, floor = await readCustomerMemoryFloor(f.inquiryId);
   const parts = await prisma.customerOutboxPart.findMany({ where: {
     inquiryId: f.inquiryId, endpointScopeId: principal.scope.endpointScopeId,
     conversationId: principal.scope.conversationId, originalNativeId: principal.scope.conversationId,
@@ -34,7 +36,7 @@ export async function readCustomerAcceptedSearchCollections(principal: CustomerP
           old.endpoint.endpointScopeId !== f.endpoint.endpointScopeId || old.endpoint.peerId !== f.endpoint.peerId ||
           old.endpoint.accountId !== f.endpoint.accountId || old.ownerToken !== f.ownerToken ||
           old.endpoint.channel !== f.endpoint.channel || old.scopeRevision !== f.scopeRevision ||
-          old.bindingRevision !== f.bindingRevision || old.ownershipEpoch !== f.ownershipEpoch) continue;
+          !customerMemoryRevisionsContinue(old, f, floor)) continue;
       const data = decodeCustomerOutboxPublicData(part), payload = decodeCustomerOutboxPayload(part);
       if (payload.kind !== "text") continue;
       const observations = data?.observations.filter(value => value.kind === "property_search") ?? [];
