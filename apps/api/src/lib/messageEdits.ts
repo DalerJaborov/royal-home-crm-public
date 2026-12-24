@@ -210,7 +210,7 @@ export async function reconcileEditedPhone(input: { clientId: string; conversati
     // Прежний номер остался в новом тексте отдельным номером («мой … и жены …») — это второй номер, не исправление.
     const stillThere = !!client.phone && extractAllPhones(input.newText).some((p) => fullPhoneIdentity(p) === fullPhoneIdentity(client.phone!));
     const supplied = !!input.oldText && national.length >= 7 && digitsOf(input.oldText).includes(national) && !stillThere;
-    const talked = supplied ? await db.interaction.count({ where: { clientId: client.id, type: "CALL", callAttempt: "TALKED" } }) : 0;
+    const talked = supplied ? await db.interaction.count({ where: { clientId: client.id, type: "CALL", archiveReview: false, callAttempt: "TALKED" } }) : 0;
     if (supplied && talked === 0) {
       const keepOld = client.phone && looksDialable(client.phone) ? [client.phone] : [];
       // Объекты продавца с прежним номером собственника следуют за карточкой — как при правке руками (card.ts PATCH).

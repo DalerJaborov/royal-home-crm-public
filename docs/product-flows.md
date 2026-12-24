@@ -19723,6 +19723,8 @@
       · ответ 200
 - handleWhatsappCallEvents(req.body);
   · зовёт handleWhatsappCallEvents()
+- void trackBackgroundTask(handleMessageEditWebhook(req.body));
+  · зовёт trackBackgroundTask()
 - await learnWhatsappOwnNumbersFromWebhook(req.body);
   · зовёт learnWhatsappOwnNumbersFromWebhook()
 - const durableIngress = await persistVerifiedCustomerIngressBatch(req);
@@ -24823,6 +24825,8 @@
 - пробует
   - const { people, missed } = await runMetaInboxReconcile();
     · зовёт runMetaInboxReconcile()
+    - await sweepPendingMessageEdits(now).catch((err)
+      · запись в журнал ошибок
     - пробует
       - если !(await isMetaEnabled())
         - return { ...result, skipped: "meta_disabled" };
@@ -24849,6 +24853,8 @@
             · запись в журнал ошибок
           - continue;
             · переходит к следующему
+        - await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId]…
+          · запись в журнал ошибок
         - const incoming = incomingFromGraph(page.ownIds?.length ? page.ownIds : page.pageId, body, now, { graceMs: GRA…
           · зовёт incomingFromGraph()
         - const known = await knownMessageIds(incoming, channel);

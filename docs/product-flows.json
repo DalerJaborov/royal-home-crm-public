@@ -87987,6 +87987,14 @@
     },
     {
      "k": "do",
+     "t": "void trackBackgroundTask(handleMessageEditWebhook(req.body));",
+     "a": [
+      "зовёт trackBackgroundTask()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "await learnWhatsappOwnNumbersFromWebhook(req.body);",
      "a": [
       "зовёт learnWhatsappOwnNumbersFromWebhook()"
@@ -111634,6 +111642,14 @@
        ],
        "c": [
         {
+         "k": "do",
+         "t": "await sweepPendingMessageEdits(now).catch((err)",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        },
+        {
          "k": "try",
          "t": "пробует",
          "a": [],
@@ -111756,6 +111772,14 @@
                "c": []
               }
              ]
+            },
+            {
+             "k": "do",
+             "t": "await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId]…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
             },
             {
              "k": "do",
