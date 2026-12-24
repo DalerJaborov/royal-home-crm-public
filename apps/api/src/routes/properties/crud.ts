@@ -601,16 +601,30 @@ async function createPropertyImpl(req: PropertyCreateInput) {
     let autoSellerClientId: string | null = null;
     if (sellerPhoneTail.length === 9) {
       // Keep the seller and the object in the same transaction as draft confirmation.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"property-seller:" + sellerPhoneTail}, 0))`;
-      const existing = await tx.$queryRaw<{ id: string; assignedAgentId: string | null }[]>`
-        SELECT "id", "assignedAgentId" FROM "Client"
-        WHERE "deletedAt" IS NULL
-          AND right(regexp_replace("phone", '[^0-9]', '', 'g'), 9) = ${sellerPhoneTail}
-        ORDER BY ("kind" = 'SELLER') DESC, "createdAt" ASC LIMIT 1`;
+      // Номеров в поле может быть до трёх: замки на все, в одном порядке (иначе две транзакции ждут друг друга).
+      const ownerTails = [...new Set(ownerPhones.map(phoneTail).filter((t) => t.length === 9))];
+      for (const tail of [...ownerTails].sort()) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"property-seller:" + tail}, 0))`;
+      }
+      /**
+       * ПРОДАВЕЦ ИЩЕТСЯ ПО КАЖДОМУ НОМЕРУ ПОЛЯ ПО ПОРЯДКУ (ревью #650, п.1): первый новый, а второй — у
+       * существующей карточки собственника; поиск только по первому заводил дубль, и объект уходил к нему.
+       * Первый нашёлся — берём его карточку, даже если второй у другой: ничего не сливаем.
+       */
+      let existing: { id: string; assignedAgentId: string | null } | undefined;
+      for (const tail of ownerTails) {
+        const rows = await tx.$queryRaw<{ id: string; assignedAgentId: string | null }[]>`
+          SELECT "id", "assignedAgentId" FROM "Client"
+          WHERE "deletedAt" IS NULL
+            AND right(regexp_replace("phone", '[^0-9]', '', 'g'), 9) = ${tail}
+          ORDER BY ("kind" = 'SELLER') DESC, "createdAt" ASC LIMIT 1`;
+        existing = rows.at(0);
+        if (existing) break;
+      }
       const exact = () => tx.client.findUnique({
         where: { phone: normalizedSellerPhone }, select: { id: true, assignedAgentId: true },
       });
-      let card = existing.at(0) ?? await exact();
+      let card = existing ?? await exact();
       if (!card) {
         // Второй номер поля — запасным у новой карточки, если он ничей (чужой номер к продавцу не пишем).
         const extraOwnerPhones = ownerPhones.length > 1

@@ -649,7 +649,7 @@ export const propertyCreateSchema = propertyBaseSchema.superRefine((data, ctx) =
     // Та же проверка формата, что и у телефона клиента (clientPhoneSchema) — девять
     // значащих цифр после кода страны. Маску («+9929300••456», сервер сам подставит
     // настоящий номер из выбранной карточки продавца) не отвергаем — это не мусор.
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: phoneDigitProblemFormError(data.ownerContact) });
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: ownerContactFormError(data.ownerContact) });
   }
   // ЗАКРЫТЫЙ ОБЪЕКТ СПРАШИВАЕТ РОВНО ДВА ПУНКТА — цену и продавца (владелец
   // 15.09.2026, дословно: «закрытый объект не имеет обязательных пунктов, кроме
@@ -767,7 +767,7 @@ export const propertyUpdateSchema = propertyBaseSchema
       !isMaskedClientPhone(data.ownerContact) &&
       !isPlausibleOwnerContact(data.ownerContact)
     ) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: phoneDigitProblemFormError(data.ownerContact) });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["ownerContact"], message: ownerContactFormError(data.ownerContact) });
     }
   });
 
@@ -785,17 +785,42 @@ export function isPlausibleOwnerContact(v: string): boolean {
   return hasValidPhoneDigitCount(v) && ownerContactParts(v) !== null;
 }
 
+/** Больше номеров в поле собственника не разбираем: дальше это уже не контакт, а список. */
+const OWNER_CONTACT_MAX_PHONES = 3;
+
+/**
+ * Добавочный номер («доб. 12», «вн. 305», «ext 7») — не часть телефона: его цифры нельзя приклеивать к номеру
+ * (ревью #650: «93 700 11 22 доб. 12» читался как +93700112212). Станция добавочные не набирает — отбрасываем.
+ */
+const PHONE_EXTENSION = /\s*[,(]?\s*(?<!\p{L})(?:доб(?:авочный)?|вн(?:утр(?:енний)?)?|ext(?:ension)?)\.?\s*[:#№]?\s*\d{1,6}\)?/giu;
+
+/** Один кусок — один номер: в нём есть цифры и длина правильная (у пустой строки «проблемы длины» нет). */
+function isOneOwnerPhone(part: string): boolean {
+  return /\d/.test(part) && isPlausibleClientPhone(part);
+}
+
 /** Куски поля «телефон собственника» по одному номеру, если КАЖДЫЙ — номер правильной длины; иначе null. */
-function ownerContactParts(v: string): string[] | null {
-  if (isPlausibleClientPhone(v)) return [v];
-  const parts = v.split(/[,;/|\n]+|\s+(?:или|и|ё|or)\s+/i).map((p) => p.trim()).filter((p) => /\d/.test(p));
-  if (parts.length > 1) return parts.every((p) => isPlausibleClientPhone(p)) ? parts : null;
-  // «93 000 10 01 98 000 20 02» — два местных номера через пробел: ровно 18 цифр без «+».
+function ownerContactParts(raw: string): string[] | null {
+  const v = raw.replace(PHONE_EXTENSION, " ").trim();
+  if (isOneOwnerPhone(v)) return [v];
+  // Разделители: запятая и подобные, «или/и/ё/or», и пробел перед «+» («+992 … +992 …»).
+  const parts = v.split(/[,;/|\n]+|\s+(?:или|и|ё|or)\s+|\s+(?=\+)/i).map((p) => p.trim()).filter((p) => /\d/.test(p));
+  if (parts.length > 1) return parts.length <= OWNER_CONTACT_MAX_PHONES && parts.every(isOneOwnerPhone) ? parts : null;
+  // «93 000 10 01 98 000 20 02» — два (или три) местных номера через пробел: ровно по девять цифр, без «+».
   const digits = v.replace(/\D/g, "");
-  if (!v.trim().startsWith("+") && digits.length === 18 && isPlausibleClientPhone(digits.slice(0, 9)) && isPlausibleClientPhone(digits.slice(9))) {
-    return [digits.slice(0, 9), digits.slice(9)];
+  const count = digits.length / 9;
+  if (!v.startsWith("+") && (count === 2 || count === OWNER_CONTACT_MAX_PHONES)) {
+    const chunks = Array.from({ length: count }, (_, i) => digits.slice(i * 9, i * 9 + 9));
+    if (chunks.every(isOneOwnerPhone)) return chunks;
   }
   return null;
+}
+
+/** Текст ошибки поля «телефон собственника»: длина номера — как у клиента; несколько номеров без разделителя — подсказка. */
+export function ownerContactFormError(v: string): string {
+  const cleaned = v.replace(PHONE_EXTENSION, " ").trim();
+  if (cleaned.replace(/\D/g, "").length > 15) return "Несколько номеров (до трёх) пишите через запятую: «93 000 10 01, 98 000 20 02»";
+  return phoneDigitProblemFormError(cleaned);
 }
 
 /**
