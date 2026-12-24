@@ -3,9 +3,8 @@ import { z } from "zod";
 import { prisma } from "../../../db.js";
 import { cardWhereFromParam } from "../../../lib/cardIdParam.js";
 import { currentBuyerMatchingCriteria } from "../../../lib/clientPropertyMatching.js";
-import { buyerWantsFromCriteria, describeBuyerCriteria, findBuyerListings, hasBuyerCriteria } from "../../../lib/market/buyerMatch.js";
+import { buyerWantsFromCriteria, describeBuyerCriteria, findBuyerListings, hasBuyerCriteria, loadBuyerListingsPolicy } from "../../../lib/market/buyerMatch.js";
 import { findBuyerMarketSummary } from "../../../lib/market/buyerMarket.js";
-import { loadOwnersFilter } from "../../../lib/market/ownerFilter.js";
 import { evaluatePropertyAgainstMarket } from "../../../lib/market/propertyMarket.js";
 import { loadMoneyContext } from "../../../lib/money.js";
 import { findPropertiesByRef } from "../../../lib/propertyRefLookup.js";
@@ -78,10 +77,8 @@ export const marketForClientTool: AssistantReadToolPlugin = {
     if (!hasBuyerCriteria(wants)) {
       return { ...identity, status: "no_criteria", note: "В пожеланиях нет ни района, ни бюджета: подбирать не из чего. Попросите агента уточнить." };
     }
-    const [{ total, totalIsLowerBound, listings, ownersOnly }, market] = await Promise.all([
-      loadOwnersFilter().then((realtors) => findBuyerListings(wants, MAX_LISTINGS, realtors)),
-      findBuyerMarketSummary(wants),
-    ]);
+    const [market, policy] = await Promise.all([findBuyerMarketSummary(wants), loadBuyerListingsPolicy()]);
+    const { total, totalIsLowerBound, listings, ownersOnly } = await findBuyerListings(wants, MAX_LISTINGS, policy, 0, market.medianPerSqmTjs);
     return {
       ...identity,
       status: "ok",
@@ -93,6 +90,7 @@ export const marketForClientTool: AssistantReadToolPlugin = {
       listings: listings.map((l) => ({
         source: l.source, url: l.sourceUrl, priceTjs: l.priceTjs, pricePerSqmTjs: l.pricePerSqmTjs,
         areaSqm: l.areaSqm, rooms: l.rooms, floor: l.floor, totalFloors: l.totalFloors, district: l.districtName,
+        seller: l.seller === "owner" ? "собственник" : "агентство", why: l.reason,
         ...(l.districtUnknown ? { note: "район в объявлении не указан" } : {}),
       })),
       // Тот же узкий подбор, что в карточке клиента (lib/market/buyerMatch.ts): только то, что сбор видел недавно.

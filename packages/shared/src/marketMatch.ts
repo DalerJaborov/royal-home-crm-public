@@ -86,6 +86,12 @@ export interface MarketBuyerListing {
   districtName: string | null;
   /** Площадка район не назвала и мы его не вывели: строка идёт ниже и подписана «район не указан». */
   districtUnknown: boolean;
+  /** Собственник или агентство/риелтор (агентства идут ниже собственников). */
+  seller: "owner" | "agency";
+  /** Цена за м² к типичной по району клиента, %: минус — дешевле. null — сравнивать не с чем. */
+  vsMedianPercent: number | null;
+  /** Короткая причина простыми словами: почему объявление в списке. */
+  reason: string;
   /** Когда объявление опубликовано (если площадка отдаёт) иначе — когда мы его впервые увидели. */
   publishedAt: string;
   /** Когда сбор последний раз видел объявление на площадке. */
@@ -124,6 +130,8 @@ export interface MarketOwnersOnlyInfo {
   enabled: boolean;
   kept: number;
   total: number;
+  /** Сколько из `total` собственников (остальное — агентства, они идут ниже, когда не скрыты). */
+  owners: number;
 }
 
 export type MarketBuyerListingsStatus = "ok" | "no_criteria" | "not_buyer" | "pending_acceptance";

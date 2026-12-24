@@ -32,9 +32,8 @@ import { clientDoneBuying } from "../../lib/matchPolicy.js";
 import { clientPropertyMatchingCatalog } from "../../lib/clientPropertyMatchingCatalog.js";
 import { currentBuyerMatchingCriteria } from "../../lib/clientPropertyMatching.js";
 import { phoneSafeText } from "../../lib/clientPhone.js";
-import { buyerWantsFromCriteria, describeBuyerCriteria, findBuyerListings, hasBuyerCriteria } from "../../lib/market/buyerMatch.js";
+import { buyerWantsFromCriteria, describeBuyerCriteria, findBuyerListings, hasBuyerCriteria, loadBuyerListingsPolicy } from "../../lib/market/buyerMatch.js";
 import { findBuyerMarketSummary } from "../../lib/market/buyerMarket.js";
-import { loadOwnersFilter } from "../../lib/market/ownerFilter.js";
 import { loadListingContacts } from "../../lib/market/listingContacts.js";
 
 export const matchingRouter = Router();
@@ -365,10 +364,9 @@ matchingRouter.get("/:id/market-listings", requireAuth, async (req, res) => {
   if (!hasBuyerCriteria(wants)) return res.json(empty("no_criteria", criteria, wants.budgetMaxTjs));
   // Список и строка рынка независимы: считаем вместе (два запроса к каталогу, без повторов на клиента).
   // Медиана рынка считается по ВСЕМ объявлениям (агентства в ней нужны); фильтр «только собственники» только для списка.
-  const [{ total, totalIsLowerBound, listings, ownersOnly }, market] = await Promise.all([
-    loadOwnersFilter().then((realtors) => findBuyerListings(wants, parsed.data.limit, realtors, parsed.data.offset)),
-    findBuyerMarketSummary(wants),
-  ]);
+  // Типичная цена района нужна и строке рынка, и порядку списка (выгодные выше), поэтому сначала она.
+  const [market, policy] = await Promise.all([findBuyerMarketSummary(wants), loadBuyerListingsPolicy()]);
+  const { total, totalIsLowerBound, listings, ownersOnly } = await findBuyerListings(wants, parsed.data.limit, policy, parsed.data.offset, market.medianPerSqmTjs);
   const seesPhone = can(req, "clients.viewPhone");
   // Кто уже связывался с продавцом (номер, WhatsApp, поиск собственников) — одним запросом на страницу.
   const contacts = await loadListingContacts(listings.map((l) => l.sourceUrl), req.agent!.id);

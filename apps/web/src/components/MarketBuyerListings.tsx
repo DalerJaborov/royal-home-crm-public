@@ -97,7 +97,7 @@ export function MarketBuyerListingsView({
         <h2>С сайтов объявлений</h2>
       </div>
       <p className="sub" title={data.freshDays > 0 ? `Размещены за последние ${MARKET_BUYER_PLACED_MAX_DAYS} дней, на сайте были за последние ${data.freshDays} ${daysWord(data.freshDays)}. Цены в объявлениях не цены сделок.` : undefined}>
-        Чужие объявления, не наши объекты{data.criteria.length > 0 ? `. Ищем: ${data.criteria.join(", ")}` : ""}.{data.ownersOnly?.enabled && data.ownersOnly.total > 0 ? ` Только собственники: ${data.ownersOnly.kept} из ${data.ownersOnly.total}.` : ""}
+        Чужие объявления, не наши объекты{data.criteria.length > 0 ? `. Ищем: ${data.criteria.join(", ")}` : ""}.{data.ownersOnly?.enabled && data.ownersOnly.total > 0 ? ` Только собственники: ${data.ownersOnly.kept} из ${data.ownersOnly.total}.` : ""}{data.ownersOnly && !data.ownersOnly.enabled && data.ownersOnly.total > data.ownersOnly.owners ? ` Сначала лучшие от собственников, агентства ниже: ${data.ownersOnly.total - data.ownersOnly.owners} из ${data.ownersOnly.total}.` : ""}
       </p>
       {data.status === "ok" && data.clientDistrictMissing && (
         <p className="sub" data-testid="market-district-missing">Район в пожеланиях не указан, поэтому подбор по всему городу.</p>
@@ -116,8 +116,9 @@ export function MarketBuyerListingsView({
       ) : (
         <>
           <div className="list">
-            {listings.map((l) => (
-              <div className="row mk-row" key={l.sourceUrl}>
+            {listings.map((l, idx) => (
+              <div className="mk-item" key={l.sourceUrl} style={idx > 0 ? { borderTop: "1px solid var(--line, rgba(0,0,0,.08))" } : undefined}>
+              <div className="row mk-row" style={{ borderTop: 0 }}>
                 <div className="t">
                   <b>
                     <a
@@ -153,6 +154,11 @@ export function MarketBuyerListingsView({
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden />
                   </a>
                 </span>
+              </div>
+              {/* Причина — отдельной строкой под объявлением: в самой строке тема режет текст многоточием, а по этой фразе агент выбирает, кому звонить. */}
+              {l.reason && (
+                <p className="sub" style={{ margin: "0 0 12px", color: "var(--ink)" }} data-testid="market-reason" data-seller={l.seller}>{l.reason}</p>
+              )}
               </div>
             ))}
           </div>

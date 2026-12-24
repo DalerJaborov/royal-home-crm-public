@@ -6,7 +6,7 @@ import { MarketBuyerListingsView, marketBuyerLineText } from "./MarketBuyerListi
 
 const listing = (i: number): MarketBuyerListing => ({
   source: i % 2 ? "paydo.tj" : "somon.tj", sourceUrl: `https://somon.tj/adv/${i}`, title: `Квартира ${i}`, priceTjs: 600000 + i,
-  pricePerSqmTjs: 9500, areaSqm: 60 + i, rooms: 2, floor: 3, totalFloors: 9, districtName: "Сино", districtUnknown: false,
+  pricePerSqmTjs: 9500, areaSqm: 60 + i, rooms: 2, floor: 3, totalFloors: 9, districtName: "Сино", districtUnknown: false, seller: "owner", vsMedianPercent: null, reason: "Собственник, ваш район, в бюджете, размещено 2 дня назад",
   publishedAt: "2026-11-08T10:00:00.000Z", lastSeenAt: "2026-11-17T10:00:00.000Z", contact: null,
 });
 const ok = (n: number, over: Partial<MarketBuyerListingsResponse> = {}): MarketBuyerListingsResponse => ({
@@ -83,11 +83,22 @@ describe("строка рынка над списком (14.11.2026)", () => {
 
 describe("строка «только собственники» (14.11.2026)", () => {
   it("честно говорит, сколько показано из скольких; без фильтра или без объявлений строки нет", () => {
-    const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { ownersOnly: { enabled: true, kept: 2, total: 9 } })} />);
+    const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { ownersOnly: { enabled: true, kept: 2, total: 9, owners: 2 } })} />);
     expect(html).toContain("Только собственники: 2 из 9.");
-    expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { ownersOnly: { enabled: false, kept: 9, total: 9 } })} />)).not.toContain("Только собственники");
-    expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(0, { ownersOnly: { enabled: true, kept: 0, total: 0 } })} />)).not.toContain("Только собственники");
+    expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { ownersOnly: { enabled: false, kept: 9, total: 9, owners: 9 } })} />)).not.toContain("Только собственники");
+    expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(0, { ownersOnly: { enabled: true, kept: 0, total: 0, owners: 0 } })} />)).not.toContain("Только собственники");
     expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(2)} />)).not.toContain("Только собственники");
+  });
+});
+
+describe("лучшие варианты (24.12.2026)", () => {
+  it("у каждого объявления видна причина; агентство с пометкой, а строка говорит, сколько агентств ниже", () => {
+    const rows = [listing(0), { ...listing(1), seller: "agency" as const, reason: "Агентство, ваш район" }];
+    const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { listings: rows, ownersOnly: { enabled: false, kept: 2, total: 2, owners: 1 } })} />);
+    expect(html.match(/data-testid="market-reason"/g)).toHaveLength(2);
+    expect(html).toContain("Собственник, ваш район, в бюджете");
+    expect(html.match(/data-seller="agency"/g)).toHaveLength(1);
+    expect(html).toContain("Сначала лучшие от собственников, агентства ниже: 1 из 2.");
   });
 });
 

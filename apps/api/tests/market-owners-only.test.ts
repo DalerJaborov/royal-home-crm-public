@@ -42,8 +42,13 @@ async function listing(key: string, over: Record<string, unknown>) {
   return l;
 }
 
-async function setOwnersOnly(on: boolean) {
-  await prisma.settings.upsert({ where: { id: "singleton" }, update: { marketOwnersOnly: on }, create: { id: "singleton", marketOwnersOnly: on } });
+/** `below` — агентства ниже собственников (24.12.2026); по умолчанию false: старое поведение «скрыты». */
+async function setOwnersOnly(on: boolean, below = false) {
+  await prisma.settings.upsert({
+    where: { id: "singleton" },
+    update: { marketOwnersOnly: on, marketBuyerAgenciesBelow: below },
+    create: { id: "singleton", marketOwnersOnly: on, marketBuyerAgenciesBelow: below },
+  });
 }
 const get = () => request(app).get(`/api/v1/clients/${buyerId}/market-listings`).set("Authorization", `Bearer ${token}`);
 const urls = (body: { listings: { sourceUrl: string }[] }) => body.listings.map((l) => l.sourceUrl.split("/").pop());
@@ -78,8 +83,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (savedFlag === null) await prisma.settings.updateMany({ where: { id: "singleton" }, data: { marketOwnersOnly: true } });
-  else await setOwnersOnly(savedFlag);
+  if (savedFlag === null) await prisma.settings.updateMany({ where: { id: "singleton" }, data: { marketOwnersOnly: true, marketBuyerAgenciesBelow: true } });
+  else await setOwnersOnly(savedFlag, true);
   await prisma.marketListing.deleteMany({ where: { id: { in: listingIds } } });
   await prisma.interaction.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
@@ -95,14 +100,33 @@ describe("подбор «только собственники»", () => {
     const shown = urls(res.body).map((u) => String(u).replace(`${runId}-`, ""));
     expect(shown.sort()).toEqual(["noseller", "owner1", "two-a", "two-b"]);
     // Подходящих по запросу семь (риелтор даёт два, агентство одно; третье объявление риелтора не по цене), осталось четыре.
-    expect(res.body.ownersOnly).toEqual({ enabled: true, kept: 4, total: 7 });
+    expect(res.body.ownersOnly).toEqual({ enabled: true, kept: 4, total: 7, owners: 4 });
   });
 
   it("рубильник выключен: показываются все, ownersOnly.enabled = false", async () => {
     await setOwnersOnly(false);
     const res = await get();
     expect(urls(res.body)).toHaveLength(7);
-    expect(res.body.ownersOnly).toMatchObject({ enabled: false, kept: 7, total: 7 });
+    expect(res.body.ownersOnly).toMatchObject({ enabled: false, kept: 7, total: 7, owners: 4 });
+  });
+
+  it("агентства ниже собственников (по умолчанию): показаны все, собственники выше, агентства с пометкой и причиной", async () => {
+    await setOwnersOnly(true, true);
+    const res = await get();
+    expect(res.status).toBe(200);
+    const rows = res.body.listings as { sourceUrl: string; seller: string; reason: string }[];
+    expect(rows).toHaveLength(7);
+    expect(res.body.ownersOnly).toEqual({ enabled: false, kept: 7, total: 7, owners: 4 });
+    const sellers = rows.map((r) => r.seller);
+    // Все четыре собственника раньше всех трёх агентских объявлений.
+    expect(sellers.slice(0, 4)).toEqual(["owner", "owner", "owner", "owner"]);
+    expect(sellers.slice(4)).toEqual(["agency", "agency", "agency"]);
+    for (const r of rows) expect(r.reason).toMatch(/^(Собственник|Агентство), ваш район, (в бюджете|чуть выше бюджета|ниже бюджета), размещено/);
+  });
+
+  it("колонка marketBuyerAgenciesBelow по умолчанию включена", async () => {
+    const col = await prisma.$queryRaw<{ column_default: string }[]>`SELECT column_default FROM information_schema.columns WHERE table_name = 'Settings' AND column_name = 'marketBuyerAgenciesBelow'`;
+    expect(col[0].column_default).toBe("true");
   });
 
   it("колонка по умолчанию включена (новая и существующая строка Settings)", async () => {

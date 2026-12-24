@@ -96,6 +96,7 @@ export function MatchingTab() {
   const notifyOwnerOn = settings.matchNotifyPropertyOwner;
   const marketAlertsOn = settings.marketBuyerAlertsEnabled ?? false;
   const ownersOnlyOn = settings.marketOwnersOnly ?? true;
+  const agenciesBelowOn = settings.marketBuyerAgenciesBelow ?? true;
 
   async function handleSaveAutoMatch(e: React.FormEvent) {
     e.preventDefault();
@@ -174,10 +175,23 @@ export function MatchingTab() {
           onToggle={() => updateSettings.mutate({ marketOwnersOnly: !ownersOnlyOn })}
           hint={
             ownersOnlyOn
-              ? "В подборе покупателю и в пушах скрыты агентства и риелторы: помеченные площадкой и те, у кого три и больше объявлений. Цены рынка считаются по всем."
+              ? "В подборе покупателю и в пушах агентства и риелторы (помеченные площадкой и те, у кого три и больше объявлений) считаются не собственниками. Цены рынка считаются по всем."
               : "Выключено: в подборе покупателю показываются все объявления, включая агентства и риелторов."
           }
         />
+
+        {ownersOnlyOn && (
+          <SwitchRow
+            title="Агентства показывать ниже собственников"
+            on={agenciesBelowOn}
+            onToggle={() => updateSettings.mutate({ marketBuyerAgenciesBelow: !agenciesBelowOn })}
+            hint={
+              agenciesBelowOn
+                ? "В карточке клиента сначала лучшие варианты от собственников, ниже — агентства с пометкой. Пуши агенту по-прежнему только о собственниках."
+                : "Выключено: в карточке клиента агентства не показываются совсем, вариантов у клиентов будет заметно меньше."
+            }
+          />
+        )}
 
         <SwitchRow
           title="Сообщать о новых объявлениях с площадок"
