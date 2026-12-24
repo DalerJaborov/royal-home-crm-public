@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4800,
+  "forks": 4801,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -13280,6 +13280,21 @@
        "t": "return res.status(404).json({ error: \"Объект не найден\" });",
        "a": [
         "ответ 404 — «Объект не найден»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "data.type === \"CALL\" && data.outcome && data.outcome !== \"NO_ANSWER\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await dismissRobotMarkAfterHumanOutcome(client.id).catch((err)",
+       "a": [
+        "зовёт dismissRobotMarkAfterHumanOutcome()"
        ],
        "c": []
       }

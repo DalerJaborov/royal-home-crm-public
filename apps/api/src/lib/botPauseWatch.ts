@@ -206,6 +206,8 @@ export async function fetchLastCallContactByClient(clientIds: string[]): Promise
       // недозвон (outcome = NO_ANSWER) и звонок без проставленного итога (outcome = null)
       // контактом не считаются — notIn по nullable-колонке их и не ловит.
       OR: [{ recordingDurationSec: { gt: 0 } }, { outcome: { notIn: ["NO_ANSWER"] } }],
+      // Трубку взял робот (секретарь агента, голосовая почта) — не разговор (24.12.2026, robotAnsweredSettle.ts).
+      answeredByRobot: null,
     },
     _max: { createdAt: true },
   });

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2628**; вместе с задачами по расписанию и фоновыми заданиями — **4800**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2629**; вместе с задачами по расписанию и фоновыми заданиями — **4801**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -3004,6 +3004,9 @@
 - если !interaction
   - return res.status(404).json({ error: "Объект не найден" });
     · ответ 404 — «Объект не найден»
+- если data.type === "CALL" && data.outcome && data.outcome !== "NO_ANSWER"
+  - await dismissRobotMarkAfterHumanOutcome(client.id).catch((err)
+    · зовёт dismissRobotMarkAfterHumanOutcome()
 - если data.type === "SHOWING" && data.propertyId
   - void recordInterest(data.propertyId, "SHOWING", client.id);
     · зовёт recordInterest()
