@@ -18,8 +18,8 @@ import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 /** GET /settings/redial-press-one/status (apps/api/src/lib/telephony/redialPressOne.ts, pressOneStationReadiness). */
 type PressOneStationReadiness = { ready: boolean; section: "present" | "missing" | "unknown" | "no_station"; promptRu: boolean; promptTg: boolean };
 
-function readinessText(r: PressOneStationReadiness | undefined): string {
-  if (!r) return "Проверяем станцию…";
+function readinessText(r: PressOneStationReadiness | undefined, failed: boolean): string {
+  if (!r) return failed ? "Не удалось проверить станцию, обновите страницу." : "Проверяем станцию…";
   if (r.ready) return "Станция готова: агент услышит фразу и сможет нажать 1.";
   const why =
     r.section === "missing"
@@ -41,9 +41,13 @@ export function RedialPressOneSetting() {
   const { data: agents } = useAgents({ enabled: mode === "pilot", includeFormer: true });
   const callers = (agents ?? []).filter((a) => a.isActive && !!a.sipExtension && !a.isTrainee);
   const gone = agents ? picked.filter((id) => !callers.some((a) => a.id === id)) : [];
-  const nameOf = (id: string) => agents?.find((a) => a.id === id)?.fullName ?? "Сотрудник не найден";
+  const goneText = (id: string) => {
+    const a = agents?.find((x) => x.id === id);
+    if (!a) return "Сотрудник не найден";
+    return a.isActive ? `${a.fullName}: автодозвон сейчас не звонит (нет внутреннего номера или стажёр)` : `${a.fullName}: больше не работает`;
+  };
   const full = picked.length >= REDIAL_PRESS_ONE_PILOT_MAX;
-  const { data: readiness } = useQuery({
+  const { data: readiness, isError: readinessFailed } = useQuery({
     queryKey: ["redial-press-one-status"],
     queryFn: () => api<PressOneStationReadiness>("/settings/redial-press-one/status"),
     enabled: mode !== "off",
@@ -80,7 +84,7 @@ export function RedialPressOneSetting() {
       </div>
       {mode !== "off" && (
         <span className="note" role="status" style={{ flex: "1 1 100%" }}>
-          {readinessText(readiness)}
+          {readinessText(readiness, readinessFailed)}
         </span>
       )}
       {mode === "pilot" && (
@@ -97,7 +101,7 @@ export function RedialPressOneSetting() {
           })}
           {gone.map((id) => (
             <span key={id} className="row" style={{ gap: 8 }}>
-              <span>{nameOf(id)}: больше не работает, автодозвон ему не звонит</span>
+              <span>{goneText(id)}</span>
               <button type="button" className="pill ghost sm" onClick={() => toggleAgent(id)}>
                 Убрать из пробы
               </button>

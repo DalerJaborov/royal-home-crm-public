@@ -399,6 +399,19 @@ describe("сверка после обрыва связи со станцией 
       expect(fired()).toHaveLength(1);
     });
 
+    it("в пробе двое, а звонили одному: тревога всё равно есть; у всех и один агент — с восьми", async () => {
+      await setSettings({ outboundRedialPressOne: "pilot", outboundRedialPressOneAgentIds: [agentId, other] });
+      await calls(miss(() => agentId, 3));
+      expect(await alarm.checkPressOneAlarm(NOW)).toBe(true);
+      await prisma.interaction.deleteMany({ where: { id: { in: made.splice(0) } } });
+      await setSettings({ outboundRedialPressOne: "all" });
+      await calls(miss(() => agentId, 7));
+      expect(await alarm.checkPressOneAlarm(NOW)).toBe(false);
+      await prisma.interaction.deleteMany({ where: { id: { in: made.splice(0) } } });
+      await calls(miss(() => agentId, 8));
+      expect(await alarm.checkPressOneAlarm(NOW)).toBe(true);
+    });
+
     afterAll(async () => {
       await prisma.interaction.deleteMany({ where: { id: { in: made } } });
     });

@@ -7,13 +7,15 @@ import { logSystemError } from "../systemError.js";
  *
  * Если нажатие с мобильного не доходит до станции (DTMF транка), КАЖДЫЙ автодозвон кончается «агент не подтвердил»,
  * и клиентам не звонят вовсе — тихо. Признак: за сутки ни одного нажатия, а «не подтвердил» подряд уже
- * PRESS_ONE_ALARM_STREAK от двух и больше агентов (один агент может быть просто занят). В пробе с одним сотрудником
- * сравнивать не с кем: хватает PRESS_ONE_ALARM_STREAK_SOLO. Только журнал ошибок; сам рубильник не выключаем.
+ * PRESS_ONE_ALARM_STREAK у двух и больше агентов. Звонили одному — он может быть просто занят: в пробе хватает
+ * PRESS_ONE_ALARM_STREAK_SOLO (сравнивать не с кем), в режиме «у всех» ждём PRESS_ONE_ALARM_STREAK_ONE_AGENT.
+ * Только журнал ошибок; сам рубильник не выключаем.
  *
  * Считаем по базе (Interaction.agentConfirmed), а не в памяти процесса: перезапуск CRM не обнуляет счёт.
  */
 export const PRESS_ONE_ALARM_STREAK = 5;
 export const PRESS_ONE_ALARM_STREAK_SOLO = 3;
+export const PRESS_ONE_ALARM_STREAK_ONE_AGENT = 8;
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const PRESS_ONE_ALARM_DEDUP_KEY = "redial-press-one-no-dtmf";
 
@@ -29,10 +31,12 @@ export async function checkPressOneAlarm(now: Date = new Date()): Promise<boolea
   const agents = new Set(recent.map((r) => r.agentId)).size;
   const s = await prisma.settings.findUnique({
     where: { id: "singleton" },
-    select: { outboundRedialPressOne: true, outboundRedialPressOneAgentIds: true },
+    select: { outboundRedialPressOne: true },
   });
-  const soloPilot = normalizeRedialPressOneMode(s?.outboundRedialPressOne) === "pilot" && (s?.outboundRedialPressOneAgentIds.length ?? 0) === 1;
-  const fire = soloPilot ? misses >= PRESS_ONE_ALARM_STREAK_SOLO : misses >= PRESS_ONE_ALARM_STREAK && agents >= 2;
+  // Один агент — это «звонили одному», а не «в пробе записан один»: в пробе из двоих звонки могли идти только одному.
+  const pilot = normalizeRedialPressOneMode(s?.outboundRedialPressOne) === "pilot";
+  const need = agents >= 2 ? PRESS_ONE_ALARM_STREAK : pilot ? PRESS_ONE_ALARM_STREAK_SOLO : PRESS_ONE_ALARM_STREAK_ONE_AGENT;
+  const fire = misses >= need;
   if (!fire) return false;
   await logSystemError(
     "telephony",
