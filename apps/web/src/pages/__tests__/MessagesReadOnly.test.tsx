@@ -193,4 +193,19 @@ describe("read-only chat actors", () => {
     const editable = renderToStaticMarkup(createElement(ContactProfilePanel, { contact, readOnly: false }));
     expect(editable).toContain("Кто это на самом деле");
   });
+  it("no dossier yet: shows what the chat already told, else «Пока ничего не известно» — never the old promise (N2)", () => {
+    const known = renderToStaticMarkup(createElement(ContactProfilePanel, { contact: null, known: { title: "Ищет 2-комн., Сино", budget: "до $50 000" } }));
+    expect(known).toContain("Из переписки");
+    expect(known).toContain("Ищет 2-комн., Сино · до $50 000");
+    // Окно сведений уже показало строку карточкой «Что интересует» — второй раз не повторяем.
+    const above = renderToStaticMarkup(createElement(ContactProfilePanel, { contact: null, known: { title: "Ищет 2-комн., Сино", budget: null }, knownAbove: true }));
+    expect(above).toContain("Пока только то, что выше");
+    expect(above).not.toContain("Ищет 2-комн.");
+    const empty = renderToStaticMarkup(createElement(ContactProfilePanel, { contact: null, known: null }));
+    expect(empty).toContain("Пока ничего не известно.");
+    for (const html of [known, empty]) {
+      expect(html).not.toContain("Досье ещё нет");
+      expect(html).not.toContain("заведётся");
+    }
+  });
 });

@@ -322,6 +322,8 @@ export const CONTACT_BUYER_FACT_LABELS: Record<string, string> = {
   rooms: "комнат",
   locationOutsideDushanbe: "объект вне Душанбе",
   locationDifferentCountry: "объект вне Таджикистана",
+  // 24.12.2026 (поток N2): бюджет словами клиента из памяти бота ядра («до 650 тыс.», «до 55 тыс. $») — валюта как он сказал.
+  budgetText: "бюджет со слов",
 };
 
 export const CONTACT_INTENT_LABELS: Record<string, string> = {
@@ -340,6 +342,8 @@ export const CONTACT_SELLER_FACT_LABELS: Record<string, string> = {
   floor: "этаж",
   condition: "состояние",
   price: "цену",
+  // 24.12.2026 (поток N2): цена словами продавца из памяти бота ядра.
+  priceText: "цена со слов",
 };
 
 export const CONTACT_JOB_FACT_LABELS: Record<string, string> = {

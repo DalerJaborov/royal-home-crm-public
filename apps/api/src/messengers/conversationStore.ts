@@ -8,11 +8,12 @@ import {
   findScopedBotConversation,
   type CustomerTransportReference,
 } from "../lib/customerConversationScope.js";
-import { attachContactProfile, identitiesForMessengerChannel } from "../lib/contactProfiles.js";
+import { attachContactProfile, findConversationDossier, identitiesForMessengerChannel } from "../lib/contactProfiles.js";
 import { scheduleContactAvatar } from "../lib/contactAvatar.js";
 import { describeError } from "../lib/describeError.js";
 import { traceStamp } from "../lib/botTurnTrace.js";
 import type { MessengerChannel } from "./turnTypes.js";
+import { dossierForNewChat } from "../lib/conversationDossierAtCreate.js";
 
 /**
  * Проставляет идентификатор ОТПРАВЛЕННОГО сообщения последней нашей реплике.
@@ -208,8 +209,9 @@ export async function upsertConversation(
   transport?: CustomerTransportReference
 ) {
   if (accountGuess) throw new CustomerScopeDenied("account_unknown");
+  const newChatProfileId = await dossierForNewChat(channel, subscriberId);
   return prisma.$transaction(async tx => {
-    const scoped = await ensureScopedBotConversation(tx, { channel, subscriberId, accountId, transport });
+    const scoped = await ensureScopedBotConversation(tx, { channel, subscriberId, accountId, transport }, { contactProfileId: newChatProfileId });
     return name ? tx.botConversation.update({ where: { id: scoped.id }, data: { name } })
       : tx.botConversation.findUniqueOrThrow({ where: { id: scoped.id } });
   });
@@ -235,19 +237,19 @@ export async function ensureConversationContactProfile(conversation: {
 }): Promise<string | null> {
   const identities = identitiesForMessengerChannel(conversation.channel, conversation.subscriberId);
   if (identities.length === 0) return conversation.contactProfileId;
+  // Досье чата — одной функцией читателей (lib/contactProfiles.ts, findConversationDossier): своя ссылка или признак канала.
+  const known = await findConversationDossier(conversation);
   const profileId = await attachContactProfile({
-    existingProfileId: conversation.contactProfileId,
+    existingProfileId: known,
     identities,
     name: conversation.name,
     // Имя пришло из профиля соцсети: обращаться им бот не станет
     // («royal_dream_777»), но в досье оно полезно человеку.
     nameSource: "profile",
-    link: async (profileId) => {
-      await prisma.botConversation.update({
-        where: { id: conversation.id },
-        data: { contactProfileId: profileId },
-      });
-    },
+    // Ссылку СУЩЕСТВУЮЩЕГО чата не ставим никогда (lib/conversationDossier.ts, главное правило): каждый чат здесь — чат
+    // ядра (строку с обращением заводит сама вставка), смена ссылки подняла бы ревизию привязки и стёрла бы память бота.
+    // Досье живёт по признаку канала; ссылку получает только новый чат прямо во вставке.
+    link: async () => undefined,
   });
   // Миниатюра для списка чатов (lib/contactAvatar.ts): один раз на человека, в отрыве, отказ канала тихий.
   scheduleContactAvatar({ profileId, channel: conversation.channel, subscriberId: conversation.subscriberId, accountId: conversation.accountId });
@@ -293,13 +295,15 @@ export async function upsertYouTubeCommentArchive(subscriberId: string, name?: s
   // (channel, subscriberId) stays unique outside WhatsApp (partial unique index,
   // migration 20261126190000): a racing second create fails P2002 and retries below.
   const where = { channel: "YOUTUBE", subscriberId };
+  // Досье — только в самой вставке новой записи (lib/conversationDossier.ts: ссылку существующего чата не меняет никто).
+  const contactProfileId = await dossierForNewChat("YOUTUBE", subscriberId);
   const readArchive = async (create: boolean) => prisma.$transaction(async tx => {
     const include = { endpointScope: { select: { kind: true } } } as const;
     const found = await tx.botConversation.findFirst({ where, include });
     const row = found
       ? (create && name ? await tx.botConversation.update({ where: { id: found.id }, data: { name }, include }) : found)
       : create ? await tx.botConversation.create({ include,
-        data: { channel: "YOUTUBE", subscriberId, name, messages: [], leadDraft: { stage: "chatting" } } })
+        data: { channel: "YOUTUBE", subscriberId, name, contactProfileId, messages: [], leadDraft: { stage: "chatting" } } })
       : await tx.botConversation.findFirstOrThrow({ where, include });
     // The expansion migration attaches only a LEGACY_UNKNOWN scope/HOLD state
     // to archival rows. Never adopt a configured Meta binding as an archive.

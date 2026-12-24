@@ -41,22 +41,37 @@ const LINK_REASON_LABELS: Record<string, string> = {
   USERNAME: "совпал ник",
 };
 
-export function ContactProfilePanel({ contact, readOnly = false }: { contact: ContactProfileView | null; readOnly?: boolean }) {
+/** Что известно из самой переписки (сервер, lib/chatInterest.ts → `known` в ответе переписки): «Ищет 2-комн., Сино». */
+export type ChatKnown = { title: string; budget: string | null } | null | undefined;
+
+/** Одна строка «что известно», когда досье ещё нет; общая для панели и свёрнутой сводки RoyalContactSheet. */
+export function chatKnownText(known: ChatKnown): string | null {
+  if (!known?.title) return null;
+  return known.budget ? `${known.title} · ${known.budget}` : known.title;
+}
+
+export function ContactProfilePanel({ contact, known, knownAbove = false, readOnly = false }: {
+  contact: ContactProfileView | null;
+  known?: ChatKnown;
+  /** То же самое уже стоит выше карточкой «Что интересует» (окно сведений): не повторять строку второй раз. */
+  knownAbove?: boolean;
+  readOnly?: boolean;
+}) {
   const can = useCan();
   const setCategory = useSetContactCategory(contact?.id ?? null);
 
   /**
-   * Досье нет — это не поломка, а возраст диалога: досье завели 20.09, и у тех,
-   * кто писал раньше, его не будет, пока не пройдёт разбор прежних переписок.
-   * Молчать здесь нельзя: пустое место читается как «бот ничего не знает», а на
-   * самом деле он просто ещё не успел узнать.
+   * Досье нет (24.12.2026, поток N2). Старый текст обещал «заведётся с первого же нового сообщения» — неправда: у чатов
+   * ядра досье не заводилось вовсе (ФАКТ, прод: 1 123 чата). Теперь досье заводится при создании чата и после хода
+   * (apps/api/src/lib/conversationDossier.ts), а пока его нет — показываем то, что уже видно из переписки, или честное
+   * «Пока ничего не известно», без обещаний и без вины диалога.
    */
   if (!contact) {
+    const text = chatKnownText(known);
     return (
       <div className="quiet">
         <span className="txt">
-          Досье ещё нет: этот диалог начался раньше, чем бот стал вести карточку собеседника. Оно заведётся с
-          первого же нового сообщения.
+          {text && knownAbove ? "Пока только то, что выше в «Что интересует»." : text ? <>Из переписки: <b>{text}</b></> : "Пока ничего не известно."}
         </span>
       </div>
     );
