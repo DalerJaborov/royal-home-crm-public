@@ -34,6 +34,8 @@ beforeAll(async () => {
   agentIds.push(adminId, agentId);
 });
 beforeEach(() => { vi.mocked(sendPushToAgent).mockClear(); vi.mocked(sendPushToAgents).mockClear(); });
+/** Уведомления руководству о карточке `clientId` (по тегу). */
+const askPushes = (clientId: string) => vi.mocked(sendPushToAgents).mock.calls.filter(([, payload]) => payload.tag === `trash-return-${clientId}`);
 afterAll(async () => {
   await prisma.backgroundJob.deleteMany({ where: { dedupeKey: { in: conversationIds.map(id => `${TRASH_RETURN_JOB}:${id}`) } } });
   await prisma.processedMessage.deleteMany({ where: { channel: "trash-return-notice", messageId: { contains: runId } } });
@@ -42,6 +44,8 @@ afterAll(async () => {
   await prisma.mustReachDuty.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.botConversation.deleteMany({ where: { id: { in: conversationIds } } });
   await prisma.clientDeleteRequest.deleteMany({ where: { clientId: { in: clientIds } } });
+  await prisma.processedMessage.deleteMany({ where: { channel: "trash-return-notice", OR: clientIds.map(id => ({ messageId: { contains: id } })) } });
+  await prisma.auditLog.deleteMany({ where: { entityType: "Client", entityId: { in: clientIds } } });
   await prisma.interaction.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
   await prisma.interaction.deleteMany({ where: { agentId: { in: agentIds } } });
@@ -50,7 +54,8 @@ afterAll(async () => {
 });
 
 /** Карточка агента, убранная в Корзину обычной дверью, и её чат; клиент после удаления написал `lines`. */
-async function trashedWithChat(lines: string[], opts: { kind?: "BUYER" | "OTHER"; reason?: string; agent?: string | null; training?: boolean;
+/** `reason` — причина одобренной заявки на удаление (по умолчанию «номер нерабочий»); `null` — руководитель убрал сам, без заявки. */
+async function trashedWithChat(lines: string[], opts: { kind?: "BUYER" | "OTHER"; reason?: string | null; agent?: string | null; training?: boolean;
   clientPhone?: string } = {}) {
   const client = await prisma.client.create({ data: { fullName: `Клиент Корзины ${runId}`, phone: opts.clientPhone ?? phone(), source: "INSTAGRAM",
     kind: opts.kind ?? "BUYER", status: "CONTACTED", assignedAgentId: opts.agent === undefined ? agentId : opts.agent,
@@ -58,8 +63,9 @@ async function trashedWithChat(lines: string[], opts: { kind?: "BUYER" | "OTHER"
   clientIds.push(client.id);
   // Учебную карточку заводит только режим стажёра (lib/trainee/trainingScope.ts); здесь — отметка прямо в базе.
   if (opts.training) await prisma.$executeRaw`UPDATE "Client" SET "isTraining" = true WHERE "id" = ${client.id}`;
-  if (opts.reason) {
-    await prisma.clientDeleteRequest.create({ data: { clientId: client.id, requestedById: agentId, reason: opts.reason, status: "APPROVED",
+  const reason = opts.reason === undefined ? "NO_CONTACT_EVER" : opts.reason;
+  if (reason) {
+    await prisma.clientDeleteRequest.create({ data: { clientId: client.id, requestedById: agentId, reason, status: "APPROVED",
       decidedById: adminId, decidedAt: new Date() } });
   }
   expect((await trashClient(client.id, adminId, { notifyHolder: false })).ok).toBe(true);
@@ -172,5 +178,85 @@ describe("возврат из Корзины, тот же чат", () => {
     await trashReturnGaveUp(conversationId);
     expect(sendPushToAgents).toHaveBeenCalledTimes(1);
     expect(customerTrashReturnJob.backoff(1)).toBeGreaterThan(0);
+  });
+});
+
+describe("ревью 24.12: когда CRM сама карточку не возвращает, а руководство решает", () => {
+  it("руководитель убрал сам, без заявки: реклама — уведомление, карточка в Корзине; слова о покупке — возврат", async () => {
+    const spam = await trashedWithChat(["Скидки на рекламу, продвижение"], { reason: null });
+    expect(await returnTrashedClientOnMessage(spam.conversationId)).toEqual({ status: "notified", reason: "ask_unclear" });
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: spam.client.id } })).deletedAt).not.toBeNull();
+    const greeting = await trashedWithChat(["Здравствуйте, вы звонили?"], { reason: null });
+    expect(await returnTrashedClientOnMessage(greeting.conversationId)).toEqual({ status: "notified", reason: "ask_unclear" });
+    const buyer = await trashedWithChat(["Хочу купить квартиру в центре"], { reason: null });
+    expect((await returnTrashedClientOnMessage(buyer.conversationId)).status).toBe("restored");
+  });
+
+  it("уведомление — одно в сутки на карточку, с тегом и ссылкой на переписку", async () => {
+    const { client, conversationId } = await trashedWithChat(["Кто это?"], { reason: null });
+    const now = new Date();
+    for (let i = 0; i < 3; i++) await returnTrashedClientOnMessage(conversationId, { now });
+    expect(askPushes(client.id)).toHaveLength(1);
+    expect(askPushes(client.id)[0]![1].url).toBe(`/messages?open=${conversationId}`);
+    await returnTrashedClientOnMessage(conversationId, { now: new Date(now.getTime() + 86_400_000) });
+    expect(askPushes(client.id)).toHaveLength(2);
+  });
+
+  it("пуш не ушёл — отметку снимаем: следующее сообщение уведомит", async () => {
+    const { client, conversationId } = await trashedWithChat(["Кто это?"], { reason: null });
+    vi.mocked(sendPushToAgents).mockRejectedValueOnce(new Error("push down"));
+    expect(await returnTrashedClientOnMessage(conversationId)).toEqual({ status: "notified", reason: "ask_unclear" });
+    await returnTrashedClientOnMessage(conversationId);
+    expect(askPushes(client.id)).toHaveLength(2);
+  });
+
+  it("«нет» — тишина; «дубль» и «ошиблись номером» — уведомление, а не возврат", async () => {
+    const no = await trashedWithChat(["Нет"]);
+    expect(await returnTrashedClientOnMessage(no.conversationId)).toEqual({ status: "skipped", reason: "empty" });
+    for (const reason of ["DUPLICATE", "WRONG_NUMBER"]) {
+      const { client, conversationId } = await trashedWithChat(["Хочу купить квартиру"], { reason });
+      expect(await returnTrashedClientOnMessage(conversationId), reason).toEqual({ status: "notified", reason: "ask_mismatch" });
+      expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).deletedAt, reason).not.toBeNull();
+      expect(askPushes(client.id), reason).toHaveLength(1);
+    }
+  });
+
+  it("голосовое или фото без текста: уведомление; наклейка — ничего", async () => {
+    const voice = await trashedWithChat([]);
+    expect(await returnTrashedClientOnMessage(voice.conversationId, { beforeTurn: [""], media: ["audio"] }))
+      .toEqual({ status: "notified", reason: "ask_media" });
+    expect(askPushes(voice.client.id)).toHaveLength(1);
+    const sticker = await trashedWithChat([]);
+    expect((await returnTrashedClientOnMessage(sticker.conversationId, { beforeTurn: [""], media: ["unknown"] })).status).toBe("skipped");
+    expect(askPushes(sticker.client.id)).toHaveLength(0);
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: voice.client.id } })).deletedAt).not.toBeNull();
+  });
+
+  it("CRM вернула сама, человек снова убрал: второй раз сама не возвращает, только уведомление", async () => {
+    const { client, conversationId } = await trashedWithChat(["Хочу купить квартиру"]);
+    expect((await returnTrashedClientOnMessage(conversationId)).status).toBe("restored");
+    await vi.waitFor(async () => expect(await prisma.auditLog.count({ where: { entityId: client.id, action: "RESTORE" } })).toBe(1));
+    expect((await trashClient(client.id, adminId, { notifyHolder: false })).ok).toBe(true);
+    const deleted = await prisma.client.findUniqueOrThrow({ where: { id: client.id } });
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { messages: [
+      { role: "user", content: "Квартира ещё продаётся?", at: new Date(deleted.deletedAt!.getTime() + 1000).toISOString() }] } });
+    expect(await returnTrashedClientOnMessage(conversationId)).toEqual({ status: "notified", reason: "ask_returned_before" });
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).deletedAt).not.toBeNull();
+  });
+
+  it("срок принять вернувшегося: правило «Дозвониться» выключено — ставится, как у старого пути; включено — задача «Дозвониться» вместо него", async () => {
+    const on = await trashedWithChat(["Хочу купить квартиру"]);
+    expect((await returnTrashedClientOnMessage(on.conversationId)).status).toBe("restored");
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: on.client.id } })).returnAcceptDueAt).toBeNull();
+    await prisma.settings.update({ where: { id: "singleton" }, data: { mustReachEnabled: false } });
+    try {
+      const off = await trashedWithChat(["Хочу купить квартиру"]);
+      expect((await returnTrashedClientOnMessage(off.conversationId)).status).toBe("restored");
+      const row = await prisma.client.findUniqueOrThrow({ where: { id: off.client.id } });
+      expect(row.returnAcceptDueAt?.getTime()).toBeGreaterThan(Date.now());
+      expect(await prisma.mustReachDuty.count({ where: { clientId: off.client.id } })).toBe(0);
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { mustReachEnabled: true } });
+    }
   });
 });

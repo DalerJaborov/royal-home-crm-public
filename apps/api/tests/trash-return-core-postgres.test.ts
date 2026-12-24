@@ -138,7 +138,7 @@ async function coreCustomer() {
     if (ticket.conversationId && !natives.includes(ticket.conversationId)) natives.push(ticket.conversationId);
     return eventKey;
   }
-  return { send, onModel(hook: () => Promise<void>) { duringModel = hook; } };
+  return { send, accountId: id, peer, onModel(hook: () => Promise<void>) { duringModel = hook; } };
 }
 /** Ход ядра до плана ответа; задание отправки отложено — «отправку» делает тест. */
 async function plannedTurn(eventKey: string): Promise<string> {
@@ -199,4 +199,61 @@ describe("клиент из Корзины написал снова: насто
     await customerTrashReturnJob.run({ version: 1, conversationId }, {} as never);
     expect(trashPushes(agentId, card.id)).toHaveLength(1);
   });
+
+  it("сообщение не клиента (наш аккаунт): отсеяно до возврата — карточка остаётся в Корзине (ревью 24.12, п.2)", async () => {
+    const adminId = (await prisma.agent.create({ data: { fullName: `Админ отсева ${runId}`, phone: phone(), role: "ADMIN", passwordHash: "x" } })).id;
+    agentIds.push(adminId);
+    const customer = await coreCustomer();
+    const first = await customer.send("Здравствуйте");
+    await accepted(await plannedTurn(first));
+    await consumed(first);
+    const conversationId = (await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: first } })).conversationId!;
+    const card = await prisma.client.create({ data: { fullName: `Карточка отсева ${runId}`, phone: phone(), source: "INSTAGRAM",
+      kind: "BUYER", status: "CONTACTED", assignedAgentId: adminId } });
+    clientIds.push(card.id);
+    await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: card.id } });
+    expect((await trashClient(card.id, adminId, { notifyHolder: false })).ok).toBe(true);
+    // Собеседник оказался нашим же аккаунтом (сотрудник, эхо — тот же отсев классификатора).
+    await prisma.messengerAccount.update({ where: { id: customer.accountId }, data: { extraExternalIds: [customer.peer] } });
+    try {
+      const own = await customer.send("Хочу купить квартиру в центре");
+      const turn = await consumeCustomerInboxTicket(own);
+      expect(turn.status, JSON.stringify(turn)).not.toBe("planned");
+      await consumed(own);
+      expect((await prisma.client.findUniqueOrThrow({ where: { id: card.id } })).deletedAt).not.toBeNull();
+    } finally {
+      await prisma.messengerAccount.update({ where: { id: customer.accountId }, data: { extraExternalIds: [] } });
+    }
+  });
+
+  for (const [mode, second] of [["sequential", "И сколько она стоит?"], ["concurrent", "И сколько она стоит?"],
+    ["sequential", "👍"], ["reversed", "👍"], ["concurrent", "👍"], ["reversed", "И сколько она стоит?"]] as const) {
+    // Порядок ходов: по очереди, второе раньше первого, одновременно. До правки «👍» вторым, принятый раньше возврата
+    // карточки первым, оставлял без ответа оба сообщения (первое — «отказ в приёме», второе — «устарело»).
+    it(`пачка из двух сообщений (${mode}, «${second}»): клиенту ответили, карточка вернулась (ревью 24.12, п.5)`, async () => {
+      const agentId = (await prisma.agent.create({ data: { fullName: `Агент пачки ${mode} ${runId}`, phone: phone(), role: "AGENT", passwordHash: "x" } })).id;
+      const adminId = (await prisma.agent.create({ data: { fullName: `Админ пачки ${mode} ${runId}`, phone: phone(), role: "ADMIN", passwordHash: "x" } })).id;
+      agentIds.push(agentId, adminId);
+      const customer = await coreCustomer();
+      const first = await customer.send("Здравствуйте");
+      await accepted(await plannedTurn(first));
+      await consumed(first);
+      const conversationId = (await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: first } })).conversationId!;
+      const card = await prisma.client.create({ data: { fullName: `Клиент пачки ${mode} ${runId}`, phone: phone(), source: "INSTAGRAM",
+        kind: "BUYER", status: "CONTACTED", assignedAgentId: agentId } });
+      clientIds.push(card.id);
+      await prisma.botConversation.update({ where: { id: conversationId }, data: { clientId: card.id } });
+      expect((await trashClient(card.id, adminId, { notifyHolder: false })).ok).toBe(true);
+      const a = await customer.send("Здравствуйте, квартира ещё продаётся?");
+      const b = await customer.send(second);
+      const turns = mode === "sequential"
+        ? [await consumeCustomerInboxTicket(a), await consumeCustomerInboxTicket(b)]
+        : mode === "reversed" ? [await consumeCustomerInboxTicket(b), await consumeCustomerInboxTicket(a)]
+          : await Promise.all([consumeCustomerInboxTicket(a), consumeCustomerInboxTicket(b)]);
+      await consumed(a); await consumed(b);
+      for (const turn of turns) if (turn.status === "planned") for (const partId of turn.partIds) await accepted(partId);
+      expect((await prisma.client.findUniqueOrThrow({ where: { id: card.id } })).deletedAt).toBeNull();
+      expect(turns.some(turn => turn.status === "planned"), JSON.stringify(turns)).toBe(true);
+    });
+  }
 });

@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 831,
-  "forks": 4762,
+  "forks": 4765,
   "mounts": 93,
   "cron": 176,
   "jobs": 38,
@@ -140534,12 +140534,27 @@
            ]
           },
           {
-           "k": "do",
-           "t": "await pushSafely(()",
-           "a": [
-            "push-уведомление"
-           ],
-           "c": []
+           "k": "if",
+           "t": "!(await pushSafely(() => sendPushToAgent(agent.id, { kind: \"message\", ...payload })))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await releaseNotice(key);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "return { conversationId, outcome: \"none\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
           }
          ]
         }
@@ -145141,7 +145156,7 @@
       },
       {
        "k": "if",
-       "t": "lines.length === 0",
+       "t": "lines.length === 0 && !(opts.media ?? []).length",
        "a": [],
        "c": [
         {
@@ -145156,11 +145171,34 @@
       },
       {
        "k": "do",
-       "t": "const verdict = trashReturnVerdict(lines, await trashDeleteKind({ ...client, deletedAt: client.deletedAt }));",
+       "t": "const verdict = trashReturnVerdict(lines, await trashDeleteKind({ ...client, deletedAt: client.deletedAt }), …",
        "a": [
         "зовёт trashReturnVerdict()"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "verdict.startsWith(\"ask_\")",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const ask = verdict as AskVerdict;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "await notifyManagement(`ask:${client.id}:${dushanbeDateString(opts.now ?? new Date())}`, { title: \"Клиент из …",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "if",
@@ -145169,7 +145207,7 @@
        "c": [
         {
          "k": "do",
-         "t": "return { status: \"skipped\", reason: verdict };",
+         "t": "return { status: \"skipped\", reason: verdict as Exclude<TrashReturnVerdict, \"return\" | AskVerdict> };",
          "a": [
           "дословно из кода"
          ],
@@ -145302,7 +145340,7 @@
       },
       {
        "k": "do",
-       "t": "logSystemAudit(\"RESTORE\", \"Client\", client.id, { by: \"system\", reason: \"customer_wrote_again\", conversationId…",
+       "t": "logSystemAudit(\"RESTORE\", \"Client\", client.id, { by: \"system\", reason: RETURN_AUDIT_REASON, conversationId: c…",
        "a": [
         "зовёт logSystemAudit()"
        ],
@@ -145320,6 +145358,22 @@
           "push-уведомление"
          ],
          "c": []
+        },
+        {
+         "k": "if",
+         "t": "!(await openReturningDuty(client.id, after?.kind ?? client.kind))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.client.updateMany({ where: { id: client.id, deletedAt: null, assignedAgentId: agentId }, data: {…",
+           "a": [
+            "меняет в базе: client",
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
         }
        ]
       },

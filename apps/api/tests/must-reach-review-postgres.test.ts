@@ -361,6 +361,28 @@ describe("ревью PR 642, поток P2 (24.12.2026)", () => {
     }
   });
 
+  it("предложение «закрыть»: «ок» не будит ни на первой, ни на второй проверке подряд (ревью 24.12, п.3)", async () => {
+    const { c, d } = await withDuty();
+    const proposedAt = new Date(Date.now() - 60 * 60_000);
+    await prisma.mustReachDuty.update({ where: { id: d.id }, data: { status: "proposed", missedDays: 3, proposedAt, lastCheckedAt: null } });
+    const chat = await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: `must-reach-p3-${stamp}-${++seq}`, clientId: c.id,
+      messages: [{ role: "user", content: "ок", at: new Date().toISOString() }] } });
+    try {
+      await prisma.client.update({ where: { id: c.id }, data: { lastClientMessageAt: new Date() } });
+      await mr.runMustReachTick();
+      expect(await duty(c.id)).toMatchObject({ status: "proposed" });
+      // Следующая проверка той же задачи через час с лишним; переписка с прошлой проверки не менялась.
+      const next = new Date(Date.now() + 2 * 60 * 60_000);
+      const lastCheck = new Date(next.getTime() - 61 * 60_000);
+      await prisma.mustReachDuty.update({ where: { id: d.id }, data: { lastCheckedAt: lastCheck } });
+      await prisma.$executeRaw`UPDATE "BotConversation" SET "updatedAt" = ${new Date(lastCheck.getTime() - 5 * 60_000)} WHERE "id" = ${chat.id}`;
+      await mr.runMustReachTick(next);
+      expect(await duty(c.id)).toMatchObject({ status: "proposed" });
+    } finally {
+      await prisma.botConversation.delete({ where: { id: chat.id } });
+    }
+  });
+
   it("выключили, а пока шла порция, включили обратно — оставшиеся задачи не закрываются", async () => {
     const a = await withDuty();
     const b = await withDuty();

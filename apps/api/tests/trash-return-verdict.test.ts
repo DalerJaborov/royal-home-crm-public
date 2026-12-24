@@ -5,6 +5,7 @@ import { trashReturnVerdict } from "../src/lib/trashReturn.js";
 import { isEmptyCustomerMessage } from "../src/lib/customerContentfulMessage.js";
 import { looksLikeNoContactComplaint } from "../src/ai/complaintGuard.js";
 import { customerComplainsNoContact } from "../src/ai/customerAskSignals.js";
+import { isOptOutMessage } from "../src/lib/optOutPhrases.js";
 
 /**
  * КЛИЕНТ ИЗ КОРЗИНЫ НАПИСАЛ СНОВА: КОГДА КАРТОЧКУ ВОЗВРАЩАТЬ (24.12.2026, поток P2). Чистые правила: отказ, «ок» и
@@ -45,6 +46,33 @@ describe("trashReturnVerdict", () => {
   });
 });
 
+describe("trashReturnVerdict: ревью 24.12", () => {
+  it("убрана без заявки (причину не знаем): реклама и «вы звонили?» — спросить руководство, слова о покупке — вернуть", () => {
+    expect(trashReturnVerdict(["Скидки на рекламу, продвижение"], "unknown")).toBe("ask_unclear");
+    expect(trashReturnVerdict(["Здравствуйте, вы звонили?"], "unknown")).toBe("ask_unclear");
+    expect(trashReturnVerdict(["Хочу купить квартиру"], "unknown")).toBe("return");
+  });
+  it("«нет» — тишина, «кто это?» — спросить руководство", () => {
+    for (const text of ["нет", "Нет.", "неа"]) expect(trashReturnVerdict([text], "client"), text).toBe("empty");
+    for (const text of ["Кто это?", "кто вы", "Шумо кӣ?", "Откуда у вас мой номер?"]) expect(trashReturnVerdict([text], "client"), text).toBe("ask_unclear");
+  });
+  it("«Отпишитесь» — отказ; «отпишитесь мне» и «отпишитесь, как будет» — нет", () => {
+    expect(trashReturnVerdict(["Отпишитесь"], "client")).toBe("opt_out");
+    expect(isOptOutMessage("Отпишитесь от меня пожалуйста")).toBe(true);
+    expect(isOptOutMessage("отпишитесь мне")).toBe(false);
+    expect(isOptOutMessage("Отпишитесь, как будет информация по квартире")).toBe(false);
+  });
+  it("дубль, «ошиблись номером», второй возврат — спросить руководство даже со словами о покупке", () => {
+    expect(trashReturnVerdict(["Хочу купить квартиру"], "mismatch")).toBe("ask_mismatch");
+    expect(trashReturnVerdict(["Хочу купить квартиру"], "returned_before")).toBe("ask_returned_before");
+  });
+  it("голосовое, фото, видео, файл без текста — спросить; наклейка — ничего; «не клиент» с фото — тишина", () => {
+    for (const kind of ["audio", "image", "video", "document"]) expect(trashReturnVerdict([""], "client", [kind]), kind).toBe("ask_media");
+    expect(trashReturnVerdict([""], "client", ["unknown"])).toBe("empty");
+    expect(trashReturnVerdict([""], "non_client", ["image"])).toBe("empty");
+  });
+});
+
 describe("isEmptyCustomerMessage", () => {
   it("пустое — без слов о деле", () => {
     for (const text of ["ок", "Ok", "👍👍", "Спасибо!", "Ташаккур", "Хорошо, жду"]) expect(isEmptyCustomerMessage(text), text).toBe(true);
@@ -58,15 +86,20 @@ describe("isEmptyCustomerMessage", () => {
 
 describe("«тамос нагирифт»: первое лицо — не жалоба (ревью PR 642)", () => {
   it("«ман тамос нагирифтам» — клиент о себе", () => {
-    for (const text of ["Ман тамос нагирифтам", "Мо тамоз нагирифтем", "man tamos nagiriftam"]) {
+    for (const text of ["Ман тамос нагирифтам", "Мо тамоз нагирифтем", "man tamos nagiriftam", "Ман тамос нагирифтаам",
+      "Мо тамос нагирифтаем", "man tamos nagiriftaam"]) {
       expect(looksLikeNoContactComplaint(text), text).toBe(false);
       expect(customerComplainsNoContact(text), text).toBe(false);
     }
   });
   it("«тамос нагирифтед / нагирифтанд / нагирифт» — жалоба, как раньше", () => {
-    for (const text of ["Ҳанӯз тамос нагирифтед", "Тамоз нагирифт", "Касе тамос нагирифтанд", "hanuz tamos nagiriftand"]) {
+    for (const text of ["Ҳанӯз тамос нагирифтед", "Тамоз нагирифт", "Касе тамос нагирифтанд", "hanuz tamos nagiriftand",
+      "Шумо тамос нагирифтаед"]) {
       expect(looksLikeNoContactComplaint(text), text).toBe(true);
     }
+    // Вторая дверь «специалист не связался» — то же первое лицо (тот же класс).
+    expect(looksLikeNoContactComplaint("мутахассис тамос нагирифт")).toBe(true);
+    expect(looksLikeNoContactComplaint("мутахассис тамос нагирифтам")).toBe(false);
   });
 });
 

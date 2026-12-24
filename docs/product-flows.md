@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **831**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4762**. Модулей: **93**.
+Путей: **831**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4765**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -31006,8 +31006,11 @@
       - если !(await claimNotice(key))
         - return { conversationId, outcome: "already" };
           · дословно из кода
-      - await pushSafely(()
-        · push-уведомление
+      - если !(await pushSafely(() => sendPushToAgent(agent.id, { kind: "message", ...payload })))
+        - await releaseNotice(key);
+          · дословно из кода
+        - return { conversationId, outcome: "none" };
+          · дословно из кода
   - пробует
     - await logSystemError("background-jobs", "Клиент оставил в переписке номер, который уже есть у другой карточки…
       · запись в журнал ошибок
@@ -31990,13 +31993,18 @@
     · читает в базе: botConversation
   - const lines = [...customerLinesSince(fresh?.messages ?? conversation.messages, client.deletedAt), ...(opts.be…
     · зовёт customerLinesSince()
-  - если lines.length === 0
+  - если lines.length === 0 && !(opts.media ?? []).length
     - return { status: "skipped", reason: "no_new_words" };
       · дословно из кода
-  - const verdict = trashReturnVerdict(lines, await trashDeleteKind({ ...client, deletedAt: client.deletedAt }));
+  - const verdict = trashReturnVerdict(lines, await trashDeleteKind({ ...client, deletedAt: client.deletedAt }), …
     · зовёт trashReturnVerdict()
+  - если verdict.startsWith("ask_")
+    - const ask = verdict as AskVerdict;
+      · дословно из кода
+    - await notifyManagement(`ask:${client.id}:${dushanbeDateString(opts.now ?? new Date())}`, { title: "Клиент из …
+      · дословно из кода
   - если verdict !== "return"
-    - return { status: "skipped", reason: verdict };
+    - return { status: "skipped", reason: verdict as Exclude<TrashReturnVerdict, "return" | AskVerdict> };
       · дословно из кода
   - если !(await automationSwitchOn("trashReturnOnMessageEnabled").catch(() => true))
     - await tell("Возврат из Корзины выключен в настройках: посмотрите переписку и восстановите карточку, если нужн…
@@ -32025,11 +32033,15 @@
     · читает в базе: client
   - await logTimeline({ clientId: client.id, actor: { kind: "system", source: "trash-return", subjectAgentId: age…
     · запись в журнал ошибок
-  - logSystemAudit("RESTORE", "Client", client.id, { by: "system", reason: "customer_wrote_again", conversationId…
+  - logSystemAudit("RESTORE", "Client", client.id, { by: "system", reason: RETURN_AUDIT_REASON, conversationId: c…
     · зовёт logSystemAudit()
   - если agentId
     - await pushSafely(()
       · push-уведомление
+    - если !(await openReturningDuty(client.id, after?.kind ?? client.kind))
+      - await prisma.client.updateMany({ where: { id: client.id, deletedAt: null, assignedAgentId: agentId }, data: {…
+        · меняет в базе: client
+        · запись в журнал ошибок
   - иначе если (after?.kind ?? client.kind) === "OTHER"
     - await tell("Карточка «Прочее» восстановлена без агента: посмотрите переписку и решите, кому её отдать.");
       · дословно из кода

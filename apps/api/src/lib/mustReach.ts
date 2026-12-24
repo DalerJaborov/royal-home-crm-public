@@ -494,6 +494,7 @@ async function settleLiveDuties(now: Date, batch: number): Promise<number> {
   const lastCallAt = new Map(anyInbound.map((r) => [r.clientId as string, r._max.startedAt]));
   const showingAt = new Map(showings.map((r) => [r.clientId, r._max.createdAt]));
   const deleteAt = new Map(deleteRequests.map((r) => [r.clientId, r._max.createdAt]));
+  const hasBotChat = new Set(chatHeads.map((c) => c.clientId).filter((id): id is string => !!id));
   const chatsBy = new Map<string, unknown[]>();
   for (const c of chats) if (c.clientId) chatsBy.set(c.clientId, [...(chatsBy.get(c.clientId) ?? []), c.messages]);
 
@@ -523,10 +524,11 @@ async function settleLiveDuties(now: Date, batch: number): Promise<number> {
     // Предложение «закрыть», а клиент сам написал или позвонил — задача снова в работе, срок от сейчас (ревью 24.12, п.2).
     if (duty.status === "proposed" && duty.proposedAt) {
       const since = duty.proposedAt.getTime();
-      // Звонок или содержательное сообщение; «ок», смайлик и «спасибо» задачу не будят (ревью PR 642). Переписка бота с
-      // прошлой проверки не менялась — сообщение пришло не туда (Telegram и т.п.): по отметке времени, как раньше.
+      // Звонок или содержательное сообщение; «ок», смайлик и «спасибо» задачу не будят (ревью PR 642). Судит переписка
+      // бота; по одной отметке времени — только если переписки бота у клиента нет вовсе (Telegram и т.п.). Переписка есть,
+      // но с прошлой проверки не менялась — её «ок» уже судили, отметка его второй раз не будит (ревью 24.12, п.3).
       const fresh = chatsBy.get(client.id) ?? [];
-      const wrote = !!client.lastClientMessageAt && client.lastClientMessageAt.getTime() > since && (fresh.length === 0 ||
+      const wrote = !!client.lastClientMessageAt && client.lastClientMessageAt.getTime() > since && (!hasBotChat.has(client.id) ||
         fresh.some((messages) => customerLinesSince(messages, duty.proposedAt!).some((line) => !isEmptyCustomerMessage(line))));
       const called = (lastCallAt.get(client.id)?.getTime() ?? 0) > since;
       if (wrote || called) {

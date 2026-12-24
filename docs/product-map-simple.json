@@ -16,10 +16,10 @@
   "paths": 831,
   "cron": 176,
   "jobs": 38,
-  "conditions": 4723,
-  "untranslatedUnique": 575,
-  "untranslatedTotal": 722,
-  "partialUnique": 1258,
+  "conditions": 4726,
+  "untranslatedUnique": 579,
+  "untranslatedTotal": 726,
+  "partialUnique": 1257,
   "translatedShare": 85
  },
  "untranslated": [
@@ -54,6 +54,8 @@
   "!(await loadRegistrySettings()).enabled",
   "!(await mayUseVideoSession(req, property, session.purpose))",
   "!(await metaCatalogKeyOk(req))",
+  "!(await openReturningDuty(client.id, after?.kind ?? client.kind))",
+  "!(await pushSafely(() => sendPushToAgent(agent.id, { kind: \"message\", ...payload })))",
   "!(await queuePropertySoldStory(property.id))",
   "!(await realPathInsideLessonsDir(filePath))",
   "!(await securityAutomationOn())",
@@ -434,6 +436,7 @@
   "latest && narrationFactsCurrent(latest, p) && latest.status !== \"FAILED\"",
   "latest?.approvedAt && !manager(req.agent)",
   "legacyUrl?.startsWith(\"/uploads/\")",
+  "lines.length === 0 && !(opts.media ?? []).length",
   "link.expiresAt && link.expiresAt.getTime() < Date.now()",
   "lockedFields.some((f) => !(PROPERTY_FIELDS_OPEN_AFTER_PUBLISH as readonly string[]).includes(f))",
   "loggingOutAgentId && loggingOutAgentId !== payload.sub",
@@ -591,6 +594,7 @@
   "typeof update?.update_id !== \"number\"",
   "uploadedParts.length !== session.totalParts",
   "value.startsWith(\"••••\")",
+  "verdict.startsWith(\"ask_\")",
   "voiceMuted || result.rendered + result.failed >= BATCH_LIMIT",
   "wall.getUTCDay() !== settings.digestWeekday",
   "wall.getUTCHours() !== settings.digestHourDushanbe",
@@ -88704,10 +88708,12 @@
            "more": true
           },
           {
-           "t": "push-уведомление",
-           "k": "do",
+           "t": "если !(await pushSafely(() => sendPushToAgent(agent.id, { kind: \"message\", ...payload })))",
+           "k": "if",
            "a": [],
-           "c": []
+           "c": [],
+           "raw": "!(await pushSafely(() => sendPushToAgent(agent.id, { kind: \"message\", ...payload })))",
+           "more": true
           }
          ]
         }
@@ -90528,10 +90534,18 @@
        "raw": "!beforeTurn && !(await customerConversationSettled(conversation.id))"
       },
       {
-       "t": "если lines количество — «0»",
+       "t": "если lines.length === 0 && !(opts.media ?? []).length",
        "k": "if",
        "a": [],
-       "c": []
+       "c": [],
+       "raw": "lines.length === 0 && !(opts.media ?? []).length"
+      },
+      {
+       "t": "если verdict.startsWith(\"ask_\")",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "verdict.startsWith(\"ask_\")"
       },
       {
        "t": "если решение не «return»",
@@ -90587,6 +90601,22 @@
          "k": "do",
          "a": [],
          "c": []
+        },
+        {
+         "t": "если !(await openReturningDuty(client.id, after?.kind ?? client.kind))",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: клиент",
+           "k": "do",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ],
+         "raw": "!(await openReturningDuty(client.id, after?.kind ?? client.kind))"
         }
        ]
       },
