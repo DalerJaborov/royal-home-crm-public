@@ -16,6 +16,7 @@ export function MarketShowPhoneButton({
   clientId,
   onDone,
   compact = false,
+  label = "Показать номер",
 }: {
   sourceUrl: string;
   source: string;
@@ -23,6 +24,8 @@ export function MarketShowPhoneButton({
   onDone?: () => void;
   /** Маленькая иконка в строке объявления (22.11.2026); подпись уходит в aria-label и подсказку. */
   compact?: boolean;
+  /** Подпись кнопки (у карточки объявления — «Позвонить»); номер всё равно открывается по нажатию. */
+  label?: string;
 }) {
   const btn = compact ? "mk-ico" : "pill ghost tap-target shrink-0 gap-1.5! px-3! text-[14px]!";
   const [phone, setPhone] = useState<string | null>(null);
@@ -74,7 +77,7 @@ export function MarketShowPhoneButton({
       className={compact ? btn : `${btn} disabled:opacity-50`}
     >
       <Phone className="w-3.5 h-3.5" aria-hidden />
-      {!compact && (busy ? "Получаем…" : "Показать номер")}
+      {!compact && (busy ? "Получаем…" : label)}
     </button>
   );
 }

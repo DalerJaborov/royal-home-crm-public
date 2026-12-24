@@ -46,13 +46,13 @@ async function loginOf(phone: string) {
 }
 
 beforeAll(async () => {
-  const admin = await mk("Админ Заморозчик", `+992981${runId}`, "ADMIN");
-  const manager = await mk("Руководитель Без Раздачи", `+992982${runId}`, "MANAGER", {
+  const admin = await mk("Админ Заморозчик", `+992981${runId.slice(-6)}`, "ADMIN");
+  const manager = await mk("Руководитель Без Раздачи", `+992982${runId.slice(-6)}`, "MANAGER", {
     granted: ["agents.manage"],
     revoked: [],
   });
-  directorId = (await mk("Директор Цель", `+992983${runId}`, "DIRECTOR")).id;
-  otherAdminId = (await mk("Админ Цель", `+992984${runId}`, "ADMIN")).id;
+  directorId = (await mk("Директор Цель", `+992983${runId.slice(-6)}`, "DIRECTOR")).id;
+  otherAdminId = (await mk("Админ Цель", `+992984${runId.slice(-6)}`, "ADMIN")).id;
   adminToken = await loginOf(admin.phone);
   managerToken = await loginOf(manager.phone);
   grantElevation(admin.id);

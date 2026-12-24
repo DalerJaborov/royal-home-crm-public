@@ -141,10 +141,10 @@ describe("запись фактов после загрузки (POST /:id/video
     districtId = (await prisma.district.create({ data: { name: `Тест-факты-видео-${runId}` } })).id;
     agentId = (
       await prisma.agent.create({
-        data: { fullName: "Агент фактов видео", phone: `+992955${runId}`, role: "AGENT", passwordHash },
+        data: { fullName: "Агент фактов видео", phone: `+992955${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
       })
     ).id;
-    const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992955${runId}`, password });
+    const res = await request(app).post("/api/v1/auth/login").send({ phone: `+992955${String(runId).slice(-6)}`, password });
     expect(res.status).toBe(200);
     token = res.body.accessToken as string;
 

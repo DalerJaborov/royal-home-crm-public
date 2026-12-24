@@ -80,7 +80,7 @@ describe("создание и правка сотрудника", () => {
   });
 
   it("правка телефона сохраняет +992…; свой же номер в другой записи не конфликтует с собой", async () => {
-    const other = await prisma.agent.create({ data: { fullName: "Правка Номер", phone: `+992944${tail}`, role: "AGENT" } });
+    const other = await prisma.agent.create({ data: { fullName: "Правка Номер", phone: `+992944${tail.slice(-6)}`, role: "AGENT" } });
     ids.push(other.id);
     const out = await updateStaffMember(actor, other.id, { phone: `0${zeroNational}` });
     expect(out.ok).toBe(true);

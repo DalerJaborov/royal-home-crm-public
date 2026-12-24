@@ -71,7 +71,7 @@ async function seedProperty(withSellerClient = true, overrides: Record<string, u
     const client = await prisma.client.create({
       data: {
         fullName: `Продавец перемонтажа ${runId}-${propertyIds.length}`,
-        phone: `+992977${runId}${propertyIds.length}`,
+        phone: `+992977${String(runId).slice(-4)}${String(propertyIds.length).padStart(2, "0")}`,
         source: "PHONE_CALL",
         kind: "SELLER",
       },
@@ -135,15 +135,15 @@ async function setup() {
   const passwordHash = await bcrypt.hash(password, 10);
   const [montajer, agent, marketing] = await Promise.all([
     prisma.agent.create({
-      data: { fullName: `Монтажёр перемонтажа ${runId}`, phone: `+992966${runId}`, role: "AGENT", passwordHash, telegramChatId: `chat-${runId}` },
+      data: { fullName: `Монтажёр перемонтажа ${runId}`, phone: `+992966${String(runId).slice(-6)}`, role: "AGENT", passwordHash, telegramChatId: `chat-${runId}` },
     }),
     prisma.agent.create({
-      data: { fullName: `Агент перемонтажа ${runId}`, phone: `+992967${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Агент перемонтажа ${runId}`, phone: `+992967${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     }),
     // Роль для removeFromSocial:true (п.4 задания 24.09.2026) — то же право,
     // что у кнопки «Убрать из соцсетей» (requireMarketingRole).
     prisma.agent.create({
-      data: { fullName: `Маркетинг перемонтажа ${runId}`, phone: `+992968${runId}`, role: "MARKETING", passwordHash },
+      data: { fullName: `Маркетинг перемонтажа ${runId}`, phone: `+992968${String(runId).slice(-6)}`, role: "MARKETING", passwordHash },
     }),
   ]);
   montajerId = montajer.id;

@@ -32,17 +32,17 @@ beforeAll(async () => {
 
   strongAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Сильный А", phone: `+992961${runId}`, role: "AGENT", passwordHash: "x", kpi: 95 },
+      data: { fullName: "Сильный А", phone: `+992961${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x", kpi: 95 },
     })
   ).id;
   strongAgentId2 = (
     await prisma.agent.create({
-      data: { fullName: "Сильный Б", phone: `+992962${runId}`, role: "AGENT", passwordHash: "x", kpi: 91 },
+      data: { fullName: "Сильный Б", phone: `+992962${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x", kpi: 91 },
     })
   ).id;
   weakAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Слабый", phone: `+992963${runId}`, role: "AGENT", passwordHash: "x", kpi: 40 },
+      data: { fullName: "Слабый", phone: `+992963${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x", kpi: 40 },
     })
   ).id;
 });

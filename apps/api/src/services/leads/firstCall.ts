@@ -12,7 +12,7 @@ import { isStationDownLongerThan } from "../../lib/telephony/ariEvents.js";
 import { outageOverlapMs, outagesBetween } from "../../lib/stationOutage.js";
 import { pickAgentForLead } from "./selection.js";
 import { candidateWindow, closedMsBeforeDue, leadHoursOf, widenAfterNight } from "./shared.js";
-import { isDayOff, isDialableTajikNumber, startOfWorkingDayAtOrAfter } from "@royal-home/shared";
+import { isDayOff, isDialableTajikNumber, notDialableReasonShort, startOfWorkingDayAtOrAfter } from "@royal-home/shared";
 import { calendarFor, loadCompanyDaysOff } from "../../lib/daysOffCalendar.js";
 import type { Prisma, Settings } from "../../generated/prisma/client.js";
 import { HANDOVER_ASSIGN_REASON } from "../../lib/leadReason.js";
@@ -137,7 +137,8 @@ export function firstCallAfterDue(
     return { kind: "own_property", text: "клиент по вашему объекту, другому агенту не уйдёт" };
   }
   if (!isDialableTajikNumber(client.phone ?? "")) {
-    return { kind: "not_dialable", text: "номер не таджикский, CRM его не набирает: напишите клиенту. Другому агенту не уйдёт" };
+    // Причина своими словами (24.12.2026): «+992» без одной цифры раньше называлось «номер не таджикский».
+    return { kind: "not_dialable", text: `${notDialableReasonShort(client.phone)}, CRM его не набирает: напишите клиенту. Другому агенту не уйдёт` };
   }
   return { kind: "moves", text: "иначе клиент уйдёт другому агенту" };
 }
@@ -360,7 +361,7 @@ export async function handleMissedFirstCalls(now: Date = new Date()): Promise<{ 
         notes: ownLeadKept
           ? `${MISSED_FIRST_CALL_NOTE_PREFIX} ${minutes} мин — клиент пришёл по объекту №${objectNo} этого агента и остаётся у хозяина объекта: автоматически передать его другому агенту нельзя, решает руководитель`
           : notDialableKept
-            ? `${MISSED_FIRST_CALL_NOTE_PREFIX} ${minutes} мин — номер клиента не таджикский, CRM его не набирает: клиент остаётся у того же агента, связаться можно перепиской, решает руководитель`
+            ? `${MISSED_FIRST_CALL_NOTE_PREFIX} ${minutes} мин — ${notDialableReasonShort(client.phone)}, CRM его не набирает: клиент остаётся у того же агента, связаться можно перепиской, решает руководитель`
             : `${MISSED_FIRST_CALL_NOTE_PREFIX} ${minutes} мин — заявка остаётся у того же агента, автоматической передачи больше нет`,
       });
       // Руководству — в колокольчик и на дашборд, без звонка телефона
@@ -371,7 +372,7 @@ export async function handleMissedFirstCalls(now: Date = new Date()): Promise<{ 
         body: ownLeadKept
           ? `${client.fullName}: хозяин объекта №${objectNo} не позвонил за ${minutes} мин — переназначить может только руководитель`
           : notDialableKept
-            ? `${client.fullName}: номер не таджикский, CRM его не набирает — клиент остаётся у агента, переназначить может только руководитель`
+            ? `${client.fullName}: ${notDialableReasonShort(client.phone)}, CRM его не набирает — клиент остаётся у агента, переназначить может только руководитель`
             : `${client.fullName}: агент не позвонил за ${minutes} мин`,
         url: `/clients/${client.shortId}`,
         tag: `lead-call-missed-${client.id}`,
@@ -387,7 +388,7 @@ export async function handleMissedFirstCalls(now: Date = new Date()): Promise<{ 
       if (notDialableKept) {
         sendPushToAgents([agentId], {
           title: "Клиенту не дозвониться через CRM",
-          body: `${client.fullName}: номер не таджикский, CRM его не набирает — напишите клиенту. Другому агенту он не уйдёт`,
+          body: `${client.fullName}: ${notDialableReasonShort(client.phone)}, CRM его не набирает — напишите клиенту. Другому агенту он не уйдёт`,
           url: `/clients/${client.shortId}`,
           tag: `lead-call-due-${client.id}`,
         }).catch((err) => console.error("[push] срыв первого звонка, номер не набирается:", err));

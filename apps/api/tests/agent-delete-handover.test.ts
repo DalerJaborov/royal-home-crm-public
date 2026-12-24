@@ -56,12 +56,12 @@ async function makeClient(name: string, data: Record<string, unknown> = {}) {
 beforeAll(async () => {
   leavingId = (
     await prisma.agent.create({
-      data: { fullName: "Уходит на удаление", phone: `+992951${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Уходит на удаление", phone: `+992951${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   receiverId = (
     await prisma.agent.create({
-      data: { fullName: "Принимает дела", phone: `+992952${runId}`, role: "AGENT", passwordHash: "x", isActive: true },
+      data: { fullName: "Принимает дела", phone: `+992952${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x", isActive: true },
     })
   ).id;
 });

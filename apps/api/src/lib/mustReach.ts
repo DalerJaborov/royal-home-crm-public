@@ -18,8 +18,10 @@ import { REDIAL_PROMISE_PREFIX } from "./telephony/outboundRedialPlan.js";
 import { findAgentsWithPermission } from "./recipients.js";
 import { notifyFeedOnly } from "./notifications.js";
 import { logTimeline } from "./timeline.js";
+import { phoneLooksWrong } from "./clientPhoneSuspect.js";
 import { logSystemError } from "./systemError.js";
 import { describeError } from "./describeError.js";
+import { customerLinesSince, isEmptyCustomerMessage } from "./customerContentfulMessage.js";
 import { HANDOVER_ASSIGN_REASON } from "./leadReason.js";
 import {
   calendarOf, loadMustReachSettings, MUST_REACH_ABSORBED_KINDS, MUST_REACH_TASK_KIND, MUST_REACH_TEXT_PREFIX, mustReachTaskTextFrom,
@@ -92,6 +94,8 @@ export function planMustReachMiss(input: {
   from: Date;
   hours: Hours;
   cal?: RedialCalendar;
+  /** Номер, скорее всего, записан с ошибкой (не та длина или сеть уже не пропускала звонок): см. phoneLooksWrong. */
+  numberSuspect?: boolean;
 }): { text: string; at: Date } {
   const align = (at: Date) => alignToRedialWindow(at, input.hours.start, input.hours.end, input.cal ?? {});
   const morning = () => nextMustReachWindow(dushanbeInputToDate(dushanbeDateString(input.from), input.hours.end), input.hours, input.cal).start;
@@ -103,7 +107,10 @@ export function planMustReachMiss(input: {
       return { text: `${MUST_REACH_TEXT_PREFIX}: телефон был выключен, перезвоните`, at: input.missesBefore === 0 ? align(min(120)) : morning() };
     case "CONGESTION":
       return {
-        text: `${MUST_REACH_TEXT_PREFIX}: звонок не прошёл (сеть). Напишите клиенту в переписке`,
+        // Номер под подозрением (24.12.2026): просить в переписке не «написать», а уточнить номер — задача та же, одна.
+        text: input.numberSuspect
+          ? `${MUST_REACH_TEXT_PREFIX}: звонок не прошёл, уточните номер в переписке`
+          : `${MUST_REACH_TEXT_PREFIX}: звонок не прошёл (сеть). Напишите клиенту в переписке`,
         at: input.from,
       };
     default: {
@@ -309,7 +316,8 @@ export async function mustReachMissStep(clientId: string, dialStatus: string | n
     prisma.interaction.count({ where: { clientId, type: "CALL", archiveReview: false, outcome: "NO_ANSWER", createdAt: { gte: from, lt: now } } }),
   ]);
   const reason: MustReachMissReason = dialStatus === "BUSY" || dialStatus === "CHANUNAVAIL" || dialStatus === "CONGESTION" ? dialStatus : "NOANSWER";
-  return planMustReachMiss({ reason, missesBefore, from: now, hours: settings.hours, cal: calendarOf(settings, agent) });
+  const numberSuspect = reason === "CONGESTION" && (await phoneLooksWrong(clientId, now));
+  return planMustReachMiss({ reason, missesBefore, from: now, hours: settings.hours, cal: calendarOf(settings, agent), numberSuspect });
 }
 
 /** Открыта ли у клиента задача «Дозвониться», срок которой уже прошёл (для бота: обещание не исполнено). */
@@ -376,17 +384,28 @@ async function syncSwitchMoment(s: MustReachSettings, now: Date): Promise<MustRe
   return s;
 }
 
+/**
+ * Рубильник выключили: живые обязанности отпускаются. Рубильник перечитывается под замком строки настроек в каждой
+ * транзакции (ревью PR 642): включили обратно, пока шла порция, — остальные задачи не закрываются.
+ */
 async function releaseLiveDuties(now: Date): Promise<void> {
   const live = await prisma.mustReachDuty.findMany({ where: { status: { not: "closed" } }, select: { id: true, interactionId: true }, take: SETTLE_BATCH });
   for (const d of live) {
-    await prisma.$transaction(async (tx) => {
+    const switchedOn = await prisma.$transaction(async (tx) => {
+      const [setting] = await tx.$queryRaw<Array<{ on: boolean }>>`
+        SELECT "mustReachEnabled" AS "on" FROM "Settings" WHERE "id" = 'singleton' FOR SHARE`;
+      if (setting?.on ?? true) return true;
       const done = await tx.mustReachDuty.updateMany({ where: { id: d.id, status: { not: "closed" } },
         data: { status: "closed", closedAt: now, closeReason: "switched_off" } });
-      if (done.count === 0 || !d.interactionId) return;
+      if (done.count === 0 || !d.interactionId) return false;
       await tx.interaction.updateMany({ where: { id: d.interactionId, autoTaskKind: MUST_REACH_TASK_KIND, completedAt: null },
         data: { autoTaskKind: "no_answer_retry" } });
-    }).catch((err) => void logSystemError("api", `Дозвон до клиента: правило выключено, задача не отпущена: ${describeError(err)}`,
-      { dedupKey: "must-reach-release" }));
+      return false;
+    }).catch((err) => {
+      void logSystemError("api", `Дозвон до клиента: правило выключено, задача не отпущена: ${describeError(err)}`, { dedupKey: "must-reach-release" });
+      return false;
+    });
+    if (switchedOn) return;
   }
 }
 
@@ -512,6 +531,7 @@ async function settleLiveDuties(now: Date, batch: number): Promise<number> {
   const lastCallAt = new Map(anyInbound.map((r) => [r.clientId as string, r._max.startedAt]));
   const showingAt = new Map(showings.map((r) => [r.clientId, r._max.createdAt]));
   const deleteAt = new Map(deleteRequests.map((r) => [r.clientId, r._max.createdAt]));
+  const hasBotChat = new Set(chatHeads.map((c) => c.clientId).filter((id): id is string => !!id));
   const chatsBy = new Map<string, unknown[]>();
   for (const c of chats) if (c.clientId) chatsBy.set(c.clientId, [...(chatsBy.get(c.clientId) ?? []), c.messages]);
 
@@ -541,7 +561,12 @@ async function settleLiveDuties(now: Date, batch: number): Promise<number> {
     // Предложение «закрыть», а клиент сам написал или позвонил — задача снова в работе, срок от сейчас (ревью 24.12, п.2).
     if (duty.status === "proposed" && duty.proposedAt) {
       const since = duty.proposedAt.getTime();
-      const wrote = client.lastClientMessageAt && client.lastClientMessageAt.getTime() > since;
+      // Звонок или содержательное сообщение; «ок», смайлик и «спасибо» задачу не будят (ревью PR 642). Судит переписка
+      // бота; по одной отметке времени — только если переписки бота у клиента нет вовсе (Telegram и т.п.). Переписка есть,
+      // но с прошлой проверки не менялась — её «ок» уже судили, отметка его второй раз не будит (ревью 24.12, п.3).
+      const fresh = chatsBy.get(client.id) ?? [];
+      const wrote = !!client.lastClientMessageAt && client.lastClientMessageAt.getTime() > since && (!hasBotChat.has(client.id) ||
+        fresh.some((messages) => customerLinesSince(messages, duty.proposedAt!).some((line) => !isEmptyCustomerMessage(line))));
       const called = (lastCallAt.get(client.id)?.getTime() ?? 0) > since;
       if (wrote || called) {
         const reopened = await reopenProposedMustReach(prisma, duty.id, now);
@@ -623,7 +648,8 @@ async function rollOverdueDuties(settings: MustReachSettings, now: Date): Promis
   for (const d of due) {
     const cal = calendarOf(settings, d.agentId ? agents.get(d.agentId) : null);
     const onTime = now.getTime() < nextMustReachWindow(d.deadlineAt, settings.hours, cal).deadline.getTime();
-    const days = d.missedDays + (onTime ? 1 : 0);
+    // Карточка в очереди без агента (уволен, снята в раздачу): день не засчитывается, звонить было некому (ревью PR 642).
+    const days = d.missedDays + (onTime && d.agentId ? 1 : 0);
     if (days >= MUST_REACH_PROPOSE_AFTER_DAYS) {
       const done = await prisma.mustReachDuty.updateMany({
         where: { id: d.id, status: "open", deadlineAt: d.deadlineAt },

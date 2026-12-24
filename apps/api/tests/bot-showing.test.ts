@@ -67,24 +67,24 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-бот-показ-${runId}` } })).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент бота", phone: `+992951${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент бота", phone: `+992951${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   propertyAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент объекта", phone: `+992952${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент объекта", phone: `+992952${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор бота", phone: `+992953${runId}`, role: "DIRECTOR", passwordHash: "x" },
+      data: { fullName: "Директор бота", phone: `+992953${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash: "x" },
     })
   ).id;
   clientId = (
     await prisma.client.create({
       data: {
         fullName: `Клиент бота ${runId}`,
-        phone: `+992954${runId}`,
+        phone: `+992954${String(runId).slice(-6)}`,
         source: "WHATSAPP",
         assignedAgentId: agentId,
         acceptedAt: new Date(),
@@ -93,14 +93,14 @@ beforeAll(async () => {
   ).id;
   orphanClientId = (
     await prisma.client.create({
-      data: { fullName: `Клиент без агента ${runId}`, phone: `+992955${runId}`, source: "WHATSAPP" },
+      data: { fullName: `Клиент без агента ${runId}`, phone: `+992955${String(runId).slice(-6)}`, source: "WHATSAPP" },
     })
   ).id;
   moveClientId = (
     await prisma.client.create({
       data: {
         fullName: `Клиент переноса ${runId}`,
-        phone: `+992956${runId}`,
+        phone: `+992956${String(runId).slice(-6)}`,
         source: "WHATSAPP",
         assignedAgentId: agentId,
         acceptedAt: new Date(),

@@ -61,7 +61,7 @@ async function makeSeller() {
   const c = await prisma.client.create({
     data: {
       fullName: `Продавец сделки ${runId}-${clientIds.length}`,
-      phone: `+992950${runId}${clientIds.length}`,
+      phone: `+992950${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       kind: "SELLER",
       source: "PHONE_CALL",
       assignedAgentId: agentId,
@@ -77,7 +77,7 @@ async function makeBuyer() {
   const c = await prisma.client.create({
     data: {
       fullName: `Покупатель сделки ${runId}-${clientIds.length}`,
-      phone: `+992951${runId}${clientIds.length}`,
+      phone: `+992951${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       assignedAgentId: agentId,
       acceptedAt: new Date(),
@@ -110,10 +110,10 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-продавец-сделка-${runId}` } })).id;
   const director = await prisma.agent.create({
-    data: { fullName: "Директор продавца-сделки", phone: `+992944${runId}`, role: "DIRECTOR", passwordHash },
+    data: { fullName: "Директор продавца-сделки", phone: `+992944${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
   });
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент продавца-сделки", phone: `+992945${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент продавца-сделки", phone: `+992945${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
 
@@ -133,7 +133,7 @@ afterAll(async () => {
   await prisma.interaction.deleteMany({ where: { clientId: { in: clientIds } } });
   await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
   await prisma.client.deleteMany({ where: { id: { in: clientIds } } });
-  await prisma.agent.deleteMany({ where: { phone: { in: [`+992944${runId}`, `+992945${runId}`] } } });
+  await prisma.agent.deleteMany({ where: { phone: { in: [`+992944${String(runId).slice(-6)}`, `+992945${String(runId).slice(-6)}`] } } });
   await prisma.district.deleteMany({ where: { id: districtId } });
   await prisma.$disconnect();
 });

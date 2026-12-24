@@ -2,10 +2,10 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4739,
+  "forks": 4783,
   "mounts": 93,
   "cron": 176,
-  "jobs": 37,
+  "jobs": 39,
   "hidden": 0
  },
  "hidden": [],
@@ -4385,9 +4385,9 @@
      "c": [
       {
        "k": "do",
-       "t": "res.status(403).json({ error: \"Стажёров назначает и выпускает директор или администратор\" });",
+       "t": "res.status(403).json({ error: TRAINEE_ACTOR_ERROR });",
        "a": [
-        "ответ 403 — «Стажёров назначает и выпускает директор или администратор»"
+        "ответ 403"
        ],
        "c": []
       },
@@ -5709,9 +5709,9 @@
      "c": [
       {
        "k": "do",
-       "t": "const parsed = agentCreateSchema.safeParse(raw);",
+       "t": "const parsed = staffCreateSchema.safeParse(raw);",
        "a": [
-        "проверяет данные схемой agentCreateSchema"
+        "проверяет данные схемой staffCreateSchema"
        ],
        "c": []
       },
@@ -5761,6 +5761,36 @@
         {
          "k": "do",
          "t": "return fail(403, roleDenied);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "isTrainee && rest.role !== \"AGENT\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(400, TRAINEE_ROLE_ERROR);",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "isTrainee && actor.role !== \"DIRECTOR\" && actor.role !== \"ADMIN\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return fail(403, TRAINEE_ACTOR_ERROR);",
          "a": [
           "дословно из кода"
          ],
@@ -5838,11 +5868,34 @@
       },
       {
        "k": "do",
-       "t": "const agent = await prisma.agent.create({ data: { ...rest, sipExtension } });",
+       "t": "const agent = await prisma.agent.create({ data: { ...rest, sipExtension, ...(isTrainee ? { isTrainee: true, t…",
        "a": [
         "создаёт в базе: agent"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "isTrainee",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "invalidateTrainingScopeCache();",
+         "a": [
+          "зовёт invalidateTrainingScopeCache()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "logSystemAudit(\"AGENT_TRAINEE_ON\", \"Agent\", agent.id, { by: actor.id, atCreate: true });",
+         "a": [
+          "зовёт logSystemAudit()"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "if",
@@ -13854,15 +13907,23 @@
     },
     {
      "k": "do",
-     "t": "const [{ total, totalIsLowerBound, listings, ownersOnly }, market] = await Promise.all([ loadOwnersFilter().t…",
+     "t": "const marketP = findBuyerMarketSummary(wants);",
      "a": [
-      "зовёт loadOwnersFilter()"
+      "зовёт findBuyerMarketSummary()"
      ],
      "c": []
     },
     {
      "k": "do",
-     "t": "const contacts = await loadListingContacts(listings.map((l)",
+     "t": "const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([ marketP, loadBuyerLi…",
+     "a": [
+      "зовёт loadBuyerListingsPolicy()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const [contacts, media] = await Promise.all([ loadListingContacts(listings.map((l)",
      "a": [
       "зовёт loadListingContacts()"
      ],
@@ -13872,7 +13933,7 @@
      "k": "do",
      "t": "const body: MarketBuyerListingsResponse = { status: \"ok\", criteria, total, totalIsLowerBound, budgetMaxTjs: w…",
      "a": [
-      "зовёт phoneSafeText()"
+      "зовёт withListingMedia()"
      ],
      "c": []
     },
@@ -17890,7 +17951,15 @@
    "tree": [
     {
      "k": "do",
-     "t": "const parsed = clientUpdateSchema.safeParse(req.body);",
+     "t": "const storedPhones = await prisma.client.findUnique({ where: { id: req.params.id }, select: { phone: true, wh…",
+     "a": [
+      "читает в базе: client"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedPhones, [\"phone\", \"whats…",
      "a": [
       "проверяет данные схемой clientUpdateSchema"
      ],
@@ -18605,6 +18674,21 @@
       {
        "k": "do",
        "t": "return res.status(422).json({ error: FOREIGN_PHONE_CALL_ERROR, code: \"not_dialable\" });",
+       "a": [
+        "ответ 422"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "if",
+     "t": "phoneDigitProblem(digits)?.tajik",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "return res.status(422).json({ error: stationDialRefusal(digits), code: \"not_dialable\" });",
        "a": [
         "ответ 422"
        ],
@@ -46789,7 +46873,15 @@
     },
     {
      "k": "do",
-     "t": "res.json({ duty: await mustReachCardView(card.client.id) });",
+     "t": "const [duty, phoneHint] = await Promise.all([mustReachCardView(card.client.id), clientPhoneHint(card.client).…",
+     "a": [
+      "зовёт mustReachCardView()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ duty, phoneHint });",
      "a": [
       "ответ 200"
      ],
@@ -56344,6 +56436,14 @@
       },
       {
        "k": "do",
+       "t": "const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id, ttlMs });",
+       "a": [
+        "зовёт shortenUrlForSms()"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
        "t": "const text = propertySmsText({ ...property, url, agent: sender });",
        "a": [
         "зовёт propertySmsText()"
@@ -60485,7 +60585,15 @@
     },
     {
      "k": "do",
-     "t": "const parsed = propertyUpdateSchema.safeParse(req.body);",
+     "t": "const storedOwner = await prisma.property.findUnique({ where: { id: req.params.id }, select: { ownerContact: …",
+     "a": [
+      "читает в базе: property"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const parsed = propertyUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedOwner, [\"ownerContact\"…",
      "a": [
       "проверяет данные схемой propertyUpdateSchema"
      ],
@@ -80271,7 +80379,15 @@
     },
     {
      "k": "do",
-     "t": "res.json({ balance: r.balance, currency: r.currency });",
+     "t": "const refused = await smsReserveRefusals(30).catch(()",
+     "a": [
+      "зовёт smsReserveRefusals()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "res.json({ balance: r.balance, currency: r.currency, refused30d: refused.map((x)",
      "a": [
       "ответ 200"
      ],
@@ -85068,9 +85184,9 @@
      "c": [
       {
        "k": "do",
-       "t": "return res.status(409).json({ error: \"Номер кандидата не таджикский — станция его не наберёт\" });",
+       "t": "return res.status(409).json({ error: `У кандидата ${notDialableReasonShort(application.phone)} — станция его …",
        "a": [
-        "ответ 409 — «Номер кандидата не таджикский — станция его не наберёт»"
+        "ответ 409 — «У кандидата ${notDialableReasonShort(application.phone)} — станция…»"
        ],
        "c": []
       }
@@ -94087,7 +94203,7 @@
   },
   {
    "id": "balance-watch",
-   "when": "20 9 * * *",
+   "when": "20 9,13,17,21 * * *",
    "tree": [
     {
      "k": "try",
@@ -107088,7 +107204,7 @@
              "c": [
               {
                "k": "do",
-               "t": "sendPushToAgents([agentId], { title: \"Клиенту не дозвониться через CRM\", body: `${client.fullName}: номер не …",
+               "t": "sendPushToAgents([agentId], { title: \"Клиенту не дозвониться через CRM\", body: `${client.fullName}: ${notDial…",
                "a": [
                 "push-уведомление"
                ],
@@ -115178,6 +115294,21 @@
         "меняет в базе: ownerReportDelivery"
        ],
        "c": []
+      },
+      {
+       "k": "if",
+       "t": "smsReserveKnownLow()",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return;",
+         "a": [
+          "дальше не идёт, ничего не меняя"
+         ],
+         "c": []
+        }
+       ]
       },
       {
        "k": "do",
@@ -140318,6 +140449,162 @@
      "a": [],
      "c": [
       {
+       "k": "do",
+       "t": "const notice = await noticeOtherChatPhoneMatch(payload.actionId).catch(()",
+       "a": [
+        "зовёт noticeOtherChatPhoneMatch()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const action = await prisma.customerAction.findUnique({ where: { id: actionId }, select: { inquiryId: true } …",
+         "a": [
+          "читает в базе: customerAction"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const inquiry = action ? await prisma.customerInquiry.findUnique({ where: { id: action.inquiryId }, select: {…",
+         "a": [
+          "читает в базе: customerInquiry"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const contact = customerClaimedContactSchema.safeParse(inquiry?.claimedContact);",
+         "a": [
+          "проверяет данные схемой customerClaimedContactSchema"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!conversationId || !contact.success",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { conversationId, outcome: \"none\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const owners = await findPhoneOwners(phones, { includeDeleted: true, limit: 5 });",
+         "a": [
+          "зовёт findPhoneOwners()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!owner",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { conversationId, outcome: \"none\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "owner.deletedAt",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const sent = await notifyManagement(key, { title: \"Клиент из Корзины, похоже, написал снова\", body: `В новой …",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return { conversationId, outcome: sent };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const agent = owner.assignedAgentId ? await prisma.agent.findUnique({ where: { id: owner.assignedAgentId }, s…",
+         "a": [
+          "читает в базе: agent"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const seesChat = agent?.isActive && !agent.frozenAt && (await partitionByPermission([agent.id], \"messages.vie…",
+         "a": [
+          "зовёт partitionByPermission()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "seesChat && agent",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await claimNotice(key))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { conversationId, outcome: \"already\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!(await pushSafely(() => sendPushToAgent(agent.id, { kind: \"message\", ...payload })))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await releaseNotice(key);",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            },
+            {
+             "k": "do",
+             "t": "return { conversationId, outcome: \"none\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ],
+       "from": "noticeOtherChatPhoneMatch() — apps/api/src/lib/trashReturn.ts"
+      },
+      {
        "k": "try",
        "t": "пробует",
        "a": [],
@@ -144808,6 +145095,415 @@
    ]
   },
   {
+   "kind": "customerTrashReturnJob",
+   "file": "apps/api/src/jobs/customerTrashReturn.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const result = await returnTrashedClientOnMessage(payload.conversationId);",
+     "a": [
+      "зовёт returnTrashedClientOnMessage()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { id: t…",
+       "a": [
+        "читает в базе: botConversation"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!conversation?.clientId",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"conversation_missing\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const client = await prisma.client.findUnique({ where: { id: conversation.clientId }, select: { id: true, sho…",
+       "a": [
+        "читает в базе: client"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!client?.deletedAt",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"not_in_trash\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "client.isTraining",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"training\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!beforeTurn && !(await customerConversationSettled(conversation.id))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"busy\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const fresh = beforeTurn ? null : await prisma.botConversation.findUnique({ where: { id: conversation.id }, s…",
+       "a": [
+        "читает в базе: botConversation"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const lines = [...customerLinesSince(fresh?.messages ?? conversation.messages, client.deletedAt), ...(opts.be…",
+       "a": [
+        "зовёт customerLinesSince()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "lines.length === 0 && !(opts.media ?? []).length",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"no_new_words\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const verdict = trashReturnVerdict(lines, await trashDeleteKind({ ...client, deletedAt: client.deletedAt }), …",
+       "a": [
+        "зовёт trashReturnVerdict()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "verdict.startsWith(\"ask_\")",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const ask = verdict as AskVerdict;",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "await notifyManagement(`ask:${client.id}:${dushanbeDateString(opts.now ?? new Date())}`, { title: \"Клиент из …",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "verdict !== \"return\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: verdict as Exclude<TrashReturnVerdict, \"return\" | AskVerdict> };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!(await automationSwitchOn(\"trashReturnOnMessageEnabled\").catch(() => true))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await tell(\"Возврат из Корзины выключен в настройках: посмотрите переписку и восстановите карточку, если нужн…",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "return { status: \"notified\", reason: \"switch_off\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "client.assignmentRefusedAt || client.assignmentCompletedAt",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await tell(\"Работа по карточке была закрыта, поэтому CRM её сама не вернула: решите, восстановить ли её.\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "return { status: \"notified\", reason: \"assignment_closed\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const result = await restoreClientFromTrash(client.id, null, { cause: \"customer_wrote\", ...(beforeTurn ? {} :…",
+       "a": [
+        "зовёт restoreClientFromTrash()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!result.ok",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "result.busy",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: \"busy\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "result.duplicateOf",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await tell(`Его номер уже у живой карточки №${result.duplicateOf.shortId}: свяжите переписку с ней или объеди…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return { status: \"notified\", reason: \"duplicate\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const still = await prisma.client.findUnique({ where: { id: client.id }, select: { deletedAt: true } });",
+         "a": [
+          "читает в базе: client"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const after = await prisma.client.findUnique({ where: { id: client.id }, select: { assignedAgentId: true, kin…",
+       "a": [
+        "читает в базе: client"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await logTimeline({ clientId: client.id, actor: { kind: \"system\", source: \"trash-return\", subjectAgentId: age…",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logSystemAudit(\"RESTORE\", \"Client\", client.id, { by: \"system\", reason: RETURN_AUDIT_REASON, conversationId: c…",
+       "a": [
+        "зовёт logSystemAudit()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "agentId",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await pushSafely(()",
+         "a": [
+          "push-уведомление"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!(await openReturningDuty(client.id, after?.kind ?? client.kind))",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await prisma.client.updateMany({ where: { id: client.id, deletedAt: null, assignedAgentId: agentId }, data: {…",
+           "a": [
+            "меняет в базе: client",
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "elseif",
+       "t": "(after?.kind ?? client.kind) === \"OTHER\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await tell(\"Карточка «Прочее» восстановлена без агента: посмотрите переписку и решите, кому её отдать.\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "returnTrashedClientOnMessage() — apps/api/src/lib/trashReturn.ts"
+    },
+    {
+     "k": "if",
+     "t": "result.status === \"busy\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"turn_not_settled\");",
+       "a": [
+        "ошибка Error — «turn_not_settled»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "когда попытки кончились",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await trashReturnGaveUp(payload.conversationId);",
+       "a": [
+        "зовёт trashReturnGaveUp()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { clien…",
+         "a": [
+          "читает в базе: botConversation"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!client?.deletedAt || client.isTraining",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return;",
+           "a": [
+            "дальше не идёт, ничего не меняя"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"background-jobs\", `Клиент из Корзины написал снова, карточка не возвращена автоматически…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "trashReturnGaveUp() — apps/api/src/lib/trashReturn.ts"
+      }
+     ]
+    }
+   ]
+  },
+  {
    "kind": "customer_owner_question_notify",
    "file": "apps/api/src/jobs/customerOwnerQuestionNotify.ts",
    "tree": [
@@ -147468,6 +148164,428 @@
       {
        "k": "do",
        "t": "await logSystemError( \"geocode\", `Координаты объекта ${payload.propertyId} не получены после всех попыток (ад…",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "message = maskPhoneNumbersInText(String(message));",
+         "a": [
+          "зовёт maskPhoneNumbersInText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "message = redactSecretsInText(message);",
+         "a": [
+          "зовёт redactSecretsInText()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "context && (context.url || context.stack)",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };",
+           "a": [
+            "зовёт redactSecretsInText()"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "isPrivateOperation()",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "source = \"investigation\";",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "source === \"investigation\"",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "context = { ...context, silent: true };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "isShuttingDown()",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return;",
+           "a": [
+            "дальше не идёт, ничего не меняя"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "try",
+         "t": "пробует",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…",
+           "a": [
+            "читает в базе: errorLog"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "recent",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return;",
+             "a": [
+              "дальше не идёт, ничего не меняя"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });",
+           "a": [
+            "читает в базе: errorLog"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…",
+           "a": [
+            "создаёт в базе: errorLog"
+           ],
+           "c": []
+          },
+          {
+           "k": "if",
+           "t": "!context?.quietPult",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "requestPultSnapshot();",
+             "a": [
+              "зовёт requestPultSnapshot()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "if",
+           "t": "!everSeen && !context?.silent",
+           "a": [],
+           "c": [
+            {
+             "k": "try",
+             "t": "пробует",
+             "a": [],
+             "c": []
+            },
+            {
+             "k": "catch",
+             "t": "если сорвалось",
+             "a": [],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "catch",
+         "t": "если сорвалось",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …",
+           "a": [
+            "пишет строку в журнал сервера"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "logSystemError() — apps/api/src/lib/systemError.ts"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "missed-call-sms",
+   "file": "apps/api/src/jobs/missedCallSms.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const result = await sendMissedCallSms({ phone: payload.phone, clientId: payload.clientId ?? null, callSource…",
+     "a": [
+      "зовёт sendMissedCallSms()"
+     ],
+     "c": [
+      {
+       "k": "try",
+       "t": "пробует",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "const smsPhoneEarly = toSmsPhone(input.phone);",
+         "a": [
+          "зовёт toSmsPhone()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "smsPhoneEarly",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "inFlight.has(smsPhoneEarly)",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { status: \"in_flight\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const d = await decide(input, now, true);",
+         "a": [
+          "зовёт decide()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "d.status",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: d.status };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const sentToday = await prisma.smsMessage.count({ where: { purpose: MISSED_CALL_SMS_PURPOSE, createdAt: { gte…",
+         "a": [
+          "считает в базе: smsMessage"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "sentToday >= MISSED_CALL_SMS_DAILY_CAP",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"sms\", `СМС после пропущенного звонка не отправлено: достигнут предел ${MISSED_CALL_SMS_D…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "!(await smsConfigured())",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "void logSystemError(\"sms\", \"Рубильник СМС после пропущенного звонка включён, но СМС не подключены (Настройки,…",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const result = await sendSms({ phone: smsPhone, text, purpose: MISSED_CALL_SMS_PURPOSE, clientId: input.clien…",
+         "a": [
+          "зовёт sendSms()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!result.ok",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: \"failed\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "input.clientId",
+         "a": [],
+         "c": [
+          {
+           "k": "try",
+           "t": "пробует",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "await logTimeline({ clientId: input.clientId, actor: { kind: \"system\", source: \"missed-call-sms\" }, type: \"SY…",
+             "a": [
+              "зовёт logTimeline()"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "catch",
+           "t": "если сорвалось",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "void logSystemError(\"telephony\", `СМС после пропущенного звонка ушло, но в хронологию карточки не записано: $…",
+             "a": [
+              "запись в журнал ошибок"
+             ],
+             "c": []
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "k": "catch",
+       "t": "если сорвалось",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "void logSystemError(\"telephony\", `СМС после пропущенного звонка: непредвиденная ошибка: ${err instanceof Erro…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "finally",
+       "t": "в любом случае",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "claimed",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "inFlight.delete(claimed);",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "from": "sendMissedCallSms() — apps/api/src/lib/telephony/missedCallFollowup.ts"
+    },
+    {
+     "k": "if",
+     "t": "result.status === \"error\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"СМС после пропущенного звонка: сбой при отправке\");",
+       "a": [
+        "ошибка Error — «СМС после пропущенного звонка: сбой при отправке»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "когда попытки кончились",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await logSystemError(\"background-jobs\", `СМС после пропущенного звонка не отправлена после всех попыток (${pa…",
        "a": [
         "запись в журнал ошибок"
        ],

@@ -28,7 +28,7 @@ async function makeClient() {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент паузы ${runId}-${clientIds.length}`,
-      phone: `+992963${runId}${clientIds.length}`,
+      phone: `+992963${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,
@@ -50,7 +50,7 @@ async function makeCallInteraction(clientId: string) {
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент паузы ${runId}`, phone: `+992964${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент паузы ${runId}`, phone: `+992964${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });

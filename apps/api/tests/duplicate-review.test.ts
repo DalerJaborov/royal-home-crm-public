@@ -77,16 +77,16 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   existingAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент с существующей карточкой", phone: `+992${runId}70`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент с существующей карточкой", phone: `+992${String(runId).slice(-7)}70`, role: "AGENT", passwordHash },
     })
   ).id;
   directorId = (
     await prisma.agent.create({
-      data: { fullName: "Директор проверки дублей", phone: `+992${runId}71`, role: "DIRECTOR", passwordHash },
+      data: { fullName: "Директор проверки дублей", phone: `+992${String(runId).slice(-7)}71`, role: "DIRECTOR", passwordHash },
     })
   ).id;
   agentIds.push(existingAgentId, directorId);
-  existingAgentToken = await login(`+992${runId}70`);
+  existingAgentToken = await login(`+992${String(runId).slice(-7)}70`);
 });
 
 afterAll(async () => {
@@ -249,10 +249,10 @@ describe("POST /clients/:id/duplicate-review/confirm — «да, мой клие
 
     const passwordHash = await bcrypt.hash(password, 10);
     const strangerId = (
-      await prisma.agent.create({ data: { fullName: "Посторонний агент", phone: `+992${runId}72`, role: "AGENT", passwordHash } })
+      await prisma.agent.create({ data: { fullName: "Посторонний агент", phone: `+992${String(runId).slice(-7)}72`, role: "AGENT", passwordHash } })
     ).id;
     agentIds.push(strangerId);
-    const strangerToken = await login(`+992${runId}72`);
+    const strangerToken = await login(`+992${String(runId).slice(-7)}72`);
 
     const res = await request(app)
       .post(`/api/v1/clients/${result.clientId}/duplicate-review/confirm`)
@@ -325,12 +325,12 @@ describe("checkDuplicateClaimAnomaly — частые «это мой клиен
   it("порог превышен — уведомление директору с дедупом по месяцу", async () => {
     const passwordHash = await bcrypt.hash(password, 10);
     const claimer = await prisma.agent.create({
-      data: { fullName: "Частый подтверждающий", phone: `+992${runId}73`, role: "AGENT", passwordHash },
+      data: { fullName: "Частый подтверждающий", phone: `+992${String(runId).slice(-7)}73`, role: "AGENT", passwordHash },
     });
     agentIds.push(claimer.id);
 
     const c = await prisma.client.create({
-      data: { fullName: `Аномалия ${runId}`, phone: `+992${runId}74`, source: "PHONE_CALL", kind: "BUYER", assignedAgentId: claimer.id },
+      data: { fullName: `Аномалия ${runId}`, phone: `+992${String(runId).slice(-7)}74`, source: "PHONE_CALL", kind: "BUYER", assignedAgentId: claimer.id },
     });
     clientIds.push(c.id);
 
@@ -356,12 +356,12 @@ describe("checkDuplicateClaimAnomaly — частые «это мой клиен
   it("вне рабочих часов молчит (директора не будим ночью)", async () => {
     const passwordHash = await bcrypt.hash(password, 10);
     const claimer = await prisma.agent.create({
-      data: { fullName: "Ночной подтверждающий", phone: `+992${runId}75`, role: "AGENT", passwordHash },
+      data: { fullName: "Ночной подтверждающий", phone: `+992${String(runId).slice(-7)}75`, role: "AGENT", passwordHash },
     });
     agentIds.push(claimer.id);
 
     const c = await prisma.client.create({
-      data: { fullName: `Аномалия ночь ${runId}`, phone: `+992${runId}76`, source: "PHONE_CALL", kind: "BUYER", assignedAgentId: claimer.id },
+      data: { fullName: `Аномалия ночь ${runId}`, phone: `+992${String(runId).slice(-7)}76`, source: "PHONE_CALL", kind: "BUYER", assignedAgentId: claimer.id },
     });
     clientIds.push(c.id);
 

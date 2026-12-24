@@ -72,19 +72,19 @@ beforeAll(async () => {
 
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Админ записей", phone: `+992895${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Админ записей", phone: `+992895${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: admin.phone, password });
   adminToken = res.body.accessToken;
 
   const agent = await prisma.agent.create({
-    data: { fullName: "Агент записей", phone: `+992894${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Агент записей", phone: `+992894${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
 
   const client = await prisma.client.create({
-    data: { fullName: `Клиент записей ${runId}`, phone: `+992893${runId}`, source: "PHONE_CALL" },
+    data: { fullName: `Клиент записей ${runId}`, phone: `+992893${String(runId).slice(-6)}`, source: "PHONE_CALL" },
   });
   clientId = client.id;
 

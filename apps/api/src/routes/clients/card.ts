@@ -1,4 +1,5 @@
 import { investigationViewerRole } from "../../auth/investigations.js";
+import { dropUnchangedPhoneFields } from "../../lib/unchangedPhoneFields.js";
 import { isTraineeAgent, TRAINEE_REAL_CLIENT_REFUSAL } from "../../lib/trainee/eligibility.js";
 import { visibleInteractionWhere } from "../../lib/investigationPrivacy.js";
 import { maskPropertyTextForViewer } from "../../lib/ownerContact.js";
@@ -1151,7 +1152,9 @@ cardRouter.post("/", requireAuth, async (req, res) => {
 });
 
 cardRouter.patch("/:id", requireAuth, async (req, res) => {
-  const parsed = clientUpdateSchema.safeParse(req.body);
+  // Номера, которые не меняли, заново не проверяются (lib/unchangedPhoneFields.ts, 24.12.2026).
+  const storedPhones = await prisma.client.findUnique({ where: { id: req.params.id }, select: { phone: true, whatsappPhone: true, extraPhones: true } });
+  const parsed = clientUpdateSchema.safeParse(dropUnchangedPhoneFields(req.body, storedPhones, ["phone", "whatsappPhone", "extraPhones"]));
   if (!parsed.success) {
     return res.status(400).json({ error: "Неверные данные", details: parsed.error.flatten() });
   }

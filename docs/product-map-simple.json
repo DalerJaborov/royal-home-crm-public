@@ -15,11 +15,11 @@
   "screens": 52,
   "paths": 830,
   "cron": 176,
-  "jobs": 37,
-  "conditions": 4700,
-  "untranslatedUnique": 570,
-  "untranslatedTotal": 717,
-  "partialUnique": 1248,
+  "jobs": 39,
+  "conditions": 4744,
+  "untranslatedUnique": 580,
+  "untranslatedTotal": 727,
+  "partialUnique": 1264,
   "translatedShare": 85
  },
  "untranslated": [
@@ -41,7 +41,9 @@
   "!(await automationSwitchOn(\"shabnamPropertyWatchEnabled\"))",
   "!(await automationSwitchOn(\"shabnamShowingBriefEnabled\"))",
   "!(await automationSwitchOn(\"shabnamVideoStatsSnapshotEnabled\"))",
+  "!(await automationSwitchOn(\"trashReturnOnMessageEnabled\").catch(() => true))",
   "!(await automationSwitchOn(\"welcomeChainEnabled\"))",
+  "!(await claimNotice(key))",
   "!(await claimRun(id))",
   "!(await deleteNarrationMusicTrack(id.data))",
   "!(await discardDraft(d.id, { expiredAt: now }))",
@@ -52,6 +54,8 @@
   "!(await loadRegistrySettings()).enabled",
   "!(await mayUseVideoSession(req, property, session.purpose))",
   "!(await metaCatalogKeyOk(req))",
+  "!(await openReturningDuty(client.id, after?.kind ?? client.kind))",
+  "!(await pushSafely(() => sendPushToAgent(agent.id, { kind: \"message\", ...payload })))",
   "!(await queuePropertySoldStory(property.id))",
   "!(await realPathInsideLessonsDir(filePath))",
   "!(await securityAutomationOn())",
@@ -83,6 +87,7 @@
   "!availabilityOf(agent).pausedUntil",
   "!await assignmentSourceEpochIsCurrent(prisma, { clientId: row.clientId, subjectAgentId: row.agentId, assignme…",
   "!await current(row, true)",
+  "!beforeTurn && !(await customerConversationSettled(conversation.id))",
   "!beginOrigination(req.agent!.id)",
   "!body.id && !body.token?.trim()",
   "!byId.get(pair.videoMontajerAgentId)?.telegramChatId",
@@ -197,6 +202,7 @@
   "\"defaultRopAgentId\" in parsed.data.config && parsed.data.config.defaultRopAgentId",
   "\"reason\" in pick",
   "(\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
+  "(after?.kind ?? client.kind) === \"OTHER\"",
   "(await advanceNewcomer(row.agentId, { now, nudge: true })) === \"in_groups\"",
   "(await markNotInRegistry(property.id, req.agent!.id)) === 0",
   "(await postToTeamGroup({ kind, dedupKey: `deal:${d.id}`, html, image, stickerFileId: await sticker(), voiceTe…",
@@ -429,6 +435,7 @@
   "latest && narrationFactsCurrent(latest, p) && latest.status !== \"FAILED\"",
   "latest?.approvedAt && !manager(req.agent)",
   "legacyUrl?.startsWith(\"/uploads/\")",
+  "lines.length === 0 && !(opts.media ?? []).length",
   "link.expiresAt && link.expiresAt.getTime() < Date.now()",
   "lockedFields.some((f) => !(PROPERTY_FIELDS_OPEN_AFTER_PUBLISH as readonly string[]).includes(f))",
   "loggingOutAgentId && loggingOutAgentId !== payload.sub",
@@ -479,6 +486,7 @@
   "path.dirname(path.resolve(full)) !== privateDirPath()",
   "payload.mp3Ladder === true && shouldWaitForCompressedRecording(relative, callEndedAtMs(search, payload.durati…",
   "pendingDelayed(pending[0], new Date())",
+  "phoneDigitProblem(digits)?.tajik",
   "photo.originalThumbUrl && photo.thumbUrl && photo.thumbUrl !== photo.originalThumbUrl",
   "photo.originalUrl && photo.url !== photo.originalUrl",
   "previous != null && pct != null && Math.abs(pct) > JUMP_LIMIT_PCT && !opts.confirmJump",
@@ -551,6 +559,7 @@
   "skipPassiveTelegramUpdate(update)",
   "skipped[0]?.reason === \"calling\"",
   "skipped[0]?.reason === \"not_found\"",
+  "smsReserveKnownLow()",
   "spokeAt && Date.now() - spokeAt.getTime() < BOT_JUST_SPOKE_MS",
   "st?.isFile() && now - st.mtimeMs > ORPHAN_KEEP_MS",
   "staffOf(call.phone)",
@@ -586,6 +595,7 @@
   "typeof update?.update_id !== \"number\"",
   "uploadedParts.length !== session.totalParts",
   "value.startsWith(\"••••\")",
+  "verdict.startsWith(\"ask_\")",
   "voiceMuted || result.rendered + result.failed >= BATCH_LIMIT",
   "wall.getUTCDay() !== settings.digestWeekday",
   "wall.getUTCHours() !== settings.digestHourDushanbe",
@@ -12534,7 +12544,7 @@
      "a": [],
      "c": [
       {
-       "t": "отказ: не хватает прав: «Стажёров назначает и выпускает директор или администратор»",
+       "t": "отказ: не хватает прав",
        "k": "do",
        "a": [],
        "c": []
@@ -13235,6 +13245,18 @@
        "c": []
       },
       {
+       "t": "если есть is trainee и роль не «AGENT»",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть is trainee и роль не «DIRECTOR» и роль не «ADMIN»",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
        "t": "если есть такая запись",
        "k": "if",
        "a": [],
@@ -13262,6 +13284,12 @@
       {
        "t": "заводит: сотрудник",
        "k": "do",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть is trainee",
+       "k": "if",
        "a": [],
        "c": []
       },
@@ -21264,6 +21292,20 @@
        "c": []
       }
      ]
+    },
+    {
+     "t": "если phoneDigitProblem(digits)?.tajik",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "отказ: так нельзя",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ],
+     "raw": "phoneDigitProblem(digits)?.tajik"
     },
     {
      "t": "если есть такая запись",
@@ -65133,7 +65175,7 @@
      "a": [],
      "c": [
       {
-       "t": "отказ: такое уже есть: «Номер кандидата не таджикский — станция его не наберёт»",
+       "t": "отказ: такое уже есть: «У кандидата … — станция…»",
        "k": "do",
        "a": [],
        "c": []
@@ -69693,7 +69735,7 @@
   },
   {
    "id": "balance-watch",
-   "when": "20 9 * * *",
+   "when": "20 9,13,17,21 * * *",
    "label": "balance-watch",
    "tree": [
     {
@@ -78534,6 +78576,13 @@
        "k": "do",
        "a": [],
        "c": []
+      },
+      {
+       "t": "если smsReserveKnownLow()",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "smsReserveKnownLow()"
       },
       {
        "t": "и так по каждому",
@@ -88598,6 +88647,54 @@
      "a": [],
      "c": [
       {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если нет: переписка или нет: success",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если нет: владелец",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если есть удалён at",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если есть sees чат и есть сотрудник",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если !(await claimNotice(key))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await claimNotice(key))",
+           "more": true
+          },
+          {
+           "t": "если !(await pushSafely(() => sendPushToAgent(agent.id, { kind: \"message\", ...payload })))",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "raw": "!(await pushSafely(() => sendPushToAgent(agent.id, { kind: \"message\", ...payload })))",
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
+      {
        "t": "пробует сделать",
        "k": "try",
        "a": [],
@@ -90379,6 +90476,176 @@
    ]
   },
   {
+   "kind": "customerTrashReturnJob",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "если нет: клиент (переписка)",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если нет: удалён at",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть is training",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если !beforeTurn && !(await customerConversationSettled(conversation.id))",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!beforeTurn && !(await customerConversationSettled(conversation.id))"
+      },
+      {
+       "t": "если lines.length === 0 && !(opts.media ?? []).length",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "lines.length === 0 && !(opts.media ?? []).length"
+      },
+      {
+       "t": "если verdict.startsWith(\"ask_\")",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "verdict.startsWith(\"ask_\")"
+      },
+      {
+       "t": "если решение не «return»",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если !(await automationSwitchOn(\"trashReturnOnMessageEnabled\").catch(() => true))",
+       "k": "if",
+       "a": [],
+       "c": [],
+       "raw": "!(await automationSwitchOn(\"trashReturnOnMessageEnabled\").catch(() => true))"
+      },
+      {
+       "t": "если есть assignment отказавшиеся at или есть assignment завершён at",
+       "k": "if",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если не получилось",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть busy",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если есть дубль of",
+         "k": "if",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "запись в журнал ошибок",
+       "k": "do",
+       "a": [],
+       "c": []
+      },
+      {
+       "t": "если есть сотрудник",
+       "k": "if",
+       "a": [],
+       "c": [
+        {
+         "t": "push-уведомление",
+         "k": "do",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если !(await openReturningDuty(client.id, after?.kind ?? client.kind))",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "меняет: клиент",
+           "k": "do",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ],
+         "raw": "!(await openReturningDuty(client.id, after?.kind ?? client.kind))"
+        }
+       ]
+      },
+      {
+       "t": "иначе если (after?.kind ?? client.kind) === \"OTHER\"",
+       "k": "elseif",
+       "a": [],
+       "c": [],
+       "raw": "(after?.kind ?? client.kind) === \"OTHER\""
+      }
+     ]
+    },
+    {
+     "t": "если статус (ответ) — «busy»",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "поломка: «turn_not_settled»",
+       "k": "do",
+       "a": [],
+       "c": []
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если нет: удалён at или есть is training",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
    "kind": "customer_owner_question_notify",
    "tree": [
     {
@@ -91530,6 +91797,215 @@
          ]
         }
        ]
+      }
+     ]
+    },
+    {
+     "t": "если не получилось",
+     "k": "catch",
+     "a": [],
+     "c": [
+      {
+       "t": "запись в журнал ошибок",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть context и (есть ссылка или есть stack)",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если это private operation",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если source — «investigation»",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если сервер сейчас выключается",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "пробует сделать",
+         "k": "try",
+         "a": [],
+         "c": [
+          {
+           "t": "если есть недавняя запись",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "заводит: запись в журнале ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          },
+          {
+           "t": "если нет: quiet пульт",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если нет: ever просмотрено и нет: молчащие",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "catch",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "missed-call-sms",
+   "tree": [
+    {
+     "t": "внутри этого шага",
+     "k": "do",
+     "a": [],
+     "c": [
+      {
+       "t": "пробует сделать",
+       "k": "try",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть sms телефон early",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "если in flight содержит есть sms телефон early",
+           "k": "if",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        },
+        {
+         "t": "если есть статус",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если отправленных today не меньше missed звонок sms daily предел",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
+         "t": "если не настроено: sms",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
+        {
+         "t": "если не получилось",
+         "k": "if",
+         "a": [],
+         "c": []
+        },
+        {
+         "t": "если есть клиент",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "пробует сделать",
+           "k": "try",
+           "a": [],
+           "c": [],
+           "more": true
+          },
+          {
+           "t": "если не получилось",
+           "k": "catch",
+           "a": [],
+           "c": [],
+           "more": true
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "t": "если не получилось",
+       "k": "catch",
+       "a": [],
+       "c": [
+        {
+         "t": "запись в журнал ошибок",
+         "k": "do",
+         "a": [],
+         "c": []
+        }
+       ]
+      },
+      {
+       "t": "внутри этого шага",
+       "k": "do",
+       "a": [],
+       "c": [
+        {
+         "t": "если есть claimed",
+         "k": "if",
+         "a": [],
+         "c": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "t": "если статус (ответ) — «error»",
+     "k": "if",
+     "a": [],
+     "c": [
+      {
+       "t": "поломка: «СМС после пропущенного звонка: сбой при отправке»",
+       "k": "do",
+       "a": [],
+       "c": []
       }
      ]
     },

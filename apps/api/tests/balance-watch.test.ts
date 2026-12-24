@@ -8,6 +8,7 @@ import {
   smsLowBalanceThreshold,
   ELEVENLABS_LOW_ALARM_TAG,
   SMS_BALANCE_ALARM_TAG,
+  SMS_BALANCE_CRITICAL_TAG,
 } from "../src/lib/balanceWatch.js";
 import { ELEVENLABS_QUOTA_ALARM_TAG } from "../src/lib/channelKeyAlarm.js";
 
@@ -17,7 +18,7 @@ import { ELEVENLABS_QUOTA_ALARM_TAG } from "../src/lib/channelKeyAlarm.js";
  * кредиты ElevenLabs уже сгорали от автотестов.
  */
 
-const TAGS = [ELEVENLABS_QUOTA_ALARM_TAG, ELEVENLABS_LOW_ALARM_TAG, SMS_BALANCE_ALARM_TAG];
+const TAGS = ["sms-balance-unreadable", ELEVENLABS_QUOTA_ALARM_TAG, ELEVENLABS_LOW_ALARM_TAG, SMS_BALANCE_ALARM_TAG, SMS_BALANCE_CRITICAL_TAG];
 const clean = () => prisma.pendingDirectorAlert.deleteMany({ where: { tag: { in: TAGS } } });
 beforeEach(async () => {
   await clean();
@@ -109,10 +110,42 @@ describe("СМС Payom: остаток ниже порога", () => {
     delete process.env.SMS_LOW_BALANCE_TJS;
     expect(smsLowBalanceThreshold()).toBe(50);
     expect(await checkSmsBalance({ smsConfigured: async () => true, smsBalance: async () => ({ ok: true, balance: 120, currency: "TJS" }) })).toBe(0);
-    expect(await checkSmsBalance({ smsConfigured: async () => true, smsBalance: async () => ({ ok: true, balance: 12.5, currency: "TJS" }) })).toBe(1);
+    expect(await checkSmsBalance({ smsConfigured: async () => true, smsBalance: async () => ({ ok: true, balance: 32.5, currency: "TJS" }) })).toBe(1);
     const [row] = await alerts(SMS_BALANCE_ALARM_TAG);
     expect(row).toMatchObject({ level: "CRITICAL", urgent: true });
-    expect(row.body).toContain("12.5");
+    expect(row.body).toContain("32.5");
+    expect(await alerts(SMS_BALANCE_CRITICAL_TAG)).toHaveLength(0);
+  });
+
+  it("остаток не читается три проверки подряд: громкая срочная тревога; успешное чтение сбрасывает счёт; повтор тревоги чаще, чем проверка", async () => {
+    const { SMS_BALANCE_CRITICAL_EVERY_MS, __resetSmsBalanceReadFailsForTests } = await import("../src/lib/balanceWatch.js");
+    __resetSmsBalanceReadFailsForTests();
+    expect(SMS_BALANCE_CRITICAL_EVERY_MS).toBe((3 * 60 + 50) * 60_000);
+    const bad = { smsConfigured: async () => true, smsBalance: async () => ({ ok: false as const, error: "нет доступа" }) };
+    expect(await checkSmsBalance(bad)).toBe(0);
+    expect(await checkSmsBalance(bad)).toBe(0);
+    expect(await alerts("sms-balance-unreadable")).toHaveLength(0);
+    expect(await checkSmsBalance(bad)).toBe(1);
+    const [row] = await alerts("sms-balance-unreadable");
+    expect(row).toMatchObject({ level: "CRITICAL", urgent: true });
+    // Чтение наладилось: счёт сбросился, одиночный сбой снова тихий.
+    await checkSmsBalance({ smsConfigured: async () => true, smsBalance: async () => ({ ok: true as const, balance: 500, currency: "TJS" }) });
+    await prisma.pendingDirectorAlert.deleteMany({ where: { tag: "sms-balance-unreadable" } });
+    expect(await checkSmsBalance(bad)).toBe(0);
+    expect(await alerts("sms-balance-unreadable")).toHaveLength(0);
+  });
+
+  it("ниже 15 TJS (запас для кодов входа): отдельная срочная тревога, клиентам СМС остановлены, повтор по метке", async () => {
+    const low = { smsConfigured: async () => true, smsBalance: async () => ({ ok: true as const, balance: 6.62, currency: "TJS" }) };
+    expect(await checkSmsBalance(low)).toBe(1);
+    const [row] = await alerts(SMS_BALANCE_CRITICAL_TAG);
+    expect(row).toMatchObject({ level: "CRITICAL", urgent: true });
+    expect(row.body).toContain("6.62");
+    expect(row.body).toContain("кодов входа");
+    expect(await alerts(SMS_BALANCE_ALARM_TAG)).toHaveLength(0);
+    // Повторный проход сразу — без дубля (метка), но тревога не пропала.
+    expect(await checkSmsBalance(low)).toBe(0);
+    expect(await alerts(SMS_BALANCE_CRITICAL_TAG)).toHaveLength(1);
   });
 
   it("порог из .env; СМС не подключены или ответ не получен: тишина", async () => {
@@ -136,6 +169,6 @@ describe("суточный проход", () => {
       smsBalance: async () => ({ ok: true, balance: 5, currency: "TJS" }),
     });
     expect(total).toBe(1);
-    expect(await alerts(SMS_BALANCE_ALARM_TAG)).toHaveLength(1);
+    expect(await alerts(SMS_BALANCE_CRITICAL_TAG)).toHaveLength(1);
   });
 });

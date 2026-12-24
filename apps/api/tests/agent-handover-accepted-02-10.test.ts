@@ -26,7 +26,7 @@ beforeAll(async () => {
   // Проверяем не ночь, а карусель и штраф — окно раздачи на сутки.
   await prisma.settings.update({ where: { id: "singleton" }, data: { workHoursStart: "00:00", workHoursEnd: "24:00" } });
   const mk = async (fullName: string, role: "AGENT" | "MANAGER", n: number) =>
-    (await prisma.agent.create({ data: { fullName: `${fullName} ${runId}`, phone: `+99291${runId}${n}`, role, passwordHash: "x" } })).id;
+    (await prisma.agent.create({ data: { fullName: `${fullName} ${runId}`, phone: `+99291${runId.slice(-5)}${String(n).padStart(2, "0")}`, role, passwordHash: "x" } })).id;
   leavingId = await mk("Уходит", "AGENT", 1);
   receiverId = await mk("Получатель", "AGENT", 2);
   otherId = await mk("Соседний агент", "AGENT", 3);
@@ -48,7 +48,7 @@ describe("B7: «Передача дел» — клиенты приходят у
     const c = await prisma.client.create({
       data: {
         fullName: `Клиент уходящего ${runId}`,
-        phone: `+99292${runId}1`,
+        phone: `+99292${runId.slice(-6)}1`,
         source: "PHONE_CALL",
         kind: "BUYER",
         status: "NEW",

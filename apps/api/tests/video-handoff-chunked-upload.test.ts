@@ -159,21 +159,21 @@ beforeEach(async () => {
   if (!ownerAgentId) {
     const passwordHash = await bcrypt.hash(password, 10);
     const owner = await prisma.agent.create({
-      data: { fullName: "Ведущий агент", phone: `+992951${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Ведущий агент", phone: `+992951${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     ownerAgentId = owner.id;
     const montajer = await prisma.agent.create({
-      data: { fullName: "Монтажёр докачки", phone: `+992952${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Монтажёр докачки", phone: `+992952${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     montajerId = montajer.id;
     const stranger = await prisma.agent.create({
-      data: { fullName: "Посторонний агент", phone: `+992953${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Посторонний агент", phone: `+992953${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     strangerId = stranger.id;
 
-    ownerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992951${runId}`, password })).body.accessToken;
-    montajerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992952${runId}`, password })).body.accessToken;
-    strangerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992953${runId}`, password })).body.accessToken;
+    ownerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992951${String(runId).slice(-6)}`, password })).body.accessToken;
+    montajerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992952${String(runId).slice(-6)}`, password })).body.accessToken;
+    strangerToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992953${String(runId).slice(-6)}`, password })).body.accessToken;
 
     await setHandoffSettings(montajerId);
     await prisma.backgroundJob.deleteMany({ where: { type: VIDEO_HANDOFF_PUBLISH_JOB_TYPE } });

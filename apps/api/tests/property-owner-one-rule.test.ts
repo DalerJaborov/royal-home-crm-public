@@ -42,9 +42,9 @@ async function makeProperty(key: string, owners: { intakeAgentId?: string; assig
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Хозяин-объекта-${runId}` } })).id;
-  nozaId = (await prisma.agent.create({ data: { fullName: "Ноза Тест", phone: `+992971${runId}`, role: "AGENT", passwordHash } })).id;
-  otherId = (await prisma.agent.create({ data: { fullName: "Другой Тест", phone: `+992972${runId}`, role: "AGENT", passwordHash } })).id;
-  const director = await prisma.agent.create({ data: { fullName: "Директор Тест", phone: `+992973${runId}`, role: "DIRECTOR", passwordHash } });
+  nozaId = (await prisma.agent.create({ data: { fullName: "Ноза Тест", phone: `+992971${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })).id;
+  otherId = (await prisma.agent.create({ data: { fullName: "Другой Тест", phone: `+992972${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })).id;
+  const director = await prisma.agent.create({ data: { fullName: "Директор Тест", phone: `+992973${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash } });
 
   await makeProperty("accepted", { intakeAgentId: nozaId, assignedAgentId: otherId });
   await makeProperty("dealOnly", { assignedAgentId: nozaId });
@@ -58,7 +58,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await prisma.property.deleteMany({ where: { id: { in: Object.values(ids) } } });
-  await prisma.agent.deleteMany({ where: { phone: { in: [`+992971${runId}`, `+992972${runId}`, `+992973${runId}`] } } });
+  await prisma.agent.deleteMany({ where: { phone: { in: [`+992971${String(runId).slice(-6)}`, `+992972${String(runId).slice(-6)}`, `+992973${String(runId).slice(-6)}`] } } });
   await prisma.district.deleteMany({ where: { id: districtId } });
   await prisma.$disconnect();
 });

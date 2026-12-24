@@ -25,12 +25,12 @@ beforeAll(async () => {
   await prisma.settings.update({ where: { id: "singleton" }, data: { agentOccupancyShieldEnabled: true } });
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент в разговоре ${runId}`, phone: `+992973${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент в разговоре ${runId}`, phone: `+992973${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   clientId = (
     await prisma.client.create({
-      data: { fullName: `Клиент разговора ${runId}`, phone: `+992974${runId}`, source: "PHONE_CALL" },
+      data: { fullName: `Клиент разговора ${runId}`, phone: `+992974${String(runId).slice(-6)}`, source: "PHONE_CALL" },
     })
   ).id;
   resetCalls();

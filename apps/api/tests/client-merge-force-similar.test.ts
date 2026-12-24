@@ -22,10 +22,10 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   adminId = (
     await prisma.agent.create({
-      data: { fullName: "Админ слияния", phone: `+992969${runId}`, role: "ADMIN", passwordHash },
+      data: { fullName: "Админ слияния", phone: `+992969${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
     })
   ).id;
-  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992969${runId}`, password });
+  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992969${String(runId).slice(-6)}`, password });
   token = login.body.accessToken;
 });
 
@@ -41,11 +41,11 @@ describe("Объединение с разными номерами (force)", ()
     const a = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: "Клиент А", phone: `+99290${runId}1`, source: "PHONE_CALL" });
+      .send({ fullName: "Клиент А", phone: `+99290${String(runId).slice(-6)}1`, source: "PHONE_CALL" });
     const b = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: "Клиент Б", phone: `+99290${runId}2`, source: "PHONE_CALL" });
+      .send({ fullName: "Клиент Б", phone: `+99290${String(runId).slice(-6)}2`, source: "PHONE_CALL" });
     clientIds.push(a.body.id, b.body.id);
 
     const res = await request(app)
@@ -60,11 +60,11 @@ describe("Объединение с разными номерами (force)", ()
     const a = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: "Клиент В", phone: `+99290${runId}3`, source: "PHONE_CALL" });
+      .send({ fullName: "Клиент В", phone: `+99290${String(runId).slice(-6)}3`, source: "PHONE_CALL" });
     const b = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: "Клиент Г", phone: `+99290${runId}4`, source: "PHONE_CALL" });
+      .send({ fullName: "Клиент Г", phone: `+99290${String(runId).slice(-6)}4`, source: "PHONE_CALL" });
     clientIds.push(a.body.id, b.body.id);
 
     const res = await request(app)
@@ -87,17 +87,17 @@ describe("GET /clients/:id/similar-notes", () => {
     const a = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: "Продавец Д", phone: `+99290${runId}5`, source: "PHONE_CALL", requirementsNotes: notes });
+      .send({ fullName: "Продавец Д", phone: `+99290${String(runId).slice(-6)}5`, source: "PHONE_CALL", requirementsNotes: notes });
     const b = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: "Продавец Е", phone: `+99290${runId}6`, source: "PHONE_CALL", requirementsNotes: notes });
+      .send({ fullName: "Продавец Е", phone: `+99290${String(runId).slice(-6)}6`, source: "PHONE_CALL", requirementsNotes: notes });
     const c = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
       .send({
         fullName: "Продавец Ж",
-        phone: `+99290${runId}7`,
+        phone: `+99290${String(runId).slice(-6)}7`,
         source: "PHONE_CALL",
         requirementsNotes: "Нужен однокомнатный в аренду недалеко от центра, бюджет небольшой",
       });
@@ -132,7 +132,7 @@ describe("GET /clients/:id/similar-notes", () => {
       .set("Authorization", `Bearer ${token}`)
       .send({
         fullName: "Ака",
-        phone: `+9929${runId}11`,
+        phone: `+9929${String(runId).slice(-6)}11`,
         source: "PHONE_CALL",
         requirementsNotes: `${label}\nМагазин дар бозори Корвон, 13 кв.м, нарх 500 000 сомонӣ`,
       });
@@ -141,7 +141,7 @@ describe("GET /clients/:id/similar-notes", () => {
       .set("Authorization", `Bearer ${token}`)
       .send({
         fullName: "Варзоб",
-        phone: `+9929${runId}12`,
+        phone: `+9929${String(runId).slice(-6)}12`,
         source: "PHONE_CALL",
         requirementsNotes: `${label}\nУчасток в Варзобе, 6 соток, дом требует ремонта`,
       });
@@ -161,7 +161,7 @@ describe("GET /clients/:id/similar-notes", () => {
     const a = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: "Без заметок", phone: `+99290${runId}8`, source: "PHONE_CALL" });
+      .send({ fullName: "Без заметок", phone: `+99290${String(runId).slice(-6)}8`, source: "PHONE_CALL" });
     clientIds.push(a.body.id);
 
     const res = await request(app)
@@ -186,11 +186,11 @@ describe("POST /clients/:id/similar-notes/:otherId/dismiss", () => {
     const a = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: "Продавец З", phone: `+99290${runId}9`, source: "PHONE_CALL", requirementsNotes: notes });
+      .send({ fullName: "Продавец З", phone: `+99290${String(runId).slice(-6)}9`, source: "PHONE_CALL", requirementsNotes: notes });
     const b = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: "Продавец И", phone: `+9929${runId}0`, source: "PHONE_CALL", requirementsNotes: notes });
+      .send({ fullName: "Продавец И", phone: `+9929${String(runId).slice(-7)}0`, source: "PHONE_CALL", requirementsNotes: notes });
     clientIds.push(a.body.id, b.body.id);
 
     const before = await request(app)

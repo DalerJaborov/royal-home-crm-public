@@ -100,10 +100,10 @@ async function makeClosedDeal() {
 beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-выплата-аннулирование-${runId}` } })).id;
   const director = await prisma.agent.create({
-    data: { fullName: `Директор выплата ${runId}`, phone: `+99295${runId}1`, role: "DIRECTOR", passwordHash: "x" },
+    data: { fullName: `Директор выплата ${runId}`, phone: `+99295${String(runId).slice(-6)}1`, role: "DIRECTOR", passwordHash: "x" },
   });
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент выплата ${runId}`, phone: `+99295${runId}2`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: `Агент выплата ${runId}`, phone: `+99295${String(runId).slice(-6)}2`, role: "AGENT", passwordHash: "x" },
   });
   directorId = director.id;
   agentId = agent.id;

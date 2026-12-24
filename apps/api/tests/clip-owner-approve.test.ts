@@ -101,7 +101,7 @@ const SETTINGS_KEYS = {
 const dushanbe = (s: string) => new Date(`${s.replace(" ", "T")}:00+05:00`);
 
 async function makeAgent(suffix: string, role: "ADMIN" | "AGENT", extra: Record<string, unknown> = {}, withChat = true) {
-  const phone = `+99297${runId}${suffix}`;
+  const phone = `+99297${runId.slice(-5)}${String(suffix).padStart(2, "0")}`;
   const chatId = `78${runId}${suffix}`;
   await prisma.agent.deleteMany({ where: { OR: [{ phone }, { telegramChatId: chatId }] } });
   const a = await prisma.agent.create({

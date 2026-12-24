@@ -40,15 +40,15 @@ async function login(phone: string, elevate: boolean) {
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const admin = await prisma.agent.create({
-    data: { fullName: "Бот-Админ", phone: `+992970${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Бот-Админ", phone: `+992970${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   adminId = admin.id;
   const agent = await prisma.agent.create({
-    data: { fullName: "Бот-Агент", phone: `+992971${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Бот-Агент", phone: `+992971${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   const noElevation = await prisma.agent.create({
-    data: { fullName: "Бот-Админ без элевации", phone: `+992972${runId}`, role: "ADMIN", passwordHash },
+    data: { fullName: "Бот-Админ без элевации", phone: `+992972${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
   });
   noElevationId = noElevation.id;
 

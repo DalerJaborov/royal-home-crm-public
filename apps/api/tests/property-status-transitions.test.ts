@@ -67,11 +67,11 @@ const statusOf = async (id: string) => (await prisma.property.findUniqueOrThrow(
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   districtId = (await prisma.district.create({ data: { name: `Тест-район-переходы-${runId}` } })).id;
-  agentId = (await prisma.agent.create({ data: { fullName: "Агент переходов", phone: `+992981${runId}`, role: "AGENT", passwordHash } })).id;
-  const marketingId = (await prisma.agent.create({ data: { fullName: "Маркетинг переходов", phone: `+992982${runId}`, role: "MARKETING", passwordHash } })).id;
+  agentId = (await prisma.agent.create({ data: { fullName: "Агент переходов", phone: `+992981${String(runId).slice(-6)}`, role: "AGENT", passwordHash } })).id;
+  const marketingId = (await prisma.agent.create({ data: { fullName: "Маркетинг переходов", phone: `+992982${String(runId).slice(-6)}`, role: "MARKETING", passwordHash } })).id;
   agentIds.push(agentId, marketingId);
-  agentToken = await login(`+992981${runId}`);
-  marketingToken = await login(`+992982${runId}`);
+  agentToken = await login(`+992981${String(runId).slice(-6)}`);
+  marketingToken = await login(`+992982${String(runId).slice(-6)}`);
   clientId = (await prisma.client.create({ data: { fullName: "Клиент переходов", phone: `+99293${String(runId).slice(-7)}`, source: "PHONE_CALL" } as never })).id;
 });
 

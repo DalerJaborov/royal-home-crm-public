@@ -244,7 +244,7 @@ const get = (path: string, token: string) => request(app).get(path).set("Authori
 async function login(role: "ADMIN" | "AGENT" | "MARKETING", n: number): Promise<string> {
   const passwordHash = await bcrypt.hash(password, 10);
   const a = await prisma.agent.create({
-    data: { fullName: `Креативы ${role}`, phone: `+992978${runId}${n}`, role, passwordHash },
+    data: { fullName: `Креативы ${role}`, phone: `+992978${String(runId).slice(-4)}${String(n).padStart(2, "0")}`, role, passwordHash },
   });
   agentIds.push(a.id);
   const res = await request(app).post("/api/v1/auth/login").send({ phone: a.phone, password });
@@ -335,7 +335,7 @@ beforeAll(async () => {
     const c = await prisma.client.create({
       data: {
         fullName: `Тест-креатив-клиент-${runId}-${i}`,
-        phone: `+992979${runId}${i}`,
+        phone: `+992979${String(runId).slice(-4)}${String(i).padStart(2, "0")}`,
         source: "INSTAGRAM",
         kind: "BUYER",
         currency: "TJS",

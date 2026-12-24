@@ -89,15 +89,15 @@ beforeAll(async () => {
   // с удалением автомонтажа — см. packages/shared/permissions.ts.
   marketingId = (
     await prisma.agent.create({
-      data: { fullName: "Модератор проверки", phone: `+992950${runId}`, role: "MARKETING", passwordHash },
+      data: { fullName: "Модератор проверки", phone: `+992950${String(runId).slice(-6)}`, role: "MARKETING", passwordHash },
     })
   ).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент проверки", phone: `+992951${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент проверки", phone: `+992951${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  marketingToken = await login(`+992950${runId}`);
+  marketingToken = await login(`+992950${String(runId).slice(-6)}`);
 });
 
 afterAll(async () => {

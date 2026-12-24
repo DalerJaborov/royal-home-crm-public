@@ -22,10 +22,10 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент имени", phone: `+992968${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент имени", phone: `+992968${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992968${runId}`, password });
+  const login = await request(app).post("/api/v1/auth/login").send({ phone: `+992968${String(runId).slice(-6)}`, password });
   token = login.body.accessToken;
 });
 
@@ -41,7 +41,7 @@ describe("Правка имени клиента", () => {
     const created = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: `Покупатель №0099`, phone: `+99290${runId}4`, source: "PHONE_CALL" });
+      .send({ fullName: `Покупатель №0099`, phone: `+99290${String(runId).slice(-6)}4`, source: "PHONE_CALL" });
     clientIds.push(created.body.id);
 
     const patched = await request(app)
@@ -63,7 +63,7 @@ describe("Правка имени клиента", () => {
     const created = await request(app)
       .post("/api/v1/clients")
       .set("Authorization", `Bearer ${token}`)
-      .send({ fullName: `Без изменений`, phone: `+99290${runId}5`, source: "PHONE_CALL" });
+      .send({ fullName: `Без изменений`, phone: `+99290${String(runId).slice(-6)}5`, source: "PHONE_CALL" });
     clientIds.push(created.body.id);
 
     await request(app)

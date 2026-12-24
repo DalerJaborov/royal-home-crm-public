@@ -13,6 +13,7 @@ import { assistantPriceUndoJob } from "./assistantPriceUndo.js";
 import { dealCloseFollowupJob } from "./dealCloseFollowup.js";
 import { clientReactivationJob } from "./clientReactivation.js";
 import { dealReviewAskJob } from "./dealReviewAsk.js";
+import { missedCallSmsJob } from "./missedCallSms.js";
 import { deferredPushJob } from "./deferredPush.js";
 import { telegramReplyRetryJob } from "./telegramReplyRetry.js";
 import { telegramDirectReplyRetryJob } from "./telegramDirectReplyRetry.js";
@@ -35,6 +36,7 @@ import { customerShowingNotifyJob } from "./customerShowingNotify.js";
 import { customerInboxConsumeJob } from "./customerInboxConsume.js";
 import { customerOutboxDispatchJob } from "./customerOutboxDispatch.js";
 import { customerContactIntakeJob } from "./customerContactIntake.js";
+import { customerTrashReturnJob } from "./customerTrashReturn.js";
 import { customerLeadOnlyIntakeJob } from "./customerLeadOnlyIntake.js";
 
 /**
@@ -54,6 +56,7 @@ registerJobHandler(assistantPriceUndoJob);
 registerJobHandler(dealCloseFollowupJob);
 registerJobHandler(clientReactivationJob);
 registerJobHandler(dealReviewAskJob);
+registerJobHandler(missedCallSmsJob);
 // Пуш, отложенный тихими часами до 08:00 (владелец 12.09.2026).
 registerJobHandler(deferredPushJob);
 registerJobHandler(telegramReplyRetryJob);
@@ -96,6 +99,7 @@ registerJobHandler(customerShowingNotifyJob);
 registerJobHandler(customerInboxConsumeJob);
 registerJobHandler(customerOutboxDispatchJob);
 registerJobHandler(customerContactIntakeJob);
+registerJobHandler(customerTrashReturnJob);
 registerJobHandler(customerLeadOnlyIntakeJob);
 registerJobHandler(outgoingMediaSendJob);
 registerJobHandler(outgoingMediaPhotoSendJob);

@@ -134,7 +134,9 @@ export async function upsertAutoTask(input: UpsertAutoTaskInput): Promise<Upsert
   const client = await db.client.findUnique({ where: { id: input.clientId }, select: { assignmentCompletedAt: true } });
   if (!client || client.assignmentCompletedAt) return { interactionId: null, created: false };
   // Живая задача «Дозвониться» поглощает задачи того же смысла (lib/mustReachTask.ts): одна задача на клиента.
-  const absorbed = await absorbIntoMustReach(db, input.clientId, input.kind, input.nextAction, input.nextActionDate);
+  // Адресат задачи — её исполнитель из «актёра» (у «перезвонить» консультанта — названный агент или дежурный).
+  const addressee = input.actor.subjectAgentId ?? null;
+  const absorbed = await absorbIntoMustReach(db, input.clientId, input.kind, input.nextAction, input.nextActionDate, addressee);
   if (absorbed) return { interactionId: absorbed, created: false };
   const existing = await db.interaction.findFirst({
     where: { clientId: input.clientId, autoTaskKind: input.kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null },
@@ -187,14 +189,16 @@ export async function claimAutoTaskSlot(
   kind: AutoTaskKind,
   nextAction: string,
   nextActionDate: Date,
-  tx?: TimelineTx
+  tx?: TimelineTx,
+  /** Кому адресована будущая задача (если не агенту карточки — живая «Дозвониться» её не поглощает). */
+  addresseeAgentId?: string | null
 ): Promise<ClaimAutoTaskSlotResult> {
-  if (!tx) return prisma.$transaction(inner => claimAutoTaskSlot(clientId, kind, nextAction, nextActionDate, inner));
+  if (!tx) return prisma.$transaction(inner => claimAutoTaskSlot(clientId, kind, nextAction, nextActionDate, inner, addresseeAgentId));
   const db = tx ?? prisma;
   await db.$queryRaw`SELECT id FROM "Client" WHERE id = ${clientId} FOR UPDATE`;
   const client = await db.client.findUnique({ where: { id: clientId }, select: { assignmentCompletedAt: true } });
   if (!client || client.assignmentCompletedAt) return { assignToNewRecord: false };
-  const absorbed = await absorbIntoMustReach(db, clientId, kind, nextAction, nextActionDate);
+  const absorbed = await absorbIntoMustReach(db, clientId, kind, nextAction, nextActionDate, addresseeAgentId);
   if (absorbed) return { assignToNewRecord: false, existingInteractionId: absorbed };
   const existing = await db.interaction.findFirst({
     where: { clientId, autoTaskKind: kind, nextAction: { not: null }, completedAt: null, taskCancelledAt: null },

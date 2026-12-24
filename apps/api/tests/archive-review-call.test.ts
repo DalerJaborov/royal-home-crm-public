@@ -36,14 +36,14 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const mk = async (fullName: string, phone: string, role: "HEAD_OF_SALES" | "AGENT" | "DIRECTOR" | "MANAGER", ext: number) =>
     (await prisma.agent.create({ data: { fullName, phone, role, passwordHash, sipExtension: String(ext) } })).id;
-  ids.rop = await mk("РОП разбор-корзины", `+992941${runId}`, "HEAD_OF_SALES", extBase);
-  ids.owner = await mk("Агент бывший хозяин", `+992942${runId}`, "AGENT", extBase + 1);
-  ids.director = await mk("Директор разбор-корзины", `+992943${runId}`, "DIRECTOR", extBase + 2);
-  ids.manager = await mk("Менеджер без права", `+992944${runId}`, "MANAGER", extBase + 3);
-  tokens.rop = await login(`+992941${runId}`);
-  tokens.owner = await login(`+992942${runId}`);
-  tokens.director = await login(`+992943${runId}`);
-  tokens.manager = await login(`+992944${runId}`);
+  ids.rop = await mk("РОП разбор-корзины", `+992941${String(runId).slice(-6)}`, "HEAD_OF_SALES", extBase);
+  ids.owner = await mk("Агент бывший хозяин", `+992942${String(runId).slice(-6)}`, "AGENT", extBase + 1);
+  ids.director = await mk("Директор разбор-корзины", `+992943${String(runId).slice(-6)}`, "DIRECTOR", extBase + 2);
+  ids.manager = await mk("Менеджер без права", `+992944${String(runId).slice(-6)}`, "MANAGER", extBase + 3);
+  tokens.rop = await login(`+992941${String(runId).slice(-6)}`);
+  tokens.owner = await login(`+992942${String(runId).slice(-6)}`);
+  tokens.director = await login(`+992943${String(runId).slice(-6)}`);
+  tokens.manager = await login(`+992944${String(runId).slice(-6)}`);
 
   await prisma.settings.upsert({
     where: { id: "singleton" },
@@ -65,7 +65,7 @@ beforeAll(async () => {
   });
   ids.client = deleted.id;
   const live = await prisma.client.create({
-    data: { fullName: `Живой клиент ${runId}`, phone: `+99294${String(runId).slice(-8)}`, source: "PHONE_CALL", assignedAgentId: ids.owner, acceptedAt: new Date() },
+    data: { fullName: `Живой клиент ${runId}`, phone: `+99294${String(runId).slice(-7)}`, source: "PHONE_CALL", assignedAgentId: ids.owner, acceptedAt: new Date() },
   });
   ids.live = live.id;
   await prisma.auditLog.create({

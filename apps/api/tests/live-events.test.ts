@@ -85,15 +85,15 @@ async function openStream(token: string): Promise<{
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const director = await prisma.agent.create({
-    data: { fullName: "Поток Директор", phone: `+992951${runId}`, role: "DIRECTOR", passwordHash },
+    data: { fullName: "Поток Директор", phone: `+992951${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
   });
   directorId = director.id;
   const agentA = await prisma.agent.create({
-    data: { fullName: "Поток Агент А", phone: `+992952${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Поток Агент А", phone: `+992952${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentAId = agentA.id;
   const agentB = await prisma.agent.create({
-    data: { fullName: "Поток Агент Б", phone: `+992953${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: "Поток Агент Б", phone: `+992953${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentBId = agentB.id;
 
@@ -321,7 +321,7 @@ describe("роут GET /api/v1/events", () => {
     const crowd = await Promise.all(
       Array.from({ length: 20 }, (_, i) =>
         prisma.agent.create({
-          data: { fullName: `Поток Толпа ${i}`, phone: `+99296${runId}${i}`, role: "AGENT", passwordHash },
+          data: { fullName: `Поток Толпа ${i}`, phone: `+99296${String(runId).slice(-5)}${String(i).padStart(2, "0")}`, role: "AGENT", passwordHash },
         })
       )
     );
@@ -383,7 +383,7 @@ describe("живые события: точечная надбавка messages.
     const overrideAgent = await prisma.agent.create({
       data: {
         fullName: `Поток Надбавка ${runId}`,
-        phone: `+992954${runId}`,
+        phone: `+992954${String(runId).slice(-6)}`,
         role: "AGENT",
         passwordHash,
         permissions: { granted: ["messages.view"], revoked: [] },
@@ -391,7 +391,7 @@ describe("живые события: точечная надбавка messages.
     });
     overrideAgentId = overrideAgent.id;
     const plainAgent = await prisma.agent.create({
-      data: { fullName: `Поток Без надбавки ${runId}`, phone: `+992955${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Поток Без надбавки ${runId}`, phone: `+992955${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     plainAgentId = plainAgent.id;
     overrideToken = await login(overrideAgent.phone);
@@ -402,7 +402,7 @@ describe("живые события: точечная надбавка messages.
     const foreignClient = await prisma.client.create({
       data: {
         fullName: `Чужой клиент потока ${runId}`,
-        phone: `+992956${runId}`,
+        phone: `+992956${String(runId).slice(-6)}`,
         source: "TELEGRAM",
         acceptedAt: new Date(),
         assignedAgentId: agentBId, // agentB из внешнего beforeAll — не участвует в этой проверке
@@ -452,7 +452,7 @@ describe("живой поток рвётся при отключении и см
   beforeAll(async () => {
     const passwordHash = await bcrypt.hash(password, 10);
     const victim = await prisma.agent.create({
-      data: { fullName: "Поток Уволенный", phone: `+992954${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Поток Уволенный", phone: `+992954${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     victimId = victim.id;
     victimToken = await login(victim.phone);

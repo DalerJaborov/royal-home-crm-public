@@ -27,7 +27,7 @@ const DAY = 86_400_000;
 
 async function client(extra: Record<string, unknown> = {}) {
   const c = await prisma.client.create({
-    data: { fullName: `Клиент ревью ${stamp}-${++seq}`, phone: `+99294${stamp}${String(seq).padStart(3, "0")}`, source: "WHATSAPP",
+    data: { fullName: `Клиент ревью ${stamp}-${++seq}`, phone: `+99294${stamp.slice(-4)}${String(seq).padStart(3, "0")}`, source: "WHATSAPP",
       assignedAgentId: agentId, ...extra },
   });
   createdClients.push(c.id);
@@ -49,8 +49,8 @@ const setSwitch = (on: boolean) => prisma.settings.update({ where: { id: "single
 
 let savedSettings: Record<string, unknown> | null = null;
 beforeAll(async () => {
-  agentId = (await prisma.agent.create({ data: { fullName: `Агент ревью ${stamp}`, phone: `+99297${stamp}01`, role: "AGENT", passwordHash: "x" } })).id;
-  otherAgentId = (await prisma.agent.create({ data: { fullName: `Агент ревью-2 ${stamp}`, phone: `+99297${stamp}02`, role: "AGENT", passwordHash: "x" } })).id;
+  agentId = (await prisma.agent.create({ data: { fullName: `Агент ревью ${stamp}`, phone: `+99297${stamp.slice(-5)}01`, role: "AGENT", passwordHash: "x" } })).id;
+  otherAgentId = (await prisma.agent.create({ data: { fullName: `Агент ревью-2 ${stamp}`, phone: `+99297${stamp.slice(-5)}02`, role: "AGENT", passwordHash: "x" } })).id;
   savedSettings = await prisma.settings.findUnique({ where: { id: "singleton" },
     select: { workHoursStart: true, workHoursEnd: true, companyDaysOff: true, mustReachEnabled: true, mustReachSince: true, outboundRedialEnabled: true } });
   const data = { workHoursStart: HOURS.start, workHoursEnd: HOURS.end, companyDaysOff: [0], mustReachEnabled: true,
@@ -196,7 +196,7 @@ describe("п.5: чужие задачи не поглощаются", () => {
   });
 
   it("агент карточки заморожен: пропущенный звонок — общая задача, как раньше, а не в задачу «Дозвониться»", async () => {
-    const frozen = await prisma.agent.create({ data: { fullName: `Агент ревью-3 ${stamp}`, phone: `+99297${stamp}03`, role: "AGENT", passwordHash: "x" } });
+    const frozen = await prisma.agent.create({ data: { fullName: `Агент ревью-3 ${stamp}`, phone: `+99297${stamp.slice(-5)}03`, role: "AGENT", passwordHash: "x" } });
     const c = await client({ assignedAgentId: frozen.id });
     await mr.runMustReachTick();
     await prisma.agent.update({ where: { id: frozen.id }, data: { frozenAt: new Date() } });
@@ -307,7 +307,7 @@ describe("п.8: проверка по кругу — 501-я обязанност
   it("505 старых открытых обязанностей впереди: Корзина у новой карточки замечена за два тика", async () => {
     const ids = Array.from({ length: 505 }, (_, i) => `mrr-bulk-${stamp}-${i}`);
     const old = new Date(Date.now() - DAY);
-    await prisma.client.createMany({ data: ids.map((id, i) => ({ id, fullName: `Массовый ${stamp}-${i}`, phone: `+99295${stamp}${String(i).padStart(3, "0")}`, source: "WHATSAPP" as const,
+    await prisma.client.createMany({ data: ids.map((id, i) => ({ id, fullName: `Массовый ${stamp}-${i}`, phone: `+99295${stamp.slice(-4)}${String(i).padStart(3, "0")}`, source: "WHATSAPP" as const,
       assignedAgentId: agentId, createdAt: old })) });
     createdClients.push(...ids);
     await prisma.mustReachDuty.createMany({ data: ids.map((clientId) => ({ clientId, cause: "new_lead", triggerAt: old,
@@ -318,4 +318,89 @@ describe("п.8: проверка по кругу — 501-я обязанност
     await mr.runMustReachTick();
     expect(await duty(c.id)).toMatchObject({ status: "closed", closeReason: "trash" });
   }, 120_000);
+});
+
+describe("ревью PR 642, поток P2 (24.12.2026)", () => {
+  it("«перезвонить» консультанта, адресованное самому агенту карточки, поглощается задачей «Дозвониться»", async () => {
+    const { c } = await withDuty();
+    const mustReach = await task(c.id);
+    const r = await upsertAutoTask({ clientId: c.id, kind: "consultant_callback", nextAction: "Перезвонить: клиент говорил с консультантом",
+      nextActionDate: new Date(), ...auto(agentId) });
+    expect(r).toEqual({ interactionId: mustReach.id, created: false });
+    expect(await prisma.interaction.count({ where: { clientId: c.id, autoTaskKind: "consultant_callback" } })).toBe(0);
+  });
+
+  it("карточка в очереди без агента: пропущенные дни не копятся", async () => {
+    const { c } = await withDuty();
+    const today = dushanbeDateString(new Date());
+    const deadline = dushanbeInputToDate(today, "18:00");
+    await prisma.client.update({ where: { id: c.id }, data: { assignedAgentId: null } });
+    await prisma.mustReachDuty.updateMany({ where: { clientId: c.id }, data: { deadlineAt: deadline, missedDays: 0, agentId: null } });
+    await mr.runMustReachTick(new Date(deadline.getTime() + 10 * 60_000));
+    expect(await duty(c.id)).toMatchObject({ status: "open", missedDays: 0 });
+  });
+
+  it("предложение «закрыть»: «ок» и смайлик в переписке задачу не будят, вопрос — будит", async () => {
+    const { c, d } = await withDuty();
+    const proposedAt = new Date(Date.now() - 60 * 60_000);
+    await prisma.mustReachDuty.update({ where: { id: d.id }, data: { status: "proposed", missedDays: 3, proposedAt, lastCheckedAt: null } });
+    const chat = await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: `must-reach-p2-${stamp}-${++seq}`, clientId: c.id,
+      messages: [{ role: "user", content: "ок", at: new Date().toISOString() }, { role: "user", content: "👍", at: new Date().toISOString() }] } });
+    try {
+      await prisma.client.update({ where: { id: c.id }, data: { lastClientMessageAt: new Date() } });
+      await mr.runMustReachTick();
+      expect(await duty(c.id)).toMatchObject({ status: "proposed" });
+      await prisma.botConversation.update({ where: { id: chat.id }, data: { messages: [
+        { role: "user", content: "ок", at: new Date().toISOString() }, { role: "user", content: "А когда можно посмотреть квартиру?", at: new Date().toISOString() }] } });
+      await prisma.client.update({ where: { id: c.id }, data: { lastClientMessageAt: new Date() } });
+      await prisma.mustReachDuty.update({ where: { id: d.id }, data: { lastCheckedAt: null } });
+      await mr.runMustReachTick();
+      expect(await duty(c.id)).toMatchObject({ status: "open", missedDays: 0 });
+    } finally {
+      await prisma.botConversation.delete({ where: { id: chat.id } });
+    }
+  });
+
+  it("предложение «закрыть»: «ок» не будит ни на первой, ни на второй проверке подряд (ревью 24.12, п.3)", async () => {
+    const { c, d } = await withDuty();
+    const proposedAt = new Date(Date.now() - 60 * 60_000);
+    await prisma.mustReachDuty.update({ where: { id: d.id }, data: { status: "proposed", missedDays: 3, proposedAt, lastCheckedAt: null } });
+    const chat = await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: `must-reach-p3-${stamp}-${++seq}`, clientId: c.id,
+      messages: [{ role: "user", content: "ок", at: new Date().toISOString() }] } });
+    try {
+      await prisma.client.update({ where: { id: c.id }, data: { lastClientMessageAt: new Date() } });
+      await mr.runMustReachTick();
+      expect(await duty(c.id)).toMatchObject({ status: "proposed" });
+      // Следующая проверка той же задачи через час с лишним; переписка с прошлой проверки не менялась.
+      const next = new Date(Date.now() + 2 * 60 * 60_000);
+      const lastCheck = new Date(next.getTime() - 61 * 60_000);
+      await prisma.mustReachDuty.update({ where: { id: d.id }, data: { lastCheckedAt: lastCheck } });
+      await prisma.$executeRaw`UPDATE "BotConversation" SET "updatedAt" = ${new Date(lastCheck.getTime() - 5 * 60_000)} WHERE "id" = ${chat.id}`;
+      await mr.runMustReachTick(next);
+      expect(await duty(c.id)).toMatchObject({ status: "proposed" });
+    } finally {
+      await prisma.botConversation.delete({ where: { id: chat.id } });
+    }
+  });
+
+  it("выключили, а пока шла порция, включили обратно — оставшиеся задачи не закрываются", async () => {
+    const a = await withDuty();
+    const b = await withDuty();
+    await setSwitch(false);
+    // Список живых задач уже прочитан, и тут владелец включает правило обратно.
+    const original = prisma.mustReachDuty.findMany.bind(prisma.mustReachDuty);
+    const spy = vi.spyOn(prisma.mustReachDuty, "findMany").mockImplementationOnce((async (args: Parameters<typeof original>[0]) => {
+      const rows = await original(args);
+      await prisma.settings.update({ where: { id: "singleton" }, data: { mustReachEnabled: true } });
+      return rows;
+    }) as never);
+    try {
+      await mr.runMustReachTick();
+      expect(await duty(a.c.id)).toMatchObject({ status: "open" });
+      expect(await duty(b.c.id)).toMatchObject({ status: "open" });
+    } finally {
+      spy.mockRestore();
+      await setSwitch(true);
+    }
+  });
 });

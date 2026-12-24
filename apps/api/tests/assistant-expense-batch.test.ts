@@ -541,8 +541,8 @@ describe("Шабнам, пачка 2: PDF, .xls, реклама и зарпла�
     // «Сафаров» превращал единственное частичное совпадение в «несколько» (ship #141, 11.11.2026).
     const tag = stamp.replace(/\d/gu, (d) => "абвгдежзик"[Number(d)]!);
     const first = `Ахмадбек${tag}`;
-    const a = await prisma.agent.create({ data: { fullName: `${first} Рахимов${tag}`, phone: `+992932${stamp}`, passwordHash: "x", role: "AGENT" } });
-    const b = await prisma.agent.create({ data: { fullName: `${first} Сафаров${tag}`, phone: `+992933${stamp}`, passwordHash: "x", role: "AGENT" } });
+    const a = await prisma.agent.create({ data: { fullName: `${first} Рахимов${tag}`, phone: `+992932${stamp.slice(-6)}`, passwordHash: "x", role: "AGENT" } });
+    const b = await prisma.agent.create({ data: { fullName: `${first} Сафаров${tag}`, phone: `+992933${stamp.slice(-6)}`, passwordHash: "x", role: "AGENT" } });
     try {
       io.download.mockResolvedValue(Buffer.from(`Название,Сумма\nЗарплата ${first},3000\nЗарплата ${first} Рахимов${tag},4000\nЗарплата Сафаров${tag},500\n`, "utf8"));
       await handleAssistantPrivate(docMsg("зарплата.csv", "расходы"), writer);
@@ -645,9 +645,9 @@ describe("Шабнам: права, общая группа и рубильни�
 });
 
 beforeAll(async () => {
-  writer = await prisma.agent.create({ data: { fullName: "Batch Writer Fixture", phone: `+992930${stamp}`, passwordHash: "x",
+  writer = await prisma.agent.create({ data: { fullName: "Batch Writer Fixture", phone: `+992930${stamp.slice(-6)}`, passwordHash: "x",
     role: "ADMIN", telegramChatId: String(chatId), telegramUserId: String(chatId) } });
-  viewer = await prisma.agent.create({ data: { fullName: "Batch Viewer Fixture", phone: `+992931${stamp}`, passwordHash: "x",
+  viewer = await prisma.agent.create({ data: { fullName: "Batch Viewer Fixture", phone: `+992931${stamp.slice(-6)}`, passwordHash: "x",
     role: "ADMIN", telegramChatId: String(noRightsChat), telegramUserId: String(noRightsChat), permissions: { granted: [], revoked: ["finance.manage"] } } });
   const current = await prisma.settings.upsert({ where: { id: "singleton" }, update: {}, create: { id: "singleton" },
     select: { aiAssistantEnabled: true, usdToTjsRate: true, usdToTjsRateUpdatedAt: true } });

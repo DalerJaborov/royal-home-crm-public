@@ -35,14 +35,14 @@ let agentId: string;
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент реактивации ${runId}`, phone: `+992951${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: `Агент реактивации ${runId}`, phone: `+992951${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
   clientId = (
     await prisma.client.create({
       data: {
         fullName: `Клиент реактивации ${runId}`,
-        phone: `+992952${runId}`,
+        phone: `+992952${String(runId).slice(-6)}`,
         source: "PHONE_CALL",
         status: "COLD",
         // Давно без контакта по общему правилу (16.11.2026) — задание его перепроверяет.

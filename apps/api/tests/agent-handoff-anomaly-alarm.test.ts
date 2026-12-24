@@ -37,7 +37,7 @@ async function makeClient(suffix: string) {
   const c = await prisma.client.create({
     data: {
       fullName: `Клиент аномалии ${runId}-${suffix}`,
-      phone: `+992925${runId}${suffix}`,
+      phone: `+992925${String(runId).slice(-4)}${String(suffix).padStart(2, "0")}`,
       source: "PHONE_CALL",
       assignedAgentId: agentId,
       acceptedAt: new Date(),
@@ -51,17 +51,17 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент аномалии ${runId}`, phone: `+992926${runId}`, role: "MANAGER", passwordHash },
+      data: { fullName: `Агент аномалии ${runId}`, phone: `+992926${String(runId).slice(-6)}`, role: "MANAGER", passwordHash },
     })
   ).id;
   agentIds.push(agentId);
   directorId = (
     await prisma.agent.create({
-      data: { fullName: `Директор аномалии ${runId}`, phone: `+992927${runId}`, role: "DIRECTOR", passwordHash },
+      data: { fullName: `Директор аномалии ${runId}`, phone: `+992927${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash },
     })
   ).id;
   agentIds.push(directorId);
-  token = await login(`+992926${runId}`);
+  token = await login(`+992926${String(runId).slice(-6)}`);
 });
 
 afterAll(async () => {
@@ -116,14 +116,14 @@ describe("noteAgentHandoffAndAlarmIfAnomalous — прямой вызов", () =
     // Свежий агент — чтобы порог считался с нуля, не смешиваясь с предыдущими тестами.
     const passwordHash = await bcrypt.hash(password, 10);
     const nightAgent = await prisma.agent.create({
-      data: { fullName: `Ночной агент аномалии ${runId}`, phone: `+992928${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Ночной агент аномалии ${runId}`, phone: `+992928${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     agentIds.push(nightAgent.id);
     for (let i = 1; i <= 4; i++) {
       const c = await prisma.client.create({
         data: {
           fullName: `Ночной клиент ${runId}-${i}`,
-          phone: `+992929${runId}${i}`,
+          phone: `+992929${String(runId).slice(-4)}${String(i).padStart(2, "0")}`,
           source: "PHONE_CALL",
           assignedAgentId: nightAgent.id,
           acceptedAt: new Date(),
@@ -182,13 +182,13 @@ describe("Вынужденное переназначение НЕ считае�
     const secondAgent = await prisma.agent.create({
       data: {
         fullName: `Второй агент аномалии ${runId}`,
-        phone: `+992930${runId}`,
+        phone: `+992930${String(runId).slice(-6)}`,
         role: "AGENT",
         passwordHash: await bcrypt.hash(password, 10),
       },
     });
     agentIds.push(secondAgent.id);
-    const directorTokenLocal = await login(`+992927${runId}`);
+    const directorTokenLocal = await login(`+992927${String(runId).slice(-6)}`);
 
     const before = await waitForSettled(() =>
       prisma.auditLog.count({

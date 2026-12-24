@@ -54,7 +54,7 @@ async function makeBuyer(desiredDistrictId: string) {
   const c = await prisma.client.create({
     data: {
       fullName: `Покупатель показа ${runId}-${clientIds.length}`,
-      phone: `+992971${runId}${clientIds.length}`,
+      phone: `+992971${String(runId).slice(-4)}${String(clientIds.length).padStart(2, "0")}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,
@@ -108,7 +108,7 @@ beforeAll(async () => {
   const passwordHash = "x";
   agentId = (
     await prisma.agent.create({
-      data: { fullName: `Агент показа ${runId}`, phone: `+992972${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Агент показа ${runId}`, phone: `+992972${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   districtId = (await prisma.district.create({ data: { name: `Тест-район-показ-${runId}` } })).id;

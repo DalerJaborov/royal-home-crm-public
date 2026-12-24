@@ -25,10 +25,9 @@ const REVIEWED: Record<string, string> = {
   "lib/mustReach.ts": "задача ставится агенту, который уже ведёт карточку, учебные карточки исключены; клиента никому не назначает",
   "lib/mustReachTask.ts": "задача «Дозвониться» остаётся у агента, который уже ведёт карточку; клиента никому не назначает",
   "lib/propertyAssignableAgent.ts": "объект на стажёра можно поставить (видит объекты как все); лид по объекту лесенка ему не даёт",
-  "lib/telephony/agentIncomingReadiness.ts": "диагностика готовности линии, не маршрут",
+  "lib/telephony/stationHealth.ts": "здоровье АТС, не маршрут; операторы приёма — через INCOMING_OPERATOR_WHERE (со стажёром)",
+  "lib/telephony/telephonyBaseline.ts": "эталон настроек телефонии, не маршрут; операторы приёма — через INCOMING_OPERATOR_WHERE (со стажёром)",
   "lib/telephony/incomingCalls.ts": "перенаправляет звонок, если агент клиента не в строю; реальных клиентов у стажёра нет (дверь записи)",
-  "lib/telephony/stationHealth.ts": "здоровье АТС, не маршрут",
-  "lib/telephony/telephonyBaseline.ts": "эталон настроек телефонии, не маршрут",
   "lib/staffAdmin.ts": "заморозка/увольнение; явный получатель дел проверяется через isTraineeAgent",
   "routes/agents.ts": "экран сотрудников и заморозка, не назначение",
 };
@@ -59,6 +58,17 @@ describe("стажёр: каждый путь назначения его пом
     const stale = Object.keys(REVIEWED).filter((rel) => !byRel.has(rel));
     expect(stale).toEqual([]);
     for (const reason of Object.values(REVIEWED)) expect(reason.length).toBeGreaterThan(10);
+  });
+
+  it("оператор приёма звонков — одно правило со стажёром (lib/telephony/incomingOperators.ts, 24.12.2026)", () => {
+    // Выборка «кто принимает незнакомые звонки» мимо общего правила забудет стажёра — так было в двух местах из трёх.
+    const OPERATOR_PICK = /takesUnknownCalls: true,\s*isActive: true/;
+    const offenders = files
+      .filter((f) => OPERATOR_PICK.test(f.text) && f.rel !== "lib/telephony/incomingOperators.ts")
+      .filter((f) => !/isTrainee: false|REAL_CLIENTS_AGENT_WHERE/.test(f.text))
+      .map((f) => f.rel);
+    expect(offenders, "Возьмите INCOMING_OPERATOR_WHERE из lib/telephony/incomingOperators.ts").toEqual([]);
+    expect(files.find((f) => f.rel === "lib/telephony/incomingOperators.ts")?.text ?? "").toMatch(/REAL_CLIENTS_AGENT_WHERE/);
   });
 
   it("общая дверь очереди исключает стажёра", () => {

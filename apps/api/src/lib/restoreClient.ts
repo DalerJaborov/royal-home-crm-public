@@ -1,6 +1,7 @@
 import { SALES_AGENT_ROLES } from "@royal-home/shared";
-import { prisma } from "../db.js";
+import { prisma, type TxClient } from "../db.js";
 import { changeClientAgent } from "./changeClientAgent.js";
+import { reactivationResetData } from "./clientLifecycle.js";
 import { findPhoneOwners } from "./clientPhones.js";
 import { publishClientUpdated } from "./livePublish.js";
 import { findAgentsWithPermission } from "./recipients.js";
@@ -21,7 +22,22 @@ export type RestoreClientResult =
       client: { id: string; shortId: number; fullName: string; phone: string };
       ownerReassignedToQueue: boolean;
     }
-  | { ok: false; status: 404 | 409; error: string; duplicateOf?: { id: string; shortId: number } };
+  | { ok: false; status: 404 | 409; error: string; duplicateOf?: { id: string; shortId: number };
+      /** Проверка вызывающего внутри транзакции отказала (ход ядра ещё идёт): карточка не тронута, повторить позже. */
+      busy?: true };
+
+/**
+ * КТО ВЕРНУЛ (24.12.2026, поток P2). `actorId` — человек с правом `clients.delete` (кнопка, Шабнам, помощница).
+ * `cause: "customer_wrote"` — сама CRM: клиент из Корзины снова написал в ТОТ ЖЕ чат (lib/trashReturn.ts). Правила те же
+ * (живой дубль, уволенный или замороженный агент, очередь); сверх них — сброс прошлой жизни, как у старого пути возврата
+ * (services/leads/intake.ts, ветка Корзины): отметка «клиент вернулся», отказы и круги передач с нуля, Потерянный — снова
+ * в работе. Без этого ночной перенос и светофор уносили карточку обратно в ту же ночь.
+ */
+export interface RestoreClientOptions {
+  cause?: "manual" | "customer_wrote";
+  /** Внутри транзакции, под блокировкой карточки: false — не восстанавливать сейчас (`busy`). */
+  guard?: (tx: TxClient) => Promise<boolean>;
+}
 
 /**
  * Восстановление клиента из Корзины — право `clients.delete` (директор, админ).
@@ -33,7 +49,9 @@ export type RestoreClientResult =
  * исключает также любую заморозку; действующий портфель вне восстановления
  * это правило не перераспределяет.
  */
-export async function restoreClientFromTrash(clientId: string, actorId: string): Promise<RestoreClientResult> {
+export async function restoreClientFromTrash(clientId: string, actorId: string | null, opts: RestoreClientOptions = {}): Promise<RestoreClientResult> {
+  const byCustomer = opts.cause === "customer_wrote";
+  if (!byCustomer && !actorId) throw new Error("restoreClientFromTrash: восстановление кнопкой требует человека (actorId)");
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client || !client.deletedAt) return { ok: false, status: 404, error: "Клиент не найден в корзине" };
 
@@ -67,10 +85,15 @@ export async function restoreClientFromTrash(clientId: string, actorId: string):
 
   const restoreConflict = new Error("Restore conflict");
   let duplicateOf: { id: string; shortId: number } | null = null;
+  let busy = false;
   const restored = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Client" WHERE id = ${client.id} FOR UPDATE`;
     const current = await tx.client.findUnique({ where: { id: client.id } });
     if (!current?.deletedAt || current.updatedAt.getTime() !== client.updatedAt.getTime()) {
+      return false;
+    }
+    if (opts.guard && !(await opts.guard(tx))) {
+      busy = true;
       return false;
     }
     /**
@@ -105,22 +128,30 @@ export async function restoreClientFromTrash(clientId: string, actorId: string):
     // старше срока), он в ту же ночь уносил обратно: lostAt
     // оставались прежними. Статус не трогаем — это решение человека, а не кнопки.
     const now = new Date();
+    // Клиент написал сам — та же новая жизнь, что у старого пути возврата из Корзины (intake.ts): Потерянный снова в
+    // работе (статус, часы светофора), отказы и круги передач с нуля, отметка «вернулся» (по ней правило «Дозвониться»).
+    const revived = byCustomer
+      ? { ...reactivationResetData(current), returnedAt: now, refusalCount: 0, refusalReason: null, declinedAgentIds: [] }
+      : client.status === "LOST" ? { lostAt: now } : {};
     await tx.client.update({
       where: { id: client.id },
       data: {
         deletedAt: null,
         deletedById: null,
         ...(ownerGone ? {} : queueData),
-        ...(client.status === "LOST" ? { lostAt: now } : {}),
+        ...revived,
       },
     });
     if (ownerGone || restoredAgentId) {
       const changed = await changeClientAgent({
         clientId: client.id,
         toAgentId: restoredAgentId,
-        reason: restoredAgentId ? "Восстановление из Корзины: возвращена прежнему активному агенту" : "Восстановление из Корзины: агент карточки недоступен — карточка в очереди раздачи",
-        actorId: actorId,
-        source: "restore",
+        reason: (byCustomer ? "Клиент из Корзины написал снова. " : "") + (restoredAgentId
+          ? "Восстановление из Корзины: возвращена прежнему активному агенту"
+          : "Восстановление из Корзины: агент карточки недоступен — карточка в очереди раздачи"),
+        actorId,
+        // Человек — «restore» (закон П-5 требует автора); сама CRM — источник старого пути возврата из Корзины.
+        source: byCustomer ? "intake.basket-return" : "restore",
         data: restoredAgentId ? { assignedAt: now, acceptedAt: null, escalatedAt: null } : toQueue ? queueData : { escalatedAt: new Date() },
         tx,
       });
@@ -128,6 +159,7 @@ export async function restoreClientFromTrash(clientId: string, actorId: string):
     }
     return true;
   }).catch(error => { if (error === restoreConflict) return false; throw error; });
+  if (busy) return { ok: false, status: 409, busy: true, error: "Переписка ещё идёт. Повторите позже" };
   if (duplicateOf) {
     const dup: { id: string; shortId: number } = duplicateOf;
     // Без совета «объедините»: слияние с карточкой из Корзины отказывает (lib/clientMerge.ts, ClientMergeTrashedError).
@@ -139,7 +171,7 @@ export async function restoreClientFromTrash(clientId: string, actorId: string):
     const supervisors = (await findAgentsWithPermission("clients.assign")).filter((id) => id !== actorId);
     sendPushToAgents(supervisors, {
       title: "♻️ Карточка восстановлена без агента",
-      body: `${client.fullName} — вернулась из Корзины, агента у неё нет. Раздача отдаст её сама, либо назначьте вручную`,
+      body: `${client.fullName} — вернулась из Корзины${byCustomer ? ": клиент написал снова" : ""}, агента у неё нет. Раздача отдаст её сама, либо назначьте вручную`,
       url: `/clients/${client.shortId}`,
       tag: `restore-no-agent-${client.id}`,
     }).catch((err) => console.error("[push] восстановление без агента:", err));

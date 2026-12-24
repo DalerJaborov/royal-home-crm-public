@@ -19,7 +19,7 @@ const { dushanbeDayKey } = await import("@royal-home/shared");
 
 const runId = Date.now();
 const DAY = 86_400_000;
-const phones = [`+992951${runId}`, `+992952${runId}`, `+992953${runId}`];
+const phones = [`+992951${String(runId).slice(-6)}`, `+992952${String(runId).slice(-6)}`, `+992953${String(runId).slice(-6)}`];
 // Своя самая старая строка посещаемости: история сайта длиннее двух недель.
 const oldHour = new Date(Math.floor((Date.now() - 20 * DAY) / 3_600_000) * 3_600_000 + (runId % 997) * 1000);
 let districtId: string;

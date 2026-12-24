@@ -32,14 +32,14 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   directorId = (
     await prisma.agent.create({
-      data: { fullName: `Директор реактивации ${runId}`, phone: `+992900${runId}`, role: "DIRECTOR", passwordHash, isActive: true },
+      data: { fullName: `Директор реактивации ${runId}`, phone: `+992900${String(runId).slice(-6)}`, role: "DIRECTOR", passwordHash, isActive: true },
     })
   ).id;
   inactiveAgentId = (
     await prisma.agent.create({
       data: {
         fullName: `Уволенный агент ${runId}`,
-        phone: `+992901${runId}`,
+        phone: `+992901${String(runId).slice(-6)}`,
         role: "AGENT",
         passwordHash,
         isActive: false,
@@ -68,7 +68,7 @@ async function makeClient(overrides: Record<string, unknown>) {
   const c = await prisma.client.create({
     data: {
       fullName: `Реактивация ${runId}-${clientIds.length}`,
-      phone: `+992${runId}${clientIds.length}`,
+      phone: `+992${String(runId).slice(-7)}${String(clientIds.length).padStart(2, "0")}`,
       kind: "BUYER",
       currency: "TJS",
       source: "WALK_IN",

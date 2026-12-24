@@ -28,6 +28,8 @@ import {
   newBuildPhaseOf,
   type NewBuildPhase,
   type PropertyDetailKey,
+  isPlausibleOwnerContact,
+  phoneDigitProblemFormError,
 } from "@royal-home/shared";
 import { useDistricts } from "../hooks/useDistricts";
 import { useCreateProperty, useUpdateProperty } from "../hooks/useProperties";
@@ -536,6 +538,8 @@ export function PropertyFormModal({
       if (!form.ownerContact.trim() || digitsOf(form.ownerContact).length < 9) {
         return "В номере должно быть девять цифр после кода страны";
       }
+      // То же правило длины, что на сервере (24.12.2026): «+992» и восемь цифр раньше проходило.
+      if (!isPlausibleOwnerContact(form.ownerContact)) return phoneDigitProblemFormError(form.ownerContact);
     }
     return null;
   }
@@ -601,7 +605,11 @@ export function PropertyFormModal({
         condition: form.condition,
         // Скрытый номер не отправляется вовсе: форма получила его пустым, и `null`
         // стёр бы номер собственника (аудит 23.09.2026, №31).
-        ...(property?.ownerContactHidden ? {} : { ownerContact: form.ownerContact || orNull(undefined) }),
+        // Неизменённый номер собственника не отправляется (24.12.2026): правило длины стало строже, и старый
+        // объект с номером, записанным раньше, иначе не сохранился бы даже при правке цены.
+        ...(property?.ownerContactHidden || (isEdit && (form.ownerContact ?? "").trim() === (property?.ownerContact ?? "").trim())
+          ? {}
+          : { ownerContact: form.ownerContact || orNull(undefined) }),
         // Стёртую ссылку при правке шлём как null, иначе ключа нет и она возвращается
         // (см. instagramUrlPayload).
         ...instagramUrlPayload(isEdit, form.instagramUrl, property?.instagramUrl),

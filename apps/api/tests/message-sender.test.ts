@@ -42,7 +42,7 @@ beforeAll(async () => {
   const agent = await prisma.agent.create({
     data: {
       fullName: `Далер отправитель ${runId}`,
-      phone: `+992941${runId}`,
+      phone: `+992941${String(runId).slice(-6)}`,
       role: "AGENT",
       passwordHash,
       // AGENT по умолчанию без messages.view (см. permissions.ts) — инбокс закрыт,
@@ -57,7 +57,7 @@ beforeAll(async () => {
   const client = await prisma.client.create({
     data: {
       fullName: `Клиент отправителя ${runId}`,
-      phone: `+992942${runId}`,
+      phone: `+992942${String(runId).slice(-6)}`,
       source: "WHATSAPP",
       assignedAgentId: agentId,
       acceptedAt: new Date(),

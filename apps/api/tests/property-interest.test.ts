@@ -40,7 +40,7 @@ beforeAll(async () => {
   districtB = (await prisma.district.create({ data: { name: `Интерес-Б-${runId}` } })).id;
   for (let i = 0; i < 3; i++) {
     const c = await prisma.client.create({
-      data: { fullName: `Интересующийся ${runId}-${i}`, phone: `+992944${runId}${i}`, kind: "BUYER", source: "PHONE_CALL" },
+      data: { fullName: `Интересующийся ${runId}-${i}`, phone: `+992944${String(runId).slice(-4)}${String(i).padStart(2, "0")}`, kind: "BUYER", source: "PHONE_CALL" },
     });
     clientIds.push(c.id);
   }

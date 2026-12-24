@@ -122,9 +122,9 @@ beforeAll(async () => {
   const mk = (fullName: string, phone: string, role: "AGENT" | "DIRECTOR" | "EDITOR") =>
     prisma.agent.create({ data: { fullName, phone, role, passwordHash } });
   const [owner, editor, director] = await Promise.all([
-    mk(`Агент без инсты ${runId}`, `+992961${runId}`, "AGENT"),
-    mk(`Монтажёр без инсты ${runId}`, `+992962${runId}`, "EDITOR"),
-    mk(`Директор без инсты ${runId}`, `+992963${runId}`, "DIRECTOR"),
+    mk(`Агент без инсты ${runId}`, `+992961${String(runId).slice(-6)}`, "AGENT"),
+    mk(`Монтажёр без инсты ${runId}`, `+992962${String(runId).slice(-6)}`, "EDITOR"),
+    mk(`Директор без инсты ${runId}`, `+992963${String(runId).slice(-6)}`, "DIRECTOR"),
   ]);
   ownerId = owner.id;
   editorId = editor.id;

@@ -1554,7 +1554,7 @@ describe("новая доставка ответа помощника", () => {
   });
   it("из голоса на русском и таджикском готовит клиента и выбранную задачу, пишет только после кнопки", async () => {
     const agent = agents.author;
-    const phone = `+992${uid(61)}`;
+    const phone = `+99293${runId}`;
     const taskText = `Позвонить по договору №${runId}`;
     let clientId: string | null = null;
     try {

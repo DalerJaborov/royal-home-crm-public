@@ -48,7 +48,7 @@ beforeAll(async () => {
     await prisma.agent.create({
       data: {
         fullName: `Агент обратных звонков ${runId}`,
-        phone: `+992949${runId}`,
+        phone: `+992949${String(runId).slice(-6)}`,
         role: "AGENT",
         passwordHash: "x",
       },
@@ -66,7 +66,7 @@ afterAll(async () => {
 
 describe("Самозакрытие просьб о звонке", () => {
   it("звонок ПОСЛЕ просьбы закрывает её автором звонка", async () => {
-    const client = await makeClient("Ему позвонили", `+992948${runId}`);
+    const client = await makeClient("Ему позвонили", `+992948${String(runId).slice(-6)}`);
     const req = await makeRequest({ clientId: client.id, ageMs: 3 * HOUR });
     await makeCall(client.id, 1 * HOUR);
 
@@ -78,7 +78,7 @@ describe("Самозакрытие просьб о звонке", () => {
   });
 
   it("сопоставление по телефону работает, когда у просьбы нет клиента", async () => {
-    const phone = `+992947${runId}`;
+    const phone = `+992947${String(runId).slice(-6)}`;
     const client = await makeClient("Только номер", phone);
     const req = await makeRequest({ phone, ageMs: 3 * HOUR });
     await makeCall(client.id, 1 * HOUR);
@@ -91,7 +91,7 @@ describe("Самозакрытие просьб о звонке", () => {
   });
 
   it("звонок ДО просьбы её не закрывает — он и есть повод для просьбы", async () => {
-    const client = await makeClient("Звонили раньше", `+992946${runId}`);
+    const client = await makeClient("Звонили раньше", `+992946${String(runId).slice(-6)}`);
     const req = await makeRequest({ clientId: client.id, ageMs: 1 * HOUR });
     await makeCall(client.id, 5 * HOUR);
 
@@ -102,7 +102,7 @@ describe("Самозакрытие просьб о звонке", () => {
   });
 
   it("просьба старше двух суток закрывается как протухшая, без автора и со следом в хронологии", async () => {
-    const client = await makeClient("Протухшая просьба", `+992945${runId}`);
+    const client = await makeClient("Протухшая просьба", `+992945${String(runId).slice(-6)}`);
     const req = await makeRequest({ clientId: client.id, ageMs: 50 * HOUR });
 
     await closeSettledCallbackRequests();
@@ -116,7 +116,7 @@ describe("Самозакрытие просьб о звонке", () => {
   });
 
   it("свежая просьба без звонка остаётся открытой", async () => {
-    const client = await makeClient("Ещё ждёт", `+992944${runId}`);
+    const client = await makeClient("Ещё ждёт", `+992944${String(runId).slice(-6)}`);
     const req = await makeRequest({ clientId: client.id, ageMs: 2 * HOUR });
 
     await closeSettledCallbackRequests();
@@ -127,7 +127,7 @@ describe("Самозакрытие просьб о звонке", () => {
   });
 
   it("повторный прогон не переписывает уже закрытую просьбу", async () => {
-    const client = await makeClient("Идемпотентность", `+992943${runId}`);
+    const client = await makeClient("Идемпотентность", `+992943${String(runId).slice(-6)}`);
     const req = await makeRequest({ clientId: client.id, ageMs: 3 * HOUR });
     await makeCall(client.id, 1 * HOUR);
 

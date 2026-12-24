@@ -38,8 +38,8 @@ const RETIRED: RoyalScoreEventDef[] = ROYAL_SCORE_EVENT_GROUPS.flatMap((g) => [.
 beforeAll(async () => {
   const make = (fullName: string, phone: string) =>
     prisma.agent.create({ data: { fullName, phone, role: "AGENT", passwordHash: "x" } });
-  agentId = (await make(`Первое включение ${tag}`, `+99294${tag}1`)).id;
-  boardAgentId = (await make(`Рейтинг недели ${tag}`, `+99294${tag}2`)).id;
+  agentId = (await make(`Первое включение ${tag}`, `+99294${tag.slice(-6)}1`)).id;
+  boardAgentId = (await make(`Рейтинг недели ${tag}`, `+99294${tag.slice(-6)}2`)).id;
   ids.push(agentId, boardAgentId);
 });
 
@@ -202,7 +202,7 @@ describe("рейтинг недели — среднее дневного счё
 
   it("при равном среднем порядок постоянный: по имени", async () => {
     const twinId = (
-      await prisma.agent.create({ data: { fullName: `Абвгд ${tag}`, phone: `+99294${tag}3`, role: "AGENT", passwordHash: "x" } })
+      await prisma.agent.create({ data: { fullName: `Абвгд ${tag}`, phone: `+99294${tag.slice(-6)}3`, role: "AGENT", passwordHash: "x" } })
     ).id;
     ids.push(twinId);
     const today = dushanbeStartOfToday(future);

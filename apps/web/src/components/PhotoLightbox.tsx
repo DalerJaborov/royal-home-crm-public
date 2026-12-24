@@ -229,6 +229,7 @@ export function PhotoLightbox({
           ) : (
             <img
               src={current.url}
+              referrerPolicy="no-referrer"
               alt={`Фото ${index + 1} из ${resolved.length}`}
               onClick={stop}
               onError={current.onError}

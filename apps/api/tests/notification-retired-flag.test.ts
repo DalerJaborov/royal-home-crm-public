@@ -40,7 +40,7 @@ async function retiredColumns(id: string) {
 beforeAll(async () => {
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент retired-флага", phone: `+992936${runId}`, role: "AGENT", passwordHash: "x" },
+      data: { fullName: "Агент retired-флага", phone: `+992936${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
     })
   ).id;
 });

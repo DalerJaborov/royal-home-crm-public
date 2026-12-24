@@ -18,7 +18,7 @@ const { videoHandoffPublishDedupeKey, VIDEO_HANDOFF_PUBLISH_JOB_TYPE, VIDEO_HAND
 
 const runId = Date.now();
 const password = "testpass123";
-const phone = `+992978${runId}`;
+const phone = `+992978${String(runId).slice(-6)}`;
 const HOUR = 60 * 60 * 1000;
 
 let districtId: string;

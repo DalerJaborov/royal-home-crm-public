@@ -26,12 +26,12 @@ const seen = (body?: unknown) =>
 beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   const agent = await prisma.agent.create({
-    data: { fullName: `Агент seen ${runId}`, phone: `+992983${runId}`, role: "AGENT", passwordHash },
+    data: { fullName: `Агент seen ${runId}`, phone: `+992983${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
   });
   agentId = agent.id;
   otherAgentId = (
     await prisma.agent.create({
-      data: { fullName: `Чужой seen ${runId}`, phone: `+992984${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: `Чужой seen ${runId}`, phone: `+992984${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   const res = await request(app).post("/api/v1/auth/login").send({ phone: agent.phone, password });

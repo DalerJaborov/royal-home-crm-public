@@ -23,7 +23,8 @@ type RecoveryRow = { eventKey: string; order: bigint; scopeKey: string; endpoint
  * event/order/age/assurance, original credential epoch, no request forgery or new
  * sequence. It performs no model/action/OUT/input-history append or PLANNED.
  * Root consumer/lease and paid loop remain separate. */
-export async function recoverAndFinalizeCustomerInboxInput(eventKey: unknown): Promise<RecoveredFinalCustomerInboxInput> {
+export async function recoverAndFinalizeCustomerInboxInput(eventKey: unknown,
+  hooks: { beforeAccept?: () => Promise<void> } = {}): Promise<RecoveredFinalCustomerInboxInput> {
   if (typeof eventKey !== "string" || !/^[a-f0-9]{64}$/.test(eventKey)) return { status: "held", reason: "invalid_event_key" };
   try {
     const rows = await prisma.$queryRaw<RecoveryRow[]>`SELECT * FROM "CustomerPropertyIngressTicket" WHERE "eventKey"=${eventKey}`;
@@ -41,6 +42,9 @@ export async function recoverAndFinalizeCustomerInboxInput(eventKey: unknown): P
     if (!pending || pending.payload.channel === "WEBSITE") return { status: "held", reason: "recovery_adapter_unsupported" };
     const classified = await classifyRecoveredCustomerPendingInput(recovered.envelope);
     if (classified.status !== "classified") return classified;
+    // Сообщение человека (не эхо, не наш аккаунт, не сотрудник), ещё не принятое: место для дел, которые меняют привязку
+    // чата ДО снятия ревизий приёма (возврат карточки из Корзины, lib/trashReturn.ts). Сбой внутри — забота вызвавшего.
+    if (hooks.beforeAccept) await hooks.beforeAccept();
     // First-touch ad attribution of this event (13.11.2026): resolved before the transaction (it may
     // read the ad from Meta with its own timeout) and written after it. The topic of a vacancy/owner ad
     // enters canonical acceptance below; a failure here only loses attribution, never the turn.

@@ -371,17 +371,19 @@ function codeKind(purpose: CodePurpose): "login" | "telegram-link" {
 }
 
 /** Текст кода по назначению. Код привязки Telegram вводят в чате с ботом — ему своя строка, без «никогда не спрашивают». */
-function codeText(purpose: CodePurpose, code: string): { text: string; journal: string; pushTitle: string } {
+export function codeText(purpose: CodePurpose, code: string): { text: string; journal: string; pushTitle: string } {
   if (purpose === "telegram-link") {
     return {
-      text: `Royal Home CRM: код привязки Telegram ${code}. Если Telegram привязываете не вы, никому его не сообщайте.`,
+      text: `Royal Home CRM: код привязки Telegram ${code}. Отправьте его боту.`,
       journal: "Royal Home CRM: код привязки Telegram ••••••",
       pushTitle: "Код привязки Telegram",
     };
   }
+  // Текст у входа и подтверждения один (одна часть СМС), а в журнале СМС они различимы: по нему видно, сколько
+  // денег уходит на вход, а сколько на подтверждение личности перед Настройками (разбор 24.12.2026, п.6 потока R).
   return {
-    text: `Royal Home CRM: код входа ${code}. Никому не сообщайте его — сотрудники Royal Home его никогда не спрашивают.`,
-    journal: "Royal Home CRM: код входа ••••••",
+    text: `Royal Home CRM: код ${code}. Никому его не сообщайте.`,
+    journal: purpose === "step-up" ? "Royal Home CRM: код подтверждения ••••••" : "Royal Home CRM: код входа ••••••",
     pushTitle: "Код входа Royal Home CRM",
   };
 }

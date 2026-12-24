@@ -31,23 +31,23 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash(password, 10);
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент СБ-теста", phone: `+992960${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент СБ-теста", phone: `+992960${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
   adminAgentId = (
     await prisma.agent.create({
-      data: { fullName: "Администратор проверок", phone: `+992961${runId}`, role: "ADMIN", passwordHash },
+      data: { fullName: "Администратор проверок", phone: `+992961${String(runId).slice(-6)}`, role: "ADMIN", passwordHash },
     })
   ).id;
-  plainAgentToken = await login(`+992960${runId}`);
-  adminToken = await login(`+992961${runId}`);
-  securityAgentId = (await prisma.agent.create({ data: { fullName: "СБ без доступа к расследованиям", phone: `+992969${runId}`, role: "SECURITY", passwordHash } })).id;
-  securityToken = await login(`+992969${runId}`);
+  plainAgentToken = await login(`+992960${String(runId).slice(-6)}`);
+  adminToken = await login(`+992961${String(runId).slice(-6)}`);
+  securityAgentId = (await prisma.agent.create({ data: { fullName: "СБ без доступа к расследованиям", phone: `+992969${String(runId).slice(-6)}`, role: "SECURITY", passwordHash } })).id;
+  securityToken = await login(`+992969${String(runId).slice(-6)}`);
 
   const buyer = await prisma.client.create({
     data: {
       fullName: `Покупатель СБ ${runId}`,
-      phone: `+992962${runId}`,
+      phone: `+992962${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,
@@ -67,7 +67,7 @@ beforeAll(async () => {
   const seller = await prisma.client.create({
     data: {
       fullName: `Продавец СБ ${runId}`,
-      phone: `+992963${runId}`,
+      phone: `+992963${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       kind: "SELLER",
       assignedAgentId: agentId,
@@ -91,7 +91,7 @@ beforeAll(async () => {
   const clean = await prisma.client.create({
     data: {
       fullName: `Чистый клиент ${runId}`,
-      phone: `+992964${runId}`,
+      phone: `+992964${String(runId).slice(-6)}`,
       source: "PHONE_CALL",
       kind: "BUYER",
       assignedAgentId: agentId,

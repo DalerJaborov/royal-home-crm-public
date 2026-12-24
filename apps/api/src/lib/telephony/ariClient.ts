@@ -1,4 +1,4 @@
-import { FOREIGN_PHONE_CALL_ERROR, isForeignPhone } from "@royal-home/shared";
+import { FOREIGN_PHONE_CALL_ERROR, isForeignPhone, tajikNationalNumber } from "@royal-home/shared";
 import { decryptSecretSafe } from "../../crypto.js";
 import { prisma } from "../../db.js";
 import { logSystemError } from "../systemError.js";
@@ -340,12 +340,9 @@ export async function resolveChannelTech(creds: AriCredentials, extension: strin
  * Международные номера (не +992) остаются как есть, без кода страны их не набрать.
  */
 export function normalizeDialNumber(raw: string): string {
-  const digits = raw.replace(/\D/g, "");
-  // +992 XX XXX XX XX → девять цифр
-  if (digits.length === 12 && digits.startsWith("992")) return digits.slice(3);
-  // 0 XX XXX XX XX — местная запись с ведущим нулём
-  if (digits.length === 10 && digits.startsWith("0")) return digits.slice(1);
-  return digits;
+  // Таджикский номер в любой записи («+992», «992 0», «00992», «0 …») — девять цифр тем же правилом, что
+  // проверка isDialableTajikNumber и карточка (24.12.2026). Остальное — как есть (проверка его не пропустит).
+  return tajikNationalNumber(raw) ?? raw.replace(/\D/g, "");
 }
 
 /**

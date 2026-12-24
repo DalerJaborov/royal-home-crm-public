@@ -369,7 +369,7 @@ const get = (path: string, token: string) => request(app).get(path).set("Authori
 async function login(role: "ADMIN" | "AGENT" | "MARKETING", n: number): Promise<string> {
   const passwordHash = await bcrypt.hash(password, 10);
   const a = await prisma.agent.create({
-    data: { fullName: `Темп ${role}`, phone: `+992980${runId}${n}`, role, passwordHash },
+    data: { fullName: `Темп ${role}`, phone: `+992980${String(runId).slice(-4)}${String(n).padStart(2, "0")}`, role, passwordHash },
   });
   agentIds.push(a.id);
   const res = await request(app).post("/api/v1/auth/login").send({ phone: a.phone, password });

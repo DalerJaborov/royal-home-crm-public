@@ -89,15 +89,15 @@ async function adminNotificationCount(title: string): Promise<number> {
 
 beforeAll(async () => {
   const admin = await prisma.agent.create({
-    data: { fullName: `Финансы админ ${runId}`, phone: `+992961${runId}`, role: "ADMIN", passwordHash: "x" },
+    data: { fullName: `Финансы админ ${runId}`, phone: `+992961${String(runId).slice(-6)}`, role: "ADMIN", passwordHash: "x" },
   });
   adminId = admin.id;
   const realtor = await prisma.agent.create({
-    data: { fullName: `Финансы риелтор ${runId}`, phone: `+992962${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: `Финансы риелтор ${runId}`, phone: `+992962${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   realtorId = realtor.id;
   const intake = await prisma.agent.create({
-    data: { fullName: `Финансы интейкер ${runId}`, phone: `+992963${runId}`, role: "AGENT", passwordHash: "x" },
+    data: { fullName: `Финансы интейкер ${runId}`, phone: `+992963${String(runId).slice(-6)}`, role: "AGENT", passwordHash: "x" },
   });
   intakeId = intake.id;
   salaryKeyA = `salary:${realtorId}:${prevMonth}`;
@@ -106,7 +106,7 @@ beforeAll(async () => {
   const district = await prisma.district.create({ data: { name: `Финансы-район-${runId}` } });
   districtId = district.id;
   const client = await prisma.client.create({
-    data: { fullName: `Финансы клиент ${runId}`, phone: `+992964${runId}`, source: "PHONE_CALL", assignedAgentId: realtorId },
+    data: { fullName: `Финансы клиент ${runId}`, phone: `+992964${String(runId).slice(-6)}`, source: "PHONE_CALL", assignedAgentId: realtorId },
   });
   clientId = client.id;
   const property = await prisma.property.create({

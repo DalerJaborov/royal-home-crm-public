@@ -83,15 +83,15 @@ beforeAll(async () => {
   districtId = (await prisma.district.create({ data: { name: `Тест-район-монтаж-${runId}` } })).id;
   editorId = (
     await prisma.agent.create({
-      data: { fullName: "Монтажёр теста", phone: `+992952${runId}`, role: "EDITOR", passwordHash },
+      data: { fullName: "Монтажёр теста", phone: `+992952${String(runId).slice(-6)}`, role: "EDITOR", passwordHash },
     })
   ).id;
   agentId = (
     await prisma.agent.create({
-      data: { fullName: "Агент монтажа", phone: `+992953${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент монтажа", phone: `+992953${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     })
   ).id;
-  editorToken = await login(`+992952${runId}`);
+  editorToken = await login(`+992952${String(runId).slice(-6)}`);
 });
 
 afterAll(async () => {
@@ -195,10 +195,10 @@ describe("POST /properties/:id/complete-editing", () => {
     // не завершение), и лимит=1 сразу упёрся бы в них, а не в объект этого теста.
     const passwordHash = await bcrypt.hash(password, 10);
     const freshAgent = await prisma.agent.create({
-      data: { fullName: "Агент лимита монтажа", phone: `+992954${runId}`, role: "AGENT", passwordHash },
+      data: { fullName: "Агент лимита монтажа", phone: `+992954${String(runId).slice(-6)}`, role: "AGENT", passwordHash },
     });
     extraAgentIds.push(freshAgent.id);
-    const freshAgentToken = await login(`+992954${runId}`);
+    const freshAgentToken = await login(`+992954${String(runId).slice(-6)}`);
 
     await prisma.settings.update({ where: { id: "singleton" }, data: { propertyActiveLimit: 1 } });
     try {
@@ -220,7 +220,7 @@ describe("POST /properties/:id/complete-editing", () => {
           districtId,
           address: "Тестовая монтаж, лимит",
           condition: "GOOD",
-          ownerContact: `+992937${runId}`, // не сидовый номер (staffPhoneGuard, 17.09.2026)
+          ownerContact: `+992937${String(runId).slice(-6)}`, // не сидовый номер (staffPhoneGuard, 17.09.2026)
         });
       expect(blocked.status).toBe(409);
 
@@ -243,7 +243,7 @@ describe("POST /properties/:id/complete-editing", () => {
           districtId,
           address: "Тестовая монтаж, лимит освобождён",
           condition: "GOOD",
-          ownerContact: `+992937${runId}`, // не сидовый номер (staffPhoneGuard, 17.09.2026)
+          ownerContact: `+992937${String(runId).slice(-6)}`, // не сидовый номер (staffPhoneGuard, 17.09.2026)
         });
       expect(afterFree.status).toBe(201);
       propertyIds.push(afterFree.body.id);

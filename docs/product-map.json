@@ -1494,7 +1494,7 @@
       "file": "apps/api/src/routes/mustReach.ts",
       "endpoints": 2,
       "label": null,
-      "usedBy": 1
+      "usedBy": 0
     },
     {
       "mount": "/api/v1/backups",
@@ -1701,7 +1701,7 @@
     },
     {
       "id": "balance-watch",
-      "expr": "20 9 * * *",
+      "expr": "20 9,13,17,21 * * *",
       "label": null
     },
     {
@@ -2548,6 +2548,10 @@
     {
       "type": "geocode",
       "file": "apps/api/src/jobs/geocode.ts"
+    },
+    {
+      "type": "missed-call-sms",
+      "file": "apps/api/src/jobs/missedCallSms.ts"
     },
     {
       "type": "recording-search-retry",

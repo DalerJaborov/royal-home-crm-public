@@ -101,7 +101,7 @@ function processMessengerTurn(input: Parameters<typeof actualProcessMessengerTur
 
 async function client(assignedAgentId: string | null, accepted: boolean) {
   const row = await prisma.client.create({ data: {
-    fullName: label, phone: `+99288${stamp}${clients.length}`, source: "WHATSAPP",
+    fullName: label, phone: `+99288${String(stamp).slice(-5)}${String(clients.length).padStart(2, "0")}`, source: "WHATSAPP",
     assignedAgentId, acceptedAt: accepted ? new Date() : null,
   } });
   clients.push(row.id);
@@ -125,7 +125,7 @@ beforeAll(async () => {
   const passwordHash = await bcrypt.hash("testpass123", 10);
   for (let i = 0; i < 2; i++) {
     const a = await prisma.agent.create({ data: {
-      fullName: `${label}-${i}`, phone: `+99289${stamp}${i}`, role: "AGENT", passwordHash,
+      fullName: `${label}-${i}`, phone: `+99289${String(stamp).slice(-5)}${String(i).padStart(2, "0")}`, role: "AGENT", passwordHash,
     } });
     agents.push(a.id);
     const login = await request(app).post("/api/v1/auth/login").send({ phone: a.phone, password: "testpass123" });
