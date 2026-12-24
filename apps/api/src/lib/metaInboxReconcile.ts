@@ -43,6 +43,7 @@
 // и Settings.instagramInboxReconcileEnabled, оба по умолчанию включены (прод: пушей единицы
 // в день — Arvan Messenger ~4 человека в сутки, Instagram доставляет всё).
 import { randomUUID } from "node:crypto";
+import { reconcileEditedTexts, sweepPendingMessageEdits } from "./messageEdits.js";
 import { prisma } from "../db.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { GRAPH_VERSION, instagramApiUrl, instagramRequest } from "../messengers/metaGraph.js";
@@ -254,6 +255,21 @@ export async function fetchPageInbox(page: PageInbox, fetchImpl: GraphFetch = de
   return (await response.json()) as GraphConversations;
 }
 
+/** Сообщения собеседников (не наши) за последние сутки с текстом — для сверки правок (lib/messageEdits.ts). */
+export function clientMessagesFromGraph(ownIds: readonly string[], body: GraphConversations, now: Date): Array<{ mid: string; fromId: string; text: string }> {
+  const own = new Set(ownIds);
+  const out: Array<{ mid: string; fromId: string; text: string }> = [];
+  for (const conversation of body.data ?? []) {
+    for (const m of conversation.messages?.data ?? []) {
+      const fromId = m.from?.id;
+      const at = m.created_time ? Date.parse(m.created_time) : NaN;
+      if (!m.id || !fromId || own.has(fromId) || !m.message || Number.isNaN(at) || now.getTime() - at > 24 * 60 * 60_000) continue;
+      out.push({ mid: m.id, fromId, text: m.message });
+    }
+  }
+  return out;
+}
+
 /** Какие из mid CRM получила: отметка вебхука или реплика в ленте переписки. */
 export async function knownMessageIds(messages: readonly InboxMessage[], channel: InboxChannel = "FACEBOOK"): Promise<Set<string>> {
   if (!messages.length) return new Set();
@@ -450,6 +466,9 @@ export function resetReconcileTimeoutStreakForTests(): void {
 export async function runMetaInboxReconcile(now: Date = new Date(), fetchImpl: GraphFetch = defaultFetch,
   options: { processStartedAt?: number } = {}): Promise<MetaInboxReconcileResult> {
   const result: MetaInboxReconcileResult = { pages: 0, missed: 0, people: 0, failedPages: 0, massMissedPages: 0, notDeliveredPages: 0, skipped: null };
+  // Правки, пришедшие раньше своих сообщений (Meta и Telegram), — применить; не зависит от рубильников сверки.
+  await sweepPendingMessageEdits(now).catch((err) =>
+    void logSystemError("api", `Отложенные правки сообщений не применены: ${withoutToken(err)}`, { dedupKey: "message-edit-sweep-failed" }));
   let pages: PageInbox[];
   try {
     // Канал Meta выключен в Настройках — вебхук отвечает 503 намеренно, звать людей не о чем (ревью 192-9).
@@ -484,6 +503,9 @@ export async function runMetaInboxReconcile(now: Date = new Date(), fetchImpl: G
         continue;
       }
       const channel: InboxChannel = page.channel ?? "FACEBOOK";
+      // Клиент исправил сообщение, а вебхука правки не было (поле не подписано, доставка потерялась) — 24.12.2026.
+      await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId], body, now)).catch((err) =>
+        void logSystemError("meta", `Сверка правок сообщений не выполнена: ${withoutToken(err)}`, { dedupKey: "meta-inbox-edits-failed" }));
       const incoming = incomingFromGraph(page.ownIds?.length ? page.ownIds : page.pageId, body, now,
         { graceMs: GRACE_MS, lookbackMs: LOOKBACK_MS, processStartedAt: options.processStartedAt });
       const known = await knownMessageIds(incoming, channel);

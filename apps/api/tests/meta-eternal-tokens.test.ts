@@ -339,6 +339,23 @@ describe("«Подписать Страницу»", () => {
     const post = calls((u, i) => u.endsWith("/subscribed_apps") && i?.method === "POST")[0];
     const fields = new URLSearchParams(String((post[1] as RequestInit).body)).get("subscribed_fields")!.split(",");
     expect(fields).toEqual(expect.arrayContaining(["feed", "messages", "messaging_postbacks"]));
+    expect(fields).not.toContain("message_edits");
+  });
+
+  // Правка сообщения клиентом (24.12.2026): `message_edits` — вторым запросом; отказ Meta не делает подписку неудачной.
+  it("желательное поле правок — вторым запросом; Meta отказала — Страница всё равно подписана", async () => {
+    let posts = 0;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith(`/${PAGE_ID}/subscribed_apps`) && init?.method === "POST" && ++posts === 2) {
+        return json({ error: { code: 100, message: "Invalid field message_edits" } }, 400);
+      }
+      return base(url, init);
+    });
+    const r = await eternal.subscribePageMessaging(PAGE_ID);
+    expect(r).toMatchObject({ ok: true });
+    const second = calls((u, i) => u.endsWith("/subscribed_apps") && i?.method === "POST")[1];
+    expect(new URLSearchParams(String((second[1] as RequestInit).body)).get("subscribed_fields")).toContain("message_edits");
   });
 });
 

@@ -1188,6 +1188,8 @@ export async function autoLinkInstagramPages(): Promise<{ linked: string[]; notF
  * метки рекламы). Применяется только кнопкой «Подписать Страницу» в Настройках — сам выкат подписку не меняет.
  */
 export const PAGE_MESSAGING_FIELDS = ["messages", "messaging_postbacks", "message_echoes", "messaging_referrals"];
+/** Желательное поле Страницы (24.12.2026): правка сообщения клиентом. Отдельным запросом, отказ не ломает обязательные. */
+export const PAGE_OPTIONAL_FIELDS = ["message_edits"];
 
 /**
  * «Подписать Страницу»: POST /{page}/subscribed_apps маркером Страницы от
@@ -1234,7 +1236,13 @@ export async function subscribePageWithToken(pageId: string, pageToken: string, 
       body: new URLSearchParams({ subscribed_fields: fields.join(",") }),
     });
     if (!r.ok) return { ok: false, error: graphErrorText(r) };
-    return { ok: true, fields };
+    const withOptional = Array.from(new Set([...fields, ...PAGE_OPTIONAL_FIELDS]));
+    if (withOptional.length === fields.length) return { ok: true, fields };
+    const optional = await graphJson(`${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps`, pageToken, {
+      method: "POST",
+      body: new URLSearchParams({ subscribed_fields: withOptional.join(",") }),
+    }).catch(() => null);
+    return { ok: true, fields: optional?.ok ? withOptional : fields };
   } catch (err) {
     return { ok: false, error: describeError(err) };
   }

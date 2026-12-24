@@ -1,0 +1,307 @@
+import { createHash } from "node:crypto";
+import { prisma } from "../db.js";
+import { extractAllPhones, looksDialable } from "./shared/phoneText.js";
+import { fullPhoneIdentity } from "./clientPhoneFacts.js";
+import { scrubMentionedClientPhonesInText } from "./clientPhoneMasking.js";
+import { phoneTakenElsewhere } from "./clientPhoneCapture.js";
+import { isOwnAgencyNumber } from "./publicAgencyContact.js";
+import { followSellerPhoneChange } from "./propertyOwnerRelink.js";
+import { createNotification } from "./notifications.js";
+import { logTimeline } from "./timeline.js";
+import { logSystemError } from "./systemError.js";
+import { describeError } from "./describeError.js";
+import { parseMessageEditEvents } from "../messengers/messageEditEvents.js";
+
+/**
+ * КЛИЕНТ ИСПРАВИЛ СООБЩЕНИЕ (24.12.2026). Живой случай: клиент написал номер без одной цифры, через минуту исправил
+ * то же сообщение в Instagram — CRM этого не видела (правки не разбирались вовсе), карточка осталась с неверным номером,
+ * агенты 11 дней не могли дозвониться.
+ *
+ * Одна дверь для всех каналов: вебхуки Meta (messengers/messageEditEvents.ts), Telegram `edited_message` и сверка с Graph
+ * (metaInboxReconcile.ts). Что делает:
+ *  1) находит реплику клиента по mid, новый текст кладёт на её место (с той же маскировкой запасных номеров), прежний —
+ *     в `edits` рядом, ставит `editedAt` — в переписке «изменено»;
+ *  2) номер: если исправленное сообщение и дало номер карточки, а номер с тех пор никто не менял, — карточка получает
+ *     новый номер; иначе новый номер ложится запасным. В обоих случаях — уведомление агенту и запись в истории;
+ *  3) бот клиенту ничего не пишет.
+ * Повтор доставки и поздняя старая правка ничего не портят: строка MessageEditEvent на правку и номер версии.
+ * Правка, пришедшая раньше самого сообщения, ждёт и применяется проходом `sweepPendingMessageEdits`.
+ */
+export type EditChannel = "INSTAGRAM" | "FACEBOOK" | "WHATSAPP" | "TELEGRAM";
+export interface ClientMessageEdit {
+  channel: EditChannel;
+  accountExternalId?: string | null;
+  senderId: string;
+  mid: string;
+  text: string;
+  /** num_edit / время события; null — сверка с Graph (номера правки нет). */
+  version: number | null;
+  at: Date;
+  source?: "webhook" | "reconcile";
+}
+export type EditOutcome = "applied" | "same" | "stale" | "phone_only" | "pending" | "duplicate" | "not_found";
+
+/** Сколько ждать сообщение, если правка пришла раньше него (окно склейки сообщений — секунды). */
+export const EDIT_WAIT_FOR_MESSAGE_MS = 2 * 60_000;
+const MAX_KEPT_EDITS = 5;
+const EDIT_MARK = "✎ ";
+
+type StoredMessage = Record<string, unknown> & { role?: unknown; content?: unknown; mid?: unknown; at?: unknown;
+  editVersion?: unknown; edits?: unknown; editedAt?: unknown };
+
+const editKeyOf = (e: ClientMessageEdit) => `${e.version ?? "g"}:${createHash("sha1").update(e.text).digest("hex").slice(0, 16)}`;
+
+export async function applyClientMessageEdit(edit: ClientMessageEdit, now: Date = new Date()): Promise<EditOutcome> {
+  const source = edit.source ?? "webhook";
+  const editKey = editKeyOf(edit);
+  const created = await prisma.messageEditEvent.createMany({
+    data: [{ channel: edit.channel, mid: edit.mid, editKey, version: edit.version, senderId: edit.senderId,
+      accountExternalId: edit.accountExternalId ?? null, source, text: edit.text, editedAt: edit.at }],
+    skipDuplicates: true,
+  });
+  if (!created.count) {
+    const row = await prisma.messageEditEvent.findUnique({ where: { channel_mid_editKey: { channel: edit.channel, mid: edit.mid, editKey } }, select: { appliedAt: true } });
+    if (row?.appliedAt) return "duplicate";
+  }
+  return processEdit(edit, editKey, now);
+}
+
+async function processEdit(edit: ClientMessageEdit, editKey: string, now: Date): Promise<EditOutcome> {
+  const found = await findConversation(edit);
+  let outcome: EditOutcome;
+  let conversationId: string | null = found?.id ?? null;
+  let clientId: string | null = found?.clientId ?? null;
+  if (found) {
+    outcome = await rewriteMessage(found.id, found.telegram, found.clientId, edit);
+  } else if (edit.source === "reconcile") {
+    outcome = "not_found"; // сверка видит только то, что уже лежит в переписке
+  } else {
+    // Сообщение ещё не легло (окно склейки) — ждём прохода. Дольше — оно склеено под чужим mid или ушло из ленты: только номер.
+    if (now.getTime() - edit.at.getTime() < EDIT_WAIT_FOR_MESSAGE_MS) return "pending";
+    const latest = await latestConversation(edit);
+    if (latest?.clientId) await reconcileEditedPhone({ clientId: latest.clientId, conversationId: latest.id, oldText: null, newText: edit.text });
+    outcome = latest ? "phone_only" : "not_found";
+    conversationId = latest?.id ?? null;
+    clientId = latest?.clientId ?? null;
+  }
+  await prisma.messageEditEvent.updateMany({
+    where: { channel: edit.channel, mid: edit.mid, editKey, appliedAt: null },
+    data: { appliedAt: now, outcome, text: "", conversationId, clientId },
+  });
+  return outcome;
+}
+
+async function findConversation(edit: ClientMessageEdit): Promise<{ id: string; clientId: string | null; telegram: boolean } | null> {
+  const probe = JSON.stringify([{ mid: edit.mid }]);
+  if (edit.channel === "TELEGRAM") {
+    const rows = await prisma.$queryRaw<Array<{ id: string; clientId: string | null }>>`
+      SELECT "id", "clientId" FROM "TelegramConversation" WHERE "chatId" = ${edit.senderId} AND "messages" @> ${probe}::jsonb LIMIT 1`;
+    return rows[0] ? { ...rows[0], telegram: true } : null;
+  }
+  const rows = await prisma.$queryRaw<Array<{ id: string; clientId: string | null }>>`
+    SELECT "id", "clientId" FROM "BotConversation"
+    WHERE "channel" = ${edit.channel} AND "subscriberId" = ${edit.senderId} AND "messages" @> ${probe}::jsonb
+    ORDER BY "lastMessageAt" DESC NULLS LAST LIMIT 1`;
+  return rows[0] ? { ...rows[0], telegram: false } : null;
+}
+
+async function latestConversation(edit: ClientMessageEdit): Promise<{ id: string; clientId: string | null } | null> {
+  if (edit.channel === "TELEGRAM") {
+    return prisma.telegramConversation.findFirst({ where: { chatId: edit.senderId }, select: { id: true, clientId: true } });
+  }
+  return prisma.botConversation.findFirst({ where: { channel: edit.channel, subscriberId: edit.senderId },
+    orderBy: { lastMessageAt: "desc" }, select: { id: true, clientId: true } });
+}
+
+/**
+ * Новый текст на место реплики. Склеенная реплика (несколько сообщений одной строкой) — правка дописывается строкой «✎».
+ * Переписка целиком в память не читается (контейнер API живёт в 768 МБ): база отдаёт одну реплику и её номер,
+ * запись — jsonb_set по этому номеру под замком строки.
+ */
+async function rewriteMessage(conversationId: string, telegram: boolean, clientId: string | null, edit: ClientMessageEdit): Promise<EditOutcome> {
+  // Сначала номер (по прежнему тексту), потом маскировка нового текста — уже с новым номером карточки.
+  const before = await readMessage(prisma, conversationId, telegram, edit.mid);
+  if (!before) return "not_found";
+  const oldContent = typeof before.message.content === "string" ? before.message.content : "";
+  const storedVersion = typeof before.message.editVersion === "number" ? before.message.editVersion : null;
+  if (edit.version !== null && storedVersion !== null && edit.version <= storedVersion) return "stale";
+  const mask = async () => {
+    if (!clientId) return edit.text;
+    try {
+      return (await scrubMentionedClientPhonesInText(edit.text, clientId)).text;
+    } catch (err) {
+      console.error("[phone-mask] правка сообщения:", err instanceof Error ? err.message : err);
+      return edit.text;
+    }
+  };
+  let masked = await mask();
+  if (!sameClientText(oldContent, masked) && clientId) {
+    await reconcileEditedPhone({ clientId, conversationId, oldText: oldContent.includes("\n") ? null : oldContent, newText: edit.text });
+    masked = await mask();
+  }
+  const table = telegram ? "TelegramConversation" : "BotConversation";
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRawUnsafe(`SELECT 1 FROM "${table}" WHERE "id" = $1 FOR UPDATE`, conversationId);
+    const found = await readMessage(tx, conversationId, telegram, edit.mid);
+    if (!found) return "not_found" as const;
+    const current = found.message;
+    const currentVersion = typeof current.editVersion === "number" ? current.editVersion : null;
+    if (edit.version !== null && currentVersion !== null && edit.version <= currentVersion) return "stale" as const;
+    const content = typeof current.content === "string" ? current.content : "";
+    const isSame = sameClientText(content, masked);
+    const history = Array.isArray(current.edits) ? (current.edits as unknown[]) : [];
+    const next: StoredMessage = isSame
+      ? { ...current, ...(edit.version !== null ? { editVersion: edit.version } : {}) }
+      : {
+          ...current,
+          content: content.includes("\n") ? `${content}\n${EDIT_MARK}${masked}` : masked,
+          editedAt: edit.at.toISOString(),
+          ...(edit.version !== null ? { editVersion: edit.version } : {}),
+          edits: [...history, { content, at: typeof current.editedAt === "string" ? current.editedAt : current.at ?? null }].slice(-MAX_KEPT_EDITS),
+        };
+    await tx.$executeRawUnsafe(`UPDATE "${table}" SET "messages" = jsonb_set("messages", ARRAY[$1::text], $2::jsonb) WHERE "id" = $3`,
+      String(found.index), JSON.stringify(next), conversationId);
+    return isSame ? ("same" as const) : ("applied" as const);
+  });
+}
+
+type Db = Pick<typeof prisma, "$queryRawUnsafe">;
+/** Одна реплика клиента по mid и её номер в массиве — без чтения всей переписки. */
+async function readMessage(db: Db, conversationId: string, telegram: boolean, mid: string): Promise<{ index: number; message: StoredMessage } | null> {
+  const table = telegram ? "TelegramConversation" : "BotConversation";
+  const rows = await db.$queryRawUnsafe<Array<{ idx: number; elem: StoredMessage }>>(
+    `SELECT (m.ord - 1)::int AS "idx", m.elem AS "elem" FROM "${table}" c
+       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c."messages") = 'array' THEN c."messages" ELSE '[]'::jsonb END) WITH ORDINALITY AS m(elem, ord)
+     WHERE c."id" = $1 AND m.elem ->> 'role' = 'user' AND m.elem ->> 'mid' = $2 ORDER BY m.ord DESC LIMIT 1`, conversationId, mid);
+  return rows[0] ? { index: rows[0].idx, message: rows[0].elem } : null;
+}
+
+const digitsOf = (s: string) => s.replace(/\D/g, "");
+
+/**
+ * Номер из исправленного сообщения. Карточку меняем, только если прежний текст ЭТОГО сообщения содержал номер карточки
+ * (значит, номер взят из него; номер, который человек поменял руками, там уже не найдётся) и по номеру ещё ни разу
+ * не поговорили (рабочий номер не трогаем). Иначе — запасной номер. Номер другой карточки, сотрудника или самого агентства
+ * не пишем вовсе. Под теми же замками, что дверь номера (clientPhoneCapture.ts). Агенту — уведомление и запись в истории.
+ */
+export async function reconcileEditedPhone(input: { clientId: string; conversationId: string; oldText: string | null; newText: string }):
+  Promise<"replaced" | "added" | "conflict" | "none"> {
+  const newPhone = extractAllPhones(input.newText).find((p) => looksDialable(p));
+  if (!newPhone || isOwnAgencyNumber(newPhone)) return "none";
+  const identity = fullPhoneIdentity(newPhone);
+  const result = await prisma.$transaction(async (db) => {
+    await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`client-phone:${identity}`}))`;
+    await db.$queryRaw`SELECT id FROM "Client" WHERE id = ${input.clientId} FOR UPDATE`;
+    const client = await db.client.findUnique({ where: { id: input.clientId },
+      select: { id: true, phone: true, whatsappPhone: true, extraPhones: true, assignedAgentId: true, deletedAt: true } });
+    if (!client || client.deletedAt) return null;
+    const known = [client.phone, client.whatsappPhone, ...client.extraPhones].filter((p): p is string => !!p);
+    if (known.some((p) => fullPhoneIdentity(p) === identity)) return null;
+    if (await phoneTakenElsewhere(db, client.id, identity)) return { client, kind: "conflict" as const };
+    const cardDigits = digitsOf(client.phone ?? "");
+    const national = cardDigits.startsWith("992") ? cardDigits.slice(3) : cardDigits.slice(-9);
+    const supplied = !!input.oldText && national.length >= 7 && digitsOf(input.oldText).includes(national) && !digitsOf(input.newText).includes(national);
+    const talked = supplied ? await db.interaction.count({ where: { clientId: client.id, type: "CALL", callAttempt: "TALKED" } }) : 0;
+    if (supplied && talked === 0) {
+      const keepOld = client.phone && looksDialable(client.phone) ? [client.phone] : [];
+      // Объекты продавца с прежним номером собственника следуют за карточкой — как при правке руками (card.ts PATCH).
+      if (client.phone) await followSellerPhoneChange(db, client.id, client.phone, newPhone);
+      await db.client.update({ where: { id: client.id }, data: { phone: newPhone, extraPhones: [...new Set([...client.extraPhones, ...keepOld])] } });
+      return { client, kind: "replaced" as const };
+    }
+    await db.client.update({ where: { id: client.id }, data: { extraPhones: [...new Set([...client.extraPhones, newPhone])] } });
+    return { client, kind: "added" as const };
+  });
+  if (!result) return "none";
+  const text = result.kind === "replaced" ? "Клиент исправил номер в сообщении — номер в карточке обновлён."
+    : result.kind === "added" ? "Клиент исправил сообщение и написал другой номер — он добавлен запасным. Уточните, какой верный."
+    : "Клиент исправил номер в сообщении, но такой номер уже есть в другой карточке или у сотрудника. Проверьте.";
+  await tellAgent(result.client.id, result.client.assignedAgentId, text, input.conversationId);
+  return result.kind;
+}
+
+async function tellAgent(clientId: string, agentId: string | null, text: string, conversationId: string): Promise<void> {
+  await logTimeline({ clientId, actor: { kind: "system", source: "message-edit", subjectAgentId: agentId }, type: "SYSTEM", notes: text })
+    .catch((err) => void logSystemError("api", `Правка сообщения: запись в историю не легла: ${describeError(err)}`, { dedupKey: "message-edit-timeline" }));
+  if (agentId) {
+    await createNotification({ agentId, kind: "client_phone_corrected", title: "Клиент исправил номер", body: text,
+      url: `/clients/${clientId}`, tag: `phone-edit:${clientId}:${conversationId}` });
+  }
+}
+
+/** Правки, пришедшие раньше своих сообщений: применить, когда сообщение легло (зовёт сверка переписки раз в 10 минут). */
+export async function sweepPendingMessageEdits(now: Date = new Date()): Promise<number> {
+  const rows = await prisma.messageEditEvent.findMany({
+    where: { appliedAt: null, receivedAt: { lt: new Date(now.getTime() - EDIT_WAIT_FOR_MESSAGE_MS) } },
+    orderBy: { receivedAt: "asc" }, take: 100,
+  });
+  let done = 0;
+  for (const row of rows) {
+    const edit: ClientMessageEdit = { channel: row.channel as EditChannel, accountExternalId: row.accountExternalId, senderId: row.senderId,
+      mid: row.mid, text: row.text, version: row.version, at: row.editedAt, source: row.source === "reconcile" ? "reconcile" : "webhook" };
+    const outcome = await processEdit(edit, row.editKey, now).catch((err) => {
+      void logSystemError("api", `Правка сообщения клиента не применена: ${describeError(err)}`, { dedupKey: "message-edit-sweep" });
+      return "pending" as const;
+    });
+    if (outcome !== "pending") done++;
+  }
+  return done;
+}
+
+
+/**
+ * Тот же ли это текст, что лежит в CRM: «*» в сохранённом — цифра, спрятанная маской запасного номера
+ * (phoneCrypto.maskPhoneRaw меняет цифру на «*» один к одному); склеенная реплика кончается этим текстом.
+ */
+export function sameClientText(stored: string, typed: string): boolean {
+  const eq = (a: string, b: string) => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !(a[i] === "*" && /\d/.test(b[i]!))) return false;
+    return true;
+  };
+  if (eq(stored, typed)) return true;
+  if (stored.length > typed.length && stored[stored.length - typed.length - 1] === "\n" && eq(stored.slice(-typed.length), typed)) return true;
+  return stored.endsWith(`${EDIT_MARK}${typed}`);
+}
+
+/**
+ * СВЕРКА БЕЗ ВЕБХУКА (24.12.2026): сверка переписок (metaInboxReconcile.ts, раз в 10 минут) уже читает из Graph последние
+ * сообщения с тем же mid. Текст клиента в Graph отличается от сохранённого — значит, клиент его исправил (отдаёт ли Graph
+ * исправленный текст — проверяется только вживую). Ложная «правка» хуже пропущенной, поэтому мимо:
+ *  - реплики с вложениями и служебной пометкой в начале («[📷]», «(комментарий …)»): их текст в CRM собран не только из слов клиента;
+ *  - текст, совпадающий с одной из прежних версий (Graph отдаёт старый текст — нельзя откатить правку из вебхука);
+ *  - тот же текст с нашей припиской (одно содержит другое, а цифры те же).
+ */
+export async function reconcileEditedTexts(channel: "INSTAGRAM" | "FACEBOOK", messages: ReadonlyArray<{ mid: string; fromId: string; text: string }>,
+  now: Date = new Date()): Promise<number> {
+  const withText = messages.filter((m) => m.mid && m.fromId && m.text.trim());
+  if (!withText.length) return 0;
+  const stored = await prisma.$queryRaw<Array<{ mid: string; content: string | null; hasAttachments: boolean; edits: unknown }>>`
+    SELECT m.elem ->> 'mid' AS "mid", m.elem ->> 'content' AS "content", (m.elem ? 'attachments') AS "hasAttachments", m.elem -> 'edits' AS "edits"
+    FROM "BotConversation" c CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c."messages") = 'array' THEN c."messages" ELSE '[]'::jsonb END) AS m(elem)
+    WHERE c."channel" = ${channel} AND c."subscriberId" = ANY(${[...new Set(withText.map((m) => m.fromId))]}::text[])
+      AND m.elem ->> 'role' = 'user' AND m.elem ->> 'mid' = ANY(${withText.map((m) => m.mid)}::text[])`;
+  const byMid = new Map(stored.map((s) => [s.mid, s]));
+  const digits = (t: string) => t.replace(/\D/g, "");
+  let changed = 0;
+  for (const m of withText) {
+    const s = byMid.get(m.mid);
+    if (!s || s.hasAttachments || typeof s.content !== "string" || !s.content.trim() || /^[[(]/.test(s.content)) continue;
+    const text = m.text.trim();
+    if (sameClientText(s.content, text)) continue;
+    const older = Array.isArray(s.edits) ? s.edits.map((e) => (e && typeof e === "object" ? (e as { content?: unknown }).content : null)) : [];
+    if (older.some((o) => typeof o === "string" && sameClientText(o, text))) continue;
+    if ((s.content.includes(text) || text.includes(s.content)) && digits(s.content) === digits(text)) continue;
+    const outcome = await applyClientMessageEdit({ channel, senderId: m.fromId, mid: m.mid, text, version: null, at: now, source: "reconcile" }, now);
+    if (outcome === "applied") changed++;
+  }
+  return changed;
+}
+
+/** Вебхук Meta: все правки из тела (обычно одна). Тело уже проверено подписью. Сбой одной правки не мешает остальным. */
+export async function handleMessageEditWebhook(body: unknown): Promise<void> {
+  for (const event of parseMessageEditEvents(body)) {
+    await applyClientMessageEdit({ ...event, source: "webhook" }).catch((err) =>
+      void logSystemError("meta", `Правка сообщения клиента не применена: ${describeError(err)}`, { dedupKey: "message-edit-webhook" }));
+  }
+}

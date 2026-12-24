@@ -7,6 +7,7 @@ import {
   findSilentInstagramAccounts,
   parseSubscribedAppIds,
   parseSubscribedFields,
+  OPTIONAL_INSTAGRAM_FIELDS,
   REQUIRED_INSTAGRAM_FIELDS,
   runInstagramSubscriptionWatch,
 } from "../src/lib/instagramWebhookSubscription.js";
@@ -68,7 +69,7 @@ describe("проверка и починка подписки", () => {
   }
 
   it("всё на месте — ничего не трогает", async () => {
-    const calls = stub({ data: [{ subscribed_fields: [...REQUIRED_INSTAGRAM_FIELDS, "message_reactions"] }] });
+    const calls = stub({ data: [{ subscribed_fields: [...REQUIRED_INSTAGRAM_FIELDS, ...OPTIONAL_INSTAGRAM_FIELDS, "message_reactions"] }] });
     const outcome = await ensureInstagramSubscription("tok");
     expect(outcome.status).toBe("ok");
     expect(calls.some((c) => c.method === "POST")).toBe(false);
@@ -83,6 +84,36 @@ describe("проверка и починка подписки", () => {
     const post = calls.find((c) => c.method === "POST");
     expect(post?.url).toContain("/me/subscribed_apps?subscribed_fields=");
     for (const f of [...REQUIRED_INSTAGRAM_FIELDS, "message_reactions"]) expect(post?.url).toContain(f);
+  });
+
+  // Правка сообщения клиентом (24.12.2026): желательное поле — отдельным запросом. Отказ Meta на него не портит
+  // обязательные и не повторяется каждый обход (сутки).
+  it("нет только желательного поля — просит его отдельно; отказ не ломает «всё на месте»", async () => {
+    const calls = stub({ data: [{ subscribed_fields: [...REQUIRED_INSTAGRAM_FIELDS] }] }, { error: { message: "Invalid field: message_edit" } });
+    const outcome = await ensureInstagramSubscription("tok-optional-refused");
+    expect(outcome.status).toBe("ok");
+    if (outcome.status === "ok") expect(outcome.fields).not.toContain("message_edit");
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    expect(calls.find((c) => c.method === "POST")?.url).toContain("message_edit");
+    await ensureInstagramSubscription("tok-optional-refused");
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+
+  it("обязательные слетели, а желательное Meta не даёт — обязательные всё равно восстановлены", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: { method?: string }) => {
+      const u = decodeURIComponent(String(url));
+      if ((init?.method ?? "GET") === "GET") return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      calls.push(u);
+      return u.includes("message_edit")
+        ? new Response(JSON.stringify({ error: { message: "Invalid field" } }), { status: 400 })
+        : new Response(JSON.stringify({ success: true }), { status: 200 });
+    }));
+    const outcome = await ensureInstagramSubscription("tok-required-then-optional");
+    expect(outcome.status).toBe("restored");
+    expect(calls[0]).not.toContain("message_edit");
+    for (const f of REQUIRED_INSTAGRAM_FIELDS) expect(calls[0]).toContain(f);
+    expect(calls[1]).toContain("message_edit");
   });
 
   it("пустой ответ (аккаунт не подписан вовсе) — тоже восстанавливает", async () => {

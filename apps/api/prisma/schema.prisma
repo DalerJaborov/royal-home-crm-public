@@ -13437,3 +13437,31 @@ model MustReachDuty {
   @@index([clientId, createdAt])
   @@index([createdAt])
 }
+
+/// Клиент исправил сообщение в мессенджере (24.12.2026, lib/messageEdits.ts). Строка на каждую полученную правку:
+/// повтор доставки не применяется дважды, правка раньше самого сообщения ждёт здесь, след для разбора.
+/// Текст стирается, когда правка применена.
+model MessageEditEvent {
+  id                String    @id @default(uuid())
+  channel           String
+  mid               String
+  /// Версия правки и отпечаток текста: одна правка — одна строка.
+  editKey           String
+  /// num_edit (Instagram/Messenger), время события (WhatsApp, Telegram); null — сверка с Graph без номера правки.
+  version           Int?
+  senderId          String
+  accountExternalId String?
+  /// webhook | reconcile
+  source            String    @default("webhook")
+  text              String
+  editedAt          DateTime
+  receivedAt        DateTime  @default(now())
+  appliedAt         DateTime?
+  /// applied | same | stale | phone_only | not_found
+  outcome           String?
+  conversationId    String?
+  clientId          String?
+
+  @@unique([channel, mid, editKey])
+  @@index([appliedAt, receivedAt])
+}

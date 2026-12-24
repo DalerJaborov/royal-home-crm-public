@@ -278,6 +278,7 @@ const MobileMessageList = memo(function MobileMessageList({
                       Стиль рамки снят в theme-2026-mobile-chat.css. */}
                   {m.role === "assistant" && !humanReply && <Bot className="i" aria-label="Ответил бот" />}
                   {messageTimeText(m.at)}
+                  {m.editedAt && <span className="edited"> · изменено</span>}
                   {m.role === "assistant" && <DeliveryTicks status={m.deliveryStatus} />}
               </span>
             </div>

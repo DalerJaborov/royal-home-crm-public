@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { prisma } from "../db.js";
 import { decryptSecretSafe } from "../crypto.js";
 import { describeError, GRAPH_VERSION, instagramApiUrl, instagramRequest, isFacebookLoginToken } from "../messengers/meta.js";
@@ -36,6 +37,12 @@ import { autoLinkInstagramPages, instagramRouteForToken, pageMessagingSubscribed
 
 /** Без этих событий аккаунт глух: личные сообщения, кнопки, переход с рекламы, комментарии. */
 export const REQUIRED_INSTAGRAM_FIELDS = ["messages", "messaging_postbacks", "messaging_referral", "comments"] as const;
+/**
+ * Желательные поля (24.12.2026): правка сообщения клиентом (`message_edit`, lib/messageEdits.ts). Подписываются ОТДЕЛЬНЫМ
+ * запросом после обязательных: приложение, которому Meta это поле не даёт, не должно ломать починку обязательных.
+ * Отказ — молча (без него работает сверка переписки раз в 10 минут, lib/metaInboxReconcile.ts).
+ */
+export const OPTIONAL_INSTAGRAM_FIELDS = ["message_edit"] as const;
 
 const CALL_TIMEOUT_MS = 10_000;
 
@@ -87,6 +94,28 @@ export function parseSubscribedAppIds(body: unknown): string[] {
   return [...new Set(data.map((d) => d?.id).filter((id): id is string => typeof id === "string" && id.length > 0))];
 }
 
+/** Добавить желательные поля к уже подписанным. Любой отказ — вернуть прежний список: на обязательные это не влияет. */
+const optionalRefusedUntil = new Map<string, number>();
+async function addOptionalInstagramFields(token: string, current: string[]): Promise<string[]> {
+  const missing = OPTIONAL_INSTAGRAM_FIELDS.filter((f) => !current.includes(f));
+  if (!missing.length) return current;
+  // Meta отказала в желательном поле — не дёргаем её каждый обход: повтор через сутки.
+  const key = createHash("sha256").update(token).digest("hex").slice(0, 16);
+  if ((optionalRefusedUntil.get(key) ?? 0) > Date.now()) return current;
+  optionalRefusedUntil.set(key, Date.now() + 24 * 60 * 60_000);
+  const fields = [...new Set([...current, ...REQUIRED_INSTAGRAM_FIELDS, ...missing])];
+  try {
+    const req = instagramRequest(instagramApiUrl(`/${GRAPH_VERSION}/me/subscribed_apps?subscribed_fields=${encodeURIComponent(fields.join(","))}`), token);
+    const res = await fetch(req.url, { method: "POST", headers: req.headers, signal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
+    const body = await readJson(res);
+    if (!res.ok || (body as { success?: unknown } | null)?.success === false) return current;
+    optionalRefusedUntil.delete(key);
+    return fields;
+  } catch {
+    return current;
+  }
+}
+
 /** Проверить подписку одного маркера и, если чего-то не хватает, подписать заново. */
 export async function ensureInstagramSubscription(token: string): Promise<SubscriptionOutcome> {
   try {
@@ -98,7 +127,7 @@ export async function ensureInstagramSubscription(token: string): Promise<Subscr
     const current = parseSubscribedFields(getBody);
     const appIds = parseSubscribedAppIds(getBody);
     const missing = REQUIRED_INSTAGRAM_FIELDS.filter((f) => !current.includes(f));
-    if (missing.length === 0) return { status: "ok", fields: current, appIds };
+    if (missing.length === 0) return { status: "ok", fields: await addOptionalInstagramFields(token, current), appIds };
 
     const fields = [...new Set([...current, ...REQUIRED_INSTAGRAM_FIELDS])];
     const postReq = instagramRequest(
@@ -113,7 +142,7 @@ export async function ensureInstagramSubscription(token: string): Promise<Subscr
     const postBody = await readJson(postRes);
     const success = (postBody as { success?: unknown } | null)?.success;
     if (!postRes.ok || success === false) return { status: "failed", error: errorText(postRes.status, postBody) };
-    return { status: "restored", missing: [...missing], fields, appIds };
+    return { status: "restored", missing: [...missing], fields: await addOptionalInstagramFields(token, fields), appIds };
   } catch (err) {
     return { status: "failed", error: describeError(err) };
   }

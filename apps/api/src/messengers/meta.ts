@@ -1034,6 +1034,8 @@ export function whatsappServiceEventReason(msg: WhatsAppIncomingMessage): string
   if (msg.context?.id?.startsWith("wacid.") && !whatsappMessageHasHumanContent(msg)) return "ответ на звонок";
   if (msg.type === "system") return "системное уведомление Meta";
   if (msg.type === "request_welcome") return "человек открыл чат, ещё не написал";
+  // Клиент исправил прежнее сообщение (24.12.2026) — не новая реплика: правку разбирает lib/messageEdits.ts.
+  if (msg.type === "edit") return "клиент исправил сообщение";
   return null;
 }
 
