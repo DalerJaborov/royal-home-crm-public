@@ -8673,6 +8673,9 @@ model Settings {
   mustReachEnabled             Boolean  @default(true)
   /// Когда правило включили: заявки раньше этой минуты не трогаются. Выключили — null; включили снова — «сейчас».
   mustReachSince               DateTime? @default(now())
+  /// КЛИЕНТ ИЗ КОРЗИНЫ НАПИСАЛ СНОВА В ТОТ ЖЕ ЧАТ (24.12.2026, lib/trashReturn.ts). ВКЛ: после ответа бота карточка
+  /// возвращается сама (дверь lib/restoreClient.ts); выкл: только уведомление руководству.
+  trashReturnOnMessageEnabled  Boolean  @default(true)
   outboundRedialEnabled        Boolean  @default(false)
   /// Порядок «сначала клиент» (звонит робот, потом соединяет с агентом). ВЫКЛ: всегда «сначала агент».
   /// Не проверен живым звонком; включать только под присмотром.
