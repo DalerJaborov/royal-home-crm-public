@@ -1028,6 +1028,7 @@ function TeamMemberDetailMobile(props: SharedProps) {
                 <h1 className="n">{data.agent.fullName}</h1>
                 <div className="tags">
                   <span className="chip lav">{ROLE_LABELS[data.agent.role]}</span>
+                  {member?.isTrainee && <span className="chip">стажёр</span>}
                   {!data.agent.isActive && <span className="chip crit">деактивирован</span>}
                   {liveData && <span className={liveData.now.online ? "chip lime" : "chip"}>{liveData.now.online ? "в сети" : liveData.now.lastSeenAt ? `был(а) ${relativeTime(liveData.now.lastSeenAt)}` : "не в сети"}</span>}
                   {liveData && deviceKindLabel(liveData.now.device) && <span className="chip">{deviceKindLabel(liveData.now.device)}</span>}

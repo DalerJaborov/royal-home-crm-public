@@ -38,6 +38,7 @@ export const EXTRA_ADMIN_TOOL_NAMES = [
   "pin_group_message",
   "delete_group_messages",
   "resend_newcomer_links",
+  "send_academy_invite",
 ] as const;
 
 export const ADMIN_TOOL_NAMES: readonly string[] = [
@@ -52,6 +53,8 @@ export const ADMIN_DANGEROUS_TOOL_NAMES: readonly string[] = [
   "create_staff",
   "issue_staff_telegram_link",
   "resend_newcomer_links",
+  // Ссылка в Академию — доступ к урокам компании (24.12.2026).
+  "send_academy_invite",
   // Ссылка в группу — это доступ к переписке команды (ревью 29.11.2026, М3).
   "invite_to_group",
   "delete_staff",

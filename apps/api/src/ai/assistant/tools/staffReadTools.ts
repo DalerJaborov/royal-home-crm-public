@@ -9,7 +9,7 @@ import {
   type Role,
 } from "@royal-home/shared";
 import { prisma } from "../../../db.js";
-import { findStaffByName } from "../../../lib/agentNameLookup.js";
+import { findStaffByName, findStaffByPhone, looksLikeStaffPhone } from "../../../lib/agentNameLookup.js";
 import { availabilityOf } from "../../../lib/agentAvailability.js";
 import { dushanbeDateTimeString } from "../../../lib/dushanbeTime.js";
 import { agentLoadCounts, NO_LOAD } from "../../../lib/agentLoad.js";
@@ -62,12 +62,12 @@ export const listStaffTool: AssistantReadToolPlugin = {
   statusPhrase: "Смотрю команду…",
   description:
     "Список сотрудников CRM (раздел «Команда»): имя, роль, работает / заморожен / отключён, agentId для других действий. query — " +
-    "часть имени; status — active (по умолчанию), frozen, inactive, all. Зови перед любым действием с сотрудником, чтобы взять agentId; " +
+    "часть имени или номер телефона в любой записи (+992…, 0…, 00992…, девять цифр, последние 7 цифр); status — active (по умолчанию), frozen, inactive, all. Зови перед любым действием с сотрудником, чтобы взять agentId; " +
     "если подходят несколько — покажи и спроси, не выбирай сам.",
   parameters: {
     type: "object",
     properties: {
-      query: { type: "string", description: "Имя или фамилия, можно часть" },
+      query: { type: "string", description: "Имя или фамилия (можно часть) или номер телефона сотрудника, как написал человек" },
       status: { type: "string", enum: ["active", "frozen", "inactive", "all"] },
     },
   },
@@ -89,7 +89,11 @@ export const listStaffTool: AssistantReadToolPlugin = {
     }>;
     let ids: Set<string> | null = null;
     if (args.query) {
-      const match = await findStaffByName(args.query, { includeInactive: true });
+      // Номер (24.12.2026): ищем по номеру тем же правилом, что при заведении. Номер — личное: по нему ищут только те,
+      // кто и так видит команду целиком (agents.manage, team.viewFull), остальным запрос-номер ничего не находит.
+      const byPhone = looksLikeStaffPhone(args.query);
+      if (byPhone && !(has(actor, "agents.manage") || has(actor, "team.viewFull"))) return { total: 0, staff: [], note: "По номеру ищут только руководители. Назовите имя" };
+      const match = byPhone ? await findStaffByPhone(args.query, { includeInactive: true }) : await findStaffByName(args.query, { includeInactive: true });
       ids = new Set(match.kind === "one" ? [match.agent.id] : match.kind === "many" ? match.candidates.map((c) => c.id) : []);
     }
     const filtered = rows

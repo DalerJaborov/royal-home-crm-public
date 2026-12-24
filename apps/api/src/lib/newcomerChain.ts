@@ -8,6 +8,7 @@ import { pickOnePartText, sendSms } from "./sms/index.js";
 import { staffNoticeRecipients } from "./staffSecurityNotify.js";
 import { logSystemError } from "./systemError.js";
 import { createTelegramLinkCode } from "./telegramLinkCode.js";
+import { academyInviteDm, issueAcademyInvite } from "./academyInvite.js";
 import { GroupInviteError, issueGroupInvite, onGroupInviteJoined, type JoinedInvite } from "./telegramGroupInvites.js";
 
 /**
@@ -19,10 +20,13 @@ import { GroupInviteError, issueGroupInvite, onGroupInviteJoined, type JoinedInv
  *     текст RU+TJ и ОДНА ссылка на `t.me/<бот>?start=<код привязки>`, код на 7 дней. Ссылку с кодом НЕ укорачиваем
  *     и в журнал СМС пишем без кода (ревью 29.11.2026, М8).
  *     Строка `NewcomerOnboarding` заводится ДО отправки: второй вызов СМС не продублирует.
- *  2. /start с кодом → привязка (lib/telegramAgentLink.ts) → `onNewcomerLinked` → приветствие и ссылка на одного
- *     в первую группу из `Settings.newcomerGroupChatIds` (Академия).
- *  3. Вошёл именно он (telegram/groupMembershipUpdates.ts сверяет telegramUserId; чужого убирает) → «Готово» и
- *     ссылка в следующую группу (Royal Home) → … → «Всё готово» и что дальше.
+ *  2. /start с кодом → привязка (lib/telegramAgentLink.ts) → `onNewcomerLinked` → приветствие и личная ссылка
+ *     в бот Академии (24.12.2026: Академия — бот, не группа; lib/academyInvite.ts, рубильник
+ *     `newcomerAcademyStepEnabled`; нет связи с Академией — общая ссылка «Подать заявку»), и сразу за ней — ссылка
+ *     в первую группу из `Settings.newcomerGroupChatIds` (группа Royal Home). Вход в Академию цепочку не держит:
+ *     Академия не сообщает CRM о входе, а застрявший на ней новичок не попал бы в группу.
+ *  3. Вошёл в группу именно он (telegram/groupMembershipUpdates.ts сверяет telegramUserId; чужого убирает) → «Готово»
+ *     и ссылка в следующую группу, если она есть → … → «Всё готово» и что дальше.
  *  4. Добивание (крон `newcomer-chain-nudge`): не открыл СМС за сутки — ОДНО повторное СМС; застрял на группе
  *     сутки — ОДНО напоминание в личке с новой ссылкой; руководству раз в день «кто не подключился».
  *
@@ -59,6 +63,10 @@ const TEXTS = {
     ru: "Готово, вы подключены к Шабнам. Пишите или надиктуйте просьбу, я помогу с CRM.",
     tg: "Тайёр, шумо ба Шабнам пайваст шудед. Дархостатонро нависед ё бо овоз гӯед, дар CRM ёрӣ медиҳам.",
   }),
+  afterAcademy: (group: string) => ({
+    ru: `Следующий шаг: вступите в «${group}». Ссылка только для вас, сработает один раз:`,
+    tg: `Қадами навбатӣ: ба «${group}» ҳамроҳ шавед. Ссылка танҳо барои шумо, як бор кор мекунад:`,
+  }),
   nudge: (group: string) => ({
     ru: `Напоминаю: вы ещё не вступили в «${group}». Вот новая ссылка, только для вас:`,
     tg: `Хотиррасонӣ: шумо ҳанӯз ба «${group}» ҳамроҳ нашудаед. Ин ссылкаи нав, танҳо барои шумо:`,
@@ -76,7 +84,8 @@ async function newcomerGroups(): Promise<{ chatId: string; name: string }[]> {
   const titles = new Map(
     (await prisma.telegramGroupBotRights.findMany({ where: { chatId: { in: ids } }, select: { chatId: true, title: true } })).map((r) => [r.chatId, r.title]),
   );
-  return ids.map((chatId, i) => ({ chatId, name: titles.get(chatId) ?? (i === 0 ? "Академия" : i === 1 ? "Группа Royal Home" : `Группа №${i + 1}`) }));
+  // Академия — бот, а не группа (24.12.2026): запасное имя группы без названия — «Группа Royal Home», дальше по номеру.
+  return ids.map((chatId, i) => ({ chatId, name: titles.get(chatId) ?? (i === 0 ? "Группа Royal Home" : `Группа №${i + 1}`) }));
 }
 
 async function eligibleAgent(agentId: string) {
@@ -186,6 +195,7 @@ export async function advanceNewcomer(agentId: string, opts: { now?: Date; joine
   const groups = await newcomerGroups();
   let idx = row.groupIndex;
   let prev = opts.joined ?? null;
+  const academySent = await academyStep(agent, row, now);
   while (idx < groups.length) {
     const group = groups[idx]!;
     try {
@@ -195,7 +205,13 @@ export async function advanceNewcomer(agentId: string, opts: { now?: Date; joine
         idx += 1;
         continue;
       }
-      const text = opts.nudge ? TEXTS.nudge(group.name) : idx === 0 && !prev ? TEXTS.first(firstName(agent.fullName), group.name) : prev ? TEXTS.next(prev, group.name) : TEXTS.first(firstName(agent.fullName), group.name);
+      const text = opts.nudge
+        ? TEXTS.nudge(group.name)
+        : prev
+          ? TEXTS.next(prev, group.name)
+          : academySent
+            ? TEXTS.afterAcademy(group.name)
+            : TEXTS.first(firstName(agent.fullName), group.name);
       await dm(agent.telegramChatId, text, out.invite.link);
       await prisma.newcomerOnboarding.update({ where: { agentId }, data: { status: "in_groups", groupIndex: idx, stepAt: now, lastError: null } });
       return "in_groups";
@@ -206,9 +222,53 @@ export async function advanceNewcomer(agentId: string, opts: { now?: Date; joine
       return "stuck";
     }
   }
-  await dm(agent.telegramChatId, groups.length === 0 ? TEXTS.onlyShabnam() : TEXTS.done(prev));
+  await dm(agent.telegramChatId, groups.length === 0 && !academySent ? TEXTS.onlyShabnam() : TEXTS.done(prev));
   await prisma.newcomerOnboarding.update({ where: { agentId }, data: { status: "done", groupIndex: groups.length, doneAt: now, stepAt: now, lastError: null } });
   return "done";
+}
+
+/** Причина «заблокирован в Академии» — решение Академии: шаг закрыт, повторов нет (в отличие от сбоя отправки). */
+export const ACADEMY_BLOCKED_REASON = "в Академии этот человек заблокирован: ссылку не отправила";
+
+/**
+ * Шаг «Академия» (24.12.2026): один раз на новичка, сразу после подключения Шабнам. Метка academySentAt ставится
+ * условным апдейтом ДО отправки: два процесса не пришлют две ссылки.
+ *
+ * Не дошло в Telegram (бот остановлен, сеть): метка снимается, причина пишется в academyError (своё поле — шаг групп
+ * затирает lastError), и шаг повторяется при следующем заходе цепочки — вход в группу, напоминание через сутки
+ * (nudgeNewcomers), «пришли ссылки ещё раз» директора. Причину директор видит в newcomer_status и в итоге дня.
+ * Заблокирован в Академии — решение Академии: academyError = ACADEMY_BLOCKED_REASON, повторов нет.
+ * Возвращает true, если сообщение про Академию ушло.
+ */
+async function academyStep(
+  agent: { id: string; fullName: string; telegramChatId: string | null },
+  row: { status: string; academySentAt: Date | null; academyError: string | null },
+  now: Date,
+): Promise<boolean> {
+  if (row.academySentAt || !agent.telegramChatId) return false;
+  const retry = row.academyError !== null && row.academyError !== ACADEMY_BLOCKED_REASON;
+  if (row.status !== "linked" && !retry) return false;
+  if (!(await automationSwitchOn("newcomerAcademyStepEnabled"))) return false;
+  const claimed = await prisma.newcomerOnboarding.updateMany({ where: { agentId: agent.id, academySentAt: null }, data: { academySentAt: now } });
+  if (claimed.count !== 1) return false;
+  const invite = await issueAcademyInvite(agent);
+  if (invite.kind === "blocked") {
+    await prisma.newcomerOnboarding.update({ where: { agentId: agent.id }, data: { academySentAt: null, academyError: ACADEMY_BLOCKED_REASON } });
+    return false;
+  }
+  const sent = await dm(agent.telegramChatId, academyInviteDm(invite, firstName(agent.fullName), row.status === "linked"), invite.link);
+  if (!sent) {
+    await prisma.newcomerOnboarding.update({ where: { agentId: agent.id }, data: { academySentAt: null, academyError: "ссылка в Академию не дошла в Telegram: попробую снова на следующем шаге" } });
+    return false;
+  }
+  await prisma.newcomerOnboarding.update({ where: { agentId: agent.id }, data: { academyError: null } });
+  await markAcademyInvited(agent.id, now);
+  return true;
+}
+
+/** Человеку отдали ссылку в Академию (любым путём) — для увольнения: тогда его надо закрыть и в боте Академии. */
+export async function markAcademyInvited(agentId: string, now: Date = new Date()): Promise<void> {
+  await prisma.agent.update({ where: { id: agentId }, data: { academyInvitedAt: now } }).catch(() => undefined);
 }
 
 /** Шаг 3: вошёл по ссылке именно он (сверено в telegram/groupMembershipUpdates.ts). */
@@ -257,6 +317,34 @@ export async function resendNewcomerLinks(agentId: string, now: Date = new Date(
   return { kind: "telegram" };
 }
 
+/**
+ * Директор: «добавь N в Академию», «пришли N ссылку в Академию» (24.12.2026). Любому действующему сотруднику, не только
+ * новичку. Подключён к Шабнам — ссылка ему в личку; не подключён — ссылка возвращается директору, чтобы переслать
+ * (СМС ради этого не тратим). Ссылка та же, что уже выдана этому сотруднику (дверь Академии идемпотентна).
+ */
+export async function sendAcademyInvite(agentId: string, now: Date = new Date()): Promise<
+  | { kind: "telegram"; personal: boolean }
+  | { kind: "link"; link: string; personal: boolean }
+  | { kind: "blocked" }
+  | { kind: "not_eligible" }
+  | { kind: "failed"; detail: string }
+> {
+  const agent = await eligibleAgent(agentId);
+  if (!agent) return { kind: "not_eligible" };
+  const invite = await issueAcademyInvite(agent);
+  if (invite.kind === "blocked") return { kind: "blocked" };
+  const personal = invite.kind === "personal";
+  if (!agent.telegramChatId) {
+    await markAcademyInvited(agentId, now);
+    return { kind: "link", link: invite.link, personal };
+  }
+  const sent = await dm(agent.telegramChatId, academyInviteDm(invite, firstName(agent.fullName), false), invite.link);
+  if (!sent) return { kind: "failed", detail: "Telegram не принял сообщение (возможно, сотрудник остановил бота)" };
+  await prisma.newcomerOnboarding.updateMany({ where: { agentId, academySentAt: null }, data: { academySentAt: now, academyError: null } });
+  await markAcademyInvited(agentId, now);
+  return { kind: "telegram", personal };
+}
+
 const STEP_WORD: Record<string, string> = {
   sms_sent: "не открыл ссылку из СМС",
   sms_failed: "СМС не ушло",
@@ -275,12 +363,17 @@ export interface NewcomerStatusRow {
   since: Date;
   smsCount: number;
   error: string | null;
+  /** Почему ссылка в Академию не ушла (null — ушла или шага не было). */
+  academyProblem: string | null;
 }
 
 /** «Кто не подключился»: незавершённые цепочки (или все за N дней). */
 export async function listNewcomers(opts: { includeDone?: boolean; take?: number } = {}): Promise<NewcomerStatusRow[]> {
   const rows = await prisma.newcomerOnboarding.findMany({
-    where: opts.includeDone ? { status: { not: "stopped" } } : { status: { notIn: ["done", "stopped"] } },
+    // Цепочка закончена, а ссылка в Академию так и не ушла — тоже показываем: директору решать.
+    where: opts.includeDone
+      ? { status: { not: "stopped" } }
+      : { OR: [{ status: { notIn: ["done", "stopped"] } }, { status: "done", academySentAt: null, academyError: { not: null } }] },
     orderBy: { createdAt: "desc" },
     take: Math.min(opts.take ?? 30, 100),
   });
@@ -300,6 +393,7 @@ export async function listNewcomers(opts: { includeDone?: boolean; take?: number
       since: r.stepAt,
       smsCount: r.smsCount,
       error: r.lastError,
+      academyProblem: r.academySentAt ? null : r.academyError,
     }));
 }
 
@@ -352,7 +446,7 @@ export async function newcomerDailySummary(now: Date = new Date()): Promise<numb
     title: `Новички не подключились: ${rows.length}`,
     body: rows
       .slice(0, 10)
-      .map((r) => `• ${r.fullName}: ${r.step}${r.group ? ` («${r.group}»)` : ""}${r.error && r.status !== "in_groups" ? `: ${r.error.slice(0, 80)}` : ""}`)
+      .map((r) => `• ${r.fullName}: ${r.step}${r.group ? ` («${r.group}»)` : ""}${r.error && r.status !== "in_groups" ? `: ${r.error.slice(0, 80)}` : ""}${r.academyProblem ? `; Академия: ${r.academyProblem.slice(0, 80)}` : ""}`)
       .join("\n")
       .concat("\nСкажите Шабнам: «пришли новичку ссылки ещё раз».")
       .slice(0, 1500),

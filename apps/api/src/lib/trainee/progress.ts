@@ -12,6 +12,7 @@ import { prisma } from "../../db.js";
 import { logSystemAudit } from "../audit.js";
 import { loadTraineeSettings, mutateTraineeConfig, type TraineeConfig } from "./config.js";
 import { invalidateTrainingScopeCache } from "./trainingScope.js";
+import { TRAINEE_ROLE_ERROR } from "./eligibility.js";
 
 export interface TraineeProgress {
   agentId: string;
@@ -81,7 +82,7 @@ export async function setTraineeStatus(agentId: string, trainee: boolean, actorI
     const agent = await tx.agent.findUnique({ where: { id: agentId }, select: { id: true, fullName: true, role: true, isActive: true, isTrainee: true } });
     if (!agent) return { ok: false as const, error: "Сотрудник не найден" };
     if (!agent.isActive) return { ok: false as const, error: `${agent.fullName} отключён` };
-    if (trainee && agent.role !== "AGENT") return { ok: false as const, error: "Стажёром может быть только агент по продажам" };
+    if (trainee && agent.role !== "AGENT") return { ok: false as const, error: TRAINEE_ROLE_ERROR };
     if (agent.isTrainee === trainee) return { ok: true as const, fullName: agent.fullName, changed: false };
     if (trainee) {
       // Действующий агент со своими живыми клиентами стажёром не становится, пока их не передали: иначе клиенты

@@ -749,6 +749,26 @@ describe("рубильник выключен (по умолчанию): дир�
     expect((await auditOf("ASSISTANT_CREATE_STAFF", created.id))?.meta).toMatchObject({ stepUpWaived: true, channel: "telegram" });
   });
 
+  it("добавить стажёра (24.12.2026): карточка «Новый стажёр», учётка сразу стажёр — ни мига обычным агентом", async () => {
+    const newPhone = phone();
+    const pending = await broker.createPendingAssistantAction(await boss(), "create_staff", { fullName: `Стажёр${runId} Новый`, phone: newPhone, role: "AGENT", trainee: true });
+    expect(pending.preview.title).toContain("Новый стажёр");
+    expect(pending.preview.becomes.Стажёр).toBe("да, заявки не получает");
+    const bundleId = crypto.randomUUID();
+    await prisma.assistantAction.update({ where: { id: pending.id }, data: { bundleId } });
+    await pressAs(bundleId, bossTg);
+    expect(await statusOf(pending.id)).toBe("EXECUTED");
+    const created = await prisma.agent.findFirstOrThrow({ where: { phone: newPhone }, select: { id: true, isTrainee: true, traineeSince: true } });
+    expect(created.isTrainee).toBe(true);
+    expect(created.traineeSince).not.toBeNull();
+    // Обычный агент: карточка всё равно говорит прямо, что заявки пойдут сразу.
+    const plain = await broker.createPendingAssistantAction(await boss(), "create_staff", { fullName: `Агент${runId} Обычный`, phone: phone(), role: "AGENT" });
+    expect(plain.preview.becomes.Стажёр).toBe("нет, сразу получает заявки клиентов");
+    // Стажёр — только агент по продажам: карточка не собирается вовсе.
+    await expect(broker.createPendingAssistantAction(await boss(), "create_staff", { fullName: `Стажёр${runId} Менеджер`, phone: phone(), role: "MANAGER", trainee: true }))
+      .rejects.toMatchObject({ status: 400 });
+  });
+
   it("отключить сотрудника: isActive=false без кода, учётка не удалена; руководству сообщение", async () => {
     const target = await agent(`Цельотключить${runId}`, "AGENT");
     const { actionId, bundleId } = await bossCard("update_staff", { agentId: target.id, changes: { isActive: false } });
