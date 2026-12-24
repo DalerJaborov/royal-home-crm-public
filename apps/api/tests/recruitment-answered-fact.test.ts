@@ -20,8 +20,11 @@ function fixture() {
   const row = { id: partId, ticketEventKey: earlierEvent, sourceKey: earlierEvent, fenceJson: fence,
     endpointScopeId: fence.endpoint.endpointScopeId, claimRevision: 1n, syntheticText: text,
     attempts: [{ endpointScopeId: fence.endpoint.endpointScopeId, claimRevision: 1n }] };
-  const read = vi.fn().mockResolvedValue(row);
-  return { messages, row, read, tx: { customerOutboxPart: { findFirst: read } } as unknown as TxClient,
+  const read = vi.fn().mockResolvedValue(row), floor = vi.fn().mockResolvedValue([{ floor: null }]);
+  return { messages, row, read, floor,
+    // Порог памяти (lib/customerMemoryContinuity.ts): рубильник включён, разрывов памяти нет.
+    tx: { customerOutboxPart: { findFirst: read }, settings: { findUnique: vi.fn().mockResolvedValue({ botMemoryAcrossCardChangesEnabled: true }) },
+      $queryRaw: floor } as unknown as TxClient,
     source: { fence, eventKey, order: "20" } };
 }
 describe("accepted recruitment question source", () => {
@@ -32,6 +35,12 @@ describe("accepted recruitment question source", () => {
       inquiryId: fence.inquiryId, status: "ACCEPTED", sourceKind: "BOT_TURN", mode: "LIVE",
       projectionRecordedAt: { not: null }, ticket: { is: { order: { lt: 20n } } },
     }) }));
+  });
+  it("keeps the question after the card or agent changed, but not across a memory break", async () => {
+    const f = fixture(), source = { ...f.source, fence: { ...fence, bindingRevision: "3", ownershipEpoch: "2" } };
+    expect(await readRecruitmentAnsweredFactTx(f.tx, source, f.messages)).toBe("age");
+    f.floor.mockResolvedValue([{ floor: "2" }]);
+    expect(await readRecruitmentAnsweredFactTx(f.tx, source, f.messages)).toBeNull();
   });
   it("does not infer a question from unaccepted/native-only text or an interrupted exchange", async () => {
     const f = fixture(); f.read.mockResolvedValue(null);

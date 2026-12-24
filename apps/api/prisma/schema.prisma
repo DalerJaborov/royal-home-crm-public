@@ -1042,11 +1042,26 @@ model CustomerInquiry {
   actions CustomerAction[]
   voiceSessions LiveVoiceSession[]
   deliveryParts CustomerOutboxPart[]
+  memoryBreaks CustomerMemoryBreak[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([endpointScopeId, peerId, threadId])
   @@index([closedAt, ownerMode])
+}
+
+/// РАЗРЫВ ПАМЯТИ БОТА (поток V, 24.12.2026): чат перепривязан к другому человеку (карточка или досье сменились с
+/// непустого, досье слито, сменился собеседник). Прошлые реплики с ревизией привязки ниже последнего разрыва боту не
+/// показываются (lib/customerMemoryContinuity.ts). Пишут только триггеры базы; строки не меняются (UPDATE запрещён).
+model CustomerMemoryBreak {
+  id              String          @id @default(dbgenerated("(gen_random_uuid())::text"))
+  inquiryId       String
+  inquiry         CustomerInquiry @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  bindingRevision BigInt
+  reason          String
+  createdAt       DateTime        @default(now())
+
+  @@index([inquiryId, bindingRevision])
 }
 
 /// One global rollout policy. Expand starts OFF/compat; cutover needs a separate release.
@@ -8686,6 +8701,9 @@ model Settings {
   /// ДОСЬЕ СОБЕСЕДНИКА В ЧАТАХ ЯДРА (24.12.2026, lib/conversationDossier.ts). ВКЛ: новый чат получает досье при создании,
   /// старый — после хода (не посреди: смена привязки удержала бы ответ); туда же роль, район, комнаты, бюджет и фото профиля.
   chatDossierEnabled           Boolean  @default(true)
+  /// ПАМЯТЬ БОТА ПОСЛЕ СМЕНЫ АГЕНТА ИЛИ КАРТОЧКИ (поток V, 24.12.2026, lib/customerMemoryContinuity.ts). ВКЛ: прошлые слова
+  /// клиента, ответы бота и показанные варианты переживают смену агента, заявку, Корзину и привязку карточки; права — строго.
+  botMemoryAcrossCardChangesEnabled Boolean @default(true)
   outboundRedialEnabled        Boolean  @default(false)
   /// Порядок «сначала клиент» (звонит робот, потом соединяет с агентом). ВЫКЛ: всегда «сначала агент».
   /// Не проверен живым звонком; включать только под присмотром.

@@ -26,8 +26,8 @@ import { decodeCustomerAgentMediaObservation } from "./customerAgentMediaObserva
 import { customerAgentIntake } from "../ai/customerAgentIntake.js";
 import { customerAgentMemoryText } from "../ai/customerAgentAnswer.js";
 import { readRecruitmentAnsweredFactTx } from "./recruitmentAnsweredFact.js";
-import { readOwnedCustomerIntakeContinuity } from "./customerOwnedIntakeContinuity.js";
 import { readApprovedCustomerWordRevisions } from "./customerAgentRevisionAdvance.js";
+import { customerMemoryRevisionsContinue, readCustomerMemoryFloor, type CustomerMemoryFloor } from "./customerMemoryContinuity.js";
 
 export interface CustomerAgentMemoryCandidate {
   role: "user" | "assistant"; text: string; observedAt: number; stableKey: string;
@@ -91,11 +91,22 @@ async function readSentLineDigests(principal: CustomerPrincipal, before: Date): 
   return [...digests];
 }
 /** Epoch relation only, NOT a public read/write grant. Same-IN semantic
- * counters can advance; controller/scope/binding may never be adopted anew. */
-export function customerMemoryFenceMatches(old: CustomerFence, current: CustomerFence): boolean {
+ * counters can advance; controller/scope/binding may never be adopted anew.
+ * EXACT: the current input itself and carried/executed earlier inputs of the same burst. */
+export function customerExactFenceMatches(old: CustomerFence, current: CustomerFence): boolean {
   return old.inquiryId === current.inquiryId && old.nativeId === current.nativeId &&
     isDeepStrictEqual(old.endpoint, current.endpoint) && old.ownerToken === current.ownerToken &&
     old.ownershipEpoch === current.ownershipEpoch && old.bindingRevision === current.bindingRevision &&
+    old.scopeRevision === current.scopeRevision && old.policyRevision === current.policyRevision &&
+    BigInt(old.stateRevision) <= BigInt(current.stateRevision) && BigInt(old.intentRevision) <= BigInt(current.intentRevision);
+}
+/** HISTORY TEXT only (customer words, delivered bot lines): the same inquiry, chat, endpoint, controller token, scope
+ * and policy; binding/ownership may have grown for the same person (agent change, lead card, Trash, manual link),
+ * never across a memory break (new peer or card deleted for good). Never a consent, action or send grant. */
+export function customerMemoryFenceMatches(old: CustomerFence, current: CustomerFence, floor: CustomerMemoryFloor): boolean {
+  return old.inquiryId === current.inquiryId && old.nativeId === current.nativeId &&
+    isDeepStrictEqual(old.endpoint, current.endpoint) && old.ownerToken === current.ownerToken &&
+    customerMemoryRevisionsContinue(old, current, floor) &&
     old.scopeRevision === current.scopeRevision && old.policyRevision === current.policyRevision &&
     BigInt(old.stateRevision) <= BigInt(current.stateRevision) && BigInt(old.intentRevision) <= BigInt(current.intentRevision);
 }
@@ -109,7 +120,7 @@ async function readTicket(eventKey: string) {
   return prisma.customerPropertyIngressTicket.findUnique({ where: { eventKey }, select: ticketSelect });
 }
 type Current = { principal: CustomerPrincipal; ticket: NonNullable<MemoryTicket>; revision: Readonly<CustomerAgentRevision>;
-  input: NonNullable<ReturnType<typeof inspectAuthenticatedCustomerInput>> };
+  input: NonNullable<ReturnType<typeof inspectAuthenticatedCustomerInput>>; floor: CustomerMemoryFloor };
 /** Read-only continuity through the actual append-only owner publication chain.
  * It does not renew a historical event, assistant promise, consent or receipt.
  * Both tickets must still belong to the SAME immutable CORE DM assignment. */
@@ -120,8 +131,7 @@ async function approvedOwnWordRevisions(current: Current): Promise<ReadonlySet<s
     receivedAt:current.ticket.receivedAt,policyRevision:current.principal.authority.fence.policyRevision});
 }
 function historicalText(row: NonNullable<MemoryTicket>, current: Current, ownWordsOnly = false,
-  priorRevisions: ReadonlySet<string> = new Set(),
-  intakeContinuity?: Awaited<ReturnType<typeof readOwnedCustomerIntakeContinuity>>): string | null {
+  priorRevisions: ReadonlySet<string> = new Set()): string | null {
   try {
     const p = current.principal, f = p.authority.fence;
     const approvedPrior = row.agentRevisionId !== current.revision.id && !!row.agentRevisionId &&
@@ -139,9 +149,9 @@ function historicalText(row: NonNullable<MemoryTicket>, current: Current, ownWor
     const envelope = decryptCustomerIngressEnvelope({ version: 1, eventKey: row.eventKey, order: row.order.toString(),
       scopeKey: row.scopeKey, endpointScopeId: row.endpointScopeId, payloadHash: row.payloadHash }, row.payloadCiphertext);
     const origin = decryptCustomerFinalOrigin(row.originCiphertext), i = origin.input;
-    const ownIntakeBinding = !!intakeContinuity && i.acceptedFence.bindingRevision === intakeContinuity.bindingRevision &&
-      i.acceptedFence.ownershipEpoch === intakeContinuity.ownershipEpoch;
-    const wordFence = ownIntakeBinding ? { ...i.acceptedFence, bindingRevision: f.bindingRevision, ownershipEpoch: f.ownershipEpoch } : i.acceptedFence;
+    // An agent change, lead card, Trash return or manual link grows the binding for the SAME person: the history fence
+    // (customerMemoryContinuity.ts) covers it; the former new_lead-only bridge never matched live leads (0 new_lead on prod).
+    const wordFence = i.acceptedFence;
     if (origin.eventKey !== row.eventKey || origin.order !== row.order.toString() || origin.scopeKey !== row.scopeKey ||
         origin.originalConversationId !== row.originalConversationId || origin.payloadHash !== row.payloadHash ||
         i.inputText !== envelope.payload.inputText || i.eventId !== envelope.payload.eventId || i.eventKind !== envelope.payload.eventKind ||
@@ -158,13 +168,13 @@ function historicalText(row: NonNullable<MemoryTicket>, current: Current, ownWor
         !i.verifierCredential || !isDeepStrictEqual(i.verifierCredential, current.input.verifierCredential) ||
         !isDeepStrictEqual(i.verifierCredential, envelope.verification.verifierCredential) ||
         i.issuerSource !== current.input.issuerSource || envelope.verification.issuerSource !== i.issuerSource ||
-        !(customerMemoryFenceMatches(wordFence, f) || approvedPrior &&
+        !(customerMemoryFenceMatches(wordFence, f, current.floor) || approvedPrior &&
           BigInt(i.acceptedFence.policyRevision) < BigInt(f.policyRevision) &&
-          customerMemoryFenceMatches({ ...wordFence, policyRevision: f.policyRevision }, f))) return null;
+          customerMemoryFenceMatches({ ...wordFence, policyRevision: f.policyRevision }, f, current.floor))) return null;
     // Audit decryption ONLY. Never recover/brand this old input or renew age.
     // Prior versions contribute literal customer words only. Their model media
     // observations and old assistant output remain excluded from this bridge.
-    if (ownWordsOnly || approvedPrior || ownIntakeBinding) return i.inputText.trim();
+    if (ownWordsOnly || approvedPrior) return i.inputText.trim();
     const attachment = customerDmAttachmentInput(envelope.payload);
     if (row.mediaObservationVersion === 1 && row.mediaObservationCiphertext && row.mediaObservedAt && row.agentRevisionId && row.providerOperationId) {
       const media = decodeCustomerAgentMediaObservation(row.mediaObservationCiphertext, { version: 1, eventKey: row.eventKey,
@@ -241,7 +251,7 @@ export async function loadCustomerAgentVerifiedDmContext(input: { principal: unk
           currentOrigin.input.inputText !== currentInput.inputText || currentOrigin.input.eventId !== currentInput.eventId ||
           currentOrigin.input.issuedAt !== currentInput.issuedAt || ticket.receivedAt.getTime() !== currentInput.issuedAt ||
           !isDeepStrictEqual(currentOrigin.input.verifierCredential, currentInput.verifierCredential) ||
-          !customerMemoryFenceMatches(currentOrigin.input.acceptedFence, principal.authority.fence)) {
+          !customerExactFenceMatches(currentOrigin.input.acceptedFence, principal.authority.fence)) {
         return { status: "held", reason: "original_context_changed" };
       }
       const stored = await prisma.customerAgentRevision.findUnique({ where: { id: ticket.agentRevisionId } });
@@ -255,7 +265,10 @@ export async function loadCustomerAgentVerifiedDmContext(input: { principal: unk
         const after = await revalidateCustomerPrincipal(principal);
         return after.status === "current" && alive() ? empty(after.snapshot.state.publicState) : { status: "held", reason: "original_context_changed" };
       }
-      const current: Current = { principal, ticket, revision, input: currentInput };
+      // Read between the two revalidations: a new memory break always raises bindingRevision, so the fence check
+      // after the reads catches a rebind that happened in between.
+      const floor = await readCustomerMemoryFloor(principal.authority.fence.inquiryId);
+      const current: Current = { principal, ticket, revision, input: currentInput, floor };
       const where = { conversationId: principal.scope.conversationId, originalConversationId: principal.scope.conversationId,
         scopeKey: principal.scope.scopeKey, endpointScopeId: principal.scope.endpointScopeId, tombstonedAt: null,
         order: { lt: ticket.order }, payloadVersion: 1, originVersion: 1,
@@ -264,8 +277,6 @@ export async function loadCustomerAgentVerifiedDmContext(input: { principal: unk
       const history = await prisma.customerPropertyIngressTicket.findMany({ where, select: ticketSelect, orderBy: { order: "desc" }, take: 50 });
       const priorRevisions = history.some(row => row.agentRevisionId && row.agentRevisionId !== revision.id)
         ? await approvedOwnWordRevisions(current) : new Set<string>();
-      const intakeContinuity = principal.knownContact.clientId
-        ? await readOwnedCustomerIntakeContinuity(prisma, principal.authority.fence) : null;
       if (!alive()) return { status: "held", reason: "context_deadline" };
       const parts = await prisma.customerOutboxPart.findMany({ where: {
         conversationId: principal.scope.conversationId, originalNativeId: principal.scope.conversationId,
@@ -279,7 +290,7 @@ export async function loadCustomerAgentVerifiedDmContext(input: { principal: unk
       const candidates: CustomerAgentMemoryCandidate[] = await readCustomerPublicOutreachMemory(principal);
       candidates.push(...await readCustomerRecruitmentRecoveryMemory(principal));
       for (const row of history) {
-        const text = historicalText(row, current, false, priorRevisions, intakeContinuity);
+        const text = historicalText(row, current, false, priorRevisions);
         if (text !== null) candidates.push({ role: "user", text, observedAt: row.receivedAt.getTime(), stableKey: `in:${row.order.toString().padStart(20, "0")}` });
       }
       const directorRuleTexts = parts.length ? await loadDirectorRuleSpokenTexts() : [];
@@ -293,7 +304,7 @@ export async function loadCustomerAgentVerifiedDmContext(input: { principal: unk
               part.attempts[0].finishedAt > ticket.receivedAt ||
               customerDeliveryReceiptsSchema.parse(part.receiptRefsJson).length > 0) continue;
           const f = customerDeliveryFenceSchema.parse(part.fenceJson), transport = customerDeliveryTransportSchema.parse(part.transportJson);
-          if (!customerMemoryFenceMatches(f, principal.authority.fence) || transport.endpointScopeId !== principal.scope.endpointScopeId ||
+          if (!customerMemoryFenceMatches(f, principal.authority.fence, floor) || transport.endpointScopeId !== principal.scope.endpointScopeId ||
               transport.accountId !== principal.scope.accountId || transport.channel !== principal.scope.channel ||
               transport.scopeRevision !== principal.authority.fence.scopeRevision || !before.snapshot.transport ||
               transport.transportKey !== before.snapshot.transport.transportKey) continue;
@@ -348,7 +359,7 @@ export async function loadCustomerAgentVerifiedDmContext(input: { principal: unk
       }, native.messages) : null;
       // The customer's own words of the wider history, oldest first: the intake and the dialogue language read the same list.
       const ownHistory = [...history].reverse().flatMap(row => {
-        const text = historicalText(row, current, true, priorRevisions, intakeContinuity);
+        const text = historicalText(row, current, true, priorRevisions);
         return text ? [minimizeCustomerAgentMemoryText(text)] : [];
       });
       const dialogueLanguage = customerDmDialogueLanguage(ownHistory);
@@ -364,7 +375,7 @@ export async function loadCustomerAgentVerifiedDmContext(input: { principal: unk
         turns: projectCustomerAgentMemory(candidates, revision.limits.maxInputChars),
         ...(dialogueLanguage ? { dialogueLanguage } : {}),
         intake: customerAgentIntake([...history].reverse().flatMap((row, index, chronological) => {
-          const text = historicalText(row, current, true, priorRevisions, intakeContinuity);
+          const text = historicalText(row, current, true, priorRevisions);
           const previous = chronological[index - 1], asked = previous ? replyAfter.get(previous.order.toString()) : undefined;
           return text ? [{ role: "user" as const, text: minimizeCustomerAgentMemoryText(text), ...(asked ? { askedBefore: asked } : {}) }] : [];
         }), minimizeCustomerAgentMemoryText(currentInput.inputText), "unknown", history[0] ? replyAfter.get(history[0].order.toString()) : undefined),

@@ -6,7 +6,7 @@ import { inspectAuthenticatedCustomerInput } from "./customerIngressAuthority.js
 import { decryptCustomerFinalOrigin } from "./customerOriginPayload.js";
 import { decryptCustomerIngressEnvelope } from "./customerIngressPayload.js";
 import { decodeCustomerAgentMediaObservation } from "./customerAgentMediaObservation.js";
-import { customerMemoryFenceMatches } from "./customerAgentVerifiedContext.js";
+import { customerExactFenceMatches } from "./customerAgentVerifiedContext.js";
 import type { CustomerAgentMediaPerception } from "../ai/customerAgentMediaPerception.js";
 
 /** A caption can arrive while its photo is still being perceived. Reuse only
@@ -42,7 +42,7 @@ export async function loadCustomerAdjacentVisualObservation(principal: CustomerP
         previous.issuerAccountId !== principal.scope.accountId || previous.issuerEndpointScopeId !== principal.scope.endpointScopeId ||
         previous.issuedAt !== row.receivedAt.getTime() || !isDeepStrictEqual(previous.verifierCredential, input.verifierCredential) ||
         !isDeepStrictEqual(previous.verifierCredential, envelope.verification.verifierCredential) ||
-        !customerMemoryFenceMatches(previous.acceptedFence, principal.authority.fence) ||
+        !customerExactFenceMatches(previous.acceptedFence, principal.authority.fence) ||
         previous.inputText !== envelope.payload.inputText || previous.eventId !== envelope.payload.eventId ||
         previous.channel !== envelope.payload.channel || previous.peer !== envelope.payload.peer ||
         previous.accountExternalId !== envelope.payload.accountExternalId || previous.eventKind !== envelope.payload.eventKind ||

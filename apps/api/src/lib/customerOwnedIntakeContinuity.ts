@@ -1,7 +1,8 @@
 import type { CustomerFence } from "@royal-home/shared";
 import type { CustomerStateDb } from "./customerState.js";
 
-/** Read-only relation for the exact new Client this inquiry's bridge created.
+/** Read-only relation for the exact new Client this inquiry's bridge created. Used by the contact action journal only;
+ * bot MEMORY across binding growth goes through customerMemoryContinuity.ts (stream V, 24.12.2026).
  * It permits remembering customer words/contact availability, never identity,
  * old consent, an executable input or delivery authority. Any native A→B→A,
  * deletion, takeover or later reassignment exceeds the exact expected deltas.
