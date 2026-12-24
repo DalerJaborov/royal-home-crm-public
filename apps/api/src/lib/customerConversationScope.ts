@@ -164,7 +164,13 @@ async function siblingWhatsappClient(db: Pick<TxClient, "$queryRaw">, rows: Read
 /** Scoped native row. Instagram/Facebook/website keep the global (channel, peer)
  * key (partial unique index), so a different account with the same raw peer is
  * held there. WhatsApp has one chat per our number (see whatsappChatPerNumber). */
-export async function ensureScopedBotConversation(db: ScopeDb, input: CustomerTransportEndpoint): Promise<{ id: string; accountId: string | null; transport: CustomerTransportReference }> {
+export async function ensureScopedBotConversation(db: ScopeDb, input: CustomerTransportEndpoint,
+  /**
+   * Досье собеседника для НОВОГО чата (lib/conversationDossier.ts): готовый id, найденный ДО транзакции
+   * (lib/conversationDossierAtCreate.ts, dossierForNewChat). Ссылка ложится в саму вставку, поэтому ревизия привязки не
+   * двигается. У существующего чата не применяется никогда. Не передан — чат без ссылки (досье найдут по признаку канала).
+   */
+  opts: { contactProfileId?: string | null } = {}): Promise<{ id: string; accountId: string | null; transport: CustomerTransportReference }> {
   const endpoint = await ensureCustomerEndpoint(db, input);
   let clientId: string | null = null;
   if (endpoint.channel === "WHATSAPP" && !await findScopedBotConversation(input, db)) {
@@ -188,14 +194,20 @@ export async function ensureScopedBotConversation(db: ScopeDb, input: CustomerTr
       if (collision[0]?.conflict) throw new CustomerScopeDenied("compat_collision");
     }
   }
+  // Ссылка на досье — только во вставке (ON CONFLICT DO NOTHING: существующий чат её не получает). Досье запирается FOR SHARE
+  // и берётся, только если оно не слито: слияние запирает обе записи FOR UPDATE до перепривязки (contactProfiles.ts), так что
+  // чат не может навсегда остаться со ссылкой на надгробие (ядро в таком чате молчит, customerState.ts).
+  const profileSql = opts.contactProfileId
+    ? Prisma.sql`(SELECT "id" FROM "ContactProfile" WHERE "id" = ${opts.contactProfileId} AND "mergedIntoId" IS NULL FOR SHARE)`
+    : Prisma.sql`NULL`;
   // Concurrent speculative inserts can collide with the scoped key (and, outside
   // WhatsApp, the global partial key); arbitrate without aborting the caller's
   // transaction. The exact scoped read below still rejects another installation:
   // no global-row fallback or account overwrite is permitted.
   await db.$executeRaw(Prisma.sql`
-    INSERT INTO "BotConversation" ("id", "endpointScopeId", "channel", "subscriberId", "accountId", "clientId", "messages", "leadDraft", "updatedAt")
+    INSERT INTO "BotConversation" ("id", "endpointScopeId", "channel", "subscriberId", "accountId", "clientId", "contactProfileId", "messages", "leadDraft", "updatedAt")
     VALUES (${randomUUID()}, ${endpoint.endpointScopeId}, ${endpoint.channel}, ${endpoint.subscriberId}, ${endpoint.accountId}, ${clientId},
-      '[]'::jsonb, '{"stage":"chatting"}'::jsonb, now())
+      ${profileSql}, '[]'::jsonb, '{"stage":"chatting"}'::jsonb, now())
     ON CONFLICT DO NOTHING`);
   const row = await findScopedBotConversation(input, db);
   if (!row) throw new CustomerScopeDenied("account_mismatch");

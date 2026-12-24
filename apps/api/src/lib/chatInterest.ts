@@ -94,44 +94,106 @@ function money(rawMax: number | null, rawMin: number | null): string | null {
   return null;
 }
 
-/** Сумма словами клиента из памяти оператора («650000», «650 тыс», «$55 000», «1,2 млн») — коротко или null. */
-function amountWords(value: unknown): string | null {
+/** Число и единица из слов клиента: «650 тыс», «1,2 млн», «1 миллион», «600 ҳазор», «55k». */
+const AMOUNT_RE = /(\d+(?:[.,]\d+)?)\s*(млн|миллион[а-я]*|mln|million|тыс[а-я]*\.?|ҳазор|хазор|hazor|k(?![a-z])|к(?![а-яёҳқғӯӣҷ]))?/giu;
+/** Между двумя числами диапазона: «500-700», «500 – 700», «от 500 до 700», «500 то 700». */
+const RANGE_GAP = /^\s*(?:-|–|—|до|то|to|\.\.\.?)\s*$/iu;
+const unitFactor = (unit: string | undefined): number | null =>
+  !unit ? null : /^(млн|миллион|mln|million)/iu.test(unit) ? 1_000_000 : 1000;
+
+/**
+ * Сумма словами клиента из памяти оператора — коротко, или null, если разобрать УВЕРЕННО нельзя (ревью 24.12.2026, п. 4:
+ * «от 500 до 700 тыс» давало «до 500», «600 ҳазор» и «1 миллион» — «до 600» и «до 1»). Факт уходит в досье, а досье читают
+ * старый бот и телефонный робот: лучше не написать ничего, чем написать неправду.
+ *  - одно число или диапазон из двух («500-700 тыс», «от 500 до 700 тыс»: единица последнего числа — на оба);
+ *  - число меньше тысячи без единицы и без валюты («500», «500-700») — неизвестно, сомони это или тысячи: null;
+ *  - три числа и больше, два числа без связки «до/-», диапазон наоборот, больше предела (номер телефона) — null.
+ */
+function amountWords(value: unknown): { text: string; bound: "range" | "min" | "max" | "unclear" } | null {
   if (typeof value !== "string") return null;
   const flat = value.replace(/(\d)[\s\u00a0](?=\d{3}(\D|$))/g, "$1");
-  const m = /(\d+(?:[.,]\d+)?)\s*(млн|mln|тыс|k|к(?![а-яё]))?/iu.exec(flat);
-  if (!m) return null;
-  const base = Number(m[1]!.replace(",", "."));
-  if (!Number.isFinite(base) || base <= 0) return null;
-  const unit = (m[2] ?? "").toLowerCase();
-  const n = unit === "млн" || unit === "mln" ? base * 1_000_000 : unit ? base * 1000 : base;
-  if (!sane(n)) return null;
-  return `${fmt(n)}${/\$|долл|usd|dollar/iu.test(value) ? " $" : ""}`;
+  const found = [...flat.matchAll(AMOUNT_RE)];
+  if (found.length === 0 || found.length > 2) return null;
+  const dollars = /\$|долл|usd|dollar/iu.test(value);
+  const units = found.map(m => unitFactor(m[2]));
+  if (found.length === 2) {
+    const gap = flat.slice(found[0]!.index! + found[0]![0].length, found[1]!.index!);
+    if (!RANGE_GAP.test(gap)) return null;
+    units[0] ??= units[1]!;
+    units[1] ??= units[0];
+  }
+  const amounts: number[] = [];
+  for (const [i, m] of found.entries()) {
+    const base = Number(m[1]!.replace(",", "."));
+    if (!Number.isFinite(base) || base <= 0) return null;
+    const n = base * (units[i] ?? 1);
+    if (!units[i] && !dollars && n < 1000) return null;
+    if (!sane(n)) return null;
+    amounts.push(n);
+  }
+  const cur = dollars ? " $" : "";
+  if (amounts.length === 1) return { text: `${fmt(amounts[0]!)}${cur}`, bound: singleBound(flat, found[0]!) };
+  if (amounts[0]! >= amounts[1]!) return null;
+  return { text: `от ${fmt(amounts[0]!)} до ${fmt(amounts[1]!)}${cur}`, bound: "range" };
 }
 
-interface OperatorMemory {
+/**
+ * Одно число: потолок или нижняя граница? «От 500 тыс» и «больше 500» — это «от», а не «до» (ревью 24.12.2026).
+ * Таджикские «аз», «зиёд», «кам», «боло» без второго числа читаются и так и так («аз 500 ҳазор зиёд не» — не больше) — не пишем.
+ */
+function singleBound(flat: string, found: RegExpMatchArray): "min" | "max" | "unclear" {
+  const before = flat.slice(0, found.index).toLowerCase();
+  const after = flat.slice(found.index! + found[0].length).toLowerCase();
+  if (/(?:^|[^а-яёҳқғӯӣҷ])(?:аз|зиёд|кам|боло)(?![а-яёҳқғӯӣҷ])/u.test(`${before} | ${after}`)) return "unclear";
+  if (/не\s+(?:больше|более|выше|дороже)(?:\s+чем)?\s*$/u.test(before)) return "max";
+  if (/(?:^|[^а-яё])(?:от|больше|более|выше|дороже|свыше|минимум|не\s+(?:меньше|менее|ниже|дешевле))(?:\s+чем)?\s*$/u.test(before)) return "min";
+  if (/^\s*[^\d,.;]{0,12}?(?:\+|и\s+(?:больше|более|выше|дороже)|минимум)/u.test(after)) return "min";
+  return "max";
+}
+
+/** Бюджет покупателя словами: одно число — «до X» (потолок) или «от X», диапазон — как сказал, неясно — ничего. */
+function buyerBudget(amount: ReturnType<typeof amountWords>): string | null {
+  if (!amount || amount.bound === "unclear") return null;
+  return amount.bound === "range" ? amount.text : `${amount.bound === "min" ? "от" : "до"} ${amount.text}`;
+}
+
+export interface OperatorMemory {
   role: string | null;
+  /** Роль словами старого черновика: buy / sell / rent / job; null — роль не ясна. */
+  intent: "buy" | "rent" | "sell" | "job" | null;
   rooms: number | null;
   district: string | null;
   place: string | null;
+  /** Бюджет покупателя словами, готовой фразой («до 650 тыс.», «от 500 тыс. до 700 тыс.»); не разобрали уверенно — null. */
   budget: string | null;
+  /** Цена продавца словами («55 тыс. $»); не разобрали уверенно — null. */
   price: string | null;
 }
 
-/** Память оператора (`leadOnlyPending`, версия 2) без срока годности и без строгой схемы: только то, что нужно подписи. */
-function readOperator(raw: unknown): OperatorMemory | null {
+/**
+ * Память оператора (`leadOnlyPending`, версия 2) без срока годности и без строгой схемы: только то, что нужно подписи и
+ * досье (lib/contactProfileMemory.ts, `rememberChatMemory`). Одна дверь чтения: правила места без номера, комнат и суммы
+ * словами клиента общие для подписи чата и досье. Номер телефона сюда не проходит (placeText, предел суммы).
+ */
+export function readOperatorMemory(raw: unknown): OperatorMemory | null {
   if (!raw || typeof raw !== "object" || Reflect.get(raw, "version") !== 2) return null;
   const details = Reflect.get(raw, "details");
   const d = details && typeof details === "object" ? (details as Record<string, unknown>) : {};
   const role = text(Reflect.get(raw, "role"));
+  const known = role && role !== "unknown" ? role : null;
   return {
-    role: role && role !== "unknown" ? role : null,
+    role: known,
+    intent: known ? OPERATOR_KIND[known] ?? null : null,
     rooms: roomsOf(d.rooms),
     district: placeText(d.district),
     place: placeText(Reflect.get(raw, "place")),
-    budget: amountWords(d.budget),
-    price: amountWords(d.price),
+    budget: buyerBudget(amountWords(d.budget)),
+    price: amountWords(d.price)?.text ?? null,
   };
 }
+
+/** Ориентир в названии чата не длиннее этого: длинный («напротив школы №45, рядом с рынком») уступает району (24.12.2026). */
+const LANDMARK_MAX = 24;
 
 function propertyTitle(p: ChatInterestProperty): ChatInterest {
   const land = p.type === "LAND";
@@ -139,7 +201,8 @@ function propertyTitle(p: ChatInterestProperty): ChatInterest {
   // Ориентир пишут агенты руками — номер собственника туда тоже попадает: закрываем целиком (сторож audit:property-text-mask).
   // Ориентир с номером внутри не показываем вовсе (маска оставила бы «тел ***» в названии чата).
   const landmark = p.landmark ? hidePhonesCompletely(p.landmark) : null;
-  const where = (landmark && landmark === p.landmark ? placeText(landmark) : null) ?? placeText(p.districtName);
+  const shortLandmark = landmark && landmark === p.landmark && landmark.trim().length <= LANDMARK_MAX ? placeText(landmark) : null;
+  const where = shortLandmark ?? placeText(p.districtName);
   const title = [`Спрашивает №${p.shortId}`, land ? "участок" : p.type === "HOUSE" ? "дом" : rooms, where].filter(Boolean).join(" · ");
   return { title, budget: null, badge: land ? "Уч." : rooms, kind: "buy" };
 }
@@ -154,10 +217,10 @@ export function buildChatInterest(input: {
   property?: ChatInterestProperty | null;
 }): ChatInterest | null {
   const draft = input.draft && typeof input.draft === "object" ? input.draft : null;
-  const op = readOperator(input.operator);
+  const op = readOperatorMemory(input.operator);
   const intent = typeof draft?.intent === "string" ? draft.intent : null;
   const kind: ChatInterest["kind"] =
-    (op?.role ? OPERATOR_KIND[op.role] ?? null : null) ??
+    op?.intent ??
     (intent === "buy" || intent === "rent" || intent === "sell" || intent === "job" ? intent : CATEGORY_KIND[input.category ?? ""] ?? null);
 
   // Объект разговора называет чат точнее всего, но только покупателю: у продавца свой объект, у соискателя — работа
@@ -180,7 +243,7 @@ export function buildChatInterest(input: {
   const object = land ? "участок" : house ? "дом" : rooms ? `${Math.round(rooms)}к` : null;
   const parts = [object, where].filter((p): p is string => !!p);
   const badge = land ? "Уч." : rooms ? `${Math.round(rooms)}к` : null;
-  const opBudget = kind === "sell" ? op?.price ?? null : op?.budget ? `до ${op.budget}` : null;
+  const opBudget = kind === "sell" ? op?.price ?? null : op?.budget ?? null;
   const budget = opBudget ?? money(max, min);
 
   if (kind === "job") return { title: "Ищет работу", budget: null, badge: null, kind };
@@ -192,6 +255,8 @@ export function buildChatInterest(input: {
     return null;
   }
   const role = kind === "buy" ? "Ищет" : kind === "sell" ? "Продаёт" : "";
+  // Одно место без роли и без объекта («Вахдат», «Россия») читается как имя человека, а не как интерес: не подпись (24.12.2026).
+  if (!role && !object) return null;
   // Только место без объекта: «Продаёт · Хисор», а не «Продаёт Хисор».
   const raw = !role ? parts.join(" · ") : object ? `${role} ${parts.join(" · ")}` : `${role} · ${parts.join(" · ")}`;
   return { title: raw.charAt(0).toUpperCase() + raw.slice(1), budget, badge, kind };
