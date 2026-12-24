@@ -276,7 +276,7 @@ export async function mustReachMissStep(clientId: string, dialStatus: string | n
   const from = today.getTime() > duty.triggerAt.getTime() ? today : duty.triggerAt;
   const [agent, missesBefore] = await Promise.all([
     duty.agentId ? prisma.agent.findUnique({ where: { id: duty.agentId }, select: { weeklyDaysOff: true } }) : null,
-    prisma.interaction.count({ where: { clientId, type: "CALL", outcome: "NO_ANSWER", createdAt: { gte: from, lt: now } } }),
+    prisma.interaction.count({ where: { clientId, type: "CALL", archiveReview: false, outcome: "NO_ANSWER", createdAt: { gte: from, lt: now } } }),
   ]);
   const reason: MustReachMissReason = dialStatus === "BUSY" || dialStatus === "CHANUNAVAIL" || dialStatus === "CONGESTION" ? dialStatus : "NOANSWER";
   return planMustReachMiss({ reason, missesBefore, from: now, hours: settings.hours, cal: calendarOf(settings, agent) });
