@@ -124,6 +124,28 @@ describe("подбор «только собственники»", () => {
     for (const r of rows) expect(r.reason).toMatch(/^(Собственник|Агентство), ваш район, (в бюджете|чуть выше бюджета|чуть ниже бюджета), размещено/);
   });
 
+  it("карточка получает фото (только хранилища площадок), число фото и ориентир", async () => {
+    await setOwnersOnly(true, true);
+    const withPhotos = await listing("photos", {
+      sellerId: `ph-${runId}`, areaSqm: 53, priceTjs: 455_000, floor: 2, landmark: "Садбарг", photoCount: 3,
+      raw: { ...catalogRaw({}), images: ["https://cdntj.somon.tj/media/cache1/aa/bb/1.webp", "https://evil.example/2.jpg", "http://cdntj.somon.tj/3.jpg"], img_count: 8 },
+    });
+    let res: Awaited<ReturnType<typeof get>>;
+    try {
+      res = await get();
+    } finally {
+      // Объявление нужно только этому тесту: остальные считают ровно семь.
+      await prisma.marketListing.delete({ where: { id: withPhotos.id } });
+    }
+    const row = (res.body.listings as { sourceUrl: string; photos: string[]; photoCount: number; landmark: string | null; reasons: string[] }[]).find((l) => l.sourceUrl.endsWith(`${runId}-photos`));
+    expect(row?.photos).toEqual(["https://cdntj.somon.tj/media/cache1/aa/bb/1.webp"]);
+    expect(row?.photoCount).toBe(8);
+    expect(row?.landmark).toBe("Садбарг");
+    expect(row?.reasons).toContain("Ваш район");
+    // сырой ответ площадки наружу не уходит
+    expect(JSON.stringify(res.body)).not.toContain("evil.example");
+  });
+
   it("колонка marketBuyerAgenciesBelow по умолчанию включена", async () => {
     const col = await prisma.$queryRaw<{ column_default: string }[]>`SELECT column_default FROM information_schema.columns WHERE table_name = 'Settings' AND column_name = 'marketBuyerAgenciesBelow'`;
     expect(col[0].column_default).toBe("true");

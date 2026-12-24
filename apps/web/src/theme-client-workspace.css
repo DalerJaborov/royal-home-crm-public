@@ -142,3 +142,35 @@
   .rh2 .mk-acts { margin-left:auto; }
 }
 .rh2 .client-card-actions { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+
+/* ---- «Что есть на рынке»: карточка объявления с фото (24.12.2026) ----
+   Радиус, граница и фон — как у общей карточки подбора (.client-match-grid > .client-match-property). */
+.rh2 .mk-note { margin:6px 0 0; color:var(--muted); font-size:14px; line-height:1.5; text-wrap:pretty; }
+.rh2 .mk-cards { display:flex; flex-direction:column; gap:16px; margin-top:16px; }
+.rh2 .mk-card { display:grid; grid-template-columns:232px minmax(0,1fr); gap:16px; padding:12px; border:1px solid var(--line); border-radius:16px; background:var(--card); min-width:0; }
+.rh2 .mk-card-photo { position:relative; align-self:start; width:100%; aspect-ratio:4 / 3; border-radius:10px; overflow:hidden; background:var(--soft); }
+.rh2 .mk-card-photo-btn { display:block; width:100%; height:100%; padding:0; border:0; background:none; cursor:zoom-in; }
+.rh2 .mk-card-photo img { outline:1px solid rgba(0,0,0,.08); outline-offset:-1px; }
+.rh2 .mk-card-count { position:absolute; left:8px; bottom:8px; display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:999px; background:rgba(20,22,26,.72); color:#fff; font-size:13px; font-variant-numeric:tabular-nums; line-height:1.4; pointer-events:none; }
+.rh2 .mk-card-body { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.rh2 .mk-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.rh2 .mk-card-price { display:flex; flex-direction:column; min-width:0; }
+.rh2 .mk-card-price b { color:var(--ink); font-size:24px; font-weight:650; line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.rh2 .mk-card-price small { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; }
+.rh2 .mk-card-badge { flex:none; }
+.rh2 .mk-card-line { margin:0; color:var(--ink); font-size:16px; font-weight:600; line-height:1.4; }
+.rh2 .mk-card-where { margin:0; color:var(--body); font-size:15px; line-height:1.4; overflow-wrap:anywhere; }
+.rh2 .mk-card-why { display:flex; flex-wrap:wrap; gap:6px; }
+.rh2 .mk-card-meta { margin:0; color:var(--muted); font-size:14px; line-height:1.4; }
+.rh2 .mk-card-contact { margin:0; color:var(--warn); font-size:14px; line-height:1.4; }
+.rh2 .mk-card-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
+.rh2 .mk-card-acts > * { justify-content:center; }
+@media (max-width:640px) {
+  .rh2 .mk-card { grid-template-columns:minmax(0,1fr); gap:12px; padding:10px 10px 14px; }
+  .rh2 .mk-card-photo { aspect-ratio:16 / 10; }
+  .rh2 .mk-card-body { padding:0 4px; }
+  .rh2 .mk-card-head { flex-direction:column-reverse; align-items:flex-start; gap:8px; }
+  .rh2 .mk-card-price b { font-size:26px; }
+  .rh2 .mk-card-acts { flex-direction:column; }
+  .rh2 .mk-card-acts > * { flex:none; width:100%; }
+}

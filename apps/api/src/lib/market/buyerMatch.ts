@@ -234,12 +234,18 @@ export function priceVsMedianPercent(row: Pick<BuyerRow, "pricePerSqmTjs">, medi
   return Math.abs(pct) > PRICE_SUSPECT_PERCENT ? null : pct;
 }
 
-/** Чем меньше, тем ближе к запросу: выход цены за бюджет (внутри бюджета — 0, дешевле не хуже), площадь, комнаты. */
+/** Чем меньше, тем ближе к запросу: цена к бюджету, площадь к желаемой, комнаты к запросу. */
 export function buyerDistance(row: BuyerRow, w: BuyerWants): number {
   let d = 0;
-  const fit = budgetFit(row.priceTjs, w);
-  if (fit === "above" && w.budgetMaxTjs) d += (row.priceTjs - w.budgetMaxTjs) / w.budgetMaxTjs;
-  else if (fit === "below" && w.budgetMinTjs) d += (w.budgetMinTjs - row.priceTjs) / w.budgetMinTjs;
+  if (w.budgetMinTjs != null && w.budgetMaxTjs != null) {
+    // Вилка «от–до»: ближе к её середине — выше.
+    d += Math.abs(row.priceTjs - (w.budgetMinTjs + w.budgetMaxTjs) / 2) / w.budgetMaxTjs;
+  } else {
+    // Одна граница («до N» или «от N»): внутри — без штрафа, дешевле «до N» не хуже; штраф только за выход за границу.
+    const fit = budgetFit(row.priceTjs, w);
+    if (fit === "above" && w.budgetMaxTjs) d += (row.priceTjs - w.budgetMaxTjs) / w.budgetMaxTjs;
+    else if (fit === "below" && w.budgetMinTjs) d += (w.budgetMinTjs - row.priceTjs) / w.budgetMinTjs;
+  }
   if (w.areaMin && row.areaSqm != null) d += Math.abs(row.areaSqm - w.areaMin) / w.areaMin / 2;
   if (w.rooms) d += row.rooms != null ? Math.abs(row.rooms - w.rooms) * 0.2 : ROOMS_UNKNOWN_PENALTY;
   return d;

@@ -35,6 +35,8 @@ export interface PropertyPhotoProps {
   className?: string;
   style?: CSSProperties;
   eager?: boolean;
+  /** Чужие хранилища (фото объявлений Somon/Paydo): без Referer, чтобы площадка не видела адрес нашей CRM. */
+  referrerPolicy?: "no-referrer";
   /**
    * Фото целиком по центру, а за ним то же фото размытое и затемнённое (как в каталогах). Нужно там, где рамка не
    * совпадает с пропорцией снимка: горизонтальное фото в высокой рамке иначе обрезается или тонет в чёрных полях
@@ -64,6 +66,7 @@ export function PropertyPhoto({
   className,
   style,
   eager = false,
+  referrerPolicy,
   contain = false,
   backdropSource,
 }: PropertyPhotoProps) {
@@ -95,6 +98,7 @@ export function PropertyPhoto({
           alt={alt}
           loading={eager ? "eager" : "lazy"}
           decoding="async"
+          referrerPolicy={referrerPolicy}
           draggable={false}
           style={{ position: "relative", width: "100%", height: "100%", objectFit: contain ? "contain" : "cover", display: "block" }}
           onError={() => setFailed({ key, count: attempt + 1 })}

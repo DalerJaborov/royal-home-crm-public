@@ -123,7 +123,7 @@ export function MarketWhatsAppButton({
       className={compact ? `mk-ico ${className}` : `pill ghost tap-target shrink-0 gap-1.5! px-3! text-[14px]! disabled:opacity-50 ${className}`}
     >
       <MessageCircle className="w-3.5 h-3.5" aria-hidden />
-      {!compact && <span className="hidden sm:inline">WhatsApp</span>}
+      {!compact && <span>WhatsApp</span>}
     </button>
   );
 }
