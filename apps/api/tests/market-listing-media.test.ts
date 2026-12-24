@@ -42,13 +42,13 @@ describe("число фото и ориентир", () => {
 });
 
 describe("маска номера в ориентире", () => {
-  const base = { source: "somon.tj", sourceUrl: "https://somon.tj/adv/1" } as unknown as MarketBuyerListing;
+  const base = { id: "id-1", source: "somon.tj", sourceUrl: "https://somon.tj/adv/1" } as unknown as MarketBuyerListing;
 
   it("номер в ориентире закрыт для всех, остальной текст и фото на месте", () => {
     const m = listingMediaFrom({ source: "somon.tj", raw: { images: [OK_SOMON] }, photoCount: 5, landmark: "рядом с парком, звоните +992 93 123 45 67" });
     expect(m.landmark).not.toMatch(/123 45 67|1234567/);
     expect(m.landmark).toContain("рядом с парком");
-    const out = withListingMedia([base], new Map([[base.sourceUrl, m]]))[0];
+    const out = withListingMedia([base], new Map([[base.id, m]]))[0];
     expect(out.landmark).toBe(m.landmark);
     expect(out.photos).toEqual([OK_SOMON]);
     expect(out.photoCount).toBe(5);

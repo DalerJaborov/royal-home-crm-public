@@ -76,6 +76,8 @@ export function marketContactText(c: MarketListingContactInfo, dateText: string)
 export const MARKET_LISTING_PHOTOS_MAX = 12;
 
 export interface MarketBuyerListing {
+  /** Идентификатор строки каталога: по нему подгружаются фото (быстрее, чем по адресу). */
+  id: string;
   /** Домен площадки: "somon.tj", "paydo.tj"… */
   source: string;
   sourceUrl: string;

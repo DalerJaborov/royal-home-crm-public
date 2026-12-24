@@ -168,6 +168,7 @@ export function seenRecently(lastSeenAt: Date, rules: Pick<MarketBuyerRules, "fr
 }
 
 export interface BuyerRow {
+  id: string;
   source: string;
   sourceUrl: string;
   title: string;
@@ -306,6 +307,7 @@ export function matchesBuyer(row: BuyerRow, w: BuyerWants, now = Date.now()): bo
 function toPublic(r: BuyerRow, w: BuyerWants, opts: RankOptions, now: number): MarketBuyerListing {
   const agency = isAgencyRow(r, opts);
   return {
+    id: r.id,
     source: r.source,
     sourceUrl: r.sourceUrl,
     title: r.title,
@@ -429,7 +431,7 @@ export async function findBuyerListings(
   const rows = await prisma.marketListing.findMany({
     where: buyerListingsWhere(w, now),
     select: {
-      source: true, sourceUrl: true, title: true, propertyType: true, priceTjs: true, pricePerSqmTjs: true, areaSqm: true,
+      id: true, source: true, sourceUrl: true, title: true, propertyType: true, priceTjs: true, pricePerSqmTjs: true, areaSqm: true,
       rooms: true, floor: true, totalFloors: true, districtName: true, firstSeenAt: true, publishedAt: true, lastSeenAt: true,
       sellerId: true, isAgency: true,
     },

@@ -47,20 +47,20 @@ export function listingMediaFrom(row: { source: string; raw: unknown; photoCount
   return { photos, photoCount, landmark: row.landmark ? maskPhonesInText(row.landmark.trim()) || null : null };
 }
 
-/** Фото и ориентир для страницы объявлений: один запрос по адресам страницы. */
-export async function loadListingMedia(sourceUrls: readonly string[]): Promise<Map<string, ListingMedia>> {
-  if (sourceUrls.length === 0) return new Map();
+/** Фото и ориентир для страницы объявлений: один запрос по первичному ключу, только для строк страницы (raw тяжёлый). */
+export async function loadListingMedia(ids: readonly string[]): Promise<Map<string, ListingMedia>> {
+  if (ids.length === 0) return new Map();
   const rows = await prisma.marketListing.findMany({
-    where: { sourceUrl: { in: [...sourceUrls] } },
-    select: { sourceUrl: true, source: true, raw: true, photoCount: true, landmark: true },
+    where: { id: { in: [...ids] } },
+    select: { id: true, source: true, raw: true, photoCount: true, landmark: true },
   });
-  return new Map(rows.map((r) => [r.sourceUrl, listingMediaFrom(r)]));
+  return new Map(rows.map((r) => [r.id, listingMediaFrom(r)]));
 }
 
 /** Дополняет объявления фото, числом фото и ориентиром (уже с закрытым номером). */
 export function withListingMedia(listings: MarketBuyerListing[], media: ReadonlyMap<string, ListingMedia>): MarketBuyerListing[] {
   return listings.map((l) => {
-    const m = media.get(l.sourceUrl);
+    const m = media.get(l.id);
     return m ? { ...l, photos: m.photos, photoCount: m.photoCount, landmark: m.landmark === null ? null : maskPhonesInText(m.landmark) } : l;
   });
 }

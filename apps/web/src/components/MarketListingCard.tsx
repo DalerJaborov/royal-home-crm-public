@@ -29,6 +29,11 @@ export function listingWhere(l: Pick<MarketBuyerListing, "districtName" | "distr
   return [l.districtUnknown ? null : l.districtName, l.landmark].filter(Boolean).join(" · ");
 }
 
+/** Подпись метки для агента: «Ваш район» с сервера читается как район самого агента, а речь о районе клиента. */
+export function reasonLabel(text: string): string {
+  return text === "Ваш район" ? "Район клиента" : text;
+}
+
 function chipTone(text: string): string {
   if (/дешевле|^В бюджете$/.test(text)) return "chip ok";
   if (/выше|дороже|ниже бюджета/.test(text)) return "chip warn";
@@ -44,23 +49,26 @@ export function MarketListingCard({
   listing: MarketBuyerListing;
   clientId?: string;
   onContacted?: () => void;
-  onOpenPhotos?: (photos: string[], index: number) => void;
+  onOpenPhotos?: (photos: string[], index: number, more: number) => void;
 }) {
   const hasPhoto = l.photos.length > 0;
   const where = listingWhere(l);
   const line = listingLine(l);
   return (
     <article className="mk-card" data-testid="market-card" data-seller={l.seller}>
-      <div className="mk-card-photo">
+      <div className={hasPhoto ? "mk-card-photo" : "mk-card-photo mk-card-photo-empty"}>
         {hasPhoto && onOpenPhotos ? (
-          <button type="button" className="mk-card-photo-btn" onClick={() => onOpenPhotos(l.photos, 0)} aria-label={`Открыть фото объявления, ${l.photoCount} шт.`}>
+          <button type="button" className="mk-card-photo-btn" onClick={() => onOpenPhotos(l.photos, 0, Math.max(0, l.photoCount - l.photos.length))} aria-label={`Открыть фото объявления, ${l.photos.length} шт.`}>
             <PropertyPhoto fill sources={[l.photos[0]]} referrerPolicy="no-referrer" alt="" />
           </button>
         ) : (
           <PropertyPhoto fill sources={[l.photos[0]]} referrerPolicy="no-referrer" alt="" />
         )}
-        {l.photoCount > 1 && (
-          <span className="mk-card-count" aria-hidden="true"><Camera className="w-3.5 h-3.5" /> {l.photoCount}</span>
+        <span className={l.seller === "owner" ? "chip ok mk-card-badge" : "chip warn mk-card-badge"} data-testid="market-seller">
+          {l.seller === "owner" ? "Собственник" : "Агентство"}
+        </span>
+        {l.photos.length > 1 && (
+          <span className="mk-card-count" aria-hidden="true"><Camera className="w-3.5 h-3.5" /> {l.photos.length}</span>
         )}
       </div>
       <div className="mk-card-body">
@@ -69,25 +77,24 @@ export function MarketListingCard({
             <b>{formatMoney(l.priceTjs, "TJS")}</b>
             {l.pricePerSqmTjs != null && <small>{formatMoney(l.pricePerSqmTjs, "TJS")} за м²</small>}
           </div>
-          <span className={l.seller === "owner" ? "chip ok mk-card-badge" : "chip warn mk-card-badge"} data-testid="market-seller">
-            {l.seller === "owner" ? "Собственник" : "Агентство"}
-          </span>
         </div>
         {line && <p className="mk-card-line">{line}</p>}
         {where && <p className="mk-card-where">{where}</p>}
         {l.reasons.length > 0 && (
           <div className="mk-card-why" data-testid="market-reasons">
-            {l.reasons.map((r) => <span key={r} className={chipTone(r)}>{r}</span>)}
+            {l.reasons.map((r) => <span key={r} className={chipTone(r)}>{reasonLabel(r)}</span>)}
           </div>
         )}
-        <p className="mk-card-meta">{marketSourceName(l.source)} · размещено {dushanbeDate(l.publishedAt)}</p>
         {l.contact && (
           <p className="mk-card-contact" data-testid="market-contact-mark">{marketContactText(l.contact, dushanbeDate(l.contact.at))}</p>
         )}
         <div className="mk-card-acts">
           <MarketShowPhoneButton sourceUrl={l.sourceUrl} source={l.source} clientId={clientId} onDone={onContacted} label="Позвонить" />
           <MarketWhatsAppButton sourceUrl={l.sourceUrl} source={l.source} title={l.title} clientId={clientId} onDone={onContacted} />
-          <a className="pill ghost tap-target shrink-0 gap-1.5! px-3! text-[14px]!" href={l.sourceUrl} target="_blank" rel="noopener noreferrer">
+        </div>
+        <div className="mk-card-foot">
+          <p className="mk-card-meta">{marketSourceName(l.source)} · размещено {dushanbeDate(l.publishedAt)}</p>
+          <a className="mk-card-open" href={l.sourceUrl} target="_blank" rel="noopener noreferrer">
             <ExternalLink className="w-3.5 h-3.5" aria-hidden /> Открыть объявление
           </a>
         </div>

@@ -81,7 +81,7 @@ export function MarketBuyerListingsView({
   /** Номер взяли — обновить отметки. */
   onContacted?: () => void;
 }) {
-  const [viewer, setViewer] = useState<{ photos: string[]; index: number } | null>(null);
+  const [viewer, setViewer] = useState<{ photos: string[]; index: number; more: number } | null>(null);
   if (data.status === "not_buyer" || data.status === "pending_acceptance") return null;
   const hasAgencies = !!data.ownersOnly && !data.ownersOnly.enabled && data.ownersOnly.total > data.ownersOnly.owners;
   return (
@@ -112,7 +112,7 @@ export function MarketBuyerListingsView({
         <>
           <div className="mk-cards">
             {uniqueListings(listings).map((l) => (
-              <MarketListingCard key={l.sourceUrl} listing={l} clientId={clientId} onContacted={onContacted} onOpenPhotos={(photos, index) => setViewer({ photos, index })} />
+              <MarketListingCard key={l.sourceUrl} listing={l} clientId={clientId} onContacted={onContacted} onOpenPhotos={(photos, index, more) => setViewer({ photos, index, more })} />
             ))}
           </div>
           {data.total > listings.length && (
@@ -128,7 +128,7 @@ export function MarketBuyerListingsView({
       )}
       {viewer && (
         <PhotoLightbox
-          items={viewer.photos.map((url, i) => ({ key: url, url, caption: `${i + 1} из ${viewer.photos.length}` }))}
+          items={viewer.photos.map((url, i) => ({ key: url, url, caption: `${i + 1} из ${viewer.photos.length}${viewer.more > 0 ? `, ещё ${viewer.more} на сайте` : ""}` }))}
           index={viewer.index}
           onIndexChange={(i) => setViewer((v) => (v ? { ...v, index: i } : v))}
           onClose={() => setViewer(null)}

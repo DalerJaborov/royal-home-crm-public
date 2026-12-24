@@ -4,7 +4,7 @@ import type { MarketBuyerListing, MarketBuyerListingsResponse, MarketBuyerSummar
 import { marketContactText } from "@royal-home/shared";
 import { MarketBuyerListingsView, marketBuyerLineText } from "./MarketBuyerListings";
 
-const listing = (i: number): MarketBuyerListing => ({
+const listing = (i: number): MarketBuyerListing => ({ id: `id-${i}`,
   source: i % 2 ? "paydo.tj" : "somon.tj", sourceUrl: `https://somon.tj/adv/${i}`, title: `Квартира ${i}`, priceTjs: 600000 + i,
   pricePerSqmTjs: 9500, areaSqm: 60 + i, rooms: 2, floor: 3, totalFloors: 9, districtName: "Сино", districtUnknown: false, seller: "owner", vsMedianPercent: null, reason: "Собственник, ваш район, в бюджете, размещено 2 дня назад", reasons: ["Ваш район", "В бюджете"], photos: [`https://cdn.paydo.tj/a/${i}.jpg`, `https://cdn.paydo.tj/b/${i}.jpg`], photoCount: 7, landmark: null,
   publishedAt: "2026-11-08T10:00:00.000Z", lastSeenAt: "2026-11-17T10:00:00.000Z", contact: null,
@@ -97,7 +97,9 @@ describe("карточка с фото (24.12.2026)", () => {
     const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(1)} />);
     expect(html).toContain('src="https://cdn.paydo.tj/a/0.jpg"');
     expect(html).toContain('referrerPolicy="no-referrer"');
-    expect(html).toContain("7</span>");
+    expect(html).toContain("2</span>");
+    // Значок показывает то, что реально откроется (2), а не счётчик площадки (7).
+    expect(html).not.toContain("7</span>");
     expect(html).toContain("2-комн. · 60 м² · 3/9 этаж");
     expect(html).toContain("за м²");
     expect(html).toContain("размещено 08.11.2026");
@@ -120,7 +122,7 @@ describe("лучшие варианты (24.12.2026)", () => {
     const rows = [listing(0), { ...listing(1), seller: "agency" as const, reason: "Агентство, ваш район" }];
     const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { listings: rows, ownersOnly: { enabled: false, kept: 2, total: 2, owners: 1 } })} />);
     expect(html.match(/data-testid="market-reasons"/g)).toHaveLength(2);
-    expect(html).toContain("Ваш район");
+    expect(html).toContain("Район клиента");
     expect(html).toContain("Собственник");
     expect(html).toContain("Агентство");
     expect(html.match(/data-seller="agency"/g)).toHaveLength(1);

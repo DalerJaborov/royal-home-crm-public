@@ -157,20 +157,28 @@
 .rh2 .mk-card-price { display:flex; flex-direction:column; min-width:0; }
 .rh2 .mk-card-price b { color:var(--ink); font-size:24px; font-weight:650; line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .rh2 .mk-card-price small { color:var(--muted); font-size:14px; font-variant-numeric:tabular-nums; }
-.rh2 .mk-card-badge { flex:none; }
+.rh2 .mk-card-badge { position:absolute; left:8px; top:8px; background:var(--card); box-shadow:0 1px 4px rgba(0,0,0,.14); }
 .rh2 .mk-card-line { margin:0; color:var(--ink); font-size:16px; font-weight:600; line-height:1.4; }
 .rh2 .mk-card-where { margin:0; color:var(--body); font-size:15px; line-height:1.4; overflow-wrap:anywhere; }
 .rh2 .mk-card-why { display:flex; flex-wrap:wrap; gap:6px; }
 .rh2 .mk-card-meta { margin:0; color:var(--muted); font-size:14px; line-height:1.4; }
 .rh2 .mk-card-contact { margin:0; color:var(--warn); font-size:14px; line-height:1.4; }
 .rh2 .mk-card-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
-.rh2 .mk-card-acts > * { justify-content:center; }
+.rh2 .mk-card-acts > * { justify-content:center; min-height:44px; }
+.rh2 .mk-card-foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 12px; }
+.rh2 .mk-card-open { display:inline-flex; align-items:center; gap:6px; min-height:32px; color:var(--accent); font-size:14px; font-weight:600; text-decoration:none; }
+.rh2 .mk-card-open:hover { text-decoration:underline; }
+.rh2 .mk-card-photo img { object-fit:cover; object-position:center 40%; }
 @media (max-width:640px) {
   .rh2 .mk-card { grid-template-columns:minmax(0,1fr); gap:12px; padding:10px 10px 14px; }
-  .rh2 .mk-card-photo { aspect-ratio:16 / 10; }
+  .rh2 .mk-card-photo { aspect-ratio:2 / 1; }
+  .rh2 .mk-card-photo-empty { aspect-ratio:16 / 5.5; }
   .rh2 .mk-card-body { padding:0 4px; }
-  .rh2 .mk-card-head { flex-direction:column-reverse; align-items:flex-start; gap:8px; }
-  .rh2 .mk-card-price b { font-size:26px; }
-  .rh2 .mk-card-acts { flex-direction:column; }
-  .rh2 .mk-card-acts > * { flex:none; width:100%; }
+  .rh2 .mk-card-body { gap:6px; }
+  .rh2 .mk-card-head { gap:8px; }
+  .rh2 .mk-card-price b { font-size:22px; }
+  .rh2 .mk-card-acts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .rh2 .mk-card-acts > * { width:100%; min-width:0; padding-inline:6px !important; gap:6px !important; font-size:14px !important; line-height:1.15; text-align:center; }
+  .rh2 .mk-card-acts > * svg { flex:none; }
+  .rh2 .mk-card-acts > *, .rh2 .mk-card-acts > * span { overflow-wrap:normal !important; word-break:keep-all !important; }
 }

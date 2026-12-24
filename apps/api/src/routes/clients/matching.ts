@@ -367,15 +367,18 @@ matchingRouter.get("/:id/market-listings", requireAuth, async (req, res) => {
   // Медиана рынка считается по ВСЕМ объявлениям (агентства в ней нужны); фильтр «только собственники» только для списка.
   // Строка рынка и выборка идут параллельно; типичная цена района нужна порядку списка, и он дожидается её сам.
   const marketP = findBuyerMarketSummary(wants);
+  // Производный промис гасит свой отказ: если упадёт и строка рынка, и список, второй отказ не станет «unhandled rejection».
+  const medianP = marketP.then((m) => m.medianPerSqmTjs);
+  medianP.catch(() => undefined);
   const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([
     marketP,
-    loadBuyerListingsPolicy().then((policy) => findBuyerListings(wants, parsed.data.limit, policy, parsed.data.offset, marketP.then((m) => m.medianPerSqmTjs))),
+    loadBuyerListingsPolicy().then((policy) => findBuyerListings(wants, parsed.data.limit, policy, parsed.data.offset, medianP)),
   ]);
   const seesPhone = can(req, "clients.viewPhone");
   // Кто уже связывался с продавцом (номер, WhatsApp, поиск собственников) — одним запросом на страницу.
   const [contacts, media] = await Promise.all([
     loadListingContacts(listings.map((l) => l.sourceUrl), req.agent!.id),
-    loadListingMedia(listings.map((l) => l.sourceUrl)),
+    loadListingMedia(listings.map((l) => l.id)),
   ]);
   const body: MarketBuyerListingsResponse = {
     status: "ok",

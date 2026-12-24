@@ -78,9 +78,12 @@ export const marketForClientTool: AssistantReadToolPlugin = {
       return { ...identity, status: "no_criteria", note: "В пожеланиях нет ни района, ни бюджета: подбирать не из чего. Попросите агента уточнить." };
     }
     const marketP = findBuyerMarketSummary(wants);
+    // Гасим отказ производного промиса: при двойном сбое второй отказ не должен остаться необработанным.
+    const medianP = marketP.then((m) => m.medianPerSqmTjs);
+    medianP.catch(() => undefined);
     const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([
       marketP,
-      loadBuyerListingsPolicy().then((policy) => findBuyerListings(wants, MAX_LISTINGS, policy, 0, marketP.then((m) => m.medianPerSqmTjs))),
+      loadBuyerListingsPolicy().then((policy) => findBuyerListings(wants, MAX_LISTINGS, policy, 0, medianP)),
     ]);
     return {
       ...identity,
