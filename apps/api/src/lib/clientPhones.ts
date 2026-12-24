@@ -184,6 +184,20 @@ export async function pickFreeExtraPhones(
   return wanted.filter((p) => !taken.has(phoneTail(p)));
 }
 
+/**
+ * Дописать карточке ничьи номера запасными внутри чужой транзакции. Занятые (в том числе уже
+ * записанные у этой же карточки) молча пропускаем; основной номер не меняем.
+ */
+export async function addFreeExtraPhones(tx: TxClient, clientId: string, phones: readonly string[]): Promise<void> {
+  if (phones.length === 0) return;
+  const owners = await findPhoneOwners(phones, { db: tx, limit: 5 });
+  const taken = new Set(
+    owners.flatMap((o) => [o.phone, o.whatsappPhone, ...o.extraPhones]).filter((p): p is string => !!p).map(phoneTail)
+  );
+  const add = phones.filter((p) => !taken.has(phoneTail(p)));
+  if (add.length) await tx.client.update({ where: { id: clientId }, data: { extraPhones: { push: add } } });
+}
+
 export interface PhoneConflict {
   /** Номер ИЗ ЗАПРОСА, который оказался занят — его и подсвечивает форма. */
   phone: string;
