@@ -361,6 +361,18 @@ function TimelineRow({ i, firstOfDay }: { i: Interaction; firstOfDay: boolean })
             style={
               open
                 ? { minWidth: 0, flex: 1, overflowWrap: "anywhere" }
+                : isSystem
+                ? {
+                    // До трёх строк: на телефоне одну строку целиком занимал автор («ИИ CRM · для …»), а что
+                    // произошло, не было видно вовсе (25.12.2026). На ПК запись и так умещается в одну-две.
+                    minWidth: 0,
+                    flex: 1,
+                    overflow: "hidden",
+                    overflowWrap: "anywhere",
+                    display: "-webkit-box",
+                    WebkitBoxOrient: "vertical",
+                    WebkitLineClamp: 3,
+                  }
                 : {
                     minWidth: 0,
                     flex: 1,
