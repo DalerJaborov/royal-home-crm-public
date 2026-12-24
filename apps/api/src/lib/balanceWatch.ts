@@ -5,6 +5,7 @@ import { describeError } from "./describeError.js";
 import { logSystemError } from "./systemError.js";
 import { ELEVENLABS_QUOTA_ALARM_TAG, raiseCriticalAlarm } from "./channelKeyAlarm.js";
 import { loadSmsConfig, smsBalance } from "./sms/index.js";
+import { SMS_RESERVE_TJS, rememberSmsBalance } from "./sms/balanceGuard.js";
 
 /**
  * ЗАРАНЕЕ О КОНЦЕ ДЕНЕГ НА ПЛАТНЫХ СЕРВИСАХ (14.11.2026, охота на «внезапно и молча», №6).
@@ -25,6 +26,9 @@ export const ELEVENLABS_CRITICAL_RATIO = 0.95;
 export const SMS_LOW_BALANCE_DEFAULT_TJS = 50;
 export const ELEVENLABS_LOW_ALARM_TAG = "elevenlabs-quota-low";
 export const SMS_BALANCE_ALARM_TAG = "sms-balance-low";
+/** Ниже SMS_RESERVE_TJS (lib/sms/balanceGuard.ts) клиентам СМС не уходят, остаток бережём для кодов входа: тревога громче и чаще. */
+export const SMS_BALANCE_CRITICAL_TAG = "sms-balance-critical";
+export const SMS_BALANCE_CRITICAL_EVERY_MS = 4 * 60 * 60_000;
 
 export interface ElevenLabsKeyRef {
   /** Откуда ключ, для человека. Сам ключ в текст не попадает. */
@@ -125,12 +129,23 @@ export async function checkSmsBalance(deps: BalanceWatchDeps = {}): Promise<numb
     return 0;
   }
   if (result.currency !== "TJS") return 0;
+  rememberSmsBalance(result.balance);
+  const rounded = Math.round(result.balance * 100) / 100;
+  if (result.balance < SMS_RESERVE_TJS) {
+    const { alerted } = await raiseCriticalAlarm({
+      tag: SMS_BALANCE_CRITICAL_TAG,
+      title: "СМС почти кончились: клиентам не отправляем",
+      body: `На счёте СМС осталось ${rounded} TJS (запас для кодов входа — ${SMS_RESERVE_TJS}). СМС клиентам остановлены, чтобы сотрудники могли войти. Пополните счёт у провайдера.`,
+      everyMs: SMS_BALANCE_CRITICAL_EVERY_MS,
+    });
+    return alerted ? 1 : 0;
+  }
   const threshold = smsLowBalanceThreshold();
   if (result.balance >= threshold) return 0;
   const { alerted } = await raiseCriticalAlarm({
     tag: SMS_BALANCE_ALARM_TAG,
     title: "СМС заканчиваются",
-    body: `На счёте СМС осталось ${Math.round(result.balance * 100) / 100} TJS (порог ${threshold}). Пополните счёт у провайдера.`,
+    body: `На счёте СМС осталось ${rounded} TJS (порог ${threshold}). Пополните счёт у провайдера.`,
   });
   return alerted ? 1 : 0;
 }

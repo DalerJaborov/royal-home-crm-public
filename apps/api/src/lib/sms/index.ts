@@ -31,8 +31,11 @@ import { payomBalance, payomSend, type PayomCredentials, type ProviderSendResult
 import { toSmsPhone } from "./phone.js";
 import { shortenLinksInSmsText } from "../shortLinks.js";
 import { payomWebhookKey } from "./webhookKey.js";
+import { smsLength } from "./length.js";
+import { rememberSmsBalance, smsReserveRefusal } from "./balanceGuard.js";
 
 export { toSmsPhone } from "./phone.js";
+export { smsLength, smsFitsOnePart, pickOnePartText } from "./length.js";
 
 export const SMS_PROVIDERS = ["payom"] as const;
 export type SmsProvider = (typeof SMS_PROVIDERS)[number];
@@ -72,6 +75,14 @@ let testTransport: Transport | null = null;
 /** Только для тестов: подменить ответ провайдера (null — вернуть холостой режим). */
 export function __setSmsTransportForTests(transport: Transport | null): void {
   testTransport = transport;
+}
+
+type BalanceReader = () => Promise<{ ok: true; balance: number; currency: string } | { ok: false; error: string }>;
+let reserveReaderForTests: BalanceReader | null = null;
+
+/** Только для тестов: включить проверку запаса остатка с подставленным чтением (иначе под тестами она выключена). */
+export function __setSmsReserveReaderForTests(reader: BalanceReader | null): void {
+  reserveReaderForTests = reader;
 }
 
 function isDryRun(): boolean {
@@ -114,10 +125,26 @@ export async function sendSms(params: {
   const config = await loadSmsConfig();
   if (!config) return { ok: false, error: "СМС не подключены: заполните раздел «СМС» в Настройках → Каналы связи", ...(params.includeReceipt ? { failureOutcome: "refused" as const } : {}) };
 
+  // Остаток берегут для кодов входа: ниже порога остальные СМС не уходят (lib/sms/balanceGuard.ts).
+  if (reserveReaderForTests || (!isDryRun() && !testTransport)) {
+    const refusal = await smsReserveRefusal(params.purpose, reserveReaderForTests ?? (() => payomBalance(config)));
+    if (refusal) {
+      void logSystemError("sms", `СМС не отправлено (${params.purpose}): ${refusal}`, { dedupKey: "sms-reserve-low", dedupWindowMs: 6 * 60 * 60_000 });
+      return { ok: false, error: refusal, ...(params.includeReceipt ? { failureOutcome: "refused" as const } : {}) };
+    }
+  }
+
   // Наши длинные ссылки — короткими (одна дверь на все СМС; сбой — текст как был).
   const text = SHORTEN_PURPOSES.has(params.purpose)
     ? await shortenLinksInSmsText(params.text, { agentId: params.agentId ?? null }).catch(() => params.text)
     : params.text;
+  // Больше одной части — лишние деньги: пишем в журнал ошибок (ключ по назначению), отправку не блокируем.
+  const length = smsLength(text);
+  if (length.parts > 1) {
+    void logSystemError("sms", `СМС «${params.purpose}» не влезает в одну часть: ${length.units} знаков, ${length.parts} части (в одной части ${length.singleLimit}). Сократите текст`, {
+      dedupKey: `sms-multipart:${params.purpose}`,
+    });
+  }
   const dryRun = isDryRun();
   const result: ProviderSendResult = dryRun
     ? { ok: true, messageId: null, parts: null, deliveryStatus: null }
@@ -152,5 +179,7 @@ export async function smsBalance(): Promise<{ ok: true; balance: number; currenc
   const config = await loadSmsConfig();
   if (!config) return { ok: false, error: "СМС не подключены" };
   if (isDryRun()) return { ok: true, balance: 0, currency: "TJS" };
-  return payomBalance(config);
+  const r = await payomBalance(config);
+  if (r.ok && r.currency === "TJS") rememberSmsBalance(r.balance);
+  return r;
 }

@@ -37,7 +37,8 @@ import { resolveSearchPlace } from "../searchPlace.js";
 import { describePlace } from "../landmarkPick.js";
 import { districtByPoint } from "../propertyDistrict.js";
 import { propertyOwnerAgentId } from "../propertyOwner.js";
-import { sendSms, toSmsPhone } from "../sms/index.js";
+import { sendSms, smsFitsOnePart, toSmsPhone } from "../sms/index.js";
+import { shortenUrlForSms } from "../shortLinks.js";
 import { findPhoneOwners } from "../clientPhones.js";
 import { findStaffPhone } from "../staffPhoneGuard.js";
 import { dushanbeStartOfToday } from "../dushanbeTime.js";
@@ -849,6 +850,12 @@ async function smsTool(memory: PropertyCallMemory, args: Record<string, unknown>
       scheduling: "WHEN_IDLE",
     };
   }
+  // Одна часть СМС (24.12.2026): ссылки укорачиваем заранее и берём столько объектов, сколько влезло в одну часть
+  // (обычно один: ссылка — около 34 знаков из 70). Остальных пришлёт агент.
+  const links = new Map<string, string>();
+  for (const p of ordered) links.set(p.id, await shortenUrlForSms(botOfferLink(p) ?? "", { agentId: null }));
+  const plan = propertiesSmsPlan(ordered, links);
+  const toSend = ordered.filter((p) => plan.includedIds.includes(p.id));
   // Подсчёт и отправка — подряд под замком номера: две линии, на которых
   // одновременно диктуют один номер, иначе обе увидели бы «ещё можно».
   const sent = await oneSendAtATime(smsPhone, async () => {
@@ -858,10 +865,10 @@ async function smsTool(memory: PropertyCallMemory, args: Record<string, unknown>
     if ((await robotSmsSentToday(smsPhone)) >= SMS_PER_RECIPIENT_PER_DAY) return null;
     const result = await sendSms({
       phone,
-      text: propertiesSmsText(ordered),
+      text: plan.text,
       purpose: "CALL_PROPERTIES",
       clientId: memory.clientId,
-      propertyId: ordered.length === 1 ? ordered[0].id : null,
+      propertyId: toSend.length === 1 ? toSend[0].id : null,
     });
     // Флаг ставим здесь же, под замком: следующий в очереди увидит его.
     if (result.ok) memory.smsSent = true;
@@ -873,6 +880,17 @@ async function smsTool(memory: PropertyCallMemory, args: Record<string, unknown>
   if (!sent) return { response: { ok: false, error: SMS_LIMIT_REFUSAL }, scheduling: "WHEN_IDLE" };
   if (!sent.ok) {
     return { response: { ok: false, error: `СМС не ушло — ссылки пришлёт агент; ${AGENT_CALLBACK_ONCE}` }, scheduling: "WHEN_IDLE" };
+  }
+  if (toSend.length < ordered.length) {
+    return {
+      response: {
+        ok: true,
+        sent: toSend.length,
+        not_sent: ordered.length - toSend.length,
+        note: "В одно СМС влезла только часть ссылок; остальные пришлёт агент — скажи об этом одной фразой.",
+      },
+      scheduling: "WHEN_IDLE",
+    };
   }
   return { response: { ok: true, sent: ordered.length }, scheduling: "WHEN_IDLE" };
 }
@@ -924,38 +942,60 @@ async function oneSendAtATime<T>(key: string, run: () => Promise<T>): Promise<T>
   }
 }
 
-/** Короткий текст намеренно: кириллица — 70 знаков на платную часть. Ссылка — общим
- *  botOfferLink (lib/propertyMatch.ts): страница на сайте (там фото, видео и карта), а
- *  у объекта не с сайта — его публикация в Instagram. Без ссылки строки нет. */
-export function propertiesSmsText(
-  props: {
-    id: string;
-    siteListingId?: number | null;
-    publishedOnSite: boolean;
-    instagramUrl?: string | null;
-    type?: string | null;
-    rooms: number | null;
-    areaSqm: unknown;
-    price: unknown;
-    currency: string;
-    district: { name: string } | null;
-  }[]
-): string {
-  const lines = props.flatMap((p) => {
-    const link = botOfferLink(p);
+type SmsProp = {
+  id: string;
+  shortId?: number | null;
+  siteListingId?: number | null;
+  publishedOnSite: boolean;
+  instagramUrl?: string | null;
+  type?: string | null;
+  rooms: number | null;
+  areaSqm: unknown;
+  price: unknown;
+  currency: string;
+  district: { name: string } | null;
+};
+
+/**
+ * СМС ПО ЗВОНКУ — В ОДНУ ЧАСТЬ (24.12.2026, владелец: «не раздувались в 2-3 сообщения»). Кириллица — 70 знаков на
+ * платную часть, а одна короткая ссылка — около 34. Ссылка — общим botOfferLink (lib/propertyMatch.ts): страница на
+ * сайте (там фото, видео и карта), а у объекта не с сайта — его публикация в Instagram. Без ссылки строки нет.
+ * Берём как можно больше объектов и самый подробный вид, что влезает; в самом кратком — номер, цена и ссылка.
+ * `links` — уже укороченные ссылки (по id объекта); без них берутся полные.
+ */
+export function propertiesSmsPlan(props: SmsProp[], links?: ReadonlyMap<string, string>): { text: string; includedIds: string[] } {
+  const rows = props.flatMap((p) => {
+    const link = links?.get(p.id) || botOfferLink(p);
     if (!link) return [];
     // Цена — одной дверью (ревью 09.12.2026): сомнительную в СМС клиенту не пишем, строка идёт без неё.
     const shown = shownPrice(p);
     const price = shown === null ? null
       : p.currency === "USD"
-        ? `$${Math.round(shown).toLocaleString("ru-RU").replace(/ /g, " ")}`
-        : `${Math.round(shown).toLocaleString("ru-RU").replace(/ /g, " ")} с.`;
-    const facts = [p.rooms ? `${p.rooms}-комн.` : null, p.district?.name, `${Math.round(Number(p.areaSqm))} м²`, price]
-      .filter(Boolean)
-      .join(", ");
-    return [`${facts}: ${link}`];
+        ? `$${Math.round(shown).toLocaleString("ru-RU").replace(/ /g, " ")}`
+        : `${Math.round(shown).toLocaleString("ru-RU").replace(/ /g, " ")} с.`;
+    const facts = [p.rooms ? `${p.rooms}-комн.` : null, p.district?.name, `${Math.round(Number(p.areaSqm))} м²`, price].filter(Boolean).join(", ");
+    const label = p.shortId ? `№${p.shortId}` : null;
+    const brief = [label, price].filter(Boolean).join(" ");
+    return [{ id: p.id, detail: `${facts}: ${link}`, brief: brief ? `${brief}: ${link}` : link, min: label ? `${label}: ${link}` : link }];
   });
-  return `Royal Home, по вашему звонку:\n${lines.join("\n")}`;
+  for (let k = rows.length; k >= 1; k--) {
+    const used = rows.slice(0, k);
+    const forms = [
+      `Royal Home, по вашему звонку:\n${used.map((r) => r.detail).join("\n")}`,
+      used.map((r) => r.detail).join("\n"),
+      used.map((r) => r.brief).join("\n"),
+      used.map((r) => r.min).join("\n"),
+    ];
+    const fit = forms.find((f) => smsFitsOnePart(f));
+    if (fit) return { text: fit, includedIds: used.map((r) => r.id) };
+  }
+  const first = rows[0];
+  return first ? { text: first.min, includedIds: [first.id] } : { text: "", includedIds: [] };
+}
+
+/** Текст СМС по объектам (все, что влезло в одну часть). */
+export function propertiesSmsText(props: SmsProp[], links?: ReadonlyMap<string, string>): string {
+  return propertiesSmsPlan(props, links).text;
 }
 
 /**

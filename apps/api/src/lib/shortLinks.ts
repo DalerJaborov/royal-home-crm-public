@@ -100,8 +100,10 @@ export async function createShortLink(input: {
   agentId?: string | null;
   ttlMs?: number;
   now?: Date;
+  /** Адрес, под которым живёт /s/<код>: по умолчанию сайт; ссылки на саму CRM укорачиваются на её же адресе. */
+  base?: string;
 }): Promise<{ code: string; url: string; expiresAt: Date } | null> {
-  const base = shortLinkBase();
+  const base = input.base ?? shortLinkBase();
   if (!base) return null;
   if (!(await isAllowedShortTarget(input.target))) throw new ShortLinkError("Укорачивать можно только наши ссылки");
   const now = input.now ?? new Date();
@@ -140,10 +142,15 @@ const URL_IN_TEXT = /https:\/\/[^\s<>"']+/g;
 export async function shortenLinksInSmsText(text: string, opts: { agentId?: string | null; ttlMs?: number; purpose?: ShortLinkPurpose } = {}): Promise<string> {
   const found = [...new Set(text.match(URL_IN_TEXT) ?? [])];
   if (found.length === 0) return text;
+  // Ссылки на саму CRM (/api/v1/l/<токен>/go, 58 знаков = целая часть СМС) укорачиваем ВСЕГДА и на её же адресе:
+  // /s/ обслуживает CRM (nginx.conf), сайт не нужен. Остальные наши (сайт) — по рубильнику, как раньше.
+  const crmBase = crmPublicBase();
+  const crmHost = hostOf(crmBase);
+  let siteOn = false;
   try {
-    if (!(await automationSwitchOn("smsShortLinksEnabled"))) return text;
+    siteOn = await automationSwitchOn("smsShortLinksEnabled");
   } catch {
-    return text;
+    siteOn = false;
   }
   let out = text;
   for (const raw of found) {
@@ -154,14 +161,27 @@ export async function shortenLinksInSmsText(text: string, opts: { agentId?: stri
     if (/\/o\//.test(url)) continue;
     // Ссылка с кодом привязки Telegram (?start=…) — тоже секрет: не укорачиваем (ревью М8).
     if (/[?&]start=/.test(url)) continue;
+    // Адрес короткой ссылки: у сайта есть свой /s/ — только когда рубильник включён; иначе (и для ссылок на саму CRM)
+    // /s/ обслуживает CRM, и это работает без сайта.
+    const isCrm = !!crmHost && !!crmBase && hostOf(url) === crmHost;
+    const base = isCrm || !siteOn ? crmBase : null;
+    if (!base && !siteOn) continue;
     try {
-      const short = await createShortLink({ target: url, purpose: opts.purpose ?? "sms", agentId: opts.agentId ?? null, ttlMs: opts.ttlMs });
+      const short = await createShortLink({ target: url, purpose: opts.purpose ?? "sms", agentId: opts.agentId ?? null, ttlMs: opts.ttlMs, ...(base ? { base } : {}) });
       if (short && short.url.length < url.length) out = out.split(url).join(short.url);
     } catch {
       // Не наша цель или база недоступна — ссылка остаётся полной.
     }
   }
   return out;
+}
+
+/**
+ * Короткий адрес для текста СМС, который собирают ДО отправки (чтобы подогнать текст под одну часть).
+ * То же правило, что у sendSms: чужое, секретное и сбой — адрес как был.
+ */
+export async function shortenUrlForSms(url: string, opts: { agentId?: string | null; ttlMs?: number } = {}): Promise<string> {
+  return shortenLinksInSmsText(url, opts).catch(() => url);
 }
 
 /** Крон: истёкшие строки старше месяца больше не нужны (счётчик за месяц виден). */

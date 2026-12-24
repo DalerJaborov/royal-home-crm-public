@@ -15,7 +15,7 @@ describe("owner report execution receipts", () => {
     s.property.mockResolvedValue({ id: "p", shortId: 42, sellerClientId: "seller", status: "ACTIVE", deletedAt: null });
     s.sub.mockResolvedValue({ sellerClientId: "seller", active: true, consentAt: new Date(), revokedAt: null, revision: 3, executionMode: "LIVE", consentById: "actor" });
     s.seller.mockResolvedValue({ id: "seller", phone: "992900000001" }); s.link.mockResolvedValue({ id: "link", token: "token" }); s.claim.mockImplementation(async (args: any) => { if (args.data.claimStartedAt) { const row = await s.row(); s.row.mockResolvedValue({ ...row, status: "SENDING", claimStartedAt: args.data.claimStartedAt }); } return { count: 1 }; }); s.upsert.mockImplementation(async (x: any) => x.create);
-    const period = ownerReportPeriod(), url = "https://crm.example.test/o/token", text = `Royal Home. Ежемесячный отчёт по объекту №42 (${period}): ${url}`;
+    const period = ownerReportPeriod(), url = "https://crm.example.test/o/token", text = `Отчёт по объекту №42: ${url}`;
     s.row.mockResolvedValue({ id: "delivery", propertyId: "p", sellerClientId: "seller", createdById: "actor", period, subscriptionVersion: 3, recipientHash: mediaRecipientHash("seller", "992900000001"), contentHash: narrationHash({ text, linkId: "link" }) });
     s.send.mockResolvedValue({ ok: true, id: "sms", providerMessageId: "receipt", dryRun: false, deliveryStatus: "SERVICE_ACCEPTED" });
   });

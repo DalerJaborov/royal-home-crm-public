@@ -6,6 +6,9 @@ import { findStaffPhone } from "../staffPhoneGuard.js";
 import { phoneTail } from "../clientPhones.js";
 import { PUBLIC_AGENCY_CONTACT } from "../publicAgencyContact.js";
 import { closeAutoTasks } from "../autoTasks.js";
+import { initiativeOptedOut } from "../customerOptOut.js";
+import { isWithinDushanbeWindow } from "../dushanbeTime.js";
+import { enqueueBackgroundJob } from "../../jobs/enqueue.js";
 import { logTimeline } from "../timeline.js";
 import { SERVICE_NUMBER_IRRELEVANT_MARKS } from "./incomingCallConstants.js";
 
@@ -29,6 +32,13 @@ import { SERVICE_NUMBER_IRRELEVANT_MARKS } from "./incomingCallConstants.js";
  *   - любой неотвеченный входящий, в том числе клиент с закреплённым агентом (задача и
  *     пуш агенту остаются как были — это другая ветка finishIncomingCall).
  *
+ * ПРАВКА 24.12.2026 (владелец: деньги на СМС кончились, клиентов раздражает): СМС уходит НЕ СРАЗУ, а заданием
+ * очереди через 15 минут (jobs/missedCallSms.ts) и ОДНОЙ частью (текст по умолчанию 66 знаков). Перед отправкой всё
+ * проверяется заново: поговорили (входящий принят или наш звонок дозвонился), агент уже набирал, человек написал в
+ * любой канал, просил не писать, рабочий день кончился (ночью СМС не шлём, утром она уже не нужна). Одному номеру —
+ * не чаще раза в 30 дней. В 22 случаях из 116 с человеком говорили в пределах 15 минут, СМС была лишней; 21 человек
+ * потом написал в WhatsApp, так что совсем убирать СМС нельзя.
+ *
  * ЗАЩИТЫ (умолчания координатора, владельцу показываются отдельно): не чаще одной СМС на
  * номер за 24 часа; только мобильный таджикский номер (общее правило из packages/shared);
  * не сотрудник, не номер самой компании, не служебный номер (дважды «не по делу»); не
@@ -42,8 +52,12 @@ import { SERVICE_NUMBER_IRRELEVANT_MARKS } from "./incomingCallConstants.js";
  */
 
 export const MISSED_CALL_SMS_PURPOSE = "MISSED_CALL_WA" as const;
-/** Не чаще одной СМС на номер за это время. */
-export const MISSED_CALL_SMS_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+/** Не чаще одной СМС на номер за это время (было сутки, с 24.12.2026 — 30 дней). */
+export const MISSED_CALL_SMS_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+/** Через сколько после пропущенного звонка уходит СМС (человек успевает перезвонить сам или написать). */
+export const MISSED_CALL_SMS_DELAY_MS = 15 * 60 * 1000;
+/** Окно суточного предела (деньги): не больше MISSED_CALL_SMS_DAILY_CAP за это время. */
+export const MISSED_CALL_SMS_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Писал нам в WhatsApp за это время — звать в WhatsApp незачем, он уже там. */
 export const MISSED_CALL_WA_RECENT_MS = 24 * 60 * 60 * 1000;
 /** Предохранитель на деньги: больше столько СМС за 24 часа не уйдёт ни при какой волне звонков
@@ -62,6 +76,12 @@ export type MissedCallSmsStatus =
   | "wrote_whatsapp"
   | "whatsapp_call"
   | "cooldown"
+  | "queued"
+  | "talked"
+  | "agent_called"
+  | "wrote_message"
+  | "opted_out"
+  | "off_hours"
   | "daily_cap"
   | "no_text"
   | "sms_not_configured"
@@ -126,68 +146,165 @@ export async function isMissedCallTaskEnabled(): Promise<boolean> {
   return s?.missedCallCallbackTaskEnabled === true;
 }
 
-/**
- * Решить и отправить СМС звонившему. Не бросает: звонок и его итог важнее СМС.
- * `clientId` — карточка звонившего, если она есть: в её хронологию ляжет строка об отправке.
- */
-export async function sendMissedCallSms(input: {
+export interface MissedCallSmsInput {
   phone: string | null | undefined;
   clientId?: string | null;
   now?: Date;
   /** `IncomingCall.source`: "phone" | "whatsapp" (lib/telephony/callSource.ts). Нет — обычная линия. */
   callSource?: string | null;
-}): Promise<MissedCallSmsResult> {
-  const now = input.now ?? new Date();
-  let claimed: string | null = null;
-  // Звонок пришёл ИЗ WhatsApp: человек уже там, и СМС «напишите нам в WhatsApp»
-  // ему не нужна (владелец 18.11.2026). Первой проверкой — до настроек и базы.
+  /** Запись пропущенного звонка (IncomingCall.id): по ней при отправке видно, что было после него. */
+  incomingCallId?: string | null;
+  /** Когда звонок пропущен: всё, что случилось позже, отменяет СМС. Задано — это отправка из очереди. */
+  missedAt?: Date | null;
+}
+
+/** Задание очереди «СМС после пропущенного» (jobs/missedCallSms.ts). */
+export const MISSED_CALL_SMS_JOB_TYPE = "missed-call-sms";
+
+/**
+ * Что случилось с номером ПОСЛЕ пропущенного звонка: поговорили, агент набирал, человек написал. null — ничего,
+ * СМС по-прежнему нужна. Один источник на все четыре вопроса (одна дверь «после звонка»).
+ */
+async function afterMissedCall(phone: string, national: string, input: MissedCallSmsInput, missedAt: Date): Promise<"talked" | "agent_called" | "wrote_message" | null> {
+  const incoming = input.incomingCallId ? await prisma.incomingCall.findUnique({ where: { id: input.incomingCallId }, select: { interactionId: true } }) : null;
+  // Принятый входящий с этого номера после пропущенного — разговор состоялся.
+  const answered = await prisma.incomingCall.count({ where: { phone: { endsWith: national }, answered: true, startedAt: { gte: missedAt } } });
+  if (answered > 0) return "talked";
+  const clientId = input.clientId ?? null;
+  if (clientId) {
+    // Исходящие агента (звонок через CRM с итогом, ручная запись звонка/сообщения/встречи) и сообщения самого клиента.
+    const later = await prisma.interaction.findMany({
+      where: {
+        clientId,
+        // Звонок руководителя из Корзины («разбор удалённого клиента») — не работа с этим клиентом.
+        archiveReview: false,
+        createdAt: { gte: missedAt },
+        ...(incoming?.interactionId ? { id: { not: incoming.interactionId } } : {}),
+        OR: [{ callAttempt: { not: null } }, { actorKind: "AGENT", type: { in: ["CALL", "MESSAGE", "MEETING", "SHOWING"] } }, { actorKind: "CLIENT" }],
+      },
+      select: { callAttempt: true, actorKind: true },
+      take: 20,
+    });
+    if (later.some((i) => i.callAttempt === "TALKED")) return "talked";
+    if (later.some((i) => i.actorKind === "CLIENT")) return "wrote_message";
+    if (later.length > 0) return "agent_called";
+  }
+  // Человек написал нам в любой канал (WhatsApp по номеру, остальные по карточке).
+  const wrote = await prisma.botConversation.findFirst({
+    where: {
+      lastMessageAt: { gte: missedAt },
+      OR: [{ subscriberId: { endsWith: national } }, ...(clientId ? [{ clientId }] : [])],
+    },
+    select: { id: true },
+  });
+  if (wrote) return "wrote_message";
+  void phone;
+  return null;
+}
+
+/**
+ * Общее решение «писать ли этому номеру»: для постановки в очередь (в момент звонка) и для отправки (через 15 минут).
+ * Возвращает отказ либо null и подготовленные данные. `atSend` — отправка из очереди: проверяется ещё и то, что
+ * случилось после звонка, и рабочее время.
+ */
+async function decide(input: MissedCallSmsInput, now: Date, atSend: boolean): Promise<{ status: MissedCallSmsStatus } | { status: null; smsPhone: string; text: string; national: string }> {
+  // Звонок пришёл ИЗ WhatsApp: человек уже там, и СМС «напишите нам в WhatsApp» ему не нужна (владелец 18.11.2026).
   const sourceSkip = missedCallSmsSkipForSource(input.callSource);
   if (sourceSkip) return { status: sourceSkip };
+  const settings = await prisma.settings.findUnique({
+    where: { id: "singleton" },
+    select: { missedCallSmsEnabled: true, missedCallSmsText: true, incomingForwardPhone: true, workHoursStart: true, workHoursEnd: true },
+  });
+  if (!settings?.missedCallSmsEnabled) return { status: "disabled" };
+
+  const smsPhone = toSmsPhone(input.phone);
+  if (!smsPhone) return { status: "no_phone" };
+  if (!isTajikMobileNumber(smsPhone)) return { status: "not_mobile" };
+
+  const text = normalizeMissedCallSmsText(settings.missedCallSmsText ?? "");
+  if (!text) return { status: "no_text" };
+
+  if (companyTails(text, settings.incomingForwardPhone).has(phoneTail(smsPhone))) return { status: "company_number" };
+
+  // Ночью СМС не шлём, а утром она уже не нужна: и при постановке (через 15 минут будет вне рабочего дня), и при отправке.
+  const sendAt = atSend ? now : new Date(now.getTime() + MISSED_CALL_SMS_DELAY_MS);
+  if (!isWithinDushanbeWindow(settings.workHoursStart ?? "09:30", settings.workHoursEnd ?? "18:00", sendAt)) return { status: "off_hours" };
+
+  if (await findStaffPhone([smsPhone])) return { status: "staff" };
+
+  const marks = await prisma.incomingCall.count({ where: { phone: input.phone ?? "", irrelevant: true } });
+  if (marks >= SERVICE_NUMBER_IRRELEVANT_MARKS) return { status: "service_number" };
+
+  // Любая запись о попытке (и неудачная) считается: отказ провайдера не повторяется циклом. Одному номеру — раз в 30 дней.
+  const recentSms = await prisma.smsMessage.count({
+    where: { phone: smsPhone, purpose: MISSED_CALL_SMS_PURPOSE, createdAt: { gte: new Date(now.getTime() - MISSED_CALL_SMS_COOLDOWN_MS) } },
+  });
+  if (recentSms > 0) return { status: "cooldown" };
+
+  const national = smsPhone.slice(3);
+  // «Не пишите мне» в любом чате человека (карточка и досье) или в WhatsApp по номеру: нашу инициативу не начинаем.
+  if (input.clientId && (await initiativeOptedOut({ clientId: input.clientId }))) return { status: "opted_out" };
+  const optedOut = await prisma.botConversation.findFirst({ where: { subscriberId: { endsWith: national }, optedOutAt: { not: null } }, select: { id: true } });
+  if (optedOut) return { status: "opted_out" };
+
+  const wroteWhatsapp = await prisma.botConversation.findFirst({
+    where: { channel: "WHATSAPP", subscriberId: { endsWith: national }, lastMessageAt: { gte: new Date(now.getTime() - MISSED_CALL_WA_RECENT_MS) } },
+    select: { id: true },
+  });
+  if (wroteWhatsapp) return { status: "wrote_whatsapp" };
+
+  if (atSend) {
+    const after = await afterMissedCall(smsPhone, national, input, input.missedAt ?? new Date(now.getTime() - MISSED_CALL_SMS_DELAY_MS));
+    if (after) return { status: after };
+  }
+  return { status: null, smsPhone, text, national };
+}
+
+/**
+ * Пропущенный входящий: поставить СМС в очередь на 15 минут. Не бросает: звонок и его итог важнее СМС.
+ * Дешёвые отказы (выключено, чужой номер, уже писали, просил не писать, ночь) снимаем сразу, в очередь они не попадают.
+ * Один номер — одно задание (ключ очереди): повторные звонки подряд не множат СМС.
+ */
+export async function scheduleMissedCallSms(input: MissedCallSmsInput): Promise<MissedCallSmsResult> {
+  const now = input.now ?? new Date();
   try {
-    const settings = await prisma.settings.findUnique({
-      where: { id: "singleton" },
-      select: { missedCallSmsEnabled: true, missedCallSmsText: true, incomingForwardPhone: true },
+    const d = await decide(input, now, false);
+    if (d.status) return { status: d.status };
+    const queued = await enqueueBackgroundJob({
+      type: MISSED_CALL_SMS_JOB_TYPE,
+      payload: { phone: d.smsPhone, clientId: input.clientId ?? null, callSource: input.callSource ?? null, incomingCallId: input.incomingCallId ?? null, missedAt: now.toISOString() },
+      maxAttempts: 3,
+      dedupeKey: `${MISSED_CALL_SMS_JOB_TYPE}:${phoneTail(d.smsPhone)}`,
+      runAt: new Date(now.getTime() + MISSED_CALL_SMS_DELAY_MS),
     });
-    if (!settings?.missedCallSmsEnabled) return { status: "disabled" };
+    return queued.enqueued ? { status: "queued" } : { status: "error" };
+  } catch (err) {
+    void logSystemError("telephony", `СМС после пропущенного звонка: не поставлена в очередь: ${err instanceof Error ? err.message : err}`, { dedupKey: "missed-call-sms-schedule" });
+    return { status: "error" };
+  }
+}
 
-    const smsPhone = toSmsPhone(input.phone);
-    if (!smsPhone) return { status: "no_phone" };
-    if (!isTajikMobileNumber(smsPhone)) return { status: "not_mobile" };
-
-    const text = normalizeMissedCallSmsText(settings.missedCallSmsText ?? "");
-    if (!text) return { status: "no_text" };
-
-    if (companyTails(text, settings.incomingForwardPhone).has(phoneTail(smsPhone))) return { status: "company_number" };
-
-    // Занимаем номер до первого await-а на базу: второй звонок, пришедший, пока идёт проверка, уходит отсюда.
-    if (inFlight.has(smsPhone)) return { status: "in_flight" };
-    inFlight.add(smsPhone);
-    claimed = smsPhone;
-
-    if (await findStaffPhone([smsPhone])) return { status: "staff" };
-
-    const marks = await prisma.incomingCall.count({ where: { phone: input.phone ?? "", irrelevant: true } });
-    if (marks >= SERVICE_NUMBER_IRRELEVANT_MARKS) return { status: "service_number" };
-
-    // Любая запись о попытке (и неудачная) считается: отказ провайдера не повторяется циклом.
-    const recentSms = await prisma.smsMessage.count({
-      where: { phone: smsPhone, purpose: MISSED_CALL_SMS_PURPOSE, createdAt: { gte: new Date(now.getTime() - MISSED_CALL_SMS_COOLDOWN_MS) } },
-    });
-    if (recentSms > 0) return { status: "cooldown" };
-
-    const national = smsPhone.slice(3);
-    const wroteWhatsapp = await prisma.botConversation.findFirst({
-      where: {
-        channel: "WHATSAPP",
-        subscriberId: { endsWith: national },
-        lastMessageAt: { gte: new Date(now.getTime() - MISSED_CALL_WA_RECENT_MS) },
-      },
-      select: { id: true },
-    });
-    if (wroteWhatsapp) return { status: "wrote_whatsapp" };
+/**
+ * Решить и отправить СМС звонившему (зовёт задание очереди через 15 минут; `missedAt` — время звонка).
+ * Не бросает: итог важнее СМС. `clientId` — карточка звонившего, если она есть: в её хронологию ляжет строка об отправке.
+ */
+export async function sendMissedCallSms(input: MissedCallSmsInput): Promise<MissedCallSmsResult> {
+  const now = input.now ?? new Date();
+  let claimed: string | null = null;
+  try {
+    const smsPhoneEarly = toSmsPhone(input.phone);
+    // Занимаем номер до первого await-а на базу: второй вызов, пришедший, пока идёт проверка, уходит отсюда.
+    if (smsPhoneEarly) {
+      if (inFlight.has(smsPhoneEarly)) return { status: "in_flight" };
+      inFlight.add(smsPhoneEarly);
+      claimed = smsPhoneEarly;
+    }
+    const d = await decide(input, now, true);
+    if (d.status) return { status: d.status };
+    const { smsPhone, text } = d;
 
     const sentToday = await prisma.smsMessage.count({
-      where: { purpose: MISSED_CALL_SMS_PURPOSE, createdAt: { gte: new Date(now.getTime() - MISSED_CALL_SMS_COOLDOWN_MS) } },
+      where: { purpose: MISSED_CALL_SMS_PURPOSE, createdAt: { gte: new Date(now.getTime() - MISSED_CALL_SMS_DAILY_WINDOW_MS) } },
     });
     if (sentToday >= MISSED_CALL_SMS_DAILY_CAP) {
       void logSystemError("sms", `СМС после пропущенного звонка не отправлено: достигнут предел ${MISSED_CALL_SMS_DAILY_CAP} за сутки, проверьте, нет ли волны звонков`, {

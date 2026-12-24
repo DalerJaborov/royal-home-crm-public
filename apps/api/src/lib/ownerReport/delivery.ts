@@ -17,7 +17,8 @@ async function snapshot(tx: Tx, propertyId: string, now: Date) {
   const url = ownerReportUrl(link.token);
   if (!url.startsWith("https://")) return null;
   const period = ownerReportPeriod(now);
-  const text = `Royal Home. Ежемесячный отчёт по объекту №${property.shortId} (${period}): ${url}`;
+  // Ссылка с секретным токеном (43 знака) не укорачивается и сама почти целая часть: текст — минимум, две части — потолок (сторож sms-one-part-24-12).
+  const text = `Отчёт по объекту №${property.shortId}: ${url}`;
   return { sub, seller, phone, period, url, text, recipientHash: mediaRecipientHash(seller.id, phone.replace(/\D/g, "")), contentHash: narrationHash({ text, linkId: link.id }) };
 }
 
