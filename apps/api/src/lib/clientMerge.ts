@@ -9,6 +9,7 @@ import { closeLeadPushNotifications, sendPushToAgent } from "../push.js";
 import { publishClientUpdated } from "./livePublish.js";
 import { logSystemError } from "./systemError.js";
 import { logTimeline } from "./timeline.js";
+import { moveMustReachOnMerge } from "./mustReachTask.js";
 
 /**
  * ЯДРО СЛИЯНИЯ ДВУХ КАРТОЧЕК ОДНОГО ЧЕЛОВЕКА — вынесено из routes/clients/duplicates.ts
@@ -137,6 +138,8 @@ export async function mergeClients(
         data: { subjectAgentId: primaryAgentId },
       });
     }
+    // Задача «Дозвониться» (lib/mustReachTask.ts): живая обязанность дубля идёт к основной карточке, если там нет своей.
+    await moveMustReachOnMerge(tx, duplicateId, primaryId, new Date());
     await tx.interaction.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
     await tx.deal.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
     await tx.incomingCall.updateMany({ where: { clientId: duplicateId }, data: { clientId: primaryId } });
@@ -425,6 +428,8 @@ export const MERGE_LINKS_MOVED = [
   // immutable history; primary rows win. Cases retain original caseKey/epoch.
   "ClientPhoneOrigin.clientId", "InvestigationCase.clientId", "OwnerReportDelivery.sellerClientId",
   "Interaction.clientId",
+  // Задача «Дозвониться» (24.12.2026): живая обязанность идёт к основной карточке (moveMustReachOnMerge).
+  "MustReachDuty.clientId",
   "Deal.clientId",
   "IncomingCall.clientId",
   "VoicemailMessage.clientId",

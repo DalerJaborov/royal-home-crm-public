@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **831**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4734**. Модулей: **93**.
+Путей: **831**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4742**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -24954,6 +24954,8 @@
     - если !row
       - return "idle";
         · дословно из кода
+    - const closedBy = await closeReasonBeforeDial(row);
+      · зовёт closeReasonBeforeDial()
     - если closedBy
       - await closeRow(row.id, closedBy.status, closedBy.reason);
         · зовёт closeRow()
@@ -25043,6 +25045,8 @@
     - const companyCal = redialCalendar(settings);
       · зовёт redialCalendar()
     - для каждого: const row of candidates
+      - const closedBy = await closeReasonBeforeDial(row);
+        · зовёт closeReasonBeforeDial()
       - если closedBy
         - await closeRow(row.id, closedBy.status, closedBy.reason);
           · зовёт closeRow()
@@ -25214,6 +25218,8 @@
 - пробует
   - const r = await runMustReachTick();
     · зовёт runMustReachTick()
+    - let settings = await loadMustReachSettings();
+      · зовёт loadMustReachSettings()
     - если !settings.enabled || !settings.since
       - return result;
         · дословно из кода
@@ -30970,6 +30976,50 @@
 - если result.status === "unavailable" && ["turn_not_settled", "intake_read_unavailable"].includes(result.reason)
   - throw new Error(result.reason);
     · ошибка Error — «result.reason»
+- если result.status === "needs_review" && result.reason === "phone_collision"
+  - пробует
+    - await logSystemError("background-jobs", "Клиент оставил в переписке номер, который уже есть у другой карточки…
+      · запись в журнал ошибок
+      - message = maskPhoneNumbersInText(String(message));
+        · зовёт maskPhoneNumbersInText()
+      - message = redactSecretsInText(message);
+        · зовёт redactSecretsInText()
+      - если context && (context.url || context.stack)
+        - context = { ...context, url: redactSecretsInText(context.url), stack: redactSecretsInText(context.stack) };
+          · зовёт redactSecretsInText()
+      - если isPrivateOperation()
+        - source = "investigation";
+          · дословно из кода
+      - если source === "investigation"
+        - context = { ...context, silent: true };
+          · дословно из кода
+      - если isShuttingDown()
+        - console.log(`[shutdown] запись в журнал ошибок пропущена при остановке (${source}): ${String(message).slice(0…
+          · пишет строку в журнал сервера
+        - return;
+          · дальше не идёт, ничего не меняя
+      - пробует
+        - const recent = await prisma.errorLog.findFirst({ where: { source, ...sameKind, ...(scope ? { message: { conta…
+          · читает в базе: errorLog
+        - если recent
+          - return;
+            · дальше не идёт, ничего не меняя
+        - const everSeen = await prisma.errorLog.findFirst({ where: { source, ...sameKind }, select: { id: true }, });
+          · читает в базе: errorLog
+        - await prisma.errorLog.create({ data: { source, message: text, dedupKey: explicitKey, url: context?.url?.slice…
+          · создаёт в базе: errorLog
+        - если !context?.quietPult
+          - requestPultSnapshot();
+            · зовёт requestPultSnapshot()
+        - если !everSeen && !context?.silent
+          - пробует
+          - если сорвалось
+      - если сорвалось
+        - console.error(`[systemError] ${source}: ${String(message).slice(0, 1000)} (запись в журнал не удалась: ${err …
+          · пишет строку в журнал сервера
+  - если сорвалось
+    - console.warn("customer_intake_collision_diagnostic_unavailable");
+      · пишет строку в журнал сервера
 - если result.status === "unknown"
   - пробует
     - await logSystemError("background-jobs", "Не подтверждено сохранение новой заявки после хода; проверьте журнал…

@@ -528,9 +528,12 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
     // сегодня» → «Вы не раз это говорили»).
     // Сотрудник сам сейчас пишет в переписке — обещание уже выполняется, сигнал не нужен.
     const unkept = ctx.promiseUnkept === true && !ctx.staffActive;
-    const noPromise = noAgent || unkept;
+    const reachOverdue = ctx.reachOverdue === true && !ctx.staffActive;
+    const noPromise = noAgent || unkept || reachOverdue;
     // Мимо callStaff (он зовёт один раз за разговор): «клиент ждёт» сама держит один сигнал на эпизод ожидания.
     if (unkept && !u.ackOnly && !u.thanksOnly) actions.push({ type: "call_staff", reason: "promise_unkept" });
+    // Задача «Дозвониться» просрочена: зовём, только когда клиент сам спросил про звонок (жалоба — своим путём выше).
+    else if (reachOverdue && u.question === "status" && !u.ackOnly && !u.thanksOnly) actions.push({ type: "call_staff", reason: "promise_unkept" });
     // Клиент дописывает подряд: «передал агенту» звучит один раз на серию, дальше — молча в заметку.
     const burst = !!ctx.recentTurn && s.flags.lastAck;
     const noted = (key: PhraseKey, vars: PhraseVars = {}, oncePerDay = true): void => {

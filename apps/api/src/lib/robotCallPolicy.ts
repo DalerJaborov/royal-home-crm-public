@@ -257,6 +257,15 @@ async function storedStopReason(target: Omit<RobotCallTarget, "kind" | "now">): 
 }
 
 /**
+ * Карточка просила не звонить («не звоните» или «не пишите» в переписке) — ровно та проверка, что у робота выше, без
+ * номера и без чёрного списка станции: разрешение руководства снимает только просьбы до него. Для правила «Дозвониться».
+ */
+export async function clientOptedOutOfCalls(clientId: string): Promise<boolean> {
+  const allowedAt = (await robotCallAllowMoments([clientId])).get(clientId) ?? null;
+  return hasOptedOutOfContact({ clientId }, allowedAt, true);
+}
+
+/**
  * «Не беспокойте» переписки по карточке: была ли просьба, есть ли разрешение руководства и
  * закрывает ли она робозвонок сейчас (просьба позже разрешения — закрывает).
  */

@@ -13,7 +13,7 @@ import { isCompanyPhone } from "./missedCallFollowup.js";
 import { phoneTail } from "../clientPhones.js";
 import { computeNextAttemptAt } from "./redialSchedule.js";
 import { outboundRedialRecentlyDialed } from "./redialCrossQueue.js";
-import { MUST_REACH_TASK_KIND } from "../mustReachTask.js";
+import { mustReachTaskBusy } from "../mustReachTask.js";
 
 /**
  * АВТОПЕРЕЗВОН ПРОПУЩЕННЫМ (28.11.2026, решения владельца: попытки через 5 и 30 минут в
@@ -306,8 +306,8 @@ async function sweepJunk(now: Date): Promise<void> {
   }
 }
 
-/** Условия, при которых звонить уже не нужно. Возвращает причину закрытия или null. */
-async function closeReasonBeforeDial(row: Row): Promise<{ status: "done" | "skipped"; reason: string } | null> {
+/** Условия, при которых звонить уже не нужно. Возвращает причину закрытия или null. Экспорт — для тестов. */
+export async function closeReasonBeforeDial(row: Row): Promise<{ status: "done" | "skipped"; reason: string } | null> {
   const calls = await prisma.incomingCall.findMany({
     where: { phone: row.phone, startedAt: { gte: row.createdAt } },
     select: { answered: true, irrelevant: true, voicemailFile: true },
@@ -334,17 +334,12 @@ async function closeReasonBeforeDial(row: Row): Promise<{ status: "done" | "skip
   if (request > 0) return { status: "skipped", reason: "open_callback_request" };
   if (row.clientId) {
     const agentTask = await prisma.interaction.count({
-      where: {
-        clientId: row.clientId,
-        // «Дозвониться» поглощает «клиент звонил сам» (lib/mustReachTask.ts): агент занимается так же — станция ждёт.
-        autoTaskKind: { in: ["inbound_missed_callback", MUST_REACH_TASK_KIND] },
-        nextAction: { not: null },
-        completedAt: null,
-        taskCancelledAt: null,
-        subjectAgentId: { not: null },
-      },
+      where: { clientId: row.clientId, autoTaskKind: "inbound_missed_callback", nextAction: { not: null }, completedAt: null,
+        taskCancelledAt: null, subjectAgentId: { not: null } },
     });
-    if (agentTask > 0) return { status: "skipped", reason: "agent_task" };
+    // «Дозвониться» поглощает «клиент звонил сам» (lib/mustReachTask.ts): станция ждёт, только пока задача открыта (не
+    // предложение «закрыть») и её адресат работает — иначе прежний перезвон не теряется из-за нашей задачи (ревью 24.12).
+    if (agentTask > 0 || (await mustReachTaskBusy(row.clientId))) return { status: "skipped", reason: "agent_task" };
   }
   if (row.clientId) {
     const talked = await prisma.interaction.count({

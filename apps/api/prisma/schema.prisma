@@ -13420,15 +13420,20 @@ model MustReachDuty {
   /// Сколько рабочих дней прошло без разговора (после 3 — предложение закрыть).
   missedDays     Int       @default(0)
   lastRolledAt   DateTime?
+  /// Последняя проверка тиком: обход по кругу, давно не проверенные первыми.
+  lastCheckedAt  DateTime?
+  /// Последний сигнал «клиенту обещали звонок» по его напоминанию (один на обязанность и прошедший рабочий день).
+  signalledAt    DateTime?
   proposedAt     DateTime?
   closedAt       DateTime?
-  /// talked | chat_reply | showing | refused | trash | personal_phone | work_done | client_gone
+  /// talked | chat_reply | showing | refused | trash | personal_phone | work_done | client_gone | switched_off
   closeReason    String?
   closedById     String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
   @@index([status, deadlineAt])
+  @@index([status, lastCheckedAt])
   @@index([clientId, createdAt])
   @@index([createdAt])
 }

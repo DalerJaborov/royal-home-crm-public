@@ -17,7 +17,7 @@ const { upsertAutoTask } = await import("../src/lib/autoTasks.js");
 const { closeStaleNextActions } = await import("../src/lib/nextActionAutoClose.js");
 const { planNoAnswerStep } = await import("../src/lib/noAnswerStreak.js");
 const { completeInteractionTask } = await import("../src/lib/taskCompletion.js");
-const { dushanbeInputToDate } = await import("../src/lib/dushanbeTime.js");
+const { dushanbeInputToDate, dushanbeDateString } = await import("../src/lib/dushanbeTime.js");
 
 const stamp = String(Date.now()).slice(-6);
 let seq = 0;
@@ -48,9 +48,9 @@ beforeAll(async () => {
   await prisma.settings.upsert({
     where: { id: "singleton" },
     create: { id: "singleton", workHoursStart: HOURS.start, workHoursEnd: HOURS.end, companyDaysOff: [0], mustReachEnabled: true,
-      mustReachSince: new Date(Date.now() - 60_000), outboundRedialEnabled: false },
+      mustReachSince: new Date(), outboundRedialEnabled: false },
     update: { workHoursStart: HOURS.start, workHoursEnd: HOURS.end, companyDaysOff: [0], mustReachEnabled: true,
-      mustReachSince: new Date(Date.now() - 60_000), outboundRedialEnabled: false },
+      mustReachSince: new Date(), outboundRedialEnabled: false },
   });
 });
 beforeEach(() => feed.mockClear());
@@ -270,10 +270,13 @@ describe("Postgres: от заявки до закрытия", () => {
     expect(feed).not.toHaveBeenCalled(); // сроки не прошли — пусто, не отправляем
     const c = await client();
     await mr.runMustReachTick();
-    const past = new Date(Date.now() - 60_000);
+    // Срок — конец рабочего дня сегодня; сводка уходит после него (ревью 24.12, п.1): тик — вечером по Душанбе.
+    const end = dushanbeInputToDate(dushanbeDateString(new Date()), "18:00");
+    const past = end;
     await prisma.mustReachDuty.updateMany({ where: { clientId: c.id }, data: { deadlineAt: past } });
-    await mr.runMustReachTick();
-    await mr.runMustReachTick();
+    const evening = new Date(Math.max(Date.now(), end.getTime() + 10 * 60_000));
+    await mr.runMustReachTick(evening);
+    await mr.runMustReachTick(new Date(evening.getTime() + 5 * 60_000));
     expect(feed).toHaveBeenCalledTimes(1);
     expect(feed.mock.calls[0]![1]).toMatchObject({ title: expect.stringMatching(/^Не дозвонились сегодня: \d+/u),
       body: expect.stringContaining(`Агент дозвон ${stamp}`) });

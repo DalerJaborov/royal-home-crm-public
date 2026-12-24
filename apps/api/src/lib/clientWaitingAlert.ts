@@ -501,6 +501,12 @@ export async function alertClientWaiting(input: {
   // сообщение клиента все 90 дней (разбор суток, C6). Пока первопричину не поправили, сигнал этого вида — не чаще раза в
   // сутки на переписку (shouldAlert по тому же tag, которым этот же ход помечает уже созданные записи ниже).
   if (staffReason === "promise_unkept" && !(await shouldAlert(tag, 24 * 60 * 60_000, now))) return "skipped";
+  // Просрочена задача «Дозвониться» (lib/mustReach.ts): один сигнал на обязанность, следующий — только если прошёл ещё
+  // рабочий день и клиент снова напомнил (ревью 24.12, п.4). Нет такой задачи — прежнее правило выше.
+  if (staffReason === "promise_unkept" && chat.clientId) {
+    const { claimMustReachSignal } = await import("./mustReach.js");
+    if ((await claimMustReachSignal(chat.clientId, now).catch(() => "none" as const)) === "already") return "skipped";
+  }
 
   try {
     if (staffReason) {

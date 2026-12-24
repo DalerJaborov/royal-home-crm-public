@@ -425,6 +425,12 @@ export interface OperatorContext {
    * агенту с копией руководству (разбор суток 23.11.2026, C6). Нет поля — обещания не было.
    */
   promiseUnkept?: boolean;
+  /**
+   * Просрочена задача «Дозвониться» (lib/mustReach.ts): звонок обещан правилом, а его не было. Бот второй раз звонок не
+   * обещает; сигнал агенту и руководству — только если клиент сам напомнил («когда позвоните?»; жалоба идёт своим
+   * путём), не на «ок», «спасибо» и не на новый вопрос (ревью 24.12, п.4). Один на обязанность — lib/clientWaitingAlert.ts.
+   */
+  reachOverdue?: boolean;
 }
 
 export interface OperatorStepOut { key: PhraseKey; vars: PhraseVars; variant: number }

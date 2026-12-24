@@ -17,6 +17,8 @@ export const MUST_REACH_CLOSE_REASONS = [
   "personal_phone",
   "work_done",
   "client_gone",
+  /** Рубильник выключили: задача стала обычной «перезвонить» и закрывается прежними путями. */
+  "switched_off",
 ] as const;
 export type MustReachCloseReason = (typeof MUST_REACH_CLOSE_REASONS)[number];
 
@@ -29,6 +31,7 @@ export const MUST_REACH_CLOSE_REASON_LABELS: Record<MustReachCloseReason, string
   personal_phone: "Агент поговорил с личного телефона",
   work_done: "Работа по клиенту завершена",
   client_gone: "Карточки больше нет",
+  switched_off: "Правило выключено",
 };
 
 /** Через столько рабочих дней без разговора задача становится предложением закрыть карточку. */

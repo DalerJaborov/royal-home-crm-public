@@ -1,6 +1,6 @@
 /**
  * ДОЗВОН ДО НОВОГО КЛИЕНТА, ПУНКТ E (24.12.2026): клиент напоминает о себе, а обещанного звонка не было
- * (задача «Дозвониться» просрочена — lib/mustReach.ts::mustReachPromiseOverdue → ctx.promiseUnkept, lib/operatorTurn.ts).
+ * (задача «Дозвониться» просрочена — lib/mustReach.ts::mustReachPromiseOverdue → ctx.reachOverdue, lib/operatorTurn.ts).
  * Бот второй раз пустое обещание не повторяет, агенту и руководству — один сигнал существующим путём «обещали связаться».
  * Живые слова с прода: «тамоз нагирифт», «тамос нагирифтед», «никто не позвонил».
  */
@@ -36,7 +36,7 @@ describe("E: напоминание клиента при невыполненн
     ["Никто не позвонил", "ru"],
     ["Когда позвоните? Уже второй день жду", "ru"],
   ] as const)("«%s»: без нового обещания, один сигнал «обещали связаться»", (text, language) => {
-    const t = turn(ctx({ promiseUnkept: true }), text, language);
+    const t = turn(ctx({ reachOverdue: true }), text, language);
     expect(t.text).not.toMatch(/свяж|позвонит|тамос\s+мегиранд|занг\s+мезан/iu);
     // Один сигнал агенту с копией руководству: «обещали связаться» или, если слова звучат жалобой, «жалоба» — у обоих
     // путь lib/clientWaitingAlert.ts один (агент + руководство, ночью тревога руководству не будит).
@@ -46,7 +46,26 @@ describe("E: напоминание клиента при невыполненн
   });
 
   it("сотрудник сам сейчас пишет в переписке — обещание уже исполняется, сигнала нет", () => {
-    const t = turn(ctx({ promiseUnkept: true, staffActive: true }), "Никто не позвонил", "ru");
+    const t = turn(ctx({ reachOverdue: true, staffActive: true }), "Никто не позвонил", "ru");
     expect(t.d.actions.some((a) => a.type === "call_staff" && a.reason === "promise_unkept")).toBe(false);
+  });
+  it.each([
+    ["Когда мне позвонят?", "ru"],
+    ["Кай занг мезанед?", "tg"],
+  ] as const)("спокойный вопрос «%s» при просрочке: звонок второй раз не обещан, один сигнал «обещали связаться»", (text, language) => {
+    const t = turn(ctx({ reachOverdue: true }), text, language);
+    expect(t.text).not.toMatch(/свяж|позвонит|тамос\s+мегиранд|занг\s+мезан/iu);
+    expect(t.d.actions.filter((a) => a.type === "call_staff")).toEqual([{ type: "call_staff", reason: "promise_unkept" }]);
+  });
+
+  it.each([
+    ["Ок", "ru"],
+    ["Спасибо", "ru"],
+    ["Рахмат", "tg"],
+    ["А документы на квартиру готовы?", "ru"],
+  ] as const)("«%s» при просрочке — не напоминание: руководство не зовём (ревью 24.12, п.4)", (text, language) => {
+    const t = turn(ctx({ reachOverdue: true }), text, language);
+    expect(t.d.actions.some((a) => a.type === "call_staff")).toBe(false);
+    expect(t.text).not.toMatch(/позвонит|тамос\s+мегиранд|занг\s+мезан/iu);
   });
 });
