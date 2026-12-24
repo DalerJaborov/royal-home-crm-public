@@ -280,7 +280,8 @@ export async function mergeClients(
       data: { doneAt: new Date() },
     });
     return tx.client.findUnique({ where: { id: primaryId } });
-  });
+    // Десятки переносов связей подряд: обычных 5 секунд Prisma под нагрузкой не хватало, слияние откатывалось целиком.
+  }, { maxWait: 10_000, timeout: 30_000 });
 
   if (!merged) throw new Error("Клиент не найден (гонка с удалением во время слияния)");
 

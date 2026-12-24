@@ -52649,6 +52649,14 @@
      "c": [
       {
        "k": "do",
+       "t": "await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;",
+       "a": [
+        "обращается к базе своим SQL"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
        "t": "await tx.$queryRaw`SELECT id FROM \"Property\" WHERE id = ${property.id} FOR UPDATE`;",
        "a": [
         "обращается к базе своим SQL"

@@ -11801,6 +11801,8 @@
   · читает в базе: propertyNarrationVersion
   · меняет в базе: interaction
   · удаляет в базе: property
+  - await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;
+    · обращается к базе своим SQL
   - await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${property.id} FOR UPDATE`;
     · обращается к базе своим SQL
   - const current = await tx.property.findUnique({ where: { id: property.id }, select: { deletedAt: true, _count:…

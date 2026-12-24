@@ -826,7 +826,7 @@ async function computeOverdueTasks(ownAgentId: string | undefined) {
         where: withoutTasklessAutoMatch(),
         orderBy: { createdAt: "desc" },
         take: 1,
-        select: { nextAction: true, nextActionDate: true, completedAt: true },
+        select: { nextAction: true, nextActionDate: true, completedAt: true, taskCancelledAt: true },
       },
     },
   });
@@ -836,6 +836,7 @@ async function computeOverdueTasks(ownAgentId: string | undefined) {
       (c) =>
         c.interactions[0]?.nextActionDate &&
         !c.interactions[0].completedAt &&
+        !c.interactions[0].taskCancelledAt &&
         c.interactions[0].nextActionDate!.getTime() <= now
     )
     .map((c) => ({

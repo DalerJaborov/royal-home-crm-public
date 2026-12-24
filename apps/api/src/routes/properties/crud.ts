@@ -1810,6 +1810,8 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
    * встаёт в «нужна проверка», а не тихо переписывает деньги.
    */
   const purge = await prisma.$transaction(async (tx) => {
+    // Тот же замок объекта, что у автоподбора (lib/propertyMatchFilter.ts): удаление ждёт идущий подбор, а не сцепляется с ним.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${property.id} FOR UPDATE`;
     const current = await tx.property.findUnique({ where: { id: property.id }, select: { deletedAt: true, _count: { select: { deals: true } } } });
     if (!current?.deletedAt || current._count.deals > 0) return null;
