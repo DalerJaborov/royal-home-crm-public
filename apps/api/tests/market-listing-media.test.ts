@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { phoneSafeText } from "../src/lib/clientPhone.js";
 import { isAllowedMarketPhotoUrl, listingMediaFrom, safeListingPhotos, withListingMedia } from "../src/lib/market/listingMedia.js";
 import type { MarketBuyerListing } from "@royal-home/shared";
 
@@ -44,18 +43,18 @@ describe("число фото и ориентир", () => {
 
 describe("маска номера в ориентире", () => {
   const base = { source: "somon.tj", sourceUrl: "https://somon.tj/adv/1" } as unknown as MarketBuyerListing;
-  const media = new Map([["https://somon.tj/adv/1", { photos: [OK_SOMON], photoCount: 5, landmark: "рядом с парком, звоните +992 93 123 45 67" }]]);
 
-  it("без права видеть номера — номер скрыт, с правом — как есть", () => {
-    const hidden = withListingMedia([base], media, (t) => phoneSafeText(t, false))[0];
-    expect(hidden.landmark).not.toMatch(/123 45 67|1234567/);
-    const shown = withListingMedia([base], media, (t) => phoneSafeText(t, true))[0];
-    expect(shown.landmark).toContain("123 45 67");
-    expect(hidden.photos).toEqual([OK_SOMON]);
-    expect(hidden.photoCount).toBe(5);
+  it("номер в ориентире закрыт для всех, остальной текст и фото на месте", () => {
+    const m = listingMediaFrom({ source: "somon.tj", raw: { images: [OK_SOMON] }, photoCount: 5, landmark: "рядом с парком, звоните +992 93 123 45 67" });
+    expect(m.landmark).not.toMatch(/123 45 67|1234567/);
+    expect(m.landmark).toContain("рядом с парком");
+    const out = withListingMedia([base], new Map([[base.sourceUrl, m]]))[0];
+    expect(out.landmark).toBe(m.landmark);
+    expect(out.photos).toEqual([OK_SOMON]);
+    expect(out.photoCount).toBe(5);
   });
 
   it("нет записи в каталоге — объявление остаётся как есть", () => {
-    expect(withListingMedia([base], new Map(), (t) => t)[0]).toBe(base);
+    expect(withListingMedia([base], new Map())[0]).toBe(base);
   });
 });

@@ -389,7 +389,7 @@ matchingRouter.get("/:id/market-listings", requireAuth, async (req, res) => {
     freshDays: wants.rules.freshDays,
     clientDistrictMissing: wants.districtName == null,
     // Название и ориентир из объявления могут содержать номер продавца: без права видеть номера он маскируется (как название объекта выше).
-    listings: withListingMedia(listings, media, (t) => phoneSafeText(t, seesPhone)).map((l) => ({ ...l, title: phoneSafeText(l.title, seesPhone), contact: contacts.get(l.sourceUrl) ?? null })),
+    listings: withListingMedia(listings, media).map((l) => ({ ...l, title: phoneSafeText(l.title, seesPhone), contact: contacts.get(l.sourceUrl) ?? null })),
   };
   return res.json(body);
 });

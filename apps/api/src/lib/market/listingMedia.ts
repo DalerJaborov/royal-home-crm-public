@@ -12,6 +12,7 @@
  */
 import { MARKET_LISTING_PHOTOS_MAX, type MarketBuyerListing } from "@royal-home/shared";
 import { prisma } from "../../db.js";
+import { maskPhonesInText } from "../clientPhone.js";
 import { listingPhotoUrls } from "./photoHash.js";
 
 /** Хранилища фото площадок: единственные, откуда карточка клиента показывает картинки. */
@@ -42,7 +43,8 @@ export function listingMediaFrom(row: { source: string; raw: unknown; photoCount
   const photos = safeListingPhotos(row.source, row.raw);
   const imgCount = Number((row.raw as { img_count?: unknown } | null)?.img_count);
   const photoCount = photos.length === 0 ? 0 : Math.max(photos.length, row.photoCount ?? 0, Number.isFinite(imgCount) ? imgCount : 0);
-  return { photos, photoCount, landmark: row.landmark?.trim() || null };
+  // Ориентир — свободный текст площадки: номер в нём закрыт для всех (сторож audit:property-text-mask).
+  return { photos, photoCount, landmark: row.landmark ? maskPhonesInText(row.landmark.trim()) || null : null };
 }
 
 /** Фото и ориентир для страницы объявлений: один запрос по адресам страницы. */
@@ -55,14 +57,10 @@ export async function loadListingMedia(sourceUrls: readonly string[]): Promise<M
   return new Map(rows.map((r) => [r.sourceUrl, listingMediaFrom(r)]));
 }
 
-/** Дополняет объявления фото, числом фото и ориентиром; текст ориентира проходит через `safeText` (маска номеров для читателя без права). */
-export function withListingMedia(
-  listings: MarketBuyerListing[],
-  media: ReadonlyMap<string, ListingMedia>,
-  safeText: (s: string) => string
-): MarketBuyerListing[] {
+/** Дополняет объявления фото, числом фото и ориентиром (уже с закрытым номером). */
+export function withListingMedia(listings: MarketBuyerListing[], media: ReadonlyMap<string, ListingMedia>): MarketBuyerListing[] {
   return listings.map((l) => {
     const m = media.get(l.sourceUrl);
-    return m ? { ...l, photos: m.photos, photoCount: m.photoCount, landmark: m.landmark ? safeText(m.landmark) : null } : l;
+    return m ? { ...l, photos: m.photos, photoCount: m.photoCount, landmark: m.landmark === null ? null : maskPhonesInText(m.landmark) } : l;
   });
 }
