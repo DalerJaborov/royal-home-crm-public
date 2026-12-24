@@ -41,6 +41,7 @@ import {
   resolveAgentDialTarget,
 } from "./ariClient.js";
 import { beginOrigination, CALLBACK_CALL_NOTE_PREFIX, endOrigination, hasLiveCall, trackCall } from "./callTracker.js";
+import { pressOneWhisper, type PressOneDial } from "./redialPressOne.js";
 
 /** Итог попытки — коротким кодом: по нему решают, оставлять ли запрос в очереди. */
 export type CallbackConnectOutcome =
@@ -86,6 +87,11 @@ export async function dialOperatorThenClient(input: {
   redial?: boolean;
   /** Звонок автодозвона агента (outboundRedial.ts): итог звонка допишет строку этой очереди. */
   outboundRedialId?: string;
+  /**
+   * Автодозвон агента с подтверждением (24.12.2026, redialPressOne.ts): агент снял — слышит «нажмите один», клиента
+   * станция набирает только после 1. Задаёт только outboundRedial.ts, когда станция и фраза готовы.
+   */
+  pressOne?: PressOneDial;
 }): Promise<{ outcome: "connected" | "failed" | "not_dialable"; interactionId: string | null }> {
   const { operator, phone, client, topic, callerName } = input;
   // Иностранный номер станция не наберёт: не звоним дежурному ради гудков в никуда (17.11.2026).
@@ -97,7 +103,11 @@ export async function dialOperatorThenClient(input: {
   const mode = await loadAgentDialMode();
   const { agentMobile } = await resolveAgentDialTarget(creds, operator.sipExtension, operator.phone, mode);
 
-  const result = await originateCall(creds, operator.sipExtension, phone, { callerName, agentMobile });
+  const result = await originateCall(creds, operator.sipExtension, phone, {
+    callerName,
+    agentMobile,
+    ...(input.pressOne ? { whisper: pressOneWhisper(input.pressOne) } : {}),
+  });
   if (!result.ok) {
     void logSystemError("telephony", `Обратный звонок не соединился: ${result.error ?? "originate failed"}`);
     return { outcome: "failed", interactionId: null };
@@ -115,6 +125,8 @@ export async function dialOperatorThenClient(input: {
         actor: { kind: "agent", agentId: operator.id },
         type: "CALL",
         notes: `${input.notePrefix ?? CALLBACK_CALL_NOTE_PREFIX}: ${topic}`,
+        // Факт станции для «кто ответил: робот агента или клиента» (lib/telephony/robotAnsweredSettle.ts).
+        agentLeg: agentMobile ? "mobile" : "extension",
       });
       interactionId = interaction.id;
       if (result.channelId) {
@@ -130,6 +142,7 @@ export async function dialOperatorThenClient(input: {
           clientPhone: phone,
           ...(input.redial ? { redial: true } : {}),
           ...(input.outboundRedialId ? { outboundRedialId: input.outboundRedialId } : {}),
+          ...(input.pressOne ? { pressOne: "waiting" as const } : {}),
         });
       }
     } catch (err) {

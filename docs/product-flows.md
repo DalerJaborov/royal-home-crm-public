@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2628**; вместе с задачами по расписанию и фоновыми заданиями — **4797**. Модулей: **93**.
+Путей: **831**. Развилок в самих путях: **2629**; вместе с задачами по расписанию и фоновыми заданиями — **4800**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -3004,6 +3004,9 @@
 - если !interaction
   - return res.status(404).json({ error: "Объект не найден" });
     · ответ 404 — «Объект не найден»
+- если data.type === "CALL" && data.outcome && data.outcome !== "NO_ANSWER"
+  - await dismissRobotMarkAfterHumanOutcome(client.id).catch((err)
+    · зовёт dismissRobotMarkAfterHumanOutcome()
 - если data.type === "SHOWING" && data.propertyId
   - void recordInterest(data.propertyId, "SHOWING", client.id);
     · зовёт recordInterest()
@@ -16565,6 +16568,13 @@
 - res.json({ key, url: base ? `${base}/api/v1/public/meta-catalog/home-listings.csv?key=${key}` : null });
   · ответ 200
 
+### GET /api/v1/settings/redial-press-one/status
+
+`apps/api/src/routes/settings.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: settings.manage
+
+- res.json(await pressOneStationReadiness());
+  · ответ 200
+
 ### POST /api/v1/settings/site-admin-reset
 
 `apps/api/src/routes/settings.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: siteAdmin.reset, requireElevation
@@ -19728,6 +19738,8 @@
       · ответ 200
 - handleWhatsappCallEvents(req.body);
   · зовёт handleWhatsappCallEvents()
+- void trackBackgroundTask(handleMessageEditWebhook(req.body));
+  · зовёт trackBackgroundTask()
 - await learnWhatsappOwnNumbersFromWebhook(req.body);
   · зовёт learnWhatsappOwnNumbersFromWebhook()
 - const durableIngress = await persistVerifiedCustomerIngressBatch(req);
@@ -24122,8 +24134,6 @@
         · пишет строку в журнал сервера
       - void logSystemError( "telephony", `Звонок агента висел дольше ${STALE_LIVE_CALL_MINUTES} минут без события «к…
         · запись в журнал ошибок
-      - collectRecordingAfterFinish(call.channelId, await finishCall(call.channelId), call.answerConfirmed ? true : u…
-        · зовёт collectRecordingAfterFinish()
   - если stale > 0
     - console.log(`[cron] Зависших живых звонков в памяти снято: ${stale}`);
       · пишет строку в журнал сервера
@@ -24828,6 +24838,11 @@
 - пробует
   - const { people, missed } = await runMetaInboxReconcile();
     · зовёт runMetaInboxReconcile()
+    - const editsOn = await automationSwitchOn("clientMessageEditsEnabled").catch(()
+      · зовёт automationSwitchOn()
+    - если editsOn
+      - await sweepPendingMessageEdits(now).catch((err)
+        · запись в журнал ошибок
     - пробует
       - если !(await isMetaEnabled())
         - return { ...result, skipped: "meta_disabled" };
@@ -24854,6 +24869,9 @@
             · запись в журнал ошибок
           - continue;
             · переходит к следующему
+        - если editsOn
+          - await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId]…
+            · запись в журнал ошибок
         - const incoming = incomingFromGraph(page.ownIds?.length ? page.ownIds : page.pageId, body, now, { graceMs: GRA…
           · зовёт incomingFromGraph()
         - const known = await knownMessageIds(incoming, channel);

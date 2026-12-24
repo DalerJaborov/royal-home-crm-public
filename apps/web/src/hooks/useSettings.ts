@@ -569,6 +569,9 @@ export interface Settings extends SellerAutomationSwitches, SecurityAutomationSw
   /** Порядок «сначала клиент» (робот набирает клиента, потом соединяет с агентом). */
   outboundRedialClientFirst: boolean;
   outboundRedialDailyMax: number;
+  /** «Нажмите один» агенту в автодозвоне (24.12.2026): off | pilot | all и сотрудники пробы. */
+  outboundRedialPressOne: string;
+  outboundRedialPressOneAgentIds: string[];
   /** Сколько секунд станция звонит агенту, прежде чем вернуть звонок в очередь. */
   incomingRouteRingSeconds: number;
   /** ПОДСКАЗКА АГЕНТУ О ЗВОНЯЩЕМ: станция играет её агенту в ухо перед соединением,

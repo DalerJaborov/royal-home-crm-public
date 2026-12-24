@@ -65,7 +65,7 @@ beforeAll(async () => {
   await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton" }, update: {} });
   before = await prisma.settings.findUnique({
     where: { id: "singleton" },
-    select: { metaIgManageToken: true, metaPageId: true, metaPageToken: true, metaSystemTokenPreferred: true, metaAppReviewApproved: true, instagramCompanyKeyEnabled: true, metaPageEternalLastSentAt: true, metaAdsEnabled: true, metaAdAccountId: true },
+    select: { metaIgManageToken: true, metaPageId: true, metaPageToken: true, metaSystemTokenPreferred: true, metaAppReviewApproved: true, instagramCompanyKeyEnabled: true, metaPageEternalLastSentAt: true, metaAdsEnabled: true, metaAdAccountId: true, clientMessageEditsEnabled: true },
   });
   const row = await prisma.messengerAccount.create({
     data: { channel: "INSTAGRAM", externalId: IG_ID, title: `Вечный ${run}`, token: encryptSecret(IG_LOGIN), username: `eternal_${run}`, pageId: PAGE_ID },
@@ -339,6 +339,34 @@ describe("«Подписать Страницу»", () => {
     const post = calls((u, i) => u.endsWith("/subscribed_apps") && i?.method === "POST")[0];
     const fields = new URLSearchParams(String((post[1] as RequestInit).body)).get("subscribed_fields")!.split(",");
     expect(fields).toEqual(expect.arrayContaining(["feed", "messages", "messaging_postbacks"]));
+    expect(fields).not.toContain("message_edits");
+  });
+
+  // Ревью #651: выключатель «Клиент исправил сообщение» выключен (по умолчанию) — подписка у Meta не меняется вовсе.
+  it("выключатель правок выключен — второго запроса нет, message_edits не просим", async () => {
+    await settings({ clientMessageEditsEnabled: false });
+    const r = await eternal.subscribePageMessaging(PAGE_ID);
+    expect(r).toMatchObject({ ok: true });
+    const posts = calls((u, i) => u.endsWith("/subscribed_apps") && i?.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(String((posts[0]![1] as RequestInit).body)).not.toContain("message_edits");
+  });
+
+  // Правка сообщения клиентом (24.12.2026): `message_edits` — вторым запросом; отказ Meta не делает подписку неудачной.
+  it("желательное поле правок — вторым запросом; Meta отказала — Страница всё равно подписана", async () => {
+    await settings({ clientMessageEditsEnabled: true });
+    let posts = 0;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith(`/${PAGE_ID}/subscribed_apps`) && init?.method === "POST" && ++posts === 2) {
+        return json({ error: { code: 100, message: "Invalid field message_edits" } }, 400);
+      }
+      return base(url, init);
+    });
+    const r = await eternal.subscribePageMessaging(PAGE_ID);
+    expect(r).toMatchObject({ ok: true });
+    const second = calls((u, i) => u.endsWith("/subscribed_apps") && i?.method === "POST")[1];
+    expect(new URLSearchParams(String((second[1] as RequestInit).body)).get("subscribed_fields")).toContain("message_edits");
   });
 });
 

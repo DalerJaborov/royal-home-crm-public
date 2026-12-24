@@ -100,6 +100,8 @@ export interface LogTimelineInput {
    *  дефолт схемы `[]`, остальные вызовы logTimeline не затронуты. */
   mentionedPhonesEncrypted?: string[];
   callAttempt?: string | null;
+  /** Куда станция звонила агенту (Interaction.agentLeg): "mobile" | "extension". */
+  agentLeg?: "mobile" | "extension" | null;
   liveNote?: string | null;
   voiceNoteUrl?: string | null;
   voiceNoteTranscript?: string | null;
@@ -223,6 +225,7 @@ export async function logTimeline(input: LogTimelineInput): Promise<LogTimelineR
     transcriptRu: input.transcriptRu ?? null,
     ...(input.mentionedPhonesEncrypted !== undefined ? { mentionedPhonesEncrypted: input.mentionedPhonesEncrypted } : {}),
     callAttempt: input.callAttempt ?? null,
+    ...(input.agentLeg ? { agentLeg: input.agentLeg } : {}),
     liveNote: input.liveNote ?? null,
     voiceNoteUrl: input.voiceNoteUrl ?? null,
     voiceNoteTranscript: input.voiceNoteTranscript ?? null,
@@ -295,6 +298,7 @@ export async function logTimelineMany(
       transcript: input.transcript ?? null,
       transcriptRu: input.transcriptRu ?? null,
       callAttempt: input.callAttempt ?? null,
+      ...(input.agentLeg ? { agentLeg: input.agentLeg } : {}),
       liveNote: input.liveNote ?? null,
       voiceNoteUrl: input.voiceNoteUrl ?? null,
       voiceNoteTranscript: input.voiceNoteTranscript ?? null,

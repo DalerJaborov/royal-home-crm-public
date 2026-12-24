@@ -11,7 +11,7 @@ import { InboxTabs } from "../SectionTabs";
 import { useCleanShell } from "../../hooks/useCleanShell";
 import { CleanCallsSummary } from "../clean/CleanCallsSummary";
 import {
-  CALL_ATTEMPT_LABELS,
+  callAttemptLabel,
   useCallFeed,
   useCallInsights,
   useCalls,
@@ -118,7 +118,7 @@ function MhJournalRow({ call, showAgent, royal = false }: { call: CallRow; showA
   // разговора не было: ни записи, ни расшифровки не будет никогда. Показываем
   // как пропущенный, а не как разговор с «0:00» и вечным «разбор готовится».
   const noAnswer = !!call.callAttempt && call.callAttempt !== "TALKED";
-  const attemptLabel = noAnswer ? (CALL_ATTEMPT_LABELS[call.callAttempt!] ?? "Не дозвонились") : null;
+  const attemptLabel = noAnswer ? callAttemptLabel(call) : null;
   const expandable = !noAnswer && (call.hasRecording || !!call.transcript || !!analysis);
   const name = (call.client ? clientDisplayName(call.client) : "Клиент удалён");
 
@@ -1145,7 +1145,7 @@ function FeedRow({ call, royal = false }: { call: CallFeedRow; royal?: boolean }
   // Недозвон через CRM — тот же признак, что в журнале руководства выше: kind
   // остаётся "OUT" (это исходящий, автор — агент), но разговора не было.
   const outNoAnswer = call.kind === "OUT" && !!call.callAttempt && call.callAttempt !== "TALKED";
-  const attemptLabel = outNoAnswer ? (CALL_ATTEMPT_LABELS[call.callAttempt!] ?? "Не дозвонились") : null;
+  const attemptLabel = outNoAnswer ? callAttemptLabel(call) : null;
   const missedLook = kind.dir === "missed" || outNoAnswer;
   const expandable = call.kind === "OUT" && !outNoAnswer && (call.hasRecording || !!call.transcript || !!call.analysis);
   const name = call.client ? clientDisplayName(call.client) : (call.staff ? `Сотрудник · ${call.staff.fullName}` : (call.phone ?? "Номера нет"));
