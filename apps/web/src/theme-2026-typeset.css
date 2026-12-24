@@ -4,7 +4,7 @@
  * и гарнитуру. Зачем это нужно и почему именно генератором — в шапке скрипта.
  * Пересобрать: npm run gen:typeset. Проверить: npm run audit:typeset.
  *
- * Правил: 894 (размер поднят у 884, гарнитура сведена у 50).
+ * Правил: 895 (размер поднят у 885, гарнитура сведена у 50).
  * Ничего мельче 13px не остаётся, "Manrope" строкой не остаётся нигде.
  */
 .rh2 .cop-tabs button { font-size: 15px; }
@@ -30,6 +30,7 @@
 .rh2 .offer-status { font-size: 15px; }
 .rh2 .fs-code { font-size: 13px; }
 .sq-card button.sq-btn { font-size: 16px; }
+.must-reach-line { font-size: 16px; }
 .rh2 .bd-row .inp { font-size: 16px; }
 .rh2 .bd-hero-lead { font-size: 20px; }
 .rh2 .bd-hero-sub { font-size: 15px; }

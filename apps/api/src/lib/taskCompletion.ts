@@ -41,7 +41,7 @@ export async function completeInteractionTask(
   const taskOwnerId = interaction.subjectAgentId ?? interaction.agentId;
   const now = new Date();
   // Задачу «Дозвониться» закрывают только с причиной (lib/mustReach.ts): «отметить выполненной» — это отметка агента
-  // «поговорил с личного телефона». Без закрытой строки обязанности запись не пропустит триггер базы.
+  // «отметил выполненной» (в базе personal_phone). Без закрытой строки обязанности запись не пропустит триггер базы.
   const reachClosed = interaction.autoTaskKind === MUST_REACH_TASK_KIND
     ? await markMustReachClosedByTask(db, interaction.id, taskOwnerId, now) : false;
   // Повторный PATCH не начисляет баллы: ровно один запрос может забрать переход.

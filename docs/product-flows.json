@@ -1,8 +1,8 @@
 {
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
-  "endpoints": 831,
-  "forks": 4745,
+  "endpoints": 830,
+  "forks": 4742,
   "mounts": 93,
   "cron": 176,
   "jobs": 37,
@@ -46786,94 +46786,6 @@
     {
      "k": "do",
      "t": "res.json({ tasksToday: numbers.tasksToday, leadsYesterday: numbers.leadsYesterday, dealsYesterday: numbers.de…",
-     "a": [
-      "ответ 200"
-     ],
-     "c": []
-    }
-   ]
-  },
-  {
-   "method": "POST",
-   "path": "/clients/:id/personal-phone",
-   "mount": "/api/v1/must-reach",
-   "full": "/api/v1/must-reach/clients/:id/personal-phone",
-   "file": "apps/api/src/routes/mustReach.ts",
-   "router": "mustReachRouter",
-   "top": "apps/api/src/routes/mustReach.ts::mustReachRouter",
-   "guards": [
-    "предел частоты запросов",
-    "общий предел частоты запросов",
-    "idempotencyGuard",
-    "pultWriteRefresh",
-    "вход выполнен"
-   ],
-   "handlerRef": null,
-   "tree": [
-    {
-     "k": "if",
-     "t": "!card",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(404).json({ error: \"Клиент не найден\" });",
-       "a": [
-        "ответ 404 — «Клиент не найден»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "do",
-     "t": "const own = scopeToOwnAgent(req);",
-     "a": [
-      "зовёт scopeToOwnAgent()"
-     ],
-     "c": []
-    },
-    {
-     "k": "if",
-     "t": "card.access !== \"full\" || (own && card.client.assignedAgentId !== own && !can(req, \"clients.assign\"))",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "return res.status(403).json({ error: \"Недостаточно прав\" });",
-       "a": [
-        "ответ 403 — «Недостаточно прав»"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "do",
-     "t": "const closed = await closeMustReachDuty(card.client.id, \"personal_phone\", { actorId: req.agent!.id });",
-     "a": [
-      "зовёт closeMustReachDuty()"
-     ],
-     "c": []
-    },
-    {
-     "k": "if",
-     "t": "closed",
-     "a": [],
-     "c": [
-      {
-       "k": "do",
-       "t": "logAudit(req, \"MUST_REACH_PERSONAL_PHONE\", \"Client\", card.client.id, {});",
-       "a": [
-        "зовёт logAudit()"
-       ],
-       "c": []
-      }
-     ]
-    },
-    {
-     "k": "do",
-     "t": "res.json({ closed, duty: await mustReachCardView(card.client.id) });",
      "a": [
       "ответ 200"
      ],
