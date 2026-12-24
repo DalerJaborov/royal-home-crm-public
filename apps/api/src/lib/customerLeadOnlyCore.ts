@@ -189,7 +189,7 @@ export async function planCustomerLeadOnlyTurn(input: CustomerLeadOnlyTurnInput)
   // Сбой чтения — прежняя сверка по одной доставленной памяти (не причина ронять ход).
   const sentBotTexts = input.endpointScopeId ? await readCustomerLeadOnlySentTexts({ conversationId: input.conversationId,
     endpointScopeId: input.endpointScopeId, before: now }).catch(() => [] as string[]) : [];
-  const operator = await runOperatorTurn({ storedState: setup.stored, ctx: setup.ctx, now, ...(input.model ? { model: input.model } : {}),
+  const operator = await runOperatorTurn({ storedState: setup.stored, ctx: setup.ctx, now, catalog: setup.catalog, ...(input.model ? { model: input.model } : {}),
     ownWords: { enabled: input.config.ownWords === true, ...(input.composeModel ? { model: input.composeModel } : {}) },
     input: { current: input.inputText, recent: input.turns, sentBotTexts, conversationId: input.conversationId, ...(input.attachments ? { attachments: input.attachments } : {}),
       ...(input.typedText !== undefined ? { typedText: input.typedText } : {}) } });
@@ -205,7 +205,8 @@ export async function planCustomerLeadOnlyTurn(input: CustomerLeadOnlyTurnInput)
       }
       intakes.push(sealCustomerLeadOnlyIntake({ eventKey: input.eventKey, conversationId: input.conversationId, scenario: LEAD_SCENARIO(action),
         propertyId: action.propertyId, ...(action.outOfArea ? { outOfArea: true as const } : {}) },
-      { phone, whatsappPhone: wa?.waPhone ?? null, clientText: own.slice(0, 1500), promised: action.textOnly || action.noCall ? "chat" : "call", lead: true,
+      // Номер другого человека: номер WhatsApp переписки — самого клиента, к чужой заявке его не приклеиваем (24.12.2026).
+      { phone, whatsappPhone: action.thirdParty ? null : wa?.waPhone ?? null, clientText: own.slice(0, 1500), promised: action.textOnly || action.noCall ? "chat" : "call", lead: true,
         callbackWhen: action.callbackWhen, ...(action.textOnly || action.noCall ? { noCall: true } : {}), note: action.note.slice(0, 800) }));
     } else if (action.type === "append_note") {
       intakes.push(sealCustomerLeadOnlyIntake({ eventKey: input.eventKey, conversationId: input.conversationId, scenario: "note", propertyId: null,

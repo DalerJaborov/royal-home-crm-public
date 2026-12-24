@@ -7840,6 +7840,8 @@ model Settings {
   shabnamSemanticPropertiesEnabled  Boolean @default(true)
   shabnamSemanticKnowledgeEnabled   Boolean @default(true)
   botSemanticPropertiesEnabled      Boolean @default(true)
+  /// Бот отвечает по живому каталогу на «есть что-нибудь за 400 000?» (24.12.2026). Реестр — automationSwitches.ts.
+  botCatalogAnswerEnabled           Boolean @default(true)
   crmSemanticSearchEnabled          Boolean @default(true)
   semanticConversationSearchEnabled Boolean @default(true)
   similarClientsHintEnabled         Boolean @default(true)

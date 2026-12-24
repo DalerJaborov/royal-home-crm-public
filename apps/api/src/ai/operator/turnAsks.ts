@@ -1,0 +1,139 @@
+/**
+ * ЧТО КЛИЕНТ СПРОСИЛ ИЛИ ПОПРОСИЛ В ЭТОМ ХОДЕ — СИГНАЛЫ КОДА ПОВЕРХ МОДЕЛИ (живые случаи 24.12.2026).
+ *
+ * Instagram, клиент с рекламы: «Можете что-нибудь порекомендовать за 400 000», «Аа можно сначала узнать есть ли у вас за
+ * 400 000 / Потом номера», «Я вам номера другого человека отдам, который хочет дом купить» — бот трижды отвечал просьбой
+ * номера и «Понял, спасибо». Второй: «Шумо.дом.созен» («вы строите дома?») — тот же вопрос «купить или продать?». Причина —
+ * класс, а не две фразы: у понимания не было этих вопросов, а у решения не было правила «на вопрос сначала ответ».
+ *
+ * Здесь только чтение слов клиента (без базы): вопрос к каталогу и что именно в нём названо, «сначала ответ, потом номер»,
+ * номер другого человека, «вы строите / чем занимаетесь». Текст — уже свёрнутый (ai/customerAgentRole.ts::foldCustomerText:
+ * ҳ→х, қ→к, ӯ→у, точки и запятые между словами — пробел, поэтому «Шумо.дом.созен» читается как «шумо дом созен»).
+ */
+import { BW, EW, TAIL } from "../wordBoundary.js";
+import { customerRentOnlyWords, customerSellerOrJobWords, readBuyerNeeds } from "../customerBuyerNeeds.js";
+import type { OperatorCatalogQuery } from "./types.js";
+
+/** Бюджет без валюты от этой суммы — сомони (квартира в Душанбе за 400 000 долларов — не наш рынок); ниже — неясно. */
+export const OPERATOR_BUDGET_TJS_FROM = 150_000;
+
+const HOUSE = `(?:хона${TAIL}|хонахо${TAIL}|хавли${TAIL}|квартир${TAIL}|дом${TAIL}|домик${TAIL}|вариант${TAIL}|объект${TAIL}|участ${TAIL}|замин${TAIL}|двушк${TAIL}|однушк${TAIL}|тр[её]шк${TAIL}|комнатн${TAIL}|хучраг${TAIL}|хонаг${TAIL})`;
+/** Просьба назвать или подобрать варианты (русский). */
+const CATALOG_ASK_RU = new RegExp([
+  `${BW}есть\\s+ли${EW}`,
+  `${BW}(?:что|чего)\\s+(?:у\\s+вас\\s+)?(?:есть|имеется|можете\\s+предлож${TAIL}|предлож${TAIL})${EW}`,
+  `${BW}(?:что|чего)\\s*(?:нибудь|то)${EW}`,
+  `${BW}(?:порекоменд${TAIL}|посовету${TAIL}|посоветовать|предложите|подбер[иеё]${TAIL}|подобрать)${EW}`,
+  `${BW}есть\\s+(?:у\\s+вас\\s+)?(?:\\d+\\s*(?:х\\s+)?)?${HOUSE}`,
+  `${BW}(?:какие|что\\s+за)\\s+(?:у\\s+вас\\s+)?(?:есть\\s+)?${HOUSE}`,
+  `${BW}${HOUSE}\\s+(?:\\S+\\s+){0,3}?(?:есть|имеются|имеется|бывают)${EW}`,
+].join("|"), "u");
+/** То же по-таджикски (свёрнуто): «хона доред?», «хастми», «чӣ хел хона ҳаст», «хонаи орзу», «пешниҳод кунед». */
+const CATALOG_ASK_TG = new RegExp([
+  `${BW}${HOUSE}\\s+(?:\\S+\\s+){0,4}?(?:доред|дорен|дорет|хаст(?:ми|мин|ай|ед)?|хозир\\s+аст|мешавад|мешад|меёбад)${EW}`,
+  `${BW}хаст\\s*ми${EW}`, `${BW}хастмин?${EW}`,
+  `${BW}(?:чи|чй|кадом|кандай|кани)\\s+(?:хел\\s+|гуна\\s+)?${HOUSE}\\s+(?:\\S+\\s+)?(?:хаст|хозир|дорен|доред)`,
+  `${BW}хонаи\\s+орзу${EW}`,
+  `${BW}(?:пешниход|маслихат)\\s+(?:кун|дих|дод)${TAIL}`,
+].join("|"), "u");
+/** Своё жильё и конкретный объект разговора — не вопрос к каталогу («эта квартира ещё продаётся?», «у меня есть дом»). */
+const NOT_CATALOG = new RegExp(`${BW}(?:эт(?:а|от|у|ой|ом|и)|ин|хамин|хамон|у\\s+меня\\s+есть|хонаи\\s+ман|ссылк${TAIL})${EW}|№|#\\d|` +
+  // Вопрос о свойстве жилья («есть ли парковка», «рассрочка есть?») — не о том, что есть в продаже.
+  `${BW}(?:парковк${TAIL}|лифт${TAIL}|документ${TAIL}|техпаспорт${TAIL}|рассроч${TAIL}|ипотек${TAIL}|кредит${TAIL}|скидк${TAIL}|фото${TAIL}|видео${TAIL}|адрес${TAIL}|` +
+  `газ${EW}|отоплен${TAIL}|охран${TAIL}|насия${TAIL}|аксхо${TAIL}|сурог${TAIL}|хуччат${TAIL})`, "u");
+const HOUSE_RE = new RegExp(`${BW}${HOUSE}`, "u");
+const QUESTIONISH = /[?؟]|(?:^|\s)(?:ли|ми|хаст|хастми|доред|дорен|можно|мумкин)(?=\s|$)/u;
+
+/** «Сначала узнать, потом номер», «номер потом», «аввал гӯед, баъд рақам». */
+const ANSWER_FIRST = new RegExp([
+  `${BW}сначала\\s+(?:\\S+\\s+){0,3}?(?:узна${TAIL}|скаж${TAIL}|ответ${TAIL}|покаж${TAIL}|расскаж${TAIL}|напиш${TAIL}|хочу\\s+узна${TAIL})`,
+  `${BW}номер${TAIL}\\s+(?:\\S+\\s+)?потом${EW}`, `${BW}потом\\s+(?:\\S+\\s+)?номер${TAIL}`,
+  `${BW}(?:ракам${TAIL}|номер${TAIL})\\s+(?:\\S+\\s+)?ба[ъ]?д${TAIL}`, `${BW}ба[ъ]?д\\s+(?:\\S+\\s+)?(?:ракам${TAIL}|номер${TAIL})`,
+  `${BW}аввал\\s+(?:\\S+\\s+){0,3}?(?:гу${TAIL}|бгу${TAIL}|фахм${TAIL}|нишон${TAIL}|навис${TAIL})`,
+].join("|"), "u");
+
+/** Номер (или контакт) ДРУГОГО человека: друг, знакомый, родственник, «другой человек». */
+const OTHER = `(?:друг${TAIL}|подруг${TAIL}|знаком${TAIL}|брат${TAIL}|сестр${TAIL}|родствен${TAIL}|сосед${TAIL}|коллег${TAIL}|другого\\s+человек${TAIL}|друго${TAIL}\\s+человек${TAIL}|одного\\s+человек${TAIL}|человек${TAIL}|дуст${TAIL}|дигар\\s+кас${TAIL}|як\\s+кас${TAIL}|бародар${TAIL}|хохар${TAIL}|хеш${TAIL}|ошно${TAIL}|одам${TAIL})`;
+const OTHER_PERSON = new RegExp([
+  `${BW}(?:номер${TAIL}|ракам${TAIL}|контакт${TAIL}|телефон${TAIL})\\s+(?:\\S+\\s+){0,2}?${OTHER}`,
+  `${BW}${OTHER}\\s+(?:\\S+\\s+){0,4}?(?:хочет|хотят|ищет|ищут|интересу${TAIL}|мехох${TAIL}|мегир${TAIL}|харидан\\s+мехох${TAIL})`,
+].join("|"), "u");
+
+/** «Вы строите?», «застройщик», «шумо дом созен», «бино месохтаи», «чем занимаетесь», «чи кор мекунед». */
+const DEVELOPER = new RegExp([
+  `${BW}(?:вы|сами)\\s+(?:\\S+\\s+)?(?:строите|строит|построили|застройщик${TAIL})`,
+  `${BW}застройщик${TAIL}`, `${BW}строительн${TAIL}\\s+компан${TAIL}`,
+  `${BW}(?:дом${TAIL}|хона${TAIL}|хонахо${TAIL}|бино${TAIL}|иморат${TAIL}|хавли${TAIL})\\s+(?:\\S+\\s+)?(?:ме)?(?:соз|сох)(?:ед|ен|ет|тед|тен|теи|таи|о)${EW}`,
+  `${BW}сохтмон\\s+(?:\\S+\\s+)?(?:мекун${TAIL}|доред|дорен)`,
+  `${BW}чем\\s+(?:вы\\s+)?занимает${TAIL}`, `${BW}(?:шумо\\s+)?чи\\s+кор\\s+мекун${TAIL}`, `${BW}кори\\s+шумо\\s+чи${TAIL}`,
+].join("|"), "u");
+
+const RENOVATION_WITH = new RegExp(`${BW}(?:с\\s+ремонт${TAIL}|ремонт\\s+есть|с\\s+евро${TAIL}|евроремонт${TAIL}|бо\\s+таъ?мир${TAIL}|таъ?мирдор${TAIL}|таъ?мир\\s+шуда)`, "u");
+const RENOVATION_WITHOUT = new RegExp(`${BW}(?:без\\s+ремонт${TAIL}|коробк${TAIL}|бе\\s+таъ?мир${TAIL}|бетаъ?мир${TAIL})`, "u");
+
+/**
+ * Сумма без предлога («барои 400 000 сомонӣ», «400 тысяч есть?»), которую общий разбор бюджета (ai/customerBuyerNeeds.ts) не берёт
+ * без «до / за / то»: только в вопросе к каталогу, только круглая сумма от 10 000 и не номер телефона (не больше 8 цифр).
+ */
+const LOOSE_AMOUNT = /(?:^|\s)(\d{1,3}(?:\s\d{3})+|\d{5,8})(?:\s*(тысяч\p{L}*|тыс|хазор\p{L}*|к))?(?:\s*(сомон\p{L}*|смн|tjs|\$|доллар\p{L}*|usd))?(?=\s|$)/u;
+function looseBudget(folded: string): { min?: number; max?: number; currency?: "TJS" | "USD" } | undefined {
+  const m = LOOSE_AMOUNT.exec(folded);
+  if (!m) return undefined;
+  let value = Number(m[1]!.replace(/\s/gu, ""));
+  if (m[2]) value *= 1000;
+  if (!(value >= 10_000)) return undefined;
+  const currency = m[3] ? (/сомон|смн|tjs/u.test(m[3]) ? "TJS" : "USD") : undefined;
+  return { max: value, ...(currency ? { currency } : {}) };
+}
+
+export interface OperatorTurnAsks {
+  catalogQuestion: boolean;
+  catalogQuery?: OperatorCatalogQuery;
+  answerFirst: boolean;
+  otherPersonContact: boolean;
+  developerQuestion: boolean;
+}
+
+/** Что спросили у каталога — только названное клиентом; бюджет без валюты меньше порога — неясен (не гадаем). */
+export function operatorCatalogQuery(own: string, folded: string): OperatorCatalogQuery {
+  const reading = readBuyerNeeds(own);
+  const query: OperatorCatalogQuery = {};
+  if (reading.type) query.type = reading.type;
+  if (reading.rooms) query.rooms = reading.rooms;
+  if (reading.place?.districtName) query.districtName = reading.place.districtName;
+  else if (reading.place?.placeText) query.placeText = reading.place.placeText;
+  const budget = reading.budget ?? looseBudget(folded);
+  if (budget && (budget.min || budget.max)) {
+    const amount = budget.max ?? budget.min ?? 0;
+    const currency = budget.currency ?? (amount >= OPERATOR_BUDGET_TJS_FROM ? "TJS" : null);
+    if (!currency) query.budgetUnclear = true;
+    else if (currency === "TJS") {
+      if (budget.min) query.budgetMinTjs = budget.min;
+      if (budget.max) query.budgetMaxTjs = budget.max;
+      // «за 400 000» — потолок, а не нижняя граница: одна сумма без «от» читается как «до».
+      if (!budget.max && budget.min && !/(?:^|\s)от(?=\s)/u.test(folded)) { query.budgetMaxTjs = budget.min; delete query.budgetMinTjs; }
+    } else query.budgetUnclear = true; // доллары переводим не здесь: курс знает каталог, а бот цену в долларах не угадывает
+  }
+  if (RENOVATION_WITHOUT.test(folded)) query.renovation = "without";
+  else if (RENOVATION_WITH.test(folded)) query.renovation = "with";
+  return query;
+}
+
+export function operatorTurnAsks(own: string, folded: string): OperatorTurnAsks {
+  const seller = customerSellerOrJobWords(own) || customerRentOnlyWords(own);
+  const asksCatalog = (CATALOG_ASK_RU.test(folded) || CATALOG_ASK_TG.test(folded)) && !NOT_CATALOG.test(folded);
+  const query = asksCatalog ? operatorCatalogQuery(own, folded) : undefined;
+  // Просьба подобрать без «?» — тоже вопрос («порекомендуйте за 400 000»); «есть дом» без признака вопроса — нет («дом есть, продаю»).
+  // О жилье ли речь: слово «дом / квартира / хона / вариант» или названный бюджет, комнаты («есть ли рассрочка?» — нет).
+  const criteria = !!query && (!!query.budgetMaxTjs || !!query.budgetMinTjs || !!query.rooms || !!query.budgetUnclear);
+  const catalogQuestion = asksCatalog && !seller && (HOUSE_RE.test(folded) || criteria || /хонаи\s+орзу/u.test(folded)) &&
+    (QUESTIONISH.test(own.toLowerCase()) || QUESTIONISH.test(folded) || criteria ||
+      /(?:порекоменд|посовет|предлож|подбер|подобр|нибудь|есть\s+ли|пешниход|маслихат)/u.test(folded));
+  return {
+    catalogQuestion,
+    ...(catalogQuestion && query ? { catalogQuery: query } : {}),
+    answerFirst: ANSWER_FIRST.test(folded),
+    otherPersonContact: OTHER_PERSON.test(folded),
+    developerQuestion: DEVELOPER.test(folded),
+  };
+}

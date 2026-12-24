@@ -116,6 +116,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   "shabnamSemanticPropertiesEnabled",
   "shabnamSemanticKnowledgeEnabled",
   "botSemanticPropertiesEnabled",
+  // Ответ бота по живому каталогу на «есть что-нибудь за 400 000?» (24.12.2026, журнал 2026-12-24-bot-answers-questions). ВКЛ.
+  "botCatalogAnswerEnabled",
   "crmSemanticSearchEnabled",
   "semanticConversationSearchEnabled",
   "similarClientsHintEnabled",
@@ -247,6 +249,12 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Бот подбирает объекты по пожеланиям клиента",
     on: "Среди объектов, которые подходят клиенту по району, цене и комнатам, бот первыми предлагает те, что ближе к его словам («тихо», «с ремонтом», «рядом со школой»). Номера телефонов в поиск не уходят.",
     off: "Как раньше: бот подбирает объекты только по району, цене, комнатам и признакам карточки.",
+  },
+  // 24.12.2026 (живые случаи Instagram: «есть что-нибудь за 400 000?» — бот просил номер вместо ответа).
+  botCatalogAnswerEnabled: {
+    title: "Бот отвечает, что есть в продаже",
+    on: "На вопрос «есть что-нибудь за 400 000?», «хонаи 2-ҳуҷрагӣ доред?» бот называет один объект, который правда в продаже и опубликован: номер, что это и цену из карточки. Точно такого нет — честно говорит и называет ближайший. Объекты с подозрительной ценой (цена за метр сильно ниже рынка) не называет.",
+    off: "Бот не называет объекты: на такой вопрос отвечает «что есть под ваш запрос, скажет специалист».",
   },
   crmSemanticSearchEnabled: {
     title: "Строка поиска объектов понимает смысл",
@@ -753,7 +761,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     keys: ["missedCallDutyPushEnabled", "shareholderReportsEnabled", "showingOutcomeAskEnabled", "notifyClientWaitingEnabled", "notifyRobotTookCallEnabled", "notifyTrashAnomalyEnabled", "notifyPropertyReviewOverdueEnabled", "notifyRepeatContactPushEnabled", "notifyMarketMatchPushEnabled", "notifyDealClosedTeamPushEnabled", "notifyOperatorTalkedPushEnabled", "notifyNoVideoEnabled", "autoCleanupEnabled", "usdRateAlertsEnabled", "usdRateSiteResyncEnabled", "birthdayPromptEnabled", "welcomeChainEnabled", "newcomerAcademyStepEnabled", "smsShortLinksEnabled"],
   },
   // Instagram через ключ компании — в группе бота (ревью #344: новых групп на экране не заводим).
-  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "botOptOutReplyEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled", "chatDossierEnabled"] },
+  { id: "bot", title: "Бот клиентов", keys: ["botSilenceWatchEnabled", "botSilenceTelegramEnabled", "botDirectorRulesEnabled", "botCatchUpEnabled", "clientWaitingLongWatchEnabled", "botRepliesAfterLeadEnabled", "botSpamFilterEnabled", "botCoreFailAlertEnabled", "botRetryCapEnabled", "botProviderRefusedLineEnabled", "botOptOutReplyEnabled", "instagramCompanyKeyEnabled", "chatMediaTranscodeEnabled", "outgoingMediaCompressEnabled", "sendPropertiesWithoutCardEnabled", "chatArchiveEnabled", "chatUnansweredCardEnabled", "chatBarePhoneToCardEnabled", "telegramStaffOnlyEnabled", "botPauseOnStaffReplyEnabled", "botOutOfAreaRefusalEnabled", "botSemanticPropertiesEnabled", "chatDossierEnabled", "botCatalogAnswerEnabled"] },
   { id: "shabnam", title: "Шабнам сама пишет и считает", keys: SHABNAM_ROLE_SWITCH_KEYS },
 ];
 
