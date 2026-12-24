@@ -136,7 +136,7 @@ describe("худший реальный случай каждого текста
     const def = /missedCallSmsText\s+String\s+@default\("([^"]+)"\)/.exec(schema)?.[1] ?? "";
     expect(def).toBe("Салом! Занги шуморо нагирифтем. Нависед/Пишите: wa.me/992777776001");
     expect(smsLength(def)).toMatchObject({ parts: 1, units: 66 });
-    const mig = readFileSync(path.resolve(__dirname, "../prisma/migrations/20261224220000_missed_call_sms_one_part/migration.sql"), "utf8");
+    const mig = readFileSync(path.resolve(__dirname, "../prisma/migrations/20261224235000_missed_call_sms_one_part/migration.sql"), "utf8");
     expect(mig).toContain(`SET DEFAULT '${def}'`);
     // Свой текст владельца не трогаем: обновление только по точному совпадению со старым умолчанием.
     expect(mig).toMatch(/UPDATE "Settings" SET "missedCallSmsText" = '[^']+' WHERE "missedCallSmsText" = 'Салом\. Шумо занг задед/u);

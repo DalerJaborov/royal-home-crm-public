@@ -22,6 +22,19 @@ export async function loadRealtorSellerKeys(): Promise<Set<string>> {
   return new Set(groups.flatMap((g) => (g.sellerId ? [marketSellerKey(g.source, g.sellerId)] : [])));
 }
 
+/** Набор риелторов меняется медленно (число объявлений продавца), а запрос группирует весь каталог: на карточке клиента держим минуту. */
+const REALTOR_KEYS_TTL_MS = 60_000;
+let realtorKeysCache: { at: number; keys: Set<string> } | null = null;
+
+export async function loadRealtorSellerKeysCached(now = Date.now()): Promise<ReadonlySet<string>> {
+  // В тестах кэша нет: файлы создают объявления и сразу спрашивают.
+  if (process.env.NODE_ENV === "test") return loadRealtorSellerKeys();
+  if (realtorKeysCache && now - realtorKeysCache.at < REALTOR_KEYS_TTL_MS) return realtorKeysCache.keys;
+  const keys = await loadRealtorSellerKeys();
+  realtorKeysCache = { at: now, keys };
+  return keys;
+}
+
 /** Включён ли фильтр. Нет строки настроек или поля: по умолчанию ВКЛЮЧЁН. */
 export async function ownersOnlyEnabled(): Promise<boolean> {
   const s = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { marketOwnersOnly: true } });

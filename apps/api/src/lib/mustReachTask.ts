@@ -16,8 +16,9 @@ import { alignToRedialWindow, type RedialCalendar } from "./telephony/redialSche
  * ответа), напоминания прекращены: генератор её не переписывает, но новое обращение самого клиента (пропущенный звонок,
  * голосовая почта) возвращает её в работу (ревью 24.12, п.2).
  *
- * Чужие задачи не поглощаются (ревью 24.12, п.5): «перезвонить» консультанта адресовано агенту, которого назвал клиент
- * или дежурному; проверка недозвонов — руководству; карточка, чей агент уволен или заморожен, — тоже общая задача.
+ * Чужие задачи не поглощаются (ревью 24.12, п.5): «перезвонить» консультанта поглощается, только если её адресат и есть
+ * агент карточки, а не названный клиентом сотрудник или дежурный; проверка недозвонов — руководству; карточка, чей агент
+ * уволен или заморожен, — тоже общая задача.
  * Рубильник выключен — не поглощается ничего (п.6).
  */
 export const MUST_REACH_TASK_KIND = "must_reach";
@@ -30,10 +31,16 @@ export const MUST_REACH_ABSORBED_KINDS: ReadonlySet<string> = new Set([
   "no_answer_agent_followup",
   "no_answer_tail_retry",
   "chat_window_closed",
+  // «Перезвонить» после разговора с консультантом — только когда её адресат и есть агент карточки (ревью PR 642):
+  // консультант мог назвать другого сотрудника или отдать звонок дежурному, такая задача остаётся своей.
+  "consultant_callback",
 ]);
 
-/** Обращение самого клиента: такие задачи возвращают предложение «закрыть» в работу. */
-const CLIENT_INBOUND_KINDS: ReadonlySet<string> = new Set(["inbound_missed_callback", "voicemail_callback"]);
+/** Виды, которые поглощаются, только если генератор назвал адресата и это агент карточки. */
+const ADDRESSED_KINDS: ReadonlySet<string> = new Set(["consultant_callback"]);
+
+/** Обращение самого клиента: такие задачи возвращают предложение «закрыть» в работу (консультант — клиент звонил сам). */
+const CLIENT_INBOUND_KINDS: ReadonlySet<string> = new Set(["inbound_missed_callback", "voicemail_callback", "consultant_callback"]);
 
 type Db = Pick<TxClient, "$queryRaw" | "interaction" | "settings" | "client" | "mustReachDuty">;
 
@@ -70,14 +77,18 @@ export async function absorbIntoMustReach(
   clientId: string,
   kind: string,
   nextAction: string,
-  nextActionDate: Date
+  nextActionDate: Date,
+  /** Кому генератор адресует задачу (для `consultant_callback`): поглощается, только если это агент карточки. */
+  addresseeAgentId?: string | null
 ): Promise<string | null> {
   if (!MUST_REACH_ABSORBED_KINDS.has(kind)) return null;
   const live = await liveMustReachTask(db, clientId, true);
   if (!live || !(await mustReachSwitchOn(db))) return null;
   // Агент карточки не работает (уволен, заморожен): задача генератора уходит как раньше — общей, руководству.
-  const owner = await db.client.findUnique({ where: { id: clientId }, select: { assignedAgent: { select: { isActive: true, frozenAt: true } } } });
+  const owner = await db.client.findUnique({ where: { id: clientId },
+    select: { assignedAgentId: true, assignedAgent: { select: { isActive: true, frozenAt: true } } } });
   if (!owner?.assignedAgent?.isActive || owner.assignedAgent.frozenAt) return null;
+  if (ADDRESSED_KINDS.has(kind) && (!addresseeAgentId || addresseeAgentId !== owner.assignedAgentId)) return null;
   if (live.status === "proposed") {
     if (!CLIENT_INBOUND_KINDS.has(kind)) return live.interactionId; // напоминания прекращены
     await reopenProposedMustReach(db, live.dutyId, new Date());
