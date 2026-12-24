@@ -1,12 +1,11 @@
-import { ExternalLink, Search } from "lucide-react";
+import { useState } from "react";
+import { Search } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { marketContactText, MARKET_BUYER_PLACED_MAX_DAYS, type MarketBuyerListing, type MarketBuyerListingsResponse, type MarketBuyerSummary } from "@royal-home/shared";
+import { MARKET_BUYER_PLACED_MAX_DAYS, type MarketBuyerListing, type MarketBuyerListingsResponse, type MarketBuyerSummary } from "@royal-home/shared";
 import { useMarketBuyerListings } from "../hooks/useMarket";
-import { dushanbeDate } from "../lib/date";
-import { formatArea, formatMoney } from "../lib/format";
-import { marketSourceName } from "../lib/marketSource";
-import { MarketShowPhoneButton } from "./MarketShowPhoneButton";
-import { MarketWhatsAppButton } from "./MarketWhatsAppButton";
+import { formatMoney } from "../lib/format";
+import { MarketListingCard } from "./MarketListingCard";
+import { PhotoLightbox } from "./PhotoLightbox";
 import { Rh2EmptyState } from "./rh2/Rh2EmptyState";
 import { Rh2ErrorState } from "./rh2/Rh2ErrorState";
 
@@ -29,14 +28,6 @@ import { Rh2ErrorState } from "./rh2/Rh2ErrorState";
  * не звонили одному хозяину; сюда же попадает «продавца уже ведёт агент» из поиска собственников.
  * Один компонент на ПК и телефон: обе карточки клиента рисуют его сами (сторож lib/__tests__/cardActionParity.test.ts).
  */
-
-function listingMain(l: MarketBuyerListing): string {
-  const parts: string[] = [];
-  if (l.rooms) parts.push(`${l.rooms} к`);
-  if (l.areaSqm) parts.push(`${formatArea(l.areaSqm)} м²`);
-  if (l.floor) parts.push(l.totalFloors ? `${l.floor}/${l.totalFloors} эт.` : `${l.floor} эт.`);
-  return parts.length ? parts.join(" · ") : l.title;
-}
 
 /**
  * Одна короткая строка над списком (14.11.2026): типичная цена объявлений в районе и с комнатами покупателя
@@ -90,20 +81,24 @@ export function MarketBuyerListingsView({
   /** Номер взяли — обновить отметки. */
   onContacted?: () => void;
 }) {
+  const [viewer, setViewer] = useState<{ photos: string[]; index: number; more: number } | null>(null);
   if (data.status === "not_buyer" || data.status === "pending_acceptance") return null;
+  const hasAgencies = !!data.ownersOnly && !data.ownersOnly.enabled && data.ownersOnly.total > data.ownersOnly.owners;
   return (
     <section className="card" aria-label="Объявления с площадок" data-testid="market-buyer-listings">
       <div className="sec-h stack">
-        <h2>С сайтов объявлений</h2>
+        <h2>Что есть на рынке</h2>
       </div>
       <p className="sub" title={data.freshDays > 0 ? `Размещены за последние ${MARKET_BUYER_PLACED_MAX_DAYS} дней, на сайте были за последние ${data.freshDays} ${daysWord(data.freshDays)}. Цены в объявлениях не цены сделок.` : undefined}>
-        Чужие объявления, не наши объекты{data.criteria.length > 0 ? `. Ищем: ${data.criteria.join(", ")}` : ""}.{data.ownersOnly?.enabled && data.ownersOnly.total > 0 ? ` Только собственники: ${data.ownersOnly.kept} из ${data.ownersOnly.total}.` : ""}
+        Чужие объявления под запрос клиента, не наши объекты{hasAgencies ? ": сначала собственники, ниже агентства" : ""}.
+        {data.ownersOnly?.enabled && data.ownersOnly.total > 0 ? ` Только собственники: ${data.ownersOnly.kept} из ${data.ownersOnly.total}.` : ""}
       </p>
+      {data.criteria.length > 0 && <p className="mk-note" data-testid="market-criteria">Ищем: {data.criteria.join(", ")}</p>}
       {data.status === "ok" && data.clientDistrictMissing && (
-        <p className="sub" data-testid="market-district-missing">Район в пожеланиях не указан, поэтому подбор по всему городу.</p>
+        <p className="mk-note" data-testid="market-district-missing">Район в пожеланиях не указан, поэтому подбор по всему городу.</p>
       )}
       {data.market && data.market.status !== "insufficient" && marketBuyerLineText(data.market) && (
-        <p className="sub" style={{ marginTop: 10, fontWeight: 600 }} data-testid="market-buyer-line">{marketBuyerLineText(data.market)}</p>
+        <p className="mk-note" data-testid="market-buyer-line">{marketBuyerLineText(data.market)}</p>
       )}
       {data.status === "no_criteria" ? (
         <Rh2EmptyState
@@ -115,45 +110,9 @@ export function MarketBuyerListingsView({
         <Rh2EmptyState icon={Search} title="Сейчас на площадках нет подходящих объявлений" hint="Список обновляется по мере появления новых." />
       ) : (
         <>
-          <div className="list">
-            {listings.map((l) => (
-              <div className="row mk-row" key={l.sourceUrl}>
-                <div className="t">
-                  <b>
-                    <a
-                      href={l.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1"
-                      aria-label={`${listingMain(l)}, ${marketSourceName(l.source)}: открыть объявление на сайте`}
-                    >
-                      {listingMain(l)}
-                      <ExternalLink className="w-3 h-3 shrink-0" aria-hidden />
-                    </a>
-                  </b>
-                  <span>
-                    <span className="mk-tag" title="Чужое объявление, не наш объект">С сайта</span>{" "}
-                    {[marketSourceName(l.source), l.districtUnknown ? "район не указан" : l.districtName, `размещено ${dushanbeDate(l.publishedAt)}`]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                  {l.contact && (
-                    <span style={{ color: "var(--warn)" }} data-testid="market-contact-mark">{marketContactText(l.contact, dushanbeDate(l.contact.at))}</span>
-                  )}
-                </div>
-                <span className="meta mk-price">
-                  <b>{formatMoney(l.priceTjs, "TJS")}</b>
-                  {l.pricePerSqmTjs != null && <small>{formatMoney(l.pricePerSqmTjs, "TJS")}/м²</small>}
-                </span>
-                {/* Действия маленькими значками справа в строке (22.11.2026): три большие серые кнопки под каждой строкой убраны. */}
-                <span className="mk-acts">
-                  <MarketWhatsAppButton compact sourceUrl={l.sourceUrl} source={l.source} title={l.title} clientId={clientId} onDone={onContacted} />
-                  <MarketShowPhoneButton compact sourceUrl={l.sourceUrl} source={l.source} clientId={clientId} onDone={onContacted} />
-                  <a className="mk-ico" href={l.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label="Открыть объявление на сайте" title="Открыть объявление">
-                    <ExternalLink className="w-3.5 h-3.5" aria-hidden />
-                  </a>
-                </span>
-              </div>
+          <div className="mk-cards">
+            {uniqueListings(listings).map((l) => (
+              <MarketListingCard key={l.sourceUrl} listing={l} clientId={clientId} onContacted={onContacted} onOpenPhotos={(photos, index, more) => setViewer({ photos, index, more })} />
             ))}
           </div>
           {data.total > listings.length && (
@@ -167,8 +126,22 @@ export function MarketBuyerListingsView({
           {more?.failed && !more.loading && <p className="sub" role="status">Не удалось загрузить ещё, нажмите кнопку ещё раз.</p>}
         </>
       )}
+      {viewer && (
+        <PhotoLightbox
+          items={viewer.photos.map((url, i) => ({ key: url, url, caption: `${i + 1} из ${viewer.photos.length}${viewer.more > 0 ? `, ещё ${viewer.more} на сайте` : ""}` }))}
+          index={viewer.index}
+          onIndexChange={(i) => setViewer((v) => (v ? { ...v, index: i } : v))}
+          onClose={() => setViewer(null)}
+        />
+      )}
     </section>
   );
+}
+
+/** Страницы грузятся по очереди, а каталог за это время обновляется: одно и то же объявление не показываем дважды (ревью 24.12). */
+export function uniqueListings(rows: MarketBuyerListing[]): MarketBuyerListing[] {
+  const seen = new Set<string>();
+  return rows.filter((l) => (seen.has(l.sourceUrl) ? false : (seen.add(l.sourceUrl), true)));
 }
 
 /** «суток» после числа: 1 сутки, 2–4 суток, 5+ суток — во всех случаях «суток», кроме 1 и 21, 31… */

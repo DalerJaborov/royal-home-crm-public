@@ -3127,12 +3127,14 @@
 - если !hasBuyerCriteria(wants)
   - return res.json(empty("no_criteria", criteria, wants.budgetMaxTjs));
     · ответ 200
-- const [{ total, totalIsLowerBound, listings, ownersOnly }, market] = await Promise.all([ loadOwnersFilter().t…
-  · зовёт loadOwnersFilter()
-- const contacts = await loadListingContacts(listings.map((l)
+- const marketP = findBuyerMarketSummary(wants);
+  · зовёт findBuyerMarketSummary()
+- const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([ marketP, loadBuyerLi…
+  · зовёт loadBuyerListingsPolicy()
+- const [contacts, media] = await Promise.all([ loadListingContacts(listings.map((l)
   · зовёт loadListingContacts()
 - const body: MarketBuyerListingsResponse = { status: "ok", criteria, total, totalIsLowerBound, budgetMaxTjs: w…
-  · зовёт phoneSafeText()
+  · зовёт withListingMedia()
 - return res.json(body);
   · ответ 200
 

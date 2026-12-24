@@ -756,6 +756,8 @@ const settingsUpdateSchema = z.object({
   marketBuyerAlertsEnabled: z.boolean().optional(),
   /** Подбор покупателю с площадок только от собственников, без агентств и риелторов (по умолчанию включено). */
   marketOwnersOnly: z.boolean().optional(),
+  /** Агентства в подборе не скрыты, а идут ниже собственников с пометкой (24.12.2026, по умолчанию включено). */
+  marketBuyerAgenciesBelow: z.boolean().optional(),
   /** Узкий подбор с площадок (17.11.2026, lib/market/buyerMatch.ts loadMarketBuyerRules): границы — общие с экраном. */
   marketBuyerFreshDays: z.number().int().min(MARKET_BUYER_RULE_LIMITS.freshDays.min).max(MARKET_BUYER_RULE_LIMITS.freshDays.max).optional(),
   marketBuyerBudgetTolerancePct: z.number().int().min(MARKET_BUYER_RULE_LIMITS.budgetTolerancePct.min).max(MARKET_BUYER_RULE_LIMITS.budgetTolerancePct.max).optional(),

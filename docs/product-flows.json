@@ -13854,15 +13854,23 @@
     },
     {
      "k": "do",
-     "t": "const [{ total, totalIsLowerBound, listings, ownersOnly }, market] = await Promise.all([ loadOwnersFilter().t…",
+     "t": "const marketP = findBuyerMarketSummary(wants);",
      "a": [
-      "зовёт loadOwnersFilter()"
+      "зовёт findBuyerMarketSummary()"
      ],
      "c": []
     },
     {
      "k": "do",
-     "t": "const contacts = await loadListingContacts(listings.map((l)",
+     "t": "const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([ marketP, loadBuyerLi…",
+     "a": [
+      "зовёт loadBuyerListingsPolicy()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
+     "t": "const [contacts, media] = await Promise.all([ loadListingContacts(listings.map((l)",
      "a": [
       "зовёт loadListingContacts()"
      ],
@@ -13872,7 +13880,7 @@
      "k": "do",
      "t": "const body: MarketBuyerListingsResponse = { status: \"ok\", criteria, total, totalIsLowerBound, budgetMaxTjs: w…",
      "a": [
-      "зовёт phoneSafeText()"
+      "зовёт withListingMedia()"
      ],
      "c": []
     },
