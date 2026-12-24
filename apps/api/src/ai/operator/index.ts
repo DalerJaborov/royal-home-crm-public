@@ -9,7 +9,7 @@
  * К живому пути НЕ подключено (этап 1.2): ни базы, ни отправки, ни заявок здесь нет. Действия (`accept_lead`,
  * `append_note`, `call_staff`) исполняет вызывающий в той же транзакции, что и ответ (приём `customer-lead-only-intake`).
  */
-import { decide, initialOperatorState, markOperatorContentSilence } from "./decide.js";
+import { decide, initialOperatorState, markOperatorContentSilence, operatorQuestionTurn } from "./decide.js";
 import { OPERATOR_PHRASES, renderOperatorReply, renderOperatorStep } from "./phrases.js";
 import { readOperatorState, seedStateFromBotWelcome, serializeOperatorState, type StoredOperatorState } from "./state.js";
 import { logSystemError } from "../../lib/systemError.js";
@@ -18,7 +18,8 @@ import { REVIEWER_RESET } from "../../lib/botReviewers.js";
 import { composeOperatorReply } from "./compose.js";
 import { clientOwnWords } from "../untrustedContent.js";
 import type { LeadOnlyIntentModel } from "../leadOnlyIntent.js";
-import type { OperatorAction, OperatorContext, OperatorLanguage, OperatorState, OperatorStepOut, Understanding } from "./types.js";
+import type { OperatorAction, OperatorCatalogFacts, OperatorCatalogQuery, OperatorContext, OperatorDecision, OperatorLanguage, OperatorState,
+  OperatorStepOut, PhraseKey, Understanding } from "./types.js";
 
 export * from "./types.js";
 export { decide, initialOperatorState, operatorLeadNote } from "./decide.js";
@@ -38,6 +39,29 @@ export interface OperatorTurnRequest {
   timeoutMs?: number;
   /** «Бот пишет своими словами» (Настройки, botOwnWords): модель пишет ответ под выбранный шаг (compose.ts). */
   ownWords?: { enabled: boolean; model?: LeadOnlyIntentModel };
+  /**
+   * Каталог для «есть что-нибудь за 400 000?» (lib/operatorCatalogAnswer.ts; спрашивается, только когда включён рубильник
+   * `ctx.catalogAnswers`). Нет — честное «что есть, скажет специалист». Тесты подставляют свой.
+   */
+  catalog?: (query: OperatorCatalogQuery) => Promise<OperatorCatalogFacts>;
+}
+
+/** Живой ход разговора: каталог ждём не дольше этого, иначе честный ответ без каталога. */
+export const OPERATOR_CATALOG_TIMEOUT_MS = 3_000;
+
+async function catalogFactsFor(request: OperatorTurnRequest, u: Understanding): Promise<OperatorCatalogFacts> {
+  const query = u.catalogQuery;
+  if (!request.ctx.catalogAnswers || !request.catalog || !query || query.budgetUnclear) return { status: "unavailable" };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([request.catalog(query), new Promise<OperatorCatalogFacts>(resolve => {
+      timer = setTimeout(() => resolve({ status: "unavailable" }), OPERATOR_CATALOG_TIMEOUT_MS);
+    })]);
+  } catch (error) {
+    void logSystemError("ai", `Оператор заявок: каталог не ответил на вопрос клиента: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300),
+      { dedupKey: "operator-catalog-failed" });
+    return { status: "unavailable" };
+  } finally { if (timer) clearTimeout(timer); }
 }
 
 export interface OperatorTurnResult {
@@ -126,12 +150,15 @@ export function reconcileAskedRole(state: OperatorState, recent: OperatorTurnReq
 const REPEAT_WINDOW = 2;
 /** Фразы, чей смысл — факт (объект, цена, место, характеристики, время клиента): повтор факта не прячется за другим вариантом. */
 export const OPERATOR_FACT_KEYS: ReadonlySet<OperatorStepOut["key"]> = new Set(["property_price", "property_no_price", "property_sold",
-  "property_place", "property_place_price", "property_details", "property_details_price", "property_details_other", "callback_time_noted"]);
+  "property_place", "property_place_price", "property_details", "property_details_price", "property_details_other", "callback_time_noted",
+  "catalog_match", "catalog_nearest"]);
 /** Фразы, которые несут цену объекта. */
 const PRICE_LINE_KEYS: ReadonlySet<OperatorStepOut["key"]> = new Set(["property_price", "property_place_price", "property_details_price"]);
+/** Ответ каталога: клиент спросил снова («сначала скажите, есть ли за 400 000») — тот же факт другими словами, а не тишина. */
+const CATALOG_LINE_KEYS: ReadonlySet<OperatorStepOut["key"]> = new Set(["catalog_match", "catalog_nearest"]);
 const sameLine = (text: string) => text.normalize("NFKC").replace(/\s+/gu, " ").trim().toLowerCase();
 export function withoutOwnRepeats(decision: { steps: OperatorStepOut[]; language: OperatorLanguage; actions: OperatorAction[]; silent: boolean },
-  recent: OperatorTurnRequest["input"]["recent"], sent: readonly string[] = [], opts: { priceAsked?: boolean } = {}): void {
+  recent: OperatorTurnRequest["input"]["recent"], sent: readonly string[] = [], opts: { priceAsked?: boolean; catalogAsked?: boolean } = {}): void {
   // Два прошлых ответа, каждый — по целым предложениям (ревью #418: не подстрока, иначе «Понял.» совпало бы внутри длинного ответа).
   const lastBot = [...(recent ?? []).filter(turn => turn.role === "assistant").map(turn => turn.text), ...sent].slice(-REPEAT_WINDOW);
   const sentences = new Set(lastBot.flatMap(text => [sameLine(text), ...text.split(/(?<=[.!?])\s+|\n+/u).map(sameLine)]).filter(Boolean));
@@ -153,7 +180,7 @@ export function withoutOwnRepeats(decision: { steps: OperatorStepOut[]; language
   for (const step of decision.steps) {
     // Прямой вопрос о цене («Сколько стоит?») — ответ ценой всегда, даже если она была в недавнем ответе (ревью #425: иначе тишина
     // и сигнал человеку на простой вопрос). Другой вариант той же фразы — чтобы не звучать пластинкой.
-    if (opts.priceAsked && PRICE_LINE_KEYS.has(step.key)) {
+    if ((opts.priceAsked && PRICE_LINE_KEYS.has(step.key)) || (opts.catalogAsked && CATALOG_LINE_KEYS.has(step.key))) {
       const variants = OPERATOR_PHRASES[step.key][decision.language].length;
       kept.push(Array.from({ length: variants }, (_, i) => ({ ...step, variant: step.variant + i })).find(candidate => !seen(candidate)) ?? step);
       continue;
@@ -174,6 +201,45 @@ export function withoutOwnRepeats(decision: { steps: OperatorStepOut[]; language
   decision.steps = kept;
 }
 
+/**
+ * ИНВАРИАНТ «НА ВОПРОС — СНАЧАЛА ОТВЕТ» (живые случаи 24.12.2026; аудит недели: 59 из 129 вопросов клиентов без ответа по сути).
+ * ОДНО место на все ветки решения, после правки повторов: ход с вопросом или просьбой клиента (decide.ts::operatorQuestionTurn)
+ * не уходит ответом из одних «понял», приветствия и наших вопросов (роль, номер, детали). Тогда первым идёт ответ: снятая как
+ * повтор справка другими словами, иначе честное «на этот вопрос ответит специалист»; «понял» при этом не нужен. Фраза, которая
+ * звучала в двух последних ответах бота, второй раз подряд не звучит. Намеренная тишина (человек ведёт, жалоба, рекрутёр) — не наша.
+ */
+const NOT_AN_ANSWER: ReadonlySet<PhraseKey> = new Set(["got_it", "greet", "greet_assalom", "greet_continue", "ask_role", "ask_role_brand",
+  "ask_phone", "ask_phone_seller", "phone_where", "offer_call", "role_details_buyer", "role_details_seller", "role_details_missing"]);
+const GREETING_KEYS: ReadonlySet<PhraseKey> = new Set(["greet", "greet_assalom"]);
+const HONEST_KEYS: readonly PhraseKey[] = ["honest_by_specialist", "details_by_agent"];
+export function answerQuestionFirst(decision: OperatorDecision, u: Understanding, recent: OperatorTurnRequest["input"]["recent"],
+  sent: readonly string[] = []): void {
+  if (!operatorQuestionTurn(u) || decision.handoff || decision.yielded) return;
+  if (decision.steps.some(step => !NOT_AN_ANSWER.has(step.key))) return;
+  const restoring = decision.repeatedAnswers ?? [];
+  // Тишина остаётся тишиной (человек ведёт, вопрос о роли исчерпан, заявка и «ок»), кроме снятого повтора справки.
+  if (!decision.steps.length && !restoring.length) return;
+  const lastBot = [...(recent ?? []).filter(turn => turn.role === "assistant").map(turn => turn.text), ...sent].slice(-2);
+  const heard = new Set(lastBot.flatMap(text => [sameLine(text), ...text.split(/(?<=[.!?])\s+|\n+/u).map(sameLine)]).filter(Boolean));
+  const candidates = [...restoring, ...HONEST_KEYS.map(key => ({ key, vars: {} }))];
+  let answer: OperatorStepOut | null = null;
+  for (const candidate of candidates) {
+    const variants = OPERATOR_PHRASES[candidate.key][decision.language].length;
+    const from = decision.state.spoken[candidate.key] ?? 0;
+    answer = Array.from({ length: variants }, (_, i) => ({ key: candidate.key, vars: candidate.vars, variant: from + i }))
+      .find(step => !heard.has(sameLine(renderOperatorStep(step, decision.language)))) ?? null;
+    if (answer) break;
+  }
+  if (!answer) return;
+  decision.state.spoken[answer.key] = answer.variant + 1;
+  const greeting = decision.steps.filter(step => GREETING_KEYS.has(step.key));
+  // «Понял» рядом с ответом лишний; из наших вопросов остаётся последний (не больше двух шагов, decide.ts::compose).
+  const asks = decision.steps.filter(step => !GREETING_KEYS.has(step.key) && step.key !== "got_it").slice(-1);
+  decision.steps = [...greeting, answer, ...asks];
+  decision.silent = false;
+  decision.actions = decision.actions.filter(action => !(action.type === "call_staff" && action.reason === "repeat_question"));
+}
+
 export async function runOperatorTurn(request: OperatorTurnRequest): Promise<OperatorTurnResult> {
   const now = request.now ?? new Date();
   const previous = readOperatorState(request.storedState, now);
@@ -190,11 +256,15 @@ export async function runOperatorTurn(request: OperatorTurnRequest): Promise<Ope
   // После сверки: приветствие до первого слова клиента — вопрос уже задан, второй раз не спрашиваем (27.11.2026).
   if (request.ctx.botWelcomed) seedStateFromBotWelcome(previous);
   const understanding = await understandTurn(request.input, previous, request.ctx, request.model, request.timeoutMs);
+  // Вопрос к каталогу — каталог спрашиваем ДО решения: decide.ts остаётся чистой функцией и только читает ответ.
+  const ctx: OperatorContext = understanding.catalogQuestion ? { ...request.ctx, catalog: await catalogFactsFor(request, understanding) } : request.ctx;
   try {
-    const decision = decide(previous, understanding, request.ctx);
-    withoutOwnRepeats(decision, request.input.recent, request.input.sentBotTexts, { priceAsked: understanding.priceAsked === true });
+    const decision = decide(previous, understanding, ctx);
+    withoutOwnRepeats(decision, request.input.recent, request.input.sentBotTexts, { priceAsked: understanding.priceAsked === true,
+      catalogAsked: understanding.catalogQuestion === true });
+    answerQuestionFirst(decision, understanding, request.input.recent, request.input.sentBotTexts);
     // После правки повторов: ход мог стать тишиной только сейчас (Б2, 28.11.2026).
-    markOperatorContentSilence(decision, understanding, request.ctx);
+    markOperatorContentSilence(decision, understanding, ctx);
     let parts = decision.steps.map(step => renderOperatorStep(step, decision.language));
     let text = renderOperatorReply(decision.steps, decision.language) || null;
     if (text && request.ownWords?.enabled) {

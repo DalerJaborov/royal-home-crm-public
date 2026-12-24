@@ -34,6 +34,7 @@ import { customerDmAbuseKind } from "../customerAgentAbuse.js";
 import { customerCheaperSearch, customerPolicyTermAsked } from "../customerAgentPolicyAsked.js";
 import { contactWhenQuestionOnly, looksLikeNoContactComplaint, looksLikeWantsHumanAgent } from "../complaintGuard.js";
 import { modelLabelContradiction } from "./modelLabelCheck.js";
+import { operatorTurnAsks, type OperatorTurnAsks } from "./turnAsks.js";
 import { detectServiceOffer } from "../serviceOfferGuard.js";
 import { extractVolunteeredPhone, unparsedPhoneAttempt } from "../../lib/shared/phoneText.js";
 import { phoneDigitProblem } from "@royal-home/shared";
@@ -789,7 +790,21 @@ function codeFacts(input: OperatorTurnInput, ctx: OperatorContext) {
     perSquarePrice: perSquarePriceAsked(folded),
     statesNeed: NEED_WORD.test(folded) && !/[?؟]/u.test(own),
     whatsappContact: !isAdTemplateOpener(own) && whatsappContactAsked(own, folded),
+    // «Есть что-нибудь за 400 000?», «сначала ответ, потом номер», номер другого человека, «вы строите?» (24.12.2026).
+    asks: isAdTemplateOpener(own) ? null : operatorTurnAsks(own, folded),
   };
+}
+
+/** Сигналы хода (ai/operator/turnAsks.ts) в понимание: вопрос о ЭТОМ объекте — не вопрос к каталогу. */
+function turnAskFields(asks: OperatorTurnAsks | null, aboutThisProperty: boolean, propertyFacts: Understanding["propertyFacts"]): Partial<Understanding> {
+  if (!asks) return {};
+  // «Подробнее» об объекте — не каталог; «бо таъмир» без объекта разговора — признак запроса, а не вопрос о карточке.
+  const catalog = asks.catalogQuestion && !aboutThisProperty && propertyFacts !== "all";
+  return { ...(catalog ? { catalogQuestion: true, ...(asks.catalogQuery ? { catalogQuery: asks.catalogQuery } : {}) } : {}),
+    ...(asks.answerFirst ? { answerFirst: true } : {}), ...(asks.otherPersonContact ? { otherPersonContact: true } : {}),
+    ...(asks.developerQuestion ? { developerQuestion: true } : {}),
+    // «Рақамро баъд медиҳам», «дам номер друга» — о номере клиента, а не просьба нашего номера.
+    ...(asks.answerFirst || asks.otherPersonContact ? { agencyPhoneQuestion: false } : {}) };
 }
 
 /** Код поверх роли: аренда и вакансия — запреты владельца, их не отменяет ни модель, ни запасной путь. */
@@ -870,6 +885,7 @@ export function understandFallback(input: OperatorTurnInput, state: OperatorStat
     // «Ман ҳам хона дорам, нархаш чанд?», «у меня в этом доме квартира, сколько стоит?» — своё жильё без слов продажи и покупки:
     // ни продавец, ни покупатель объекта — вопрос «купить или продать?» (третий круг ревью #345).
     ...(ownHouseOnly(role, code) ? { roleConflict: true } : {}),
+    ...turnAskFields(code.asks, aboutThisProperty, code.propertyFacts),
   };
 }
 
@@ -1137,6 +1153,8 @@ export function understandingFromModel(raw: unknown, input: OperatorTurnInput, s
     deniesRequest: code.deniesRequest, appointmentQuestion: code.appointmentQuestion,
       propertyFacts: code.propertyFacts, priceAsked: code.priceAsked, statesNeed: code.statesNeed, whatsappContact: code.whatsappContact,
       roleByQuestion: roleByQuestion(role, question, code.own, code.questionSignal),
+      // Код, а не модель: «есть за 400 000?» на рекламе модель метит «об этом объекте», а это вопрос к каталогу.
+      ...turnAskFields(code.asks, fallback.aboutThisProperty, code.propertyFacts),
       details, hasDetails: Object.keys(details).length > 0 || fallback.hasDetails,
       phone: code.phone,
       phoneProblem: code.phoneProblem,

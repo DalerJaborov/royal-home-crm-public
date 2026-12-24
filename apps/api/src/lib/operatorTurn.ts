@@ -28,6 +28,7 @@ import { isReviewerConversation } from "./botReviewers.js";
 import { contactPromiseUnkept } from "./contactPromiseUnkept.js";
 import { mustReachPromiseOverdue } from "./mustReach.js";
 import { resolveConversationProperty } from "./conversationProperty.js";
+import { operatorCatalogFacts } from "./operatorCatalogAnswer.js";
 
 
 const AD_TOPICS = new Set(["property", "seller", "job"]);
@@ -41,6 +42,8 @@ export interface OperatorTurnSetup {
   /** Прочитанная память (для решения, какой объект в фокусе, и для тестов). */
   state: OperatorState;
   clientId: string | null;
+  /** Каталог для «есть что-нибудь за 400 000?» (lib/operatorCatalogAnswer.ts): runOperatorTurn спросит, только если рубильник ВКЛ. */
+  catalog: typeof operatorCatalogFacts;
 }
 
 async function focusOf(propertyId: string | null, channel: string): Promise<OperatorPropertyFocus | null> {
@@ -137,6 +140,8 @@ export async function loadOperatorTurnSetup(input: {
       .catch(() => false)]);
   // Рубильник отказа вне Душанбе (28.11.2026): сбой чтения — ВЫКЛ, то есть решение владельца 19.11 (не отказываем).
   const outOfAreaRefusal = await automationSwitchOn("botOutOfAreaRefusalEnabled").catch(() => false);
+  // Рубильник «Бот отвечает, что есть в продаже» (24.12.2026): сбой чтения — ВЫКЛ, честное «скажет специалист», а не выдумка.
+  const catalogAnswers = await automationSwitchOn("botCatalogAnswerEnabled").catch(() => false);
   const reviewer = await isReviewerConversation(input.conversationId, input.peerPhone ?? null);
   const staffThread = await staffWroteEver(input.conversationId);
   const previousAt = Date.parse(String((row?.leadOnlyPending as { updatedAt?: unknown } | null)?.updatedAt ?? ""));
@@ -165,6 +170,7 @@ export async function loadOperatorTurnSetup(input: {
     sellerCommissionPercent: AGENCY_FACTS.commission.sellerPercent,
     outOfArea: false,
     ...(outOfAreaRefusal ? { outOfAreaRefusal: true } : {}),
+    ...(catalogAnswers ? { catalogAnswers: true } : {}),
     afterLeadReplies: input.config.repliesAfterLead !== false,
     staffActive,
     recentTurn: Number.isFinite(previousAt) && now.getTime() - previousAt >= 0 && now.getTime() - previousAt <= OPERATOR_BURST_MS,
@@ -180,7 +186,7 @@ export async function loadOperatorTurnSetup(input: {
     // клиента, один на обязанность (24.12.2026, поток P, пункт E; ревью 24.12, п.4).
     ...(clientId && (await mustReachPromiseOverdue(clientId, now).catch(() => false)) ? { reachOverdue: true } : {}),
   };
-  return { ctx, stored: row?.leadOnlyPending ?? null, state, clientId };
+  return { ctx, stored: row?.leadOnlyPending ?? null, state, clientId, catalog: operatorCatalogFacts };
 }
 
 /**

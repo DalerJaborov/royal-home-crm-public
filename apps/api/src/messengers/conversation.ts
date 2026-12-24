@@ -3138,7 +3138,7 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
     const setup = await loadOperatorTurnSetup({ channel, conversationId: conversation.id, config: leadOnlyConfig, focusPropertyId,
       phoneKnownByChannel: !!wa?.leadPhone, peerPhone: channel === "WHATSAPP" ? subscriberId : null });
     const recent = history.slice(-8).map((m) => ({ role: m.role === "user" ? "user" as const : "assistant" as const, text: String(m.content ?? "") }));
-    const operator = await runOperatorTurn({ storedState: setup.stored, ctx: setup.ctx, ownWords: { enabled: leadOnlyConfig.ownWords === true },
+    const operator = await runOperatorTurn({ storedState: setup.stored, ctx: setup.ctx, catalog: setup.catalog, ownWords: { enabled: leadOnlyConfig.ownWords === true },
       input: { current: said, recent, conversationId: conversation.id, ...(attachments ? { attachments } : {}) } });
     for (const action of operator.actions) {
       if (action.type === "accept_lead") {
@@ -3149,7 +3149,8 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
           const accepted = await acceptLead(conversation.id, channel, conversation.name ?? name, phone, operatorLeadDraft(action, draft), history, {
             // Объект известен — его агенту сразу, в любое время; иначе ночью — утренней волной.
             deferAssignment: action.propertyId ? false : !(await isWithinWorkingHours()),
-            ...(wa?.waPhone ? { whatsappPhone: wa.waPhone } : {}),
+            // Номер другого человека: номер WhatsApp переписки — самого клиента, к чужой заявке не приклеиваем (24.12.2026).
+            ...(wa?.waPhone && !action.thirdParty ? { whatsappPhone: wa.waPhone } : {}),
             attachments: saved, clientText: said, extraPhones: extractAllPhones(said), silent: true, fromHistory: true,
           });
           if (accepted.reviewer) continue;
