@@ -65,12 +65,14 @@ export async function rememberReferralPhone(db: Pick<TxClient, "botConversation"
  * брата …»). Одно место для всех путей приёма (messengers/conversation.ts::acceptLead): живой ход, ядро, сторож.
  * Сбой чтения — номера как есть (номер клиента терять хуже), но с записью в журнал.
  */
-export async function withoutReferralPhones(conversationId: string, phones: readonly string[] | undefined, text?: string | null): Promise<string[] | undefined> {
+export async function withoutReferralPhones(conversationId: string, phones: readonly string[] | undefined): Promise<string[] | undefined> {
   if (!phones?.length) return phones ? [...phones] : undefined;
   const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { referralPhones: true } })
     .catch((err) => { console.error("[referral] номера знакомых не прочитаны:", err instanceof Error ? err.message : err); return null; });
-  // И номера знакомых по меткам этого же текста (та же функция ролей, что у приёма и сторожа): не ждём, пока их запомнят.
-  const tails = new Set([...(row?.referralPhones ?? []), ...(text ? splitOwnAndOtherPhones(text)?.other ?? [] : [])].map(phoneTail));
+  // Только память переписки: номер, которому дверь рекомендации УЖЕ завела свою заявку. По меткам текста не вычитаем —
+  // на путях без отдельной заявки (сторож, старые пути) номер знакомого иначе пропал бы совсем (ревью #653, четвёртый круг).
+  // Путь оператора запоминает номер знакомого до приёма заявки клиента (ядро — в транзакции ответа, старый путь — первым действием).
+  const tails = new Set((row?.referralPhones ?? []).map(phoneTail));
   return tails.size ? phones.filter((p) => !tails.has(phoneTail(p))) : [...phones];
 }
 

@@ -1,13 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-// Пуш агенту — без сети: проверяем, кому он ушёл.
+// Пуш агенту — без сети: проверяем, кому он ушёл. Модель — без сети (приём в тихом режиме её не зовёт).
 const sendPushToAgent = vi.fn(async () => 1);
+const { callAiText } = vi.hoisted(() => ({ callAiText: vi.fn(async () => null) }));
+vi.mock("../src/ai/client.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/ai/client.js")>()), callAiText }));
 vi.mock("../src/push.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/push.js")>()), sendPushToAgent }));
 
 const { prisma } = await import("../src/db.js");
 const { acceptReferralLead, withoutReferralPhones } = await import("../src/lib/referralLead.js");
 const { handleMessageEditWebhook } = await import("../src/lib/messageEdits.js");
-const { findPhonesWithoutLead } = await import("../src/lib/phoneLeadWatchdog.js");
+const { findPhonesWithoutLead, runPhoneLeadWatchdogTick } = await import("../src/lib/phoneLeadWatchdog.js");
+const { acceptLead } = await import("../src/messengers/conversation.js");
+const { rememberReferralPhone } = await import("../src/lib/referralLead.js");
 const { robotCallPhoneKey } = await import("../src/lib/robotCallPolicy.js");
 const { OPERATOR_PHRASES } = await import("../src/ai/operator/phrases.js");
 const { bareOwnPhoneFact } = await import("../src/lib/clientPhoneFacts.js");
@@ -65,7 +69,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.messageEditEvent.deleteMany({ where: { senderId: { startsWith: `refedit-${runId}` } } }).catch(() => undefined);
   await prisma.robotCallStop.deleteMany({ where: { phone: { in: stopPhones } } }).catch(() => undefined);
-  const made = await prisma.client.findMany({ where: { OR: [{ phone: { startsWith: `+99200${tail}` } }, { phone: { startsWith: `+99202${tail.slice(0, 4)}` } }] }, select: { id: true } });
+  const made = await prisma.client.findMany({ where: { OR: [{ phone: { startsWith: `+99200${tail}` } }, { phone: { startsWith: `+99202${tail.slice(0, 4)}` } }, { phone: { startsWith: `+99204${tail.slice(0, 4)}` } }] }, select: { id: true } });
   const ids = [...new Set([...clientIds, ...made.map((c) => c.id)])];
   await prisma.notification.deleteMany({ where: { agentId } }).catch(() => undefined);
   await prisma.interaction.deleteMany({ where: { clientId: { in: ids } } }).catch(() => undefined);
@@ -220,11 +224,51 @@ describe("таблица ролей — правка: исправлен ном�
   });
 });
 
-describe("три номера: номер брата клиенту в запасные не ложится (по меткам этого же текста)", () => {
-  it("withoutReferralPhones вычитает и номера знакомых по меткам текста", async () => {
+describe("вычитание из запасных — только по памяти переписки (ревью #653, четвёртый круг)", () => {
+  it("метки текста сами по себе номер знакомого из запасных не убирают; запомненный — убирают", async () => {
     const p = rolePhones(95);
     const { id } = await chat(null, []);
-    const text = fillRoles("Мой номер {X}, номер брата {F}, ещё {Y}", p);
-    expect(await withoutReferralPhones(id, [p.X, p.F, p.Y], text)).toEqual([p.X, p.Y]);
+    expect(await withoutReferralPhones(id, [p.X, p.F, p.Y])).toEqual([p.X, p.F, p.Y]);
+    await rememberReferralPhone(prisma, id, p.F);
+    expect(await withoutReferralPhones(id, [p.X, p.F, p.Y])).toEqual([p.X, p.Y]);
+  });
+});
+
+describe("номер знакомого не пропадает там, где ему отдельной заявки не заводят (ревью #653, четвёртый круг)", () => {
+  const base = `+99204${tail.slice(0, 4)}`;
+  it("сторож (runPhoneLeadWatchdogTick): «мой номер O, а это номер брата F» — карточка по O, F у неё запасным, карточки F нет", async () => {
+    const O = `${base}011`, F = `${base}012`;
+    const { id } = await chat(null, [{ role: "user", content: `Хочу купить квартиру. Мой номер ${O}, а это номер брата ${F}`, at: new Date().toISOString() }]);
+    await prisma.botConversation.update({ where: { id }, data: { leadDraft: { stage: "chatting" } as never } });
+    await runPhoneLeadWatchdogTick();
+    const conv = await prisma.botConversation.findUniqueOrThrow({ where: { id }, select: { clientId: true } });
+    expect(conv.clientId).toBeTruthy();
+    clientIds.push(conv.clientId!);
+    const client = await prisma.client.findUniqueOrThrow({ where: { id: conv.clientId! }, select: { phone: true, extraPhones: true } });
+    expect(client.phone).toBe(O);
+    expect(client.extraPhones).toContain(F);
+    expect(await prisma.client.count({ where: { phone: F } })).toBe(0);
+  });
+  it("путь оператора: номер знакомого запомнен до приёма — у него отдельная заявка, клиенту ни главным, ни запасным; третий номер — запасной", async () => {
+    const O = `${base}021`, F = `${base}022`, Y = `${base}023`;
+    const said = `Мой номер ${O}, номер брата ${F}, ещё ${Y}`;
+    const history = [{ role: "user" as const, content: said }];
+    const { id } = await chat(null, history);
+    await prisma.botConversation.update({ where: { id }, data: { leadDraft: { stage: "awaiting_phone" } as never } });
+    // Порядок старого пути (messengers/conversation.ts): номера знакомых в память — до любых действий хода.
+    await rememberReferralPhone(prisma, id, F);
+    await acceptReferralLead({ conversationId: id, phone: F, name: null, role: "buyer", note: "тест", deferAssignment: true });
+    const accepted = await acceptLead(id, "INSTAGRAM", "Покупатель", O, { stage: "awaiting_phone", intent: "buy", confident: true } as never,
+      history as never, { clientText: said, extraPhones: [O, F, Y], silent: true, deferAssignment: true });
+    expect(accepted.accepted).toBe(true);
+    const conv = await prisma.botConversation.findUniqueOrThrow({ where: { id }, select: { clientId: true } });
+    clientIds.push(conv.clientId!);
+    const client = await prisma.client.findUniqueOrThrow({ where: { id: conv.clientId! }, select: { phone: true, extraPhones: true } });
+    expect(client.phone).toBe(O);
+    expect(client.extraPhones).not.toContain(F);
+    expect(client.extraPhones).toContain(Y);
+    const friend = await prisma.client.findFirst({ where: { phone: F }, select: { id: true, source: true } });
+    expect(friend?.source).toBe("REFERRAL");
+    expect(friend?.id).not.toBe(conv.clientId);
   });
 });
