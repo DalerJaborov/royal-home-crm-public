@@ -33,7 +33,21 @@ export function precedingQuestionOf(messages: unknown, text: string, at: Date): 
   return null;
 }
 
-type Source = { kind: "CALL" | "CONVERSATION"; id: string; at: Date; text: string; clientId: string; telegram?: boolean };
+/**
+ * Номер уже у другой живой карточки или у сотрудника — в эту карточку его не пишем (общая проверка двери номера и правки
+ * сообщения, lib/messageEdits.ts). Точное полное совпадение: девять цифр приводятся только к +992, разные коды стран не сливаются.
+ */
+export async function phoneTakenElsewhere(db: TxClient, clientId: string, identity: string): Promise<boolean> {
+  const conflict=await db.$queryRaw<Array<{id:string}>>`
+    SELECT id FROM "Client" WHERE id <> ${clientId} AND "deletedAt" IS NULL AND EXISTS (
+      SELECT 1 FROM unnest(ARRAY[phone, "whatsappPhone"] || COALESCE("extraPhones", ARRAY[]::text[])) p
+      WHERE CASE WHEN length(regexp_replace(COALESCE(p,''),'[^0-9]','','g'))=9 THEN '992'||regexp_replace(p,'[^0-9]','','g') ELSE regexp_replace(COALESCE(p,''),'[^0-9]','','g') END = ${identity}) LIMIT 1`;
+  if(conflict.length) return true;
+  const staff=await db.agent.findMany({select:{phone:true}});
+  return staff.some(a=>a.phone && fullPhoneIdentity(a.phone)===identity);
+}
+
+export type Source = { kind: "CALL" | "CONVERSATION"; id: string; at: Date; text: string; clientId: string; telegram?: boolean };
 /** Исход записи: saved — записан; skipped — правило не дало записывать (повтор бесполезен); conflict — карточку
  *  поменяли параллельно (оптимистичная проверка), повтор может пройти. */
 export type ClientPhoneCaptureOutcome = "saved" | "skipped" | "conflict";
@@ -56,10 +70,15 @@ export async function captureClientPhoneWithRetry(source: Source, attempts = 3,
   return false;
 }
 
-export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxClient): Promise<ClientPhoneCaptureOutcome> {
+/**
+ * ЧЕЙ НОМЕР В ТЕКСТЕ — ОДНО ПРАВИЛО (ревью #651): «мой номер …», ответ на вопрос бота о номере, голый номер по правилу
+ * рубильника; номер третьего лица («номер хозяина», «жены»), номер агентства — не факт. Им пользуются дверь номера ниже
+ * и правка сообщения клиентом (lib/messageEdits.ts) — второй, более мягкой двери нет.
+ */
+export async function clientOwnPhoneFact(source: Source, tx?: TxClient): Promise<{ fact: { phone: string; correction: boolean }; contextual: boolean } | null> {
   let fact=explicitOwnPhoneFact(source.text,source.kind);
   const conversationText = !fact && source.kind === "CONVERSATION" && !source.telegram;
-  /** Факт взят из ответа на вопрос бота «есть ещё номер?» — его перепроверяем под замком ниже. */
+  /** Факт взят из ответа на вопрос бота «есть ещё номер?» — его перепроверяем под замком в двери. */
   let contextual = false;
   if (conversationText && Number.isFinite(source.at.getTime())) {
     const conversation = await (tx ?? prisma).botConversation.findUnique({ where: { id: source.id }, select: { clientId: true, messages: true } });
@@ -69,10 +88,17 @@ export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxC
       if (!fact) fact = await bareConversationFact(source.text, conversation.messages, source.at);
     }
   }
-  if(!fact || !Number.isFinite(source.at.getTime())) return "skipped";
-  // Номер самого агентства, процитированный клиентом, — не его номер (ревью #497, S5). Сотрудники — ниже, под замком.
-  if (isOwnAgencyNumber(fact.phone)) return "skipped";
-  const acceptedFact = fact;
+  if(!fact || !Number.isFinite(source.at.getTime())) return null;
+  // Номер самого агентства, процитированный клиентом, — не его номер (ревью #497, S5). Сотрудники — в двери, под замком.
+  if (isOwnAgencyNumber(fact.phone)) return null;
+  return { fact, contextual };
+}
+
+export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxClient): Promise<ClientPhoneCaptureOutcome> {
+  const found = await clientOwnPhoneFact(source, tx);
+  if (!found) return "skipped";
+  const contextual = found.contextual;
+  const acceptedFact = found.fact;
   const apply=async(db:TxClient):Promise<ClientPhoneCaptureOutcome>=>{
     const identity=fullPhoneIdentity(acceptedFact.phone);
     await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${`client-phone:${identity}`}))`;
@@ -91,14 +117,7 @@ export async function captureExplicitClientPhoneOutcome(source: Source, tx?: TxC
       if (contextual && contextualOwnPhoneFact(source.text, "messages" in conversation ? conversation.messages : null, client.assignedAt, source.at)?.phone !== acceptedFact.phone) return "skipped";
     }
     if([client.phone,client.whatsappPhone,...client.extraPhones].filter((p):p is string=>!!p).some(p=>fullPhoneIdentity(p)===identity)) return "skipped";
-    // Exact full identity: local9 canonicalises only to +992; different country prefixes never collapse.
-    const conflict=await db.$queryRaw<Array<{id:string}>>`
-      SELECT id FROM "Client" WHERE id <> ${client.id} AND "deletedAt" IS NULL AND EXISTS (
-        SELECT 1 FROM unnest(ARRAY[phone, "whatsappPhone"] || COALESCE("extraPhones", ARRAY[]::text[])) p
-        WHERE CASE WHEN length(regexp_replace(COALESCE(p,''),'[^0-9]','','g'))=9 THEN '992'||regexp_replace(p,'[^0-9]','','g') ELSE regexp_replace(COALESCE(p,''),'[^0-9]','','g') END = ${identity}) LIMIT 1`;
-    if(conflict.length) return "skipped";
-    const staff=await db.agent.findMany({select:{phone:true}});
-    if(staff.some(a=>a.phone && fullPhoneIdentity(a.phone)===identity)) return "skipped";
+    if(await phoneTakenElsewhere(db,client.id,identity)) return "skipped";
     const extra=acceptedFact.correction ? [...client.extraPhones,...(client.phone?[client.phone]:[])] : [...client.extraPhones,acceptedFact.phone];
     const changed=await db.client.updateMany({where:{id:client.id,updatedAt:client.updatedAt,assignedAgentId:client.assignedAgentId,assignedAt:client.assignedAt,assignmentCompletedAt:null,deletedAt:null},data:{extraPhones:[...new Set(extra)],...(acceptedFact.correction?{phone:acceptedFact.phone}:{})}});
     if(!changed.count) return "conflict";

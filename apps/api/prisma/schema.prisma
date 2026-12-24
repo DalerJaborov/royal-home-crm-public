@@ -8701,6 +8701,8 @@ model Settings {
   /// ДОСЬЕ СОБЕСЕДНИКА В ЧАТАХ ЯДРА (24.12.2026, lib/conversationDossier.ts). ВКЛ: новый чат получает досье при создании,
   /// старый — после хода (не посреди: смена привязки удержала бы ответ); туда же роль, район, комнаты, бюджет и фото профиля.
   chatDossierEnabled           Boolean  @default(true)
+  /// Правки сообщений клиентов (24.12.2026, lib/messageEdits.ts): ВЫКЛ по умолчанию — включает руководитель.
+  clientMessageEditsEnabled    Boolean  @default(false)
   /// ПАМЯТЬ БОТА ПОСЛЕ СМЕНЫ АГЕНТА ИЛИ КАРТОЧКИ (поток V, 24.12.2026, lib/customerMemoryContinuity.ts). ВКЛ: прошлые слова
   /// клиента, ответы бота и показанные варианты переживают смену агента, заявку, Корзину и привязку карточки; права — строго.
   botMemoryAcrossCardChangesEnabled Boolean @default(true)
@@ -13475,6 +13477,34 @@ model MustReachDuty {
   @@index([status, lastCheckedAt])
   @@index([clientId, createdAt])
   @@index([createdAt])
+}
+
+/// Клиент исправил сообщение в мессенджере (24.12.2026, lib/messageEdits.ts). Строка на каждую полученную правку:
+/// повтор доставки не применяется дважды, правка раньше самого сообщения ждёт здесь, след для разбора.
+/// Текст стирается, когда правка применена.
+model MessageEditEvent {
+  id                String    @id @default(uuid())
+  channel           String
+  mid               String
+  /// Версия правки и отпечаток текста: одна правка — одна строка.
+  editKey           String
+  /// num_edit (Instagram/Messenger), время события (WhatsApp, Telegram); null — сверка с Graph без номера правки.
+  version           Int?
+  senderId          String
+  accountExternalId String?
+  /// webhook | reconcile
+  source            String    @default("webhook")
+  text              String
+  editedAt          DateTime
+  receivedAt        DateTime  @default(now())
+  appliedAt         DateTime?
+  /// applied | same | stale | phone_only | not_found | expired
+  outcome           String?
+  conversationId    String?
+  clientId          String?
+
+  @@unique([channel, mid, editKey])
+  @@index([appliedAt, receivedAt])
 }
 
 /// Сколько СМС не ушло из-за запаса остатка для кодов входа (lib/sms/balanceGuard.ts): по дням и видам СМС.

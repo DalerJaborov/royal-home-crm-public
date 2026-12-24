@@ -1332,6 +1332,8 @@ export interface TelegramMedia {
 
 /** Обычное сообщение клиентскому боту. */
 export interface TelegramIncomingMessage extends TelegramMedia {
+  /** Время правки (секунды) — только у edited_message (24.12.2026, lib/messageEdits.ts). */
+  edit_date?: number;
   /** Не заполнен у синтетических сообщений старых тестов — только новый код
    *  (комментарии группы-обсуждения) полагается на это поле. */
   message_id?: number;

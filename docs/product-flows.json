@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 830,
-  "forks": 4798,
+  "forks": 4800,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -88010,6 +88010,14 @@
     },
     {
      "k": "do",
+     "t": "void trackBackgroundTask(handleMessageEditWebhook(req.body));",
+     "a": [
+      "зовёт trackBackgroundTask()"
+     ],
+     "c": []
+    },
+    {
+     "k": "do",
      "t": "await learnWhatsappOwnNumbersFromWebhook(req.body);",
      "a": [
       "зовёт learnWhatsappOwnNumbersFromWebhook()"
@@ -111657,6 +111665,29 @@
        ],
        "c": [
         {
+         "k": "do",
+         "t": "const editsOn = await automationSwitchOn(\"clientMessageEditsEnabled\").catch(()",
+         "a": [
+          "зовёт automationSwitchOn()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "editsOn",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await sweepPendingMessageEdits(now).catch((err)",
+           "a": [
+            "запись в журнал ошибок"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
          "k": "try",
          "t": "пробует",
          "a": [],
@@ -111775,6 +111806,21 @@
                "t": "continue;",
                "a": [
                 "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
+             "t": "editsOn",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId]…",
+               "a": [
+                "запись в журнал ошибок"
                ],
                "c": []
               }

@@ -291,6 +291,8 @@ const ChatMessageList = memo(function ChatMessageList({
               <MessageAttachments attachments={m.attachments} rh2 />
               <span className="tm" data-message-time-unknown={!m.at || undefined}>
                   {messageTimeText(m.at)}
+                  {/* Клиент исправил сообщение у себя (24.12.2026, lib/messageEdits.ts). */}
+                  {m.editedAt && <span className="edited"> · изменено</span>}
                   {/* Галочки доставки — как в инбоксе (аудит №4, 27.08): только у
                       ответов компании, статус приходит от мессенджер-платформы. */}
                   {m.role === "assistant" && <DeliveryTicks status={m.deliveryStatus} rh2 />}

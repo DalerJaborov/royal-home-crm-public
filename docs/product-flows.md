@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2628**; вместе с задачами по расписанию и фоновыми заданиями — **4798**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2628**; вместе с задачами по расписанию и фоновыми заданиями — **4800**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -19728,6 +19728,8 @@
       · ответ 200
 - handleWhatsappCallEvents(req.body);
   · зовёт handleWhatsappCallEvents()
+- void trackBackgroundTask(handleMessageEditWebhook(req.body));
+  · зовёт trackBackgroundTask()
 - await learnWhatsappOwnNumbersFromWebhook(req.body);
   · зовёт learnWhatsappOwnNumbersFromWebhook()
 - const durableIngress = await persistVerifiedCustomerIngressBatch(req);
@@ -24828,6 +24830,11 @@
 - пробует
   - const { people, missed } = await runMetaInboxReconcile();
     · зовёт runMetaInboxReconcile()
+    - const editsOn = await automationSwitchOn("clientMessageEditsEnabled").catch(()
+      · зовёт automationSwitchOn()
+    - если editsOn
+      - await sweepPendingMessageEdits(now).catch((err)
+        · запись в журнал ошибок
     - пробует
       - если !(await isMetaEnabled())
         - return { ...result, skipped: "meta_disabled" };
@@ -24854,6 +24861,9 @@
             · запись в журнал ошибок
           - continue;
             · переходит к следующему
+        - если editsOn
+          - await reconcileEditedTexts(channel, clientMessagesFromGraph(page.ownIds?.length ? page.ownIds : [page.pageId]…
+            · запись в журнал ошибок
         - const incoming = incomingFromGraph(page.ownIds?.length ? page.ownIds : page.pageId, body, now, { graceMs: GRA…
           · зовёт incomingFromGraph()
         - const known = await knownMessageIds(incoming, channel);

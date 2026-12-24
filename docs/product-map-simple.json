@@ -16,10 +16,10 @@
   "paths": 830,
   "cron": 176,
   "jobs": 40,
-  "conditions": 4759,
+  "conditions": 4761,
   "untranslatedUnique": 582,
   "untranslatedTotal": 729,
-  "partialUnique": 1267,
+  "partialUnique": 1268,
   "translatedShare": 85
  },
  "untranslated": [
@@ -77000,6 +77000,19 @@
        "k": "do",
        "a": [],
        "c": [
+        {
+         "t": "если есть edits on",
+         "k": "if",
+         "a": [],
+         "c": [
+          {
+           "t": "запись в журнал ошибок",
+           "k": "do",
+           "a": [],
+           "c": []
+          }
+         ]
+        },
         {
          "t": "пробует сделать",
          "k": "try",
