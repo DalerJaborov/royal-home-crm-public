@@ -22,6 +22,15 @@ const { mergeClients } = await import("../src/lib/clientMerge.js");
 const { deleteAgentsWithTraces } = await import("./helpers/cleanupAgents.js");
 const { autoMatchDayOf, autoMatchDigestNotes, writeAutoMatchDigest, parseAutoMatchItems } = await import("../src/lib/autoMatchHistory.js");
 
+/** Старая построчная запись автоподбора (как писал код до 25.12.2026). */
+function legacyRow(clientId: string, p: { id: string; shortId: number }, at: Date, task?: { nextAction: string; nextActionDate: Date }) {
+  return {
+    clientId, actorKind: "AI" as const, subjectAgentId: agentId, type: "SYSTEM" as const, propertyId: p.id,
+    notes: `Автоподбор: появился подходящий объект №${p.shortId} — тест`, matchNotifiedPriceTjs: 400000, createdAt: at,
+    ...(task ?? {}),
+  };
+}
+
 const runId = Date.now();
 const tail = String(runId).slice(-6);
 const password = "testpass123";
@@ -30,6 +39,8 @@ const propertyIds: string[] = [];
 const districtIds: string[] = [];
 let agentId = "";
 let token = "";
+let fieldAgentId = "";
+let fieldToken = "";
 
 // Полдень по Душанбе сегодняшнего дня (07:00 UTC): от реального времени суток не зависит.
 const FROZEN = new Date(`${new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10)}T07:00:00.000Z`);
@@ -71,9 +82,14 @@ const digests = (clientId: string) =>
 
 beforeAll(async () => {
   agentId = (await prisma.agent.create({
-    data: { fullName: `Агент свёртки ${runId}`, phone: `+992946${tail}`, role: "DIRECTOR", passwordHash: await bcrypt.hash(password, 10) },
+    data: { fullName: `Агент свёртки ${runId}`, phone: `+992946${tail}`, role: "ADMIN", passwordHash: await bcrypt.hash(password, 10) },
   })).id;
   token = (await request(app).post("/api/v1/auth/login").send({ phone: `+992946${tail}`, password })).body.accessToken;
+  // Рядовой агент: «просроченные задачи» в подсказках считаются только по его клиентам.
+  fieldAgentId = (await prisma.agent.create({
+    data: { fullName: `Агент поля ${runId}`, phone: `+992947${tail}`, role: "AGENT", passwordHash: await bcrypt.hash(password, 10) },
+  })).id;
+  fieldToken = (await request(app).post("/api/v1/auth/login").send({ phone: `+992947${tail}`, password })).body.accessToken;
 });
 
 beforeEach(() => {
@@ -90,7 +106,7 @@ afterAll(async () => {
   await prisma.interaction.deleteMany({ where: { propertyId: { in: propertyIds } } });
   await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
   await prisma.district.deleteMany({ where: { id: { in: districtIds } } });
-  await deleteAgentsWithTraces([agentId]).catch(() => undefined);
+  await deleteAgentsWithTraces([agentId, fieldAgentId]).catch(() => undefined);
 });
 
 describe("текст суточной строки", () => {
@@ -183,6 +199,28 @@ describe("одна строка на клиента в день", () => {
     const ids = parseAutoMatchItems(rows[0].autoMatchItems).map((i) => i.id).sort();
     expect(ids).toEqual([p1.id, p2.id].sort());
     expect(await prisma.autoMatchNotice.count({ where: { clientId: c.id } })).toBe(2);
+  });
+
+  it("два объекта параллельно на общих клиентов (один отложенный) — без взаимной блокировки, ни одна партия не потеряна", async () => {
+    // Раньше: дедуп вставлялся ДО замка клиента (внешний ключ берёт FOR KEY SHARE на
+    // строку клиента), а задача отложенному — SELECT … FOR UPDATE той же строки. Две
+    // партии на общего клиента сцеплялись, база снимала одну — партия молча терялась.
+    for (let round = 0; round < 6; round++) {
+      const d = await district();
+      const deferred = await client(d, { workStatus: "DEFERRED" });
+      const active = await client(d);
+      const p1 = await property(d);
+      const p2 = await property(d);
+      await Promise.all([notifyWaitingBuyersOfNewProperty(p1), notifyWaitingBuyersOfNewProperty(p2)]);
+      for (const c of [deferred, active]) {
+        expect(await prisma.autoMatchNotice.count({ where: { clientId: c.id } }), `круг ${round}`).toBe(2);
+        const rows = await digests(c.id);
+        expect(rows).toHaveLength(1);
+        expect(parseAutoMatchItems(rows[0].autoMatchItems)).toHaveLength(2);
+      }
+      const open = await prisma.interaction.count({ where: { clientId: deferred.id, nextAction: { not: null }, completedAt: null } });
+      expect(open).toBe(1);
+    }
   });
 
   it("отложенный клиент: срочный пуш на каждый объект, но одна открытая задача «Позвонить» в день", async () => {
@@ -365,5 +403,91 @@ describe("слияние карточек и Корзина", () => {
     expect(rows[0].notes).toBe(first.notes);
     await prisma.property.delete({ where: { id: p.id } });
     expect(await prisma.autoMatchNotice.count({ where: { propertyId: p.id } })).toBe(0);
+  });
+});
+
+describe("ревью 25.12: задачи, день выката, удаление навсегда", () => {
+  it("день выката: у отложенного клиента открыта старая задача за сегодня — вторая не появляется (и при готовой суточной строке)", async () => {
+    const d = await district();
+    const p0 = await property(d);
+    const fresh = await client(d, { workStatus: "DEFERRED" });
+    const backfilled = await client(d, { workStatus: "DEFERRED" });
+    const morning = new Date(FROZEN.getTime() - 3 * 3600_000); // 09:00 по Душанбе того же дня
+    const task = { nextAction: `Позвонить — появился подходящий объект №${p0.shortId}`, nextActionDate: new Date(FROZEN.getTime() + 3600_000) };
+    await prisma.interaction.createMany({ data: [legacyRow(fresh.id, p0, morning, task), legacyRow(backfilled.id, p0, morning, task)] });
+    // Миграция уже завела суточную строку за сегодня (без задачи) — второй случай.
+    await prisma.$transaction((tx) =>
+      writeAutoMatchDigest(tx, { clientId: backfilled.id, subjectAgentId: agentId, item: { id: p0.id, shortId: p0.shortId, drop: false }, deferredTask: null, at: morning })
+    );
+    const p1 = await property(d);
+    await notifyWaitingBuyersOfNewProperty(p1);
+    for (const c of [fresh, backfilled]) {
+      const open = await prisma.interaction.count({ where: { clientId: c.id, nextAction: { not: null }, completedAt: null, taskCancelledAt: null } });
+      expect(open).toBe(1);
+      const rows = await digests(c.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].nextAction).toBeNull();
+      expect(parseAutoMatchItems(rows[0].autoMatchItems).map((i) => i.id)).toContain(p1.id);
+    }
+  });
+
+  it("просроченная задача «Позвонить» на суточной строке видна в подсказках; строка без задачи не прячет задачу агента", async () => {
+    vi.useRealTimers();
+    const d = await district();
+    const longAgo = new Date(Date.now() - 3 * 86_400_000);
+    // Отложенный: последняя запись — суточная строка с задачей на вчера.
+    const deferred = await client(d, { workStatus: "DEFERRED", assignedAgentId: fieldAgentId });
+    await prisma.$transaction((tx) =>
+      writeAutoMatchDigest(tx, {
+        clientId: deferred.id, subjectAgentId: fieldAgentId, item: { id: null, shortId: 1, drop: false },
+        deferredTask: { nextAction: "Позвонить — появился подходящий объект №1", nextActionDate: new Date(Date.now() - 86_400_000) }, at: longAgo,
+      })
+    );
+    // Обычный: задача агента просрочена, позже пришла суточная строка без задачи.
+    const plain = await client(d, { assignedAgentId: fieldAgentId });
+    await prisma.interaction.create({
+      data: { clientId: plain.id, agentId: fieldAgentId, type: "CALL", notes: "Договорились созвониться", nextAction: "Перезвонить", nextActionDate: longAgo, createdAt: longAgo },
+    });
+    await prisma.$transaction((tx) =>
+      writeAutoMatchDigest(tx, { clientId: plain.id, subjectAgentId: fieldAgentId, item: { id: null, shortId: 2, drop: false }, deferredTask: null, at: new Date() })
+    );
+    const res = await request(app).get("/api/v1/ai/insights").set("Authorization", `Bearer ${fieldToken}`);
+    expect(res.status).toBe(200);
+    const overdue = (res.body.overdueTasks as Array<{ id: string; nextAction: string }>).map((t) => t.id);
+    expect(overdue).toContain(deferred.id);
+    expect(overdue).toContain(plain.id);
+  });
+
+  it("объект удалён навсегда: в строке номер без ссылки, задача только по нему снята, по живому соседу — переписана", async () => {
+    const d = await district();
+    const both = await client(d, { workStatus: "DEFERRED" });
+    const p1 = await property(d);
+    await notifyWaitingBuyersOfNewProperty(p1);
+    const only = await client(d, { workStatus: "DEFERRED" });
+    await notifyWaitingBuyersOfNewProperty(p1); // «only» — первый раз; «both» — повтор, молчит
+    const p2 = await property(d);
+    await notifyWaitingBuyersOfNewProperty(p2); // обоим добавился p2; задача «only» уже есть по p1
+    vi.useRealTimers();
+    await prisma.property.update({ where: { id: p1.id }, data: { deletedAt: new Date() } });
+    // Задача «only» должна называть только p1: убираем p2 из его строки, как будто p2 пришёл другому.
+    const onlyRow = (await digests(only.id))[0];
+    await prisma.interaction.update({
+      where: { id: onlyRow.id },
+      data: { autoMatchItems: parseAutoMatchItems(onlyRow.autoMatchItems).filter((i) => i.id === p1.id) as never },
+    });
+    const res = await request(app).delete(`/api/v1/properties/${p1.id}/permanent`).set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(204);
+    propertyIds.splice(propertyIds.indexOf(p1.id), 1);
+
+    const [bothRow] = await digests(both.id);
+    const bothItems = parseAutoMatchItems(bothRow.autoMatchItems);
+    expect(bothItems.find((i) => i.shortId === p1.shortId)?.id).toBeNull();
+    expect(bothItems.find((i) => i.shortId === p2.shortId)?.id).toBe(p2.id);
+    expect(bothRow.nextAction).toBe(`Позвонить — появился подходящий объект №${p2.shortId}`);
+
+    const [onlyAfter] = await digests(only.id);
+    expect(parseAutoMatchItems(onlyAfter.autoMatchItems)[0].id).toBeNull();
+    expect(onlyAfter.nextAction).toBeNull();
+    expect(onlyAfter.declinedAt).not.toBeNull();
   });
 });

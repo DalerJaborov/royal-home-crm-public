@@ -44,7 +44,7 @@ function callBlock(src: string, start: number): string {
 }
 
 // activityWhere (lib/activityFeed.ts) сама сворачивает автоподбор — лента и плитки.
-const DOOR = /\b(foldAutoMatchHistory|withoutAutoMatch|activityWhere)\(/;
+const DOOR = /\b(foldAutoMatchHistory|withoutAutoMatch|withoutTasklessAutoMatch|activityWhere)\(/;
 const OPT_OUT = /auto-match-history:\s*\S/;
 /** Тип записи сужен до того, что автоподбором быть не может. */
 const NON_SYSTEM_TYPE =
@@ -125,8 +125,10 @@ describe("чтения истории с пределом выборки иду�
     ]) {
       expect(uses(rel, "foldAutoMatchHistory"), rel).toBe(true);
     }
-    for (const rel of ["ai/assistant/tools/getClientCard.ts", "routes/ai.ts", "routes/security.ts", "lib/importantOtherInquiries.ts"]) {
+    for (const rel of ["ai/assistant/tools/getClientCard.ts", "routes/security.ts", "lib/importantOtherInquiries.ts"]) {
       expect(uses(rel, "withoutAutoMatch"), rel).toBe(true);
     }
+    // Просрочки: строка автоподбора с задачей «Позвонить» — сама задача, прятать нельзя.
+    expect(uses("routes/ai.ts", "withoutTasklessAutoMatch"), "routes/ai.ts").toBe(true);
   });
 });

@@ -35,7 +35,7 @@ import {
 import { agentSpeechLimiter } from "../lib/agentSpeechLimiter.js";
 
 import { maskPropertyTextForViewer } from "../lib/ownerContact.js";
-import { withoutAutoMatch } from "../lib/autoMatchHistory.js";
+import { withoutTasklessAutoMatch } from "../lib/autoMatchHistory.js";
 export const aiRouter = Router();
 
 /**
@@ -820,9 +820,10 @@ async function computeOverdueTasks(ownAgentId: string | undefined) {
       shortId: true,
       fullName: true,
       interactions: {
-        // «Последняя запись назначила шаг» — запись агента, а не строка автоподбора,
-        // которая пришла позже и прятала просроченную задачу (lib/autoMatchHistory.ts).
-        where: withoutAutoMatch(),
+        // «Последняя запись назначила шаг»: строка автоподбора БЕЗ задачи пришла позже и
+        // прятала просроченную задачу агента — её не считаем; с задачей («Позвонить» по
+        // отложенному клиенту) она сама просроченная задача (lib/autoMatchHistory.ts).
+        where: withoutTasklessAutoMatch(),
         orderBy: { createdAt: "desc" },
         take: 1,
         select: { nextAction: true, nextActionDate: true, completedAt: true },

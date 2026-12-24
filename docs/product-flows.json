@@ -52718,6 +52718,14 @@
        "c": []
       },
       {
+       "k": "do",
+       "t": "await detachPurgedPropertyFromAutoMatch(tx, property.id, now);",
+       "a": [
+        "зовёт detachPurgedPropertyFromAutoMatch()"
+       ],
+       "c": []
+      },
+      {
        "k": "loop",
        "t": "для каждого: const s of openShowings",
        "a": [],
@@ -147623,22 +147631,22 @@
           },
           {
            "k": "do",
-           "t": "const lastNotifiedPriceTjs = await loadLastAutoMatchNotices(tx, property.id, withDistance.map((c)",
+           "t": "const { last: lastNotifiedPriceTjs, legacy: legacyPairs } = await loadLastAutoMatchNotices(tx, property.id, w…",
            "a": [
             "зовёт loadLastAutoMatchNotices()"
            ],
            "c": []
           },
           {
-           "k": "if",
-           "t": "toNotifyList.length === 0",
+           "k": "loop",
+           "t": "для каждого: const clientId of touched",
            "a": [],
            "c": [
             {
              "k": "do",
-             "t": "return toNotifyList;",
+             "t": "await lockAutoMatchClient(tx, clientId);",
              "a": [
-              "дословно из кода"
+              "зовёт lockAutoMatchClient()"
              ],
              "c": []
             }
@@ -147646,9 +147654,32 @@
           },
           {
            "k": "loop",
-           "t": "для каждого: const client of ordered",
+           "t": "для каждого: const clientId of touched",
            "a": [],
            "c": [
+            {
+             "k": "if",
+             "t": "!client",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await healAutoMatchNotice(tx, clientId, property.id, pair.priceTjs, pair.at);",
+               "a": [
+                "зовёт healAutoMatchNotice()"
+               ],
+               "c": []
+              },
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
             {
              "k": "do",
              "t": "await recordAutoMatchNotice(tx, client.id, property.id, priceTjs, now);",

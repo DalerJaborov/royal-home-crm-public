@@ -10,7 +10,7 @@ import { publishClientUpdated } from "./livePublish.js";
 import { logSystemError } from "./systemError.js";
 import { logTimeline } from "./timeline.js";
 import { moveMustReachOnMerge } from "./mustReachTask.js";
-import { moveAutoMatchNoticesOnMerge } from "./autoMatchHistory.js";
+import { compareAutoMatchClientIds, lockAutoMatchClient, moveAutoMatchNoticesOnMerge } from "./autoMatchHistory.js";
 
 /**
  * ЯДРО СЛИЯНИЯ ДВУХ КАРТОЧЕК ОДНОГО ЧЕЛОВЕКА — вынесено из routes/clients/duplicates.ts
@@ -87,6 +87,10 @@ export async function mergeClients(
      * карточку там же перечитываем: её могли отправить в Корзину между чтением
      * выше и началом транзакции.
      */
+    // Замки автоподбора обеих карточек — ДО замков строк, в том же порядке, что у
+    // автоподбора (lib/autoMatchHistory.ts::lockAutoMatchClient): иначе перенос дедупа и
+    // параллельная партия автоподбора сцепились бы на строках клиента.
+    for (const id of [duplicateId, primaryId].sort(compareAutoMatchClientIds)) await lockAutoMatchClient(tx, id);
     const claimed = await tx.client.updateMany({
       where: { id: duplicateId, deletedAt: null },
       data: { deletedAt: new Date(), deletedById: actorAgentId },

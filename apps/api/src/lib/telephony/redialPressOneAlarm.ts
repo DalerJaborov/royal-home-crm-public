@@ -21,6 +21,7 @@ export const PRESS_ONE_ALARM_DEDUP_KEY = "redial-press-one-no-dtmf";
 
 export async function checkPressOneAlarm(now: Date = new Date()): Promise<boolean> {
   const recent = await prisma.interaction.findMany({
+    // auto-match-history: только звонки автодозвона (agentConfirmed задан), не история клиента.
     where: { agentConfirmed: { not: null }, createdAt: { gte: new Date(now.getTime() - DAY_MS) } },
     orderBy: { createdAt: "desc" },
     select: { agentConfirmed: true, agentId: true },

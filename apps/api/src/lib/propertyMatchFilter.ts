@@ -25,7 +25,14 @@ import {
   DEFAULT_MATCH_POLICY,
   type MatchPolicy,
 } from "./matchPolicy.js";
-import { loadLastAutoMatchNotices, recordAutoMatchNotice, writeAutoMatchDigest } from "./autoMatchHistory.js";
+import {
+  compareAutoMatchClientIds,
+  healAutoMatchNotice,
+  loadLastAutoMatchNotices,
+  lockAutoMatchClient,
+  recordAutoMatchNotice,
+  writeAutoMatchDigest,
+} from "./autoMatchHistory.js";
 import { logSystemError } from "./systemError.js";
 import {
   describeNearestPlace,
@@ -403,7 +410,7 @@ export async function notifyWaitingBuyersOfNewProperty(property: NewlyAvailableP
     toNotify = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;
 
-      const lastNotifiedPriceTjs = await loadLastAutoMatchNotices(tx, property.id, withDistance.map((c) => c.id));
+      const { last: lastNotifiedPriceTjs, legacy: legacyPairs } = await loadLastAutoMatchNotices(tx, property.id, withDistance.map((c) => c.id));
       const toNotifyList = withDistance
         .filter(
           (c) =>
@@ -411,16 +418,33 @@ export async function notifyWaitingBuyersOfNewProperty(property: NewlyAvailableP
             isPriceDropRenotify(lastNotifiedPriceTjs.get(c.id)!, priceTjs, policy.priceDropRenotifyRatio)
         )
         .map((c) => ({ ...c, isPriceDrop: lastNotifiedPriceTjs.has(c.id) }));
-      if (toNotifyList.length === 0) return toNotifyList;
+
 
       // В хронологию — ОДНА строка на клиента в день (lib/autoMatchHistory.ts): объект
       // дописывается в суточную строку, номера видны ссылками. Клиенты — по возрастанию
       // id: один порядок локов клиента у всех параллельных вызовов (без взаимной блокировки).
       // Автоподбор — алгоритм, не решение агента (П-10, 17.09.2026): автор — ИИ,
       // держатель карточки — subjectAgentId, задача видна в его работе.
+      //
+      // ВЗАИМНАЯ БЛОКИРОВКА (ревью 25.12.2026, тест в auto-match-history.test.ts): запись
+      // дедупа берёт FOR KEY SHARE на строку клиента (внешний ключ), задача отложенному —
+      // FOR UPDATE. Поэтому замок клиента — ДО любой записи по нему, клиенты партии — строго
+      // по возрастанию id (и уведомляемые, и те, чью старую пару переносим в таблицу).
+      // Замок объекта — прежний одноключевой (совместимость со старым контейнером в минуты
+      // выката, см. lockAutoMatchClient), замки клиентов — двухключевые.
       const now = new Date();
-      const ordered = [...toNotifyList].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
-      for (const client of ordered) {
+      const notifyById = new Map(toNotifyList.map((c) => [c.id, c]));
+      const touched = [...new Set([...notifyById.keys(), ...legacyPairs.keys()])].sort(compareAutoMatchClientIds);
+      // Все замки — до первой записи: держа строку клиента A, не ждём замок клиента B
+      // (его может держать слияние карточек, которое потом захочет строку A).
+      for (const clientId of touched) await lockAutoMatchClient(tx, clientId);
+      for (const clientId of touched) {
+        const client = notifyById.get(clientId);
+        if (!client) {
+          const pair = legacyPairs.get(clientId)!;
+          await healAutoMatchNotice(tx, clientId, property.id, pair.priceTjs, pair.at);
+          continue;
+        }
         await recordAutoMatchNotice(tx, client.id, property.id, priceTjs, now);
         await writeAutoMatchDigest(tx, {
           clientId: client.id,

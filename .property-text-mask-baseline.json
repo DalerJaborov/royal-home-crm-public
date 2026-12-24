@@ -792,7 +792,7 @@
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/propertyMatchFilter.ts": {
-      "count": 2,
+      "count": 1,
       "reason": "учтено при вводе сторожа: служебная библиотека"
     },
     "apps/api/src/lib/propertyOfferText.ts": {

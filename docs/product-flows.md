@@ -11817,6 +11817,8 @@
     · меняет в базе: interaction
   - await tx.interaction.updateMany({ where: { propertyId: property.id }, data: { propertyId: null } });
     · меняет в базе: interaction
+  - await detachPurgedPropertyFromAutoMatch(tx, property.id, now);
+    · зовёт detachPurgedPropertyFromAutoMatch()
   - для каждого: const s of openShowings
     - await tx.interaction.update({ where: { id: s.id }, data: { nextAction: null, declinedAt: now, notes: `${s.not…
       · меняет в базе: interaction
@@ -32532,12 +32534,17 @@
       · обращается к базе своим SQL
       - await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;
         · обращается к базе своим SQL
-      - const lastNotifiedPriceTjs = await loadLastAutoMatchNotices(tx, property.id, withDistance.map((c)
+      - const { last: lastNotifiedPriceTjs, legacy: legacyPairs } = await loadLastAutoMatchNotices(tx, property.id, w…
         · зовёт loadLastAutoMatchNotices()
-      - если toNotifyList.length === 0
-        - return toNotifyList;
-          · дословно из кода
-      - для каждого: const client of ordered
+      - для каждого: const clientId of touched
+        - await lockAutoMatchClient(tx, clientId);
+          · зовёт lockAutoMatchClient()
+      - для каждого: const clientId of touched
+        - если !client
+          - await healAutoMatchNotice(tx, clientId, property.id, pair.priceTjs, pair.at);
+            · зовёт healAutoMatchNotice()
+          - continue;
+            · переходит к следующему
         - await recordAutoMatchNotice(tx, client.id, property.id, priceTjs, now);
           · зовёт recordAutoMatchNotice()
         - await writeAutoMatchDigest(tx, { clientId: client.id, subjectAgentId: client.assignedAgentId ?? null, item: {…

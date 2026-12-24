@@ -19,7 +19,7 @@
   "conditions": 4761,
   "untranslatedUnique": 582,
   "untranslatedTotal": 729,
-  "partialUnique": 1268,
+  "partialUnique": 1267,
   "translatedShare": 85
  },
  "untranslated": [
@@ -91570,8 +91570,8 @@
          "a": [],
          "c": [
           {
-           "t": "если в notify list количество — «0»",
-           "k": "if",
+           "t": "и так по каждому",
+           "k": "loop",
            "a": [],
            "c": [],
            "more": true

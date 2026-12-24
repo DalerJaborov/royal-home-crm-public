@@ -78,6 +78,15 @@ export function withoutAutoMatch(where: Prisma.InteractionWhereInput = {}): Pris
   return { AND: [where, { NOT: autoMatchRowWhere() }] };
 }
 
+/**
+ * Читатели ЗАДАЧ по «последней записи» (просрочки и т. п.): строка автоподбора без задачи
+ * не считается, а с задачей («Позвонить — появился подходящий объект», отложенный клиент)
+ * видна как любая задача — иначе просроченный звонок прятался бы вместе с шумом.
+ */
+export function withoutTasklessAutoMatch(where: Prisma.InteractionWhereInput = {}): Prisma.InteractionWhereInput {
+  return { AND: [where, { NOT: { AND: [autoMatchRowWhere(), { nextAction: null }] } }] };
+}
+
 /** То же, что withoutAutoMatch, для сырого SQL: `AND ${withoutAutoMatchSql("i")}`. */
 export function withoutAutoMatchSql(alias: string): Prisma.Sql {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) throw new Error(`withoutAutoMatchSql: недопустимый псевдоним ${alias}`);
@@ -159,16 +168,30 @@ export function mergeAutoMatchItem(items: AutoMatchItem[], next: AutoMatchItem):
  * строка, записанная старым кодом в окне выката (после миграции, до перезапуска), иначе
  * дала бы повтор. Найденная так пара тут же переносится в таблицу.
  */
-export async function loadLastAutoMatchNotices(tx: TxClient, propertyId: string, clientIds: string[]): Promise<Map<string, number | null>> {
-  const result = new Map<string, number | null>();
-  if (clientIds.length === 0) return result;
+export interface LastAutoMatchNotices {
+  /** Цена последнего уведомления пары (null — старая строка без цены). */
+  last: Map<string, number | null>;
+  /** Пары, найденные только по старым строкам: дописать в таблицу ПОД замком клиента. */
+  legacy: Map<string, { priceTjs: number | null; at: Date }>;
+}
+
+/**
+ * Дедуп: последняя цена уведомления по каждому клиенту для объекта. Только ЧИТАЕТ:
+ * любая запись, касающаяся строки клиента (внешний ключ AutoMatchNotice→Client берёт
+ * FOR KEY SHARE), идёт позже и только под замком клиента (lockAutoMatchClient), иначе две
+ * партии с общим клиентом сцепляются с FOR UPDATE задачи отложенному (40P01, тест).
+ */
+export async function loadLastAutoMatchNotices(tx: TxClient, propertyId: string, clientIds: string[]): Promise<LastAutoMatchNotices> {
+  const last = new Map<string, number | null>();
+  const legacyPairs = new Map<string, { priceTjs: number | null; at: Date }>();
+  if (clientIds.length === 0) return { last, legacy: legacyPairs };
   const notices = await tx.autoMatchNotice.findMany({
     where: { propertyId, clientId: { in: clientIds } },
     select: { clientId: true, priceTjs: true },
   });
-  for (const n of notices) result.set(n.clientId, n.priceTjs != null ? Number(n.priceTjs) : null);
-  const missing = clientIds.filter((id) => !result.has(id));
-  if (missing.length === 0) return result;
+  for (const n of notices) last.set(n.clientId, n.priceTjs != null ? Number(n.priceTjs) : null);
+  const missing = clientIds.filter((id) => !last.has(id));
+  if (missing.length === 0) return { last, legacy: legacyPairs };
   // auto-match-history: запасной путь дедупа по старым строкам, а не чтение истории.
   const legacy = await tx.interaction.findMany({
     where: {
@@ -182,16 +205,43 @@ export async function loadLastAutoMatchNotices(tx: TxClient, propertyId: string,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   for (const row of legacy) {
-    if (result.has(row.clientId)) continue;
+    if (last.has(row.clientId)) continue;
     const price = row.matchNotifiedPriceTjs != null ? Number(row.matchNotifiedPriceTjs) : null;
-    result.set(row.clientId, price);
-    await tx.autoMatchNotice.upsert({
-      where: { clientId_propertyId: { clientId: row.clientId, propertyId } },
-      create: { clientId: row.clientId, propertyId, priceTjs: price, notifiedAt: row.createdAt },
-      update: {},
-    });
+    last.set(row.clientId, price);
+    legacyPairs.set(row.clientId, { priceTjs: price, at: row.createdAt });
   }
-  return result;
+  return { last, legacy: legacyPairs };
+}
+
+/** Перенести пару, найденную по старой строке, в таблицу (вызывать под замком клиента). */
+export async function healAutoMatchNotice(tx: TxClient, clientId: string, propertyId: string, priceTjs: number | null, at: Date): Promise<void> {
+  await tx.autoMatchNotice.upsert({
+    where: { clientId_propertyId: { clientId, propertyId } },
+    create: { clientId, propertyId, priceTjs, notifiedAt: at },
+    update: {},
+  });
+}
+
+/**
+ * Замок клиента автоподбора. ДВУХКЛЮЧЕВОЙ (класс, клиент): у двухключевых замков своё
+ * пространство в pg_locks, поэтому хэш клиента не может совпасть ни с замком объекта, ни
+ * с одноключевыми замками других функций (hashtext(...) по всему коду).
+ *
+ * Замок ОБЪЕКТА намеренно остаётся прежним, одноключевым hashtext(propertyId): одно- и
+ * двухключевые замки друг друга не исключают, а в минуты выката старый контейнер берёт
+ * именно одноключевой. С прежним ключом новый и старый код на один объект по-прежнему
+ * идут по очереди, и новый видит старую построчную запись (запасной путь дедупа).
+ *
+ * Порядок у всех вызывающих один: замок объекта, затем клиенты строго по возрастанию id,
+ * и ни одной записи, трогающей строку клиента, до его замка.
+ */
+export async function lockAutoMatchClient(tx: TxClient, clientId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('auto-match-client'), hashtext(${clientId}))`;
+}
+
+/** Сравнение id для единого порядка замков клиентов. */
+export function compareAutoMatchClientIds(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** Запомнить уведомление пары (новое или повтор по снижению цены). */
@@ -234,6 +284,68 @@ export async function findAutoMatchDigest(tx: TxClient, clientId: string, day: D
   });
 }
 
+/** Открытая задача старой построчной записи автоподбора за этот день по Душанбе. */
+async function hasOpenLegacyAutoMatchTaskOnDay(tx: TxClient, clientId: string, day: Date): Promise<boolean> {
+  const start = new Date(day.getTime() - 5 * 3600_000); // полночь по Душанбе в UTC
+  const row = await tx.interaction.findFirst({
+    // auto-match-history: проверка задачи старой строки, а не чтение истории.
+    where: {
+      clientId,
+      type: "SYSTEM",
+      autoMatchDay: null,
+      nextAction: { not: null },
+      completedAt: null,
+      taskCancelledAt: null,
+      createdAt: { gte: start, lt: new Date(start.getTime() + 86_400_000) },
+      OR: [{ matchNotifiedPriceTjs: { not: null } }, { notes: { startsWith: AUTO_MATCH_MARKER } }],
+    },
+    select: { id: true },
+  });
+  return row != null;
+}
+
+/**
+ * Объект удаляют НАВСЕГДА (routes/properties/crud.ts, внутри той же транзакции, ДО удаления
+ * строки объекта — дедуп уходит каскадом, а по нему и ищем). В суточных строках у объекта
+ * обнуляется id: номер остаётся, но ссылки на 404 нет. Открытая задача «Позвонить» на
+ * строке, где других живых объектов не осталось, снимается, как раньше снималась задача
+ * построчной записи (у неё был propertyId — общий цикл openShowings); остались живые —
+ * задача переписывается на первый из них. Без N+1: строки берутся по (clientId, autoMatchDay).
+ */
+export async function detachPurgedPropertyFromAutoMatch(tx: TxClient, propertyId: string, now: Date): Promise<number> {
+  const clientIds = (await tx.autoMatchNotice.findMany({ where: { propertyId }, select: { clientId: true } }))
+    .map((n) => n.clientId)
+    .sort(compareAutoMatchClientIds);
+  if (clientIds.length === 0) return 0;
+  // Под замками клиентов: иначе параллельная запись суточной строки, прочитавшая список
+  // до нас, вернула бы id удалённого объекта обратно.
+  for (const clientId of clientIds) await lockAutoMatchClient(tx, clientId);
+  const rows = await tx.interaction.findMany({
+    where: { clientId: { in: clientIds }, type: "SYSTEM", autoMatchDay: { not: null } },
+    select: { id: true, autoMatchItems: true, nextAction: true, completedAt: true, taskCancelledAt: true },
+  });
+  let changed = 0;
+  for (const row of rows) {
+    const items = parseAutoMatchItems(row.autoMatchItems);
+    const purged = items.find((i) => i.id === propertyId);
+    if (!purged) continue;
+    const next = items.map((i) => (i.id === propertyId ? { ...i, id: null } : i));
+    const data: Prisma.InteractionUncheckedUpdateInput = { autoMatchItems: next as unknown as Prisma.InputJsonValue };
+    // Задача называет объект, с которого началась; трогаем её, только если это удалённый.
+    if (row.nextAction && !row.completedAt && !row.taskCancelledAt && row.nextAction.endsWith(`№${purged.shortId}`)) {
+      const alive = next.find((i) => i.id != null);
+      if (alive) data.nextAction = `Позвонить — появился подходящий объект №${alive.shortId}`;
+      else {
+        data.nextAction = null;
+        data.declinedAt = now;
+      }
+    }
+    await tx.interaction.update({ where: { id: row.id }, data });
+    changed++;
+  }
+  return changed;
+}
+
 export interface WriteAutoMatchDigestInput {
   clientId: string;
   /** Держатель карточки — видит строку и задачу в своей работе (П-10). */
@@ -258,9 +370,13 @@ export interface WriteAutoMatchDigestInput {
  * не открывается — агент уже звонил по этому поводу, пуш о новом объекте уходит как раньше.
  */
 export async function writeAutoMatchDigest(tx: TxClient, input: WriteAutoMatchDigestInput): Promise<{ id: string; created: boolean }> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`auto-match-digest:${input.clientId}`}))`;
+  await lockAutoMatchClient(tx, input.clientId);
   const day = autoMatchDayOf(input.at);
   const digest = await findAutoMatchDigest(tx, input.clientId, day);
+  // День выката: у отложенного клиента уже может висеть открытая задача старой построчной
+  // записи за сегодня — второй «Позвонить» в тот же день не заводим.
+  const deferredTask =
+    input.deferredTask && !(await hasOpenLegacyAutoMatchTaskOnDay(tx, input.clientId, day)) ? input.deferredTask : null;
   if (!digest) {
     const items = [input.item];
     const created = await logTimeline({
@@ -270,7 +386,7 @@ export async function writeAutoMatchDigest(tx: TxClient, input: WriteAutoMatchDi
       notes: autoMatchDigestNotes(items),
       autoMatchDay: day,
       autoMatchItems: items as unknown as Prisma.InputJsonValue,
-      ...(input.deferredTask ? { nextAction: input.deferredTask.nextAction, nextActionDate: input.deferredTask.nextActionDate } : {}),
+      ...(deferredTask ? { nextAction: deferredTask.nextAction, nextActionDate: deferredTask.nextActionDate } : {}),
       tx,
     });
     return { id: created.id, created: true };
@@ -280,13 +396,13 @@ export async function writeAutoMatchDigest(tx: TxClient, input: WriteAutoMatchDi
     notes: autoMatchDigestNotes(items),
     autoMatchItems: items as unknown as Prisma.InputJsonValue,
   };
-  if (input.deferredTask && !digest.nextAction && !digest.completedAt && !digest.taskCancelledAt) {
+  if (deferredTask && !digest.nextAction && !digest.completedAt && !digest.taskCancelledAt) {
     // Тот же замок и то же правило, что у logTimeline: работа по карточке завершена —
     // задача рождается снятой, а не висит у агента.
     const [assignment] = await tx.$queryRaw<Array<{ assignmentCompletedAt: Date | null }>>`
       SELECT "assignmentCompletedAt" FROM "Client" WHERE id = ${input.clientId} FOR UPDATE`;
-    data.nextAction = input.deferredTask.nextAction;
-    data.nextActionDate = input.deferredTask.nextActionDate;
+    data.nextAction = deferredTask.nextAction;
+    data.nextActionDate = deferredTask.nextActionDate;
     if (assignment?.assignmentCompletedAt) data.taskCancelledAt = new Date();
     if (input.subjectAgentId) data.subjectAgentId = input.subjectAgentId;
   }
