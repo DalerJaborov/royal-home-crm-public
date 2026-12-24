@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { detectRobotAnswer } from "../src/lib/telephony/robotAnswered.js";
+import { detectRobotAnswer as detectAny, ROBOT_MAX_TALK_SEC } from "../src/lib/telephony/robotAnswered.js";
+
+/** Короткий звонок (23 секунды, как живой случай): длина не мешает решению, решают слова. */
+const detectRobotAnswer = (t: string | null | undefined) => detectAny(t, { durationSec: 23 });
 
 /**
  * ВМЕСТО АГЕНТА ОТВЕТИЛ РОБОТ (24.12.2026). Расшифровки вымышленные, по форме живых: секретарь на телефоне агента
@@ -89,5 +92,53 @@ describe("короткие живые разговоры остаются раз
     const found = detectRobotAnswer(t);
     expect(found?.certain).toBe(0);
     expect(found?.likely).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("ревью #648, 2-й круг: длина звонка и живой ответ", () => {
+  const LIVE = ["Агент: Здравствуйте, я вам вчера на голосовую почту оставлял.", "Клиент: Да, слушаю."].join("\n");
+
+  it("живой случай ревью: «я вам вчера на голосовую почту оставлял» — «Да, слушаю» — разговор, при любой длине", () => {
+    expect(detectAny(LIVE, { durationSec: 20 })).toBeNull();
+    expect(detectAny(LIVE, { durationSec: 240 })).toBeNull();
+  });
+
+  it("короткий живой разговор с несомненной фразой робота — живой ответ второго голоса = вето", () => {
+    const t = ["Агент: У меня после сигнала ничего не записалось.", "Клиент: Да, слушаю вас."].join("\n");
+    expect(detectAny(t, { durationSec: 15 })).toBeNull();
+  });
+
+  it("рассказ о прошлом от первого лица — человек, а не запись", () => {
+    const t = ["Агент: Вызываемый абонент, я звонила утром.", "Клиент: Кто это?"].join("\n");
+    expect(detectAny(t, { durationSec: 15 })).toBeNull();
+  });
+
+  it("голоса два, звонок длинный — разговор, даже со словами робота", () => {
+    expect(detectAny(["Клиент: Алло.", "Агент: Каким именем мне подписать сообщение?", "Клиент: Кто вы?"].join("\n"), { durationSec: ROBOT_MAX_TALK_SEC + 1 })).toBeNull();
+    expect(detectAny(["Клиент: Алло.", "Агент: Каким именем мне подписать сообщение?", "Клиент: Кто вы?"].join("\n"), { durationSec: ROBOT_MAX_TALK_SEC })).not.toBeNull();
+  });
+
+  it("длина неизвестна — решаем только по монологу", () => {
+    expect(detectAny(["Клиент: Алло.", "Агент: Каким именем мне подписать сообщение?"].join("\n"))).toBeNull();
+    expect(detectAny("Говорящий: Каким именем мне подписать сообщение?")?.monologue).toBe(true);
+  });
+
+  it("«голосовая почта» одна — слово людей, не робот; со второй фразой — робот", () => {
+    expect(detectAny("Говорящий: Голосовая почта.")).toBeNull();
+    expect(detectAny("Говорящий: Вы позвонили в голосовой ящик. Оставьте сообщение.")).not.toBeNull();
+  });
+
+  it("«сообщение для абонента» — окончание слова читается (кириллица, не \\w)", () => {
+    expect(detectAny("Говорящий: Оставьте сообщение. Это сообщение для абонента.")?.likely).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("ревью #648, 2-й круг: таджикская запись оператора", () => {
+  it.each([
+    "Говорящий: Мушотарии … дастрас нест.",
+    "Говорящий: Абонент дастрас нест.",
+    "Говорящий: Пас аз сигнал паём гузоред.",
+  ])("%s", (t) => {
+    expect(detectAny(t)?.monologue).toBe(true);
   });
 });

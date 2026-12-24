@@ -19,8 +19,9 @@ import { detectRobotAnswer } from "./robotAnswered.js";
  *  - «сначала агент» на мобильный агента или факта нет: сторону не узнать — "unknown".
  *
  * ЧТО ДАЛЬШЕ:
- *  - робот клиента (голосовая почта) — обычный недозвон: попытка NO_ANSWER, итог NO_ANSWER, серия автодозвона идёт по своим
- *    правилам (п.3); задача «Дозвониться», закрытая этим звонком, снова открыта;
+ *  - робот клиента (голосовая почта) — недозвон: попытка NO_ANSWER, итог NO_ANSWER; серия автодозвона по этому звонку
+ *    закрыта (robot_voicemail), а не возвращена в очередь (ревью #648, 2-й круг: ошибка детектора не должна кончаться
+ *    повторным звонком робота клиенту) — задача «Дозвониться» снова у агента;
  *  - сторона неизвестна — не недозвон клиента (итога нет, попытка «до клиента не дошло») и не повод снова набрать тем же
  *    путём: серия автодозвона закрыта, задача «Дозвониться» снова у агента — «перезвоните сами».
  *
@@ -62,21 +63,17 @@ async function humanOutcomeSince(clientId: string, callId: string, since: Date):
   return count > 0;
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  return typeof err === "object" && err !== null && (err as { code?: string }).code === "P2002";
-}
-
 export async function settleRobotAnsweredCall(interactionId: string, now: Date = new Date()): Promise<RobotSide | null> {
   const call = await prisma.interaction.findUnique({
     where: { id: interactionId },
     select: { id: true, clientId: true, agentId: true, type: true, callAttempt: true, outcome: true, outcomeSource: true,
-      transcript: true, answeredByRobot: true, createdAt: true, notes: true, agentLeg: true, archiveReview: true },
+      transcript: true, answeredByRobot: true, createdAt: true, notes: true, agentLeg: true, archiveReview: true, recordingDurationSec: true },
   });
   if (!call || call.type !== "CALL" || call.archiveReview || call.callAttempt !== "TALKED" || call.answeredByRobot) return null;
   if (call.outcome && call.outcomeSource === "HUMAN") return null;
   // Входящий: робот на НАШЕЙ стороне (переадресация на мобильный агента) — свой путь учёта (IncomingCall), пока не трогаем.
   if (call.notes.startsWith(INCOMING_CALL_NOTE_PREFIX)) return null;
-  if (!detectRobotAnswer(call.transcript)) return null;
+  if (!detectRobotAnswer(call.transcript, { durationSec: call.recordingDurationSec })) return null;
   if (await humanOutcomeSince(call.clientId, call.id, call.createdAt)) return null;
   const side = sideFromStation(call);
   const marked = await prisma.interaction.updateMany({
@@ -87,21 +84,13 @@ export async function settleRobotAnsweredCall(interactionId: string, now: Date =
       : { answeredByRobot: side, callAttempt: "AGENT_NO_PICKUP", outcome: null, outcomeSource: ROBOT_OUTCOME_SOURCE },
   });
   if (!marked.count) return null;
-  if (side === "client") {
-    // Голосовая почта клиента — обычный недозвон: итог попытки «не ответил», серия разбирается тиком по своим правилам.
-    await prisma.outboundRedial.updateMany({ where: { lastInteractionId: call.id, status: "pending", lastOutcome: "answered" },
-      data: { lastOutcome: "no_answer" } });
-    // Уже закрытая этим звонком как «поговорили» — снова в очереди с тем же итогом. Есть другая живая серия — не трогаем.
-    await prisma.outboundRedial.updateMany({ where: { lastInteractionId: call.id, status: "done", lastOutcome: "answered" },
-      data: { status: "pending", lastOutcome: "no_answer", closedReason: null, settledAt: null } })
-      .catch((err) => { if (!isUniqueViolation(err)) throw err; });
-  } else {
-    // Сторона неизвестна: тот же набор попал бы на того же робота — серию закрываем, перезванивает человек.
-    await prisma.outboundRedial.updateMany({ where: { lastInteractionId: call.id, status: "done", lastOutcome: "answered" },
-      data: { lastOutcome: "robot_unknown", closedReason: "robot_unknown" } });
-    await prisma.outboundRedial.updateMany({ where: { lastInteractionId: call.id, status: "pending" },
-      data: { status: "gave_up", lastOutcome: "robot_unknown", closedReason: "robot_unknown", settledAt: now } });
-  }
+  // Автодозвон по этому звонку дальше не идёт при любой стороне (ревью #648, 2-й круг): ошибка детектора не должна
+  // кончаться роботом, который снова звонит клиенту, с которым уже поговорили. Перезванивает человек — задача ниже.
+  const reason = side === "client" ? "robot_voicemail" : "robot_unknown";
+  await prisma.outboundRedial.updateMany({ where: { lastInteractionId: call.id, status: "done", lastOutcome: "answered" },
+    data: { lastOutcome: reason, closedReason: reason } });
+  await prisma.outboundRedial.updateMany({ where: { lastInteractionId: call.id, status: "pending" },
+    data: { status: "gave_up", lastOutcome: reason, closedReason: reason, settledAt: now } });
   const text = ROBOT_TASK_TEXT[side];
   const reopened = await reopenMustReachAfterRobot(call.clientId, call.id, call.createdAt, text, now);
   if (!reopened) {
@@ -113,16 +102,20 @@ export async function settleRobotAnsweredCall(interactionId: string, now: Date =
 }
 
 /**
- * Агент записал итог разговора (форма «Как прошёл звонок» или ручная запись звонка): разговор был, отметка робота по
- * звонкам этого клиента за последние сутки ошибочна — снять (ревью #648, п.1). Попытка снова «поговорили», итог робота
- * убран. Повторная расшифровка отметку не вернёт: settleRobotAnsweredCall видит итог агента после звонка.
+ * Агент записал итог разговора (форма «Как прошёл звонок» или ручная запись звонка): разговор был. Запись итога на звонок
+ * не ссылается, поэтому он относится к ПОСЛЕДНЕМУ звонку станции по клиенту за сутки до итога (ревью #648, 2-й круг: раньше
+ * снимались отметки всех звонков за сутки, в том числе вчерашней голосовой почты). Отметка робота снимается только у него:
+ * попытка снова «поговорили», итог робота убран. Повторная расшифровка отметку не вернёт: settleRobotAnsweredCall видит
+ * итог агента после звонка.
  */
 export async function dismissRobotMarkAfterHumanOutcome(clientId: string, now: Date = new Date()): Promise<number> {
   const since = new Date(now.getTime() - DISMISS_WINDOW_MS);
-  const marked = await prisma.interaction.findMany({
-    where: { clientId, type: "CALL", archiveReview: false, answeredByRobot: { in: ["client", "unknown", "agent"] }, createdAt: { gte: since } },
-    select: { id: true, outcomeSource: true },
+  const last = await prisma.interaction.findFirst({
+    where: { clientId, type: "CALL", archiveReview: false, callAttempt: { not: null }, createdAt: { gte: since, lte: now } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, outcomeSource: true, answeredByRobot: true },
   });
+  const marked = last && last.answeredByRobot && ["client", "unknown", "agent"].includes(last.answeredByRobot) ? [last] : [];
   for (const row of marked) {
     await prisma.interaction.updateMany({
       where: { id: row.id, answeredByRobot: { in: ["client", "unknown", "agent"] } },
