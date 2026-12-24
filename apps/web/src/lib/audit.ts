@@ -83,6 +83,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   // Клиенты.
   CLIENT_CREATE: "Создание",
   CLIENT_DELETE: "Удаление",
+  MUST_REACH_PERSONAL_PHONE: "Дозвонился с личного телефона",
   CLIENT_ACTIVATE: "Клиент возвращён в активные",
   CLIENT_DEFER: "Клиент отложен",
   CLIENT_DEFERRED_RETURN: "Отложенный клиент вернулся",

@@ -23,6 +23,7 @@ import { NewDealSheet } from "../components/NewDealSheet";
 import { MergeClientModal } from "../components/MergeClientModal";
 import { useSimilarNotes, useDismissSimilarClient, type SimilarNotesClient } from "../hooks/useDuplicates";
 import { RequestDeleteClientModal } from "../components/RequestDeleteClientModal";
+import { MustReachPanel } from "../components/MustReachPanel";
 import { usePendingDeleteRequest } from "../hooks/useDeleteRequests";
 import { CLIENT_KINDS, DEAL_STAGE_LABELS, canViewInvestigations, clientIntents, clientCardCanWrite, type ClientKind, robotCallClientReasonsRu } from "@royal-home/shared";
 import { useAgents } from "../hooks/useAgents";
@@ -301,6 +302,8 @@ function ClientDetailCard() {
   // «Направить на удаление» — заявка агента (владелец 30.08.2026). Само удаление
   // остаётся за правом clients.delete, здесь только окно с причиной.
   const [showRequestDelete, setShowRequestDelete] = useState(false);
+  // «В Корзину: Не вышли на связь» из задачи «Дозвониться» (24.12.2026): то же окно, причина отмечена заранее.
+  const [deleteSuggested, setDeleteSuggested] = useState(false);
   const [assignTo, setAssignTo] = useState("");
   const [showReassign, setShowReassign] = useState(false);
   // Портфель полон, а пришёл лид по СВОЕМУ объекту: сервер отвечает не отказом, а
@@ -1132,6 +1135,11 @@ function ClientDetailCard() {
     });
   }
 
+  // Корзина из задачи «Дозвониться»: агент — заявкой с готовой причиной, директор — своим подтверждением «Удалить».
+  const mustReachTrash = canRequestDelete && !pendingDeleteRequest
+    ? () => { setDeleteSuggested(true); setShowRequestDelete(true); }
+    : canDelete ? () => setConfirmDelete(true) : undefined;
+
   const moreGroups: MoreGroup[] = [
     { key: "main", items: mainItems },
     { key: "extra", title: "Дополнительно", items: extraItems },
@@ -1395,7 +1403,14 @@ function ClientDetailCard() {
         />
       )}
       {canRequestDelete && showRequestDelete && (
-        <RequestDeleteClientModal client={client} onClose={() => setShowRequestDelete(false)} />
+        <RequestDeleteClientModal
+          client={client}
+          suggestedReason={deleteSuggested ? "NO_CONTACT_EVER" : undefined}
+          onClose={() => {
+            setShowRequestDelete(false);
+            setDeleteSuggested(false);
+          }}
+        />
       )}
       {!locked && showSimilarSheet && similarNotes && similarNotes.length > 0 && (
         <MobileActionSheet title="Похожая карточка" onClose={() => setShowSimilarSheet(false)}>
@@ -1447,6 +1462,8 @@ function ClientDetailCard() {
               )}
             </div>
           )}
+
+          {!locked && <MustReachPanel clientId={client.id} onTrash={mustReachTrash} />}
 
           <MobileClientCard
             client={client}
@@ -1553,6 +1570,9 @@ function ClientDetailCard() {
             )}
           </div>
         )}
+
+        {/* «Дозвониться до клиента» (24.12.2026, components/MustReachPanel.tsx). */}
+        {!locked && <MustReachPanel clientId={client.id} onTrash={mustReachTrash} />}
 
         {/* «У вас был показ?» / «Договорились о показе?» по этому клиенту (22.11.2026) — тот же вопрос, что в Шабнам. */}
         {!locked && <ShowingQuestionsPanel clientId={client.id} />}

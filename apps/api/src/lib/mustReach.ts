@@ -483,7 +483,7 @@ async function rollOverdueDuties(settings: MustReachSettings, now: Date): Promis
   if (due.length === 0) return { rolled: 0, proposed: 0, summary: false };
   const agentIds = [...new Set(due.map((d) => d.agentId).filter((id): id is string => !!id))];
   const agents = new Map((await prisma.agent.findMany({ where: { id: { in: agentIds } }, select: { id: true, fullName: true, weeklyDaysOff: true } })).map((a) => [a.id, a]));
-  const missed: Array<{ agentId: string | null; clientId: string }> = [];
+  const missed: Array<{ agentId: string | null; clientId: string; deadlineAt: Date }> = [];
   let rolled = 0;
   let proposed = 0;
   for (const d of due) {
@@ -504,7 +504,7 @@ async function rollOverdueDuties(settings: MustReachSettings, now: Date): Promis
       }
       // Клиенту здесь ничего не отправляем: текст последнего сообщения ещё не согласован с владельцем (24.12.2026).
       proposed++;
-      missed.push({ agentId: d.agentId, clientId: d.clientId });
+      missed.push({ agentId: d.agentId, clientId: d.clientId, deadlineAt: d.deadlineAt });
       continue;
     }
     const next = nextMustReachWindow(d.deadlineAt, settings.hours, calendarOf(settings, d.agentId ? agents.get(d.agentId) : null));
@@ -521,7 +521,7 @@ async function rollOverdueDuties(settings: MustReachSettings, now: Date): Promis
       });
     }
     rolled++;
-    missed.push({ agentId: d.agentId, clientId: d.clientId });
+    missed.push({ agentId: d.agentId, clientId: d.clientId, deadlineAt: d.deadlineAt });
   }
   const summary = missed.length > 0 ? await sendEndOfDaySummary(missed, agents, now) : false;
   return { rolled, proposed, summary };
@@ -529,11 +529,13 @@ async function rollOverdueDuties(settings: MustReachSettings, now: Date): Promis
 
 /** Одна сводка в день в колокольчик руководства (без пуша, как «Показ не отмечен»). Пусто — не отправляем. */
 async function sendEndOfDaySummary(
-  missed: Array<{ agentId: string | null; clientId: string }>,
+  missed: Array<{ agentId: string | null; clientId: string; deadlineAt: Date }>,
   agents: Map<string, { fullName: string }>,
   now: Date
 ): Promise<boolean> {
-  const day = dushanbeDateString(now);
+  // Ключ — день СРОКА, а не день отправки: после простоя сервера вчерашний хвост, разобранный утром, не съест
+  // сегодняшнюю вечернюю сводку.
+  const day = dushanbeDateString(new Date(Math.max(...missed.map((m) => m.deadlineAt.getTime()))));
   try {
     await prisma.processedMessage.create({ data: { channel: "must-reach-eod", messageId: day, completedAt: now } });
   } catch (err) {

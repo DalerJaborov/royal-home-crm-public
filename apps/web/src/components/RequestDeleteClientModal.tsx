@@ -24,9 +24,15 @@ import type { Client } from "../types";
  * Комментарий обязателен ровно в одном случае — причина «Другое»: без пары слов
  * такая заявка ничего не объясняет тому, кто будет её рассматривать.
  */
-export function RequestDeleteClientModal({ client, onClose }: { client: Client; onClose: () => void }) {
+export function RequestDeleteClientModal({ client, onClose, suggestedReason }: {
+  client: Client;
+  onClose: () => void;
+  /** Предложенная причина (задача «Дозвониться» после 3 рабочих дней, 24.12.2026): отмечена заранее, человек может сменить. */
+  suggestedReason?: DeleteRequestReason;
+}) {
   const request = useRequestDeleteClient(client.id);
-  const [reason, setReason] = useState<DeleteRequestReason | null>(null);
+  const [reason, setReason] = useState<DeleteRequestReason | null>(() =>
+    suggestedReason && selectableDeleteReasonsFor(client.kind).includes(suggestedReason) ? suggestedReason : null);
   const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [voiceNote, setVoiceNote] = useState<VoiceNote | null>(null);

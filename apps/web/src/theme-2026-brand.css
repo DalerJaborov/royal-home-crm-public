@@ -702,6 +702,20 @@ html[data-theme="royal-home-2026-night"] {
   outline-offset: 2px;
 }
 
+/* ── «ДОЗВОНИТЬСЯ ДО КЛИЕНТА» (components/MustReachPanel.tsx, 24.12.2026) ─────────────
+ * Строка задачи в карточке: заголовок со значком, одна строка пояснения, кнопки (классы `.sq-btn`
+ * выше). На узком экране кнопки во всю ширину. Предложение «закрыть» — рамка предупреждения. */
+.must-reach { margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+.must-reach[data-status="proposed"] { border-color: var(--warn); background: var(--warn-bg); }
+.must-reach .must-reach-title { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.must-reach .must-reach-title .i { width: 18px; height: 18px; flex: none; }
+.must-reach .must-reach-hint { margin: 0; }
+.must-reach .must-reach-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.must-reach .must-reach-trash .i { width: 16px; height: 16px; margin-right: 6px; }
+@media (max-width: 480px) {
+  .must-reach .must-reach-actions > button { flex: 1 1 100%; }
+}
+
 /* ── ПОДСКАЗКА «ВКЛЮЧИТЕ УВЕДОМЛЕНИЯ» НА УЗКОМ ЭКРАНЕ (аудит вида 26.11.2026) ─────
  * На 320 px текст делил строку с двумя кнопками и сжимался в колонку ~110 px: слова рвались
  * («переназначен/ия»), а предлог оставался на строке один. Ниже 480 px текст занимает всю
