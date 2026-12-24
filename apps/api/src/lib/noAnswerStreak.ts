@@ -24,6 +24,7 @@ import { enqueueDirectorAlert } from "./directorAlertQueue.js";
 import { logTimeline } from "./timeline.js";
 import { upsertAutoTask } from "./autoTasks.js";
 import { mustReachMissStep } from "./mustReach.js";
+import { MUST_REACH_STATION_HELD_TEXT, mustReachStationHold } from "./mustReachTask.js";
 import { planOutboundRedialForNoAnswer, redialTaskFor, type NoAnswerRedialPlan } from "./telephony/outboundRedialQueue.js";
 
 /**
@@ -94,10 +95,18 @@ export async function planNoAnswerStep(
   const step = await planNoAnswerStepCore(clientId, now, hint);
   // Открыта задача «Дозвониться» (lib/mustReach.ts): недозвон её не закрывает и не уводит к руководителю, а переносит
   // по причине. Станция звонит сама — её обещание «CRM перезвонит сама в ЧЧ:ММ» остаётся как есть.
-  if (step.redial?.step.kind === "call") return step;
+  // Исключение: 3 рабочих дня без ответа или «не звоните» — станция этому клиенту не звонит, обещания нет.
+  const held = step.redial?.step.kind === "call" && (await mustReachStationHold(clientId));
+  if (step.redial?.step.kind === "call" && !held) return step;
   const miss = await mustReachMissStep(clientId, hint.dialStatus, now);
-  if (!miss) return step;
-  return { ...step, escalated: false, nextAction: miss.text, nextActionDate: miss.at };
+  if (!miss && !held) return step;
+  return {
+    ...step,
+    escalated: false,
+    redial: held ? null : step.redial,
+    nextAction: miss?.text ?? MUST_REACH_STATION_HELD_TEXT,
+    nextActionDate: miss?.at ?? now,
+  };
 }
 
 async function planNoAnswerStepCore(

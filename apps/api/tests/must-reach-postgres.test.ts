@@ -219,6 +219,15 @@ describe("Postgres: от заявки до закрытия", () => {
     expect((await reachTasks(c.id))[0]!.nextAction).toBe(mr.MUST_REACH_NO_CALL_TEXT);
     const { mustReachStationHold } = await import("../src/lib/mustReachTask.js");
     expect(await mustReachStationHold(c.id)).toBe(true);
+    // Станция включена, а план недозвона — без звонка и без обещания «CRM перезвонит сама».
+    await prisma.settings.update({ where: { id: "singleton" }, data: { outboundRedialEnabled: true } });
+    try {
+      const step = await planNoAnswerStep(c.id, new Date(), { dialStatus: "NOANSWER", agentId, source: "call" });
+      expect(step.redial).toBeNull();
+      expect(step.nextAction).not.toMatch(/^CRM перезвонит сама/u);
+    } finally {
+      await prisma.settings.update({ where: { id: "singleton" }, data: { outboundRedialEnabled: false } });
+    }
   });
 
   it("Корзина закрывает; возвращённая из Корзины карточка без нового обращения задачу не получает", async () => {

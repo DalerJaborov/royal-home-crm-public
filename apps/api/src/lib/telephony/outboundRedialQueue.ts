@@ -185,11 +185,17 @@ function isUniqueViolation(err: unknown): boolean {
  * «сейчас». Задача и очередь живут в связке: без живой строки очереди задача звонок не обещает (находка 6, 17.12).
  */
 export async function withdrawRedialPromise(clientId: string, now: Date = new Date()): Promise<number> {
+  const open = { clientId, nextAction: { startsWith: REDIAL_PROMISE_PREFIX }, completedAt: null, taskCancelledAt: null };
   const res = await prisma.interaction.updateMany({
-    where: { clientId, nextAction: { startsWith: REDIAL_PROMISE_PREFIX }, completedAt: null, taskCancelledAt: null },
+    where: { ...open, OR: [{ autoTaskKind: null }, { autoTaskKind: { not: MUST_REACH_TASK_KIND } }] },
     data: { nextAction: REDIAL_FALLBACK_TASK_TEXT, nextActionDate: now },
   });
-  return res.count;
+  // Задача «Дозвониться» остаётся задачей «Дозвониться» (lib/mustReach.ts): тот же смысл, её слово впереди.
+  const reach = await prisma.interaction.updateMany({
+    where: { ...open, autoTaskKind: MUST_REACH_TASK_KIND },
+    data: { nextAction: mustReachTaskTextFrom(REDIAL_FALLBACK_TASK_TEXT), nextActionDate: now },
+  });
+  return res.count + reach.count;
 }
 
 /**
@@ -262,7 +268,11 @@ export async function closeOutboundRedialByAgent(clientId: string, reason: strin
 export async function enqueueOutboundRedial(clientId: string, plan: NoAnswerRedialPlan): Promise<boolean> {
   try {
     // Задача «Дозвониться»: 3 рабочих дня без ответа или «не звоните» — станция этому клиенту не звонит (mustReachTask.ts).
-    if (plan.step.kind === "call" && (await mustReachStationHold(clientId))) return true;
+    // Обычно план уже без звонка (noAnswerStreak.ts); здесь — вторая стена: обещание снимается, очереди нет.
+    if (plan.step.kind === "call" && (await mustReachStationHold(clientId))) {
+      await withdrawRedialPromise(clientId);
+      return false;
+    }
     const existing = await prisma.outboundRedial.findFirst({ where: { clientId, status: "pending" }, select: { id: true } });
     if (plan.step.kind === "whatsapp") {
       if (existing) await closeRow(existing.id, "gave_up", `whatsapp_${plan.step.why}`);

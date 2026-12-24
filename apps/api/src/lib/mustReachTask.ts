@@ -86,6 +86,8 @@ export function mustReachTaskTextFrom(generatorText: string): string {
  * (предложение «закрыть», lib/mustReach.ts) или клиент после обращения просил не звонить (дверь отказа
  * lib/robotCallPolicy.ts, поток O 24.12). Только для клиентов с живой задачей «Дозвониться» — остальных не касается.
  */
+export const MUST_REACH_STATION_HELD_TEXT = `${MUST_REACH_TEXT_PREFIX}: CRM этому клиенту не звонит — позвоните сами или напишите ему`;
+
 export async function mustReachStationHold(clientId: string): Promise<boolean> {
   const duty = await prisma.mustReachDuty.findFirst({ where: { clientId, status: { not: "closed" } }, select: { status: true, triggerAt: true } });
   if (!duty) return false;
