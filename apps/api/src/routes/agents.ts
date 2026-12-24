@@ -5,6 +5,7 @@ import { prisma } from "../db.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
 import { requireElevation } from "../lib/stepUp.js";
 import { setTraineeStatus } from "../lib/trainee/progress.js";
+import { TRAINEE_ACTOR_ERROR } from "../lib/trainee/eligibility.js";
 import { upload } from "../upload.js";
 import { removeAgentAvatarFile, saveAgentAvatarFile } from "../lib/agentAvatarFile.js";
 import { logSystemError } from "../lib/systemError.js";
@@ -424,7 +425,7 @@ agentsRouter.delete("/:id/lead-pause", requirePermission("agents.manage"), async
 const traineeBody = z.object({ trainee: z.boolean() });
 agentsRouter.post("/:id/trainee", requirePermission("agents.manage"), async (req, res) => {
   if (req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN") {
-    res.status(403).json({ error: "Стажёров назначает и выпускает директор или администратор" });
+    res.status(403).json({ error: TRAINEE_ACTOR_ERROR });
     return;
   }
   const body = traineeBody.safeParse(req.body);

@@ -16,11 +16,13 @@ export async function sendReservedSomon(advertId: string, agentId: string, chatI
     const state = await tx.somonMonitor.findUnique({ where: { id: "singleton" } });
     const item = await tx.somonDelivery.findUnique({ where: { advertId } });
     const recipient = await tx.somonRecipient.findUnique({ where: { agentId } });
-    const agent = await tx.agent.findUnique({ where: { id: agentId }, select: { role: true, isActive: true, telegramChatId: true } });
+    const agent = await tx.agent.findUnique({ where: { id: agentId }, select: { role: true, isActive: true, isTrainee: true, telegramChatId: true } });
     if (!item || item.status !== "SENDING" || item.agentId !== agentId) return "cancelled";
+    // Стажёр (24.12.2026): объявление с телефоном продавца — живой клиент; выбор получателя стажёра уже не берёт
+    // (deliveryStore.ts), а эта последняя дверь снимает и доставку, зарезервированную до того, как его сделали стажёром.
     // Пауза площадок: последняя дверь перед Telegram — отправка снимается так же, как при выключенном получателе.
     const paused = await portalAlertsPausedIn(tx);
-    if (paused || !state?.enabled || state.sourceStopped || !recipient?.enabled || !agent?.isActive || agent.role !== "AGENT" || agent.telegramChatId !== chatId) {
+    if (paused || !state?.enabled || state.sourceStopped || !recipient?.enabled || !agent?.isActive || agent.role !== "AGENT" || agent.isTrainee || agent.telegramChatId !== chatId) {
       await tx.somonDelivery.update({ where: { advertId }, data: { status: "CANCELLED" } });
       await tx.somonContactReceipt.deleteMany({ where: { advertId } });
       await tx.somonSeenAdvert.updateMany({ where: { advertId }, data: { status: "PENDING" } });

@@ -10,7 +10,7 @@ import { parseTelegramChatIds } from "./telegramChats.js";
  *  - группы, где включена Шабнам (`AssistantTelegramGroup`) — рабочие группы команды;
  *  - канал компании и группа-обсуждение (`Settings.telegramChannelId`, `telegramDiscussionGroupId`);
  *  - дополнительные чаты публикаций (`Settings.telegramExtraChatIds`);
- *  - группы цепочки новичка — Академия и группа Royal Home (`Settings.newcomerGroupChatIds`).
+ *  - группы цепочки новичка — группа Royal Home (`Settings.newcomerGroupChatIds`; Академия — бот, не группа).
  * Группу, о которой бот не знает (его там нет), закрыть нельзя — это ручной шаг, и итог
  * увольнения говорит об этом прямо.
  */
@@ -37,7 +37,7 @@ export async function listKnownTelegramChats(): Promise<KnownTelegramChat[]> {
     seen.add(id.toLowerCase());
     out.push({ chatId: id, kind, label });
   };
-  (settings?.newcomerGroupChatIds ?? []).forEach((id, i) => push(id, "newcomer", i === 0 ? "Академия" : i === 1 ? "Группа Royal Home" : `Группа новичка №${i + 1}`));
+  (settings?.newcomerGroupChatIds ?? []).forEach((id, i) => push(id, "newcomer", i === 0 ? "Группа Royal Home" : `Группа новичка №${i + 1}`));
   for (const g of groups) push(g.chatId, "work_group", "Рабочая группа");
   push(settings?.telegramChannelId, "channel", "Канал компании");
   push(settings?.telegramDiscussionGroupId, "discussion", "Группа обсуждения канала");

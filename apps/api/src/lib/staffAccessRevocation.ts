@@ -234,10 +234,16 @@ const RUNNERS: Record<RevocationStep, (ctx: Ctx, now: Date) => Promise<StepResul
     }
     return result("done", "внутреннего номера не было", now);
   },
-  async academy(_ctx, now) {
-    // Академия Royal Home = вкладка «Уроки» в CRM (routes/lessons.ts, только по входу — гаснет шагом 1) и Telegram-группа
-    // «Академия» (Settings.newcomerGroupChatIds[0] — шаг 5). Своих учёток и ссылок у Академии нет (проверено 29.11.2026).
-    return result("done", "Уроки в CRM закрыты вместе со входом; группа «Академия» в Telegram — в шаге «Группы»", now);
+  async academy(ctx, now) {
+    // Академия Royal Home = вкладка «Уроки» в CRM (routes/lessons.ts, только по входу — гаснет шагом 1) и отдельный бот
+    // @royalhomeacademy_bot со своей базой учеников (24.12.2026: это бот, не группа). Закрыть ученика в боте CRM пока не
+    // умеет (у двери Академии для CRM есть только приглашение) — отдаём руками, но только если CRM его туда звала
+    // (Agent.academyInvitedAt, lib/newcomerChain.ts). Позвали мимо CRM (командой в самом боте) — CRM этого не знает.
+    const invited = ctx.agentExists
+      ? (await prisma.agent.findUnique({ where: { id: ctx.agentId }, select: { academyInvitedAt: true } }))?.academyInvitedAt ?? null
+      : null;
+    if (!invited) return result("done", "Уроки в CRM закрыты вместе со входом; в бот «Академия» CRM его не приглашала", now);
+    return result("manual", "Уроки в CRM закрыты вместе со входом. CRM приглашала его в бот «Академия»: заблокируйте его там сами (панель Академии, «Ученики»)", now);
   },
   async outside(_ctx, now) {
     return result(

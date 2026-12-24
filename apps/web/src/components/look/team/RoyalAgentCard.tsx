@@ -166,7 +166,7 @@ function RoyalAgentBody(p: RoyalAgentCardProps) {
             {p.canManage && p.trainee && (
               // На время запроса строка не нажимается: второй тап не отправит обратное значение (ревью 29.11).
               <RhRow onClick={p.trainee.pending ? undefined : () => { setMoreOpen(false); p.trainee!.toggle(); }} title={p.trainee.label}
-                sub={p.trainee.pending ? "Сохраняю…" : p.trainee.error ?? p.trainee.sub} lead={<RhCircle icon="hourglass" tone="a3" />} />
+                sub={p.trainee.pending ? "Сохраняю…" : p.trainee.error ?? p.trainee.sub} lead={<RhCircle icon="lightbulb" tone="a3" />} />
             )}
             {p.canManage && p.pendingHandover && (
               <RhRow onClick={() => { setMoreOpen(false); p.onRevert(); }}

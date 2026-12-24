@@ -4,9 +4,9 @@ import type { MarketBuyerListing, MarketBuyerListingsResponse, MarketBuyerSummar
 import { marketContactText } from "@royal-home/shared";
 import { MarketBuyerListingsView, marketBuyerLineText } from "./MarketBuyerListings";
 
-const listing = (i: number): MarketBuyerListing => ({
+const listing = (i: number): MarketBuyerListing => ({ id: `id-${i}`,
   source: i % 2 ? "paydo.tj" : "somon.tj", sourceUrl: `https://somon.tj/adv/${i}`, title: `Квартира ${i}`, priceTjs: 600000 + i,
-  pricePerSqmTjs: 9500, areaSqm: 60 + i, rooms: 2, floor: 3, totalFloors: 9, districtName: "Сино", districtUnknown: false,
+  pricePerSqmTjs: 9500, areaSqm: 60 + i, rooms: 2, floor: 3, totalFloors: 9, districtName: "Сино", districtUnknown: false, seller: "owner", vsMedianPercent: null, reason: "Собственник, ваш район, в бюджете, размещено 2 дня назад", reasons: ["Ваш район", "В бюджете"], photos: [`https://cdn.paydo.tj/a/${i}.jpg`, `https://cdn.paydo.tj/b/${i}.jpg`], photoCount: 7, landmark: null,
   publishedAt: "2026-11-08T10:00:00.000Z", lastSeenAt: "2026-11-17T10:00:00.000Z", contact: null,
 });
 const ok = (n: number, over: Partial<MarketBuyerListingsResponse> = {}): MarketBuyerListingsResponse => ({
@@ -16,9 +16,10 @@ const ok = (n: number, over: Partial<MarketBuyerListingsResponse> = {}): MarketB
 describe("MarketBuyerListingsView", () => {
   it("подписывает, что объявления чужие, и называет площадку, цену и ссылку", () => {
     const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2)} />);
-    expect(html).toContain("С сайтов объявлений");
+    expect(html).toContain("Что есть на рынке");
     expect(html).toContain("не наши объекты");
-    expect(html.match(/С сайта/g)).toHaveLength(2);
+    expect(html.match(/data-testid="market-card"/g)).toHaveLength(2);
+    expect(html).not.toContain("С сайта");
     expect(html).toContain('aria-label="Написать продавцу в WhatsApp"');
     expect(html).toContain('href="https://somon.tj/adv/0"');
     expect(html).toContain('rel="noopener noreferrer"');
@@ -72,7 +73,7 @@ describe("строка рынка над списком (14.11.2026)", () => {
     const withLine = renderToStaticMarkup(<MarketBuyerListingsView data={ok(1, { market: summary() })} />);
     expect(withLine).toContain('data-testid="market-buyer-line"');
     // Строка стоит над списком, а не под ним.
-    expect(withLine.indexOf("market-buyer-line")).toBeLessThan(withLine.indexOf('class="list"'));
+    expect(withLine.indexOf("market-buyer-line")).toBeLessThan(withLine.indexOf('class="mk-cards"'));
     // Тексты новой строки без «—» (старая подпись секции с тире не в счёте).
     for (const m of [summary(), summary({ status: "insufficient" }), summary({ status: "no_segment" })]) expect(marketBuyerLineText(m) ?? "").not.toContain("—");
     expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(1)} />)).not.toContain("market-buyer-line");
@@ -83,19 +84,59 @@ describe("строка рынка над списком (14.11.2026)", () => {
 
 describe("строка «только собственники» (14.11.2026)", () => {
   it("честно говорит, сколько показано из скольких; без фильтра или без объявлений строки нет", () => {
-    const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { ownersOnly: { enabled: true, kept: 2, total: 9 } })} />);
+    const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { ownersOnly: { enabled: true, kept: 2, total: 9, owners: 2 } })} />);
     expect(html).toContain("Только собственники: 2 из 9.");
-    expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { ownersOnly: { enabled: false, kept: 9, total: 9 } })} />)).not.toContain("Только собственники");
-    expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(0, { ownersOnly: { enabled: true, kept: 0, total: 0 } })} />)).not.toContain("Только собственники");
+    expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { ownersOnly: { enabled: false, kept: 9, total: 9, owners: 9 } })} />)).not.toContain("Только собственники");
+    expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(0, { ownersOnly: { enabled: true, kept: 0, total: 0, owners: 0 } })} />)).not.toContain("Только собственники");
     expect(renderToStaticMarkup(<MarketBuyerListingsView data={ok(2)} />)).not.toContain("Только собственники");
+  });
+});
+
+describe("карточка с фото (24.12.2026)", () => {
+  it("фото с числом фото, цена за м², строка «комнаты · площадь · этаж», дата целиком, ссылка без Referer", () => {
+    const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(1)} />);
+    expect(html).toContain('src="https://cdn.paydo.tj/a/0.jpg"');
+    expect(html).toContain('referrerPolicy="no-referrer"');
+    expect(html).toContain("2</span>");
+    // Значок показывает то, что реально откроется (2), а не счётчик площадки (7).
+    expect(html).not.toContain("7</span>");
+    expect(html).toContain("2-комн. · 60 м² · 3/9 этаж");
+    expect(html).toContain("за м²");
+    expect(html).toContain("размещено 08.11.2026");
+  });
+
+  it("без фото: заглушка «Нет фото», без кнопки просмотра", () => {
+    const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(1, { listings: [{ ...listing(0), photos: [], photoCount: 0 }] })} />);
+    expect(html).toContain("Нет фото");
+    expect(html).not.toContain("mk-card-photo-btn");
+  });
+
+  it("повтор объявления на соседних страницах показывается один раз", async () => {
+    const { uniqueListings } = await import("./MarketBuyerListings");
+    expect(uniqueListings([listing(0), listing(1), listing(0)]).map((l) => l.sourceUrl)).toEqual(["https://somon.tj/adv/0", "https://somon.tj/adv/1"]);
+  });
+});
+
+describe("лучшие варианты (24.12.2026)", () => {
+  it("у каждого объявления видна причина; агентство с пометкой, а строка говорит, сколько агентств ниже", () => {
+    const rows = [listing(0), { ...listing(1), seller: "agency" as const, reason: "Агентство, ваш район" }];
+    const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { listings: rows, ownersOnly: { enabled: false, kept: 2, total: 2, owners: 1 } })} />);
+    expect(html.match(/data-testid="market-reasons"/g)).toHaveLength(2);
+    expect(html).toContain("Район клиента");
+    expect(html).toContain("Собственник");
+    expect(html).toContain("Агентство");
+    expect(html.match(/data-seller="agency"/g)).toHaveLength(1);
+    expect(html).toContain("Позвонить");
+    expect(html).toContain("Открыть объявление");
+    expect(html).toContain("сначала собственники, ниже агентства");
   });
 });
 
 describe("узкий подбор (17.11.2026)", () => {
   it("объявление без района подписано «район не указан»; свежесть названа словами", () => {
-    const rows = [listing(0), { ...listing(1), districtName: null, districtUnknown: true }];
+    const rows = [listing(0), { ...listing(1), districtName: null, districtUnknown: true, reasons: ["Район не указан", "В бюджете"] }];
     const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2, { listings: rows })} />);
-    expect(html).toContain("район не указан");
+    expect(html).toContain("Район не указан");
     expect(html).toContain("за последние 3 суток");
     expect(html).toContain("Размещены за последние 30 дней");
   });
@@ -117,12 +158,12 @@ describe("узкий подбор (17.11.2026)", () => {
 });
 
 describe("действия и отметка «уже связывались» (17.11.2026)", () => {
-  it("у каждого объявления: WhatsApp, «Показать номер» (Somon) или «Номер на сайте» (Paydo) и ссылка", () => {
+  it("у каждого объявления: WhatsApp, «Позвонить» (Somon) или «Номер на сайте» (Paydo) и ссылка", () => {
     const html = renderToStaticMarkup(<MarketBuyerListingsView data={ok(2)} clientId="c1" />);
     expect(html.match(/aria-label="Написать продавцу в WhatsApp"/g)).toHaveLength(2);
-    expect(html).toContain("Показать номер");
+    expect(html).toContain("Позвонить");
     expect(html).toContain("Номер на сайте");
-    expect(html.match(/aria-label="Открыть объявление на сайте"/g)).toHaveLength(2);
+    expect(html.match(/Открыть объявление</g)).toHaveLength(2);
   });
 
   it("отметка видна под строкой; текст без «—» и без номера", () => {

@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **830**. Развилок в самих путях: **2624**; вместе с задачами по расписанию и фоновыми заданиями — **4773**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4776**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -1057,8 +1057,8 @@
 `apps/api/src/routes/agents.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен, есть право: agents.manage
 
 - если req.agent!.role !== "DIRECTOR" && req.agent!.role !== "ADMIN"
-  - res.status(403).json({ error: "Стажёров назначает и выпускает директор или администратор" });
-    · ответ 403 — «Стажёров назначает и выпускает директор или администратор»
+  - res.status(403).json({ error: TRAINEE_ACTOR_ERROR });
+    · ответ 403
   - return;
     · дальше не идёт, ничего не меняя
 - если !body.success
@@ -1341,8 +1341,8 @@
 
 - const outcome = await createStaffMember(req.agent!, req.body);
   · зовёт createStaffMember()
-  - const parsed = agentCreateSchema.safeParse(raw);
-    · проверяет данные схемой agentCreateSchema
+  - const parsed = staffCreateSchema.safeParse(raw);
+    · проверяет данные схемой staffCreateSchema
   - если !parsed.success
     - return fail(400, "Неверные данные", { details: parsed.error.flatten() });
       · дословно из кода
@@ -1353,6 +1353,12 @@
     · зовёт forbiddenRoleGrant()
   - если roleDenied
     - return fail(403, roleDenied);
+      · дословно из кода
+  - если isTrainee && rest.role !== "AGENT"
+    - return fail(400, TRAINEE_ROLE_ERROR);
+      · дословно из кода
+  - если isTrainee && actor.role !== "DIRECTOR" && actor.role !== "ADMIN"
+    - return fail(403, TRAINEE_ACTOR_ERROR);
       · дословно из кода
   - const existing = await prisma.agent.findFirst({ where: { phone: { in: staffPhoneLookupForms(rest.phone) } } }…
     · читает в базе: agent
@@ -1368,8 +1374,13 @@
     - если !check.ok
       - return fail(409, check.error);
         · дословно из кода
-  - const agent = await prisma.agent.create({ data: { ...rest, sipExtension } });
+  - const agent = await prisma.agent.create({ data: { ...rest, sipExtension, ...(isTrainee ? { isTrainee: true, t…
     · создаёт в базе: agent
+  - если isTrainee
+    - invalidateTrainingScopeCache();
+      · зовёт invalidateTrainingScopeCache()
+    - logSystemAudit("AGENT_TRAINEE_ON", "Agent", agent.id, { by: actor.id, atCreate: true });
+      · зовёт logSystemAudit()
   - если agent.sipExtension
     - void syncAgentMobileFallback(agent.id).catch(()
       · зовёт syncAgentMobileFallback()
@@ -3127,12 +3138,14 @@
 - если !hasBuyerCriteria(wants)
   - return res.json(empty("no_criteria", criteria, wants.budgetMaxTjs));
     · ответ 200
-- const [{ total, totalIsLowerBound, listings, ownersOnly }, market] = await Promise.all([ loadOwnersFilter().t…
-  · зовёт loadOwnersFilter()
-- const contacts = await loadListingContacts(listings.map((l)
+- const marketP = findBuyerMarketSummary(wants);
+  · зовёт findBuyerMarketSummary()
+- const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([ marketP, loadBuyerLi…
+  · зовёт loadBuyerListingsPolicy()
+- const [contacts, media] = await Promise.all([ loadListingContacts(listings.map((l)
   · зовёт loadListingContacts()
 - const body: MarketBuyerListingsResponse = { status: "ok", criteria, total, totalIsLowerBound, budgetMaxTjs: w…
-  · зовёт phoneSafeText()
+  · зовёт withListingMedia()
 - return res.json(body);
   · ответ 200
 

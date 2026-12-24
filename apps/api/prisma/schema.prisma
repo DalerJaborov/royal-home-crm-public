@@ -582,6 +582,9 @@ model Agent {
   /// (Client.isTraining). Ставит и снимает директор или Шабнам по слову директора.
   isTrainee                   Boolean   @default(false)
   traineeSince                DateTime?
+  /// Академия (24.12.2026, lib/academyInvite.ts): когда CRM последний раз отдала этому человеку ссылку в бот Академии
+  /// (в личку или директору переслать). Нужна увольнению: шаг «закрыть в Академии» показывается, только если звали.
+  academyInvitedAt            DateTime?
   shabnamSubscriptions        ShabnamSubscription[]
   shabnamPromises             ShabnamPromise[]
 
@@ -7592,12 +7595,16 @@ model Settings {
   /// пропадают у модели и брокер их не пускает (lib/assistantAdminGuard.ts). Сама Шабнам
   /// этот рубильник не переключает: FORBIDDEN_SWITCH_PATTERNS (/shabnamAdmin/).
   directorShabnamAdminEnabled           Boolean @default(true)
-  /// ГРУППЫ ЦЕПОЧКИ НОВИЧКА по порядку (владелец 29.11.2026, lib/newcomerChain.ts): первая — Академия,
-  /// вторая — группа Royal Home. id чата (-100…). Бот должен быть в каждой админом с правом приглашать.
+  /// ГРУППЫ ЦЕПОЧКИ НОВИЧКА по порядку (29.11.2026, lib/newcomerChain.ts): группы Telegram, куда новичка зовут после
+  /// Академии (сейчас одна — группа Royal Home). Академия — бот, не группа: её шаг отдельный (newcomerAcademyStepEnabled).
+  /// id чата (-100…). Бот должен быть в каждой админом с правом приглашать.
   /// Тот же список убирает уволенного (lib/telegramWorkGroups.ts).
   newcomerGroupChatIds                  String[] @default([])
   /// ЦЕПОЧКА НОВИЧКА (29.11.2026, lib/newcomerChain.ts): СМС со ссылкой на Шабнам → Академия → группа Royal Home.
   welcomeChainEnabled                   Boolean @default(true)
+  /// Шаг «Академия» в цепочке новичка (24.12.2026, lib/academyInvite.ts): после подключения Шабнам — личная ссылка в бот
+  /// Академии, потом группы. ВКЛ по умолчанию; без ключа связи с Академией уходит общая ссылка («Подать заявку»).
+  newcomerAcademyStepEnabled            Boolean @default(true)
   /// Наши длинные ссылки в СМС — короткими на официальном сайте royalhome.tj/s/… (29.11.2026, lib/shortLinks.ts).
   /// ВЫКЛ, пока на сайте нет маршрута /s/ (он спрашивает CRM GET /api/v1/public/s/:code).
   smsShortLinksEnabled                  Boolean @default(false)
@@ -8063,6 +8070,9 @@ model Settings {
   marketBuyerAlertsEnabledAt        DateTime?
   /// Подбор покупателю с площадок только от собственников: без агентств и продавцов с 3+ объявлениями. По умолчанию ВКЛ.
   marketOwnersOnly                  Boolean   @default(true)
+  /// Лучшие варианты (24.12.2026): агентства и риелторы в подборе с площадок не скрываются, а идут НИЖЕ собственников с пометкой.
+  /// Применяется, когда marketOwnersOnly включён; ВКЛ по умолчанию. Выключить — прежнее «агентства скрыты». Пуш агенту не меняется.
+  marketBuyerAgenciesBelow          Boolean   @default(true)
   /// УЗКИЙ ПОДБОР С ПЛОЩАДОК (17.11.2026, lib/market/buyerMatch.ts loadMarketBuyerRules). Объявление, которое сбор
   /// не видел дольше стольких суток, под клиентов не предлагается и в пуш не идёт.
   marketBuyerFreshDays              Int       @default(3)
@@ -13339,6 +13349,11 @@ model NewcomerOnboarding {
   linkedAt       DateTime?
   stepAt         DateTime  @default(now())
   reminderSentAt DateTime?
+  /// Шаг «Академия» (24.12.2026): когда ушла ссылка в бот Академии (личная или общая). null — ещё не уходила.
+  academySentAt  DateTime?
+  /// Почему ссылка в Академию не ушла (24.12.2026). Своё поле, а не lastError: шаг групп затирает lastError. Пока
+  /// academySentAt пуст и причина есть (не «заблокирован»), следующий заход цепочки пробует снова; директор видит её.
+  academyError   String?
   doneAt         DateTime?
   lastError      String?
   createdAt      DateTime  @default(now())

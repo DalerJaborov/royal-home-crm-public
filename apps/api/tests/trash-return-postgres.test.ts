@@ -112,9 +112,9 @@ describe("возврат из Корзины, тот же чат", () => {
       const { client, conversationId } = await trashedWithChat([...lines]);
       expect(await returnTrashedClientOnMessage(conversationId)).toEqual({ status: "skipped", reason });
       expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).deletedAt).not.toBeNull();
+      expect(askPushes(client.id)).toHaveLength(0);
     }
     expect(sendPushToAgent).not.toHaveBeenCalled();
-    expect(sendPushToAgents).not.toHaveBeenCalled();
   });
 
   it("удалена как не клиент: «вы набираете?» — нет, «хочу купить квартиру» — да", async () => {
@@ -152,8 +152,8 @@ describe("возврат из Корзины, тот же чат", () => {
       expect(await returnTrashedClientOnMessage(conversationId)).toEqual({ status: "notified", reason: "switch_off" });
       expect(await returnTrashedClientOnMessage(conversationId)).toEqual({ status: "notified", reason: "switch_off" });
       expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).deletedAt).not.toBeNull();
-      expect(sendPushToAgents).toHaveBeenCalledTimes(1);
-      const [to, payload] = vi.mocked(sendPushToAgents).mock.calls[0]!;
+      expect(askPushes(client.id)).toHaveLength(1);
+      const [to, payload] = askPushes(client.id)[0]!;
       expect(to).toContain(adminId);
       expect(payload.url).toBe(`/messages?open=${conversationId}`);
     } finally {
@@ -169,14 +169,14 @@ describe("возврат из Корзины, тот же чат", () => {
     expect(await returnTrashedClientOnMessage(conversationId)).toEqual({ status: "notified", reason: "duplicate" });
     expect(await returnTrashedClientOnMessage(conversationId)).toEqual({ status: "notified", reason: "duplicate" });
     expect((await prisma.client.findUniqueOrThrow({ where: { id: client.id } })).deletedAt).not.toBeNull();
-    expect(sendPushToAgents).toHaveBeenCalledTimes(1);
+    expect(askPushes(client.id)).toHaveLength(1);
   });
 
   it("задание сдалось: руководство узнаёт; задание повторяет, пока ход не закончен", async () => {
-    const { conversationId } = await trashedWithChat(["Хочу посмотреть квартиру"]);
+    const { client, conversationId } = await trashedWithChat(["Хочу посмотреть квартиру"]);
     await trashReturnGaveUp(conversationId);
     await trashReturnGaveUp(conversationId);
-    expect(sendPushToAgents).toHaveBeenCalledTimes(1);
+    expect(askPushes(client.id)).toHaveLength(1);
     expect(customerTrashReturnJob.backoff(1)).toBeGreaterThan(0);
   });
 });
@@ -204,7 +204,12 @@ describe("ревью 24.12: когда CRM сама карточку не воз
 
   it("пуш не ушёл — отметку снимаем: следующее сообщение уведомит", async () => {
     const { client, conversationId } = await trashedWithChat(["Кто это?"], { reason: null });
-    vi.mocked(sendPushToAgents).mockRejectedValueOnce(new Error("push down"));
+    // Падает только наш пуш: параллельно в базе может уйти чужая тревога «много удалений».
+    let failed = false;
+    vi.mocked(sendPushToAgents).mockImplementation(async (_to, payload) => {
+      if (!failed && payload.tag === `trash-return-${client.id}`) { failed = true; throw new Error("push down"); }
+      return 1;
+    });
     expect(await returnTrashedClientOnMessage(conversationId)).toEqual({ status: "notified", reason: "ask_unclear" });
     await returnTrashedClientOnMessage(conversationId);
     expect(askPushes(client.id)).toHaveLength(2);

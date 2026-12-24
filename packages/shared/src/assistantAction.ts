@@ -59,6 +59,17 @@ export interface AssistantActionView {
 }
 
 /**
+ * Строка для карточки после исполнения (24.12.2026): инструмент кладёт в результат
+ * `cardNote` (например, ссылку-приглашение в Академию), и её видно дословно —
+ * и в Telegram, и в панели помощника на сайте. Одна дверь на оба канала.
+ */
+export function assistantResultCardNote(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") return undefined;
+  const note = (result as { cardNote?: unknown }).cardNote;
+  return typeof note === "string" && note.trim() ? note.trim().slice(0, 600) : undefined;
+}
+
+/**
  * Проверка вида действия на входе панели (поток и ошибки маршрутов — внешние
  * данные). Один источник правды рядом с интерфейсом; лишние поля не мешают.
  */
