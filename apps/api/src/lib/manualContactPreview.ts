@@ -1,5 +1,6 @@
 import { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../db.js";
+import { withoutAutoMatch } from "./autoMatchHistory.js";
 
 /** Read-only historic context. Missing local evidence never proves an off-CRM
  * conversation, and this evaluator deliberately creates no cases or scores. */
@@ -8,7 +9,7 @@ export async function previewManualContactOnly(page: number, now = new Date()) {
   const where = { deletedAt: null, assignedAgentId: { not: null }, assignmentCompletedAt: null };
   const [clients, total] = await Promise.all([
     prisma.client.findMany({ where, skip: (page - 1) * 25, take: 25, orderBy: { id: "asc" },
-      select: { id: true, assignedAt: true, assignedAgentId: true, interactions: { where: { createdAt: { gte: since, lte: now }, investigationOnly: false },
+      select: { id: true, assignedAt: true, assignedAgentId: true, interactions: { where: withoutAutoMatch({ createdAt: { gte: since, lte: now }, investigationOnly: false }),
         select: { id: true, type: true, actorKind: true, callAttempt: true, recordingUrl: true }, take: 501, orderBy: { createdAt: "desc" } } } }),
     prisma.client.count({ where }),
   ]);

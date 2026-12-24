@@ -1,4 +1,5 @@
 import { prisma } from "../db.js";
+import { withoutAutoMatch } from "./autoMatchHistory.js";
 
 /**
  * ДЕТЕКТОР «ВАЖНОЕ В ПРОЧИХ ОБРАЩЕНИЯХ» (mission-control, фаза 2, п.1d жалобы
@@ -84,7 +85,8 @@ export async function findImportantOtherInquiries(now: Date = new Date()): Promi
       },
       telegramConversation: { select: { messages: true, lastMessageAt: true } },
       interactions: {
-        where: { createdAt: { gte: windowStart }, type: { in: ["CALL", "MESSAGE", "SYSTEM"] } },
+        // Автоподбор — не слова клиента о его заявке (lib/autoMatchHistory.ts).
+        where: withoutAutoMatch({ createdAt: { gte: windowStart }, type: { in: ["CALL", "MESSAGE", "SYSTEM"] } }),
         orderBy: { createdAt: "desc" },
         take: 3,
         select: { notes: true, createdAt: true },

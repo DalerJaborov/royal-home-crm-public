@@ -14,6 +14,7 @@
  */
 import { prisma } from "../db.js";
 import type { ClientKind, MatchingClient } from "@royal-home/shared";
+import { withoutAutoMatch } from "./autoMatchHistory.js";
 
 // Поиск дублей группирует ВСЮ выборку разом (совпадение может «разъехаться» по
 // разным страницам и не найтись при обычной пагинации) — поэтому явный потолок
@@ -75,7 +76,8 @@ export async function findDuplicateClientGroups(): Promise<DuplicateGroupsResult
       telegramChatId: true,
       telegramUsername: true,
       assignedAgent: { select: { id: true, fullName: true } },
-      _count: { select: { interactions: true, deals: true } },
+      // «Богаче» карточку делает работа с ней, а не строки автоподбора (lib/autoMatchHistory.ts).
+      _count: { select: { interactions: { where: withoutAutoMatch() }, deals: true } },
     },
     orderBy: { createdAt: "asc" },
   });

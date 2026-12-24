@@ -287,6 +287,7 @@ export async function loadAgentGlanceDrill(
     const [total, rows] = await Promise.all([
       prisma.interaction.count({ where }),
       prisma.interaction.findMany({
+        // auto-match-history: только звонки/показы сотрудника (callWhere/showingWhere).
         where, orderBy: { createdAt: "desc" }, take: DRILL_PAGE,
         select: { id: true, createdAt: true, callAttempt: true, recordingDurationSec: true, client: { select: { id: true, shortId: true, fullName: true } } },
       }),
@@ -302,6 +303,7 @@ export async function loadAgentGlanceDrill(
     const [total, rows] = await Promise.all([
       prisma.interaction.count({ where }),
       prisma.interaction.findMany({
+        // auto-match-history: только звонки/показы сотрудника (callWhere/showingWhere).
         where, orderBy: { createdAt: "desc" }, take: DRILL_PAGE,
         select: { id: true, createdAt: true, client: { select: { id: true, shortId: true, fullName: true } }, property: { select: { title: true } } },
       }),

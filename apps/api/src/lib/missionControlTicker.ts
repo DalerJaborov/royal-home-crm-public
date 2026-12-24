@@ -1,5 +1,6 @@
 import { prisma } from "../db.js";
 import { clientNamePhoneSafe } from "./clientPhone.js";
+import { foldAutoMatchHistory } from "./autoMatchHistory.js";
 
 /**
  * ЖИВОЙ ТИКЕР СОБЫТИЙ (mission-control, фаза 3, план §6 п.6 / §2 «Ярус 4»):
@@ -127,7 +128,7 @@ export async function loadMissionControlTicker(
       take: limit,
     }),
     prisma.interaction.findMany({
-      where: { archiveReview: false, ...(createdAtFilter ? { createdAt: createdAtFilter } : {}) },
+      where: foldAutoMatchHistory({ archiveReview: false, ...(createdAtFilter ? { createdAt: createdAtFilter } : {}) }),
       orderBy: { createdAt: "desc" },
       take: limit,
       select: {

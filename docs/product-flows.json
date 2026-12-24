@@ -2,7 +2,7 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 831,
-  "forks": 4805,
+  "forks": 4800,
   "mounts": 93,
   "cron": 176,
   "jobs": 40,
@@ -17103,9 +17103,9 @@
     },
     {
      "k": "do",
-     "t": "const baseWhere: Prisma.InteractionWhereInput = { ...visibleInteractionWhere(investigationViewerRole(req)), c…",
+     "t": "const baseWhere: Prisma.InteractionWhereInput = foldAutoMatchHistory({ ...visibleInteractionWhere(investigati…",
      "a": [
-      "зовёт visibleInteractionWhere()"
+      "зовёт foldAutoMatchHistory()"
      ],
      "c": []
     },
@@ -19417,9 +19417,9 @@
     },
     {
      "k": "do",
-     "t": "const baseWhere = { ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id, ...(type ?…",
+     "t": "const baseWhere = foldAutoMatchHistory({ ...visibleInteractionWhere(investigationViewerRole(req)), clientId: …",
      "a": [
-      "зовёт visibleInteractionWhere()"
+      "зовёт foldAutoMatchHistory()"
      ],
      "c": []
     },
@@ -19485,9 +19485,9 @@
     },
     {
      "k": "do",
-     "t": "const interactionWhere = { ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id };",
+     "t": "const interactionWhere = foldAutoMatchHistory({ ...visibleInteractionWhere(investigationViewerRole(req)), cli…",
      "a": [
-      "зовёт visibleInteractionWhere()"
+      "зовёт foldAutoMatchHistory()"
      ],
      "c": []
     },
@@ -52649,6 +52649,14 @@
      "c": [
       {
        "k": "do",
+       "t": "await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;",
+       "a": [
+        "обращается к базе своим SQL"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
        "t": "await tx.$queryRaw`SELECT id FROM \"Property\" WHERE id = ${property.id} FOR UPDATE`;",
        "a": [
         "обращается к базе своим SQL"
@@ -52714,6 +52722,14 @@
        "t": "await tx.interaction.updateMany({ where: { propertyId: property.id }, data: { propertyId: null } });",
        "a": [
         "меняет в базе: interaction"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await detachPurgedPropertyFromAutoMatch(tx, property.id, now);",
+       "a": [
+        "зовёт detachPurgedPropertyFromAutoMatch()"
        ],
        "c": []
       },
@@ -97151,7 +97167,7 @@
        "c": [
         {
          "k": "do",
-         "t": "const active = await prisma.interaction.findMany({ where: { createdAt: { gte: cutoff }, client: { status: { i…",
+         "t": "const active = await prisma.interaction.findMany({ where: withoutAutoMatch({ createdAt: { gte: cutoff }, clie…",
          "a": [
           "читает в базе: interaction"
          ],
@@ -144573,36 +144589,6 @@
       },
       {
        "k": "if",
-       "t": "intake.scenario === \"referral\"",
-       "a": [],
-       "c": [
-        {
-         "k": "if",
-         "t": "!sealed.phone",
-         "a": [],
-         "c": [
-          {
-           "k": "do",
-           "t": "return { status: \"skipped\", reason: \"no_phone\" };",
-           "a": [
-            "дословно из кода"
-           ],
-           "c": []
-          }
-         ]
-        },
-        {
-         "k": "do",
-         "t": "const referral = await acceptReferralLead({ conversationId: conversation.id, phone: sealed.phone, name: seale…",
-         "a": [
-          "зовёт acceptReferralLead()"
-         ],
-         "c": []
-        }
-       ]
-      },
-      {
-       "k": "if",
        "t": "intake.scenario === \"note\"",
        "a": [],
        "c": [
@@ -144970,36 +144956,6 @@
             "зовёт leadOnlyNoteWithCallbackTime()"
            ],
            "c": []
-          },
-          {
-           "k": "if",
-           "t": "intake.scenario === \"referral\"",
-           "a": [],
-           "c": [
-            {
-             "k": "if",
-             "t": "!sealed.phone",
-             "a": [],
-             "c": [
-              {
-               "k": "do",
-               "t": "return { status: \"skipped\", reason: \"no_phone\" };",
-               "a": [
-                "дословно из кода"
-               ],
-               "c": []
-              }
-             ]
-            },
-            {
-             "k": "do",
-             "t": "const referral = await acceptReferralLead({ conversationId: conversation.id, phone: sealed.phone, name: seale…",
-             "a": [
-              "зовёт acceptReferralLead()"
-             ],
-             "c": []
-            }
-           ]
           },
           {
            "k": "if",
@@ -147670,8 +147626,7 @@
          "t": "toNotify = await prisma.$transaction(async (tx)",
          "a": [
           "всё внутри — одной транзакцией",
-          "обращается к базе своим SQL",
-          "читает в базе: interaction"
+          "обращается к базе своим SQL"
          ],
          "c": [
           {
@@ -147684,44 +147639,22 @@
           },
           {
            "k": "do",
-           "t": "const already = await tx.interaction.findMany({ where: { propertyId: property.id, clientId: { in: withDistanc…",
+           "t": "const { last: lastNotifiedPriceTjs, legacy: legacyPairs } = await loadLastAutoMatchNotices(tx, property.id, w…",
            "a": [
-            "читает в базе: interaction"
+            "зовёт loadLastAutoMatchNotices()"
            ],
            "c": []
           },
           {
            "k": "loop",
-           "t": "для каждого: const a of already",
-           "a": [],
-           "c": [
-            {
-             "k": "if",
-             "t": "!lastNotifiedPriceTjs.has(a.clientId)",
-             "a": [],
-             "c": [
-              {
-               "k": "do",
-               "t": "lastNotifiedPriceTjs.set(a.clientId, a.matchNotifiedPriceTjs != null ? Number(a.matchNotifiedPriceTjs) : null…",
-               "a": [
-                "дословно из кода"
-               ],
-               "c": []
-              }
-             ]
-            }
-           ]
-          },
-          {
-           "k": "if",
-           "t": "toNotifyList.length === 0",
+           "t": "для каждого: const clientId of touched",
            "a": [],
            "c": [
             {
              "k": "do",
-             "t": "return toNotifyList;",
+             "t": "await lockAutoMatchClient(tx, clientId);",
              "a": [
-              "дословно из кода"
+              "зовёт lockAutoMatchClient()"
              ],
              "c": []
             }
@@ -147729,22 +147662,45 @@
           },
           {
            "k": "loop",
-           "t": "для каждого: const client of toNotifyList",
+           "t": "для каждого: const clientId of touched",
            "a": [],
            "c": [
             {
+             "k": "if",
+             "t": "!client",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "await healAutoMatchNotice(tx, clientId, property.id, pair.priceTjs, pair.at);",
+               "a": [
+                "зовёт healAutoMatchNotice()"
+               ],
+               "c": []
+              },
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
              "k": "do",
-             "t": "const distanceSuffix = client.nearestPlace ? ` — ${describeNearestPlace(client.nearestPlace)}` : \"\";",
+             "t": "await recordAutoMatchNotice(tx, client.id, property.id, priceTjs, now);",
              "a": [
-              "зовёт describeNearestPlace()"
+              "зовёт recordAutoMatchNotice()"
              ],
              "c": []
             },
             {
              "k": "do",
-             "t": "await logTimeline({ clientId: client.id, actor: { kind: \"ai\", source: \"property-match-filter\", subjectAgentId…",
+             "t": "await writeAutoMatchDigest(tx, { clientId: client.id, subjectAgentId: client.assignedAgentId ?? null, item: {…",
              "a": [
-              "зовёт logTimeline()"
+              "зовёт writeAutoMatchDigest()"
              ],
              "c": []
             }

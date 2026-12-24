@@ -1,5 +1,7 @@
 import type { WeeklyOperationalPreviewKind, WeeklyOperationalPreviewPage, WeeklyOperationalPreviewItem } from '@royal-home/shared';
 import { Prisma } from '../generated/prisma/client.js';
+// Строка автоподбора — не работа по сделке/брони: иначе «нет движения» прятала бы застой (lib/autoMatchHistory.ts).
+import { withoutAutoMatchSql } from './autoMatchHistory.js';
 import { prisma } from '../db.js';
 const DAY = 86_400_000;
 /** Read-only snapshot; absence in these ledgers is not proof of absence outside CRM.
@@ -33,7 +35,7 @@ export function weeklyOperationalSourceSql(kind: WeeklyOperationalPreviewKind, n
     WHERE d.stage NOT IN ('COMPLETED', 'CANCELLED') AND p."deletedAt" IS NULL AND d."startedAt" <= ${fortnight}
       AND NOT EXISTS (SELECT 1 FROM "AuditLog" l WHERE l."entityType" = 'Deal' AND l."entityId" = d.id AND l."createdAt" >= ${fortnight})
       AND NOT EXISTS (SELECT 1 FROM "DealDocument" doc WHERE doc."dealId" = d.id AND doc."uploadedAt" >= ${fortnight})
-      AND NOT EXISTS (SELECT 1 FROM "Interaction" i WHERE i."clientId" = d."clientId" AND i."investigationOnly" = false AND i."createdAt" >= ${fortnight})
+      AND NOT EXISTS (SELECT 1 FROM "Interaction" i WHERE i."clientId" = d."clientId" AND i."investigationOnly" = false AND i."createdAt" >= ${fortnight} AND ${withoutAutoMatchSql('i')})
       AND NOT EXISTS (SELECT 1 FROM "Client" c WHERE c.id = d."clientId" AND c."lastClientMessageAt" >= ${fortnight})
       AND NOT EXISTS (SELECT 1 FROM "PropertyExposure" e WHERE e."propertyId" = d."propertyId" AND e."clientId" = d."clientId" AND e."sentAt" >= ${fortnight})
     UNION ALL
@@ -43,7 +45,7 @@ export function weeklyOperationalSourceSql(kind: WeeklyOperationalPreviewKind, n
     WHERE p.status = 'RESERVED' AND p."deletedAt" IS NULL AND p."reservedAt" <= ${fortnight}
       AND NOT EXISTS (SELECT 1 FROM "Deal" d WHERE d."propertyId" = p.id AND d.stage NOT IN ('COMPLETED', 'CANCELLED'))
       AND NOT EXISTS (SELECT 1 FROM "AuditLog" l WHERE l."entityType" = 'Property' AND l."entityId" = p.id AND l."createdAt" >= ${fortnight})
-      AND NOT EXISTS (SELECT 1 FROM "Interaction" i WHERE i."investigationOnly" = false AND i."createdAt" >= ${fortnight}
+      AND NOT EXISTS (SELECT 1 FROM "Interaction" i WHERE i."investigationOnly" = false AND i."createdAt" >= ${fortnight} AND ${withoutAutoMatchSql('i')}
         AND (i."propertyId" = p.id OR i."clientId" = p."reservedForClientId"))
       AND NOT EXISTS (SELECT 1 FROM "Client" c WHERE c.id = p."reservedForClientId" AND c."lastClientMessageAt" >= ${fortnight})`;
 }

@@ -75,6 +75,7 @@ import { safeField } from "./assistant/tools/safeField.js";
 import { propertyField } from "./assistant/tools/propertyText.js";
 import { canonicalJson } from "../lib/canonicalJson.js";
 import type { AssistantActionView } from "../lib/assistantActions.js";
+import { foldAutoMatchHistory } from "../lib/autoMatchHistory.js";
 
 /**
  * СРОК НА ВЕСЬ ДИАЛОГ — 25 СЕКУНД (31.10.2026, пачка П1 задача 1.1,
@@ -1003,7 +1004,7 @@ export async function runTool(name: string, input: Record<string, unknown>, acto
       return { error: "Нет доступа: клиент закреплён за другим агентом" };
     }
     const interactions = await prisma.interaction.findMany({
-      where: { clientId: client.id, ...visibleInteractionWhere(assistantInvestigationRole(actor)) },
+      where: foldAutoMatchHistory({ clientId: client.id, ...visibleInteractionWhere(assistantInvestigationRole(actor)) }),
       orderBy: { createdAt: "desc" },
       take: 10,
       include: { agent: { select: { fullName: true } } },

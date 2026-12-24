@@ -87,10 +87,28 @@ async function makeIsolatedDistrict() {
   return d.id;
 }
 
-/** Записи автоподбора в хронологии клиентов из этого прогона. */
+/**
+ * Уведомления автоподбора по объекту для клиентов этого прогона (25.12.2026): пара
+ * клиент+объект — строка дедупа AutoMatchNotice, в истории — суточная строка клиента
+ * (lib/autoMatchHistory.ts). Возвращает по строке на пару: поля суточной строки,
+ * цена из дедупа и сам объект в списке дня.
+ */
 async function autoMatchInteractions(propertyId: string) {
-  return prisma.interaction.findMany({
-    where: { propertyId, clientId: { in: clientIds }, type: "SYSTEM", notes: { startsWith: "Автоподбор:" } },
+  const notices = await prisma.autoMatchNotice.findMany({ where: { propertyId, clientId: { in: clientIds } } });
+  const digests = await prisma.interaction.findMany({
+    where: { clientId: { in: notices.map((n) => n.clientId) }, type: "SYSTEM", autoMatchDay: { not: null } },
+  });
+  // Строка, где стоит этот объект: прогон, пересёкший полночь по Душанбе, честно даёт
+  // клиенту две суточные строки — тест от времени суток не зависит (одна строка в день
+  // проверяется в auto-match-history.test.ts на замороженных часах).
+  return notices.map((n) => {
+    const withItem = digests
+      .filter((d) => d.clientId === n.clientId)
+      .map((d) => ({ d, item: ((d.autoMatchItems ?? []) as Array<{ id: string; shortId: number; drop: boolean }>).find((i) => i.id === propertyId) }))
+      .filter((x) => x.item);
+    expect(withItem.length, "объект стоит в суточной строке").toBeGreaterThan(0);
+    const last = withItem.sort((a, b) => a.d.createdAt.getTime() - b.d.createdAt.getTime())[withItem.length - 1];
+    return { ...last.d, clientId: n.clientId, matchNotifiedPriceTjs: n.priceTjs, item: last.item };
   });
 }
 
@@ -128,7 +146,9 @@ describe("notifyWaitingBuyersOfNewProperty", () => {
     expect(mine!.agentId).toBeNull();
     expect(mine!.subjectAgentId).toBe(agentId);
     expect(mine!.notes).toContain(`№${property.shortId}`);
-    expect(mine!.notes).toContain(`№${client.shortId}`);
+    expect(mine!.item?.shortId).toBe(property.shortId);
+    // Суточная строка — в истории самого клиента, номер клиента в ней не нужен.
+    expect(mine!.propertyId).toBeNull();
   });
 
   it("клиенту из другого района без желаемых мест запись не создаётся", async () => {
@@ -285,7 +305,7 @@ describe("notifyWaitingBuyersOfNewProperty", () => {
     expect(rows.map((r) => r.clientId)).not.toContain(tooCheap.id);
   });
 
-  it("повторный вызов по той же паре клиент+объект не дублирует запись — дедуп по хронологии", async () => {
+  it("повторный вызов по той же паре клиент+объект не дублирует запись — дедуп по таблице", async () => {
     const property = await makeProperty({});
     const client = await makeClient({ desiredDistrictId: districtId, budgetMax: 450000 });
 
@@ -294,6 +314,8 @@ describe("notifyWaitingBuyersOfNewProperty", () => {
 
     const rows = await autoMatchInteractions(property.id);
     expect(rows.filter((r) => r.clientId === client.id)).toHaveLength(1);
+    const items = rows.find((r) => r.clientId === client.id)!.autoMatchItems as Array<{ id: string }>;
+    expect(items.filter((i) => i.id === property.id)).toHaveLength(1);
   });
 
   /**
@@ -302,7 +324,7 @@ describe("notifyWaitingBuyersOfNewProperty", () => {
    * пробивает его заново.
    */
   describe("повторное уведомление при снижении цены (решение владельца 12.09.2026 п.5)", () => {
-    it("цена упала на 5% и больше — уходит вторая запись с пометкой о снижении цены", async () => {
+    it("цена упала на 5% и больше — объект отмечен «подешевел» в той же суточной строке", async () => {
       const property = await makeProperty({ price: 400000 });
       const client = await makeClient({ desiredDistrictId: districtId, budgetMax: 450000 });
 
@@ -310,12 +332,13 @@ describe("notifyWaitingBuyersOfNewProperty", () => {
       await notifyWaitingBuyersOfNewProperty({ ...property, price: 380000 }); // -5% ровно
 
       const rows = await autoMatchInteractions(property.id).then((r) => r.filter((x) => x.clientId === client.id));
-      expect(rows).toHaveLength(2);
-      expect(rows.some((r) => r.notes.includes("снижена цена"))).toBe(true);
-      expect(Number(rows.find((r) => r.notes.includes("снижена цена"))!.matchNotifiedPriceTjs)).toBe(380000);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].item?.drop).toBe(true);
+      expect(rows[0].notes).toContain("подешевел");
+      expect(Number(rows[0].matchNotifiedPriceTjs)).toBe(380000);
     });
 
-    it("цена упала меньше чем на 5% — вторая запись не создаётся", async () => {
+    it("цена упала меньше чем на 5% — отметки нет, цена дедупа прежняя", async () => {
       const property = await makeProperty({ price: 400000 });
       const client = await makeClient({ desiredDistrictId: districtId, budgetMax: 450000 });
 
@@ -324,6 +347,8 @@ describe("notifyWaitingBuyersOfNewProperty", () => {
 
       const rows = await autoMatchInteractions(property.id).then((r) => r.filter((x) => x.clientId === client.id));
       expect(rows).toHaveLength(1);
+      expect(rows[0].item?.drop).toBe(false);
+      expect(Number(rows[0].matchNotifiedPriceTjs)).toBe(400000);
     });
 
     it("второе падение цены подряд сравнивается с последним уведомлением, не с первым", async () => {
@@ -337,7 +362,8 @@ describe("notifyWaitingBuyersOfNewProperty", () => {
       await notifyWaitingBuyersOfNewProperty({ ...property, price: 368600 });
 
       const rows = await autoMatchInteractions(property.id).then((r) => r.filter((x) => x.clientId === client.id));
-      expect(rows).toHaveLength(2);
+      expect(rows).toHaveLength(1);
+      expect(Number(rows[0].matchNotifiedPriceTjs)).toBe(380000);
     });
   });
 

@@ -106,6 +106,7 @@ export const addClientNoteExecutor: AssistantActionExecutor<Args> = {
       }
       const notes = `${NOTE_PREFIX}${args.text}`;
       const repeat = await tx.interaction.findFirst({
+        // auto-match-history: повтор своей же заметки по точному тексту, не чтение истории.
         where: {
           clientId: args.clientId,
           actorKind: "AI",
