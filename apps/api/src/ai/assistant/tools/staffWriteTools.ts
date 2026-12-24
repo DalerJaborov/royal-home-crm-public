@@ -70,7 +70,8 @@ export const TRAINEE_CREATE_REFUSAL =
 /** В словах человека «стажёр», а флага нет — не угадываем, переспрашиваем (24.12.2026). */
 export const TRAINEE_UNCLEAR_REFUSAL =
   "В просьбе сказано, что это стажёр, а карточка без стажёра. Заведи с trainee: true и ролью AGENT. " +
-  "Если человек хочет обычного агента, который сразу получает заявки, переспроси его прямо и не заводи до ответа.";
+  "Если не ясно, переспроси один раз прямо: стажёр или обычный агент, который сразу получает заявки. " +
+  "Ответил «обычный» — заведи с trainee: false, не спрашивай снова.";
 import { assertNamesakeClear, assertNamesakeRoleChange } from "../../../lib/staffNamesake.js";
 import { readStaffAccessRevocation } from "../../../lib/staffAccessRevocation.js";
 import { propertiesOwnedByWhere } from "../../../lib/propertyHandover.js";
@@ -278,9 +279,9 @@ export const createStaffTool = staffTool({
   description:
     "Завести нового сотрудника (учётку CRM): имя, телефон-логин, роль. Зови, когда директор просит добавить/принять на работу " +
     "сотрудника. Роль — одна из: " + ROLES.map((r) => `${r} (${roleLabel(r)})`).join(", ") + ". Если роль или телефон не названы — " +
-    "сначала спроси. Стажёр, ученик, «на обучение», «пока учится» — это trainee: true и роль AGENT: живые заявки и звонки ему " +
+    "сначала спроси. Стажёр, ученик, практикант, интерн, коромӯз, «на обучение», «пока учится» — это trainee: true и роль AGENT: живые заявки и звонки ему " +
     "не идут, он учится на тренировках и в Академии; потом его выпускают в агенты. Не заводи стажёра обычным агентом, чтобы " +
-    "отметить потом: CRM сверяет флаг со словами человека и откажет. Инструмент ничего не меняет сам: карточка «было → станет», исполняет человек кнопкой." + STEP_UP_NOTE,
+    "отметить потом: CRM сверяет флаг со словами человека и откажет. Обычный агент по прямому ответу — trainee: false. Инструмент ничего не меняет сам: карточка «было → станет», исполняет человек кнопкой." + STEP_UP_NOTE,
   parameters: {
     type: "object",
     properties: {
@@ -307,9 +308,11 @@ export const createStaffTool = staffTool({
     if (snap.phoneTaken) throw new AssistantActionError(409, "CONFLICT", "Агент с таким телефоном уже существует");
     // Стажёр (24.12.2026): флаг сверяется со словами человека этого хода, а не только с тем, что передала модель.
     const leader = staff.role === "DIRECTOR" || staff.role === "ADMIN";
-    const askedTrainee = args.trainee === true || asksForTrainee(actor.sourceText);
-    if (askedTrainee && !leader) throw new AssistantActionError(403, "FORBIDDEN", TRAINEE_CREATE_REFUSAL);
-    if (!args.trainee && askedTrainee) throw new AssistantActionError(409, "TRAINEE_UNCLEAR", TRAINEE_UNCLEAR_REFUSAL);
+    const wordsAskTrainee = asksForTrainee(actor.sourceText);
+    if ((args.trainee === true || wordsAskTrainee) && !leader) throw new AssistantActionError(403, "FORBIDDEN", TRAINEE_CREATE_REFUSAL);
+    // Переспрашиваем один раз: флаг не передан, а в словах стажёр. Явный ответ модели (trainee: false после уточнения)
+    // проходит — иначе «нет, обычным» в том же ходе зациклило бы уточнения; строка «Стажёр: нет, …» на карточке видна.
+    if (args.trainee === undefined && wordsAskTrainee) throw new AssistantActionError(409, "TRAINEE_UNCLEAR", TRAINEE_UNCLEAR_REFUSAL);
     if (args.trainee && args.role !== "AGENT") throw new AssistantActionError(400, "BAD_REQUEST", TRAINEE_ROLE_ERROR);
     return {
       title: `👤 ${args.trainee ? "Новый стажёр" : "Новый сотрудник"}: ${plainField(args.fullName, 80)}`,

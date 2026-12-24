@@ -5,6 +5,7 @@ import { z } from "zod";
 import { academyHomeLink, academyInviteText } from "@royal-home/shared";
 import { prisma } from "../../../db.js";
 import { describeError } from "../../../lib/describeError.js";
+import { markAcademyInvited } from "../../../lib/newcomerChain.js";
 import { logSystemError } from "../../../lib/systemError.js";
 import {
   catalogProblem,
@@ -333,6 +334,8 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
             void logSystemError("api", `Обложка Академии: Telegram не ответил вовремя, текст не дублирую: ${describeError(err)}`, { dedupKey: "academy-cover-timeout" });
             // Доставка не подтверждена (ревью #556): тишины нет, ссылка — текстом в ответе модели, чтобы человек её
             // точно получил. Если фото всё же дошло, ссылка повторится один раз — лучше, чем потерять её.
+            // Ссылку человек получит в любом случае (фото или текст в ответе) — при увольнении её закрыть и в Академии.
+            await markAcademyInvited(actor.id);
             return deliveryResult(actor, target, { sent: "ссылка на Академию", delivery: "не подтверждена", link: academyHomeLink(process.env.ACADEMY_BOT_USERNAME) },
               { selfContained: false, note: "Telegram не подтвердил доставку карточки. Дай ссылку из поля link одной короткой фразой, как есть, не переписывая." });
           }
@@ -348,6 +351,8 @@ export const sendAcademyLinkTool: AssistantReadToolPlugin = {
       void logSystemError("api", `Ссылка на Академию не отправлена: ${describeError(err)}`);
       return { error: "Не получилось отправить ссылку. Попробуйте чуть позже" };
     }
+    // Отдали ссылку в Академию (24.12.2026): отметка нужна увольнению — шаг «закрыть в Академии».
+    await markAcademyInvited(actor.id);
     return deliveryResult(actor, target, { sent: "ссылка на Академию" }, { selfContained: true });
   },
 };

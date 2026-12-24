@@ -263,7 +263,7 @@ async function academyStep(
 }
 
 /** Человеку отдали ссылку в Академию (любым путём) — для увольнения: тогда его надо закрыть и в боте Академии. */
-async function markAcademyInvited(agentId: string, now: Date): Promise<void> {
+export async function markAcademyInvited(agentId: string, now: Date = new Date()): Promise<void> {
   await prisma.agent.update({ where: { id: agentId }, data: { academyInvitedAt: now } }).catch(() => undefined);
 }
 

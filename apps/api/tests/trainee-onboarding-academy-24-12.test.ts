@@ -393,6 +393,22 @@ describe("эталон: «добавь стажёра» через Шабнам"
     { id: "rop-01", text: "добавь стажёра Али", args: { trainee: true }, who: "rop", expect: "leader-only" },
     { id: "rop-02", text: "добавь стажёра Али", args: {}, who: "rop", expect: "leader-only" },
     { id: "rop-03", text: "добавь агента Али", args: {}, who: "rop", expect: "agent" },
+    // Ревью #645: ложные срабатывания, явный ответ после уточнения, новые слова.
+    { id: "neg-01", text: "стажёр не нужен, добавь Али агентом", args: {}, expect: "agent" },
+    { id: "neg-02", text: "Добавь Али, стажёром не делай", args: {}, expect: "agent" },
+    { id: "neg-03", text: "Добавь Али, он раньше был учеником", args: {}, expect: "agent" },
+    { id: "neg-04", text: "Добавь агента Фарид Шогирдов", args: {}, expect: "agent" },
+    { id: "neg-05", text: "Добавь агента Сергей Учеников", args: {}, expect: "agent" },
+    { id: "neg-06", text: "Добавь агента Фарид Шогирдов", args: {}, who: "rop", expect: "agent" },
+    { id: "neg-07", text: "стажёр? нет, обычного агента Али", args: {}, expect: "agent" },
+    { id: "neg-08", text: "у Али есть интернет, добавь агентом", args: {}, expect: "agent" },
+    { id: "loop-01", text: "Добавь сотрудника, стажёр Саида 931234567", args: { trainee: false }, expect: "agent" },
+    { id: "new-01", text: "добавь практиканта Али", args: {}, expect: "unclear" },
+    { id: "new-02", text: "добавь интерна Али", args: {}, expect: "unclear" },
+    { id: "new-03", text: "add trainee Ali", args: {}, expect: "unclear" },
+    { id: "new-04", text: "он у нас на стажировке, добавь", args: {}, expect: "unclear" },
+    { id: "new-05", text: "добавь стажёра, не обычным агентом", args: {}, expect: "unclear" },
+    { id: "tg-05", text: "шогирди нав илова кун, Фарид", args: {}, expect: "unclear" },
   ];
 
   it.each(cases)("$id: $text → $expect", async (c) => {

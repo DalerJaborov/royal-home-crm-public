@@ -312,6 +312,20 @@ describe("разметка", () => {
     expect(html).toContain("Иванов перестанет видеть клиента");
   });
 
+  it("итог инструмента (cardNote) виден на сайте после исполнения: ссылка Академии кликабельна", () => {
+    const note = "Ссылка для новичка: https://t.me/test_academy_bot?start=abc123 — перешлите её.";
+    const done = renderToStaticMarkup(<ConfirmCard action={executed({ tool: "send_academy_invite", result: { cardNote: note } })} layout="rows" />);
+    expect(done).toContain('href="https://t.me/test_academy_bot?start=abc123"');
+    expect(done).toContain("перешлите её");
+    // До подтверждения итога ещё нет — строки нет.
+    const pending = renderToStaticMarkup(<ConfirmCard action={action({ result: { cardNote: note } })} layout="rows" />);
+    expect(pending).not.toContain("t.me/test_academy_bot");
+    // Не https — текстом, без ссылки.
+    const plain = renderToStaticMarkup(<ConfirmCard action={executed({ result: { cardNote: "javascript:alert(1)" } })} layout="rows" />);
+    expect(plain).toContain("javascript:alert(1)");
+    expect(plain).not.toContain('href="javascript');
+  });
+
   it("«Сделано · Отменить» у исполненного (уровень B пришёл сразу EXECUTED)", () => {
     const html = renderToStaticMarkup(<ConfirmCard action={executed()} layout="columns" />);
     expect(html).toContain("Сделано");

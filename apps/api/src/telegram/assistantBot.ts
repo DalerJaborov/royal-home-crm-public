@@ -28,7 +28,7 @@ import { automationSwitchOn } from "../lib/automationSwitches.js";
 import { GROUP_QUIET_MS, GROUP_REMAKE_REASON_QUESTION, unaddressedHelpQuestion, unaddressedLessonRequest, GROUP_WELCOME_INTERVAL_MS, PROACTIVE_GROUP_INTERVAL_MS, groupAcknowledgment, groupHistoryQuestion, groupInstagramLinkRequest, groupMembershipEvent, groupMigrationEvent, groupMontageCommand, groupPropertyRefs, groupStatusFollowUp, isGroupPropertyFollowUp, isGroupRemakeReasonQuestion, isShortPropertyFollowUp, proactivePropertyReply, requestedGroupParticipation, unaddressedConfirmationRequest, unaddressedPropertyQuestion, unaddressedReadRequest, type GroupConfirmationTool } from "./assistantGroupParticipation.js";
 export { renderAssistantForTelegram } from "./assistantReply.js";
 import { randomUUID } from "node:crypto";
-import { ASSISTANT_DEADLINE_SEC, formatPropertyCode, isAutomationSwitchOn, isReadOnlyRole, trimAssistantHistory, type AssistantPropertyCard, type PermissionId } from "@royal-home/shared";
+import { ASSISTANT_DEADLINE_SEC, assistantResultCardNote, formatPropertyCode, isAutomationSwitchOn, isReadOnlyRole, trimAssistantHistory, type AssistantPropertyCard, type PermissionId } from "@royal-home/shared";
 import { prisma } from "../db.js";
 import { stepUpExemptRole } from "../lib/stepUp.js";
 import { Prisma } from "../generated/prisma/client.js";
@@ -3173,9 +3173,7 @@ export function partialResultNote(result: unknown): string | undefined {
  * дословно, а не в пересказе модели, — например ссылка в Академию, которую директор перешлёт сотруднику.
  */
 export function resultCardNote(result: unknown): string | undefined {
-  if (!result || typeof result !== "object") return undefined;
-  const note = (result as { cardNote?: unknown }).cardNote;
-  return typeof note === "string" && note.trim() ? note.trim().slice(0, 600) : undefined;
+  return assistantResultCardNote(result);
 }
 
 export function renderGroupPriceResult(action: AssistantActionView, tajik = false): string | undefined {
