@@ -42,7 +42,7 @@ import { logAgentAudit, logAudit } from "../../lib/audit.js";
 import { detachPropertyFromAds } from "../../lib/ads/adAllocation.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
 import { removeMessagePhoto } from "../../lib/messagePhoto.js";
-import { findPhoneOwners, phoneTail } from "../../lib/clientPhones.js";
+import { addFreeExtraPhones, findPhoneOwners, phoneTail } from "../../lib/clientPhones.js";
 import { sameFlatParams } from "../../lib/propertySameFlat.js";
 import { generateSeoFields } from "../../ai/seoGenerator.js";
 import { embedAndSaveProperty, EMBEDDING_RELEVANT_FIELDS } from "../../ai/embeddings.js";
@@ -688,10 +688,7 @@ async function createPropertyImpl(req: PropertyCreateInput) {
         // Продавец найден по второму номеру: первый (и прочие ничьи) — его запасными, чтобы входящий звонок с него
         // узнал человека (ревью #650, п.5). Основной номер карточки не меняем; чужие номера не пишем.
         const others = ownerPhones.filter((p) => phoneTail(p) !== foundByTail);
-        const owners = others.length ? await findPhoneOwners(others, { db: tx, limit: 5 }) : [];
-        const taken = new Set(owners.flatMap((o) => [o.phone, o.whatsappPhone, ...o.extraPhones]).filter((p): p is string => !!p).map(phoneTail));
-        const add = others.filter((p) => !taken.has(phoneTail(p)));
-        if (add.length) await tx.client.update({ where: { id: card.id }, data: { extraPhones: { push: add } } });
+        await addFreeExtraPhones(tx, card.id, others);
       }
       autoSellerClientId = card.id;
     }
