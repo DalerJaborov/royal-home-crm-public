@@ -35,6 +35,14 @@ import { clientOwnWords } from "./untrustedContent.js";
 
 const rx = (parts: readonly string[], flags = "iu"): RegExp => new RegExp(parts.join("|"), flags);
 
+/**
+ * «Тамос нагирифт-» в ПЕРВОМ лице — человек о себе («я / мы не связались»), не жалоба. Одно окончание на обе двери жалоб
+ * (здесь и ai/complaintGuard.ts): «-ам / -ем / -им» и перфект «-аам / -аем» («нагирифтаам»). «-ед / -аед» («вы не
+ * связались») и «-анд» — жалоба. Ставится отрицательным просмотром сразу после «нагирифт».
+ */
+export const NAGIRIFT_FIRST_PERSON = "(?:а?ам|а?ем|им)";
+export const NAGIRIFT_FIRST_PERSON_LATIN = "(?:a?am|a?em|im)";
+
 /** Регистр, «ё», таджикские буквы — к одному виду; пробелы схлопнуты. */
 export function foldCustomerText(text: string): string {
   return (text ?? "").normalize("NFC").toLowerCase()
@@ -166,11 +174,12 @@ const NO_CONTACT = rx([
   `${BW}(?:хеч|хич)\\s+кас\\s+(?:ба\\s+ман\\s+)?(?:занг|тамос)`,
   `${BW}кай\\s+(?:ба\\s+ман\\s+)?занг\\s+(?:мезан|мезанед|мезананд|мезанад)${TAIL}`,
   `${BW}ваъда\\s+(?:дода|додед|доданд|додаед)${TAIL}[^.!?]{0,30}занг`,
-  `${BW}тамо[сз]\\s+нагирифт${TAIL}`,
+  // Первое лицо («тамос нагирифтам / нагирифтем» — я / мы не связались) — о себе, не жалоба (ревью PR 642).
+  `${BW}тамо[сз]\\s+нагирифт(?!${NAGIRIFT_FIRST_PERSON}${EW})${TAIL}`,
   // Латиница.
   `${BW}zang\\s+na(?:zad|mezan)${TAIL}`,
   `${BW}(?:hech|hich)\\s+kas\\s+zang`,
-  `${BW}tamo[sz]\\s+nagirift${TAIL}`,
+  `${BW}tamo[sz]\\s+nagirift(?!${NAGIRIFT_FIRST_PERSON_LATIN}${EW})${TAIL}`,
 ]);
 
 /** Слова самого клиента, свёрнутые, без цитат и упоминаний роли. */
