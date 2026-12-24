@@ -35,6 +35,7 @@ import { phoneSafeText } from "../../lib/clientPhone.js";
 import { buyerWantsFromCriteria, describeBuyerCriteria, findBuyerListings, hasBuyerCriteria, loadBuyerListingsPolicy } from "../../lib/market/buyerMatch.js";
 import { findBuyerMarketSummary } from "../../lib/market/buyerMarket.js";
 import { loadListingContacts } from "../../lib/market/listingContacts.js";
+import { loadListingMedia, withListingMedia } from "../../lib/market/listingMedia.js";
 
 export const matchingRouter = Router();
 
@@ -364,12 +365,18 @@ matchingRouter.get("/:id/market-listings", requireAuth, async (req, res) => {
   if (!hasBuyerCriteria(wants)) return res.json(empty("no_criteria", criteria, wants.budgetMaxTjs));
   // Список и строка рынка независимы: считаем вместе (два запроса к каталогу, без повторов на клиента).
   // Медиана рынка считается по ВСЕМ объявлениям (агентства в ней нужны); фильтр «только собственники» только для списка.
-  // Типичная цена района нужна и строке рынка, и порядку списка (выгодные выше), поэтому сначала она.
-  const [market, policy] = await Promise.all([findBuyerMarketSummary(wants), loadBuyerListingsPolicy()]);
-  const { total, totalIsLowerBound, listings, ownersOnly } = await findBuyerListings(wants, parsed.data.limit, policy, parsed.data.offset, market.medianPerSqmTjs);
+  // Строка рынка и выборка идут параллельно; типичная цена района нужна порядку списка, и он дожидается её сам.
+  const marketP = findBuyerMarketSummary(wants);
+  const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([
+    marketP,
+    loadBuyerListingsPolicy().then((policy) => findBuyerListings(wants, parsed.data.limit, policy, parsed.data.offset, marketP.then((m) => m.medianPerSqmTjs))),
+  ]);
   const seesPhone = can(req, "clients.viewPhone");
   // Кто уже связывался с продавцом (номер, WhatsApp, поиск собственников) — одним запросом на страницу.
-  const contacts = await loadListingContacts(listings.map((l) => l.sourceUrl), req.agent!.id);
+  const [contacts, media] = await Promise.all([
+    loadListingContacts(listings.map((l) => l.sourceUrl), req.agent!.id),
+    loadListingMedia(listings.map((l) => l.sourceUrl)),
+  ]);
   const body: MarketBuyerListingsResponse = {
     status: "ok",
     criteria,
@@ -381,7 +388,8 @@ matchingRouter.get("/:id/market-listings", requireAuth, async (req, res) => {
     offset: parsed.data.offset,
     freshDays: wants.rules.freshDays,
     clientDistrictMissing: wants.districtName == null,
-    listings: listings.map(l => ({ ...l, title: phoneSafeText(l.title, seesPhone), contact: contacts.get(l.sourceUrl) ?? null })),
+    // Название и ориентир из объявления могут содержать номер продавца: без права видеть номера он маскируется (как название объекта выше).
+    listings: withListingMedia(listings, media, (t) => phoneSafeText(t, seesPhone)).map((l) => ({ ...l, title: phoneSafeText(l.title, seesPhone), contact: contacts.get(l.sourceUrl) ?? null })),
   };
   return res.json(body);
 });

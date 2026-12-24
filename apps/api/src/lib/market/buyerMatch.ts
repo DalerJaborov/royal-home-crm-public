@@ -45,7 +45,7 @@ import { loadMoneyContext, toTjs, type MoneyContext } from "../money.js";
 import { isPlausibleSale, plausibleSaleWhere } from "./plausible.js";
 import { dedupeListings } from "./similarComps.js";
 import { marketCatalogWhere } from "./somonRubrics.js";
-import { loadRealtorSellerKeys, ownersOnlyEnabled } from "./ownerFilter.js";
+import { loadRealtorSellerKeysCached } from "./ownerFilter.js";
 
 /**
  * Предел выборки из базы. Все отборы (район, бюджет, комнаты, площадь, свежесть) уже в запросе, поэтому
@@ -61,8 +61,6 @@ const ROOMS_UNKNOWN_PENALTY = 0.3;
 /** Свежесть: сутки с публикации весят как 0,5% отклонения цены; дальше 90 суток не штрафуем. */
 const AGE_PENALTY_PER_DAY = 0.005;
 const AGE_PENALTY_MAX_DAYS = 90;
-/** Агентство ниже собственника при прочих равных: как отклонение цены на 25% от бюджета. */
-const AGENCY_PENALTY = 0.25;
 /** Цена за м² ниже типичной по району поднимает объявление, выше — опускает; влияние ограничено ±10% очков. */
 const PRICE_VS_MEDIAN_WEIGHT = 0.5;
 const PRICE_VS_MEDIAN_CAP = 0.2;
@@ -198,8 +196,35 @@ export interface RankOptions {
   medianPerSqmTjs?: number | null;
 }
 
+const NO_REALTORS: ReadonlySet<string> = new Set();
+
+/** Агентство ли: ОДНО правило из shared (isMarketRealtorListing), здесь только подстановка пустого набора. */
 function isAgencyRow(r: BuyerRow, o: RankOptions): boolean {
-  return r.isAgency === true || (r.sellerId != null && r.sellerId !== "" && o.realtors?.has(marketSellerKey(r.source, r.sellerId)) === true);
+  return isMarketRealtorListing(r, o.realtors ?? NO_REALTORS);
+}
+
+export type BudgetFit = "in" | "above" | "below";
+
+/**
+ * Как цена соотносится с бюджетом клиента. Только «до N» — всё не дороже N «в бюджете» (дешевле не хуже);
+ * только «от N» — всё не дешевле N; вилка — внутри неё. null — бюджета нет.
+ */
+export function budgetFit(priceTjs: number, w: Pick<BuyerWants, "budgetMinTjs" | "budgetMaxTjs">): BudgetFit | null {
+  if (w.budgetMinTjs == null && w.budgetMaxTjs == null) return null;
+  if (w.budgetMaxTjs != null && priceTjs > w.budgetMaxTjs) return "above";
+  if (w.budgetMinTjs != null && priceTjs < w.budgetMinTjs) return "below";
+  return "in";
+}
+
+/**
+ * Цена за м² против типичной по району и комнатам клиента. Медиана посчитана только по КВАРТИРАМ района клиента с его числом
+ * комнат, поэтому сравниваем только такое же: дом, участок, другое число комнат или другой район — без сравнения.
+ */
+export function vsMedianFor(row: BuyerRow, w: BuyerWants, opts: RankOptions): number | null {
+  if (w.rooms == null || w.districtName == null) return null;
+  if ((row.propertyType ?? w.propertyType ?? "APARTMENT") !== "APARTMENT") return null;
+  if (row.rooms !== w.rooms || row.districtName !== w.districtName) return null;
+  return priceVsMedianPercent(row, opts.medianPerSqmTjs);
 }
 
 /** Цена за м² к типичной по району, %: плюс — дороже. null — сравнивать не с чем или цифра похожа на ошибку объявления. */
@@ -209,30 +234,25 @@ export function priceVsMedianPercent(row: Pick<BuyerRow, "pricePerSqmTjs">, medi
   return Math.abs(pct) > PRICE_SUSPECT_PERCENT ? null : pct;
 }
 
-/** Чем меньше, тем ближе к запросу: цена к «центру» бюджета, площадь к желаемой, комнаты к запросу. */
+/** Чем меньше, тем ближе к запросу: выход цены за бюджет (внутри бюджета — 0, дешевле не хуже), площадь, комнаты. */
 export function buyerDistance(row: BuyerRow, w: BuyerWants): number {
   let d = 0;
-  const hi = w.budgetMaxTjs ?? w.budgetMinTjs;
-  if (hi != null) {
-    const lo = w.budgetMinTjs ?? hi;
-    d += Math.abs(row.priceTjs - (lo + hi) / 2) / hi;
-  }
+  const fit = budgetFit(row.priceTjs, w);
+  if (fit === "above" && w.budgetMaxTjs) d += (row.priceTjs - w.budgetMaxTjs) / w.budgetMaxTjs;
+  else if (fit === "below" && w.budgetMinTjs) d += (w.budgetMinTjs - row.priceTjs) / w.budgetMinTjs;
   if (w.areaMin && row.areaSqm != null) d += Math.abs(row.areaSqm - w.areaMin) / w.areaMin / 2;
   if (w.rooms) d += row.rooms != null ? Math.abs(row.rooms - w.rooms) * 0.2 : ROOMS_UNKNOWN_PENALTY;
   return d;
 }
 
-/** Порядок в подборе: близость к запросу + свежесть; объявление без района — ниже всех с районом. */
+/** Очки внутри группы (меньше — выше): близость к запросу, свежесть, цена к району; без района — ниже всех с районом. */
 export function marketBuyerScore(row: BuyerRow, w: BuyerWants, now = Date.now(), opts: RankOptions = {}): number {
   const placedAt = (row.publishedAt ?? row.firstSeenAt).getTime();
   const ageDays = Math.min(Math.max(0, (now - placedAt) / DAY_MS), AGE_PENALTY_MAX_DAYS);
   const unknownDistrict = w.districtName != null && row.districtName == null;
-  const vs = unknownDistrict ? null : priceVsMedianPercent(row, opts.medianPerSqmTjs);
+  const vs = vsMedianFor(row, w, opts);
   const priceTerm = vs == null ? 0 : Math.max(-PRICE_VS_MEDIAN_CAP, Math.min(PRICE_VS_MEDIAN_CAP, vs / 100)) * PRICE_VS_MEDIAN_WEIGHT;
-  return (
-    buyerDistance(row, w) + ageDays * AGE_PENALTY_PER_DAY + (unknownDistrict ? DISTRICT_UNKNOWN_PENALTY : 0) +
-    (isAgencyRow(row, opts) ? AGENCY_PENALTY : 0) + priceTerm
-  );
+  return buyerDistance(row, w) + ageDays * AGE_PENALTY_PER_DAY + (unknownDistrict ? DISTRICT_UNKNOWN_PENALTY : 0) + priceTerm;
 }
 
 function daysWordRu(n: number): string {
@@ -240,18 +260,23 @@ function daysWordRu(n: number): string {
   return m10 === 1 && m100 !== 11 ? "день" : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "дня" : "дней";
 }
 
-/** Короткая причина простыми словами: почему это объявление в списке (одно место для карточки и помощницы). */
+/** Причины короткими метками (карточка клиента): район, бюджет, цена к району. Без продавца и даты: они на карточке отдельно. */
+export function buyerListingReasonChips(row: BuyerRow, w: BuyerWants, opts: RankOptions = {}): string[] {
+  const chips: string[] = [];
+  if (w.districtName) chips.push(row.districtName != null ? "Ваш район" : "Район не указан");
+  const fit = budgetFit(row.priceTjs, w);
+  if (fit) chips.push(fit === "in" ? "В бюджете" : fit === "above" ? "Чуть выше бюджета" : "Чуть ниже бюджета");
+  const vs = vsMedianFor(row, w, opts);
+  if (vs != null && Math.abs(vs) >= PRICE_NOTE_MIN_PERCENT) chips.push(vs < 0 ? `На ${-vs}% дешевле типичной` : `На ${vs}% дороже типичной`);
+  return chips;
+}
+
+/** Короткая причина простыми словами одной строкой: продавец, метки, давность (помощница и подсказки). */
 export function buyerListingReason(row: BuyerRow, w: BuyerWants, opts: RankOptions = {}, now = Date.now()): string {
-  const parts: string[] = [];
-  parts.push(isAgencyRow(row, opts) ? "агентство" : "собственник");
-  if (w.districtName) parts.push(row.districtName != null ? "ваш район" : "район не указан");
-  const hi = w.budgetMaxTjs ?? w.budgetMinTjs;
-  if (hi != null) {
-    const lo = w.budgetMinTjs ?? hi;
-    parts.push(row.priceTjs >= Math.min(lo, hi) && row.priceTjs <= Math.max(lo, hi) ? "в бюджете" : row.priceTjs > hi ? "чуть выше бюджета" : "ниже бюджета");
+  const parts: string[] = [isAgencyRow(row, opts) ? "агентство" : "собственник"];
+  for (const c of buyerListingReasonChips(row, w, opts)) {
+    parts.push(c.replace(/^На (\d+)% (дешевле|дороже) типичной$/, "на $1% $2 типичной по району").replace(/^./, (ch) => ch.toLowerCase()));
   }
-  const vs = w.districtName != null && row.districtName == null ? null : priceVsMedianPercent(row, opts.medianPerSqmTjs);
-  if (vs != null && Math.abs(vs) >= PRICE_NOTE_MIN_PERCENT) parts.push(vs < 0 ? `на ${-vs}% дешевле типичной по району` : `на ${vs}% дороже типичной по району`);
   const placedAt = (row.publishedAt ?? row.firstSeenAt).getTime();
   const days = Math.max(0, Math.floor((now - placedAt) / DAY_MS));
   parts.push(days === 0 ? "размещено сегодня" : `размещено ${days} ${daysWordRu(days)} назад`);
@@ -287,8 +312,13 @@ function toPublic(r: BuyerRow, w: BuyerWants, opts: RankOptions, now: number): M
     districtName: r.districtName,
     districtUnknown: r.districtName == null,
     seller: agency ? "agency" : "owner",
-    vsMedianPercent: w.districtName != null && r.districtName == null ? null : priceVsMedianPercent(r, opts.medianPerSqmTjs),
+    vsMedianPercent: vsMedianFor(r, w, opts),
     reason: buyerListingReason(r, w, opts, now),
+    reasons: buyerListingReasonChips(r, w, opts),
+    // Фото, число фото и ориентир добавляет вызывающий (routes/clients/matching.ts, lib/market/listingMedia.ts): сырой ответ площадки в выборку не тянем.
+    photos: [],
+    photoCount: 0,
+    landmark: null,
     publishedAt: (r.publishedAt ?? r.firstSeenAt).toISOString(),
     lastSeenAt: r.lastSeenAt.toISOString(),
     // Отметку «уже связывались» добавляет вызывающий (routes/clients/matching.ts, lib/market/listingContacts.ts).
@@ -307,8 +337,9 @@ export function rankBuyerListings(
 ): { total: number; owners: number; listings: MarketBuyerListing[] } {
   const ordered = rows
     .filter((r) => matchesBuyer(r, w, now))
-    .map((r) => ({ r, d: marketBuyerScore(r, w, now, opts) }))
-    .sort((a, b) => a.d - b.d)
+    .map((r) => ({ r, agency: isAgencyRow(r, opts) ? 1 : 0, d: marketBuyerScore(r, w, now, opts) }))
+    // Строго: сначала все собственники, потом все агентства; внутри группы — очки; при равенстве — адрес (страницы не прыгают).
+    .sort((a, b) => a.agency - b.agency || a.d - b.d || (a.r.sourceUrl < b.r.sourceUrl ? -1 : a.r.sourceUrl > b.r.sourceUrl ? 1 : 0))
     .map((x) => x.r);
   // Ближайшие первыми: из пары дублей остаётся более близкая к запросу.
   const unique = dedupeListings(ordered);
@@ -368,12 +399,12 @@ export interface BuyerListingsPolicy {
 
 /** Правила показа из Настроек одним местом: карточка клиента и помощница зовут её, своих копий нет. */
 export async function loadBuyerListingsPolicy(): Promise<BuyerListingsPolicy> {
-  const [ownersOnly, s, realtors] = await Promise.all([
-    ownersOnlyEnabled(),
+  const [s, realtors] = await Promise.all([
     prisma.settings.findUnique({ where: { id: "singleton" }, select: { marketBuyerAgenciesBelow: true } }),
-    loadRealtorSellerKeys(),
+    loadRealtorSellerKeysCached(),
   ]);
-  return { realtors, hideAgencies: ownersOnly && !(s?.marketBuyerAgenciesBelow ?? true) };
+  // Карточка клиента управляется ОДНИМ рубильником (marketBuyerAgenciesBelow); «только собственники» (marketOwnersOnly) теперь про пуши.
+  return { realtors, hideAgencies: !(s?.marketBuyerAgenciesBelow ?? true) };
 }
 
 /**
@@ -386,7 +417,7 @@ export async function findBuyerListings(
   limit: number,
   policy: BuyerListingsPolicy,
   offset = 0,
-  medianPerSqmTjs: number | null = null
+  medianPerSqm: number | null | Promise<number | null> = null
 ): Promise<{ total: number; totalIsLowerBound: boolean; listings: MarketBuyerListing[]; ownersOnly: MarketOwnersOnlyInfo }> {
   const now = Date.now();
   const rows = await prisma.marketListing.findMany({
@@ -406,6 +437,8 @@ export async function findBuyerListings(
     pricePerSqmTjs: r.pricePerSqmTjs != null ? Number(r.pricePerSqmTjs) : null,
     areaSqm: r.areaSqm != null ? Number(r.areaSqm) : null,
   }));
+  // Типичная цена района считается параллельно с выборкой объявлений: ждём её только здесь, когда выборка уже готова.
+  const medianPerSqmTjs = await medianPerSqm;
   const opts: RankOptions = { realtors: policy.realtors, medianPerSqmTjs };
   const all = rankBuyerListings(mapped, w, limit, offset, now, opts);
   const kept = policy.hideAgencies

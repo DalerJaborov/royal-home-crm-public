@@ -104,7 +104,7 @@ describe("подбор «только собственники»", () => {
   });
 
   it("рубильник выключен: показываются все, ownersOnly.enabled = false", async () => {
-    await setOwnersOnly(false);
+    await setOwnersOnly(false, true);
     const res = await get();
     expect(urls(res.body)).toHaveLength(7);
     expect(res.body.ownersOnly).toMatchObject({ enabled: false, kept: 7, total: 7, owners: 4 });
@@ -121,7 +121,7 @@ describe("подбор «только собственники»", () => {
     // Все четыре собственника раньше всех трёх агентских объявлений.
     expect(sellers.slice(0, 4)).toEqual(["owner", "owner", "owner", "owner"]);
     expect(sellers.slice(4)).toEqual(["agency", "agency", "agency"]);
-    for (const r of rows) expect(r.reason).toMatch(/^(Собственник|Агентство), ваш район, (в бюджете|чуть выше бюджета|ниже бюджета), размещено/);
+    for (const r of rows) expect(r.reason).toMatch(/^(Собственник|Агентство), ваш район, (в бюджете|чуть выше бюджета|чуть ниже бюджета), размещено/);
   });
 
   it("колонка marketBuyerAgenciesBelow по умолчанию включена", async () => {
@@ -135,9 +135,9 @@ describe("подбор «только собственники»", () => {
   });
 
   it("медиана рынка агентства учитывает: цифры строки рынка те же при любом положении рубильника", async () => {
-    await setOwnersOnly(true);
+    await setOwnersOnly(true, true);
     const on = (await get()).body.market;
-    await setOwnersOnly(false);
+    await setOwnersOnly(false, true);
     const off = (await get()).body.market;
     expect(on).toEqual(off);
   });

@@ -72,6 +72,9 @@ export function marketContactText(c: MarketListingContactInfo, dateText: string)
   return c.action === "PHONE" ? `Номер уже взят: ${c.agentName}, ${dateText}` : `Продавцу уже писали в WhatsApp: ${c.agentName}, ${dateText}`;
 }
 
+/** Сколько фото объявления отдаём в карточку клиента: хватит листать, и ответ остаётся лёгким. */
+export const MARKET_LISTING_PHOTOS_MAX = 12;
+
 export interface MarketBuyerListing {
   /** Домен площадки: "somon.tj", "paydo.tj"… */
   source: string;
@@ -90,8 +93,16 @@ export interface MarketBuyerListing {
   seller: "owner" | "agency";
   /** Цена за м² к типичной по району клиента, %: минус — дешевле. null — сравнивать не с чем. */
   vsMedianPercent: number | null;
-  /** Короткая причина простыми словами: почему объявление в списке. */
+  /** Короткая причина простыми словами одной строкой: почему объявление в списке (помощница, подсказки). */
   reason: string;
+  /** Те же причины короткими метками для карточки: «Ваш район», «В бюджете», «На 12% дешевле типичной». */
+  reasons: string[];
+  /** Фото объявления: только https с двух известных хранилищ площадок (Somon, Paydo), до MARKET_LISTING_PHOTOS_MAX штук. Пусто — фото нет. */
+  photos: string[];
+  /** Сколько фото в объявлении всего (может быть больше, чем в `photos`). */
+  photoCount: number;
+  /** Ориентир из объявления («Славянский», «Садбарг»), если есть: район часто не назван. */
+  landmark: string | null;
   /** Когда объявление опубликовано (если площадка отдаёт) иначе — когда мы его впервые увидели. */
   publishedAt: string;
   /** Когда сбор последний раз видел объявление на площадке. */

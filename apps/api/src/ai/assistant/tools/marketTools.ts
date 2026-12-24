@@ -43,7 +43,7 @@ export const marketForClientTool: AssistantReadToolPlugin = {
   level: "A",
   description:
     "Рынок под запрос клиента-покупателя: какие объявления с Somon.tj и Paydo.tj подходят его району, комнатам и бюджету " +
-    "(до 5 лучших: тот же район, те же комнаты, цена около бюджета, только собственники и только то, что сбор видел " +
+    "(до 5 лучших: тот же район, те же комнаты, цена около бюджета, сначала собственники, ниже агентства с пометкой, и только то, что сбор видел " +
     "за последние дни; со ссылками) и типичная цена на рынке в его районе (медиана за м² и за квартиру), и как она соотносится " +
     "с его бюджетом. Зови на «что есть на рынке для клиента», «хватит ли бюджета», «сколько стоит такое в этом районе». " +
     "Это чужие объявления, не наши объекты. Цены объявлений — не цены сделок: скажи это. Если объявлений мало (меньше порога), " +
@@ -77,14 +77,17 @@ export const marketForClientTool: AssistantReadToolPlugin = {
     if (!hasBuyerCriteria(wants)) {
       return { ...identity, status: "no_criteria", note: "В пожеланиях нет ни района, ни бюджета: подбирать не из чего. Попросите агента уточнить." };
     }
-    const [market, policy] = await Promise.all([findBuyerMarketSummary(wants), loadBuyerListingsPolicy()]);
-    const { total, totalIsLowerBound, listings, ownersOnly } = await findBuyerListings(wants, MAX_LISTINGS, policy, 0, market.medianPerSqmTjs);
+    const marketP = findBuyerMarketSummary(wants);
+    const [market, { total, totalIsLowerBound, listings, ownersOnly }] = await Promise.all([
+      marketP,
+      loadBuyerListingsPolicy().then((policy) => findBuyerListings(wants, MAX_LISTINGS, policy, 0, marketP.then((m) => m.medianPerSqmTjs))),
+    ]);
     return {
       ...identity,
       status: "ok",
       criteria,
       listingsTotal: total,
-      // Агентства и риелторы в подборе скрыты (рубильник в Настройках): сколько отсеяно, говорим как есть. Медиана ниже считана по всем объявлениям.
+      // Если агентства в подборе скрыты (рубильник «агентства ниже собственников» выключен): сколько отсеяно, говорим как есть. Медиана ниже считана по всем объявлениям.
       ownersOnly: ownersOnly.enabled ? { shownOwners: ownersOnly.kept, foundTotal: ownersOnly.total } : { enabled: false },
       listingsTotalIsLowerBound: totalIsLowerBound,
       listings: listings.map((l) => ({
