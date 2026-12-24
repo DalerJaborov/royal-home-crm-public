@@ -1,6 +1,8 @@
 import { prisma } from "../../db.js";
 import { MUST_REACH_TEXT_PREFIX } from "../mustReachTask.js";
-import { reopenMustReachAfterRobot } from "../mustReach.js";
+import { contactAfterCall, reopenMustReachAfterRobot } from "../mustReach.js";
+import { upsertAutoTask } from "../autoTasks.js";
+import { clientOptedOutOfCalls } from "../robotCallPolicy.js";
 import { logTimeline } from "../timeline.js";
 import { INCOMING_CALL_NOTE_PREFIX } from "../noContact.js";
 import { ROBOT_CONNECT_NOTE_PREFIX } from "./outboundRedialPlan.js";
@@ -37,6 +39,12 @@ export const ROBOT_TASK_TEXT: Record<RobotSide, string> = {
 };
 
 /** Итог, который записал разбор «ответил робот»: по нему его можно снять, не трогая итоги людей и ИИ. */
+/** Задача «перезвоните», если «Дозвониться» открыть нельзя (ревью #648, 3-й круг): автодозвон закрыт, клиент не теряется. */
+export const ROBOT_CALLBACK_TEXT: Record<RobotSide, string> = {
+  client: "Перезвоните клиенту: ответил его автоответчик, разговора не было",
+  unknown: "Перезвоните клиенту сами: трубку взял автоответчик (ваш на мобильном или клиента), разговора не было",
+};
+
 export const ROBOT_OUTCOME_SOURCE = "ROBOT_ANSWERED";
 
 /** Сколько назад смотреть, снимая отметку после итога агента: тот же рабочий разговор, а не прошлая неделя. */
@@ -93,12 +101,38 @@ export async function settleRobotAnsweredCall(interactionId: string, now: Date =
     data: { status: "gave_up", lastOutcome: reason, closedReason: reason, settledAt: now } });
   const text = ROBOT_TASK_TEXT[side];
   const reopened = await reopenMustReachAfterRobot(call.clientId, call.id, call.createdAt, text, now);
-  if (!reopened) {
-    // Задачи «Дозвониться» нет (или её трогать нельзя) — хотя бы запись в истории, чтобы агент видел, что разговора не было.
+  if (!reopened && !(await robotCallbackTask(call, side, now))) {
+    // Ни «Дозвониться», ни «перезвоните» ставить нельзя (исключения ниже) — хотя бы запись в истории, чтобы агент видел,
+    // что разговора не было.
     await logTimeline({ clientId: call.clientId, actor: { kind: "system", source: "robot-answered", subjectAgentId: call.agentId },
       type: "SYSTEM", notes: text });
   }
   return side;
+}
+
+/**
+ * «Дозвониться» открыть нельзя (её нет) — задача агенту «перезвоните» общим механизмом автозадач (lib/autoTasks.ts,
+ * вид no_answer_retry: одна на клиента, повтор только продлевает, гасится разговором). Не ставится, если клиент просил не
+ * звонить, в Корзине, у другого агента, задача ждёт решения руководителя, после звонка уже был контакт или у клиента
+ * есть другая живая задача.
+ */
+async function robotCallbackTask(call: { id: string; clientId: string; agentId: string | null; createdAt: Date }, side: RobotSide,
+  now: Date): Promise<boolean> {
+  const client = await prisma.client.findUnique({ where: { id: call.clientId }, select: { deletedAt: true, assignedAgentId: true } });
+  if (!client || client.deletedAt || !client.assignedAgentId) return false;
+  if (call.agentId && call.agentId !== client.assignedAgentId) return false;
+  if (await prisma.mustReachDuty.count({ where: { clientId: call.clientId, status: "proposed" } })) return false;
+  if (await contactAfterCall(call.clientId, call.id, call.createdAt)) return false;
+  const liveTask = await prisma.interaction.count({ where: { clientId: call.clientId, nextAction: { not: null }, completedAt: null,
+    taskCancelledAt: null,
+    // NOT по колонке с NULL в Prisma отбрасывает и NULL — поэтому явное «или».
+    OR: [{ autoTaskKind: null }, { autoTaskKind: { not: "no_answer_retry" } }] } });
+  if (liveTask > 0) return false;
+  if (await clientOptedOutOfCalls(call.clientId).catch(() => true)) return false;
+  const text = ROBOT_CALLBACK_TEXT[side];
+  const created = await upsertAutoTask({ clientId: call.clientId, kind: "no_answer_retry", nextAction: text, nextActionDate: now, notes: text,
+    actor: { kind: "system", source: "robot-answered", subjectAgentId: client.assignedAgentId } });
+  return !!created.interactionId;
 }
 
 /**

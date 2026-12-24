@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import bcrypt from "bcrypt";
 import { prisma } from "../src/db.js";
 import { fetchLastCallContactByClient } from "../src/lib/botPauseWatch.js";
-import { dismissRobotMarkAfterHumanOutcome, ROBOT_TASK_TEXT, settleRobotAnsweredCall } from "../src/lib/telephony/robotAnsweredSettle.js";
+import { dismissRobotMarkAfterHumanOutcome, ROBOT_CALLBACK_TEXT, ROBOT_TASK_TEXT, settleRobotAnsweredCall } from "../src/lib/telephony/robotAnsweredSettle.js";
 import { applyAiCallOutcome } from "../src/lib/aiCallOutcome.js";
 
 /**
@@ -105,8 +105,8 @@ describe("ответил робот агента — не разговор", () 
     const r = await prisma.outboundRedial.findUniqueOrThrow({ where: { id: redial.id } });
     expect(r.status).toBe("gave_up");
     expect(r.closedReason).toBe("robot_unknown");
-    // Задачи «Дозвониться» не было — запись в истории.
-    expect(await prisma.interaction.count({ where: { clientId, type: "SYSTEM", notes: ROBOT_TASK_TEXT.unknown } })).toBe(1);
+    // Задачи «Дозвониться» не было — агенту задача «перезвоните» (ревью #648, 3-й круг).
+    expect(await prisma.interaction.count({ where: { clientId, autoTaskKind: "no_answer_retry", nextAction: ROBOT_CALLBACK_TEXT.unknown, completedAt: null } })).toBe(1);
   });
 
   it("голосовая почта клиента (плечо агента — внутренний): недозвон, серия НЕ в очередь — перезванивает агент (ревью #648, 2-й круг)", async () => {
@@ -123,8 +123,51 @@ describe("ответил робот агента — не разговор", () 
     expect(r.status).toBe("done");
     expect(r.closedReason).toBe("robot_voicemail");
     expect(await prisma.outboundRedial.count({ where: { clientId, status: "pending" } })).toBe(0);
-    // Задачи «Дозвониться» не было — агенту строка в истории «перезвоните».
-    expect(await prisma.interaction.count({ where: { clientId, type: "SYSTEM", notes: ROBOT_TASK_TEXT.client } })).toBe(1);
+    // Задачи «Дозвониться» не было — агенту задача «перезвоните», клиент не теряется (ревью #648, 3-й круг).
+    expect(await prisma.interaction.count({ where: { clientId, autoTaskKind: "no_answer_retry", nextAction: ROBOT_CALLBACK_TEXT.client, completedAt: null } })).toBe(1);
+    // Повторный разбор — без дублей.
+    expect(await settleRobotAnsweredCall(vm.id)).toBeNull();
+    expect(await prisma.interaction.count({ where: { clientId, autoTaskKind: "no_answer_retry", completedAt: null } })).toBe(1);
+  });
+
+  it("ревью #648, 3-й круг, п.1: «перезвоните» не ставится — другая живая задача, контакт после звонка, карточка у другого агента", async () => {
+    const VM = ["Агент: Алло.", "Клиент: Здравствуйте! Вызываемый абонент не отвечает, оставьте сообщение после сигнала."].join("\n");
+    const open = (id: string) => prisma.interaction.count({ where: { clientId: id, autoTaskKind: "no_answer_retry", completedAt: null } });
+    // Другая живая задача у клиента — агент и так его видит.
+    const busy = await makeClient(30);
+    await prisma.interaction.create({ data: { clientId: busy, agentId, type: "MESSAGE", notes: "Своя задача", nextAction: "Отправить варианты", nextActionDate: new Date() } });
+    expect(await settleRobotAnsweredCall((await call(busy, VM, { agentLeg: "extension" })).id)).toBe("client");
+    expect(await open(busy)).toBe(0);
+    // Был разговор после звонка.
+    const talked = await makeClient(31);
+    const vmCall = await call(talked, VM, { agentLeg: "extension" });
+    await prisma.interaction.create({ data: { clientId: talked, agentId, type: "CALL", notes: "Поговорили", callAttempt: "TALKED", createdAt: new Date(Date.now() - 30_000) } });
+    expect(await settleRobotAnsweredCall(vmCall.id)).toBe("client");
+    expect(await open(talked)).toBe(0);
+    // Карточка у другого агента.
+    const moved = await makeClient(32);
+    const movedCall = await call(moved, VM, { agentLeg: "extension" });
+    const other = await prisma.agent.create({ data: { fullName: "Третий агент робот-теста", phone: `+99291${tail}2`.slice(0, 13), role: "AGENT", passwordHash: "x" } });
+    otherAgents.push(other.id);
+    await prisma.client.update({ where: { id: moved }, data: { assignedAgentId: other.id } });
+    expect(await settleRobotAnsweredCall(movedCall.id)).toBe("client");
+    expect(await open(moved)).toBe(0);
+    // Во всех случаях — строка в истории, что разговора не было.
+    for (const id of [busy, talked, moved]) {
+      expect(await prisma.interaction.count({ where: { clientId: id, type: "SYSTEM", notes: ROBOT_TASK_TEXT.client } })).toBe(1);
+    }
+  });
+
+  it("ревью #648, 3-й круг, п.2: секретарь агента + «Алло, слушаю» — робот; «я вам вчера … оставлял» + «Да, слушаю» — разговор", async () => {
+    const secretary = ["Клиент: Алло, слушаю.", "Агент: Записал, а каким именем мне подписать сообщение от вас?", "Клиент: Алло, слушаю.",
+      "Агент: Если забыли добавить что-либо важное, можете сделать это сейчас."].join("\n");
+    const robotCall = await call(await makeClient(33), secretary, { agentLeg: "mobile" });
+    expect(await settleRobotAnsweredCall(robotCall.id)).toBe("unknown");
+    expect((await prisma.interaction.findUniqueOrThrow({ where: { id: robotCall.id } })).callAttempt).toBe("AGENT_NO_PICKUP");
+    const live = ["Агент: Здравствуйте, я вам вчера на голосовую почту оставлял.", "Клиент: Да, слушаю."].join("\n");
+    const liveCall = await call(await makeClient(34), live, { agentLeg: "extension" });
+    expect(await settleRobotAnsweredCall(liveCall.id)).toBeNull();
+    expect((await prisma.interaction.findUniqueOrThrow({ where: { id: liveCall.id } })).callAttempt).toBe("TALKED");
   });
 
   it("ревью #648, 2-й круг, п.1: живой разговор «я вам вчера на голосовую почту оставлял» — «Да, слушаю» остаётся разговором", async () => {

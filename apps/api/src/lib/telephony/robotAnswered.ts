@@ -18,12 +18,14 @@
  * ДЛИНА И ЖИВОЙ ОТВЕТ (ревью #648, 2-й круг). Живой разговор «я вам вчера на голосовую почту оставлял» — «Да, слушаю» стал
  * «роботом», и автодозвон перезвонил клиенту, с которым уже поговорили. Поэтому:
  *  - робот — только монолог одного голоса или короткий звонок (до ROBOT_MAX_TALK_SEC); длина неизвестна — не решаем;
- *  - живой ответ второго голоса («слушаю», «говорите», «это я») — вето: так отвечают человеку;
+ *  - ОБМЕН — вето: после первой фразы робота второй голос что-то сказал, а «голос робота» ответил ему по существу, без
+ *    служебных фраз. Робот говорит только заготовками; одно «алло, слушаю» в ответ роботу — ещё не разговор (ревью #648,
+ *    3-й круг: секретарь агента + клиент «Алло, слушаю» — исходный случай владельца);
  *  - рассказ от первого лица о прошлом («я вам вчера … оставлял», «звонила утром») — вето: робот так не говорит;
  *  - «голосовая почта» — слово и людей, одной его мало (вторая фраза нужна).
  * Пропустить робота дешевле, чем записать живой разговор недозвоном.
  */
-import { TAJIK_OPERATOR_VOICEMAIL } from "../../ai/scenarioTranscript.js";
+import { TAJIK_LEAVE_MESSAGE, TAJIK_OPERATOR_VOICEMAIL } from "../../ai/scenarioTranscript.js";
 
 /** Дольше этого (по записи разговора) — уже разговор, а не робот, если говорил не один голос. */
 export const ROBOT_MAX_TALK_SEC = 60;
@@ -53,6 +55,8 @@ const LIKELY_PHRASES: RegExp[] = [
   /(?:отправлю|отправить|передам)\s+(?:его\s+|ему\s+)?(?:в\s+)?(?:telegram|телеграм)\p{L}*\s+(?:ваше\s+)?сообщени|(?:в\s+)?(?:telegram|телеграм)\p{L}*\s+сообщение\s+от\s+вас/iu,
   // Слово людей тоже («я вам на голосовую почту оставлял») — только вместе со второй фразой.
   /голосов(?:ой|ую|ая)\s+(?:почт|ящик)/iu,
+  // «Паём гузоред» — таджикское «оставьте сообщение».
+  ...TAJIK_LEAVE_MESSAGE.map((source) => new RegExp(source, "iu")),
   /не\s+расслышал[аи]?,?\s+повторите/iu,
 ];
 
@@ -68,12 +72,14 @@ const HUMAN_PHRASES = new RegExp([
   "(?:^|[^\\p{L}])(?:вчера|позавчера|дирӯз)(?![\\p{L}])",
 ].join("|"), "iu");
 
-/**
- * Живой ответ второго голоса: так отвечают человеку, который заговорил, а не записи («Да, слушаю», «говорите», «это я»).
- * Растерянность перед роботом («Алло», «Кто вы?», «Не понял») — не вето.
- */
-const LIVE_REPLY =
-  /(?:^|[^\p{L}])(?:слушаю|слушаем|говорите|это\s+я|гӯш\s+мекунам|гуш\s+мекунам|гап\s+занед)(?![\p{L}])/iu;
+/** Пустые слова: «алло», «да», «слушаю» — так встречают и робота; разговором они не делают. */
+const FILLER_WORD = /^(?:алло|ало|да|ага|угу|слушаю|слушаем|говорите|здравствуйте|привет|салом|ҳа|бале|хуб|хорошо|ладно|ок|нет|это|я|кто|вы|что)$/iu;
+
+/** Реплика по существу: хотя бы три слова, и не все из них пустые. */
+function substantive(line: string): boolean {
+  const words = line.toLowerCase().match(/\p{L}+/gu) ?? [];
+  return words.length >= 3 && words.some((w) => !FILLER_WORD.test(w));
+}
 
 const LINE = /^\s*([А-ЯЁA-Z][^:\n]{0,20}):\s*(.*)$/u;
 
@@ -102,12 +108,14 @@ export function detectRobotAnswer(transcript: string | null | undefined, opts: {
   const text = (transcript ?? "").trim();
   if (!text) return null;
   const bySpeaker = new Map<string, string[]>();
+  const sequence: Array<{ who: string; said: string }> = [];
   for (const raw of text.split(/\n+/u)) {
     const m = LINE.exec(raw);
     const who = m ? m[1].trim().toLowerCase() : "?";
     const said = (m ? m[2] : raw).trim();
     if (!said || /^[?.…\s]*$/u.test(said)) continue;
     bySpeaker.set(who, [...(bySpeaker.get(who) ?? []), said]);
+    sequence.push({ who, said });
   }
   const voices = [...bySpeaker.entries()].map(([who, lines]) => ({ who, lines, ...evidenceOf(lines) }));
   const withRobot = voices.filter((v) => v.certain > 0 || v.likely > 0);
@@ -120,7 +128,23 @@ export function detectRobotAnswer(transcript: string | null | undefined, opts: {
   if (!monologue) {
     const d = opts.durationSec;
     if (typeof d !== "number" || !Number.isFinite(d) || d > ROBOT_MAX_TALK_SEC) return null;
-    if (voices.some((v) => v !== robot && v.lines.some((line) => LIVE_REPLY.test(line)))) return null;
+    if (exchangeAfterRobot(sequence, robot.who)) return null;
   }
   return { certain: robot.certain, likely: robot.likely, monologue };
+}
+
+/**
+ * Обмен после первой фразы робота: второй голос сказал что-то, и «голос робота» ответил ему по существу без служебных
+ * фраз — так разговаривают люди. Чистая.
+ */
+function exchangeAfterRobot(sequence: ReadonlyArray<{ who: string; said: string }>, robotWho: string): boolean {
+  const isRobotLine = (said: string) => evidenceOf([said]).certain + evidenceOf([said]).likely > 0;
+  const first = sequence.findIndex((l) => l.who === robotWho && isRobotLine(l.said));
+  if (first < 0) return false;
+  let otherSpoke = false;
+  for (const line of sequence.slice(first + 1)) {
+    if (line.who !== robotWho) { otherSpoke = true; continue; }
+    if (otherSpoke && !isRobotLine(line.said) && substantive(line.said)) return true;
+  }
+  return false;
 }

@@ -273,16 +273,8 @@ export async function reopenMustReachDuty(db: Pick<TxClient, "mustReachDuty">, i
  *  - у клиента уже есть новая живая задача.
  * Пропущенные дни (missedDays) не обнуляются: робот — не новая задача, а та же, не исполненная.
  */
-export async function reopenMustReachAfterRobot(clientId: string, callId: string, callAt: Date, text: string, now: Date = new Date()): Promise<boolean> {
-  const settings = await loadMustReachSettings();
-  if (!settings.enabled) return false;
-  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { deletedAt: true, assignedAgentId: true } });
-  if (!client || client.deletedAt) return false;
-  const duty = await prisma.mustReachDuty.findFirst({ where: { clientId }, orderBy: { createdAt: "desc" },
-    select: { id: true, status: true, closeReason: true, closedAt: true, interactionId: true, agentId: true } });
-  if (!duty?.interactionId || duty.status === "proposed") return false;
-  if (duty.agentId && duty.agentId !== client.assignedAgentId) return false;
-  if (duty.status === "closed" && !(duty.closeReason === "talked" && duty.closedAt && duty.closedAt.getTime() >= callAt.getTime())) return false;
+/** После звонка с клиентом уже говорили: разговор без отметки робота, итог агента (не «не ответил») или показ. */
+export async function contactAfterCall(clientId: string, callId: string, callAt: Date): Promise<boolean> {
   const laterContact = await prisma.interaction.count({
     where: {
       clientId,
@@ -295,7 +287,20 @@ export async function reopenMustReachAfterRobot(clientId: string, callId: string
       ],
     },
   });
-  if (laterContact > 0) return false;
+  return laterContact > 0;
+}
+
+export async function reopenMustReachAfterRobot(clientId: string, callId: string, callAt: Date, text: string, now: Date = new Date()): Promise<boolean> {
+  const settings = await loadMustReachSettings();
+  if (!settings.enabled) return false;
+  const client = await prisma.client.findUnique({ where: { id: clientId }, select: { deletedAt: true, assignedAgentId: true } });
+  if (!client || client.deletedAt) return false;
+  const duty = await prisma.mustReachDuty.findFirst({ where: { clientId }, orderBy: { createdAt: "desc" },
+    select: { id: true, status: true, closeReason: true, closedAt: true, interactionId: true, agentId: true } });
+  if (!duty?.interactionId || duty.status === "proposed") return false;
+  if (duty.agentId && duty.agentId !== client.assignedAgentId) return false;
+  if (duty.status === "closed" && !(duty.closeReason === "talked" && duty.closedAt && duty.closedAt.getTime() >= callAt.getTime())) return false;
+  if (await contactAfterCall(clientId, callId, callAt)) return false;
   const agent = duty.agentId ? await prisma.agent.findUnique({ where: { id: duty.agentId }, select: { weeklyDaysOff: true } }) : null;
   const window = mustReachWindow(now, settings.hours, calendarOf(settings, agent));
   return prisma.$transaction(async (tx) => {

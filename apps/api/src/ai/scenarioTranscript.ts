@@ -26,8 +26,12 @@ export const TAJIK_OPERATOR_VOICEMAIL: readonly string[] = [
   `${BW}абонент${EW}.{0,30}${BW}дастрас${EW}.{0,10}${BW}нест`,
   `${BW}муш(?:о)?тар(?:ӣ|и)\\p{L}*.{0,40}${BW}дастрас${EW}.{0,10}${BW}нест`,
   `${BW}пас${EW}.{0,5}${BW}аз${EW}.{0,5}${BW}сигнал`,
-  `${BW}паём${EW}.{0,30}${BW}гузоред`,
   `${BW}хомӯш${EW}.{0,30}${BW}муштарӣ`,
+];
+
+/** «Паём гузоред» — как русское «оставьте сообщение»: так говорят и люди, детектору робота одной мало (ревью #648). */
+export const TAJIK_LEAVE_MESSAGE: readonly string[] = [
+  `${BW}паём${EW}.{0,30}${BW}гузоред`,
 ];
 
 const VOICEMAIL_RE = new RegExp(
@@ -39,6 +43,7 @@ const VOICEMAIL_RE = new RegExp(
     `${BW}вне${EW}.{0,10}${BW}зоны${EW}.{0,10}${BW}действия`,
     `${BW}номер${EW}.{0,20}${BW}не${EW}.{0,10}${BW}обслуживается`,
     ...TAJIK_OPERATOR_VOICEMAIL,
+    ...TAJIK_LEAVE_MESSAGE,
   ].join("|"),
   "iu"
 );
