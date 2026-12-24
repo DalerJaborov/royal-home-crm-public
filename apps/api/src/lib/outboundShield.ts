@@ -1078,7 +1078,7 @@ async function recordFire(
       const alreadyOurs = before && customerShieldPauseMatches(current.pauseFence, before.fence);
       const changed = before && before.ownerMode !== "HUMAN" && !before.closedAt
         ? await tx.botConversation.updateMany({ where: { id: before.fence.nativeId!, endpointScopeId: key.endpointScopeId,
-          propertyChatAgentId: null, optedOutAt: null,
+          propertyChatAgentId: null,
           ...(alreadyOurs ? { pausedUntil: current.pausedUntil, botPausedAt: current.pausedAt }
             : { OR: [{ pausedUntil: null }, { pausedUntil: { lte: now } }] }) },
           data: { pausedUntil: until, botPausedAt: now } }) : { count: 0 };

@@ -81,8 +81,15 @@ export function mustReachTaskTextFrom(generatorText: string): string {
   return `${MUST_REACH_TEXT_PREFIX}: ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 }
 
-/** Для тех, кто читает без транзакции (уборка подсказок): id задач «Дозвониться», которые трогать нельзя. */
-export async function liveMustReachTaskIds(clientId: string): Promise<string[]> {
-  const live = await liveMustReachTask(prisma, clientId);
-  return live ? [live.interactionId] : [];
+/**
+ * Станция (автодозвон «CRM перезвонит сама») этому клиенту новую серию не ставит: 3 рабочих дня без ответа
+ * (предложение «закрыть», lib/mustReach.ts) или клиент после обращения просил не звонить (дверь отказа
+ * lib/robotCallPolicy.ts, поток O 24.12). Только для клиентов с живой задачей «Дозвониться» — остальных не касается.
+ */
+export async function mustReachStationHold(clientId: string): Promise<boolean> {
+  const duty = await prisma.mustReachDuty.findFirst({ where: { clientId, status: { not: "closed" } }, select: { status: true, triggerAt: true } });
+  if (!duty) return false;
+  if (duty.status === "proposed") return true;
+  const { hasOptedOutOfContact } = await import("./robotCallPolicy.js");
+  return hasOptedOutOfContact({ clientId }, duty.triggerAt, true).catch(() => false);
 }

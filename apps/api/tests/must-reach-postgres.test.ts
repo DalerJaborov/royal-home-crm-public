@@ -209,6 +209,18 @@ describe("Postgres: от заявки до закрытия", () => {
     expect(await duty(c.id)).toMatchObject({ status: "closed", closeReason: "refused" });
   });
 
+  it("«не звоните» (без «не пишите») — задача не закрывается, а становится «напишите клиенту»; станция ему не звонит", async () => {
+    const c = await client();
+    await mr.runMustReachTick();
+    await prisma.botConversation.create({ data: { channel: "WHATSAPP", subscriberId: `mr-nocall-${stamp}-${seq}`, clientId: c.id,
+      messages: [], noCallAt: new Date(Date.now() + 1000) } });
+    await mr.runMustReachTick();
+    expect(await duty(c.id)).toMatchObject({ status: "open" });
+    expect((await reachTasks(c.id))[0]!.nextAction).toBe(mr.MUST_REACH_NO_CALL_TEXT);
+    const { mustReachStationHold } = await import("../src/lib/mustReachTask.js");
+    expect(await mustReachStationHold(c.id)).toBe(true);
+  });
+
   it("Корзина закрывает; возвращённая из Корзины карточка без нового обращения задачу не получает", async () => {
     const c = await client();
     await mr.runMustReachTick();

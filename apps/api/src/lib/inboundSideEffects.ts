@@ -49,6 +49,7 @@ import { returningAgentStillAvailable } from "./returningClientRouting.js";
 import { recordAudienceMessage } from "./audienceHeatmap.js";
 import { linkContactProfileToClient, recordContactTurn } from "./contactProfiles.js";
 import { tryHandleDealReviewReply } from "./dealReviewIntake.js";
+import { recordCustomerOptOut } from "./customerOptOut.js";
 import {
   findClientByPhoneDigits,
   linkWhatsAppConversationToClient,
@@ -78,6 +79,8 @@ export interface InboundSideEffectsInput {
   /** Повтор уже записанного сообщения (повтор зависшего хода, 27.11.2026): агент и хозяин объекта уже получили пуш
    *  при его приходе — повтор их не дублирует (раньше каждые 30 минут, пока повтор шёл). Карточка и досье — как обычно. */
   replay?: boolean;
+  /** Время этого сообщения (ядро — приём вебхука, старый ход — начало хода): отметка «не писать» снимается только старше него. */
+  at?: Date;
 }
 
 export type InboundSideEffectsResult =
@@ -149,6 +152,12 @@ export async function applyInboundSideEffects(input: InboundSideEffectsInput): P
   }
 
   if (conversation.contactProfileId && clientId) await linkContactProfileToClient(conversation.contactProfileId, clientId);
+  // «Не пишите мне» / новое обращение после отказа — одна дверь отметки для обоих мозгов (поток O, 24.12.2026,
+  // lib/customerOptOut.ts). Повтор зависшего хода — не новое сообщение: отметку не трогает.
+  if (!input.replay) {
+    await recordCustomerOptOut({ conversationId: input.conversationId, text, at: input.at ?? new Date() }).catch((err) =>
+      console.error("[opt-out] отметка отказа:", err instanceof Error ? err.message : err));
+  }
   if (input.countAudience !== false) void recordAudienceMessage(input.channel);
   if (conversation.contactProfileId) {
     await recordContactTurn({

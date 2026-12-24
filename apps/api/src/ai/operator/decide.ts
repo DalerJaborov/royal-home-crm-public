@@ -726,7 +726,10 @@ export function decide(prev: OperatorState, u: Understanding, ctx: OperatorConte
   const factsStep = facts ? propertyFactsStep(s, u, facts, language, !propertyLineComing) : null;
 
   // ── «не звоните, я просто смотрю» (случай 25): номер больше не просим ─────
-  if (u.callback.noCall && !u.phone) {
+  // Номер уже известен (WhatsApp) и человек сказал о деле («Хочу продать квартиру, 2 комнаты» + «Не звоните мне»): это
+  // обычный ход с заявкой — агент НАПИШЕТ (lead_text_only ниже), звонка не обещаем и номер не просим (ревью 24.12.2026).
+  if (u.callback.noCall && !u.phone && ctx.phoneKnown && (s.role === "buyer" || s.role === "seller")) s.noCall = true;
+  else if (u.callback.noCall && !u.phone) {
     s.noCall = true;
     if (!said("no_call_ack")) flow.push(draft("no_call_ack"));
     // Повторное «не звоните» без номера: ответа нет — человек узнаёт (ревью #333, третий круг).

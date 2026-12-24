@@ -434,6 +434,14 @@ async function settleLiveDuties(now: Date): Promise<number> {
       })) closed++;
       continue;
     }
+    // «Не звоните» (без «не пишите»): задача не закрывается, а становится «напишите клиенту» — станция ему не звонит
+    // (дверь отказа, lib/robotCallPolicy.ts), агент переписывается (решение 24.12, поток O).
+    if (client && duty.interactionId && (await clientAskedNoCalls(client.id, duty.triggerAt))) {
+      await prisma.interaction.updateMany({
+        where: { id: duty.interactionId, completedAt: null, NOT: { nextAction: MUST_REACH_NO_CALL_TEXT } },
+        data: { nextAction: MUST_REACH_NO_CALL_TEXT },
+      });
+    }
     // Карточку передали другому агенту — задача уходит вместе с ней (сама передача — существующим путём).
     if (client && client.assignedAgentId && client.assignedAgentId !== duty.agentId) {
       await prisma.mustReachDuty.update({ where: { id: duty.id }, data: { agentId: client.assignedAgentId } });
@@ -451,6 +459,13 @@ async function settleLiveDuties(now: Date): Promise<number> {
 async function clientRefusedContact(clientId: string, since: Date): Promise<boolean> {
   return hasOptedOutOfContact({ clientId }, since).catch(() => false);
 }
+
+/** Клиент просил не звонить (в переписке после обращения): «не пишите» уже обработано выше как отказ. */
+async function clientAskedNoCalls(clientId: string, since: Date): Promise<boolean> {
+  return hasOptedOutOfContact({ clientId }, since, true).catch(() => false);
+}
+
+export const MUST_REACH_NO_CALL_TEXT = `${MUST_REACH_TEXT_PREFIX}: клиент просит не звонить — напишите ему в переписке`;
 
 /** В переписке сотрудник написал клиенту после обращения, и клиент ему ответил. Чистая. */
 export function clientAnsweredStaff(messages: unknown, since: Date): boolean {

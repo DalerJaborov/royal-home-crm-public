@@ -95758,7 +95758,7 @@
           },
           {
            "k": "if",
-           "t": "\"optedOutAt\" in conv && conv.optedOutAt",
+           "t": "(\"optedOutAt\" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram ? { clientId: \"clientId\" in …",
            "a": [],
            "c": [
             {
@@ -96779,7 +96779,7 @@
             },
             {
              "k": "if",
-             "t": "!fresh || (fresh.pausedUntil && fresh.pausedUntil.getTime() > Date.now()) || fresh.optedOutAt || fresh.follow…",
+             "t": "!fresh || (fresh.pausedUntil && fresh.pausedUntil.getTime() > Date.now()) || fresh.optedOutAt || (await initi…",
              "a": [],
              "c": [
               {
@@ -123587,6 +123587,21 @@
             },
             {
              "k": "if",
+             "t": "await initiativeOptedOut({ clientId: showing.clientId, conversationId: target.kind === \"bot\" ? target.id : nu…",
+             "a": [],
+             "c": [
+              {
+               "k": "do",
+               "t": "continue;",
+               "a": [
+                "переходит к следующему"
+               ],
+               "c": []
+              }
+             ]
+            },
+            {
+             "k": "if",
              "t": "isMessagingWindowClosedFor(target.kind === \"bot\" ? target.channel : \"\", await lastClientMessageAt(target))",
              "a": [],
              "c": [
@@ -136134,7 +136149,7 @@
     },
     {
      "k": "if",
-     "t": "!conversation || conversation.optedOutAt",
+     "t": "!conversation",
      "a": [],
      "c": [
       {
@@ -138659,31 +138674,16 @@
     },
     {
      "k": "if",
-     "t": "target.kind === \"bot\"",
+     "t": "await initiativeOptedOut({ clientId: client.id, conversationId: target.kind === \"bot\" ? target.id : null })",
      "a": [],
      "c": [
       {
        "k": "do",
-       "t": "const conversation = await prisma.botConversation.findUnique({ where: { id: target.id }, select: { optedOutAt…",
+       "t": "return;",
        "a": [
-        "читает в базе: botConversation"
+        "дальше не идёт, ничего не меняя"
        ],
        "c": []
-      },
-      {
-       "k": "if",
-       "t": "conversation?.optedOutAt",
-       "a": [],
-       "c": [
-        {
-         "k": "do",
-         "t": "return;",
-         "a": [
-          "дальше не идёт, ничего не меняя"
-         ],
-         "c": []
-        }
-       ]
       }
      ]
     },

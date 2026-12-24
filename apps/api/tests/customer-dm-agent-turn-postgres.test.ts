@@ -544,7 +544,8 @@ describe("actual durable DM common core", () => {
     expect(decodeCustomerOutboxPayload(rows[0]).kind).toBe("text");
     expect(f.io).not.toContain("meta-image");
   });
-  it("plans the approved Instagram buyer-guide link after text, then suppresses it if the native opt-out changes", async () => {
+  // 24.12.2026 (поток O): «не пишите мне» больше не запрет ответа, а только нашей инициативы — хвост ответа гасит пауза сотрудника.
+  it("plans the approved Instagram buyer-guide link after text, then suppresses it if an employee pauses the chat", async () => {
     await withLiveGuide(async () => {
       await ownBuyerGuide();
       const f = await fixture("Хочу памятку по документам для покупки квартиры");
@@ -560,7 +561,7 @@ describe("actual durable DM common core", () => {
       expect(link).toMatchObject({ kind: "link", url: expect.stringMatching(/^https:\/\/crm-media\.synthetic\.example\/uploads\/msg-files\/customer-approved-/u),
         mediaWitness: { approvedFile: { sha256: expect.any(String), sourceId: expect.any(String), deliveryKind: "link" } } });
       expect(await dispatchCustomerOutboxPart(parts[0].id)).toEqual({ status: "accepted" });
-      await prisma.botConversation.update({ where: { id: parts[0].originalNativeId }, data: { optedOutAt: new Date() } });
+      await prisma.botConversation.update({ where: { id: parts[0].originalNativeId }, data: { pausedUntil: new Date(Date.now() + 60 * 60_000) } });
       expect(await dispatchCustomerOutboxPart(parts[1].id)).toEqual({ status: "suppressed" });
       expect(f.io.filter(value => value === "meta-text")).toHaveLength(1);
       expect(f.io).not.toContain("guide-link");
@@ -921,14 +922,9 @@ describe("actual durable DM common core", () => {
       expect(b.f.io).not.toContain("meta-image");
     });
   });
-  it("suppresses queued property images when customer opt-out or a manual pause is set after text acceptance", async () => {
+  // 24.12.2026 (поток O): отметка «не пишите мне» — запрет нашей инициативы, а не ответа; хвост ответа гасит пауза сотрудника.
+  it("suppresses queued property images when a manual pause is set after text acceptance", async () => {
     await withLivePhotoPolicy(async () => {
-      const optedOut = await mediaPlannedTurn();
-      expect(await dispatchCustomerOutboxPart(optedOut.parts[0].id)).toEqual({ status: "accepted" });
-      await prisma.botConversation.update({ where: { id: optedOut.parts[0].originalNativeId }, data: { optedOutAt: new Date() } });
-      expect(await dispatchCustomerOutboxPart(optedOut.parts[1].id)).toEqual({ status: "suppressed" });
-      expect(optedOut.f.io).not.toContain("meta-image");
-
       const paused = await mediaPlannedTurn();
       expect(await dispatchCustomerOutboxPart(paused.parts[0].id)).toEqual({ status: "accepted" });
       await prisma.botConversation.update({ where: { id: paused.parts[0].originalNativeId },
@@ -1276,5 +1272,32 @@ describe("never silence (16.11.2026)", () => {
     f.setReplies([[{ text: JSON.stringify({ kind: "escalate", reason: "needs_staff" }) }]]);
     expect(await runCustomerDmAgentTurn(f.eventKey)).toMatchObject({ status: "held" });
     expect(await prisma.customerOutboxPart.count({ where: { ticketEventKey: f.eventKey } })).toBe(0);
+  });
+});
+
+describe("«не пишите мне»: голосовое снимает отметку так же, как текст (ревью 24.12.2026)", () => {
+  it("отмеченный клиент присылает голосовое «хочу двухкомнатную, сколько стоит?» — отметка снята по расшифровке", async () => {
+    const observation = await import("../src/lib/customerAgentMediaObservation.js");
+    const actualOpen = runtimeModule.openPinnedCustomerAgentRuntime;
+    let markEvent = "";
+    const open = vi.spyOn(runtimeModule, "openPinnedCustomerAgentRuntime").mockImplementation(async input => {
+      const result = await actualOpen(input);
+      if (result.status === "ready") result.runtime.mediaEnabled = true;
+      // Диалог заводится в начале хода; отметка «давно отказался» — до шага отказа, как у живого клиента.
+      const row = await prisma.customerPropertyIngressTicket.findUnique({ where: { eventKey: markEvent }, select: { conversationId: true } });
+      if (row?.conversationId) await prisma.botConversation.update({ where: { id: row.conversationId }, data: { optedOutAt: new Date(Date.now() - 60 * 60_000) } });
+      return result;
+    });
+    const heard = vi.spyOn(observation, "loadCustomerAgentMediaObservation").mockResolvedValue({ language: "ru",
+      transcript: "Хочу двухкомнатную квартиру в Сино, сколько стоит?", subject: "not_visible", visible: [], readableText: "", speech: "clear" });
+    try {
+      const f = await fixture("", false, "WHATSAPP", true);
+      markEvent = f.eventKey;
+      f.setReplies([[{ text: JSON.stringify({ kind: "clarify", refs: [], social: "none", question: "clarify_previous" }) }]]);
+      await runCustomerDmAgentTurn(f.eventKey);
+      expect(heard).toHaveBeenCalled();
+      const ticket = await prisma.customerPropertyIngressTicket.findUniqueOrThrow({ where: { eventKey: f.eventKey } });
+      expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: ticket.conversationId! }, select: { optedOutAt: true } })).optedOutAt).toBeNull();
+    } finally { open.mockRestore(); heard.mockRestore(); }
   });
 });

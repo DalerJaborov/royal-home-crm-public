@@ -1,7 +1,7 @@
 import { normalizeCompanyHolidays, normalizeDaysOff, REDIAL_MAX_DIALS } from "@royal-home/shared";
 import { prisma } from "../../db.js";
 import { closeAutoTasks, upsertAutoTask } from "../autoTasks.js";
-import { MUST_REACH_TASK_KIND, mustReachTaskTextFrom } from "../mustReachTask.js";
+import { MUST_REACH_TASK_KIND, mustReachStationHold, mustReachTaskTextFrom } from "../mustReachTask.js";
 import { describeError } from "../describeError.js";
 import { dushanbeDateString, dushanbeStartOfToday } from "../dushanbeTime.js";
 import { logSystemError } from "../systemError.js";
@@ -261,8 +261,8 @@ export async function closeOutboundRedialByAgent(clientId: string, reason: strin
  */
 export async function enqueueOutboundRedial(clientId: string, plan: NoAnswerRedialPlan): Promise<boolean> {
   try {
-    // 3 рабочих дня без ответа (lib/mustReach.ts, предложение «закрыть»): станция этому клиенту больше не звонит.
-    if (plan.step.kind === "call" && (await prisma.mustReachDuty.count({ where: { clientId, status: "proposed" } })) > 0) return true;
+    // Задача «Дозвониться»: 3 рабочих дня без ответа или «не звоните» — станция этому клиенту не звонит (mustReachTask.ts).
+    if (plan.step.kind === "call" && (await mustReachStationHold(clientId))) return true;
     const existing = await prisma.outboundRedial.findFirst({ where: { clientId, status: "pending" }, select: { id: true } });
     if (plan.step.kind === "whatsapp") {
       if (existing) await closeRow(existing.id, "gave_up", `whatsapp_${plan.step.why}`);

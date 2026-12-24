@@ -145,7 +145,8 @@ export type CustomerFenceResult =
   | { status: "current"; snapshot: CustomerStateSnapshot }
   | { status: "stale" | "denied"; reason: string };
 function permitted(row: StateRow, snapshot: CustomerStateSnapshot, purpose: CustomerFencePurpose, now: number): boolean {
-  if (row.legacyBotEnabled !== true || snapshot.closedAt || snapshot.ownerMode !== "BOT" || row.optedOutAt || row.propertyChatAgentId ||
+  // optedOutAt здесь не запрет (поток O, 24.12.2026): «не пишите мне» закрывает только нашу инициативу (lib/customerOptOut.ts).
+  if (row.legacyBotEnabled !== true || snapshot.closedAt || snapshot.ownerMode !== "BOT" || row.propertyChatAgentId ||
       (row.pausedUntil && row.pausedUntil.getTime() > now) || row.clientDeletedAt || row.profileMergedIntoId) return false;
   if (row.scopeAccountId ? row.accountEnabled !== true : (row.channel !== "WEBSITE" && row.installedTransportCurrent !== true)) return false;
   if (snapshot.ownerLeaseUntil && Date.parse(snapshot.ownerLeaseUntil) <= now) return false;
@@ -280,7 +281,7 @@ export async function activateCustomerInquiryForInput(input: AuthenticatedCustom
   if (ticket.scopeKey !== scopeKey || ticket.eventKey !== eventKey || ticket.accountId !== endpoint.accountId ||
       (ticket.endpointScopeId && ticket.endpointScopeId !== endpoint.endpointScopeId)) return null;
   const value = await readState(db, { conversationId: ticket.conversationId }, true);
-  if (!value || value.row.legacyBotEnabled !== true || value.state.snapshot.closedAt || value.row.optedOutAt || value.row.propertyChatAgentId ||
+  if (!value || value.row.legacyBotEnabled !== true || value.state.snapshot.closedAt || value.row.propertyChatAgentId ||
       (evidence.provenance === "meta_signature" && evidence.issuerScopeRevision !== value.state.snapshot.fence.scopeRevision) ||
       (value.row.pausedUntil && value.row.pausedUntil.getTime() > Date.now()) ||
       value.state.snapshot.fence.ownerToken !== null || value.state.snapshot.fence.ownershipEpoch !== "0" ||

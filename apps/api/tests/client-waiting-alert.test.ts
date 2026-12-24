@@ -14,6 +14,7 @@ vi.mock("../src/lib/automationSwitches.js", async (importOriginal) => {
 });
 
 const { prisma } = await import("../src/db.js");
+const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
 const { alertClientWaiting, runClientSilenceSweep, waitingEpisodeOf, CLIENT_WAITING_MINUTES, repeatClientWaiting, CLIENT_WAITING_REPEAT_MINUTES } = await import(
   "../src/lib/clientWaitingAlert.js"
 );
@@ -215,16 +216,29 @@ describe("alertClientWaiting — «передать сотруднику» бе�
     expect(ownPush(id)).toHaveLength(1);
   });
 
-  it("отписка глушит только напоминания бота (silence, follow_up); клиент в корзине — `excluded` (ревью 0e463b02 N5)", async () => {
+  // 24.12.2026 (поток O, ревью): отметка глушит только «напомнить» (follow_up и повтор); «клиент ждёт» (silence) по его
+  // собственному новому сообщению идёт. Тихий ход на повтор отказа сигнала не даёт (quietDecision, тест ниже).
+  it("отписка глушит только напоминание (follow_up); клиент в корзине — `excluded` (ревью 0e463b02 N5)", async () => {
     const id = await conversation([{ role: "user", content: "стоп", at: minutesAgo(40) }]);
     await prisma.botConversation.update({ where: { id }, data: { optedOutAt: new Date() } });
-    expect(await alertClientWaiting({ conversationId: id, trigger: "silence" })).toBe("excluded");
+    expect(await alertClientWaiting({ conversationId: id, trigger: "follow_up", since: new Date(minutesAgo(40)) })).toBe("excluded");
     const trashed = await conversation([{ role: "user", content: "алло", at: minutesAgo(40) }]);
     const row = await prisma.botConversation.findUniqueOrThrow({ where: { id: trashed }, select: { clientId: true } });
     await prisma.client.update({ where: { id: row.clientId! }, data: { deletedAt: new Date() } });
     expect(await alertClientWaiting({ conversationId: trashed, trigger: "handover", why: "x" })).toBe("excluded");
     expect(ownPush(id)).toHaveLength(0);
     expect(ownPush(trashed)).toHaveLength(0);
+  });
+
+  it("отмеченный «не пишите мне» сам спросил и ждёт 30+ мин — сторож «клиент ждёт» сигналит; тихий ход на повтор отказа — нет (ревью 24.12)", async () => {
+    const asked = await conversation([{ role: "user", content: "а есть двушка в Сино?", at: minutesAgo(40) }]);
+    await prisma.botConversation.update({ where: { id: asked }, data: { optedOutAt: new Date(minutesAgo(120)), lastMessageAt: new Date(minutesAgo(40)) } });
+    const quiet = await conversation([{ role: "assistant", content: OPT_OUT_REPLY_LINES.ru, at: minutesAgo(60), by: { kind: "bot" } },
+      { role: "user", content: "не пишите мне", at: minutesAgo(40), quietDecision: "opt_out" }]);
+    await prisma.botConversation.update({ where: { id: quiet }, data: { optedOutAt: new Date(minutesAgo(120)), lastMessageAt: new Date(minutesAgo(40)) } });
+    await runClientSilenceSweep();
+    expect(ownPush(asked).length).toBeGreaterThan(0);
+    expect(ownPush(quiet)).toHaveLength(0);
   });
 
   it("отписавшийся клиент, который сам ждёт человека (handover), — сигнал сотруднику идёт: отписка = «бот не пишет первым»", async () => {

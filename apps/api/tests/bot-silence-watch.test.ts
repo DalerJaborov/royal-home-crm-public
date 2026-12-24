@@ -288,6 +288,13 @@ describe("runBotSilenceWatchTick: на базе", () => {
     expect((await alertsOf(`bot-silence-${incident.id}`))[0].body).toContain("в Instagram Арван с 15:30. Без ответа уже 3 человека.");
   });
 
+  it("отмеченный «не пишите мне» сам спросил и ждёт — считается (ревью 24.12)", async () => {
+    await waitingChat({ waitMs: -30 * MIN, optedOut: true });
+    await waitingChat({ waitMs: -25 * MIN });
+    await waitingChat({ waitMs: -20 * MIN });
+    expect(await runBotSilenceWatchTick(T)).toEqual({ action: "open", alerted: true });
+  });
+
   it("текст не лёг в переписку, переписка новая и без даты последнего сообщения — сторож видит по сообщению ядра", async () => {
     for (const ms of [-40, -30, -20]) await waitingChat({ channel: "WHATSAPP", messages: [], noLastMessageAt: true, heldCode: "turn_unavailable", ticketMs: ms * MIN });
     expect(await runBotSilenceWatchTick(T)).toEqual({ action: "open", alerted: true });
@@ -302,9 +309,11 @@ describe("runBotSilenceWatchTick: на базе", () => {
     expect(await runBotSilenceWatchTick(T)).toEqual({ action: "none", alerted: false });
   });
 
-  it("пауза бота, отписка, намеренное молчание, переписка сотрудника — не считаются", async () => {
+  // 24.12.2026 (поток O): «не пишите мне» само по себе больше не исключает; не считается ТИХИЙ ход на повтор отказа.
+  it("пауза бота, тихий ход на повтор отказа, намеренное молчание, переписка сотрудника — не считаются", async () => {
     await waitingChat({ waitMs: -30 * MIN, paused: true });
-    await waitingChat({ waitMs: -28 * MIN, optedOut: true });
+    await waitingChat({ waitMs: -28 * MIN, optedOut: true,
+      messages: [{ role: "user", content: "не пишите мне", at: iso(-28 * MIN), quietDecision: "opt_out" }] });
     await waitingChat({ waitMs: -26 * MIN, heldCode: "own_account" });
     await waitingChat({ waitMs: -24 * MIN, heldCode: "spam_muted_no_reply" });
     await waitingChat({ waitMs: -22 * MIN, humanAnsweredMs: -3 * 60 * MIN });

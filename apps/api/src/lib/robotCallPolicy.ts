@@ -163,7 +163,9 @@ export async function hasOptedOutOfContact(
     contactProfileId?: string | null;
   },
   /** Учитывать только просьбы ПОЗЖЕ этого момента (после разрешения руководства). */
-  after?: Date | null
+  after?: Date | null,
+  /** Для звонка: и голый отказ от звонка в переписке (noCallAt, ревью 24.12.2026), не только «не пишите». */
+  calls = false
 ): Promise<boolean> {
   const or: Array<Record<string, unknown>> = [];
   if (target.conversationId) or.push({ id: target.conversationId });
@@ -174,8 +176,9 @@ export async function hasOptedOutOfContact(
   if (target.contactProfileId) or.push({ contactProfileId: target.contactProfileId });
   if (or.length === 0) return false;
 
+  const moment = after ? { gt: after } : { not: null };
   const found = await prisma.botConversation.findFirst({
-    where: { optedOutAt: after ? { gt: after } : { not: null }, OR: or },
+    where: calls ? { AND: [{ OR: or }, { OR: [{ optedOutAt: moment }, { noCallAt: moment }] }] } : { optedOutAt: moment, OR: or },
     select: { id: true },
   });
   return found !== null;
@@ -245,10 +248,10 @@ async function storedStopReason(target: Omit<RobotCallTarget, "kind" | "now">): 
   if (own.conversationId || own.contactProfileId) {
     const ownClient = await clientOfConversation(own);
     const ownAllowedAt = ownClient ? allowedAt.get(ownClient) ?? (await robotCallAllowMoments([ownClient])).get(ownClient) ?? null : null;
-    if (await hasOptedOutOfContact(own, ownAllowedAt)) return "opted_out";
+    if (await hasOptedOutOfContact(own, ownAllowedAt, true)) return "opted_out";
   }
   for (const clientId of clientIds) {
-    if (await hasOptedOutOfContact({ clientId }, allowedAt.get(clientId) ?? null)) return "opted_out";
+    if (await hasOptedOutOfContact({ clientId }, allowedAt.get(clientId) ?? null, true)) return "opted_out";
   }
   return null;
 }

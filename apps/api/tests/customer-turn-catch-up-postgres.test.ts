@@ -173,7 +173,8 @@ async function heldDuringPause(text: string, pauseMs = 3_000) {
 }
 const setSwitch = (on: boolean) => prisma.settings.update({ where: { id: "singleton" }, data: { botCatchUpEnabled: on } });
 
-it("«Бессрочно», «не пишите мне» и выключенный рубильник: бот не догоняет; всё снято — догоняет", async () => {
+// 24.12.2026 (поток O, ревью): «не пишите мне» — отказ от НАШЕЙ инициативы; собственное сообщение человека бот догоняет.
+it("«Бессрочно» и выключенный рубильник: бот не догоняет; сняты — догоняет, и отметка «не пишите мне» не мешает", async () => {
   const { conversationId, asked } = await heldDuringPause("Нархи хонаи дуҳуҷрагӣ чанд аст?");
   const tick = () => runCustomerTurnCatchUpTick({ minAge: "0 seconds" });
 
@@ -182,13 +183,8 @@ it("«Бессрочно», «не пишите мне» и выключенны
   await tick();
   expect(await job(asked)).toBeNull();
 
-  // Пауза снята, но клиент просил не писать.
-  await prisma.botConversation.update({ where: { id: conversationId }, data: { pausedUntil: new Date(Date.now() - 1_000), optedOutAt: new Date() } });
-  await tick();
-  expect(await job(asked)).toBeNull();
-
-  // «Не пишите» снято, но рубильник «Бот сам догоняет после паузы» выключен: ни задания, ни хода.
-  await prisma.botConversation.update({ where: { id: conversationId }, data: { optedOutAt: null } });
+  // Пауза снята, но рубильник «Бот сам догоняет после паузы» выключен: ни задания, ни хода.
+  await prisma.botConversation.update({ where: { id: conversationId }, data: { pausedUntil: new Date(Date.now() - 1_000) } });
   await setSwitch(false);
   try {
     await tick();
@@ -199,7 +195,9 @@ it("«Бессрочно», «не пишите мне» и выключенны
     await setSwitch(true);
   }
 
-  // Всё снято — сторож ставит задание (значит, мешало именно перечисленное выше).
+  // Всё снято — сторож ставит задание (значит, мешало именно перечисленное выше). Отметка «не пишите мне» стоит —
+  // это вопрос самого человека, а не наша инициатива.
+  await prisma.botConversation.update({ where: { id: conversationId }, data: { optedOutAt: new Date(Date.now() - 60_000) } });
   await tick();
   expect(await job(asked)).toMatchObject({ status: "PENDING", maxAttempts: CATCH_UP_MAX_ATTEMPTS });
 }, 120_000);

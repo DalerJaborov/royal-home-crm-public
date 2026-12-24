@@ -60,6 +60,7 @@ import { loadBotCapabilities } from "../messengers/botCapabilities.js";
 import { appendConversationMessages, appendTelegramConversationMessages } from "../messengers/appendMessages.js";
 import { sendMessage as sendTelegramMessage } from "../telegram/api.js";
 import { describeError } from "./describeError.js";
+import { initiativeOptedOut } from "./customerOptOut.js";
 
 /** Окно Meta: позже человеку инициативно не написать (то же ограничение, что у
  *  напоминаний молчащим в cron.ts). */
@@ -265,7 +266,7 @@ export async function askCandidatePhone(options: { apply: boolean; limit?: numbe
     const conv = isTelegram
       ? await prisma.telegramConversation.findUnique({
           where: { id: row.conversationId },
-          select: { chatId: true, messages: true, lastMessageAt: true, pausedUntil: true },
+          select: { chatId: true, messages: true, lastMessageAt: true, pausedUntil: true, clientId: true },
         })
       : await prisma.botConversation.findUnique({
           where: { id: row.conversationId },
@@ -282,7 +283,9 @@ export async function askCandidatePhone(options: { apply: boolean; limit?: numbe
       result.skipped.push({ who, reason: "переписка не найдена" });
       continue;
     }
-    if ("optedOutAt" in conv && conv.optedOutAt) {
+    // По человеку, а не по виду чата: отказ в WhatsApp закрывает и Telegram (ревью 24.12.2026).
+    if (("optedOutAt" in conv && conv.optedOutAt) || await initiativeOptedOut(isTelegram
+      ? { clientId: "clientId" in conv ? conv.clientId : null } : row.conversationId)) {
       result.skipped.push({ who, reason: "человек просил ему не писать" });
       continue;
     }
