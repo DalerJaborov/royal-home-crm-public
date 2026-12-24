@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isOptOutMessage, isOptOutReplyLine, negatesInterest, OPT_OUT_REPLY_LINES } from "../src/lib/optOutPhrases.js";
-import { customerOptOutTurnStep, optOutReleaseIntent, optOutReplyLine } from "../src/lib/customerOptOut.js";
+import { customerOptOutTurnStep, optOutReleaseIntent, optOutReplyLine, optOutStepText } from "../src/lib/customerOptOut.js";
+import { leadOnlyPhoneRefused } from "../src/ai/leadOnlyMode.js";
 import { isOptOutMessage as legacyName } from "../src/lib/botFollowUps.js";
 
 /**
@@ -35,19 +36,13 @@ const OPT_OUT: readonly string[] = [
   "отстаньте",
   "не надо мне писать",
   "прошу больше не писать",
-  "не звоните мне больше",
-  "больше не звоните",
-  "не звоните мне",
   "дигар нанависед",
   "ба ман нанависед",
   "Дигар ба ман нанависед",
-  "дигар занг назанед",
-  "ба ман занг назанед",
   "рақамамро нест кунед",
   "ракамамро нест кунед",
   "digar nanavised",
   "ba man nanavised",
-  "zang nazaned",
   "menga yozmang",
   "boshqa yozmang",
   "bezovta qilmang",
@@ -175,8 +170,8 @@ const BRIEF_NOT_OPT_OUT: readonly string[] = [
 const OWN_OPT_OUT: readonly string[] = [
   "Дигар нанависед, хонаро фурӯхтам", "Я уже купил квартиру, больше не пишите", "квартиру нашли, спасибо, больше не беспокойте",
   "Ассалому алейкум, ба ман дигар нанависед, рахмат", "Здравствуйте. Удалите мой номер из вашей базы пожалуйста",
-  "не звоните мне больше никогда", "Хватит мне звонить!", "Перестаньте мне названивать", "отстаньте от меня",
-  "Ман хона намехарам, дигар занг назанед", "Прошу больше не беспокоить", "Спасибо, не надо мне больше писать", "ok stop",
+  "отстаньте от меня",
+  "Прошу больше не беспокоить", "Спасибо, не надо мне больше писать", "ok stop",
   "Don't text me again", "STOP!!!", "менга бошқа ёзманг", "Не пишите мне. Я не продаю квартиру", "мы уже не продаём, удалите нас",
   "Добрый день, отпишите меня от рассылки", "хона лозим нест, дигар нанависед",
 ];
@@ -190,6 +185,42 @@ const OWN_NOT_OPT_OUT: readonly string[] = [
   "прошу не звонить до 18:00", "отпишите по цене пожалуйста", "Stop sending old listings, send new ones",
   "больше не пишите на этот номер, пишите на новый", "мне больше не нужна однушка, нужна двушка", "Квартира не нужна, а дом есть?",
 ];
+
+/**
+ * Ревью 24.12.2026, прогон на 17 946 настоящих сообщениях: ГОЛЫЙ отказ от звонка — не отказ от переписки (все четыре
+ * человека продолжали писать). Это обычный ход с признаком noCall (ai/leadOnlyMode.ts::leadOnlyPhoneRefused): бот
+ * отвечает письменно, робот и автоперезвон закрыты по отметке noCallAt.
+ */
+const CALL_ONLY: readonly string[] = [
+  "Не надо звонить", "Занг назанан", "Рахмат занг назанан", "Ма мегум занг назанен",
+  "не звоните мне больше", "больше не звоните", "не звоните мне", "дигар занг назанед", "ба ман занг назанед", "zang nazaned",
+  "не звоните мне больше никогда", "Хватит мне звонить!", "Перестаньте мне названивать", "Ман хона намехарам, дигар занг назанед",
+];
+/** Тот же прогон: пропущенные настоящие отказы (дословно) и покупатель про цену, который отказом не был. */
+const LIVE_OPT_OUT: readonly string[] = [
+  "Все досвидания не пишите мне, я вас удаляю", "Я просил не писать мне!", "Уберите мой номер из базы",
+  "не надо мне больше ничего присылать", "Хватит меня беспокоить", "ne nado mne pisat", "Не пишите и не звоните",
+];
+const LIVE_NOT_OPT_OUT: readonly string[] = ["Не надо то что выше этого Не присылайте"];
+
+describe("отказ только от звонка — не отказ от переписки (ревью 24.12.2026)", () => {
+  it.each(CALL_ONLY)("не отказ, но «не звонить»: %s", (text) => {
+    expect(isOptOutMessage(text)).toBe(false);
+    expect(leadOnlyPhoneRefused(text)).toBe(true);
+  });
+  it.each(LIVE_OPT_OUT)("живой отказ: %s", (text) => expect(isOptOutMessage(text)).toBe(true));
+  it.each(LIVE_NOT_OPT_OUT)("живой не отказ: %s", (text) => expect(isOptOutMessage(text)).toBe(false));
+});
+
+describe("пачка — один ход: содержательное раньше отказа = обычный ход (ревью 24.12.2026)", () => {
+  it.each(["Хочу продать квартиру, 2 комнаты\nНе пишите мне", "Хочу продать квартиру, 2 комнаты\nНе звоните мне",
+    "Есть двушка в Сино?\nне пишите мне", "Мне нужна квартира в Сино\nудалите меня"])("не отказ: %s", (merged) => {
+    expect(isOptOutMessage(optOutStepText(merged))).toBe(false);
+  });
+  it.each(["Здравствуйте\nне пишите мне больше", "Ассалому алейкум\nдигар нанависед", "ок\nудалите меня"])("отказ: %s", (merged) => {
+    expect(isOptOutMessage(optOutStepText(merged))).toBe(true);
+  });
+});
 
 describe("одна дверь «не пишите мне» (корпус)", () => {
   it.each([...REVIEW_OPT_OUT, ...BRIEF_OPT_OUT, ...OWN_OPT_OUT])("отказ (ревью): %s", (text) => {

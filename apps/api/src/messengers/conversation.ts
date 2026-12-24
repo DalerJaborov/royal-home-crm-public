@@ -3448,9 +3448,11 @@ async function processMessengerTurnImpl(input: MessengerTurnInput): Promise<Mess
    * saveIncoming. Отметку уже записала дверь входящего (applyInboundSideEffects); `conversation` прочитан ДО неё,
    * поэтому «отмечен» здесь — прежнее состояние.
    */
-  if (!input.fromStaff && !input.skipSaveIncoming && !botQuiet && merged.trim() && await optOutSwitchOn()) {
+  // Повтор после недоставки фразы (skipSaveIncoming) — тот же шаг: реплика уже в истории, saveIncoming её не пишет второй раз.
+  if (!input.fromStaff && !botQuiet && merged.trim() && await optOutSwitchOn()) {
     const words = optOutStepText(merged);
-    const lastBot = [...rawHistory].reverse().find((m) => m && m.role === "assistant");
+    // Недоставленная фраза (deliveryStatus "failed") — не «фраза уже звучала»: повтор её и досылает.
+    const lastBot = [...rawHistory].reverse().find((m) => m && m.role === "assistant" && m.deliveryStatus !== "failed");
     const step = customerOptOutTurnStep({ text: words, marked: !!conversation.optedOutAt,
       lastBotText: typeof lastBot?.content === "string" ? lastBot.content : null });
     if (step === "reply") {

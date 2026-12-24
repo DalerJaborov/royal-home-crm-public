@@ -209,6 +209,29 @@ describe("единый «не звонить роботом»", () => {
     }
   });
 
+  // Ревью 24.12.2026: голый отказ от звонка в переписке — не «не пишите», но робот и автоперезвон закрыты по ВСЕМ чатам
+  // человека (noCallAt); новый номер или просьба позвонить снимает.
+  it("«Рахмат занг назанан» в другом чате человека — робот не звонит, переписка не закрыта; «позвоните мне» — снова можно", async () => {
+    const { recordCustomerOptOut } = await import("../src/lib/customerOptOut.js");
+    const phone = freshPhone();
+    const c = await prisma.client.create({ data: { fullName: `Не звонить ${phone}`, phone: `+992${phone}`, source: "INSTAGRAM" } });
+    const chat = await prisma.botConversation.create({ data: { channel: "INSTAGRAM", subscriberId: `policy-nocall-${phone}`, clientId: c.id } });
+    try {
+      await recordCustomerOptOut({ conversationId: chat.id, text: "Рахмат занг назанан", at: new Date() });
+      const row = await prisma.botConversation.findUniqueOrThrow({ where: { id: chat.id }, select: { optedOutAt: true, noCallAt: true } });
+      expect(row.optedOutAt).toBeNull();
+      expect(row.noCallAt).not.toBeNull();
+      expect(await robotCallAllowed({ phone, clientId: c.id, kind: "scenario", now: dushanbe(DAY, 12) })).toMatchObject({ code: "opted_out", defer: false });
+      expect(await robotCallAllowed({ phone, kind: "scenario", now: dushanbe(DAY, 12) })).toMatchObject({ code: "opted_out" });
+      await recordCustomerOptOut({ conversationId: chat.id, text: "позвоните мне пожалуйста", at: new Date(Date.now() + 1000) });
+      expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: chat.id }, select: { noCallAt: true } })).noCallAt).toBeNull();
+      expect(await robotCallAllowed({ phone, clientId: c.id, kind: "scenario", now: dushanbe(DAY, 12) })).toMatchObject({ allowed: true });
+    } finally {
+      await prisma.botConversation.delete({ where: { id: chat.id } });
+      await prisma.client.delete({ where: { id: c.id } });
+    }
+  });
+
   it("чёрный список станции — отказ", async () => {
     const phone = freshPhone();
     blacklisted.add(phone);

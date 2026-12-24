@@ -257,3 +257,49 @@ describe("смена канала — не отказ, заявка заводи
     expect((await prisma.client.findUniqueOrThrow({ where: { id: row.clientId! } })).kind).toBe("SELLER");
   });
 });
+
+describe("«не пишите мне» на старом пути: пачка, звонок и повтор (ревью 24.12.2026, второй проход)", () => {
+  it.each(["Не пишите мне", "Не звоните мне"])("пачка «Хочу продать квартиру, 2 комнаты» + «%s» — заявка продавца, без фразы и без отметки", async (tail) => {
+    const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
+    const peer = digits();
+    const first = turn(peer, "Хочу продать квартиру, 2 комнаты");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const second = turn(peer, tail);
+    const results = await Promise.all([first, second]);
+    expect(results.map((r) => r.reply)).not.toContain(OPT_OUT_REPLY_LINES.ru);
+    expect(results.some((r) => !!r.reply)).toBe(true);
+    const row = await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: peer }, select: { optedOutAt: true, clientId: true } });
+    expect(row.optedOutAt).toBeNull();
+    expect(row.clientId).not.toBeNull();
+    expect((await prisma.client.findUniqueOrThrow({ where: { id: row.clientId! } })).kind).toBe("SELLER");
+  });
+
+  it("голый «Не надо звонить» — обычный ход без фразы прощания; отметка «не звонить», переписка открыта", async () => {
+    const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
+    const peer = digits();
+    await turn(peer, "Здравствуйте, ищу квартиру в Сино");
+    const result = await turn(peer, "Не надо звонить");
+    expect(result.reply).not.toBe(OPT_OUT_REPLY_LINES.ru);
+    const row = await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: peer }, select: { optedOutAt: true, noCallAt: true } });
+    expect(row.optedOutAt).toBeNull();
+    expect(row.noCallAt).not.toBeNull();
+  });
+
+  it("повтор после недоставки фразы: «не пишите мне» на сохранённой истории — та же фраза без модели и без второй реплики клиента", async () => {
+    const { OPT_OUT_REPLY_LINES } = await import("../src/lib/optOutPhrases.js");
+    const peer = digits();
+    await turn(peer, "Здравствуйте");
+    const conv = await prisma.botConversation.findFirstOrThrow({ where: { subscriberId: peer }, select: { id: true, messages: true } });
+    await prisma.botConversation.update({ where: { id: conv.id }, data: {
+      messages: [...(conv.messages as object[]), { role: "user", content: "Не пишите мне", at: new Date().toISOString() },
+        { role: "assistant", content: OPT_OUT_REPLY_LINES.ru, by: { kind: "bot" }, deliveryStatus: "failed" }] as never } });
+    callAi.mockClear();
+    const retry = await turn(peer, "Не пишите мне", { skipSaveIncoming: true });
+    expect(retry.reply).toBe(OPT_OUT_REPLY_LINES.ru);
+    expect(callAi).not.toHaveBeenCalled();
+    const row = await prisma.botConversation.findUniqueOrThrow({ where: { id: conv.id }, select: { messages: true } });
+    const lines = row.messages as Array<{ role: string; content: string }>;
+    expect(lines.filter((m) => m.role === "user" && m.content === "Не пишите мне")).toHaveLength(1);
+    expect(lines.at(-1)).toMatchObject({ role: "assistant", content: OPT_OUT_REPLY_LINES.ru });
+  });
+});

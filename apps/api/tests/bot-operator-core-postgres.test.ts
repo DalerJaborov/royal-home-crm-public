@@ -595,6 +595,42 @@ describe("«не пишите мне» на настоящем пути ядра
     expect(await markOf(await conversationOf(f.eventKey))).toBeNull();
   });
 
+  it("пачка: «Хочу продать квартиру, 2 комнаты» и следом «Не пишите мне» — обычный ход и заявка, отметки нет (ревью 24.12)", async () => {
+    const f = await coreFixture("Здравствуйте", "WHATSAPP");
+    await plannedText(f.eventKey); await settle(f.eventKey);
+    const conversationId = await conversationOf(f.eventKey);
+    const lead = await f.receive("Хочу продать квартиру, 2 комнаты");
+    const refusal = await f.receive("Не пишите мне");
+    await drainBackgroundTasks(3000);
+    expect(await markOf(conversationId)).toBeNull();
+    await runCustomerDmAgentTurn(lead).catch(() => undefined);
+    const last = await runCustomerDmAgentTurn(refusal);
+    const texts = await prisma.customerOutboxPart.findMany({ where: { ticketEventKey: { in: [lead, refusal] } } });
+    expect(texts.map(part => JSON.stringify(decodeCustomerOutboxPayload(part)))).not.toContainEqual(expect.stringContaining(OPT_OUT_REPLY_LINES.ru));
+    expect(last).not.toMatchObject({ reason: OPT_OUT_QUIET });
+    expect(await intakeJob(lead) ?? await intakeJob(refusal)).not.toBeNull();
+    expect(await markOf(conversationId)).toBeNull();
+  });
+
+  it("голый отказ от звонка «Рахмат занг назанан» — не прощание: обычный письменный ответ без просьбы номера, отметка «не звонить» (ревью 24.12)", async () => {
+    const f = await coreFixture("Здравствуйте, хочу купить квартиру в Сино", "WHATSAPP");
+    await plannedText(f.eventKey); await settle(f.eventKey);
+    const conversationId = await conversationOf(f.eventKey);
+    const noCall = await f.receive("Рахмат занг назанан");
+    const result = await runCustomerDmAgentTurn(noCall);
+    expect(result).not.toMatchObject({ reason: OPT_OUT_QUIET });
+    if (result.status === "planned") {
+      const text = JSON.stringify(decodeCustomerOutboxPayload(await prisma.customerOutboxPart.findUniqueOrThrow({ where: { id: result.partIds[0] } })));
+      expect(text).not.toContain(OPT_OUT_REPLY_LINES.tg);
+      expect(text).not.toContain(OPT_OUT_REPLY_LINES.ru);
+      expect(text).not.toMatch(/рақам|номер|занг\s+мезан|позвон/iu);
+    }
+    await drainBackgroundTasks(3000);
+    const row = await prisma.botConversation.findUniqueOrThrow({ where: { id: conversationId }, select: { optedOutAt: true, noCallAt: true } });
+    expect(row.optedOutAt).toBeNull();
+    expect(row.noCallAt).not.toBeNull();
+  });
+
   it("таджикский отказ — фраза на «шумо»", async () => {
     const f = await coreFixture("Дигар ба ман нанависед", "WHATSAPP");
     expect(await plannedText(f.eventKey)).toBe(OPT_OUT_REPLY_LINES.tg);

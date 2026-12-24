@@ -148,7 +148,8 @@ describe("isOptOutMessage — просьба не писать", () => {
   // отказ от предложения или прощание, а не от переписки (ложный отказ хуже пропущенного: теряется заявка).
   it("узнаёт отказ по-таджикски и латиницей", () => {
     expect(isOptOutMessage("дигар нанависед")).toBe(true);
-    expect(isOptOutMessage("zang nazaned")).toBe(true);
+    expect(isOptOutMessage("digar nanavised")).toBe(true);
+    expect(isOptOutMessage("zang nazaned")).toBe(false); // голый отказ от звонка — не отказ от переписки (ревью 24.12)
     expect(isOptOutMessage("STOP")).toBe(true);
     expect(isOptOutMessage("лозим нест")).toBe(false);
     expect(isOptOutMessage("бас")).toBe(false);

@@ -20,6 +20,8 @@
  * по-прежнему закрывают инициативу. Сбой чтения рубильника — как включён: защищаем человека по умолчанию.
  */
 import { textHasPhone } from "./phoneTextMask.js";
+import { leadOnlyPhoneRefused } from "../ai/leadOnlyMode.js";
+import { clientAskedForCallback } from "../ai/operatorHandoff.js";
 import { prisma } from "../db.js";
 import { automationSwitchOn } from "./automationSwitches.js";
 import { isClosingMessage } from "./botFollowUps.js";
@@ -27,7 +29,7 @@ import { ackReactionCandidate } from "../ai/ackTurnDoor.js";
 import { clientTalksBusiness } from "../messengers/sharedMedia.js";
 import { hasOptedOutOfContact, revokeRobotCallAllowOnOptOut } from "./robotCallPolicy.js";
 import { logTimeline } from "./timeline.js";
-import { isOptOutMessage, isOptOutReplyLine, negatesInterest, OPT_OUT_REPLY_LINES, type OptOutReplyLanguage } from "./optOutPhrases.js";
+import { isOptOutMessage, isOptOutReplyLine, negatesInterest, OPT_OUT_REPLY_LINES, optOutContentless, type OptOutReplyLanguage } from "./optOutPhrases.js";
 
 export { isOptOutMessage, isOptOutReplyLine, OPT_OUT_REPLY_LINES };
 
@@ -75,12 +77,15 @@ export function customerOptOutTurnStep(input: { text: string; marked: boolean; l
 }
 
 /**
- * Какие слова судит шаг: пачка склеенных сообщений — один ход. Вся пачка — отказ → она; иначе последнее сообщение
- * пачки («Здравствуйте» + «не пишите мне» = отказ). Одна функция на оба мозга.
+ * Какие слова судит шаг: пачка склеенных сообщений — один ход. Вся пачка — отказ → она. Последнее сообщение решает
+ * само, только если раньше в пачке нет ничего по делу («Здравствуйте» / «ок» + «не пишите мне» = отказ). Есть дело
+ * раньше («Хочу продать квартиру, 2 комнаты» + «Не пишите мне») — судится вся пачка, то есть обычный ход и заявка
+ * (ревью 24.12.2026). Одна функция на оба мозга и на дверь отметки.
  */
 export function optOutStepText(merged: string): string {
-  if (isOptOutMessage(merged)) return merged;
-  return merged.split("\n").map(part => part.trim()).filter(Boolean).at(-1) ?? merged;
+  const parts = merged.split("\n").map(part => part.trim()).filter(Boolean);
+  if (parts.length <= 1 || isOptOutMessage(merged)) return merged;
+  return parts.slice(0, -1).every(part => optOutContentless(part) || ackReactionCandidate(part)) ? parts.at(-1)! : merged;
 }
 
 export function optOutReplyLine(language: string | null | undefined): string {
@@ -96,10 +101,17 @@ export type OptOutMarkResult = "marked" | "already" | "released" | "none" | "off
  */
 export async function recordCustomerOptOut(input: { conversationId: string; text: string; at: Date }): Promise<OptOutMarkResult> {
   const text = input.text.trim();
+  // Голый «не звоните / занг назанед» — не отказ от переписки, а «только не звонить» (ревью 24.12.2026): отметка
+  // noCallAt закрывает робота и автоперезвон по всем чатам человека. Защита по умолчанию — без рубильника отказа.
+  await recordNoCall(input.conversationId, text, input.at).catch((err) =>
+    console.error("[opt-out] отметка «не звонить»:", err instanceof Error ? err.message : err));
   const optOut = !!text && isOptOutMessage(text);
   const release = !optOut && !!text && optOutReleaseIntent(text);
   if (!optOut && !release) return "none";
   if (!(await optOutSwitchOn())) return "off";
+  // Пачка — один ход (ревью 24.12.2026): «Хочу продать квартиру, 2 комнаты» и следом «Не пишите мне» — обычный ход и
+  // заявка, отметку не ставим. Смотрим неотвеченные реплики этого же окна (переписка и буфер склейки старого пути).
+  if (optOut && await burstHasBusiness(input.conversationId, text, input.at)) return "none";
   if (optOut) {
     const set = await prisma.botConversation.updateMany({ where: { id: input.conversationId, optedOutAt: null }, data: { optedOutAt: input.at } });
     // Клиент снова просит не беспокоить — разрешение руководства звонить роботом вопреки прежней просьбе гаснет (П3).
@@ -112,6 +124,49 @@ export async function recordCustomerOptOut(input: { conversationId: string; text
   const cleared = await prisma.botConversation.updateMany({ where: { id: { in: related }, optedOutAt: { lt: input.at } }, data: { optedOutAt: null } });
   if (cleared.count > 0) await noteOnCard(input.conversationId, "released");
   return cleared.count > 0 ? "released" : "none";
+}
+
+/**
+ * «Только не звонить»: ставит noCallAt на эту переписку (робот смотрит её по всем чатам человека); новый номер или
+ * просьба позвонить снимает её во всех чатах. Признак — та же дверь, что у оператора заявок (noCall,
+ * ai/leadOnlyMode.ts::leadOnlyPhoneRefused): «не звоните, позвоните завтра» — не отказ.
+ */
+async function recordNoCall(conversationId: string, text: string, at: Date): Promise<void> {
+  if (!text) return;
+  if (textHasPhone(text) || clientAskedForCallback([text])) {
+    const related = await relatedConversationIds(conversationId);
+    await prisma.botConversation.updateMany({ where: { id: { in: related }, noCallAt: { lt: at } }, data: { noCallAt: null } });
+    return;
+  }
+  if (leadOnlyPhoneRefused(text)) {
+    await prisma.botConversation.updateMany({ where: { id: conversationId, noCallAt: null }, data: { noCallAt: at } });
+  }
+}
+
+/** Окно пачки: реплики клиента не старше этого до отказа считаются одним ходом с ним. */
+const BURST_WINDOW_MS = 10 * 60_000;
+
+/** В неотвеченном хвосте этого окна (до отказа) есть сообщение по делу. Сбой чтения — «нет» (отметка как раньше). */
+async function burstHasBusiness(conversationId: string, text: string, at: Date): Promise<boolean> {
+  const row = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { messages: true, pendingMessages: true } })
+    .catch(() => null);
+  if (!row) return false;
+  const earlier: string[] = [];
+  const messages = Array.isArray(row.messages) ? row.messages as Array<{ role?: unknown; content?: unknown; at?: unknown; deliveryStatus?: unknown }> : [];
+  let ownSeen = false;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!m || typeof m !== "object") continue;
+    if (m.role === "assistant") { if (m.deliveryStatus === "failed") continue; break; }
+    if (m.role !== "user" || typeof m.content !== "string") continue;
+    // Ядро записывает реплику до двери отметки: свою (последнюю с тем же текстом) не считаем.
+    if (!ownSeen && m.content.trim() === text) { ownSeen = true; continue; }
+    const when = typeof m.at === "string" ? Date.parse(m.at) : NaN;
+    if (Number.isFinite(when) && at.getTime() - when > BURST_WINDOW_MS) break;
+    earlier.push(m.content);
+  }
+  if (Array.isArray(row.pendingMessages)) for (const part of row.pendingMessages) if (typeof part === "string" && part.trim() !== text) earlier.push(part);
+  return earlier.some(part => !optOutContentless(part) && !ackReactionCandidate(part));
 }
 
 /** Эта переписка и другие чаты того же человека (карточка или досье). */
