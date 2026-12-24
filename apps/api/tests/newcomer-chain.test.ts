@@ -167,9 +167,10 @@ describe("цепочка новичка", () => {
     expect(sms[0]!.text).not.toContain(agent.telegramLinkCode!);
     expect(sms[0]!.text).not.toContain("/s/");
     expect(sms[0]!.text).not.toContain("—");
-    // Отправленный текст: та же ссылка с кодом; три части СМС — потолок.
+    // Отправленный текст: та же ссылка с кодом; одна часть СМС (24.12.2026).
     const sent = chain.newcomerSmsText(`https://t.me/${BOT}?start=${agent.telegramLinkCode}`);
-    expect(sent.length).toBeLessThanOrEqual(chain.SMS_THREE_PARTS_UCS2);
+    expect(sent.length).toBeLessThanOrEqual(chain.SMS_ONE_PART_UCS2);
+    expect(sent).toContain(`https://t.me/${BOT}?start=${agent.telegramLinkCode}`);
     expect((await prisma.newcomerOnboarding.findUniqueOrThrow({ where: { agentId: a.id } })).shortUrl).toBe(`https://t.me/${BOT}?start=${agent.telegramLinkCode}`);
     expect(agent.telegramLinkCodeExpiresAt!.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 3600_000);
     // Общая дверь СМС тоже не укорачивает ссылку с кодом привязки.

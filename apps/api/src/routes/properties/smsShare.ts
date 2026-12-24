@@ -37,7 +37,8 @@ import { crmPublicBase } from "../../lib/crmPublicUrl.js";
 import { recordInterest } from "../../lib/propertyInterest.js";
 import { logTimeline } from "../../lib/timeline.js";
 import { logSystemError } from "../../lib/systemError.js";
-import { sendSms, smsConfigured, toSmsPhone } from "../../lib/sms/index.js";
+import { pickOnePartText, sendSms, smsConfigured, toSmsPhone } from "../../lib/sms/index.js";
+import { shortenUrlForSms } from "../../lib/shortLinks.js";
 import { dushanbeStartOfToday } from "../../lib/dushanbeTime.js";
 
 export const smsShareRouter = Router();
@@ -55,7 +56,12 @@ function formatPrice(price: unknown, currency: string): string {
   return currency === "USD" ? `$${grouped}` : `${grouped} сом.`;
 }
 
-/** Текст короткий намеренно: кириллица — 70 знаков на часть, каждая часть платная. */
+/**
+ * Текст в ОДНУ часть (24.12.2026, владелец: «не раздувались в 2-3 сообщения»): кириллица — 70 знаков на часть, каждая
+ * часть платная, а одна короткая ссылка уже около 34. Варианты от полного к краткому, берём первый, что влез;
+ * в самом кратком — номер объекта, цена и ссылка, остальное на странице по ссылке. Ссылку звавший должен укоротить
+ * заранее (shortenUrlForSms), иначе в одну часть ничего не влезет.
+ */
 export function propertySmsText(p: {
   shortId: number;
   title: string;
@@ -70,7 +76,15 @@ export function propertySmsText(p: {
     .filter(Boolean)
     .join(", ");
   const firstName = p.agent.fullName.split(/\s+/)[0] ?? p.agent.fullName;
-  return `Royal Home, объект №${p.shortId}: ${facts}. Фото, видео и карта: ${p.url} Агент ${firstName} ${p.agent.phone}`;
+  const price = formatPrice(p.price, p.currency);
+  return pickOnePartText([
+    `Royal Home №${p.shortId}: ${facts}. ${p.url} ${firstName} ${p.agent.phone}`,
+    `№${p.shortId}: ${facts}. ${p.url} ${firstName} ${p.agent.phone}`,
+    `№${p.shortId}: ${facts}. ${p.url}`,
+    `Объект №${p.shortId}, ${price}: ${p.url}`,
+    `№${p.shortId} ${price} ${p.url}`,
+    `№${p.shortId} ${p.url}`,
+  ]);
 }
 
 export type SmsShareOutcome = { clientId: string; status: "sent" | "prepared" | "skipped" | "failed"; reason?: string };
@@ -165,7 +179,9 @@ smsShareRouter.post("/:id/sms-share", requireAuth, async (req, res) => {
       createdByAgentId: req.agent!.id,
     });
     const link = links.get(property.id)!;
-    const url = `${base}/api/v1/l/${link.token}/go`;
+    // Короткая ссылка живёт не дольше самой ссылки на объект (иначе «живая» короткая вела бы на погасшую).
+    const ttlMs = link.expiresAt ? Math.max(60_000, link.expiresAt.getTime() - Date.now()) : undefined;
+    const url = await shortenUrlForSms(`${base}/api/v1/l/${link.token}/go`, { agentId: req.agent!.id, ttlMs });
     const text = propertySmsText({ ...property, url, agent: sender });
 
     const sent = await sendSms({

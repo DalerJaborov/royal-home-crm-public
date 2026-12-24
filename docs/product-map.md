@@ -15,7 +15,7 @@
 | Модулей сервера | 91 |
 | Адресов сервера всего | 822 |
 | Задач по расписанию | 169 |
-| Типов фоновых заданий | 23 |
+| Типов фоновых заданий | 24 |
 | Внешних сервисов | 13 |
 
 ## 1. Экраны интерфейса
@@ -257,7 +257,7 @@
 | `assistant-telegram-context-cleanup` | `*/30 * * * *` | **без подписи** |
 | `background-jobs` | `* * * * *` | Тик очереди фоновых заданий |
 | `backup-freshness` | `17 * * * *` | **без подписи** |
-| `balance-watch` | `20 9 * * *` | **без подписи** |
+| `balance-watch` | `20 9,13,17,21 * * *` | **без подписи** |
 | `bot-pause-watch` | `20 * * * *` | Бот на паузе и забыли: напоминает, при долгой паузе снимает сам |
 | `bot-silence-watch` | `2-59/5 * * * *` | **без подписи** |
 | `buyer-no-call-alarm` | `0 * * * *` | Активный покупатель с высокой оценкой без звонка два дня |
@@ -435,6 +435,7 @@
 | `deferred-push` | `apps/api/src/jobs/deferredPush.ts` |
 | `geo-match-sweep` | `apps/api/src/jobs/geoMatchSweep.ts` |
 | `geocode` | `apps/api/src/jobs/geocode.ts` |
+| `missed-call-sms` | `apps/api/src/jobs/missedCallSms.ts` |
 | `recording-search-retry` | `apps/api/src/jobs/recordingSearchRetry.ts` |
 | `recruitment-recovery` | `apps/api/src/jobs/recruitmentRecovery.ts` |
 | `site-resync` | `apps/api/src/jobs/siteResync.ts` |
