@@ -13,6 +13,7 @@ import { loadCustomerDmCoreQualifierLane, refreshCustomerQualifierProjection, ty
 import { loadCustomerTransportForConversation } from "./customerConversationScope.js";
 import { noteRealInbound } from "./outboundShield.js";
 import { scheduleCorePeerName } from "./chatPeerName.js";
+import { returnTrashedClientBeforeTurn, scheduleTrashReturnCheck } from "./trashReturn.js";
 
 export type PreparedCustomerDmCoreContext =
   | { status: "prepared"; lane: ScopedCustomerQualifierLane; focus: CustomerPropertyTurnContext | null;
@@ -40,6 +41,9 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
     if (!stored) return { status: "held", reason: "ticket_missing" };
     if (stored.tombstonedAt) return { status: "held", reason: "ticket_tombstoned" };
     if (stored.processingState === "PLANNED") return { status: "already_planned" };
+    // Чат карточки из Корзины (поток P2, 24.12.2026): ход при такой карточке удерживается всегда, а вернуть её после
+    // приёма сообщения — значит «состарить» его ревизию навсегда. Поэтому решение — здесь, до приёма (lib/trashReturn.ts).
+    const trashReturn = await returnTrashedClientBeforeTurn(parsed.data);
     const recovered = await recoverAndFinalizeCustomerInboxInput(parsed.data);
     if (recovered.status !== "finalized") return recovered;
     const { input, ticket } = recovered;
@@ -69,6 +73,9 @@ export async function prepareCustomerDmInboxCoreContext(eventKey: unknown): Prom
         media: payload.payload.media, kinds: payload.payload.observations.classifier?.mediaKinds })) {
       return { status: "held", reason: "input_record_unavailable" };
     }
+    // Запасной путь: в начале хода решить не удалось (сбой) — задание после хода (lib/trashReturn.ts). Привязку посреди
+    // хода не трогаем (ревизии обращения).
+    if (!trashReturn || trashReturn.status === "busy") await scheduleTrashReturnCheck(ticket.conversationId);
     // CORE bypasses the legacy webhook loop's noteRealInbound. Without this
     // genuine FINAL observation, its replies were classified as initiatives
     // and could be silenced by the global initiative pulse. Never renew age or

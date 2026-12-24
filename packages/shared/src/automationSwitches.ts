@@ -31,6 +31,8 @@ export const AUTOMATION_SWITCH_KEYS = [
   "dealStaleBuyersEnabled",
   // 24.12.2026: дозвон до нового клиента обязателен (apps/api/src/lib/mustReach.ts), ВКЛ по умолчанию.
   "mustReachEnabled",
+  // 24.12.2026 (поток P2): клиент из Корзины снова написал в тот же чат — карточка возвращается сама (lib/trashReturn.ts).
+  "trashReturnOnMessageEnabled",
   "notifyClientWaitingEnabled",
   "notifyRobotTookCallEnabled",
   "notifyTrashAnomalyEnabled",
@@ -307,6 +309,11 @@ export const AUTOMATION_SWITCH_LABELS: Record<AutomationSwitchKey, AutomationSwi
     title: "Дозвониться до нового клиента",
     on: "По каждой новой заявке агенту одна задача «Дозвониться»: днём — сегодня, вечером и в выходной — утром. Недозвон переносит её, руководителю вечером одна сводка.",
     off: "Новые задачи «Дозвониться» не ставятся и вечерней сводки нет. Уже поставленные закрываются как обычно.",
+  },
+  trashReturnOnMessageEnabled: {
+    title: "Возвращать из Корзины, если клиент написал снова",
+    on: "Клиент, чья карточка в Корзине, снова написал в тот же чат: после ответа бота карточка возвращается сама, прежнему агенту, если он работает, иначе в раздачу. «Ок», «спасибо», смайлик и «не пишите мне» карточку не возвращают.",
+    off: "Карточка остаётся в Корзине, руководство получает уведомление «клиент из Корзины написал снова» и решает само.",
   },
   notifyClientWaitingEnabled: {
     title: "Напоминание «клиент молчит 30 минут»",
@@ -725,7 +732,7 @@ export const AUTOMATION_SWITCH_GROUPS: readonly AutomationSwitchGroup[] = [
     title: "ИИ решает за агента",
     keys: ["aiCardFromCallEnabled", "callSummaryWithoutAgentEnabled", "recordingsWaitMp3Enabled", "callTranscribeTalkedOnlyEnabled", "callObjectToOwnerEnabled", "callAdObjectToOwnerEnabled", "chatObjectToOwnerEnabled", "botLeadOwnerCorrectionEnabled", "cardFillStaffNameGuardEnabled", "boughtSelfCloseEnabled", "objectInterestPullsQueueLeadEnabled", "notifyOwnerOfOtherAgentClientEnabled", "notifyOwnerBeforeLeadEnabled", "aiAgentShowingAutoBookEnabled", "showingAgreementAskEnabled", "aiJobSeekerAutoDetachEnabled", "shabnamSocialPublishEnabled", "shabnamGroupLiveEnabled", "shabnamGroupLiveShadowEnabled", "shabnamGroupAutoMemoryEnabled", "shabnamGroupUnaddressedEnabled", "shabnamGroupByNameEnabled", "shabnamGroupPrivacyStrictEnabled", "shabnamKnowledgeLeadersOnlyEnabled", "shabnamGroupQuietSmartEnabled", "shabnamGroupMentionReplyEnabled", "shabnamPersonaEnabled", "shabnamHumanTextEnabled", "shabnamGroupHearSeeEnabled", "shabnamGroupSmartLinkEnabled", "shabnamPropertyCardsEnabled", "shabnamPropertyVoiceIntroEnabled", "telegramPhoneLinkEnabled", "clientRecordResultEnabled", "clientCardRobotRowsEnabled", "geminiLiteSuccessorEnabled", "traineeModeEnabled", "traineeVoiceCallsEnabled", "traineeReadFilterEnabled", "embeddingModelV2Enabled", "embeddingReindexEnabled", "shabnamSemanticPropertiesEnabled", "shabnamSemanticKnowledgeEnabled", "crmSemanticSearchEnabled", "semanticConversationSearchEnabled", "similarClientsHintEnabled", "propertyPhotoEmbeddingsEnabled", "propertyBuyerMatchHintEnabled"],
   },
-  { id: "tasks", title: "Задачи", keys: ["mustReachEnabled", "dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
+  { id: "tasks", title: "Задачи", keys: ["mustReachEnabled", "trashReturnOnMessageEnabled", "dealStaleSellersEnabled", "dealStaleBuyersEnabled"] },
   {
     id: "notifications",
     title: "Уведомления",

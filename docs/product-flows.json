@@ -2,10 +2,10 @@
  "generated_by": "scripts/product-flows.mjs",
  "totals": {
   "endpoints": 831,
-  "forks": 4742,
+  "forks": 4762,
   "mounts": 93,
   "cron": 176,
-  "jobs": 37,
+  "jobs": 38,
   "hidden": 0
  },
  "hidden": [],
@@ -140406,6 +140406,147 @@
      "a": [],
      "c": [
       {
+       "k": "do",
+       "t": "const notice = await noticeOtherChatPhoneMatch(payload.actionId).catch(()",
+       "a": [
+        "зовёт noticeOtherChatPhoneMatch()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const action = await prisma.customerAction.findUnique({ where: { id: actionId }, select: { inquiryId: true } …",
+         "a": [
+          "читает в базе: customerAction"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const inquiry = action ? await prisma.customerInquiry.findUnique({ where: { id: action.inquiryId }, select: {…",
+         "a": [
+          "читает в базе: customerInquiry"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const contact = customerClaimedContactSchema.safeParse(inquiry?.claimedContact);",
+         "a": [
+          "проверяет данные схемой customerClaimedContactSchema"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!conversationId || !contact.success",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { conversationId, outcome: \"none\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const owners = await findPhoneOwners(phones, { includeDeleted: true, limit: 5 });",
+         "a": [
+          "зовёт findPhoneOwners()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!owner",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { conversationId, outcome: \"none\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "owner.deletedAt",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "const sent = await notifyManagement(key, { title: \"Клиент из Корзины, похоже, написал снова\", body: `В новой …",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return { conversationId, outcome: sent };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const agent = owner.assignedAgentId ? await prisma.agent.findUnique({ where: { id: owner.assignedAgentId }, s…",
+         "a": [
+          "читает в базе: agent"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "const seesChat = agent?.isActive && !agent.frozenAt && (await partitionByPermission([agent.id], \"messages.vie…",
+         "a": [
+          "зовёт partitionByPermission()"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "seesChat && agent",
+         "a": [],
+         "c": [
+          {
+           "k": "if",
+           "t": "!(await claimNotice(key))",
+           "a": [],
+           "c": [
+            {
+             "k": "do",
+             "t": "return { conversationId, outcome: \"already\" };",
+             "a": [
+              "дословно из кода"
+             ],
+             "c": []
+            }
+           ]
+          },
+          {
+           "k": "do",
+           "t": "await pushSafely(()",
+           "a": [
+            "push-уведомление"
+           ],
+           "c": []
+          }
+         ]
+        }
+       ],
+       "from": "noticeOtherChatPhoneMatch() — apps/api/src/lib/trashReturn.ts"
+      },
+      {
        "k": "try",
        "t": "пробует",
        "a": [],
@@ -144890,6 +145031,376 @@
          "from": "alarmLeadOnlyIntake() — apps/api/src/lib/leadOnlyHandover.ts"
         }
        ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "kind": "customerTrashReturnJob",
+   "file": "apps/api/src/jobs/customerTrashReturn.ts",
+   "tree": [
+    {
+     "k": "do",
+     "t": "const result = await returnTrashedClientOnMessage(payload.conversationId);",
+     "a": [
+      "зовёт returnTrashedClientOnMessage()"
+     ],
+     "c": [
+      {
+       "k": "do",
+       "t": "const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { id: t…",
+       "a": [
+        "читает в базе: botConversation"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!conversation?.clientId",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"conversation_missing\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const client = await prisma.client.findUnique({ where: { id: conversation.clientId }, select: { id: true, sho…",
+       "a": [
+        "читает в базе: client"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!client?.deletedAt",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"not_in_trash\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "client.isTraining",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"training\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!beforeTurn && !(await customerConversationSettled(conversation.id))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"busy\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const fresh = beforeTurn ? null : await prisma.botConversation.findUnique({ where: { id: conversation.id }, s…",
+       "a": [
+        "читает в базе: botConversation"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "const lines = [...customerLinesSince(fresh?.messages ?? conversation.messages, client.deletedAt), ...(opts.be…",
+       "a": [
+        "зовёт customerLinesSince()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "lines.length === 0",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: \"no_new_words\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const verdict = trashReturnVerdict(lines, await trashDeleteKind({ ...client, deletedAt: client.deletedAt }));",
+       "a": [
+        "зовёт trashReturnVerdict()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "verdict !== \"return\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "return { status: \"skipped\", reason: verdict };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "!(await automationSwitchOn(\"trashReturnOnMessageEnabled\").catch(() => true))",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await tell(\"Возврат из Корзины выключен в настройках: посмотрите переписку и восстановите карточку, если нужн…",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "return { status: \"notified\", reason: \"switch_off\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "if",
+       "t": "client.assignmentRefusedAt || client.assignmentCompletedAt",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await tell(\"Работа по карточке была закрыта, поэтому CRM её сама не вернула: решите, восстановить ли её.\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        },
+        {
+         "k": "do",
+         "t": "return { status: \"notified\", reason: \"assignment_closed\" };",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const result = await restoreClientFromTrash(client.id, null, { cause: \"customer_wrote\", ...(beforeTurn ? {} :…",
+       "a": [
+        "зовёт restoreClientFromTrash()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "!result.ok",
+       "a": [],
+       "c": [
+        {
+         "k": "if",
+         "t": "result.busy",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return { status: \"busy\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "if",
+         "t": "result.duplicateOf",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "await tell(`Его номер уже у живой карточки №${result.duplicateOf.shortId}: свяжите переписку с ней или объеди…",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          },
+          {
+           "k": "do",
+           "t": "return { status: \"notified\", reason: \"duplicate\" };",
+           "a": [
+            "дословно из кода"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "const still = await prisma.client.findUnique({ where: { id: client.id }, select: { deletedAt: true } });",
+         "a": [
+          "читает в базе: client"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "do",
+       "t": "const after = await prisma.client.findUnique({ where: { id: client.id }, select: { assignedAgentId: true, kin…",
+       "a": [
+        "читает в базе: client"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "await logTimeline({ clientId: client.id, actor: { kind: \"system\", source: \"trash-return\", subjectAgentId: age…",
+       "a": [
+        "запись в журнал ошибок"
+       ],
+       "c": []
+      },
+      {
+       "k": "do",
+       "t": "logSystemAudit(\"RESTORE\", \"Client\", client.id, { by: \"system\", reason: \"customer_wrote_again\", conversationId…",
+       "a": [
+        "зовёт logSystemAudit()"
+       ],
+       "c": []
+      },
+      {
+       "k": "if",
+       "t": "agentId",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await pushSafely(()",
+         "a": [
+          "push-уведомление"
+         ],
+         "c": []
+        }
+       ]
+      },
+      {
+       "k": "elseif",
+       "t": "(after?.kind ?? client.kind) === \"OTHER\"",
+       "a": [],
+       "c": [
+        {
+         "k": "do",
+         "t": "await tell(\"Карточка «Прочее» восстановлена без агента: посмотрите переписку и решите, кому её отдать.\");",
+         "a": [
+          "дословно из кода"
+         ],
+         "c": []
+        }
+       ]
+      }
+     ],
+     "from": "returnTrashedClientOnMessage() — apps/api/src/lib/trashReturn.ts"
+    },
+    {
+     "k": "if",
+     "t": "result.status === \"busy\"",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "throw new Error(\"turn_not_settled\");",
+       "a": [
+        "ошибка Error — «turn_not_settled»"
+       ],
+       "c": []
+      }
+     ]
+    },
+    {
+     "k": "catch",
+     "t": "когда попытки кончились",
+     "a": [],
+     "c": [
+      {
+       "k": "do",
+       "t": "await trashReturnGaveUp(payload.conversationId);",
+       "a": [
+        "зовёт trashReturnGaveUp()"
+       ],
+       "c": [
+        {
+         "k": "do",
+         "t": "const conversation = await prisma.botConversation.findUnique({ where: { id: conversationId }, select: { clien…",
+         "a": [
+          "читает в базе: botConversation"
+         ],
+         "c": []
+        },
+        {
+         "k": "if",
+         "t": "!client?.deletedAt || client.isTraining",
+         "a": [],
+         "c": [
+          {
+           "k": "do",
+           "t": "return;",
+           "a": [
+            "дальше не идёт, ничего не меняя"
+           ],
+           "c": []
+          }
+         ]
+        },
+        {
+         "k": "do",
+         "t": "void logSystemError(\"background-jobs\", `Клиент из Корзины написал снова, карточка не возвращена автоматически…",
+         "a": [
+          "запись в журнал ошибок"
+         ],
+         "c": []
+        }
+       ],
+       "from": "trashReturnGaveUp() — apps/api/src/lib/trashReturn.ts"
       }
      ]
     }
