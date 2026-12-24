@@ -4,7 +4,7 @@
 > репозитория. **Руками не править** — правка потеряется при следующей сборке,
 > а `npm run map:check` покраснеет. Изменился код — выполнить `npm run map`.
 
-Путей: **831**. Развилок в самих путях: **2627**; вместе с задачами по расписанию и фоновыми заданиями — **4765**. Модулей: **93**.
+Путей: **830**. Развилок в самих путях: **2624**; вместе с задачами по расписанию и фоновыми заданиями — **4762**. Модулей: **93**.
 
 ### Чего в этой карте НЕТ (чтобы не принять конспект за копию)
 
@@ -10439,26 +10439,6 @@
   · ответ 200
 
 ## /api/v1/must-reach
-
-### POST /api/v1/must-reach/clients/:id/personal-phone
-
-`apps/api/src/routes/mustReach.ts` · на входе: предел частоты запросов, общий предел частоты запросов, idempotencyGuard, pultWriteRefresh, вход выполнен
-
-- если !card
-  - return res.status(404).json({ error: "Клиент не найден" });
-    · ответ 404 — «Клиент не найден»
-- const own = scopeToOwnAgent(req);
-  · зовёт scopeToOwnAgent()
-- если card.access !== "full" || (own && card.client.assignedAgentId !== own && !can(req, "clients.assign"))
-  - return res.status(403).json({ error: "Недостаточно прав" });
-    · ответ 403 — «Недостаточно прав»
-- const closed = await closeMustReachDuty(card.client.id, "personal_phone", { actorId: req.agent!.id });
-  · зовёт closeMustReachDuty()
-- если closed
-  - logAudit(req, "MUST_REACH_PERSONAL_PHONE", "Client", card.client.id, {});
-    · зовёт logAudit()
-- res.json({ closed, duty: await mustReachCardView(card.client.id) });
-  · ответ 200
 
 ### GET /api/v1/must-reach/clients/:id
 

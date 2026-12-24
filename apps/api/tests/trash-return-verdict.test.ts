@@ -56,8 +56,9 @@ describe("trashReturnVerdict: ревью 24.12", () => {
     for (const text of ["нет", "Нет.", "неа"]) expect(trashReturnVerdict([text], "client"), text).toBe("empty");
     for (const text of ["Кто это?", "кто вы", "Шумо кӣ?", "Откуда у вас мой номер?"]) expect(trashReturnVerdict([text], "client"), text).toBe("ask_unclear");
   });
-  it("«Отпишитесь» — отказ; «отпишитесь мне» и «отпишитесь, как будет» — нет", () => {
-    expect(trashReturnVerdict(["Отпишитесь"], "client")).toBe("opt_out");
+  it("«Отпишитесь от меня» — отказ; голое «отпишитесь» значит «ответьте» — не отказ", () => {
+    expect(trashReturnVerdict(["Отпишитесь от меня"], "client")).toBe("opt_out");
+    for (const text of ["Отпишитесь", "Отпишитесь, пожалуйста", "Спасибо, отпишитесь", "Ок отпишитесь"]) expect(isOptOutMessage(text), text).toBe(false);
     expect(isOptOutMessage("Отпишитесь от меня пожалуйста")).toBe(true);
     expect(isOptOutMessage("отпишитесь мне")).toBe(false);
     expect(isOptOutMessage("Отпишитесь, как будет информация по квартире")).toBe(false);
