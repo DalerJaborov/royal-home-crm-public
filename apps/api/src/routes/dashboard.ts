@@ -40,6 +40,7 @@ import { logSystemError } from "../lib/systemError.js";
 import { visibleNewCandidatesWhere } from "../lib/vacancyVisibility.js";
 import { COMMISSION_COMPANY_PERCENT, RATED_ROLES, SALES_AGENT_ROLES } from "@royal-home/shared";
 import { UNASSIGNED_LEADS_LIMIT, UNASSIGNED_LEADS_WHERE } from "../lib/unassignedLeads.js";
+import { foldAutoMatchHistory } from "../lib/autoMatchHistory.js";
 
 export const dashboardRouter = Router();
 dashboardRouter.use(dashboardSalesControlRouter);
@@ -664,7 +665,7 @@ dashboardRouter.get("/summary", requireAuth, async (req, res) => {
     prisma.interaction.findMany({
       // subjectAgentId ?? agentId (П-10, 17.09.2026): лента «последняя активность»
       // теряла записи бота/системы, сделанные от лица держателя карточки.
-      where: { ...visibleInteractionWhere(investigationViewerRole(req)), ...(ownAgentId ? { OR: [{ agentId: ownAgentId }, { subjectAgentId: ownAgentId }] } : {}) },
+      where: foldAutoMatchHistory({ ...visibleInteractionWhere(investigationViewerRole(req)), ...(ownAgentId ? { OR: [{ agentId: ownAgentId }, { subjectAgentId: ownAgentId }] } : {}) }),
       orderBy: { createdAt: "desc" },
       take: 5,
       include: {

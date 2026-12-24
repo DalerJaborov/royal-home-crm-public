@@ -114,6 +114,9 @@ export interface LogTimelineInput {
    *  lib/autoTasks.ts::upsertAutoTask. Ручная задача (агент/ИИ-ассистент) этого
    *  поля не передаёт, остаётся null. */
   autoTaskKind?: string | null;
+  /** Суточная строка автоподбора (lib/autoMatchHistory.ts): день по Душанбе и объекты дня. */
+  autoMatchDay?: Date | null;
+  autoMatchItems?: Prisma.InputJsonValue | null;
 }
 
 export interface LogTimelineResult {
@@ -232,6 +235,8 @@ export async function logTimeline(input: LogTimelineInput): Promise<LogTimelineR
     taskCancelledAt,
     ...(input.createdAt !== undefined ? { createdAt: input.createdAt } : {}),
     autoTaskKind: input.autoTaskKind ?? null,
+    ...(input.autoMatchDay ? { autoMatchDay: input.autoMatchDay } : {}),
+    ...(input.autoMatchItems != null ? { autoMatchItems: input.autoMatchItems } : {}),
   };
 
   const client: Pick<TxClient, "interaction"> = input.tx ?? prisma;

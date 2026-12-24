@@ -141,7 +141,7 @@ export async function runPostUpdateEffects(input: PostUpdateEffectsInput): Promi
   // ДЕДУП И ПОВТОРНОЕ УВЕДОМЛЕНИЕ (решение владельца 12.09.2026, «все да» п.5):
   // notifyWaitingBuyersOfNewProperty пропускает клиента, которому этот объект уже предлагался,
   // ТОЛЬКО пока цена с тех пор не упала на 5% и больше от цены последнего уведомления
-  // (Interaction.matchNotifiedPriceTjs) — иначе шлёт снова. Новые клиенты, которым объект по
+  // (AutoMatchNotice.priceTjs, lib/autoMatchHistory.ts) — иначе шлёт снова. Новые клиенты, которым объект по
   // старой цене не подходил по бюджету, дедупом не затронуты.
   // Условие: объект был И остаётся в AVAILABLE этим же обновлением — если он вошёл в AVAILABLE
   // только сейчас, сработал хук статуса (existing.status==="AVAILABLE" делает ветки взаимоисключающими).

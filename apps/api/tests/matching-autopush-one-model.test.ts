@@ -39,8 +39,9 @@ async function makeProperty(data: Record<string, unknown>) {
   propertyIds.push(p.id);
   return p;
 }
-const notified = async (propertyId: string) => new Set((await prisma.interaction.findMany({
-  where: { propertyId, type: "SYSTEM", matchNotifiedPriceTjs: { not: null } }, select: { clientId: true },
+// Дедуп автоподбора — таблица AutoMatchNotice (25.12.2026, lib/autoMatchHistory.ts).
+const notified = async (propertyId: string) => new Set((await prisma.autoMatchNotice.findMany({
+  where: { propertyId }, select: { clientId: true },
 })).map((row) => row.clientId));
 
 beforeAll(async () => {

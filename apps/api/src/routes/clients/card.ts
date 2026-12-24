@@ -75,6 +75,7 @@ import {
   CLIENT_TRANSFERRED_HIDDEN,
   resolveClientCardAccess,
 } from "../../lib/clientCardAccess.js";
+import { foldAutoMatchHistory } from "../../lib/autoMatchHistory.js";
 
 export const cardRouter = Router();
 
@@ -193,6 +194,8 @@ export const TIMELINE_INTERACTION_SELECT = {
   // · для Иванова», без раскрытия записи.
   subjectAgent: { select: { fullName: true } },
   property: { select: interactionPropertySelect },
+  // Суточная строка автоподбора: номера объектов дня ссылками (lib/autoMatchHistory.ts).
+  autoMatchItems: true,
   callAnalysis: {
     select: {
       score: true,
@@ -267,7 +270,10 @@ cardRouter.get("/:id", requireAuth, async (req, res) => {
       // при каждом открытии, хотя дальше первых экранов их никто не листает.
       // Сортировка от новых к старым уже стояла — берём верхушку.
       interactions: {
-        where: visibleInteractionWhere(investigationViewerRole(req)),
+        // Старые построчные записи автоподбора — свёрнуто, одной строкой на день
+        // (lib/autoMatchHistory.ts): 150 строк «появился подходящий объект» больше не
+        // вытесняют звонки из этих 200.
+        where: foldAutoMatchHistory(visibleInteractionWhere(investigationViewerRole(req))),
         // id — вторым ключом: «Показать более ранние» (GET /:id/timeline) идёт
         // курсором (createdAt, id) от последней записи, и порядок обязан быть
         // однозначным даже у записей с одинаковым временем.
@@ -279,7 +285,7 @@ cardRouter.get("/:id", requireAuth, async (req, res) => {
       deals: { include: { property: { select: { title: true } } } },
       // Сколько записей в хронологии ВСЕГО (02.10.2026): список выше режется на
       // 200, и экран писал «Показаны 25 из 200», будто двести — это всё.
-      _count: { select: { interactions: { where: visibleInteractionWhere(investigationViewerRole(req)) } } },
+      _count: { select: { interactions: { where: foldAutoMatchHistory(visibleInteractionWhere(investigationViewerRole(req))) } } },
       // Диалог клиента: у каналов Meta — botConversation, у Telegram своя
       // таблица. Обе отдаём одинаково, чтобы карточка не делила клиентов на сорта:
       // переписка, пауза бота и отправка сообщения работают в любом канале.
@@ -606,7 +612,7 @@ cardRouter.get("/:id/timeline", requireAuth, async (req, res) => {
   if (access === "denied") return res.status(403).json({ error: "Недостаточно прав" });
   if (access !== "full") return res.json({ items: [], total: 0, hasMore: false });
 
-  const baseWhere: Prisma.InteractionWhereInput = { ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id, ...(type ? { type } : {}) };
+  const baseWhere: Prisma.InteractionWhereInput = foldAutoMatchHistory({ ...visibleInteractionWhere(investigationViewerRole(req)), clientId: client.id, ...(type ? { type } : {}) });
   const where: Prisma.InteractionWhereInput =
     before && beforeId
       ? { ...baseWhere, OR: [{ createdAt: { lt: before } }, { createdAt: before, id: { lt: beforeId } }] }

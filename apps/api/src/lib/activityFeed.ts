@@ -1,6 +1,7 @@
 import type { Prisma } from "../generated/prisma/client.js";
 import type { InteractionType } from "@royal-home/shared";
 import { dushanbeDayRange, dushanbeEndOfDay } from "./dushanbeTime.js";
+import { foldAutoMatchHistory } from "./autoMatchHistory.js";
 
 /**
  * Область выборки раздела «Активность» — ОДНА на ленту и на сводку.
@@ -50,7 +51,9 @@ export function activityPeriodBounds(from?: Date, to?: Date): { start?: Date; en
 
 export function activityWhere(scope: ActivityScope): Prisma.InteractionWhereInput {
   // Разбор удалённого клиента из Корзины — не работа агента (lib/archiveReviewCall.ts).
-  const where: Prisma.InteractionWhereInput = { archiveReview: false };
+  // Автоподбор — одной строкой на клиента в день (lib/autoMatchHistory.ts): лента и
+  // плитки считают его одинаково, свёрнуто.
+  const where: Prisma.InteractionWhereInput = { archiveReview: false, ...foldAutoMatchHistory() };
   if (scope.ownAgentId) where.agentId = scope.ownAgentId;
   else if (scope.agentId) where.agentId = scope.agentId;
   if (scope.type) where.type = scope.type;

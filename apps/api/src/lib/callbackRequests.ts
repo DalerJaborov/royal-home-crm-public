@@ -373,7 +373,7 @@ export async function recordCallbackRequest(input: {
           // Агент уже позвонил после этой просьбы, а тик закрытия (раз в 10 минут) её ещё не закрыл (ревью #447, п.1):
           // «пропустил, перезвоните» — это НОВАЯ просьба. Старую закрываем автором звонка, заводим новую.
           const clientId = open.clientId ?? input.clientId ?? null;
-          const call = clientId ? await tx.interaction.findFirst({ where: agentCallAfterWhere([clientId], open.requestedAt),
+          const call = clientId ? await tx.interaction.findFirst({ /* auto-match-history: только звонки агента */ where: agentCallAfterWhere([clientId], open.requestedAt),
             orderBy: { createdAt: "asc" }, select: { agentId: true } }) : null;
           if (call?.agentId) {
             await tx.callbackRequest.updateMany({ where: { id: open.id, doneAt: null }, data: { doneAt: new Date(), doneById: call.agentId } });
@@ -687,7 +687,7 @@ export async function closeSettledCallbackRequests(now = new Date()): Promise<{ 
     // Закрыть просьбу может только звонок живого агента (actorKind=AGENT, П-10, 17.09.2026); несостоявшийся звонок
     // (AGENT_NO_PICKUP, CANCELLED; аудит 04.10.2026, CALL-01) не закрывает, null (ручная запись, звонки до 27.08) и
     // NO_ANSWER закрывают. Условие одно с повтором просьбы — agentCallAfterWhere.
-    where: agentCallAfterWhere(withClient.map((r) => r.resolvedClientId), earliest),
+    /* auto-match-history: только звонки агента */ where: agentCallAfterWhere(withClient.map((r) => r.resolvedClientId), earliest),
     orderBy: { createdAt: "asc" },
     take: 500,
     select: { clientId: true, agentId: true, createdAt: true },

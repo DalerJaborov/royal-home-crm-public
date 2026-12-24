@@ -10,6 +10,7 @@ import { publishClientUpdated } from "./livePublish.js";
 import { logSystemError } from "./systemError.js";
 import { logTimeline } from "./timeline.js";
 import { moveMustReachOnMerge } from "./mustReachTask.js";
+import { compareAutoMatchClientIds, lockAutoMatchClient, moveAutoMatchNoticesOnMerge } from "./autoMatchHistory.js";
 
 /**
  * ЯДРО СЛИЯНИЯ ДВУХ КАРТОЧЕК ОДНОГО ЧЕЛОВЕКА — вынесено из routes/clients/duplicates.ts
@@ -86,6 +87,10 @@ export async function mergeClients(
      * карточку там же перечитываем: её могли отправить в Корзину между чтением
      * выше и началом транзакции.
      */
+    // Замки автоподбора обеих карточек — ДО замков строк, в том же порядке, что у
+    // автоподбора (lib/autoMatchHistory.ts::lockAutoMatchClient): иначе перенос дедупа и
+    // параллельная партия автоподбора сцепились бы на строках клиента.
+    for (const id of [duplicateId, primaryId].sort(compareAutoMatchClientIds)) await lockAutoMatchClient(tx, id);
     const claimed = await tx.client.updateMany({
       where: { id: duplicateId, deletedAt: null },
       data: { deletedAt: new Date(), deletedById: actorAgentId },
@@ -275,7 +280,8 @@ export async function mergeClients(
       data: { doneAt: new Date() },
     });
     return tx.client.findUnique({ where: { id: primaryId } });
-  });
+    // Десятки переносов связей подряд: обычных 5 секунд Prisma под нагрузкой не хватало, слияние откатывалось целиком.
+  }, { maxWait: 10_000, timeout: 30_000 });
 
   if (!merged) throw new Error("Клиент не найден (гонка с удалением во время слияния)");
 
@@ -428,6 +434,9 @@ export const MERGE_LINKS_MOVED = [
   // immutable history; primary rows win. Cases retain original caseKey/epoch.
   "ClientPhoneOrigin.clientId", "InvestigationCase.clientId", "OwnerReportDelivery.sellerClientId",
   "Interaction.clientId",
+  // Дедуп автоподбора (25.12.2026): иначе основной карточке снова пришли бы объекты,
+  // уже предложенные дублю. Пара у обеих — остаётся более свежая (lib/autoMatchHistory.ts).
+  "AutoMatchNotice.clientId",
   // Задача «Дозвониться» (24.12.2026): живая обязанность идёт к основной карточке (moveMustReachOnMerge).
   "MustReachDuty.clientId",
   "Deal.clientId",
@@ -510,6 +519,7 @@ async function moveRemainingClientLinks(tx: TxClient, from: string, to: string):
   await tx.contactProfile.updateMany(move);
   await tx.ownerQuestion.updateMany(move);
   await tx.propertyInterestEvent.updateMany(move);
+  await moveAutoMatchNoticesOnMerge(tx, from, to);
   await tx.postShowingCall.updateMany(move);
   await tx.showingSurveyCall.updateMany(move);
   await tx.sellerProbeCall.updateMany({ where: { sellerClientId: from }, data: { sellerClientId: to } });

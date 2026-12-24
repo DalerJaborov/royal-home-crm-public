@@ -25,7 +25,14 @@ import {
   DEFAULT_MATCH_POLICY,
   type MatchPolicy,
 } from "./matchPolicy.js";
-import { logTimeline } from "./timeline.js";
+import {
+  compareAutoMatchClientIds,
+  healAutoMatchNotice,
+  loadLastAutoMatchNotices,
+  lockAutoMatchClient,
+  recordAutoMatchNotice,
+  writeAutoMatchDigest,
+} from "./autoMatchHistory.js";
 import { logSystemError } from "./systemError.js";
 import {
   describeNearestPlace,
@@ -223,21 +230,17 @@ export { loadMoneyContext };
  * дальше третьего имени как «и ещё N» — отложенный клиент не имеет права
  * потеряться в этом хвосте).
  *
- * ДЕДУП — БЕЗ ОТДЕЛЬНОЙ ТАБЛИЦЫ (открытый вопрос №2 плана): проверяем, нет ли уже
- * SYSTEM-записи с этим маркером для пары клиент+объект в хронологии клиента. Дешевле
- * миграции и достаточно: повторно уведомлять о той же паре не нужно, а сам объект
- * возвращается в AVAILABLE не бесконечно часто. К workStatus клиента дедуп не
- * привязан — подходит для отложенных без переделки.
+ * ДЕДУП — ТАБЛИЦА AutoMatchNotice (25.12.2026; до этого — строка хронологии на каждую
+ * пару, и история клиента тонула в них, см. lib/autoMatchHistory.ts). Повторно
+ * уведомлять о той же паре не нужно. К workStatus клиента дедуп не привязан.
  *
  * СНИЖЕНИЕ ЦЕНЫ — ИСКЛЮЧЕНИЕ ИЗ ДЕДУПА (решение владельца 12.09.2026, «все да» п.5,
  * см. docs/archive/handoff-geo-12-09.md): дедуп по паре клиент+объект не абсолютный — цена
- * автоподбора запоминается в Interaction.matchNotifiedPriceTjs, и если объект с тех
+ * автоподбора запоминается в AutoMatchNotice.priceTjs, и если объект с тех
  * пор подешевел на PRICE_DROP_RENOTIFY_RATIO и больше, клиента уведомляем заново.
  * Сравниваем с ПОСЛЕДНЕЙ записью на пару (а не с первой) — иначе второе падение цены
  * подряд не пересекло бы порог от уже устаревшей цифры.
  */
-const AUTO_MATCH_MARKER = "Автоподбор:";
-
 /** `lastPriceTjs` — цена (в сомони) последнего автоподбора этому клиенту по этому
  *  объекту; `null` означает запись до миграции (цена не сохранена) — в этом случае
  *  падение недоказуемо, дедуп молчит, как и раньше. ratio — policy.priceDropRenotifyRatio
@@ -382,35 +385,24 @@ export async function notifyWaitingBuyersOfNewProperty(property: NewlyAvailableP
   }
   if (withDistance.length === 0) return;
 
-  // desc: первая запись на клиента в Map ниже — самая свежая (см. докстрока про
-  // «сравниваем с последней записью»).
-  //
-  // ДЕДУП БЕЗ ПАРСИНГА ТЕКСТА (17.09.2026, решение владельца) — раньше пара
-  // клиент+объект узнавалась ТОЛЬКО по префиксу заметки (`notes.startsWith`),
-  // то есть парсингом текста хронологии. Теперь основной путь — данные:
-  // `matchNotifiedPriceTjs IS NOT NULL` (это поле пишет только автоподбор, см.
-  // create ниже). Префикс оставлен ВТОРЫМ условием через OR исключительно ради
-  // записей ДО миграции 14.09.2026 (`matchNotifiedPriceTjs` тогда ещё не было) —
-  // без него старые записи перестали бы гасить повтор и агенты получили бы
-  // задвоенные уведомления по уже виденным объектам.
+  // ДЕДУП — ТАБЛИЦА AutoMatchNotice (25.12.2026, lib/autoMatchHistory.ts). До этого
+  // дедупом служила строка хронологии на каждую пару клиент+объект (matchNotifiedPriceTjs
+  // или префикс «Автоподбор:»), и история клиента тонула в этих строках. Правило то же:
+  // пару, о которой уже уведомляли, повторяем только при снижении цены на
+  // policy.priceDropRenotifyRatio от цены ПОСЛЕДНЕГО уведомления.
   //
   // ГОНКА ДЕДУПА (18.09.2026, docs/match-geo-analysis-18-09.md п.4.1) — эту функцию
   // зовут из пяти независимых мест (propertyPipeline/dealReservation/deals/crud) плюс
-  // ночной sweep на тот же объект. Раньше проверка «уже уведомляли» (SELECT) и запись
-  // маркера (INSERT через logTimeline) не были атомарны: два почти одновременных
-  // вызова на ОДИН объект могли оба пройти проверку до того, как любой успел вставить
-  // строку, и агент получал дубль пуша. pg_advisory_xact_lock по propertyId
-  // сериализует конкурентные вызовы ровно на этот объект (разные объекты продолжают
-  // обрабатываться параллельно), держится только на время транзакции и снимается сам
-  // при коммите/откате — безопасно с пулом соединений Prisma, в отличие от
-  // pg_advisory_lock/unlock вне транзакции (там лок и снятие лока рискуют попасть на
-  // разные соединения пула).
-  // Транзакция целиком обёрнута в try/catch (а не .catch на каждой вставке, как
-  // раньше): при ошибке где-то в середине партии откат должен быть всей партии —
-  // частичная запись (часть клиентов уведомлена, часть нет из-за сбоя) хуже, чем
-  // отложить всех до следующего вызова (событие/ночной sweep повторят попытку).
-  // Как и раньше, ошибка не пробрасывается наверх — вызывающие зовут эту функцию
-  // fire-and-forget (`void notifyWaitingBuyersOfNewProperty(...)`).
+  // ночной sweep на тот же объект. pg_advisory_xact_lock по propertyId сериализует
+  // конкурентные вызовы ровно на этот объект: проверка и запись дедупа — в одной
+  // транзакции под этим локом (разные объекты обрабатываются параллельно). Лок держится
+  // только на время транзакции и снимается сам при коммите/откате — безопасно с пулом
+  // соединений Prisma. Суточную строку клиента сериализует второй лок — по клиенту
+  // (writeAutoMatchDigest): два РАЗНЫХ объекта могут подойти одному клиенту одновременно.
+  // Транзакция целиком обёрнута в try/catch: при ошибке в середине партии откат всей
+  // партии — частичная запись хуже, чем отложить всех до следующего вызова (событие/
+  // ночной sweep повторят попытку). Ошибка не пробрасывается наверх — вызывающие зовут
+  // эту функцию fire-and-forget (`void notifyWaitingBuyersOfNewProperty(...)`).
   let toNotify: Array<
     (typeof withDistance)[number] & { isPriceDrop: boolean }
   >;
@@ -418,64 +410,66 @@ export async function notifyWaitingBuyersOfNewProperty(property: NewlyAvailableP
     toNotify = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;
 
-    const already = await tx.interaction.findMany({
-      where: {
-        propertyId: property.id,
-        clientId: { in: withDistance.map((c) => c.id) },
-        type: "SYSTEM",
-        OR: [{ matchNotifiedPriceTjs: { not: null } }, { notes: { startsWith: AUTO_MATCH_MARKER } }],
-      },
-      select: { clientId: true, matchNotifiedPriceTjs: true },
-      orderBy: { createdAt: "desc" },
-    });
-    const lastNotifiedPriceTjs = new Map<string, number | null>();
-    for (const a of already) {
-      if (!lastNotifiedPriceTjs.has(a.clientId)) {
-        lastNotifiedPriceTjs.set(a.clientId, a.matchNotifiedPriceTjs != null ? Number(a.matchNotifiedPriceTjs) : null);
-      }
-    }
-    const toNotifyList = withDistance
-      .filter(
-        (c) =>
-          !lastNotifiedPriceTjs.has(c.id) ||
-          isPriceDropRenotify(lastNotifiedPriceTjs.get(c.id)!, priceTjs, policy.priceDropRenotifyRatio)
-      )
-      .map((c) => ({ ...c, isPriceDrop: lastNotifiedPriceTjs.has(c.id) }));
-    if (toNotifyList.length === 0) return toNotifyList;
+      const { last: lastNotifiedPriceTjs, legacy: legacyPairs } = await loadLastAutoMatchNotices(tx, property.id, withDistance.map((c) => c.id));
+      const toNotifyList = withDistance
+        .filter(
+          (c) =>
+            !lastNotifiedPriceTjs.has(c.id) ||
+            isPriceDropRenotify(lastNotifiedPriceTjs.get(c.id)!, priceTjs, policy.priceDropRenotifyRatio)
+        )
+        .map((c) => ({ ...c, isPriceDrop: lastNotifiedPriceTjs.has(c.id) }));
 
-    // Запись в хронологию — ОДНА НА КЛИЕНТА, как и раньше: агент должен видеть у
-    // каждого конкретного клиента, что объект ему подходил, независимо от того, как
-    // сгруппирован пуш ниже. Расстояние — в тексте (блок E0), когда оно есть.
-    // Внутри лока: та же транзакция, что и дедуп-проверка выше, — вставка и есть тот
-    // самый маркер, чью гонку с параллельным вызовом мы устраняем.
-    for (const client of toNotifyList) {
-      const distanceSuffix = client.nearestPlace ? ` — ${describeNearestPlace(client.nearestPlace)}` : "";
-      const note = client.isPriceDrop
-        ? `${AUTO_MATCH_MARKER} снижена цена на подходящем объекте №${property.shortId} — ${property.title} — для клиента №${client.shortId}${distanceSuffix}`
-        : `${AUTO_MATCH_MARKER} появился подходящий объект №${property.shortId} — ${property.title} — для клиента №${client.shortId}${distanceSuffix}`;
-      // Автоподбор — это алгоритм, не решение агента: раньше запись подписывалась
-      // ответственным (client.assignedAgentId), хотя он к подбору не притрагивался
-      // (П-10, 17.09.2026). subjectAgentId сохраняет задачу видимой в его работе.
-      await logTimeline({
-        clientId: client.id,
-        actor: { kind: "ai", source: "property-match-filter", subjectAgentId: client.assignedAgentId ?? null },
-        type: "SYSTEM",
-        propertyId: property.id,
-        notes: note,
-        matchNotifiedPriceTjs: priceTjs,
-        // ОТЛОЖЕННЫЙ клиент — задача «перезвонить сегодня» (план: «звонок в тот
-        // же день, а не по таймеру»), а не молчаливая строка в хронологии.
-        ...(client.workStatus === "DEFERRED"
-          ? {
-              nextAction: `Позвонить — появился подходящий объект №${property.shortId}`,
-              nextActionDate: dushanbeEndOfDay(new Date()),
-            }
-          : {}),
-        tx,
-      });
-    }
-    return toNotifyList;
-    });
+
+      // В хронологию — ОДНА строка на клиента в день (lib/autoMatchHistory.ts): объект
+      // дописывается в суточную строку, номера видны ссылками. Клиенты — по возрастанию
+      // id: один порядок локов клиента у всех параллельных вызовов (без взаимной блокировки).
+      // Автоподбор — алгоритм, не решение агента (П-10, 17.09.2026): автор — ИИ,
+      // держатель карточки — subjectAgentId, задача видна в его работе.
+      //
+      // ВЗАИМНАЯ БЛОКИРОВКА (ревью 25.12.2026, тест в auto-match-history.test.ts): запись
+      // дедупа берёт FOR KEY SHARE на строку клиента (внешний ключ), задача отложенному —
+      // FOR UPDATE. Поэтому замок клиента — ДО любой записи по нему, клиенты партии — строго
+      // по возрастанию id (и уведомляемые, и те, чью старую пару переносим в таблицу).
+      // Замок объекта — прежний одноключевой (совместимость со старым контейнером в минуты
+      // выката, см. lockAutoMatchClient), замки клиентов — двухключевые.
+      const now = new Date();
+      const notifyById = new Map(toNotifyList.map((c) => [c.id, c]));
+      const touched = [...new Set([...notifyById.keys(), ...legacyPairs.keys()])].sort(compareAutoMatchClientIds);
+      // Все замки — до первой записи: держа строку клиента A, не ждём замок клиента B
+      // (его может держать слияние карточек, которое потом захочет строку A).
+      for (const clientId of touched) await lockAutoMatchClient(tx, clientId);
+      for (const clientId of touched) {
+        const client = notifyById.get(clientId);
+        if (!client) {
+          const pair = legacyPairs.get(clientId)!;
+          await healAutoMatchNotice(tx, clientId, property.id, pair.priceTjs, pair.at);
+          continue;
+        }
+        await recordAutoMatchNotice(tx, client.id, property.id, priceTjs, now);
+        await writeAutoMatchDigest(tx, {
+          clientId: client.id,
+          subjectAgentId: client.assignedAgentId ?? null,
+          item: {
+            id: property.id,
+            shortId: property.shortId,
+            drop: client.isPriceDrop,
+            ...(client.nearestPlace ? { near: describeNearestPlace(client.nearestPlace) } : {}),
+          },
+          // ОТЛОЖЕННЫЙ клиент — задача «перезвонить сегодня» (план: «звонок в тот же
+          // день, а не по таймеру»), не больше одной открытой такой задачи в день.
+          deferredTask:
+            client.workStatus === "DEFERRED"
+              ? { nextAction: `Позвонить — появился подходящий объект №${property.shortId}`, nextActionDate: dushanbeEndOfDay(now) }
+              : null,
+          at: now,
+        });
+      }
+      return toNotifyList;
+      // На клиента теперь 3–4 запроса (дедуп, лок, суточная строка) вместо одной вставки, и
+      // ожидание лока объекта тоже идёт в зачёт: 5 секунд по умолчанию при 200 кандидатах
+      // и параллельном вызове на тот же объект — на грани. Падение тут не теряет данных
+      // (откат, повтор событием/ночным проходом), но и молча откладывать всех незачем.
+    }, { timeout: 30_000 });
   } catch (err) {
     console.error("[автоподбор] дедуп/запись хронологии:", err instanceof Error ? err.message : err);
     void logSystemError(

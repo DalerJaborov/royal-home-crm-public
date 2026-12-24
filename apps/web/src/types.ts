@@ -606,6 +606,8 @@ export interface Interaction {
   client?: { id?: string; shortId?: number; fullName: string; phone?: string; status?: ClientStatus };
   /** Цена/фото — только когда сервер их прислал (панель «Подбор», хронология,
    *  17.09.2026): позволяет нарисовать мини-карточку объекта вместо голой ссылки. */
+  /** Суточная строка автоподбора (25.12.2026): объекты дня, номера ссылками. drop — подешевел. */
+  autoMatchItems?: Array<{ id: string | null; shortId: number; drop?: boolean; near?: string | null }> | null;
   property?: {
     id?: string;
     shortId?: number;

@@ -9,6 +9,7 @@ import { classifyClientLossFaultBatch } from "../lib/clientLossFault.js";
 import { clientNamePhoneSafe, clientPhoneFor, phoneSafeText } from "../lib/clientPhone.js";
 import { logSystemError } from "../lib/systemError.js";
 import { securityListQuerySchema, type RefusalInitiator, type SecurityReviewState } from "@royal-home/shared";
+import { withoutAutoMatch } from "../lib/autoMatchHistory.js";
 
 /**
  * Кабинет службы безопасности.
@@ -83,7 +84,8 @@ const clientListSelect = {
   assignedAgent: { select: { id: true, fullName: true, avatarUrl: true } },
   securityReviewer: { select: { id: true, fullName: true } },
   interactions: {
-    where: { type: "SYSTEM" as const },
+    // Последняя системная запись — причина закрытия; автоподбор её не вытесняет.
+    where: withoutAutoMatch({ type: "SYSTEM" as const }),
     orderBy: { createdAt: "desc" as const },
     take: 1,
     select: { notes: true, createdAt: true },

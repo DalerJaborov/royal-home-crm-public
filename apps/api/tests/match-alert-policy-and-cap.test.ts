@@ -69,7 +69,8 @@ function buyer(districtId: string, n: number, budgetMax: number, createdAt: Date
 }
 
 async function notified(propertyId: string, clientId: string) {
-  return prisma.interaction.count({ where: { propertyId, clientId, type: "SYSTEM", matchNotifiedPriceTjs: { not: null } } });
+  // Дедуп автоподбора — таблица AutoMatchNotice (25.12.2026, lib/autoMatchHistory.ts).
+  return prisma.autoMatchNotice.count({ where: { propertyId, clientId } });
 }
 
 beforeAll(async () => {

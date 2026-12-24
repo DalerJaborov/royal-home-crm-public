@@ -38,6 +38,7 @@ import { notifyPropertyEditedBeforePublish } from "../../lib/propertyEditNotify.
 import { notifyWaitingBuyersOfNewProperty } from "../../lib/propertyMatchFilter.js";
 import { loadMoneyContext, toTjs } from "../../lib/money.js";
 import { logSystemError } from "../../lib/systemError.js";
+import { detachPurgedPropertyFromAutoMatch } from "../../lib/autoMatchHistory.js";
 import { logAgentAudit, logAudit } from "../../lib/audit.js";
 import { detachPropertyFromAds } from "../../lib/ads/adAllocation.js";
 import { applySellerPhoneFix, planOwnerPhoneChange, type OwnerPhonePlan } from "../../lib/propertyOwnerRelink.js";
@@ -1809,6 +1810,8 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
    * встаёт в «нужна проверка», а не тихо переписывает деньги.
    */
   const purge = await prisma.$transaction(async (tx) => {
+    // Тот же замок объекта, что у автоподбора (lib/propertyMatchFilter.ts): удаление ждёт идущий подбор, а не сцепляется с ним.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${property.id}))`;
     await tx.$queryRaw`SELECT id FROM "Property" WHERE id = ${property.id} FOR UPDATE`;
     const current = await tx.property.findUnique({ where: { id: property.id }, select: { deletedAt: true, _count: { select: { deals: true } } } });
     if (!current?.deletedAt || current._count.deals > 0) return null;
@@ -1829,6 +1832,10 @@ crudRouter.delete("/:id/permanent", requireAuth, requirePermission("properties.p
       data: { propertyId: null, showingOffCrm: true, showingOffCrmDetails: offCrmDetails.length >= 10 ? offCrmDetails : `${offCrmDetails} (удалён)` },
     });
     await tx.interaction.updateMany({ where: { propertyId: property.id }, data: { propertyId: null } });
+    // Суточные строки автоподбора держат объект не в propertyId, а в списке объектов дня:
+    // id обнуляется (ссылки на 404 нет), задача «Позвонить» только по нему снимается.
+    // До удаления объекта: строки ищутся по дедупу, а он уходит каскадом.
+    await detachPurgedPropertyFromAutoMatch(tx, property.id, now);
     for (const s of openShowings) {
       await tx.interaction.update({
         where: { id: s.id },
