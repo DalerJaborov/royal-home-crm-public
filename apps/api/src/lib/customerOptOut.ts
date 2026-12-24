@@ -59,6 +59,16 @@ export function optOutReleaseIntent(text: string): boolean {
   return (desire || QUESTION.test(value)) && (clientTalksBusiness(value) || BUY_SELL.test(value));
 }
 
+/** Слова о покупке, продаже или жилье (тот же словарь, что снимает отметку «не писать»). Чистая. */
+export function talksBuyOrSell(text: string): boolean {
+  return clientTalksBusiness(text) || BUY_SELL.test(text);
+}
+
+/** Прощание с делом: «не хочу квартиру», «уже купил, спасибо» (без нового желания). Чистая. */
+export function farewellToDeal(text: string): boolean {
+  return negatesInterest(text) || (DONE.test(text) && !DESIRE.test(text));
+}
+
 export type OptOutTurnStep = "reply" | "quiet" | "none";
 /**
  * Что делает бот на ЭТО сообщение (чистая, одна на оба мозга). `lastBotText` — последняя наша реплика в переписке;

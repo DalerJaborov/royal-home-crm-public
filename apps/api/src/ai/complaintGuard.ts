@@ -18,7 +18,8 @@
 import { isAckOnlyMessage } from "./ackOnly.js";
 import { BW, EW, TAIL } from "./wordBoundary.js";
 import { clientOwnWords } from "./untrustedContent.js";
-import { customerAsksForHuman, customerComplainsNoContact, customerRefusesHuman, foldCustomerText } from "./customerAskSignals.js";
+import { customerAsksForHuman, customerComplainsNoContact, customerRefusesHuman, foldCustomerText,
+  NAGIRIFT_FIRST_PERSON } from "./customerAskSignals.js";
 
 const rx = (parts: string[]): RegExp => new RegExp(parts.join("|"), "iu");
 
@@ -48,15 +49,16 @@ const NO_CONTACT_COMPLAINT = rx([
   "занг\\s*(?:на|не)\\s*(?:зад|мезан|зан)",
   "занг\\s+нест",
   "ҳеҷ кас\\s+занг|хеч кас\\s+занг",
-  // «тамоз» — живое написание с прода (24.12.2026, «Тамоз нагирифт»): з вместо с.
-  "касе тамо[сз] нагирифт|тамо[сз] нагирифтанд|тамо[сз] нагирифт",
+  // «тамоз» — живое написание с прода (24.12.2026, «Тамоз нагирифт»): з вместо с. Первое лицо — «ман тамос нагирифтам»
+  // («я не связался», «мы не связались»): клиент говорит о себе, это не жалоба (ревью PR 642).
+  `тамо[сз]\\s*нагирифт(?!${NAGIRIFT_FIRST_PERSON}(?![\\p{L}]))`,
   "чанд р[ӯу]з\\s+интизор|интизорам|мунтазирам",
   // Русский
   "никто (не )?(по)?звонил|не позвонили|так и не позвонил|не перезвонил",
   "не связал(ись|ся)|никто не связался|нет связи с (агентом|специалистом)",
   "жду (звонка|уже)|сколько (мне )?ждать|когда позвонят|обещали позвонить",
   "(агент|специалист) не (звонит|позвонил|связал)",
-  "мутахассис[^ ]* (занг назад|тамос нагирифт)",
+  `мутахассис[^ ]* (занг назад|тамос нагирифт(?!${NAGIRIFT_FIRST_PERSON}(?![\\p{L}])))`,
 ]);
 
 /**

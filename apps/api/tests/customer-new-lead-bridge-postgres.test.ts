@@ -18,6 +18,7 @@ import { executeCustomerAction } from "../src/lib/customerActionJournal.js";
 import { createCustomerLeadAfterContactAction, executeNewOnlyCustomerLeadBridge } from "../src/lib/customerNewLeadBridge.js";
 import { wrapUntrusted } from "../src/ai/untrustedContent.js";
 import { sendPushToAgent, sendPushToAgents } from "../src/push.js";
+import { noticeOtherChatPhoneMatch } from "../src/lib/trashReturn.js";
 
 /** Actual SQL/transactions/legacy triggers and opaque issuer/admission/contact.
  * Synthetic current-IN is not a live Meta HTTP parser or intake-assignment gate.
@@ -284,6 +285,7 @@ afterAll(async () => {
   const ownClients = [...new Set([...clientIds, ...actions.filter(row => row.kind === "new_lead" && row.resourceId).map(row => row.resourceId!)])];
   await prisma.client.deleteMany({ where: { id: { in: ownClients } } });
   await prisma.agent.deleteMany({ where: { id: { in: ownedAgentIds } } });
+  await prisma.processedMessage.deleteMany({ where: { channel: "trash-return-notice", messageId: { in: ownedNativeIds.map(id => `other:${id}`) } } });
   await prisma.customerAction.deleteMany({ where: { inquiryId: { in: ids } } });
   await prisma.customerInquiry.deleteMany({ where: { id: { in: ids } } });
   await prisma.outboundShieldState.deleteMany({ where: { endpointScopeId: { in: ownedScopeIds } } });
@@ -397,6 +399,40 @@ describe("Customer new-only lead bridge actual local boundary", () => {
       expect(await executeNewOnlyCustomerLeadBridge(value.grant, context)).toEqual({ status: "needs_review", reason: "phone_collision" });
       expect(await prisma.client.findUniqueOrThrow({ where: { id: foreign.id } })).toEqual(before);
       await noLeadEffects(value);
+    }
+  });
+  it("другой чат, номер карточки из Корзины или живой: ни возврата, ни привязки, но человек узнаёт один раз на переписку", async () => {
+    // Поток P2 (24.12.2026): прежде — только строка в системном журнале, без id переписки; уведомления не было никому.
+    await bridgeEnabled(true);
+    const admin = await prisma.agent.create({ data: { fullName: `Синтетический руководитель ${randomUUID()}`, phone: ownPhone(), role: "ADMIN",
+      passwordHash: "synthetic-unused-password-hash" }, select: { id: true } });
+    const agent = await prisma.agent.create({ data: { fullName: `Синтетический агент ${randomUUID()}`, phone: ownPhone(), role: "AGENT",
+      passwordHash: "synthetic-unused-password-hash" }, select: { id: true } });
+    ownedAgentIds.push(admin.id, agent.id);
+    for (const collision of ["deleted", "active"] as const) {
+      vi.mocked(sendPushToAgents).mockClear(); vi.mocked(sendPushToAgent).mockClear();
+      const phone = ownPhone();
+      const foreign = await prisma.client.create({ data: { id: randomUUID(), fullName: `Синтетическая чужая ${randomUUID()}`, phone,
+        kind: "BUYER", source: "INSTAGRAM", assignedAgentId: agent.id, deletedAt: collision === "deleted" ? new Date() : null } });
+      clientIds.push(foreign.id);
+      const before = await prisma.client.findUniqueOrThrow({ where: { id: foreign.id } });
+      const value = await contactFixture(phone);
+      expect(await executeNewOnlyCustomerLeadBridge(value.grant, context)).toEqual({ status: "needs_review", reason: "phone_collision" });
+      // Исход phone_collision задания customer-contact-intake зовёт эту дверь (связка — customer-contact-intake-collision).
+      expect(await noticeOtherChatPhoneMatch(value.contactActionId)).toEqual({ conversationId: value.nativeId, outcome: "sent" });
+      expect(await noticeOtherChatPhoneMatch(value.contactActionId)).toEqual({ conversationId: value.nativeId, outcome: "already" });
+      expect(await prisma.client.findUniqueOrThrow({ where: { id: foreign.id } })).toEqual(before);
+      expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: value.nativeId }, select: { clientId: true } })).clientId).toBeNull();
+      // У агента живой карточки нет права на все переписки — тоже руководству. Один раз, хотя задание прошло дважды.
+      expect(sendPushToAgent).not.toHaveBeenCalled();
+      expect(sendPushToAgents).toHaveBeenCalledTimes(1);
+      const [to, payload] = vi.mocked(sendPushToAgents).mock.calls[0]!;
+      expect(to).toContain(admin.id);
+      expect(to).not.toContain(agent.id);
+      expect(payload.url).toBe(`/messages?open=${value.nativeId}`);
+      expect(payload.title).toBe(collision === "deleted" ? "Клиент из Корзины, похоже, написал снова" : "Клиент с карточкой, похоже, написал из другого чата");
+      expect(payload.body).toContain(`№${foreign.shortId}`);
+      expect(payload.body).not.toContain(phone.slice(-7));
     }
   });
   it("required policy task insertion failure rolls back Client, native binding and the whole new-lead journal mutation", async () => {
