@@ -114,3 +114,36 @@ describe("объект с двумя номерами собственника",
     for (const c of cards) expect(c.phone?.replace(/\D/g, "")).toHaveLength(12);
   });
 });
+
+/**
+ * ПОРЯДОК ПРОВЕРОК В PATCH (24.12.2026, ревью #647). Сохранённый номер сравнивается с присланным только
+ * после проверки доступа: иначе чужой агент по разнице «400 / 403» узнавал бы, совпал ли его номер.
+ */
+describe("чужая карточка: сначала доступ, потом номер", () => {
+  const runId = `${Date.now()}`.slice(-6);
+  let ownerId = "";
+  let strangerId = "";
+  let strangerToken = "";
+  let clientId = "";
+
+  beforeAll(async () => {
+    ownerId = (await prisma.agent.create({ data: { fullName: `Свой агент ${runId}`, phone: `+99208${runId}1`, role: "AGENT", passwordHash: "x" } })).id;
+    strangerId = (await prisma.agent.create({ data: { fullName: `Чужой агент ${runId}`, phone: `+99208${runId}2`, role: "AGENT", passwordHash: "x" } })).id;
+    strangerToken = signAccessToken({ sub: strangerId, role: "AGENT" });
+    // Номер не той длины — записан до правила (8 цифр после 992).
+    clientId = (await prisma.client.create({ data: { fullName: `Чужая карточка ${runId}`, phone: `+99210${runId}`, source: "PHONE_CALL",
+      assignedAgentId: ownerId, acceptedAt: new Date() } })).id;
+  });
+
+  afterAll(async () => {
+    await prisma.client.deleteMany({ where: { id: clientId } });
+    await prisma.agent.deleteMany({ where: { id: { in: [ownerId, strangerId] } } });
+  });
+
+  it("чужой агент получает 403 и с сохранённым номером, и с другим неверным — ответ не выдаёт совпадение", async () => {
+    const same = await request(app).patch(`/api/v1/clients/${clientId}`).set("Authorization", `Bearer ${strangerToken}`).send({ phone: `+99210${runId}` });
+    const other = await request(app).patch(`/api/v1/clients/${clientId}`).set("Authorization", `Bearer ${strangerToken}`).send({ phone: `+99211${runId}` });
+    expect(same.status).toBe(403);
+    expect(other.status).toBe(403);
+  });
+});
