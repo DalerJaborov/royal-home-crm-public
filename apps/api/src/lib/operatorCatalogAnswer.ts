@@ -17,8 +17,9 @@
  */
 import type { OperatorCatalogFacts, OperatorCatalogQuery } from "../ai/operator/types.js";
 import { operatorPriceText } from "../ai/operator/phrases.js";
-import { findMatchingProperties, type MatchedProperty } from "./propertyMatch.js";
+import { findMatchingProperties, PROPERTY_MATCH_POOL, type MatchedProperty } from "./propertyMatch.js";
 import { loadMoneyContext, loadUsdRateInfo, toTjs, type MoneyContext } from "./money.js";
+import { canonicalDistrict, type CanonicalDistrict } from "./market/districtName.js";
 import { isPlausibleSale } from "./market/plausible.js";
 import { lookupMarketSegment, marketIndexForBot, type MarketIndex } from "./market/segments.js";
 import { CONDITION_TO_REPAIR } from "./market/propertyMarket.js";
@@ -84,6 +85,24 @@ function exactFit(p: Candidate, q: OperatorCatalogQuery): boolean {
   return true;
 }
 
+/** Сколько районов называть вслух. */
+export const OPERATOR_DISTRICTS_MAX = 4;
+const DISTRICT_TG: Record<CanonicalDistrict, string> = { "Сино": "Сино", "Исмоили Сомони": "Исмоили Сомонӣ", "Шохмансур": "Шоҳмансур", "Фирдавси": "Фирдавсӣ" };
+
+/**
+ * Районы, где есть что показать (25.12.2026): только районы города из справочника. Район Рудаки и посёлки вслух не называем
+ * (lib/serviceArea.ts), загородный дом с городским районом в карточке району не засчитываем. Порядок — где вариантов больше.
+ */
+function districtsOf(list: Candidate[]): OperatorCatalogFacts {
+  const count = new Map<CanonicalDistrict, number>();
+  for (const p of list) {
+    const name = p.match.suburban ? null : canonicalDistrict(p.district?.name);
+    if (name) count.set(name, (count.get(name) ?? 0) + 1);
+  }
+  const names = [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ru")).slice(0, OPERATOR_DISTRICTS_MAX).map(([name]) => name);
+  return names.length ? { status: "districts", districts: { ru: names, tg: names.map(name => DISTRICT_TG[name]) } } : { status: "none" };
+}
+
 export async function operatorCatalogFacts(q: OperatorCatalogQuery): Promise<OperatorCatalogFacts> {
   const [rate, fallbackMoney, index] = await Promise.all([loadUsdRateInfo().then(info => info.rate), loadMoneyContext(),
     marketIndexForBot(CITY).catch(() => null)]);
@@ -101,7 +120,9 @@ export async function operatorCatalogFacts(q: OperatorCatalogQuery): Promise<Ope
   const base = { type: q.type ?? null, rooms: q.rooms ?? null, districtName: q.districtName ?? null, placeText: q.placeText ?? null,
     renovation: q.renovation ?? null };
   const named = !!(q.type || q.rooms || q.districtName || q.placeText || budgetMaxTjs || budgetMinTjs || q.renovation);
-  const found = plausible(await findMatchingProperties({ ...base, budgetMin: budgetMinTjs, budgetMax: budgetMaxTjs }, { limit: CANDIDATES }));
+  const found = plausible(await findMatchingProperties({ ...base, budgetMin: budgetMinTjs, budgetMax: budgetMaxTjs },
+    { limit: q.districts ? PROPERTY_MATCH_POOL : CANDIDATES }));
+  if (q.districts) return districtsOf(found.filter(p => exactFit(p, q) && !p.match.belowBudget));
   // Ничего не названо («какая квартира есть?»): есть ли вообще что предложить — без выбора за клиента.
   if (!named) return found.length ? { status: "any" } : { status: "none" };
   const exact = found.find(p => exactFit(p, q));

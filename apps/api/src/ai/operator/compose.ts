@@ -24,7 +24,7 @@ const MAX_LENGTH = 320;
 
 /** Ключи, где живые слова не нужны: номер офиса, вакансии, «сброс» проверяющего — точные данные важнее тона. */
 const TEMPLATE_ONLY: ReadonlySet<string> = new Set(["office_phone", "our_phone", "our_phone_ask", "jobs_list", "job_open", "job_closed", "jobs_none", "job_contact",
-  "reviewer_reset", "identity", "bot_identity"]);
+  "reviewer_reset", "catalog_districts", "identity", "bot_identity"]);
 
 const SCHEMA = { type: "object", properties: { reply: { type: "string", description: "Ответ клиенту" } }, required: ["reply"] } as const;
 export const operatorComposeModel: LeadOnlyIntentModel = leadOnlyStructuredModel({ endpoint: OPERATOR_COMPOSE_ENDPOINT, schema: SCHEMA, maxTokens: 300 });
